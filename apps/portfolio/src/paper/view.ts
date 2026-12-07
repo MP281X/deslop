@@ -115,15 +115,13 @@ export function NativePortfolio(h: Native.H<Message>, model: PortfolioModel, pri
 													documentSystem
 														.Group<Message>()
 														.children(
-															placedToolbar<Message>(
-																documentSystem,
-																NativeCv(kit),
-																{
+															placedToolbar<Message>(documentSystem, NativeCv(kit), {
+																placement: 'topBarTrailing',
+																toolbar: {
 																	actions: [{id: 'print', label: 'Print', nativeSymbol: 'printer'}],
 																	choose: actions.choose
-																},
-																'topBarTrailing'
-															)
+																}
+															})
 														)
 											})
 										)

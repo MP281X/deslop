@@ -19,6 +19,7 @@ import {
 } from 'effect'
 import type {Tracer} from 'effect'
 
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- the test seeds a row saved before owners were recorded, which no service call writes.
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 

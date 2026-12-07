@@ -1,3 +1,4 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- NodeHttpServer takes Node's own server constructor.
 import {createServer} from 'node:http'
 import {fileURLToPath} from 'node:url'
 

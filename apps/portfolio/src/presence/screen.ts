@@ -1,5 +1,6 @@
 import {
 	Array,
+	Cause,
 	Deferred,
 	Effect,
 	Filter,
@@ -17,13 +18,14 @@ import {
 import {SecureRandom} from 'effect/crypto'
 import {KeyValueStore} from 'effect/persistence'
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {RpcClientError} from 'effect/rpc'
 import {Subscription, UiSchema} from 'effect/ui'
 
 import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {addPageTelemetry, layerPageProtocol} from '@deslop/runtime/web/client'
 
-import {Color, GuestKey, MoveVisitor, PresenceRpcs, Scene, Visitors} from './contract.ts'
+import {Color, GuestKey, MoveVisitor, PresenceError, PresenceRpcs, Scene, Visitors} from './contract.ts'
 import {appendTrails, hasMeaningfulMove} from './shared.ts'
 
 // Each join owns its sender. Only a meaningful move from the last acknowledged position can start it again.
@@ -138,7 +140,7 @@ const sceneAtom = Atom.keepAlive(
 export type Viewport = typeof Viewport.Type
 const Viewport = Schema.Struct({height: Schema.Finite, width: Schema.Finite})
 const SceneRead = AsyncResult.Schema({
-	error: Schema.Unknown,
+	error: Schema.Union([PresenceError, RpcClientError.RpcClientError, Schema.declare(Cause.isNoSuchElementError)]),
 	success: Schema.Struct({...Scene.fields, trails: Visitors})
 })
 

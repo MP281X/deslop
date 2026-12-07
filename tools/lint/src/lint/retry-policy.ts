@@ -7,17 +7,13 @@ import {memberName, readsOf, resolveBinding, variableFromScope} from '#lib/ast.t
 import {importedMember, isImportBinding} from '#lib/imports.ts'
 import {laterSteps, pipeline} from '#lib/pipeline.ts'
 
-const NONE: RetryPolicy = {bound: false, cadence: false, predicate: false}
+const NONE: RetryPolicy = {bound: false, predicate: false}
 
-// A cadence spaces attempts but never ends them; only a count, a duration limit or a time budget does.
-type RetryPolicy = {bound: boolean; cadence: boolean; predicate: boolean}
+// Only a count, a duration limit or a time budget ends a retry; a cadence such as Schedule.spaced spaces attempts but never ends them.
+type RetryPolicy = {bound: boolean; predicate: boolean}
 
 function either(policies: readonly RetryPolicy[]) {
-	return {
-		bound: Array.some(policies, value => value.bound),
-		cadence: Array.some(policies, value => value.cadence),
-		predicate: Array.some(policies, value => value.predicate)
-	}
+	return {bound: Array.some(policies, value => value.bound), predicate: Array.some(policies, value => value.predicate)}
 }
 
 // Combinators that continue while any of their schedules continues end only when every one of them ends.
@@ -156,9 +152,6 @@ function scheduleCall(node: ESTree.CallExpression, read: (node: ESTree.Node) => 
 	})
 	if (name === 'upTo') return {...either(parts), bound: either(parts).bound || upToBound(node)}
 	if (Array.contains(['recurs', 'during'], name)) return {...either(parts), bound: true}
-	if (Array.contains(['spaced', 'fixed', 'exponential', 'fibonacci', 'windowed', 'cron'], name)) {
-		return {...either(parts), cadence: true}
-	}
 	if (name === 'while') return {...either(parts), predicate: true}
 	if (Array.contains(['min', 'concat'], name)) return both(parts)
 	return either(parts)
@@ -224,15 +217,10 @@ export const retryPolicy = defineRule({
 			) {
 				return
 			}
-			// A stream subscription reopens for its whole lifetime, so a cadence is its bound; a request needs an end.
-			const subscription = importedMember({context, importedName: 'Stream', node: node.callee, propertyName: 'retry'})
 			if (
 				Option.exists(Array.last(node.arguments), value => {
 					const found = policy(context, value)
-					return (
-						(found.bound || (subscription && found.cadence) || budgeted(context, node)) &&
-						(transient || found.predicate)
-					)
+					return (found.bound || budgeted(context, node)) && (transient || found.predicate)
 				})
 			) {
 				return
@@ -257,7 +245,7 @@ export const retried = Effect.retry(Effect.fail('offline'), {times: 2, while: er
 import {HttpClient} from 'effect/http'
 
 declare const work: Effect.Effect<void, string>
-const schedule = Schedule.while(Schedule.spaced('1 second'), metadata => metadata.input === 'offline')
+const schedule = Schedule.while(Schedule.recurs(5), metadata => metadata.input === 'offline')
 export const reopened = Stream.retry(Stream.fromEffect(work), schedule)
 export const budget = work.pipe(Effect.retry({while: error => error === 'offline'}), Effect.timeout('10 seconds'))
 export const http = HttpClient.retryTransient({schedule: Schedule.exponential('1 second'), times: 2})`

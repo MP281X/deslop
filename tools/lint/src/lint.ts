@@ -87,9 +87,9 @@ export const lint: OxlintConfig & {
 		},
 		{
 			files: [
-				'**/apps/*/src/{app,view}.ts',
+				'**/apps/*/src/app.ts',
 				'**/apps/*/src/*/{screen,view}.ts',
-				'**/tools/create/app/template/src/{app,view}.ts',
+				'**/tools/create/app/template/src/app.ts',
 				'**/tools/create/app/template/src/*/{screen,view}.ts'
 			],
 			rules: {
@@ -119,23 +119,8 @@ export const lint: OxlintConfig & {
 				]
 			}
 		},
-		{
-			excludeFiles: ['**/*.test.ts', '**/migrations.ts'],
-			files: ['**/apps/*/src/**', '**/tools/create/app/template/src/**'],
-			rules: {'eslint/max-params': ['error', {max: 6}]}
-		},
-		// Tools load a configuration, and Oxlint this plugin, through the module's default export.
-		{files: ['**/*.config.ts', '**/tools/lint/src/lint.ts'], rules: {'import/no-default-export': 'off'}},
-		// Effect UI native skips React Native's renderer, so iPhone code starts its timers and XHR itself.
-		{
-			files: ['**/src/iphone/**', '**/packages/components/src/native/**'],
-			rules: {
-				'import/no-unassigned-import': [
-					'error',
-					{allow: ['react-native/Libraries/Core/setUpTimers', 'react-native/Libraries/Core/setUpXHR']}
-				]
-			}
-		}
+		// Tools load a configuration through the module's default export.
+		{files: ['**/*.config.ts'], rules: {'import/no-default-export': 'off'}}
 	],
 	plugins: ['effecttsgo', 'eslint', 'typescript', 'oxc', 'import', 'node', 'unicorn', 'vitest'],
 	rules: {
@@ -160,11 +145,11 @@ export const lint: OxlintConfig & {
 		'eslint/grouped-accessor-pairs': 'error',
 		'eslint/guard-for-in': 'error',
 		'eslint/logical-assignment-operators': 'error',
+		'eslint/max-params': ['error', {max: 6}],
 		'eslint/new-cap': ['error', {capIsNew: false}],
 		'eslint/no-alert': 'error',
 		'eslint/no-await-in-loop': 'error',
-		// Masking tests a flag; shifts and the other operators wrap at 32 bits.
-		'eslint/no-bitwise': ['error', {allow: ['&']}],
+		'eslint/no-bitwise': 'error',
 		'eslint/no-caller': 'error',
 		'eslint/no-compare-neg-zero': 'error',
 		'eslint/no-cond-assign': ['error', 'always'],
@@ -373,4 +358,5 @@ export const lint: OxlintConfig & {
 
 const plugin: Plugin = definePlugin({meta: {name: '@deslop/lint'}, rules: RULES})
 
+// oxlint-disable-next-line import/no-default-export -- Oxlint loads a JS plugin through the module's default export.
 export default plugin

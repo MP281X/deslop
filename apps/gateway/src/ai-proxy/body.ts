@@ -7,6 +7,7 @@ export type IncomingJson = typeof IncomingJson.Type
 export const IncomingJson = Schema.fromJsonString(JsonBody, {
 	reviver: (_key: string, value: unknown) => {
 		if (Predicate.isNumber(value) && !Schema.is(Schema.Finite)(value)) {
+			// oxlint-disable-next-line unicorn/no-null -- JSON spells an overflowing number as null.
 			return null
 		}
 		return value

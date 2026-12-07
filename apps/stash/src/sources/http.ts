@@ -86,6 +86,7 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 					Option.match(proxy, {
 						onNone: () => ({
 							autoSelectFamily: false,
+							// oxlint-disable-next-line unicorn/no-null -- Node's lookup callback takes null as its success.
 							lookup: (_hostname, _options, callback) => callback(null, address, 4)
 						}),
 						// Expo's types make NODE_ENV required in every environment object.

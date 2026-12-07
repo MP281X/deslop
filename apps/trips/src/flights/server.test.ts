@@ -20,6 +20,7 @@ import {
 
 import {SecureRandom} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- the test rolls back a transaction that spans two service calls.
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 

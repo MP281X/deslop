@@ -143,6 +143,7 @@ export function isOutOfReach(error: unknown) {
 
 // Reopens a stream each second after a dropped transport or an authorization outage.
 export function reconnectOnDrop<A, E, R>(stream: Stream.Stream<A, E, R>) {
+	// oxlint-disable-next-line @deslop/lint/retry-policy -- a live subscription reopens for the page's whole life, so its cadence is its bound.
 	return Stream.retry(stream, $ =>
 		Schedule.while($(Schedule.spaced('1 second')), metadata => isDropped(metadata.input))
 	)

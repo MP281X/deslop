@@ -69,7 +69,7 @@ export const layerApnsClient = Layer.effect(
 
 function asApnsError(message: string) {
 	// Signing and HTTP failures can embed the private key, bearer or device token.
-	return Effect.mapError(() => ApnsError.make({message}))
+	return Effect.mapError(() => ApnsError.make({cause: Option.none(), message}))
 }
 
 const readReply = Effect.fnUntraced(

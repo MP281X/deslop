@@ -1,3 +1,4 @@
+// oxlint-disable-next-line import/no-unassigned-import -- Effect UI native skips React Native's renderer, so iPhone code starts its timers itself.
 import 'react-native/Libraries/Core/setUpTimers'
 
 import type {Native} from '@effect/ui-native'
@@ -92,7 +93,7 @@ export function Layout<M, R>(
 						isSwiftUI(options.content)
 							? hosted(h, ui, options.content)
 							: ui.RNHost<M>().children(h.view.style({flex: 1}).prop('collapsable', false).children(options.content)),
-						options.toolbar
+						{toolbar: options.toolbar}
 					)
 				)
 			),
@@ -238,11 +239,7 @@ export function ListDetail<M, R>(
 																onNone: () => sidebar({openDirectory: false}),
 																onSome: rail => Rail<M, R>(ui, rail, sidebar({openDirectory: false}))
 															}),
-															withoutAccount(options.list.toolbar),
-															'bottomBar',
-															undefined,
-															undefined,
-															profile
+															{profile, toolbar: withoutAccount(options.list.toolbar)}
 														)
 													)
 											)

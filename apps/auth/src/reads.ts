@@ -114,6 +114,7 @@ const makeReads = Effect.fnUntraced(function* () {
 
 	const account = liveAtom(Client, 'people.account')
 	const watchPeople = Stream.unwrap(Effect.map(Client, call => call('people.watch', undefined)))
+	// oxlint-disable-next-line @deslop/lint/retry-policy -- the people list reopens for the page's whole life, so its cadence is its bound.
 	const retryPeople: (stream: typeof watchPeople) => typeof watchPeople = Stream.retry($ =>
 		Schedule.while(
 			$(Schedule.spaced('1 second')),

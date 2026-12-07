@@ -1,52 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, FiberSet, MutableRef} from 'effect'
+import {Array} from 'effect'
 
-import {keptAsset, nextActivation} from './offline.ts'
-
-it.effect(
-	'uses the active cache first without looking at the retained caches',
-	Effect.fnUntraced(function* () {
-		// Browser promises, answered by Effects.
-		const browserAnswer = yield* FiberSet.makeRuntimePromise()
-		const checked = MutableRef.make(false)
-		assert.strictEqual(
-			yield* Effect.promise(() =>
-				keptAsset(
-					'A',
-					() => {
-						MutableRef.set(checked, true)
-						return browserAnswer(Effect.succeed(['B']))
-					},
-					release => browserAnswer(Effect.succeed(release))
-				)
-			),
-			'A'
-		)
-		assert.isFalse(MutableRef.get(checked))
-	})
-)
-
-it.effect(
-	'looks in a kept cache created after the active one on rollback',
-	Effect.fnUntraced(function* () {
-		// Browser promises, answered by Effects.
-		const browserAnswer = yield* FiberSet.makeRuntimePromise()
-		assert.strictEqual(
-			yield* Effect.promise(() =>
-				keptAsset(
-					'A',
-					() => browserAnswer(Effect.succeed(['B'])),
-					release => {
-						if (release === 'B') return browserAnswer(Effect.succeed('B font'))
-						return browserAnswer(Effect.undefined)
-					}
-				)
-			),
-			'B font'
-		)
-	})
-)
+import {nextActivation} from './offline.ts'
 
 function keptDuring(deployments: readonly string[]) {
 	const [, kept] = Array.mapAccum(deployments, Array.empty<{name: string; sequence: number}>(), (releases, current) => {

@@ -91,6 +91,7 @@ const lintSource = Effect.fnUntraced(function* (
 			})
 		)
 	}
+	// oxlint-disable-next-line @deslop/lint/test-boundaries -- the test reads back the sources a lint fix rewrote.
 	const read = Effect.forEach(files, file => fs.readFileString(file), {concurrency: 'unbounded'})
 	const run = Effect.scoped(
 		Effect.flatMap(
@@ -217,24 +218,14 @@ describe('deslop Oxlint plugin', {concurrent: true}, () => {
 			})
 		)
 		testApi.effect(
-			'keeps inline web styles in components except for Portfolio and measured variables',
+			'keeps inline web styles in components except measured variables',
 			Effect.fnUntraced(function* () {
-				const source =
-					"declare const span: {style(value: unknown): unknown}\nexport function chevron() { return span.style({display: 'flex'}) }"
 				const result = yield* lintSource({
-					'apps/portfolio/src/web/main.ts': source,
-					'apps/scope/src/web/main.ts': source,
-					'apps/trips/src/web/main.ts':
-						"declare const span: {style(value: unknown): unknown}\nexport function size(width: number) { return span.style({'--width': `${width}px`}) }"
+					'apps/scope/src/web/main.ts':
+						"declare const span: {style(value: unknown): unknown}\nexport function chevron() { return span.style({display: 'flex'}) } // reported\nexport function size(width: number) { return span.style({'--width': `${width}px`}) }"
 				})
-				assert.deepStrictEqual(
-					pipe(
-						result.stdout.diagnostics,
-						Array.filter(diagnostic => diagnostic.code === '@deslop/lint(app-styles)'),
-						Array.map(diagnostic => String.takeRight(diagnostic.filename ?? '', 'apps/scope/src/web/main.ts'.length))
-					),
-					['apps/scope/src/web/main.ts']
-				)
+				const lines = reportedLines(result, 'app-styles')
+				assert.deepStrictEqual(lines.reported, lines.marked)
 			})
 		)
 		testApi.effect(
@@ -294,7 +285,7 @@ export function written() { let n = read(); n = read(); return n }`
 			})
 		)
 		testApi.effect(
-			'keeps the PushError wire tag, Effect.void arrow and public components entry',
+			'keeps the PushError wire tag and the Effect.void arrow, and reports a re-export even from a public components entry',
 			Effect.fnUntraced(function* () {
 				const result = yield* lintSource({
 					'apps/deploy/src/inventory/server.test.ts': `import {Effect, Function} from 'effect'
@@ -309,6 +300,7 @@ export {page}`
 				assert.deepStrictEqual(customCodes(result.stdout), [
 					'@deslop/lint(effect-call-form)',
 					'@deslop/lint(name-by-kind)',
+					'@deslop/lint(no-barrel-module)',
 					'@deslop/lint(no-barrel-module)'
 				])
 			})
@@ -384,15 +376,21 @@ export const RpcContracts = PresenceRpcs.middleware(RpcAuth)`,
 			})
 		)
 		testApi.effect(
-			'keeps failures typed for the opt-in Deploy RPC reads',
+			'keeps every RPC read failure typed',
 			Effect.fnUntraced(function* () {
 				// inventory.watch from #672, with the success schema reduced to the payload's name.
 				const source = `import {Schema} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 export const InventoryRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Struct({name: Schema.String})})`
-				const rejected = yield* lintSource({'apps/deploy/src/inventory/screen.ts': source})
+				const rejected = yield* lintSource({
+					'apps/deploy/src/inventory/screen.ts': source,
+					'apps/gateway/src/connections/screen.ts': source
+				})
 				assert.strictEqual(rejected.exitCode, ChildProcessSpawner.ExitCode(1))
-				assert.deepStrictEqual(customCodes(rejected.stdout), ['@deslop/lint(typed-rpc-read-failure)'])
+				assert.deepStrictEqual(customCodes(rejected.stdout), [
+					'@deslop/lint(typed-rpc-read-failure)',
+					'@deslop/lint(typed-rpc-read-failure)'
+				])
 				const accepted = yield* lintSource({
 					'apps/deploy/src/inventory/screen.ts': pipe(
 						source,
@@ -402,8 +400,7 @@ export const InventoryRead = AsyncResult.Schema({error: Schema.Unknown, success:
 export const InventoryRead`
 						),
 						String.replace('error: Schema.Unknown', 'error: DeployError')
-					),
-					'apps/gateway/src/connections/screen.ts': source
+					)
 				})
 				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
 			})
@@ -420,9 +417,16 @@ export class Admit extends Command.Service<Admit>()('Auth/Admit', {args: {}, err
 		Service: <Self>() => (key: string, options: {args: object; error: object}) => new () => {readonly instance: (value: Self) => Self}
 	}
 }`
-				const rejected = yield* lintSource({'apps/auth/src/reads.ts': source, 'command.d.ts': command})
+				const rejected = yield* lintSource({
+					'apps/auth/src/people/screen.ts': source,
+					'apps/auth/src/reads.ts': source,
+					'command.d.ts': command
+				})
 				assert.strictEqual(rejected.exitCode, ChildProcessSpawner.ExitCode(1))
-				assert.deepStrictEqual(customCodes(rejected.stdout), ['@deslop/lint(typed-command-failure)'])
+				assert.deepStrictEqual(customCodes(rejected.stdout), [
+					'@deslop/lint(typed-command-failure)',
+					'@deslop/lint(typed-command-failure)'
+				])
 				const accepted = yield* lintSource({
 					'apps/auth/src/reads.ts': pipe(
 						source,
@@ -496,7 +500,7 @@ export class Admit`
 			})
 		)
 		testApi.effect(
-			'rejects every inline disable, and treats a comment that only starts like one as prose',
+			'accepts a next-line disable naming one rule with its reason, rejects every other directive, and treats a comment that only starts like one as prose',
 			Effect.fnUntraced(function* () {
 				const result = yield* lintSource({
 					'prose.ts': Array.join(
@@ -505,19 +509,30 @@ export class Admit`
 							'export function heading(value: string) { return value }',
 							'// eslint-disabled sections are listed in the README.',
 							'export function title(value: string) { return value }',
-							'// oxlint-disable-next-line eqeqeq -- the reason // reported',
+							'// oxlint-disable-next-line eslint/eqeqeq -- the reader compares a loosely typed value',
 							'export const loose = heading("a") == "a"',
-							'// fallow-ignore-next-line unused-export -- the reason // reported',
+							'// oxlint-disable-next-line eslint/eqeqeq',
+							'export const unexplained = heading("b") == "b"',
+							'// oxlint-disable-next-line eslint/eqeqeq, eslint/no-implicit-coercion -- two rules',
+							'export const paired = heading("c") == "c" && !!title("c")',
+							'export const trailing = heading("d") == "d" // oxlint-disable-line eslint/eqeqeq -- the same line',
+							'/* oxlint-disable-next-line eslint/eqeqeq -- a block comment */',
+							'export const blocked = heading("e") == "e"',
+							'// eslint-disable-next-line eslint/eqeqeq -- the ESLint spelling',
+							'export const eslintSpelled = heading("f") == "f"',
+							'// fallow-ignore-next-line unused-export -- the reason',
 							'export const unused = 1',
-							'// @ts-expect-error the reason // reported',
+							'// @ts-expect-error the reason',
 							'export const wrong: number = "a"',
-							'// @effect-diagnostics-next-line floatingEffect:off // reported'
+							'// @effect-diagnostics-next-line floatingEffect:off',
+							'// oxlint-disable eslint/no-implicit-coercion -- the whole file',
+							'export const coerced = !!title("g")'
 						],
 						'\n'
 					)
 				})
-				const lines = reportedLines(result, 'no-disable-comment')
-				assert.deepStrictEqual(lines.reported, lines.marked)
+				// A directive's own text cannot carry the `// reported` mark, which would read as a rule name or a reason.
+				assert.deepStrictEqual(reportedLines(result, 'no-disable-comment').reported, [7, 9, 11, 12, 14, 16, 18, 20, 21])
 			})
 		)
 		testApi.effect(
@@ -1615,7 +1630,6 @@ export class Admit`
 							'@deslop/lint(no-pass-through-name)',
 							'@deslop/lint(no-pass-through-name)',
 							'@deslop/lint(no-pass-through-name)',
-							'@deslop/lint(no-disable-comment)',
 							'@deslop/lint(no-disable-comment)',
 							'@deslop/lint(no-disable-comment)',
 							'@deslop/lint(no-unvalidated-json-decode)',
@@ -4312,7 +4326,7 @@ export type Unknown = 'ready' | unknown`
 		)
 
 		testApi.effect(
-			'retry-policy follows named and composed schedules and requires classification',
+			'retry-policy follows named and composed schedules, bounds stream subscriptions too and requires classification',
 			Effect.fnUntraced(function* () {
 				const result = yield* lintSource({
 					'retry.ts': Array.join(
@@ -4325,8 +4339,10 @@ export type Unknown = 'ready' | unknown`
 							'export const forever = Stream.retry(Stream.fromEffect(work), Schedule.forever) // reported',
 							"export const finite = Effect.retry(work, {times: 2, while: error => error === 'offline'})",
 							"const schedule = Schedule.while(Schedule.spaced('1 second'), metadata => metadata.input === 'offline')",
-							'export const supervised = Stream.retry(Stream.fromEffect(work), schedule)',
-							"export const composed = Stream.retry(Stream.fromEffect(work), $ => Schedule.while($(Schedule.spaced('1 second')), metadata => metadata.input === 'offline'))",
+							'export const supervised = Stream.retry(Stream.fromEffect(work), schedule) // reported',
+							"export const composed = Stream.retry(Stream.fromEffect(work), $ => Schedule.while($(Schedule.spaced('1 second')), metadata => metadata.input === 'offline')) // reported",
+							"// oxlint-disable-next-line @deslop/lint/retry-policy -- a live subscription reopens for the page's whole life, so its cadence is its bound.",
+							"export const live = Stream.retry(Stream.fromEffect(work), $ => Schedule.while($(Schedule.spaced('1 second')), metadata => metadata.input === 'offline'))",
 							'export const http = HttpClient.retryTransient({times: 2})',
 							'export const unboundedHttp = HttpClient.retryTransient({}) // reported',
 							"export const budget = work.pipe(Effect.retry({while: error => error === 'offline'}), Effect.timeout('10 seconds'))",
@@ -4623,37 +4639,29 @@ export type Unknown = 'ready' | unknown`
 		)
 
 		testApi.effect(
-			'checks helper imports and grants only the requested inspection capability',
+			'checks helper imports and keeps every test inside its boundary, whatever its file, unless a reasoned disable names the edge case',
 			Effect.fnUntraced(function* () {
 				const result = yield* lintSource({
 					'packages/runtime/src/server/tables.test.ts': Array.join(
 						[
-							"import {SqlClient} from 'effect/sql'",
-							"export const models = import.meta.glob('src/schema.ts')",
+							"import {SqlClient} from 'effect/sql' // reported",
+							'// oxlint-disable-next-line @deslop/lint/test-boundaries -- this test reads the rows a migration rewrote',
+							"import {SqlSchema} from 'effect/sql'",
+							"export const models = import.meta.glob('src/schema.ts') // reported",
 							'declare const fs: {readFileString: (path: string) => string}',
 							"export const source = fs.readFileString('src/service.ts') // reported",
 							"export const request = new Request('https://example.com') // reported",
 							'export const reply = Response.json({}) // reported',
-							'export {SqlClient}'
+							'export {SqlClient, SqlSchema}'
 						],
 						'\n'
 					),
 					'support.ts':
-						"import {assert} from '@effect/vitest' // reported\nimport {it} from 'vitest' // reported\nimport {test} from 'vite-plus/test/extra' // reported\nexport {assert, it, test}",
-					'tools/lint/src/lint.test.ts': Array.join(
-						[
-							'declare const fs: {readFileString: (path: string) => string}',
-							"export const source = fs.readFileString('src/service.ts')",
-							"export const request = new Request('https://example.com') // reported",
-							'export const reply = Response.json({}) // reported',
-							"export const modules = import.meta.glob('src/*.ts') // reported"
-						],
-						'\n'
-					)
+						"import {assert} from '@effect/vitest' // reported\nimport {it} from 'vitest' // reported\nimport {test} from 'vite-plus/test/extra' // reported\nexport {assert, it, test}"
 				})
 				assert.strictEqual(
 					Array.countBy(result.stdout.diagnostics, diagnostic => diagnostic.code === '@deslop/lint(test-boundaries)'),
-					9
+					8
 				)
 			})
 		)

@@ -8,7 +8,6 @@ import {BrowserHost, Html} from 'effect/ui/html'
 import {enableOfflineShell} from '@deslop/runtime/web/client'
 
 import {PortfolioRoute} from '#app'
-import {portfolioView} from '#view'
 
 import {CvScreen} from '#cv/screen.ts'
 import {ProfileScreen} from '#profile/screen.ts'
@@ -79,40 +78,34 @@ Effect.gen(function* () {
 
 	yield* Effect.forkScoped(enableOfflineShell(['/', '/cv']))
 
-	// The printable CV opens without loading the public presence client.
-	return yield* portfolioView(
-		Option.getOrElse(PortfolioRoute.parse(location.pathname), () => PortfolioRoute.Home()),
-		{
-			cv: () =>
-				Effect.gen(function* () {
-					const drawing = yield* Effect.promise(() => import('#cv/view.ts'))
-					const Cv = Html.component({message: Schema.Literal('Print'), model: Schema.Void, name: 'PortfolioCV'}).make({
-						head: () => [Head.title(CvScreen.title)],
-						init: Function.constUndefined,
-						update: $ => $.run(Command.asNoop(Print.make({}))),
-						view: drawing.WebCv
-					})
-					return yield* Layer.launch(BrowserHost.mount(Cv, {}, root))
-				}),
-			profile: () =>
-				Effect.flatMap(
-					Effect.promise(() => import('#presence/view.ts')),
-					view =>
-						Layer.launch(
-							BrowserHost.mount(
-								view.ProfilePage(
-									{
-										pointer: pointerPositions,
-										resize: Stream.map(Stream.fromEventListener(window, 'resize'), readViewport),
-										viewport: readViewport
-									},
-									KeepContactCvVisible({})
-								),
-								{},
-								root
-							)
-						)
+	const route = Option.getOrElse(PortfolioRoute.parse(location.pathname), () => PortfolioRoute.Home())
+	// The public profile is the start screen; the printable CV opens without loading the public presence client.
+	if (PortfolioRoute.isAnyOf(['Cv'])(route)) {
+		const drawing = yield* Effect.promise(() => import('#cv/view.ts'))
+		const Cv = Html.component({message: Schema.Literal('Print'), model: Schema.Void, name: 'PortfolioCV'}).make({
+			head: () => [Head.title(CvScreen.title)],
+			init: Function.constUndefined,
+			update: $ => $.run(Command.asNoop(Print.make({}))),
+			view: drawing.WebCv
+		})
+		return yield* Layer.launch(BrowserHost.mount(Cv, {}, root))
+	}
+	return yield* Effect.flatMap(
+		Effect.promise(() => import('#presence/view.ts')),
+		view =>
+			Layer.launch(
+				BrowserHost.mount(
+					view.ProfilePage(
+						{
+							pointer: pointerPositions,
+							resize: Stream.map(Stream.fromEventListener(window, 'resize'), readViewport),
+							viewport: readViewport
+						},
+						KeepContactCvVisible({})
+					),
+					{},
+					root
 				)
-		}
+			)
 	)
 }).pipe(Layer.effectDiscard, Layer.launch, Effect.runFork)

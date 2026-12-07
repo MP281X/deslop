@@ -3,6 +3,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Effect, FileSystem, Layer, Record, String} from 'effect'
 
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- a migration's test reads the rows it rewrote.
 import {Migrator, SqlClient} from 'effect/sql'
 
 import {layerDataStore} from '@deslop/runtime/server/store'

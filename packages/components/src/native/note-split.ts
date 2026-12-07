@@ -106,12 +106,17 @@ export function noteSplit<M, R = never>(
 								])
 								.children(railedDetail)
 					}),
-					open ? splitToolbar(openList, toolbars.detail, {hidden: pose.visibility === 'detailOnly'}) : toolbars.detail,
-					'bottomBar',
-					chooser,
-					Option.getOrUndefined(Option.map(artwork, source => ({artwork: source, frequent, rail: actions.rail}))),
-					// Open, the account sits at the top right of the whole screen, as in the App Store.
-					Option.getOrUndefined(Option.liftPredicate(profile, () => open))
+					{
+						directory: Option.getOrUndefined(
+							Option.map(artwork, source => ({artwork: source, frequent, rail: actions.rail}))
+						),
+						menu: chooser,
+						// Open, the account sits at the top right of the whole screen, as in the App Store.
+						profile: Option.getOrUndefined(Option.liftPredicate(profile, () => open)),
+						toolbar: open
+							? splitToolbar(openList, toolbars.detail, {hidden: pose.visibility === 'detailOnly'})
+							: toolbars.detail
+					}
 				)
 				const sidebarList = system
 					.Column<M>()
@@ -134,11 +139,10 @@ export function noteSplit<M, R = never>(
 					)
 				const sidebar = open
 					? sidebarList
-					: placedToolbar<M, R>(system, sidebarList, toolbars.list, 'bottomBar', chooser, undefined, profile)
+					: placedToolbar<M, R>(system, sidebarList, {menu: chooser, profile, toolbar: toolbars.list})
 				const listWhole = system.Navigation<M>().children(
 					Option.match(wholeEmpty, {
-						onNone: () =>
-							placedToolbar<M, R>(system, listBody, toolbars.list, 'bottomBar', undefined, undefined, profile),
+						onNone: () => placedToolbar<M, R>(system, listBody, {profile, toolbar: toolbars.list}),
 						onSome: empty =>
 							placedToolbar<M, R>(
 								system,
@@ -146,11 +150,12 @@ export function noteSplit<M, R = never>(
 									.Column<M>()
 									.prop('modifiers', [{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000}])
 									.children(empty.content),
-								listToolbar,
-								'bottomBar',
-								chooser,
-								{artwork: empty.artwork, frequent, rail: actions.rail},
-								profile
+								{
+									directory: {artwork: empty.artwork, frequent, rail: actions.rail},
+									menu: chooser,
+									profile,
+									toolbar: listToolbar
+								}
 							)
 					})
 				)

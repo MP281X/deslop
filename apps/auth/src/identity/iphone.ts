@@ -49,11 +49,7 @@ function framed(drawing: Drawing, toolbar?: ToolbarOptions) {
 										drawing.system
 											.RNHost<never>()
 											.children(host.view.style({flex: 1}).prop('collapsable', false).children(options.content)),
-										withoutAccount(toolbar),
-										'bottomBar',
-										undefined,
-										undefined,
-										profile
+										{profile, toolbar: withoutAccount(toolbar)}
 									)
 								)
 						),

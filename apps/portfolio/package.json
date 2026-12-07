@@ -23,8 +23,7 @@
 		"#cv/*": "./src/cv/*",
 		"#paper/*": "./src/paper/*",
 		"#presence/*": "./src/presence/*",
-		"#profile/*": "./src/profile/*",
-		"#view": "./src/view.ts"
+		"#profile/*": "./src/profile/*"
 	},
 	"publishConfig": {
 		"access": "public"

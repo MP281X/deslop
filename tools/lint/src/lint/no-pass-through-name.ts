@@ -301,7 +301,7 @@ export const signed = () => -1`
 					{'sample.ts': 'export function doubleOf(value: number) { const doubled = value * 2; return doubled }'},
 					{
 						'sample.ts': `import {Option} from 'effect'
-export function defaults(value: Option.Option<boolean>) { return [Option.getOrElse(value, () => false), Option.getOrElse(value, () => true), Option.getOrElse(value, () => null), Option.getOrElse(value, () => undefined), Option.getOrElse(value, () => ''), Option.getOrElse(value, () => 0)] }`
+export function defaults(value: Option.Option<boolean>) { return [Option.getOrElse(value, () => false), Option.getOrElse(value, () => true), Option.getOrElse(value, () => undefined), Option.getOrElse(value, () => ''), Option.getOrElse(value, () => 0)] }`
 					}
 				]
 			}

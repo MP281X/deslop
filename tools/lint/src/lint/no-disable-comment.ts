@@ -5,15 +5,17 @@ import {matches} from '#lib/ast.ts'
 // A directive is its whole first word: `oxlint-disablement` is prose.
 const DIRECTIVE =
 	/^\s*(?:(?:eslint|oxlint)-(?:disable|enable)(?:-next-line|-line)?|fallow-ignore(?:-next-line|-file)?|@effect-diagnostics(?:-next-line)?|@ts-(?:expect-error|ignore|nocheck))(?:\s|$)/u
+// The one disable: the next line only, exactly one rule, and the reason after ` -- `.
+const REASONED = /^ oxlint-disable-next-line [^\s,]+ -- \S/u
 
 export const noDisableComment = defineRule({
 	create: context => ({
 		Program: () => {
 			for (const comment of context.sourceCode.getAllComments()) {
-				if (matches(DIRECTIVE)(comment.value)) {
+				if (matches(DIRECTIVE)(comment.value) && !(comment.type === 'Line' && matches(REASONED)(comment.value))) {
 					context.report({
 						message:
-							'Change the code so the check passes, or encode the real exception as a rule option; never disable a check inline.',
+							'Change the code so the check passes; for a real edge case write `// oxlint-disable-next-line <rule> -- <why>`, naming one rule and its reason.',
 						node: comment
 					})
 				}

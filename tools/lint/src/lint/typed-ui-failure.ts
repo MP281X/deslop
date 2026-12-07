@@ -1,9 +1,8 @@
-import {Array, Option, Predicate, String, pipe} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {appFile} from '#lib/app-file.ts'
 import {resolveBinding} from '#lib/ast.ts'
 import {importedMember} from '#lib/imports.ts'
 
@@ -37,39 +36,30 @@ function failureSchema(context: Context, propertyName: string, options?: ESTree.
 }
 
 export const typedRpcReadFailure = defineRule({
-	create: context => {
-		const filename = String.replaceAll(context.filename, '\\', '/')
-		const selected = pipe(
-			context.options,
-			Array.filter(Predicate.isString),
-			Array.some(file => filename === file || String.endsWith(filename, `/${file}`))
-		)
-		if (!selected) return {}
-		return {
-			CallExpression: node => {
-				if (
-					node.callee.type !== 'MemberExpression' ||
-					!importedMember({
-						context,
-						importedName: 'AsyncResult',
-						node: node.callee,
-						propertyName: 'Schema',
-						source: 'effect/reactivity'
-					})
-				) {
-					return
-				}
+	create: context => ({
+		CallExpression: node => {
+			if (
+				node.callee.type !== 'MemberExpression' ||
+				!importedMember({
+					context,
+					importedName: 'AsyncResult',
+					node: node.callee,
+					propertyName: 'Schema',
+					source: 'effect/reactivity'
+				})
+			) {
+				return
+			}
 
-				const schema = failureSchema(context, 'Unknown', node.arguments[0])
-				if (schema !== undefined) {
-					context.report({
-						message: 'Use the typed RPC read failure schema here; preserve domain, Auth and client failures.',
-						node: schema
-					})
-				}
+			const schema = failureSchema(context, 'Unknown', node.arguments[0])
+			if (schema !== undefined) {
+				context.report({
+					message: 'Use the typed RPC read failure schema here; preserve domain, Auth and client failures.',
+					node: schema
+				})
 			}
 		}
-	},
+	}),
 	meta: {
 		docs: {
 			examples: {
@@ -83,41 +73,36 @@ export const InventoryRead = AsyncResult.Schema({error: DeployError, success: Sc
 				]
 			}
 		},
-		// Opt in per screen once its RPC and client failures are known.
-		schema: {items: {type: 'string'}, type: 'array', uniqueItems: true},
 		type: 'problem'
 	}
 })
 
 export const typedCommandFailure = defineRule({
-	create: context => {
-		if (!Option.contains(appFile(context.filename, []), 'src/reads.ts')) return {}
-		return {
-			CallExpression: node => {
-				if (
-					node.callee.type !== 'CallExpression' ||
-					node.callee.callee.type !== 'MemberExpression' ||
-					!importedMember({
-						context,
-						importedName: 'Command',
-						node: node.callee.callee,
-						propertyName: 'Service',
-						source: 'effect/ui'
-					})
-				) {
-					return
-				}
+	create: context => ({
+		CallExpression: node => {
+			if (
+				node.callee.type !== 'CallExpression' ||
+				node.callee.callee.type !== 'MemberExpression' ||
+				!importedMember({
+					context,
+					importedName: 'Command',
+					node: node.callee.callee,
+					propertyName: 'Service',
+					source: 'effect/ui'
+				})
+			) {
+				return
+			}
 
-				const schema = failureSchema(context, 'String', node.arguments[1])
-				if (schema !== undefined) {
-					context.report({
-						message: 'Keep the tagged command failure in its error schema; choose its display text in the feature.',
-						node: schema
-					})
-				}
+			const schema = failureSchema(context, 'String', node.arguments[1])
+			if (schema !== undefined) {
+				context.report({
+					message: 'Keep the tagged command failure in its error schema; choose its display text in the feature.',
+					node: schema
+				})
 			}
 		}
-	},
+	}),
 	meta: {
 		docs: {
 			examples: {

@@ -22,6 +22,7 @@ import {
 
 import {Reactivity} from 'effect/reactivity'
 import type {Migrator, SqlError} from 'effect/sql'
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- this test reads every app's tables, which no service answer shows.
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {layerDataStore} from './store.ts'
@@ -37,11 +38,14 @@ type ColumnInfo = typeof ColumnInfo.Type
 const ColumnInfo = Schema.Struct({name: Schema.String, notnull: Schema.BooleanFromBit, type: Schema.String})
 
 // Every service whose class carries its `migrations`, and every model that names its `table`, by app: one app is one database.
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- this test finds every app's server, whose migrations it runs.
 const servers = import.meta.glob(['../../../../apps/*/src/server/main.ts', '../../../../apps/*/src/server.ts'])
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- this test finds every app's services, which carry their migrations.
 const services = import.meta.glob<Record<string, unknown>>(
 	['../../../../apps/*/src/server/*/service.ts', '../../../../apps/*/src/*/server.ts'],
 	{eager: true}
 )
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- this test finds every app's models, which name their tables.
 const schemas = import.meta.glob<Record<string, unknown>>(
 	[
 		'../../../../apps/*/src/contracts.ts',

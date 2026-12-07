@@ -214,20 +214,25 @@ const ToolbarChoiceEvent = Schema.Struct({toolbarChoice: Schema.String})
 export function placedToolbar<M, R = never>(
 	ui: ExpoUi,
 	content: Native.NoTextInput<M, R>,
-	toolbar?: ToolbarOptions,
-	placement = 'bottomBar',
-	menu?: RetainedMenu,
-	directory?: {artwork: string; frequent: ToolbarOptions['actions']; rail?: RailOptions | Absent},
-	profile?: Native.NoTextInput<M, R>
+	options: {
+		readonly directory?: {artwork: string; frequent: ToolbarOptions['actions']; rail?: RailOptions | Absent} | Absent
+		readonly menu?: RetainedMenu | Absent
+		readonly placement?: string
+		readonly profile?: Native.NoTextInput<M, R> | Absent
+		readonly toolbar?: ToolbarOptions | Absent
+	}
 ) {
+	const placement = options.placement ?? 'bottomBar'
+	const directory = options.directory
+	const toolbar = options.toolbar
 	const detail = Option.match(Option.fromUndefinedOr(directory), {
 		onNone: () => content,
-		onSome: options =>
-			Option.match(Option.fromUndefinedOr(options.rail), {
+		onSome: found =>
+			Option.match(Option.fromUndefinedOr(found.rail), {
 				onNone: () =>
 					ui
 						.Group<M>()
-						.prop('modifiers', [{$type: 'duoArtwork', source: options.artwork}])
+						.prop('modifiers', [{$type: 'duoArtwork', source: found.artwork}])
 						.children(content),
 				onSome: rail => Rail<M, R>(ui, rail, content)
 			})
@@ -259,20 +264,20 @@ export function placedToolbar<M, R = never>(
 					.children(detail)
 		})
 	)
-	if (toolbar === undefined && profile === undefined) return base
+	if (toolbar === undefined && options.profile === undefined) return base
 	return ui.Toolbar<M>().children(
 		base,
 		ui
 			.Slot<M>()
 			.prop('name', 'content')
 			.children(
-				profile !== undefined &&
+				options.profile !== undefined &&
 					ui
 						.Slot<M>()
 						.key('profile')
 						.prop('name', 'item')
 						.prop('extraProps', {placement: 'topBarTrailing', visibilityPriority: 'high'})
-						.children(profile),
+						.children(options.profile),
 				toolbar !== undefined &&
 					pipe(
 						toolbar.actions,
@@ -289,7 +294,7 @@ export function placedToolbar<M, R = never>(
 										: 'low'
 								})
 								.children(
-									toolbarControl<M>(ui, action, toolbar.choose, menu, {
+									toolbarControl<M>(ui, action, toolbar.choose, options.menu, {
 										labelled: placement === 'keyboard',
 										neutral: true
 									})
@@ -325,8 +330,7 @@ export function systemSheet<M, R = never>(
 							{$type: 'keyboardDismiss'}
 						])
 						.children(content),
-					sheet.toolbar,
-					'topBarTrailing'
+					{placement: 'topBarTrailing', toolbar: sheet.toolbar}
 				)
 			)
 	)

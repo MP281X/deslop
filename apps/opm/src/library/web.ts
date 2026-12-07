@@ -48,6 +48,7 @@ const nextFrame = Effect.callback<void>(resume => {
 
 const coverOrder = Order.make<Element>((a, b) => {
 	if (a === b) return 0
+	// oxlint-disable-next-line eslint/no-bitwise -- the DOM reports document order as a bit mask.
 	if ((a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) return -1
 	return 1
 })

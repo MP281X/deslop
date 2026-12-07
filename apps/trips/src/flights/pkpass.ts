@@ -57,6 +57,7 @@ export const passText = Effect.fn('Flights.passText')(function* (bytes: Uint8Arr
 	const compressed = zip.readUInt32LE(offset + 20)
 	const size = zip.readUInt32LE(offset + 24)
 	const local = zip.readUInt32LE(offset + 42)
+	// oxlint-disable-next-line eslint/no-bitwise -- a ZIP entry keeps its encryption flag in bit 0 of its flags.
 	if ((zip.readUInt16LE(offset + 8) & 1) !== 0 || size > MAX_PASS_BYTES) {
 		return yield* FlightsError.make({message: 'The Wallet pass is encrypted or too large.'})
 	}

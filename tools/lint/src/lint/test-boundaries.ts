@@ -60,12 +60,9 @@ export const testBoundaries = defineRule({
 			}
 			if (node.callee.type !== 'MemberExpression') return
 			if (
-				Option.exists(memberName(node.callee), name => Array.contains(['readFileString', 'readFile'], name)) &&
-				!Array.contains(context.options, 'read-source-text')
+				Option.exists(memberName(node.callee), name => Array.contains(['readFileString', 'readFile'], name)) ||
+				Option.contains(memberName(node.callee), 'glob')
 			) {
-				context.report({message: MESSAGE, node})
-			}
-			if (Option.contains(memberName(node.callee), 'glob') && !Array.contains(context.options, 'inspect-database')) {
 				context.report({message: MESSAGE, node})
 			}
 		},
@@ -102,10 +99,8 @@ export const testBoundaries = defineRule({
 				(node.source.value === '@effect/vitest' && Array.contains(names, '*')) ||
 				(node.source.value === '@effect/platform-node' && Array.contains(names, '*')) ||
 				(node.source.value === 'effect/process' &&
-					!Array.contains(context.options, 'execute-program') &&
 					Array.some(names, name => !Array.contains(PROCESS_STAND_INS, name))) ||
-				(matches(/^(?:effect\/sql(?:\/|$)|@effect\/sql(?:\/|$))/u)(node.source.value) &&
-					!Array.contains(context.options, 'inspect-database'))
+				matches(/^(?:effect\/sql(?:\/|$)|@effect\/sql(?:\/|$))/u)(node.source.value)
 			) {
 				context.report({message: MESSAGE, node})
 			}
@@ -157,11 +152,6 @@ it('refuses spending without a balance', () => { assert.isFalse(hasBudget(0)); a
 					}
 				]
 			}
-		},
-		schema: {
-			items: {enum: ['read-source-text', 'inspect-database', 'execute-program']},
-			type: 'array',
-			uniqueItems: true
 		},
 		type: 'problem'
 	}

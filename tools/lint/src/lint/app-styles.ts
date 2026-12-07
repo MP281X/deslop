@@ -7,7 +7,7 @@ import {memberName, resolveBinding} from '#lib/ast.ts'
 
 export const appStyles = defineRule({
 	create: context => {
-		const file = Option.getOrUndefined(appFile(context.filename, ['portfolio']))
+		const file = Option.getOrUndefined(appFile(context.filename, []))
 		if (file === undefined || !String.startsWith(file, 'src/')) return {}
 		const web =
 			String.startsWith(file, 'src/web/') ||

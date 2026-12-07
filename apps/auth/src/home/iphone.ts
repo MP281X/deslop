@@ -304,11 +304,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 												)
 										)
 									),
-									undefined,
-									'bottomBar',
-									undefined,
-									undefined,
-									account
+									{profile: account}
 								)
 							)
 						),

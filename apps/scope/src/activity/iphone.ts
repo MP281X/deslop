@@ -117,11 +117,7 @@ function Frame(h: Native.H<never>, options: Parameters<typeof ScopeBoard>[1], co
 								content
 							),
 							// The range is the rail's; only the account's menu stands in the bar.
-							{...options.screen.toolbar, actions: []},
-							'bottomBar',
-							undefined,
-							undefined,
-							profile
+							{profile, toolbar: {...options.screen.toolbar, actions: []}}
 						)
 					)
 				),

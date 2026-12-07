@@ -10,8 +10,7 @@ const NATIVE_FILE =
 	/^src\/(?:modules\/[^/]+-native\/plugins\.ts|targets\/(?:activities|share)\/expo-target\.config\.js)$/u
 // Folders whose files are not source the layout governs.
 const OUTSIDE_SRC = /^(?:\.expo|bin|dist|ios|node_modules|public)\//u
-// view.ts stays accepted until the existing apps move their screens to web.ts and iphone.ts.
-const APP_FILE = /^src\/(?:app|contracts|reads|server|view)(?:\.test)?\.ts$/u
+const APP_FILE = /^src\/(?:app|contracts|reads|server)(?:\.test)?\.ts$/u
 const HOST_ENTRY = /^src\/(?:iphone\/main\.ts|web\/(?:main\.ts|icon\.svg|apple-touch-icon\.png))$/u
 const HOST_FOLDER = /^src\/(?:iphone|web)\//u
 const SRC_FILE = /^src\/[^/]+$/u
