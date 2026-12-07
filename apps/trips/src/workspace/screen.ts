@@ -70,20 +70,20 @@ export type Model = typeof Model.Type
 
 const Model = Schema.Struct({
 	account: AccountRead,
-	airportQuestion: Schema.UndefinedOr(TravelQuestion),
+	airportQuestion: Schema.OptionFromUndefinedOr(TravelQuestion),
 	board: BoardRead,
-	copy: Schema.UndefinedOr(LocalBoard),
+	copy: Schema.OptionFromUndefinedOr(LocalBoard),
 	copyReady: Schema.Boolean,
-	dialog: Schema.UndefinedOr(Dialog),
-	error: Schema.UndefinedOr(Schema.String),
-	importNotice: Schema.UndefinedOr(Schema.String),
+	dialog: Schema.OptionFromUndefinedOr(Dialog),
+	error: Schema.OptionFromUndefinedOr(Schema.String),
+	importNotice: Schema.OptionFromUndefinedOr(Schema.String),
 	paste: BookingDraft,
 	// Whether the latest attempt to reach the server got an answer.
 	reachable: Schema.Boolean,
 	route: TripsRoute,
 	when: When,
 	// A foreground wake or an exact gate cutover; the shell clock catches up within a minute.
-	woke: Schema.UndefinedOr(DateTimeUtcFromFiniteMillis)
+	woke: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis)
 })
 
 export const Message = UiSchema.TaggedEnum({
@@ -95,7 +95,7 @@ export const Message = UiSchema.TaggedEnum({
 	ConfirmedDelete: {},
 	Connect: {id: Schema.String},
 	CopiedText: {},
-	Deleted: {error: Schema.UndefinedOr(WriteCause), saved: Schema.Boolean},
+	Deleted: {error: Schema.OptionFromUndefinedOr(WriteCause), saved: Schema.Boolean},
 	Flights: {},
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
 	Import: BookingCapture.fields,
@@ -107,8 +107,8 @@ export const Message = UiSchema.TaggedEnum({
 	PasteFailed: {text: Schema.String},
 	PasteVisibility: {open: Schema.Boolean},
 	Reachable: {reachable: Schema.Boolean},
-	Reopened: {copy: Schema.UndefinedOr(LocalBoard)},
-	Reported: {error: Schema.UndefinedOr(WriteCause), saved: Schema.Boolean},
+	Reopened: {copy: Schema.OptionFromUndefinedOr(LocalBoard)},
+	Reported: {error: Schema.OptionFromUndefinedOr(WriteCause), saved: Schema.Boolean},
 	Reread: {foreground: Schema.Boolean},
 	Route: {route: TripsRoute},
 	Select: {id: Schema.String},

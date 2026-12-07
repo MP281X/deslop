@@ -31,7 +31,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		])
 	}
 
-	const Search = Schema.UndefinedOr(Query)
+	const Search = Schema.OptionFromUndefinedOr(Query)
 
 	function searchCondition(query?: Query) {
 		if (query === undefined) return sql`1`

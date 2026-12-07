@@ -230,9 +230,9 @@ export type OpmRoute = typeof OpmRoute.Type
 export const OpmRoute = Route.union({
 	Library: Route.make('/', {
 		search: {
-			chapter: Schema.optional(ChapterNumberFromString),
-			pane: Schema.optional(Schema.Literal('chapters')),
-			series: Schema.optional(Series)
+			chapter: Schema.OptionFromOptional(ChapterNumberFromString),
+			pane: Schema.OptionFromOptional(Schema.Literal('chapters')),
+			series: Schema.OptionFromOptional(Series)
 		}
 	}),
 	NotFound: Route.make('/*')

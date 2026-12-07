@@ -3,10 +3,10 @@ import {Schema, pipe} from 'effect'
 import {DurationFromSeconds} from '@deslop/runtime/shared/time'
 
 export class MediaError extends Schema.TaggedError<MediaError>()('MediaError', {
-	cause: Schema.optional(Schema.Defect()),
+	cause: Schema.OptionFromOptional(Schema.Defect()),
 	message: Schema.String,
 	// Refused: Gateway refused the person's request, such as for a missing key, so every later request would be refused too. Budget: the note's own allowance ran out, whether a tool's deadline or output cap, its folder or its hour.
-	reason: Schema.optional(Schema.Literals(['Refused', 'Budget']))
+	reason: Schema.OptionFromOptional(Schema.Literals(['Refused', 'Budget']))
 }) {}
 
 // Gateway's refusal, whose message tells the person what to do.
@@ -80,7 +80,9 @@ export const TranscriptionResponse = Schema.Struct({
 			Schema.Struct({
 				content: Schema.OptionFromOptionalKey(
 					Schema.Struct({
-						parts: Schema.Array(Schema.Struct({text: Schema.String, thought: Schema.optional(Schema.Boolean)}))
+						parts: Schema.Array(
+							Schema.Struct({text: Schema.String, thought: Schema.OptionFromOptional(Schema.Boolean)})
+						)
 					})
 				),
 				finishReason: Schema.OptionFromOptionalKey(Schema.String)

@@ -79,7 +79,7 @@ export const MachineHistory = Schema.Struct({
 	// The newest measurement, independent of the range's accumulated samples.
 	disks: Schema.Array(Disk),
 	error: TextFromEmpty,
-	latestCpu: Schema.optionalKey(Schema.Finite),
+	latestCpu: Schema.OptionFromOptionalKey(Schema.Finite),
 	load: Schema.Array(Schema.Finite),
 	samples: Schema.Array(Sample.json),
 	stale: Schema.Boolean,

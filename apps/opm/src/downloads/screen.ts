@@ -87,7 +87,7 @@ export const NativeArt = Schema.Struct({
 	native: Schema.Boolean,
 	nativeFiles: Schema.HashMap(
 		Schema.Natural,
-		Schema.Struct({network: Schema.Boolean, src: Schema.String, uri: Schema.UndefinedOr(Schema.String)})
+		Schema.Struct({network: Schema.Boolean, src: Schema.String, uri: Schema.OptionFromUndefinedOr(Schema.String)})
 	),
 	nativeLoaded: Schema.HashSet(Schema.Natural),
 	renderer: Schema.Natural

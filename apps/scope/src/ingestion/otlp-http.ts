@@ -21,7 +21,7 @@ export type IngestRoute = typeof IngestRoute.Type
 const IngestRoute = Schema.Literals(['/v1/traces', '/v1/logs'])
 
 class OtlpError extends Schema.TaggedError<OtlpError>()('OtlpError', {
-	cause: Schema.optional(Schema.Unknown),
+	cause: Schema.OptionFromOptional(Schema.Unknown),
 	reason: Schema.Literals(['body', 'json', 'size', 'storage', 'type'])
 }) {}
 

@@ -267,17 +267,17 @@ export const Model = Schema.Struct({
 	// The range the activity was read for, which stays on the board until the chosen range answers.
 	activityRange: TimeFrame,
 	chartWidth: Schema.Finite,
-	copyFeedback: Schema.UndefinedOr(Schema.String),
+	copyFeedback: Schema.OptionFromUndefinedOr(Schema.String),
 	diagnostics: DiagnosticStates,
-	interactiveRange: Schema.optionalKey(Schema.Literal(true)),
-	interactiveTrace: Schema.optionalKey(Schema.Literal(true)),
+	interactiveRange: Schema.OptionFromOptionalKey(Schema.Literal(true)),
+	interactiveTrace: Schema.OptionFromOptionalKey(Schema.Literal(true)),
 	knownSources: Schema.Array(AppName),
 	opened: Schema.Option(AppName),
 	overview: OverviewRead,
 	picking: Schema.Boolean,
 	route: ScopeRoute,
-	savedSignOut: Schema.optionalKey(Schema.Boolean),
-	trace: Schema.optionalKey(Schema.Struct({id: TraceId, result: TimelineResult}))
+	savedSignOut: Schema.OptionFromOptionalKey(Schema.Boolean),
+	trace: Schema.OptionFromOptionalKey(Schema.Struct({id: TraceId, result: TimelineResult}))
 })
 
 export type Message = typeof Message.Type
@@ -286,7 +286,7 @@ export const Message = UiSchema.TaggedEnum({
 	Action: {id: Schema.String},
 	Activity: {range: TimeFrame, result: ActivityRead},
 	Back: {},
-	CopyFeedback: {text: Schema.optionalKey(Schema.String)},
+	CopyFeedback: {text: Schema.OptionFromOptionalKey(Schema.String)},
 	Diagnostic: DiagnosticUpdate.fields,
 	LogPage: {direction: LogDirection, scope: LogScope},
 	LogTarget: {span: Schema.Option(SpanId), trace: TraceId},

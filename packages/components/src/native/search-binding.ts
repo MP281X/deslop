@@ -51,7 +51,7 @@ const Attach = Mount.makeStream('NativeSearch', {args: {value: Schema.String}}, 
 
 export const NativeField = Component.define({
 	message: Message,
-	model: Schema.Struct({focused: Schema.Boolean, id: Schema.optionalKey(Schema.Int)}),
+	model: Schema.Struct({focused: Schema.Boolean, id: Schema.OptionFromOptionalKey(Schema.Int)}),
 	name: 'SearchField',
 	restore: false
 }).make({

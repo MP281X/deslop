@@ -13,7 +13,7 @@ import AppState from 'react-native/Libraries/AppState/AppState'
 import {restartAtom, restartRegistry} from '@deslop/components/native/update'
 
 class UpdateError extends Schema.TaggedError<UpdateError>()('UpdateError', {
-	cause: Schema.optional(Schema.Defect()),
+	cause: Schema.OptionFromOptional(Schema.Defect()),
 	message: Schema.String
 }) {}
 

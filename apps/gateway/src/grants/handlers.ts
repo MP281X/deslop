@@ -65,16 +65,13 @@ export const grantsHttp = HttpRouter.use(
 					const started = yield* grants.begin(allowed.success.params, allowed.success.admin, (target, commit) =>
 						gateway.connected(target, request.headers, commit)
 					)
-					return Option.match(started.flow, {
-						onNone: () => HttpServerResponse.redirect(started.url),
-						onSome: flow =>
-							HttpServerResponse.setCookieUnsafe(
-								HttpServerResponse.redirect(started.url),
-								`__Host-mcp-${flow.state}`,
-								flow.cookie,
-								{...COOKIE, maxAge: flowLifetime}
-							)
-					})
+					if (Option.isNone(started.flow)) return HttpServerResponse.redirect(started.url)
+					return HttpServerResponse.setCookieUnsafe(
+						HttpServerResponse.redirect(started.url),
+						`__Host-mcp-${started.flow.value.state}`,
+						started.flow.value.cookie,
+						{...COOKIE, maxAge: flowLifetime}
+					)
 				})
 			)
 		)
