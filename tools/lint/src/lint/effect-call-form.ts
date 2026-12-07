@@ -484,7 +484,7 @@ function schemaOperation(
 function chain(
 	context: LintContext,
 	node: ESTree.Node
-): Option.Option<{first: ESTree.Node; subject: ESTree.Node; steps: string[]}> {
+): Option.Option<{first: ESTree.Node; steps: string[]; subject: ESTree.Node}> {
 	if (node.type !== 'CallExpression' || !dataFirst(context, node)) {
 		return Option.some({first: node, steps: [], subject: node})
 	}

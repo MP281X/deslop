@@ -47,12 +47,12 @@ export type BoardRow = {
 }
 
 export type Board = {
-	// The slot number of index 0: slots are calendar boundaries, so a moment keeps its number as the window slides.
-	readonly first: number
+	readonly devices: readonly {readonly allowed: readonly number[]; readonly color: number; readonly name: string}[]
 	// The time the slots end at and how long the window is, for the time axis.
 	readonly end: number
+	// The slot number of index 0: slots are calendar boundaries, so a moment keeps its number as the window slides.
+	readonly first: number
 	readonly length: number
-	readonly devices: readonly {readonly allowed: readonly number[]; readonly color: number; readonly name: string}[]
 	readonly moments: readonly Count[]
 	// The index of the busiest moment.
 	readonly peak: number

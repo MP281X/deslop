@@ -30,7 +30,7 @@ const GUARDS: Record<string, string> = {
 	undefined: 'isUndefined'
 }
 
-type Operation = {call: string; shape: string; node: ESTree.Node; fix?: Parameters<Context['report']>[0]['fix']}
+type Operation = {call: string; fix?: Parameters<Context['report']>[0]['fix']; node: ESTree.Node; shape: string}
 type Shape = (context: Context, node: ESTree.Node) => Operation[]
 
 function operation(call: string, shape: string, node: ESTree.Node, fix?: Operation['fix']) {

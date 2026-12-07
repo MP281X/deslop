@@ -31,8 +31,8 @@ type Snapshot = HistorySnapshot<ProcessTracks, Status>
 export type ProcessUpdate = {readonly error: Option.Option<string>; readonly rows: readonly ProcessSample[]}
 
 export type ReadProcesses = (input: {
-	app: AppRequest['id']
 	after: DateTime.Utc
+	app: AppRequest['id']
 	now: DateTime.Utc
 }) => Effect.Effect<readonly ProcessSample[], DeployError>
 export type WatchRestarts = (input: AppRequest) => Stream.Stream<Result.Result<AppHour['restarts'], DeployError>>
@@ -53,10 +53,10 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 		RcMap.make({
 			lookup: (id: AppRequest['id']) => {
 				type State = {
-					readonly readTime: Option.Option<DateTime.Utc>
 					readonly error: Option.Option<string>
-					readonly sampleError: Option.Option<string>
+					readonly readTime: Option.Option<DateTime.Utc>
 					readonly rows: HistoryRows<ProcessTracks>
+					readonly sampleError: Option.Option<string>
 				}
 				const initial: State = {
 					error: Option.none(),

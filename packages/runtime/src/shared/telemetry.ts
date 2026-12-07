@@ -7,7 +7,7 @@ import {OtlpLogger, OtlpSerialization, OtlpTracer} from 'effect/observability'
 export type Runtime = typeof Runtime.Type
 const Runtime = Schema.Literals(['web', 'mobile', 'server'])
 
-export type FirstValue = {readonly method: Option.Option<string>; readonly start: bigint; readonly end: bigint}
+export type FirstValue = {readonly end: bigint; readonly method: Option.Option<string>; readonly start: bigint}
 
 export function emitFirstValue(tracer: Tracer.Tracer, value: FirstValue) {
 	const span = tracer.span({

@@ -30,27 +30,27 @@ export type DirectoryTree<F, D> = {
 	readonly name: string
 }
 export type FileHost<F, D> = {
-	readonly File: new (...parts: (D | string)[]) => F
 	readonly Directory: new (root: D, ...parts: string[]) => D
-	readonly root: D
+	readonly File: new (...parts: (D | string)[]) => F
 	readonly folder: string
+	readonly root: D
 }
 export type Limits = {readonly bytes: number; readonly fileBytes: number; readonly files: number}
-type Revision = {readonly stamp: string; readonly accepts: (slot: number, src: string) => boolean}
+type Revision = {readonly accepts: (slot: number, src: string) => boolean; readonly stamp: string}
 export type FileRequest = {
 	readonly group: string
+	readonly name: (type: string) => string
 	readonly slot: number
 	readonly src: string
-	readonly name: (type: string) => string
 }
-type OpenFile<F> = {readonly stored: F; readonly source: F; readonly current: () => boolean}
+type OpenFile<F> = {readonly current: () => boolean; readonly source: F; readonly stored: F}
 
 export class CompletedFileError extends Schema.TaggedError<CompletedFileError>()('CompletedFileError', {
 	cause: Schema.Defect(),
 	network: Schema.Boolean
 }) {}
 
-function erase(path: {exists: boolean; delete: () => void}) {
+function erase(path: {delete: () => void; exists: boolean}) {
 	if (path.exists) path.delete()
 }
 

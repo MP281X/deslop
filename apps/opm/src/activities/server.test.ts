@@ -37,7 +37,7 @@ function apple() {
 	const answers = MutableRef.make<Record<string, ApnsAnswer>>({})
 	const sent = MutableRef.make<string[]>([])
 	const payloads = MutableRef.make<Parameters<Context.Service.Shape<typeof Apns>['sendToDevice']>[2][]>([])
-	const held = MutableRef.make<Record<string, {asked: Deferred.Deferred<void>; answer: Deferred.Deferred<void>}>>({})
+	const held = MutableRef.make<Record<string, {answer: Deferred.Deferred<void>; asked: Deferred.Deferred<void>}>>({})
 
 	return {
 		answers,

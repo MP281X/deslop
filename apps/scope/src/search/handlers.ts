@@ -147,8 +147,8 @@ function attributeWindow(
 	input: {
 		attribute: Option.Option<string>
 		attributeCursor: Option.Option<string>
-		textOffset: number
 		textLimit: number
+		textOffset: number
 	}
 ) {
 	const entries = pipe(

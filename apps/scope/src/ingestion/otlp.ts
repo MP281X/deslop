@@ -256,7 +256,7 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 	}
 }
 
-export type LogGroup = {readonly resource: Option.Option<Resource>; readonly records: readonly ExportedLog[]}
+export type LogGroup = {readonly records: readonly ExportedLog[]; readonly resource: Option.Option<Resource>}
 
 export function logGroups(payload: LogsRequest) {
 	const groups = pipe(

@@ -109,8 +109,8 @@ function rowOf(
 export type ChapterRow = ReturnType<typeof rowOf>
 
 export type Selection = {
-	readonly current?: ChapterNumber
 	readonly canMark?: boolean
+	readonly current?: ChapterNumber
 	readonly places: Places
 	readonly positions: Progress['positions']
 }

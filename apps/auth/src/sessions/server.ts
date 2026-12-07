@@ -61,20 +61,20 @@ function sessionRows(user: UserId) {
 export class Sessions extends Context.Service<
 	Sessions,
 	{
+		readonly active: (ids: readonly string[]) => Effect.Effect<readonly string[], AuthError>
+		// Counts one request a session sent: allowed, or denied when its person may not enter.
+		readonly count: (id: string, allowed: boolean) => Effect.Effect<void, AuthError>
 		readonly create: (user: UserId, address: Option.Option<string>, browser: string) => Effect.Effect<string, AuthError>
 		readonly current: (
 			secret: string,
 			purpose: IdentifyPurpose
 		) => Effect.Effect<Option.Option<CookieSession>, AuthError>
-		readonly active: (ids: readonly string[]) => Effect.Effect<readonly string[], AuthError>
-		readonly list: (user: UserId) => Effect.Effect<CookieSession[], AuthError>
-		// Counts one request a session sent: allowed, or denied when its person may not enter.
-		readonly count: (id: string, allowed: boolean) => Effect.Effect<void, AuthError>
-		readonly requests: (user: UserId, range: TimeFrame) => Stream.Stream<readonly SlotRequests[], AuthError>
-		readonly watch: (user: UserId, secret: Option.Option<string>) => Stream.Stream<readonly ListedSession[], AuthError>
-		readonly remove: (id: string, user: UserId) => Effect.Effect<void, AuthError>
 		readonly forget: (secret: string) => Effect.Effect<void, AuthError>
 		readonly forgetPerson: (user: UserId) => Effect.Effect<void, AuthError>
+		readonly list: (user: UserId) => Effect.Effect<CookieSession[], AuthError>
+		readonly remove: (id: string, user: UserId) => Effect.Effect<void, AuthError>
+		readonly requests: (user: UserId, range: TimeFrame) => Stream.Stream<readonly SlotRequests[], AuthError>
+		readonly watch: (user: UserId, secret: Option.Option<string>) => Stream.Stream<readonly ListedSession[], AuthError>
 	}
 >()('@deslop/auth/sessions/server/Sessions') {
 	static readonly migrations = sessionsMigrations

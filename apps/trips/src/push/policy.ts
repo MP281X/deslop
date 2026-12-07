@@ -22,7 +22,7 @@ import {
 } from '#flights/shared.ts'
 import {boardsAt, changeOf, delayOf, landingDelayOf} from '#journey/shared.ts'
 
-export type Alert = {body: string; title: string; category: AlertCategory; value?: string}
+export type Alert = {body: string; category: AlertCategory; title: string; value?: string}
 
 export type AlertContext = {flights: FlightList; travel: readonly TravelTime[]}
 

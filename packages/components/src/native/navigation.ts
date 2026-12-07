@@ -315,16 +315,16 @@ export function noteSplit<M, R = never>(
 	detail: Native.NoTextInput<M, R> | ((openDirectory: boolean) => Native.NoTextInput<M, NoInfer<R>>),
 	actions?: {
 		accent?: string | Absent
-		list?: ToolbarOptions | Absent
-		detail?: ToolbarOptions | Absent
 		chooser?: string | Absent
-		duoArtwork?: string | Absent
-		duoToolbar?: ToolbarOptions | Absent
-		// The app's rail, on the list's screen and, when the Duo is open, on the detail's, in place of the artwork.
-		rail?: RailOptions | Absent
+		detail?: ToolbarOptions | Absent
 		// The selected item's name, in the detail's navigation bar.
 		detailTitle?: string | Absent
+		duoArtwork?: string | Absent
+		duoToolbar?: ToolbarOptions | Absent
+		list?: ToolbarOptions | Absent
 		listOnly?: boolean
+		// The app's rail, on the list's screen and, when the Duo is open, on the detail's, in place of the artwork.
+		rail?: RailOptions | Absent
 		showDetail?: boolean
 		wholeListEmpty?: Native.NoTextInput<M, NoInfer<R>> | Absent
 	}

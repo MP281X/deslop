@@ -279,8 +279,8 @@ export function layerRpc<Rpcs extends Rpc.AnyWithProps, E, R>(options: {
 
 // Codex speaks MCP's stateless 2026-07-28 revision; Claude still opens a session, which it ends with DELETE. Callers are named as on every route: by tailnet, Auth's cookie or an app's on-behalf claim.
 export function layerMcp<E, R>(options: {
-	instructions: string
 	contracts: Toolkit.Any
+	instructions: string
 	registrations: Layer.Layer<never, E, R>
 }) {
 	return Layer.unwrap(

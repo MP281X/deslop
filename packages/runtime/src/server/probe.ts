@@ -63,7 +63,7 @@ const FIXED_INPUTS: Record<string, unknown> = {
 	}
 }
 
-type ProbeRpc = {readonly name: string; readonly contract: Rpc.AnyWithProps}
+type ProbeRpc = {readonly contract: Rpc.AnyWithProps; readonly name: string}
 
 type Route = {readonly method: string; readonly path: string}
 type ProbeTool = {readonly name: string; readonly parametersSchema: Schema.Top; readonly successSchema: Schema.Top}

@@ -29,7 +29,7 @@ export function flightRow(
 	ui: PhoneUi,
 	screen: TripsScreen,
 	row: FlightRow & {inbound?: string | Absent},
-	options: {wide: boolean; activeId?: string; canDelete?: boolean; connection?: boolean}
+	options: {activeId?: string; canDelete?: boolean; connection?: boolean; wide: boolean}
 ) {
 	const title = options.wide ? (row.short ?? row.item.title) : row.item.title
 	return ui.row(host, {

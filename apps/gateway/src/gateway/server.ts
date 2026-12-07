@@ -45,16 +45,16 @@ export class Gateway extends Context.Service<
 		) => Effect.Effect<boolean, AuthError>
 		// A tools/list: runs or joins the first discovery, so a fresh process lists its stored connections' tools.
 		readonly first: (headers: Headers.Headers) => Effect.Effect<void>
+		// A tools/list answered from the registry: a stale registry is refreshed in the background, and a changed tool set notifies clients.
+		readonly refresh: (headers: Headers.Headers) => Effect.Effect<void>
+		// A removed connection's tools leave the registry, and clients hear that their list changed.
+		readonly removed: Effect.Effect<void, AuthError>
 		// Resolve a known name without requiring the caller to list tools first.
 		readonly resolve: (
 			name: string,
 			headers: Headers.Headers,
 			authorize: Effect.Effect<boolean>
 		) => Effect.Effect<Option.Option<ConnectionAccess>, AuthError>
-		// A tools/list answered from the registry: a stale registry is refreshed in the background, and a changed tool set notifies clients.
-		readonly refresh: (headers: Headers.Headers) => Effect.Effect<void>
-		// A removed connection's tools leave the registry, and clients hear that their list changed.
-		readonly removed: Effect.Effect<void, AuthError>
 	}
 >()('@deslop/gateway/gateway/server/Gateway') {
 	static readonly layer = Layer.effect(

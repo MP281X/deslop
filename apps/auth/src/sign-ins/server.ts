@@ -31,7 +31,7 @@ export function loginCookie(state: string) {
 	return `__Host-login-${state}`
 }
 
-type FinishedSignIn = {state: GitHubOAuthState; target: string; session: Option.Option<string>; waiting?: string}
+type FinishedSignIn = {session: Option.Option<string>; state: GitHubOAuthState; target: string; waiting?: string}
 
 type WaitingQuery = typeof WaitingQuery.Type
 const WaitingQuery = Schema.Struct({...AppSignIn.fields, state: GitHubOAuthState})
@@ -43,15 +43,15 @@ function sealedBy(headers: Headers.Headers, state: GitHubOAuthState) {
 export class SignIns extends Context.Service<
 	SignIns,
 	{
+		readonly finish: (query: URLSearchParams, headers: Headers.Headers) => Effect.Effect<FinishedSignIn, AuthError>
+		readonly signOut: (query: URLSearchParams, headers: Headers.Headers) => Effect.Effect<string, AuthError>
 		readonly start: (
 			query: URLSearchParams
 		) => Effect.Effect<{sealed: string; state: GitHubOAuthState; url: string}, AuthError>
-		readonly finish: (query: URLSearchParams, headers: Headers.Headers) => Effect.Effect<FinishedSignIn, AuthError>
 		readonly wait: (
 			query: URLSearchParams,
 			headers: Headers.Headers
 		) => Effect.Effect<Option.Option<{state: GitHubOAuthState; target: string}>, AuthError>
-		readonly signOut: (query: URLSearchParams, headers: Headers.Headers) => Effect.Effect<string, AuthError>
 	}
 >()('@deslop/auth/sign-ins/server/SignIns') {
 	static readonly layer = Layer.effect(

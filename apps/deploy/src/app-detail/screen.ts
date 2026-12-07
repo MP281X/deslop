@@ -71,11 +71,11 @@ export function splitAction(id: string) {
 }
 
 export type RowMenu = {
-	// The detail's icon buttons: Restart, which only the detail offers, and Logs.
-	readonly restart: readonly ToolbarAction[]
 	readonly lead: readonly ToolbarAction[]
 	// What the detail's ⋯ holds: who can reach each port.
 	readonly rest: readonly ToolbarMenuItem[]
+	// The detail's icon buttons: Restart, which only the detail offers, and Logs.
+	readonly restart: readonly ToolbarAction[]
 }
 
 // A row's own menu: everything the detail offers but Restart.

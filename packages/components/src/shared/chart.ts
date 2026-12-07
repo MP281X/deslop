@@ -12,13 +12,13 @@ const HOUR = Duration.hours(1)
 export const PERCENT = 100
 
 export type Reading = {
+	approximate?: boolean | Absent
+	// A reading can name its recorded time separately from the end of its drawn interval.
+	at?: DateTime.Utc | Absent
+	bucket?: boolean | Absent
 	from: DateTime.Utc
 	time: DateTime.Utc
 	value: Option.Option<number>
-	// A reading can name its recorded time separately from the end of its drawn interval.
-	at?: DateTime.Utc | Absent
-	approximate?: boolean | Absent
-	bucket?: boolean | Absent
 }
 type Segment = {left: number; right: number; value: number}
 
@@ -49,7 +49,7 @@ type PointSeries = {label: string; prefix?: string | Absent; readings: readonly 
 export type SamplePoint = {
 	at: number
 	left: number
-	span?: {left: number; right: number; openEnd?: true}
+	span?: {left: number; openEnd?: true; right: number}
 	time?: string
 	values: readonly {label: string; text: string; value?: number}[]
 }
@@ -308,10 +308,10 @@ export type HistoryChartOptions = {
 	now: DateTime.Utc
 	// The plot's height in pixels; labels near the end label are hidden by it.
 	plot: number
-	readings: readonly Reading[]
-	restarts: readonly DateTime.Utc[]
 	// Written before each value the chart labels, such as "$".
 	prefix?: string | Absent
+	readings: readonly Reading[]
+	restarts: readonly DateTime.Utc[]
 	unit: string
 }
 
@@ -385,10 +385,10 @@ export function historyChart(options: HistoryChartOptions) {
 export type MirrorBar = {
 	readonly color: string
 	readonly opacity: number
-	readonly x: number
-	readonly y: number
 	// The count the bar stands for, which the iPhone's count scale reads.
 	readonly value?: number
+	readonly x: number
+	readonly y: number
 }
 export type MirrorTick = {readonly label: string; readonly x: number}
 

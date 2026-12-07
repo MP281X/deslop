@@ -367,101 +367,60 @@ export const lint: OxlintConfig & {
 		...Record.mapEntries(RULES, (_, name) => [`@deslop/lint/${name}`, 'error' as const]),
 		...declined,
 
-		'eslint-js/no-restricted-syntax': [
-			'error',
-			{
-				message:
-					'Discriminate typed unions with isAnyOf or match; schema guards validate the entire value, including model identity.',
-				selector:
-					'MemberExpression[object.type="MemberExpression"][object.property.name="guards"], MemberExpression[object.type="MemberExpression"][object.property.value="guards"]'
-			},
-			{
-				message: 'Keep the source error typed; do not widen an error mapper to unknown.',
-				selector:
-					'CallExpression[callee.property.name="mapError"] > ArrowFunctionExpression > Identifier[typeAnnotation.typeAnnotation.type="TSUnknownKeyword"]'
-			},
-			{
-				message: 'Keep the cause for diagnostics and give this boundary its own actionable message.',
-				selector:
-					'CallExpression[callee.property.name=/^(make|json|jsonUnsafe|mapError|catch|catchTag|catchTags|catchCause|catchIf)$/] Property[key.name="message"] MemberExpression[property.name="message"], NewExpression[callee.name=/Error$/] MemberExpression[property.name="message"]'
-			},
-			{message: 'Use const and Effect collection combinators.', selector: 'VariableDeclaration[kind="let"]'},
-			{
-				message: RUN_MESSAGE,
-				selector:
-					'MemberExpression[object.name="Effect"][property.name="runFork"]:not(MemberExpression[object.name="Layer"][property.name="launch"] + MemberExpression)'
-			},
-			{
-				message: 'Decide a tagged union with an exhaustive Match.valueTags or Match.tagsExhaustive.',
-				selector: 'SwitchStatement[discriminant.property.name="_tag"]'
-			},
-			{message: 'Decide with Match.value.', selector: 'SwitchStatement:not([discriminant.property.name="_tag"])'},
-			{
-				message: 'Use a flat theme token such as bg-card or bg-muted.',
-				selector: classLiterals('(^|[ :])bg-(linear|radial|conic|gradient)(-|$| )|gradient\\(')
-			},
-			{
-				// A module augmentation is the one place an interface belongs: TypeScript merges declarations only into interfaces.
-				message: 'Declare a type, not an interface.',
-				selector: 'TSInterfaceDeclaration:not(TSModuleDeclaration TSInterfaceDeclaration)'
-			},
-			{
-				message:
-					"A negative margin pulls a box out of its parent's layout; change the parent's layout, or the primitive's size, instead.",
-				selector: classLiterals('(^|[\\s:])-m[xytrblse]{0,2}-')
-			},
-			{
-				message:
-					'An arbitrary variant writes a selector or condition by hand, and `*:` styles children from outside them; put the class on the element itself, choose its primitive variant, or name the condition once with @custom-variant.',
-				selector: classLiterals('(^|[\\s:])(\\[[^\\s]*\\]|\\*{1,2}):')
-			}
-		],
-
+		'effecttsgo/abort-controller-in-effect': 'error',
+		'effecttsgo/acquire-release-disposable': 'error',
+		'effecttsgo/all-of-map-to-for-each': 'error',
 		'effecttsgo/any-unknown-in-error-context': 'error',
+		'effecttsgo/async-function': 'error',
+		'effecttsgo/catch-all-tag-dispatch-to-catch-tag': 'error',
+		'effecttsgo/catch-all-to-map-error': 'error',
+		'effecttsgo/catch-chain-to-first-success-of': 'error',
+		'effecttsgo/catch-conditional-refail-to-catch-if': 'error',
+		'effecttsgo/catch-die-to-or-die': 'error',
+		'effecttsgo/catch-if-tag-to-catch-tag': 'error',
+		'effecttsgo/catch-refail-to-tap-error': 'error',
+		'effecttsgo/catch-tag-to-catch-reason': 'error',
+		'effecttsgo/catch-to-ignore': 'error',
+		'effecttsgo/catch-to-or-else-succeed': 'error',
 		'effecttsgo/catch-unfailable-effect': 'error',
 		'effecttsgo/class-self-mismatch': 'error',
+		'effecttsgo/crypto-random-uuid': 'error',
+		'effecttsgo/crypto-random-uuid-in-effect': 'error',
+		'effecttsgo/deterministic-keys': 'error',
 		'effecttsgo/duplicate-package': 'error',
-		'effecttsgo/effect-fn-implicit-any': 'error',
-		'effecttsgo/error-payload-shadows-name': 'error',
-		'effecttsgo/floating-effect': 'error',
-		'effecttsgo/floating-effect-in-vitest': 'error',
-		'effecttsgo/missing-concurrency-option': 'error',
-		'effecttsgo/missing-effect-context': 'error',
-		'effecttsgo/missing-effect-error': 'error',
-		'effecttsgo/missing-layer-context': 'error',
-		'effecttsgo/missing-return-yield-star': 'error',
-		'effecttsgo/missing-star-in-yield-effect-gen': 'error',
-		'effecttsgo/obsolete-match-import': 'error',
-		'effecttsgo/obsolete-schema-import': 'error',
-		'effecttsgo/outdated-api': 'error',
-		'effecttsgo/overridden-schema-constructor': 'error',
-		'effecttsgo/promise-in-effect-success': 'error',
-		'effecttsgo/schema-class-object-literal': 'error',
-		'effecttsgo/schema-literal-non-finite': 'error',
-		'effecttsgo/unknown-in-effect-catch': 'error',
-
+		'effecttsgo/effect-do-notation': 'error',
 		'effecttsgo/effect-fn-iife': 'error',
+		'effecttsgo/effect-fn-implicit-any': 'error',
+		'effecttsgo/effect-fn-opportunity': 'error',
 		'effecttsgo/effect-gen-uses-adapter': 'error',
 		'effecttsgo/effect-in-failure': 'error',
 		'effecttsgo/effect-in-void-success': 'error',
+		'effecttsgo/effect-map-flatten': 'error',
+		'effecttsgo/effect-map-void': 'error',
+		'effecttsgo/effect-sleep-zero-to-yield-now': 'error',
+		'effecttsgo/effect-succeed-with-undefined': 'error',
+		'effecttsgo/effect-succeed-with-void': 'error',
 		'effecttsgo/effect-try-without-catch': 'error',
-		'effecttsgo/global-error-in-effect-catch': 'error',
-		'effecttsgo/global-error-in-effect-failure': 'error',
-		'effecttsgo/layer-merge-all-with-dependencies': 'error',
-		'effecttsgo/lazy-effect': 'error',
-		'effecttsgo/lazy-promise-in-effect-sync': 'error',
-		'effecttsgo/leaking-requirements': 'error',
-		'effecttsgo/multiple-effect-provide': 'error',
-		'effecttsgo/return-effect-in-gen': 'error',
-		'effecttsgo/schema-sync-in-effect': 'error',
-		'effecttsgo/strict-effect-provide': 'error',
-		'effecttsgo/try-catch-in-effect-gen': 'error',
-
-		'effecttsgo/async-function': 'error',
+		'effecttsgo/error-payload-shadows-name': 'error',
+		'effecttsgo/extends-native-error': 'error',
+		'effecttsgo/fail-cause-to-constructor': 'error',
+		'effecttsgo/flat-map-conditional-to-filter-or-fail': 'error',
+		'effecttsgo/flat-map-identity-to-flatten': 'error',
+		'effecttsgo/flat-map-ignored-param-to-and-then': 'error',
+		'effecttsgo/flat-map-map-to-zip-with': 'error',
+		'effecttsgo/flat-map-provide-service-to-provide-service-effect': 'error',
+		'effecttsgo/flat-map-to-map': 'error',
+		'effecttsgo/flat-map-to-tap': 'error',
+		'effecttsgo/floating-effect': 'error',
+		'effecttsgo/floating-effect-in-vitest': 'error',
+		'effecttsgo/for-loop-push-to-for-each': 'error',
+		'effecttsgo/generic-effect-services': 'error',
 		'effecttsgo/global-console': 'error',
 		'effecttsgo/global-console-in-effect': 'error',
 		'effecttsgo/global-date': 'error',
 		'effecttsgo/global-date-in-effect': 'error',
+		'effecttsgo/global-error-in-effect-catch': 'error',
+		'effecttsgo/global-error-in-effect-failure': 'error',
 		'effecttsgo/global-fetch': 'error',
 		'effecttsgo/global-fetch-in-effect': 'error',
 		'effecttsgo/global-json': 'error',
@@ -471,35 +430,10 @@ export const lint: OxlintConfig & {
 		'effecttsgo/global-timers': 'error',
 		'effecttsgo/global-timers-in-effect': 'error',
 		'effecttsgo/instance-of-schema': 'error',
-		'effecttsgo/node-builtin-import': 'error',
-		// A package's deep imports are reported only once the shared tsconfig lists it in barrelImportPackages.
-		'effecttsgo/prefer-barrel-import': 'error',
-		'effecttsgo/prefer-effect-array': 'error',
-		'effecttsgo/prefer-effect-record': 'error',
-		'effecttsgo/prefer-effect-string': 'error',
-		'effecttsgo/process-env': 'error',
-		'effecttsgo/process-env-in-effect': 'error',
-
-		'effecttsgo/acquire-release-disposable': 'error',
-		'effecttsgo/all-of-map-to-for-each': 'error',
-		'effecttsgo/catch-if-tag-to-catch-tag': 'error',
-		'effecttsgo/catch-tag-to-catch-reason': 'error',
-		'effecttsgo/deterministic-keys': 'error',
-		'effecttsgo/effect-do-notation': 'error',
-		'effecttsgo/effect-fn-opportunity': 'error',
-		'effecttsgo/effect-map-flatten': 'error',
-		'effecttsgo/effect-map-void': 'error',
-		'effecttsgo/effect-sleep-zero-to-yield-now': 'error',
-		'effecttsgo/effect-succeed-with-undefined': 'error',
-		'effecttsgo/effect-succeed-with-void': 'error',
-		'effecttsgo/fail-cause-to-constructor': 'error',
-		'effecttsgo/flat-map-conditional-to-filter-or-fail': 'error',
-		'effecttsgo/flat-map-identity-to-flatten': 'error',
-		'effecttsgo/flat-map-ignored-param-to-and-then': 'error',
-		'effecttsgo/flat-map-provide-service-to-provide-service-effect': 'error',
-		'effecttsgo/flat-map-to-map': 'error',
-		'effecttsgo/flat-map-to-tap': 'error',
-		'effecttsgo/for-loop-push-to-for-each': 'error',
+		'effecttsgo/layer-merge-all-with-dependencies': 'error',
+		'effecttsgo/lazy-effect': 'error',
+		'effecttsgo/lazy-promise-in-effect-sync': 'error',
+		'effecttsgo/leaking-requirements': 'error',
 		'effecttsgo/manual-metric-tap-to-track': 'error',
 		'effecttsgo/map-const-to-as': 'error',
 		'effecttsgo/map-map-error-to-map-both': 'error',
@@ -509,63 +443,74 @@ export const lint: OxlintConfig & {
 		'effecttsgo/match-effect-to-map-both': 'error',
 		'effecttsgo/match-effect-to-match': 'error',
 		'effecttsgo/match-to-result-or-option': 'error',
+		'effecttsgo/missing-concurrency-option': 'error',
+		'effecttsgo/missing-effect-context': 'error',
+		'effecttsgo/missing-effect-error': 'error',
+		'effecttsgo/missing-effect-service-dependency': 'error',
+		'effecttsgo/missing-layer-context': 'error',
+		'effecttsgo/missing-return-yield-star': 'error',
+		'effecttsgo/missing-star-in-yield-effect-gen': 'error',
 		'effecttsgo/multiple-catch-tag': 'error',
+		'effecttsgo/multiple-effect-provide': 'error',
 		'effecttsgo/nested-effect-gen-yield': 'error',
+		'effecttsgo/new-promise': 'error',
 		'effecttsgo/new-schema-class': 'error',
+		'effecttsgo/node-builtin-import': 'error',
+		'effecttsgo/non-object-effect-service-type': 'error',
+		'effecttsgo/obsolete-match-import': 'error',
+		'effecttsgo/obsolete-schema-import': 'error',
 		'effecttsgo/on-exit-failure-to-on-error': 'error',
 		'effecttsgo/option-match-to-from-option': 'error',
+		'effecttsgo/outdated-api': 'error',
+		'effecttsgo/overridden-schema-constructor': 'error',
+		// A package's deep imports are reported only once the shared tsconfig lists it in barrelImportPackages.
+		'effecttsgo/prefer-barrel-import': 'error',
+		'effecttsgo/prefer-effect-array': 'error',
+		'effecttsgo/prefer-effect-number': 'error',
+		'effecttsgo/prefer-effect-record': 'error',
+		'effecttsgo/prefer-effect-string': 'error',
+		'effecttsgo/prefer-schema-tagged-error': 'error',
 		'effecttsgo/prefer-schema-type-property': 'error',
 		'effecttsgo/prefer-succeed-some-or-none': 'error',
 		'effecttsgo/prefer-typed-schema-decoder': 'error',
+		'effecttsgo/prefer-unsafe-constructor': 'error',
+		'effecttsgo/process-env': 'error',
+		'effecttsgo/process-env-in-effect': 'error',
+		'effecttsgo/promise-all-in-effect': 'error',
+		'effecttsgo/promise-in-effect-success': 'error',
+		'effecttsgo/promise-race-in-effect': 'error',
 		'effecttsgo/provide-layer-succeed-to-provide-service': 'error',
 		'effecttsgo/provide-merge-all-to-array': 'error',
 		'effecttsgo/race-first-with-sleep-to-timeout': 'error',
 		'effecttsgo/redundant-map-error': 'error',
+		'effecttsgo/redundant-or-die': 'error',
 		'effecttsgo/redundant-schema-tag-identifier': 'error',
 		'effecttsgo/result-match-to-from-result': 'error',
+		'effecttsgo/return-effect-in-gen': 'error',
+		'effecttsgo/run-effect-inside-effect': 'error',
 		'effecttsgo/run-of-exit-to-run-exit': 'error',
+		'effecttsgo/schema-class-object-literal': 'error',
+		'effecttsgo/schema-literal-non-finite': 'error',
 		'effecttsgo/schema-number': 'error',
+		'effecttsgo/schema-opaque-instance-member': 'error',
 		'effecttsgo/schema-struct-with-tag': 'error',
+		'effecttsgo/schema-sync-in-effect': 'error',
+		'effecttsgo/schema-union-of-literals': 'error',
+		'effecttsgo/scope-in-layer-effect': 'error',
 		'effecttsgo/service-not-as-class': 'error',
 		'effecttsgo/sql-tagged-row-type-to-sql-schema': 'error',
+		'effecttsgo/strict-effect-provide': 'error',
 		'effecttsgo/suspend-fail-to-fail-sync': 'error',
 		'effecttsgo/sync-to-succeed': 'error',
 		'effecttsgo/timeout-catch-tag-to-timeout-or-else': 'error',
+		'effecttsgo/try-catch-in-effect-gen': 'error',
+		'effecttsgo/type-union-to-schema-union': 'error',
+		'effecttsgo/unknown-in-effect-catch': 'error',
 		'effecttsgo/unnecessary-effect-gen': 'error',
 		'effecttsgo/unnecessary-fail-yieldable-error': 'error',
 		'effecttsgo/unnecessary-pipe': 'error',
 		'effecttsgo/unnecessary-typeof-type': 'error',
-
-		'effecttsgo/abort-controller-in-effect': 'error',
-		'effecttsgo/catch-all-tag-dispatch-to-catch-tag': 'error',
-		'effecttsgo/catch-all-to-map-error': 'error',
-		'effecttsgo/catch-chain-to-first-success-of': 'error',
-		'effecttsgo/catch-conditional-refail-to-catch-if': 'error',
-		'effecttsgo/catch-die-to-or-die': 'error',
-		'effecttsgo/catch-refail-to-tap-error': 'error',
-		'effecttsgo/catch-to-ignore': 'error',
-		'effecttsgo/catch-to-or-else-succeed': 'error',
-		'effecttsgo/crypto-random-uuid': 'error',
-		'effecttsgo/crypto-random-uuid-in-effect': 'error',
-		'effecttsgo/extends-native-error': 'error',
-		'effecttsgo/flat-map-map-to-zip-with': 'error',
-		'effecttsgo/generic-effect-services': 'error',
-		'effecttsgo/missing-effect-service-dependency': 'error',
-		'effecttsgo/new-promise': 'error',
-		'effecttsgo/non-object-effect-service-type': 'error',
-		'effecttsgo/prefer-effect-number': 'error',
-		'effecttsgo/prefer-schema-tagged-error': 'error',
-		'effecttsgo/prefer-unsafe-constructor': 'error',
-		'effecttsgo/promise-all-in-effect': 'error',
-		'effecttsgo/promise-race-in-effect': 'error',
-		'effecttsgo/redundant-or-die': 'error',
-		'effecttsgo/run-effect-inside-effect': 'error',
-		'effecttsgo/schema-opaque-instance-member': 'error',
-		'effecttsgo/schema-union-of-literals': 'error',
-		'effecttsgo/scope-in-layer-effect': 'error',
-		'effecttsgo/type-union-to-schema-union': 'error',
 		'effecttsgo/unsafe-effect-type-assertion': 'error',
-
 		'eslint/accessor-pairs': ['error', {enforceForClassMembers: true, enforceForTSTypes: true}],
 		'eslint/arrow-body-style': ['error', 'as-needed'],
 		'eslint/constructor-super': 'error',
@@ -696,7 +641,55 @@ export const lint: OxlintConfig & {
 		'eslint/unicode-bom': 'error',
 		'eslint/valid-typeof': 'error',
 		'eslint/yoda': 'error',
-
+		'eslint-js/no-restricted-syntax': [
+			'error',
+			{
+				message:
+					'Discriminate typed unions with isAnyOf or match; schema guards validate the entire value, including model identity.',
+				selector:
+					'MemberExpression[object.type="MemberExpression"][object.property.name="guards"], MemberExpression[object.type="MemberExpression"][object.property.value="guards"]'
+			},
+			{
+				message: 'Keep the source error typed; do not widen an error mapper to unknown.',
+				selector:
+					'CallExpression[callee.property.name="mapError"] > ArrowFunctionExpression > Identifier[typeAnnotation.typeAnnotation.type="TSUnknownKeyword"]'
+			},
+			{
+				message: 'Keep the cause for diagnostics and give this boundary its own actionable message.',
+				selector:
+					'CallExpression[callee.property.name=/^(make|json|jsonUnsafe|mapError|catch|catchTag|catchTags|catchCause|catchIf)$/] Property[key.name="message"] MemberExpression[property.name="message"], NewExpression[callee.name=/Error$/] MemberExpression[property.name="message"]'
+			},
+			{message: 'Use const and Effect collection combinators.', selector: 'VariableDeclaration[kind="let"]'},
+			{
+				message: RUN_MESSAGE,
+				selector:
+					'MemberExpression[object.name="Effect"][property.name="runFork"]:not(MemberExpression[object.name="Layer"][property.name="launch"] + MemberExpression)'
+			},
+			{
+				message: 'Decide a tagged union with an exhaustive Match.valueTags or Match.tagsExhaustive.',
+				selector: 'SwitchStatement[discriminant.property.name="_tag"]'
+			},
+			{message: 'Decide with Match.value.', selector: 'SwitchStatement:not([discriminant.property.name="_tag"])'},
+			{
+				message: 'Use a flat theme token such as bg-card or bg-muted.',
+				selector: classLiterals('(^|[ :])bg-(linear|radial|conic|gradient)(-|$| )|gradient\\(')
+			},
+			{
+				// A module augmentation is the one place an interface belongs: TypeScript merges declarations only into interfaces.
+				message: 'Declare a type, not an interface.',
+				selector: 'TSInterfaceDeclaration:not(TSModuleDeclaration TSInterfaceDeclaration)'
+			},
+			{
+				message:
+					"A negative margin pulls a box out of its parent's layout; change the parent's layout, or the primitive's size, instead.",
+				selector: classLiterals('(^|[\\s:])-m[xytrblse]{0,2}-')
+			},
+			{
+				message:
+					'An arbitrary variant writes a selector or condition by hand, and `*:` styles children from outside them; put the class on the element itself, choose its primitive variant, or name the condition once with @custom-variant.',
+				selector: classLiterals('(^|[\\s:])(\\[[^\\s]*\\]|\\*{1,2}):')
+			}
+		],
 		'import/extensions': ['error', 'always', {ignorePackages: true}],
 		'import/first': 'error',
 		'import/newline-after-import': 'error',
@@ -714,10 +707,8 @@ export const lint: OxlintConfig & {
 		'import/no-relative-parent-imports': 'error',
 		'import/no-self-import': 'error',
 		'import/no-unassigned-import': ['error', {allow: ['**/*.css']}],
-
 		'node/no-path-concat': 'error',
 		'node/no-top-level-await': ['error', {ignoreBin: false}],
-
 		'oxc/approx-constant': 'error',
 		'oxc/bad-array-method-on-arguments': 'error',
 		'oxc/bad-bitwise-operator': 'error',
@@ -735,8 +726,8 @@ export const lint: OxlintConfig & {
 		'oxc/number-arg-out-of-range': 'error',
 		'oxc/only-used-in-recursion': 'error',
 		'oxc/uninvoked-array-callback': 'error',
-
 		'typescript/adjacent-overload-signatures': 'error',
+		'typescript/await-thenable': 'error',
 		'typescript/ban-ts-comment': [
 			'error',
 			{'ts-check': true, 'ts-expect-error': true, 'ts-ignore': true, 'ts-nocheck': true}
@@ -749,17 +740,30 @@ export const lint: OxlintConfig & {
 			'error',
 			{arrayLiteralTypeAssertions: 'never', assertionStyle: 'never', objectLiteralTypeAssertions: 'never'}
 		],
+		'typescript/consistent-type-exports': 'error',
 		'typescript/consistent-type-imports': ['error', {fixStyle: 'separate-type-imports', prefer: 'type-imports'}],
+		'typescript/dot-notation': 'error',
 		'typescript/method-signature-style': 'error',
+		'typescript/no-array-delete': 'error',
+		'typescript/no-base-to-string': 'error',
+		'typescript/no-confusing-void-expression': ['error', {ignoreVoidReturningFunctions: true}],
+		'typescript/no-deprecated': 'error',
+		'typescript/no-duplicate-type-constituents': 'error',
 		'typescript/no-dynamic-delete': 'error',
 		'typescript/no-empty-object-type': 'error',
 		'typescript/no-explicit-any': 'error',
 		'typescript/no-extraneous-class': 'error',
+		'typescript/no-floating-promises': 'error',
+		'typescript/no-for-in-array': 'error',
+		'typescript/no-generated-empty-object-type': 'error',
 		'typescript/no-import-type-side-effects': 'error',
 		'typescript/no-inferrable-types': ['error', {ignoreParameters: true}],
 		'typescript/no-misused-new': 'error',
+		'typescript/no-misused-promises': 'error',
+		'typescript/no-misused-spread': 'error',
 		'typescript/no-namespace': ['error', {allowDeclarations: false, allowDefinitionFiles: false}],
 		'typescript/no-non-null-assertion': 'error',
+		'typescript/no-redundant-type-constituents': 'error',
 		'typescript/no-restricted-types': [
 			'error',
 			{
@@ -780,46 +784,29 @@ export const lint: OxlintConfig & {
 			}
 		],
 		'typescript/no-this-alias': ['error', {allowDestructuring: false, allowedNames: []}],
-		'typescript/no-unnecessary-type-constraint': 'error',
-		'typescript/no-unsafe-declaration-merging': 'error',
-		'typescript/no-unsafe-function-type': 'error',
-		'typescript/no-useless-empty-export': 'error',
-		'typescript/no-wrapper-object-types': 'error',
-		'typescript/prefer-function-type': 'error',
-		'typescript/triple-slash-reference': ['error', {lib: 'never', path: 'never', types: 'never'}],
-		'typescript/unified-signatures': 'error',
-
-		'typescript/await-thenable': 'error',
-		'typescript/consistent-type-exports': 'error',
-		'typescript/dot-notation': 'error',
-		'typescript/no-array-delete': 'error',
-		'typescript/no-base-to-string': 'error',
-		'typescript/no-confusing-void-expression': ['error', {ignoreVoidReturningFunctions: true}],
-		'typescript/no-deprecated': 'error',
-		'typescript/no-duplicate-type-constituents': 'error',
-		'typescript/no-floating-promises': 'error',
-		'typescript/no-for-in-array': 'error',
-		'typescript/no-generated-empty-object-type': 'error',
-		'typescript/no-misused-promises': 'error',
-		'typescript/no-misused-spread': 'error',
-		'typescript/no-redundant-type-constituents': 'error',
 		'typescript/no-unnecessary-boolean-literal-compare': 'error',
 		'typescript/no-unnecessary-condition': 'error',
 		'typescript/no-unnecessary-qualifier': 'error',
 		'typescript/no-unnecessary-template-expression': 'error',
 		'typescript/no-unnecessary-type-arguments': 'error',
+		'typescript/no-unnecessary-type-constraint': 'error',
 		'typescript/no-unnecessary-type-conversion': 'error',
 		'typescript/no-unnecessary-type-parameters': 'error',
 		'typescript/no-unsafe-argument': 'error',
 		'typescript/no-unsafe-assignment': 'error',
 		'typescript/no-unsafe-call': 'error',
 		'typescript/no-unsafe-class-instance-assignment': 'error',
+		'typescript/no-unsafe-declaration-merging': 'error',
 		'typescript/no-unsafe-enum-comparison': 'error',
+		'typescript/no-unsafe-function-type': 'error',
 		'typescript/no-unsafe-member-access': 'error',
 		'typescript/no-unsafe-return': 'error',
 		'typescript/no-unsafe-unary-minus': 'error',
 		'typescript/no-useless-default-assignment': 'error',
+		'typescript/no-useless-empty-export': 'error',
+		'typescript/no-wrapper-object-types': 'error',
 		'typescript/only-throw-error': 'error',
+		'typescript/prefer-function-type': 'error',
 		'typescript/prefer-nullish-coalescing': ['error', {ignoreTernaryTests: true}],
 		'typescript/prefer-optional-chain': 'error',
 		'typescript/prefer-readonly': ['error', {}],
@@ -842,8 +829,9 @@ export const lint: OxlintConfig & {
 			{allowNullableObject: false, allowNullableString: true, allowNumber: false, allowString: true}
 		],
 		'typescript/strict-void-return': 'error',
+		'typescript/triple-slash-reference': ['error', {lib: 'never', path: 'never', types: 'never'}],
 		'typescript/unbound-method': 'error',
-
+		'typescript/unified-signatures': 'error',
 		'unicorn/catch-error-name': 'error',
 		'unicorn/consistent-empty-array-spread': 'error',
 		'unicorn/consistent-function-scoping': 'error',
@@ -898,7 +886,7 @@ export const lint: OxlintConfig & {
 		'unicorn/require-number-to-fixed-digits-argument': 'error',
 		'unicorn/require-post-message-target-origin': 'error',
 		'unicorn/text-encoding-identifier-case': ['error', {}],
-
+		'vite-plus/prefer-vite-plus-imports': 'error',
 		'vitest/consistent-each-for': ['error', {}],
 		'vitest/consistent-test-filename': ['error', {}],
 		'vitest/consistent-test-it': ['error', {fn: 'it', withinDescribe: 'it'}],
@@ -941,9 +929,7 @@ export const lint: OxlintConfig & {
 		'vitest/valid-describe-callback': 'error',
 		'vitest/valid-expect': 'error',
 		'vitest/valid-title': 'error',
-		'vitest/warn-todo': 'error',
-
-		'vite-plus/prefer-vite-plus-imports': 'error'
+		'vitest/warn-todo': 'error'
 	}
 }
 

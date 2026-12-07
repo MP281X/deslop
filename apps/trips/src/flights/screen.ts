@@ -65,8 +65,8 @@ export const BookingCapture = Schema.Struct({
 
 export function bookingPastes(
 	device: {
-		readonly paste: Stream.Stream<TicketSelection>
 		readonly clipboard?: ClipboardOffers<TicketSource, FlightsError>
+		readonly paste: Stream.Stream<TicketSelection>
 	},
 	state: readonly [boolean, boolean]
 ) {

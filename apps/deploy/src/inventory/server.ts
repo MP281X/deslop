@@ -46,11 +46,11 @@ export class Inventory extends Context.Service<
 			{readonly readings: readonly {app: AppId; process: Process}[]; readonly time: DateTime.Utc},
 			DeployError
 		>
-		readonly refresh: Effect.Effect<void>
-		readonly ensureFresh: Effect.Effect<void>
 		readonly changes: Stream.Stream<Snapshot>
+		readonly ensureFresh: Effect.Effect<void>
 		readonly logs: (input: AppRequest, admin: Admin) => Stream.Stream<string, DeployError>
 		readonly portOwnership: Effect.Effect<PortSources, DeployError>
+		readonly refresh: Effect.Effect<void>
 		readonly restart: (input: AppRequest, admin: Admin) => Effect.Effect<void, DeployError>
 		readonly restarts: (input: AppRequest, time: DateTime.Utc) => Effect.Effect<readonly DateTime.Utc[], DeployError>
 		readonly snapshot: Effect.Effect<Snapshot>

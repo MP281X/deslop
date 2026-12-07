@@ -49,36 +49,36 @@ export type ChipOptions = {
 export type EmptyOptions = {line: string; mark: string; press?: Press | Absent; title?: string | Absent}
 
 export type HeadlineOptions<Content> = {
-	title: string
 	dot?: Extract<Tone, Status> | Absent
 	lead?: Content | Absent
 	line?: string | Absent
+	title: string
 }
 
 export type Trend = {
 	duration?: Duration.Duration | Absent
-	readings: readonly Reading[]
-	now: DateTime.Utc
 	hue?: Hue | Absent
+	now: DateTime.Utc
+	readings: readonly Reading[]
 }
 
 export type SparklineOptions = Trend & {marks?: {label: string; restarts: readonly DateTime.Utc[]} | Absent}
 
 export type MetricOptions<Content> = {
-	value: string
-	unit?: string | Absent
 	leading?: Content | Absent
 	trend?: Trend | Absent
+	unit?: string | Absent
+	value: string
 	wide?: boolean | Absent
 }
 
 export type NumberTileOptions = {
 	label: string
-	value?: string | Absent
-	unit?: string | Absent
 	line?: string | Absent
 	progress?: number | Absent
 	trend?: Trend | Absent
+	unit?: string | Absent
+	value?: string | Absent
 }
 
 export function numberTileLine(options: NumberTileOptions) {
@@ -109,10 +109,10 @@ export type HistoryOptions = {
 export type FieldOptions = {
 	disabled: boolean
 	input: Press
+	keyboard?: Keyboard
 	label: string
 	placeholder: string
 	value: string
-	keyboard?: Keyboard
 }
 
 // What a screen's view draws with, implemented once per host: `H` is the host's element builders and `C` its content.
@@ -131,8 +131,8 @@ export type HueDrawing<H, C, S> = {
 	logs: (host: H, text: string) => PaneLeaf<C>
 	message: (host: H, text: string, actions: readonly C[]) => PaneLeaf<C>
 	metric: (host: H, options: MetricOptions<C>) => PaneLeaf<C>
-	numberTile: (host: H, options: NumberTileOptions) => PaneLeaf<C>
 	notice: (host: H, text: string, retry?: Press) => PaneLeaf<C>
+	numberTile: (host: H, options: NumberTileOptions) => PaneLeaf<C>
 	paragraph: (host: H, text: string, alert?: boolean) => PaneLeaf<C>
 	// The iPhone's regular sheet detent; the web sizes the sheet to its content.
 	regularSheetHeight?: number | Absent

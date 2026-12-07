@@ -42,7 +42,7 @@ export function select(search: Search, selection: Selection, pane: Option.Option
 	} satisfies Search
 }
 
-export function logSearch(search: Search, target: {trace: TraceId; span: Option.Option<SpanId>}): Search {
+export function logSearch(search: Search, target: {span: Option.Option<SpanId>; trace: TraceId}): Search {
 	return {
 		...search,
 		operation: Option.none(),

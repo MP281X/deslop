@@ -16,8 +16,8 @@ const cachedStrips = new WeakMap<
 	readonly ReadingChapter[],
 	{
 		pages: readonly {chapter: ChapterKey; count: number; page: number; src: string}[]
-		turns: ReturnType<typeof turnsOf>
 		spread: boolean
+		turns: ReturnType<typeof turnsOf>
 		wide: ChaptersModel['widePages']
 	}
 >()

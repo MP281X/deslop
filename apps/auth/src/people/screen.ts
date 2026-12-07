@@ -57,20 +57,20 @@ export const Mark = Schema.TaggedUnion({
 
 // A row, its mark and, for a person waiting to join, the answers to their request.
 export type AuthRow = {
-	item: RowData
-	mark: Mark
-	session?: SessionLabel
 	answers?: readonly AdmissionItem[]
 	current?: boolean
+	item: RowData
+	mark: Mark
 	// Its answer is on its way: the row shows progress and takes no more.
 	pending?: boolean
+	session?: SessionLabel
 }
 
 // A titled card of entries, or an untitled one.
-export type Group = {title: string; entries: readonly Entry[]}
+export type Group = {entries: readonly Entry[]; title: string}
 
 // What a detail pane holds: the person's headline, its cards and the notices below them.
-export type Detail = {person?: AuthRow; groups: readonly Group[]; notes: readonly Entry[]}
+export type Detail = {groups: readonly Group[]; notes: readonly Entry[]; person?: AuthRow}
 
 // Until the first read settles, a person not yet known shows no placeholder cards.
 export function withoutColdPlaceholders(detail: Detail, cold: boolean): Detail {
@@ -84,10 +84,10 @@ export function withoutColdPlaceholders(detail: Detail, cold: boolean): Detail {
 export type RetryTarget = typeof RetryTarget.Type
 const RetryTarget = Schema.Union([Reader, Schema.Literal('sign-out')])
 
-export type Notice = {kind: 'notice'; text: string; retry?: RetryTarget}
+export type Notice = {kind: 'notice'; retry?: RetryTarget; text: string}
 export type Entry =
 	| {kind: 'row'; row: AuthRow}
-	| {kind: 'skeleton'; id: string}
+	| {id: string; kind: 'skeleton'}
 	| {kind: 'empty'; text: string}
 	| Notice
 

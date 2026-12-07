@@ -21,10 +21,10 @@ export type SessionsRead = typeof SessionsRead.Type
 const RequestsRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Array(SlotRequests)})
 type RequestsRead = typeof RequestsRead.Type
 export type SessionLabel = {
+	activity: string | Absent
 	address: string
 	browser: ReturnType<typeof browserOf>
 	device: string
-	activity: string | Absent
 }
 
 export type Ending = typeof Ending.Type

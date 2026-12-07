@@ -13,9 +13,9 @@ import {finishBookingImage, offerTicket} from '#flights/screen.ts'
 import type {TicketSelection} from '#flights/screen.ts'
 
 export type ActivityModule = {
+	addListener: (event: 'activityToken', callback: (reply: unknown) => void) => {remove: () => void}
 	clipboardMetadata: (classify: boolean, answered?: string) => PromiseLike<unknown>
 	device: () => PromiseLike<unknown>
-	addListener: (event: 'activityToken', callback: (reply: unknown) => void) => {remove: () => void}
 }
 
 export function activity() {

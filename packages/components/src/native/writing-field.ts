@@ -14,25 +14,25 @@ export function formField<M>(
 	h: Native.H<M>,
 	system: ExpoUi,
 	options: {
-		key: string
-		value: string
-		label: string
-		placeholder: string
-		input: Press
 		autoFocus?: boolean
 		disabled?: boolean
 		// Where the screen hangs its own events on the field, such as its focus and its Go key.
 		events?: (field: Native.ViewElement<M>) => Native.ViewElement<M>
 		footer?: string | Absent
+		input: Press
+		key: string
 		keyboard?: Keyboard | Absent
 		// A field in a host of its own, beside the sheet's list, brings the keyboard's dismiss button itself.
 		keyboardDismiss?: boolean
+		label: string
 		lines?: number
 		maxLength?: number
+		placeholder: string
 		secret?: boolean
 		// The keyboard's Go key reports it.
 		submit?: boolean
 		title?: string
+		value: string
 	}
 ) {
 	return NativeField(h, {

@@ -241,13 +241,13 @@ export type PageAddress = {readonly chapter: ChapterKey; readonly page: number; 
 export class PageDevice extends Context.Service<
 	PageDevice,
 	{
+		readonly decoded: (uri: string, success: boolean) => Effect.Effect<void, PageDeviceError>
+		readonly manifest: (manifest: Manifest) => Effect.Effect<void, PageDeviceError>
+		readonly reopenDefault: Effect.Effect<boolean>
 		readonly stage: (id: number) => {
 			readonly open: (page: PageAddress) => Effect.Effect<string, PageDeviceError>
 			readonly remove: () => void
 		}
-		readonly decoded: (uri: string, success: boolean) => Effect.Effect<void, PageDeviceError>
-		readonly manifest: (manifest: Manifest) => Effect.Effect<void, PageDeviceError>
-		readonly reopenDefault: Effect.Effect<boolean>
 	}
 >()('@deslop/opm/chapters/shared/PageDevice') {}
 

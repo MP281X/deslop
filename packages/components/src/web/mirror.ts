@@ -60,10 +60,10 @@ const Tap = Mount.makeStream('DeslopMirrorTap', {args: {}}, (node: unknown) =>
 
 export type MirrorOptions = {
 	readonly down: readonly MirrorBar[]
-	// Data that is no longer current: the chart is dimmed and answers no tap or key.
-	readonly held?: boolean
 	// A CSS length: the height of both halves and the gap between them.
 	readonly height: string
+	// Data that is no longer current: the chart is dimmed and answers no tap or key.
+	readonly held?: boolean
 	readonly label: string
 	// What each colour stands for, under the axis; none leaves it out.
 	readonly legend?: readonly {readonly color: string; readonly label: string}[]

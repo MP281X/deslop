@@ -198,8 +198,8 @@ export function overviewOf(
 			Array.sort(
 				pipe(
 					Order.flip(Order.Number),
-					Order.mapInput((app: {failures: number; count: number}) => app.failures),
-					Order.combine(Order.mapInput(Order.flip(Order.Number), (app: {failures: number; count: number}) => app.count))
+					Order.mapInput((app: {count: number; failures: number}) => app.failures),
+					Order.combine(Order.mapInput(Order.flip(Order.Number), (app: {count: number; failures: number}) => app.count))
 				)
 			),
 			Array.map(app => ({

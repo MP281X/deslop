@@ -64,9 +64,9 @@ export function shellProblem<H, C, S>(
 			readonly problem: string | Absent
 		}
 		readonly authenticate: Press
-		readonly problem: {readonly back: boolean; readonly signIn: boolean; readonly text: string} | Absent
 		// The app's own way out, when closing a selection would not leave the page it is on.
 		readonly back?: Press
+		readonly problem: {readonly back: boolean; readonly signIn: boolean; readonly text: string} | Absent
 		readonly selection: Pick<Selection, 'back'>
 		readonly signingIn: boolean
 	},

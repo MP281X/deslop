@@ -69,13 +69,13 @@ const SNAPSHOT_SETTINGS = {
 
 // Everything an iPhone app takes from its name: its origins and scheme, the Keychain session and router.
 export function layerIPhoneShell<Routes extends Router.Routes>(options: {
+	readonly keepView?: true
 	readonly link?: (url: string) => Option.Option<IPhoneLink>
 	readonly linkScheme?: string
 	readonly name: string
 	readonly offline?: IPhoneOffline
 	readonly replace?: (route: Routes['Type']) => boolean
 	readonly route: Routes
-	readonly keepView?: true
 	readonly snapshots?: SnapshotStorage
 	readonly store?: IPhoneSessionStore
 }) {

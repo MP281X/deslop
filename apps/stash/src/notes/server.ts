@@ -36,9 +36,9 @@ import {asNotesError, noteWrites} from './writes.ts'
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
-		readonly notes: never
 		readonly noteDetail: NoteId
 		readonly noteRetirements: never
+		readonly notes: never
 		readonly stashGallery: string
 		readonly stashProgress: never
 	}

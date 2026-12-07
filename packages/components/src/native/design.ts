@@ -106,6 +106,7 @@ export function ListDetail<M, R>(
 	source?: ExpoUi,
 	settings?: {
 		accent?: string
+		avoidHinge?: boolean
 		duo?: boolean
 		duoArtwork?: string
 		duoDetailContent?: NonNullable<ListOptions<Native.NoTextInput<M, R>>['detail']>['content']
@@ -115,15 +116,14 @@ export function ListDetail<M, R>(
 		}
 		duoListEmpty?: Native.NoTextInput<M, R>
 		duoListFooter?: Native.NoTextInput<M, R>
+		duoMenu?: string
 		// The app's rail on the list and, when the Duo is open, beside the detail: its icon is the way back to the home.
 		duoRail?: RailOptions
 		duoToolbar?: ToolbarOptions
 		duoWholeListEmpty?: Native.NoTextInput<M, R>
-		avoidHinge?: boolean
-		duoMenu?: string
 		hideInitialPlaceholder?: boolean
+		refresh?: {detail: PullRefresh; list: PullRefresh}
 		rememberDetailScroll?: boolean
-		refresh?: {list: PullRefresh; detail: PullRefresh}
 		reveal?: {key: string; y: number} | Absent
 		scrollRows?: boolean
 		sheetKeyboardInsets?: boolean

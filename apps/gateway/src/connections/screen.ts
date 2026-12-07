@@ -42,8 +42,8 @@ export function markOf(server?: {readonly host: string}) {
 }
 
 export type ServerRow = {
-	readonly addedAt: DateTime.Utc
 	readonly action?: string
+	readonly addedAt: DateTime.Utc
 	// What the server's page says under its name: its host.
 	readonly detail: string
 	// Why the last connect failed, for the server's page to say beside Retry.

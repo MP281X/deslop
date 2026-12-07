@@ -63,17 +63,17 @@ export const readRuntime = Effect.fnUntraced(function* (http: HttpClient.HttpCli
 export class Proxies extends Context.Service<
 	Proxies,
 	{
-		// Caddy accepts these public rows; nothing changes.
-		readonly validate: (rows: readonly Exposure[]) => Effect.Effect<void, DeployError>
 		// Caddy serves exactly these public rows.
 		readonly apply: (rows: readonly Exposure[]) => Effect.Effect<void, DeployError>
+		// The Deslop runtime a port's server reports, if it answers as one.
+		readonly runtime: (port: number) => Effect.Effect<Option.Option<RuntimeConfig>, DeployError>
+		readonly serve: (port: number) => Effect.Effect<void, DeployError>
 		readonly serveStatus: Effect.Effect<Serve, DeployError>
 		// This worker's Tailscale DNS name, without its trailing dot.
 		readonly tailnetName: Effect.Effect<Option.Option<string>, DeployError>
-		readonly serve: (port: number) => Effect.Effect<void, DeployError>
 		readonly unserve: (port: number) => Effect.Effect<void, DeployError>
-		// The Deslop runtime a port's server reports, if it answers as one.
-		readonly runtime: (port: number) => Effect.Effect<Option.Option<RuntimeConfig>, DeployError>
+		// Caddy accepts these public rows; nothing changes.
+		readonly validate: (rows: readonly Exposure[]) => Effect.Effect<void, DeployError>
 	}
 >()('@deslop/deploy/proxies/server/Proxies') {
 	// The Caddyfile and Caddy's certificates live in `directory`.

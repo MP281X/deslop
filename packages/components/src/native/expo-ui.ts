@@ -28,8 +28,8 @@ const SearchEvent = Schema.Struct({searchable: Schema.Struct({text: Schema.Strin
 
 declare const expo: {
 	readonly __expo_app_identifier__?: string
-	readonly modules: {readonly DeslopComponents: unknown}
 	readonly getViewConfig: (module: string, view: string) => unknown
+	readonly modules: {readonly DeslopComponents: unknown}
 }
 
 class ExpoViewRegistrationError extends Schema.TaggedError<ExpoViewRegistrationError>()('ExpoViewRegistrationError', {

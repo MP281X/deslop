@@ -249,11 +249,11 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 			}, asTelemetryError),
 			readDiagnostic: Effect.fn('Search.readDiagnostic')(
 				function* (input: {
+					cursor: Option.Option<LogCursor>
 					id: TraceId
+					logLimit: number
 					section: DiagnosticSection
 					span: Option.Option<SpanLocator>
-					cursor: Option.Option<LogCursor>
-					logLimit: number
 				}) {
 					const result = yield* telemetry.readDiagnosticSummary(input.id)
 					const metadata = {

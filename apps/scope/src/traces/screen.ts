@@ -56,13 +56,13 @@ export type Chart = {active?: string; duration: Duration.Duration; spans: readon
 export function detailOf(options: {
 	activeTrace: Option.Option<{id: TraceId; summary: Option.Option<OperationTrace>}>
 	chartWidth: number
+	diagnostics: DiagnosticSelection
 	failed: boolean
 	loading: boolean
 	now: DateTime.Utc
 	operation: Option.Option<string>
 	pickedSpan: Option.Option<SpanLocator>
 	read: AsyncResult.AsyncResult<TraceRead, ScopeReadFailure>
-	diagnostics: DiagnosticSelection
 }) {
 	const active = Option.getOrUndefined(options.activeTrace)
 	if (active === undefined) {
@@ -155,7 +155,7 @@ export function resize(event: string, payload: unknown) {
 	return Option.none<number>()
 }
 
-type Range = {start: number; end: number}
+type Range = {end: number; start: number}
 
 type Track = typeof Track.Type
 const Track = Schema.Struct({left: Schema.Finite, width: Schema.Finite})

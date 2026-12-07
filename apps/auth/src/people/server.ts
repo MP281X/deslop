@@ -114,18 +114,18 @@ declare module 'effect/reactivity/Reactivity' {
 export class People extends Context.Service<
 	People,
 	{
-		readonly find: (id: UserId) => Effect.Effect<Option.Option<Member>, AuthError>
-		readonly bound: (tailnetId: TailnetUserId) => Effect.Effect<Option.Option<Member>, AuthError>
+		readonly admit: (params: AdmitParams, admin: Admin) => Effect.Effect<Person, AuthError>
 		readonly bind: (tailnetId: TailnetUserId, id: UserId) => Effect.Effect<void, AuthError>
+		readonly bound: (tailnetId: TailnetUserId) => Effect.Effect<Option.Option<Member>, AuthError>
+		readonly find: (id: UserId) => Effect.Effect<Option.Option<Member>, AuthError>
+		readonly list: (admin: Admin) => Effect.Effect<Person[], PeopleReadError>
 		readonly register: (
 			user: {readonly id: UserId; readonly name: string},
 			fullName: Option.Option<string>,
 			tailnet: boolean
 		) => Effect.Effect<Member, AuthError>
-		readonly list: (admin: Admin) => Effect.Effect<Person[], PeopleReadError>
-		readonly watch: (admin: Admin) => Stream.Stream<Person[], PeopleReadError>
-		readonly admit: (params: AdmitParams, admin: Admin) => Effect.Effect<Person, AuthError>
 		readonly remove: (id: UserId, admin: Admin) => Effect.Effect<Person, AuthError>
+		readonly watch: (admin: Admin) => Stream.Stream<Person[], PeopleReadError>
 	}
 >()('@deslop/auth/people/server/People') {
 	static readonly migrations = peopleMigrations

@@ -127,11 +127,11 @@ export class Device extends Context.Service<
 		readonly drop?: (available: boolean) => Stream.Stream<CaptureOffer>
 		readonly openLink: (url: string) => Effect.Effect<void, NotesError>
 		readonly paste: Effect.Effect<Clipboard, NotesError>
+		readonly retryShare: (id: string) => Effect.Effect<void, NotesError>
 		readonly savePhoto: (id: NoteId, jpeg: string) => Effect.Effect<boolean | void, NotesError>
+		readonly saved: Effect.Effect<void>
 		// The saves Stash refused or couldn’t take, after the ones it took are let go.
 		readonly settleShares: Effect.Effect<readonly Refused[], NotesError>
-		readonly retryShare: (id: string) => Effect.Effect<void, NotesError>
-		readonly saved: Effect.Effect<void>
 	}
 >()('@deslop/stash/reads/Device') {}
 

@@ -49,8 +49,8 @@ import type {UsageRange} from '#usage/contract.ts'
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
-		readonly connections: never
 		readonly connectionCalls: never
+		readonly connections: never
 	}
 }
 

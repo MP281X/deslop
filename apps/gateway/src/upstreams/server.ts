@@ -33,14 +33,14 @@ const ACTION_DEADLINE = Duration.minutes(5)
 export type ClientError = McpClientError.McpClientError | UpstreamError | Schema.SchemaError
 
 export type Upstream = {
-	readonly serverInfo: Option.Option<McpSchema.Implementation>
-	readonly instructions: Option.Option<string>
-	readonly listTools: () => Effect.Effect<readonly McpSchema.Tool[], ClientError>
-	readonly expired: (error: unknown) => boolean
 	readonly callTool: (
 		tool: McpSchema.Tool,
 		args: Record<string, unknown>
 	) => Effect.Effect<McpSchema.CallToolResult, ClientError>
+	readonly expired: (error: unknown) => boolean
+	readonly instructions: Option.Option<string>
+	readonly listTools: () => Effect.Effect<readonly McpSchema.Tool[], ClientError>
+	readonly serverInfo: Option.Option<McpSchema.Implementation>
 }
 
 function failureOf(error: unknown, expired: boolean) {

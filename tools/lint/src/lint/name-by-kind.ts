@@ -92,8 +92,8 @@ function returnsNonBoolean(context: Context, node: ESTree.Function | ESTree.Arro
 	)
 }
 
-type NameFinding = {node: ESTree.Node; form: string; fix?: Parameters<Context['report']>[0]['fix']}
-type NamingRow = {selector: string; check: (context: Context, node: ESTree.Node) => NameFinding[]}
+type NameFinding = {fix?: Parameters<Context['report']>[0]['fix']; form: string; node: ESTree.Node}
+type NamingRow = {check: (context: Context, node: ESTree.Node) => NameFinding[]; selector: string}
 
 function finding(node: ESTree.Node, form: string, fix?: NameFinding['fix']) {
 	return [{fix, form, node}]

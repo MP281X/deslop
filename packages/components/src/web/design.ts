@@ -574,21 +574,21 @@ export type TabsOptions = {
 }
 
 export type TabbedListOptions<C> = SearchableListOptions<C> & {
-	tabs?: TabsOptions | Absent
-	stale?: boolean
-	workspaceBar?: Schema.Union<[Schema.Boolean, Schema.Literal<'always'>]>['Type']
-	listActionIcons?: boolean
 	backInWorkspaceBar?: Schema.Literals<['always', 'compact']>['Type']
-	headingInBar?: boolean
-	listFooter?: PaneLeaf<C>
-	keepListFooterVisible?: boolean
-	// A hidden list keeps its top and rows above the detail, for a page whose overview lives in the list.
-	keepListBodyVisible?: boolean
-	detailBarStart?: PaneLeaf<C>
 	detailBarEnd?: PaneLeaf<C>
+	detailBarStart?: PaneLeaf<C>
 	detailFooter?: PaneLeaf<C>
 	// The app's hard header, which holds the list's sidebar toggle (its back button once a detail fills the screen), search and actions as cells, so the list below holds only rows.
 	header?: (cells: HeaderCells<C>) => PaneLeaf<C>
+	headingInBar?: boolean
+	// A hidden list keeps its top and rows above the detail, for a page whose overview lives in the list.
+	keepListBodyVisible?: boolean
+	keepListFooterVisible?: boolean
+	listActionIcons?: boolean
+	listFooter?: PaneLeaf<C>
+	stale?: boolean
+	tabs?: TabsOptions | Absent
+	workspaceBar?: Schema.Union<[Schema.Boolean, Schema.Literal<'always'>]>['Type']
 }
 
 export type HeaderCells<C> = {search: C | Absent; toggle: C | Absent; toolbar: ToolbarOptions | Absent}

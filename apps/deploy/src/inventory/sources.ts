@@ -300,7 +300,7 @@ export function processReadings(
 	current: ProcessMeasurement,
 	previous: Option.Option<{
 		baseline: ProcessMeasurement
-		readings: readonly {start: ProcessReading['start']; process: Process}[]
+		readings: readonly {process: Process; start: ProcessReading['start']}[]
 	}>
 ) {
 	const baseline = Option.map(previous, cached => cached.baseline)

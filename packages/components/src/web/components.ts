@@ -51,12 +51,12 @@ function Button<M>(h: Html.H<M>, options: ButtonOptions) {
 export function ProcessTable<M>(
 	h: Html.H<M>,
 	rows: readonly {
-		id: string
+		cpu: string
 		depth?: number | Absent
-		title: string
+		id: string
 		line: string
 		memory: string
-		cpu: string
+		title: string
 		trend: PaneLeaf<View.Input<M>>
 	}[]
 ) {

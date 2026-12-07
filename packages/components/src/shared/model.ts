@@ -193,7 +193,7 @@ const Layout = Schema.Struct({
 	width: Schema.Finite
 })
 
-export function isWide(size: {width: number; height: number}) {
+export function isWide(size: {height: number; width: number}) {
 	return size.width >= 640 && (size.width >= 800 || size.height >= 600)
 }
 
@@ -213,7 +213,7 @@ export class DetailPane extends Context.Service<DetailPane, SubscriptionRef.Subs
 ) {}
 
 export function paneState(
-	layout: {readonly height: number; readonly width: number; readonly web?: WebFrame},
+	layout: {readonly height: number; readonly web?: WebFrame; readonly width: number},
 	props: {readonly hasDetail: boolean; readonly id: string | Absent}
 ) {
 	const wide = layout.web?.seam !== undefined || isWide(layout)
@@ -328,9 +328,9 @@ export const paneMoved = LayoutMessage.PaneMoved
 // A part can explicitly supply an absent value to either host.
 export type Absent = Schema.Undefined['Type']
 export type Selection = {
+	back: View.Part<string, [event: string]>
 	id: string | Absent
 	select: View.Part<string, [event: string, id: string]>
-	back: View.Part<string, [event: string]>
 }
 
 // An event binding with its message arguments already given.
@@ -344,13 +344,11 @@ export type StatusTone = typeof StatusTone.Type
 const StatusTone = Schema.Literals(['success', 'warning', 'error', 'info', 'identity'])
 export type StatusPresentation = typeof StatusPresentation.Type
 const StatusPresentation = Schema.Literals(['led', 'pill'])
-export type StatusOptions = {label: string; tone: StatusTone; hue?: Hue | Absent; presentation: StatusPresentation}
+export type StatusOptions = {hue?: Hue | Absent; label: string; presentation: StatusPresentation; tone: StatusTone}
 
 export type Figure = {label: string; value: string}
 
 export type ButtonOptions = {
-	label: string
-	press: Press
 	description?: string | Absent
 	// Drawn in the error colour, for what can't be undone.
 	destructive?: boolean | Absent
@@ -358,22 +356,24 @@ export type ButtonOptions = {
 	// The web submits this form instead of pressing; the iPhone presses.
 	form?: string | Absent
 	key?: string | Absent
+	label: string
+	press: Press
 }
 
 export type Choice = {
-	id: string
-	label: string
 	description?: string | Absent
 	disabled?: boolean | Absent
+	id: string
+	label: string
 	press?: Press | Absent
 }
 
-export type FactsOptions = {values: readonly Figure[]; choices?: {label: string; items: readonly Choice[]} | Absent}
+export type FactsOptions = {choices?: {items: readonly Choice[]; label: string} | Absent; values: readonly Figure[]}
 
 // What a row offers besides opening: on the web a menu at a right click, on the iPhone the `swipe` item's button under a swipe.
 export type RowActions = {
-	items: readonly ToolbarMenuItem[]
 	choose: ToolbarOptions['choose']
+	items: readonly ToolbarMenuItem[]
 	label?: string | Absent
 	// The ID of an item with a symbol or a destructive item; the web does nothing with it.
 	swipe?: string | Absent
@@ -384,45 +384,45 @@ export type Disclosure = typeof Disclosure.Type
 const Disclosure = Schema.Literals(['right', 'down'])
 
 export type RowOptions<Content> = {
-	status?: StatusOptions | Absent
-	lineTone?: Tone | Absent
-	chevron?: boolean | Disclosure | Absent
-	depth?: number | Absent
-	motionKey?: string | Absent
-	item: RowData
-	active: boolean
 	actions?: RowActions | Absent
+	active: boolean
+	chevron?: boolean | Disclosure | Absent
 	cover?: Content | Absent
+	depth?: number | Absent
 	// The web draws the row as a link to this URL: a click opens it in place through `select`, and a modified click or the browser's menu opens or copies it.
 	href?: string | Absent
+	item: RowData
+	lineTone?: Tone | Absent
 	// An image source drawn before the overline's text.
 	logo?: string | Absent
 	mono?: boolean | Absent
+	motionKey?: string | Absent
 	muted?: boolean | Absent
 	select?: Selection['select']
+	status?: StatusOptions | Absent
 	trailing?: Content | Absent
 }
 
 export const ROW_DEPTH_STEP = 12
 
 export type SheetOptions<Content> = {
-	open: boolean
-	label: string
-	dismiss: Selection['back']
-	body: Content | PaneContent<PaneLeaf<Content>>
 	actions?: Content | PaneContent<PaneLeaf<Content>>
+	body: Content | PaneContent<PaneLeaf<Content>>
+	confirmation?: {action: string; confirm: Press; message?: string | Absent} | Absent
+	dismiss: Selection['back']
 	height?: number | Absent
+	label: string
+	open: boolean
 	pending?: boolean | Absent
 	toolbar?: ToolbarOptions | Absent
-	confirmation?: {action: string; confirm: Press; message?: string | Absent} | Absent
 }
 
 export type LayoutOptions<Content> = {
 	// The web's hard header, which stays above the content.
 	header?: Content | Absent
+	sheet?: SheetOptions<Content> | Absent
 	title?: string | Absent
 	toolbar?: ToolbarOptions | Absent
-	sheet?: SheetOptions<Content> | Absent
 }
 
 export type PaneContent<Leaf> = Leaf | readonly PaneContent<Leaf>[]
@@ -436,7 +436,7 @@ export function paneChildren<Leaf>(content?: PaneContent<Leaf>): readonly Leaf[]
 }
 
 // A refresh that failed while the old data stays shown: the notice's text and the press that tries again.
-export type Stale = {text: string; retry: Press}
+export type Stale = {retry: Press; text: string}
 
 // The keyboard a field's text calls for: a decimal number's, or a web address's.
 export type Keyboard = typeof Keyboard.Type
@@ -449,41 +449,41 @@ const ReadProblem = Schema.Literals(['failed', 'stale'])
 export type PaneRead = {state: ReadState} | ({state: ReadProblem} & Stale)
 
 export type PaneTitle<Content> = {
-	title: string
-	subtitle?: string | Absent
-	leading?: Content | Absent
 	badge?: Content | Absent
+	leading?: Content | Absent
+	subtitle?: string | Absent
+	title: string
 }
 
-export type SearchOptions = {label: string; placeholder: string; value: string; input: Press; cancel: Press}
+export type SearchOptions = {cancel: Press; input: Press; label: string; placeholder: string; value: string}
 
 export type ListOptions<Content> = {
-	selection: Selection
 	defaultId?: string | Absent
-	// Flat web workspaces may drag the list's edge. A physical seam always owns the split instead.
-	resizeList?: {label: string; minimum: number; detailMinimum: number} | Absent
-	// A secondary region of the same page, not an item to navigate to.
-	region?: PaneContent<PaneLeaf<Content>> | Absent
-	list: PaneTitle<Content> & {
-		rail?: PaneRail<Content> | Absent
-		state: PaneRead
-		top?: Content | Absent
-		bottom?: Content | Absent
-		empty?: PaneContent<PaneLeaf<Content>> | Absent
-		rows?: ((activeId: Selection['id'], wide: boolean, roomy: boolean) => PaneContent<PaneLeaf<Content>>) | Absent
-		toolbar?: ToolbarOptions | Absent
-		search?: SearchOptions | Absent
-	}
 	detail?:
 		| {
-				heading?: PaneTitle<Content> | Absent
-				state: PaneRead
 				content?: PaneContent<PaneLeaf<Content>> | Absent
-				toolbar?: ToolbarOptions | Absent
+				heading?: PaneTitle<Content> | Absent
 				motionKey?: string | Absent
 				rail?: PaneRail<Content> | Absent
+				state: PaneRead
+				toolbar?: ToolbarOptions | Absent
 		  }
 		| Absent
+	list: PaneTitle<Content> & {
+		bottom?: Content | Absent
+		empty?: PaneContent<PaneLeaf<Content>> | Absent
+		rail?: PaneRail<Content> | Absent
+		rows?: ((activeId: Selection['id'], wide: boolean, roomy: boolean) => PaneContent<PaneLeaf<Content>>) | Absent
+		search?: SearchOptions | Absent
+		state: PaneRead
+		toolbar?: ToolbarOptions | Absent
+		top?: Content | Absent
+	}
+	// A secondary region of the same page, not an item to navigate to.
+	region?: PaneContent<PaneLeaf<Content>> | Absent
+	// Flat web workspaces may drag the list's edge. A physical seam always owns the split instead.
+	resizeList?: {detailMinimum: number; label: string; minimum: number} | Absent
+	selection: Selection
 	sheet?: SheetOptions<Content> | Absent
 }
 
@@ -532,31 +532,31 @@ const SymbolName = Schema.Literals([
 ])
 
 export type ToolbarMenuItem = {
-	id: string
-	label: string
 	checked?: boolean | Absent
 	destructive?: boolean | Absent
 	disabled?: boolean | Absent
 	// A place the web opens in a new tab, drawn as a link so the browser can copy it, never as a command.
 	href?: string | Absent
+	id: string
+	label: string
 	// Drawn only in a toolbar's menu when the toolbar has folded its controls into it.
 	overflow?: boolean | Absent
 	symbol?: SymbolName | Absent
 }
 
 export type ToolbarAction = {
-	id: string
-	label: string
 	disabled?: boolean | Absent
 	// A place the web opens in a new tab, drawn as a link so the browser can copy it, never as a command.
 	href?: string | Absent
+	id: string
+	label: string
 	menu?: readonly ToolbarMenuItem[] | Absent
-	// Shown only while the list isn't beside the detail, as it repeats the list's rows.
-	repeatsList?: boolean | Absent
-	selected?: boolean | Absent
 	nativeImage?: string | Absent
 	nativeSymbol?: string | Absent
 	nativeText?: string | Absent
+	// Shown only while the list isn't beside the detail, as it repeats the list's rows.
+	repeatsList?: boolean | Absent
+	selected?: boolean | Absent
 	symbol?: SymbolName | Absent
 }
 
@@ -613,7 +613,7 @@ export function chooseToolbar<M>(message: (input: {id: string}) => M) {
 		})
 }
 
-export function detailState(options: {selection: Selection; defaultId?: string | Absent; detail?: unknown}) {
+export function detailState(options: {defaultId?: string | Absent; detail?: unknown; selection: Selection}) {
 	const hasDetail = options.detail !== undefined
 	return {
 		opened: options.selection.id !== undefined && hasDetail,
@@ -625,7 +625,7 @@ export function detailState(options: {selection: Selection; defaultId?: string |
 export function readChildren<Leaf>(
 	state: PaneRead,
 	content: () => PaneContent<Leaf> | Absent,
-	draw: {skeleton: () => Leaf; notice: (stale: Stale) => Leaf},
+	draw: {notice: (stale: Stale) => Leaf; skeleton: () => Leaf},
 	empty?: PaneContent<Leaf>
 ) {
 	if (state.state === 'loading') return [draw.skeleton()]

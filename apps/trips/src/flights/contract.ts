@@ -64,9 +64,9 @@ export const TicketSource = Schema.TaggedUnion({
 export function readTicketFile(
 	file: {readonly size: number; readonly type: string},
 	read: {
-		readonly pdf: Effect.Effect<Uint8Array, FlightsError>
 		readonly image: Effect.Effect<Uint8Array, FlightsError>
 		readonly imageError: string
+		readonly pdf: Effect.Effect<Uint8Array, FlightsError>
 	}
 ) {
 	return Effect.gen(function* () {

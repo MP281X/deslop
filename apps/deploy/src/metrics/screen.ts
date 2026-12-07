@@ -69,8 +69,8 @@ function appsOf(sample: Sample) {
 }
 
 type ChartReadings = {
-	readonly machine: readonly Reading[]
 	readonly apps: MutableHashMap.MutableHashMap<AppId, readonly Reading[]>
+	readonly machine: readonly Reading[]
 }
 
 const charts = new WeakMap<MachineHistory, ChartReadings>()

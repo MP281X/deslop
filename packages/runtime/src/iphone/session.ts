@@ -55,9 +55,9 @@ function signInFailure(cause: unknown) {
 
 export function secureSession(
 	store: {
+		deleteItemAsync: (key: string, options: SecureSessionOptions) => PromiseLike<void>
 		getItemAsync: (key: string, options: SecureSessionOptions) => PromiseLike<string | null>
 		setItemAsync: (key: string, secret: string, options: SecureSessionOptions) => PromiseLike<void>
-		deleteItemAsync: (key: string, options: SecureSessionOptions) => PromiseLike<void>
 	},
 	keychainAccessible: number,
 	key = 'auth.session',

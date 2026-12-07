@@ -60,16 +60,16 @@ export type Tap = {readonly route: TripsRoute}
 export class Handset extends Context.Service<
 	Handset,
 	{
-		readonly committed?: Effect.Effect<void>
 		readonly activation: Stream.Stream<void>
+		readonly clipboard?: ClipboardOffers<TicketSource, FlightsError>
+		readonly committed?: Effect.Effect<void>
+		readonly copiedText: Effect.Effect<string, FlightsError>
+		readonly drop?: (available: boolean) => Stream.Stream<ImportIntent>
 		readonly notifications: Stream.Stream<Tap>
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
 		readonly paste: Stream.Stream<TicketSelection>
-		readonly clipboard?: ClipboardOffers<TicketSource, FlightsError>
-		readonly copiedText: Effect.Effect<string, FlightsError>
-		readonly drop?: (available: boolean) => Stream.Stream<ImportIntent>
-		readonly push: Option.Option<Parameters<typeof registerPhone>[0]>
 		readonly pick: Effect.Effect<Option.Option<TicketSelection>, FlightsError>
+		readonly push: Option.Option<Parameters<typeof registerPhone>[0]>
 	}
 >()('@deslop/trips/board/screen/Handset') {}
 

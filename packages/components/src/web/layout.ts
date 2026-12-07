@@ -307,7 +307,7 @@ const ResizePane = Mount.makeStream(
 			const node = paneElement(element)
 			const frame = paneElement(node.parentElement)
 			const lead = paneElement(node.previousElementSibling)
-			const drag = MutableRef.make<{pointer: number; offset: number} | Absent>(undefined)
+			const drag = MutableRef.make<{offset: number; pointer: number} | Absent>(undefined)
 			function maximum() {
 				return Number.max(0, frame.clientWidth - split.remainder - DIVIDER)
 			}
@@ -370,7 +370,7 @@ export function paneDivider<M>(
 	h: Html.H<M>,
 	parts: ListParts,
 	split: PaneSplit,
-	options: {label: string; controls: string; pane: PaneName; active: boolean}
+	options: {active: boolean; controls: string; label: string; pane: PaneName}
 ) {
 	return parts
 		.watch(
@@ -403,16 +403,16 @@ export function panePair<M, R>(
 	h: Html.H<M>,
 	parts: ListParts,
 	options: {
-		id: string
-		label: string
-		primaryLabel: string
 		active: boolean
-		visible: boolean
-		split: PaneSplit
-		pane: PaneName
+		id: string
 		initial: string
+		label: string
+		pane: PaneName
 		primary: View.Input<M, R>
+		primaryLabel: string
 		rail: View.Input<M, R>
+		split: PaneSplit
+		visible: boolean
 	}
 ) {
 	const scroll = {overflowY: 'auto', overscrollBehaviorY: 'contain'} as const

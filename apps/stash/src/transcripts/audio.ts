@@ -96,7 +96,7 @@ export function audioReader(
 	return Effect.fnUntraced(function* (
 		budget: MediaBudget,
 		userId: UserId,
-		input: {file: string; seconds: Option.Option<Duration.Duration>; progress?: TranscriptionProgress}
+		input: {file: string; progress?: TranscriptionProgress; seconds: Option.Option<Duration.Duration>}
 	) {
 		const media = yield* tools.probe(budget, input.file)
 		for (const track of Array.filter(media.streams, stream => stream.codec_type === 'subtitle')) {

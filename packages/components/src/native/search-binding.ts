@@ -5,8 +5,8 @@ import {Component, Mount, UiSchema} from 'effect/ui'
 
 type QueryState = {
 	readonly __expo_shared_object_id__: number
-	readonly release: () => void
 	readonly getValue: () => unknown
+	readonly release: () => void
 	readonly setValue: (input: {value: string}) => void
 }
 

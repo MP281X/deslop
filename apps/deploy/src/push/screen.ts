@@ -12,7 +12,7 @@ import {Message} from '#workspace/screen.ts'
 
 export class NotificationPhone extends Context.Service<
 	NotificationPhone,
-	{tokens: Stream.Stream<{value: string}>; taps: Stream.Stream<ItemId>}
+	{taps: Stream.Stream<ItemId>; tokens: Stream.Stream<{value: string}>}
 >()('@deslop/deploy/push/screen/NotificationPhone') {}
 
 export const serviceNotifications = Subscription.make(

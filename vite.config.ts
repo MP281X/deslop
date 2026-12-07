@@ -17,19 +17,14 @@ export default defineConfig({
 		]
 	},
 	fmt: {
-		// Icon Composer writes and reads its own JSON layout; the prototype stays dense because agents read it into context.
-		ignorePatterns: ['**/*.gen.ts', '**/*.icon/**', '.claude/skills/visuals/references/prototype.html'],
-
 		arrowParens: 'avoid',
 		bracketSpacing: false,
+		// Icon Composer writes and reads its own JSON layout; the prototype stays dense because agents read it into context.
+		ignorePatterns: ['**/*.gen.ts', '**/*.icon/**', '.claude/skills/visuals/references/prototype.html'],
 		objectWrap: 'collapse',
 		printWidth: 120,
 		semi: false,
 		singleQuote: true,
-		sortPackageJson: {sortScripts: true},
-		trailingComma: 'none',
-		useTabs: true,
-
 		sortImports: {
 			customGroups: [
 				{elementNamePattern: ['@effect/**'], groupName: 'effectPackages', selector: 'external'},
@@ -56,7 +51,10 @@ export default defineConfig({
 				'index'
 			],
 			internalPattern: ['@/', '~/', '#', '@deslop/']
-		}
+		},
+		sortPackageJson: {sortScripts: true},
+		trailingComma: 'none',
+		useTabs: true
 	},
 	lint: {
 		env: {browser: true, builtin: true, node: true},
