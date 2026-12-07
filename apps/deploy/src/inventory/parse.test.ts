@@ -15,7 +15,7 @@ function entry(message: AppLifecycleEvent['MESSAGE_ID'], time: number, id: strin
 		__REALTIME_TIMESTAMP: time * 1000,
 		_BOOT_ID: boot,
 		MESSAGE_ID: message,
-		USER_INVOCATION_ID: id
+		USER_INVOCATION_ID: Option.some(id)
 	})
 }
 

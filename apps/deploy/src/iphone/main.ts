@@ -57,7 +57,8 @@ const notificationPhone = Layer.succeed(NotificationPhone, {
 			const permission = Option.getOrUndefined(
 				yield* Effect.option(
 					Effect.tryPromise({
-						catch: cause => DeployError.make({cause, message: 'Notification permission could not be read'}),
+						catch: cause =>
+							DeployError.make({cause: Option.some(cause), message: 'Notification permission could not be read'}),
 						try: () => requestPermissionsAsync()
 					})
 				)
@@ -71,7 +72,8 @@ const notificationPhone = Layer.succeed(NotificationPhone, {
 			yield* Effect.tap(
 				Effect.option(
 					Effect.tryPromise({
-						catch: cause => DeployError.make({cause, message: 'Notification token could not be read'}),
+						catch: cause =>
+							DeployError.make({cause: Option.some(cause), message: 'Notification token could not be read'}),
 						try: () => getDevicePushTokenAsync()
 					})
 				),

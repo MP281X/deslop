@@ -36,7 +36,9 @@ export function linuxDisks(text: string) {
 			const fields = pipe(
 				line,
 				String.match(/^\s*(?<mount>.+?)\s+(?<total>[0-9]+)\s+(?<used>[0-9]+)\s*$/u),
-				Option.getOrThrowWith(() => DeployError.make({message: `df wrote a row without a size and use: ${line}`}))
+				Option.getOrThrowWith(() =>
+					DeployError.make({cause: Option.none(), message: `df wrote a row without a size and use: ${line}`})
+				)
 			)
 			return {
 				mount: fields.groups?.['mount'] ?? '',

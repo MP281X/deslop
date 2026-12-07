@@ -34,7 +34,7 @@ export function commandRunner(spawner: ChildProcessSpawner.ChildProcessSpawner['
 	return function command(name: string, args: string[], timeout: Duration.Input = '10 seconds') {
 		return executeProcess(name, args, {timeout}).pipe(
 			Effect.mapError(cause =>
-				DeployError.make({cause, message: `Could not run ${name}; inspect Deploy's process logs.`})
+				DeployError.make({cause: Option.some(cause), message: `Could not run ${name}; inspect Deploy's process logs.`})
 			),
 			Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)
 		)
@@ -57,7 +57,7 @@ export function appDetails(command: Command, names: readonly UnitId[]) {
 		Effect.map(ownedUnits),
 		Effect.flatMap(report => {
 			if (Array.every(names, name => HashSet.has(report.checked, name))) return Effect.succeed(report.owned)
-			return DeployError.make({message: 'App ownership could not be read'})
+			return DeployError.make({cause: Option.none(), message: 'App ownership could not be read'})
 		})
 	)
 }
@@ -276,7 +276,14 @@ export const processes = Effect.fn('Sources.processes')(function* (ownerOf: (cgr
 						return pipe(Record.get(values, name), Option.filter(String.isNonEmpty), Option.getOrUndefined)
 					}
 					const parsed = yield* Schema.decodeUnknownEffect(ProcessStatus)({
-						memory: String.split(values['VmRSS'] ?? '', /\s+/u)[0] || '0',
+						memory: pipe(
+							Record.get(values, 'VmRSS'),
+							Option.getOrElse(Function.constant('')),
+							String.split(/\s+/u),
+							Array.head,
+							Option.filter(String.isNonEmpty),
+							Option.getOrElse(Function.constant('0'))
+						),
 						parent: field('PPid'),
 						pid: field('Pid')
 					})

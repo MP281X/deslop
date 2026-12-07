@@ -9,7 +9,7 @@ import type {MachineHistory} from '#metrics/contract.ts'
 
 const second = Duration.seconds(1)
 
-function sample(at: number, change?: Partial<Sample>) {
+function sample(at: number, change: Partial<Sample> = {}) {
 	return Sample.make({
 		apps: Option.none(),
 		appsCoverage: Duration.zero,
@@ -31,6 +31,7 @@ function history(samples: readonly Sample[], disks: MachineHistory['disks']) {
 	return {
 		disks,
 		error: Option.none(),
+		latestCpu: Option.none(),
 		load: [],
 		samples,
 		stale: false,
