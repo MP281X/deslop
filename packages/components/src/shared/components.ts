@@ -3,7 +3,7 @@ import type {Native} from '@effect/ui-native'
 import {Array, Number, Option} from 'effect'
 import type {DateTime, Duration, Record} from 'effect'
 
-import type {Reading, StackedOptions} from '#src/shared/chart.ts'
+import type {ReadingOptions, StackedOptions} from '#src/shared/chart.ts'
 import type {
 	ButtonOptions,
 	FactsOptions,
@@ -54,18 +54,18 @@ export type HeadlineOptions<Content> = {
 	title: string
 }
 
-export type Trend = {
+export type TrendOptions = {
 	duration?: Duration.Duration | undefined
 	hue?: Hue | undefined
 	now: DateTime.Utc
-	readings: readonly Reading[]
+	readings: readonly ReadingOptions[]
 }
 
-export type SparklineOptions = Trend & {marks?: {label: string; restarts: readonly DateTime.Utc[]} | undefined}
+export type SparklineOptions = TrendOptions & {marks?: {label: string; restarts: readonly DateTime.Utc[]} | undefined}
 
 export type MetricOptions<Content> = {
 	leading?: Content | undefined
-	trend?: Trend | undefined
+	trend?: TrendOptions | undefined
 	unit?: string | undefined
 	value: string
 	wide?: boolean | undefined
@@ -75,7 +75,7 @@ export type NumberTileOptions = {
 	label: string
 	line?: string | undefined
 	progress?: number | undefined
-	trend?: Trend | undefined
+	trend?: TrendOptions | undefined
 	unit?: string | undefined
 	value?: string | undefined
 }
@@ -94,7 +94,7 @@ export type HistoryOptions = {
 	pointKey: string
 	pointLabel: string
 	pointPrefix?: string | undefined
-	readings: readonly Reading[]
+	readings: readonly ReadingOptions[]
 	restarts: readonly DateTime.Utc[]
 	// The labels under the plot, oldest first, such as `ruler` for the last hour.
 	ruler: readonly string[]
@@ -130,12 +130,12 @@ export type HueDrawing<H, C, S> = {
 	logs: (host: H, text: string) => PaneLeaf<C>
 	message: (host: H, text: string, actions: readonly C[]) => PaneLeaf<C>
 	metric: (host: H, options: MetricOptions<C>) => PaneLeaf<C>
-	notice: (host: H, text: string, retry?: Press) => PaneLeaf<C>
+	notice: (host: H, text: string, retry: Option.Option<Press>) => PaneLeaf<C>
 	numberTile: (host: H, options: NumberTileOptions) => PaneLeaf<C>
-	paragraph: (host: H, text: string, alert?: boolean) => PaneLeaf<C>
+	paragraph: (host: H, text: string, alert: boolean) => PaneLeaf<C>
 	// The iPhone's regular sheet detent; the web sizes the sheet to its content.
-	regularSheetHeight?: number | undefined
-	rowWithAction: (host: H, id: string, row: C, action?: C) => PaneLeaf<C>
+	regularSheetHeight: Option.Option<number>
+	rowWithAction: (host: H, id: string, row: C, action: C) => PaneLeaf<C>
 	// A heading, if the title is not empty, above a rounded card holding its rows.
 	section: (host: H, title: string, content: C) => PaneLeaf<C>
 	// The detail's placeholder: a title bar, a line and a chart-sized block, drawn after 300 ms of loading.
@@ -207,8 +207,8 @@ export function sectionRows<H, C, S>(
 }
 
 // An element with the key its options name, if any.
-export function keyed<E extends {key: (key: string) => E}>(element: E, key: string | undefined) {
-	return Option.match(Option.fromUndefinedOr(key), {onNone: () => element, onSome: found => element.key(found)})
+export function keyed<E extends {key: (key: string) => E}>(element: E, key: Option.Option<string>) {
+	return Option.match(key, {onNone: () => element, onSome: found => element.key(found)})
 }
 
 export function withHue<H, C, S>(

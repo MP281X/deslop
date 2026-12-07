@@ -101,12 +101,16 @@ export function waterfallView(host: Native.H<never>, screen: ScopeScreen, ui: Ph
 		]
 	}
 	return [
-		...Option.toArray(Option.map(Option.fromUndefinedOr(screen.copyFeedback), text => ui.notice(host, text))),
+		...Option.toArray(
+			Option.map(Option.fromUndefinedOr(screen.copyFeedback), text => ui.notice(host, text, Option.none()))
+		),
 		...(screen.diagnosticFailure && screen.outOfDate === undefined && screen.traceOutOfDate === undefined
-			? [ui.notice(host, 'Couldn’t load the diagnostic', screen.retry)]
+			? [ui.notice(host, 'Couldn’t load the diagnostic', Option.some(screen.retry))]
 			: Array.empty()),
 		...Option.toArray(
-			Option.map(Option.fromUndefinedOr(screen.traceOutOfDate), text => ui.notice(host, text, screen.retry))
+			Option.map(Option.fromUndefinedOr(screen.traceOutOfDate), text =>
+				ui.notice(host, text, Option.some(screen.retry))
+			)
 		),
 		Option.getOrElse(
 			pipe(
@@ -118,7 +122,7 @@ export function waterfallView(host: Native.H<never>, screen: ScopeScreen, ui: Ph
 					return ui.section(host, '', timeline)
 				})
 			),
-			() => ui.notice(host, 'No spans')
+			() => ui.notice(host, 'No spans', Option.none())
 		),
 		...logs(screen, surface, 'trace', 'Trace logs', detail.logs)
 	]

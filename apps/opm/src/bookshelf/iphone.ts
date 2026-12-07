@@ -42,91 +42,92 @@ const MARK =
 // The iPhone's home of covers, and its list of every chapter beside the reader, on the Duo folded, open or half open: the system's split view.
 export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 	const ui = nativeComponents<never>({hue: hues.opm, scheme})
-	const problem = shellProblem(h, ui, screen)
-	if (problem !== undefined) return problem
-	const showing = screen.reader !== undefined
-	const home = !showing && !screen.listed
-	const directory = noteSplit<never, AtomRegistry.AtomRegistry | OpmReads>(
-		h,
-		system,
-		{...screen.selection, id: Option.fromUndefinedOr(screen.selection.id)},
-		pane =>
-			home
-				? HomeCovers(h, screen, scheme, {barBelow: pane.openDirectory && screen.width < RAIL_BESIDE})
-				: pulledList(h, system, {
-						children: [screen.stale && StaleNotice(screen), ChapterRows(h, screen, scheme)],
-						key: 'directory',
-						modifiers: [{$type: 'scrollIndicators', visibility: 'hidden'}],
-						press: screen.pull,
-						pulling: screen.pulling,
-						selection: Array.fromNullishOr(screen.selection.id)
-					}),
-		pane => {
-			const chrome = pane.openDirectory || !showing || screen.bars
-			const layout = pane.openDirectory ? 'open' : 'folded'
-			return system
-				.Column<never>()
-				.key('reader')
-				.prop('spacing', 0)
-				.prop('modifiers', [
-					{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000},
-					...(chrome ? Array.empty() : [{$type: 'ignoreSafeArea', edges: 'all', regions: 'container'}]),
-					{$type: 'readerChrome', hidden: !chrome}
-				])
-				.children(
-					screen.saveProblem !== undefined && systemText<never>(system, screen.saveProblem, 'footnote'),
-					showing
-						? system.RNHost<never>().children(
-								screen
-									.readerLayout(h.view.key(layout), pane.openDirectory)
-									.onMount(ReaderReady({chapter: screen.readyChapter, generation: screen.readerGeneration}))
-									.style({flex: 1})
-									.children(
-										Option.getOrUndefined(
-											Option.map(Option.fromUndefinedOr(screen.reader), reader => Reader(h, screen, reader, scheme))
+	return Option.getOrElse(shellProblem(h, ui, screen, Option.none()), () => {
+		const showing = screen.reader !== undefined
+		const home = !showing && !screen.listed
+		const directory = noteSplit<never, AtomRegistry.AtomRegistry | OpmReads>(
+			h,
+			system,
+			{...screen.selection, id: Option.fromUndefinedOr(screen.selection.id)},
+			pane =>
+				home
+					? HomeCovers(h, screen, scheme, {barBelow: pane.openDirectory && screen.width < RAIL_BESIDE})
+					: pulledList(h, system, {
+							children: [screen.stale && StaleNotice(screen), ChapterRows(h, screen, scheme)],
+							key: 'directory',
+							modifiers: [{$type: 'scrollIndicators', visibility: 'hidden'}],
+							press: screen.pull,
+							pulling: screen.pulling,
+							selection: Array.fromNullishOr(screen.selection.id)
+						}),
+			pane => {
+				const chrome = pane.openDirectory || !showing || screen.bars
+				const layout = pane.openDirectory ? 'open' : 'folded'
+				return system
+					.Column<never>()
+					.key('reader')
+					.prop('spacing', 0)
+					.prop('modifiers', [
+						{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000},
+						...(chrome ? Array.empty() : [{$type: 'ignoreSafeArea', edges: 'all', regions: 'container'}]),
+						{$type: 'readerChrome', hidden: !chrome}
+					])
+					.children(
+						screen.saveProblem !== undefined && systemText<never>(system, screen.saveProblem, 'footnote'),
+						showing
+							? system.RNHost<never>().children(
+									screen
+										.readerLayout(h.view.key(layout), pane.openDirectory)
+										.onMount(ReaderReady({chapter: screen.readyChapter, generation: screen.readerGeneration}))
+										.style({flex: 1})
+										.children(
+											Option.getOrUndefined(
+												Option.map(Option.fromUndefinedOr(screen.reader), reader => Reader(h, screen, reader, scheme))
+											)
 										)
-									)
-							)
-						: unavailable(system, 'Select a chapter')
-				)
-		},
-		{
-			accent: systemColor(scheme, 10),
-			// Reading folded or half open, the bar keeps the series choices; open, the rail has them.
-			detail:
-				showing && screen.bars && !screen.innerReader
-					? {
-							actions: Array.map(screen.seriesChoices, choice => ({
-								id: choice.series,
-								label: choice.title,
-								nativeText: SHORT[choice.series],
-								selected: choice.checked
-							})) satisfies readonly ToolbarActionOptions[],
-							choose: screen.choose
-						}
-					: undefined,
-			// Read offline, the chapter is the copy saved on this device, which the reader's bar says.
-			detailTitle: showing && screen.offline ? SAVED_VIEW : undefined,
-			duoArtwork: MARK,
-			list: {actions: Array.filter(toolbarOf(screen), action => action.id === 'sign-out'), choose: screen.choose},
-			listOnly: home,
-			// The icon opens every chapter, the ring shows how far into the chapter you are, the slider switches the series.
-			rail: {
-				choose: screen.choose,
-				icon: {id: 'chapters', label: home ? 'All chapters' : 'Home', source: MARK},
-				rings: screen.reading?.page === undefined ? Array.empty() : [{fill: screen.reading.fill, symbol: 'book.fill'}],
-				selected: pipe(
-					Series.literals,
-					Array.findFirstIndex(series => series === screen.series),
-					Option.getOrElse(Function.constant(0))
-				),
-				stops: Array.map(Series.literals, series => ({glyph: GLYPHS[series], label: series}))
+								)
+							: unavailable(system, 'Select a chapter')
+					)
 			},
-			wholeListEmpty: home ? HomeCovers(h, screen, scheme, {barBelow: screen.width < RAIL_BESIDE}) : undefined
-		}
-	)
-	return screen
-		.resize(h.view, 'layout')
-		.style({flex: 1})
-		.children(directory, accountNotice(h, ui, screen.accountSignOut.problem), updateBar(h, system))
+			{
+				accent: systemColor(scheme, 10),
+				// Reading folded or half open, the bar keeps the series choices; open, the rail has them.
+				detail:
+					showing && screen.bars && !screen.innerReader
+						? {
+								actions: Array.map(screen.seriesChoices, choice => ({
+									id: choice.series,
+									label: choice.title,
+									nativeText: SHORT[choice.series],
+									selected: choice.checked
+								})) satisfies readonly ToolbarActionOptions[],
+								choose: screen.choose
+							}
+						: undefined,
+				// Read offline, the chapter is the copy saved on this device, which the reader's bar says.
+				detailTitle: showing && screen.offline ? SAVED_VIEW : undefined,
+				duoArtwork: MARK,
+				list: {actions: Array.filter(toolbarOf(screen), action => action.id === 'sign-out'), choose: screen.choose},
+				listOnly: home,
+				// The icon opens every chapter, the ring shows how far into the chapter you are, the slider switches the series.
+				rail: {
+					choose: screen.choose,
+					icon: {id: 'chapters', label: home ? 'All chapters' : 'Home', source: MARK},
+					rings:
+						screen.reading?.page === undefined ? Array.empty() : [{fill: screen.reading.fill, symbol: 'book.fill'}],
+					selected: pipe(
+						Series.literals,
+						Array.findFirstIndex(series => series === screen.series),
+						Option.getOrElse(Function.constant(0))
+					),
+					stops: Array.map(Series.literals, series => ({glyph: GLYPHS[series], label: series}))
+				},
+				wholeListEmpty: home ? HomeCovers(h, screen, scheme, {barBelow: screen.width < RAIL_BESIDE}) : undefined
+			}
+		)
+		return screen
+			.resize(h.view, 'layout')
+			.style({flex: 1})
+			.children(directory, ...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem)), updateBar(h, system))
+	})
 }

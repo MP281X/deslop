@@ -128,7 +128,7 @@ export function listRows(
 	]
 	if (Array.isReadonlyArrayEmpty(screen.list)) {
 		if (screen.machine !== undefined) return rows
-		return [...rows, ui.notice(host, screen.searching === true ? 'No matches' : 'No apps')]
+		return [...rows, ui.notice(host, screen.searching === true ? 'No matches' : 'No apps', Option.none())]
 	}
 	return rows
 }
@@ -146,7 +146,7 @@ export function actionSheet(
 			Match.value(dialog.state),
 			Match.when('loading', () => host.progress.attr('aria-label', dialog.text)),
 			Match.when('failed', () => host.p.attr('role', 'alert').children(dialog.text)),
-			Match.when('empty', () => ui.notice(host, dialog.text)),
+			Match.when('empty', () => ui.notice(host, dialog.text, Option.none())),
 			Match.orElse(() => ui.logs(host, dialog.text))
 		)
 		return {...common, actions: ui.view(host, {}, []), body, height: 0.72}
@@ -155,6 +155,6 @@ export function actionSheet(
 		...common,
 		actions: ui.view(host, {}, []),
 		body: ui.paragraph(host, dialog.text, true),
-		height: ui.regularSheetHeight
+		height: Option.getOrUndefined(ui.regularSheetHeight)
 	}
 }

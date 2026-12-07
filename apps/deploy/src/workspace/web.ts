@@ -192,7 +192,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 					})
 				)
 			},
-			DeployHeader(h, screen, figures, {home: false})
+			Option.some(DeployHeader(h, screen, figures, {home: false}))
 		)
 	)
 }

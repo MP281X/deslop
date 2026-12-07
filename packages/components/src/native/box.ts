@@ -81,6 +81,6 @@ export function box<M>(
 				zIndex: style.zIndex
 			})
 			.children(body),
-		options.key
+		Option.fromUndefinedOr(options.key)
 	)
 }

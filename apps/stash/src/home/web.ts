@@ -100,117 +100,117 @@ export function HomePage(h: WebHost, screen: StashScreen) {
 		],
 		home: true
 	})
-	const problem = shellProblem(h, components, screen, header)
-	if (problem !== undefined) return problem
-	if (screen.home.results?.failed === true) {
-		return problemScreen(h, components, {header, retry: screen.retry, text: 'Couldn’t search notes'})
-	}
-	if (screen.failed && screen.home.results === undefined) {
-		return problemScreen(h, components, {header, retry: screen.retry, text: 'Couldn’t load Stash'})
-	}
-	const notices = [
-		...Option.toArray(Option.map(Option.fromUndefinedOr(screen.problem), text => Notice(h, text, Option.none()))),
-		screen.stale && Notice(h, 'Couldn’t refresh Stash', Option.some(screen.retry))
-	]
-	if (screen.home.results !== undefined) {
+	return Option.getOrElse(shellProblem(h, components, screen, Option.some(header)), () => {
+		if (screen.home.results?.failed === true) {
+			return problemScreen(h, components, {header, retry: screen.retry, text: 'Couldn’t search notes'})
+		}
+		if (screen.failed && screen.home.results === undefined) {
+			return problemScreen(h, components, {header, retry: screen.retry, text: 'Couldn’t load Stash'})
+		}
+		const notices = [
+			...Option.toArray(Option.map(Option.fromUndefinedOr(screen.problem), text => Notice(h, text, Option.none()))),
+			screen.stale && Notice(h, 'Couldn’t refresh Stash', Option.some(screen.retry))
+		]
+		if (screen.home.results !== undefined) {
+			return BoardPage(h, header, [
+				...notices,
+				// The pages of the tags the search names come before the notes it finds, in one list.
+				...sectionRows<WebHost, WebLeaf, View.Content<never>>(h, components, 'results', '', [
+					...Array.map(screen.home.results.tags, match =>
+						components.row(h, {
+							active: false,
+							cover: LogoTile(h, {symbol: 'note.text', tint: colors.secondary}),
+							href: StashRoute.Tag.href({params: {tag: match.tag}, search: {range: screen.home.range}}),
+							item: {id: `tag:${match.tag}`, line: match.line, title: `#${match.tag}`},
+							select: (el, event) => screen.openTag(el, event, match.tag)
+						})
+					),
+					...noteRows(h, screen, screen.home.results.rows)
+				]),
+				screen.home.results.loading && h.progress.key('searching').attr('aria-label', 'Searching notes'),
+				!screen.home.results.loading &&
+					Array.isReadonlyArrayEmpty(screen.home.results.rows) &&
+					Array.isReadonlyArrayEmpty(screen.home.results.tags) &&
+					BoardNote(h, 'none', 'No notes match')
+			])
+		}
+		if (screen.home.loading && Array.isReadonlyArrayEmpty(screen.home.notes)) {
+			return BoardPage(h, header, [h.progress.key('loading').attr('aria-label', 'Loading notes')])
+		}
 		return BoardPage(h, header, [
 			...notices,
-			// The pages of the tags the search names come before the notes it finds, in one list.
-			...sectionRows<WebHost, WebLeaf, View.Content<never>>(h, components, 'results', '', [
-				...Array.map(screen.home.results.tags, match =>
-					components.row(h, {
-						active: false,
-						cover: LogoTile(h, {symbol: 'note.text', tint: colors.secondary}),
-						href: StashRoute.Tag.href({params: {tag: match.tag}, search: {range: screen.home.range}}),
-						item: {id: `tag:${match.tag}`, line: match.line, title: `#${match.tag}`},
-						select: (el, event) => screen.openTag(el, event, match.tag)
-					})
-				),
-				...noteRows(h, screen, screen.home.results.rows)
-			]),
-			screen.home.results.loading && h.progress.key('searching').attr('aria-label', 'Searching notes'),
-			!screen.home.results.loading &&
-				Array.isReadonlyArrayEmpty(screen.home.results.rows) &&
-				Array.isReadonlyArrayEmpty(screen.home.results.tags) &&
-				BoardNote(h, 'none', 'No notes match')
-		])
-	}
-	if (screen.home.loading && Array.isReadonlyArrayEmpty(screen.home.notes)) {
-		return BoardPage(h, header, [h.progress.key('loading').attr('aria-label', 'Loading notes')])
-	}
-	return BoardPage(h, header, [
-		...notices,
-		// Saves that wait for the person: shares Stash refused and notes whose read failed, each with Retry.
-		...sectionRows<WebHost, WebLeaf, View.Content<never>>(
-			h,
-			components,
-			'refused',
-			'Not saved',
-			Array.map(screen.home.refused, share =>
-				components.row(h, {
-					active: false,
-					item: {id: share.id, line: share.message, title: share.text},
-					trailing: components.button(h, {
-						disabled: screen.pending,
-						label: 'Retry',
-						press: (el, event) => screen.retryShare(el, event, share.id)
-					})
-				})
-			)
-		),
-		...sectionRows<WebHost, WebLeaf, View.Content<never>>(
-			h,
-			components,
-			'failed',
-			'Not read',
-			Array.map(screen.home.failed, note =>
-				components.row(h, {
-					active: false,
-					item: {id: note.id, line: note.line, title: note.title},
-					trailing: components.button(h, {
-						disabled: screen.pending,
-						label: 'Retry',
-						press: (el, event) => screen.retryNote(el, event, note.id)
-					})
-				})
-			)
-		),
-		BoardPanel(
-			h,
-			'saves',
-			MirrorChart(h, {
-				down: [],
-				height: 'clamp(140px, 24dvh, 360px)',
-				label: `Notes saved per slot, ${TIME_FRAME_LABELS[screen.home.range]}, by tag: ${pipe(
-					chart.legend,
-					Array.map(entry => entry.tag),
-					Array.join(', ')
-				)}`,
-				legend: Array.map(chart.legend, entry => ({color: entry.color, label: entry.tag})),
-				slots: chart.slots,
-				ticks: chart.ticks,
-				up: chart.up,
-				whole: true
-			})
-		),
-		Array.isReadonlyArrayEmpty(screen.home.feed) &&
-			BoardNote(h, 'quiet', `No new rules in the ${TIME_FRAME_LABELS[screen.home.range]}`),
-		...Array.flatMap(screen.home.feed, day =>
-			sectionRows<WebHost, WebLeaf, View.Content<never>>(
+			// Saves that wait for the person: shares Stash refused and notes whose read failed, each with Retry.
+			...sectionRows<WebHost, WebLeaf, View.Content<never>>(
 				h,
 				components,
-				day.key,
-				day.title,
-				Array.map(day.rows, row =>
+				'refused',
+				'Not saved',
+				Array.map(screen.home.refused, share =>
 					components.row(h, {
 						active: false,
-						href: StashRoute.Tag.href({params: {tag: row.tag}, search: {range: screen.home.range}}),
-						item: {id: row.key, line: '', title: `${KIND_MARKS[row.kind]} ${row.text}`},
-						select: (el, event) => screen.openTag(el, event, row.tag)
+						item: {id: share.id, line: share.message, title: share.text},
+						trailing: components.button(h, {
+							disabled: screen.pending,
+							label: 'Retry',
+							press: (el, event) => screen.retryShare(el, event, share.id)
+						})
 					})
 				)
-			)
-		),
-		accountNotice(h, components, screen.accountSignOut.problem)
-	])
+			),
+			...sectionRows<WebHost, WebLeaf, View.Content<never>>(
+				h,
+				components,
+				'failed',
+				'Not read',
+				Array.map(screen.home.failed, note =>
+					components.row(h, {
+						active: false,
+						item: {id: note.id, line: note.line, title: note.title},
+						trailing: components.button(h, {
+							disabled: screen.pending,
+							label: 'Retry',
+							press: (el, event) => screen.retryNote(el, event, note.id)
+						})
+					})
+				)
+			),
+			BoardPanel(
+				h,
+				'saves',
+				MirrorChart(h, {
+					down: [],
+					height: 'clamp(140px, 24dvh, 360px)',
+					label: `Notes saved per slot, ${TIME_FRAME_LABELS[screen.home.range]}, by tag: ${pipe(
+						chart.legend,
+						Array.map(entry => entry.tag),
+						Array.join(', ')
+					)}`,
+					legend: Array.map(chart.legend, entry => ({color: entry.color, label: entry.tag})),
+					slots: chart.slots,
+					ticks: chart.ticks,
+					up: chart.up,
+					whole: true
+				})
+			),
+			Array.isReadonlyArrayEmpty(screen.home.feed) &&
+				BoardNote(h, 'quiet', `No new rules in the ${TIME_FRAME_LABELS[screen.home.range]}`),
+			...Array.flatMap(screen.home.feed, day =>
+				sectionRows<WebHost, WebLeaf, View.Content<never>>(
+					h,
+					components,
+					day.key,
+					day.title,
+					Array.map(day.rows, row =>
+						components.row(h, {
+							active: false,
+							href: StashRoute.Tag.href({params: {tag: row.tag}, search: {range: screen.home.range}}),
+							item: {id: row.key, line: '', title: `${KIND_MARKS[row.kind]} ${row.text}`},
+							select: (el, event) => screen.openTag(el, event, row.tag)
+						})
+					)
+				)
+			),
+			...Option.toArray(accountNotice(h, components, screen.accountSignOut.problem))
+		])
+	})
 }
