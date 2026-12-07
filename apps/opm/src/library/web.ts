@@ -70,7 +70,7 @@ const observeCovers = Effect.fnUntraced(function* (
 	node: HTMLElement,
 	id: string,
 	queue: Queue.Queue<readonly ChapterKey[], Cause.Done>,
-	chapter?: string
+	chapter: Option.Option<string>
 ) {
 	yield* nextFrame
 	const key = `opm:list:${id}`
@@ -85,8 +85,8 @@ const observeCovers = Effect.fnUntraced(function* (
 			Option.getOrElse(Function.constant(0))
 		)
 	})
-	if (chapter !== undefined) {
-		node.querySelector(`[data-opm-cover="${chapter}"]`)?.scrollIntoView({block: 'nearest', inline: 'nearest'})
+	if (Option.isSome(chapter)) {
+		node.querySelector(`[data-opm-cover="${chapter.value}"]`)?.scrollIntoView({block: 'nearest', inline: 'nearest'})
 	}
 	scroller.addEventListener('scroll', save, {passive: true})
 	const visible = MutableRef.make(HashSet.empty<Element>())
@@ -159,11 +159,11 @@ export const BackFocus = Mount.makeStream(
 				changes,
 				Effect.fnUntraced(function* (next) {
 					const chapter = MutableRef.getAndSet(previous, next.chapter)
-					if (chapter === undefined || next.chapter !== undefined) return
+					if (Option.isNone(chapter) || Option.isSome(next.chapter)) return
 					if (!(node instanceof HTMLElement) || node.ownerDocument.activeElement !== node) return
 					yield* nextFrame
 					const row = node.ownerDocument
-						.querySelector(`[data-opm-cover="${CSS.escape(chapter)}"]`)
+						.querySelector(`[data-opm-cover="${CSS.escape(chapter.value)}"]`)
 						?.closest<HTMLElement>('a, button')
 					if (Predicate.isNotNullish(row) && node.ownerDocument.activeElement === node) {
 						row.focus({preventScroll: true})
@@ -191,13 +191,16 @@ const drawing = webComponents<never>({hue: hues.opm})
 function Chapters(
 	h: Html.H<never>,
 	pane: ChapterPane,
-	position: (args: {chapter?: string; id: string}) => Mount.Issued<readonly ChapterKey[]>
+	position: (args: {chapter: Option.Option<string>; id: string}) => Mount.Issued<readonly ChapterKey[]>
 ) {
 	// The open chapter's row, so a link that opens the reader also brings its chapter into view.
 	const args = pipe(
 		pane.rows,
 		Array.findFirst(row => row.active),
-		Option.match({onNone: () => ({id: pane.id}), onSome: row => ({chapter: row.data.id, id: pane.id})})
+		Option.match({
+			onNone: () => ({chapter: Option.none(), id: pane.id}),
+			onSome: row => ({chapter: Option.some(row.data.id), id: pane.id})
+		})
 	)
 	function cover(row: ChapterRow) {
 		const src = row.cover
@@ -271,7 +274,15 @@ function Chapters(
 									cover: image === undefined ? thumbnail.children(state(row)) : thumbnail.children(image, state(row)),
 									href: pane.screen.href(row.data.id),
 									// An undated row keeps the date line's height, so its title sits level with dated rows.
-									item: {id: row.data.id, line: row.date === '' ? '\u00a0' : row.date, title: row.data.title},
+									item: {
+										id: row.data.id,
+										line: row.date === '' ? '\u00a0' : row.date,
+										overline: Option.none(),
+										problem: Option.none(),
+										summary: Option.none(),
+										title: row.data.title,
+										trailing: Option.none()
+									},
 									muted: row.muted,
 									select: (el, event) => pane.screen.selection.select(el, event, row.data.id),
 									trailing: Option.match(Option.fromUndefinedOr(row.progress), {

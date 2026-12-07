@@ -55,10 +55,7 @@ export const ReaderReady = Mount.makeStream(
 	{args: {chapter: Schema.OptionFromUndefinedOr(ChapterIdentity), generation: Schema.Natural}},
 	(_node, _initial, changes) =>
 		observeVisibleActivityTargets(
-			Stream.map(changes, read => {
-				if (read.chapter === undefined) return Option.none()
-				return Option.some({chapter: read.chapter, generation: read.generation})
-			}),
+			Stream.map(changes, read => Option.map(read.chapter, chapter => ({chapter, generation: read.generation}))),
 			foreground
 		).pipe(
 			Stream.mapEffect(
@@ -69,7 +66,11 @@ export const ReaderReady = Mount.makeStream(
 					const url = `${linkScheme}://chapter/${read.chapter.series}/${read.chapter.number}`
 					yield* Effect.ignore(
 						Effect.tryPromise({
-							catch: cause => PushError.make({cause, message: 'The chapter Live Activity could not be dismissed.'}),
+							catch: cause =>
+								PushError.make({
+									cause: Option.some(cause),
+									message: 'The chapter Live Activity could not be dismissed.'
+								}),
 							try: () => activity.opened(url)
 						}),
 						{log: 'Warn'}

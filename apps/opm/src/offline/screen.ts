@@ -1,4 +1,4 @@
-import {Cause, Effect, Equal, Filter, MutableRef, Option, Semaphore, Stream, pipe, Array} from 'effect'
+import {Cause, Effect, Equal, Filter, Function, MutableRef, Option, Semaphore, Stream, pipe, Array} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {Router} from 'effect/ui'
@@ -8,22 +8,44 @@ import {Shell} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
-import type {Manifest} from '#chapters/contract.ts'
+import type {ChapterEntry, ChapterIdentity, Manifest} from '#chapters/contract.ts'
 import {PageDevice, SavedChapters} from '#chapters/shared.ts'
-import type {SeriesResumes} from '#chapters/shared.ts'
+import type {Progress, SeriesResumes} from '#chapters/shared.ts'
 import {OpmRoute} from '#library/screen.ts'
 
 export function denied(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return AsyncResult.isFailure(read) && isDeniedCause(read.cause)
 }
 
-const offlineRead = AuthError.make({error: 'temporarily_unavailable', message: SAVED_VIEW})
+const offlineRead = AuthError.make({
+	cause: Option.none(),
+	error: Option.some('temporarily_unavailable'),
+	message: SAVED_VIEW
+})
+
+export const NO_RESUMES = {manga: Option.none(), webcomic: Option.none()} satisfies SeriesResumes
+
+export const NOTHING_SAVED = SavedChapters.make({
+	catalogue: Option.none(),
+	manifests: [],
+	progress: Option.none(),
+	resume: Option.none(),
+	seriesResumes: Option.none()
+})
 
 function rememberedSeries(saved: SavedChapters) {
-	return {
-		...saved.seriesResumes,
-		...(saved.resume !== undefined && {[saved.resume.series]: saved.resume.number})
-	} satisfies SeriesResumes
+	const series = Option.getOrElse(saved.seriesResumes, () => NO_RESUMES)
+	return Option.match(saved.resume, {
+		onNone: () => series,
+		onSome: resume => ({...series, [resume.series]: Option.some(resume.number)}) satisfies SeriesResumes
+	})
+}
+
+type RememberOptions = {
+	readonly catalogue?: readonly ChapterEntry[]
+	readonly progress?: Progress
+	readonly resume?: ChapterIdentity
+	readonly revision?: Manifest
 }
 
 export const chapterSnapshot = Effect.gen(function* () {
@@ -31,7 +53,7 @@ export const chapterSnapshot = Effect.gen(function* () {
 	const device = Option.getOrUndefined(yield* Effect.serviceOption(PageDevice))
 	const snapshot = shell.snapshot(SavedChapters)
 	const copy = Option.getOrUndefined(yield* snapshot.load)
-	const remembered = MutableRef.make({generation: 0, value: copy?.value ?? SavedChapters.make({manifests: []})})
+	const remembered = MutableRef.make({generation: 0, value: copy?.value ?? NOTHING_SAVED})
 	const permit = Semaphore.makeUnsafe(1)
 	const refusedAtom = Atom.keepAlive(Atom.make(Option.none<number>()))
 	const deviceRegistry = yield* AtomRegistry.AtomRegistry
@@ -49,13 +71,13 @@ export const chapterSnapshot = Effect.gen(function* () {
 	})
 	const offlineAtom = Atom.readable(get => {
 		const found = get(availableAtom)
-		if (found !== undefined && AsyncResult.isFailure(get(shell.account))) return found.signOut
-		return undefined
+		if (found !== undefined && AsyncResult.isFailure(get(shell.account))) return Option.some(found.signOut)
+		return Option.none()
 	})
 	// The chapter read last, once the account read has failed and the saved copy stands in for it.
 	const resumeAtom = Atom.readable(get => {
-		if (get(offlineAtom) === undefined) return undefined
-		return get(availableAtom)?.value.resume
+		if (Option.isNone(get(offlineAtom))) return Option.none()
+		return Option.flatMap(Option.fromUndefinedOr(get(availableAtom)), found => found.value.resume)
 	})
 	if (device !== undefined && copy !== undefined) {
 		yield* pipe(
@@ -69,7 +91,7 @@ export const chapterSnapshot = Effect.gen(function* () {
 		device,
 		offlineAtom,
 		refusedAtom,
-		remember(generation: number, patch: Partial<SavedChapters>, revision?: Manifest) {
+		remember(generation: number, options: RememberOptions) {
 			return permit.withPermit(
 				Effect.gen(function* () {
 					function current() {
@@ -83,26 +105,31 @@ export const chapterSnapshot = Effect.gen(function* () {
 					if (!current()) return
 					const before = MutableRef.get(remembered)
 					const same = before.generation === generation
-					const base = same ? before.value : SavedChapters.make({manifests: []})
-					const value = {...base, ...patch}
-					if (patch.resume !== undefined) {
-						value.seriesResumes = {...rememberedSeries(base), [patch.resume.series]: patch.resume.number}
+					const base = same ? before.value : NOTHING_SAVED
+					const resume = Option.fromUndefinedOr(options.resume)
+					const revision = Option.fromUndefinedOr(options.revision)
+					const value = SavedChapters.make({
+						catalogue: Option.orElse(Option.fromUndefinedOr(options.catalogue), () => base.catalogue),
+						manifests: Option.match(revision, {
+							onNone: () => base.manifests,
+							onSome: shown => Array.take([shown, ...Array.filter(base.manifests, item => item.key !== shown.key)], 24)
+						}),
+						progress: Option.orElse(Option.fromUndefinedOr(options.progress), () => base.progress),
 						// Only the iPhone reopens the root itself; the web keeps Back at the index.
-						if (device === undefined) delete value.resume
-					}
-					if (revision !== undefined) {
-						value.manifests = Array.take(
-							[revision, ...Array.filter(base.manifests, item => item.key !== revision.key)],
-							24
-						)
-					}
+						resume:
+							device === undefined && Option.isSome(resume) ? Option.none() : Option.orElse(resume, () => base.resume),
+						seriesResumes: Option.match(resume, {
+							onNone: () => base.seriesResumes,
+							onSome: chapter => Option.some({...rememberedSeries(base), [chapter.series]: Option.some(chapter.number)})
+						})
+					})
 					if (!same || !Equal.equals(value, base)) {
 						yield* snapshot.save(generation, value)
 						if (!current()) return
 						MutableRef.set(remembered, {generation, value})
 					}
-					if (revision !== undefined && device !== undefined) {
-						yield* Effect.ignore(device.manifest(revision), {log: 'Warn'})
+					if (Option.isSome(revision) && device !== undefined) {
+						yield* Effect.ignore(device.manifest(revision.value), {log: 'Warn'})
 					}
 				})
 			)
@@ -114,11 +141,14 @@ export const chapterSnapshot = Effect.gen(function* () {
 				const start = router.location()
 				if (start.url !== '/' || (device !== undefined && !(yield* device.reopenDefault))) return
 				yield* Atom.toStream(resumeAtom).pipe(
-					Stream.filterMap(Filter.fromPredicateOption(Option.fromUndefinedOr)),
+					Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
 					Stream.take(1),
 					Stream.runForEach(chapter => {
-						if (router.location() !== start || deviceRegistry.get(resumeAtom) === undefined) return Effect.void
-						const route = OpmRoute.Library({params: {}, search: {chapter: chapter.number, series: chapter.series}})
+						if (router.location() !== start || Option.isNone(deviceRegistry.get(resumeAtom))) return Effect.void
+						const route = OpmRoute.Library({
+							params: {},
+							search: {chapter: Option.some(chapter.number), series: Option.some(chapter.series)}
+						})
 						if (device === undefined) return router.replace(route)
 						return router.push(route)
 					})
@@ -135,12 +165,12 @@ export const chapterSnapshot = Effect.gen(function* () {
 				deviceRegistry.get(shell.blocked) ||
 				Option.contains(deviceRegistry.get(refusedAtom), generation)
 			) {
-				return {}
+				return NO_RESUMES
 			}
 			return rememberedSeries(stored.value)
 		},
 		shell,
-		withCopy<A, E>(live: Atom.Atom<AsyncResult.AsyncResult<A, E>>, select: (saved: SavedChapters) => A | undefined) {
+		withCopy<A, E>(live: Atom.Atom<AsyncResult.AsyncResult<A, E>>, select: (saved: SavedChapters) => Option.Option<A>) {
 			return Atom.readable(
 				get => {
 					const result = get(live)
@@ -151,10 +181,12 @@ export const chapterSnapshot = Effect.gen(function* () {
 					if (AsyncResult.isFailure(result) && isDeniedCause(result.cause)) return result
 					const cached = MutableRef.get(remembered)
 					if (cached.generation !== generation) return result
-					const value = select(cached.value)
-					if (value === undefined) return result
-					return AsyncResult.failureWithPrevious(Cause.fail(offlineRead), {
-						previous: Option.some(AsyncResult.success(value))
+					return Option.match(select(cached.value), {
+						onNone: () => result,
+						onSome: value =>
+							AsyncResult.failureWithPrevious(Cause.fail(offlineRead), {
+								previous: Option.some(AsyncResult.success(value))
+							})
 					})
 				},
 				() => deviceRegistry.refresh(live)

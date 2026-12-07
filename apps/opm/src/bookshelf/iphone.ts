@@ -48,7 +48,7 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 		const directory = noteSplit<never, AtomRegistry.AtomRegistry | OpmReads>(
 			h,
 			system,
-			{...screen.selection, id: Option.fromUndefinedOr(screen.selection.id)},
+			screen.selection,
 			pane =>
 				home
 					? HomeCovers(h, screen, scheme, {barBelow: pane.openDirectory && screen.width < RAIL_BESIDE})
@@ -58,7 +58,7 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 							modifiers: [{$type: 'scrollIndicators', visibility: 'hidden'}],
 							press: screen.pull,
 							pulling: screen.pulling,
-							selection: Array.fromNullishOr(screen.selection.id)
+							selection: Option.toArray(screen.selection.id)
 						}),
 			pane => {
 				const chrome = pane.openDirectory || !showing || screen.bars

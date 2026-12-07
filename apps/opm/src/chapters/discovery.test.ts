@@ -96,7 +96,7 @@ function release(number: number, date = 'Nov 20, 2026', link = PAGES) {
 	return `<a data-chapter-group="chapters" href="${link}"><strong>Chapter ${number}</strong><span>80 views · ${date}</span></a>`
 }
 
-function response(body?: BodyInit, status = 200) {
+function response(body: BodyInit, status = 200) {
 	return HttpServerResponse.toWeb(HttpServerResponse.raw(body, {status}))
 }
 
@@ -110,7 +110,7 @@ function providers(replies: Readonly<Record<string, (signal: AbortSignal) => Res
 		Effect.sync(() => {
 			MutableRef.update(calls, urls => [...urls, url.href])
 			const reply = replies[url.href]
-			if (reply === undefined) return HttpClientResponse.fromWeb(request, response(undefined, 404))
+			if (reply === undefined) return HttpClientResponse.fromWeb(request, response('', 404))
 			return HttpClientResponse.fromWeb(request, reply(signal))
 		})
 	)
@@ -137,7 +137,7 @@ it.effect(
 			[MANGA_INDEX]: () => response('{"chapters": {}}'),
 			[PAGES]: () => response('<img src="https://example.com/live.png" data-page-image>'),
 			[WEBCOMIC_INDEX]: () => response('{"chapters": {}}'),
-			[gone]: () => response(undefined, 404),
+			[gone]: () => response('', 404),
 			[older]: () => response('<img src="https://example.com/older.png" data-page-image>')
 		})
 		const reported = {number: ChapterNumber.make(213), series: 'manga'} as const

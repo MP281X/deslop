@@ -351,7 +351,15 @@ export function ChapterRows(h: Native.H<never>, screen: OpmScreen, scheme: Schem
 							? undefined
 							: {choose: screen.choose, items: Array.fromNullishOr(chapter.mark), swipe: chapter.mark.id},
 					active: chapter.active,
-					item: {id: chapter.data.id, line: chapter.date, title: chapter.data.title},
+					item: {
+						id: chapter.data.id,
+						line: chapter.date,
+						overline: Option.none(),
+						problem: Option.none(),
+						summary: Option.none(),
+						title: chapter.data.title,
+						trailing: Option.none()
+					},
 					select: screen.selection.select
 				},
 				{inList: true, preview: chapter.data.title}

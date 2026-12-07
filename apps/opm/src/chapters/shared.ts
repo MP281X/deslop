@@ -57,11 +57,13 @@ export function turnPage(
 				...Option.toArray(
 					Option.map(before, item => ({
 						base: item.base,
+						mark: Option.none(),
 						position: {done: true, number: item.number, page: item.pages.length - 1, series: item.series}
 					}))
 				),
 				{
 					base: chapter.base,
+					mark: Option.none(),
 					position: {done: HashSet.has(finished, chapter.number), number: chapter.number, page, series: chapter.series}
 				}
 			]
@@ -141,7 +143,7 @@ export function progressWith(previous: Progress, event: ProgressEvent): Progress
 
 export function pendingPlaces(places: Places, progress?: Progress) {
 	return HashMap.filter(places, place => {
-		if (place.stale === true || progress === undefined) return true
+		if (Option.contains(place.stale, true) || progress === undefined) return true
 		if (progress.epoch !== place.base.epoch) return false
 		return !pipe(
 			progress.positions,
@@ -161,8 +163,8 @@ export function amendPlace(
 	return HashMap.modifyAt(places, key, current =>
 		Option.flatMap(current, place => {
 			if (place.sequence !== sequence) return current
-			if (place.mark === true) return Option.none()
-			return Option.some({...place, problem, stale: options.stale})
+			if (Option.contains(place.mark, true)) return Option.none()
+			return Option.some({...place, problem: Option.some(problem), stale: Option.some(options.stale)})
 		})
 	)
 }
@@ -183,7 +185,7 @@ export function readerAfterReset<Reader extends ReaderState>(reader: Reader, pla
 				pipe(
 					places,
 					HashMap.get(key),
-					Option.exists(place => place.stale !== true && place.position.done)
+					Option.exists(place => !Option.contains(place.stale, true) && place.position.done)
 				)
 			) {
 				return [state, chapter]
@@ -206,6 +208,7 @@ export function basedTurn(turn: ReadingTurn, progress?: Progress): ReadingTurn {
 	if (progress.epoch === turn.base.epoch && version <= turn.base.version) return turn
 	return {
 		base: {epoch: progress.epoch, version},
+		mark: Option.none(),
 		position: {...turn.position, done: turn.position.done || point?.position.done === true}
 	}
 }
@@ -224,8 +227,8 @@ export function openedPlace(chapter: ReadingChapter, places: Places, progress?: 
 		HashMap.get(places, key),
 		Option.filter(
 			place =>
-				place.mark !== true &&
-				place.stale !== true &&
+				!Option.contains(place.mark, true) &&
+				!Option.contains(place.stale, true) &&
 				place.base.epoch === epoch &&
 				place.base.version >= shown.base.version
 		),
