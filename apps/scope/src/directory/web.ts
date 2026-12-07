@@ -5,7 +5,7 @@ import type {Html} from 'effect/ui/html'
 
 import type {Selection} from '@deslop/components/model'
 import {LogoTile} from '@deslop/components/web/tile'
-import {clockOf} from '@deslop/runtime/shared/format'
+import {inZone} from '@deslop/runtime/shared/format'
 
 import type {ScopeScreen} from '#app'
 
@@ -123,7 +123,7 @@ export function listRows(
 						id: `log:${row.id}`,
 						line: pipe(
 							[
-								clockOf(row.time, 'millisecond'),
+								inZone(row.time, 'millisecond'),
 								row.level,
 								Option.match(row.spanName, {onNone: () => row.operation, onSome: name => `${name} · ${row.operation}`})
 							],

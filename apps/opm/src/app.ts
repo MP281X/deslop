@@ -5,8 +5,9 @@ import {Command, Component, Router} from 'effect/ui'
 import type {View} from 'effect/ui'
 
 import {isWide} from '@deslop/components/panes'
-import {goBack, openItem, shellApp, slide, workspaceNavigation} from '@deslop/runtime/client/shell'
-import type {AppScreen} from '@deslop/runtime/client/shell'
+import {shellApp} from '@deslop/runtime/client/app-shell'
+import type {AppScreen} from '@deslop/runtime/client/app-shell'
+import {goBack, openItem, slide, workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {RepairChapter, RetryCatalogue, RetryManifest, saveProgress} from '#reads'

@@ -10,7 +10,7 @@ import {HardHeader} from '@deslop/components/web/header'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import {BoardState, MirrorChart} from '@deslop/components/web/mirror'
 import {LogoTile} from '@deslop/components/web/tile'
-import {compactCountOf} from '@deslop/runtime/shared/format'
+import {compactCountFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
@@ -160,8 +160,8 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 								}
 							}),
 							scale: {
-								down: {name: 'FAILED', scale: figureText(compactCountOf(chart.failuresPeak), {unread})},
-								up: {name: 'RUNS', scale: figureText(compactCountOf(chart.runsPeak), {unread})}
+								down: {name: 'FAILED', scale: figureText(compactCountFormat.format(chart.failuresPeak), {unread})},
+								up: {name: 'RUNS', scale: figureText(compactCountFormat.format(chart.runsPeak), {unread})}
 							},
 							slots: board.moments.length,
 							ticks,
@@ -191,7 +191,7 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 									h.b
 										.key('runs')
 										.style({'--tint': color})
-										.children(figureText(compactCountOf(row.runs), {unread})),
+										.children(figureText(compactCountFormat.format(row.runs), {unread})),
 									h.span.key('latency').children(figureText(latencyLabel(row), {unread}))
 								],
 								key: `${row.app}:${row.runtime}:${row.name}`,

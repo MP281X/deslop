@@ -161,11 +161,11 @@ export function StashPhone(
 										`Read ${read}`,
 										Array.join(
 											[
-												`${countOf(Array.length(Array.filter(screen.home.notes, note => note.read)))} of ${countOf(screen.home.notes.length)} notes`,
+												`${countFormat.format(Array.length(Array.filter(screen.home.notes, note => note.read)))} of ${countFormat.format(screen.home.notes.length)} notes`,
 												...pipe(
 													[screen.home.reading],
 													Array.filter(count => count > 0),
-													Array.map(count => `${countOf(count)} reading`)
+													Array.map(count => `${countFormat.format(count)} reading`)
 												)
 											],
 											' · '

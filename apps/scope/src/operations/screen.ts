@@ -5,7 +5,7 @@ import {Command, UiSchema} from 'effect/ui'
 
 import type {ToolbarAction} from '@deslop/components/model'
 import type {RowData} from '@deslop/components/row'
-import {workspaceNavigation} from '@deslop/runtime/client/shell'
+import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {compactCountFormat, durationOf} from '@deslop/runtime/shared/format'
 import {Account} from '@deslop/runtime/shared/schema'

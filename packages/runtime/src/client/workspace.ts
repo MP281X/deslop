@@ -4,8 +4,8 @@ import {Command, Router} from 'effect/ui'
 import type {View, Component} from 'effect/ui'
 
 import type {Absent} from '@deslop/components/model'
-import {WorkspaceFrame} from '@deslop/components/panes'
 import {RouteIntent, routeDecision, trackHistory} from '@deslop/components/navigation'
+import {WorkspaceFrame} from '@deslop/components/panes'
 
 export type RouteValue = {readonly _tag: string}
 

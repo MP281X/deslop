@@ -13,7 +13,7 @@ import {pulling, refreshing} from '@deslop/components/native/refresh'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import {compactCountOf} from '@deslop/runtime/shared/format'
+import {compactCountFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
@@ -214,11 +214,11 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 						])
 						.children(
 							scaleText(system, 'RUNS', SECONDARY),
-							scaleText(system, figureText(compactCountOf(chart.runsPeak), {unread}), TERTIARY),
+							scaleText(system, figureText(compactCountFormat.format(chart.runsPeak), {unread}), TERTIARY),
 							system.Spacer<never>(),
 							scaleText(system, 'FAILED', SECONDARY),
 							system.Spacer<never>(),
-							scaleText(system, figureText(compactCountOf(chart.failuresPeak), {unread}), TERTIARY)
+							scaleText(system, figureText(compactCountFormat.format(chart.failuresPeak), {unread}), TERTIARY)
 						),
 					MirrorChart<never>(
 						{down: chart.total.down, readouts, slots: board.moments.length, ticks, up: chart.total.up},
@@ -249,13 +249,13 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 							.prop('text', group.app)
 							.prop('modifiers', [{$type: 'font', textStyle: 'headline'}, ONE_LINE]),
 						system.Spacer<never>(),
-						figure(system, `${figureText(compactCountOf(group.runs), {unread})} runs`, {
+						figure(system, `${figureText(compactCountFormat.format(group.runs), {unread})} runs`, {
 							$type: 'foregroundStyle',
 							style: {color, type: 'color'}
 						}),
 						figure(
 							system,
-							`${figureText(compactCountOf(group.failures), {unread})} failed`,
+							`${figureText(compactCountFormat.format(group.failures), {unread})} failed`,
 							group.failures > 0 && !unread
 								? {$type: 'foregroundStyle', style: {color: error, type: 'color'}}
 								: SECONDARY
@@ -288,7 +288,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 									.children(
 										system.Text<never>().prop('text', row.name).prop('modifiers', [ONE_LINE]),
 										system.Spacer<never>(),
-										figure(system, figureText(compactCountOf(row.runs), {unread}), {
+										figure(system, figureText(compactCountFormat.format(row.runs), {unread}), {
 											$type: 'foregroundStyle',
 											style: {color, type: 'color'}
 										}),

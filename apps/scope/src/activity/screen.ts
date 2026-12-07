@@ -288,7 +288,7 @@ export function figuresAt(board: Board, index: number) {
 	const ring = moment.runs <= 0 ? 0 : Number.clamp(moment.failures / moment.runs, {maximum: 1, minimum: 0})
 	const percent = ring * 100
 	return {
-		failed: compactCountOf(moment.failures),
+		failed: compactCountFormat.format(moment.failures),
 		rate: pipe(
 			[
 				{hit: moment.runs <= 0, label: '—'},
@@ -299,7 +299,7 @@ export function figuresAt(board: Board, index: number) {
 			Option.match({onNone: () => `${Number.round(percent, 0)}%`, onSome: found => found.label})
 		),
 		ring,
-		runs: compactCountOf(moment.runs)
+		runs: compactCountFormat.format(moment.runs)
 	}
 }
 

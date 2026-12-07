@@ -9,8 +9,8 @@ import {problemScreen, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {ListDetail, Segmented} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
-import {clockOf} from '@deslop/runtime/shared/format'
-import {timeFrameLabel} from '@deslop/runtime/shared/time'
+import {inZone} from '@deslop/runtime/shared/format'
+import {TIME_FRAME_LABELS} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
 
@@ -47,7 +47,7 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 		screen.outOfDate === undefined &&
 		screen.detail.state === 'empty' &&
 		Array.isReadonlyArrayEmpty(screen.operations)
-	const range = timeFrameLabel(screen.range)
+	const range = TIME_FRAME_LABELS[screen.range]
 	const line = Option.match(Option.fromUndefinedOr(screen.directorySource), {
 		onNone: () => `No operations in the ${range}`,
 		onSome: name => `No traces for ${name} in the ${range}`

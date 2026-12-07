@@ -12,7 +12,6 @@ import {isBoard, rangeOf, readValue} from '#reads'
 import type {SignedAccount} from '#identity/contract.ts'
 import type {Model} from '#identity/screen.ts'
 import {Mark, personRow, problem} from '#people/screen.ts'
-import type {ListedSession, SlotRequests} from '#sessions/contract.ts'
 import {activityOf} from '#sessions/screen.ts'
 import {SLOTS, SLOT_MINUTES, browserOf, deviceOf} from '#sessions/shared.ts'
 

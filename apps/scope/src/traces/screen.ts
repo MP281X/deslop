@@ -18,7 +18,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import type {RowData} from '@deslop/components/row'
-import {ageOf, clockOf, durationOf} from '@deslop/runtime/shared/format'
+import {ageOf, durationOf, inZone} from '@deslop/runtime/shared/format'
 
 import type {ScopeReadFailure} from '#reads'
 
@@ -42,7 +42,7 @@ export function runRow(trace: OperationTrace, now: DateTime.Utc) {
 	const reason = Option.map(trace.failure, failure => `Failed in ${failure.span}`)
 	return {
 		id: `trace:${trace.id}`,
-		line: Option.getOrElse(reason, () => `${traceLabel(trace)} · ${clockOf(trace.start, 'second')}`),
+		line: Option.getOrElse(reason, () => `${traceLabel(trace)} · ${inZone(trace.start, 'second')}`),
 		...problemDot(Option.getOrElse(reason, Function.constant('')), {failed: Option.isSome(reason)}),
 		title: age === 'now' ? 'Just now' : `${age} ago`,
 		trailing: durationOf(trace.duration)
