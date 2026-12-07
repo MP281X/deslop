@@ -2,9 +2,6 @@ import {defineConfig} from 'vite-plus'
 
 import {lint} from './tools/lint/src/lint.ts'
 
-// The apps not yet moved to Deploy's feature layout; every other app and the template must follow it, and each app's migration removes its name here.
-const UNMIGRATED: readonly string[] = []
-
 export default defineConfig({
 	create: {
 		templates: [
@@ -58,8 +55,8 @@ export default defineConfig({
 		// Skill scripts run inside an app's page through preview_evaluate, or in plain Node to cut a recording, outside the app stack the preset checks.
 		ignorePatterns: ['**/*.gen.ts', '.claude/**'],
 		rules: {
-			'@deslop/lint/app-layout': ['error', ...UNMIGRATED],
-			'@deslop/lint/feature-rpc': ['error', ...UNMIGRATED],
+			'@deslop/lint/app-layout': 'error',
+			'@deslop/lint/feature-rpc': 'error',
 			'@deslop/lint/no-restricted-syntax': [
 				...lint.rules['@deslop/lint/no-restricted-syntax'],
 				{

@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, String, pipe} from 'effect'
+import {Option, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 
@@ -45,11 +45,7 @@ function problemWith(relative: string) {
 export const appLayout = defineRule({
 	create: context => ({
 		Program: node => {
-			const message = pipe(
-				appFile(context.filename, Array.filter(context.options, Predicate.isString)),
-				Option.flatMapNullishOr(problemWith),
-				Option.getOrUndefined
-			)
+			const message = pipe(appFile(context.filename), Option.flatMapNullishOr(problemWith), Option.getOrUndefined)
 			if (message !== undefined) context.report({message, node})
 		}
 	}),
@@ -64,8 +60,6 @@ export const appLayout = defineRule({
 				]
 			}
 		},
-		// The apps not yet moved to the layout, by folder name; every other app and the template must follow it.
-		schema: {items: {type: 'string'}, type: 'array', uniqueItems: true},
 		type: 'problem'
 	}
 })

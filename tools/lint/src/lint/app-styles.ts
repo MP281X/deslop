@@ -2,13 +2,13 @@ import {Array, Option, Predicate, String} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 
-import {appFile} from '#lib/app-file.ts'
+import {appSource} from '#lib/app-file.ts'
 import {memberName, resolveBinding} from '#lib/ast.ts'
 
 export const appStyles = defineRule({
 	create: context => {
-		const file = Option.getOrUndefined(appFile(context.filename, []))
-		if (file === undefined || !String.startsWith(file, 'src/')) return {}
+		const file = appSource(context.filename)
+		if (file === undefined) return {}
 		const web =
 			String.startsWith(file, 'src/web/') ||
 			Array.some(
