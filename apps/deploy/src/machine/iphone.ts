@@ -10,7 +10,7 @@ import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import type {Modifier} from '@deslop/components/native/host'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {rangePicker, unavailable} from '@deslop/components/native/navigation'
+import {boardNavigation, rangePicker, unavailable} from '@deslop/components/native/navigation'
 import {Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -240,7 +240,7 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 								.prop('colorScheme', options.scheme)
 								.style({flex: 1})
 								.children(
-									system.Navigation<never>().children(
+									boardNavigation<never>(system).children(
 										Rail<never>(
 											system,
 											{
