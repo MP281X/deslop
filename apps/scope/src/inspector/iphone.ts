@@ -127,7 +127,6 @@ export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: Pho
 				})
 			},
 			surface.scheme,
-			surface.system,
 			{
 				duo: true,
 				duoArtwork: MARKS.scope,
@@ -138,7 +137,8 @@ export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: Pho
 				refresh: pulling(screen.pull, {busy: screen.pulling}),
 				rememberDetailScroll: true,
 				reveal: Option.getOrUndefined(scroll),
-				scrollRows: true
+				scrollRows: true,
+				source: surface.system
 			}
 		)
 	)

@@ -1,4 +1,4 @@
-import {Array} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import type {DuoDisplayParts} from './duo.ts'
 import {GLASS, command, iconModifiers, neutralTint} from './expo-ui.ts'
@@ -12,10 +12,10 @@ export function toolbarControl<M>(
 	ui: ExpoUi,
 	action: ToolbarActionOptions,
 	choose: ToolbarOptions['choose'],
-	menu?: RetainedMenu,
 	look: {
 		// Above the keyboard an action keeps its label beside its symbol, as a text button does.
 		labelled?: boolean
+		menu?: RetainedMenu | undefined
 		neutral?: boolean
 	} = {}
 ) {
@@ -27,61 +27,69 @@ export function toolbarControl<M>(
 		...(look.neutral === true ? [neutralTint] : Array.empty()),
 		{$type: 'disabled', disabled: action.disabled === true}
 	]
-	if (menu?.id === action.id) {
-		return menu.state
-			.dismiss(ui.Popover<M>().key(action.id).prop('isPresented', menu.state.chooserOpen), 'isPresentedChange')
-			.children(
+	return pipe(
+		Option.fromUndefinedOr(look.menu),
+		Option.filter(menu => menu.id === action.id),
+		Option.match({
+			onNone: () =>
 				ui
-					.Slot<M>()
-					.prop('name', 'trigger')
-					.children(
-						menu.state.present(
-							ui
-								.Button<M>()
-								.prop('label', action.label)
-								.prop('systemImage', action.nativeSymbol ?? action.symbol)
-								.prop('modifiers', modifiers),
-							'buttonPress',
-							!menu.state.chooserOpen
-						)
-					),
-				ui
-					.Slot<M>()
-					.prop('name', 'popover')
+					.Menu<M>()
+					.key(action.id)
+					.prop('label', action.label)
+					.prop('systemImage', action.nativeSymbol ?? action.symbol)
+					.prop('modifiers', modifiers)
+					.children(Array.map(action.menu ?? [], item => command<M>(ui, item, choose))),
+			onSome: menu =>
+				menu.state
+					.dismiss(ui.Popover<M>().key(action.id).prop('isPresented', menu.state.chooserOpen), 'isPresentedChange')
 					.children(
 						ui
-							.Scroll<M>()
-							.prop('modifiers', [{$type: 'frame', maxHeight: 360}])
+							.Slot<M>()
+							.prop('name', 'trigger')
+							.children(
+								menu.state.present(
+									ui
+										.Button<M>()
+										.prop('label', action.label)
+										.prop('systemImage', action.nativeSymbol ?? action.symbol)
+										.prop('modifiers', modifiers),
+									'buttonPress',
+									!menu.state.chooserOpen
+								)
+							),
+						ui
+							.Slot<M>()
+							.prop('name', 'popover')
 							.children(
 								ui
-									.Column<M>()
-									.prop('spacing', 8)
-									.prop('modifiers', [{$type: 'padding', all: 12}])
+									.Scroll<M>()
+									.prop('modifiers', [{$type: 'frame', maxHeight: 360}])
 									.children(
-										Array.map(action.menu ?? [], item =>
-											menu.state.present(command<M>(ui, item, choose), 'buttonPress', false)
-										)
+										ui
+											.Column<M>()
+											.prop('spacing', 8)
+											.prop('modifiers', [{$type: 'padding', all: 12}])
+											.children(
+												Array.map(action.menu ?? [], item =>
+													menu.state.present(command<M>(ui, item, choose), 'buttonPress', false)
+												)
+											)
 									)
 							)
 					)
-			)
-	}
-	return ui
-		.Menu<M>()
-		.key(action.id)
-		.prop('label', action.label)
-		.prop('systemImage', action.nativeSymbol ?? action.symbol)
-		.prop('modifiers', modifiers)
-		.children(Array.map(action.menu, item => command<M>(ui, item, choose)))
+		})
+	)
 }
 
 // A split view's sidebar on the open Duo has no bottom bar of iOS's to hold the list's buttons, so they stand in a glass capsule at its foot.
-export function glassToolbar<M>(ui: ExpoUi, toolbar: ToolbarOptions, menu?: RetainedMenu) {
+export function glassToolbar<M>(ui: ExpoUi, toolbar: ToolbarOptions, options: {menu?: RetainedMenu | undefined}) {
 	return ui
 		.Stack<M>()
 		.prop('spacing', 0)
 		.prop('modifiers', [GLASS])
 		.children(
-			Array.map(toolbar.actions, action => toolbarControl<M>(ui, action, toolbar.choose, menu, {neutral: true}))
+			Array.map(toolbar.actions, action =>
+				toolbarControl<M>(ui, action, toolbar.choose, {menu: options.menu, neutral: true})
+			)
 		)
 }

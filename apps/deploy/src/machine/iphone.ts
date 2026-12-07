@@ -278,18 +278,22 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 										])
 										.children(
 											// A pull reads the machine and its services again; the spinner holds until the read answers.
-											refreshing(h, pulling(options.screen.pull, {busy: options.screen.pulling}).list, bind => {
-												const scroll = system
-													.Scroll<never>()
-													.prop('modifiers', bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
-												return (bind?.(scroll) ?? scroll).children(
-													system
-														.Column<never>()
-														.prop('spacing', 14)
-														.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
-														.children(machine, rows)
-												)
-											})
+											refreshing(
+												h,
+												Option.some(pulling(options.screen.pull, {busy: options.screen.pulling}).list),
+												bind => {
+													const scroll = system
+														.Scroll<never>()
+														.prop('modifiers', Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+													return Option.match(bind, {onNone: () => scroll, onSome: part => part(scroll)}).children(
+														system
+															.Column<never>()
+															.prop('spacing', 14)
+															.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
+															.children(machine, rows)
+													)
+												}
+											)
 										)
 								)
 							)

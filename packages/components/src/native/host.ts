@@ -24,14 +24,13 @@ export type SwiftUIProps<Known extends object> = NativeProps<
 export function native<Props extends object>(
 	tag: string,
 	viewName: string,
-	props?: Native.ViewKind['props'],
-	events?: Native.ViewKind['events']
+	kind: {readonly events?: Native.ViewKind['events']; readonly props?: Native.ViewKind['props']} = {}
 ): <M>() => Native.ViewElement<M, never, Record<string, unknown>, string, Props> {
 	// The registered builder has no handlers until a component adds its own.
 	return Function.constant(
 		Native.defineView(() => new Native.ViewElement<never, never, Record<string, unknown>, string, Props>(tag), {
-			events,
-			props,
+			events: kind.events,
+			props: kind.props,
 			viewName
 		})
 	)

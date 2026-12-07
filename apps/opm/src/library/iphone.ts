@@ -77,11 +77,13 @@ export function HomeCovers(
 	scheme: Scheme,
 	options: {readonly barBelow: boolean}
 ) {
-	if (screen.failed) return centered(unavailable(system, 'Couldn’t load chapters', 'Retry', screen.retry))
+	if (screen.failed) {
+		return centered(unavailable(system, 'Couldn’t load chapters', Option.some({label: 'Retry', press: screen.retry})))
+	}
 	if (screen.waiting) {
 		return screen.stale || !screen.hideInitialPlaceholder ? centered(system.Progress<never>()) : system.Column<never>()
 	}
-	if (Array.isReadonlyArrayEmpty(screen.shelf)) return centered(unavailable(system, 'No chapters'))
+	if (Array.isReadonlyArrayEmpty(screen.shelf)) return centered(unavailable(system, 'No chapters', Option.none()))
 	const yellow = systemColor(scheme, YELLOW)
 	const rows = Array.chunksOf(screen.shelf, 2)
 	const keys = Array.map(rows, row => Array.map(row, chapter => chapter.data.id))
@@ -183,7 +185,7 @@ export function HomeCovers(
 					.children(art, system.Slot<never>().prop('name', 'content').children(label))
 			)
 		if (chapter.mark === undefined) return button
-		return contextMenu(system, button, [chapter.mark], screen.choose, chapter.data.title)
+		return contextMenu(system, button, [chapter.mark], screen.choose, Option.some(chapter.data.title))
 	}
 	return BoardState(h, {
 		key: 'home',
@@ -241,9 +243,11 @@ export function HomeCovers(
 
 // The index of every chapter, a row each: its small cover, its number and day, and one column on the right for read or how far in you are.
 export function ChapterRows(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
-	if (screen.failed) return unavailable(system, 'Couldn’t load chapters', 'Retry', screen.retry)
+	if (screen.failed) {
+		return unavailable(system, 'Couldn’t load chapters', Option.some({label: 'Retry', press: screen.retry}))
+	}
 	if (screen.waiting) return (screen.stale || !screen.hideInitialPlaceholder) && system.Progress<never>()
-	if (screen.chapters.empty) return unavailable(system, 'No chapters')
+	if (screen.chapters.empty) return unavailable(system, 'No chapters', Option.none())
 	const keys = Array.map(screen.chapters.rows, chapter => [chapter.data.id])
 	return recycled(
 		h,

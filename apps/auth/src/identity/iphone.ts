@@ -33,7 +33,7 @@ function framed(drawing: Drawing, toolbar?: ToolbarOptions) {
 	return {
 		...drawing.ui,
 		layout: (host, options) =>
-			withProfile<never>(host, drawing.system, signOutOf(toolbar), profile =>
+			withProfile<never>(host, drawing.system, signOutOf(Option.fromUndefinedOr(toolbar)), profile =>
 				host.view.style({flex: 1}).children(
 					drawing.system
 						.Host<never>()
@@ -49,7 +49,7 @@ function framed(drawing: Drawing, toolbar?: ToolbarOptions) {
 										drawing.system
 											.RNHost<never>()
 											.children(host.view.style({flex: 1}).prop('collapsable', false).children(options.content)),
-										{profile, toolbar: withoutAccount(toolbar)}
+										{profile, toolbar: withoutAccount(Option.fromUndefinedOr(toolbar))}
 									)
 								)
 						),
@@ -100,8 +100,7 @@ export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme
 				sheet: EndingSheet(drawing, screen)
 			},
 			scheme,
-			system,
-			settings
+			{...settings, source: system}
 		)
 	}
 	// An admin's is the people beside the person.
@@ -147,11 +146,12 @@ export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme
 		selection: screen.selection,
 		sheet: screen.deny?.prompt === undefined ? EndingSheet(drawing, screen) : DenySheet(drawing, screen)
 	} as const
-	if (screen.id === undefined) return ListDetail<never, never>(h, options, scheme, system, settings)
-	return ListDetail<never, never>(h, options, scheme, system, {
+	if (screen.id === undefined) return ListDetail<never, never>(h, options, scheme, {...settings, source: system})
+	return ListDetail<never, never>(h, options, scheme, {
 		...settings,
 		duoArtwork: marks.auth,
 		duoListContent: {rows: options.list.rows},
-		...(content !== undefined && {duoDetailContent: content})
+		...(content !== undefined && {duoDetailContent: content}),
+		source: system
 	})
 }

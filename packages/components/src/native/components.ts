@@ -194,8 +194,8 @@ export function nativeComponents<M>(appearance: {
 					.Host<M>()
 					.style({height: options.size, width: options.size})
 					.children(system.sourceImage<M>(options.source, [{$type: 'aspectRatio', contentMode: 'fit'}])),
-			layout: (h, options) => Layout(h, options, scheme, accent),
-			listDetail: (h, options) => ListDetail(h, options, scheme, undefined, {accent}),
+			layout: (h, options) => Layout(h, {...options, accent}, scheme),
+			listDetail: (h, options) => ListDetail(h, options, scheme, {accent}),
 			logs: (_h, text) =>
 				mount(
 					systemText<M>(system, text, 'caption').prop('modifiers', [

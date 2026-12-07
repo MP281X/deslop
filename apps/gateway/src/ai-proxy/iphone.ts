@@ -240,47 +240,56 @@ export function keyDetail(
 	if (screen.directory.key.report === undefined) {
 		if (screen.directory.key.problem !== undefined) {
 			if (screen.directory.key.retry) {
-				return unavailable(system, screen.directory.key.problem, 'Retry', screen.retry, 'exclamationmark.triangle')
+				return unavailable(
+					system,
+					screen.directory.key.problem,
+					Option.some({label: 'Retry', press: screen.retry}),
+					'exclamationmark.triangle'
+				)
 			}
-			return unavailable(system, screen.directory.key.problem, undefined, undefined, 'exclamationmark.triangle')
+			return unavailable(system, screen.directory.key.problem, Option.none(), 'exclamationmark.triangle')
 		}
 		return loading(system)
 	}
-	return page(`key:${pane.provider}`, [
-		head,
-		screen.directory.key.problem !== undefined && section('stale', '', titled(screen.directory.key.problem, '')),
-		Option.isNone(screen.directory.key.report.key) &&
-			section('empty', '', text('No key saved. Paste one below.', [SECONDARY]).key('empty')),
-		Option.isSome(screen.directory.key.report.key) &&
-			!screen.directory.key.report.hasCalls &&
-			section('empty', '', text('No calls for this key in this range.', [SECONDARY]).key('empty')),
-		Option.isSome(screen.directory.key.report.key) &&
-			screen.directory.key.report.hasCalls &&
-			section(
-				`tokens:${screen.directory.period}`,
-				`Tokens · ${screen.directory.key.report.tokens.summary}`,
-				history(h, {
-					color: pane.color,
-					format: value => compactCountFormat.format(value),
-					history: screen.directory.key.report.tokens,
-					key: `${pane.provider}:tokens:${screen.directory.period}`,
-					range: screen.directory.period
-				})
-			),
-		Option.isSome(screen.directory.key.report.key) &&
-			screen.directory.key.report.hasCalls &&
-			section(
-				`cost:${screen.directory.period}`,
-				`Cost · ${screen.directory.key.report.cost.summary}`,
-				history(h, {
-					color: pane.color,
-					format: usdOf,
-					history: screen.directory.key.report.cost,
-					key: `${pane.provider}:cost:${screen.directory.period}`,
-					range: screen.directory.period
-				})
-			)
-	])
+	return page(
+		`key:${pane.provider}`,
+		[
+			head,
+			screen.directory.key.problem !== undefined && section('stale', '', titled(screen.directory.key.problem, '')),
+			Option.isNone(screen.directory.key.report.key) &&
+				section('empty', '', text('No key saved. Paste one below.', [SECONDARY]).key('empty')),
+			Option.isSome(screen.directory.key.report.key) &&
+				!screen.directory.key.report.hasCalls &&
+				section('empty', '', text('No calls for this key in this range.', [SECONDARY]).key('empty')),
+			Option.isSome(screen.directory.key.report.key) &&
+				screen.directory.key.report.hasCalls &&
+				section(
+					`tokens:${screen.directory.period}`,
+					`Tokens · ${screen.directory.key.report.tokens.summary}`,
+					history(h, {
+						color: pane.color,
+						format: value => compactCountFormat.format(value),
+						history: screen.directory.key.report.tokens,
+						key: `${pane.provider}:tokens:${screen.directory.period}`,
+						range: screen.directory.period
+					})
+				),
+			Option.isSome(screen.directory.key.report.key) &&
+				screen.directory.key.report.hasCalls &&
+				section(
+					`cost:${screen.directory.period}`,
+					`Cost · ${screen.directory.key.report.cost.summary}`,
+					history(h, {
+						color: pane.color,
+						format: usdOf,
+						history: screen.directory.key.report.cost,
+						key: `${pane.provider}:cost:${screen.directory.period}`,
+						range: screen.directory.period
+					})
+				)
+		],
+		Option.none()
+	)
 }
 
 // A key's row: its logo, name, how it stands and, once read, what it spent and counted in the range.
