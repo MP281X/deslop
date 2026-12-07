@@ -36,12 +36,6 @@ export function SessionTile(h: WebHost, session: BoardRow) {
 	})
 }
 
-// A session leads with its browser and the device it runs on.
-export function sessionName(session: BoardRow) {
-	if (session.device === 'Browser') return session.browser
-	return `${session.browser} · ${session.device}`
-}
-
 // The one way to end another browser session: the detail's menu asks, the confirmation answers.
 export function endAction(session: BoardRow) {
 	return {

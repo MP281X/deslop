@@ -11,6 +11,7 @@ import {compactCountFormat, inZone} from '@deslop/runtime/shared/format'
 
 import type {ScopeScreen} from '#app'
 
+import {runsUnit} from '#activity/screen.ts'
 import {appTile, boardChart, boardOfActivity, picking} from '#activity/web.ts'
 import type {Picked} from '#activity/web.ts'
 import type {BrowserParts} from '#search/screen.ts'
@@ -169,8 +170,8 @@ export function home(h: Html.H<never>, screen: ScopeScreen, filter: BrowserParts
 								}),
 								total: Option.some({
 									unit: Option.match(picked.at, {
-										onNone: Function.constant('runs'),
-										onSome: index => `runs at ${momentLabel(drawn.board, screen.activityRange, index)}`
+										onNone: () => runsUnit(runs),
+										onSome: index => `${runsUnit(runs)} at ${momentLabel(drawn.board, screen.activityRange, index)}`
 									}),
 									value: screen.activityUnread ? '—' : compactCountFormat.format(runs)
 								})

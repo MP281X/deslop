@@ -69,6 +69,18 @@ export type DirectoryScreen = Extract<AuthScreen, {kind: 'directory'}>
 export type ListedScreen = DirectoryScreen | Extract<AuthScreen, {kind: 'sessions'}>
 export type AccessScreen = Extract<AuthScreen, {kind: 'access'}>
 
+// The people an admin lists beside the viewer's sessions: everyone but the viewer.
+export function othersOf(screen: ListedScreen) {
+	if (screen.kind !== 'directory') return []
+	return pipe(
+		screen.groups,
+		Array.flatMap(found => found.entries),
+		Array.flatMap(entry =>
+			entry.kind === 'row' && Option.getOrUndefined(screen.id) !== entry.row.item.id ? [entry.row] : []
+		)
+	)
+}
+
 export function signed(result: AccountRead) {
 	return Option.flatten(readValue(result))
 }

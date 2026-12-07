@@ -1,4 +1,4 @@
-import {Array, Option, pipe} from 'effect'
+import {Array, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -11,9 +11,10 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {AuthScreen} from '#app'
 
-import {accessProblem} from './screen.ts'
+import {accessProblem, othersOf} from './screen.ts'
 
-import {detail, home, listHref, readOf} from '#home/web.ts'
+import {readOf} from '#home/screen.ts'
+import {detail, home, listHref} from '#home/web.ts'
 import type {Directory} from '#home/web.ts'
 import {DenySheet} from '#people/web.ts'
 import {EndingSheet} from '#sessions/web.ts'
@@ -41,19 +42,7 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 			)
 		})
 	}
-	const directory = {
-		board: screen.home.board,
-		people:
-			screen.kind === 'directory'
-				? pipe(
-						screen.groups,
-						Array.flatMap(group => group.entries),
-						Array.flatMap(entry =>
-							entry.kind === 'row' && Option.getOrUndefined(screen.id) !== entry.row.item.id ? [entry.row] : []
-						)
-					)
-				: []
-	} satisfies Directory
+	const directory = {board: screen.home.board, people: othersOf(screen)} satisfies Directory
 	return h.div.children(
 		splitPane(h, {
 			back: Option.map(screen.directory.selected, () => ({href: listHref(screen), press: screen.directory.back})),

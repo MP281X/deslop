@@ -1,9 +1,10 @@
 import {Function, Option} from 'effect'
 
+import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
-import {READY, headerActions, rangeControl, splitPane} from '@deslop/components/web/split'
+import {headerActions, rangeControl, splitPane} from '@deslop/components/web/split'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'

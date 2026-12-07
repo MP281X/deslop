@@ -1,4 +1,4 @@
-import {Array, DateTime, Filter, Function, Option, pipe} from 'effect'
+import {Array, Filter, Function, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -23,7 +23,7 @@ import type {KeyRow} from '#ai-proxy/screen.ts'
 import {keyDetail, keyTile} from '#ai-proxy/web.ts'
 import type {ServerRow} from '#connections/screen.ts'
 import {serverDetail, serverTile} from '#connections/web.ts'
-import {DirectoryPane, paneId} from '#gateway/screen.ts'
+import {DirectoryPane, paneId, shownPane} from '#gateway/screen.ts'
 
 const HUE = 'var(--design-accent-gateway)'
 const ERROR = 'var(--design-error)'
@@ -36,31 +36,6 @@ export type Directory = {
 }
 
 type Picked = {readonly at: Option.Option<number>; readonly watch: MirrorOptions['watch']}
-
-// The key or server the detail shows: the one chosen, else the one saved last.
-function shownPane(screen: GatewayScreen, directory: Directory) {
-	return Option.orElse(screen.directory.pane, () =>
-		pipe(
-			[
-				...Array.map(directory.keys, key => ({
-					addedAt: key.addedAt,
-					pane: DirectoryPane.cases.Key.make({provider: key.provider})
-				})),
-				...Array.map(directory.servers, server => ({
-					addedAt: server.addedAt,
-					pane: DirectoryPane.cases.Server.make({id: server.id})
-				}))
-			],
-			Array.reduce(Option.none<{readonly addedAt: DateTime.Utc; readonly pane: DirectoryPane}>(), (best, next) =>
-				Option.match(best, {
-					onNone: () => Option.some(next),
-					onSome: found => (DateTime.isLessThan(next.addedAt, found.addedAt) ? best : Option.some(next))
-				})
-			),
-			Option.map(found => found.pane)
-		)
-	)
-}
 
 // The board's slot a tap chose, kept by the chart's state, around a column's content.
 function picking(
@@ -129,7 +104,7 @@ function opening(screen: GatewayScreen, shown: Option.Option<DirectoryPane>, pan
 
 // The list: what needs him, the chart of tokens over the range, then every other key and server with its one number.
 export function home(h: Html.H<never>, screen: GatewayScreen, directory: Directory) {
-	const shown = shownPane(screen, directory)
+	const shown = shownPane(screen.directory.pane, directory)
 	const [calm, needs] = Array.partition(
 		directory.servers,
 		Filter.fromPredicate(server => Option.isNone(server.item.problem))
@@ -245,7 +220,7 @@ function unavailable(screen: GatewayScreen, line: string) {
 
 // The detail beside or over the list: the chosen key or server, else the one saved last; its chart is the list's, cut to it.
 export function detail(h: Html.H<never>, screen: GatewayScreen, directory: Directory) {
-	return Option.match(shownPane(screen, directory), {
+	return Option.match(shownPane(screen.directory.pane, directory), {
 		onNone: () => unavailable(screen, 'No keys or servers'),
 		onSome: pane =>
 			Option.match(

@@ -95,6 +95,11 @@ export function appTextColor(scheme: Scheme, name: string, apps: readonly string
 	return systemTextColor(scheme, palette.index)
 }
 
+// The unit under a count of runs, one run or several.
+export function runsUnit(runs: number) {
+	return runs === 1 ? 'run' : 'runs'
+}
+
 // How many runs and how many of them failed.
 export type Use = {readonly failures: number; readonly runs: number}
 

@@ -1,8 +1,7 @@
 import {Native} from '@effect/ui-native'
 
-import {Array, Function, Option} from 'effect'
+import {Function, Option} from 'effect'
 
-import type {ToolbarOptions} from '@deslop/components/model'
 import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {system} from '@deslop/components/native/grouped'
@@ -12,31 +11,11 @@ import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 
 import {scopeApp} from '#app'
-import type {ScopeScreen} from '#app'
 
 import {detail} from '#detail/iphone.ts'
+import {toolbarOf} from '#directory/screen.ts'
 import {home} from '#list/iphone.ts'
 import {SourceBrowser} from '#search/screen.ts'
-
-// The list's toolbar: the apps to read, in the system's menu with the chosen one checked, beside the account's.
-function toolbarOf(screen: ScopeScreen) {
-	if (!Array.isReadonlyArrayNonEmpty(screen.apps)) return screen.toolbar
-	return {
-		...screen.toolbar,
-		actions: [
-			{
-				id: 'apps',
-				label: 'Apps',
-				menu: [
-					{checked: Option.isNone(screen.directorySource), id: 'all-apps', label: 'All apps'},
-					...Array.map(screen.apps, app => ({checked: app.active, id: app.id, label: app.name}))
-				],
-				symbol: 'line.3.horizontal.decrease'
-			},
-			...screen.toolbar.actions
-		]
-	} satisfies ToolbarOptions
-}
 
 // Scope's one screen: the operations and the runs over the range beside the one chosen.
 export const ScopeIPhoneApp = scopeApp()(Native.vocabulary, (h, screen) =>

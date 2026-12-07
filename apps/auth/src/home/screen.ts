@@ -3,16 +3,16 @@ import {Array, DateTime, Function, Number, Option, Order, Record, Schema, String
 import {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, bars} from '@deslop/components/board'
+import {READY} from '@deslop/components/panes'
 import {UserId} from '@deslop/runtime/shared/auth'
 import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import type {AuthScreen} from '#app'
 import {isBoard, isHome, rangeOf, readValue} from '#reads'
 import type {AuthRoute} from '#reads'
 
 import type {SignedAccount} from '#identity/contract.ts'
-import type {Model} from '#identity/screen.ts'
+import type {ListedScreen, Model} from '#identity/screen.ts'
 import {Mark, personRow, problem} from '#people/screen.ts'
 import {activityOf} from '#sessions/screen.ts'
 import {SLOTS, SLOT_MINUTES, browserOf, deviceOf} from '#sessions/shared.ts'
@@ -28,9 +28,6 @@ const COMPACT_FROM = 10_000_000
 // What the refused half of every chart is drawn in.
 export const DENIED_COLOR = 9
 
-// The screens that carry the home: a person's own, and an admin's directory.
-export type HomeScreen = Extract<AuthScreen, {readonly home: unknown}>
-
 export type Count = {readonly allowed: number; readonly denied: number}
 
 export type BoardRow = {
@@ -42,6 +39,12 @@ export type BoardRow = {
 	readonly device: string
 	readonly id: string
 	readonly seen: Option.Option<string>
+}
+
+// A session leads with its browser and the device it runs on.
+export function sessionName(session: BoardRow) {
+	if (session.device === 'Browser') return session.browser
+	return `${session.browser} · ${session.device}`
 }
 
 export type Board = {
@@ -310,4 +313,30 @@ export function homeOf(model: Model, now: DateTime.Utc, viewer: Option.Option<Si
 		requested: Option.isSome(requests),
 		shown: isBoard(model.route)
 	}
+}
+
+// Until the sessions and their requests are read there is nothing to draw; a failed read says so, with Retry where asking again can help.
+export function readOf(screen: ListedScreen) {
+	if (Option.isSome(screen.home.board) && screen.home.requested) return READY
+	return Option.match(Array.head(screen.home.notices), {
+		onNone: () => ({...READY, loading: true}),
+		onSome: notice => ({loading: false, problem: Option.some(notice.text), retry: Option.isSome(notice.retry)})
+	})
+}
+
+// The pane the detail shows: the one chosen, else this browser's session, else the first.
+export function shownPane(screen: ListedScreen, board: Option.Option<Board>) {
+	const rows = Option.match(board, {onNone: Array.empty<BoardRow>, onSome: found => found.rows})
+	return pipe(
+		screen.directory.selected,
+		Option.flatMap(paneFromId),
+		Option.orElse(() =>
+			pipe(
+				rows,
+				Array.findFirst(session => session.current),
+				Option.orElse(() => Array.head(rows)),
+				Option.map(session => Pane.cases.Session.make({id: session.id}))
+			)
+		)
+	)
 }

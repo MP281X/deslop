@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
 
 import type {ToolbarActionOptions} from '@deslop/components/model'
-import type {PaneRead} from '@deslop/components/native/pane'
+import type {PaneRead} from '@deslop/components/panes'
 import type {RowData} from '@deslop/components/row'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'

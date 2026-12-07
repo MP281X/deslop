@@ -4,8 +4,9 @@ import type {Html} from 'effect/ui/html'
 
 import {deleteItem} from '@deslop/components/components'
 import type {ToolbarOptions} from '@deslop/components/model'
+import {READY} from '@deslop/components/panes'
 import {ROW_OPEN} from '@deslop/components/web/menu'
-import {READY, headerActions, list, row, section} from '@deslop/components/web/split'
+import {headerActions, list, row, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {TripsScreen} from '#app'

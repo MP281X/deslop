@@ -1,6 +1,7 @@
 import {Array, Function, Option, String, pipe} from 'effect'
 
-import {READY, headerActions, list, row, section} from '@deslop/components/web/split'
+import {READY} from '@deslop/components/panes'
+import {headerActions, list, row, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {DeployScreen} from '#app'

@@ -6,21 +6,34 @@ import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
-import {READY, chartCell, list, rangeRow, row, section} from '@deslop/components/native/pane'
+import {chartCell, list, rangeRow, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/pane'
+import {READY} from '@deslop/components/panes'
 import type {Scheme} from '@deslop/components/styles'
 import {palettes} from '@deslop/components/styles'
 import {systemColor} from '@deslop/components/system-colors'
 import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {DENIED_COLOR, Pane, countOver, indexOf, paneFromId, paneId, requestBars, spanOf, totalOf} from './screen.ts'
+import {
+	DENIED_COLOR,
+	Pane,
+	countOver,
+	indexOf,
+	paneId,
+	readOf,
+	requestBars,
+	sessionName,
+	shownPane,
+	spanOf,
+	totalOf
+} from './screen.ts'
 import type {Board, BoardRow} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
 import {personEntry, personPage} from '#people/iphone.ts'
 import type {AuthRow} from '#people/screen.ts'
-import {SessionTile, endAction, sessionDetail, sessionName} from '#sessions/iphone.ts'
+import {SessionTile, endAction, sessionDetail} from '#sessions/iphone.ts'
 
 // What both columns draw from: the board of the viewer's own sessions over the range, and the other people.
 export type Directory = {
@@ -144,102 +157,81 @@ function unavailable(title: string, symbol: SFSymbol) {
 	} satisfies ColumnOptions<never>
 }
 
-// Until the sessions and their requests are read there is nothing to draw; a failed read says so, with Retry where asking again can help.
-export function readOf(screen: ListedScreen) {
-	if (Option.isSome(screen.home.board) && screen.home.requested) return READY
-	return Option.match(Array.head(screen.home.notices), {
-		onNone: () => ({...READY, loading: true}),
-		onSome: notice => ({loading: false, problem: Option.some(notice.text), retry: Option.isSome(notice.retry)})
-	})
-}
-
 // The detail beside or over the list: the person or session chosen, else this browser.
 export function detail(h: PhoneHost, screen: ListedScreen, directory: Directory) {
 	const read = readOf(screen)
 	const rows = Option.match(directory.board, {onNone: Array.empty<BoardRow>, onSome: board => board.rows})
-	return pipe(
-		screen.directory.selected,
-		Option.flatMap(paneFromId),
-		Option.orElse(() =>
-			pipe(
-				rows,
-				Array.findFirst(session => session.current),
-				Option.orElse(() => Array.head(rows)),
-				Option.map(session => Pane.cases.Session.make({id: session.id}))
-			)
-		),
-		Option.match({
-			onNone: () =>
-				read.loading ? {...unavailable('', 'desktopcomputer'), read} : unavailable('No Sessions', 'desktopcomputer'),
-			onSome: pane =>
-				Pane.match(pane, {
-					Person: found =>
-						pipe(
-							directory.people,
-							Array.findFirst(person => person.item.id === found.id),
-							Option.match({
-								// An id the people no longer hold, or the viewer's own, has nothing to show.
-								onNone: () =>
-									screen.kind === 'directory' && screen.loading
-										? {...unavailable('', 'questionmark.folder'), read: {...READY, loading: true}}
-										: unavailable('Not Found', 'questionmark.folder'),
-								onSome: person =>
-									({
-										content: () => personPage(person),
-										read: READY,
-										subtitle: person.item.line,
-										title: person.item.title,
-										toolbar:
-											screen.kind === 'directory'
-												? {actions: screen.detailToolbar, choose: screen.toolbar.choose}
-												: undefined
-									}) satisfies ColumnOptions<never>
-							})
-						),
-					Session: found =>
-						pipe(
-							rows,
-							Array.findFirst(session => session.id === found.id),
-							Option.match({
-								onNone: () =>
-									read.loading
-										? {...unavailable('', 'questionmark.folder'), read}
-										: unavailable('Not Found', 'questionmark.folder'),
-								onSome: session =>
-									({
-										content: () =>
-											Option.getOrUndefined(
-												Option.map(directory.board, board =>
-													BoardState(h, {
-														key: `detail:${session.id}`,
-														props: {first: board.first, span: Option.some(screen.home.range)},
-														view: state => {
-															const palette = colors(directory.scheme)
-															return sessionDetail({
-																chart: chartCell<never>(system, {
-																	chart: boardChart(
-																		board,
-																		screen,
-																		requestBars(board, palette.device, palette.denied).rows[session.id] ?? []
-																	),
-																	height: 110,
-																	pick: state.pick,
-																	total: Option.none()
-																}),
-																session
-															})
-														}
-													})
-												)
-											),
-										read,
-										subtitle: session.address,
-										title: sessionName(session),
-										toolbar: session.current ? undefined : {actions: [endAction(session)], choose: screen.chooseSession}
-									}) satisfies ColumnOptions<never>
-							})
-						)
-				})
-		})
-	)
+	return Option.match(shownPane(screen, directory.board), {
+		onNone: () =>
+			read.loading ? {...unavailable('', 'desktopcomputer'), read} : unavailable('No Sessions', 'desktopcomputer'),
+		onSome: pane =>
+			Pane.match(pane, {
+				Person: found =>
+					pipe(
+						directory.people,
+						Array.findFirst(person => person.item.id === found.id),
+						Option.match({
+							// An id the people no longer hold, or the viewer's own, has nothing to show.
+							onNone: () =>
+								screen.kind === 'directory' && screen.loading
+									? {...unavailable('', 'questionmark.folder'), read: {...READY, loading: true}}
+									: unavailable('Not Found', 'questionmark.folder'),
+							onSome: person =>
+								({
+									content: () => personPage(person),
+									read: READY,
+									subtitle: person.item.line,
+									title: person.item.title,
+									toolbar:
+										screen.kind === 'directory'
+											? {actions: screen.detailToolbar, choose: screen.toolbar.choose}
+											: undefined
+								}) satisfies ColumnOptions<never>
+						})
+					),
+				Session: found =>
+					pipe(
+						rows,
+						Array.findFirst(session => session.id === found.id),
+						Option.match({
+							onNone: () =>
+								read.loading
+									? {...unavailable('', 'questionmark.folder'), read}
+									: unavailable('Not Found', 'questionmark.folder'),
+							onSome: session =>
+								({
+									content: () =>
+										Option.getOrUndefined(
+											Option.map(directory.board, board =>
+												BoardState(h, {
+													key: `detail:${session.id}`,
+													props: {first: board.first, span: Option.some(screen.home.range)},
+													view: state => {
+														const palette = colors(directory.scheme)
+														return sessionDetail({
+															chart: chartCell<never>(system, {
+																chart: boardChart(
+																	board,
+																	screen,
+																	requestBars(board, palette.device, palette.denied).rows[session.id] ?? []
+																),
+																height: 110,
+																pick: state.pick,
+																total: Option.none()
+															}),
+															session
+														})
+													}
+												})
+											)
+										),
+									read,
+									subtitle: session.address,
+									title: sessionName(session),
+									toolbar: session.current ? undefined : {actions: [endAction(session)], choose: screen.chooseSession}
+								}) satisfies ColumnOptions<never>
+						})
+					)
+			})
+	})
 }

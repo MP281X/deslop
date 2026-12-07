@@ -2,8 +2,9 @@ import {Array, Function, Option, String, pipe} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
+import {READY} from '@deslop/components/panes'
 import {ROW_OPEN} from '@deslop/components/web/menu'
-import {READY, chartCell, headerActions, list, row, rowAction, section} from '@deslop/components/web/split'
+import {chartCell, headerActions, list, row, rowAction, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {ScopeScreen} from '#app'

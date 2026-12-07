@@ -3,11 +3,12 @@ import {Array, Function, HashSet, Number, Option, Order, pipe} from 'effect'
 import type {Html} from 'effect/ui/html'
 
 import {HEADROOM, bars} from '@deslop/components/board'
+import type {PaneRead} from '@deslop/components/panes'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import {chartCell, list, row, section} from '@deslop/components/web/split'
-import type {ColumnOptions, PaneRead, RowMark} from '@deslop/components/web/split'
+import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 import {compactCountFormat} from '@deslop/runtime/shared/format'
 

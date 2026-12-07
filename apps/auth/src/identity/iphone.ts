@@ -17,11 +17,12 @@ import type {Scheme} from '@deslop/components/styles'
 
 import type {AuthScreen} from '#app'
 
-import {accessProblem} from './screen.ts'
+import {accessProblem, othersOf} from './screen.ts'
 import type {ListedScreen} from './screen.ts'
 
-import {detail, home, readOf} from '#home/iphone.ts'
+import {detail, home} from '#home/iphone.ts'
 import type {Directory} from '#home/iphone.ts'
+import {readOf} from '#home/screen.ts'
 
 // The question asked before an answer is final, as the system's own alert: denying a person, or ending a session.
 function question(h: PhoneHost, ui: ReturnType<typeof nativeComponents<never>>, screen: ListedScreen) {
@@ -78,20 +79,7 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): Vie
 			)
 		})
 	}
-	const directory = {
-		board: screen.home.board,
-		people:
-			screen.kind === 'directory'
-				? pipe(
-						screen.groups,
-						Array.flatMap(group => group.entries),
-						Array.flatMap(entry =>
-							entry.kind === 'row' && Option.getOrUndefined(screen.id) !== entry.row.item.id ? [entry.row] : []
-						)
-					)
-				: [],
-		scheme
-	} satisfies Directory
+	const directory = {board: screen.home.board, people: othersOf(screen), scheme} satisfies Directory
 	return h.view.style(NATIVE_STYLES[scheme].frame).children(
 		splitPane<never>(h, system, {
 			detail: detail(h, screen, directory),

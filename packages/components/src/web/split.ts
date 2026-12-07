@@ -15,6 +15,7 @@ import {toolbarView} from './toolbar.ts'
 
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import {reportDetailPane} from '#src/shared/panes.ts'
+import type {PaneRead} from '#src/shared/panes.ts'
 
 // While the detail column is drawn, beside the list or alone, the runtime hears the detail pane shown, so its reads load before a tap.
 const DetailDrawn = Mount.makeStream('SplitDetailDrawn', {args: {}}, (node: unknown) =>
@@ -30,16 +31,6 @@ const DetailDrawn = Mount.makeStream('SplitDetailDrawn', {args: {}}, (node: unkn
 		Stream.switchMap(drawn => (drawn ? reportDetailPane : Stream.empty))
 	)
 )
-
-// How a pane's read stands: waiting for its first answer, failed with nothing to show, or ready.
-export type PaneRead = {
-	readonly loading: boolean
-	readonly problem: Option.Option<string>
-	// Whether asking again can help; a refusal cannot.
-	readonly retry: boolean
-}
-
-export const READY: PaneRead = {loading: false, problem: Option.none(), retry: false}
 
 // The row chosen, or the one the detail shows by default, which only a wide screen marks as it shows the detail beside it.
 export type RowMark = typeof RowMark.Type

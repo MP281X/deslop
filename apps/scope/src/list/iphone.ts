@@ -17,7 +17,7 @@ import type {ScopeScreen} from '#app'
 
 import type {Activity} from '#activity/contract.ts'
 import {appTile, boardChart} from '#activity/iphone.ts'
-import {appColor, barsOf, boardOf, indexOf} from '#activity/screen.ts'
+import {appColor, barsOf, boardOf, indexOf, runsUnit} from '#activity/screen.ts'
 import type {Board} from '#activity/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
@@ -187,7 +187,7 @@ export function home(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, filter: 
 					chartCell<never>(system, {
 						chart: boardChart(drawn.board, screen.range, drawn.bars.total),
 						pick: state.pick,
-						total: Option.some({unit: 'runs', value: compactCountFormat.format(runs)})
+						total: Option.some({unit: runsUnit(runs), value: compactCountFormat.format(runs)})
 					})
 				)
 			)

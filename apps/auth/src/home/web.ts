@@ -3,26 +3,39 @@ import {Array, Filter, Function, Option, pipe} from 'effect'
 import type {View} from 'effect/ui'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
+import {READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {systemColor} from '@deslop/components/system-colors'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
-import {READY, chartCell, headerActions, list, row, section} from '@deslop/components/web/split'
+import {chartCell, headerActions, list, row, section} from '@deslop/components/web/split'
 import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
 import {UserId} from '@deslop/runtime/shared/auth'
 import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
 
 import {AuthRoute} from '#reads'
 
-import {DENIED_COLOR, Pane, countOver, indexOf, paneFromId, paneId, requestBars, spanOf, totalOf} from './screen.ts'
+import {
+	DENIED_COLOR,
+	Pane,
+	countOver,
+	indexOf,
+	paneId,
+	readOf,
+	requestBars,
+	sessionName,
+	shownPane,
+	spanOf,
+	totalOf
+} from './screen.ts'
 import type {Board, BoardRow} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
 import {personDetail, personMark} from '#people/web.ts'
-import {SessionTile, endAction, sessionDetail, sessionName} from '#sessions/web.ts'
+import {SessionTile, endAction, sessionDetail} from '#sessions/web.ts'
 import type {WebHost} from '#sessions/web.ts'
 
 const ERROR = 'var(--design-error)'
@@ -40,23 +53,6 @@ function colorOf(index: number) {
 // The list's address, the range kept: where Back leads.
 export function listHref(screen: ListedScreen) {
 	return AuthRoute.Home.href({search: {range: Option.some(screen.home.range)}})
-}
-
-// The pane the detail shows: the one chosen, else this browser's session, else the first.
-function shownPane(screen: ListedScreen, directory: Directory) {
-	const rows = Option.match(directory.board, {onNone: Array.empty<BoardRow>, onSome: board => board.rows})
-	return pipe(
-		screen.directory.selected,
-		Option.flatMap(paneFromId),
-		Option.orElse(() =>
-			pipe(
-				rows,
-				Array.findFirst(session => session.current),
-				Option.orElse(() => Array.head(rows)),
-				Option.map(session => Pane.cases.Session.make({id: session.id}))
-			)
-		)
-	)
 }
 
 // Where a person's or session's row leads, and whether it is the one the detail shows.
@@ -149,7 +145,7 @@ function sessionRow(
 
 // The list: who is waiting for an answer, the chart of requests over the range, then every browser session and every other person.
 export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
-	const shown = shownPane(screen, directory)
+	const shown = shownPane(screen, directory.board)
 	const [members, waiting] = Array.partition(
 		directory.people,
 		Filter.fromPredicate((person: AuthRow) => !person.waiting)
@@ -222,19 +218,10 @@ function unavailable(line: string, options: {readonly loading: boolean}) {
 	} satisfies ColumnOptions<never>
 }
 
-// Until the sessions and their requests are read there is nothing to draw; a failed read says so, with Retry where asking again can help.
-export function readOf(screen: ListedScreen) {
-	if (Option.isSome(screen.home.board) && screen.home.requested) return READY
-	return Option.match(Array.head(screen.home.notices), {
-		onNone: () => ({...READY, loading: true}),
-		onSome: notice => ({loading: false, problem: Option.some(notice.text), retry: Option.isSome(notice.retry)})
-	})
-}
-
 // The detail beside or over the list: the person or session chosen, else this browser.
 export function detail(h: WebHost, screen: ListedScreen, directory: Directory) {
 	const read = readOf(screen)
-	return Option.match(shownPane(screen, directory), {
+	return Option.match(shownPane(screen, directory.board), {
 		onNone: () =>
 			read.loading ? {...unavailable('', {loading: true}), read} : unavailable('No sessions', {loading: false}),
 		onSome: pane =>

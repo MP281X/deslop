@@ -4,8 +4,9 @@ import {Array, Function, Option, String, pipe} from 'effect'
 
 import type {SFSymbol} from '@deslop/components/model'
 import {system} from '@deslop/components/native/grouped'
-import {READY, list, row, rowAction, section} from '@deslop/components/native/pane'
+import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/pane'
+import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 
 import type {DeployScreen} from '#app'

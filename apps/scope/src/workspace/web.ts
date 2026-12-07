@@ -1,4 +1,4 @@
-import {Array, Function, Option} from 'effect'
+import {Function, Option} from 'effect'
 
 import {Html} from 'effect/ui/html'
 
@@ -14,6 +14,7 @@ import type {ScopeScreen} from '#app'
 import {ScopeRoute} from '#reads'
 
 import {detail} from '#detail/web.ts'
+import {toolbarOf} from '#directory/screen.ts'
 import {home, searchField} from '#list/web.ts'
 import {SourceBrowser} from '#search/screen.ts'
 
@@ -33,26 +34,6 @@ function listHref(screen: ScopeScreen) {
 			}
 		})
 	)
-}
-
-// The list's controls: the apps to read, in a menu with the chosen one checked, beside the account's.
-function toolbarOf(screen: ScopeScreen) {
-	if (!Array.isReadonlyArrayNonEmpty(screen.apps)) return screen.toolbar
-	return {
-		...screen.toolbar,
-		actions: [
-			{
-				id: 'apps',
-				label: 'Apps',
-				menu: [
-					{checked: Option.isNone(screen.directorySource), id: 'all-apps', label: 'All apps'},
-					...Array.map(screen.apps, app => ({checked: app.active, id: app.id, label: app.name}))
-				],
-				symbol: 'line.3.horizontal.decrease'
-			},
-			...screen.toolbar.actions
-		]
-	} satisfies ToolbarOptions
 }
 
 const ui = webComponents<never>({hue: hues.scope})

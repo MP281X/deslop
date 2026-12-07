@@ -30,6 +30,7 @@ import {toolbarControl} from './toolbar-control.ts'
 import type {SwiftUIViewsEncoded} from './view-props.ts'
 
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
+import type {PaneRead} from '#src/shared/panes.ts'
 
 export type Content<M> = Native.NoTextInput<M>
 export type Leaf<M> = Exclude<Content<M>, readonly unknown[]>
@@ -43,16 +44,6 @@ export type ButtonElement<M> = Native.ViewElement<
 
 const FILL = frame({maxHeight: Infinity, maxWidth: Infinity})
 const SECONDARY = foregroundStyle({style: 'secondary', type: 'hierarchical'})
-
-// How a pane's read stands: waiting for its first answer, failed with nothing to show, or ready.
-export type PaneRead = {
-	readonly loading: boolean
-	readonly problem: Option.Option<string>
-	// Whether asking again can help; a refusal cannot.
-	readonly retry: boolean
-}
-
-export const READY: PaneRead = {loading: false, problem: Option.none(), retry: false}
 
 // A grouped list's section: an optional header over its rows.
 export function section<M>(ui: ExpoUi, key: string, title: string, rows: Content<M>) {

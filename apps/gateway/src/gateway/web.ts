@@ -2,10 +2,11 @@ import {Array, Function, Option, Predicate, pipe} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
+import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
-import {READY, headerActions, rangeControl, section, splitPane} from '@deslop/components/web/split'
+import {headerActions, rangeControl, section, splitPane} from '@deslop/components/web/split'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {GatewayScreen} from '#app'

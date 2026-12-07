@@ -1,9 +1,10 @@
 import {Array, Function, Option, pipe} from 'effect'
 
+import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
-import {READY, headerActions, sheet, splitPane} from '@deslop/components/web/split'
+import {headerActions, sheet, splitPane} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
 
 import type {TripsScreen} from '#app'

@@ -1,6 +1,6 @@
 import {Dismiss} from '@effect/ui-native/kit/Keyboard'
 
-import {Array, Equal, Option, Predicate, Redacted, Result, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Equal, Option, Predicate, Redacted, Result, Schema, String, pipe} from 'effect'
 
 import {Url} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
@@ -43,6 +43,37 @@ export function inputValue(payload: unknown) {
 
 export type DirectoryPane = typeof DirectoryPane.Type
 export const DirectoryPane = Schema.TaggedUnion({Key: {provider: AiProvider}, Server: {id: ServerId}})
+
+// The key or server the detail shows: the one chosen, else the one saved last.
+export function shownPane(
+	chosen: Option.Option<DirectoryPane>,
+	directory: {
+		readonly keys: readonly {readonly addedAt: DateTime.Utc; readonly provider: AiProvider}[]
+		readonly servers: readonly {readonly addedAt: DateTime.Utc; readonly id: ServerId}[]
+	}
+) {
+	return Option.orElse(chosen, () =>
+		pipe(
+			[
+				...Array.map(directory.keys, key => ({
+					addedAt: key.addedAt,
+					pane: DirectoryPane.cases.Key.make({provider: key.provider})
+				})),
+				...Array.map(directory.servers, server => ({
+					addedAt: server.addedAt,
+					pane: DirectoryPane.cases.Server.make({id: server.id})
+				}))
+			],
+			Array.reduce(Option.none<{readonly addedAt: DateTime.Utc; readonly pane: DirectoryPane}>(), (best, next) =>
+				Option.match(best, {
+					onNone: () => Option.some(next),
+					onSome: found => (DateTime.isLessThan(next.addedAt, found.addedAt) ? best : Option.some(next))
+				})
+			),
+			Option.map(found => found.pane)
+		)
+	)
+}
 
 const KeyUsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiKeyUsageWindow})
 
