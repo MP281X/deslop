@@ -29,8 +29,8 @@ export const ConnectOutcome = Schema.Literals(['connected', 'cancelled', 'failed
 export type ConnectReturn = typeof ConnectReturn.Type
 export const ConnectReturn = Schema.Struct({connection: ServerId, outcome: ConnectOutcome, period: TimeFrame})
 
-export function connectReturnUrl(result: ConnectReturn, native: boolean) {
-	if (native) return `gateway://?${new URLSearchParams(result)}`
+export function connectReturnUrl(result: ConnectReturn, options: {native: boolean}) {
+	if (options.native) return `gateway://?${new URLSearchParams(result)}`
 	return `/?${new URLSearchParams(result)}`
 }
 
@@ -114,18 +114,16 @@ export const TokenExchange = Schema.Union([
 ])
 
 // A provider that registers clients gets one per connection, with that server's own callback; otherwise it must name itself in its answers.
-export function connectable(metadata: ServerMetadata) {
+export const connectable = Effect.fn('Grants.connectable')(function* (metadata: ServerMetadata) {
 	if (
 		Option.isSome(metadata.registration_endpoint) ||
 		(Option.contains(metadata.client_id_metadata_document_supported, true) &&
 			Option.contains(metadata.authorization_response_iss_parameter_supported, true))
 	) {
-		return Effect.void
+		return
 	}
-	return Effect.fail(
-		AuthError.make({
-			message:
-				'This provider neither registers clients nor names itself in its answers, so the gateway cannot connect to it safely.'
-		})
-	)
-}
+	return yield* AuthError.make({
+		message:
+			'This provider neither registers clients nor names itself in its answers, so the gateway cannot connect to it safely.'
+	})
+})

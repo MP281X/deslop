@@ -17,7 +17,7 @@ import {Device, StashRoute, layerStash} from '#reads'
 import {HomePage} from '#home/web.ts'
 import {NotesError} from '#notes/contract.ts'
 import type {NoteId} from '#notes/contract.ts'
-import {Clipboard, atDevice, copiedLink, offerCapture} from '#notes/shared.ts'
+import {CaptureInput, Clipboard, atDevice, copiedLink} from '#notes/shared.ts'
 import {TagScreen} from '#rules/web.ts'
 
 const IMAGE_READ_MESSAGE = 'The copied image could not be read.'
@@ -87,8 +87,8 @@ const layerDevice = Layer.provide(
 			activation: Stream.never,
 			drop: (available: boolean) =>
 				Stream.map(dropTarget('Drop a link or image to save', colors.accent.stash, available), input => {
-					if (Predicate.isString(input)) return offerCapture(captureLink(input))
-					return offerCapture(readImage(input))
+					if (Predicate.isString(input)) return new CaptureInput(captureLink(input))
+					return new CaptureInput(readImage(input))
 				}),
 			openLink: (url: string) =>
 				Effect.sync(() => {

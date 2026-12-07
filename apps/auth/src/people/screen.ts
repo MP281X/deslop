@@ -73,8 +73,8 @@ export type Group = {entries: readonly Entry[]; title: string}
 export type Detail = {groups: readonly Group[]; notes: readonly Entry[]; person?: AuthRow}
 
 // Until the first read settles, a person not yet known shows no placeholder cards.
-export function withoutColdPlaceholders(detail: Detail, cold: boolean): Detail {
-	if (!cold || detail.person !== undefined) return detail
+export function withoutColdPlaceholders(detail: Detail, options: {readonly cold: boolean}): Detail {
+	if (!options.cold || detail.person !== undefined) return detail
 	return {
 		...detail,
 		groups: Array.filter(detail.groups, card => Array.some(card.entries, entry => entry.kind !== 'skeleton'))

@@ -108,7 +108,7 @@ export function HomePage(h: WebHost, screen: StashScreen) {
 		return problemScreen(h, components, {header, retry: screen.retry, text: 'Couldn’t load Stash'})
 	}
 	const notices = [
-		screen.problem !== undefined && Notice(h, screen.problem),
+		...Option.toArray(Option.map(Option.fromUndefinedOr(screen.problem), text => Notice(h, text))),
 		screen.stale && Notice(h, 'Couldn’t refresh Stash', screen.retry)
 	]
 	if (screen.home.results !== undefined) {

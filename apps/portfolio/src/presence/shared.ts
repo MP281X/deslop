@@ -1,4 +1,4 @@
-import {Array, HashMap, HashSet, Number, Option, Record, Tuple, pipe} from 'effect'
+import {Array, Function, HashMap, HashSet, Number, Option, Record, Tuple, pipe} from 'effect'
 
 import type {Color, Visitor, VisitorId, Visitors} from './contract.ts'
 
@@ -73,7 +73,7 @@ export function trailCells(trails: Visitors, viewport: {height: number; width: n
 			)
 			const stepCount = Number.max(Math.abs(current.col - previous.col), Math.abs(current.row - previous.row))
 			const segment = Array.makeBy(stepCount + 1, step => {
-				const progress = stepCount === 0 ? 1 : step / stepCount
+				const progress = pipe(step, Number.divide(stepCount), Option.getOrElse(Function.constant(1)))
 				const col = Number.round(previous.col + (current.col - previous.col) * progress, 0)
 				const row = Number.round(previous.row + (current.row - previous.row) * progress, 0)
 

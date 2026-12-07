@@ -58,7 +58,6 @@ const Screen = Component.define({
 		sessions: AsyncResult.initial()
 	}),
 	parts: (p, model) => {
-		const now = p.props.now
 		const viewer = signed(model.account)
 		const selected = selectedOf(model.route)
 		const open = selection(p, {
@@ -73,7 +72,7 @@ const Screen = Component.define({
 		const chooseSession = p.part(
 			chooseToolbar<Message>(chosen => Message.AskEndSession({id: String.slice(chosen.id, 'end:'.length)}))
 		)
-		const ending = endingOf(model.ending, model.sessions, now)
+		const ending = endingOf(model.ending, model.sessions, p.props.now)
 		const deny = {
 			cancel: p.part((el, event: string) => el.on(event, Message.CancelDeny())),
 			confirm: p.part((el, event: string) => el.on(event, Message.ConfirmDeny())),
@@ -104,7 +103,7 @@ const Screen = Component.define({
 				detailToolbar: [],
 				ending: undefined,
 				groups: [],
-				home: homeOf(model, now, viewer),
+				home: homeOf(model, p.props.now, viewer),
 				id: undefined,
 				kind: 'directory',
 				loading: true,
@@ -126,13 +125,13 @@ const Screen = Component.define({
 			} as const
 		}
 		const account = problem(model.account, 'account')
-		const selectedPerson = selectedDetail(model, viewer, selected, account, now)
+		const selectedPerson = selectedDetail(model, viewer, selected, account, p.props.now)
 		if (viewer.role !== 'Admin') {
 			return {
 				...answered,
 				detail: selectedPerson.detail,
 				ending,
-				home: homeOf(model, now, viewer),
+				home: homeOf(model, p.props.now, viewer),
 				kind: 'sessions',
 				selection: {...open, id: undefined},
 				toolbar: {actions: showSignOut(viewer), choose}
@@ -149,8 +148,8 @@ const Screen = Component.define({
 			ending,
 			groups: AsyncResult.isInitial(model.people)
 				? []
-				: peopleGroups(model.people, viewer, now, peopleNotes, model.admission),
-			home: homeOf(model, now, viewer),
+				: peopleGroups(model.people, viewer, p.props.now, peopleNotes, model.admission),
+			home: homeOf(model, p.props.now, viewer),
 			id: viewer.id,
 			kind: 'directory',
 			loading: AsyncResult.isInitial(model.people),

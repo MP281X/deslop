@@ -40,7 +40,13 @@ function lookupsOf() {
 	}
 }
 
-function layer(tags: string[], status: Member['status'] = member.status, tailnet = false, lookups = lookupsOf()) {
+function layer(
+	tags: string[],
+	options: {lookups?: ReturnType<typeof lookupsOf>; status?: Member['status']; tailnet?: boolean} = {}
+) {
+	const lookups = options.lookups ?? lookupsOf()
+	const status = options.status ?? member.status
+	const tailnet = options.tailnet ?? false
 	const bindings = MutableHashMap.empty<string, UserId>()
 	return Identity.layer.pipe(
 		Layer.provide(
@@ -200,7 +206,7 @@ it.layer(layer(['tag:server']))(test =>
 
 const waitingLookups = lookupsOf()
 
-it.layer(layer([], Option.some('Waiting'), false, waitingLookups))(test =>
+it.layer(layer([], {lookups: waitingLookups, status: Option.some('Waiting')}))(test =>
 	test.effect(
 		'waiting sessions can see Auth but cannot enter apps, and what they send is counted by its answer',
 		Effect.fnUntraced(function* () {
@@ -212,7 +218,7 @@ it.layer(layer([], Option.some('Waiting'), false, waitingLookups))(test =>
 				session: Option.some('valid')
 			})
 			assert.isTrue(Result.isFailure(yield* Effect.result(identity.resolve(request))))
-			assert.equal((yield* identity.resolve(request, true)).role, 'Waiting')
+			assert.equal((yield* identity.resolve(request, 'waiting')).role, 'Waiting')
 			assert.deepStrictEqual(MutableRef.get(waitingLookups.counted), [false, true])
 			yield* Effect.result(identity.resolve({...request, purpose: 'verify'}))
 			assert.deepStrictEqual(MutableRef.get(waitingLookups.counted), [false, true])
@@ -220,7 +226,7 @@ it.layer(layer([], Option.some('Waiting'), false, waitingLookups))(test =>
 	)
 )
 
-it.layer(layer([], Option.some('Waiting'), true))(test =>
+it.layer(layer([], {status: Option.some('Waiting'), tailnet: true}))(test =>
 	test.effect(
 		'someone the tailnet has seen enters from it and through apps acting for them while their browser waits',
 		Effect.fnUntraced(function* () {
@@ -242,14 +248,14 @@ it.layer(layer([], Option.some('Waiting'), true))(test =>
 			)
 			const browser = {...request, address: Option.none(), session: Option.some('valid')}
 			assert.isTrue(Result.isFailure(yield* Effect.result(identity.resolve(browser))))
-			assert.equal((yield* identity.resolve(browser, true)).role, 'Waiting')
+			assert.equal((yield* identity.resolve(browser, 'waiting')).role, 'Waiting')
 		})
 	)
 )
 
 const lookups = lookupsOf()
 
-it.layer(layer([], member.status, false, lookups))(test =>
+it.layer(layer([], {lookups}))(test =>
 	test.effect(
 		'a tailnet user stays the GitHub account it was first resolved to, without asking GitHub again',
 		Effect.fnUntraced(function* () {

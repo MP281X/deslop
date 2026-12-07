@@ -137,8 +137,8 @@ export class Device extends Context.Service<
 
 export const activated = Stream.unwrap(Effect.map(Device, device => device.activation))
 
-export function dropped(available: boolean) {
-	return Stream.unwrap(Effect.map(Device, device => device.drop?.(available) ?? Stream.empty))
+export function dropped(options: {available: boolean}) {
+	return Stream.unwrap(Effect.map(Device, device => device.drop?.(options.available) ?? Stream.empty))
 }
 
 export type Action = typeof Action.Type

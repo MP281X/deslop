@@ -16,11 +16,11 @@ describe('browser return URLs', () => {
 		['https://person@gateway.mp281x.xyz/', undefined],
 		['/relative', undefined]
 	])('%s', (next, target) => {
-		assert.strictEqual(Option.getOrUndefined(returnTarget(next, 'https://auth.mp281x.xyz', false)), target)
+		assert.strictEqual(Option.getOrUndefined(returnTarget(next, 'https://auth.mp281x.xyz', 'public')), target)
 	})
 
 	it('limits local sign-in to the same origin', () => {
-		assert.isTrue(Option.isSome(returnTarget('http://localhost:5101/path', 'http://localhost:5101', true)))
-		assert.isTrue(Option.isNone(returnTarget('http://localhost:5102/path', 'http://localhost:5101', true)))
+		assert.isTrue(Option.isSome(returnTarget('http://localhost:5101/path', 'http://localhost:5101', 'local')))
+		assert.isTrue(Option.isNone(returnTarget('http://localhost:5102/path', 'http://localhost:5101', 'local')))
 	})
 })

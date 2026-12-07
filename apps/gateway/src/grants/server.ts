@@ -318,7 +318,7 @@ export class Grants extends Context.Service<
 								// A refresh already in flight cannot land after these new tokens.
 								return yield* Semaphore.withPermit(
 									yield* RcMap.get(tokens.locks, connection.id),
-									commit(connections.authorize(connection.generation, renewed, true))
+									commit(connections.authorize(connection.generation, renewed, {awaitingDiscovery: true}))
 								)
 							})
 						).pipe(Effect.scoped, Effect.timeout(Duration.seconds(30)))

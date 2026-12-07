@@ -83,8 +83,7 @@ export const observedAnswer = Effect.fn('AiProxy.observedAnswer')(function* <E>(
 	stream: Stream.Stream<Uint8Array, E>,
 	save: Effect.Effect<void>,
 	provider: AiProvider,
-	head: boolean,
-	options: {headers: Headers.Headers; status: number}
+	options: {head: boolean; headers: Headers.Headers; status: number}
 ) {
 	const body = yield* Effect.makeSpan('AiProxy.body', {attributes: {provider}})
 	function end(outcome: BodyOutcome) {
@@ -108,7 +107,7 @@ export const observedAnswer = Effect.fn('AiProxy.observedAnswer')(function* <E>(
 	)
 	// With no stream pulled (HEAD, no-body status or early disconnect), only the request scope closes.
 	yield* Effect.addFinalizer(() => {
-		if (HttpServerResponse.omitsBody(response, head)) return end('not_streamed')
+		if (HttpServerResponse.omitsBody(response, options.head)) return end('not_streamed')
 		return end('cancelled')
 	})
 	return response
@@ -264,8 +263,11 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						),
 						meter.save,
 						provider,
-						sent.method === 'HEAD',
-						{headers: kept(response.headers, RESPONSE_HEADERS, RESPONSE_PREFIXES), status: response.status}
+						{
+							head: sent.method === 'HEAD',
+							headers: kept(response.headers, RESPONSE_HEADERS, RESPONSE_PREFIXES),
+							status: response.status
+						}
 					)
 				},
 				Effect.catchTag('AiRefusalError', refusal => Effect.succeed(failure(refusal.message, refusal.status)))

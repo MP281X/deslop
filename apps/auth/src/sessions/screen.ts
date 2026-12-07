@@ -37,13 +37,13 @@ export function activityOf(at: DateTime.Utc, now: DateTime.Utc) {
 	return age === 'now' ? 'Just now' : `${age} ago`
 }
 
-export function sessionDescription(session: SessionLabel, current: boolean) {
+export function sessionDescription(session: SessionLabel, options: {readonly current: boolean}) {
 	return pipe(
 		[
 			session.browser,
 			session.device !== 'Browser' && session.device,
 			session.address,
-			current && 'This browser',
+			options.current && 'This browser',
 			session.activity !== undefined && `Last active: ${session.activity}`
 		],
 		Array.filter(String.isString),
@@ -85,7 +85,10 @@ export function endingOf(ending: Ending | Absent, sessions: SessionsRead, now: D
 		Option.flatMap(asked =>
 			Option.flatMap(readValue(sessions), rows => Array.findFirst(rows, session => session.id === asked.id))
 		),
-		Option.map(session => ({description: sessionDescription(labelOf(session, now), session.current), id: session.id})),
+		Option.map(session => ({
+			description: sessionDescription(labelOf(session, now), {current: session.current}),
+			id: session.id
+		})),
 		Option.getOrUndefined
 	)
 }

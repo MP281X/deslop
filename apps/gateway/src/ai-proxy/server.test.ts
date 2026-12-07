@@ -25,7 +25,8 @@ it.effect(
 			stream: Stream.Stream<Uint8Array, E>,
 			options: {readonly head: boolean}
 		) {
-			const response = yield* observedAnswer(stream, Ref.update(saves, Number.increment), 'openai', options.head, {
+			const response = yield* observedAnswer(stream, Ref.update(saves, Number.increment), 'openai', {
+				head: options.head,
 				headers: Headers.empty,
 				status: 200
 			})

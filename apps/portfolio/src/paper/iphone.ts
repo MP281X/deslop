@@ -82,7 +82,7 @@ export function run(kit: Kit, value: string, face: Face, tone: Tone, ...more: re
 
 export type Part = readonly [value: string, face: Face, tone: Tone]
 
-// Runs in different faces on one wrapping line, as the web's inline spans.
+// Different faces on one wrapping line, as the web's inline spans.
 export function runs(kit: Kit, ...parts: readonly Part[]) {
 	return documentSystem
 		.Text<Message>()

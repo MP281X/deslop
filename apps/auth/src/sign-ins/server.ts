@@ -75,12 +75,12 @@ export class SignIns extends Context.Service<
 						purpose,
 						session: Option.some(session)
 					}),
-					true
+					'waiting'
 				)
 			}
 			function nextOf(query: URLSearchParams) {
 				return pipe(
-					returnTarget(query.get('next') ?? canonical, canonical, local),
+					returnTarget(query.get('next') ?? canonical, canonical, local ? 'local' : 'public'),
 					Effect.fromOption,
 					Effect.mapError(() => AuthError.make({error: 'access_denied', message: 'Invalid return URL'}))
 				)

@@ -24,11 +24,6 @@ const ADD = 'gateway-add-entry'
 const FORM = {alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 8, padding: 8} as const
 const FIELD = {flex: 1, minWidth: 0} as const
 
-function attributeWhen<A extends string>(condition: boolean, value: A) {
-	if (condition) return value
-	return undefined
-}
-
 type Out = View.Content<never>
 
 function readNotice(
@@ -83,12 +78,12 @@ export function Directory(h: Html.H<never>, screen: GatewayScreen) {
 								.key(current.fieldVersion)
 								.class('design-field')
 								.attrs({
-									'aria-describedby': attributeWhen(current.fieldError !== undefined, 'gateway-add-error'),
-									'aria-invalid': attributeWhen(current.fieldError !== undefined, 'true'),
+									'aria-describedby': current.fieldError === undefined ? undefined : 'gateway-add-error',
+									'aria-invalid': current.fieldError === undefined ? undefined : 'true',
 									'aria-label': ADD_LABEL,
 									autocapitalize: 'none',
 									autocomplete: 'off',
-									disabled: attributeWhen(current.busy, ''),
+									disabled: current.busy ? '' : undefined,
 									enterkeyhint: 'go',
 									name: 'entry',
 									placeholder: ADD_PLACEHOLDER,

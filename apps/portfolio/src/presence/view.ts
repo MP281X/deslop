@@ -1,4 +1,4 @@
-import {Boolean, Function, Option, pipe} from 'effect'
+import {Option, pipe} from 'effect'
 
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Component} from 'effect/ui'
@@ -32,34 +32,22 @@ export function ProfilePage(host: PresenceHost, keepContactCvVisible: Mount.Issu
 				const visitors = Option.getOrUndefined(
 					Option.map(AsyncResult.value(model.scene), scene => scene.visitors.length)
 				)
+				const stale = AsyncResult.isFailure(model.scene) && Option.isSome(AsyncResult.value(model.scene))
+				const connecting = AsyncResult.isFailure(model.scene) ? 'presence unavailable' : 'presence connecting'
+				const noun = visitors === 1 ? 'visitor' : 'visitors'
 				const presence = h.span
 					.class('flex min-w-0 items-center gap-2 sm:order-last')
 					.children(
-						Boolean.match(AsyncResult.isSuccess(model.scene), {
-							onFalse: () => [
-								h.span.class('bg-muted-foreground/50 size-1.5 rounded-full'),
-								h.span
-									.class('text-muted-foreground truncate')
-									.children(
-										Boolean.match(AsyncResult.isFailure(model.scene), {
-											onFalse: Function.constant('presence connecting'),
-											onTrue: Function.constant('presence unavailable')
-										})
-									)
-							],
-							onTrue: () => [
-								h.span.class('size-1.5 rounded-full bg-(--identity-color)').style({'--identity-color': model.color}),
-								h.span.class('text-foreground font-mono tabular-nums').children(`${visitors}`),
-								h.span
-									.class('text-muted-foreground')
-									.children(
-										Boolean.match(visitors === 1, {
-											onFalse: Function.constant('visitors'),
-											onTrue: Function.constant('visitor')
-										})
-									)
-							]
-						})
+						AsyncResult.isSuccess(model.scene)
+							? [
+									h.span.class('size-1.5 rounded-full bg-(--identity-color)').style({'--identity-color': model.color}),
+									h.span.class('text-foreground font-mono tabular-nums').children(`${visitors}`),
+									h.span.class('text-muted-foreground').children(noun)
+								]
+							: [
+									h.span.class('bg-muted-foreground/50 size-1.5 rounded-full'),
+									h.span.class('text-muted-foreground truncate').children(connecting)
+								]
 					)
 				return h.main
 					.id('portfolio-page')
@@ -70,17 +58,14 @@ export function ProfilePage(host: PresenceHost, keepContactCvVisible: Mount.Issu
 					)
 					.children(
 						h.lazy(PresenceLayer, model.scene, model.viewport),
-						h.lazy(
-							ReadingSections,
-							AsyncResult.isFailure(model.scene) && Option.isSome(AsyncResult.value(model.scene))
-						),
+						h.lazy(ReadingSections, stale ? 'stale' : 'current'),
 						h.div
 							.class('mouse:contents hidden print:hidden')
 							.children(
 								Cursor(
 									h,
 									{...model.cursor, color: model.color, id: VisitorId.make('own'), name: 'You'},
-									true,
+									{own: true},
 									model.viewport
 								)
 							),

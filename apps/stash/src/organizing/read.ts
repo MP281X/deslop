@@ -159,7 +159,7 @@ function* makeReader() {
 			)
 		)
 		return {
-			draft: Array.reduce(read, state.draft, (current, page) => section(current, page, false)),
+			draft: Array.reduce(read, state.draft, (current, page) => section(current, page, {top: false})),
 			last: pipe(
 				read,
 				Array.map(page => page.extraction.text),
@@ -240,7 +240,7 @@ function* makeReader() {
 				)
 			),
 			main,
-			true
+			{top: true}
 		)
 		// Two rounds: the links of the post, then the links of the pages it led to.
 		const first = yield* round(note.requester, main.extraction.title, {
@@ -262,7 +262,7 @@ function* makeReader() {
 				try: () => new URL(link)
 			})
 			return yield* fetchPictures(
-				section({markdown: '', sources: []}, yield* readLink(userId, url.href, url.href, {watching: true}), true)
+				section({markdown: '', sources: []}, yield* readLink(userId, url.href, url.href, {watching: true}), {top: true})
 			)
 		}),
 		// Reads a note whole and files it; nothing of the note changes until every part has succeeded.

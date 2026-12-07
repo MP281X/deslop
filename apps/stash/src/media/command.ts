@@ -1,7 +1,6 @@
-import type {FileSystem, Path} from 'effect'
+import type {FileSystem, Path, PlatformError} from 'effect'
 import {Array, ByteSize, Duration, Effect, Function, Match, Option, Stream, pipe} from 'effect'
 
-import type {PlatformError} from 'effect/PlatformError'
 import {ChildProcess} from 'effect/process'
 
 import type {ToolPath} from '@deslop/runtime/server/process'
@@ -11,8 +10,12 @@ import type {MediaBudget} from './contract.ts'
 
 const NOTE_BYTES = ByteSize.gibibytes(2)
 
-function output(stream: Stream.Stream<Uint8Array, PlatformError>, command: string, limit: ByteSize.ByteSize) {
-	return Stream.limitBytes<PlatformError | MediaError, never>(stream, limit, () =>
+function output(
+	stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>,
+	command: string,
+	limit: ByteSize.ByteSize
+) {
+	return Stream.limitBytes<PlatformError.PlatformError | MediaError, never>(stream, limit, () =>
 		Stream.fail(MediaError.make({message: `${command} wrote more than Stash reads.`, reason: 'Budget'}))
 	)
 }

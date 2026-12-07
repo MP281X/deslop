@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Cause,
 	Effect,
 	Exit,
@@ -104,18 +103,16 @@ export const layerOrganizing = Layer.effectDiscard(
 							Effect.flatMap(
 								Option.match({
 									onNone: () => Effect.void,
-									onSome: note =>
-										Boolean.match(visibleStatus(note.status) === 'organizing', {
-											onFalse: () => Effect.void,
-											onTrue: () =>
-												reader.readWhole(note).pipe(
-													Effect.andThen(pages.touched),
-													// The reader's message is safe to show, and some, such as a missing key, say what to do.
-													Effect.catchTag('NotesError', error =>
-														notes.persist(id, NoteChange.cases.fail.make({issue: error.message}))
-													)
-												)
-										})
+									onSome: note => {
+										if (visibleStatus(note.status) !== 'organizing') return Effect.void
+										return reader.readWhole(note).pipe(
+											Effect.andThen(pages.touched),
+											// The reader's message is safe to show, and some, such as a missing key, say what to do.
+											Effect.catchTag('NotesError', error =>
+												notes.persist(id, NoteChange.cases.fail.make({issue: error.message}))
+											)
+										)
+									}
 								})
 							),
 							// A run that ends without settling its note, failed or not, marks it failed, so while the server runs no claim asks the provider again: one run asks until it has one answer, at most twice when the provider answers with an error. When even that write fails for good, the note is remembered as unrecorded and left alone. A restart cuts a run short and the next start asks again, so a charge can repeat. Only a stop or removal interrupts the write.

@@ -121,9 +121,9 @@ export const connectionStorage = Effect.gen(function* () {
 			function* (
 				generation: ConnectionGeneration,
 				grant: typeof ConnectionGrant.insert.Type,
-				awaitingDiscovery: boolean
+				options: {awaitingDiscovery: boolean}
 			) {
-				if (awaitingDiscovery) {
+				if (options.awaitingDiscovery) {
 					const found = Option.getOrUndefined(yield* current(grant.serverId, generation))
 					if (found === undefined) return yield* removedServer
 					if (Option.isNone(found.error)) {

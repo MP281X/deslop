@@ -1,12 +1,11 @@
-import {Predicate, Schema} from 'effect'
+import {Option, Predicate, Schema} from 'effect'
 
 import {SdkHttpError, UnauthorizedError} from '@modelcontextprotocol/client'
-import {McpClientError} from 'effect/ai'
-import {HttpClientError} from 'effect/http'
 
 import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {FailureReason, UpstreamExchangeError, failureMessage} from './contract.ts'
+import {statusOf} from './status.ts'
 
 export function describe(cause: unknown, depth = 0): FailureReason {
 	if (depth >= 8) return FailureReason.cases.Unknown.make({})
@@ -14,12 +13,8 @@ export function describe(cause: unknown, depth = 0): FailureReason {
 	if (Predicate.isTagged(cause, 'TimeoutError')) return FailureReason.cases.Timeout.make({})
 	if (cause instanceof SdkHttpError) return FailureReason.cases.HttpStatus.make({code: cause.status})
 	if (cause instanceof UnauthorizedError) return FailureReason.cases.Unauthorized.make({})
-	if (HttpClientError.isHttpClientError(cause) && cause.reason instanceof HttpClientError.StatusCodeError) {
-		return FailureReason.cases.HttpStatus.make({code: cause.reason.response.status})
-	}
-	if (McpClientError.isMcpClientError(cause) && Schema.is(McpClientError.HttpError)(cause.reason)) {
-		return FailureReason.cases.HttpStatus.make({code: cause.reason.status})
-	}
+	const status = Option.getOrUndefined(statusOf(cause))
+	if (status !== undefined) return FailureReason.cases.HttpStatus.make({code: status})
 	if (Predicate.isError(cause) && cause.cause !== undefined) return describe(cause.cause, depth + 1)
 	if (Schema.is(AuthError)(cause)) {
 		return cause.error === 'temporarily_unavailable'

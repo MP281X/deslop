@@ -166,15 +166,15 @@ export const copiedLink = Effect.fn('Notes.copiedLink')(function* (copy: string)
 	return yield* NotesError.make({message: 'The copied text holds no link.'})
 })
 
-export function atDevice<A>(message: string, call: () => PromiseLike<A>) {
+export const atDevice = Effect.fn('Notes.atDevice')(function* <A>(message: string, call: () => PromiseLike<A>) {
 	// Effect passes a signal to thunks that take one; Expo native functions check the exact argument count.
-	return Effect.tryPromise({catch: cause => NotesError.make({cause, message}), try: () => call()})
-}
+	return yield* Effect.tryPromise({catch: cause => NotesError.make({cause, message}), try: () => call()})
+})
 
 export type Clipboard = typeof Clipboard.Type
 export const Clipboard = Schema.TaggedUnion({Link: {text: Schema.String}, Photo: {jpeg: Schema.String}})
 
-class CaptureInput {
+export class CaptureInput {
 	readonly read: Effect.Effect<Clipboard, NotesError>
 	constructor(read: Effect.Effect<Clipboard, NotesError>) {
 		this.read = read
@@ -182,10 +182,6 @@ class CaptureInput {
 }
 export type CaptureOffer = typeof CaptureOffer.Type
 export const CaptureOffer = Schema.instanceOf(CaptureInput)
-
-export function offerCapture(read: Effect.Effect<Clipboard, NotesError>) {
-	return new CaptureInput(read)
-}
 
 // Capture ids only identify retries and need to work on Hermes without Web Crypto.
 export function captureId() {

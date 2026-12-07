@@ -1,6 +1,6 @@
 import {networkInterfaces} from 'node:os'
 
-import {Array, Context, Effect, Layer, Option, RcMap, Record, Result, Semaphore, Stream, String} from 'effect'
+import {Array, Context, Effect, Layer, Option, RcMap, Record, Result, Schema, Semaphore, Stream, String} from 'effect'
 
 import {IpNetwork, NetAddress} from 'effect/net'
 import {SqlClient} from 'effect/sql'
@@ -12,6 +12,7 @@ import type {IdentifyRequest} from '@deslop/runtime/shared/auth'
 import {GitHub} from '#github/server.ts'
 import type {SignedAccount} from '#identity/contract.ts'
 import {People, adminIds, authorizeMember, roleOf} from '#people/server.ts'
+import type {Entry} from '#people/server.ts'
 import {Sessions} from '#sessions/server.ts'
 import type {Profile, TailnetUserId} from '#tailnet/contract.ts'
 import {Tailnet} from '#tailnet/server.ts'
@@ -22,6 +23,10 @@ export function isMachine(address: string) {
 		entries => entries !== undefined && Array.some(entries, entry => entry.address === address)
 	)
 }
+// Whether a waiting browser resolves as the person it is, or only a member does.
+type Admittance = typeof Admittance.Type
+const Admittance = Schema.Literals(['members', 'waiting'])
+
 // Tailscale's address ranges.
 const V4 = IpNetwork.fromStringUnsafe('100.64.0.0/10')
 const V6 = IpNetwork.fromStringUnsafe('fd7a:115c:a1e0::/48')
@@ -33,7 +38,7 @@ function requireUntagged(count: number) {
 
 export class Identity extends Context.Service<
 	Identity,
-	{readonly resolve: (request: IdentifyRequest, waiting?: boolean) => Effect.Effect<SignedAccount, AuthError>}
+	{readonly resolve: (request: IdentifyRequest, admit?: Admittance) => Effect.Effect<SignedAccount, AuthError>}
 >()('@deslop/auth/identity/server/Identity') {
 	static readonly layer = Layer.effect(
 		Identity,
@@ -78,7 +83,10 @@ export class Identity extends Context.Service<
 				)
 			})
 
-			const resolve = Effect.fn('Identity.resolve')(function* (request: IdentifyRequest, waiting: boolean = false) {
+			const resolve = Effect.fn('Identity.resolve')(function* (
+				request: IdentifyRequest,
+				admit: Admittance = 'members'
+			) {
 				if (local) return {...DEVELOPER, fullName: Option.none(), role: 'Admin' as const, signOut: false}
 				const session = yield* Option.match(request.session, {
 					onNone: () => Effect.succeedNone,
@@ -109,13 +117,14 @@ export class Identity extends Context.Service<
 				})
 				const row = yield* people.find(identified.id)
 				// Only a session is a browser; the tailnet and an app acting for someone bring no browser approval to check.
-				const role = roleOf(admins, identified.id, row, identified.signOut)
+				const entry: Entry = identified.signOut ? 'browser' : 'tailnet'
+				const role = roleOf(admins, identified.id, row, entry)
 				const outcome = yield* Effect.result(
 					Option.match(row, {
-						onNone: () => authorizeMember(admins, identified.id, row, identified.signOut),
+						onNone: () => authorizeMember(admins, identified.id, row, entry),
 						onSome: member => {
-							if (waiting && identified.signOut) return Effect.succeed({id: member.id, name: member.name})
-							return authorizeMember(admins, identified.id, row, identified.signOut)
+							if (admit === 'waiting' && identified.signOut) return Effect.succeed({id: member.id, name: member.name})
+							return authorizeMember(admins, identified.id, row, entry)
 						}
 					})
 				)
@@ -147,7 +156,7 @@ export const watchIdentity = Effect.gen(function* () {
 	const identity = yield* Identity
 	const sql = yield* SqlClient.SqlClient
 	return (request: IdentifyRequest) =>
-		Stream.buffer(sql.reactive(['people', 'sessions'], identity.resolve(request, true)), {
+		Stream.buffer(sql.reactive(['people', 'sessions'], identity.resolve(request, 'waiting')), {
 			capacity: 1,
 			strategy: 'sliding'
 		})

@@ -102,8 +102,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 	const saved = drawings.get(board)
 	const chart =
 		saved?.key === options.scheme
-			? (saved?.value ??
-				barsOf(board, index => systemColor(options.scheme, index), systemColor(options.scheme, DENIED_COLOR)))
+			? saved.value
 			: barsOf(board, index => systemColor(options.scheme, index), systemColor(options.scheme, DENIED_COLOR))
 	drawings.set(board, {key: options.scheme, value: chart})
 	const ticks = ticksOf(board, home.range)

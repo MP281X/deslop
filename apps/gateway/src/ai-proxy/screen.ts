@@ -12,7 +12,7 @@ import type {AiProvider} from './contract.ts'
 
 const REFUSED_STATUSES = [401, 403]
 const PROVIDER_ORDER: readonly AiProvider[] = ['openai', 'anthropic', 'opencode']
-const PROVIDERS = {
+export const PROVIDERS = {
 	anthropic: {name: 'Anthropic', prefix: 'sk-ant-'},
 	openai: {name: 'OpenAI', prefix: 'sk-'},
 	opencode: {name: 'OpenCode', prefix: 'oc_'}
@@ -32,10 +32,6 @@ export type KeyRow = {
 	readonly refused: boolean
 }
 
-export function providerName(provider: AiProvider) {
-	return PROVIDERS[provider].name
-}
-
 export function keyRows(keys: readonly AiKeyEntry[]): readonly KeyRow[] {
 	const byProvider = HashMap.fromIterable(Array.map(keys, key => [key.provider, key] as const))
 	return Array.filterMap(PROVIDER_ORDER, provider =>
@@ -52,7 +48,7 @@ export function keyRows(keys: readonly AiKeyEntry[]): readonly KeyRow[] {
 						id: `key:${provider}`,
 						line: '',
 						problem: refused ? {reason: `Key refused · ${masked}`, status: 'error' as const} : undefined,
-						title: providerName(provider),
+						title: PROVIDERS[provider].name,
 						trailing: key.last4
 					},
 					masked,

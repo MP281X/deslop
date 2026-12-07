@@ -86,7 +86,7 @@ export class Connections extends Context.Service<
 		readonly authorize: (
 			generation: ConnectionGeneration,
 			grant: typeof ConnectionGrant.insert.Type,
-			awaitingDiscovery: boolean
+			options: {awaitingDiscovery: boolean}
 		) => Effect.Effect<void, AuthError>
 		// Counted only while the server is the one the call began with.
 		readonly called: (id: ServerId, generation: ConnectionGeneration) => Effect.Effect<void>

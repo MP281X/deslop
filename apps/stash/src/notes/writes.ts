@@ -1,7 +1,6 @@
-import type {Cause, SchemaIssue} from 'effect'
+import type {Cause, PlatformError, SchemaIssue} from 'effect'
 import {Array, DateTime, Duration, Effect, Function, Match, Option, Schedule, Schema, Struct, pipe} from 'effect'
 
-import type {PlatformError} from 'effect/PlatformError'
 import {Reactivity} from 'effect/reactivity'
 import type {SqlClient} from 'effect/sql'
 import {SqlError, SqlModel, SqlSchema} from 'effect/sql'
@@ -35,7 +34,7 @@ export function asStorageNotesError(
 		| SqlError.SqlError
 		| Schema.SchemaError
 		| SchemaIssue.Issue
-		| PlatformError
+		| PlatformError.PlatformError
 		| Cause.NoSuchElementError
 		| NotesError
 ) {

@@ -3,7 +3,6 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
-	Boolean,
 	ConfigProvider,
 	Context,
 	DateTime,
@@ -222,10 +221,10 @@ it.effect(
 		const current = yield* Ref.make(true)
 		const old = yield* Effect.forkChild(
 			pending.service.gateway.connected(row, headers, publish =>
-				Effect.flatMap(
-					Ref.get(current),
-					Boolean.match({onFalse: () => Effect.succeed(false), onTrue: () => Effect.as(publish, true)})
-				)
+				Effect.flatMap(Ref.get(current), isCurrent => {
+					if (isCurrent) return Effect.as(publish, true)
+					return Effect.succeed(false)
+				})
 			)
 		)
 		yield* Deferred.await(pending.started)

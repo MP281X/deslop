@@ -9,8 +9,8 @@ import {trailCells} from '#presence/shared.ts'
 import {Icon} from '#profile/view.ts'
 
 // Visitors use server positions; the hidden system pointer's replacement follows local CSS variables above them.
-export function Cursor<M>(h: Html.H<M>, cursor: Visitor, own: boolean, size: Viewport) {
-	const label = own ? 'You' : cursor.name
+export function Cursor<M>(h: Html.H<M>, cursor: Visitor, options: {own: boolean}, size: Viewport) {
+	const label = options.own ? 'You' : cursor.name
 	const at = cursor.x * size.width
 	// An 8px glyph plus 28px for the icon and padding.
 	const width = label.length * 8 + 28
@@ -19,7 +19,7 @@ export function Cursor<M>(h: Html.H<M>, cursor: Visitor, own: boolean, size: Vie
 	const over = at < left ? at + width > left : at <= right || at - width < right
 	const x = `${at}px`
 	const y = `${cursor.y * size.height}px`
-	const position = own
+	const position = options.own
 		? {className: 'z-60', transform: `translate3d(var(--pointer-x, ${x}), var(--pointer-y, ${y}), 0)`}
 		: {className: 'z-5', transform: `translate3d(${x}, ${y}, 0)`}
 	return h.div
@@ -77,7 +77,7 @@ export function PresenceLayer<M>(draw: Html.H<M>, read: PresenceModel['scene'], 
 					scene.visitors,
 					Array.appendAll(scene.bots),
 					Array.filter(cursor => cursor.id !== scene.own),
-					Array.map(cursor => Cursor(draw, cursor, false, viewport))
+					Array.map(cursor => Cursor(draw, cursor, {own: false}, viewport))
 				)
 			)
 		)

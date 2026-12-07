@@ -1,4 +1,4 @@
-import {Dismiss} from '@effect/ui-native/kit/Keyboard'
+import {Keyboard} from '@effect/ui-native/kit'
 
 import {Array, Option, Predicate, Redacted, Result, Schema, String} from 'effect'
 
@@ -226,7 +226,7 @@ export const update = definition.update({
 				)
 			)
 		}
-		if (message.id === 'dismiss-entry') return $.run(Command.asNoop(Dismiss.make()))
+		if (message.id === 'dismiss-entry') return $.run(Command.asNoop(Keyboard.Dismiss.make()))
 		if (
 			!Schema.is(TimeFrame)(message.id) ||
 			!GatewayRoute.isAnyOf(['Home'])($.model.route) ||

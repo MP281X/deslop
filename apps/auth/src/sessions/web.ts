@@ -56,7 +56,7 @@ export function SessionRow(h: WebHost, screen: ListedScreen, row: AuthRow, sessi
 				: {
 						choose: screen.chooseSession,
 						items: [{destructive: true, id: `end:${row.item.id}`, label: 'End session', symbol: 'xmark'}],
-						label: sessionDescription(session, current)
+						label: sessionDescription(session, {current})
 					},
 		active: false,
 		cover: SessionTile(h, session),

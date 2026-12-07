@@ -125,8 +125,8 @@ it('recognizes only typed invalid_grant token rejections', () => {
 
 it('encodes only the exact row, range and fixed outcome for each host', () => {
 	const returned = {connection: id, outcome: 'connected', period: '7d'} as const
-	assert.strictEqual(connectReturnUrl(returned, false), '/?connection=provider&outcome=connected&period=7d')
-	assert.deepStrictEqual(readNativeConnectReturn(connectReturnUrl(returned, true)), Option.some(returned))
+	assert.strictEqual(connectReturnUrl(returned, {native: false}), '/?connection=provider&outcome=connected&period=7d')
+	assert.deepStrictEqual(readNativeConnectReturn(connectReturnUrl(returned, {native: true})), Option.some(returned))
 	assert.isTrue(Option.isNone(readNativeConnectReturn('gateway://?connection=provider&outcome=connected&period=wrong')))
 	assert.isTrue(
 		Option.isNone(readNativeConnectReturn('gateway://other?connection=provider&outcome=connected&period=7d'))

@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Function, Number, Option, Order, Record, String, pipe} from 'effect'
+import {Array, DateTime, Function, Number, Option, Order, Record, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -12,6 +12,7 @@ import {isBoard, rangeOf, readValue} from '#reads'
 import type {SignedAccount} from '#identity/contract.ts'
 import type {Model} from '#identity/screen.ts'
 import {Mark, personRow, problem} from '#people/screen.ts'
+import type {ListedSession, SlotRequests} from '#sessions/contract.ts'
 import {activityOf} from '#sessions/screen.ts'
 import {SLOTS, SLOT_MINUTES, browserOf, deviceOf} from '#sessions/shared.ts'
 
@@ -167,70 +168,77 @@ export function ticksOf(board: Board, range: TimeFrame) {
 	})
 }
 
+// The requests of a range as slots, newest last, and what each session and device sent in them.
+export function boardOf(
+	range: TimeFrame,
+	sessions: readonly ListedSession[],
+	requests: readonly SlotRequests[],
+	now: DateTime.Utc
+) {
+	const slots = SLOTS[range]
+	const slot = SLOT_MINUTES[range] * MINUTE
+	const first = Math.floor(DateTime.toEpochMillis(now) / slot) - (slots - 1)
+	const bySession = Array.groupBy(requests, request => request.session)
+	const rows = Array.map(sessions, session => {
+		const slotted = Array.groupBy(bySession[session.id] ?? [], request =>
+			String.String(Math.floor(DateTime.toEpochMillis(request.at) / slot) - first)
+		)
+		const device = Option.getOrElse(deviceOf(session.browser), Function.constant('Browser'))
+		return {
+			address: Option.getOrElse(session.address, Function.constant('Unknown IP')),
+			browser: browserOf(session.browser),
+			color: colorIndex(device),
+			counts: Array.makeBy(slots, index => sum(slotted[String.String(index)] ?? [])),
+			current: session.current,
+			device,
+			id: session.id,
+			...Option.match(session.lastActivityAt, {
+				onNone: Function.constant({}),
+				onSome: at => ({seen: activityOf(at, now)})
+			})
+		} satisfies BoardRow
+	})
+	const moments = Array.makeBy(slots, index => sum(Array.map(rows, row => row.counts[index] ?? NONE)))
+	return {
+		devices: pipe(
+			rows,
+			Array.groupBy(row => row.device),
+			Record.toEntries,
+			Array.map(entry => ({
+				allowed: Array.makeBy(slots, index =>
+					Number.sumAll(Array.map(entry[1], row => row.counts[index]?.allowed ?? 0))
+				),
+				color: colorIndex(entry[0]),
+				name: entry[0]
+			})),
+			Array.sort(Order.mapInput(Order.Number, (device: {readonly color: number}) => device.color))
+		),
+		end: (first + slots) * slot,
+		first,
+		length: slots * slot,
+		moments,
+		peak: pipe(
+			moments,
+			Array.reduce({index: slots - 1, total: 0}, (best, moment, index) =>
+				totalOf(moment) > best.total ? {index, total: totalOf(moment)} : best
+			),
+			best => best.index
+		),
+		rows,
+		slots
+	} satisfies Board
+}
+
 // What the home draws: the board of a signed-in person's sessions and what they asked for, or why there is none yet.
 export function homeOf(model: Model, now: DateTime.Utc, viewer?: SignedAccount) {
 	const range = rangeOf(model.route)
 	const sessions = Option.getOrUndefined(readValue(model.sessions))
 	const requests = Option.getOrUndefined(readValue(model.requests))
 	return {
-		board: Boolean.match(isBoard(model.route) && sessions !== undefined && viewer !== undefined, {
-			onFalse: Function.constUndefined,
-			// The requests of a range as slots, newest last, and what each session and device sent in them.
-			onTrue: () => {
-				const slots = SLOTS[range]
-				const slot = SLOT_MINUTES[range] * MINUTE
-				const first = Math.floor(DateTime.toEpochMillis(now) / slot) - (slots - 1)
-				const bySession = Array.groupBy(requests ?? [], request => request.session)
-				const rows = Array.map(sessions ?? [], session => {
-					const slotted = Array.groupBy(bySession[session.id] ?? [], request =>
-						String.String(Math.floor(DateTime.toEpochMillis(request.at) / slot) - first)
-					)
-					const device = Option.getOrElse(deviceOf(session.browser), Function.constant('Browser'))
-					return {
-						address: Option.getOrElse(session.address, Function.constant('Unknown IP')),
-						browser: browserOf(session.browser),
-						color: colorIndex(device),
-						counts: Array.makeBy(slots, index => sum(slotted[String.String(index)] ?? [])),
-						current: session.current,
-						device,
-						id: session.id,
-						...Option.match(session.lastActivityAt, {
-							onNone: Function.constant({}),
-							onSome: at => ({seen: activityOf(at, now)})
-						})
-					} satisfies BoardRow
-				})
-				const moments = Array.makeBy(slots, index => sum(Array.map(rows, row => row.counts[index] ?? NONE)))
-				return {
-					devices: pipe(
-						rows,
-						Array.groupBy(row => row.device),
-						Record.toEntries,
-						Array.map(entry => ({
-							allowed: Array.makeBy(slots, index =>
-								Number.sumAll(Array.map(entry[1], row => row.counts[index]?.allowed ?? 0))
-							),
-							color: colorIndex(entry[0]),
-							name: entry[0]
-						})),
-						Array.sort(Order.mapInput(Order.Number, (device: {readonly color: number}) => device.color))
-					),
-					end: (first + slots) * slot,
-					first,
-					length: slots * slot,
-					moments,
-					peak: pipe(
-						moments,
-						Array.reduce({index: slots - 1, total: 0}, (best, moment, index) =>
-							totalOf(moment) > best.total ? {index, total: totalOf(moment)} : best
-						),
-						best => best.index
-					),
-					rows,
-					slots
-				} satisfies Board
-			}
-		}),
+		board:
+			isBoard(model.route) && sessions !== undefined && viewer !== undefined
+				? boardOf(range, sessions, requests ?? [], now)
+				: undefined,
 		empty: requests !== undefined && Array.isReadonlyArrayEmpty(requests),
 		loading: AsyncResult.isInitial(model.sessions) || AsyncResult.isInitial(model.requests),
 		notices: [...problem(model.sessions, 'sessions'), ...problem(model.requests, 'requests')],

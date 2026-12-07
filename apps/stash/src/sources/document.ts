@@ -182,12 +182,12 @@ export type Found = {
 }
 
 // A video's still in the document, or a page as a section of it: a heading, its cover when its words show no picture, its words, then its video's transcript.
-export function section(draft: Draft, found: Found, top: boolean) {
+export function section(draft: Draft, found: Found, options: {top: boolean}) {
 	const read = appended(
 		draft,
 		pipe(
 			[
-				`${top ? '#' : '##'} ${found.extraction.title}`,
+				`${options.top ? '#' : '##'} ${found.extraction.title}`,
 				Array.join(Array.getSomes([found.extraction.author, Option.some(found.extraction.url)]), ' · '),
 				pipe(
 					found.extraction.image,

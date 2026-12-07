@@ -17,7 +17,7 @@ import {Workspace} from '#identity/iphone.ts'
 import {withSignOut} from '#identity/screen.ts'
 
 const App = AuthShell(Native.vocabulary, (h, screen) =>
-	NativeTheme(h, scheme => Workspace(h, withSignOut(screen, false), scheme))
+	NativeTheme(h, scheme => Workspace(h, withSignOut(screen, {retryUnconfirmedSignOut: false}), scheme))
 )
 
 // Auth keeps its own sign-in button; the shell owns the iPhone session.

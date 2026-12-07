@@ -128,7 +128,7 @@ export function SessionRow(drawing: Drawing, ui: PhoneUi, screen: ListedScreen, 
 				: {
 						choose: screen.chooseSession,
 						items: [{destructive: true, id, label: 'End session', symbol: 'xmark'}],
-						label: sessionDescription(session, current),
+						label: sessionDescription(session, {current}),
 						swipe: id
 					},
 		active: false,

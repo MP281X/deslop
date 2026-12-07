@@ -19,7 +19,7 @@ function unavailable(message: string) {
 	return Effect.mapError(cause => AuthError.make({cause, error: 'temporarily_unavailable', message}))
 }
 
-// GitHub proves who someone is. The step in between travels sealed in the browser's own login cookie for ten minutes, so no sign-in can push out another; an Auth restart drops the key and cancels it.
+// A sign-in's pending step travels sealed in the browser's own login cookie for ten minutes, so no sign-in can push out another; an Auth restart drops the key and cancels it.
 export class GitHub extends Context.Service<
 	GitHub,
 	{

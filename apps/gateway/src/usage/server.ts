@@ -12,7 +12,7 @@ import {Connections} from '#connections/server.ts'
 // One delete statement removes at most this many rows, so a long sweep never holds the database for long.
 const SWEEP_BATCH = 5000
 
-// Usage is kept thirty days, the longest report: the sweep removes every older call of both tables, whoever made it.
+// Thirty days is the longest report, so the sweep removes every older call of both tables, whoever made it.
 export class Usage extends Context.Service<Usage>()('@deslop/gateway/usage/server/Usage', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient

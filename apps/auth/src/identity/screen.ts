@@ -1,4 +1,4 @@
-import {Option, Schema, pipe, Array, Boolean, Function} from 'effect'
+import {Option, Schema, pipe, Array, Function} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -108,7 +108,7 @@ export function accessState(account: AccountRead, viewer?: SignedAccount) {
 	return 'refused'
 }
 
-export function withSignOut(screen: ShellScreen, retryUnconfirmedSignOut: boolean) {
+export function withSignOut(screen: ShellScreen, options: {readonly retryUnconfirmedSignOut: boolean}) {
 	if (screen.kind === 'not-found') return screen
 	const signOut = screen.accountSignOut
 	const baseToolbar = screen.toolbar
@@ -138,7 +138,7 @@ export function withSignOut(screen: ShellScreen, retryUnconfirmedSignOut: boolea
 	const notices = Option.toArray(
 		// Auth draws its own access screen. With no other shell reads or missing route, a shell gate is a sign-out notice.
 		Option.map(Option.fromUndefinedOr(signOut.problem ?? screen.problem?.text), text =>
-			notice(text, retryUnconfirmedSignOut ? 'sign-out' : undefined)
+			notice(text, options.retryUnconfirmedSignOut ? 'sign-out' : undefined)
 		)
 	)
 	if (screen.kind === 'access') {
@@ -209,15 +209,9 @@ export function selectedDetail(
 export function accessProblem(screen: AccessScreen) {
 	const [first, second] = screen.entries
 	const stopped = screen.state === 'refused'
+	const unwaiting = stopped ? (first?.text ?? 'Access denied') : 'Sign in with GitHub'
 	return {
-		text: Boolean.match(screen.state === 'waiting', {
-			onFalse: () =>
-				Boolean.match(stopped, {
-					onFalse: Function.constant('Sign in with GitHub'),
-					onTrue: () => first?.text ?? 'Access denied'
-				}),
-			onTrue: Function.constant('Waiting for an admin')
-		}),
+		text: screen.state === 'waiting' ? 'Waiting for an admin' : unwaiting,
 		...pipe(
 			screen.entries,
 			Array.findFirst(entry => entry.retry !== undefined),

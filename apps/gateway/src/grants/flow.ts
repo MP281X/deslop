@@ -72,5 +72,5 @@ export const makeFlow = Effect.gen(function* () {
 })
 
 export function destination(target: Destination, outcome: ConnectOutcome) {
-	return connectReturnUrl({connection: target.id, outcome, period: target.period}, target.native)
+	return connectReturnUrl({connection: target.id, outcome, period: target.period}, {native: target.native})
 }

@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Function, Option, Predicate, Record, pipe} from 'effect'
+import {Array, DateTime, Function, Option, Predicate, Record, pipe} from 'effect'
 
 import {gaugeStyle, tint} from '@expo/ui/swift-ui/modifiers'
 
@@ -22,7 +22,7 @@ import type {GatewayScreen} from '#app'
 import {ADD_LABEL, ADD_PLACEHOLDER, DirectoryPane, inputValue} from './screen.ts'
 
 import {chevron, keyDetail} from '#ai-proxy/iphone.ts'
-import {providerName} from '#ai-proxy/screen.ts'
+import {PROVIDERS} from '#ai-proxy/screen.ts'
 import {serverDetail} from '#connections/iphone.ts'
 import {keySummary, serversSection, usageSections} from '#usage/iphone.ts'
 import {boardOf, colorIndexes, failedFill, failing} from '#usage/screen.ts'
@@ -183,64 +183,66 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 											withState(
 												system,
 												pulledList(h, system, {
-													children: Boolean.match(state === undefined, {
-														onFalse: Array.empty,
-														onTrue: () => [
-															...usageSections(h, {
-																board,
-																health: pipe(
-																	rings,
-																	Array.map(option => {
-																		const content = system
-																			.Stack<never>()
-																			.key(option.key)
-																			.prop('spacing', 16)
-																			.children(
-																				system
-																					.Gauge<never>()
-																					.prop('value', option.fill)
-																					.prop('modifiers', [gaugeStyle('circularCapacity'), tint(option.color)])
+													children:
+														state === undefined
+															? [
+																	...usageSections(h, {
+																		board,
+																		health: pipe(
+																			rings,
+																			Array.map(option => {
+																				const content = system
+																					.Stack<never>()
+																					.key(option.key)
+																					.prop('spacing', 16)
 																					.children(
 																						system
-																							.Slot<never>()
-																							.prop('name', 'currentValue')
-																							.children(text(`${option.count}`))
-																					),
-																				titled(option.title, option.line),
-																				Option.isSome(option.target) && !openDirectory && chevron()
-																			)
-																		// What is wrong opens on a tap.
-																		return Option.match(option.target, {
-																			onNone: () => content.prop('modifiers', [KEPT_ROW]),
-																			onSome: target =>
-																				systemRow(
-																					h,
-																					system,
-																					content,
-																					{
-																						active: false,
-																						item: {id: option.key, line: option.line, title: option.title},
-																						select: (el, event) =>
-																							option.reveals ? reveal.press(el, event) : option.open(el, event, target)
-																					},
-																					true
-																				)
-																		})
+																							.Gauge<never>()
+																							.prop('value', option.fill)
+																							.prop('modifiers', [gaugeStyle('circularCapacity'), tint(option.color)])
+																							.children(
+																								system
+																									.Slot<never>()
+																									.prop('name', 'currentValue')
+																									.children(text(`${option.count}`))
+																							),
+																						titled(option.title, option.line),
+																						Option.isSome(option.target) && !openDirectory && chevron()
+																					)
+																				// What is wrong opens on a tap.
+																				return Option.match(option.target, {
+																					onNone: () => content.prop('modifiers', [KEPT_ROW]),
+																					onSome: target =>
+																						systemRow(
+																							h,
+																							system,
+																							content,
+																							{
+																								active: false,
+																								item: {id: option.key, line: option.line, title: option.title},
+																								select: (el, event) =>
+																									option.reveals
+																										? reveal.press(el, event)
+																										: option.open(el, event, target)
+																							},
+																							true
+																						)
+																				})
+																			}),
+																			Array.match({
+																				onEmpty: Function.constUndefined,
+																				onNonEmpty: items => section('health', '', items)
+																			})
+																		),
+																		indexes,
+																		open: openDirectory,
+																		scheme,
+																		screen,
+																		state: boardState
 																	}),
-																	Array.match({
-																		onEmpty: Function.constUndefined,
-																		onNonEmpty: items => section('health', '', items)
-																	})
-																),
-																indexes,
-																open: openDirectory,
-																scheme,
-																screen,
-																state: boardState
-															}),
-															add
-														]
-													}),
+																	add
+																]
+															: Array.empty(),
 													key: 'directory',
 													modifiers: field.modifiers('Gateway', '', openDirectory),
 													press: screen.pull,
@@ -303,7 +305,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 							onSome: pane =>
 								Option.some(
 									DirectoryPane.match(pane, {
-										Key: key => providerName(key.provider),
+										Key: key => PROVIDERS[key.provider].name,
 										Server: server =>
 											pipe(
 												screen.servers.rows ?? [],

@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option} from 'effect'
+import {Array, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -27,19 +27,9 @@ export function TagScreen(h: WebHost, screen: StashScreen, page: TagPage) {
 	const problem = shellProblem(h, components, screen, header)
 	if (problem !== undefined) return problem
 	if (screen.failed) return problemScreen(h, components, {header, retry: screen.retry, text: 'Couldn’t load rules'})
+	const unwritten = screen.home.loading ? 'Loading rules' : 'No rules yet'
 	return BoardPage(h, header, [
-		Boolean.match(page.written, {
-			onFalse: () =>
-				BoardNote(
-					h,
-					'unwritten',
-					Boolean.match(screen.home.loading, {
-						onFalse: Function.constant('No rules yet'),
-						onTrue: Function.constant('Loading rules')
-					})
-				),
-			onTrue: Function.constUndefined
-		}),
+		page.written ? undefined : BoardNote(h, 'unwritten', unwritten),
 		// A tag's rules are its content: each shows whole at every width, where a row's title would be cut.
 		h.div
 			.key('rules')

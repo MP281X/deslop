@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Function, HashSet, Match, Option, Order, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Function, HashSet, Match, Option, Order, String, Struct, pipe} from 'effect'
 
 import type {UserId} from '@deslop/runtime/shared/auth'
 
@@ -50,14 +50,13 @@ export function changeNote(note: Note, update: NoteChange) {
 				note: {
 					...fields,
 					...Option.match(location, {onNone: () => ({}), onSome: locationFields}),
-					...Boolean.match(String.isEmpty(words), {
-						onFalse: () => ({
-							// Words saved after the organization read the note stay visible under its body as the owner's own lines, without paying for another pass.
-							body: Option.map(note.body, body => `${body}\n> ${words}`),
-							text: `${note.text}\n${words}`
-						}),
-						onTrue: () => ({})
-					})
+					...(String.isEmpty(words)
+						? {}
+						: {
+								// Words saved after the organization read the note stay visible under its body as the owner's own lines, without paying for another pass.
+								body: Option.map(note.body, body => `${body}\n> ${words}`),
+								text: `${note.text}\n${words}`
+							})
 				}
 			})
 		}),

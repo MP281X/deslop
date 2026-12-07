@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Number, Option, pipe} from 'effect'
+import {Array, Number, Option, pipe} from 'effect'
 
 import {
 	font,
@@ -118,190 +118,189 @@ export function StashPhone(
 	const read = `${Number.round(screen.home.read * 100, 0)}%`
 	const rows = Option.match(Option.fromUndefinedOr(screen.home.results), {
 		onNone: () =>
-			Boolean.match(state === undefined, {
-				onFalse: Array.empty,
-				onTrue: () => [
-					section(
-						'range',
-						'',
-						system
-							.Group<never>()
-							.prop('modifiers', [
-								listRowBackground('#00000000'),
-								listRowInsets({bottom: 0, leading: 0, top: 0, trailing: 0}),
-								KEPT_ROW
-							])
-							.children(
-								rangePicker<never>(system, {
-									choose: screen.toolbar.choose,
-									ranges: TimeFrame.literals,
-									selected: screen.home.range
-								})
-							)
-					),
-					// The share of notes read whole, as a ring with an empty centre beside its number and what it counts, as Fitness draws its rings.
-					section(
-						'reading',
-						'',
-						system
-							.Stack<never>()
-							.key('read')
-							.prop('spacing', 16)
-							.prop('modifiers', [KEPT_ROW])
-							.children(
-								system
-									.Gauge<never>()
-									.prop('value', screen.home.read)
-									.prop('modifiers', [gaugeStyle('circularCapacity')]),
-								titled(
-									`Read ${read}`,
-									Array.join(
-										[
-											`${countOf(Array.length(Array.filter(screen.home.notes, note => note.read)))} of ${countOf(screen.home.notes.length)} notes`,
-											...pipe(
-												[screen.home.reading],
-												Array.filter(count => count > 0),
-												Array.map(count => `${countOf(count)} reading`)
-											)
-										],
-										' · '
+			state === undefined
+				? [
+						section(
+							'range',
+							'',
+							system
+								.Group<never>()
+								.prop('modifiers', [
+									listRowBackground('#00000000'),
+									listRowInsets({bottom: 0, leading: 0, top: 0, trailing: 0}),
+									KEPT_ROW
+								])
+								.children(
+									rangePicker<never>(system, {
+										choose: screen.toolbar.choose,
+										ranges: TimeFrame.literals,
+										selected: screen.home.range
+									})
+								)
+						),
+						// The share of notes read whole, as a ring with an empty centre beside its number and what it counts, as Fitness draws its rings.
+						section(
+							'reading',
+							'',
+							system
+								.Stack<never>()
+								.key('read')
+								.prop('spacing', 16)
+								.prop('modifiers', [KEPT_ROW])
+								.children(
+									system
+										.Gauge<never>()
+										.prop('value', screen.home.read)
+										.prop('modifiers', [gaugeStyle('circularCapacity')]),
+									titled(
+										`Read ${read}`,
+										Array.join(
+											[
+												`${countOf(Array.length(Array.filter(screen.home.notes, note => note.read)))} of ${countOf(screen.home.notes.length)} notes`,
+												...pipe(
+													[screen.home.reading],
+													Array.filter(count => count > 0),
+													Array.map(count => `${countOf(count)} reading`)
+												)
+											],
+											' · '
+										)
 									)
 								)
-							)
-					),
-					// Kept across ranges, so a new range redraws the bars in place.
-					section('saved', `Saved · ${screen.home.range}`, [
-						BoardState(h, {
-							key: 'chart',
-							props: {first: 0, span: screen.home.range},
-							view: board =>
+						),
+						// Kept across ranges, so a new range redraws the bars in place.
+						section('saved', `Saved · ${screen.home.range}`, [
+							BoardState(h, {
+								key: 'chart',
+								props: {first: 0, span: screen.home.range},
+								view: board =>
+									system
+										.Column<never>()
+										.prop('modifiers', [frame({height: CHART_HEIGHT}), KEPT_ROW])
+										.children(
+											MirrorChart<never>(
+												{
+													down: [],
+													empty: `Nothing saved in the last ${screen.home.range}`,
+													readouts: chart.readouts,
+													slots: chart.slots,
+													span: screen.home.range,
+													ticks: chart.ticks,
+													up: chart.up,
+													whole: true
+												},
+												board.pick
+											)
+										)
+							}),
+							// The colours, named from the busiest tag down.
+							!Array.isReadonlyArrayEmpty(chart.legend) &&
 								system
 									.Column<never>()
-									.prop('modifiers', [frame({height: CHART_HEIGHT}), KEPT_ROW])
+									.key('legend')
+									.prop('alignment', 'leading')
+									.prop('modifiers', [KEPT_ROW])
+									.prop('spacing', 4)
 									.children(
-										MirrorChart<never>(
-											{
-												down: [],
-												empty: `Nothing saved in the last ${screen.home.range}`,
-												readouts: chart.readouts,
-												slots: chart.slots,
-												span: screen.home.range,
-												ticks: chart.ticks,
-												up: chart.up,
-												whole: true
-											},
-											board.pick
+										pipe(
+											chart.legend,
+											Array.chunksOf(LEGEND_ROW),
+											Array.map(line =>
+												system
+													.Stack<never>()
+													.key(
+														pipe(
+															line,
+															Array.map(entry => entry.key),
+															Array.join('|')
+														)
+													)
+													.prop('spacing', 10)
+													.children(
+														Array.map(line, entry =>
+															system
+																.Stack<never>()
+																.key(entry.key)
+																.prop('spacing', 4)
+																.children(
+																	system
+																		.Image<never>()
+																		.prop('systemName', 'circle.fill')
+																		.prop('modifiers', [font({size: 7}), foregroundStyle(entry.color)]),
+																	text(entry.tag, [font({textStyle: 'caption'}), SECONDARY, lineLimit(1)])
+																)
+														)
+													)
+											)
 										)
 									)
-						}),
-						// The colours, named from the busiest tag down.
-						!Array.isReadonlyArrayEmpty(chart.legend) &&
-							system
-								.Column<never>()
-								.key('legend')
-								.prop('alignment', 'leading')
-								.prop('modifiers', [KEPT_ROW])
-								.prop('spacing', 4)
-								.children(
-									pipe(
-										chart.legend,
-										Array.chunksOf(LEGEND_ROW),
-										Array.map(line =>
-											system
-												.Stack<never>()
-												.key(
-													pipe(
-														line,
-														Array.map(entry => entry.key),
-														Array.join('|')
-													)
-												)
-												.prop('spacing', 10)
-												.children(
-													Array.map(line, entry =>
-														system
-															.Stack<never>()
-															.key(entry.key)
-															.prop('spacing', 4)
-															.children(
-																system
-																	.Image<never>()
-																	.prop('systemName', 'circle.fill')
-																	.prop('modifiers', [font({size: 7}), foregroundStyle(entry.color)]),
-																text(entry.tag, [font({textStyle: 'caption'}), SECONDARY, lineLimit(1)])
-															)
-													)
-												)
-										)
-									)
-								)
-					]),
-					screen.stale &&
-						section(
-							'stale',
-							'',
-							waitingRow('stale', 'Couldn’t refresh Stash', '', screen.retry(bordered('Retry'), 'buttonPress'))
-						),
-					// Shares Stash refused were never saved; saved links whose read failed are saved and unread.
-					...pipe(
-						screen.home.refused,
-						Array.map(share =>
-							waitingRow(
-								share.id,
-								share.text,
-								share.message,
-								screen.retryShare(bordered('Retry'), 'buttonPress', share.id)
-							)
-						),
-						Array.match({onEmpty: Array.empty, onNonEmpty: waiting => [section('refused', 'Not saved', waiting)]})
-					),
-					...pipe(
-						screen.home.failed,
-						Array.map(note =>
-							waitingRow(note.id, note.title, note.line, screen.retryNote(bordered('Retry'), 'buttonPress', note.id))
-						),
-						Array.match({onEmpty: Array.empty, onNonEmpty: waiting => [section('failed', 'Not read', waiting)]})
-					),
-					...Array.match(screen.home.feed, {
-						onEmpty: () => [
+						]),
+						screen.stale &&
 							section(
-								'quiet',
-								'Rules',
-								text(`No new rules in the last ${screen.home.range}`, [SECONDARY, KEPT_ROW]).key('quiet')
-							)
-						],
-						onNonEmpty: days =>
-							Array.map(days, day =>
+								'stale',
+								'',
+								waitingRow('stale', 'Couldn’t refresh Stash', '', screen.retry(bordered('Retry'), 'buttonPress'))
+							),
+						// Shares Stash refused were never saved; saved links whose read failed are saved and unread.
+						...pipe(
+							screen.home.refused,
+							Array.map(share =>
+								waitingRow(
+									share.id,
+									share.text,
+									share.message,
+									screen.retryShare(bordered('Retry'), 'buttonPress', share.id)
+								)
+							),
+							Array.match({onEmpty: Array.empty, onNonEmpty: waiting => [section('refused', 'Not saved', waiting)]})
+						),
+						...pipe(
+							screen.home.failed,
+							Array.map(note =>
+								waitingRow(note.id, note.title, note.line, screen.retryNote(bordered('Retry'), 'buttonPress', note.id))
+							),
+							Array.match({onEmpty: Array.empty, onNonEmpty: waiting => [section('failed', 'Not read', waiting)]})
+						),
+						...Array.match(screen.home.feed, {
+							onEmpty: () => [
 								section(
-									day.key,
-									day.title,
-									Array.map(day.rows, row =>
-										systemRow(
-											h,
-											system,
-											system
-												.Stack<never>()
-												.prop('spacing', 12)
-												.children(
-													system
-														.Image<never>()
-														.prop('systemName', KIND_SYMBOLS[row.kind])
-														.prop('modifiers', [font({textStyle: 'title3'}), SECONDARY]),
-													titled(row.rule, row.tag, 3)
-												),
-											{
-												active: false,
-												item: {id: row.key, line: row.tag, title: row.text},
-												select: (el, event) => screen.openTag(el, event, row.tag, row.focus)
-											},
-											true
+									'quiet',
+									'Rules',
+									text(`No new rules in the last ${screen.home.range}`, [SECONDARY, KEPT_ROW]).key('quiet')
+								)
+							],
+							onNonEmpty: days =>
+								Array.map(days, day =>
+									section(
+										day.key,
+										day.title,
+										Array.map(day.rows, row =>
+											systemRow(
+												h,
+												system,
+												system
+													.Stack<never>()
+													.prop('spacing', 12)
+													.children(
+														system
+															.Image<never>()
+															.prop('systemName', KIND_SYMBOLS[row.kind])
+															.prop('modifiers', [font({textStyle: 'title3'}), SECONDARY]),
+														titled(row.rule, row.tag, 3)
+													),
+												{
+													active: false,
+													item: {id: row.key, line: row.tag, title: row.text},
+													select: (el, event) => screen.openTag(el, event, row.tag, row.focus)
+												},
+												true
+											)
 										)
 									)
 								)
-							)
-					})
-				]
-			}),
+						})
+					]
+				: Array.empty(),
 		onSome: found => [
 			// The pages of the tags the search names come before the notes it finds.
 			!Array.isReadonlyArrayEmpty(found.tags) &&

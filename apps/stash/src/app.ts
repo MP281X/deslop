@@ -94,7 +94,6 @@ const Screen = Component.define({
 }).make({
 	init: $ => $.set(initialModel($.props.route)),
 	parts: (p, model) => {
-		const now = p.props.now
 		const range = rangeOf(model.route)
 		const notes = valueOf(model.notes)
 		const query = String.trim(model.search.text)
@@ -114,14 +113,14 @@ const Screen = Component.define({
 			// The page the detail pane shows, the chosen tag's or the newest, and whether its reads failed with nothing to show.
 			detail: Option.getOrUndefined(
 				Option.map(Option.fromUndefinedOr(shown), found => ({
-					...tagPage(AsyncResult.value(model.page), notes, found, now, model.citing, model.focus),
+					...tagPage(AsyncResult.value(model.page), notes, found, p.props.now, model.citing, model.focus),
 					failed: Option.contains(readState([model.notes, model.page]), 'failed')
 				}))
 			),
 			failed,
 			home: {
-				failed: Array.map(failedOf(notes), note => noteRow(note, now)),
-				feed: feedOf(valueOf(model.feed), range, now),
+				failed: Array.map(failedOf(notes), note => noteRow(note, p.props.now)),
+				feed: feedOf(valueOf(model.feed), range, p.props.now),
 				feedLoading: AsyncResult.isInitial(model.feed),
 				loading,
 				notes,
@@ -135,11 +134,11 @@ const Screen = Component.define({
 					: {
 							failed: Option.contains(readState([model.search.result]), 'failed'),
 							loading: AsyncResult.isInitial(model.search.result),
-							rows: Array.map(valueOf(model.search.result), note => noteRow(note, now)),
+							rows: Array.map(valueOf(model.search.result), note => noteRow(note, p.props.now)),
 							tags: tagMatches(notes, query)
 						}
 			},
-			now,
+			now: p.props.now,
 			// A note opens its original post.
 			openNote: p.part((el, event: string, id: string) =>
 				el.on(event, () =>
@@ -187,7 +186,7 @@ const Screen = Component.define({
 				isSavedRead(model.notes) || (AsyncResult.isFailure(model.notes) && Option.isNone(blockingFailure(model.notes))),
 			tag: Option.getOrUndefined(
 				Option.map(Option.fromUndefinedOr(tag), found =>
-					tagPage(AsyncResult.value(model.page), notes, found, now, model.citing, model.focus)
+					tagPage(AsyncResult.value(model.page), notes, found, p.props.now, model.citing, model.focus)
 				)
 			),
 			toolbar: {
@@ -249,7 +248,7 @@ const Screen = Component.define({
 					Stream.map(clipboardCaptures, input => Message.ClipboardAccepted({input}))
 				),
 			Subscription.make('drop', admitted, available =>
-				Stream.map(dropped(available), offer => Message.Dropped({offer}))
+				Stream.map(dropped({available}), offer => Message.Dropped({offer}))
 			),
 			Subscription.make(
 				'activation',

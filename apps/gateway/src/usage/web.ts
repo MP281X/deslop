@@ -34,7 +34,7 @@ import {
 
 import {SPEND_SYMBOLS} from '#ai-metering/screen.ts'
 import type {AiProvider} from '#ai-proxy/contract.ts'
-import {providerName} from '#ai-proxy/screen.ts'
+import {PROVIDERS} from '#ai-proxy/screen.ts'
 import {markOf} from '#connections/screen.ts'
 import {DirectoryPane} from '#gateway/screen.ts'
 
@@ -192,7 +192,7 @@ export function UsageHome<M>(
 							chart: MirrorChart(h, {
 								down: [],
 								height: '48px',
-								label: `${providerName(provider)} tokens`,
+								label: `${PROVIDERS[provider].name} tokens`,
 								slots: board.length,
 								ticks: [],
 								up: chart.keys[provider] ?? [],
@@ -208,8 +208,8 @@ export function UsageHome<M>(
 							key: `key:${provider}`,
 							name: screen.directory
 								.open(RowLink(h, screen.directory.href(opened)), ROW_OPEN, opened)
-								.attr('title', providerName(provider))
-								.children(providerName(provider)),
+								.attr('title', PROVIDERS[provider].name)
+								.children(PROVIDERS[provider].name),
 							tile: LogoTile(h, {source: marks.logos[provider], tint: color})
 						})
 					}),

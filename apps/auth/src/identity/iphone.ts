@@ -116,7 +116,7 @@ export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme
 				drawing,
 				drawing.ui,
 				screen,
-				withoutColdPlaceholders(found, screen.hideInitialPlaceholder && screen.loading)
+				withoutColdPlaceholders(found, {cold: screen.hideInitialPlaceholder && screen.loading})
 			)
 		)
 	)
