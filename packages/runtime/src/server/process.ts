@@ -35,7 +35,7 @@ export class AppError extends Schema.TaggedError<AppError>()('AppError', {
 export const executeProcess = Effect.fn('Process.execute')(function* (
 	command: string,
 	args: string[],
-	options?: {readonly timeout?: Duration.Input}
+	options: {readonly timeout?: Duration.Input} = {}
 ) {
 	yield* Effect.annotateCurrentSpan({command, 'command.arguments': args.length})
 	const process = yield* ChildProcess.make(command, args, {stderr: 'pipe', stdout: 'pipe'})
@@ -59,7 +59,7 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 			{code: process.exitCode, stderr: text(process.stderr, 'stderr'), stdout: text(process.stdout, 'stdout')},
 			{concurrency: 'unbounded'}
 		),
-		options?.timeout ?? '30 seconds'
+		options.timeout ?? '30 seconds'
 	)
 	if (result.code !== 0) {
 		return yield* AppError.make({

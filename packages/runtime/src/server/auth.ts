@@ -93,7 +93,7 @@ export class Auth extends Context.Service<
 		identify: (headers: Headers.Headers, purpose: IdentifyPurpose) => Effect.Effect<Account, AuthError>,
 		refresh = identify
 	) => {
-		function user(headers: Headers.Headers, purpose: IdentifyPurpose, options?: Tracer.SpanOptionsNoTrace) {
+		function user(headers: Headers.Headers, purpose: IdentifyPurpose, options: Tracer.SpanOptionsNoTrace = {}) {
 			return Effect.suspend(() => identify(headers, purpose)).pipe(
 				Effect.map(found => ({admin: found.admin, id: found.id, name: found.name})),
 				Effect.withSpan('Auth.user', options)
