@@ -14,6 +14,7 @@ Personal apps with one user, who also develops them.
   - **Web:** square cells split by 1 px rules, 32 px rows, mono labels; one header holds every control, the avatar last; no imitation of the Duo rail.
   - **Portfolio** looks as it does on the web, without a rail.
 - **Tests.** Only our own logic, with Effect layer stand-ins. No UI, request or regression tests.
+- **Measured claims.** A claim that something is faster, smaller or cheaper (time, memory, startup, bundle, tokens, CI minutes) carries numbers from real runs before and after the change, in its PR.
 
 ## Commands
 
