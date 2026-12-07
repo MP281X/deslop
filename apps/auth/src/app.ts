@@ -26,6 +26,7 @@ import {
 } from './reads.ts'
 
 import {homeOf, paneId, paneOfRoute} from '#home/screen.ts'
+import type {Pane} from '#home/screen.ts'
 import {
 	Message,
 	accessState,
@@ -101,7 +102,11 @@ const Screen = Component.define({
 			chooseSession,
 			// The row a native list's selection opens, or none after Back.
 			directory: {
+				// The web's Back to the list, in place.
+				back: p.part((el, event: string) => el.on(event, Message.Pick({id: ''}))),
 				chosen: p.part(chooseRow<Message>({back: Message.Pick({id: ''}), open: id => Option.some(Message.Pick({id}))})),
+				// The web's row link opens its person or session in place.
+				open: p.part((el, event: string, pane: Pane) => el.on(event, Message.Pick({id: paneId(pane)}))),
 				selected: Option.map(paneOfRoute(model.route), paneId)
 			},
 			endSession: p.part((el, event: string, id: string) => el.on(event, Message.EndSession({id}))),

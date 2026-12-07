@@ -207,6 +207,19 @@ export function row<M>(
 		)
 }
 
+// A person's mark: their picture in a circle, or their initial where they have none.
+export function avatar<M>(h: Html.H<M>, options: {readonly initial: string; readonly url: Option.Option<string>}) {
+	return h.span
+		.class('split-avatar')
+		.attr('aria-hidden', 'true')
+		.children(
+			Option.match(options.url, {
+				onNone: () => options.initial,
+				onSome: url => h.img.attrs({alt: '', referrerpolicy: 'no-referrer', src: url})
+			})
+		)
+}
+
 // A row's one action, a small button in the app's hue, such as Sign In.
 export function rowAction<M>(
 	h: Html.H<M>,

@@ -521,6 +521,26 @@
 	color: var(--design-error);
 }
 
+.split-avatar {
+	align-items: center;
+	background: light-dark(#e5e5ea, #2c2c2e);
+	border-radius: 50%;
+	display: flex;
+	flex: none;
+	font-size: 11px;
+	font-weight: 700;
+	height: 20px;
+	justify-content: center;
+	overflow: hidden;
+	width: 20px;
+}
+
+.split-avatar > img {
+	height: 100%;
+	object-fit: cover;
+	width: 100%;
+}
+
 /* Row marks beside the tile: a dot in the app's hue while an item is new (every row keeps its place, so the numbers line up), a portrait cover, or a glyph on a portrait tile until the cover comes. */
 .split-dot {
 	background: var(--split-hue);

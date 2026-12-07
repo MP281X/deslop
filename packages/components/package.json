@@ -34,7 +34,6 @@
 		"./web/page": "./src/web/page.ts",
 		"./web/pane": "./src/web/pane.ts",
 		"./web/person": "./src/web/person.ts",
-		"./web/roster": "./src/web/roster.ts",
 		"./web/search": "./src/web/search.ts",
 		"./web/split": "./src/web/split.ts",
 		"./web/status": "./src/web/status.ts",
