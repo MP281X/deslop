@@ -20,7 +20,7 @@ function sdkCause(error: unknown) {
 
 // The bearer was refused before the request ran.
 export function legacyRefused(error: unknown) {
-	const cause = sdkCause(error)
+	const cause = Schema.is(UpstreamError)(error) ? error.cause : error
 	return cause instanceof UnauthorizedError || (cause instanceof SdkHttpError && cause.status === 401)
 }
 

@@ -23,6 +23,7 @@ import {noRepeatedGuard} from '#lint/no-repeated-guard.ts'
 import {noRepeatedSearch} from '#lint/no-repeated-search.ts'
 import {noRestatingComment} from '#lint/no-restating-comment.ts'
 import {noStoredSchemaOperation} from '#lint/no-stored-schema-operation.ts'
+import {noUnknownParameter} from '#lint/no-unknown-parameter.ts'
 import {noUnvalidatedJsonDecode} from '#lint/no-unvalidated-json-decode.ts'
 import {noWallClock} from '#lint/no-wall-clock.ts'
 import {pipeForm} from '#lint/pipe-form.ts'
@@ -68,6 +69,7 @@ export const RULES = {
 	'no-repeated-search': noRepeatedSearch,
 	'no-restating-comment': noRestatingComment,
 	'no-stored-schema-operation': noStoredSchemaOperation,
+	'no-unknown-parameter': noUnknownParameter,
 	'no-unvalidated-json-decode': noUnvalidatedJsonDecode,
 	'no-wall-clock': noWallClock,
 	'pipe-form': pipeForm,

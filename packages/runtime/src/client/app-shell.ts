@@ -42,7 +42,7 @@ const ShellMessage = UiSchema.TaggedEnum({
 	SignOut: {}
 })
 
-export function signOutMessage(payload: unknown, matches?: (payload: unknown) => boolean) {
+export function signOutMessage<Payload>(payload: Payload, matches?: (payload: Payload) => boolean) {
 	if (matches !== undefined && !matches(payload)) return undefined
 	return ShellMessage.SignOut()
 }

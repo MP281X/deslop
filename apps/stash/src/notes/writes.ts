@@ -51,11 +51,7 @@ function detailKeys(id: NoteId) {
 
 // SQLite waits its busy timeout for the write lock before it reports the database locked, so a retryable SQL error, wrapped or not, is a database still busy; any other storage failure is not helped by waiting.
 function busy(error: unknown) {
-	const cause = pipe(
-		Match.value(error),
-		Match.when(Schema.is(NotesError), failure => failure.cause),
-		Match.orElse(Function.identity)
-	)
+	const cause = Schema.is(NotesError)(error) ? error.cause : error
 	return SqlError.isSqlError(cause) && cause.isRetryable
 }
 
