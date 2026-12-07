@@ -1,4 +1,4 @@
-import {Array, Cause, Context, Effect, Layer, Option, Schedule, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Cause, Context, Effect, Function, Layer, Option, Schedule, Schema, Stream, Struct, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -45,52 +45,59 @@ export const isHome = AuthRoute.isAnyOf(['Home'])
 
 export function rangeOf(route: AuthRoute): TimeFrame {
 	if (!isHome(route)) return '24h'
-	return route.search.range ?? '24h'
+	return Option.getOrElse(route.search.range, Function.constant('24h'))
 }
 
 // The home draws requests over time; the people and sessions list is `pane=list`, and a person opens as a detail.
 export function isBoard(route: AuthRoute) {
-	return isHome(route) && route.search.pane === undefined && route.search.person === undefined
+	return isHome(route) && Option.isNone(route.search.pane) && Option.isNone(route.search.person)
 }
 
 // The home is one level, the people and sessions list and a person's page another.
 function routeDepth(route: AuthRoute) {
-	if (!isHome(route)) return undefined
-	if (isBoard(route)) return 0
-	return 1
+	if (!isHome(route)) return Option.none<number>()
+	if (isBoard(route)) return Option.some(0)
+	return Option.some(1)
 }
 
 // Returning from the list to the home goes back in history when the home is the page before it.
 export const navigation = workspaceNavigation(
 	AuthRoute,
-	route => Option.fromUndefinedOr(routeDepth(route)),
-	(previous, target) => routeDepth(previous) === 0 && rangeOf(previous) === rangeOf(target)
+	routeDepth,
+	(previous, target) => Option.contains(routeDepth(previous), 0) && rangeOf(previous) === rangeOf(target)
 )
 
 // What choosing a home control does to the route: a range changes in place, `list` opens the people and sessions list over the home, and `requests` goes back to the home.
 export function homeStep(route: AuthRoute, id: string) {
 	if (Schema.is(TimeFrame)(id)) {
-		return Command.asNoop(Router.PatchSearch.make({history: 'replace', patch: {range: id}, route, scroll: false}))
+		return Command.asNoop(
+			Router.PatchSearch.make({history: 'replace', patch: {range: Option.some(id)}, route, scroll: false})
+		)
 	}
 	if (id === 'list') {
 		return Command.asNoop(
-			Router.PatchSearch.make({history: 'push', patch: {pane: 'list', person: undefined}, route, scroll: false})
+			Router.PatchSearch.make({
+				history: 'push',
+				patch: {pane: Option.some('list'), person: Option.none()},
+				route,
+				scroll: false
+			})
 		)
 	}
 	if (id === 'requests') {
 		// The home over the range on screen.
-		return navigation.issue('back', route, AuthRoute.Home({search: {range: rangeOf(route)}}))
+		return navigation.issue('back', route, AuthRoute.Home({search: {range: Option.some(rangeOf(route))}}))
 	}
 	return undefined
 }
 
 export function selectedOf(route: AuthRoute) {
-	if (!isHome(route) || route.search.pane === 'list') return undefined
+	if (!isHome(route) || Option.contains(route.search.pane, 'list')) return Option.none<UserId>()
 	return route.search.person
 }
 
 export function isDetail(route: AuthRoute) {
-	return isHome(route) && (route.search.pane === 'detail' || selectedOf(route) !== undefined)
+	return isHome(route) && (Option.contains(route.search.pane, 'detail') || Option.isSome(selectedOf(route)))
 }
 
 // What a read shows: nothing while it holds a refusal, or an outage with nothing kept.

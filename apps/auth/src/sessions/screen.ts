@@ -20,7 +20,7 @@ export type SessionsRead = typeof SessionsRead.Type
 const RequestsRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Array(SlotRequests)})
 type RequestsRead = typeof RequestsRead.Type
 export type SessionLabel = {
-	activity: string | undefined
+	activity: Option.Option<string>
 	address: string
 	browser: ReturnType<typeof browserOf>
 	device: string
@@ -43,7 +43,7 @@ export function sessionDescription(session: SessionLabel, options: {readonly cur
 			session.device !== 'Browser' && session.device,
 			session.address,
 			options.current && 'This browser',
-			session.activity !== undefined && `Last active: ${session.activity}`
+			...Option.toArray(Option.map(session.activity, activity => `Last active: ${activity}`))
 		],
 		Array.filter(String.isString),
 		Array.join(' · ')
@@ -70,60 +70,70 @@ export const sessionsMessages = {
 
 function labelOf(session: ListedSession, now: DateTime.Utc) {
 	return {
-		activity: Option.getOrUndefined(Option.map(session.lastActivityAt, at => activityOf(at, now))),
+		activity: Option.map(session.lastActivityAt, at => activityOf(at, now)),
 		address: Option.getOrElse(session.address, Function.constant('Unknown IP')),
 		browser: browserOf(session.browser),
 		device: Option.getOrElse(deviceOf(session.browser), Function.constant('Browser'))
 	} satisfies SessionLabel
 }
 
+export function isListed(sessions: SessionsRead, id: string) {
+	return Option.exists(readValue(sessions), rows => Array.some(rows, session => session.id === id))
+}
+
 // The question before a session ends, for as long as that session is listed.
-export function endingOf(ending: Ending | undefined, sessions: SessionsRead, now: DateTime.Utc) {
+export function endingOf(ending: Option.Option<Ending>, sessions: SessionsRead, now: DateTime.Utc) {
 	return pipe(
-		Option.fromUndefinedOr(ending),
+		ending,
 		Option.flatMap(asked =>
 			Option.flatMap(readValue(sessions), rows => Array.findFirst(rows, session => session.id === asked.id))
 		),
 		Option.map(session => ({
 			description: sessionDescription(labelOf(session, now), {current: session.current}),
 			id: session.id
-		})),
-		Option.getOrUndefined
+		}))
 	)
 }
 
 // A session leads with its browser and device, then its address; the one whose end is under way shows progress until a read no longer lists it.
-export function sessionEntries(sessions: SessionsRead, now: DateTime.Utc, ended?: string) {
-	const rows = Option.getOrUndefined(readValue(sessions))
-	if (rows === undefined && AsyncResult.isInitial(sessions)) return loading('sessions', 3)
-	const notices = problem(sessions, 'sessions')
-	if (rows === undefined) return notices
-	if (Array.isReadonlyArrayEmpty(rows)) return [empty('No browser sessions'), ...notices]
-	return [
-		...Array.map(rows, session => {
-			const label = labelOf(session, now)
-			const seen = session.current ? 'This browser' : label.activity
-			return row({
-				current: session.current,
-				item: {
-					id: session.id,
-					line: label.address,
-					// The browser and the device it runs on lead a session.
-					title: pipe(
-						[label.browser, label.device !== 'Browser' && label.device],
-						Array.filter(String.isString),
-						Array.join(' · ')
-					),
-					...(seen !== undefined && {trailing: seen})
-				},
-				mark: Mark.cases.Device.make({
-					device:
-						label.device === 'iPhone' || label.device === 'iPad' || label.device === 'Android' ? 'phone' : 'computer'
+export function sessionEntries(sessions: SessionsRead, now: DateTime.Utc, ended: Option.Option<string>) {
+	return Option.match(readValue(sessions), {
+		onNone: () => (AsyncResult.isInitial(sessions) ? loading('sessions', 3) : problem(sessions, 'sessions')),
+		onSome: rows => {
+			const notices = problem(sessions, 'sessions')
+			if (Array.isReadonlyArrayEmpty(rows)) return [empty('No browser sessions'), ...notices]
+			return [
+				...Array.map(rows, session => {
+					const label = labelOf(session, now)
+					return row({
+						answers: Option.none(),
+						current: session.current,
+						item: {
+							id: session.id,
+							line: label.address,
+							overline: Option.none(),
+							problem: Option.none(),
+							summary: Option.none(),
+							// The browser and the device it runs on lead a session.
+							title: pipe(
+								[label.browser, label.device !== 'Browser' && label.device],
+								Array.filter(String.isString),
+								Array.join(' · ')
+							),
+							trailing: session.current ? Option.some('This browser') : label.activity
+						},
+						mark: Mark.cases.Device.make({
+							device:
+								label.device === 'iPhone' || label.device === 'iPad' || label.device === 'Android'
+									? 'phone'
+									: 'computer'
+						}),
+						pending: Option.contains(ended, session.id),
+						session: Option.some(label)
+					} satisfies AuthRow)
 				}),
-				pending: session.id === ended,
-				session: label
-			} satisfies AuthRow)
-		}),
-		...notices
-	]
+				...notices
+			]
+		}
+	})
 }
