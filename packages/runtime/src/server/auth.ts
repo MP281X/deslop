@@ -16,23 +16,24 @@ import {NetAddress} from 'effect/net'
 import {RpcSchema} from 'effect/rpc'
 
 import {
+	asAuthError,
 	AuthError,
+	AuthReason,
 	CLIENT_HEADER,
-	CurrentUser,
 	CurrentAdmin,
+	CurrentUser,
 	DEVELOPER,
+	failureOptions,
 	IDENTIFY_PATH,
 	IdentifyRequest,
 	ON_BEHALF_HEADER,
+	outageUnlessRefused,
+	recheckUser,
 	RpcAdmin,
 	RpcMember,
 	RpcPublic,
 	SESSION_COOKIE,
-	UserId,
-	asAuthError,
-	failureOptions,
-	outageUnlessRefused,
-	recheckUser
+	UserId
 } from '#shared/auth.ts'
 import type {Admin, IdentifyPurpose, User} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
@@ -46,7 +47,7 @@ const admin = Brand.nominal<Admin>()
 
 export const requireAdmin = Effect.fn('Auth.requireAdmin')(function* (user: User, message: string) {
 	if (user.admin) return admin(user)
-	return yield* AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message})
+	return yield* AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.Refused.make({})})
 })
 
 // What a request carries for Auth: the address the runtime derived, the shared browser cookie and an app's on-behalf claim.
@@ -163,9 +164,13 @@ export class Auth extends Context.Service<
 									Function.constant('Sign in first')
 								)
 								if (response.status === 403) {
-									return yield* AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message})
+									return yield* AuthError.make({
+										cause: Option.none(),
+										message,
+										reason: AuthReason.cases.Refused.make({})
+									})
 								}
-								return yield* AuthError.make({cause: Option.none(), error: Option.none(), message})
+								return yield* AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.SignIn.make({})})
 							}
 							return yield* HttpClientResponse.schemaBodyJson(Account)(
 								yield* HttpClientResponse.filterStatusOk(response)
@@ -199,7 +204,7 @@ export class Auth extends Context.Service<
 export type Refusal = (error: AuthError) => HttpServerResponse.HttpServerResponse
 
 export function refusedText(error: AuthError) {
-	return HttpServerResponse.text(error.message, failureOptions(error, 401))
+	return HttpServerResponse.text(error.message, failureOptions(error))
 }
 
 // The one gate every member and admin surface shares: Auth names the caller before the handler runs, and a refusal or an outage answers instead.

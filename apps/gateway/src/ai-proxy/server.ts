@@ -37,7 +37,7 @@ import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {AI_APP_HEADER, AiApp} from '@deslop/runtime/shared/ai'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import type {User, UserId} from '@deslop/runtime/shared/auth'
 
 import {admit} from './admission.ts'
@@ -114,8 +114,8 @@ export const observedAnswer = Effect.fn('AiProxy.observedAnswer')(function* <E>(
 const asAuthError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
 	AuthError.make({
 		cause: Option.some(cause),
-		error: Option.some('temporarily_unavailable'),
-		message: 'AI Gateway storage failed'
+		message: 'AI Gateway storage failed',
+		reason: AuthReason.cases.Unavailable.make({})
 	})
 )
 
@@ -280,8 +280,8 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 				) {
 					return yield* AuthError.make({
 						cause: Option.none(),
-						error: Option.none(),
-						message: `No ${provider} key is saved. Nothing changed.`
+						message: `No ${provider} key is saved. Nothing changed.`,
+						reason: AuthReason.cases.Failed.make({})
 					})
 				}
 			}),

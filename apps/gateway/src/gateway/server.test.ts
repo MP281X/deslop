@@ -25,7 +25,7 @@ import {McpSchema, McpServer} from 'effect/ai'
 import {Headers} from 'effect/http'
 
 import {Auth} from '@deslop/runtime/server/auth'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {Gateway} from './server.ts'
 
@@ -88,7 +88,9 @@ const setup = Effect.fnUntraced(function* (
 			return yield* pipe(
 				HashMap.get(yield* Ref.get(rows), id),
 				Effect.fromOption,
-				Effect.mapError(() => AuthError.make({cause: Option.none(), error: Option.none(), message: 'Removed'}))
+				Effect.mapError(() =>
+					AuthError.make({cause: Option.none(), message: 'Removed', reason: AuthReason.cases.Failed.make({})})
+				)
 			)
 		}),
 		report: (_, __, outcome) => Ref.update(reports, Array.append(outcome)),
@@ -98,7 +100,10 @@ const setup = Effect.fnUntraced(function* (
 				yield* Ref.get(rows),
 				HashMap.get(id),
 				Option.match({
-					onNone: () => Effect.fail(AuthError.make({cause: Option.none(), error: Option.none(), message: 'Removed'})),
+					onNone: () =>
+						Effect.fail(
+							AuthError.make({cause: Option.none(), message: 'Removed', reason: AuthReason.cases.Failed.make({})})
+						),
 					onSome: row => Effect.succeed(Struct.pick(row, ['id', 'generation', 'mode', 'status', 'url', 'name']))
 				})
 			)

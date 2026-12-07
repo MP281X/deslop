@@ -7,7 +7,7 @@ import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
 import {layerDataStore} from '@deslop/runtime/server/store'
-import {AuthError, GitHubId, SESSION_COOKIE, UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason, GitHubId, SESSION_COOKIE, UserId} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {SignIns, loginCookie} from './server.ts'
@@ -50,8 +50,8 @@ function layer(
 									return Effect.fail(
 										AuthError.make({
 											cause: Option.none(),
-											error: Option.none(),
-											message: 'The sign-in expired; sign in again'
+											message: 'The sign-in expired; sign in again',
+											reason: AuthReason.cases.Failed.make({})
 										})
 									)
 								}
@@ -61,7 +61,11 @@ function layer(
 							resume: (state, sealed) => {
 								if (sealed !== state) {
 									return Effect.fail(
-										AuthError.make({cause: Option.none(), error: Option.none(), message: 'The sign-in expired'})
+										AuthError.make({
+											cause: Option.none(),
+											message: 'The sign-in expired',
+											reason: AuthReason.cases.Failed.make({})
+										})
 									)
 								}
 								return Effect.map(DateTime.now, now => ({
@@ -100,7 +104,7 @@ function layer(
 					const role = MutableRef.get(admission)
 					if (role === 'Denied') {
 						return Effect.fail(
-							AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message: 'Not admitted'})
+							AuthError.make({cause: Option.none(), message: 'Not admitted', reason: AuthReason.cases.Refused.make({})})
 						)
 					}
 					return Effect.succeed({...member, admin: false, role, signOut: true})

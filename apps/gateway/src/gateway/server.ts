@@ -22,7 +22,7 @@ import {
 
 import {Headers} from 'effect/http'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {makeCatalogue} from './catalogue.ts'
 
@@ -179,10 +179,8 @@ export class Gateway extends Context.Service<
 			const resolveOwner = Effect.fnUntraced(function* (name: string, owner: ServerIdentity, headers: Headers.Headers) {
 				const current = yield* connections.target(owner.id).pipe(
 					Effect.asSome,
-					Effect.catchIf(
-						error => Option.isNone(error.error),
-						() => Effect.succeedNone
-					)
+					// A removed server is no owner; an outage still fails the call.
+					Effect.catchReason('AuthError', 'Failed', () => Effect.succeedNone)
 				)
 				if (Option.isNone(current)) return Option.none()
 				if (
@@ -195,8 +193,8 @@ export class Gateway extends Context.Service<
 				if (current.value.status !== 'Connected') {
 					return yield* AuthError.make({
 						cause: Option.none(),
-						error: Option.none(),
-						message: `${current.value.name} is not connected; connect it on ${url}`
+						message: `${current.value.name} is not connected; connect it on ${url}`,
+						reason: AuthReason.cases.Failed.make({})
 					})
 				}
 				// A replacement must publish its own descriptor for this name; never rediscover another prefix owner.
@@ -215,8 +213,8 @@ export class Gateway extends Context.Service<
 				if (!Array.isArrayNonEmpty(connected)) {
 					return yield* AuthError.make({
 						cause: Option.none(),
-						error: Option.none(),
-						message: `${Array.headNonEmpty(candidates).name} is not connected; connect it on ${url}`
+						message: `${Array.headNonEmpty(candidates).name} is not connected; connect it on ${url}`,
+						reason: AuthReason.cases.Failed.make({})
 					})
 				}
 				yield* Effect.forEach(connected, server => readServer(server, headers), {
@@ -232,8 +230,8 @@ export class Gateway extends Context.Service<
 					if (server.status !== 'Connected') {
 						return yield* AuthError.make({
 							cause: Option.none(),
-							error: Option.none(),
-							message: `${server.name} is not connected; connect it on ${url}`
+							message: `${server.name} is not connected; connect it on ${url}`,
+							reason: AuthReason.cases.Failed.make({})
 						})
 					}
 					// A new Connect attempt cannot join a read started under an older grant.

@@ -22,7 +22,7 @@ import {isDeniedCause, isDropped, keepValueThroughOutages, reconnectOnDrop} from
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import type {ApnsToken} from '@deslop/runtime/shared/apns'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import type {Account} from '@deslop/runtime/shared/schema'
@@ -186,8 +186,8 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			if (!active()) {
 				return yield* AuthError.make({
 					cause: Option.none(),
-					error: Option.some('access_denied'),
-					message: 'The account changed'
+					message: 'The account changed',
+					reason: AuthReason.cases.Refused.make({})
 				})
 			}
 			yield* Effect.flatMap(Client, call => call('push.register', {...phone, kind, token: Redacted.make(token)})).pipe(

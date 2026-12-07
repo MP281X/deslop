@@ -19,7 +19,7 @@ import {validateAuthorizationResponseIssuer} from '@modelcontextprotocol/client'
 import {FetchHttpClient, HttpClient} from 'effect/http'
 
 import type {Admin, UserId} from '@deslop/runtime/shared/auth'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import type {Callback, ConnectParams, ConnectionOAuthState, OAuthCode, ServerMetadata} from './contract.ts'
 import {OAuthClient} from './contract.ts'
@@ -127,16 +127,16 @@ export class Grants extends Context.Service<
 		) {
 			return yield* AuthError.make({
 				cause: Option.none(),
-				error: Option.none(),
-				message: 'The answer came from another authorization server'
+				message: 'The answer came from another authorization server',
+				reason: AuthReason.cases.Failed.make({})
 			})
 		}
 		yield* Effect.try({
 			catch: cause =>
 				AuthError.make({
 					cause: Option.some(cause),
-					error: Option.none(),
-					message: 'The answer came from another authorization server'
+					message: 'The answer came from another authorization server',
+					reason: AuthReason.cases.Failed.make({})
 				}),
 			try: () =>
 				validateAuthorizationResponseIssuer({
@@ -156,8 +156,8 @@ export class Grants extends Context.Service<
 					onNone: () =>
 						AuthError.make({
 							cause: Option.none(),
-							error: Option.none(),
-							message: 'The provider declined the connection'
+							message: 'The provider declined the connection',
+							reason: AuthReason.cases.Failed.make({})
 						}),
 					onSome: Effect.succeed
 				})
@@ -179,8 +179,8 @@ export class Grants extends Context.Service<
 		const browser = yield* makeFlow
 		const expired = AuthError.make({
 			cause: Option.none(),
-			error: Option.none(),
-			message: 'The connection expired; connect it again'
+			message: 'The connection expired; connect it again',
+			reason: AuthReason.cases.Failed.make({})
 		})
 		const pending = yield* Cache.make<ConnectionOAuthState, Pending, AuthError>({
 			capacity: 64,

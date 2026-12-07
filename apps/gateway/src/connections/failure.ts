@@ -1,4 +1,4 @@
-import {Cause, Option, Predicate, Result, Schema} from 'effect'
+import {Cause, Match, Option, Predicate, Result, Schema} from 'effect'
 
 import {SdkHttpError, UnauthorizedError} from '@modelcontextprotocol/client'
 import {McpClientError} from 'effect/ai'
@@ -7,7 +7,7 @@ import {HttpClientError} from 'effect/http'
 import type {HttpBody} from 'effect/http'
 import type {SqlError} from 'effect/sql'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {FailureReason, UpstreamError, UpstreamExchangeError, failureMessage} from './contract.ts'
 import {statusOf} from './status.ts'
@@ -53,9 +53,12 @@ function thrownReason(cause: unknown, depth: number): Result.Result<FailureReaso
 // A failure that wraps no other: an Auth refusal or outage, or unknown.
 function describeOwn(failure: ConnectionFailure) {
 	if (Predicate.isTagged(failure, 'AuthError')) {
-		return Option.contains(failure.error, 'temporarily_unavailable')
-			? FailureReason.cases.Unavailable.make({})
-			: FailureReason.cases.Unauthorized.make({})
+		return Match.valueTags(failure.reason, {
+			Failed: () => FailureReason.cases.Unknown.make({}),
+			Refused: () => FailureReason.cases.Unauthorized.make({}),
+			SignIn: () => FailureReason.cases.Unauthorized.make({}),
+			Unavailable: () => FailureReason.cases.Unavailable.make({})
+		})
 	}
 	return FailureReason.cases.Unknown.make({})
 }
@@ -80,9 +83,7 @@ export function describe(failure: ConnectionFailure, depth = 0): FailureReason {
 export function connectionFailure(prefix: string) {
 	return (cause: ConnectionFailure) => {
 		const message = `${prefix}: ${failureMessage(describe(cause))}`
-		if (Predicate.isTagged(cause, 'AuthError')) {
-			return AuthError.make({cause: Option.none(), error: cause.error, message})
-		}
-		return AuthError.make({cause: Option.none(), error: Option.some('temporarily_unavailable'), message})
+		if (Predicate.isTagged(cause, 'AuthError')) return AuthError.make({cause: Option.none(), message, reason: cause.reason})
+		return AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.Unavailable.make({})})
 	}
 }

@@ -7,7 +7,7 @@ import {McpClientError, McpSchema} from 'effect/ai'
 import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {Upstreams} from './server.ts'
 import type {Upstream} from './server.ts'
@@ -102,7 +102,7 @@ function httpError(status: number) {
 const refused = httpError(401)
 const expired = McpClientError.McpClientError.make({reason: McpClientError.ClosedError.make({sessionExpired: true})})
 const unavailable = UpstreamError.make({
-	cause: AuthError.make({cause: Option.none(), error: Option.some('temporarily_unavailable'), message: 'down'})
+	cause: AuthError.make({cause: Option.none(), message: 'down', reason: AuthReason.cases.Unavailable.make({})})
 })
 const unavailableReason = FailureReason.cases.Unavailable.make({})
 

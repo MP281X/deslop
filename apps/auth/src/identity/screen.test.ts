@@ -4,7 +4,7 @@ import {Cause, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {AuthError, DEVELOPER, UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason, DEVELOPER, UserId} from '@deslop/runtime/shared/auth'
 
 import {AuthRoute} from '#reads'
 
@@ -18,12 +18,12 @@ it('keeps the signed-in account on an outage but returns to sign-in on refusal',
 	const previousSuccess = Option.some(permitted)
 	const outage = AsyncResult.failure(
 		Cause.fail(
-			AuthError.make({cause: Option.none(), error: Option.some('temporarily_unavailable'), message: 'Unavailable'})
+			AuthError.make({cause: Option.none(), message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})})
 		),
 		{previousSuccess}
 	)
 	const refusal = AsyncResult.failure(
-		Cause.fail(AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message: 'Refused'})),
+		Cause.fail(AuthError.make({cause: Option.none(), message: 'Refused', reason: AuthReason.cases.Refused.make({})})),
 		{previousSuccess}
 	)
 	assert.deepStrictEqual(signed(outage), Option.some(viewer))

@@ -7,7 +7,7 @@ import {TestClock} from 'effect/testing'
 
 import {blockingFailure, isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from './live-stream.ts'
 
-import {AuthError} from '#shared/auth.ts'
+import {AuthError, AuthReason} from '#shared/auth.ts'
 import {ReadMethod} from '#shared/rpc.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
@@ -16,10 +16,10 @@ type Read = Stream.Stream<string, AuthError>
 
 const unavailable = AuthError.make({
 	cause: Option.none(),
-	error: Option.some('temporarily_unavailable'),
-	message: 'Auth is down'
+	message: 'Auth is down',
+	reason: AuthReason.cases.Unavailable.make({})
 })
-const denied = AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message: 'Not allowed'})
+const denied = AuthError.make({cause: Option.none(), message: 'Not allowed', reason: AuthReason.cases.Refused.make({})})
 const dropped = Stream.fail(unavailable)
 
 const openRead = Effect.fnUntraced(function* (

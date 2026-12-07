@@ -25,7 +25,7 @@ import {TestClock} from 'effect/testing'
 import {signOutMessage} from '#client/app-shell.ts'
 import {blockingFailure, isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '#client/live-stream.ts'
 import {Shell, layerShell, observeRead, readState} from '#client/shell.ts'
-import {AuthError, DEVELOPER} from '#shared/auth.ts'
+import {AuthError, AuthReason, DEVELOPER} from '#shared/auth.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 import type {Account} from '#shared/schema.ts'
 
@@ -173,7 +173,11 @@ it.layer(host)(test => {
 				observeRead(
 					Atom.make(
 						Effect.fail(
-							AuthError.make({cause: Option.none(), error: Option.none(), message: 'The pane asks for sign-in'})
+							AuthError.make({
+								cause: Option.none(),
+								message: 'The pane asks for sign-in',
+								reason: AuthReason.cases.SignIn.make({})
+							})
 						)
 					),
 					Function.identity
@@ -202,7 +206,7 @@ it.layer(host)(test => {
 			assert.strictEqual(Option.getOrThrow(AsyncResult.value(yield* pane.next)), 'permitted')
 			yield* Queue.fail(
 				first,
-				AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message: 'Not allowed'})
+				AuthError.make({cause: Option.none(), message: 'Not allowed', reason: AuthReason.cases.Refused.make({})})
 			)
 			const refused = yield* pane.next
 			assert.isTrue(Option.isNone(AsyncResult.value(refused)))
@@ -217,17 +221,21 @@ it.layer(host)(test => {
 	)
 })
 
-it.layer(testHost(Effect.fail(AuthError.make({cause: Option.none(), error: Option.none(), message: 'Sign in first'}))))(
-	test => {
-		test.effect(
-			'the account asking for sign-in sends the shell to sign in',
-			Effect.fnUntraced(function* () {
-				const shell = yield* Shell
-				const registry = yield* AtomRegistry.AtomRegistry
-
-				yield* (yield* mount(observeRead(shell.account, Function.identity))).until(AsyncResult.isFailure)
-				assert.isTrue(registry.get(shell.signInRequested))
-			})
+it.layer(
+	testHost(
+		Effect.fail(
+			AuthError.make({cause: Option.none(), message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})})
 		)
-	}
-)
+	)
+)(test => {
+	test.effect(
+		'the account asking for sign-in sends the shell to sign in',
+		Effect.fnUntraced(function* () {
+			const shell = yield* Shell
+			const registry = yield* AtomRegistry.AtomRegistry
+
+			yield* (yield* mount(observeRead(shell.account, Function.identity))).until(AsyncResult.isFailure)
+			assert.isTrue(registry.get(shell.signInRequested))
+		})
+	)
+})

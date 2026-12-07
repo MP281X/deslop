@@ -2,7 +2,7 @@ import {Effect, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {Model} from 'effect/schema'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, DurationFromSeconds, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {Connection, ServerId, ServerUrl} from '#connections/contract.ts'
@@ -124,8 +124,8 @@ export const connectable = Effect.fn('Grants.connectable')(function* (metadata: 
 	}
 	return yield* AuthError.make({
 		cause: Option.none(),
-		error: Option.none(),
 		message:
-			'This provider neither registers clients nor names itself in its answers, so the gateway cannot connect to it safely.'
+			'This provider neither registers clients nor names itself in its answers, so the gateway cannot connect to it safely.',
+		reason: AuthReason.cases.Failed.make({})
 	})
 })

@@ -4,7 +4,7 @@ import {McpSchema} from 'effect/ai'
 import {FetchHttpClient, Headers, HttpClient, HttpClientRequest} from 'effect/http'
 
 import {Auth} from '@deslop/runtime/server/auth'
-import {AuthError, ON_BEHALF_HEADER} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason, ON_BEHALF_HEADER} from '@deslop/runtime/shared/auth'
 
 import type {Connection, ConnectionTarget} from './contract.ts'
 import {serverIcons} from './metadata.ts'
@@ -84,8 +84,8 @@ export const makeDiscovery = Effect.gen(function* () {
 		if (Option.exists(resourceMetadata, metadata => metadata.resource !== initial.url)) {
 			return yield* AuthError.make({
 				cause: Option.none(),
-				error: Option.none(),
-				message: 'The MCP metadata names a different resource URL.'
+				message: 'The MCP metadata names a different resource URL.',
+				reason: AuthReason.cases.Failed.make({})
 			})
 		}
 		if (discovery.authorizationServerMetadata === undefined) return yield* available(initial, access, {own})

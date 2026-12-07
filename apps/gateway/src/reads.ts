@@ -9,7 +9,7 @@ import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -191,8 +191,8 @@ export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 					const url = yield* Effect.mapError(Schema.decodeEffect(ServerUrl)(Redacted.value(request.url)), cause =>
 						AuthError.make({
 							cause: Option.some(cause),
-							error: Option.none(),
-							message: 'Enter a public HTTPS MCP URL without credentials or a fragment, outside the gateway itself.'
+							message: 'Enter a public HTTPS MCP URL without credentials or a fragment, outside the gateway itself.',
+							reason: AuthReason.cases.Failed.make({})
 						})
 					)
 					const server = yield* writeOutcome((yield* reads.client)('connections.add', {url}))

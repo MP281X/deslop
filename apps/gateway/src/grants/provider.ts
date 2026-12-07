@@ -10,7 +10,7 @@ import {
 import type {FetchHttpClient, HttpClient, HttpClientError} from 'effect/http'
 import {HttpClientRequest, HttpClientResponse} from 'effect/http'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {ServerMetadata, connectable, Registration, RegistrationBody, OAuthClient} from './contract.ts'
 import type {ConnectionOAuthState} from './contract.ts'
@@ -58,8 +58,8 @@ export const currentMetadata = Effect.fn('Provider.currentMetadata')(function* (
 	if (!Option.exists(metadata.code_challenge_methods_supported, methods => Array.contains(methods, 'S256'))) {
 		return yield* AuthError.make({
 			cause: Option.none(),
-			error: Option.none(),
-			message: 'The provider must advertise S256 PKCE and safe authorization endpoints.'
+			message: 'The provider must advertise S256 PKCE and safe authorization endpoints.',
+			reason: AuthReason.cases.Failed.make({})
 		})
 	}
 	return metadata

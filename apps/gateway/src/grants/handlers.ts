@@ -31,8 +31,8 @@ function returning<E extends ConnectionFailure, R>(step: Effect.Effect<HttpServe
 			if (Predicate.isTagged(error, 'SchemaError')) {
 				return Effect.succeed(HttpServerResponse.text('This sign-in address is not valid', {status: 400}))
 			}
-			if (Schema.is(AuthError)(error) && Option.isSome(error.error)) {
-				return Effect.succeed(HttpServerResponse.text(error.message, failureOptions(error, 500)))
+			if (Schema.is(AuthError)(error) && !Predicate.isTagged(error.reason, 'Failed')) {
+				return Effect.succeed(HttpServerResponse.text(error.message, failureOptions(error)))
 			}
 			return Effect.succeed(HttpServerResponse.redirect('/'))
 		}),

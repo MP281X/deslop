@@ -6,13 +6,14 @@ import {SqlClient} from 'effect/sql'
 
 import {localAuth} from '@deslop/runtime/server/auth'
 import {
+	asAuthError,
 	AuthError,
+	AuthReason,
 	CLIENT_HEADER,
 	IdentifyRequest,
+	isDenied,
 	SESSION_COOKIE,
-	UserId,
-	asAuthError,
-	isDenied
+	UserId
 } from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
@@ -27,8 +28,8 @@ import {Sessions} from '#sessions/server.ts'
 function invalid(cause: unknown) {
 	return AuthError.make({
 		cause: Option.some(cause),
-		error: Option.some('access_denied'),
-		message: 'Invalid GitHub callback'
+		message: 'Invalid GitHub callback',
+		reason: AuthReason.cases.Refused.make({})
 	})
 }
 export function loginCookie(state: string) {
@@ -92,7 +93,11 @@ export class SignIns extends Context.Service<
 					returnTarget(query.get('next') ?? canonical, canonical, local ? 'local' : 'public'),
 					Effect.fromOption,
 					Effect.mapError(() =>
-						AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message: 'Invalid return URL'})
+						AuthError.make({
+							cause: Option.none(),
+							message: 'Invalid return URL',
+							reason: AuthReason.cases.Refused.make({})
+						})
 					)
 				)
 			}
@@ -108,8 +113,8 @@ export class SignIns extends Context.Service<
 						if (query.has('error')) {
 							return yield* AuthError.make({
 								cause: Option.none(),
-								error: Option.some('access_denied'),
-								message: 'GitHub sign-in was cancelled'
+								message: 'GitHub sign-in was cancelled',
+								reason: AuthReason.cases.Refused.make({})
 							})
 						}
 						const params = yield* Effect.mapError(
@@ -178,8 +183,8 @@ export class SignIns extends Context.Service<
 					if (headers['origin'] !== new URL(canonical).origin) {
 						return yield* AuthError.make({
 							cause: Option.none(),
-							error: Option.some('access_denied'),
-							message: 'Invalid sign-out origin; no changes committed'
+							message: 'Invalid sign-out origin; no changes committed',
+							reason: AuthReason.cases.Refused.make({})
 						})
 					}
 					const next = yield* nextOf(query)
@@ -194,8 +199,8 @@ export class SignIns extends Context.Service<
 								Effect.mapError(cause =>
 									AuthError.make({
 										cause: Option.some(cause),
-										error: Option.some('access_denied'),
-										message: 'Invalid app sign-in'
+										message: 'Invalid app sign-in',
+										reason: AuthReason.cases.Refused.make({})
 									})
 								)
 							)
@@ -211,8 +216,8 @@ export class SignIns extends Context.Service<
 						cause =>
 							AuthError.make({
 								cause: Option.some(cause),
-								error: Option.some('access_denied'),
-								message: 'Invalid waiting sign-in'
+								message: 'Invalid waiting sign-in',
+								reason: AuthReason.cases.Refused.make({})
 							})
 					)
 					function ended(error: string) {
@@ -225,8 +230,8 @@ export class SignIns extends Context.Service<
 					if (pending.app !== flow.app) {
 						return yield* AuthError.make({
 							cause: Option.none(),
-							error: Option.some('access_denied'),
-							message: 'Invalid waiting sign-in'
+							message: 'Invalid waiting sign-in',
+							reason: AuthReason.cases.Refused.make({})
 						})
 					}
 					return yield* pipe(

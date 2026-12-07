@@ -8,7 +8,7 @@ import type {AccountHost} from '#client/account.ts'
 import {LocalSignOut} from '#client/sign-out.ts'
 import type {SignOutOutcome} from '#client/sign-out.ts'
 import {deviceSnapshots} from '#client/snapshot.ts'
-import {AuthError} from '#shared/auth.ts'
+import {AuthError, AuthReason} from '#shared/auth.ts'
 import type {Account} from '#shared/schema.ts'
 
 type AccountResult = AsyncResult.AsyncResult<Account, AuthError>
@@ -29,8 +29,8 @@ const NO_OFFLINE: OfflineAccount = {
 
 const notCurrent = AuthError.make({
 	cause: Option.none(),
-	error: Option.some('access_denied'),
-	message: 'The account changed; try again'
+	message: 'The account changed; try again',
+	reason: AuthReason.cases.Refused.make({})
 })
 
 export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegistry, forgetReads: () => void) {

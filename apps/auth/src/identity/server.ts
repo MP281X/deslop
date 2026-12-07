@@ -6,7 +6,7 @@ import {IpNetwork, NetAddress} from 'effect/net'
 import {SqlClient} from 'effect/sql'
 
 import {localAuth} from '@deslop/runtime/server/auth'
-import {AuthError, DEVELOPER, UserId, asAuthError} from '@deslop/runtime/shared/auth'
+import {asAuthError, AuthError, AuthReason, DEVELOPER, UserId} from '@deslop/runtime/shared/auth'
 import type {IdentifyRequest} from '@deslop/runtime/shared/auth'
 
 import {GitHub} from '#github/server.ts'
@@ -33,7 +33,9 @@ const V6 = IpNetwork.fromStringUnsafe('fd7a:115c:a1e0::/48')
 
 function requireUntagged(tags: Option.Option<readonly string[]>) {
 	if (Option.exists(tags, Array.isReadonlyArrayNonEmpty)) {
-		return Effect.fail(AuthError.make({cause: Option.none(), error: Option.none(), message: 'Sign in first'}))
+		return Effect.fail(
+			AuthError.make({cause: Option.none(), message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})})
+		)
 	}
 	return Effect.void
 }
@@ -98,7 +100,11 @@ export class Identity extends Context.Service<
 					onNone: Effect.fnUntraced(function* () {
 						const address = Option.getOrUndefined(request.address)
 						if (address === undefined) {
-							return yield* AuthError.make({cause: Option.none(), error: Option.none(), message: 'Sign in first'})
+							return yield* AuthError.make({
+								cause: Option.none(),
+								message: 'Sign in first',
+								reason: AuthReason.cases.SignIn.make({})
+							})
 						}
 						if (isMachine(address)) {
 							const caller = Option.getOrUndefined(request.onBehalfOf)
@@ -107,13 +113,21 @@ export class Identity extends Context.Service<
 							yield* requireUntagged(found.Self.Tags)
 							const user = Option.getOrUndefined(Record.get(found.User, found.Self.UserID))
 							if (user === undefined) {
-								return yield* AuthError.make({cause: Option.none(), error: Option.none(), message: 'Sign in first'})
+								return yield* AuthError.make({
+									cause: Option.none(),
+									message: 'Sign in first',
+									reason: AuthReason.cases.SignIn.make({})
+								})
 							}
 							return {id: (yield* tailnet(user)).id, signOut: false}
 						}
 						const ip = Option.getOrUndefined(Result.getSuccess(NetAddress.ipFromString(address)))
 						if (ip === undefined || (!IpNetwork.contains(V4, ip) && !IpNetwork.contains(V6, ip))) {
-							return yield* AuthError.make({cause: Option.none(), error: Option.none(), message: 'Sign in first'})
+							return yield* AuthError.make({
+								cause: Option.none(),
+								message: 'Sign in first',
+								reason: AuthReason.cases.SignIn.make({})
+							})
 						}
 						const found = yield* owners.whois(address)
 						yield* requireUntagged(found.Node.Tags)

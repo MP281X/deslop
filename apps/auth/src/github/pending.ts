@@ -3,7 +3,7 @@ import {Cause, DateTime, Effect, Option, Schema} from 'effect'
 import {Aead, SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
 
-import {AuthError, asAuthError} from '@deslop/runtime/shared/auth'
+import {asAuthError, AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {PendingSignInJson, WaitingSignInJson} from './contract.ts'
 import type {GitHubOAuthState, SignInParams, WaitingSignIn} from './contract.ts'
@@ -14,8 +14,8 @@ const NONCE = 24
 function expired(cause: unknown) {
 	return AuthError.make({
 		cause: Option.some(cause),
-		error: Option.none(),
-		message: 'The sign-in expired or began in another browser'
+		message: 'The sign-in expired or began in another browser',
+		reason: AuthReason.cases.Failed.make({})
 	})
 }
 

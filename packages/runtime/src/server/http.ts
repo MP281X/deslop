@@ -224,7 +224,7 @@ export const layerRoutes = layerHttp(
 				ACCOUNT_PATH,
 				Effect.gen(function* () {
 					const account = yield* Effect.result(auth.recheck((yield* HttpServerRequest.HttpServerRequest).headers))
-					if (Result.isFailure(account)) return HttpServerResponse.empty(failureOptions(account.failure, 401))
+					if (Result.isFailure(account)) return HttpServerResponse.empty(failureOptions(account.failure))
 					return yield* HttpServerResponse.schemaJson(Account)(account.success, {
 						headers: {'cache-control': 'no-store'}
 					})

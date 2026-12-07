@@ -4,7 +4,7 @@ import {Cause, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {AuthError, UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason, UserId} from '@deslop/runtime/shared/auth'
 
 import {PeopleReadError, Person} from './contract.ts'
 import {notice, personDetail} from './screen.ts'
@@ -35,7 +35,7 @@ it('a failed directory refresh keeps the permitted person but an actual refusal 
 	assert.deepStrictEqual(stale.detail.notes, [notice('Couldn’t refresh people', Option.some('people'))])
 	const refused = personDetail(
 		AsyncResult.failure(
-			Cause.fail(AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message: 'Refused'})),
+			Cause.fail(AuthError.make({cause: Option.none(), message: 'Refused', reason: AuthReason.cases.Refused.make({})})),
 			{previousSuccess}
 		),
 		person.id,

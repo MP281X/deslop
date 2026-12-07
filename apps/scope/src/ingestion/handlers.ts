@@ -1,4 +1,4 @@
-import {Cache, Duration, Effect, Function, Option, Ref, Result, Schema} from 'effect'
+import {Cache, Duration, Effect, Function, Predicate, Ref, Result, Schema} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 import {HttpMiddleware, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -42,7 +42,7 @@ export const ingestionHttp = layerHttp(
 				return 'none' as const
 			}
 			const person = yield* Effect.result(auth.user(request.headers))
-			if (Result.isFailure(person) && Option.contains(person.failure.error, 'temporarily_unavailable')) {
+			if (Result.isFailure(person) && Predicate.isTagged(person.failure.reason, 'Unavailable')) {
 				yield* ingestion.reject({credential: credential(), route: path, status: 503})
 				return HttpServerResponse.jsonUnsafe({code: 14, message: 'Identity service unavailable'}, {status: 503})
 			}

@@ -107,10 +107,7 @@ export const signInsHttp = layerHttp(
 							COOKIE
 						)
 					}).pipe(
-						Effect.catchIf(
-							error => Option.contains(error.error, 'temporarily_unavailable'),
-							() => Effect.succeed(waitingPage({unavailable: true}))
-						),
+						Effect.catchReason('AuthError', 'Unavailable', () => Effect.succeed(waitingPage({unavailable: true}))),
 						Effect.map(HttpServerResponse.setHeader('referrer-policy', 'no-referrer'))
 					)
 				)

@@ -58,7 +58,7 @@ export const aiProxyHttp = layerHttp(
 				refused: error =>
 					HttpServerResponse.jsonUnsafe(
 						{error: {message: 'AI access could not be verified. Check your sign-in or try again shortly.'}},
-						failureOptions(error, 401)
+						failureOptions(error)
 					)
 			}
 		)

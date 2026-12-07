@@ -13,7 +13,7 @@ import type {AccessRoute} from './auth.ts'
 import type {Routes} from './cli.ts'
 import type {layerHttp, layerRpc} from './http.ts'
 
-import {AuthError, CurrentAdmin, CurrentUser, DEVELOPER, SESSION_COOKIE} from '#shared/auth.ts'
+import {AuthError, AuthReason, CurrentAdmin, CurrentUser, DEVELOPER, SESSION_COOKIE} from '#shared/auth.ts'
 import type {RpcAdmin, RpcMember, User} from '#shared/auth.ts'
 
 it.effect(
@@ -58,13 +58,15 @@ const gateAuth = Context.get(
 		const caller = headers['x-caller']
 		if (caller === 'outage') {
 			return Effect.fail(
-				AuthError.make({cause: Option.none(), error: Option.some('temporarily_unavailable'), message: 'Auth is down'})
+				AuthError.make({cause: Option.none(), message: 'Auth is down', reason: AuthReason.cases.Unavailable.make({})})
 			)
 		}
 		if (caller === 'member' || caller === 'admin') {
 			return Effect.succeed({...DEVELOPER, admin: caller === 'admin', signOut: false})
 		}
-		return Effect.fail(AuthError.make({cause: Option.none(), error: Option.none(), message: 'Sign in first'}))
+		return Effect.fail(
+			AuthError.make({cause: Option.none(), message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})})
+		)
 	}),
 	Auth
 )

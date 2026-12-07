@@ -6,7 +6,7 @@ import {Router} from 'effect/ui'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import type {ChapterEntry, ChapterIdentity, Manifest} from '#chapters/contract.ts'
 import {PageDevice, SavedChapters} from '#chapters/shared.ts'
@@ -19,8 +19,8 @@ export function denied(read: AsyncResult.AsyncResult<unknown, unknown>) {
 
 const offlineRead = AuthError.make({
 	cause: Option.none(),
-	error: Option.some('temporarily_unavailable'),
-	message: SAVED_VIEW
+	message: SAVED_VIEW,
+	reason: AuthReason.cases.Unavailable.make({})
 })
 
 export const NO_RESUMES = {manga: Option.none(), webcomic: Option.none()} satisfies SeriesResumes

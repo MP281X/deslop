@@ -23,7 +23,7 @@ import {isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '@deslop/r
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {observeRead} from '@deslop/runtime/client/shell'
 import type {ApnsToken} from '@deslop/runtime/shared/apns'
-import {AuthError, isDenied} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason, isDenied} from '@deslop/runtime/shared/auth'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
@@ -191,8 +191,8 @@ const makeReads = Effect.fnUntraced(function* () {
 			if (!isSignedIn(registry, generation)) {
 				return yield* AuthError.make({
 					cause: Option.none(),
-					error: Option.some('access_denied'),
-					message: 'The account changed'
+					message: 'The account changed',
+					reason: AuthReason.cases.Refused.make({})
 				})
 			}
 			yield* Client.pipe(

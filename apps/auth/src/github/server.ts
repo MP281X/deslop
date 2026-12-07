@@ -5,7 +5,7 @@ import {Base64Url} from 'effect/encoding'
 import {HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse, UrlParams} from 'effect/http'
 
 import {localAuth} from '@deslop/runtime/server/auth'
-import {AuthError, DEVELOPER, GitHubId, asAuthError} from '@deslop/runtime/shared/auth'
+import {asAuthError, AuthError, AuthReason, DEVELOPER, GitHubId} from '@deslop/runtime/shared/auth'
 
 import {GitHubClientId, GitHubOAuthState, GitHubToken, GitHubUser} from './contract.ts'
 import type {PendingSignIn, SignInParams, WaitingSignIn} from './contract.ts'
@@ -17,7 +17,7 @@ const DEVELOPER_PROFILE = GitHubUser.make({id: GitHubId.make(0), login: DEVELOPE
 
 function unavailable(message: string) {
 	return Effect.mapError(cause =>
-		AuthError.make({cause: Option.some(cause), error: Option.some('temporarily_unavailable'), message})
+		AuthError.make({cause: Option.some(cause), message, reason: AuthReason.cases.Unavailable.make({})})
 	)
 }
 
@@ -108,13 +108,13 @@ export class GitHub extends Context.Service<
 							HttpClientError.isHttpClientError(cause) && cause.response?.status === 404
 								? AuthError.make({
 										cause: Option.some(cause),
-										error: Option.none(),
-										message: 'GitHub no longer knows this login'
+										message: 'GitHub no longer knows this login',
+										reason: AuthReason.cases.Failed.make({})
 									})
 								: AuthError.make({
 										cause: Option.some(cause),
-										error: Option.some('temporarily_unavailable'),
-										message: 'GitHub could not be reached'
+										message: 'GitHub could not be reached',
+										reason: AuthReason.cases.Unavailable.make({})
 									})
 					)
 				}),

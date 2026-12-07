@@ -4,7 +4,7 @@ import {HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse} from
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import type {ConnectionIssuer, TokenExchange} from './contract.ts'
 import {ConnectionAddress, ConnectionGrant, Token} from './contract.ts'
@@ -130,8 +130,8 @@ export const makeTokens = Effect.gen(function* () {
 							if (connection.generation !== generation) {
 								return yield* AuthError.make({
 									cause: Option.none(),
-									error: Option.none(),
-									message: 'This MCP connection was replaced.'
+									message: 'This MCP connection was replaced.',
+									reason: AuthReason.cases.Failed.make({})
 								})
 							}
 							const now = yield* DateTime.now
@@ -139,8 +139,8 @@ export const makeTokens = Effect.gen(function* () {
 							if (grant === undefined) {
 								return yield* AuthError.make({
 									cause: Option.none(),
-									error: Option.none(),
-									message: `Connect ${connection.name} on ${origin}`
+									message: `Connect ${connection.name} on ${origin}`,
+									reason: AuthReason.cases.Failed.make({})
 								})
 							}
 							// A token that can be refreshed is renewed 30 seconds early; one that cannot is used to its end.
@@ -159,8 +159,8 @@ export const makeTokens = Effect.gen(function* () {
 							if (refresh === undefined) {
 								return yield* AuthError.make({
 									cause: Option.none(),
-									error: Option.none(),
-									message: `Reconnect ${connection.name}; its authorization expired`
+									message: `Reconnect ${connection.name}; its authorization expired`,
+									reason: AuthReason.cases.Failed.make({})
 								})
 							}
 							const renewed = yield* exchange(connection, grant, {

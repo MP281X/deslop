@@ -6,6 +6,7 @@ import {
 	Function,
 	MutableRef,
 	Option,
+	Predicate,
 	References,
 	Schedule,
 	Schema,
@@ -35,7 +36,7 @@ export function isDeniedCause(cause: Cause.Cause<unknown>) {
 export function needsSignInCause(cause: Cause.Cause<unknown>) {
 	return Array.some(
 		cause.reasons,
-		reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && Option.isNone(reason.error.error)
+		reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && Predicate.isTagged(reason.error.reason, 'SignIn')
 	)
 }
 
@@ -140,14 +141,14 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 // Whether a failure clears up on its own: a dropped or unanswered transport, or an authorization outage; never a refusal, a domain failure or a frame the client cannot read.
 // oxlint-disable-next-line @deslop/lint/no-unknown-parameter -- every read and stream fails with its own union; this narrows each to AuthError or RpcClientError before reading it.
 export function isDropped(error: unknown) {
-	if (Schema.is(AuthError)(error)) return Option.contains(error.error, 'temporarily_unavailable')
+	if (Schema.is(AuthError)(error)) return Predicate.isTagged(error.reason, 'Unavailable')
 	return Schema.is(RpcClientError.RpcClientError)(error) && !Schema.is(RpcClientError.RpcClientDefect)(error.reason)
 }
 
 // Whether a failure holds the origin not answering at all: an HTTP request that never connected or never got its answer, not an answer of its own, however bad, nor a socket that failed to open.
 export function isOutOfReach(error: AuthError) {
 	return (
-		Option.contains(error.error, 'temporarily_unavailable') &&
+		Predicate.isTagged(error.reason, 'Unavailable') &&
 		Option.exists(
 			error.cause,
 			cause =>

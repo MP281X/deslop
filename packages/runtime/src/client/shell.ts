@@ -26,7 +26,7 @@ import {refreshFailed} from '#client/atom.ts'
 import {blockingFailure, isDeniedCause, isDropped, needsSignInCause} from '#client/live-stream.ts'
 import type {layerSocketProtocol} from '#client/protocol.ts'
 import {signOutProblem} from '#client/sign-out.ts'
-import {AuthError} from '#shared/auth.ts'
+import {AuthError, AuthReason} from '#shared/auth.ts'
 
 // A retired socket cannot deliver a late reply or accept another request, even if its client is still held by a command.
 const retired = RpcClientError.RpcClientError.make({
@@ -186,7 +186,7 @@ export function layerShell(
 						Option.match(signOutProblem(outcome), {
 							onNone: () => Effect.succeed(true),
 							onSome: problem =>
-								AuthError.make({cause: Option.none(), error: Option.some('temporarily_unavailable'), message: problem})
+								AuthError.make({cause: Option.none(), message: problem, reason: AuthReason.cases.Unavailable.make({})})
 						})
 					)
 			)
