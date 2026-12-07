@@ -3,7 +3,7 @@ import {Array, Option, Schema, String} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import type {FieldOptions} from '@deslop/components/components'
-import type {Absent, PaneRead, Press, ReadProblem, SheetOptions, ToolbarOptions} from '@deslop/components/model'
+import type {PaneRead, Press, ReadProblem, SheetOptions, ToolbarOptions} from '@deslop/components/model'
 
 import {CreateItem, Item} from './contract.ts'
 
@@ -30,8 +30,8 @@ export const itemsMessages = {
 
 export function titleToAdd(draft: Draft) {
 	const title = String.trim(draft.title)
-	if (draft.pending || !Schema.is(CreateItem.fields.title)(title)) return undefined
-	return title
+	if (draft.pending || !Schema.is(CreateItem.fields.title)(title)) return Option.none<string>()
+	return Option.some(title)
 }
 
 export function rowsOf(items: ItemsRead) {
@@ -39,18 +39,28 @@ export function rowsOf(items: ItemsRead) {
 }
 
 export function listItem(item: Item) {
-	return {id: item.id, line: item.line, title: item.title}
+	return {
+		id: item.id,
+		line: item.line,
+		overline: Option.none(),
+		problem: Option.none(),
+		summary: Option.none(),
+		title: item.title,
+		trailing: Option.none()
+	}
 }
 
 // What the list and detail panes show while the read loads, fails or goes stale.
 export function paneRead(screen: {
-	readonly listProblem: {readonly state: ReadProblem; readonly text: string} | Absent
+	readonly listProblem: Option.Option<{readonly state: ReadProblem; readonly text: string}>
 	readonly loading: boolean
 	readonly retry: Press
 }) {
 	if (screen.loading) return {state: 'loading'} satisfies PaneRead
-	if (screen.listProblem === undefined) return {state: 'ready'} satisfies PaneRead
-	return {...screen.listProblem, retry: screen.retry} satisfies PaneRead
+	return Option.match(screen.listProblem, {
+		onNone: () => ({state: 'ready'}) satisfies PaneRead,
+		onSome: problem => ({...problem, retry: screen.retry}) satisfies PaneRead
+	})
 }
 
 // What the detail pane shows: the read in flight, the chosen item, a link that leads to no item, or nothing.
@@ -58,13 +68,14 @@ type Shown = typeof Shown.Type
 export const Shown = Schema.TaggedUnion({Item: {item: Item}, Missing: {}, Nothing: {}, Read: {}})
 
 export function shownDetail(
-	screen: {readonly detail: Item | Absent; readonly missing: boolean},
+	screen: {readonly detail: Option.Option<Item>; readonly missing: boolean},
 	read: PaneRead
 ): Shown {
 	if (read.state === 'loading' || read.state === 'failed') return Shown.cases.Read.make({})
-	if (screen.detail !== undefined) return Shown.cases.Item.make({item: screen.detail})
-	if (screen.missing) return Shown.cases.Missing.make({})
-	return Shown.cases.Nothing.make({})
+	return Option.match(screen.detail, {
+		onNone: () => (screen.missing ? Shown.cases.Missing.make({}) : Shown.cases.Nothing.make({})),
+		onSome: item => Shown.cases.Item.make({item})
+	})
 }
 
 export function addToolbar(screen: {readonly canAdd: boolean; readonly openAdd: ToolbarOptions['choose']}) {
@@ -80,10 +91,6 @@ export function itemHeading(item: Item) {
 
 export function addSheet(screen: {readonly cancelAdd: SheetOptions<never>['dismiss']}, draft: Draft) {
 	return {dismiss: screen.cancelAdd, label: 'Add item', open: true, pending: draft.pending}
-}
-
-export function problemsOf(draft: Draft) {
-	return Option.toArray(Option.fromUndefinedOr(draft.problem))
 }
 
 export function titleField(screen: {readonly editTitle: Press}, draft: Draft) {
