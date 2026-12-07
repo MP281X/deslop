@@ -20,8 +20,11 @@ import {
 	pipe
 } from 'effect'
 
-import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
+import {HttpClientRequest} from 'effect/http'
+import type {HttpClient} from 'effect/http'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
+
+import {fetchDecoded, okJson, okText} from '@deslop/runtime/shared/fetch'
 
 import {Lookups} from './contract.ts'
 import type {FaFlight, FaFlights} from './contract.ts'
@@ -262,23 +265,22 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 	static readonly layer = Layer.provide(Layer.effect(this, this.make), this.migrations)
 }
 
+function trainRequest(url: string) {
+	return HttpClientRequest.get(url, {headers: {'user-agent': BROWSER}})
+}
+
 // Live train data from the operators, every two minutes on the travel day; a train that cannot be read keeps what it had and never holds up another leg.
 export class Trains extends Context.Service<Trains>()('@deslop/trips/tracking/server/Trains', {
 	make: Effect.gen(function* () {
 		const flights = yield* Flights
-		const client = HttpClient.mapRequest(
-			yield* HttpClient.HttpClient,
-			HttpClientRequest.setHeader('user-agent', BROWSER)
-		)
-		function get(url: string) {
-			return client.get(url).pipe(Effect.flatMap(HttpClientResponse.filterStatusOk), Effect.timeout('20 seconds'))
-		}
+		const http = yield* Effect.context<HttpClient.HttpClient>()
 		// Each line names a dated run, "9611 - TORINO PORTA NUOVA - 06/12/26|9611-S00219-1796511600000": its origin and its day; one run must hold the booked leg, and none or several say nothing.
 		const trenitalia = Effect.fnUntraced(function* (train: Flight, now: DateTime.Utc) {
 			const keys = pipe(
-				yield* Effect.flatMap(
-					get(`${VIAGGIATRENO}/cercaNumeroTrenoTrenoAutocomplete/${train.number}`),
-					response => response.text
+				yield* fetchDecoded(
+					trainRequest(`${VIAGGIATRENO}/cercaNumeroTrenoTrenoAutocomplete/${train.number}`),
+					okText,
+					'20 seconds'
 				),
 				String.trim,
 				String.split('\n'),
@@ -292,9 +294,10 @@ export class Trains extends Context.Service<Trains>()('@deslop/trips/tracking/se
 						keys,
 						key => {
 							const [, origin, day] = String.split(key, '-')
-							return Effect.flatMap(
-								get(`${VIAGGIATRENO}/andamentoTreno/${origin}/${train.number}/${day}`),
-								HttpClientResponse.schemaBodyJson(Run)
+							return fetchDecoded(
+								trainRequest(`${VIAGGIATRENO}/andamentoTreno/${origin}/${train.number}/${day}`),
+								okJson(Run),
+								'20 seconds'
 							)
 						},
 						{concurrency: 1}
@@ -307,14 +310,18 @@ export class Trains extends Context.Service<Trains>()('@deslop/trips/tracking/se
 		const check = Effect.fnUntraced(function* (train: Flight, now: DateTime.Utc) {
 			yield* Effect.annotateCurrentSpan('flightId', train.id)
 			const live = yield* train.airline === 'Italo'
-				? get(`https://italoinviaggio.italotreno.com/api/RicercaTrenoService?TrainNumber=${train.number}`).pipe(
-						Effect.flatMap(HttpClientResponse.schemaBodyJson(Italo)),
-						Effect.map(answer => italoTracking(answer, train, now))
+				? Effect.map(
+						fetchDecoded(
+							trainRequest(`https://italoinviaggio.italotreno.com/api/RicercaTrenoService?TrainNumber=${train.number}`),
+							okJson(Italo),
+							'20 seconds'
+						),
+						answer => italoTracking(answer, train, now)
 					)
 				: trenitalia(train, now)
 			if (Option.isNone(live)) return
 			yield* flights.replace(train, Flight.make({...Struct.pick(train, Struct.keys(Flight.fields)), live}))
-		})
+		}, Effect.provideContext(http))
 		const round = Effect.gen(function* () {
 			const latest = yield* latestBoard(flights.watch)
 			if (latest === undefined) return

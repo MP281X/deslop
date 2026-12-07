@@ -7,7 +7,7 @@ Actions use their major tag, such as `actions/cache@v6`, never a commit; `setup-
 
 ## A new app
 
-1. Add it by hand to `deploy.yaml`'s probe and Publish changed packages lists; an iPhone app also to Find iPhone builds without a TestFlight receipt and `simulator.yaml`.
+1. Add it by hand to `deploy.yaml`'s Publish changed packages list; an iPhone app also to Find iPhone builds without a TestFlight receipt and `simulator.yaml`.
 2. iPhone, by the user before the first upload: register the app and extension IDs with the capabilities their entitlements need. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, a free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access. In its TestFlight tab, add an internal group with access to all builds and the other apps' testers.
 3. First npm publish, from `apps/<name>`, packed as Release does:
 

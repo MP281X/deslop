@@ -14,4 +14,4 @@ Import the same API from `@deslop/components/web` or `@deslop/components/native`
 - `ActionButton(h, {label, press, description?, disabled?, key?})`, `Notice(h, text, retry?)`, `Message(h, text, actions)`, `Caption(h, text)`, `Figures(h, values)` and `Facts(h, {values, extra?})` draw the same content on both hosts. `press` is a `Press`: a part with its message arguments given, which each host attaches to its own events (`click`, or `press` and `accessibilityTap`). A screen writes one view over these, generic in the host `H` and its content `C`, and each app's `main.ts` passes its host's drawing; primitives only one app uses stay in that app.
 - `styles` and the palette tokens are exported by both renderers. On web, pass `webStyle(styles.row)` to `.style()`; on native pass the object directly.
 
-The Fabric host requires react-native-screens and react-native-safe-area-context to be linked into the iOS target; the JS does not import their React components. Build and preview the components in the app that uses them.
+Build and preview the components in the app that uses them.

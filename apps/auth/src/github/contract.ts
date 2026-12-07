@@ -35,7 +35,10 @@ export type GitHubRefusal = typeof GitHubRefusal.Type
 // GitHub answers a refused exchange with 200 and an error code.
 export const GitHubRefusal = Schema.Struct({error: Schema.String})
 export type GitHubToken = typeof GitHubToken.Type
-export const GitHubToken = Schema.Union([Schema.Struct({access_token: Schema.NonEmptyString}), GitHubRefusal])
+export const GitHubToken = Schema.Union([
+	Schema.Struct({access_token: Schema.RedactedFromValue(Schema.NonEmptyString)}),
+	GitHubRefusal
+])
 
 export type GitHubUser = typeof GitHubUser.Type
 export const GitHubUser = Schema.Struct({

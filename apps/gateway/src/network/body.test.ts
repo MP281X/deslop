@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Effect, Function, Option, Stream} from 'effect'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {boundedBody} from './body.ts'
 
@@ -17,7 +17,11 @@ function read(...sizes: readonly number[]) {
 				Stream.fromReadableStream({
 					evaluate: () => boundedBody(body),
 					onError: cause =>
-						AuthError.make({cause: Option.some(cause), error: Option.none(), message: 'Cannot read the answer'})
+						AuthError.make({
+							cause: Option.some(cause),
+							message: 'Cannot read the answer',
+							reason: AuthReason.cases.Failed.make({})
+						})
 				}),
 				Function.constant(0),
 				(total, bytes) => total + bytes.byteLength
@@ -33,7 +37,11 @@ it.effect(
 		assert.deepStrictEqual(
 			(yield* Effect.flip(read(ANSWER_LIMIT, 1))).cause,
 			Option.some(
-				AuthError.make({cause: Option.none(), error: Option.none(), message: 'The MCP server answered more than 8 MiB'})
+				AuthError.make({
+					cause: Option.none(),
+					message: 'The MCP server answered more than 8 MiB',
+					reason: AuthReason.cases.Failed.make({})
+				})
 			)
 		)
 	})

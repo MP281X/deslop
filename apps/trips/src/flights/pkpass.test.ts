@@ -1,53 +1,53 @@
 import assert from 'node:assert/strict'
-import {deflateRawSync} from 'node:zlib'
 
 import {it} from '@effect/vitest'
 
-import {Effect, Match, String, pipe} from 'effect'
+import {Effect, Stream, String} from 'effect'
+
+import {Zip} from 'effect/encoding'
 
 import {passText} from './pkpass.ts'
 
-function archive(text: string, method: number, name = 'pass.json') {
-	const body = Buffer.from(text)
-	const encoded = pipe(
-		Match.value(method),
-		Match.when(8, () => deflateRawSync(body)),
-		Match.orElse(() => body)
-	)
-	const filename = Buffer.from(name)
-	const local = Buffer.alloc(30)
-	local.writeUInt32LE(0x04_03_4b_50)
-	// Sizes are in the directory, as with a streaming ZIP writer.
-	local.writeUInt16LE(8, 6)
-	local.writeUInt16LE(method, 8)
-	local.writeUInt16LE(filename.length, 26)
-	const directory = Buffer.alloc(46)
-	directory.writeUInt32LE(0x02_01_4b_50)
-	directory.writeUInt16LE(8, 8)
-	directory.writeUInt16LE(method, 10)
-	directory.writeUInt32LE(encoded.length, 20)
-	directory.writeUInt32LE(body.length, 24)
-	directory.writeUInt16LE(filename.length, 28)
-	const end = Buffer.alloc(22)
-	end.writeUInt32LE(0x06_05_4b_50)
-	end.writeUInt16LE(1, 8)
-	end.writeUInt16LE(1, 10)
-	end.writeUInt32LE(directory.length + filename.length, 12)
-	end.writeUInt32LE(local.length + filename.length + encoded.length, 16)
-	return Buffer.concat([local, filename, encoded, directory, filename, end])
+function archive(...entries: readonly (Zip.Entry | Zip.ContentEntry)[]) {
+	return Stream.fromIterable(entries).pipe(Stream.pipeThroughChannel(Zip.encode()), Stream.mkUint8Array)
 }
 
 it.effect(
-	'reads the Wallet pass JSON from stored and deflated archives and refuses invalid passes',
+	'reads the Wallet pass JSON from stored, deflated and streamed archives and refuses invalid passes',
 	Effect.fnUntraced(function* () {
 		const text = '{"description":"Boarding pass","boardingPass":{"primaryFields":[{"value":"Milano → Roma"}]}}'
-		assert.deepStrictEqual(yield* passText(archive(text, 0)), {boardingPass: true, text})
-		assert.deepStrictEqual(yield* passText(archive(text, 8)), {boardingPass: true, text})
-		assert.deepStrictEqual(yield* passText(archive('{"generic":{}}', 0)), {boardingPass: false, text: '{"generic":{}}'})
-		assert.match((yield* Effect.flip(passText(archive(text, 8, 'manifest.json')))).message, /no pass.json/u)
-		assert.match((yield* Effect.flip(passText(archive(String.repeat('x', 240_001), 8)))).message, /too large/u)
-		yield* Effect.flip(passText(archive('not JSON', 8)))
-		assert.match((yield* Effect.flip(passText(Buffer.from('not a ZIP')))).message, /not a ZIP/u)
-		yield* Effect.flip(passText(archive(text, 8).subarray(0, 40)))
+		const icon = Zip.file('icon.png', new Uint8Array(64), {method: 'Store'})
+		assert.deepStrictEqual(yield* passText(yield* archive(icon, Zip.file('pass.json', text, {method: 'Store'}))), {
+			boardingPass: true,
+			text
+		})
+		assert.deepStrictEqual(yield* passText(yield* archive(icon, Zip.file('pass.json', text))), {
+			boardingPass: true,
+			text
+		})
+		// A streaming writer puts the sizes of a deflated entry after its data.
+		assert.deepStrictEqual(
+			yield* passText(yield* archive(Zip.fileStream('pass.json', Stream.make(new TextEncoder().encode(text))))),
+			{boardingPass: true, text}
+		)
+		assert.deepStrictEqual(yield* passText(yield* archive(Zip.file('pass.json', '{"generic":{}}'))), {
+			boardingPass: false,
+			text: '{"generic":{}}'
+		})
+		assert.match(
+			(yield* Effect.flip(passText(yield* archive(Zip.file('manifest.json', text))))).message,
+			/no pass.json/u
+		)
+		const large = String.repeat('x', 240_001)
+		assert.match((yield* Effect.flip(passText(yield* archive(Zip.file('pass.json', large))))).message, /too large/u)
+		assert.match(
+			(yield* Effect.flip(
+				passText(yield* archive(Zip.fileStream('pass.json', Stream.make(new TextEncoder().encode(large)))))
+			)).message,
+			/too large/u
+		)
+		yield* Effect.flip(passText(yield* archive(Zip.file('pass.json', 'not JSON'))))
+		assert.match((yield* Effect.flip(passText(new TextEncoder().encode('not a ZIP')))).message, /not a valid ZIP/u)
+		yield* Effect.flip(passText((yield* archive(Zip.file('pass.json', text))).subarray(0, 40)))
 	})
 )

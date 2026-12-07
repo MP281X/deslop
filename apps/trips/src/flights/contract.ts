@@ -3,7 +3,7 @@ import {Duration, Effect, Schema, SchemaGetter, Option, String, pipe} from 'effe
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {RpcAuth} from '@deslop/runtime/shared/auth'
+import {RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 export type DurationFromMinutes = typeof DurationFromMinutes.Type
@@ -351,4 +351,4 @@ export const FlightsRpcs = RpcGroup.make(
 	Rpc.make('flights.remove', {error: FlightsError, payload: Schema.Struct({id: FlightId}), success: Schema.Boolean}),
 	// The trip from home to each airport, saved once per airport.
 	Rpc.make('travel.set', {error: FlightsError, payload: TravelTime, success: Schema.Boolean})
-).middleware(RpcAuth)
+).middleware(RpcMember)

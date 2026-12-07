@@ -2,7 +2,7 @@ import {Effect, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {Model} from 'effect/schema'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, DurationFromSeconds, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {Connection, ServerId, ServerUrl} from '#connections/contract.ts'
@@ -110,7 +110,10 @@ export const TokenExchange = Schema.Union([
 		grant_type: Schema.Literal('authorization_code'),
 		redirect_uri: Schema.String
 	}),
-	Schema.Struct({grant_type: Schema.Literal('refresh_token'), refresh_token: Schema.String})
+	Schema.Struct({
+		grant_type: Schema.Literal('refresh_token'),
+		refresh_token: Schema.RedactedFromValue(Schema.NonEmptyString)
+	})
 ])
 
 // A provider that registers clients gets one per connection, with that server's own callback; otherwise it must name itself in its answers.
@@ -124,8 +127,8 @@ export const connectable = Effect.fn('Grants.connectable')(function* (metadata: 
 	}
 	return yield* AuthError.make({
 		cause: Option.none(),
-		error: Option.none(),
 		message:
-			'This provider neither registers clients nor names itself in its answers, so the gateway cannot connect to it safely.'
+			'This provider neither registers clients nor names itself in its answers, so the gateway cannot connect to it safely.',
+		reason: AuthReason.cases.Failed.make({})
 	})
 })

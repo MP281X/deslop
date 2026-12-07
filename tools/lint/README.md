@@ -31,6 +31,6 @@ export default defineConfig({lint: {extends: [lint]}})
 {"extends": "@deslop/lint/tsconfig.json"}
 ```
 
-Add ignores and repository-specific selectors to the preset's `lint.rules['eslint-js/no-restricted-syntax']`, not in place of it.
+Add ignores and repository-specific selectors to the preset's `lint.rules['@deslop/lint/no-restricted-syntax']`, not in place of it.
 
 Under the shared compiler's `exactOptionalPropertyTypes`, omit an absent optional property, or pass an `Option` through when absence is part of the value. Use explicit `| undefined` only for third-party contracts that require it.

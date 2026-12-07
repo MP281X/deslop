@@ -1,17 +1,21 @@
-import {Array, Context, Duration, Effect, Option, Predicate, Schedule, Schema, String, pipe} from 'effect'
+import {Array, Context, Duration, Effect, Match, Option, Predicate, Schedule, Schema, String, pipe} from 'effect'
 import type {Brand} from 'effect'
 
 import {HttpClient} from 'effect/http'
 import {RpcMiddleware} from 'effect/rpc'
 
+// Why there is no answer, each its own case: the caller must sign in, Auth named the caller and refused them, Auth or its storage cannot answer now, or the request failed on its own terms. Only `SignIn` asks for a sign-in.
+export type AuthReason = typeof AuthReason.Type
+export const AuthReason = Schema.TaggedUnion({Failed: {}, Refused: {}, SignIn: {}, Unavailable: {}})
+
 export class AuthError extends Schema.TaggedError<AuthError>()('AuthError', {
 	cause: Schema.OptionFromOptional(Schema.Defect()),
-	error: Schema.OptionFromOptionalKey(Schema.Literals(['access_denied', 'temporarily_unavailable'])),
-	message: Schema.String
+	message: Schema.String,
+	reason: AuthReason
 }) {
 	// Scope reads a failure's exception type: an outage must not look like a refusal.
 	override get name() {
-		if (Option.contains(this.error, 'temporarily_unavailable')) return 'AuthUnavailable'
+		if (Predicate.isTagged(this.reason, 'Unavailable')) return 'AuthUnavailable'
 		return 'AuthError'
 	}
 }
@@ -32,11 +36,6 @@ export const User = Schema.Struct({admin: Schema.Boolean, id: UserId, name: Sche
 export type Admin = User & Brand.Brand<'Admin'>
 
 export class CurrentAdmin extends Context.Service<CurrentAdmin, Admin>()('@deslop/runtime/shared/auth/CurrentAdmin') {}
-
-export class RpcAdmin extends RpcMiddleware.Service<RpcAdmin, {provides: CurrentAdmin}>()(
-	'@deslop/runtime/shared/auth/RpcAdmin',
-	{error: AuthError}
-) {}
 
 // The browser sign-in every `*.<domain>` app reads; tailnet callers need none.
 export const SESSION_COOKIE = '__Secure-deslop-session'
@@ -82,17 +81,18 @@ export function signInUrl(next: string) {
 	return `${new URL(next).origin}/auth/sign-in?${new URLSearchParams({next})}`
 }
 
+// Auth will not answer this caller until they sign in again: a sign-in request or a refusal, never an outage or a failed request.
 export function isDenied(error: AuthError) {
-	return !Option.contains(error.error, 'temporarily_unavailable')
+	return Predicate.isTagged(error.reason, 'SignIn') || Predicate.isTagged(error.reason, 'Refused')
 }
 
 export function asAuthError(message: string) {
 	return Effect.mapError(cause => {
 		if (Schema.is(AuthError)(cause)) return cause
 		if (Predicate.isTagged(cause, 'SqlError') || HttpClient.isTransientError(cause)) {
-			return AuthError.make({cause: Option.some(cause), error: Option.some('temporarily_unavailable'), message})
+			return AuthError.make({cause: Option.some(cause), message, reason: AuthReason.cases.Unavailable.make({})})
 		}
-		return AuthError.make({cause: Option.some(cause), error: Option.none(), message})
+		return AuthError.make({cause: Option.some(cause), message, reason: AuthReason.cases.Failed.make({})})
 	})
 }
 
@@ -103,16 +103,19 @@ export function outageUnlessRefused(message: string) {
 			Effect.timeout('10 seconds'),
 			Effect.mapError(cause => {
 				if (Schema.is(AuthError)(cause)) return cause
-				return AuthError.make({cause: Option.some(cause), error: Option.some('temporarily_unavailable'), message})
+				return AuthError.make({cause: Option.some(cause), message, reason: AuthReason.cases.Unavailable.make({})})
 			})
 		)
 }
 
 // An outage keeps clients retrying instead of looking like a permanent refusal.
-export function failureOptions(error: AuthError, status: number) {
-	if (Option.contains(error.error, 'temporarily_unavailable')) return {headers: {'retry-after': '5'}, status: 503}
-	if (Option.contains(error.error, 'access_denied')) return {status: 403}
-	return {status}
+export function failureOptions(error: AuthError) {
+	return Match.valueTags(error.reason, {
+		Failed: () => ({status: 400}),
+		Refused: () => ({status: 403}),
+		SignIn: () => ({status: 401}),
+		Unavailable: () => ({headers: {'retry-after': '5'}, status: 503})
+	})
 }
 
 const IDENTITY_RECHECK = Duration.minutes(5)
@@ -123,7 +126,7 @@ export function recheckUser(current: Effect.Effect<User, AuthError>, found: User
 	return current.pipe(
 		Effect.retry({
 			schedule: Schedule.upTo(Schedule.spaced('5 seconds'), {duration: IDENTITY_LEASE}),
-			while: error => Option.contains(error.error, 'temporarily_unavailable')
+			while: error => Predicate.isTagged(error.reason, 'Unavailable')
 		}),
 		Effect.delay(IDENTITY_RECHECK),
 		// Each pass starts at an answer, so the lease ends this long after it, whichever check is still running.
@@ -133,8 +136,8 @@ export function recheckUser(current: Effect.Effect<User, AuthError>, found: User
 				Effect.fail(
 					AuthError.make({
 						cause: Option.none(),
-						error: Option.some('temporarily_unavailable'),
-						message: 'Auth did not answer for fifteen minutes'
+						message: 'Auth did not answer for fifteen minutes',
+						reason: AuthReason.cases.Unavailable.make({})
 					})
 				)
 		}),
@@ -143,8 +146,8 @@ export function recheckUser(current: Effect.Effect<User, AuthError>, found: User
 			() =>
 				AuthError.make({
 					cause: Option.none(),
-					error: Option.some('access_denied'),
-					message: 'The account changed; reconnect the socket'
+					message: 'The account changed; reconnect the socket',
+					reason: AuthReason.cases.Refused.make({})
 				})
 		),
 		Effect.forever
@@ -153,8 +156,17 @@ export function recheckUser(current: Effect.Effect<User, AuthError>, found: User
 
 export class CurrentUser extends Context.Service<CurrentUser, User>()('@deslop/runtime/shared/auth/CurrentUser') {}
 
-export class RpcAuth extends RpcMiddleware.Service<RpcAuth, {provides: CurrentUser}>()(
-	'@deslop/runtime/shared/auth/RpcAuth',
+// Every RPC names who may call it, and the server refuses a group that leaves one unnamed: anyone, a member, or an admin inside a member group.
+export class RpcPublic extends RpcMiddleware.Service<RpcPublic>()('@deslop/runtime/shared/auth/RpcPublic') {}
+
+export class RpcMember extends RpcMiddleware.Service<RpcMember, {provides: CurrentUser}>()(
+	'@deslop/runtime/shared/auth/RpcMember',
+	{error: AuthError}
+) {}
+
+// Only inside RpcMember: the caller it names is the one checked.
+export class RpcAdmin extends RpcMiddleware.Service<RpcAdmin, {provides: CurrentAdmin; requires: CurrentUser}>()(
+	'@deslop/runtime/shared/auth/RpcAdmin',
 	{error: AuthError}
 ) {}
 

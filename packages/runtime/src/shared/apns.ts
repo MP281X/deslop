@@ -47,6 +47,9 @@ export const ApnsAnswer = Schema.TaggedUnion({
 	TooLarge: answerFields
 })
 
+// Apple's word that it took a push, the evidence a delivery is recorded on: a receipt written from a failure or a guess has none to pass.
+export type Delivered = typeof ApnsAnswer.cases.Accepted.Type
+
 export class ApnsError extends Schema.TaggedError<ApnsError>()('ApnsError', {
 	cause: Schema.OptionFromOptional(Schema.Defect()),
 	message: Schema.String

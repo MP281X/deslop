@@ -33,8 +33,7 @@
 	},
 	"dependencies": {
 		"@effect/platform-node": "latest",
-		"effect": "latest",
-		"oxlint-plugin-eslint": "latest"
+		"effect": "latest"
 	},
 	"peerDependencies": {
 		"@effect/tsgo": ">=0.76",

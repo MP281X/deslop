@@ -9,6 +9,7 @@ import {
 	Layer,
 	MutableHashMap,
 	Option,
+	Predicate,
 	Queue,
 	Ref,
 	Schema,
@@ -22,7 +23,7 @@ import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
 import {signOutPresentation, signOutProblem} from '#client/sign-out.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
-import {AuthError, UserId} from '#shared/auth.ts'
+import {AuthError, AuthReason, UserId} from '#shared/auth.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
 
 const github = {admin: true, id: UserId.make('github:1'), name: 'Owner', signOut: true}
@@ -88,7 +89,7 @@ it.effect(
 		)
 		yield* Queue.offer(
 			replies,
-			Effect.fail(AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message: 'Refused'}))
+			Effect.fail(AuthError.make({cause: Option.none(), message: 'Refused', reason: AuthReason.cases.Refused.make({})}))
 		)
 		assert.instanceOf(yield* Effect.flip(AtomRegistry.getResult(app.registry, app.lifecycle.account)), AuthError)
 		assert.deepStrictEqual(yield* Queue.clear(samples), [])
@@ -262,7 +263,7 @@ it.effect(
 		yield* Queue.offer(
 			replies,
 			Effect.fail(
-				AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message: 'Approval required'})
+				AuthError.make({cause: Option.none(), message: 'Approval required', reason: AuthReason.cases.Refused.make({})})
 			)
 		)
 		assert.instanceOf(yield* Effect.flip(AtomRegistry.getResult(app.registry, app.lifecycle.account)), AuthError)
@@ -304,7 +305,7 @@ it.effect(
 		yield* Queue.offer(
 			replies,
 			Effect.fail(
-				AuthError.make({cause: Option.none(), error: Option.some('temporarily_unavailable'), message: 'Offline'})
+				AuthError.make({cause: Option.none(), message: 'Offline', reason: AuthReason.cases.Unavailable.make({})})
 			)
 		)
 		assert.instanceOf(yield* Effect.flip(AtomRegistry.getResult(app.registry, app.lifecycle.account)), AuthError)
@@ -378,7 +379,9 @@ it.effect(
 			offline: Option.none(),
 			read: Effect.flatMap(Ref.get(revoked), out => {
 				if (out) {
-					return Effect.fail(AuthError.make({cause: Option.none(), error: Option.none(), message: 'Sign in first'}))
+					return Effect.fail(
+						AuthError.make({cause: Option.none(), message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})})
+					)
 				}
 				return Effect.succeed(github)
 			}),
@@ -393,13 +396,14 @@ it.effect(
 			Layer.succeed(Host, {
 				...host,
 				read: Effect.fail(
-					AuthError.make({cause: Option.none(), error: Option.some('temporarily_unavailable'), message: 'Offline'})
+					AuthError.make({cause: Option.none(), message: 'Offline', reason: AuthReason.cases.Unavailable.make({})})
 				)
 			})
 		)
 		assert.isTrue(
-			Option.isNone(
-				(yield* Effect.flip(AtomRegistry.getResult(disconnected.registry, disconnected.lifecycle.account))).error
+			Predicate.isTagged(
+				(yield* Effect.flip(AtomRegistry.getResult(disconnected.registry, disconnected.lifecycle.account))).reason,
+				'SignIn'
 			)
 		)
 		assert.deepStrictEqual(
@@ -463,7 +467,10 @@ it.effect(
 
 		const reopened = yield* mount(Layer.succeed(Host, host))
 		assert.isTrue(
-			Option.isNone((yield* Effect.flip(AtomRegistry.getResult(reopened.registry, reopened.lifecycle.account))).error)
+			Predicate.isTagged(
+				(yield* Effect.flip(AtomRegistry.getResult(reopened.registry, reopened.lifecycle.account))).reason,
+				'SignIn'
+			)
 		)
 		assert.isTrue(reopened.registry.get(reopened.lifecycle.blocked))
 		yield* Deferred.succeed(ended, undefined)

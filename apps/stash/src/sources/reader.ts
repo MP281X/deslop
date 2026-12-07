@@ -1,6 +1,6 @@
 import {Effect, Option, String} from 'effect'
 
-import {publicAddress} from '#notes/content.ts'
+import {publicUrl} from '#notes/content.ts'
 import {NotesError} from '#notes/contract.ts'
 
 // The renderer runs outside Stash. Do not send parameters, private areas, or opaque share keys to it.
@@ -40,6 +40,6 @@ export const readPublicArticle = Effect.fn('Reader.readPublicArticle')(function*
 	read: (url: URL) => Effect.Effect<A, E, R>
 ) {
 	if (!plain(captured) || !plain(target)) return yield* privateLink(Option.none())
-	yield* Effect.mapError(publicAddress(target), error => privateLink(Option.some(error)))
+	yield* Effect.mapError(publicUrl(target), error => privateLink(Option.some(error)))
 	return yield* read(new URL(`https://r.jina.ai/${target.href}`))
 })

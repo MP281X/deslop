@@ -6,7 +6,7 @@ import type {SqlError} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import type {AiApp, AiModelId} from '@deslop/runtime/shared/ai'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -101,8 +101,8 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 		const asUsageError = Effect.mapError((cause: Schema.SchemaError | SqlError.SqlError) =>
 			AuthError.make({
 				cause: Option.some(cause),
-				error: Option.some('temporarily_unavailable'),
-				message: 'AI usage storage failed'
+				message: 'AI usage storage failed',
+				reason: AuthReason.cases.Unavailable.make({})
 			})
 		)
 		const report = Effect.fnUntraced(function* (owner: UserId, range: UsageRange) {

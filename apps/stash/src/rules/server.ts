@@ -21,7 +21,8 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import {FOLD_GRACE_DAYS, FOLD_UNDER, SPLIT_ABOVE, pageMarkdown, ruleChanges, tagSpelling} from './shared.ts'
+import {Balance, TagRow, balanceOf} from './balance.ts'
+import {FOLD_UNDER, pageMarkdown, ruleChanges, tagSpelling} from './shared.ts'
 
 import {
 	Lesson,
@@ -32,7 +33,6 @@ import {
 	Rule,
 	RuleChange,
 	RuleChangeKind,
-	TagEntry,
 	TagName
 } from '#notes/contract.ts'
 import {asNotesError, asStorageNotesError} from '#notes/writes.ts'
@@ -49,14 +49,6 @@ const Revision = Schema.Struct({
 	createdAt: Schema.DateTimeUtcFromMillis,
 	revision: Schema.Int,
 	rules: Schema.fromJsonString(Schema.Array(Rule))
-})
-
-type TagRow = typeof TagRow.Type
-const TagRow = Schema.Struct({
-	...TagEntry.fields,
-	createdAt: Schema.DateTimeUtcFromMillis,
-	newest: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
-	writtenAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
 })
 
 // The pages of rules each tag keeps, rewritten from the lessons of the notes read since their last revision; every revision stays, and the feed is what each one changed.
@@ -237,11 +229,11 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		const fold = Effect.fnUntraced(function* (
 			userId: UserId,
 			tag: TagRow,
-			found: readonly TagRow[],
+			others: Array.NonEmptyReadonlyArray<TagRow>,
 			now: DateTime.Utc
 		) {
 			const notes = yield* asNotesError(tagNotes(tag.name))
-			const into = yield* organizer.fold(userId, {tag, tags: found, titles: Array.map(notes, note => note.title)})
+			const into = yield* organizer.fold(userId, {others, tag, titles: Array.map(notes, note => note.title)})
 			// Just before the earliest note it brings, so its new page takes them all.
 			const before = pipe(
 				notes,
@@ -261,25 +253,27 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			)
 		})
 
+		// One tag weighed against the tags as the last split or fold left them.
+		const balance = Effect.fnUntraced(function* (userId: UserId, name: TagName, now: DateTime.Utc) {
+			const found = yield* tags
+			yield* pipe(
+				Array.findFirst(found, tag => tag.name === name),
+				Option.flatMap(tag => balanceOf(tag, found, now)),
+				Option.match({
+					onNone: () => Effect.void,
+					onSome: Balance.match({
+						Fold: chosen => fold(userId, chosen.tag, chosen.others, now),
+						Split: chosen => split(userId, chosen.tag, found, now)
+					})
+				})
+			)
+		})
+
 		// Tags are balanced once every saved note was read again, so a split weighs what the notes now say.
 		const rebalance = Effect.fnUntraced(function* (userId: UserId) {
 			if ((yield* asNotesError(unread())).count > 0) return
 			const now = yield* DateTime.now
-			const found = yield* tags
-			yield* Effect.forEach(
-				found,
-				tag => {
-					if (tag.count > SPLIT_ABOVE) return split(userId, tag, found, now)
-					if (
-						tag.count < FOLD_UNDER &&
-						pipe(tag.createdAt, DateTime.distance(now), Duration.isGreaterThan(Duration.days(FOLD_GRACE_DAYS)))
-					) {
-						return fold(userId, tag, found, now)
-					}
-					return Effect.void
-				},
-				{concurrency: 1, discard: true}
-			)
+			yield* Effect.forEach(yield* tags, tag => balance(userId, tag.name, now), {concurrency: 1, discard: true})
 		}, Effect.withSpan('Pages.rebalance'))
 
 		// The tags in balance, then every page with lessons it has not taken; the AI failing leaves them for the next pass.

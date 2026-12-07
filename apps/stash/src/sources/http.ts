@@ -3,14 +3,17 @@ import {NodeHttpClient} from '@effect/platform-node'
 import type {Duration} from 'effect'
 import {Array, ByteSize, Context, Effect, Function, Option, Random, Redacted, Schema, Stream, pipe} from 'effect'
 
-import {HttpClient} from 'effect/http'
+import {HttpClient, HttpClientRequest} from 'effect/http'
 import type {HttpClientResponse} from 'effect/http'
 import type {Dns} from 'effect/net'
 import {NetAddress} from 'effect/net'
 
+import {fetchDecoded} from '@deslop/runtime/shared/fetch'
+
 import {sourceSpanAttributes} from './telemetry.ts'
 
-import {publicAddress, sticky} from '#notes/content.ts'
+import {publicUrl, sticky} from '#notes/content.ts'
+import type {PublicUrl} from '#notes/content.ts'
 import {NotesError} from '#notes/contract.ts'
 
 const UNREACHABLE = 'The link could not be loaded.'
@@ -67,20 +70,21 @@ export const api = readText(4 * 1024 * 1024)
 
 // Pinning the checked address stops a rebinding host from reaching the tailnet; the proxy resolves outside it.
 const readSource = Effect.fnUntraced(function* <A, E>(
-	url: URL,
+	target: PublicUrl,
 	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>
 ) {
-	const address = NetAddress.formatIp(yield* publicAddress(url))
+	const address = NetAddress.formatIp(target.address)
 	const session = `${yield* Random.nextIntBetween(10_000_000, 99_999_999)}`
 	const proxy = Option.map(yield* Exit, sticky(session))
-	return yield* HttpClient.get(url, {
-		headers: {
-			accept: 'text/html,application/json,image/*',
-			'accept-language': 'en-US,en;q=0.9',
-			'user-agent': 'Mozilla/5.0 (compatible; DeslopNotes/1.0)'
-		}
-	}).pipe(
-		Effect.flatMap(response =>
+	return yield* fetchDecoded(
+		HttpClientRequest.get(target.url, {
+			headers: {
+				accept: 'text/html,application/json,image/*',
+				'accept-language': 'en-US,en;q=0.9',
+				'user-agent': 'Mozilla/5.0 (compatible; DeslopNotes/1.0)'
+			}
+		}),
+		response =>
 			read(response).pipe(
 				Effect.when(Effect.succeed(response.status === 200)),
 				Effect.map(body => ({
@@ -89,8 +93,9 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 					status: response.status,
 					type: response.headers['content-type'] ?? ''
 				}))
-			)
-		),
+			),
+		'15 seconds'
+	).pipe(
 		// Each request owns an agent pinned to its checked address or its proxy.
 		Effect.provideServiceEffect(
 			HttpClient.HttpClient,
@@ -130,12 +135,12 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 }, Effect.scoped)
 
 export function attempt<A, E>(
-	url: URL,
+	target: PublicUrl,
 	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>
 ) {
-	return readSource(url, read).pipe(
+	return readSource(target, read).pipe(
 		Effect.tap(found => Effect.annotateCurrentSpan('status', found.status)),
-		Effect.withSpan('Sources.fetch', {attributes: sourceSpanAttributes(url)})
+		Effect.withSpan('Sources.fetch', {attributes: sourceSpanAttributes(target.url)})
 	)
 }
 
@@ -147,7 +152,7 @@ export const follow = Effect.fn('Http.follow')(function* <A, E>(
 ): Effect.fn.Return<{body: A; type: string; url: URL}, NotesError, Dns.Dns> {
 	yield* visit(url)
 	const proxied = Option.isSome(yield* Exit)
-	const answer = yield* attempt(url, read).pipe(
+	const answer = yield* attempt(yield* publicUrl(url), read).pipe(
 		Effect.filterOrFail(
 			// A residential exit can be offline or flagged; each new try gets another exit address.
 			found => !proxied || !Array.contains([403, 429, 500, 502, 503], found.status),

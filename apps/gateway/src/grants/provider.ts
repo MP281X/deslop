@@ -1,5 +1,5 @@
-import {Array, Effect, Option, Schema, Struct, pipe} from 'effect'
-import type {Context, Scope} from 'effect'
+import {Array, Duration, Effect, Option, Schema, Struct, pipe} from 'effect'
+import type {Context} from 'effect'
 
 import {
 	discoverAuthorizationServerMetadata,
@@ -7,10 +7,11 @@ import {
 	extractWWWAuthenticateParams,
 	startAuthorization
 } from '@modelcontextprotocol/client'
-import type {FetchHttpClient, HttpClient, HttpClientError} from 'effect/http'
+import type {FetchHttpClient} from 'effect/http'
 import {HttpClientRequest, HttpClientResponse} from 'effect/http'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
+import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import {ServerMetadata, connectable, Registration, RegistrationBody, OAuthClient} from './contract.ts'
 import type {ConnectionOAuthState} from './contract.ts'
@@ -58,8 +59,8 @@ export const currentMetadata = Effect.fn('Provider.currentMetadata')(function* (
 	if (!Option.exists(metadata.code_challenge_methods_supported, methods => Array.contains(methods, 'S256'))) {
 		return yield* AuthError.make({
 			cause: Option.none(),
-			error: Option.none(),
-			message: 'The provider must advertise S256 PKCE and safe authorization endpoints.'
+			message: 'The provider must advertise S256 PKCE and safe authorization endpoints.',
+			reason: AuthReason.cases.Failed.make({})
 		})
 	}
 	return metadata
@@ -96,7 +97,6 @@ export const startFlow = Effect.fn('Provider.startFlow')(function* (
 
 export const registration = Effect.fn('Provider.registration')(function* (
 	metadata: ServerMetadata,
-	http: HttpClient.HttpClient.With<HttpClientError.HttpClientError, Scope.Scope>,
 	clientInfo: ReturnType<typeof clientMetadata>,
 	redirect: string
 ) {
@@ -111,9 +111,14 @@ export const registration = Effect.fn('Provider.registration')(function* (
 			...Struct.omit(clientInfo, ['client_id']),
 			redirect_uris: [redirect]
 		}),
-		Effect.flatMap(http.execute),
-		Effect.flatMap(HttpClientResponse.schemaBodyJson(Registration)),
-		Effect.scoped
+		Effect.flatMap(request =>
+			fetchDecoded(
+				request,
+				response =>
+					Effect.flatMap(HttpClientResponse.filterStatusOk(response), HttpClientResponse.schemaBodyJson(Registration)),
+				Duration.seconds(20)
+			)
+		)
 	)
 	return OAuthClient.cases.Registered.make({clientId: registered.client_id})
 })

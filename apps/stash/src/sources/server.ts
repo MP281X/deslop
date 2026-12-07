@@ -12,7 +12,7 @@ import {readPublicArticle} from './reader.ts'
 import {conversationExtraction, conversationPlan, tikTokExtraction} from './x.ts'
 
 import {sourceProxy} from '#media/deadline.ts'
-import {plainText} from '#notes/content.ts'
+import {plainText, publicUrl} from '#notes/content.ts'
 import {Extraction, ImageType, NotesError} from '#notes/contract.ts'
 import type {Image} from '#notes/contract.ts'
 import {canonical, isYouTube, sourceOf} from '#notes/shared.ts'
@@ -42,7 +42,7 @@ function whole<A extends FxPost>(post: A) {
 
 const resolve = Effect.fnUntraced(function* (url: URL, hops: number): Effect.fn.Return<URL, NotesError, Dns.Dns> {
 	if (!Array.contains(['vm.tiktok.com', 'vt.tiktok.com', 't.co'], url.hostname)) return url
-	const answer = yield* attempt(url, () => Effect.void)
+	const answer = yield* attempt(yield* publicUrl(url), () => Effect.void)
 	if (answer.location === undefined || hops === 5) {
 		return yield* NotesError.make({
 			cause: Option.none(),

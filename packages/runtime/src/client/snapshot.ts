@@ -23,7 +23,7 @@ import {Router} from 'effect/ui'
 
 import {isDeniedCause} from '#client/live-stream.ts'
 import type {Shell} from '#client/shell.ts'
-import {AuthError, UserId} from '#shared/auth.ts'
+import {AuthError, AuthReason, UserId} from '#shared/auth.ts'
 import type {Account} from '#shared/schema.ts'
 
 const LIMIT = 1_500_000
@@ -149,7 +149,7 @@ export function deviceSnapshots(host: SnapshotHost) {
 
 export const SAVED_VIEW = 'Saved view · not current'
 const savedRead = Cause.fail(
-	AuthError.make({cause: Option.none(), error: Option.some('temporarily_unavailable'), message: SAVED_VIEW})
+	AuthError.make({cause: Option.none(), message: SAVED_VIEW, reason: AuthReason.cases.Unavailable.make({})})
 )
 
 export function isSavedRead(read: AsyncResult.AsyncResult<unknown, unknown>) {

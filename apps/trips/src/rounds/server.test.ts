@@ -22,6 +22,7 @@ import {
 import {TestClock} from 'effect/testing'
 
 import {Apns} from '@deslop/runtime/server/apns'
+import {Origins} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {ApnsAnswer, ApnsError, ApnsToken} from '@deslop/runtime/shared/apns'
 
@@ -261,7 +262,12 @@ function register(device: Parameters<Push['Service']['register']>[0]) {
 const registered = register(STARTER)
 
 // A pinned airport clock and real files, so a restart reopens the database the last run wrote.
-it.layer(NodeServices.layer)(test => {
+it.layer(
+	Layer.merge(
+		NodeServices.layer,
+		Layer.succeed(Origins, Origins.of({app: new URL('https://trips.example.test'), domain: Option.none()}))
+	)
+)(test => {
 	test.effect(
 		'a channel Apple kept for a start it did not accept is deleted after every restart until Apple answers',
 		Effect.fnUntraced(function* () {

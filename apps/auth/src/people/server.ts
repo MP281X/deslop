@@ -19,8 +19,8 @@ import {
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {localAuth} from '@deslop/runtime/server/auth'
-import {AuthError, GitHubId, GitHubIdFromString, UserId, asAuthError} from '@deslop/runtime/shared/auth'
+import {Origins} from '@deslop/runtime/server/origins'
+import {asAuthError, AuthError, AuthReason, GitHubId, GitHubIdFromString, UserId} from '@deslop/runtime/shared/auth'
 import type {Admin} from '@deslop/runtime/shared/auth'
 
 import type {MemberStatus, AdmitParams, Role} from './contract.ts'
@@ -35,7 +35,7 @@ const ROLE_ORDER = {Admin: 1, Member: 2, Waiting: 0} satisfies Record<Role, numb
 // GitHub ids from GITHUB_ADMINS; a local install with none named treats the developer as the admin.
 export const adminIds = Effect.gen(function* () {
 	const listed = Config.Array(GitHubIdFromString, 'GITHUB_ADMINS')
-	if (yield* localAuth) return yield* Config.withDefault(listed, [GitHubId.make(0)])
+	if (Option.isNone((yield* Origins).domain)) return yield* Config.withDefault(listed, [GitHubId.make(0)])
 	return yield* listed
 })
 
@@ -68,8 +68,8 @@ export const authorizeMember = Effect.fn('People.authorizeMember')(function* (
 			onNone: () =>
 				AuthError.make({
 					cause: Option.none(),
-					error: Option.some('access_denied'),
-					message: 'An admin has not allowed this account yet'
+					message: 'An admin has not allowed this account yet',
+					reason: AuthReason.cases.Refused.make({})
 				}),
 			onSome: member => Effect.succeed({admin: false, id: member.id, name: member.name})
 		})
@@ -216,8 +216,8 @@ export class People extends Context.Service<
 							if (!Option.contains(row.status, 'Waiting') || isAdmin(admins, row.id)) {
 								return yield* AuthError.make({
 									cause: Option.none(),
-									error: Option.none(),
-									message: 'This account is not asking for access'
+									message: 'This account is not asking for access',
+									reason: AuthReason.cases.Failed.make({})
 								})
 							}
 							if (params.allow) {
@@ -298,8 +298,8 @@ export class People extends Context.Service<
 							if (isAdmin(admins, id)) {
 								return yield* AuthError.make({
 									cause: Option.none(),
-									error: Option.some('access_denied'),
-									message: 'Admins cannot be removed'
+									message: 'Admins cannot be removed',
+									reason: AuthReason.cases.Refused.make({})
 								})
 							}
 							const row = yield* existing(id)

@@ -14,11 +14,12 @@ import {
 	pipe
 } from 'effect'
 
-import {FetchHttpClient, HttpClient, HttpClientResponse} from 'effect/http'
+import {FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process'
 
 import {AppError, ToolPath, executeProcess} from '@deslop/runtime/server/process'
 import {installService} from '@deslop/runtime/server/services'
+import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 import {RUNTIME_PATH, RuntimeConfig} from '@deslop/runtime/shared/schema'
 
 import {Serve, TailnetStatus} from './contract.ts'
@@ -42,25 +43,29 @@ function asDeployError<A, E, R>(effect: Effect.Effect<A, E, R>) {
 }
 
 // The Deslop runtime a port's server reports, if it answers as one. A local server need not speak Deslop, but a redirect cannot attest to the local origin.
-export const readRuntime = Effect.fn('Proxies.readRuntime')(function* (http: HttpClient.HttpClient, port: number) {
-	return yield* http.get(`http://127.0.0.1:${port}${RUNTIME_PATH}`).pipe(
-		Effect.flatMap(
-			Effect.fnUntraced(function* (response) {
-				if (response.status < 200 || (response.status >= 300 && response.status < 400) || response.status >= 500) {
-					return yield* DeployError.make({
-						cause: Option.none(),
-						message: 'The local runtime probe did not get a definitive answer'
-					})
-				}
-				if (response.status >= 400 || !String.includes(response.headers['content-type'] ?? '', 'json')) {
-					return Option.none<RuntimeConfig>()
-				}
-				return Option.some(yield* HttpClientResponse.schemaBodyJson(RuntimeConfig)(response))
-			})
-		),
+export const readRuntime = Effect.fn('Proxies.readRuntime')(function* (
+	http: Context.Context<HttpClient.HttpClient>,
+	port: number
+) {
+	return yield* fetchDecoded(
+		HttpClientRequest.get(`http://127.0.0.1:${port}${RUNTIME_PATH}`),
+		Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
+			if (response.status < 200 || (response.status >= 300 && response.status < 400) || response.status >= 500) {
+				return yield* DeployError.make({
+					cause: Option.none(),
+					message: 'The local runtime probe did not get a definitive answer'
+				})
+			}
+			if (response.status >= 400 || !String.includes(response.headers['content-type'] ?? '', 'json')) {
+				return Option.none<RuntimeConfig>()
+			}
+			return Option.some(yield* HttpClientResponse.schemaBodyJson(RuntimeConfig)(response))
+		}),
+		Duration.seconds(2)
+	).pipe(
 		Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
 		Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
-		Effect.timeout(Duration.seconds(2)),
+		Effect.provideContext(http),
 		Effect.mapError(cause =>
 			DeployError.make({cause: Option.some(cause), message: 'Could not verify what answers on the local port'})
 		)
@@ -92,7 +97,7 @@ export class Proxies extends Context.Service<
 				const fs = yield* FileSystem.FileSystem
 				const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 				const path = yield* Path.Path
-				const http = yield* HttpClient.HttpClient
+				const http = yield* Effect.context<HttpClient.HttpClient>()
 				yield* fs.makeDirectory(directory, {mode: 0o700, recursive: true})
 				// A Deploy killed during a reload leaves its staging entry behind; the startup Caddyfile has no dot after its name.
 				yield* Effect.flatMap(

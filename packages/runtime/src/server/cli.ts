@@ -13,7 +13,6 @@ import {
 	Logger,
 	Option,
 	Path,
-	Predicate,
 	Record,
 	Schema,
 	Stdio,
@@ -21,30 +20,31 @@ import {
 	String,
 	pipe
 } from 'effect'
+import type {Types} from 'effect'
 
 import {Command, Flag} from 'effect/cli'
-import type {HttpServerResponse} from 'effect/http'
+import type {HttpServerRequest, HttpServerResponse} from 'effect/http'
 import {HttpRouter} from 'effect/http'
 
 import {Auth} from '#server/auth.ts'
+import type {AppRouter} from '#server/http.ts'
 import {
 	serverMiddleware,
+	layerAppRouter,
 	layerIcon,
 	layerNodeHttpServer,
-	layerProbeHttpServer,
 	layerServerProtocol,
 	layerRoutes,
 	layerTelemetry,
 	layerWeb
 } from '#server/http.ts'
+import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata, packageRoot} from '#server/package.ts'
-import {layerProbeRouter} from '#server/probe-capture.ts'
-import {probeServer} from '#server/probe.ts'
 import {executeProcess} from '#server/process.ts'
 import {installService, installUpdateService, serviceStatus, uninstallService} from '#server/services.ts'
 import {dataDirectory, layerDataStore, layerMemoryStore} from '#server/store.ts'
 import {confirmRelease, linkRelease, runtimeUrl, updateRelease, updaterNpm, withLifecycleLock} from '#server/update.ts'
-import type {RpcAuth, RpcAdmin} from '#shared/auth.ts'
+import type {RpcAdmin, RpcMember, RpcPublic} from '#shared/auth.ts'
 import {Port} from '#shared/schema.ts'
 
 const DEFAULT_HOST = '127.0.0.1'
@@ -67,50 +67,40 @@ const SETTINGS = {
 	HOST: {description: `Listen address; defaults to ${DEFAULT_HOST}`, flag: 'host', schema: Schema.NonEmptyString}
 } satisfies Record<string, Setting>
 
-const configProvider = Effect.fnUntraced(function* (given: Record<string, string>, defaultPort: number) {
-	const port = given['PORT'] ?? `${defaultPort}`
-	const name = yield* appName
-	// Without a domain, Tailscale Serve publishes the app on this machine's tailnet name at the same port, as worker Deploys and previews do.
-	const urls = yield* Option.match(Option.fromUndefinedOr(given['DOMAIN']), {
-		onNone: () =>
-			executeProcess('tailscale', ['status', '--json']).pipe(
-				Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(TailnetSelf))),
-				Effect.map(status => ({APP_URL: `https://${String.replace(status.Self.DNSName, /\.$/u, '')}:${port}`})),
-				Effect.timeout('5 seconds')
-			),
-		onSome: domain =>
-			Effect.succeed({
-				APP_URL: `https://${name}.${domain}`,
-				AUTH_URL: `https://auth.${domain}`,
-				GATEWAY_URL: `https://gateway.${domain}`,
-				OTEL_URL: `https://scope.${domain}`
-			})
-	})
-	const environment = ConfigProvider.fromEnv()
-	return ConfigProvider.orElse(
-		ConfigProvider.fromUnknown({HOST: DEFAULT_HOST, ...given, ...urls, PORT: port}),
-		ConfigProvider.make(path => {
-			if (
-				Array.some(
-					path,
-					key => Predicate.isString(key) && Array.contains(['APP_URL', 'AUTH_URL', 'GATEWAY_URL', 'OTEL_URL'], key)
-				)
-			) {
-				return Effect.undefined
-			}
-			return environment.load(path)
+// Without a domain, Tailscale Serve publishes the app on this machine's tailnet name at the same port, as worker Deploys and previews do.
+const deriveOrigins = Effect.fnUntraced(function* (given: Record<string, string>, port: string) {
+	const domain = Option.fromUndefinedOr(given['DOMAIN'])
+	if (Option.isNone(domain)) {
+		const status = yield* executeProcess('tailscale', ['status', '--json']).pipe(
+			Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(TailnetSelf))),
+			Effect.timeout('5 seconds')
+		)
+		return Origins.of({
+			app: new URL(`https://${String.replace(status.Self.DNSName, /\.$/u, '')}:${port}`),
+			domain: Option.none()
 		})
-	)
+	}
+	return Origins.of({
+		app: new URL(`https://${yield* appName}.${domain.value}`),
+		domain: Option.some({
+			auth: new URL(`https://auth.${domain.value}`),
+			gateway: new URL(`https://gateway.${domain.value}`),
+			traces: new URL(`https://scope.${domain.value}`)
+		})
+	})
 })
 
 const layerPlatform = Layer.mergeAll(NodeServices.layer, NodeHttpClient.layerFetch, NodeCrypto.layer)
 
+// An app reaches the router only through `layerHttp`, `layerRpc` and `layerMcp`, so every surface it serves names who may call it.
 export type Provided =
 	| Layer.Success<typeof layerPlatform>
-	| HttpRouter.HttpRouter
+	| AppRouter
 	| Auth
-	| RpcAuth
+	| Origins
 	| RpcAdmin
+	| RpcMember
+	| RpcPublic
 	| Layer.Success<ReturnType<typeof layerDataStore>>
 	| Layer.Success<typeof layerServerProtocol>
 
@@ -130,16 +120,21 @@ const RequestRequiresKind = Schema.Literals(['Requires', 'GlobalRequires'])
 
 export type AppOptions<A, E> = {
 	readonly auth?: Layer.Layer<
-		Auth | RpcAuth | RpcAdmin,
+		Auth | RpcAdmin | RpcMember | RpcPublic,
 		E,
-		Layer.Success<typeof layerPlatform> | Layer.Success<ReturnType<typeof layerDataStore>>
+		Layer.Success<typeof layerPlatform> | Layer.Success<ReturnType<typeof layerDataStore>> | Origins
 	>
 	readonly icon: string
 	// The largest RPC message the socket accepts, 1 MiB unless an app's payloads need more.
 	readonly maxFrameSize?: ByteSize.ByteSize
-	readonly middleware?: <A, R>(
-		app: Effect.Effect<HttpServerResponse.HttpServerResponse, A, R>
-	) => Effect.Effect<HttpServerResponse.HttpServerResponse, A, R>
+	// Wraps every answer, the runtime's own and unmatched paths included; it can read the caller but serves nothing itself.
+	readonly middleware?: Effect.Effect<
+		(
+			app: Effect.Effect<HttpServerResponse.HttpServerResponse, Types.unhandled>
+		) => Effect.Effect<HttpServerResponse.HttpServerResponse, Types.unhandled, HttpServerRequest.HttpServerRequest>,
+		never,
+		Auth
+	>
 	readonly routes: Routes<A, E>
 	readonly settings?: Record<string, Setting>
 	// An app that keeps no data gets its database services from memory, with no file.
@@ -148,27 +143,28 @@ export type AppOptions<A, E> = {
 	readonly telemetry?: false
 }
 
-function server<A, E>(app: AppOptions<A, E>, listener = layerNodeHttpServer) {
+function server<A, E>(app: AppOptions<A, E>) {
 	const frames = app.maxFrameSize ?? ByteSize.mebibytes(1)
-	const routes = Layer.mergeAll(app.routes, layerRoutes, layerIcon(app.icon), layerWeb).pipe(
-		Layer.provide(layerProbeRouter),
-		Layer.provide(
+	const routes = Layer.provide(
+		Layer.mergeAll(
+			app.routes,
+			layerRoutes,
+			layerIcon(app.icon),
+			layerWeb,
 			Option.match(Option.fromUndefinedOr(app.middleware), {
 				onNone: () => Layer.empty,
-				onSome: middleware => HttpRouter.middleware()(middleware).layer
+				onSome: middleware => HttpRouter.middleware(middleware, {global: true})
 			})
-		)
-	)
-	return HttpRouter.serve(
-		pipe(
-			Option.fromUndefinedOr(app.auth),
-			Option.match({onNone: () => Layer.provide(routes, Auth.layer), onSome: auth => Layer.provide(routes, auth)}),
-			Layer.provide(app.store === false ? layerMemoryStore : Layer.unwrap(Effect.map(dataDirectory, layerDataStore)))
 		),
-		{disableLogger: true, middleware: serverMiddleware}
-	).pipe(
+		layerAppRouter
+	)
+	const auth: NonNullable<AppOptions<A, E | Config.ConfigError>['auth']> = app.auth ?? Auth.layer
+	// Outside the router: member routes ask Auth on each request, and the layers that serve them ask it once.
+	return HttpRouter.serve(routes, {disableLogger: true, middleware: serverMiddleware}).pipe(
+		Layer.provide(auth),
+		Layer.provide(app.store === false ? layerMemoryStore : Layer.unwrap(Effect.map(dataDirectory, layerDataStore))),
 		Layer.provide(Layer.mergeAll(layerServerProtocol, app.telemetry === false ? Layer.empty : layerTelemetry)),
-		Layer.provideMerge(listener(frames)),
+		Layer.provideMerge(layerNodeHttpServer(frames)),
 		Layer.provide(layerPlatform)
 	)
 }
@@ -202,15 +198,22 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 		const given = Effect.map(root, input => Record.getSomes(input))
 		return yield* pipe(
 			root,
-			Command.withHandler(input =>
-				Effect.provideServiceEffect(
-					Layer.launch(server(app)),
-					ConfigProvider.ConfigProvider,
-					configProvider(Record.getSomes(input), metadata.config.port)
-				)
+			Command.withHandler(
+				Effect.fnUntraced(function* (input) {
+					const flags = Record.getSomes(input)
+					const port = flags['PORT'] ?? `${metadata.config.port}`
+					return yield* Effect.provideService(
+						Layer.launch(Layer.provide(server(app), Layer.succeed(Origins, yield* deriveOrigins(flags, port)))),
+						ConfigProvider.ConfigProvider,
+						// The flags first, then the environment, for the settings that are settings: the listen address and each app's own.
+						ConfigProvider.orElse(
+							ConfigProvider.fromUnknown({HOST: DEFAULT_HOST, ...flags, PORT: port}),
+							ConfigProvider.fromEnv()
+						)
+					)
+				})
 			),
 			Command.withSubcommands([
-				Command.make('probe', {}, () => probeServer(auth => server({...app, auth}, layerProbeHttpServer))),
 				Command.withSubcommands(Command.make('service'), [
 					Command.make(
 						'install',
@@ -219,7 +222,8 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 							const fs = yield* FileSystem.FileSystem
 							const path = yield* Path.Path
 							const flags = yield* given
-							yield* configProvider(flags, metadata.config.port)
+							// Without a domain the service needs Tailscale to name its address: fail here, not at its first start.
+							yield* deriveOrigins(flags, flags['PORT'] ?? `${metadata.config.port}`)
 							// The timer this installs can only ever succeed with an npm beside this Node and an address to check.
 							yield* updaterNpm
 							const url = yield* runtimeUrl(flags['HOST'] ?? DEFAULT_HOST, flags['PORT'] ?? `${metadata.config.port}`)

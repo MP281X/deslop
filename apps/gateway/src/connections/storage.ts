@@ -3,7 +3,7 @@ import {DateTime, Effect, Option, Schema, Stream, Struct} from 'effect'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -30,8 +30,8 @@ function editable(connection: Connection) {
 
 export const removedServer = AuthError.make({
 	cause: Option.none(),
-	error: Option.none(),
-	message: 'This MCP was removed. Add it again on the MCP page.'
+	message: 'This MCP was removed. Add it again on the MCP page.',
+	reason: AuthReason.cases.Failed.make({})
 })
 
 export const connectionStorage = Effect.gen(function* () {

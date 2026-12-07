@@ -1,8 +1,10 @@
 import {ByteSize, Effect, Match, Option, Record, Schema, String, Struct, pipe} from 'effect'
 import type {SchemaIssue} from 'effect'
 
-import {HttpIncomingMessage, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
+import {HttpIncomingMessage, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
+import {route} from '@deslop/runtime/server/auth'
+import {layerHttp} from '@deslop/runtime/server/http'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 
 import {FlightsError, FlightsRpcs, IMAGE_BYTES, ImportError, ImportReceipt, TicketSource} from './contract.ts'
@@ -45,10 +47,9 @@ const shareSources: Record.ReadonlyRecord<string, (bytes: Uint8Array) => Effect.
 	'text/plain': bytes => ticket(TicketSource.cases.text.makeEffect({text: new TextDecoder().decode(bytes)}))
 }
 
-export const flightsHttp = HttpRouter.use(
-	Effect.fnUntraced(function* (router) {
-		const flights = yield* Flights
-		yield* router.add(
+export const flightsHttp = layerHttp(
+	Effect.map(Flights, flights => [
+		route.member(
 			'POST',
 			'/share',
 			Effect.gen(function* () {
@@ -96,5 +97,5 @@ export const flightsHttp = HttpRouter.use(
 				Effect.withSpan('Trips.share')
 			)
 		)
-	})
+	])
 )

@@ -1,13 +1,14 @@
 import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, ConfigProvider, DateTime, Effect, FileSystem, Layer, MutableRef, Option, Result, Schema} from 'effect'
+import {Array, DateTime, Effect, FileSystem, Layer, MutableRef, Option, Result, Schema} from 'effect'
 
 import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
+import {Origins} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
-import {AuthError, GitHubId, SESSION_COOKIE, UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason, GitHubId, SESSION_COOKIE, UserId} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {SignIns, loginCookie} from './server.ts'
@@ -50,8 +51,8 @@ function layer(
 									return Effect.fail(
 										AuthError.make({
 											cause: Option.none(),
-											error: Option.none(),
-											message: 'The sign-in expired; sign in again'
+											message: 'The sign-in expired; sign in again',
+											reason: AuthReason.cases.Failed.make({})
 										})
 									)
 								}
@@ -61,7 +62,11 @@ function layer(
 							resume: (state, sealed) => {
 								if (sealed !== state) {
 									return Effect.fail(
-										AuthError.make({cause: Option.none(), error: Option.none(), message: 'The sign-in expired'})
+										AuthError.make({
+											cause: Option.none(),
+											message: 'The sign-in expired',
+											reason: AuthReason.cases.Failed.make({})
+										})
 									)
 								}
 								return Effect.map(DateTime.now, now => ({
@@ -95,12 +100,12 @@ function layer(
 		),
 		Layer.provide(
 			Layer.mock(Identity, {
-				resolve: request => {
-					MutableRef.update(purposes, Array.append(request.purpose))
+				session: (_secret, purpose) => {
+					MutableRef.update(purposes, Array.append(purpose))
 					const role = MutableRef.get(admission)
 					if (role === 'Denied') {
 						return Effect.fail(
-							AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message: 'Not admitted'})
+							AuthError.make({cause: Option.none(), message: 'Not admitted', reason: AuthReason.cases.Refused.make({})})
 						)
 					}
 					return Effect.succeed({...member, admin: false, role, signOut: true})
@@ -116,8 +121,16 @@ function layer(
 		),
 		Layer.provide(NodeServices.layer),
 		Layer.provide(
-			ConfigProvider.layer(
-				ConfigProvider.fromUnknown({APP_URL: 'https://auth.example.test', AUTH_URL: 'https://auth.example.test'})
+			Layer.succeed(
+				Origins,
+				Origins.of({
+					app: new URL('https://auth.example.test'),
+					domain: Option.some({
+						auth: new URL('https://auth.example.test'),
+						gateway: new URL('https://gateway.example.test'),
+						traces: new URL('https://scope.example.test')
+					})
+				})
 			)
 		)
 	)

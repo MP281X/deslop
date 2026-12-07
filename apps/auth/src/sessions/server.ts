@@ -24,9 +24,11 @@ import {UserId, asAuthError} from '@deslop/runtime/shared/auth'
 import type {AuthError, IdentifyPurpose} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {CookieSession, ListedSession, RequestCount, SlotRequests} from './contract.ts'
+import {CookieSession, ListedSession, RequestCount, SessionId, SlotRequests} from './contract.ts'
 import {sessionsMigrations} from './migrations.ts'
 import {SLOTS, SLOT_MINUTES} from './shared.ts'
+
+import type {Machine} from '#tailnet/server.ts'
 
 const IDLE_DAYS = 30
 // Request counts older than the longest range are dropped.
@@ -61,7 +63,8 @@ function sessionRows(user: UserId) {
 export class Sessions extends Context.Service<
 	Sessions,
 	{
-		readonly active: (ids: readonly string[]) => Effect.Effect<readonly string[], AuthError>
+		// Which sessions are still live, answered only to an app on this machine.
+		readonly active: (machine: Machine, ids: readonly string[]) => Effect.Effect<readonly string[], AuthError>
 		// Counts one request a session sent: allowed, or denied when its person may not enter.
 		readonly count: (id: string, allowed: boolean) => Effect.Effect<void, AuthError>
 		readonly create: (user: UserId, address: Option.Option<string>, browser: string) => Effect.Effect<string, AuthError>
@@ -199,7 +202,7 @@ export class Sessions extends Context.Service<
 						)
 				})
 				return Sessions.of({
-					active: Effect.fn('Sessions.active')(function* (ids) {
+					active: Effect.fn('Sessions.active')(function* (_machine, ids) {
 						const since = cutoff(yield* DateTime.now)
 
 						return Array.map(
@@ -224,7 +227,7 @@ export class Sessions extends Context.Service<
 							address,
 							browser,
 							createdAt: now,
-							id: yield* hash(secret),
+							id: SessionId.make(yield* hash(secret)),
 							lastActivityAt: Option.some(now),
 							lastSeenAt: now,
 							userId: user

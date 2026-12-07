@@ -20,7 +20,7 @@ import {
 	pipe
 } from 'effect'
 
-import {HttpClient} from 'effect/http'
+import type {HttpClient} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process'
 
 import type {Admin} from '@deslop/runtime/shared/auth'
@@ -65,7 +65,7 @@ export class Inventory extends Context.Service<
 		this,
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem
-			const http = yield* HttpClient.HttpClient
+			const http = yield* Effect.context<HttpClient.HttpClient>()
 			const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 			const command = commandRunner(spawner)
 			const processState = yield* Ref.make(Option.none<ReturnType<typeof processReadings>>())

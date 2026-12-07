@@ -16,6 +16,7 @@ import {RpcContracts} from '#contracts'
 
 import {SignedAccount} from '#identity/contract.ts'
 import {AdmitParams, PeopleReadError, Person} from '#people/contract.ts'
+import {SessionId} from '#sessions/contract.ts'
 
 type AuthReadFailure = typeof AuthReadFailure.Type
 export const AuthReadFailure = Schema.Union([
@@ -161,7 +162,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		endSession: Effect.fnUntraced(function* (registry: AtomRegistry.AtomRegistry, id: string) {
 			yield* Context.get(yield* AtomRegistry.getResult(registry, Client.runtime, {suspendOnWaiting: true}), Client)(
 				'sessions.end',
-				{id}
+				{id: SessionId.make(id)}
 			)
 		}),
 		people: Atom.family((viewer: UserId) =>

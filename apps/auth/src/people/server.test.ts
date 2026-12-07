@@ -7,6 +7,7 @@ import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
 
 import {requireAdmin} from '@deslop/runtime/server/auth'
+import {Origins} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
 
@@ -29,8 +30,19 @@ function layer(forgotten = MutableRef.make(Array.empty<UserId>())) {
 			Layer.mock(Sessions, {forgetPerson: id => Effect.sync(() => MutableRef.update(forgotten, Array.append(id)))})
 		),
 		Layer.provide(NodeServices.layer),
+		Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({GITHUB_ADMINS: '1'}))),
 		Layer.provide(
-			ConfigProvider.layer(ConfigProvider.fromUnknown({AUTH_URL: 'https://auth.example.test', GITHUB_ADMINS: '1'}))
+			Layer.succeed(
+				Origins,
+				Origins.of({
+					app: new URL('https://auth.example.test'),
+					domain: Option.some({
+						auth: new URL('https://auth.example.test'),
+						gateway: new URL('https://gateway.example.test'),
+						traces: new URL('https://scope.example.test')
+					})
+				})
+			)
 		)
 	)
 }

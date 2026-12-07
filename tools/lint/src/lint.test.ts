@@ -71,8 +71,11 @@ const lintSource = Effect.fnUntraced(function* (
 	yield* fs.symlink(path.join(root, 'node_modules'), path.join(directory, 'node_modules'))
 	const config = path.join(directory, 'vite.config.ts')
 	if (options.presetOnly === true) {
-		// A rule the preset declines for now still proves its examples, so a run can turn it on.
-		const enabled = Array.map(options.enabled ?? [], rule => `'${rule}': 'error'`)
+		// A rule the preset declines for now still proves its examples, so a run can turn it on; one the preset configures with options keeps them.
+		const enabled = Array.map(
+			options.enabled ?? [],
+			rule => `'${rule}': Array.isArray(lint.rules['${rule}']) ? lint.rules['${rule}'] : 'error'`
+		)
 		yield* fs.writeFileString(
 			config,
 			`import {lint} from '${path.join(root, 'tools/lint/src/lint.ts')}'\nexport default {lint: {...lint, rules: {...lint.rules, ${Array.join(enabled, ', ')}}}}\n`
@@ -314,8 +317,8 @@ export {page}`
 			Effect.fnUntraced(function* () {
 				// Scope's TelemetryRpcs in #676, reduced to telemetry.watch.
 				const source = `import {Rpc, RpcGroup, RpcMiddleware} from 'effect/rpc'
-class RpcAuth extends RpcMiddleware.Service<RpcAuth>()('RpcAuth') {}
-export class TelemetryRpcs extends RpcGroup.make(Rpc.make('telemetry.watch')).middleware(RpcAuth) {}`
+class RpcMember extends RpcMiddleware.Service<RpcMember>()('RpcMember') {}
+export class TelemetryRpcs extends RpcGroup.make(Rpc.make('telemetry.watch')).middleware(RpcMember) {}`
 				const rejected = yield* lintSource({
 					'apps/portfolio/src/presence/contract.ts': source,
 					'apps/scope/src/telemetry/contract.ts': source
@@ -326,7 +329,7 @@ export class TelemetryRpcs extends RpcGroup.make(Rpc.make('telemetry.watch')).mi
 					'apps/scope/src/telemetry/contract.ts': pipe(
 						source,
 						String.replace('class TelemetryRpcs extends', 'const TelemetryRpcs ='),
-						String.replace(')).middleware(RpcAuth) {}', ')).middleware(RpcAuth)')
+						String.replace(')).middleware(RpcMember) {}', ')).middleware(RpcMember)')
 					)
 				})
 				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
@@ -351,8 +354,8 @@ export const PresenceRpcs = RpcGroup.make(Rpc.make('presence.move'))`
 				const accepted = yield* lintSource({
 					'apps/fresh/src/contracts.ts': `import {RpcMiddleware} from 'effect/rpc'
 import {PresenceRpcs} from './presence/contract.ts'
-class RpcAuth extends RpcMiddleware.Service<RpcAuth>()('RpcAuth') {}
-export const RpcContracts = PresenceRpcs.middleware(RpcAuth)`,
+class RpcMember extends RpcMiddleware.Service<RpcMember>()('RpcMember') {}
+export const RpcContracts = PresenceRpcs.middleware(RpcMember)`,
 					'apps/fresh/src/presence/contract.ts': source
 				})
 				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
@@ -1634,6 +1637,8 @@ export class Admit`
 							'@deslop/lint(no-reinvented-schema)',
 							'@deslop/lint(no-reinvented-schema)',
 							'@deslop/lint(no-renamed-import)',
+							'@deslop/lint(no-restricted-syntax)',
+							'@deslop/lint(no-restricted-syntax)',
 							'@deslop/lint(no-stored-schema-operation)',
 							'@deslop/lint(no-stored-schema-operation)',
 							'@deslop/lint(no-stored-schema-operation)',
@@ -2428,7 +2433,7 @@ export function computed(state: State) { return State['guards']['Ready'](state) 
 				assert.lengthOf(
 					Array.filter(
 						rejected.stdout.diagnostics,
-						diagnostic => diagnostic.code === 'eslint-js(no-restricted-syntax)'
+						diagnostic => diagnostic.code === '@deslop/lint(no-restricted-syntax)'
 					),
 					2
 				)
@@ -2444,6 +2449,77 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					{presetOnly: true}
 				)
 				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
+			})
+		)
+
+		testApi.effect(
+			'decodes a token, secret or password only to Redacted',
+			Effect.fnUntraced(function* () {
+				const rejected = yield* lintSource(
+					{
+						'grant.ts': `import {Schema} from 'effect'
+export const Grant = Schema.Struct({access_token: Schema.NonEmptyString, clientSecret: Schema.String, scope: Schema.String})`
+					},
+					[],
+					{presetOnly: true}
+				)
+				assert.lengthOf(
+					Array.filter(
+						rejected.stdout.diagnostics,
+						diagnostic => diagnostic.code === '@deslop/lint(no-restricted-syntax)'
+					),
+					2
+				)
+				const accepted = yield* lintSource(
+					{
+						'grant.ts': `import {Schema} from 'effect'
+export type Grant = typeof Grant.Type
+export const Grant = Schema.Struct({access_token: Schema.RedactedFromValue(Schema.NonEmptyString), scope: Schema.String})`
+					},
+					[],
+					{presetOnly: true}
+				)
+				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
+			})
+		)
+
+		testApi.effect(
+			'fetches only through the one deadline that covers the body, while stand-ins still provide a client',
+			Effect.fnUntraced(function* () {
+				const rejected = yield* lintSource(
+					{
+						'trains.ts': `import {Effect} from 'effect'
+import {HttpClient} from 'effect/http'
+export const run = Effect.gen(function* () { const client = yield* HttpClient.HttpClient; return yield* Effect.flatMap(client.get('https://example.test'), response => response.text) })
+export const page = Effect.flatMap(HttpClient.get('https://example.test'), response => response.text)`
+					},
+					[],
+					{presetOnly: true}
+				)
+				assert.lengthOf(
+					Array.filter(
+						rejected.stdout.diagnostics,
+						diagnostic => diagnostic.code === '@deslop/lint(no-restricted-syntax)'
+					),
+					2
+				)
+				const accepted = yield* lintSource(
+					{
+						'trains.ts': `import {Effect, Layer} from 'effect'
+import {HttpClient} from 'effect/http'
+export const stub = Layer.succeed(HttpClient.HttpClient, HttpClient.make(() => Effect.die('No request expected')))
+export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient, HttpClient.make(() => Effect.die('No request expected')))`
+					},
+					[],
+					{presetOnly: true}
+				)
+				assert.deepStrictEqual(
+					Array.filter(
+						accepted.stdout.diagnostics,
+						diagnostic => diagnostic.code === '@deslop/lint(no-restricted-syntax)'
+					),
+					[]
+				)
 			})
 		)
 

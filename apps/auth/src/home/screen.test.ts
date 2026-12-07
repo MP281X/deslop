@@ -12,7 +12,7 @@ import {AuthRoute} from '#reads'
 import {bucketOf, figureOf, homeOf, indexOf, momentAt, shareOf, totalOf} from './screen.ts'
 
 import {SignedAccount} from '#identity/contract.ts'
-import {ListedSession, SlotRequests} from '#sessions/contract.ts'
+import {ListedSession, SessionId, SlotRequests} from '#sessions/contract.ts'
 
 const HOUR = 3_600_000
 const MINUTE = 60_000
@@ -24,7 +24,7 @@ function session(id: string, browser: string) {
 		browser,
 		current: false,
 		expiresAt: now,
-		id,
+		id: SessionId.make(id),
 		lastActivityAt: Option.none()
 	})
 }

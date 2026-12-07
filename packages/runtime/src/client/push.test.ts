@@ -9,14 +9,18 @@ import {TestClock} from 'effect/testing'
 import {observePushTokens, observeVisibleActivityTargets} from './push.ts'
 
 import type {ApnsToken} from '#shared/apns.ts'
-import {AuthError} from '#shared/auth.ts'
+import {AuthError, AuthReason} from '#shared/auth.ts'
 
 const A = String.repeat('a', 64)
 const B = String.repeat('b', 64)
 const dropped = RpcClientError.RpcClientError.make({
 	reason: Socket.SocketReadError.make({cause: 'The connection dropped'})
 })
-const refused = AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message: 'Access denied'})
+const refused = AuthError.make({
+	cause: Option.none(),
+	message: 'Access denied',
+	reason: AuthReason.cases.Refused.make({})
+})
 
 const standIn = Effect.fnUntraced(function* () {
 	const tokens = yield* Queue.unbounded<unknown>()

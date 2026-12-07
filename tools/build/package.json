@@ -10,6 +10,9 @@
 		"./metro": "./src/metro.ts",
 		"./vite": "./src/vite.ts"
 	},
+	"scripts": {
+		"test": "vp test --config ../../vite.config.ts"
+	},
 	"dependencies": {
 		"@deslop/components": "workspace:*",
 		"@deslop/runtime": "workspace:*",

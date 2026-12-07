@@ -3,7 +3,7 @@ import {Schema, String, Struct} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {AuthError, RpcAuth, User} from '@deslop/runtime/shared/auth'
+import {AuthError, RpcMember, User} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 const KEY_MESSAGE = 'Enter an OpenCode (oc_sk_), Anthropic (sk-ant-), or OpenAI (sk-) key.'
@@ -37,7 +37,7 @@ export const AiKeyEntry = Schema.Struct({...AiKeyItem.fields, addedAt: DateTimeU
 export const AiProxyRpcs = RpcGroup.make(
 	Rpc.make('ai-proxy.key', {error: AuthError, stream: true, success: Schema.Array(AiKeyEntry)}),
 	Rpc.make('ai-proxy.setKey', {error: AuthError, payload: AiSetKey})
-).middleware(RpcAuth)
+).middleware(RpcMember)
 
 // One person's provider credential; the secret never returns to the page.
 export class AiKey extends Model.Class<AiKey>('AiKey')({

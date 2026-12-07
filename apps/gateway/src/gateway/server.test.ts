@@ -3,7 +3,6 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
-	ConfigProvider,
 	Context,
 	DateTime,
 	Deferred,
@@ -25,7 +24,8 @@ import {McpSchema, McpServer} from 'effect/ai'
 import {Headers} from 'effect/http'
 
 import {Auth} from '@deslop/runtime/server/auth'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {Origins} from '@deslop/runtime/server/origins'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {Gateway} from './server.ts'
 
@@ -88,7 +88,9 @@ const setup = Effect.fnUntraced(function* (
 			return yield* pipe(
 				HashMap.get(yield* Ref.get(rows), id),
 				Effect.fromOption,
-				Effect.mapError(() => AuthError.make({cause: Option.none(), error: Option.none(), message: 'Removed'}))
+				Effect.mapError(() =>
+					AuthError.make({cause: Option.none(), message: 'Removed', reason: AuthReason.cases.Failed.make({})})
+				)
 			)
 		}),
 		report: (_, __, outcome) => Ref.update(reports, Array.append(outcome)),
@@ -98,7 +100,10 @@ const setup = Effect.fnUntraced(function* (
 				yield* Ref.get(rows),
 				HashMap.get(id),
 				Option.match({
-					onNone: () => Effect.fail(AuthError.make({cause: Option.none(), error: Option.none(), message: 'Removed'})),
+					onNone: () =>
+						Effect.fail(
+							AuthError.make({cause: Option.none(), message: 'Removed', reason: AuthReason.cases.Failed.make({})})
+						),
 					onSome: row => Effect.succeed(Struct.pick(row, ['id', 'generation', 'mode', 'status', 'url', 'name']))
 				})
 			)
@@ -119,8 +124,15 @@ const setup = Effect.fnUntraced(function* (
 			Layer.provide(Layer.mergeAll(clients, storage, Layer.mock(Auth, {}), Layer.mock(Grants, {}), NodeCrypto.layer)),
 			Layer.provide(
 				Layer.succeed(
-					ConfigProvider.ConfigProvider,
-					ConfigProvider.fromUnknown({APP_URL: 'https://gateway.example.test'})
+					Origins,
+					Origins.of({
+						app: new URL('https://gateway.example.test'),
+						domain: Option.some({
+							auth: new URL('https://auth.example.test'),
+							gateway: new URL('https://gateway.example.test'),
+							traces: new URL('https://scope.example.test')
+						})
+					})
 				)
 			)
 		)
@@ -152,16 +164,13 @@ it.effect(
 			['a__b__run']
 		)
 		yield* Ref.set(service.targets, [])
-		yield* service.gateway.resolve('a__b__run', headers, Effect.die('Known tool triggered discovery auth'))
+		yield* service.gateway.resolve('a__b__run', headers)
 		assert.deepStrictEqual(yield* Ref.get(service.targets), [owner.id])
 		assert.strictEqual(yield* Ref.get(service.scans), 0)
 
 		yield* Ref.update(service.rows, HashMap.set<ServerId, ConnectionState>(owner.id, {...owner, status: 'Expired'}))
 		yield* Ref.set(service.targets, [])
-		assert.instanceOf(
-			yield* Effect.flip(service.gateway.resolve('a__b__run', headers, Effect.succeed(true))),
-			AuthError
-		)
+		assert.instanceOf(yield* Effect.flip(service.gateway.resolve('a__b__run', headers)), AuthError)
 		assert.deepStrictEqual(yield* Ref.get(service.targets), [owner.id])
 		assert.strictEqual(yield* Ref.get(service.scans), 0)
 		assert.deepStrictEqual(yield* Ref.get(service.reads), [owner.url, other.url])

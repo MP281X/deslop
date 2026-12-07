@@ -3,6 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Option} from 'effect'
 
 import {apnsAnswer, deviceHeaders, tooLargeAnswer} from './apns.ts'
+import type {Delivered, ApnsAnswer} from './apns.ts'
 
 function answer(status: number, reason: Option.Option<string>) {
 	return apnsAnswer({channel: Option.none(), reason, status})._tag
@@ -59,4 +60,17 @@ it('sends a collapse id as Apple’s collapse header, and none when the alert ha
 		],
 		['onepunch:200', undefined]
 	)
+})
+
+// Only an accepted answer is evidence a receipt is recorded on; an answer turned `any` by an upgrade stops this file compiling.
+type Proves<A> = [A] extends [Delivered] ? true : false
+
+it('takes only an accepted answer as evidence of delivery', () => {
+	const proves: [
+		Proves<typeof ApnsAnswer.cases.Refused.Type>,
+		Proves<typeof ApnsAnswer.cases.Retry.Type>,
+		Proves<ApnsAnswer>,
+		Proves<Delivered>
+	] = [false, false, false, true]
+	assert.deepStrictEqual(proves, [false, false, false, true])
 })

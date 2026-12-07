@@ -3,7 +3,7 @@ import {Schema} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {AuthError, RpcAdmin, RpcAuth, User, UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, RpcAdmin, RpcMember, User, UserId} from '@deslop/runtime/shared/auth'
 
 import {TailnetUserId} from '#tailnet/contract.ts'
 
@@ -36,7 +36,7 @@ export class PeopleReadError extends Schema.TaggedError<PeopleReadError>()('Peop
 export const PeopleRpcs = RpcGroup.make(
 	Rpc.make('people.watch', {error: PeopleReadError, stream: true, success: Schema.Array(Person)}).middleware(RpcAdmin),
 	Rpc.make('people.admit', {error: AuthError, payload: AdmitParams, success: Person}).middleware(RpcAdmin)
-).middleware(RpcAuth)
+).middleware(RpcMember)
 
 export type MemberStatus = typeof MemberStatus.Type
 export const MemberStatus = Schema.Literals(['Waiting', 'Allowed'])

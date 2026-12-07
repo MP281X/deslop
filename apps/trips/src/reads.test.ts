@@ -5,7 +5,7 @@ import {Array, Deferred, Effect, MutableRef, Option, Queue, Stream, String, Subs
 import {TestClock} from 'effect/testing'
 
 import type {ApnsToken} from '@deslop/runtime/shared/apns'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {registerPhone} from './push/screen.ts'
 import type {PushPhone} from './push/screen.ts'
@@ -56,10 +56,10 @@ const FIRST = String.repeat('a', 64)
 const NEXT = String.repeat('b', 64)
 const DROP = AuthError.make({
 	cause: Option.none(),
-	error: Option.some('temporarily_unavailable'),
-	message: 'The connection dropped'
+	message: 'The connection dropped',
+	reason: AuthReason.cases.Unavailable.make({})
 })
-const DENIAL = AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message: 'Refused'})
+const DENIAL = AuthError.make({cause: Option.none(), message: 'Refused', reason: AuthReason.cases.Refused.make({})})
 
 const handset = Effect.gen(function* () {
 	const alerts = yield* Queue.unbounded<{value: unknown}>()

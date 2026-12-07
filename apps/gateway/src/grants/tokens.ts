@@ -1,10 +1,12 @@
 import {Array, DateTime, Duration, Effect, Match, Option, RcMap, Redacted, Schema, Semaphore, pipe} from 'effect'
 
-import {HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse} from 'effect/http'
+import {HttpClientRequest} from 'effect/http'
+import type {HttpClient, HttpClientResponse} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
+import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 
 import type {ConnectionIssuer, TokenExchange} from './contract.ts'
 import {ConnectionAddress, ConnectionGrant, Token} from './contract.ts'
@@ -34,7 +36,7 @@ export const makeTokens = Effect.gen(function* () {
 	const endGrant = SqlSchema.findAll({
 		Request: Schema.Struct({
 			generation: ConnectionAddress.fields.generation,
-			refreshToken: Schema.String,
+			refreshToken: Schema.RedactedFromValue(Schema.NonEmptyString),
 			serverId: ConnectionGrant.fields.serverId
 		}),
 		Result: Schema.Struct({serverId: ConnectionGrant.fields.serverId}),
@@ -50,7 +52,7 @@ export const makeTokens = Effect.gen(function* () {
 	const asStorageAuthError = Effect.mapError(connectionFailure('MCP storage failed'))
 
 	const expireGrant = Effect.fnUntraced(
-		function* (connection: ConnectionAddress, refreshToken: string) {
+		function* (connection: ConnectionAddress, refreshToken: Redacted.Redacted) {
 			if (
 				Array.isReadonlyArrayNonEmpty(
 					yield* endGrant({generation: connection.generation, refreshToken, serverId: connection.id})
@@ -65,7 +67,7 @@ export const makeTokens = Effect.gen(function* () {
 
 	// Each server's token is read and refreshed one call at a time, so concurrent calls never spend its refresh token twice.
 	const locks = yield* RcMap.make({lookup: (_id: ServerId) => Semaphore.make(1)})
-	const http = HttpClient.withScope(HttpClient.filterStatusOk(yield* HttpClient.HttpClient))
+	const http = yield* Effect.context<HttpClient.HttpClient>()
 	const exchange = Effect.fnUntraced(function* (
 		connection: ConnectionAddress,
 		issued: ConnectionIssuer,
@@ -77,31 +79,32 @@ export const makeTokens = Effect.gen(function* () {
 			Match.when({grant_type: 'refresh_token'}, request => Option.some(request.refresh_token)),
 			Match.orElse(() => Option.none())
 		)
-		const token = yield* pipe(
-			HttpClientRequest.post(issued.tokenEndpoint),
-			HttpClientRequest.bodyUrlParams({...params, client_id: issued.clientId, resource: connection.url}),
-			http.execute,
-			Effect.flatMap(HttpClientResponse.schemaBodyJson(Token)),
-			Effect.tapErrorTag(
-				'HttpClientError',
-				Effect.fnUntraced(function* (cause) {
-					const refreshToken = Option.getOrUndefined(spent)
-					if (refreshToken === undefined || !(cause.reason instanceof HttpClientError.StatusCodeError)) return
-
-					if (
-						!Array.contains([400, 401], cause.reason.response.status) ||
-						!invalidRefresh(
-							cause.reason.response.status,
-							Option.getOrUndefined(yield* Effect.option(cause.reason.response.json))
-						)
-					) {
-						return
-					}
-					yield* expireGrant(connection, refreshToken)
-				})
+		// A refused refresh is read inside the same deadline, so its grant expires only on the provider's own word.
+		const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
+			const refreshToken = Option.getOrUndefined(spent)
+			if (
+				refreshToken !== undefined &&
+				Array.contains([400, 401], response.status) &&
+				invalidRefresh(response.status, Option.getOrUndefined(yield* Effect.option(response.json)))
+			) {
+				yield* expireGrant(connection, refreshToken)
+			}
+			return yield* okJson(Token)(response)
+		})
+		const token = yield* Effect.provideContext(
+			fetchDecoded(
+				HttpClientRequest.bodyUrlParams(HttpClientRequest.post(issued.tokenEndpoint), {
+					// The refresh token leaves its Redacted only for the provider's form.
+					...(params.grant_type === 'refresh_token'
+						? {...params, refresh_token: Redacted.value(params.refresh_token)}
+						: params),
+					client_id: issued.clientId,
+					resource: connection.url
+				}),
+				read,
+				Duration.seconds(20)
 			),
-			Effect.scoped,
-			Effect.timeout(Duration.seconds(20))
+			http
 		)
 		return {
 			accessToken: token.access_token,
@@ -111,7 +114,7 @@ export const makeTokens = Effect.gen(function* () {
 				Option.getOrElse(token.expires_in, () => Duration.hours(1))
 			),
 			// A refresh answer may leave the refresh token out, which keeps the one it spent.
-			refreshToken: Option.orElse(token.refresh_token, () => Option.map(spent, Redacted.make)),
+			refreshToken: Option.orElse(token.refresh_token, () => spent),
 			serverId: connection.id,
 			tokenEndpoint: issued.tokenEndpoint
 		}
@@ -130,8 +133,8 @@ export const makeTokens = Effect.gen(function* () {
 							if (connection.generation !== generation) {
 								return yield* AuthError.make({
 									cause: Option.none(),
-									error: Option.none(),
-									message: 'This MCP connection was replaced.'
+									message: 'This MCP connection was replaced.',
+									reason: AuthReason.cases.Failed.make({})
 								})
 							}
 							const now = yield* DateTime.now
@@ -139,8 +142,8 @@ export const makeTokens = Effect.gen(function* () {
 							if (grant === undefined) {
 								return yield* AuthError.make({
 									cause: Option.none(),
-									error: Option.none(),
-									message: `Connect ${connection.name} on ${origin}`
+									message: `Connect ${connection.name} on ${origin}`,
+									reason: AuthReason.cases.Failed.make({})
 								})
 							}
 							// A token that can be refreshed is renewed 30 seconds early; one that cannot is used to its end.
@@ -159,14 +162,11 @@ export const makeTokens = Effect.gen(function* () {
 							if (refresh === undefined) {
 								return yield* AuthError.make({
 									cause: Option.none(),
-									error: Option.none(),
-									message: `Reconnect ${connection.name}; its authorization expired`
+									message: `Reconnect ${connection.name}; its authorization expired`,
+									reason: AuthReason.cases.Failed.make({})
 								})
 							}
-							const renewed = yield* exchange(connection, grant, {
-								grant_type: 'refresh_token',
-								refresh_token: Redacted.value(refresh)
-							})
+							const renewed = yield* exchange(connection, grant, {grant_type: 'refresh_token', refresh_token: refresh})
 							yield* connections.authorize(generation, renewed, {awaitingDiscovery: false})
 							return Redacted.value(renewed.accessToken)
 						}),

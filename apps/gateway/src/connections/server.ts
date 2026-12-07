@@ -1,18 +1,4 @@
-import {
-	Array,
-	Config,
-	Context,
-	DateTime,
-	Duration,
-	Effect,
-	Layer,
-	Match,
-	Option,
-	Stream,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Context, DateTime, Duration, Effect, Layer, Match, Option, Stream, String, Struct, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
@@ -21,7 +7,8 @@ import {Reactivity} from 'effect/reactivity'
 import {Model} from 'effect/schema'
 import {Migrator, SqlClient} from 'effect/sql'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {Origins} from '@deslop/runtime/server/origins'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import type {Admin} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -55,7 +42,7 @@ declare module 'effect/reactivity/Reactivity' {
 	}
 }
 
-export const gatewayUrl = Config.String('APP_URL')
+export const gatewayUrl = Effect.map(Origins, origins => origins.app.origin)
 
 const asStorageAuthError = Effect.mapError(connectionFailure('MCP storage failed'))
 
@@ -144,14 +131,14 @@ export class Connections extends Context.Service<
 					if (new URL(url).origin === origin) {
 						return yield* AuthError.make({
 							cause: Option.none(),
-							error: Option.none(),
-							message: 'The gateway cannot connect to itself'
+							message: 'The gateway cannot connect to itself',
+							reason: AuthReason.cases.Failed.make({})
 						})
 					}
 					const added = AuthError.make({
 						cause: Option.none(),
-						error: Option.none(),
-						message: 'This MCP has already been added.'
+						message: 'This MCP has already been added.',
+						reason: AuthReason.cases.Failed.make({})
 					})
 					const named = serverName(url)
 					const base = ServerId.make(named === '' ? 'mcp' : named)

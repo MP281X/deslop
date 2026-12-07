@@ -4,7 +4,7 @@ import {Cause, DateTime, Duration, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {boardOf, colorIndexes, indexOf, listWaits, readPane} from './screen.ts'
 
@@ -14,10 +14,10 @@ import {ConnectionGeneration, ServerId} from '#connections/contract.ts'
 import type {McpUsageWindow} from '#connections/contract.ts'
 
 const outage = Cause.fail(
-	AuthError.make({cause: Option.none(), error: Option.some('temporarily_unavailable'), message: 'Unavailable'})
+	AuthError.make({cause: Option.none(), message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})})
 )
 const refusal = Cause.fail(
-	AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message: 'Admin access required'})
+	AuthError.make({cause: Option.none(), message: 'Admin access required', reason: AuthReason.cases.Refused.make({})})
 )
 const inventory = AsyncResult.success(['server'])
 const usage = AsyncResult.success(3)

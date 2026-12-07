@@ -9,7 +9,7 @@ import type {Context} from 'effect'
 import {FetchHttpClient} from 'effect/http'
 import {NetAddress} from 'effect/net'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {isPublicAddress} from '@deslop/runtime/shared/net'
 
 import {boundedBody} from './body.ts'
@@ -40,8 +40,8 @@ const transport = Effect.acquireRelease(
 									error ??
 										AuthError.make({
 											cause: Option.none(),
-											error: Option.none(),
-											message: 'MCP endpoints must resolve to public addresses'
+											message: 'MCP endpoints must resolve to public addresses',
+											reason: AuthReason.cases.Failed.make({})
 										}),
 									'',
 									4
@@ -86,8 +86,8 @@ const layerPublicFetch = Layer.effect(
 					) {
 						return yield* AuthError.make({
 							cause: Option.none(),
-							error: Option.none(),
-							message: 'MCP endpoints must use public HTTPS URLs'
+							message: 'MCP endpoints must use public HTTPS URLs',
+							reason: AuthReason.cases.Failed.make({})
 						})
 					}
 

@@ -2,7 +2,7 @@ import {Effect, Function, Option, Schema, SchemaGetter, String, pipe} from 'effe
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
-import {AuthError, RpcAdmin} from '@deslop/runtime/shared/auth'
+import {AuthError, RpcAdmin, RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {DeployError} from '#machine/contract.ts'
@@ -193,7 +193,7 @@ export const InventoryRpcs = RpcGroup.make(
 	Rpc.make('inventory.restart', {error: Schema.Union([AuthError, DeployError]), payload: AppRequest}).middleware(
 		RpcAdmin
 	)
-)
+).middleware(RpcMember)
 
 export type JobName = typeof JobName.Type
 export const JobName = Schema.brand('DeployJobName')(Schema.String)

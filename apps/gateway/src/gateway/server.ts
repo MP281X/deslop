@@ -22,7 +22,7 @@ import {
 
 import {Headers} from 'effect/http'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {makeCatalogue} from './catalogue.ts'
 
@@ -52,8 +52,7 @@ export class Gateway extends Context.Service<
 		// Resolve a known name without requiring the caller to list tools first.
 		readonly resolve: (
 			name: string,
-			headers: Headers.Headers,
-			authorize: Effect.Effect<boolean>
+			headers: Headers.Headers
 		) => Effect.Effect<Option.Option<ConnectionAccess>, AuthError>
 	}
 >()('@deslop/gateway/gateway/server/Gateway') {
@@ -177,18 +176,11 @@ export class Gateway extends Context.Service<
 					{onlyIfMissing: true}
 				)
 			})
-			const resolveOwner = Effect.fnUntraced(function* (
-				name: string,
-				owner: ServerIdentity,
-				headers: Headers.Headers,
-				authorize: Effect.Effect<boolean>
-			) {
+			const resolveOwner = Effect.fnUntraced(function* (name: string, owner: ServerIdentity, headers: Headers.Headers) {
 				const current = yield* connections.target(owner.id).pipe(
 					Effect.asSome,
-					Effect.catchIf(
-						error => Option.isNone(error.error),
-						() => Effect.succeedNone
-					)
+					// A removed server is no owner; an outage still fails the call.
+					Effect.catchReason('AuthError', 'Failed', () => Effect.succeedNone)
 				)
 				if (Option.isNone(current)) return Option.none()
 				if (
@@ -198,12 +190,11 @@ export class Gateway extends Context.Service<
 				) {
 					return current
 				}
-				if (!(yield* authorize)) return Option.none()
 				if (current.value.status !== 'Connected') {
 					return yield* AuthError.make({
 						cause: Option.none(),
-						error: Option.none(),
-						message: `${current.value.name} is not connected; connect it on ${url}`
+						message: `${current.value.name} is not connected; connect it on ${url}`,
+						reason: AuthReason.cases.Failed.make({})
 					})
 				}
 				// A replacement must publish its own descriptor for this name; never rediscover another prefix owner.
@@ -211,25 +202,19 @@ export class Gateway extends Context.Service<
 				return Option.none()
 			})
 
-			const resolveUnknown = Effect.fnUntraced(function* (
-				name: string,
-				headers: Headers.Headers,
-				authorize: Effect.Effect<boolean>
-			) {
+			const resolveUnknown = Effect.fnUntraced(function* (name: string, headers: Headers.Headers) {
 				// An older id may hold an underscore, so every server whose id could begin the name is read, never just the first.
 				const candidates = Array.filter(yield* connections.definitions, server =>
 					String.startsWith(name, `${server.id}__`)
 				)
 				if (!Array.isArrayNonEmpty(candidates)) return
-				// Registered calls use MCP's own auth check; discovery needs a verified bearer before starting work.
-				if (!(yield* authorize)) return
 				// A saved descriptor is not evidence that the server is still authorized.
 				const connected = Array.filter(candidates, server => server.status === 'Connected')
 				if (!Array.isArrayNonEmpty(connected)) {
 					return yield* AuthError.make({
 						cause: Option.none(),
-						error: Option.none(),
-						message: `${Array.headNonEmpty(candidates).name} is not connected; connect it on ${url}`
+						message: `${Array.headNonEmpty(candidates).name} is not connected; connect it on ${url}`,
+						reason: AuthReason.cases.Failed.make({})
 					})
 				}
 				yield* Effect.forEach(connected, server => readServer(server, headers), {
@@ -245,8 +230,8 @@ export class Gateway extends Context.Service<
 					if (server.status !== 'Connected') {
 						return yield* AuthError.make({
 							cause: Option.none(),
-							error: Option.none(),
-							message: `${server.name} is not connected; connect it on ${url}`
+							message: `${server.name} is not connected; connect it on ${url}`,
+							reason: AuthReason.cases.Failed.make({})
 						})
 					}
 					// A new Connect attempt cannot join a read started under an older grant.
@@ -270,13 +255,13 @@ export class Gateway extends Context.Service<
 				first,
 				refresh,
 				removed: Effect.withSpan(catalogue.prune, 'Gateway.removed'),
-				resolve: Effect.fn('Gateway.resolve')(function* (name, headers, authorize) {
+				resolve: Effect.fn('Gateway.resolve')(function* (name, headers) {
 					return yield* pipe(
 						yield* Ref.get(catalogue.installed),
 						HashMap.get(name),
 						Option.match({
-							onNone: () => Effect.as(resolveUnknown(name, headers, authorize), Option.none()),
-							onSome: owner => resolveOwner(name, owner, headers, authorize)
+							onNone: () => Effect.as(resolveUnknown(name, headers), Option.none()),
+							onSome: owner => resolveOwner(name, owner, headers)
 						})
 					)
 				})

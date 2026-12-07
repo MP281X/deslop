@@ -19,12 +19,13 @@ import {
 	pipe
 } from 'effect'
 
-import {HttpClient, HttpClientResponse} from 'effect/http'
+import {HttpClientRequest, HttpClientResponse} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
 import {SqlError} from 'effect/sql'
 
 import {AppError, executeProcess} from '#server/process.ts'
 import {restartService} from '#server/services.ts'
+import {fetchDecoded} from '#shared/fetch.ts'
 import {AppVersion, RUNTIME_PATH, RuntimeConfig} from '#shared/schema.ts'
 
 // The file the unit starts, inside a release.
@@ -110,9 +111,12 @@ export const linkRelease = Effect.fn('Update.linkRelease')(function* (name: stri
 })
 
 const serving = Effect.fnUntraced(function* (url: string, name: string, version: AppVersion) {
-	return yield* HttpClient.get(url).pipe(
-		Effect.flatMap(HttpClientResponse.filterStatusOk),
-		Effect.flatMap(HttpClientResponse.schemaBodyJson(RuntimeConfig)),
+	return yield* fetchDecoded(
+		HttpClientRequest.get(url),
+		response =>
+			Effect.flatMap(HttpClientResponse.filterStatusOk(response), HttpClientResponse.schemaBodyJson(RuntimeConfig)),
+		'30 seconds'
+	).pipe(
 		Effect.filterOrFail(
 			release => release.name === name && release.version === version,
 			() =>
@@ -233,12 +237,15 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 	} else {
 		yield* linkRelease(name, 'serving', linked)
 	}
-	const latest = (yield* HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
-		.get(`https://registry.npmjs.org/@deslop%2f${name}/latest`)
-		.pipe(
-			Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Struct({version: AppVersion}))),
-			Effect.timeout('15 seconds')
-		)).version
+	const latest = (yield* fetchDecoded(
+		HttpClientRequest.get(`https://registry.npmjs.org/@deslop%2f${name}/latest`),
+		response =>
+			Effect.flatMap(
+				HttpClientResponse.filterStatusOk(response),
+				HttpClientResponse.schemaBodyJson(Schema.Struct({version: AppVersion}))
+			),
+		'15 seconds'
+	)).version
 	if (latest === running) {
 		return restarted ? `${name} ${running} was not serving; it is serving now\n` : `${name} ${running} is current\n`
 	}

@@ -9,7 +9,7 @@ import {Router} from 'effect/ui'
 import {WebBrowserResultType, openAuthSessionAsync} from 'expo-web-browser'
 
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import {GatewayApp} from '#app'
@@ -31,8 +31,8 @@ const layerActions = Open.toLayer(request => {
 			catch: cause =>
 				AuthError.make({
 					cause: Option.some(cause),
-					error: Option.none(),
-					message: 'Could not open the server’s authorization page'
+					message: 'Could not open the server’s authorization page',
+					reason: AuthReason.cases.Failed.make({})
 				}),
 			try: () => openAuthSessionAsync(start.href, `${origins.scheme}://`)
 		})
@@ -42,8 +42,8 @@ const layerActions = Open.toLayer(request => {
 		if (result.type !== 'success') {
 			return yield* AuthError.make({
 				cause: Option.none(),
-				error: Option.none(),
-				message: 'Gateway could not confirm the connection'
+				message: 'Gateway could not confirm the connection',
+				reason: AuthReason.cases.Failed.make({})
 			})
 		}
 		return yield* pipe(
@@ -53,8 +53,8 @@ const layerActions = Open.toLayer(request => {
 				onNone: () =>
 					AuthError.make({
 						cause: Option.none(),
-						error: Option.none(),
-						message: 'Gateway could not confirm the connection'
+						message: 'Gateway could not confirm the connection',
+						reason: AuthReason.cases.Failed.make({})
 					}),
 				onSome: Effect.succeedSome
 			})

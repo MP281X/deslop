@@ -2,7 +2,6 @@ import {ByteSize, Layer, Schema} from 'effect'
 
 import {AiGateway} from '@deslop/runtime/server/ai'
 import {Apns, layerApnsClient} from '@deslop/runtime/server/apns'
-import {HttpAuth} from '@deslop/runtime/server/auth'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerRpc} from '@deslop/runtime/server/http'
 
@@ -25,7 +24,7 @@ runApp({
 	maxFrameSize: ByteSize.mebibytes(5),
 	routes: Layer.mergeAll(
 		layerRpc({group: RpcContracts, handlers: Layer.mergeAll(flightsHandlers, pushHandlers)}),
-		Layer.provide(flightsHttp, HttpAuth.layer)
+		flightsHttp
 	).pipe(
 		Layer.provide(
 			Layer.mergeAll(

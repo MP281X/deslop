@@ -1,7 +1,8 @@
 import {Effect, Layer, String} from 'effect'
+import type {Types} from 'effect'
 
 import {McpServer, Toolkit} from 'effect/ai'
-import {Headers, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
+import {Headers, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {Auth} from '@deslop/runtime/server/auth'
 import {runApp} from '@deslop/runtime/server/cli'
@@ -29,34 +30,31 @@ function isPage(response: HttpServerResponse.HttpServerResponse) {
 	return String.startsWith(response.headers['content-type'] ?? '', 'text/html')
 }
 
-const signedInFraming = HttpRouter.middleware(
-	Effect.gen(function* () {
-		const auth = yield* Auth
-		return app =>
-			Effect.gen(function* () {
-				const response = yield* app
-				const revalidating = response.status === 304 && response.headers['cache-control'] === 'no-cache'
-				if (!isPage(response) && !revalidating) return response
-				const request = yield* HttpServerRequest.HttpServerRequest
-				if (!(yield* Effect.isSuccess(auth.user(request.headers)))) return response
+// Wraps every answer, so a signed-in page is never cached or framed.
+const signedInFraming = Effect.gen(function* () {
+	const auth = yield* Auth
+	return Effect.fnUntraced(function* (app: Effect.Effect<HttpServerResponse.HttpServerResponse, Types.unhandled>) {
+		const response = yield* app
+		const revalidating = response.status === 304 && response.headers['cache-control'] === 'no-cache'
+		if (!isPage(response) && !revalidating) return response
+		const request = yield* HttpServerRequest.HttpServerRequest
+		if (!(yield* Effect.isSuccess(auth.user(request.headers)))) return response
 
-				// Don't reuse a cached anonymous document when the same URL is now signed in.
-				const fresh = yield* revalidating
-					? Effect.provideService(
-							app,
-							HttpServerRequest.HttpServerRequest,
-							request.modify({headers: Headers.removeMany(request.headers, ['if-none-match', 'if-modified-since'])})
-						)
-					: Effect.succeed(response)
-				if (!isPage(fresh)) return response
-				return HttpServerResponse.setHeaders(fresh, {
-					'cache-control': 'no-store',
-					'content-security-policy': "frame-ancestors 'none'"
-				})
-			})
-	}),
-	{global: true}
-)
+		// Don't reuse a cached anonymous document when the same URL is now signed in.
+		const fresh = yield* revalidating
+			? Effect.provideService(
+					app,
+					HttpServerRequest.HttpServerRequest,
+					request.modify({headers: Headers.removeMany(request.headers, ['if-none-match', 'if-modified-since'])})
+				)
+			: Effect.succeed(response)
+		if (!isPage(fresh)) return response
+		return HttpServerResponse.setHeaders(fresh, {
+			'cache-control': 'no-store',
+			'content-security-policy': "frame-ancestors 'none'"
+		})
+	})
+})
 
 const layerServices = Layer.unwrap(
 	Effect.gen(function* () {
@@ -74,15 +72,14 @@ const layerServices = Layer.unwrap(
 
 runApp({
 	icon,
+	middleware: signedInFraming,
 	routes: Layer.provide(
 		Layer.mergeAll(
-			signedInFraming,
 			layerRpc({
 				group: RpcContracts,
 				handlers: Layer.mergeAll(inventoryHandlers, metricsHandlers, exposuresHandlers, pushHandlers)
 			}),
 			layerMcp({
-				contracts: toolkit,
 				instructions:
 					'Use list_apps for the machine’s inventory and read_resource_history for resource comparisons. create_exposure and remove_exposure manage owned HTTPS mappings.',
 				registrations: Layer.provide(

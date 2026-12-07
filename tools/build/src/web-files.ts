@@ -1,4 +1,4 @@
-import {Array, Effect, FileSystem, Function, Option, Path, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Function, Option, Schema, String, pipe} from 'effect'
 
 const ICON_LINKS = [
 	'<link rel="icon" href="/src/web/icon.svg" />',
@@ -59,11 +59,12 @@ const Web = Schema.Struct({
 	viewport: Schema.OptionFromOptional(Schema.Literal('stash'))
 })
 
-type Manifest = typeof Manifest.Type
-const Manifest = Schema.fromJsonString(Schema.Struct({config: Schema.Struct({web: Web})}))
+export type WebManifest = typeof WebManifest.Type
+export const WebManifest = Schema.Struct({config: Schema.Struct({web: Web})})
 const webOptions = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
-	return (yield* Schema.decodeEffect(Manifest)(yield* fs.readFileString('package.json'))).config.web
+	return (yield* Schema.decodeEffect(Schema.fromJsonString(WebManifest))(yield* fs.readFileString('package.json')))
+		.config.web
 })
 
 function escaped(value: string) {
@@ -144,20 +145,22 @@ ${frame.html}
 `
 }
 
-function viteSource(web: Web) {
-	const heap = Option.getOrElse(web.heap, Function.constant(512))
-	if (!Option.contains(web.document, 'profile')) {
+// The config holds nothing read from the manifest: `appBuild` reads it whole at load, so a later change to either never leaves a written config stale.
+export function viteSource(document: Option.Option<'profile'>) {
+	if (!Option.contains(document, 'profile')) {
 		return `import {appBuild} from '@deslop/build/vite'
 
-export default appBuild(${heap})
+import manifest from './package.json' with {type: 'json'}
+
+export default appBuild(manifest)
 `
 	}
 	return `import {appBuild} from '@deslop/build/vite'
 
+import manifest from './package.json' with {type: 'json'}
 import {profilePlugins} from './src/profile/document.ts'
 
-const base = appBuild(${heap})
-export default {...base, plugins: [...base.plugins, ...profilePlugins]}
+export default appBuild(manifest, profilePlugins)
 `
 }
 
@@ -169,7 +172,7 @@ export const configureWeb = Effect.gen(function* () {
 	if (Option.contains(web.document, 'profile')) {
 		yield* fs.copyFile('src/profile/phosphor-license.txt', 'public/phosphor-license.txt')
 	}
-	yield* fs.writeFileString('vite.config.ts', viteSource(web))
+	yield* fs.writeFileString('vite.config.ts', viteSource(web.document))
 	yield* fs.writeFileString('index.html', documentSource(web))
 	yield* fs.writeFileString(
 		'tsconfig.json',
@@ -177,15 +180,4 @@ export const configureWeb = Effect.gen(function* () {
 			? '{"extends": "@deslop/lint/tsconfig.json"}\n'
 			: '{\n\t"extends": "@deslop/lint/tsconfig.json",\n\t"include": ["**/*", "../../packages/runtime/src/iphone/react-native.d.ts"]\n}\n'
 	)
-})
-
-export const publishTools = Effect.gen(function* () {
-	const fs = yield* FileSystem.FileSystem
-	const path = yield* Path.Path
-	const web = yield* webOptions
-	if (Option.isNone(web.tools)) return
-	yield* fs.makeDirectory('bin', {recursive: true})
-	for (const source of web.tools.value) {
-		yield* fs.copyFile(source, path.join('bin', path.basename(source)))
-	}
 })

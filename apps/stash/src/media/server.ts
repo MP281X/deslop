@@ -35,7 +35,7 @@ import type {MediaBudget} from './contract.ts'
 import {sourceProxy, timeStills, withinDeadline} from './deadline.ts'
 import {LOCAL_ONLY, isBlocked, withoutProxy, ytDlpRun} from './media-text.ts'
 
-import {ModelImageBytes, publicAddress, sticky} from '#notes/content.ts'
+import {ModelImageBytes, publicUrl, sticky} from '#notes/content.ts'
 import {NotesError} from '#notes/contract.ts'
 import {isYouTube} from '#notes/shared.ts'
 
@@ -73,12 +73,12 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 
 		// yt-dlp fetches only a link the page reader would read itself; where it connects after that is up to it and the proxy.
 		const publicLink = Effect.fnUntraced(function* (link: string) {
-			yield* Effect.try({
+			return yield* Effect.try({
 				catch: cause =>
 					NotesError.make({cause: Option.some(cause), message: 'The media link is invalid.', reason: Option.none()}),
 				try: () => new URL(link)
 			}).pipe(
-				Effect.flatMap(publicAddress),
+				Effect.flatMap(publicUrl),
 				Effect.provideService(Dns.Dns, dns),
 				Effect.mapError(cause =>
 					MediaError.make({
@@ -97,12 +97,12 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			args: string[],
 			limit: ByteSize.ByteSize = ByteSize.mebibytes(4)
 		) {
-			yield* publicLink(link)
+			const target = yield* publicLink(link)
 			return yield* Effect.repeat(
 				Effect.gen(function* () {
 					const session = `${yield* Random.nextIntBetween(10_000_000, 99_999_999)}`
 					const proxy = pipe(exit, Option.map(sticky(session)), Option.map(Redacted.value))
-					const command = ytDlpRun([...ytDlpArgs, ...args, link], proxy)
+					const command = ytDlpRun([...ytDlpArgs, ...args, target.url.href], proxy)
 					const result = yield* run(budget, 'yt-dlp', command.args, {output: limit, stdin: command.stdin})
 					return {
 						...result,
