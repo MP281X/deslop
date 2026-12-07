@@ -25,8 +25,8 @@ import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 
 import type {Absent} from '@deslop/components/model'
-import {DetailPane, WorkspaceFrame} from '@deslop/components/model'
 import {RouteIntent, routeDecision, trackHistory} from '@deslop/components/navigation'
+import {DetailPane, WorkspaceFrame} from '@deslop/components/panes'
 
 import {accountLifecycle, signOutPresentation, signOutProblem} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'

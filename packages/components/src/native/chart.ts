@@ -20,9 +20,11 @@ import {NO_SEPARATOR} from './row-action.ts'
 import {nativeColor} from './theme.ts'
 
 import {SLOTS} from '#src/shared/board.ts'
-import {PERCENT, historySlots, restartPositions, stackedSlots, traceSegments} from '#src/shared/chart.ts'
-import type {SlotChart, StackedOptions} from '#src/shared/chart.ts'
+import {PERCENT, restartPositions, traceSegments} from '#src/shared/chart.ts'
+import type {StackedOptions} from '#src/shared/chart.ts'
 import type {HistoryOptions, SparklineOptions} from '#src/shared/components.ts'
+import {historySlots, stackedSlots} from '#src/shared/slots.ts'
+import type {SlotChart} from '#src/shared/slots.ts'
 import {palettes} from '#src/shared/styles.ts'
 import type {Scheme} from '#src/shared/styles.ts'
 

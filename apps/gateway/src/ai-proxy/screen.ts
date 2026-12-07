@@ -3,7 +3,7 @@ import {Array, Function, HashMap, Option, Result, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {RowData} from '@deslop/components/model'
+import type {RowData} from '@deslop/components/row'
 
 import {GatewayReadFailure} from '#reads'
 

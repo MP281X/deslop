@@ -2,7 +2,8 @@ import {Array, Boolean, DateTime, Function, HashSet, MutableHashMap, Option, Rec
 
 import type {View} from 'effect/ui'
 
-import type {Absent, RowData, Selection, SymbolName} from '@deslop/components/model'
+import type {Absent, Selection, SymbolName} from '@deslop/components/model'
+import type {RowData} from '@deslop/components/row'
 import {clockIn, isSameDay} from '@deslop/runtime/shared/format'
 
 import {changeHero, changeWords, departureTimes, heroOf, inSpan, nextHero, troubleOf} from './shared.ts'

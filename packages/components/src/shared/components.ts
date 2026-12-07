@@ -157,8 +157,8 @@ export type Components<H, C, S> = HueDrawing<H, C, S> & {
 	row: (host: H, options: RowOptions<C>) => PaneLeaf<C>
 }
 
-export function deleteItem(id: string, disabled: boolean) {
-	return {destructive: true, disabled, id, label: 'Delete'} satisfies ToolbarMenuItem
+export function deleteItem(id: string, options: {disabled: boolean}) {
+	return {destructive: true, disabled: options.disabled, id, label: 'Delete'} satisfies ToolbarMenuItem
 }
 
 // The web keeps the confirmation open but inert during the write, and drawn while closed so it can fade out; iPhone presents the same choice as a system alert.
@@ -229,8 +229,8 @@ export function withHue<H, C, S>(
 }
 
 // A chip's image: a pixel-art app mark nearly fills it, a brand logo keeps clear of the rounded corners.
-export function chipImageSize(size: number, pixel: boolean) {
-	return Number.round(size * (pixel ? 0.8 : 0.6), 0)
+export function chipImageSize(size: number, options: {pixel: boolean}) {
+	return Number.round(size * (options.pixel ? 0.8 : 0.6), 0)
 }
 
 // The height of the logo before a row's overline, about its text.

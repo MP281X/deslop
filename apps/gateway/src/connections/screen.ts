@@ -3,7 +3,7 @@ import {Array, Option, Order, Record, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {RowData} from '@deslop/components/model'
+import type {RowData} from '@deslop/components/row'
 import {countOf} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 

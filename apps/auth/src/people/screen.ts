@@ -3,7 +3,8 @@ import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {RowData, SymbolName, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
+import type {SymbolName, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
+import type {RowData} from '@deslop/components/row'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {UserId} from '@deslop/runtime/shared/auth'

@@ -332,7 +332,13 @@ export function airportActions<M>(
 
 export function deleteAction<M>(flight: Flight, pending: boolean, press: (id: FlightId) => M) {
 	return {
-		action: {disabled: pending, id: 'more', label: 'More', menu: [deleteItem('delete', pending)], symbol: 'ellipsis'},
+		action: {
+			disabled: pending,
+			id: 'more',
+			label: 'More',
+			menu: [deleteItem('delete', {disabled: pending})],
+			symbol: 'ellipsis'
+		},
 		messages: [{id: 'delete', onPress: press(flight.id)}]
 	} satisfies ToolbarItem<M>
 }

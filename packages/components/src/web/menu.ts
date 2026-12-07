@@ -9,7 +9,8 @@ import {FIGURES, FONT, Icon, MONO, Menu, optionalChild, webStyle} from './design
 
 import {overlineLogoSize} from '#src/shared/components.ts'
 import type {RowOptions, StatusOptions} from '#src/shared/model.ts'
-import {ROW_DEPTH_STEP, RowModel} from '#src/shared/model.ts'
+import {ROW_DEPTH_STEP} from '#src/shared/model.ts'
+import {RowModel} from '#src/shared/row.ts'
 import {colors, workbenchStyles} from '#src/shared/styles.ts'
 
 export const ROW_OPEN = 'design-open'

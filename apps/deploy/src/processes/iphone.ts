@@ -5,11 +5,11 @@ import {Array, Number, Option, String} from 'effect'
 import {View} from 'effect/ui'
 
 import {SLOTS} from '@deslop/components/board'
-import {slotAt, slotPlot} from '@deslop/components/chart'
 import {DuoDisplay, Hinge} from '@deslop/components/native/duo'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
 import {NATIVE_STYLES, nativeColor} from '@deslop/components/native/theme'
+import {slotAt, slotPlot} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 

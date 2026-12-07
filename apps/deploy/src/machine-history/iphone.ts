@@ -2,9 +2,9 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Function, Option, String, pipe} from 'effect'
 
-import {slotPlot, slotTicks} from '@deslop/components/chart'
 import {Timeline} from '@deslop/components/native/chart'
 import {NATIVE_STYLES} from '@deslop/components/native/theme'
+import {slotPlot, slotTicks} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 

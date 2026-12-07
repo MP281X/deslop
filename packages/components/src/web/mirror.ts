@@ -8,8 +8,8 @@ import type {Html} from 'effect/ui/html'
 
 import {watch} from './layout.ts'
 
-import {mirrorSpans} from '#src/shared/chart.ts'
-import type {MirrorBar, MirrorTick} from '#src/shared/chart.ts'
+import {mirrorSpans} from '#src/shared/slots.ts'
+import type {MirrorBar, MirrorTick} from '#src/shared/slots.ts'
 
 // A bar fills this much of its slot, leaving the rest as the gap to the next.
 const BAR = 0.62

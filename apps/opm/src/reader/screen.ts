@@ -3,7 +3,7 @@ import {Array, Filter, Function, HashMap, HashSet, Number, Option, String, pipe}
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {isWide} from '@deslop/components/model'
+import {isWide} from '@deslop/components/panes'
 
 import type {ChapterKey, ReadingChapter} from '#chapters/contract.ts'
 import {SERIES_NAMES, Series, keyOf} from '#chapters/contract.ts'

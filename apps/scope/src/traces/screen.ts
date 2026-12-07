@@ -17,7 +17,7 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {RowData} from '@deslop/components/model'
+import type {RowData} from '@deslop/components/row'
 import {ageOf, clockOf, durationOf} from '@deslop/runtime/shared/format'
 
 import type {ScopeReadFailure} from '#reads'

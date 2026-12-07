@@ -106,7 +106,7 @@ export function noteSplit<M, R = never>(
 								])
 								.children(railedDetail)
 					}),
-					open ? splitToolbar(openList, toolbars.detail, pose.visibility === 'detailOnly') : toolbars.detail,
+					open ? splitToolbar(openList, toolbars.detail, {hidden: pose.visibility === 'detailOnly'}) : toolbars.detail,
 					'bottomBar',
 					chooser,
 					Option.getOrUndefined(Option.map(artwork, source => ({artwork: source, frequent, rail: actions.rail}))),

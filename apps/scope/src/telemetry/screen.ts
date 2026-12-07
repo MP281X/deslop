@@ -3,7 +3,7 @@ import {Array, Formatter, Function, Option, Predicate, Record, Schema, String, p
 import {AsyncResult} from 'effect/reactivity'
 import {Subscription} from 'effect/ui'
 
-import type {RowData} from '@deslop/components/model'
+import type {RowData} from '@deslop/components/row'
 import {needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
 import {clockOf, durationOf} from '@deslop/runtime/shared/format'

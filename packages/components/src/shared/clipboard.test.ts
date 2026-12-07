@@ -54,7 +54,7 @@ function fixture() {
 			Effect.scoped(
 				Effect.flatMap(Layer.build(layer), context =>
 					Effect.provideContext(
-						Board.use(board => inspectClipboard(board, () => MutableRef.get(account), changed)),
+						Board.use(board => inspectClipboard(board, () => MutableRef.get(account), {accountChanged: changed})),
 						context
 					)
 				)

@@ -20,7 +20,7 @@ import type {PullRefresh} from './refresh.ts'
 import {NativeField} from './search-binding.ts'
 import {UpdateModel} from './update.ts'
 
-import {ListModel, detailState, paneChildren, readChildren, splitToolbar} from '#src/shared/model.ts'
+import {detailState, paneChildren, readChildren, splitToolbar} from '#src/shared/model.ts'
 import type {
 	Absent,
 	LayoutOptions,
@@ -30,6 +30,7 @@ import type {
 	Stale,
 	ToolbarOptions
 } from '#src/shared/model.ts'
+import {ListModel} from '#src/shared/panes.ts'
 import type {SearchableListOptions} from '#src/shared/search.ts'
 import type {Scheme} from '#src/shared/styles.ts'
 
@@ -314,7 +315,7 @@ export function ListDetail<M, R>(
 									{
 										accent: settings?.accent,
 										chooser: settings?.duoMenu,
-										detail: splitToolbar(undefined, panel?.toolbar, !frame.showSidebar),
+										detail: splitToolbar(undefined, panel?.toolbar, {hidden: !frame.showSidebar}),
 										detailTitle: panel?.heading?.title,
 										duoArtwork: settings?.duoArtwork,
 										duoToolbar: settings?.duoToolbar,

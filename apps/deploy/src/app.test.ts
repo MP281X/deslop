@@ -4,7 +4,7 @@ import {Array, Cause, DateTime, Duration, Option, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {detailPaneReport} from '@deslop/components/model'
+import {detailPaneReport} from '@deslop/components/panes'
 
 import {listRoute, routeDepth, selectRoute} from './app-detail/screen.ts'
 import {DeployRoute, scopePath} from './reads.ts'

@@ -30,7 +30,7 @@ import {ReadStatus, actionLabel} from './status.ts'
 import {Tabs, tabPanel} from './tabs.ts'
 
 import type {LayoutStyle} from '#src/shared/components.ts'
-import {ListModel, detailState, listMeasured, paneChildren, readChildren, skeletonRows} from '#src/shared/model.ts'
+import {detailState, paneChildren, readChildren} from '#src/shared/model.ts'
 import type {
 	Absent,
 	LayoutOptions,
@@ -38,7 +38,6 @@ import type {
 	PaneLeaf,
 	PaneRail,
 	PaneTitle,
-	ListParts,
 	Press,
 	Selection,
 	SheetOptions,
@@ -48,6 +47,9 @@ import type {
 	ToolbarOptions
 } from '#src/shared/model.ts'
 import {WatchSelectionMotion} from '#src/shared/navigation.ts'
+import {ListModel, listMeasured} from '#src/shared/panes.ts'
+import type {ListParts} from '#src/shared/panes.ts'
+import {skeletonRows} from '#src/shared/row.ts'
 import type {SearchableListOptions} from '#src/shared/search.ts'
 import {colors, workbenchStyles} from '#src/shared/styles.ts'
 

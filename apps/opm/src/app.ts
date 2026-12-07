@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import {isWide} from '@deslop/components/model'
+import {isWide} from '@deslop/components/panes'
 import {goBack, openItem, shellApp, slide, workspaceNavigation} from '@deslop/runtime/client/shell'
 import type {AppScreen} from '@deslop/runtime/client/shell'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'

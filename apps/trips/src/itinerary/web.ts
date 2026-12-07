@@ -42,7 +42,7 @@ export function flightRow(
 			options.canDelete === true && {
 				actions: {
 					choose: screen.requestDelete,
-					items: [deleteItem(row.target, screen.pending)],
+					items: [deleteItem(row.target, {disabled: screen.pending})],
 					label: title,
 					swipe: row.target
 				}

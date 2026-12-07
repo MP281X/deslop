@@ -19,8 +19,10 @@ import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {WorkspaceFrame, paneChildren, paneMoved, resized} from '#src/shared/model.ts'
-import type {Absent, ListOptions, ListParts, PaneContent, PaneLeaf, PaneName} from '#src/shared/model.ts'
+import {paneChildren} from '#src/shared/model.ts'
+import type {Absent, ListOptions, PaneContent, PaneLeaf} from '#src/shared/model.ts'
+import {WorkspaceFrame, paneMoved, resized} from '#src/shared/panes.ts'
+import type {ListParts, PaneName} from '#src/shared/panes.ts'
 
 const DIVIDER = 8
 // What the arrows walk: the menu's items and the filters a folded hard header carries into its … menu.

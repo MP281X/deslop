@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Effect, Fiber, Function, Layer, Stream, SubscriptionRef} from 'effect'
 
-import {DetailPane, paneState, reportDetailPane} from './model.ts'
+import {DetailPane, paneState, reportDetailPane} from './panes.ts'
 
 it('draws the default detail only with a split, and keeps a wide screen’s detail column while the app has one', () => {
 	const folded = {height: 678, width: 466}

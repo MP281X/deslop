@@ -263,7 +263,7 @@ export function webComponents<M>(appearance: {
 						options.image !== undefined &&
 							Image(h, {
 								pixel: options.image.pixel,
-								size: chipImageSize(size, options.image.pixel),
+								size: chipImageSize(size, {pixel: options.image.pixel}),
 								source: options.image.source
 							}),
 						options.text

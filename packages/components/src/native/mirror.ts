@@ -5,7 +5,7 @@ import type {View} from 'effect/ui'
 
 import {packageView} from './swift-view.ts'
 
-import type {MirrorBar, MirrorTick} from '#src/shared/chart.ts'
+import type {MirrorBar, MirrorTick} from '#src/shared/slots.ts'
 
 export type MirrorOptions = {
 	// Each half's bars, one slot apart, every stack in the order drawn outward from the centre line; `y` is a fraction of the half's height.
