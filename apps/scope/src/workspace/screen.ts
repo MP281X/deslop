@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router} from 'effect/ui'
 import type {Mount} from 'effect/ui'
 
-import {chooseToolbar, type ToolbarActionOptions} from '@deslop/components/model'
+import {chooseToolbar, listSelection} from '@deslop/components/model'
 import type {RouteIntent} from '@deslop/components/navigation'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {OpenUrl, readState} from '@deslop/runtime/client/shell'
@@ -19,6 +19,8 @@ import {linksOf, operationHeading} from '#directory/screen.ts'
 import {
 	logSearch,
 	appChoices,
+	chosenOperation,
+	listReadOf,
 	directorySource,
 	operationId,
 	operationRows,
@@ -43,7 +45,7 @@ import {
 import {TraceRead, type SpanId, type SpanLocator, type TraceId} from '#telemetry/contract.ts'
 import type {LogDirection, LogScope} from '#telemetry/screen.ts'
 import {changePage, diagnosticReads, recordDiagnostic, traceReadState} from '#telemetry/screen.ts'
-import {resize, detailOf, runRow} from '#traces/screen.ts'
+import {detailOf, detailReadOf, resize, runRow} from '#traces/screen.ts'
 
 // The reads the route needs: the home draws from its own, and a page that is not found reads nothing.
 function readsOf(
@@ -69,23 +71,13 @@ function traceOutOfDateOf(
 	return undefined
 }
 
-export function screenFor(options: {readonly iphone: boolean}, navigation: ReturnType<typeof scopeNavigation>) {
+export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 	type Step = Component.Step<Model, Message, never>
 	function navigate($: Step, search: Search, intent: RouteIntent = 'change') {
-		const command = navigation.issue(intent, $.model.route, ScopeRoute.Home({search}))
-		if (!options.iphone) return $.run(command)
-		if (rangeOf(search) !== rangeOf($.model.route.search)) {
-			return $.evolve({interactiveRange: true, interactiveTrace: true}).run(command)
-		}
-		if (intent === 'select') return $.evolve({interactiveTrace: true}).run(command)
-		return $.run(command)
+		return $.run(navigation.issue(intent, $.model.route, ScopeRoute.Home({search})))
 	}
 	function back($: Step, request: {readonly dismissed: boolean}) {
-		return navigate(
-			$,
-			parentSearch($.model.route.search, {dismissed: request.dismissed, iphone: options.iphone}),
-			'back'
-		)
+		return navigate($, parentSearch($.model.route.search, request), 'back')
 	}
 	function selectTrace($: Step, trace: TraceId, span: Option.Option<SpanLocator>) {
 		const pane = Option.isNone(span) ? ('Trace' as const) : ('Span' as const)
@@ -112,8 +104,6 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 			chartWidth: 0,
 			copyFeedback: Option.none(),
 			diagnostics: {span: Option.none(), trace: Option.none()},
-			interactiveRange: false,
-			interactiveTrace: false,
 			knownSources: [],
 			opened: Option.none(),
 			overview: AsyncResult.initial(),
@@ -128,7 +118,7 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 			const operations = operationRows(AsyncResult.value(model.overview), directory)
 			const active = Option.map(selected.activeKey, operationId)
 			const trace = Option.map(selected.activeTrace, current => `trace:${current.id}`)
-			const depth = routeDepth(model.route, options)
+			const depth = routeDepth(model.route)
 			const opened = (depth ?? 0) > 0
 			const traces = Option.match(selected.activeOperation, {
 				onNone: Array.empty,
@@ -138,15 +128,22 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 			const timeline = AsyncResult.value(read)
 			const diagnostics = diagnosticReads(timeline, selected.pickedSpan, model.diagnostics)
 			const source = Option.orElse(selected.source, () => model.route.search.source)
-			const backActions: readonly ToolbarActionOptions[] =
-				options.iphone && (depth ?? 0) > 1
-					? [{id: 'back', label: 'Back', symbol: 'chevron.left'} satisfies ToolbarActionOptions]
-					: Array.empty()
 			const overviewState = readState([model.overview])
 			const traceReads = traceReadState(read, diagnostics)
 			const notFound = depth === undefined
 			const listed = listedOf(model.route.search)
 			const home = depth === 0 && !listed
+			const detail = detailOf({
+				activeTrace: selected.activeTrace,
+				chartWidth: model.chartWidth,
+				diagnostics,
+				failed: Option.contains(traceReads.traceState, 'failed'),
+				loading: AsyncResult.isInitial(model.overview),
+				now: p.props.now,
+				operation: Option.map(selected.activeKey, key => key.name),
+				pickedSpan: selected.pickedSpan,
+				read
+			})
 			// The home draws from its own read and never waits on the operations'.
 			const failure = Option.filter(
 				overviewState,
@@ -160,37 +157,28 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 				activityStatus: Option.getOrUndefined(Option.map(readState([model.activity]), state => ACTIVITY_NOTICE[state])),
 				activityUnread: model.activityRange !== rangeOf(model.route.search) || !AsyncResult.isSuccess(model.activity),
 				apps: appChoices(model.knownSources, directory),
+				// The row a native list's selection opens, or none after Back.
+				chosen: p.part((el, event: string) =>
+					el.on(event, payload => chosenOperation(listSelection(payload), operations))
+				),
 				closePicker: p.part((el, event: string) => el.on(event, () => Message.Picker({open: false}))),
 				copyFeedback: model.copyFeedback,
 				defaultId: Option.getOrUndefined(active),
 				depth: depth ?? 0,
-				detail: detailOf({
-					activeTrace: selected.activeTrace,
-					chartWidth: model.chartWidth,
-					diagnostics,
-					failed: Option.contains(traceReads.traceState, 'failed'),
-					loading: AsyncResult.isInitial(model.overview),
-					now: p.props.now,
-					operation: Option.map(selected.activeKey, key => key.name),
-					pickedSpan: selected.pickedSpan,
-					read
-				}),
-				detailToolbar: [
-					...backActions,
-					...pipe(
-						timeline,
-						Option.filter(TraceRead.isAnyOf(['Present'])),
-						Option.map(() => COPY_MENU),
-						Option.toArray
-					)
-				],
+				detail,
+				detailRead: detailReadOf(detail),
+				detailToolbar: pipe(
+					timeline,
+					Option.filter(TraceRead.isAnyOf(['Present'])),
+					Option.map(() => COPY_MENU),
+					Option.toArray
+				),
 				diagnosticFailure: Option.contains(traceReads.diagnosticState, 'failed'),
 				directorySource: directory,
 				failure,
 				inspecting: Option.isSome(selected.pickedSpan),
-				interactiveRange: model.interactiveRange,
-				interactiveTrace: model.interactiveTrace,
 				links: linksOf(model.route.search, selected.activeKey),
+				listRead: listReadOf(model.overview),
 				listed,
 				loading: AsyncResult.isInitial(model.overview),
 				logPage: p.part((el, event: string, scope: LogScope, direction: LogDirection) =>
@@ -235,11 +223,7 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 									Option.getOrUndefined
 								)
 							}
-							return pipe(
-								Array.findFirst(operations, row => row.item.id === id),
-								Option.map(row => Message.Operation({operation: row.key})),
-								Option.getOrUndefined
-							)
+							return chosenOperation(Option.some(id), operations)
 						})
 					)
 				},
@@ -255,7 +239,7 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 				watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
 			}
 		},
-		subscriptions: $ => subscriptionsOf($.model, options),
+		subscriptions: $ => subscriptionsOf($.model),
 		update: {
 			Account: ($, message) => $.evolve({account: message.result, savedSignOut: message.savedSignOut}),
 			Action: ($, message) => {
@@ -371,7 +355,7 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 			Route: ($, message) =>
 				slide(
 					$.evolve({...readsOnRoute($.model, message.route), route: message.route}),
-					route => (routeDepth(route, options) ?? 0) > 0,
+					route => (routeDepth(route) ?? 0) > 0,
 					$.model.route,
 					message.route
 				),

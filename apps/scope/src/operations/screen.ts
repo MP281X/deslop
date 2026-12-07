@@ -4,7 +4,9 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
 
 import type {ToolbarActionOptions} from '@deslop/components/model'
+import type {PaneRead} from '@deslop/components/native/pane'
 import type {RowData} from '@deslop/components/row'
+import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {compactCountFormat, durationOf} from '@deslop/runtime/shared/format'
@@ -69,18 +71,15 @@ export function sourceSearch(search: Search, source: Option.Option<AppName>) {
 	} satisfies Search
 }
 
-export function routeDepth(route: ScopeRoute, options: {readonly iphone: boolean}) {
+export function routeDepth(route: ScopeRoute) {
 	if (!ScopeRoute.isAnyOf(['Home'])(route)) return undefined
 	if (Option.isSome(route.search.span) && Option.isNone(route.search.trace)) return undefined
-	return levelOf(route.search, options)
+	return levelOf(route.search)
 }
 
-export function parentSearch(search: Search, options: {readonly dismissed: boolean; readonly iphone: boolean}) {
-	if (!options.dismissed && Option.isSome(search.trace)) {
-		if (Option.isSome(search.span)) return {...search, pane: Option.some('Trace' as const), span: Option.none()}
-		if (options.iphone && Option.isSome(search.operation)) {
-			return {...search, pane: Option.some('Traces' as const), trace: Option.none()}
-		}
+export function parentSearch(search: Search, options: {readonly dismissed: boolean}) {
+	if (!options.dismissed && Option.isSome(search.trace) && Option.isSome(search.span)) {
+		return {...search, pane: Option.some('Trace' as const), span: Option.none()}
 	}
 	return {
 		...search,
@@ -213,6 +212,7 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 			return {
 				count: `${compactCountFormat.format(entry.operation.failures)} / ${count}`,
 				failed: entry.operation.failures > 0,
+				failures: compactCountFormat.format(entry.operation.failures),
 				hint: Option.match(failure, {
 					onNone: () => reason,
 					onSome: error =>
@@ -228,9 +228,46 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 					trailing: Option.none()
 				} satisfies RowData,
 				key,
-				latency: durationOf(entry.operation.p50Ms)
+				latency: durationOf(entry.operation.p50Ms),
+				runs: count
 			}
 		})
+	)
+}
+
+// How the operations pane stands: waiting for the first read, failed with nothing kept, or ready. A failed refresh keeps what the pane shows, and the read reopens by itself.
+export function listReadOf(read: AsyncResult.AsyncResult<unknown, unknown>) {
+	const failure = blockingFailure(read)
+	if (Option.exists(failure, needsSignInCause)) {
+		return {loading: false, problem: Option.some('Signing in…'), retry: false} satisfies PaneRead
+	}
+	if (Option.exists(failure, isDeniedCause)) {
+		return {loading: false, problem: Option.some('Access denied'), retry: false} satisfies PaneRead
+	}
+	if (Option.isSome(failure)) {
+		return {loading: false, problem: Option.some('Couldn’t load operations'), retry: true} satisfies PaneRead
+	}
+	return {
+		loading: Option.isNone(AsyncResult.value(read)),
+		problem: Option.none<string>(),
+		retry: false
+	} satisfies PaneRead
+}
+
+// What a native list's selection asks for: Back once it holds nothing, else the operation whose row it names.
+export function chosenOperation(selection: Option.Option<string>, operations: ReturnType<typeof operationRows>) {
+	return pipe(
+		selection,
+		Option.map(id => {
+			if (id === '') return Message.Action({id: 'dismissed'})
+			return pipe(
+				operations,
+				Array.findFirst(row => row.item.id === id),
+				Option.map(row => Message.Operation({operation: row.key})),
+				Option.getOrUndefined
+			)
+		}),
+		Option.getOrUndefined
 	)
 }
 
@@ -266,8 +303,6 @@ export const Model = Schema.Struct({
 	chartWidth: Schema.Finite,
 	copyFeedback: Schema.OptionFromUndefinedOr(Schema.String),
 	diagnostics: DiagnosticStates,
-	interactiveRange: Schema.Boolean,
-	interactiveTrace: Schema.Boolean,
 	knownSources: Schema.Array(AppName),
 	opened: Schema.Option(AppName),
 	overview: OverviewRead,
@@ -307,7 +342,7 @@ export function selectionFor(model: Model) {
 }
 
 export function pickedTraceOf(model: Model) {
-	if (routeDepth(model.route, {iphone: false}) === undefined) return Option.none<TraceId>()
+	if (routeDepth(model.route) === undefined) return Option.none<TraceId>()
 	return Option.map(selectionFor(model).activeTrace, trace => trace.id)
 }
 
@@ -346,13 +381,12 @@ export function searchForRange(model: Model, range: TimeFrame, now: DateTime.Utc
 	}
 }
 
-// One screen per host: the iPhone shows an operation's traces, a trace and a span on pages of their own.
-export function scopeNavigation(options: {readonly iphone: boolean}) {
+export function scopeNavigation() {
 	return workspaceNavigation(
 		ScopeRoute,
-		route => Option.fromUndefinedOr(routeDepth(route, options)),
+		route => Option.fromUndefinedOr(routeDepth(route)),
 		(previous, target) =>
-			routeDepth(previous, options) === routeDepth(target, options) &&
+			routeDepth(previous) === routeDepth(target) &&
 			rangeOf(previous.search) === rangeOf(target.search) &&
 			Equal.equals(previous.search.all, target.search.all) &&
 			(Option.isNone(previous.search.source) || Equal.equals(previous.search.source, target.search.source)) &&

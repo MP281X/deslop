@@ -17,6 +17,7 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
+import type {PaneRead} from '@deslop/components/native/pane'
 import type {RowData} from '@deslop/components/row'
 import {ageOf, durationOf, inZone} from '@deslop/runtime/shared/format'
 
@@ -123,10 +124,15 @@ export function detailOf(options: {
 	}
 }
 
-// The trace's title names the detail page, which draws its line beneath.
-export function detailHeading(detail: ReturnType<typeof detailOf>) {
-	if (detail.state !== 'ready') return {title: 'Trace'}
-	return {subtitle: detail.line, title: detail.title}
+// How the chosen operation's pane stands: its trace still on its way, or failed to load.
+export function detailReadOf(detail: ReturnType<typeof detailOf>) {
+	if (detail.state === 'loading') {
+		return {loading: true, problem: Option.none<string>(), retry: false} satisfies PaneRead
+	}
+	if (detail.state === 'problem') {
+		return {loading: false, problem: Option.some('Couldn’t load the trace'), retry: true} satisfies PaneRead
+	}
+	return {loading: false, problem: Option.none<string>(), retry: false} satisfies PaneRead
 }
 
 export const RUNTIME_LABELS = {mobile: 'iPhone', server: 'Server', web: 'Web'}
@@ -207,6 +213,20 @@ export function unitOf(duration: Duration.Duration) {
 		label: seconds ? 's' : 'ms',
 		show: (ms: number) => (seconds ? `${Number.round(ms / 1000, 1)}` : milliseconds(ms))
 	}
+}
+
+// The round figures a waterfall's time runs along: about four steps of 1, 2 or 5 times a power of ten, from nothing up to the last one inside the trace.
+export function waterfallTicks(total: number) {
+	if (total <= 0) return [0]
+	const wanted = total / 4
+	const magnitude = 10 ** Math.floor(Math.log10(wanted))
+	const step = pipe(
+		[1, 2, 5],
+		Array.map(multiple => multiple * magnitude),
+		Array.findFirst(candidate => candidate >= wanted),
+		Option.getOrElse(() => 10 * magnitude)
+	)
+	return Array.makeBy(Math.floor(total / step) + 1, index => index * step)
 }
 
 export function timelineOf(
