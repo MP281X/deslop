@@ -46,7 +46,7 @@ import {Inventory} from '#inventory/server.ts'
 import {DeployError} from '#machine/contract.ts'
 
 const asHistoryError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
-	DeployError.make({cause, message: 'The resource history could not be read or written.'})
+	DeployError.make({cause: Option.some(cause), message: 'The resource history could not be read or written.'})
 )
 
 function sameBucket(row: Sample, time: DateTime.Utc) {
@@ -98,10 +98,9 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		)
 		const lastCounters = yield* Ref.make(Option.none<Counters>())
 		// Keep the raw reading apart from range buckets, whose latest point is an average.
-		const latest = yield* Ref.make<{disks: readonly Disk[]; latestCpu?: number; load: readonly number[]}>({
-			disks: [],
-			load: []
-		})
+		const latest = yield* Ref.make<{disks: readonly Disk[]; latestCpu: Option.Option<number>; load: readonly number[]}>(
+			{disks: [], latestCpu: Option.none(), load: []}
+		)
 		// Each source's last failure, cleared only by that source's next success, so a good sample never hides a failed save.
 		const problems = yield* Ref.make(HashMap.empty<MetricSource, string>())
 		function report(source: MetricSource, problem: Option.Option<string>) {
@@ -130,7 +129,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 				Effect.tap(
 					Ref.set(latest, {
 						disks: measurement.value.disks,
-						...Option.match(measurement.value.point.cpu, {onNone: () => ({}), onSome: value => ({latestCpu: value})}),
+						latestCpu: measurement.value.point.cpu,
 						load: measurement.value.load
 					})
 				),
