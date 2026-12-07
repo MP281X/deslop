@@ -244,9 +244,7 @@ export type ToolbarActionOptions = {
 	id: string
 	label: string
 	menu?: readonly ToolbarMenuItemOptions[] | undefined
-	nativeImage?: string | undefined
 	nativeSymbol?: SFSymbol | undefined
-	nativeText?: string | undefined
 	// Shown only while the list isn't beside the detail, as it repeats the list's rows.
 	repeatsList?: boolean | undefined
 	selected?: boolean | undefined

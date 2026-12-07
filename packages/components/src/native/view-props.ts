@@ -4,14 +4,12 @@ import type {
 	AlertProps,
 	ButtonProps,
 	ContentUnavailableViewProps,
-	GaugeProps,
 	HostProps,
 	HStackProps,
 	ImageProps,
 	ListProps,
 	NavigationSplitViewProps,
 	PickerProps,
-	PopoverViewProps,
 	ProgressViewProps,
 	SectionProps,
 	SpacerProps,
@@ -26,9 +24,7 @@ const FieldAxis = Schema.Literals(['horizontal', 'vertical'])
 
 // A field's text is the object id of the shared state that holds it.
 export type FieldPropsEncoded = {
-	readonly autoFocus?: TextFieldProps['autoFocus']
 	readonly axis?: FieldAxis
-	readonly maxLength?: TextFieldProps['maxLength']
 	readonly placeholder?: TextFieldProps['placeholder']
 	readonly text?: number | undefined
 }
@@ -47,7 +43,6 @@ export type SwiftUIViewsEncoded = {
 	}
 	Column: {readonly alignment?: VStackProps['alignment']; readonly spacing?: VStackProps['spacing']}
 	Field: FieldPropsEncoded
-	Gauge: {readonly max?: GaugeProps['max']; readonly min?: GaugeProps['min']; readonly value?: GaugeProps['value']}
 	// Expo UI's Host hands Swift its content's size split by axis.
 	Host: {
 		readonly colorScheme?: HostProps['colorScheme'] | undefined
@@ -72,11 +67,6 @@ export type SwiftUIViewsEncoded = {
 		readonly selection?: PickerProps['selection']
 		readonly systemImage?: PickerProps['systemImage']
 	}
-	Popover: {
-		readonly arrowEdge?: PopoverViewProps['arrowEdge']
-		readonly attachmentAnchor?: PopoverViewProps['attachmentAnchor']
-		readonly isPresented?: PopoverViewProps['isPresented']
-	}
 	Progress: {readonly value?: ProgressViewProps['value']}
 	// The React Native host inside SwiftUI sizes itself from its content.
 	RNHost: {
@@ -86,7 +76,6 @@ export type SwiftUIViewsEncoded = {
 		readonly matchContentsVertical?: boolean
 	}
 	Section: {readonly isExpanded?: SectionProps['isExpanded']; readonly title?: SectionProps['title']}
-	Secure: FieldPropsEncoded
 	// A slot names the part of its parent it fills; its extra props are the parent's settings for that part.
 	Slot: {readonly extraProps?: Readonly<Record<string, Schema.Json>>; readonly name: string}
 	Spacer: {readonly minLength?: SpacerProps['minLength']}

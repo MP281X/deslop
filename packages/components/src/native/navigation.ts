@@ -5,14 +5,10 @@ import {Array, Function, Option, Predicate, Schema, Stream, String, pipe} from '
 import {buttonStyle, clipShape, frame, labelsHidden, pickerStyle, tag} from '@expo/ui/swift-ui/modifiers'
 import {Atom, AtomRegistry} from 'effect/reactivity'
 import {Component, Subscription, UiSchema} from 'effect/ui'
-import {Dimensions} from 'react-native'
 
 import {command, neutralTint} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
-import {Rail} from './rail.ts'
-import type {RailOptions} from './rail.ts'
 import {toolbarControl} from './toolbar-control.ts'
-import type {RetainedMenu} from './toolbar-control.ts'
 
 import type {Press, SFSymbol, SheetOptions, ToolbarOptions} from '#src/shared/model.ts'
 
@@ -50,31 +46,6 @@ export function unavailable<M = never>(
 				)
 			)
 		)
-}
-
-// The one spinner a pane shows, centred, while its first read runs.
-export function loading<M = never>(system: ExpoUi) {
-	return system.Progress<M>().prop('modifiers', [FILL])
-}
-
-// A pane's state over its list instead of rows, such as `loading` or `unavailable`: the list keeps its title and search whatever it shows, so nothing moves when the rows arrive.
-export function withState<M, R>(
-	system: ExpoUi,
-	pane: Native.NoTextInput<M, R>,
-	state: Option.Option<Native.NoTextInput<M, R>>
-) {
-	return system
-		.Layer<M>()
-		.children(
-			pane,
-			...Option.toArray(Option.map(state, found => system.Slot<M>().prop('name', 'content').children(found)))
-		)
-}
-
-// A board's navigation stack. One kept through a rotation stays on the inline title until the next scroll, so each orientation gets its own, which opens on the large title.
-export function boardNavigation<M>(ui: ExpoUi) {
-	const window = Dimensions.get('window')
-	return ui.Navigation<M>().key(window.width > window.height ? 'landscape' : 'portrait')
 }
 
 // The time ranges as Apple's labelled segmented control, under the screen's title.
@@ -229,68 +200,20 @@ export function withProfile<M, R = never>(
 	})
 }
 
-type ToolbarChoiceEvent = typeof ToolbarChoiceEvent.Type
-const ToolbarChoiceEvent = Schema.Struct({toolbarChoice: Schema.String})
-
-// The screen's controls, white glyphs in its bottom bar beside the search field, the profile first.
-export type DirectoryOptions = {artwork: string; frequent: ToolbarOptions['actions']; rail?: RailOptions | undefined}
-
 export function placedToolbar<M, R = never>(
 	ui: ExpoUi,
 	content: Native.NoTextInput<M, R>,
 	options: {
-		readonly directory?: DirectoryOptions | undefined
-		readonly menu?: RetainedMenu | undefined
 		readonly placement?: string
 		readonly profile?: Native.NoTextInput<M, R> | undefined
 		readonly toolbar: Option.Option<ToolbarOptions>
 	}
 ) {
 	const placement = options.placement ?? 'bottomBar'
-	const directory = options.directory
 	const toolbar = Option.getOrUndefined(options.toolbar)
-	const detail = Option.match(Option.fromUndefinedOr(directory), {
-		onNone: () => content,
-		onSome: found =>
-			Option.match(Option.fromUndefinedOr(found.rail), {
-				onNone: () =>
-					ui
-						.Group<M>()
-						.prop('modifiers', [{$type: 'duoArtwork', source: found.artwork}])
-						.children(content),
-				onSome: rail => Rail<M, R>(ui, rail, content)
-			})
-	})
-	const items = Array.flatMap(toolbar?.actions ?? [], action => {
-		if (action.nativeImage === undefined && action.nativeText === undefined) return []
-		return [
-			{
-				disabled: action.disabled ?? false,
-				id: action.id,
-				image: action.nativeImage,
-				label: action.label,
-				selected: action.selected ?? false,
-				text: action.nativeText
-			}
-		]
-	})
-	const base = pipe(
-		Option.fromUndefinedOr(toolbar),
-		Option.filter(() => !Array.isReadonlyArrayEmpty(items)),
-		Option.match({
-			onNone: () => detail,
-			onSome: controls =>
-				controls
-					.choose(ui.Group<M>().prop('modifiers', [{$type: 'toolbarChoices', items}]), 'globalEvent', payload => {
-						if (Schema.is(ToolbarChoiceEvent)(payload)) return Option.some(payload.toolbarChoice)
-						return Option.none()
-					})
-					.children(detail)
-		})
-	)
-	if (toolbar === undefined && options.profile === undefined) return base
+	if (toolbar === undefined && options.profile === undefined) return content
 	return ui.Toolbar<M>().children(
-		base,
+		content,
 		ui
 			.Slot<M>()
 			.prop('name', 'content')
@@ -303,28 +226,13 @@ export function placedToolbar<M, R = never>(
 						.prop('extraProps', {placement: 'topBarTrailing', visibilityPriority: 'high'})
 						.children(options.profile),
 				toolbar !== undefined &&
-					pipe(
-						toolbar.actions,
-						Array.filter(action => action.nativeImage === undefined && action.nativeText === undefined),
-						Array.map(action =>
-							ui
-								.Slot<M>()
-								.key(action.id)
-								.prop('name', 'item')
-								.prop('extraProps', {
-									placement,
-									visibilityPriority: Array.some(directory?.frequent ?? [], item => item.id === action.id)
-										? 'high'
-										: 'low'
-								})
-								.children(
-									toolbarControl<M>(ui, action, toolbar.choose, {
-										labelled: placement === 'keyboard',
-										menu: options.menu,
-										neutral: true
-									})
-								)
-						)
+					Array.map(toolbar.actions, action =>
+						ui
+							.Slot<M>()
+							.key(action.id)
+							.prop('name', 'item')
+							.prop('extraProps', {placement, visibilityPriority: 'low'})
+							.children(toolbarControl<M>(ui, action, toolbar.choose, {neutral: true}))
 					)
 			)
 	)
