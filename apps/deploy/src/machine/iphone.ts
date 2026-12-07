@@ -279,12 +279,12 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 											// A pull reads the machine and its services again; the spinner holds until the read answers.
 											refreshing<never, never>(
 												h,
-												pulling(options.screen.pull, {busy: options.screen.pulling}).list,
+												Option.some(pulling(options.screen.pull, {busy: options.screen.pulling}).list),
 												bind => {
 													const scroll = system
 														.Scroll<never>()
-														.prop('modifiers', bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
-													return (bind?.(scroll) ?? scroll).children(
+														.prop('modifiers', Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+													return Option.match(bind, {onNone: () => scroll, onSome: part => part(scroll)}).children(
 														system
 															.Column<never>()
 															.prop('spacing', 14)

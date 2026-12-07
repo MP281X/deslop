@@ -65,41 +65,50 @@ export function serverDetail(screen: GatewayScreen, scheme: Scheme, id: ServerId
 		Option.match({
 			onNone: () => {
 				if (screen.servers.rows !== undefined) {
-					return unavailable(system, 'No longer connected', undefined, undefined, 'link')
+					return unavailable(system, 'No longer connected', Option.none(), 'link')
 				}
 				if (screen.servers.problem === undefined) return loading(system)
 				if (screen.servers.retry) {
-					return unavailable(system, screen.servers.problem, 'Retry', screen.retry, 'exclamationmark.triangle')
+					return unavailable(
+						system,
+						screen.servers.problem,
+						Option.some({label: 'Retry', press: screen.retry}),
+						'exclamationmark.triangle'
+					)
 				}
-				return unavailable(system, screen.servers.problem, undefined, undefined, 'exclamationmark.triangle')
+				return unavailable(system, screen.servers.problem, Option.none(), 'exclamationmark.triangle')
 			},
 			onSome: (row: ServerRow) =>
-				page(`server:${id}`, [
-					section(
-						'heading',
-						'',
-						heading(scheme, {
-							cover: serverTile(scheme, row),
-							line: Array.join([row.state, row.detail], ' · '),
-							problem: row.item.problem !== undefined
-						})
-					),
-					// A failed connect says so in place, with Retry for the action.
-					row.action !== undefined &&
+				page(
+					`server:${id}`,
+					[
 						section(
-							'action',
+							'heading',
 							'',
-							system
-								.Stack<never>()
-								.key('action')
-								.prop('spacing', 12)
-								.children(
-									row.failure !== undefined && titled(row.failure, ''),
-									system.Spacer<never>(),
-									mend(screen, row.failure === undefined ? row.action : 'Retry', id)
-								)
-						)
-				])
+							heading(scheme, {
+								cover: serverTile(scheme, row),
+								line: Array.join([row.state, row.detail], ' · '),
+								problem: row.item.problem !== undefined
+							})
+						),
+						// A failed connect says so in place, with Retry for the action.
+						row.action !== undefined &&
+							section(
+								'action',
+								'',
+								system
+									.Stack<never>()
+									.key('action')
+									.prop('spacing', 12)
+									.children(
+										row.failure !== undefined && titled(row.failure, ''),
+										system.Spacer<never>(),
+										mend(screen, row.failure === undefined ? row.action : 'Retry', id)
+									)
+							)
+					],
+					Option.none()
+				)
 		})
 	)
 }

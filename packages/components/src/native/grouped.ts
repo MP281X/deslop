@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Function, Schema} from 'effect'
+import {Function, Option, Schema} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {buttonStyle, font, foregroundStyle, frame, lineLimit, listStyle} from '@expo/ui/swift-ui/modifiers'
@@ -18,30 +18,29 @@ export function text(value: string, modifiers: readonly object[] = []) {
 }
 
 // A titled section of the grouped list; its rows go in the section's content slot.
-export function section(key: string, title: string, rows: Native.NoTextInput<never>, footer?: string) {
+export function section(key: string, title: string, rows: Native.NoTextInput<never>) {
 	return system
 		.Section<never>()
 		.key(key)
 		.prop('title', title)
-		.children(
-			system.Slot<never>().prop('name', 'content').children(rows),
-			footer !== undefined && system.Slot<never>().prop('name', 'footer').children(text(footer))
-		)
+		.children(system.Slot<never>().prop('name', 'content').children(rows))
 }
 
 // A list's place, kept under its key when a fold or a rotation draws it anew, and the row it opens at, by its section's and its own place in the list; each new `reveal.request` scrolls the section `reveal.section` to the top.
 export function keptScroll(
 	key: string,
-	at?: {readonly item: number; readonly section: number},
-	reveal?: {readonly request: number; readonly section: number}
+	options: {
+		readonly at?: {readonly item: number; readonly section: number} | undefined
+		readonly reveal?: {readonly request: number; readonly section: number} | undefined
+	}
 ) {
 	return {
 		$type: 'keptScroll',
-		item: at?.item ?? -1,
+		item: options.at?.item ?? -1,
 		key,
-		reveal: reveal?.request ?? 0,
-		revealSection: reveal?.section ?? -1,
-		section: at?.section ?? -1
+		reveal: options.reveal?.request ?? 0,
+		revealSection: options.reveal?.section ?? -1,
+		section: options.at?.section ?? -1
 	}
 }
 
@@ -63,12 +62,12 @@ export const RevealState = Component.define({
 export function page(
 	key: string,
 	sections: Native.NoTextInput<never>,
-	at?: {readonly item: number; readonly section: number}
+	at: Option.Option<{readonly item: number; readonly section: number}>
 ) {
 	return system
 		.List<never>()
 		.key(key)
-		.prop('modifiers', [listStyle('insetGrouped'), keptScroll(key, at)])
+		.prop('modifiers', [listStyle('insetGrouped'), keptScroll(key, {at: Option.getOrUndefined(at)})])
 		.children(sections)
 }
 
@@ -94,11 +93,11 @@ export function bordered(label: string, modifiers: readonly object[] = []) {
 }
 
 // A title and its line beside the action that mends it, when it has one.
-export function waitingRow(key: string, title: string, line: string, action?: Native.NoTextInput<never>) {
+export function waitingRow(key: string, title: string, line: string, action: Option.Option<Native.NoTextInput<never>>) {
 	return system
 		.Stack<never>()
 		.key(key)
 		.prop('spacing', 12)
 		.prop('modifiers', [KEPT_ROW])
-		.children(titled(title, line), action)
+		.children(titled(title, line), ...Option.toArray(action))
 }

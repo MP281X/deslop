@@ -86,7 +86,7 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 											)
 										)
 								)
-							: unavailable(system, 'Select a chapter')
+							: unavailable(system, 'Select a chapter', Option.none())
 					)
 			},
 			{

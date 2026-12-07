@@ -234,8 +234,9 @@ export function runsHeading(surface: Surface, screen: ScopeScreen) {
 
 // The opened operation's runs in the overview's order, the chosen one marked beside the trace.
 export function runsSection(host: Native.H<never>, ui: PhoneUi, screen: ScopeScreen, activeId: Selection['id']) {
-	if (!Array.isReadonlyArrayNonEmpty(screen.runs))
+	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) {
 		return ui.notice(host, `No runs in the last ${screen.range}`, Option.none())
+	}
 	return Array.map(screen.runs, item =>
 		ui.row(host, {active: item.id === activeId, item, select: screen.selection.select})
 	)
