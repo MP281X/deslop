@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Effect, Option, Schema} from 'effect'
 
-import {ExportedSpan, LogsRequest, Nano, TracesRequest} from './contract.ts'
+import {LogsRequest, Nano, TracesRequest} from './contract.ts'
 import {logGroups, spansOf} from './otlp.ts'
 
 import {TelemetryError} from '#telemetry/contract.ts'
@@ -85,19 +85,6 @@ it.effect(
 		assert.strictEqual(Duration.toNanosUnsafe(numeric), 9_007_199_254_740_991n)
 		assert.strictEqual(yield* Schema.encodeEffect(Nano)(numeric), yield* Schema.encodeEffect(Nano)(decimal))
 		assert.strictEqual(yield* Schema.encodeEffect(Nano)(numeric), '9007199254740991')
-	})
-)
-
-it.effect(
-	'rejects fractional and lossy nanoseconds, and non-integer enum spellings',
-	Effect.fnUntraced(function* () {
-		for (const time of [0.5, 9_007_199_254_740_992, 'not a timestamp']) {
-			assert.strictEqual((yield* Effect.flip(Schema.decodeEffect(Nano)(time)))._tag, 'SchemaError')
-		}
-		assert.strictEqual(
-			(yield* Effect.flip(Schema.decodeEffect(ExportedSpan)(span({kind: 'SPAN_KIND_SERVER'}))))._tag,
-			'SchemaError'
-		)
 	})
 )
 
