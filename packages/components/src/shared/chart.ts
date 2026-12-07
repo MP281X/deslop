@@ -1,6 +1,5 @@
 import {Array, DateTime, Duration, Function, Number, Option, Order, Record, String, pipe} from 'effect'
 
-import {SLOTS, bars, momentOf} from '#src/shared/board.ts'
 import type {HistoryOptions} from '#src/shared/components.ts'
 import type {Absent} from '#src/shared/model.ts'
 import {colors, styles} from '#src/shared/styles.ts'

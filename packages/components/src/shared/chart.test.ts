@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Option, pipe} from 'effect'
 
 import {
 	PERCENT,

@@ -2,7 +2,7 @@ import '@fontsource-variable/geist/wght.css'
 import '@fontsource-variable/geist-mono/wght.css'
 import './design.css'
 
-import {Array, Boolean, Effect, Function, Option, Predicate, Record, pipe} from 'effect'
+import {Array, Effect, Function, Option, Predicate, Record, pipe} from 'effect'
 import type {Schema} from 'effect'
 
 import {Component, Mount} from 'effect/ui'

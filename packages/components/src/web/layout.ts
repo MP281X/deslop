@@ -1,7 +1,6 @@
 import type {Cause} from 'effect'
 import {
 	Array,
-	Boolean,
 	Effect,
 	Function,
 	MutableRef,
