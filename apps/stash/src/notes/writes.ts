@@ -1,5 +1,5 @@
 import type {Cause, PlatformError, SchemaIssue} from 'effect'
-import {Array, DateTime, Duration, Effect, Function, Match, Option, Schedule, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Match, Option, Schedule, Schema, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import type {SqlClient} from 'effect/sql'

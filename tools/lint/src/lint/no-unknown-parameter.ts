@@ -56,7 +56,7 @@ function decodes(context: Context, node: Callable, parameter: ESTree.Node) {
 			Array.every(
 				reads,
 				reference =>
-					reference.identifier.parent?.type === 'Property' &&
+					reference.identifier.parent.type === 'Property' &&
 					reference.identifier.parent.value === reference.identifier &&
 					reference.identifier.parent.key.type === 'Identifier' &&
 					reference.identifier.parent.key.name === 'cause'
