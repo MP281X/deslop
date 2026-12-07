@@ -5,7 +5,7 @@ import {Array, Predicate, Record} from 'effect'
 import type {Html} from 'effect/ui/html'
 
 import type {LayoutStyle} from '#src/shared/components.ts'
-import type {Absent, SymbolName} from '#src/shared/model.ts'
+import type {SymbolName} from '#src/shared/model.ts'
 
 const UNITLESS = ['aspectRatio', 'flex', 'flexGrow', 'flexShrink', 'fontWeight', 'opacity', 'order', 'zIndex']
 
@@ -15,11 +15,6 @@ export const MONO = '"SF Mono", "Geist Mono Variable", monospace'
 
 export const ICON_SIZE = 18
 export const FIGURES: Html.Style = {fontFamily: MONO, fontVariantNumeric: 'tabular-nums'}
-
-export function optionalChild<A, B>(value: A | Absent, draw: (part: A) => B) {
-	if (value === undefined) return undefined
-	return draw(value)
-}
 
 export function webStyle(style: LayoutStyle) {
 	return Record.map(style, (value, key) => {

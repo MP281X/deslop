@@ -6,7 +6,6 @@ import type {Html} from 'effect/ui/html'
 
 import {KeepPaneScroll, watch} from './layout.ts'
 
-import type {Absent} from '#src/shared/model.ts'
 import {paneMoved} from '#src/shared/panes.ts'
 import type {ListParts, PaneName} from '#src/shared/panes.ts'
 
@@ -15,9 +14,9 @@ const COLUMN = {flex: '1', minHeight: '0', minWidth: '0'} as const
 
 export type PaneSplit = {minimum: number; remainder: number}
 
-export function splitBasis(split: PaneSplit, initial: string, width: number | Absent) {
+export function splitBasis(split: PaneSplit, initial: string, width: Option.Option<number>) {
 	const limit = `calc(100% - ${split.remainder + DIVIDER}px)`
-	return `0 0 clamp(min(${split.minimum}px, ${limit}), ${Option.match(Option.fromUndefinedOr(width), {
+	return `0 0 clamp(min(${split.minimum}px, ${limit}), ${Option.match(width, {
 		onNone: () => initial,
 		onSome: size => `${size}px`
 	})}, ${limit})`
@@ -36,7 +35,7 @@ const ResizePane = Mount.makeStream(
 			const node = paneElement(element)
 			const frame = paneElement(node.parentElement)
 			const lead = paneElement(node.previousElementSibling)
-			const drag = MutableRef.make<{offset: number; pointer: number} | Absent>(undefined)
+			const drag = MutableRef.make<{offset: number; pointer: number} | undefined>(undefined)
 			function maximum() {
 				return Number.max(0, frame.clientWidth - split.remainder - DIVIDER)
 			}
@@ -153,7 +152,7 @@ export function panePair<M, R>(
 			.attr('aria-label', options.primaryLabel)
 			.attr('id', options.id)
 			.attr('role', options.active ? 'region' : undefined)
-			.onMount(KeepPaneScroll({}))
+			.onMount(KeepPaneScroll({item: Option.none()}))
 			.style({
 				...paired,
 				flex: options.active && splitBasis(options.split, options.initial, parts.paneWidths[options.pane])
@@ -169,7 +168,7 @@ export function panePair<M, R>(
 			.attr('aria-label', options.label)
 			.attr('data-design-rail', '')
 			.attr('hidden', options.visible ? undefined : '')
-			.onMount(KeepPaneScroll({}))
+			.onMount(KeepPaneScroll({item: Option.none()}))
 			.style(paired)
 			.children(options.rail)
 	)

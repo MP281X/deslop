@@ -1,14 +1,12 @@
 import {Schema} from 'effect'
 
-import type {Absent} from '@deslop/components/model'
-
 type AssetList = typeof AssetList.Type
 const AssetList = Schema.fromJsonString(Schema.Array(Schema.String))
 
 export async function keptAsset<A>(
 	current: string,
 	previous: () => PromiseLike<readonly string[]>,
-	match: (release: string) => PromiseLike<A | Absent>
+	match: (release: string) => PromiseLike<A | undefined>
 ) {
 	const active = await match(current)
 	if (active !== undefined) return active

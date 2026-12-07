@@ -304,7 +304,7 @@ export function webComponents<M>(appearance: {
 				}
 				return metric.class('design-metric').children(options.leading, trend, value)
 			},
-			notice: Notice,
+			notice: (host, text, retry) => Notice(host, text, Option.fromUndefinedOr(retry)),
 			numberTile: (h, options) => {
 				const line = numberTileLine(options)
 				return h.div

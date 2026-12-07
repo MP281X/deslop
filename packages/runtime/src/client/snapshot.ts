@@ -21,8 +21,6 @@ import type {Context} from 'effect'
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {Router} from 'effect/ui'
 
-import type {Absent} from '@deslop/components/model'
-
 import {isDeniedCause} from '#client/live-stream.ts'
 import type {Shell} from '#client/shell.ts'
 import {AuthError, UserId} from '#shared/auth.ts'
@@ -166,7 +164,7 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 	shell: Context.Service.Shape<typeof Shell>,
 	schema: Schema.Codec<A, unknown>,
 	routes: {readonly parse: (path: string) => Option.Option<R>},
-	select: (read: <B>(atom: Atom.Atom<AsyncResult.AsyncResult<B, unknown>>) => B | Absent, route: R) => A | Absent,
+	select: (read: <B>(atom: Atom.Atom<AsyncResult.AsyncResult<B, unknown>>) => B | undefined, route: R) => A | undefined,
 	options: {readonly admin?: true} = {}
 ) {
 	const router = yield* Router.Router
@@ -248,7 +246,7 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 	return {
 		read<B, E>(
 			live: Atom.Atom<AsyncResult.AsyncResult<B, E>>,
-			project: (value: A, signOut: boolean) => B | Absent,
+			project: (value: A, signOut: boolean) => B | undefined,
 			start: ReadStart = 'immediately'
 		) {
 			return Atom.readable(

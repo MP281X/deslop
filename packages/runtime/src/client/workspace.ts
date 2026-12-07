@@ -3,7 +3,6 @@ import {Array, Effect, Function, Layer, Option, Predicate, Record, Schema, Strea
 import {Command, Router} from 'effect/ui'
 import type {View, Component} from 'effect/ui'
 
-import type {Absent} from '@deslop/components/model'
 import {RouteIntent, routeDecision, trackHistory} from '@deslop/components/navigation'
 import {WorkspaceFrame} from '@deslop/components/panes'
 
@@ -19,7 +18,7 @@ export function workspaceNavigation<Route extends RouteValue & {readonly search:
 		readonly print: (route: Route) => string
 		readonly printPath: (route: Route) => string
 	},
-	depth: (route: Route) => number | Absent,
+	depth: (route: Route) => Option.Option<number>,
 	parent: (previous: Route, target: Route) => boolean
 ) {
 	return {
@@ -119,7 +118,7 @@ export function selection<Msg, Props, V extends View.Elements>(
 	p: Component.PartsHelper<Msg, Props, V>,
 	input: {
 		readonly back: Msg
-		readonly id: string | Absent
+		readonly id: string | undefined
 		readonly open: boolean
 		readonly select: (id: string) => Msg
 	}

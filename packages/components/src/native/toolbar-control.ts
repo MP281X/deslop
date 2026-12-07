@@ -4,13 +4,13 @@ import type {DuoDisplayParts} from './duo.ts'
 import {GLASS, command, iconModifiers, neutralTint} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
 
-import type {ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
+import type {ToolbarActionOptions, ToolbarOptions} from '#src/shared/model.ts'
 
 export type RetainedMenu = {id: string; state: DuoDisplayParts}
 
 export function toolbarControl<M>(
 	ui: ExpoUi,
-	action: ToolbarAction,
+	action: ToolbarActionOptions,
 	choose: ToolbarOptions['choose'],
 	menu?: RetainedMenu,
 	look: {

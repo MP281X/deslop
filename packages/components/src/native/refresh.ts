@@ -10,7 +10,7 @@ import {keptScroll} from './grouped.ts'
 import type {NativeField} from './search-binding.ts'
 
 import {paneChildren} from '#src/shared/model.ts'
-import type {Absent, Press} from '#src/shared/model.ts'
+import type {Press} from '#src/shared/model.ts'
 
 export type PullRefresh = {press: View.Part<string, [event: string]>; refreshing: boolean}
 
@@ -55,7 +55,7 @@ const RefreshModel = Component.define({
 // The caller's refresh is the source of truth for the lifetime of the system spinner.
 export function refreshing<M, R>(
 	h: Native.H<M>,
-	options: PullRefresh | Absent,
+	options: PullRefresh | undefined,
 	draw: (bind?: View.Part<string, []>) => Native.ViewElement<M, R>
 ) {
 	if (options === undefined) return draw()
