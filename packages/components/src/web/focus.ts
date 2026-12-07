@@ -41,13 +41,16 @@ export const NavigateMenu = Mount.makeStream(
 	{args: {}, beforeCommit: true},
 	(node: HTMLElement) =>
 		watch<never>(() => {
-			const returnTo = MutableRef.make<HTMLElement | undefined>(undefined)
+			const returnTo = MutableRef.make(Option.none<HTMLElement>())
+			function trigger() {
+				return Option.orElse(MutableRef.get(returnTo), () => Option.fromUndefinedOr(menuReturn(node)))
+			}
 			function onKeyDown(event: KeyboardEvent) {
 				// Tab leaves the menu closed, continuing from its trigger.
 				if (event.key === 'Tab') {
-					const trigger = MutableRef.get(returnTo) ?? menuReturn(node)
+					const opener = trigger()
 					node.hidePopover()
-					trigger?.focus({preventScroll: true})
+					Option.map(opener, element => element.focus({preventScroll: true}))
 					return
 				}
 				const items = Array.fromIterable(node.querySelectorAll<HTMLElement>(MENU_STOPS))
@@ -70,9 +73,9 @@ export const NavigateMenu = Mount.makeStream(
 				)) {
 					return
 				}
-				const trigger = MutableRef.get(returnTo) ?? menuReturn(node)
+				const opener = trigger()
 				node.hidePopover()
-				trigger?.focus({preventScroll: true})
+				Option.map(opener, element => element.focus({preventScroll: true}))
 			}
 			function onBeforeToggle(event: ToggleEvent) {
 				if (event.newState !== 'open') {
@@ -83,13 +86,13 @@ export const NavigateMenu = Mount.makeStream(
 				addEventListener('click', onClick, true)
 				const active: Document['activeElement'] = document.activeElement
 				if (active instanceof HTMLElement && node.parentElement?.contains(active) === true && !node.contains(active)) {
-					MutableRef.set(returnTo, active)
+					MutableRef.set(returnTo, Option.some(active))
 					active.setAttribute('data-menu-origin', '')
 					return
 				}
-				const anchor = menuReturn(node)
+				const anchor = Option.fromUndefinedOr(menuReturn(node))
 				MutableRef.set(returnTo, anchor)
-				anchor?.setAttribute('data-menu-origin', '')
+				Option.map(anchor, element => element.setAttribute('data-menu-origin', ''))
 			}
 			function onToggle(event: ToggleEvent) {
 				if (event.newState === 'open') {
@@ -97,9 +100,9 @@ export const NavigateMenu = Mount.makeStream(
 					return
 				}
 				const anchor = MutableRef.get(returnTo)
-				anchor?.removeAttribute('data-menu-origin')
+				Option.map(anchor, element => element.removeAttribute('data-menu-origin'))
 				if (document.activeElement === document.body || node.contains(document.activeElement)) {
-					anchor?.focus({preventScroll: true})
+					Option.map(anchor, element => element.focus({preventScroll: true}))
 				}
 			}
 			node.addEventListener('keydown', onKeyDown)
@@ -110,7 +113,7 @@ export const NavigateMenu = Mount.makeStream(
 				node.removeEventListener('beforetoggle', onBeforeToggle)
 				node.removeEventListener('toggle', onToggle)
 				removeEventListener('click', onClick, true)
-				MutableRef.get(returnTo)?.removeAttribute('data-menu-origin')
+				Option.map(MutableRef.get(returnTo), element => element.removeAttribute('data-menu-origin'))
 			}
 		})
 )
@@ -121,30 +124,30 @@ type FocusedField = {field: HTMLInputElement; form: HTMLFormElement}
 export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {args: {}}, (node: HTMLElement) =>
 	watch<never>(() => {
 		const openers = new WeakMap<HTMLDialogElement, HTMLElement>()
-		const focusedField = MutableRef.make<FocusedField | undefined>(undefined)
+		const focusedField = MutableRef.make(Option.none<FocusedField>())
 		function rememberField(event: FocusEvent) {
 			const field: Event['target'] = event.target
 			if (field instanceof HTMLInputElement && field.form !== null && field.name !== '') {
-				MutableRef.set(focusedField, {field, form: field.form})
+				MutableRef.set(focusedField, Option.some({field, form: field.form}))
 			} else {
-				MutableRef.set(focusedField, undefined)
+				MutableRef.set(focusedField, Option.none())
 			}
 		}
 		function beforeToggle(event: ToggleEvent) {
 			const dialog: Event['target'] = event.target
 			if (!(dialog instanceof HTMLDialogElement)) return
 			if (event.newState === 'open') {
-				const active: Element | null = node.ownerDocument.activeElement
+				const active = Option.fromNullishOr(node.ownerDocument.activeElement)
 				// With focus on the page, the field that last had it stands in once the form has replaced it.
 				const replacement = pipe(
-					Option.fromUndefinedOr(MutableRef.get(focusedField)),
+					MutableRef.get(focusedField),
 					Option.filter(last => !last.field.isConnected && last.form.isConnected),
 					Option.map(last => last.form.elements.namedItem(last.field.name)),
 					Option.filter((field): field is HTMLElement => field instanceof HTMLElement)
 				)
 				const focused = pipe(
 					active,
-					Option.liftPredicate((element): element is HTMLElement => element instanceof HTMLElement),
+					Option.filter((element): element is HTMLElement => element instanceof HTMLElement),
 					Option.flatMap(element =>
 						Option.match(Option.fromNullishOr(element.closest<HTMLElement>('.design-menu')), {
 							onNone: () => Option.some(element),
@@ -152,7 +155,7 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 						})
 					)
 				)
-				Option.match(active === node.ownerDocument.body ? replacement : focused, {
+				Option.match(Option.exists(active, element => element === node.ownerDocument.body) ? replacement : focused, {
 					onNone: Function.constVoid,
 					onSome: element => openers.set(dialog, element)
 				})

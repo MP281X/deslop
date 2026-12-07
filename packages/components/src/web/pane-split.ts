@@ -1,4 +1,4 @@
-import {MutableRef, Number, Option, Queue, Schema} from 'effect'
+import {MutableRef, Number, Option, Queue, Schema, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -35,7 +35,7 @@ const ResizePane = Mount.makeStream(
 			const node = paneElement(element)
 			const frame = paneElement(node.parentElement)
 			const lead = paneElement(node.previousElementSibling)
-			const drag = MutableRef.make<{offset: number; pointer: number} | undefined>(undefined)
+			const drag = MutableRef.make(Option.none<{offset: number; pointer: number}>())
 			function maximum() {
 				return Number.max(0, frame.clientWidth - split.remainder - DIVIDER)
 			}
@@ -52,17 +52,22 @@ const ResizePane = Mount.makeStream(
 				event.preventDefault()
 				node.focus({preventScroll: true})
 				node.setPointerCapture(event.pointerId)
-				MutableRef.set(drag, {offset: event.clientX - lead.getBoundingClientRect().right, pointer: event.pointerId})
+				MutableRef.set(
+					drag,
+					Option.some({offset: event.clientX - lead.getBoundingClientRect().right, pointer: event.pointerId})
+				)
 			}
 			// A drag follows its pointer until the divider loses the pointer's capture.
 			function pointermove(event: PointerEvent) {
 				if (event.type === 'lostpointercapture') {
-					MutableRef.set(drag, undefined)
+					MutableRef.set(drag, Option.none())
 					return
 				}
-				const current = MutableRef.get(drag)
-				if (current?.pointer !== event.pointerId) return
-				move(event.clientX - current.offset - lead.getBoundingClientRect().left)
+				pipe(
+					MutableRef.get(drag),
+					Option.filter(current => current.pointer === event.pointerId),
+					Option.map(current => move(event.clientX - current.offset - lead.getBoundingClientRect().left))
+				)
 			}
 			function keydown(event: KeyboardEvent) {
 				const width = lead.getBoundingClientRect().width
