@@ -178,7 +178,7 @@ export function actionsOf(menu: Option.Option<RowMenu>): readonly ToolbarAction[
 }
 
 // The facts under an app's figures: restarts, uptime, next run, unit, ports and exposure.
-export function appFacts(
+function appFacts(
 	row: Row,
 	context: {
 		readonly endpoints: ReturnType<typeof endpointsOf>
@@ -236,7 +236,7 @@ export function appFacts(
 }
 
 // A warning stays a warning until a restart is recorded; an error or a restart marks the app.
-export function appStatus(
+function appStatus(
 	item: InventoryItem,
 	context: {readonly now: DateTime.Utc; readonly restarts: readonly DateTime.Utc[]}
 ) {

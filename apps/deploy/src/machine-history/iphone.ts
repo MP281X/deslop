@@ -88,7 +88,7 @@ export function workerTiles(host: PhoneHost, screen: DeployScreen, ui: PhoneUi) 
 }
 
 // The machine's charts: its own history when it is picked, else its workloads' charts and the disk's.
-export function overviewCharts(
+function overviewCharts(
 	host: PhoneHost,
 	screen: DeployScreen,
 	ui: PhoneUi,

@@ -18,7 +18,7 @@ const Container = Schema.Struct({
 	Status: Schema.String
 })
 
-export function healthOf(row: {readonly State: string; readonly Status: string}) {
+function healthOf(row: {readonly State: string; readonly Status: string}) {
 	if (String.includes(row.Status, 'unhealthy') || Option.isSome(String.match(row.Status, /Exited \([1-9]/u))) {
 		return 'error' as const
 	}

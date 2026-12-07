@@ -72,38 +72,8 @@ export function appFilter(host: Html.H<never>, screen: ScopeScreen) {
 		)
 }
 
-// One row per operation, a link, the failure it names in its line.
-export function operationList(
-	host: Html.H<never>,
-	ui: WebUi,
-	screen: ScopeScreen,
-	operations: ScopeScreen['operations'],
-	activeId: Selection['id']
-) {
-	return ui.view(
-		host,
-		{key: 'operations'},
-		Array.map(operations, row =>
-			ui.row(host, {
-				active: row.item.id === activeId,
-				cover: LogoTile(host, {
-					...Option.match(Option.fromUndefinedOr(sourceMark(row.key.app)), {
-						onNone: () => ({}),
-						onSome: source => ({source})
-					}),
-					symbol: 'terminal',
-					tint: appTint(screen, row.key.app)
-				}),
-				href: screen.links.operation(row.key),
-				item: {...row.item, ...problemDot(row.hint, {failed: row.failed})},
-				select: screen.selection.select
-			})
-		)
-	)
-}
-
 // The opened operation over its runs, each a link to its trace.
-export function runList(host: Html.H<never>, ui: WebUi, screen: ScopeScreen) {
+function runList(host: Html.H<never>, ui: WebUi, screen: ScopeScreen) {
 	if (screen.operationHeading === undefined) return undefined
 	return [
 		ui.headline(host, {
@@ -171,6 +141,26 @@ export function listRows(
 			)
 		}
 		if (Array.isReadonlyArrayEmpty(list.operations)) return list.empty
-		return operationList(host, ui, screen, list.operations, activeId)
+		// One row per operation, a link, the failure it names in its line.
+		return ui.view(
+			host,
+			{key: 'operations'},
+			Array.map(list.operations, row =>
+				ui.row(host, {
+					active: row.item.id === activeId,
+					cover: LogoTile(host, {
+						...Option.match(Option.fromUndefinedOr(sourceMark(row.key.app)), {
+							onNone: () => ({}),
+							onSome: source => ({source})
+						}),
+						symbol: 'terminal',
+						tint: appTint(screen, row.key.app)
+					}),
+					href: screen.links.operation(row.key),
+					item: {...row.item, ...problemDot(row.hint, {failed: row.failed})},
+					select: screen.selection.select
+				})
+			)
+		)
 	}
 }

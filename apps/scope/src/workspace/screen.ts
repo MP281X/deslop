@@ -46,7 +46,7 @@ import {changePage, diagnosticReads, recordDiagnostic, traceReadState} from '#te
 import {resize, detailOf, runRow} from '#traces/screen.ts'
 
 // The reads the route needs: the home draws from its own, and a page that is not found reads nothing.
-export function readsOf(
+function readsOf(
 	model: Model,
 	route: {readonly home: boolean; readonly notFound: boolean},
 	traceReads: ReturnType<typeof traceReadState>
@@ -56,15 +56,7 @@ export function readsOf(
 	return [model.account, model.overview, ...traceReads.signInReads]
 }
 
-export function signOutAccountOf(model: Model) {
-	return pipe(
-		AsyncResult.value(model.account),
-		Option.filter(viewer => viewer.signOut),
-		Option.match({onNone: () => model.savedSignOut === true || undefined, onSome: viewer => viewer.name})
-	)
-}
-
-export function traceOutOfDateOf(
+function traceOutOfDateOf(
 	model: Model,
 	overviewState: ReturnType<typeof readState>,
 	traceReads: ReturnType<typeof traceReadState>
@@ -252,7 +244,11 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 						})
 					)
 				},
-				signOutAccount: signOutAccountOf(model),
+				signOutAccount: pipe(
+					AsyncResult.value(model.account),
+					Option.filter(viewer => viewer.signOut),
+					Option.match({onNone: () => model.savedSignOut === true || undefined, onSome: viewer => viewer.name})
+				),
 				source: Option.getOrUndefined(source),
 				toolbar: {
 					actions: options.iphone && placeActionsInDetail ? Array.empty() : actions,

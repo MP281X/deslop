@@ -26,7 +26,7 @@ export function appHeading(app: NonNullable<DeployScreen['detail']>, tile: Phone
 }
 
 // The last hour's memory, CPU and processes, the one chart in every pose: a skeleton while its read loads, a note when it fails.
-export function appChart(host: PhoneHost, screen: DeployScreen, app: NonNullable<DeployScreen['detail']>, ui: PhoneUi) {
+function appChart(host: PhoneHost, screen: DeployScreen, app: NonNullable<DeployScreen['detail']>, ui: PhoneUi) {
 	if (!app.charted) return []
 	if (screen.appLoading) return [ui.skeleton(host)]
 	if (screen.appFailed) return [ui.notice(host, 'Couldn’t load process history')]

@@ -57,13 +57,7 @@ export type Surface = {
 export type PhoneList = ListOptions<PhoneLeaf> & {readonly search?: BrowserParts | Absent}
 
 // The surface of one pose, with the timeline of the chosen trace.
-export function surfaceOf(
-	source: ScopeScreen,
-	filter: BrowserParts,
-	pose: DuoDisplayParts,
-	scheme: Scheme,
-	system: ExpoUi
-) {
+function surfaceOf(source: ScopeScreen, filter: BrowserParts, pose: DuoDisplayParts, scheme: Scheme, system: ExpoUi) {
 	const chart = source.detail.state === 'ready' ? source.detail.chart : undefined
 	const flat = pose.display === 'inner' && !pose.halfOpen
 	const selected = source.inspecting
@@ -94,7 +88,7 @@ export function surfaceOf(
 }
 
 // The screen as the Duo shows it: with a run list the sidebar is the screen of an operation, the waterfall only a page beyond it.
-export function screenOf(source: ScopeScreen, surface: Surface, options: {readonly runs: boolean}) {
+function screenOf(source: ScopeScreen, surface: Surface, options: {readonly runs: boolean}) {
 	const ranges = Array.filter(source.detailToolbar, action => action.id === 'ranges')
 
 	const traceId =
@@ -113,26 +107,8 @@ export function screenOf(source: ScopeScreen, surface: Surface, options: {readon
 	}
 }
 
-export function uiOf(system: ExpoUi, scheme: Scheme) {
-	return {
-		...nativeComponents<never>({hue: hues.scope, scheme}),
-		button: (_host, options) =>
-			options
-				.press(system.Button<never>(), 'buttonPress')
-				.key(options.key ?? options.label)
-				.prop('label', options.label)
-				.prop('buttonRole', options.destructive === true ? 'destructive' : undefined)
-				.prop('modifiers', [
-					{$type: 'buttonStyle', style: 'glass'},
-					{$type: 'disabled', disabled: options.disabled === true},
-					{$type: 'accessibilityLabel', label: options.description ?? options.label},
-					neutralTint
-				])
-	} satisfies PhoneUi
-}
-
 // The waterfall and its span fields, which stay out while the list stands alone.
-export function detailPane(host: Native.H<never>, screen: ReturnType<typeof screenOf>, ui: PhoneUi, surface: Surface) {
+function detailPane(host: Native.H<never>, screen: ReturnType<typeof screenOf>, ui: PhoneUi, surface: Surface) {
 	return {
 		content: waterfallView(host, screen, ui, surface),
 		rail: {
@@ -148,7 +124,7 @@ export function detailPane(host: Native.H<never>, screen: ReturnType<typeof scre
 }
 
 // The rows of the list: an operation's runs, the log results, or the operations that match.
-export function listRows(
+function listRows(
 	host: Native.H<never>,
 	ui: PhoneUi,
 	surface: Surface,
@@ -171,7 +147,7 @@ export function listRows(
 }
 
 // Nothing to show: no logs searched, no read on its way or failed, and no operation or detail.
-export function quietOf(screen: ReturnType<typeof screenOf>, filter: BrowserParts) {
+function quietOf(screen: ReturnType<typeof screenOf>, filter: BrowserParts) {
 	return (
 		!filter.logs &&
 		!screen.loading &&
@@ -181,7 +157,7 @@ export function quietOf(screen: ReturnType<typeof screenOf>, filter: BrowserPart
 	)
 }
 
-export function listState(screen: ReturnType<typeof screenOf>) {
+function listState(screen: ReturnType<typeof screenOf>) {
 	if (screen.loading) return {state: 'loading'} as const
 	if (screen.outOfDate === undefined) return {state: 'ready'} as const
 	return {retry: screen.retry, state: 'stale', text: screen.outOfDate} as const
@@ -199,7 +175,21 @@ export function NativeWorkspace(
 	const surface = surfaceOf(source, filter, pose, scheme, system)
 	const runs = source.operationHeading !== undefined && source.depth > 0
 	const screen = screenOf(source, surface, {runs})
-	const ui = uiOf(system, scheme)
+	const ui = {
+		...nativeComponents<never>({hue: hues.scope, scheme}),
+		button: (_host, options) =>
+			options
+				.press(system.Button<never>(), 'buttonPress')
+				.key(options.key ?? options.label)
+				.prop('label', options.label)
+				.prop('buttonRole', options.destructive === true ? 'destructive' : undefined)
+				.prop('modifiers', [
+					{$type: 'buttonStyle', style: 'glass'},
+					{$type: 'disabled', disabled: options.disabled === true},
+					{$type: 'accessibilityLabel', label: options.description ?? options.label},
+					neutralTint
+				])
+	} satisfies PhoneUi
 	const problem = shellProblem<Native.H<never>, PhoneLeaf, View.Content<never>>(host, ui, screen)
 	if (problem !== undefined) return problem
 	if (Option.isSome(screen.failure)) {
