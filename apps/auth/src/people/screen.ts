@@ -10,7 +10,8 @@ import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {UserId} from '@deslop/runtime/shared/auth'
 import {ageOf, inZone} from '@deslop/runtime/shared/format'
 
-import {AuthReadFailure, Reader, readValue} from '#reads'
+import type {Reader} from '#reads'
+import {AuthReadFailure, readValue} from '#reads'
 
 import {PeopleReadError, Person} from './contract.ts'
 import type {Account} from './contract.ts'
@@ -71,10 +72,7 @@ export type Group = {entries: readonly Entry[]; title: string}
 // What a detail pane holds: the person's headline, its cards and the notices below them.
 export type Detail = {groups: readonly Group[]; notes: readonly Entry[]; person: Option.Option<AuthRow>}
 
-export type RetryTarget = typeof RetryTarget.Type
-const RetryTarget = Schema.Union([Reader, Schema.Literal('sign-out')])
-
-export type Notice = {kind: 'notice'; retry: Option.Option<RetryTarget>; text: string}
+export type Notice = {kind: 'notice'; retry: Option.Option<Reader>; text: string}
 export type Entry =
 	| {kind: 'row'; row: AuthRow}
 	| {id: string; kind: 'skeleton'}
@@ -85,7 +83,7 @@ export function empty(text: string) {
 	return {kind: 'empty', text} satisfies Entry
 }
 
-export function notice(text: string, retry = Option.none<RetryTarget>()) {
+export function notice(text: string, retry = Option.none<Reader>()) {
 	return {kind: 'notice', retry, text} satisfies Notice
 }
 

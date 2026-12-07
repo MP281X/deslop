@@ -16,9 +16,7 @@ import {withSignOut} from '#identity/screen.ts'
 import {Workspace} from '#identity/web.ts'
 import {returnTarget} from '#sign-ins/shared.ts'
 
-const App = AuthShell(Html.vocabulary, (h, screen) =>
-	Workspace(h, withSignOut(screen, {retryUnconfirmedSignOut: true}))
-)
+const App = AuthShell(Html.vocabulary, (h, screen) => Workspace(h, withSignOut(screen)))
 
 // Auth starts directly at GitHub for the app that sent it here.
 const layerActions = Layer.mergeAll(

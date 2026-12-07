@@ -14,6 +14,7 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 
 import type {AuthScreen, ShellScreen} from '#app'
 import {Admit, AuthReadFailure, AuthReads, AuthRoute, ReturnTo, isHome, readValue} from '#reads'
+import type {Reader} from '#reads'
 
 import {Pane, paneFromId} from '#home/screen.ts'
 import {SignedAccount} from '#identity/contract.ts'
@@ -28,7 +29,7 @@ import {
 	personDetail,
 	personRow
 } from '#people/screen.ts'
-import type {Found, Notice, RetryTarget} from '#people/screen.ts'
+import type {Found, Notice} from '#people/screen.ts'
 import {sessionEntries, sessionsFields, sessionsMessages} from '#sessions/screen.ts'
 
 const SIGN_OUT_ACTION = {
@@ -163,7 +164,7 @@ export function accessState(account: AccountRead, viewer: Option.Option<SignedAc
 	return 'refused'
 }
 
-export function withSignOut(screen: ShellScreen, options: {readonly retryUnconfirmedSignOut: boolean}) {
+export function withSignOut(screen: ShellScreen) {
 	if (screen.kind === 'not-found') return screen
 	const signOut = screen.accountSignOut
 	const baseToolbar = screen.toolbar
@@ -180,19 +181,14 @@ export function withSignOut(screen: ShellScreen, options: {readonly retryUnconfi
 				event,
 				payload => Option.contains(identify(payload), 'sign-out')
 			),
-		reload: (el, event, target) => {
-			if (target === 'sign-out') return signOut.press(el, event)
-			return screen.retry(el, event)
-		}
-	} satisfies {choose: ToolbarOptions['choose']; reload: View.Part<string, [event: string, target: RetryTarget]>}
+		reload: (el, event, _target) => screen.retry(el, event)
+	} satisfies {choose: ToolbarOptions['choose']; reload: View.Part<string, [event: string, target: Reader]>}
 	const toolbar = {actions: actions(baseToolbar.actions), choose: runs.choose}
-	// Auth draws its own access screen. With no other shell reads or missing route, a shell gate is a sign-out notice.
+	// Auth draws its own access screen. With no other shell reads or missing route, a shell gate is a sign-out notice; the runtime retries an unconfirmed sign-out itself.
 	const notices = pipe(
 		signOut.problem,
 		Option.orElse(() => Option.map(screen.problem, problem => problem.text)),
-		Option.map(text =>
-			notice(text, options.retryUnconfirmedSignOut ? Option.some('sign-out' as const) : Option.none())
-		),
+		Option.map(text => notice(text)),
 		Option.toArray
 	)
 	if (screen.kind === 'access') {

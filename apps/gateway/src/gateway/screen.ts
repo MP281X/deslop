@@ -232,7 +232,7 @@ export const update = definition.update({
 		}
 		return $.run(
 			Command.asNoop(
-				Router.patchSearch(GatewayRoute, $.model.route, {period: Option.some(message.id)}, {history: 'push'})
+				Router.patchSearch(GatewayRoute, $.model.route, {period: Option.some(message.id)}, {history: 'replace'})
 			)
 		)
 	},

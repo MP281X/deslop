@@ -5,7 +5,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {HEADROOM, bars} from '@deslop/components/board'
 import {UserId} from '@deslop/runtime/shared/auth'
 import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
-import {TimeFrame} from '@deslop/runtime/shared/time'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {AuthScreen} from '#app'
 import {isBoard, isHome, rangeOf, readValue} from '#reads'
@@ -27,8 +27,6 @@ const COMPACT_FROM = 10_000_000
 
 // What the refused half of every chart is drawn in.
 export const DENIED_COLOR = 9
-
-export const RANGES = Array.reverse(TimeFrame.literals)
 
 // The screens that carry the home: a person's own, and an admin's directory.
 export type HomeScreen = Extract<AuthScreen, {readonly home: unknown}>
