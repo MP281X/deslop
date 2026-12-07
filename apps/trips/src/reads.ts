@@ -224,7 +224,11 @@ function routeDepth(route: TripsRoute) {
 }
 
 // Returning from the list to the home goes back in history when the home is the page before it.
-export const navigation = workspaceNavigation(TripsRoute, routeDepth, previous => routeDepth(previous) === 0)
+export const navigation = workspaceNavigation(
+	TripsRoute,
+	route => Option.fromUndefinedOr(routeDepth(route)),
+	previous => routeDepth(previous) === 0
+)
 
 export const layerTrips = Layer.provideMerge(
 	Layer.mergeAll(Run.layer, ImportBooking.layer, ReadClipboard.layer, Reload.layer, OpenUrl.layer, CloseFlight.layer),

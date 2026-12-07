@@ -4,7 +4,6 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {bars, timeFormat} from '@deslop/components/board'
 import {ruler} from '@deslop/components/chart'
-import type {Absent} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {compactCountFormat, countFormat, usdOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -139,10 +138,10 @@ function callsIn(moment: Moment) {
 export function boardOf(
 	range: TimeFrame,
 	reads: {
-		readonly ai: AiUsageWindow | Absent
-		readonly keys: readonly AiKeyItem[] | Absent
-		readonly mcp: McpUsageWindow | Absent
-		readonly servers: readonly WatchedConnection[] | Absent
+		readonly ai: AiUsageWindow | undefined
+		readonly keys: readonly AiKeyItem[] | undefined
+		readonly mcp: McpUsageWindow | undefined
+		readonly servers: readonly WatchedConnection[] | undefined
 	}
 ) {
 	const window = reads.ai?.range ?? reads.mcp?.range
@@ -358,7 +357,7 @@ export function failing(server: WatchedConnection) {
 }
 
 // The share of the servers that are failing, 0...1.
-export function failedFill(servers: readonly WatchedConnection[] | Absent) {
+export function failedFill(servers: readonly WatchedConnection[] | undefined) {
 	if (servers === undefined || Array.isReadonlyArrayEmpty(servers)) return 0
 	return Array.countBy(servers, failing) / servers.length
 }

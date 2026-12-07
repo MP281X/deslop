@@ -102,7 +102,7 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 					? Option.some('Last known board · Not current')
 					: Option.liftPredicate('Couldn’t refresh trips', () => screen.stale)
 			),
-			text => Notice(h, text, screen.local || screen.stale ? screen.reload : undefined)
+			text => Notice(h, text, screen.local || screen.stale ? Option.some(screen.reload) : Option.none())
 		),
 		upcoming &&
 			screen.home.day !== undefined &&
@@ -116,7 +116,7 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 						Array.map(screen.home.day, row =>
 							h.li.key(row.key).children(
 								screen.selection
-									.select(RowLink(h, TripsRoute.print(flightRoute(row.id))), ROW_OPEN, row.id)
+									.select(RowLink(h, Option.fromUndefinedOr(TripsRoute.print(flightRoute(row.id)))), ROW_OPEN, row.id)
 									.style({
 										alignItems: 'center',
 										color: colors.ink,

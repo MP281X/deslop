@@ -5,7 +5,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import type {Absent, Press, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
+import type {Press, ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import type {UserId} from '@deslop/runtime/shared/auth'
@@ -23,7 +23,7 @@ const SIGN_OUT_ACTION = {
 	id: 'sign-out',
 	label: 'Sign out',
 	symbol: 'rectangle.portrait.and.arrow.right'
-} satisfies ToolbarAction
+} satisfies ToolbarActionOptions
 
 const AccountRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Option(SignedAccount)})
 export type AccountRead = typeof AccountRead.Type
@@ -112,7 +112,7 @@ export function withSignOut(screen: ShellScreen, options: {readonly retryUnconfi
 	if (screen.kind === 'not-found') return screen
 	const signOut = screen.accountSignOut
 	const baseToolbar = screen.toolbar
-	function actions(items: readonly ToolbarAction[]) {
+	function actions(items: readonly ToolbarActionOptions[]) {
 		return Array.map(items, item => {
 			if (item.id === 'sign-out') return {...item, disabled: signOut.pending}
 			return item
@@ -121,13 +121,9 @@ export function withSignOut(screen: ShellScreen, options: {readonly retryUnconfi
 	const runs = {
 		choose: (el, event, identify) =>
 			signOut.press(
-				baseToolbar.choose(el, event, payload => {
-					const id = identify(payload)
-					if (id === 'sign-out') return undefined
-					return id
-				}),
+				baseToolbar.choose(el, event, payload => Option.filter(identify(payload), id => id !== 'sign-out')),
 				event,
-				payload => identify(payload) === 'sign-out'
+				payload => Option.contains(identify(payload), 'sign-out')
 			),
 		reload: (el, event, target) => {
 			if (target === 'sign-out') return signOut.press(el, event)
@@ -170,7 +166,7 @@ export function withSignOut(screen: ShellScreen, options: {readonly retryUnconfi
 export function selectedDetail(
 	model: Model,
 	viewer: SignedAccount,
-	selected: UserId | Absent,
+	selected: UserId | undefined,
 	account: readonly Notice[],
 	now: DateTime.Utc
 ) {

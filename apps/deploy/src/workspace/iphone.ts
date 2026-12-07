@@ -2,7 +2,7 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Option, Predicate, Schema, pipe} from 'effect'
 
-import type {PaneRead, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
+import type {PaneRead, ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
 import {ListDetail} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {systemRow} from '@deslop/components/native/expo-ui'
@@ -109,9 +109,13 @@ export function IPhoneWorkspace(
 				),
 		row: (host, row) => {
 			if (row.actions === undefined) return components.row(host, row)
-			return systemRow(host, system, Row(host, row, palettes[scheme].accent.deploy, scheme, 'menu'), row, {
-				inList: false
-			}).key(row.item.id)
+			return systemRow(
+				host,
+				system,
+				Row(host, row, palettes[scheme].accent.deploy, scheme, Option.some('menu'), Option.none()),
+				row,
+				{inList: false}
+			).key(row.item.id)
 		},
 		site: (host, site, open) =>
 			system
@@ -150,7 +154,7 @@ export function IPhoneWorkspace(
 				nativeText: frame,
 				selected: frame === phone.range
 			}))
-		: Array.empty<ToolbarAction>()
+		: Array.empty<ToolbarActionOptions>()
 	const toolbar = {actions: [...detailRanges, ...phone.actions], choose: phone.choose}
 	const read = listRead(phone)
 	// The machine's own history already titles its page.
@@ -205,7 +209,7 @@ export function IPhoneWorkspace(
 							}
 						],
 						choose: (el, event, idOf) =>
-							signOut.press(phone.choose(el, event, idOf), event, payload => idOf(payload) === 'sign-out')
+							signOut.press(phone.choose(el, event, idOf), event, payload => Option.contains(idOf(payload), 'sign-out'))
 					} satisfies ToolbarOptions
 				}
 			}),

@@ -2,7 +2,7 @@ import {Array, DateTime, Function, HashSet, MutableHashMap, Number, Option, Orde
 
 import {axisPosition, restartPositions} from '@deslop/components/chart'
 import type {Reading} from '@deslop/components/chart'
-import type {Absent, Selection} from '@deslop/components/model'
+import type {Selection} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
 import {inZone} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -178,7 +178,7 @@ export type ProcessMeter = {
 	readonly track: string
 }
 // What the charts plot: the service's last hour, or only the process picked in its tree.
-export type PlotOptions = {readonly focus?: string | Absent; readonly history?: AppHour; readonly now: DateTime.Utc}
+export type PlotOptions = {readonly focus?: string | undefined; readonly history?: AppHour; readonly now: DateTime.Utc}
 export type ProcessHistoryOptions = PlotOptions & {
 	readonly app: string
 	readonly range: TimeFrame

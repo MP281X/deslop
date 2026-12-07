@@ -2,7 +2,7 @@ import {Array, DateTime, Function, HashSet, MutableHashMap, Option, Record, Sche
 
 import type {View} from 'effect/ui'
 
-import type {Absent, Selection, SymbolName} from '@deslop/components/model'
+import type {Selection, SymbolName} from '@deslop/components/model'
 import type {RowData} from '@deslop/components/row'
 import {clockIn, isSameDay} from '@deslop/runtime/shared/format'
 
@@ -45,7 +45,7 @@ export function row(
 	value?: string,
 	options?: {
 		glyph?: SymbolName
-		moved?: {current: string; was: string} | Absent
+		moved?: {current: string; was: string} | undefined
 		muted?: boolean
 		problem?: RowData['problem']
 		short?: string

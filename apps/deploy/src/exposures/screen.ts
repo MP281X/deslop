@@ -2,7 +2,7 @@ import {Array, Function, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {ToolbarAction} from '@deslop/components/model'
+import type {ToolbarActionOptions} from '@deslop/components/model'
 
 import {ReachInput} from './contract.ts'
 
@@ -42,14 +42,14 @@ export function reachAction(dialog: ExposeDialog, state: {readonly pending: bool
 			label: String.capitalize(kind)
 		})),
 		symbol: 'chevron.down'
-	} satisfies ToolbarAction
+	} satisfies ToolbarActionOptions
 }
 
 export function exposeSheet(
 	inventory: InventoryRead,
 	dialog: ExposeDialog,
 	state: {readonly pending: boolean},
-	toolbar: readonly ToolbarAction[]
+	toolbar: readonly ToolbarActionOptions[]
 ) {
 	const input = exposureInput(dialog)
 	// Where the sheet would publish the port: the machine's tailnet name and the port, or the app's own name on its Auth domain.

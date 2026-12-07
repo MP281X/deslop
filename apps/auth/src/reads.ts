@@ -63,7 +63,7 @@ function routeDepth(route: AuthRoute) {
 // Returning from the list to the home goes back in history when the home is the page before it.
 export const navigation = workspaceNavigation(
 	AuthRoute,
-	routeDepth,
+	route => Option.fromUndefinedOr(routeDepth(route)),
 	(previous, target) => routeDepth(previous) === 0 && rangeOf(previous) === rangeOf(target)
 )
 

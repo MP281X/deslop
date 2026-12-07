@@ -5,7 +5,7 @@ import {Array, Option, Order, String, pipe} from 'effect'
 import type {View} from 'effect/ui'
 
 import type {Components} from '@deslop/components/components'
-import type {Absent, ListOptions, PaneLeaf, Selection} from '@deslop/components/model'
+import type {ListOptions, PaneLeaf, Selection} from '@deslop/components/model'
 import {nativeComponents} from '@deslop/components/native/components'
 import type {DuoDisplayParts} from '@deslop/components/native/duo'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
@@ -54,7 +54,7 @@ export type Surface = {
 }
 
 // The list options the Duo's list and detail draw from.
-export type PhoneList = ListOptions<PhoneLeaf> & {readonly search?: BrowserParts | Absent}
+export type PhoneList = ListOptions<PhoneLeaf> & {readonly search?: BrowserParts | undefined}
 
 // The surface of one pose, with the timeline of the chosen trace.
 function surfaceOf(source: ScopeScreen, filter: BrowserParts, pose: DuoDisplayParts, scheme: Scheme, system: ExpoUi) {

@@ -2,7 +2,6 @@ import {Array, Cause, Effect, Fiber, Filter, Function, Option, Schema, Stream, S
 
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 
-import type {Absent} from '@deslop/components/model'
 import type {ClipboardOffers} from '@deslop/components/native/clipboard'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
@@ -151,7 +150,7 @@ export function staleCopy(board: AsyncResult.AsyncResult<ReadBoard, unknown>, co
 export function shownBoard(model: {
 	account: AsyncResult.AsyncResult<unknown, unknown>
 	board: AsyncResult.AsyncResult<ReadBoard, unknown>
-	copy?: LocalBoard | Absent
+	copy?: LocalBoard | undefined
 	reachable: boolean
 }) {
 	const accountFailure = blockingFailure(model.account)
