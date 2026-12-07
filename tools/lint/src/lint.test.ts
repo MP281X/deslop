@@ -5,6 +5,7 @@ import {
 	Array,
 	Effect,
 	FileSystem,
+	Function,
 	HashSet,
 	Option,
 	Order,
@@ -27,7 +28,7 @@ const OxlintOutput = Schema.Struct({
 	diagnostics: Schema.Array(
 		Schema.Struct({
 			code: Schema.String,
-			filename: Schema.optional(Schema.String),
+			filename: Schema.OptionFromOptional(Schema.String),
 			labels: Schema.Array(Schema.Struct({span: Schema.Struct({line: Schema.Finite})})),
 			message: Schema.String
 		})
@@ -40,8 +41,8 @@ const InstalledRules = Schema.Array(Schema.Struct({scope: Schema.String, value: 
 type RuleExamples = typeof RuleExamples.Type
 const RuleExamples = Schema.Struct({
 	accepted: Schema.NonEmptyArray(Schema.Record(Schema.String, Schema.String)),
-	fixes: Schema.optionalKey(Schema.Array(Schema.Record(Schema.String, Schema.String))),
-	rejected: Schema.optionalKey(Schema.Array(Schema.Record(Schema.String, Schema.String)))
+	fixes: Schema.OptionFromOptionalKey(Schema.Array(Schema.Record(Schema.String, Schema.String))),
+	rejected: Schema.OptionFromOptionalKey(Schema.Array(Schema.Record(Schema.String, Schema.String)))
 })
 
 type RuleExampleKind = typeof RuleExampleKind.Type
@@ -632,17 +633,19 @@ export class Admit`
 					Effect.fnUntraced(function* (entry) {
 						assert.property(entry[1].meta?.docs ?? {}, 'examples', entry[0])
 						const cases = yield* Schema.decodeUnknownEffect(RuleExamples)(entry[1].meta?.docs?.['examples'])
-						if (Predicate.isString(entry[1].meta?.fixable)) assert.isNotEmpty(cases.fixes ?? [], `${entry[0]} fixes`)
+						const fixes = Option.getOrElse(cases.fixes, () => [])
+						const rejected = Option.getOrElse(cases.rejected, () => [])
+						if (Predicate.isString(entry[1].meta?.fixable)) assert.isNotEmpty(fixes, `${entry[0]} fixes`)
 						// A rule that cannot show what it rejects is not known to reject anything.
-						assert.isNotEmpty([...(cases.rejected ?? []), ...(cases.fixes ?? [])], `${entry[0]} rejects nothing`)
-						return {examples: cases, name: entry[0]}
+						assert.isNotEmpty([...rejected, ...fixes], `${entry[0]} rejects nothing`)
+						return {examples: {accepted: cases.accepted, fixes, rejected}, name: entry[0]}
 					}),
 					{concurrency: 'unbounded'}
 				)
 				function inputs(kind: RuleExampleKind) {
 					return Record.fromEntries(
 						Array.flatMap(examples, rule =>
-							Array.flatMap(rule.examples[kind] ?? [], (files, index) =>
+							Array.flatMap(rule.examples[kind], (files, index) =>
 								Array.map(
 									Record.toEntries(files),
 									entry => [`${rule.name}/${kind}-${index}/${entry[0]}`, entry[1]] as const
@@ -655,7 +658,7 @@ export class Admit`
 				const rejected = yield* lintSource(inputs('rejected'), [], {enabled: custom, presetOnly: true})
 				assert.deepStrictEqual(
 					Array.flatMap(examples, rule =>
-						Array.flatMap(rule.examples.rejected ?? [], (_, index) => {
+						Array.flatMap(rule.examples.rejected, (_, index) => {
 							const fixture = `/${rule.name}/rejected-${index}/`
 							const reported = Array.some(
 								rejected.stdout.diagnostics,
@@ -675,12 +678,14 @@ export class Admit`
 				assert.isNotEmpty(before.stdout.diagnostics)
 				assert.deepStrictEqual(
 					Array.flatMap(examples, rule =>
-						Array.flatMap(rule.examples.fixes ?? [], (_, index) => {
+						Array.flatMap(rule.examples.fixes, (_, index) => {
 							// A native rule may report the shape a custom fix settles; another custom rule, an Effect rule or a type error may not.
 							const fixture = `/${rule.name}/fixes-${index}/`
 							const codes = pipe(
 								before.stdout.diagnostics,
-								Array.filter(diagnostic => String.includes(diagnostic.filename ?? '', fixture)),
+								Array.filter(diagnostic =>
+									Option.exists(diagnostic.filename, filename => String.includes(filename, fixture))
+								),
 								Array.map(diagnostic => diagnostic.code),
 								Array.filter(code =>
 									Option.isSome(String.match(code, /^(?:@deslop\/lint|effecttsgo)\(|^typescript\(TS\d+\)$/u))
@@ -1130,7 +1135,9 @@ export class Admit`
 						result.stdout.diagnostics,
 						Array.filter(diagnostic => diagnostic.code === rule),
 						Array.flatMap(diagnostic =>
-							Array.filter(Record.keys(inputs), name => String.endsWith(diagnostic.filename ?? '', name))
+							Array.filter(Record.keys(inputs), name =>
+								Option.exists(diagnostic.filename, filename => String.endsWith(filename, name))
+							)
 						),
 						Array.sort(String.Order)
 					)
@@ -1593,8 +1600,6 @@ export class Admit`
 					customCodes(result.stdout),
 					Array.sort(
 						[
-							'@deslop/lint(absence-is-option)',
-							'@deslop/lint(absence-is-option)',
 							'@deslop/lint(no-barrel-module)',
 							'@deslop/lint(effect-call-form)',
 							'@deslop/lint(effect-call-form)',
@@ -2092,8 +2097,6 @@ export class Admit`
 					)
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/lint(absence-is-option)',
-					'@deslop/lint(absence-is-option)',
 					'@deslop/lint(no-native-method-call)',
 					'@deslop/lint(no-native-method-call)',
 					'@deslop/lint(no-pass-through-name)',
@@ -2253,7 +2256,6 @@ export class Admit`
 				])
 				// Native rules keep reporting without the deleted migration fixes; retained custom fixes still converge.
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/lint(absence-is-option)',
 					'@deslop/lint(absence-is-option)',
 					'@deslop/lint(library-operation)',
 					'@deslop/lint(name-by-kind)',
@@ -2826,12 +2828,7 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					'guard.ts': fixed.sources[1] ?? '',
 					'nullish.ts': fixed.sources[2] ?? ''
 				})
-				assert.deepStrictEqual(customCodes(relinted.stdout), [
-					'@deslop/lint(absence-is-option)',
-					'@deslop/lint(absence-is-option)',
-					'@deslop/lint(absence-is-option)',
-					'@deslop/lint(absence-is-option)'
-				])
+				assert.deepStrictEqual(customCodes(relinted.stdout), [])
 			})
 		)
 
@@ -2864,7 +2861,6 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 				)
 				// unicorn/no-typeof-undefined fixes `typeof value === 'undefined'` first.
 				assert.deepStrictEqual(customCodes(unfixable.stdout), [
-					'@deslop/lint(absence-is-option)',
 					'@deslop/lint(library-operation)',
 					'@deslop/lint(library-operation)',
 					'@deslop/lint(library-operation)',
@@ -2918,10 +2914,6 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					)
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/lint(absence-is-option)',
-					'@deslop/lint(absence-is-option)',
-					'@deslop/lint(absence-is-option)',
-					'@deslop/lint(absence-is-option)',
 					'@deslop/lint(absence-is-option)',
 					'@deslop/lint(name-by-kind)',
 					'@deslop/lint(name-by-kind)',
@@ -4890,9 +4882,12 @@ export type Unknown = 'ready' | unknown`
 						Array.filter(diagnostic => diagnostic.code === '@deslop/lint(service-schema-file)'),
 						Array.map(diagnostic =>
 							pipe(
-								Array.findFirst(Record.keys(inputs), name => String.endsWith(diagnostic.filename ?? '', name)),
+								Array.findFirst(Record.keys(inputs), name =>
+									Option.exists(diagnostic.filename, filename => String.endsWith(filename, name))
+								),
 								Option.map(name => `${name}:${diagnostic.labels[0]?.span.line ?? 0}`),
-								Option.getOrElse(() => diagnostic.filename ?? '')
+								Option.orElse(() => diagnostic.filename),
+								Option.getOrElse(Function.constant(''))
 							)
 						),
 						Array.sort(String.Order)
@@ -5078,7 +5073,21 @@ export type Unknown = 'ready' | unknown`
 						'export class Holder { readonly title?: string } // reported',
 						'export const Field = Schema.Struct({title: Schema.optionalKey(Schema.String)}) // reported',
 						'export const Nullable = Schema.Struct({title: Schema.optional(Schema.NullOr(Schema.String))}) // reported',
-						'export const Decoded = Schema.Struct({title: Schema.OptionFromOptionalKey(Schema.String)})'
+						'export const Decoded = Schema.Struct({title: Schema.OptionFromOptionalKey(Schema.String)})',
+						'export type RowOptions = {readonly tint?: string; readonly onTap?: () => void}',
+						'export type PaneOptions = RowOptions & {readonly wide?: boolean}',
+						'export function row(title: string, options: RowOptions) { return [title, options.tint] }',
+						'export function chip(options: {readonly size?: number} = {}) { return options.size }',
+						'export type Draw = (options: {readonly size?: number}) => number',
+						'export type Row = {readonly tint?: string} // reported',
+						'export type Nested = (options: {readonly item: {readonly size?: number}}) => number // reported',
+						'export function flagged(open?: boolean) { return open } // reported',
+						'export type Model = {readonly open?: boolean} // reported',
+						'declare const process: {readonly env: {readonly APP_URL?: string}}',
+						"declare module 'outside' { export function read(key?: string): string | undefined }",
+						'export const origin = process.env.APP_URL',
+						'export const Keyed = Schema.Struct({title: Schema.optionalKey(Schema.NullOr(Schema.String))}) // reported',
+						'export const Frame = Schema.UndefinedOr(Schema.String) // reported'
 					],
 					'\n'
 				)
@@ -5109,9 +5118,12 @@ export type Unknown = 'ready' | unknown`
 						diagnostics,
 						Array.map(diagnostic =>
 							pipe(
-								Array.findFirst(Record.keys(inputs), name => String.endsWith(diagnostic.filename ?? '', name)),
+								Array.findFirst(Record.keys(inputs), name =>
+									Option.exists(diagnostic.filename, filename => String.endsWith(filename, name))
+								),
 								Option.map(name => `${name}:${diagnostic.labels[0]?.span.line ?? 0}`),
-								Option.getOrElse(() => diagnostic.filename ?? '')
+								Option.orElse(() => diagnostic.filename),
+								Option.getOrElse(Function.constant(''))
 							)
 						),
 						Array.dedupe,
@@ -5134,9 +5146,65 @@ export type Unknown = 'ready' | unknown`
 					Array.map(diagnostics, diagnostic => diagnostic.message),
 					[
 						'Decode it with Schema.OptionFromOptionalKey(…), so the decoded value is an Option.',
-						'Decode it with Schema.OptionFromOptionalNullOr(…), so the decoded value is an Option.'
+						'Decode it with Schema.OptionFromOptionalNullOr(…), so the decoded value is an Option.',
+						'Decode it with Schema.OptionFromNullOr(…) inside the key, so the decoded value is an Option.',
+						'Decode it with Schema.OptionFromUndefinedOr(…), so the decoded value is an Option.',
+						'Make the flag a required boolean; `?:` marks only a key a caller may omit from a parameter’s options object (inline, or a type named …Options).'
 					]
 				)
+			})
+		)
+
+		testApi.effect(
+			'decodes absence into the Option schema with the same encoded side',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource(
+					{
+						'apps/notes/src/feature/contract.ts': Array.join(
+							[
+								"import {Schema} from 'effect'",
+								'',
+								'export type Note = typeof Note.Type',
+								'export const Note = Schema.Struct({',
+								'\ta: Schema.optionalKey(Schema.String),',
+								'\tb: Schema.optional(Schema.String),',
+								'\tc: Schema.UndefinedOr(Schema.String),',
+								'\td: Schema.NullOr(Schema.String),',
+								'\te: Schema.NullishOr(Schema.String),',
+								'\tf: Schema.optional(Schema.NullOr(Schema.String)),',
+								'\tg: Schema.optionalKey(Schema.NullishOr(Schema.String)),',
+								'\th: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),',
+								'\ti: Schema.optionalKey(Schema.NullOr(Schema.String))',
+								'})',
+								''
+							],
+							'\n'
+						)
+					},
+					['--fix']
+				)
+				assert.deepStrictEqual(result.sources, [
+					Array.join(
+						[
+							"import {Schema} from 'effect'",
+							'',
+							'export type Note = typeof Note.Type',
+							'export const Note = Schema.Struct({',
+							'\ta: Schema.OptionFromOptionalKey(Schema.String),',
+							'\tb: Schema.OptionFromOptional(Schema.String),',
+							'\tc: Schema.OptionFromUndefinedOr(Schema.String),',
+							'\td: Schema.OptionFromNullOr(Schema.String),',
+							'\te: Schema.OptionFromNullishOr(Schema.String),',
+							'\tf: Schema.OptionFromOptionalNullOr(Schema.String),',
+							'\tg: Schema.OptionFromOptionalNullOr(Schema.String),',
+							'\th: Schema.OptionFromOptional(Schema.String),',
+							'\ti: Schema.optionalKey(Schema.NullOr(Schema.String))',
+							'})',
+							''
+						],
+						'\n'
+					)
+				])
 			})
 		)
 
