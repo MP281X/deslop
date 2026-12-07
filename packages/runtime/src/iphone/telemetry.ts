@@ -267,7 +267,9 @@ export function layerIPhoneTelemetry(options: {
 					Effect.fnUntraced(function* (config) {
 						const url = Option.getOrUndefined(config.traces)
 						if (url === undefined) return
-						yield* Layer.build(layerOtlp(`${options.app}-ios`, url, 'mobile', config.version, started)).pipe(
+						yield* Layer.build(
+							layerOtlp(`${options.app}-ios`, url, 'mobile', config.version, Option.some(started))
+						).pipe(
 							Effect.map(exported => Context.getOption(exported, Tracer.Tracer)),
 							Effect.map(Option.map(active => record.connect(active)))
 						)

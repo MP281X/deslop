@@ -169,7 +169,7 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 					body,
 					10,
 					// Replace a previous gate or boarding time the phone must end on.
-					perDevice(alert) ? `${row.flightId}-${row.category}` : undefined
+					perDevice(alert) ? Option.some(`${row.flightId}-${row.category}`) : Option.none()
 				),
 				() => retries.defer(key)
 			)

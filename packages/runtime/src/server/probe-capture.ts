@@ -55,16 +55,15 @@ export const layerProbeRouter = Layer.effect(
 export const recordRpcContracts = Effect.fn('Probe.recordRpcContracts')(function* <Rpcs extends Rpc.AnyWithProps>(
 	group: RpcGroup.RpcGroup<Rpcs>
 ) {
-	yield* Option.match(yield* Effect.serviceOption(AuthorizationProbe), {
-		onNone: () => Effect.void,
-		onSome: active =>
-			Ref.update(active.rpcs, saved =>
-				Array.appendAll(
-					saved,
-					Array.map(Array.fromIterable(group.requests), entry => ({contract: entry[1], name: entry[0]}))
-				)
+	const active = yield* Effect.serviceOption(AuthorizationProbe)
+	if (Option.isSome(active)) {
+		yield* Ref.update(active.value.rpcs, saved =>
+			Array.appendAll(
+				saved,
+				Array.map(Array.fromIterable(group.requests), entry => ({contract: entry[1], name: entry[0]}))
 			)
-	})
+		)
+	}
 })
 
 export const recordToolContracts = Effect.fn('Probe.recordToolContracts')(function* (contracts: Toolkit.Any) {

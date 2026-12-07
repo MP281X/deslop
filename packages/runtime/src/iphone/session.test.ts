@@ -25,7 +25,7 @@ it.effect(
 						message: 'Keychain is locked'
 					})
 				),
-				read: pipe(reads, Ref.update(Number.increment), Effect.as(SECRET)),
+				read: pipe(reads, Ref.update(Number.increment), Effect.as(Option.some(SECRET))),
 				write: () => Effect.void
 			},
 			() => assert.fail('Sign-out must not start a sign-in'),
