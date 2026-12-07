@@ -2,7 +2,7 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Function, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
-import {buttonStyle, clipShape, frame, labelsHidden, pickerStyle, tag} from '@expo/ui/swift-ui/modifiers'
+import {clipShape, frame, labelsHidden, pickerStyle, tag} from '@expo/ui/swift-ui/modifiers'
 import {Atom, AtomRegistry} from 'effect/reactivity'
 import {Component, Subscription, UiSchema} from 'effect/ui'
 
@@ -10,43 +10,9 @@ import {command, neutralTint} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
 
-import type {Press, SFSymbol, SheetOptions, ToolbarOptions} from '#src/shared/model.ts'
+import type {SheetOptions, ToolbarOptions} from '#src/shared/model.ts'
 
 const SIGN_OUT = 'sign-out'
-
-const FILL = frame({maxHeight: Infinity, maxWidth: Infinity})
-
-// Apple's empty-state view, centred in whatever holds it: an icon, the sentence, and the way out, such as Retry.
-export function unavailable<M = never>(
-	system: ExpoUi,
-	text: string,
-	action: Option.Option<{readonly label: string; readonly press: Press}>,
-	symbol: SFSymbol = 'tray'
-) {
-	return system
-		.Unavailable<M>()
-		.prop('title', text)
-		.prop('systemImage', symbol)
-		.prop('modifiers', [FILL])
-		.children(
-			...Option.toArray(
-				Option.map(action, found =>
-					system
-						.Slot<M>()
-						.prop('name', 'actions')
-						.children(
-							found.press(
-								system
-									.Button<M>()
-									.prop('label', found.label)
-									.prop('modifiers', [buttonStyle('bordered')]),
-								'buttonPress'
-							)
-						)
-				)
-			)
-		)
-}
 
 // The time ranges as Apple's labelled segmented control, under the screen's title.
 export function rangePicker<M>(

@@ -10,7 +10,7 @@ import type {SwiftUIViewsEncoded} from './view-props.ts'
 
 import type {Press} from '#src/shared/model.ts'
 
-type ListElement<M> = Native.ViewElement<
+export type ListElement<M> = Native.ViewElement<
 	M,
 	never,
 	Record<string, unknown>,

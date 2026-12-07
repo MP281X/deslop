@@ -119,8 +119,12 @@ const FollowLogs = Mount.make('FollowDesignLogs', {}, (node: HTMLElement) =>
 // The drawing for one app: its hue tints the glyph chips and the chart.
 export function webComponents<M>(appearance: {
 	hue: Hue
-}): Components<Html.H<M>, PaneLeaf<View.Input<M>>, View.Content<M>> &
-	ListDetailDrawing<Html.H<M>, PaneLeaf<View.Input<M>>, View.Content<M>> {
+}): Components<
+	Html.H<M>,
+	PaneLeaf<View.Input<M>>,
+	View.Content<M>,
+	ListDetailDrawing<Html.H<M>, PaneLeaf<View.Input<M>>, View.Content<M>>
+> {
 	return withHue<
 		Html.H<M>,
 		PaneLeaf<View.Input<M>>,

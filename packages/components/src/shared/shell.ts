@@ -117,7 +117,7 @@ export function accountNotice<H, C, S>(host: H, ui: Components<H, C, S>, notice:
 // An app's whole screen: the shell's problem when there is one, else its list beside its detail.
 export function workspace<H, C, S>(
 	host: H,
-	ui: Components<H, C, S> & ListDetailDrawing<H, C, S>,
+	ui: Components<H, C, S, ListDetailDrawing<H, C, S>>,
 	screen: Parameters<typeof shellProblem>[2] & {readonly id: Option.Option<string>; readonly selection: Selection},
 	options: Pick<ListOptions<C>, 'list'> &
 		Pick<ListOptions<C>, 'detail'> &

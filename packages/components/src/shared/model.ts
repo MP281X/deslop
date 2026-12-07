@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Function, Option, Predicate, Schema, pipe} from 'effect'
 
 import type {ImageProps} from '@expo/ui/swift-ui'
 import type {View} from 'effect/ui'
@@ -251,60 +251,6 @@ export type ToolbarActionOptions = {
 export type ToolbarOptions = {
 	actions: readonly ToolbarActionOptions[]
 	choose: View.Part<string, [event: string, id: (payload: unknown) => Selection['id']]>
-}
-
-function detailActionId(id: string) {
-	return `detail:${id}`
-}
-
-// The single native split header still sends each event to its own pane.
-export function splitToolbar(
-	list: Option.Option<ToolbarOptions>,
-	detail: Option.Option<ToolbarOptions>,
-	options: {hidden: boolean}
-) {
-	const shown = Option.map(detail, toolbar => ({
-		...toolbar,
-		actions: Array.filter(toolbar.actions, action => options.hidden || action.repeatsList !== true)
-	}))
-	const prefixed = pipe(
-		shown,
-		Option.match({onNone: Array.empty<ToolbarActionOptions>, onSome: toolbar => toolbar.actions}),
-		Array.map(action => ({
-			...action,
-			id: detailActionId(action.id),
-			menu: pipe(
-				Option.fromUndefinedOr(action.menu),
-				Option.map(Array.map(item => ({...item, id: detailActionId(item.id)}))),
-				Option.getOrUndefined
-			)
-		}))
-	)
-	return pipe(
-		Option.zipWith(
-			list,
-			detail,
-			(listed, own) =>
-				({
-					actions: [...listed.actions, ...prefixed],
-					choose: (el, event, identify) =>
-						own.choose(
-							listed.choose(el, event, payload =>
-								Option.filter(identify(payload), Predicate.not(String.startsWith('detail:')))
-							),
-							event,
-							payload =>
-								pipe(
-									identify(payload),
-									Option.filter(String.startsWith('detail:')),
-									Option.map(String.slice('detail:'.length))
-								)
-						)
-				}) satisfies ToolbarOptions
-		),
-		Option.orElse(() => shown),
-		Option.orElse(() => list)
-	)
 }
 
 // A toolbar whose 'sign-out' choice reaches only the shell's `pressWhen`; every other choice reaches the screen's `choose`.

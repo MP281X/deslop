@@ -114,9 +114,6 @@ export type FieldOptions = {
 	value: string
 }
 
-// The web's list beside its detail; the iPhone draws its split with `splitPane`.
-export type ListDetailDrawing<H, C, S> = {listDetail: (host: H, options: ListOptions<C>) => S}
-
 // What a screen's view draws with, implemented once per host: `H` is the host's element builders and `C` its content.
 export type HueDrawing<H, C, S> = {
 	bar: (host: H, proportion: number) => PaneLeaf<C>
@@ -149,13 +146,17 @@ export type HueDrawing<H, C, S> = {
 	view: (host: H, options: ViewOptions, children: readonly C[]) => PaneLeaf<C>
 }
 
-// A host's drawing with an app's hue bound into the pieces it tints.
-export type Components<H, C, S> = HueDrawing<H, C, S> & {
-	chip: (host: H, options: ChipOptions) => PaneLeaf<C>
-	history: (host: H, options: HistoryOptions) => PaneLeaf<C>
-	// The hue colours the iPhone's swipe button.
-	row: (host: H, options: RowOptions<C>) => PaneLeaf<C>
-}
+// The web's list beside its detail; the iPhone draws its split with `splitPane`.
+export type ListDetailDrawing<H, C, S> = {listDetail: (host: H, options: ListOptions<C>) => S}
+
+// A host's drawing with an app's hue bound into the pieces it tints, and `Own`, what only that host draws.
+export type Components<H, C, S, Own extends object = object> = HueDrawing<H, C, S> &
+	Own & {
+		chip: (host: H, options: ChipOptions) => PaneLeaf<C>
+		history: (host: H, options: HistoryOptions) => PaneLeaf<C>
+		// The hue colours the iPhone's swipe button.
+		row: (host: H, options: RowOptions<C>) => PaneLeaf<C>
+	}
 
 export function deleteItem(id: string, options: {disabled: boolean}) {
 	return {destructive: true, disabled: options.disabled, id, label: 'Delete'} satisfies ToolbarMenuItemOptions
@@ -221,7 +222,7 @@ export function withHue<H, C, S, Own extends object = object>(
 			row: (host: H, hue: string, options: RowOptions<C>) => PaneLeaf<C>
 		},
 	hue: string
-): Components<H, C, S> & Own {
+): Components<H, C, S, Own> {
 	return {
 		...drawing,
 		chip: (host, options) => drawing.chip(host, hue, options),

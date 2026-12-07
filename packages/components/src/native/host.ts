@@ -1,6 +1,7 @@
 import {Native} from '@effect/ui-native'
 
-import {Function, Schema} from 'effect'
+import {Function} from 'effect'
+import type {Schema} from 'effect'
 
 import type {CommonViewModifierProps} from '@expo/ui/swift-ui'
 
@@ -31,14 +32,3 @@ export function native<Props extends object>(
 		})
 	)
 }
-
-export type ResizeMode = typeof ResizeMode.Type
-const ResizeMode = Schema.Literals(['contain', 'cover'])
-
-// React Native's image view, by the props it hands to the platform.
-export type NativeImageEncoded = Native.ViewProps & {
-	readonly resizeMode?: ResizeMode
-	readonly source?: readonly {uri: string}[]
-}
-
-export const NativeImage = native<NativePropsEncoded<NativeImageEncoded>>('designImage', 'RCTImageView')
