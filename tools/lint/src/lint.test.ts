@@ -1602,6 +1602,8 @@ export class Admit`
 							'@deslop/lint(no-reinvented-schema)',
 							'@deslop/lint(no-reinvented-schema)',
 							'@deslop/lint(no-renamed-import)',
+							'@deslop/lint(no-restricted-syntax)',
+							'@deslop/lint(no-restricted-syntax)',
 							'@deslop/lint(no-stored-schema-operation)',
 							'@deslop/lint(no-stored-schema-operation)',
 							'@deslop/lint(no-stored-schema-operation)',
@@ -2397,7 +2399,7 @@ export function computed(state: State) { return State['guards']['Ready'](state) 
 				assert.lengthOf(
 					Array.filter(
 						rejected.stdout.diagnostics,
-						diagnostic => diagnostic.code === 'eslint-js(no-restricted-syntax)'
+						diagnostic => diagnostic.code === '@deslop/lint(no-restricted-syntax)'
 					),
 					2
 				)

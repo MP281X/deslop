@@ -12,7 +12,7 @@ import {typescriptRules} from '#typescript-rules.ts'
 import {vitestRules} from '#vitest-rules.ts'
 
 export const lint: OxlintConfig & {
-	rules: {'eslint-js/no-restricted-syntax': ['error', ...{message: string; selector: string}[]]}
+	rules: {'@deslop/lint/no-restricted-syntax': ['error', ...{message: string; selector: string}[]]}
 } = {
 	categories: {
 		correctness: 'off',
@@ -25,7 +25,6 @@ export const lint: OxlintConfig & {
 	},
 	jsPlugins: [
 		{name: '@deslop/lint', specifier: import.meta.url},
-		{name: 'eslint-js', specifier: import.meta.resolve('oxlint-plugin-eslint')},
 		{name: 'vite-plus', specifier: import.meta.resolve('vite-plus/oxlint-plugin')}
 	],
 	options: {denyWarnings: true, reportUnusedDisableDirectives: 'deny', typeAware: false, typeCheck: false},
@@ -143,6 +142,7 @@ export const lint: OxlintConfig & {
 		...declined,
 
 		...effectRules,
+		'@deslop/lint/no-restricted-syntax': ['error', ...restrictedSyntax],
 		'eslint/accessor-pairs': ['error', {enforceForClassMembers: true, enforceForTSTypes: true}],
 		'eslint/arrow-body-style': ['error', 'as-needed'],
 		'eslint/constructor-super': 'error',
@@ -274,7 +274,6 @@ export const lint: OxlintConfig & {
 		'eslint/unicode-bom': 'error',
 		'eslint/valid-typeof': 'error',
 		'eslint/yoda': 'error',
-		'eslint-js/no-restricted-syntax': ['error', ...restrictedSyntax],
 		'import/extensions': ['error', 'always', {ignorePackages: true}],
 		'import/first': 'error',
 		'import/newline-after-import': 'error',

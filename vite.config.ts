@@ -71,8 +71,8 @@ export default defineConfig({
 			{
 				files: ['**/tools/lint/src/lint.test.ts'],
 				rules: {
-					'@deslop/lint/test-boundaries': ['error', 'read-source-text', 'execute-program'],
-					'eslint-js/no-restricted-syntax': lint.rules['eslint-js/no-restricted-syntax']
+					'@deslop/lint/no-restricted-syntax': lint.rules['@deslop/lint/no-restricted-syntax'],
+					'@deslop/lint/test-boundaries': ['error', 'read-source-text', 'execute-program']
 				}
 			},
 			{
@@ -138,18 +138,18 @@ export default defineConfig({
 		rules: {
 			'@deslop/lint/app-layout': ['error', ...UNMIGRATED],
 			'@deslop/lint/feature-rpc': ['error', ...UNMIGRATED],
-			'@deslop/lint/typed-rpc-read-failure': [
-				'error',
-				'apps/deploy/src/inventory/screen.ts',
-				'apps/deploy/src/metrics/screen.ts'
-			],
-			'eslint-js/no-restricted-syntax': [
-				...lint.rules['eslint-js/no-restricted-syntax'],
+			'@deslop/lint/no-restricted-syntax': [
+				...lint.rules['@deslop/lint/no-restricted-syntax'],
 				{
 					message: "Name an RPC '<service folder>.<verb>', as in 'metrics.history'.",
 					selector:
 						'CallExpression[callee.object.name="Rpc"][callee.property.name="make"] > Literal.arguments:first-child:not([value=/^[a-z]+(?:-[a-z]+)*\\.[a-z][A-Za-z]*$/])'
 				}
+			],
+			'@deslop/lint/typed-rpc-read-failure': [
+				'error',
+				'apps/deploy/src/inventory/screen.ts',
+				'apps/deploy/src/metrics/screen.ts'
 			]
 		}
 	},

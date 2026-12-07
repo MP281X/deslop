@@ -738,9 +738,6 @@ importers:
       effect:
         specifier: latest
         version: 4.2.1
-      oxlint-plugin-eslint:
-        specifier: latest
-        version: 1.96.0
       vite-plus:
         specifier: ^1.9
         version: 1.9.0(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(terser@5.51.4)
@@ -3618,10 +3615,6 @@ packages:
         optional: true
       vite-plus:
         optional: true
-
-  oxlint-plugin-eslint@1.96.0:
-    resolution: {integrity: sha512-jonf/kI04NlzJdcV01WZmXlJG0kx4TkBDqOZbonv8hdf4J+ZrY9J19f4VcCqjnkvlbteuvZzNwwBL/Lx/3OOIg==}
-    engines: {node: ^20.19.0 || >=22.12.0}
 
   oxlint@1.96.0:
     resolution: {integrity: sha512-jyiSvUjzM6GPHNbNQSk9ov63KDusn7FJaIX4LqxJYN/VnRrEgwMplyZaoAfmVclfzxCmVhaIXLixnRJ2IAa0Hw==}
@@ -7375,8 +7368,6 @@ snapshots:
       '@oxfmt/binding-win32-ia32-msvc': 0.81.0
       '@oxfmt/binding-win32-x64-msvc': 0.81.0
       vite-plus: 1.9.0(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(terser@5.51.4)
-
-  oxlint-plugin-eslint@1.96.0: {}
 
   oxlint@1.96.0(vite-plus@1.9.0(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(terser@5.51.4)):
     optionalDependencies:
