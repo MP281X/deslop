@@ -8,8 +8,8 @@ import {momentLabel, ticksOf} from '@deslop/components/board'
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {unavailable} from '@deslop/components/native/navigation'
-import {RANGE_GLYPHS, Rail} from '@deslop/components/native/rail'
+import {rangePicker, unavailable} from '@deslop/components/native/navigation'
+import {Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
 import {LogoTile} from '@deslop/components/native/tile'
 import type {Scheme} from '@deslop/components/styles'
@@ -36,7 +36,6 @@ const GUTTER = 30
 // The time axis under the machine chart, which its gutter leaves room for.
 const AXIS = 18
 const MACHINE_SHARE = 0.36
-const STOPS = Array.reverse(TimeFrame.literals)
 
 const boards = new WeakMap<MachineHistory, Board>()
 const drawings = new WeakMap<Board, {key: string; value: ReturnType<typeof barsOf>}>()
@@ -249,13 +248,7 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 													{fill: fills.cpu, symbol: 'cpu'},
 													{fill: fills.memory, symbol: 'memorychip'},
 													{fill: fills.storage, symbol: 'internaldrive'}
-												],
-												selected: pipe(
-													STOPS,
-													Array.findFirstIndex(stop => stop === options.screen.range),
-													Option.getOrElse(Function.constant(0))
-												),
-												stops: Array.map(STOPS, range => ({glyph: RANGE_GLYPHS[range], label: range}))
+												]
 											},
 											state.measure(
 												system
@@ -281,7 +274,15 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 																		.Column<never>()
 																		.prop('spacing', 14)
 																		.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
-																		.children(machine, rows)
+																		.children(
+																			rangePicker<never>(system, {
+																				choose: options.screen.choose,
+																				ranges: TimeFrame.literals,
+																				selected: options.screen.range
+																			}),
+																			machine,
+																			rows
+																		)
 																)
 															}
 														)
