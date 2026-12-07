@@ -1,7 +1,4 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/geist';
-@import '@fontsource-variable/geist-mono';
-@import '@fontsource-variable/ibm-plex-sans';
 
 /* A mouse that hovers draws the live cursor; touch and pens keep the system one. */
 @custom-variant mouse (@media (hover: hover) and (pointer: fine));

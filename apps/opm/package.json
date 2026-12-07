@@ -84,7 +84,7 @@
 		},
 		"port": 5104,
 		"web": {
-			"icon": "src/iphone/app.icon/Assets/icon.png",
+			"icon": "src/web/apple-touch-icon.png",
 			"title": "OPM",
 			"startup": {
 				"label": "Loading chapters",

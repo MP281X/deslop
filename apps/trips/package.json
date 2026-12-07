@@ -103,7 +103,7 @@
 		},
 		"port": 5109,
 		"web": {
-			"icon": "src/iphone/app.icon/Assets/icon.png",
+			"icon": "src/web/apple-touch-icon.png",
 			"title": "Trips",
 			"startup": {
 				"label": "Loading Trips",

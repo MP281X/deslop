@@ -78,7 +78,14 @@
 		"minTokens": 48,
 		"minLines": 5,
 		// A screen's web and iPhone views draw the same model with the same drawings until a platform needs its own.
-		"ignore": ["apps/*/src/server/*/migrations.ts", "apps/*/src/*/migrations.ts", "apps/*/src/*/{iphone,web}.ts"]
+		"ignore": [
+			"apps/*/src/server/*/migrations.ts",
+			"apps/*/src/*/migrations.ts",
+			"apps/*/src/*/{iphone,web}.ts",
+			// Each font family repeats the package's Latin unicode ranges, which CSS cannot share.
+			"packages/components/src/web/fonts.css",
+			"apps/portfolio/src/web/cv-fonts.css"
+		]
 	},
 	"health": {
 		"maxCognitive": 14,

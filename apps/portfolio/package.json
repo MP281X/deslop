@@ -43,8 +43,6 @@
 		"@deslop/components": "workspace:*",
 		"@deslop/runtime": "workspace:*",
 		"@effect/ui-native": "latest",
-		"@fontsource-variable/geist": "latest",
-		"@fontsource-variable/geist-mono": "latest",
 		"@fontsource-variable/ibm-plex-sans": "latest",
 		"@tailwindcss/vite": "latest",
 		"effect": "latest",

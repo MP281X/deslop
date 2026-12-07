@@ -1,5 +1,4 @@
-import '@fontsource-variable/geist/wght.css'
-import '@fontsource-variable/geist-mono/wght.css'
+import './fonts.css'
 import './design.css'
 
 import {Array, Boolean, Effect, Function, Option, Predicate, Record, pipe} from 'effect'
