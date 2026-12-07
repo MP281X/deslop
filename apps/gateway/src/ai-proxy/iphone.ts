@@ -116,7 +116,7 @@ export function entryRow(
 				options.chevron && chevron()
 			),
 		{active: false, item: {id: options.id, line: options.line, title: options.title}, select: options.select},
-		true
+		{inList: true}
 	)
 }
 

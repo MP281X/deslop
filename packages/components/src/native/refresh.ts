@@ -15,8 +15,8 @@ import type {Absent, Press} from '#src/shared/model.ts'
 export type PullRefresh = {press: View.Part<string, [event: string]>; refreshing: boolean}
 
 // A pull on a live list asks the shell to read its data again; the system spinner holds until the shell has it.
-export function pulling(press: PullRefresh['press'], busy: boolean) {
-	const pull = {press, refreshing: busy}
+export function pulling(press: PullRefresh['press'], options: {busy: boolean}) {
+	const pull = {press, refreshing: options.busy}
 	return {detail: pull, list: pull}
 }
 
@@ -78,7 +78,7 @@ export function pulledList<M>(
 		selection?: readonly string[]
 	}
 ) {
-	return refreshing<M, never>(h, pulling(options.press, options.pulling).list, bind => {
+	return refreshing<M, never>(h, pulling(options.press, {busy: options.pulling}).list, bind => {
 		const list = ui
 			.List<M>()
 			.key(options.key)

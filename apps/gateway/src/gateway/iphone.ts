@@ -12,7 +12,7 @@ import {loading, unavailable, withState} from '@deslop/components/native/navigat
 import {noteSplit} from '@deslop/components/native/note-split'
 import {pulledList} from '@deslop/components/native/refresh'
 import {NativeField} from '@deslop/components/native/search-binding'
-import {NativeTheme, nativeStyles} from '@deslop/components/native/theme'
+import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {formField} from '@deslop/components/native/writing-field'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues, palettes} from '@deslop/components/styles'
@@ -165,7 +165,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 			value: screen.directory.draft
 		})
 		const account = screen.toolbar(false)
-		return h.view.style(nativeStyles(scheme).frame).children(
+		return h.view.style(NATIVE_STYLES[scheme].frame).children(
 			noteSplit(
 				h,
 				system,
@@ -226,7 +226,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 																										? reveal.press(el, event)
 																										: option.open(el, event, target)
 																							},
-																							true
+																							{inList: true}
 																						)
 																				})
 																			}),

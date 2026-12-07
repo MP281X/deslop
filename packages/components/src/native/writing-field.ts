@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function} from 'effect'
+import {Array} from 'effect'
 
 import type {ExpoUi} from './expo-ui.ts'
 import {NativeField} from './search-binding.ts'
@@ -55,31 +55,24 @@ export function formField<M>(
 				...(options.lines === undefined ? Array.empty() : [{$type: 'lineLimit', max: 12, min: options.lines}]),
 				...(options.submit === true ? [{$type: 'submitLabel', submitLabel: 'go'}, {$type: 'onSubmit'}] : Array.empty())
 			]
-			const text = Boolean.match(options.secret === true, {
-				onFalse: () =>
-					system
-						.Field<M>()
-						.prop(
-							'axis',
-							Boolean.match(options.lines === undefined, {
-								onFalse: Function.constant('vertical'),
-								onTrue: Function.constant('horizontal')
-							})
-						)
-						.prop('autoFocus', options.autoFocus === true)
-						.prop('maxLength', options.maxLength)
-						.prop('placeholder', options.placeholder)
-						.prop('text', field.id)
-						.prop('modifiers', modifiers),
-				onTrue: () =>
-					system
-						.Secure<M>()
-						.prop('autoFocus', options.autoFocus === true)
-						.prop('maxLength', options.maxLength)
-						.prop('placeholder', options.placeholder)
-						.prop('text', field.id)
-						.prop('modifiers', modifiers)
-			})
+			const axis = options.lines === undefined ? 'horizontal' : 'vertical'
+			const text =
+				options.secret === true
+					? system
+							.Secure<M>()
+							.prop('autoFocus', options.autoFocus === true)
+							.prop('maxLength', options.maxLength)
+							.prop('placeholder', options.placeholder)
+							.prop('text', field.id)
+							.prop('modifiers', modifiers)
+					: system
+							.Field<M>()
+							.prop('axis', axis)
+							.prop('autoFocus', options.autoFocus === true)
+							.prop('maxLength', options.maxLength)
+							.prop('placeholder', options.placeholder)
+							.prop('text', field.id)
+							.prop('modifiers', modifiers)
 			return system
 				.Section<M>()
 				.key(options.key)

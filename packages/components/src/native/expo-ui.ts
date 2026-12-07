@@ -6,12 +6,12 @@ import {aspectRatio, resizable} from '@expo/ui/swift-ui/modifiers'
 import {View} from 'effect/ui'
 import {PlatformColor} from 'react-native'
 
-import type {DuoDisplayParts} from './duo.ts'
 import {native} from './host.ts'
 import {NO_SEPARATOR, singleRow} from './row-action.ts'
 import {nativeEdit} from './search-binding.ts'
 
 import type {
+	Absent,
 	Press,
 	RowOptions,
 	SheetOptions,
@@ -20,7 +20,7 @@ import type {
 	ToolbarOptions
 } from '#src/shared/model.ts'
 
-const GLASS = {$type: 'glassEffect', glass: {variant: 'regular'}, shape: 'capsule'}
+export const GLASS = {$type: 'glassEffect', glass: {variant: 'regular'}, shape: 'capsule'}
 export const neutralTint = {$type: 'tint', tint: {hierarchical: 'primary', type: 'hierarchical'}}
 
 type SearchEvent = typeof SearchEvent.Type
@@ -135,14 +135,13 @@ export function expoUi(version: string) {
 		Toolbar: view('ToolbarView'),
 		Unavailable: view('ContentUnavailableView'),
 		Underlay: view('BackgroundView'),
-		sourceImage<M>(source: string, modifiers: readonly unknown[], template = false) {
+		sourceImage<M>(source: string, modifiers: readonly unknown[]) {
 			if (Option.isNone(String.match(source, /^(?:data|file):/iu))) {
-				return remoteImage<M>().prop('url', source).prop('template', template).prop('modifiers', modifiers)
+				return remoteImage<M>().prop('url', source).prop('template', false).prop('modifiers', modifiers)
 			}
 			return image<M>()
 				.prop('uiImage', source)
 				.prop('modifiers', [
-					...(template ? [{$type: 'renderingMode', mode: 'template'}] : Array.empty()),
 					// A picture keeps its own proportions inside whatever frame it is given.
 					resizable(),
 					aspectRatio({contentMode: 'fit'}),
@@ -187,7 +186,7 @@ export function systemConfirmation<M, R>(ui: ExpoUi, sheet?: SheetOptions<Native
 		)
 }
 
-function iconModifiers(label: string) {
+export function iconModifiers(label: string) {
 	return [
 		{$type: 'labelStyle', style: 'iconOnly'},
 		{$type: 'accessibilityLabel', label},
@@ -199,9 +198,7 @@ export function command<M>(
 	ui: ExpoUi,
 	item: ToolbarMenuItem & {nativeSymbol?: ToolbarAction['nativeSymbol']; selected?: ToolbarAction['selected']},
 	choose: ToolbarOptions['choose'],
-	icon = false,
-	neutral = false,
-	swiped = false
+	look: {icon?: boolean; neutral?: boolean; swiped?: boolean} = {}
 ) {
 	return choose(
 		ui
@@ -210,14 +207,14 @@ export function command<M>(
 			.prop('label', item.label)
 			.prop('systemImage', item.checked === true ? 'checkmark' : (item.nativeSymbol ?? item.symbol))
 			// A destructive role in a swipe lets UIKit take the row out at once, before the confirmation, so the later removal finds one row fewer than the list holds: the swipe takes the red tint alone.
-			.prop('buttonRole', item.destructive === true && !swiped ? 'destructive' : undefined)
+			.prop('buttonRole', item.destructive === true && look.swiped !== true ? 'destructive' : undefined)
 			.prop('modifiers', [
-				...(icon ? iconModifiers(item.label) : Array.empty()),
-				...(neutral ? [neutralTint] : Array.empty()),
-				...(swiped && item.destructive === true
+				...(look.icon === true ? iconModifiers(item.label) : Array.empty()),
+				...(look.neutral === true ? [neutralTint] : Array.empty()),
+				...(look.swiped === true && item.destructive === true
 					? [{$type: 'tint', tint: {color: PlatformColor('systemRed'), type: 'color'}}]
 					: Array.empty()),
-				...(icon && item.selected === true
+				...(look.icon === true && item.selected === true
 					? [
 							{$type: 'buttonStyle', style: 'glassProminent'},
 							{$type: 'accessibilityAddTraits', traits: ['isSelected']}
@@ -302,10 +299,7 @@ export function systemRow<M, R>(
 	ui: ExpoUi,
 	label: Native.NoTextInput<M, R>,
 	options: RowOptions<Native.NoTextInput<M, R>>,
-	inList: boolean,
-	edge = 'trailing',
-	accent?: string,
-	preview?: string
+	place: {accent?: string | Absent; edge?: string; inList: boolean; preview?: string | Absent}
 ) {
 	const row = ui
 		.Stack<M>()
@@ -323,11 +317,15 @@ export function systemRow<M, R>(
 	const decorated = ui
 		.Swipe<M>()
 		// In a list, rows keep the system's separators, as in Settings; the id is the list's place when the row is at its top.
-		.prop('modifiers', [{$type: 'tag', tag: options.item.id}, KEPT_ROW, ...(inList ? Array.empty() : [NO_SEPARATOR])])
+		.prop('modifiers', [
+			{$type: 'tag', tag: options.item.id},
+			KEPT_ROW,
+			...(place.inList ? Array.empty() : [NO_SEPARATOR])
+		])
 		.children(
 			Option.match(Option.fromUndefinedOr(actions), {
 				onNone: () => content,
-				onSome: group => contextMenu(ui, content, group.items, group.choose, preview)
+				onSome: group => contextMenu(ui, content, group.items, group.choose, place.preview)
 			}),
 			actions !== undefined &&
 				Option.match(swipe, {
@@ -336,15 +334,15 @@ export function systemRow<M, R>(
 						ui
 							.Slot<M>()
 							.prop('name', 'actions')
-							.prop('extraProps', {allowsFullSwipe: item.destructive !== true, edge})
-							.children(command<M>(ui, item, actions.choose, false, false, true))
+							.prop('extraProps', {allowsFullSwipe: item.destructive !== true, edge: place.edge ?? 'trailing'})
+							.children(command<M>(ui, item, actions.choose, {swiped: true}))
 				})
 		)
-	if (inList) return decorated
+	if (place.inList) return decorated
 	return ui
 		.Host<M>()
 		.key(options.item.id)
-		.prop('seedColor', accent)
+		.prop('seedColor', place.accent)
 		.prop('matchContentsVertical', true)
 		.prop('modifiers', [NO_SEPARATOR])
 		.children(Option.isSome(swipe) ? singleRow(h, ui, decorated) : decorated)
@@ -372,80 +370,4 @@ export function glassUpdate<M>(ui: ExpoUi, restart: Press) {
 					)
 				)
 		)
-}
-
-export type RetainedMenu = {id: string; state: DuoDisplayParts}
-
-export function toolbarControl<M>(
-	ui: ExpoUi,
-	action: ToolbarAction,
-	choose: ToolbarOptions['choose'],
-	menu?: RetainedMenu,
-	neutral = false,
-	// Above the keyboard an action keeps its label beside its symbol, as a text button does.
-	labelled = false
-) {
-	if (action.menu === undefined) {
-		return command<M>(ui, action, choose, !labelled, neutral)
-	}
-	const modifiers = [
-		...iconModifiers(action.label),
-		...(neutral ? [neutralTint] : Array.empty()),
-		{$type: 'disabled', disabled: action.disabled === true}
-	]
-	if (menu?.id === action.id) {
-		return menu.state
-			.dismiss(ui.Popover<M>().key(action.id).prop('isPresented', menu.state.chooserOpen), 'isPresentedChange')
-			.children(
-				ui
-					.Slot<M>()
-					.prop('name', 'trigger')
-					.children(
-						menu.state.present(
-							ui
-								.Button<M>()
-								.prop('label', action.label)
-								.prop('systemImage', action.nativeSymbol ?? action.symbol)
-								.prop('modifiers', modifiers),
-							'buttonPress',
-							!menu.state.chooserOpen
-						)
-					),
-				ui
-					.Slot<M>()
-					.prop('name', 'popover')
-					.children(
-						ui
-							.Scroll<M>()
-							.prop('modifiers', [{$type: 'frame', maxHeight: 360}])
-							.children(
-								ui
-									.Column<M>()
-									.prop('spacing', 8)
-									.prop('modifiers', [{$type: 'padding', all: 12}])
-									.children(
-										Array.map(action.menu ?? [], item =>
-											menu.state.present(command<M>(ui, item, choose), 'buttonPress', false)
-										)
-									)
-							)
-					)
-			)
-	}
-	return ui
-		.Menu<M>()
-		.key(action.id)
-		.prop('label', action.label)
-		.prop('systemImage', action.nativeSymbol ?? action.symbol)
-		.prop('modifiers', modifiers)
-		.children(Array.map(action.menu, item => command<M>(ui, item, choose)))
-}
-
-// A split view's sidebar on the open Duo has no bottom bar of iOS's to hold the list's buttons, so they stand in a glass capsule at its foot.
-export function glassToolbar<M>(ui: ExpoUi, toolbar: ToolbarOptions, menu?: RetainedMenu) {
-	return ui
-		.Stack<M>()
-		.prop('spacing', 0)
-		.prop('modifiers', [GLASS])
-		.children(Array.map(toolbar.actions, action => toolbarControl<M>(ui, action, toolbar.choose, menu, true)))
 }

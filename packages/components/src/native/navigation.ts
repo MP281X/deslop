@@ -1,21 +1,19 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Match, Number, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
+import {Array, Function, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
-import {buttonStyle, clipShape, frame, labelsHidden, padding, pickerStyle, tag} from '@expo/ui/swift-ui/modifiers'
+import {buttonStyle, clipShape, frame, labelsHidden, pickerStyle, tag} from '@expo/ui/swift-ui/modifiers'
 import {Atom, AtomRegistry} from 'effect/reactivity'
 import {Component, Subscription, UiSchema} from 'effect/ui'
-import type {View} from 'effect/ui'
-import {PlatformColor} from 'react-native'
 
-import {DuoDisplay, Hinge} from './duo.ts'
-import {command, glassToolbar, neutralTint, toolbarControl} from './expo-ui.ts'
-import type {ExpoUi, RetainedMenu} from './expo-ui.ts'
+import {command, neutralTint} from './expo-ui.ts'
+import type {ExpoUi} from './expo-ui.ts'
 import {Rail} from './rail.ts'
 import type {RailOptions} from './rail.ts'
+import {toolbarControl} from './toolbar-control.ts'
+import type {RetainedMenu} from './toolbar-control.ts'
 
-import {splitToolbar} from '#src/shared/model.ts'
-import type {Absent, Press, Selection, SheetOptions, ToolbarOptions} from '#src/shared/model.ts'
+import type {Absent, Press, SheetOptions, ToolbarOptions} from '#src/shared/model.ts'
 
 const SIGN_OUT = 'sign-out'
 
@@ -290,7 +288,12 @@ export function placedToolbar<M, R = never>(
 										? 'high'
 										: 'low'
 								})
-								.children(toolbarControl<M>(ui, action, toolbar.choose, menu, true, placement === 'keyboard'))
+								.children(
+									toolbarControl<M>(ui, action, toolbar.choose, menu, {
+										labelled: placement === 'keyboard',
+										neutral: true
+									})
+								)
 						)
 					)
 			)

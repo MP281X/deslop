@@ -2,7 +2,7 @@ import 'react-native/Libraries/Core/setUpTimers'
 
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Option, pipe} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 

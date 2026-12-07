@@ -59,13 +59,9 @@ export function inventoryRows(
 				]),
 		notice: (_nativeHost, text) => system.Unavailable<never>().prop('title', text).prop('systemImage', 'tray'),
 		row: (nativeHost, entry) =>
-			systemRow(
-				nativeHost,
-				system,
-				Row(nativeHost, entry, palettes[scheme].accent.deploy, scheme, 'list'),
-				entry,
-				true
-			).key(entry.item.id),
+			systemRow(nativeHost, system, Row(nativeHost, entry, palettes[scheme].accent.deploy, scheme, 'list'), entry, {
+				inList: true
+			}).key(entry.item.id),
 		section: (_host, title, content) => system.Section<never>().prop('title', title).children(content),
 		view: (_host, section, children) =>
 			system

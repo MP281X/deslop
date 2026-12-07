@@ -9,7 +9,7 @@ import {slotAt, slotPlot} from '@deslop/components/chart'
 import {DuoDisplay, Hinge} from '@deslop/components/native/duo'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {nativeColor, nativeStyles} from '@deslop/components/native/theme'
+import {NATIVE_STYLES, nativeColor} from '@deslop/components/native/theme'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
@@ -62,7 +62,7 @@ export function NativeProcessHistory<M>(
 	const marks = processClock()
 	const axes = [plot.start, (plot.start + plot.end) / 2, plot.end]
 	const palette = palettes[scheme]
-	const styles = nativeStyles(scheme)
+	const styles = NATIVE_STYLES[scheme]
 	const charts = Array.map(plot.columns, (column, index) =>
 		slotPlot(
 			Array.map(column.spans, span => ({

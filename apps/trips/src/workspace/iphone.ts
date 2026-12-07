@@ -56,10 +56,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 							)
 						),
 					row,
-					false,
-					'trailing',
-					accent,
-					row.item.title
+					{accent, inList: false, preview: row.item.title}
 				)
 			}
 		} satisfies PhoneUi
@@ -241,7 +238,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 									}),
 								// A pull reads the board again, nothing more.
 								...(!screen.local &&
-									options.list.state.state !== 'loading' && {refresh: pulling(screen.pull, screen.pulling)}),
+									options.list.state.state !== 'loading' && {refresh: pulling(screen.pull, {busy: screen.pulling})}),
 								scrollRows: true
 							}),
 						onTrue: () =>

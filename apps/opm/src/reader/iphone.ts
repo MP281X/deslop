@@ -8,7 +8,7 @@ import {expoUi} from '@deslop/components/native/expo-ui'
 import {NativeImage} from '@deslop/components/native/host'
 import {unavailable} from '@deslop/components/native/navigation'
 import {systemText} from '@deslop/components/native/recycled'
-import {nativeStyles} from '@deslop/components/native/theme'
+import {NATIVE_STYLES} from '@deslop/components/native/theme'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {OpmScreen} from '#app'
@@ -67,7 +67,7 @@ export function Reader(
 	reader: NonNullable<OpmScreen['reader']>,
 	scheme: Scheme
 ) {
-	const styles = nativeStyles(scheme)
+	const styles = NATIVE_STYLES[scheme]
 
 	return screen.selection
 		.back(h.view, 'accessibilityEscape')

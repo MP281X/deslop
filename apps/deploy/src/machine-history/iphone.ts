@@ -4,7 +4,7 @@ import {Array, Function, Option, String, pipe} from 'effect'
 
 import {slotPlot, slotTicks} from '@deslop/components/chart'
 import {Timeline} from '@deslop/components/native/chart'
-import {nativeStyles} from '@deslop/components/native/theme'
+import {NATIVE_STYLES} from '@deslop/components/native/theme'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
@@ -19,7 +19,7 @@ import {RULERS, cpuPercentOf} from '#metrics/screen.ts'
 
 export function MachineChart<M>(h: Native.H<M>, options: MachineHistoryOptions, scheme: Scheme) {
 	const plot = machineHistory(options.history, options.range)
-	const styles = nativeStyles(scheme)
+	const styles = NATIVE_STYLES[scheme]
 	if (plot.latest === undefined) {
 		return h.view.style({gap: 10}).children(
 			h.text

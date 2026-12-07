@@ -276,7 +276,7 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 						refreshing<never, never>(
 							h,
 							Option.getOrUndefined(
-								Option.liftPredicate(pulling(screen.pull, screen.pulling).list, () => !screen.local)
+								Option.liftPredicate(pulling(screen.pull, {busy: screen.pulling}).list, () => !screen.local)
 							),
 							bind => {
 								const list = system

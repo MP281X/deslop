@@ -20,7 +20,7 @@ export function nativeColor(scheme: Scheme, color: string) {
 	)
 }
 
-const DRAWINGS = Record.map(palettes, (_palette, scheme) => {
+export const NATIVE_STYLES = Record.map(palettes, (_palette, scheme) => {
 	const resolved = {...styles}
 	// The resolver changes only color strings, never their type or other properties.
 	const entries: Record<string, Record.ReadonlyRecord<string, unknown>> = resolved
@@ -33,10 +33,6 @@ const DRAWINGS = Record.map(palettes, (_palette, scheme) => {
 	}
 	return resolved
 })
-
-export function nativeStyles(scheme: Scheme) {
-	return DRAWINGS[scheme]
-}
 
 function schemeOf(value: ReturnType<typeof getColorScheme>) {
 	if (value === 'dark') return 'dark'

@@ -350,10 +350,7 @@ export function ChapterRows(h: Native.H<never>, screen: OpmScreen, scheme: Schem
 					item: {id: chapter.data.id, line: chapter.date, title: chapter.data.title},
 					select: screen.selection.select
 				},
-				true,
-				undefined,
-				undefined,
-				chapter.data.title
+				{inList: true, preview: chapter.data.title}
 			),
 		source => screen.coverRange(source, `${screen.series}:library`, keys)
 	)

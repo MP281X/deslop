@@ -86,7 +86,7 @@ export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme
 		// The icon opens the home again, as it opened this list from it.
 		duoRail: {choose: screen.toolbar.choose, icon: {id: 'requests', label: 'Requests', source: marks.auth}},
 		hideInitialPlaceholder: screen.hideInitialPlaceholder,
-		refresh: pulling(screen.pull, screen.pulling)
+		refresh: pulling(screen.pull, {busy: screen.pulling})
 	}
 	// A member's whole screen is their own browser sessions.
 	if (screen.kind === 'sessions') {

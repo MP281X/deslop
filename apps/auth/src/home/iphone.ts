@@ -241,7 +241,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 													// A pull reads the sessions and requests again; the spinner holds until the read answers.
 													refreshing<never, never>(
 														h,
-														pulling(options.screen.pull, options.screen.pulling).list,
+														pulling(options.screen.pull, {busy: options.screen.pulling}).list,
 														bind => {
 															const scroll = system
 																.Scroll<never>()

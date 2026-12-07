@@ -331,7 +331,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 						.prop('modifiers', [{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000}, {$type: 'onGeometryChange'}])
 						.children(
 							// A pull reads the activity again; the spinner holds until the read answers.
-							refreshing<never, never>(h, pulling(options.screen.pull, options.screen.pulling).list, bind => {
+							refreshing<never, never>(h, pulling(options.screen.pull, {busy: options.screen.pulling}).list, bind => {
 								const scroll = system
 									.Scroll<never>()
 									.prop('modifiers', bind === undefined ? Array.empty() : [{$type: 'refreshable'}])

@@ -7,11 +7,11 @@ import type {View} from 'effect/ui'
 import {PlatformColor} from 'react-native'
 
 import {DuoDisplay, Hinge} from './duo.ts'
-import {glassToolbar} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
 import {placedToolbar, signOutOf, withProfile, withoutAccount} from './navigation.ts'
 import {Rail} from './rail.ts'
 import type {RailOptions} from './rail.ts'
+import {glassToolbar} from './toolbar-control.ts'
 
 import {splitToolbar} from '#src/shared/model.ts'
 import type {Absent, Selection, ToolbarOptions} from '#src/shared/model.ts'

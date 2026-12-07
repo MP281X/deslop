@@ -22,7 +22,7 @@ import {loading, rangePicker, unavailable, withState} from '@deslop/components/n
 import {noteSplit} from '@deslop/components/native/note-split'
 import {pulledList} from '@deslop/components/native/refresh'
 import {NativeField} from '@deslop/components/native/search-binding'
-import {nativeStyles} from '@deslop/components/native/theme'
+import {NATIVE_STYLES} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues, palettes} from '@deslop/components/styles'
@@ -79,7 +79,7 @@ export function noteRows(
 					titled(row.title, row.line)
 				),
 			{active: false, item: {id: row.id, line: row.line, title: row.title}, select: screen.openNote},
-			true
+			{inList: true}
 		)
 	)
 }
@@ -296,7 +296,7 @@ export function StashPhone(
 													item: {id: row.key, line: row.tag, title: row.text},
 													select: (el, event) => screen.openTag(el, event, row.tag, row.focus)
 												},
-												true
+												{inList: true}
 											)
 										)
 									)
@@ -326,7 +326,7 @@ export function StashPhone(
 								item: {id: `tag:${match.tag}`, line: match.line, title: match.tag},
 								select: (el, event) => screen.openTag(el, event, match.tag)
 							},
-							true
+							{inList: true}
 						)
 					)
 				),
@@ -368,6 +368,6 @@ export function StashPhone(
 			)
 	})
 	return h.view
-		.style(nativeStyles(scheme).frame)
+		.style(NATIVE_STYLES[scheme].frame)
 		.children(pane, accountNotice(h, ui, screen.accountSignOut.problem), updateBar(h, system))
 }

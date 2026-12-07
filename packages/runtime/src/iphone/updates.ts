@@ -10,7 +10,7 @@ import {
 } from 'expo-updates'
 import AppState from 'react-native/Libraries/AppState/AppState'
 
-import {setRestart} from '@deslop/components/native/update'
+import {restartAtom, restartRegistry} from '@deslop/components/native/update'
 
 class UpdateError extends Schema.TaggedError<UpdateError>()('UpdateError', {
 	cause: Schema.optional(Schema.Defect()),
@@ -52,7 +52,7 @@ const foreground = Stream.callback<void>(queue =>
 )
 
 function report(options: {readonly pending: boolean}) {
-	setRestart(options.pending ? Option.some(restart) : Option.none<Effect.Effect<void>>())
+	restartRegistry.set(restartAtom, options.pending ? Option.some(restart) : Option.none<Effect.Effect<void>>())
 }
 
 // Reports the version the launch downloaded in the background, and checks for one whenever the app returns to the foreground. Does nothing when updates are off, as in development.

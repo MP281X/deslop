@@ -20,7 +20,8 @@ export function TagDetail(
 	scheme: Scheme,
 	detail: NonNullable<StashScreen['detail']>
 ) {
-	if (detail.failed) return unavailable(system, 'Couldn’t load rules', 'Retry', screen.retry, 'exclamationmark.triangle')
+	if (detail.failed)
+		return unavailable(system, 'Couldn’t load rules', 'Retry', screen.retry, 'exclamationmark.triangle')
 	if (!detail.written) return loading(system)
 	// Where the rule a row of the feed opened the page at stands: its heading's section, and its row among the rules and the notes listed under them.
 	const at = pipe(
@@ -66,7 +67,7 @@ export function TagDetail(
 										({select: (el, event) => screen.openNote(el, event, post.id)}) satisfies Partial<RowOptions<never>>
 								})
 							},
-							true
+							{inList: true}
 						),
 						...(rule.open ? noteRows(h, screen, scheme, rule.cited) : Array.empty())
 					])

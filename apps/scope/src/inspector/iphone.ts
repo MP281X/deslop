@@ -135,7 +135,7 @@ export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: Pho
 				// The icon opens the overview again, as it opened this list from it.
 				duoRail: {choose: screen.toolbar.choose, icon: {id: 'overview', label: 'Overview', source: MARKS.scope}},
 				hideInitialPlaceholder: screen.hideInitialPlaceholder && !screen.interactiveRange,
-				refresh: pulling(screen.pull, screen.pulling),
+				refresh: pulling(screen.pull, {busy: screen.pulling}),
 				rememberDetailScroll: true,
 				reveal: Option.getOrUndefined(scroll),
 				scrollRows: true

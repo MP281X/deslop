@@ -72,7 +72,7 @@ export function IPhoneWorkspace(
 								duoArtwork: artwork.deploy
 							}),
 							hideInitialPlaceholder: screen.hideInitialPlaceholder,
-							refresh: pulling(screen.pull, screen.pulling),
+							refresh: pulling(screen.pull, {busy: screen.pulling}),
 							rememberDetailScroll: true
 						}
 					)
@@ -109,9 +109,9 @@ export function IPhoneWorkspace(
 				),
 		row: (host, row) => {
 			if (row.actions === undefined) return components.row(host, row)
-			return systemRow(host, system, Row(host, row, palettes[scheme].accent.deploy, scheme, 'menu'), row, false).key(
-				row.item.id
-			)
+			return systemRow(host, system, Row(host, row, palettes[scheme].accent.deploy, scheme, 'menu'), row, {
+				inList: false
+			}).key(row.item.id)
 		},
 		site: (host, site, open) =>
 			system
