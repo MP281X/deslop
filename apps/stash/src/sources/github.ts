@@ -4,6 +4,7 @@ import {GitHubComment, GitHubIssue, GitHubReadme, GitHubRepo} from './contract.t
 import {replaceMatches} from './document.ts'
 import {timeLimit, api, attempt, follow, decode} from './http.ts'
 
+import {publicUrl} from '#notes/content.ts'
 import {Extraction, NotesError} from '#notes/contract.ts'
 import {canonical} from '#notes/shared.ts'
 
@@ -41,7 +42,7 @@ const issue = Effect.fnUntraced(function* (url: URL, repository: string, number:
 
 // A repository without a README answers 404; the note keeps the description and topics.
 const repositoryReadme = Effect.fnUntraced(function* (name: string) {
-	const readmeResponse = yield* attempt(new URL(`https://api.github.com/repos/${name}/readme`), api)
+	const readmeResponse = yield* attempt(yield* publicUrl(new URL(`https://api.github.com/repos/${name}/readme`)), api)
 	if (readmeResponse.status === 404) return Option.none<string>()
 	const body = yield* pipe(
 		readmeResponse.body,

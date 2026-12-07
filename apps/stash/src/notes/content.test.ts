@@ -4,7 +4,8 @@ import {Array, Effect, Option, Result, String, pipe} from 'effect'
 
 import {Dns, NetAddress} from 'effect/net'
 
-import {fitPictures, fitText, longestSide, publicAddress, queryWords} from './content.ts'
+import {fitPictures, fitText, longestSide, publicUrl, queryWords} from './content.ts'
+import type {PublicUrl} from './content.ts'
 import {captureUrl} from './shared.ts'
 
 it('maps every share of the same post to one canonical link', () => {
@@ -90,6 +91,9 @@ it('reads the longer side of a GIF from its header, and none of a file that is n
 	)
 })
 
+// `true` only while the compiler refuses a link publicUrl did not check; one it accepts, or one an upgrade turns `any`, stops this file compiling.
+type Unchecked = [{address: NetAddress.IpAddress; url: URL}] extends [PublicUrl] ? false : true
+
 it.effect(
 	'reads only a named host whose every address is public',
 	Effect.fnUntraced(function* () {
@@ -106,16 +110,23 @@ it.effect(
 		const answers = yield* Effect.forEach(
 			['https://example.com/clip', 'https://intranet.example/clip', 'http://10.0.0.7/clip', 'file:///etc/passwd'],
 			link =>
-				Effect.map(Effect.result(Effect.provideService(publicAddress(new URL(link)), Dns.Dns, dns)), answer =>
-					Result.match(answer, {onFailure: error => error.message, onSuccess: NetAddress.formatIp})
+				Effect.map(Effect.result(Effect.provideService(publicUrl(new URL(link)), Dns.Dns, dns)), answer =>
+					Result.match(answer, {
+						onFailure: error => error.message,
+						onSuccess: target => NetAddress.formatIp(target.address)
+					})
 				),
 			{concurrency: 1}
 		)
-		assert.deepStrictEqual(answers, [
-			'93.184.216.34',
-			'The link points to a private network.',
-			'Only public web links can be read.',
-			'Only public web links can be read.'
-		])
+		assert.deepStrictEqual<[Unchecked, ...string[]]>(
+			[true, ...answers],
+			[
+				true,
+				'93.184.216.34',
+				'The link points to a private network.',
+				'Only public web links can be read.',
+				'Only public web links can be read.'
+			]
+		)
 	})
 )

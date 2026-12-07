@@ -141,8 +141,13 @@ export function sticky(session: string) {
 	return (proxy: Redacted.Redacted) => Redacted.make(String.replaceAll(Redacted.value(proxy), '{session}', session))
 }
 
-// A source is read only from a named web host whose every IPv4 address is public; the media tools fetch only links that pass it too.
-export const publicAddress = Effect.fn('Content.publicAddress')(function* (url: URL) {
+const Checked = Symbol('@deslop/stash/notes/content/PublicUrl')
+
+// A link to a named web host whose every IPv4 address is public, with the address its fetch is pinned to. Only publicUrl makes one, so a fetcher that takes it cannot be handed a link nobody checked.
+export type PublicUrl = {readonly address: NetAddress.IpAddress; readonly url: URL; readonly [Checked]: true}
+
+// A source is read only from a public link; the media tools fetch only links that pass it too.
+export const publicUrl = Effect.fn('Content.publicUrl')(function* (url: URL) {
 	if (
 		(url.protocol !== 'https:' && url.protocol !== 'http:') ||
 		String.isNonEmpty(url.username) ||
@@ -166,5 +171,5 @@ export const publicAddress = Effect.fn('Content.publicAddress')(function* (url: 
 			reason: Option.none()
 		})
 	}
-	return Array.headNonEmpty(addresses)
+	return {address: Array.headNonEmpty(addresses), url, [Checked]: true} satisfies PublicUrl
 })
