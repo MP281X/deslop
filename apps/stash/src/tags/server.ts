@@ -114,7 +114,7 @@ export class Organizer extends Context.Service<
 		) => Effect.Effect<{chosen: readonly Linked[]; spent: Spent}, NotesError>
 		readonly fold: (
 			userId: UserId,
-			input: {tag: TagEntry; tags: readonly TagEntry[]; titles: readonly string[]}
+			input: {others: Array.NonEmptyReadonlyArray<TagEntry>; tag: TagEntry; titles: readonly string[]}
 		) => Effect.Effect<string, NotesError>
 		readonly organize: (
 			userId: UserId,
@@ -211,11 +211,10 @@ export class Organizer extends Context.Service<
 					}
 				}),
 				fold: Effect.fn('Organizer.fold')(function* (userId, input) {
-					const others = Array.filter(input.tags, tag => tag.name !== input.tag.name)
 					const answer = yield* ask(userId, {
 						content: [
 							{
-								text: `Tag: ${input.tag.name}: ${Option.getOrElse(input.tag.definition, Function.constant(''))}\nIts posts:\n${Array.join(input.titles, '\n')}\n\nTags in use:\n${tagsInUse(others)}`,
+								text: `Tag: ${input.tag.name}: ${Option.getOrElse(input.tag.definition, Function.constant(''))}\nIts posts:\n${Array.join(input.titles, '\n')}\n\nTags in use:\n${tagsInUse(input.others)}`,
 								type: 'text'
 							}
 						],
@@ -223,7 +222,7 @@ export class Organizer extends Context.Service<
 						maxTokens: 500,
 						schema: Nearest
 					})
-					if (!Array.some(others, tag => tag.name === answer.value.tag)) {
+					if (!Array.some(input.others, tag => tag.name === answer.value.tag)) {
 						return yield* NotesError.make({
 							cause: Option.none(),
 							message: 'The organizer named no tag in use.',
