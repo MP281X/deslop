@@ -108,7 +108,7 @@ export const chapterSnapshot = Effect.gen(function* () {
 					const base = same ? before.value : NOTHING_SAVED
 					const resume = Option.fromUndefinedOr(options.resume)
 					const revision = Option.fromUndefinedOr(options.revision)
-					const value = SavedChapters.make({
+					const value: SavedChapters = {
 						catalogue: Option.orElse(Option.fromUndefinedOr(options.catalogue), () => base.catalogue),
 						manifests: Option.match(revision, {
 							onNone: () => base.manifests,
@@ -122,7 +122,7 @@ export const chapterSnapshot = Effect.gen(function* () {
 							onNone: () => base.seriesResumes,
 							onSome: chapter => Option.some({...rememberedSeries(base), [chapter.series]: Option.some(chapter.number)})
 						})
-					})
+					}
 					if (!same || !Equal.equals(value, base)) {
 						yield* snapshot.save(generation, value)
 						if (!current()) return
