@@ -19,10 +19,10 @@ import {entryRow, heading} from '#ai-proxy/iphone.ts'
 function serverTile(scheme: Scheme, row: ServerRow) {
 	const palette = palettes[scheme]
 	return LogoTile<never>(system, {
-		...row.mark,
+		...Option.getOrUndefined(row.mark),
 		scheme,
 		symbol: 'link',
-		tint: row.item.problem === undefined ? palette.secondary : palette.error
+		tint: Option.isNone(row.item.problem) ? palette.secondary : palette.error
 	})
 }
 
@@ -46,11 +46,14 @@ export function serverRow(
 	}
 ) {
 	return entryRow(h, scheme, {
-		action: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(row.action), label => mend(screen, label, row.id))),
+		action: Option.getOrUndefined(Option.map(row.action, label => mend(screen, label, row.id))),
 		chevron: options.chevron,
 		id: options.id,
-		line: row.item.problem?.reason ?? `${row.item.summary ?? row.item.line} · ${options.more}`,
-		problem: row.item.problem !== undefined,
+		line: Option.match(row.item.problem, {
+			onNone: () => `${Option.getOrElse(row.item.summary, () => row.item.line)} · ${options.more}`,
+			onSome: problem => problem.reason
+		}),
+		problem: Option.isSome(row.item.problem),
 		select: options.select,
 		tile: serverTile(scheme, row),
 		title: row.item.title
@@ -60,23 +63,24 @@ export function serverRow(
 // A server's page: its name, how it is connected, its host and the action that mends it. Until the directory is read nothing claims the server is gone.
 export function serverDetail(screen: GatewayScreen, scheme: Scheme, id: ServerId) {
 	return pipe(
-		screen.servers.rows ?? [],
+		screen.servers.rows,
+		Option.getOrElse(Array.empty<ServerRow>),
 		Array.findFirst(item => item.id === id),
 		Option.match({
 			onNone: () => {
-				if (screen.servers.rows !== undefined) {
+				if (Option.isSome(screen.servers.rows)) {
 					return unavailable(system, 'No longer connected', Option.none(), 'link')
 				}
-				if (screen.servers.problem === undefined) return loading(system)
-				if (screen.servers.retry) {
-					return unavailable(
-						system,
-						screen.servers.problem,
-						Option.some({label: 'Retry', press: screen.retry}),
-						'exclamationmark.triangle'
-					)
-				}
-				return unavailable(system, screen.servers.problem, Option.none(), 'exclamationmark.triangle')
+				return Option.match(screen.servers.problem, {
+					onNone: () => loading(system),
+					onSome: problem =>
+						unavailable(
+							system,
+							problem,
+							Option.liftPredicate({label: 'Retry', press: screen.retry}, () => screen.servers.retry),
+							'exclamationmark.triangle'
+						)
+				})
 			},
 			onSome: (row: ServerRow) =>
 				page(
@@ -88,24 +92,27 @@ export function serverDetail(screen: GatewayScreen, scheme: Scheme, id: ServerId
 							heading(scheme, {
 								cover: serverTile(scheme, row),
 								line: Array.join([row.state, row.detail], ' · '),
-								problem: row.item.problem !== undefined
+								problem: Option.isSome(row.item.problem)
 							})
 						),
 						// A failed connect says so in place, with Retry for the action.
-						row.action !== undefined &&
-							section(
-								'action',
-								'',
-								system
-									.Stack<never>()
-									.key('action')
-									.prop('spacing', 12)
-									.children(
-										row.failure !== undefined && titled(row.failure, ''),
-										system.Spacer<never>(),
-										mend(screen, row.failure === undefined ? row.action : 'Retry', id)
-									)
+						...Option.toArray(
+							Option.map(row.action, label =>
+								section(
+									'action',
+									'',
+									system
+										.Stack<never>()
+										.key('action')
+										.prop('spacing', 12)
+										.children(
+											...Option.toArray(Option.map(row.failure, failure => titled(failure, ''))),
+											system.Spacer<never>(),
+											mend(screen, Option.isNone(row.failure) ? label : 'Retry', id)
+										)
+								)
 							)
+						)
 					],
 					Option.none()
 				)
