@@ -384,6 +384,11 @@ const DECLINED = [
 		reason:
 			'Outside Effect a synchronous decode is the only form, and schema-sync-in-effect covers Effect code; binding every yield to a const adds a name per value.',
 		rules: ['effecttsgo/schema-sync', 'effecttsgo/yield-in-call-argument']
+	},
+	{
+		reason:
+			'Its 58 loops in 43 files move to Effect.partition or a per-item recovery in the next round, and it turns on with them.',
+		rules: ['@deslop/lint/isolate-item-failure']
 	}
 ]
 

@@ -3,6 +3,7 @@ import {appStyles} from '#lint/app-styles.ts'
 import {choicesAreSchemas} from '#lint/choices-are-schemas.ts'
 import {effectCallForm} from '#lint/effect-call-form.ts'
 import {featureRpc} from '#lint/feature-rpc.ts'
+import {isolateItemFailure} from '#lint/isolate-item-failure.ts'
 import {libraryOperation} from '#lint/library-operation.ts'
 import {nameByKind} from '#lint/name-by-kind.ts'
 import {noAccumulatingCopy} from '#lint/no-accumulating-copy.ts'
@@ -49,6 +50,7 @@ export const RULES = {
 	'choices-are-schemas': choicesAreSchemas,
 	'effect-call-form': effectCallForm,
 	'feature-rpc': featureRpc,
+	'isolate-item-failure': isolateItemFailure,
 	'library-operation': libraryOperation,
 	'name-by-kind': nameByKind,
 	'no-accumulating-copy': noAccumulatingCopy,
