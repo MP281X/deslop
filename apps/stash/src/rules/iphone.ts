@@ -6,7 +6,7 @@ import type {RowOptions} from '@deslop/components/model'
 import {systemRow} from '@deslop/components/native/expo-ui'
 import {SECONDARY, page, section, system, text} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {failed, loading} from '@deslop/components/native/navigation'
+import {loading, unavailable} from '@deslop/components/native/navigation'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {StashScreen} from '#app'
@@ -20,7 +20,7 @@ export function TagDetail(
 	scheme: Scheme,
 	detail: NonNullable<StashScreen['detail']>
 ) {
-	if (detail.failed) return failed(system, 'Couldn’t load rules', screen.retry)
+	if (detail.failed) return unavailable(system, 'Couldn’t load rules', 'Retry', screen.retry, 'exclamationmark.triangle')
 	if (!detail.written) return loading(system)
 	// Where the rule a row of the feed opened the page at stands: its heading's section, and its row among the rules and the notes listed under them.
 	const at = pipe(

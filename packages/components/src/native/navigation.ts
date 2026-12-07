@@ -46,11 +46,6 @@ export function unavailable<M = never>(system: ExpoUi, text: string, label?: str
 		)
 }
 
-// The one failure a pane shows, centred: what could not be read, and Retry.
-export function failed<M = never>(system: ExpoUi, text: string, retry: Press) {
-	return unavailable<M>(system, text, 'Retry', retry, 'exclamationmark.triangle')
-}
-
 // The one spinner a pane shows, centred, while its first read runs.
 export function loading<M = never>(system: ExpoUi) {
 	return system.Progress<M>().prop('modifiers', [FILL])
@@ -105,16 +100,11 @@ export function rangePicker<M>(
 export type Profile = typeof Profile.Type
 const Profile = Schema.Struct({id: Schema.String, name: Schema.String})
 
-// The device's one registry for the signed-in account: the iPhone shell reports it, and the foot of every sidebar draws it.
-const registry = AtomRegistry.make()
-const profileAtom = Atom.keepAlive(Atom.make(Option.none<Profile>()))
+// The device's one registry for the signed-in account: the iPhone shell sets the account it has admitted, or none while there is none, and the foot of every sidebar draws it.
+export const profileRegistry = AtomRegistry.make()
+export const profileAtom = Atom.keepAlive(Atom.make(Option.none<Profile>()))
 
-// Sets the account the shell has admitted, or none while there is none.
-export function setProfile(profile: Option.Option<Profile>) {
-	registry.set(profileAtom, profile)
-}
-
-const profileStream = AtomRegistry.toStream(registry, profileAtom)
+const profileStream = AtomRegistry.toStream(profileRegistry, profileAtom)
 const ProfileMessage = UiSchema.TaggedEnum({Changed: {profile: Schema.Option(Profile)}})
 
 const ProfileModel = Component.define({
@@ -123,7 +113,7 @@ const ProfileModel = Component.define({
 	name: 'DesignProfile',
 	restore: false
 }).make({
-	init: () => registry.get(profileAtom),
+	init: () => profileRegistry.get(profileAtom),
 	parts: (_p, profile) => ({profile}),
 	subscriptions: () => [
 		Subscription.make(
@@ -304,205 +294,6 @@ export function placedToolbar<M, R = never>(
 						)
 					)
 			)
-	)
-}
-
-export function noteSplit<M, R = never>(
-	h: Native.H<M>,
-	system: ExpoUi,
-	selection: Selection,
-	list: (openDirectory: boolean) => Native.NoTextInput<M, R>,
-	detail: Native.NoTextInput<M, R> | ((openDirectory: boolean) => Native.NoTextInput<M, NoInfer<R>>),
-	actions?: {
-		accent?: string | Absent
-		chooser?: string | Absent
-		detail?: ToolbarOptions | Absent
-		// The selected item's name, in the detail's navigation bar.
-		detailTitle?: string | Absent
-		duoArtwork?: string | Absent
-		duoToolbar?: ToolbarOptions | Absent
-		list?: ToolbarOptions | Absent
-		listOnly?: boolean
-		// The app's rail, on the list's screen and, when the Duo is open, on the detail's, in place of the artwork.
-		rail?: RailOptions | Absent
-		showDetail?: boolean
-		wholeListEmpty?: Native.NoTextInput<M, NoInfer<R>> | Absent
-	}
-): View.Child<M, R> {
-	const split = selection.back(
-		system
-			.Split<M>()
-			.prop('preferredCompactColumn', selection.id === undefined && actions?.showDetail !== true ? 'sidebar' : 'detail')
-			.prop('onPreferredCompactColumnChange', true),
-		'back'
-	)
-	const signOut = signOutOf(actions?.list) ?? signOutOf(actions?.duoToolbar)
-	const toolbars = {
-		detail: withoutAccount(actions?.detail),
-		duo: withoutAccount(actions?.duoToolbar),
-		list: withoutAccount(actions?.list)
-	}
-	return withProfile<M, R>(h, system, signOut, profile =>
-		DuoDisplay(h, {
-			key: 'panes',
-			view: pose => {
-				const artwork = Option.filter(
-					Option.fromUndefinedOr(actions?.duoArtwork),
-					() => pose.display === 'inner' && !pose.halfOpen
-				)
-				const open = Option.isSome(artwork)
-				// With a rail, the open Duo's rail has room for the icon, slider and the note's actions only: the list's go in the sidebar, as when half open.
-				const railed = Boolean.and(open, Predicate.isNotUndefined(actions?.rail))
-				const wholeEmpty = Option.all({artwork, content: Option.fromUndefinedOr(actions?.wholeListEmpty)})
-				const listBody = Option.match(Option.fromUndefinedOr(actions?.rail), {
-					onNone: () => list(open),
-					onSome: rail => (open ? list(open) : Rail<M, R>(system, rail, list(open)))
-				})
-				const chooser = Option.getOrUndefined(
-					Option.map(Option.fromUndefinedOr(actions?.chooser), id => ({id, state: pose}))
-				)
-				const listToolbar = actions?.showDetail === true ? undefined : (toolbars.duo ?? toolbars.list)
-				const openList = railed ? undefined : listToolbar
-				// With a rail, the list's buttons yield to the icon and the slider in a short pose and fold into "More" first; the note's stay.
-				const frequent =
-					actions?.showDetail === true || Predicate.isNotUndefined(actions?.rail)
-						? (toolbars.detail?.actions ?? [])
-						: (listToolbar?.actions ?? [])
-				const drawn = pipe(
-					Match.value(detail),
-					Match.when(
-						(draw: typeof detail): draw is (openDirectory: boolean) => Native.NoTextInput<M, R> =>
-							Predicate.isFunction(draw),
-						draw => draw(open)
-					),
-					Match.orElse(Function.identity<Native.NoTextInput<M, R>>)
-				)
-				// Folded, the detail covers the list, so it carries the rail as the list does.
-				const railedDetail = pipe(
-					Option.fromUndefinedOr(actions?.rail),
-					Option.filter(() => pose.display !== 'inner'),
-					Option.match({onNone: () => drawn, onSome: rail => Rail<M, R>(system, rail, drawn)})
-				)
-				const secondary = placedToolbar<M, R>(
-					system,
-					Option.match(Option.fromUndefinedOr(actions?.detailTitle), {
-						onNone: () => railedDetail,
-						onSome: title =>
-							system
-								.Group<M>()
-								.prop('modifiers', [
-									{$type: 'navigationBarTitleDisplayMode', displayMode: 'inline'},
-									{$type: 'navigationTitle', title}
-								])
-								.children(railedDetail)
-					}),
-					open ? splitToolbar(openList, toolbars.detail, pose.visibility === 'detailOnly') : toolbars.detail,
-					'bottomBar',
-					chooser,
-					Option.getOrUndefined(Option.map(artwork, source => ({artwork: source, frequent, rail: actions?.rail}))),
-					// Open, the account sits at the top right of the whole screen, as in the App Store.
-					Option.getOrUndefined(Option.liftPredicate(profile, () => open))
-				)
-				const sidebarList = system
-					.Column<M>()
-					.prop('spacing', 0)
-					.prop(
-						'modifiers',
-						open
-							? [{$type: 'background', style: {color: PlatformColor('systemBackground'), type: 'color'}}]
-							: Array.empty()
-					)
-					.children(
-						listBody,
-						railed &&
-							toolbars.list !== undefined &&
-							system
-								.Stack<M>()
-								.key('sidebar-foot')
-								.prop('modifiers', [padding({all: 12})])
-								.children(system.Spacer<M>(), glassToolbar<M>(system, toolbars.list, chooser))
-					)
-				const sidebar = open
-					? sidebarList
-					: placedToolbar<M, R>(system, sidebarList, toolbars.list, 'bottomBar', chooser, undefined, profile)
-				return pose.size(h.view.style({flex: 1})).children(
-					Hinge<M>(system, pose),
-					system
-						.Host<M>()
-						.key('panes')
-						.prop('seedColor', actions?.accent)
-						.style({flex: 1})
-						.children(
-							Boolean.match((actions?.listOnly === true && !open) || Option.isSome(wholeEmpty), {
-								onFalse: () =>
-									Boolean.match(pose.halfOpen, {
-										onFalse: () =>
-											pose
-												.columns(split)
-												// The split is drawn anew when the Duo comes back from half open, so the columns it shows are kept here.
-												.prop('columnVisibility', pose.visibility)
-												.prop('modifiers', [
-													{
-														$type: 'listColumn',
-														width: Boolean.match(open, {
-															onFalse: () =>
-																Number.clamp(pose.width / 2, {
-																	maximum: Number.max(270, pose.width - 320),
-																	minimum: 270
-																}),
-															// Room for a row's title and figures, as an iPad's sidebar has, while the item keeps a folded phone's width.
-															onTrue: () => Number.clamp(pose.width * 0.4, {maximum: pose.width - 320, minimum: 320})
-														})
-													},
-													{$type: 'stackedColumns', stacked: pose.display === 'cover'},
-													{$type: 'navigationSplitViewStyle', style: 'balanced'}
-												])
-												.children(
-													system.Slot<M>().prop('name', 'sidebar').children(sidebar),
-													system.Slot<M>().prop('name', 'detail').children(secondary)
-												),
-										onTrue: () =>
-											system
-												.Arrangement<M>()
-												.prop('modifiers', [{$type: 'arrangementViewStyle', style: 'split'}])
-												.children(
-													system.Slot<M>().prop('name', 'primary').children(system.Navigation<M>().children(secondary)),
-													system.Slot<M>().prop('name', 'secondary').children(system.Navigation<M>().children(sidebar))
-												)
-									}),
-								onTrue: () =>
-									system.Navigation<M>().children(
-										Option.match(wholeEmpty, {
-											onNone: () =>
-												placedToolbar<M, R>(
-													system,
-													listBody,
-													toolbars.list,
-													'bottomBar',
-													undefined,
-													undefined,
-													profile
-												),
-											onSome: empty =>
-												placedToolbar<M, R>(
-													system,
-													system
-														.Column<M>()
-														.prop('modifiers', [{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000}])
-														.children(empty.content),
-													listToolbar,
-													'bottomBar',
-													chooser,
-													{artwork: empty.artwork, frequent, rail: actions?.rail},
-													profile
-												)
-										})
-									)
-							})
-						)
-				)
-			}
-		})
 	)
 }
 

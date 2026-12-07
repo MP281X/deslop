@@ -10,7 +10,8 @@ import {DetailScroll} from './detail-scroll.ts'
 import {DuoBoard, DuoDisplay, Hinge} from './duo.ts'
 import {defaultSystem, glassUpdate, hosted, isSwiftUI, systemConfirmation} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
-import {noteSplit, placedToolbar, signOutOf, systemSheet, withProfile, withoutAccount} from './navigation.ts'
+import {placedToolbar, signOutOf, systemSheet, withProfile, withoutAccount} from './navigation.ts'
+import {noteSplit} from './note-split.ts'
 import {Rail} from './rail.ts'
 import type {RailOptions} from './rail.ts'
 import {systemText} from './recycled.ts'
@@ -135,10 +136,6 @@ export function ListDetail<M, R>(
 	const search = options.search ?? options.list.search
 	const onSearch = search?.input
 	const prompt = options.search?.label ?? options.list.search?.placeholder ?? ''
-
-	function slot(child: Native.NoTextInput<M, R>) {
-		return hosted(h, ui, child)
-	}
 	return DetailScroll(h, {
 		key: 'reading-place',
 		view: memory =>
@@ -165,33 +162,34 @@ export function ListDetail<M, R>(
 											),
 									skeleton: () => settings?.hideInitialPlaceholder !== true && ui.Progress<M>()
 								}
-								function sidebar(openDirectory: boolean) {
-									if (openDirectory && options.list.state.state === 'ready' && settings?.duoListEmpty !== undefined) {
+								function sidebar(pane: {openDirectory: boolean}) {
+									if (
+										pane.openDirectory &&
+										options.list.state.state === 'ready' &&
+										settings?.duoListEmpty !== undefined
+									) {
 										return settings.duoListEmpty
 									}
-									const drawing = openDirectory ? (settings?.duoListContent ?? options.list) : options.list
-									const footer = openDirectory ? settings?.duoListFooter : undefined
+									const drawing = pane.openDirectory ? (settings?.duoListContent ?? options.list) : options.list
+									const footer = pane.openDirectory ? settings?.duoListFooter : undefined
 									const content = readChildren<PaneLeaf<Native.NoTextInput<M, R>>>(
 										options.list.state,
 										() => {
 											const children = drawing.rows?.(frame.activeId, frame.wide, frame.listRoomy)
 											if (children === undefined) return undefined
-											return Array.map(paneChildren(children), child => (raw ? child : slot(child)))
+											return Array.map(paneChildren(children), child => (raw ? child : hosted(h, ui, child)))
 										},
 										read,
-										Array.map(paneChildren(options.list.empty), slot)
+										Array.map(paneChildren(options.list.empty), child => hosted(h, ui, child))
 									)
 									return refreshing<M, R>(h, settings?.refresh?.list, bind => {
-										const modifiers = Boolean.match(search === undefined, {
-											onFalse: () => field.modifiers(options.list.title, prompt, openDirectory, search?.value),
-											onTrue: () => [
-												...Boolean.match(openDirectory, {
-													onFalse: () => [{$type: 'navigationTitle', title: options.list.title}],
-													onTrue: Array.empty
-												}),
-												{$type: 'listStyle', style: 'plain'}
-											]
-										})
+										const title = pane.openDirectory
+											? Array.empty()
+											: [{$type: 'navigationTitle', title: options.list.title}]
+										const modifiers =
+											search === undefined
+												? [...title, {$type: 'listStyle', style: 'plain'}]
+												: field.modifiers(options.list.title, prompt, pane.openDirectory, search.value)
 										const list = ui
 											.List<M>()
 											.prop('selection', Array.fromOption(Option.fromUndefinedOr(frame.activeId ?? selection.id)))
@@ -210,14 +208,14 @@ export function ListDetail<M, R>(
 												onNone: () => target,
 												onSome: part => part(target)
 											}).children(
-												options.list.leading !== undefined && slot(options.list.leading),
-												drawing.top !== undefined && slot(drawing.top),
+												options.list.leading !== undefined && hosted(h, ui, options.list.leading),
+												drawing.top !== undefined && hosted(h, ui, drawing.top),
 												content,
-												options.list.bottom !== undefined && slot(options.list.bottom)
+												options.list.bottom !== undefined && hosted(h, ui, options.list.bottom)
 											)
 										}
 										if (footer === undefined) return listRows(searched)
-										return searched.children(listRows(list), slot(footer))
+										return searched.children(listRows(list), hosted(h, ui, footer))
 									})
 								}
 
@@ -236,8 +234,8 @@ export function ListDetail<M, R>(
 														placedToolbar(
 															ui,
 															Option.match(Option.fromUndefinedOr(settings?.duoRail), {
-																onNone: () => sidebar(false),
-																onSome: rail => Rail<M, R>(ui, rail, sidebar(false))
+																onNone: () => sidebar({openDirectory: false}),
+																onSome: rail => Rail<M, R>(ui, rail, sidebar({openDirectory: false}))
 															}),
 															withoutAccount(options.list.toolbar),
 															'bottomBar',
@@ -268,7 +266,7 @@ export function ListDetail<M, R>(
 											options.list.rows === undefined &&
 											settings?.duoListContent?.rows === undefined
 									),
-									Option.map(slot),
+									Option.map(child => hosted(h, ui, child)),
 									Option.getOrUndefined
 								)
 								return noteSplit<M, R>(
@@ -276,8 +274,10 @@ export function ListDetail<M, R>(
 									ui,
 									selection,
 									sidebar,
-									(openDirectory: boolean) =>
-										refreshing<M, R>(h, settings?.refresh?.detail, bind => {
+									pane => {
+										const content = pane.openDirectory ? (settings?.duoDetailContent ?? panel?.content) : panel?.content
+										const children = Array.map(paneChildren(content), child => hosted(h, ui, child))
+										return refreshing<M, R>(h, settings?.refresh?.detail, bind => {
 											const id = props.id ?? props.defaultId ?? 'detail'
 											const scroll = ui
 												.Scroll<M>()
@@ -301,22 +301,16 @@ export function ListDetail<M, R>(
 												onSome: part => part(base)
 											}).children(
 												column.children(
-													panel?.heading?.leading !== undefined && slot(panel.heading.leading),
+													panel?.heading?.leading !== undefined && hosted(h, ui, panel.heading.leading),
 													panel?.heading !== undefined && systemText<M>(ui, panel.heading.title, 'title'),
 													panel?.heading?.subtitle !== undefined &&
 														systemText<M>(ui, panel.heading.subtitle, 'subheadline'),
 													panel !== undefined &&
-														readChildren<PaneLeaf<Native.NoTextInput<M, R>>>(
-															panel.state,
-															() =>
-																openDirectory
-																	? Array.map(paneChildren(settings?.duoDetailContent ?? panel.content), slot)
-																	: Array.map(paneChildren(panel.content), slot),
-															read
-														)
+														readChildren<PaneLeaf<Native.NoTextInput<M, R>>>(panel.state, () => children, read)
 												)
 											)
-										}),
+										})
+									},
 									{
 										accent: settings?.accent,
 										chooser: settings?.duoMenu,

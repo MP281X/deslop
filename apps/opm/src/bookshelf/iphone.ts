@@ -7,7 +7,8 @@ import type {AtomRegistry} from 'effect/reactivity'
 import type {ToolbarAction} from '@deslop/components/model'
 import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {noteSplit, unavailable} from '@deslop/components/native/navigation'
+import {unavailable} from '@deslop/components/native/navigation'
+import {noteSplit} from '@deslop/components/native/note-split'
 import {systemText} from '@deslop/components/native/recycled'
 import {pulledList} from '@deslop/components/native/refresh'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
@@ -49,9 +50,9 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 		h,
 		system,
 		screen.selection,
-		open =>
+		pane =>
 			home
-				? HomeCovers(h, screen, scheme, {barBelow: open && screen.width < RAIL_BESIDE})
+				? HomeCovers(h, screen, scheme, {barBelow: pane.openDirectory && screen.width < RAIL_BESIDE})
 				: pulledList(h, system, {
 						children: [screen.stale && StaleNotice(screen), ChapterRows(h, screen, scheme)],
 						key: 'directory',
@@ -60,9 +61,9 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 						pulling: screen.pulling,
 						selection: Array.fromNullishOr(screen.selection.id)
 					}),
-		open => {
-			const chrome = open || !showing || screen.bars
-			const layout = open ? 'open' : 'folded'
+		pane => {
+			const chrome = pane.openDirectory || !showing || screen.bars
+			const layout = pane.openDirectory ? 'open' : 'folded'
 			return system
 				.Column<never>()
 				.key('reader')
@@ -77,7 +78,7 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 					showing
 						? system.RNHost<never>().children(
 								screen
-									.readerLayout(h.view.key(layout), open)
+									.readerLayout(h.view.key(layout), pane.openDirectory)
 									.onMount(ReaderReady({chapter: screen.readyChapter, generation: screen.readerGeneration}))
 									.style({flex: 1})
 									.children(

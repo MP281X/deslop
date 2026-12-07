@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Number, Option, String, pipe} from 'effect'
+import {Array, Number, Option, String, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {
@@ -34,18 +34,22 @@ const ONE_LINE = lineLimit(1, {reservesSpace: false})
 const LEGEND_ROW = 3
 
 export function Sparkline<M>(h: Native.H<M>, options: SparklineOptions, scheme: Scheme) {
-	const marks = options.marks
 	const segments = traceSegments(options.readings, options.now, PERCENT, options.duration)
-	if (Array.isArrayEmpty(segments) && marks === undefined) return h.view
+	if (Array.isArrayEmpty(segments) && options.marks === undefined) return h.view
 	const color = Option.match(Option.fromUndefinedOr(options.hue), {
 		onNone: () => palettes[scheme].secondary,
 		onSome: name => palettes[scheme].accent[name]
 	})
-	const plot = h.view.style({flexShrink: 1000, height: 18, overflow: 'hidden', width: marks === undefined ? 36 : 64})
+	const plot = h.view.style({
+		flexShrink: 1000,
+		height: 18,
+		overflow: 'hidden',
+		width: options.marks === undefined ? 36 : 64
+	})
 	return (
-		marks === undefined
+		options.marks === undefined
 			? plot
-			: plot.prop('accessible', true).prop('accessibilityLabel', marks?.label).prop('accessibilityRole', 'image')
+			: plot.prop('accessible', true).prop('accessibilityLabel', options.marks.label).prop('accessibilityRole', 'image')
 	).children(
 		Array.map(segments, (point, i) => {
 			const previous = segments[i - 1]
@@ -76,8 +80,8 @@ export function Sparkline<M>(h: Native.H<M>, options: SparklineOptions, scheme: 
 						})
 				)
 		}),
-		marks !== undefined &&
-			Array.map(restartPositions(marks.restarts, options.now, options.duration), (at, index) =>
+		options.marks !== undefined &&
+			Array.map(restartPositions(options.marks.restarts, options.now, options.duration), (at, index) =>
 				h.view
 					.key(`restart-${index}`)
 					.style({
@@ -107,13 +111,10 @@ export function Timeline<M>(h: Native.H<M>, options: TimelineOptions) {
 	const system = defaultSystem(expoUiPackage)
 	// A folded Duo is the only screen under 600 wide. The plot is 200 tall, 150 on a narrower window and 110 on the folded screen, and in landscape never over 22% of the window's height.
 	const window = Dimensions.get('window')
+	const unfolded = window.width < 400 ? 150 : 200
 	const height = Number.min(
 		window.width > window.height ? Math.floor(window.height * 0.22) : Infinity,
-		Boolean.match(Number.min(window.width, window.height) < 600, {
-			onFalse: () =>
-				Boolean.match(window.width < 400, {onFalse: Function.constant(200), onTrue: Function.constant(150)}),
-			onTrue: Function.constant(110)
-		})
+		Number.min(window.width, window.height) < 600 ? 110 : unfolded
 	)
 	const empty = Array.isArrayEmpty(options.plot.bars) && Array.isArrayEmpty(options.plot.restarts)
 	return BoardState(h, {

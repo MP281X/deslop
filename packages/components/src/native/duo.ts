@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Boolean, Effect, Function, Number, Option, Predicate, Schema, Stream, pipe} from 'effect'
+import {Effect, Function, Number, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
 import {Component, Subscription, UiSchema} from 'effect/ui'
 import {Dimensions} from 'react-native'
@@ -130,14 +130,10 @@ export const DuoDisplay = Component.define({
 	update: {
 		Changed: ($, event) => {
 			if ($.model.display === event.display && $.model.halfOpen === event.halfOpen) return $.model
+			const kept =
+				$.model.display === 'cover' && $.model.chooser === 'open' ? ('transferring' as const) : $.model.chooser
 			return $.evolve({
-				chooser: Boolean.match(event.display === 'inner', {
-					onFalse: Function.constant('closed' as const),
-					onTrue: () => {
-						if ($.model.display === 'cover' && $.model.chooser === 'open') return 'transferring' as const
-						return $.model.chooser
-					}
-				}),
+				chooser: event.display === 'inner' ? kept : ('closed' as const),
 				display: event.display,
 				halfOpen: event.halfOpen,
 				settling: true

@@ -10,7 +10,7 @@ import {systemRow} from '@deslop/components/native/expo-ui'
 import {SECONDARY, page, section, system, text, titled} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {failed, loading, unavailable} from '@deslop/components/native/navigation'
+import {loading, unavailable} from '@deslop/components/native/navigation'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -238,7 +238,8 @@ export function keyDetail(
 	)
 	if (screen.directory.key.report === undefined) {
 		if (screen.directory.key.problem !== undefined) {
-			if (screen.directory.key.retry) return failed(system, screen.directory.key.problem, screen.retry)
+			if (screen.directory.key.retry)
+				return unavailable(system, screen.directory.key.problem, 'Retry', screen.retry, 'exclamationmark.triangle')
 			return unavailable(system, screen.directory.key.problem, undefined, undefined, 'exclamationmark.triangle')
 		}
 		return loading(system)

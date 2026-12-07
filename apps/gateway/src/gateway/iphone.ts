@@ -8,7 +8,8 @@ import {KEPT_ROW, systemRow} from '@deslop/components/native/expo-ui'
 import {RevealState, section, system, text, titled} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
-import {failed, loading, noteSplit, unavailable, withState} from '@deslop/components/native/navigation'
+import {loading, unavailable, withState} from '@deslop/components/native/navigation'
+import {noteSplit} from '@deslop/components/native/note-split'
 import {pulledList} from '@deslop/components/native/refresh'
 import {NativeField} from '@deslop/components/native/search-binding'
 import {NativeTheme, nativeStyles} from '@deslop/components/native/theme'
@@ -37,7 +38,7 @@ function readView(
 	read: Pick<GatewayScreen['keys'], 'problem'> & Pick<GatewayScreen['keys'], 'retry'>
 ) {
 	if (read.problem === undefined) return loading(system)
-	if (read.retry) return failed(system, read.problem, screen.retry)
+	if (read.retry) return unavailable(system, read.problem, 'Retry', screen.retry, 'exclamationmark.triangle')
 	return unavailable(system, read.problem, undefined, undefined, 'exclamationmark.triangle')
 }
 
@@ -169,7 +170,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 				h,
 				system,
 				screen.directory.selection,
-				openDirectory =>
+				pane =>
 					RevealState(h, {
 						key: 'reveal',
 						view: reveal =>
@@ -207,7 +208,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 																									.children(text(`${option.count}`))
 																							),
 																						titled(option.title, option.line),
-																						Option.isSome(option.target) && !openDirectory && chevron()
+																						Option.isSome(option.target) && !pane.openDirectory && chevron()
 																					)
 																				// What is wrong opens on a tap.
 																				return Option.match(option.target, {
@@ -235,7 +236,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 																			})
 																		),
 																		indexes,
-																		open: openDirectory,
+																		open: pane.openDirectory,
 																		scheme,
 																		screen,
 																		state: boardState
@@ -244,7 +245,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 																]
 															: Array.empty(),
 													key: 'directory',
-													modifiers: field.modifiers('Gateway', '', openDirectory),
+													modifiers: field.modifiers('Gateway', '', pane.openDirectory),
 													press: screen.pull,
 													pulling: screen.pulling,
 													reveal: {request: reveal.request, section: serversSection(screen)},

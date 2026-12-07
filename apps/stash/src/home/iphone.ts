@@ -18,7 +18,8 @@ import {KEPT_ROW, systemRow} from '@deslop/components/native/expo-ui'
 import {SECONDARY, bordered, section, system, text, titled, waitingRow} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {failed, loading, noteSplit, rangePicker, unavailable, withState} from '@deslop/components/native/navigation'
+import {loading, rangePicker, unavailable, withState} from '@deslop/components/native/navigation'
+import {noteSplit} from '@deslop/components/native/note-split'
 import {pulledList} from '@deslop/components/native/refresh'
 import {NativeField} from '@deslop/components/native/search-binding'
 import {nativeStyles} from '@deslop/components/native/theme'
@@ -95,12 +96,14 @@ export function StashPhone(
 	if (problem !== undefined) return problem
 	const state = Option.match(Option.fromUndefinedOr(screen.home.results), {
 		onNone: () => {
-			if (screen.failed) return failed(system, 'Couldn’t load Stash', screen.retry)
+			if (screen.failed)
+				return unavailable(system, 'Couldn’t load Stash', 'Retry', screen.retry, 'exclamationmark.triangle')
 			if (screen.home.loading && Array.isReadonlyArrayEmpty(screen.home.notes)) return loading(system)
 			return undefined
 		},
 		onSome: found => {
-			if (found.failed) return failed(system, 'Couldn’t search notes', screen.retry)
+			if (found.failed)
+				return unavailable(system, 'Couldn’t search notes', 'Retry', screen.retry, 'exclamationmark.triangle')
 			if (found.loading) return loading(system)
 			if (Array.isReadonlyArrayEmpty(found.rows) && Array.isReadonlyArrayEmpty(found.tags)) {
 				return unavailable(system, 'No notes match', undefined, undefined, 'magnifyingglass')
@@ -337,13 +340,13 @@ export function StashPhone(
 				h,
 				system,
 				screen.selection,
-				(openDirectory: boolean) =>
+				listPane =>
 					withState(
 						system,
 						pulledList(h, system, {
 							children: rows,
 							key: 'home',
-							modifiers: field.modifiers('Stash', 'Search notes', openDirectory, screen.searchText),
+							modifiers: field.modifiers('Stash', 'Search notes', listPane.openDirectory, screen.searchText),
 							press: screen.pull,
 							pulling: screen.pulling,
 							search: {field, input: screen.searchInput, value: screen.searchText},
@@ -354,7 +357,8 @@ export function StashPhone(
 				// Until the feed or the notes name a tag, the open Duo's second pane waits on them.
 				Option.match(Option.fromUndefinedOr(screen.detail), {
 					onNone: () => {
-						if (screen.failed) return failed(system, 'Couldn’t load rules', screen.retry)
+						if (screen.failed)
+							return unavailable(system, 'Couldn’t load rules', 'Retry', screen.retry, 'exclamationmark.triangle')
 						if (screen.home.feedLoading || screen.home.loading) return loading(system)
 						return unavailable(system, 'No rules yet', undefined, undefined, 'text.book.closed')
 					},
