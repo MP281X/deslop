@@ -16,6 +16,7 @@ import {noFloatingDerivedType} from '#lint/no-floating-derived-type.ts'
 import {noMultilineComment} from '#lint/no-multiline-comment.ts'
 import {noNativeMethodCall} from '#lint/no-native-method-call.ts'
 import {noPassThroughName} from '#lint/no-pass-through-name.ts'
+import {noPickedFailure} from '#lint/no-picked-failure.ts'
 import {noPropertyAlias} from '#lint/no-property-alias.ts'
 import {noRedundantAnnotation} from '#lint/no-redundant-annotation.ts'
 import {noReinventedSchema} from '#lint/no-reinvented-schema.ts'
@@ -64,6 +65,7 @@ export const RULES = {
 	'no-multiline-comment': noMultilineComment,
 	'no-native-method-call': noNativeMethodCall,
 	'no-pass-through-name': noPassThroughName,
+	'no-picked-failure': noPickedFailure,
 	'no-property-alias': noPropertyAlias,
 	'no-redundant-annotation': noRedundantAnnotation,
 	'no-reinvented-schema': noReinventedSchema,
