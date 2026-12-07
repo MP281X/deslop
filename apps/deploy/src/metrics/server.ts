@@ -309,7 +309,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 					sameHistoryInfo
 				),
 			watchApp: yield* makeAppHistories(
-				input => asHistoryError(store.listProcessSamples(input)),
+				Effect.fn('Metrics.processHistory')(input => asHistoryError(store.listProcessSamples(input))),
 				processChanges,
 				watchJournal(spawner, inventory.restarts)
 			)
