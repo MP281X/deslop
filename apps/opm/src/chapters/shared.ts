@@ -89,8 +89,7 @@ export function turnsOf(chapters: ChapterList, options: {readonly spread: boolea
 	return Array.flatten(groups)
 }
 
-export function savedPage(chapter?: ChapterList[number]) {
-	if (chapter === undefined) return 0
+export function savedPage(chapter: ChapterList[number]) {
 	return pipe(
 		chapter.reading,
 		Option.map(position => position.page),
@@ -141,15 +140,19 @@ export function progressWith(previous: Progress, event: ProgressEvent): Progress
 
 // Even when a write's answer is lost, a newer commit to its chapter supersedes the pending turn.
 
-export function pendingPlaces(places: Places, progress?: Progress) {
+export function pendingPlaces(places: Places, progress: Option.Option<Progress>) {
 	return HashMap.filter(places, place => {
-		if (Option.contains(place.stale, true) || progress === undefined) return true
-		if (progress.epoch !== place.base.epoch) return false
-		return !pipe(
-			progress.positions,
-			HashMap.get(keyOf(place.position)),
-			Option.exists(point => point.version > place.base.version || Equal.equals(point.position, place.position))
-		)
+		if (Option.contains(place.stale, true)) return true
+		return Option.match(progress, {
+			onNone: Function.constant(true),
+			onSome: saved =>
+				saved.epoch === place.base.epoch &&
+				!pipe(
+					saved.positions,
+					HashMap.get(keyOf(place.position)),
+					Option.exists(point => point.version > place.base.version || Equal.equals(point.position, place.position))
+				)
+		})
 	})
 }
 
@@ -170,8 +173,7 @@ export function amendPlace(
 }
 
 // A committed reset updates the witness for the next turn, not the page already on screen.
-export function readerAfterReset<Reader extends ReaderState>(reader: Reader, places: Places, progress?: Progress) {
-	if (progress === undefined) return reader
+function resetWith<Reader extends ReaderState>(reader: Reader, places: Places, progress: Progress) {
 	const [result, strip] = Array.mapAccum(
 		reader.strip,
 		{changed: false, finished: reader.finished},
@@ -200,9 +202,19 @@ export function readerAfterReset<Reader extends ReaderState>(reader: Reader, pla
 	return {...reader, finished: result.finished, strip}
 }
 
+export function readerAfterReset<Reader extends ReaderState>(
+	reader: Reader,
+	places: Places,
+	latest: Option.Option<Progress>
+) {
+	return Option.match(latest, {
+		onNone: Function.constant(reader),
+		onSome: progress => resetWith(reader, places, progress)
+	})
+}
+
 // A fresh gesture sees the latest saved place. Its witness then stays fixed while art loads and the write waits.
-export function basedTurn(turn: ReadingTurn, progress?: Progress): ReadingTurn {
-	if (progress === undefined) return turn
+function basedOn(turn: ReadingTurn, progress: Progress) {
 	const point = Option.getOrUndefined(HashMap.get(progress.positions, keyOf(turn.position)))
 	const version = point?.version ?? 0
 	if (progress.epoch === turn.base.epoch && version <= turn.base.version) return turn
@@ -213,15 +225,28 @@ export function basedTurn(turn: ReadingTurn, progress?: Progress): ReadingTurn {
 	}
 }
 
+export function basedTurn(turn: ReadingTurn, latest: Option.Option<Progress>): ReadingTurn {
+	return Option.match(latest, {onNone: Function.constant(turn), onSome: progress => basedOn(turn, progress)})
+}
+
 // A late manifest can carry older progress, but nothing can move art that is already open.
-export function openedPlace(chapter: ReadingChapter, places: Places, progress?: Progress) {
+export function openedPlace(chapter: ReadingChapter, places: Places, progress: Option.Option<Progress>) {
 	const key = keyOf(chapter)
 	const epoch = chapter.base.epoch
-	const canonical = Option.getOrUndefined(HashMap.get(progress?.positions ?? HashMap.empty(), key))
-	const shown =
-		progress?.epoch === epoch && canonical !== undefined && canonical.version > chapter.base.version
-			? {...chapter, base: {epoch, version: canonical.version}, reading: Option.some(canonical.position)}
-			: chapter
+	const shown = pipe(
+		progress,
+		Option.filter(saved => saved.epoch === epoch),
+		Option.flatMap(saved => HashMap.get(saved.positions, key)),
+		Option.filter(canonical => canonical.version > chapter.base.version),
+		Option.match({
+			onNone: Function.constant(chapter),
+			onSome: canonical => ({
+				...chapter,
+				base: {epoch, version: canonical.version},
+				reading: Option.some(canonical.position)
+			})
+		})
+	)
 
 	return pipe(
 		HashMap.get(places, key),
