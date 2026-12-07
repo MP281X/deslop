@@ -128,12 +128,20 @@ export const makeTokens = Effect.gen(function* () {
 						Effect.gen(function* () {
 							const connection = yield* connections.target(id)
 							if (connection.generation !== generation) {
-								return yield* AuthError.make({message: 'This MCP connection was replaced.'})
+								return yield* AuthError.make({
+									cause: Option.none(),
+									error: Option.none(),
+									message: 'This MCP connection was replaced.'
+								})
 							}
 							const now = yield* DateTime.now
 							const grant = Option.getOrUndefined(yield* asStorageAuthError(findGrant(id)))
 							if (grant === undefined) {
-								return yield* AuthError.make({message: `Connect ${connection.name} on ${origin}`})
+								return yield* AuthError.make({
+									cause: Option.none(),
+									error: Option.none(),
+									message: `Connect ${connection.name} on ${origin}`
+								})
 							}
 							// A token that can be refreshed is renewed 30 seconds early; one that cannot is used to its end.
 							const margin = Option.match(grant.refreshToken, {
@@ -149,7 +157,11 @@ export const makeTokens = Effect.gen(function* () {
 							}
 							const refresh = Option.getOrUndefined(grant.refreshToken)
 							if (refresh === undefined) {
-								return yield* AuthError.make({message: `Reconnect ${connection.name}; its authorization expired`})
+								return yield* AuthError.make({
+									cause: Option.none(),
+									error: Option.none(),
+									message: `Reconnect ${connection.name}; its authorization expired`
+								})
 							}
 							const renewed = yield* exchange(connection, grant, {
 								grant_type: 'refresh_token',

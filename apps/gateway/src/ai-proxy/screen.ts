@@ -47,9 +47,11 @@ export function keyRows(keys: readonly AiKeyEntry[]): readonly KeyRow[] {
 					item: {
 						id: `key:${provider}`,
 						line: '',
-						problem: refused ? {reason: `Key refused · ${masked}`, status: 'error' as const} : undefined,
+						overline: Option.none(),
+						problem: Option.liftPredicate({reason: `Key refused · ${masked}`, status: 'error' as const}, () => refused),
+						summary: Option.none(),
 						title: PROVIDERS[provider].name,
-						trailing: key.last4
+						trailing: Option.some(key.last4)
 					},
 					masked,
 					provider,

@@ -1,4 +1,4 @@
-import {Array, Function, Option, Redacted, Schema, Stream, String, Struct, pipe} from 'effect'
+import {Array, Function, Option, Redacted, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
@@ -28,16 +28,7 @@ import {connectionFeedback, definition, DirectoryPane, Message, paneId, paneOf, 
 import {listWaits, readPane} from '#usage/screen.ts'
 
 function readEntry(text: Parameters<ToolbarOptions['choose']>[2], message: (entry: Entry) => Message) {
-	return (payload: unknown) => {
-		const value = text(payload)
-		if (value === undefined) return undefined
-		return message(Redacted.make(value))
-	}
-}
-
-function whenReady<A, B>(value: A | undefined, project: (ready: A) => B) {
-	if (value === undefined) return undefined
-	return project(value)
+	return (payload: unknown) => Option.getOrUndefined(Option.map(text(payload), value => message(Redacted.make(value))))
 }
 
 const Screen = definition.make({
@@ -45,15 +36,16 @@ const Screen = definition.make({
 		account: AsyncResult.initial(),
 		aiUsage: AsyncResult.initial(),
 		busy: false,
-		connectFeedback: undefined,
-		entryDraft: undefined,
+		connectFeedback: Option.none(),
+		entryDraft: Option.none(),
 		entryFocused: false,
-		fieldError: undefined,
+		fieldError: Option.none(),
 		fieldVersion: 0,
 		keyUsage: AsyncResult.initial(),
 		keys: AsyncResult.initial(),
 		mcpUsage: AsyncResult.initial(),
 		route: initial.props.route,
+		savedSignOut: false,
 		servers: AsyncResult.initial(),
 		usagePeriod: periodOf(initial.props.route)
 	}),
@@ -67,22 +59,23 @@ const Screen = definition.make({
 		const keyUsage = readPane(model.keyUsage, 'key usage')
 		const choose = p.part(
 			chooseToolbar<Message>(request => {
-				if (request.id === 'submit-entry' && model.entryDraft !== undefined) {
-					return Message.SubmitField({entry: model.entryDraft})
-				}
-				return Message.Chosen(request)
+				if (request.id !== 'submit-entry') return Message.Chosen(request)
+				return Option.match(model.entryDraft, {
+					onNone: () => Message.Chosen(request),
+					onSome: entry => Message.SubmitField({entry})
+				})
 			})
 		)
 		const pane = paneOf(model.route)
 
 		return {
-			adding: model.busy && model.connectFeedback?.outcome !== 'connecting',
-			aiUsage: {...aiUsage, spend: whenReady(aiUsage.value, spendRows)},
+			adding: model.busy && !Option.exists(model.connectFeedback, feedback => feedback.outcome === 'connecting'),
+			aiUsage: {...aiUsage, spend: Option.map(aiUsage.value, spendRows)},
 			back: p.part((el, event: string) => el.on(event, Message.Back())),
 			busy: model.busy,
 			connect: p.part((el, event: string, id: ServerId) => el.on(event, Message.Perform({id}))),
 			directory: {
-				draft: whenReady(model.entryDraft, Redacted.value) ?? '',
+				draft: Option.match(model.entryDraft, {onNone: Function.constant(''), onSome: Redacted.value}),
 				edit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
 					el.on(
 						event,
@@ -97,25 +90,25 @@ const Screen = definition.make({
 						GatewayRoute.Home({
 							search: {
 								...DirectoryPane.match(item, {
-									Key: key => ({key: key.provider, period: range}),
-									Server: server => ({period: range, server: server.id})
+									Key: key => ({key: Option.some(key.provider), period: Option.some(range)}),
+									Server: server => ({period: Option.some(range), server: Option.some(server.id)})
 								}),
 								list: pipe(
-									Option.liftPredicate(model.route, GatewayRoute.isAnyOf(['Home'])),
-									Option.flatMap(route => Option.fromUndefinedOr(route.search.list)),
-									Option.getOrUndefined
+									model.route,
+									Option.liftPredicate(GatewayRoute.isAnyOf(['Home'])),
+									Option.flatMap(route => route.search.list)
 								)
 							}
 						})
 					),
-				key: {...keyUsage, report: whenReady(keyUsage.value, value => keyChart(value, range))},
+				key: {...keyUsage, report: Option.map(keyUsage.value, value => keyChart(value, range))},
 				open: p.part((el, event: string, item: DirectoryPane) => el.on(event, Message.DirectoryOpened({pane: item}))),
 				pane,
 				period: range,
 				selection: selection(p, {
 					back: Message.DirectoryBack(),
-					id: Option.fromUndefinedOr(whenReady(pane, paneId)),
-					open: pane !== undefined,
+					id: Option.map(pane, paneId),
+					open: Option.isSome(pane),
 					select: () => Message.DirectoryBack()
 				}),
 				submit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
@@ -131,9 +124,10 @@ const Screen = definition.make({
 			fieldVersion: String.String(model.fieldVersion),
 			// The home draws the keys and servers over time; a chosen key or server, or the full list, leaves it.
 			home: {
-				open: GatewayRoute.isAnyOf(['Home'])(model.route) && pane === undefined && model.route.search.list === undefined
+				open:
+					GatewayRoute.isAnyOf(['Home'])(model.route) && Option.isNone(pane) && Option.isNone(model.route.search.list)
 			},
-			keys: {...keys, loading: waiting && keys.loading, rows: whenReady(keys.value, keyRows)},
+			keys: {...keys, loading: waiting && keys.loading, rows: Option.map(keys.value, keyRows)},
 			mcpUsage,
 			// A sign-in gates the whole page; an RPC's access denial belongs to its pane.
 			reads: [
@@ -146,17 +140,17 @@ const Screen = definition.make({
 			servers: {
 				...servers,
 				loading: waiting && servers.loading,
-				problem: isSavedRead(model.servers) ? SAVED_VIEW : servers.problem,
-				rows: whenReady(servers.value, items =>
+				problem: isSavedRead(model.servers) ? Option.some(SAVED_VIEW) : servers.problem,
+				rows: Option.map(servers.value, items =>
 					Array.map(serverRows(items, connectionFeedback(model)), row => {
-						if (isSavedRead(model.servers)) return Struct.omit(row, ['action'])
+						if (isSavedRead(model.servers)) return {...row, action: Option.none<string>()}
 						return row
 					})
 				)
 			},
 			toolbar: (accountCaption: boolean, signingOut: boolean) => {
 				const account =
-					Option.exists(AsyncResult.value(model.account), viewer => viewer.signOut) || model.savedSignOut === true
+					Option.exists(AsyncResult.value(model.account), viewer => viewer.signOut) || model.savedSignOut
 						? [
 								...Option.toArray(
 									pipe(
@@ -192,7 +186,7 @@ const Screen = definition.make({
 		return [
 			Router.subscription(GatewayRoute, state.model.route, route => Message.Route({route})),
 			home &&
-				(state.model.route.search.connection !== undefined || state.model.route.search.outcome !== undefined) &&
+				(Option.isSome(state.model.route.search.connection) || Option.isSome(state.model.route.search.outcome)) &&
 				Subscription.make('connect-return', GatewayRoute.print(state.model.route), () =>
 					Stream.make(Message.ConsumeConnectReturn())
 				),
@@ -227,11 +221,14 @@ const Screen = definition.make({
 					)
 				),
 			home &&
-				provider !== undefined &&
-				Subscription.make('key-usage', [period, provider], key =>
-					observeRead(
-						GatewayReads.useSync(reads => reads.keyUsage({period: key[0], provider: key[1]})),
-						result => Message.KeyUsage({period: key[0], provider: key[1], result})
+				Option.getOrUndefined(
+					Option.map(provider, selected =>
+						Subscription.make('key-usage', [period, selected], key =>
+							observeRead(
+								GatewayReads.useSync(reads => reads.keyUsage({period: key[0], provider: key[1]})),
+								result => Message.KeyUsage({period: key[0], provider: key[1], result})
+							)
+						)
 					)
 				),
 			home &&
@@ -267,12 +264,12 @@ export type GatewayUi<H, C, S> = Components<H, C, S> & {
 	// The home: keys and servers over time.
 	board: (host: H, screen: GatewayScreen) => S
 	logos: Record<AiProvider, string>
-	mark: string | undefined
+	mark: Option.Option<string>
 	pasteField: (host: H, screen: GatewayScreen) => PaneLeaf<C>
 }
 
 export type GatewayScreen = Omit<AppScreen<Component.Headless.Parts<typeof Screen>>, 'toolbar'> & {
-	readonly signOutProblem: string | undefined
+	readonly signOutProblem: Option.Option<string>
 	readonly toolbar: (accountCaption: boolean) => ToolbarOptions
 }
 
