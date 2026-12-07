@@ -3,7 +3,8 @@ import {Array, Option, Predicate, String, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {importedMember, matches, memberName} from '#lib/ast.ts'
+import {matches, memberName} from '#lib/ast.ts'
+import {importedMember} from '#lib/imports.ts'
 
 const TYPE_MESSAGE =
 	'Type an absent value as Option.Option<A>. `?:` marks only a key a caller may omit from a parameter’s options object (inline, or a type named …Options); `undefined`, `null` and Absent stay in contract.ts, contracts.ts and shared.ts.'
@@ -200,7 +201,7 @@ export function badge(label: string, options: {readonly tint?: string}) { return
 					},
 					{
 						'contract.ts': `import {Schema} from 'effect'
-export type Encoded = {readonly title?: string; readonly note: string | undefined}
+export type Encoded = {readonly note: string | undefined; readonly title?: string}
 export type Note = typeof Note.Type
 export const Note = Schema.Struct({title: Schema.OptionFromOptionalKey(Schema.String)})`
 					}
