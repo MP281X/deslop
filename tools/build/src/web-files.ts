@@ -1,4 +1,4 @@
-import {Array, Effect, FileSystem, Function, Option, Path, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Function, Option, Schema, String, pipe} from 'effect'
 
 const ICON_LINKS = [
 	'<link rel="icon" href="/src/web/icon.svg" />',
@@ -146,17 +146,26 @@ ${frame.html}
 
 function viteSource(web: Web) {
 	const heap = Option.getOrElse(web.heap, Function.constant(512))
+	const tools = Option.match(web.tools, {
+		onNone: Function.constant(''),
+		onSome: list =>
+			`, [${pipe(
+				list,
+				Array.map(tool => `'${tool}'`),
+				Array.join(', ')
+			)}]`
+	})
 	if (!Option.contains(web.document, 'profile')) {
 		return `import {appBuild} from '@deslop/build/vite'
 
-export default appBuild(${heap})
+export default appBuild(${heap}${tools})
 `
 	}
 	return `import {appBuild} from '@deslop/build/vite'
 
 import {profilePlugins} from './src/profile/document.ts'
 
-const base = appBuild(${heap})
+const base = appBuild(${heap}${tools})
 export default {...base, plugins: [...base.plugins, ...profilePlugins]}
 `
 }
@@ -177,15 +186,4 @@ export const configureWeb = Effect.gen(function* () {
 			? '{"extends": "@deslop/lint/tsconfig.json"}\n'
 			: '{\n\t"extends": "@deslop/lint/tsconfig.json",\n\t"include": ["**/*", "../../packages/runtime/src/iphone/react-native.d.ts"]\n}\n'
 	)
-})
-
-export const publishTools = Effect.gen(function* () {
-	const fs = yield* FileSystem.FileSystem
-	const path = yield* Path.Path
-	const web = yield* webOptions
-	if (Option.isNone(web.tools)) return
-	yield* fs.makeDirectory('bin', {recursive: true})
-	for (const source of web.tools.value) {
-		yield* fs.copyFile(source, path.join('bin', path.basename(source)))
-	}
 })

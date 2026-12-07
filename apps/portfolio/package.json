@@ -36,6 +36,7 @@
 		"configure:web": "deslop-web",
 		"iphone:prepare": "deslop-iphone prepare",
 		"preview": "vp run build:server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js",
+		"probe": "node ./dist/server.js probe",
 		"test": "vp test --config ../../vite.config.ts"
 	},
 	"devDependencies": {

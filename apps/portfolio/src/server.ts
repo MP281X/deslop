@@ -1,6 +1,4 @@
-import {fileURLToPath} from 'node:url'
-
-import {ByteSize, Effect, FileSystem, Layer} from 'effect'
+import {ByteSize, Effect, FileSystem, Layer, Path} from 'effect'
 
 import {HttpRouter, HttpServerResponse} from 'effect/http'
 
@@ -17,7 +15,7 @@ import {Presence} from '#presence/server.ts'
 const cvPage = HttpRouter.use(router =>
 	Effect.gen(function* () {
 		const html = yield* (yield* FileSystem.FileSystem).readFileString(
-			fileURLToPath(new URL('./client/cv.html', import.meta.url))
+			(yield* Path.Path).join(import.meta.dirname, 'client', 'cv.html')
 		)
 		yield* router.add(
 			'GET',

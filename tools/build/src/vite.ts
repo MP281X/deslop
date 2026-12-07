@@ -24,8 +24,8 @@ const FIRST_PAINT = `${HOUSE}{${tokens('light')};color-scheme:light dark;backgro
 ${HOUSE} body{margin:0}
 @media ${preference('dark')}{${HOUSE}{${tokens('dark')}}}`
 
-// The web client's build and the server pack that an app on the runtime's shell shares: the server starts at src/server.ts.
-export function appBuild(heapMiB: number) {
+// The web client's build and the server pack that an app on the runtime's shell shares: the server starts at src/server.ts, and the release tools it runs land in bin.
+export function appBuild(heapMiB: number, tools: readonly string[] = []) {
 	return {
 		build: {
 			chunkSizeWarningLimit: 750,
@@ -37,6 +37,7 @@ export function appBuild(heapMiB: number) {
 		pack: {
 			banner: `#!/usr/bin/env -S node --max-old-space-size=${heapMiB} --report-on-fatalerror`,
 			clean: false,
+			copy: Array.map(tools, from => ({from, to: 'bin'})),
 			deps: {alwaysBundle: [/./u], onlyBundle: false},
 			entry: ['src/server.ts'],
 			format: 'esm',
