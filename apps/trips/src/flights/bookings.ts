@@ -141,10 +141,11 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 					other.flight.travellers,
 					Array.filter((_, index) => among(other.leavers)(index)),
 					Array.map(traveller => ({
-						...Struct.omit(traveller, ['seatOnPass']),
+						...traveller,
 						boardingGroup: Option.none(),
 						boardingPass: false,
-						seat: Option.none()
+						seat: Option.none(),
+						seatOnPass: Option.none()
 					}))
 				)
 			)

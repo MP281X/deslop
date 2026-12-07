@@ -81,7 +81,7 @@ function chosen<A extends Candidate>(candidates: readonly A[]) {
 
 // The boarding-pass badge alone says nothing about where the seat came from.
 function passSeatOf(traveller: SavedTraveller) {
-	return Option.filter(traveller.seat, () => traveller.seatOnPass === true)
+	return Option.filter(traveller.seat, () => Option.isSome(traveller.seatOnPass))
 }
 
 // Keep the newest seat printed on a pass, otherwise the newest seat the booking supplied.
@@ -93,7 +93,7 @@ function updated(held: SavedTraveller, incoming: SavedTraveller) {
 		confirmation: newer(held.confirmation, incoming.confirmation),
 		name: newer(held.name, incoming.name),
 		seat: Option.orElse(passSeat, () => newer(held.seat, incoming.seat)),
-		...(Option.isSome(passSeat) && {seatOnPass: true as const}),
+		seatOnPass: Option.as(passSeat, true as const),
 		status: incoming.status,
 		ticket: newer(held.ticket, incoming.ticket)
 	} satisfies SavedTraveller

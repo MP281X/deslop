@@ -46,7 +46,12 @@ export const bareUrlMessage = 'Use booking text, an image or a PDF instead.'
 export const rejectBookingLink = Effect.fn('Flights.rejectBookingLink')(function* (text: string) {
 	// A link alone is not a ticket. Keep the text of a confirmation that includes one.
 	if (Option.isSome(String.match(String.trim(text), /^https?:\/\/[^\s]+$/iu))) {
-		return yield* ImportError.make({message: bareUrlMessage, reason: 'bare-url'})
+		return yield* ImportError.make({
+			cause: Option.none(),
+			issues: Option.none(),
+			message: bareUrlMessage,
+			reason: 'bare-url'
+		})
 	}
 })
 
@@ -69,15 +74,15 @@ export const readTicketFile = Effect.fn('Flights.readTicketFile')(function* (
 	}
 ) {
 	if (file.size === 0 || file.size > IMAGE_BYTES) {
-		return yield* FlightsError.make({message: 'Choose an image or PDF up to 4 MB.'})
+		return yield* FlightsError.make({cause: Option.none(), message: 'Choose an image or PDF up to 4 MB.'})
 	}
 	if (file.type === 'application/pdf') {
 		return yield* Effect.mapError(TicketSource.cases.pdf.makeEffect({pdf: yield* read.pdf}), cause =>
-			FlightsError.make({cause, message: 'The booking PDF could not be read.'})
+			FlightsError.make({cause: Option.some(cause), message: 'The booking PDF could not be read.'})
 		)
 	}
 	return yield* Effect.mapError(TicketSource.cases.image.makeEffect({image: yield* read.image}), cause =>
-		FlightsError.make({cause, message: read.imageError})
+		FlightsError.make({cause: Option.some(cause), message: read.imageError})
 	)
 })
 

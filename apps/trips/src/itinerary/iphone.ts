@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Option} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -29,35 +29,50 @@ export function flightRow(
 	host: PhoneHost,
 	ui: PhoneUi,
 	screen: TripsScreen,
-	row: FlightRow & {inbound?: string | undefined},
+	row: FlightRow,
 	options: {activeId?: string; canDelete?: boolean; connection?: boolean; wide: boolean}
 ) {
-	const title = options.wide ? (row.short ?? row.item.title) : row.item.title
+	const title = options.wide ? Option.getOrElse(row.short, () => row.item.title) : row.item.title
 	return ui.row(host, {
 		item: {...row.item, title},
-		...(row.moved !== undefined && {
-			trailing: ui.view(host, {style: {...ACROSS, gap: 6}}, [
-				ui.text(host, {...styles.line, textDecorationLine: 'line-through'}, row.moved.was),
-				ui.text(host, styles.line, row.moved.current)
-			])
+		...Option.match(row.moved, {
+			onNone: () => ({}),
+			onSome: moved => ({
+				trailing: ui.view(host, {style: {...ACROSS, gap: 6}}, [
+					ui.text(host, {...styles.line, textDecorationLine: 'line-through'}, moved.was),
+					ui.text(host, styles.line, moved.current)
+				])
+			})
 		}),
-		active: row.target !== undefined && row.target === options.activeId,
-		...(row.target !== undefined &&
-			options.canDelete === true && {
-				actions: {
-					choose: screen.requestDelete,
-					items: [deleteItem(row.target, {disabled: screen.pending})],
-					label: title,
-					swipe: row.target
-				}
-			}),
+		active: Option.exists(row.target, target => target === options.activeId),
+		...pipe(
+			row.target,
+			Option.filter(() => options.canDelete === true),
+			Option.match({
+				onNone: () => ({}),
+				onSome: target => ({
+					actions: {
+						choose: screen.requestDelete,
+						items: [deleteItem(target, {disabled: screen.pending})],
+						label: title,
+						swipe: target
+					}
+				})
+			})
+		),
 		muted: row.muted,
-		...(row.inbound !== undefined && {status: {label: row.inbound, presentation: 'led', tone: 'warning'}}),
-		...(row.glyph !== undefined && {
-			cover: ui.chip(host, {problem: row.item.problem?.status === 'error', symbol: row.glyph})
+		...Option.match(row.glyph, {
+			onNone: () => ({}),
+			onSome: glyph => ({
+				cover: ui.chip(host, {
+					problem: Option.exists(row.item.problem, problem => problem.status === 'error'),
+					symbol: glyph
+				})
+			})
 		}),
-		...(row.target !== undefined && {
-			select: selectFlight(screen, row.target, {connection: options.connection === true})
+		...Option.match(row.target, {
+			onNone: () => ({}),
+			onSome: target => ({select: selectFlight(screen, target, {connection: options.connection === true})})
 		})
 	} satisfies RowOptions<PhoneLeaf>)
 }
@@ -72,10 +87,7 @@ export function timeSheet(host: PhoneHost, ui: PhoneUi, system: ExpoUi, screen: 
 					.Picker<never>()
 					.key('airport-time')
 					.prop('label', `Time to ${question.place}`)
-					.prop(
-						'selection',
-						Option.getOrUndefined(Option.map(Option.fromUndefinedOr(question.minutes), minutes => `${minutes}`))
-					)
+					.prop('selection', Option.getOrUndefined(Option.map(question.minutes, minutes => `${minutes}`)))
 					.prop('modifiers', [{$type: 'pickerStyle', style: 'inline'}])
 					.children(
 						system
@@ -119,7 +131,7 @@ export function itineraryRows(
 	list: Itinerary,
 	options: {activeId: Selection['id']; compact: boolean; wide: boolean}
 ) {
-	function rows(items: readonly (FlightRow & {inbound?: string | undefined})[]) {
+	function rows(items: readonly FlightRow[]) {
 		return Array.map(items, row =>
 			flightRow(host, ui, screen, row, {
 				...Option.match(options.activeId, {onNone: () => ({}), onSome: id => ({activeId: id})}),
@@ -164,7 +176,7 @@ export function itineraryRows(
 		...present(list.airport, found =>
 			section(host, ui, '', [
 				...rows([found]),
-				...(options.activeId !== undefined && screen.board?.toAirport === true
+				...(Option.isSome(options.activeId) && Option.exists(screen.board, board => board.toAirport)
 					? Array.empty()
 					: travelNotice(host, ui, screen))
 			])
@@ -180,9 +192,7 @@ export function itineraryRows(
 
 // What the list says when it holds no flight: how to add one, or that the saved board has none.
 export function quietOf(host: PhoneHost, ui: PhoneUi, screen: TripsScreen) {
-	if (screen.itinerary === undefined || screen.itinerary.coming || !Array.isReadonlyArrayEmpty(screen.itinerary.past)) {
-		return undefined
-	}
+	if (!Option.exists(screen.itinerary, list => !list.coming && Array.isReadonlyArrayEmpty(list.past))) return undefined
 	if (screen.local) return ui.message(host, 'No flights in the saved board', [])
 	return ui.empty(host, {
 		line: 'Paste text or add an image or PDF.',
@@ -195,7 +205,8 @@ export function quietOf(host: PhoneHost, ui: PhoneUi, screen: TripsScreen) {
 // A first read that failed keeps the list and its rail, with the error and Retry inside.
 export function listStateOf(screen: TripsScreen): PaneRead {
 	if (screen.loading) return {state: 'loading'}
-	if (screen.failure !== undefined) return {retry: screen.reload, state: 'failed', text: screen.failure}
+	const failure = Option.getOrUndefined(screen.failure)
+	if (failure !== undefined) return {retry: screen.reload, state: 'failed', text: failure}
 	if (screen.local) return {retry: screen.reload, state: 'stale', text: 'Last known board · Not current'}
 	if (screen.stale) return {retry: screen.reload, state: 'stale', text: 'Couldn’t refresh flights'}
 	return {state: 'ready'}

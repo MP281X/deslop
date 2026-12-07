@@ -67,10 +67,9 @@ export class Extractor extends Context.Service<
 											{text: today, type: 'text' as const}
 										],
 										text: source => {
-											const artifact =
-												booking.walletPass === true
-													? '\nThis input was parsed from the boarding-pass style of a Wallet archive. Attribute that pass only to its own passenger and segment.'
-													: ''
+											const artifact = booking.walletPass
+												? '\nThis input was parsed from the boarding-pass style of a Wallet archive. Attribute that pass only to its own passenger and segment.'
+												: ''
 											return `${today}${artifact}\n\n${source.text}`
 										}
 									}),
@@ -85,7 +84,7 @@ export class Extractor extends Context.Service<
 					Effect.retry({times: 1, while: cause => !Schema.is(AiUnavailableError)(cause)}),
 					Effect.mapError(cause =>
 						FlightsError.make({
-							cause: Redacted.make(cause),
+							cause: Option.some(Redacted.make(cause)),
 							message: Option.getOrElse(aiFailure(cause), Function.constant('The AI could not read the ticket.'))
 						})
 					)

@@ -88,7 +88,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			what: string
 		) {
 			const found = yield* Option.match(request, {
-				onNone: () => FlightsError.make({message: 'The server has no FlightAware key.'}),
+				onNone: () => FlightsError.make({cause: Option.none(), message: 'The server has no FlightAware key.'}),
 				onSome: Effect.succeed
 			})
 			if (yield* flightsPaused(now)) {
@@ -115,7 +115,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 				}),
 				sql.withTransaction,
 				Effect.catchTag(['SqlError', 'SchemaError'], cause =>
-					Effect.fail(FlightsError.make({cause, message: 'The lookup count could not be saved.'}))
+					Effect.fail(FlightsError.make({cause: Option.some(cause), message: 'The lookup count could not be saved.'}))
 				)
 			)
 			return yield* found.pipe(
@@ -129,13 +129,15 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 						)
 					})
 				),
-				Effect.mapError(cause => FlightsError.make({cause, message: `FlightAware did not answer for ${what}.`}))
+				Effect.mapError(cause =>
+					FlightsError.make({cause: Option.some(cause), message: `FlightAware did not answer for ${what}.`})
+				)
 			)
 		})
 
 		const lookup = Effect.fnUntraced(function* (flight: Flight, now: DateTime.Utc) {
 			yield* Effect.mapError(Schema.decodeEffect(TripNumber)(flight.number), cause =>
-				FlightsError.make({cause, message: 'This flight number is invalid. Add its ticket again.'})
+				FlightsError.make({cause: Option.some(cause), message: 'This flight number is invalid. Add its ticket again.'})
 			)
 			return yield* ask(
 				Option.some(byDesignator(designatorOf(flight), flight.departs, now)),

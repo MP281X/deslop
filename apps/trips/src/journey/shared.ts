@@ -235,26 +235,23 @@ const TimeChoice = Schema.Struct({
 export function chosenMinutes(value: unknown) {
 	return pipe(
 		Schema.decodeUnknownOption(TimeChoice)(value),
-		Option.flatMap(choice => Option.fromUndefinedOr(choice.selection ?? choice.value)),
+		Option.flatMap(choice => Option.orElse(choice.selection, () => choice.value)),
 		Option.flatMap(Schema.decodeUnknownOption(TravelMinutes))
 	)
 }
 
 // How long the way to the airport or station takes, named as the sheet asks it ("Bergamo airport", "Milano Centrale"), the times to choose from and the links that lead there.
 export function airportTime(flight: Flight, travel: readonly TravelTime[]) {
-	return Option.getOrUndefined(
-		Option.map(flight.from.code, airport => {
-			const saved = Option.getOrUndefined(Option.map(travelTo(flight, travel), Duration.toMinutes))
-			const booked = Array.some(flight.travellers, isBooked)
-			const train = flight.mode === 'train'
-			return {
-				airport,
-				directions: booked ? directionsTo(flight.from) : undefined,
-				minutes: saved,
-				options: travelOptions(saved),
-				place: train ? flight.from.name : `${cityOf(flight.from)} airport`,
-				train
-			}
-		})
-	)
+	return Option.map(flight.from.code, airport => {
+		const saved = Option.map(travelTo(flight, travel), Duration.toMinutes)
+		const train = flight.mode === 'train'
+		return {
+			airport,
+			directions: Option.liftPredicate(directionsTo(flight.from), () => Array.some(flight.travellers, isBooked)),
+			minutes: saved,
+			options: travelOptions(saved),
+			place: train ? flight.from.name : `${cityOf(flight.from)} airport`,
+			train
+		}
+	})
 }

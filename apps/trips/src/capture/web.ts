@@ -16,7 +16,7 @@ import type {WebHost, WebLeaf, WebUi} from '#itinerary/web.ts'
 
 const BOOKING = 'trips-booking'
 
-function imageReadError(cause?: unknown) {
+function imageReadError(cause: Option.Option<unknown>) {
 	return FlightsError.make({cause, message: 'The booking image could not be read.'})
 }
 
@@ -25,16 +25,20 @@ function offer(file: File) {
 		readTicketFile(file, {
 			image: encodeJpeg(file, {
 				alpha: true,
-				canvasError: () => FlightsError.make({message: 'The image canvas is not available.'}),
+				canvasError: () => FlightsError.make({cause: Option.none(), message: 'The image canvas is not available.'}),
 				maxEdge: 1800,
 				quality: 0.88,
 				readError: imageReadError
-			}).pipe(Effect.flatMap(HtmlFiles.readAsBytes), Effect.mapError(imageReadError)),
+			}).pipe(
+				Effect.flatMap(HtmlFiles.readAsBytes),
+				Effect.mapError(cause => imageReadError(Option.some(cause)))
+			),
 			imageError: 'The booking image is too large.',
 			pdf: Effect.mapError(HtmlFiles.readAsBytes(file), cause =>
-				FlightsError.make({cause, message: 'The booking PDF could not be read.'})
+				FlightsError.make({cause: Option.some(cause), message: 'The booking PDF could not be read.'})
 			)
-		})
+		}),
+		Option.none()
 	)
 }
 
@@ -62,17 +66,21 @@ export const pastedFiles = Stream.map(
 export function droppedBookings(options: {available: boolean}) {
 	return Stream.map(dropTarget('Drop an image or PDF to add a booking', colors.accent.trips, options), input => {
 		if (Predicate.isString(input)) return ImportIntent.cases.Text.make({text: input})
-		return bookingFile(offer(input))
+		return bookingFile(Option.some(offer(input)))
 	})
 }
 
 // The sheet that takes a booking as a form: pasted text, or an image or PDF chosen, then Add booking submits it.
 export function bookingSheet(h: WebHost, ui: WebUi, screen: TripsScreen): SheetOptions<WebLeaf> {
-	const choose = screen.choose(h.input, 'change', (payload: unknown) =>
-		pipe(
-			Schema.decodeUnknownOption(FileSelection)(payload),
-			Option.flatMap(input => Array.head(input.files)),
-			Option.map(offer)
+	const choose = screen.choose(
+		h.input,
+		'change',
+		Option.some((payload: unknown) =>
+			pipe(
+				Schema.decodeUnknownOption(FileSelection)(payload),
+				Option.flatMap(input => Array.head(input.files)),
+				Option.map(offer)
+			)
 		)
 	)
 	return {
@@ -87,7 +95,7 @@ export function bookingSheet(h: WebHost, ui: WebUi, screen: TripsScreen): SheetO
 		],
 		body: ui.form(h, BOOKING, screen.submit, [
 			h.p.style(webStyle(workbenchStyles.body)).children(bookingInstructions),
-			screen.error !== undefined && h.p.attr('role', 'alert').children(screen.error),
+			...Option.toArray(Option.map(screen.error, text => h.p.attr('role', 'alert').children(text))),
 			screen.pasteRefused &&
 				h.p
 					.attr('role', 'alert')

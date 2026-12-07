@@ -22,7 +22,7 @@ import {
 } from '#flights/shared.ts'
 import {boardsAt, changeOf, delayOf, landingDelayOf} from '#journey/shared.ts'
 
-export type Alert = {body: string; category: AlertCategory; title: string; value?: string}
+export type Alert = {body: string; category: AlertCategory; title: string; value: Option.Option<string>}
 
 export type AlertContext = {flights: FlightList; travel: readonly TravelTime[]}
 
@@ -45,7 +45,8 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 		return Array.of<Alert>({
 			body: `${routeOf(flight)} at ${clockIn(flight.departs, flight.from.timeZone)}`,
 			category: 'cancelled',
-			title: `${title} is cancelled`
+			title: `${title} is cancelled`,
+			value: Option.none()
 		})
 	}
 	const fresh = Option.filter(flight.live, () => !stale)
@@ -58,7 +59,12 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 	return [
 		...Array.getSomes([
 			Option.filter(
-				Option.some<Alert>({body: routeOf(flight), category: 'diverted', title: `${title} is diverted`}),
+				Option.some<Alert>({
+					body: routeOf(flight),
+					category: 'diverted',
+					title: `${title} is diverted`,
+					value: Option.none()
+				}),
 				() => Option.exists(flight.live, report => report.state === 'diverted')
 			),
 			pipe(
@@ -77,7 +83,7 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 								),
 								category: 'gate',
 								title: `${titleOf(flight)} · ${postOf(flight)} ${gate}`,
-								value: gate
+								value: Option.some(gate)
 							}) satisfies Alert
 					)
 				)
@@ -93,7 +99,7 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 								: `Now departs ${clockIn(departureOf(flight), flight.from.timeZone)}`,
 							category: 'delay',
 							title: left ? `${title} arrives ${delay} min late` : `${title} is ${delay} min late`,
-							value: left ? `lands ${delayBand}` : `${delayBand}`
+							value: Option.some(left ? `lands ${delayBand}` : `${delayBand}`)
 						}) satisfies Alert
 				)
 			),
@@ -126,7 +132,7 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 							]),
 							category: 'boarding',
 							title: `${titleOf(flight)} boards at ${clockIn(at, flight.from.timeZone)}`,
-							value: `${Number.max(0, delayStep(delayOf(flight)))}`
+							value: Option.some(`${Number.max(0, delayStep(delayOf(flight)))}`)
 						}) satisfies Alert
 				)
 			)
@@ -157,7 +163,7 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 									change > 0
 										? `${change} min to change for ${titleOf(flight)}`
 										: `${titleOf(flight)} may leave before ${titleOf(feeder)} lands`,
-								value: `${Math.floor(change / 15) * 15}`
+								value: Option.some(`${Math.floor(change / 15) * 15}`)
 							},
 							() => change < 60 || change <= booked - 15
 						)

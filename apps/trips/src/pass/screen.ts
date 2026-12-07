@@ -107,15 +107,15 @@ export function boardingPass(
 				`traveller-${index}`,
 				Option.getOrElse(traveller.name, Function.constant('Traveller')),
 				detail,
-				Option.getOrUndefined(traveller.seat),
+				traveller.seat,
 				{
-					problem:
-						traveller.status === 'cancelled'
-							? {
-									reason: line([Option.some('Cancelled'), Option.liftPredicate(detail, text => text !== '')]),
-									status: 'error' as const
-								}
-							: undefined
+					problem: Option.liftPredicate(
+						{
+							reason: line([Option.some('Cancelled'), Option.liftPredicate(detail, text => text !== '')]),
+							status: 'error' as const
+						},
+						() => traveller.status === 'cancelled'
+					)
 				}
 			)
 		]
@@ -173,11 +173,12 @@ export function boardingPass(
 			Option.map(Option.fromUndefinedOr(day.next), to => {
 				const change = changeWords(flight, to)
 				const target = `${titleOf(to)} to ${cityOf(to.to)}`
-				return row('connection', change.label, target, clockIn(departureOf(to), to.from.timeZone), {
+				return row('connection', change.label, target, Option.some(clockIn(departureOf(to), to.from.timeZone)), {
 					glyph: 'clock',
-					problem: change.tight
-						? {reason: line([Option.some(target), change.was]), status: 'warning' as const}
-						: undefined,
+					problem: Option.liftPredicate(
+						{reason: line([Option.some(target), change.was]), status: 'warning' as const},
+						() => change.tight
+					),
 					target: to.id
 				})
 			})
@@ -191,7 +192,7 @@ export function boardingPass(
 		from: {
 			city: cityOf(flight.from),
 			code: ends.from,
-			moved: movedOf(times.was, Option.getOrUndefined(times.value)),
+			moved: movedOf(times.was, times.value),
 			name: flight.from.name,
 			time: Option.getOrElse(times.value, Function.constant(''))
 		},
@@ -225,15 +226,17 @@ export function boardingPass(
 		// A train's calls between its stations once the operator reports them.
 		stops: pipe(
 			flight.live,
-			Option.flatMap(live => Option.fromUndefinedOr(live.stops)),
+			Option.flatMap(live => live.stops),
 			Option.getOrElse(Array.empty),
-			Array.map((stop, index) => row(`stop-${index}`, stop.name, '', clockIn(stop.at, flight.from.timeZone)))
+			Array.map((stop, index) =>
+				row(`stop-${index}`, stop.name, '', Option.some(clockIn(stop.at, flight.from.timeZone)))
+			)
 		),
 		title: routeOf(flight),
 		to: {
 			city: cityOf(flight.to),
 			code: ends.to,
-			moved: movedOf(lands, arrivalClockOf(flight)),
+			moved: movedOf(lands, Option.some(arrivalClockOf(flight))),
 			name: flight.to.name,
 			time: arrivalClockOf(flight)
 		},
