@@ -213,7 +213,7 @@ export function IPhoneWorkspace(
 								}
 							],
 							choose: (el, event, idOf) =>
-								signOut.press(phone.choose(el, event, idOf), event, payload =>
+								signOut.pressWhen(phone.choose(el, event, idOf), event, payload =>
 									Option.contains(idOf(payload), 'sign-out')
 								)
 						} satisfies ToolbarOptions

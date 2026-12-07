@@ -72,7 +72,7 @@ export function accountToolbar(screen: DeployScreen) {
 					}
 				],
 				choose: (el, event, idOf) =>
-					signOut.press(screen.choose(el, event, idOf), event, payload => Option.contains(idOf(payload), 'sign-out'))
+					signOut.pressWhen(screen.choose(el, event, idOf), event, payload => Option.contains(idOf(payload), 'sign-out'))
 			} satisfies ToolbarOptions
 		}
 	})

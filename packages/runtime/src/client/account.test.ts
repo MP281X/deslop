@@ -48,6 +48,7 @@ function snapshotFixture() {
 		entries,
 		host: {
 			app: 'trips',
+			hasSession: Option.none(),
 			origin: 'https://trips.example',
 			storage: {
 				read: entry => Effect.sync(() => MutableHashMap.get(entries, entry)),
@@ -73,10 +74,16 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'unconfirmed'} as const),
+				hasSession: Option.none(),
+				leavesForSignIn: false,
+				offline: Option.none(),
 				read: Effect.flatten(Queue.take(replies)),
-				recordFirstValue: Effect.fnUntraced(function* (value: FirstValue) {
-					yield* Queue.offer(samples, value)
-				})
+				recordFirstValue: Option.some(
+					Effect.fnUntraced(function* (value: FirstValue) {
+						yield* Queue.offer(samples, value)
+					})
+				),
+				snapshot: Option.none()
 			})
 		)
 		yield* Queue.offer(
@@ -117,15 +124,19 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'unconfirmed'} as const),
-				offline: {
+				hasSession: Option.none(),
+				leavesForSignIn: false,
+				offline: Option.some({
 					clear: Ref.set(cached, Option.none()),
 					read: Ref.get(cached),
 					save: Effect.fnUntraced(function* (account) {
 						yield* Ref.set(cached, Option.some(account))
 					}),
 					wipe: pipe(cached, Ref.set(Option.none()), Effect.as(Option.some('Offline cleanup was incomplete.')))
-				},
-				read: pipe(reads, Queue.offer(undefined), Effect.andThen(Effect.flatten(Queue.take(answers))))
+				}),
+				read: pipe(reads, Queue.offer(undefined), Effect.andThen(Effect.flatten(Queue.take(answers)))),
+				recordFirstValue: Option.none(),
+				snapshot: Option.none()
 			}),
 			() => {
 				Queue.offerUnsafe(resets, undefined)
@@ -176,7 +187,12 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.as(Deferred.await(callback), Option.some(Ref.set(stored, true))),
 				endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const),
-				read: Effect.succeed(tailnet)
+				hasSession: Option.none(),
+				leavesForSignIn: false,
+				offline: Option.none(),
+				read: Effect.succeed(tailnet),
+				recordFirstValue: Option.none(),
+				snapshot: Option.none()
 			})
 		)
 		const signingIn = yield* Effect.forkChild(app.lifecycle.authenticate, {startImmediately: true})
@@ -196,11 +212,16 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed({cleanup: Option.none(), local: 'unconfirmed', remote: 'unconfirmed'} as const),
+				hasSession: Option.none(),
+				leavesForSignIn: false,
+				offline: Option.none(),
 				read: pipe(
 					identity,
 					Ref.get,
 					Effect.tap(found => Queue.offer(readAccounts, found))
-				)
+				),
+				recordFirstValue: Option.none(),
+				snapshot: Option.none()
 			})
 		)
 		assert.deepStrictEqual(yield* AtomRegistry.getResult(app.registry, app.lifecycle.account), github)
@@ -230,8 +251,12 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const),
-				hasSession: Effect.succeed(true),
-				read: Effect.flatten(Queue.take(replies))
+				hasSession: Option.some(Effect.succeed(true)),
+				leavesForSignIn: false,
+				offline: Option.none(),
+				read: Effect.flatten(Queue.take(replies)),
+				recordFirstValue: Option.none(),
+				snapshot: Option.none()
 			})
 		)
 		yield* Queue.offer(
@@ -264,7 +289,12 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'unconfirmed'} as const),
-				read: Effect.flatten(Queue.take(replies))
+				hasSession: Option.none(),
+				leavesForSignIn: false,
+				offline: Option.none(),
+				read: Effect.flatten(Queue.take(replies)),
+				recordFirstValue: Option.none(),
+				snapshot: Option.none()
 			})
 		)
 		yield* Queue.offer(replies, Effect.succeed(github))
@@ -306,8 +336,12 @@ it.effect(
 		const host = {
 			acceptSignIn: Effect.succeedNone,
 			endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const),
+			hasSession: Option.none(),
+			leavesForSignIn: false,
+			offline: Option.none(),
 			read: Effect.succeed(github),
-			snapshot: fixture.host
+			recordFirstValue: Option.none(),
+			snapshot: Option.some(fixture.host)
 		} satisfies AccountHost
 		const admitted = yield* mount(Layer.succeed(Host, host))
 		yield* AtomRegistry.getResult(admitted.registry, admitted.lifecycle.account)
@@ -339,13 +373,17 @@ it.effect(
 				Ref.set(true),
 				Effect.as({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const)
 			),
+			hasSession: Option.none(),
+			leavesForSignIn: false,
+			offline: Option.none(),
 			read: Effect.flatMap(Ref.get(revoked), out => {
 				if (out) {
 					return Effect.fail(AuthError.make({cause: Option.none(), error: Option.none(), message: 'Sign in first'}))
 				}
 				return Effect.succeed(github)
 			}),
-			snapshot: fixture.host
+			recordFirstValue: Option.none(),
+			snapshot: Option.some(fixture.host)
 		} satisfies AccountHost
 		const active = yield* mount(Layer.succeed(Host, host))
 		yield* AtomRegistry.getResult(active.registry, active.lifecycle.account)
@@ -364,7 +402,7 @@ it.effect(
 		)
 		assert.deepStrictEqual(
 			disconnected.registry.get(disconnected.lifecycle.outcome),
-			Option.some({cleanup: Option.none(), local: 'ended', remote: 'confirmed'})
+			Option.some({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const)
 		)
 		assert.deepStrictEqual(yield* disconnected.lifecycle.snapshot(Schema.String).load, Option.none())
 	})
@@ -378,9 +416,12 @@ it.effect(
 		const host = {
 			acceptSignIn: Effect.as(Deferred.succeed(departing, undefined), Option.none()),
 			endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const),
+			hasSession: Option.none(),
 			leavesForSignIn: true,
+			offline: Option.none(),
 			read: Effect.succeed(github),
-			snapshot: fixture.host
+			recordFirstValue: Option.none(),
+			snapshot: Option.some(fixture.host)
 		} satisfies AccountHost
 		const active = yield* mount(Layer.succeed(Host, host))
 		yield* AtomRegistry.getResult(active.registry, active.lifecycle.account)
@@ -406,8 +447,12 @@ it.effect(
 				Effect.andThen(Effect.interruptible(Deferred.await(ended))),
 				Effect.as({cleanup: Option.none(), local: 'unconfirmed', remote: 'unconfirmed'} as const)
 			),
+			hasSession: Option.none(),
+			leavesForSignIn: false,
+			offline: Option.none(),
 			read: Effect.succeed(github),
-			snapshot: fixture.host
+			recordFirstValue: Option.none(),
+			snapshot: Option.some(fixture.host)
 		} satisfies AccountHost
 		const active = yield* mount(Layer.succeed(Host, host))
 		yield* AtomRegistry.getResult(active.registry, active.lifecycle.account)

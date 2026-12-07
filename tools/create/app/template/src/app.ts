@@ -66,7 +66,7 @@ const Screen = Component.define({
 			routeMissing: AppRoute.isAnyOf(['NotFound'])(model.route),
 			selection: selection(p, {
 				back: Message.Back(),
-				id: explicitId,
+				id: Option.fromUndefinedOr(explicitId),
 				open: isDetail(model.route),
 				select: selected => Message.Select({id: selected})
 			})

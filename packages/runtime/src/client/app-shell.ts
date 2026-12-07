@@ -42,8 +42,8 @@ const ShellMessage = UiSchema.TaggedEnum({
 	SignOut: {}
 })
 
-export function signOutMessage<Payload>(payload: Payload, matches?: (payload: Payload) => boolean) {
-	if (matches !== undefined && !matches(payload)) return undefined
+export function signOutMessage<Payload>(payload: Payload, matches: (payload: Payload) => boolean) {
+	if (!matches(payload)) return undefined
 	return ShellMessage.SignOut()
 }
 
@@ -82,7 +82,9 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 			accountSignOut: {
 				canEndRefusedSession: model.session.saved,
 				pending: model.session.signingOut,
-				press: p.part((el, event: string, matches?: (payload: unknown) => boolean) =>
+				press: p.part((el, event: string) => el.on(event, ShellMessage.SignOut())),
+				// A shared control, such as a toolbar menu, signs out only for the payload `matches` accepts.
+				pressWhen: p.part((el, event: string, matches: (payload: unknown) => boolean) =>
 					el.on(event, payload => signOutMessage(payload, matches))
 				),
 				problem: model.session.problem

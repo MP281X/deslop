@@ -114,7 +114,7 @@ const Screen = definition.make({
 				period: range,
 				selection: selection(p, {
 					back: Message.DirectoryBack(),
-					id: whenReady(pane, paneId),
+					id: Option.fromUndefinedOr(whenReady(pane, paneId)),
 					open: pane !== undefined,
 					select: () => Message.DirectoryBack()
 				}),
@@ -290,7 +290,7 @@ export function GatewayApp<V extends View.Elements, R>(
 				return {
 					actions: toolbar.actions,
 					choose: (el, event, idOf) =>
-						accountSignOut.press(
+						accountSignOut.pressWhen(
 							toolbar.choose(el, event, payload => Option.filter(idOf(payload), id => id !== 'sign-out')),
 							event,
 							payload => Option.contains(idOf(payload), 'sign-out')

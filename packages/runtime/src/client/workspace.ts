@@ -94,7 +94,7 @@ export function openItem<Route extends RouteValue>(
 }
 
 // The detail slides in as an item opens and out as it closes.
-export function slide<Route extends RouteValue, Step extends {viewTransition: (types?: readonly string[]) => Step}>(
+export function slide<Route extends RouteValue, Step extends {viewTransition: (types: readonly string[]) => Step}>(
 	step: Step,
 	isOpen: (route: Route) => boolean,
 	from: Route,
@@ -118,14 +118,14 @@ export function selection<Msg, Props, V extends View.Elements>(
 	p: Component.PartsHelper<Msg, Props, V>,
 	input: {
 		readonly back: Msg
-		readonly id: string | undefined
+		readonly id: Option.Option<string>
 		readonly open: boolean
 		readonly select: (id: string) => Msg
 	}
 ) {
 	return {
 		back: p.part((el, event: string) => el.on(event, input.back)),
-		id: input.open ? input.id : undefined,
+		id: Option.filter(input.id, () => input.open),
 		select: p.part((el, event: string, id: string) => el.on(event, input.select(id)))
 	}
 }
