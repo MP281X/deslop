@@ -7,18 +7,17 @@ import {Segmented} from './controls.ts'
 
 import type {PaneLeaf, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
 
-export function ProcessTable<M>(
-	h: Html.H<M>,
-	rows: readonly {
-		cpu: string
-		depth?: number | undefined
-		id: string
-		line: string
-		memory: string
-		title: string
-		trend: PaneLeaf<View.Input<M>>
-	}[]
-) {
+export type ProcessRowOptions<M> = {
+	cpu: string
+	depth?: number | undefined
+	id: string
+	line: string
+	memory: string
+	title: string
+	trend: PaneLeaf<View.Input<M>>
+}
+
+export function ProcessTable<M>(h: Html.H<M>, rows: readonly ProcessRowOptions<M>[]) {
 	return h.table.class('design-process-table').children(
 		h.thead.children(
 			h.tr.children(

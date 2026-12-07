@@ -69,7 +69,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 						hasRegion: options.region !== undefined,
 						item: workspace.detailLayout.props.id
 					})
-						.attrs(tabPanel(options.tabs))
+						.attrs(tabPanel(Option.fromUndefinedOr(options.tabs)))
 						.children(
 							list,
 							Option.getOrUndefined(
