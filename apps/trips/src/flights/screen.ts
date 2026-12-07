@@ -113,7 +113,7 @@ export function bookingPastes(
 }
 
 // The draft a capture leaves, and the import it starts, if any.
-type BookingStart = {readonly draft: BookingDraft; readonly intent: Option.Option<ImportIntent>}
+export type BookingStart = {readonly draft: BookingDraft; readonly intent: Option.Option<ImportIntent>}
 
 export function startBooking(paste: BookingDraft, request: BookingCapture) {
 	if ((!paste.open && !request.dropped) || (Option.isNone(request.input) && !hasDraft(paste))) {

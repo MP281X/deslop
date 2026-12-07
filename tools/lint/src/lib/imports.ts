@@ -160,7 +160,7 @@ export function droppedEffectImports(input: {context: Context; dropped: ESTree.N
 	})
 }
 
-type ImportedMemberOptions = {
+export type ImportedMemberOptions = {
 	context: Context
 	importedName: string
 	node: ESTree.Expression
