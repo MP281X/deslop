@@ -58,9 +58,10 @@
 	text-overflow: ellipsis;
 }
 
+/* The subtitle takes only the room the title leaves, so a narrow header never cuts the title for it. */
 .split-subtitle {
 	color: var(--design-secondary);
-	flex: 0 1000 auto;
+	flex: 1 1 0;
 	font-family: 'SF Mono', 'Geist Mono Variable', monospace;
 	font-size: 13px;
 	min-width: 0;
@@ -596,7 +597,7 @@
 
 .split-reader-line {
 	color: var(--design-secondary);
-	flex: 0 1000 auto;
+	flex: 1 1 0;
 	font-size: 13px;
 	font-variant-numeric: tabular-nums;
 	min-width: 0;
