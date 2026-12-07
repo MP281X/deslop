@@ -49,8 +49,8 @@ const checkAppStyles = Effect.fnUntraced(function* () {
 	)
 })
 
-function nativePlacement(relative: string, name?: string) {
-	const module = `src/modules/${name ?? 'template-app'}-native/`
+function nativePlacement(relative: string, name: string) {
+	const module = `src/modules/${name}-native/`
 	if (
 		Option.isSome(String.match(relative, /^(?:app\.config\.[^/]+|metro\.config\.[^/]+|fingerprint\.config\.[^/]+)$/u))
 	) {
@@ -91,7 +91,7 @@ function appPlacement(file: string) {
 	if (String.startsWith(relative, 'bin/')) {
 		return 'Put tool binaries and notices in their feature folder under src; tools/build publishes bin/.'
 	}
-	const native = nativePlacement(relative, groups?.['name'])
+	const native = nativePlacement(relative, groups?.['name'] ?? 'template-app')
 	if (native !== undefined) return native
 	if (!String.startsWith(relative, 'src/') && !Array.contains(['package.json', 'AGENTS.md', 'README.md'], relative)) {
 		return 'Keep the app root to package.json, src, AGENTS.md and README.md. Document local environment settings in AGENTS.md.'

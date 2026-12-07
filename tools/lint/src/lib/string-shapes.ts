@@ -1,4 +1,4 @@
-import {Array, Option, pipe} from 'effect'
+import {Array, Option, Predicate, pipe} from 'effect'
 
 import type {Context, ESTree, Fixer} from 'vite-plus/lint/plugins'
 
@@ -30,8 +30,8 @@ export function sameText(context: Context, left: ESTree.Node, right: ESTree.Node
 	return context.sourceCode.getText(left) === context.sourceCode.getText(right)
 }
 
-export function isNumber(value: number, node?: ESTree.Node) {
-	return node?.type === 'Literal' && node.value === value
+export function isNumber(value: number, node: ESTree.Node) {
+	return node.type === 'Literal' && node.value === value
 }
 
 // The string a call applies a String function or a native string method to, with its other arguments: `String.name(...operands)(text)`, `String.name(text, ...operands)` or `text.name(...operands)`.
@@ -59,13 +59,14 @@ function firstCharacterOf(context: Context, node: ESTree.Node): Option.Option<ES
 	if (node.type === 'MemberExpression' && node.computed && isNumber(0, node.property)) return Option.some(node.object)
 	return pipe(
 		stringCall(context, node, 'charAt'),
-		Option.filter(call => call.operands.length === 1 && isNumber(0, call.operands[0])),
+		Option.filter(call => Predicate.isTupleOf(call.operands, 1) && isNumber(0, call.operands[0])),
 		Option.orElse(() =>
 			pipe(
 				stringCall(context, node, 'slice'),
 				Option.orElse(() => stringCall(context, node, 'substring')),
 				Option.filter(
-					call => call.operands.length === 2 && isNumber(0, call.operands[0]) && isNumber(1, call.operands[1])
+					call =>
+						Predicate.isTupleOf(call.operands, 2) && isNumber(0, call.operands[0]) && isNumber(1, call.operands[1])
 				)
 			)
 		),
@@ -77,7 +78,7 @@ function firstCharacterOf(context: Context, node: ESTree.Node): Option.Option<ES
 function restOf(context: Context, node: ESTree.Node) {
 	return pipe(
 		Option.orElse(stringCall(context, node, 'slice'), () => stringCall(context, node, 'substring')),
-		Option.filter(call => call.operands.length === 1 && isNumber(1, call.operands[0])),
+		Option.filter(call => Predicate.isTupleOf(call.operands, 1) && isNumber(1, call.operands[0])),
 		Option.map(call => call.text)
 	)
 }
@@ -152,9 +153,9 @@ export function concatenation(context: Context, node: ESTree.Node) {
 				return []
 			},
 			onSome: text =>
-				operation('String.capitalize', 'capitalizing the first character by hand', node, fixer =>
-					capitalize({context, fixer, node, text})
-				)
+				operation('String.capitalize', 'capitalizing the first character by hand', node, {
+					fix: fixer => capitalize({context, fixer, node, text})
+				})
 		}
 	)
 }

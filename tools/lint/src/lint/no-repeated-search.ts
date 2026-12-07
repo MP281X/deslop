@@ -29,9 +29,9 @@ const ITERATIONS = [
 // The array methods that call their callback once per item.
 const NATIVE_ITERATIONS = ['every', 'filter', 'find', 'findIndex', 'flatMap', 'forEach', 'map', 'reduce', 'some']
 
-function isArrayCall(context: Context, node: ESTree.Node | null, names: string[]) {
+function isArrayCall(context: Context, node: ESTree.Node, names: string[]) {
 	return (
-		node?.type === 'CallExpression' &&
+		node.type === 'CallExpression' &&
 		node.callee.type === 'MemberExpression' &&
 		importedMember({context, importedName: 'Array', node: node.callee}) &&
 		Option.exists(memberName(node.callee), name => Array.contains(names, name))
@@ -39,8 +39,8 @@ function isArrayCall(context: Context, node: ESTree.Node | null, names: string[]
 }
 
 // `items.name(…)` on a value of the file's own, never a module it imports such as Option or Effect.
-function isMethodCall(context: Context, node: ESTree.Node | null, names: string[]) {
-	if (node?.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return false
+function isMethodCall(context: Context, node: ESTree.Node, names: string[]) {
+	if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return false
 	return (
 		Option.exists(memberName(node.callee), name => Array.contains(names, name)) &&
 		!(node.callee.object.type === 'Identifier' && isImportBinding({context, node: node.callee.object, source: /./u}))
@@ -68,11 +68,11 @@ function perItem(context: Context, node: ESTree.Node, name: string) {
 		Option.flatMap(variable => Array.head(variable.defs)),
 		Option.flatMap(definition => {
 			if (definition.type === 'Parameter' && isFunction(definition.node)) {
-				return Option.liftPredicate<ESTree.Node>(
-					definition.node,
-					callback =>
-						isArrayCall(context, callback.parent, ITERATIONS) ||
-						isMethodCall(context, callback.parent, NATIVE_ITERATIONS)
+				return Option.liftPredicate<ESTree.Node>(definition.node, callback =>
+					Option.exists(
+						Option.fromNullishOr(callback.parent),
+						parent => isArrayCall(context, parent, ITERATIONS) || isMethodCall(context, parent, NATIVE_ITERATIONS)
+					)
 				)
 			}
 			if (definition.type !== 'Variable' || definition.parent?.type !== 'VariableDeclaration') return Option.none()
@@ -82,8 +82,8 @@ function perItem(context: Context, node: ESTree.Node, name: string) {
 }
 
 // `item => item.key === outer.key` or `id => id === outer.id`, with `item` the search callback's own parameter: the other side, the outer value every item is compared with.
-function keyOf(search?: ESTree.Node) {
-	if (search?.type !== 'ArrowFunctionExpression') return Option.none<ESTree.Node>()
+function keyOf(search: ESTree.Node) {
+	if (search.type !== 'ArrowFunctionExpression') return Option.none<ESTree.Node>()
 	const parameter = search.params[0]
 	if (search.params.length !== 1 || parameter?.type !== 'Identifier') return Option.none()
 	if (search.body.type !== 'BinaryExpression' || !Array.contains(['===', '=='], search.body.operator)) {
@@ -136,11 +136,11 @@ function isFixedTable(context: Context, collection: Identifier) {
 }
 
 // `T[]`, `readonly T[]`, `Array<T>` or `ReadonlyArray<T>`.
-function isArrayType(type?: ESTree.TSType | null): boolean {
-	if (type?.type === 'TSTypeOperator') return isArrayType(type.typeAnnotation)
+function isArrayType(type: ESTree.TSType): boolean {
+	if (type.type === 'TSTypeOperator') return isArrayType(type.typeAnnotation)
 	return (
-		type?.type === 'TSArrayType' ||
-		(type?.type === 'TSTypeReference' &&
+		type.type === 'TSArrayType' ||
+		(type.type === 'TSTypeReference' &&
 			type.typeName.type === 'Identifier' &&
 			Array.contains(['Array', 'ReadonlyArray'], type.typeName.name))
 	)
@@ -149,7 +149,9 @@ function isArrayType(type?: ESTree.TSType | null): boolean {
 // A binding written with an array type, as a string's includes is not a search.
 function isTypedArray(context: Context, collection: Identifier) {
 	return Option.exists(definitionsOf(context, collection), variable =>
-		Array.some(variable.defs, definition => isArrayType(definition.name.typeAnnotation?.typeAnnotation))
+		Array.some(variable.defs, definition =>
+			Option.exists(Option.fromNullishOr(definition.name.typeAnnotation?.typeAnnotation), isArrayType)
+		)
 	)
 }
 
@@ -165,36 +167,28 @@ function unchangedOutside(context: Context, collection: Identifier, loop: ESTree
 	)
 }
 
-// A search's collection and the value it matches, when the call names both.
-function searched(collection?: ESTree.Node, outer?: ESTree.Node) {
-	return Option.all({collection: Option.fromNullishOr(collection), outer: Option.fromNullishOr(outer)})
-}
-
 // The collection a call searches and the value it matches: a search by an equality key, or a test of membership, data-first, curried or as an array method.
 function searchOf(context: Context, node: ESTree.CallExpression) {
-	const first = node.arguments[0]
-	const second = node.arguments[1]
+	const first = Array.get<ESTree.Node>(node.arguments, 0)
+	const second = Array.get<ESTree.Node>(node.arguments, 1)
 	if (isArrayCall(context, node, SEARCHES)) {
-		if (node.arguments.length === 2) return Option.flatMap(keyOf(second), outer => searched(first, outer))
-		return Option.flatMap(keyOf(first), outer =>
-			Option.flatMap(appliedTo(context, node), collection => searched(collection, outer))
-		)
+		if (node.arguments.length === 2) return Option.all({collection: first, outer: Option.flatMap(second, keyOf)})
+		return Option.all({collection: appliedTo(context, node), outer: Option.flatMap(first, keyOf)})
 	}
 	if (isArrayCall(context, node, ['contains'])) {
-		if (node.arguments.length === 2) return searched(first, second)
-		return Option.flatMap(appliedTo(context, node), collection => searched(collection, first))
+		if (node.arguments.length === 2) return Option.all({collection: first, outer: second})
+		return Option.all({collection: appliedTo(context, node), outer: first})
 	}
 	if (node.callee.type !== 'MemberExpression' || node.arguments.length !== 1) return Option.none()
-	const receiver = node.callee.object
 	if (isMethodCall(context, node, NATIVE_SEARCHES)) {
-		return Option.flatMap(keyOf(first), outer => searched(receiver, outer))
+		return Option.all({collection: Option.some<ESTree.Node>(node.callee.object), outer: Option.flatMap(first, keyOf)})
 	}
 	if (
 		isMethodCall(context, node, NATIVE_CONTAINS) &&
-		receiver.type === 'Identifier' &&
-		isTypedArray(context, receiver)
+		node.callee.object.type === 'Identifier' &&
+		isTypedArray(context, node.callee.object)
 	) {
-		return searched(receiver, first)
+		return Option.all({collection: Option.some<ESTree.Node>(node.callee.object), outer: first})
 	}
 	return Option.none()
 }

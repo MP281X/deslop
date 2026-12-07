@@ -125,10 +125,7 @@ export const restrictedGlobals = {
 	]
 }
 
-export const restrictedImports: {
-	paths: {importNames?: string[]; message: string; name: string}[]
-	patterns: {group: string[]; message: string}[]
-} = {
+export const restrictedImports = {
 	paths: [{importNames: RUNNERS, message: RUN_MESSAGE, name: 'effect/Effect'}],
 	patterns: [
 		{group: ['@*/*/src', '@*/*/src/**'], message: 'Use public package exports.'},
