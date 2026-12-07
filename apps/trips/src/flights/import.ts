@@ -1,24 +1,22 @@
-import {Array, DateTime, Effect, Function, Option, String, pipe} from 'effect'
+import {Array, DateTime, Effect, Function, Option, Schema, String, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 
 import {instantOf} from './bookings.ts'
-import {FlightId, ImportError, PlaceCode, TicketSource, rejectBookingLink} from './contract.ts'
-import type {
-	ExtractedFlight,
-	ExtractedTrain,
-	FlightExtraction,
-	FlightsError,
-	LocalTime,
-	Place,
-	SegmentIssue
-} from './contract.ts'
+import {FlightExtraction, FlightId, ImportError, PlaceCode, TicketSource, rejectBookingLink} from './contract.ts'
+import type {ExtractedFlight, ExtractedTrain, FlightsError, LocalTime, Place, SegmentIssue} from './contract.ts'
 import {SavedFlight} from './saved.ts'
 
 // Italian trains run on Rome's clock.
 const ROME = 'Europe/Rome'
 
-export type BookingSource = {readonly source: TicketSource; readonly walletPass: boolean}
+// A ticket the AI reads, or a Wallet pass whose issuer typed its flight.
+export type BookingSource = typeof BookingSource.Type
+export const BookingSource = Schema.TaggedUnion({
+	read: {source: TicketSource, walletPass: Schema.Boolean},
+	typed: {extraction: FlightExtraction}
+})
+export type ReadBooking = typeof BookingSource.cases.read.Type
 
 // Resolve each field in its own airport's zone and check the resulting instants, not the printed clock times.
 const resolve = Effect.fnUntraced(function* (
@@ -156,12 +154,17 @@ const resolveTrain = Effect.fnUntraced(function* (item: ExtractedTrain, segment:
 
 export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 	input: Effect.Effect<BookingSource, E, R>,
-	read: (input: BookingSource) => Effect.Effect<FlightExtraction, FlightsError>,
+	read: (input: ReadBooking) => Effect.Effect<FlightExtraction, FlightsError>,
 	airport: (code: string) => Effect.Effect<Place, FlightsError>
 ) {
 	const booking = yield* input
-	if (TicketSource.isAnyOf(['text'])(booking.source)) yield* rejectBookingLink(booking.source.text)
-	const extraction = yield* read(booking)
+	const extraction = yield* BookingSource.match(booking, {
+		read: Effect.fnUntraced(function* (ticket) {
+			if (TicketSource.isAnyOf(['text'])(ticket.source)) yield* rejectBookingLink(ticket.source.text)
+			return yield* read(ticket)
+		}),
+		typed: typed => Effect.succeed(typed.extraction)
+	})
 	const items = extraction.flights
 	if (Array.isReadonlyArrayEmpty(items) && Array.isReadonlyArrayEmpty(extraction.trains)) {
 		if (extraction.codeOnly) {
@@ -180,7 +183,7 @@ export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 		})
 	}
 	// A parsed boarding-pass archive can identify its sole traveller and segment without the model inferring evidence.
-	const wallet = booking.walletPass && items.length === 1
+	const wallet = BookingSource.isAnyOf(['read'])(booking) && booking.walletPass && items.length === 1
 	return yield* pipe(
 		[
 			...Array.map(items, (item, index) => resolve(airport, item, index + 1, {wallet})),

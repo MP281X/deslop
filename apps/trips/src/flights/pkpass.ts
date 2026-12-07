@@ -1,12 +1,95 @@
-import {Effect, Function, Match, Option, Schema, Stream, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Effect,
+	Function,
+	Match,
+	Option,
+	Record,
+	Schema,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Zip} from 'effect/encoding'
 
-import {FlightsError} from './contract.ts'
+import {FlightsError, LocalTime, Name, Short, TicketSource, TripNumber} from './contract.ts'
+import type {ExtractedFlight} from './contract.ts'
+import {BookingSource} from './import.ts'
 
 const MAX_PASS_BYTES = 240_000
 
-export const passText = Effect.fn('Flights.passText')(function* (bytes: Uint8Array) {
+type Scalar = typeof Scalar.Type
+const Scalar = Schema.Union([Schema.String, Schema.Finite])
+
+type Field = typeof Field.Type
+const Field = Schema.Struct({
+	label: Schema.OptionFromOptionalKey(Schema.String),
+	semantics: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.Json)),
+	value: Scalar
+})
+
+type Style = typeof Style.Type
+const Style = Schema.Struct({
+	auxiliaryFields: Schema.OptionFromOptionalKey(Schema.Array(Field)),
+	backFields: Schema.OptionFromOptionalKey(Schema.Array(Field)),
+	headerFields: Schema.OptionFromOptionalKey(Schema.Array(Field)),
+	primaryFields: Schema.OptionFromOptionalKey(Schema.Array(Field)),
+	secondaryFields: Schema.OptionFromOptionalKey(Schema.Array(Field)),
+	transitType: Schema.OptionFromOptionalKey(Schema.String)
+})
+
+// The keys of Apple's pass.json a booking is read from; the archive's other keys never leave this file.
+type Pass = typeof Pass.Type
+const Pass = Schema.Struct({
+	boardingPass: Schema.OptionFromOptionalKey(Style),
+	coupon: Schema.OptionFromOptionalKey(Style),
+	description: Schema.OptionFromOptionalKey(Schema.String),
+	eventTicket: Schema.OptionFromOptionalKey(Style),
+	generic: Schema.OptionFromOptionalKey(Style),
+	organizationName: Schema.OptionFromOptionalKey(Schema.String),
+	semantics: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.Json)),
+	storeCard: Schema.OptionFromOptionalKey(Style)
+})
+
+// Apple's semantic tags for an airline boarding pass, typed by the issuer, on the pass or on its fields.
+type FlightSemantics = typeof FlightSemantics.Type
+const FlightSemantics = Schema.Struct({
+	airlineCode: Short,
+	boardingGroup: Schema.OptionFromOptionalKey(Short),
+	confirmationNumber: Schema.OptionFromOptionalKey(Short),
+	currentArrivalDate: Schema.OptionFromOptionalKey(LocalTime),
+	currentBoardingDate: Schema.OptionFromOptionalKey(LocalTime),
+	currentDepartureDate: Schema.OptionFromOptionalKey(LocalTime),
+	departureAirportCode: Short,
+	destinationAirportCode: Short,
+	duration: Schema.OptionFromOptionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
+	flightNumber: Schema.Natural,
+	originalArrivalDate: Schema.OptionFromOptionalKey(LocalTime),
+	originalBoardingDate: Schema.OptionFromOptionalKey(LocalTime),
+	originalDepartureDate: Schema.OptionFromOptionalKey(LocalTime),
+	passengerName: Schema.OptionFromOptionalKey(
+		Schema.Struct({
+			familyName: Schema.OptionFromOptionalKey(Schema.String),
+			givenName: Schema.OptionFromOptionalKey(Schema.String)
+		})
+	),
+	seats: Schema.OptionFromOptionalKey(
+		Schema.Array(
+			Schema.Struct({
+				seatIdentifier: Schema.OptionFromOptionalKey(Short),
+				seatNumber: Schema.OptionFromOptionalKey(Short),
+				seatRow: Schema.OptionFromOptionalKey(Short)
+			})
+		)
+	),
+	transitProvider: Schema.OptionFromOptionalKey(Name)
+})
+
+const readPass = Effect.fnUntraced(function* (bytes: Uint8Array) {
 	const read = yield* Stream.make(bytes).pipe(
 		Stream.pipeThroughChannel(Zip.decode()),
 		Stream.filter(entry => entry.header.path === 'pass.json'),
@@ -40,16 +123,118 @@ export const passText = Effect.fn('Flights.passText')(function* (bytes: Uint8Arr
 	if (Option.isNone(read)) {
 		return yield* FlightsError.make({cause: Option.none(), message: 'The Wallet pass has no pass.json.'})
 	}
-	const pass = yield* pipe(
+	return yield* pipe(
 		read.value,
-		Schema.decodeEffect(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))),
+		Schema.decodeEffect(Schema.fromJsonString(Pass)),
 		Effect.mapError(cause =>
 			FlightsError.make({cause: Option.some(cause), message: 'The Wallet pass JSON could not be read.'})
 		)
 	)
-	// The archive's boarding-pass style, not its MIME type, is positive evidence.
-	return {
-		boardingPass: Schema.is(Schema.Struct({boardingPass: Schema.Record(Schema.String, Schema.Json)}))(pass),
-		text: read.value
+})
+
+// An airline boarding pass whose semantic tags give its flight is saved from them; any other pass sends the AI only its printed fields.
+export const passBooking = Effect.fn('Flights.passBooking')(function* (bytes: Uint8Array) {
+	const pass = yield* readPass(bytes)
+	const fields = pipe(
+		Option.firstSomeOf([pass.boardingPass, pass.eventTicket, pass.generic, pass.coupon, pass.storeCard]),
+		Option.map(style =>
+			Array.flatten(
+				Array.getSomes([
+					style.headerFields,
+					style.primaryFields,
+					style.secondaryFields,
+					style.auxiliaryFields,
+					style.backFields
+				])
+			)
+		),
+		Option.getOrElse(Array.empty)
+	)
+	const semantics: Record.ReadonlyRecord<string, Schema.Json> = {
+		...Record.fromEntries(
+			Array.flatMap(fields, field => Record.toEntries(Option.getOrElse(field.semantics, Record.empty)))
+		),
+		...Option.getOrElse(pass.semantics, Record.empty)
 	}
+	// The flight an airline pass types in full, or nothing, for the AI to read from its printed fields.
+	const typed = Option.gen(function* () {
+		yield* pipe(
+			pass.boardingPass,
+			Option.flatMap(Struct.get('transitType')),
+			Option.filter(type => type === 'PKTransitTypeAir')
+		)
+		const tags: FlightSemantics = yield* Schema.decodeUnknownOption(FlightSemantics)(semantics)
+		const departure = yield* Option.firstSomeOf([tags.originalDepartureDate, tags.currentDepartureDate])
+		// A pass that gives only the flight's length arrives that long after departure, in the departure's offset.
+		const lasted = pipe(
+			Option.all([DateTime.makeZonedFromString(String.replace(departure, /Z$/u, '+00:00')), tags.duration]),
+			Option.map(both => DateTime.formatIsoOffset(DateTime.addDuration(both[0], Duration.seconds(both[1])))),
+			Option.flatMap(Schema.decodeOption(LocalTime))
+		)
+		const arrival = yield* Option.firstSomeOf([tags.originalArrivalDate, tags.currentArrivalDate, lasted])
+		const name = pipe(
+			tags.passengerName,
+			Option.map(parts => pipe(Array.getSomes([parts.givenName, parts.familyName]), Array.join(' '), String.trim)),
+			Option.filter(String.isNonEmpty),
+			// Airlines often keep the name in capitals.
+			Option.map(full =>
+				full === String.toUpperCase(full)
+					? pipe(String.toLowerCase(full), String.split(' '), Array.map(String.capitalize), Array.join(' '))
+					: full
+			),
+			Option.flatMap(Schema.decodeOption(Name))
+		)
+		const place = Option.flatMap(tags.seats, Array.head)
+		const seat = Option.firstSomeOf([
+			Option.flatMap(place, Struct.get('seatIdentifier')),
+			pipe(
+				place,
+				Option.flatMap(found => Option.all([found.seatRow, found.seatNumber])),
+				Option.map(parts => (String.startsWith(parts[1], parts[0]) ? parts[1] : `${parts[0]}${parts[1]}`))
+			),
+			Option.flatMap(place, Struct.get('seatNumber'))
+		])
+		return {
+			airlineCode: tags.airlineCode,
+			airlineName: yield* Option.orElse(tags.transitProvider, () =>
+				Option.flatMap(pass.organizationName, Schema.decodeOption(Name))
+			),
+			arrival,
+			boarding: Option.firstSomeOf([tags.originalBoardingDate, tags.currentBoardingDate]),
+			confirmation: tags.confirmationNumber,
+			departure,
+			document: 'boarding-pass',
+			flightNumber: yield* Schema.decodeOption(TripNumber)(`${tags.flightNumber}`),
+			from: tags.departureAirportCode,
+			status: 'confirmed',
+			to: tags.destinationAirportCode,
+			travellers: Option.match(name, {
+				onNone: Array.empty,
+				onSome: traveller => [
+					{boardingGroup: tags.boardingGroup, boardingPass: true, name: traveller, seat, ticket: Option.none()}
+				]
+			})
+		} satisfies ExtractedFlight
+	})
+	if (Option.isSome(typed)) {
+		return BookingSource.cases.typed.make({extraction: {codeOnly: false, flights: [typed.value], trains: []}})
+	}
+	const source = yield* Effect.mapError(
+		TicketSource.cases.text.makeEffect({
+			text: Array.join(
+				[
+					...Array.getSomes([pass.organizationName, pass.description]),
+					...Array.flatMap(Record.toEntries(semantics), entry =>
+						Schema.is(Scalar)(entry[1]) ? [`${entry[0]}: ${entry[1]}`] : []
+					),
+					...Array.map(fields, field =>
+						Option.match(field.label, {onNone: () => `${field.value}`, onSome: label => `${label}: ${field.value}`})
+					)
+				],
+				'\n'
+			)
+		}),
+		cause => FlightsError.make({cause: Option.some(cause), message: 'The Wallet pass prints no booking.'})
+	)
+	return BookingSource.cases.read.make({source, walletPass: Option.isSome(pass.boardingPass)})
 })
