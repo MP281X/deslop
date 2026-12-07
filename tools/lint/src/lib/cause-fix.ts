@@ -68,11 +68,13 @@ function defectSchema(context: Context, node: ESTree.Node) {
 	)
 }
 
-// `Schema.OptionFromOptionalKey(Schema.Defect())` takes a failure that may be absent.
+// `Schema.OptionFromOptionalKey(Schema.Defect())`, or the `Schema.OptionFromOptional` absence-is-option writes for `Schema.optional`, takes a failure that may be absent.
 function optionalCause(context: Context, node: ESTree.Node) {
 	return (
 		node.type === 'CallExpression' &&
-		importedMember({context, importedName: 'Schema', node: node.callee, propertyName: 'OptionFromOptionalKey'}) &&
+		Array.some(['OptionFromOptional', 'OptionFromOptionalKey'], propertyName =>
+			importedMember({context, importedName: 'Schema', node: node.callee, propertyName})
+		) &&
 		Array.some(node.arguments, argument => argument.type !== 'SpreadElement' && defectSchema(context, argument))
 	)
 }
