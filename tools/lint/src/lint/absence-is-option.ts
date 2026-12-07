@@ -208,7 +208,8 @@ export function chip(label: string, options: ChipOptions) { return [label, optio
 export function badge(label: string, options: {readonly tint?: string}) { return [label, options.tint ?? 'gray'] }`
 					},
 					{
-						'sample.ts': `import {Option, Schema} from 'effect'
+						'sample.ts': `import type {Option} from 'effect'
+import {Schema} from 'effect'
 type TreeEncoded = {readonly children?: readonly TreeEncoded[]; readonly note: string | null}
 export type Tree = {readonly children: Option.Option<readonly Tree[]>; readonly note: Option.Option<string>}
 export const Tree = Schema.Struct({
