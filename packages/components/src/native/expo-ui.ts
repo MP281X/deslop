@@ -8,11 +8,11 @@ import {PlatformColor} from 'react-native'
 
 import {native} from './host.ts'
 import type {Modifier, SwiftUIPropsEncoded} from './host.ts'
-import {NO_SEPARATOR, singleRow} from './row-action.ts'
+import {NO_SEPARATOR} from './row-action.ts'
 import {nativeEdit} from './search-binding.ts'
 import type {RemoteImageEncoded, SwiftUIViewsEncoded} from './view-props.ts'
 
-import type {RowOptions, ToolbarActionOptions, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
+import type {ToolbarActionOptions, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
 
 export const GLASS = {$type: 'glassEffect', glass: {variant: 'regular'}, shape: 'capsule'}
 // Every host draws its controls in the label colour, white in the dark theme, never the app's hue: colour belongs to state and identity, whose marks set it themselves; a row seeds its hue for its swipe. A hierarchical tint falls back to the system's blue.
@@ -134,13 +134,6 @@ function expoUi(version: string) {
 		Sheet: view('BottomSheetView'),
 		Slot: view<SwiftUIViewsEncoded['Slot']>('SlotView'),
 		Spacer: view<SwiftUIViewsEncoded['Spacer']>('SpacerView'),
-		Split: view<SwiftUIViewsEncoded['Split']>('NavigationSplitViewView', {
-			events: {
-				topPreferredCompactColumnChange: (node, payload, host) => {
-					if (Predicate.hasProperty(payload, 'column') && payload.column === 'sidebar') host.fire(node, 'back', {})
-				}
-			}
-		}),
 		Stack: view<SwiftUIViewsEncoded['Stack']>('HStackView'),
 		Swipe: view('SwipeActionsView'),
 		Tab: view('Tab'),
@@ -297,54 +290,4 @@ export function contextMenu<M, R>(
 			.prop('name', 'items')
 			.children(Array.map(items, item => command<M>(ui, item, choose)))
 	)
-}
-
-export function systemRow<M, R>(
-	h: Native.H<M>,
-	ui: ExpoUi,
-	label: Native.NoTextInput<M, R>,
-	options: RowOptions<Native.NoTextInput<M, R>>,
-	place: {accent?: string | undefined; edge?: string; inList: boolean; preview?: string | undefined}
-) {
-	const row = ui
-		.Stack<M>()
-		.prop('modifiers', [
-			{$type: 'contentShape', shape: 'rectangle'},
-			{$type: 'tag', tag: options.item.id},
-			...(options.select === undefined ? Array.empty() : [{$type: 'onTapGesture'}])
-		])
-	const content = Option.match(Option.fromUndefinedOr(options.select), {
-		onNone: () => row,
-		onSome: select => select(row, 'globalEvent', options.item.id)
-	}).children(label)
-	const actions = options.actions
-	const swipe = Option.filter(Option.fromUndefinedOr(actions?.swipe), item => item.disabled !== true)
-	const decorated = ui
-		.Swipe<M>()
-		// In a list, rows keep the system's separators, as in Settings.
-		.prop('modifiers', [{$type: 'tag', tag: options.item.id}, ...(place.inList ? Array.empty() : [NO_SEPARATOR])])
-		.children(
-			Option.match(Option.fromUndefinedOr(actions), {
-				onNone: () => content,
-				onSome: group => contextMenu(ui, content, group.items, group.choose, Option.fromUndefinedOr(place.preview))
-			}),
-			actions !== undefined &&
-				Option.match(swipe, {
-					onNone: Function.constUndefined,
-					onSome: item =>
-						ui
-							.Slot<M>()
-							.prop('name', 'actions')
-							.prop('extraProps', {allowsFullSwipe: item.destructive !== true, edge: place.edge ?? 'trailing'})
-							.children(command<M>(ui, item, actions.choose, {swiped: true}))
-				})
-		)
-	if (place.inList) return decorated
-	return ui
-		.Host<M>()
-		.key(options.item.id)
-		.prop('seedColor', place.accent)
-		.prop('matchContentsVertical', true)
-		.prop('modifiers', [NO_SEPARATOR])
-		.children(Option.isSome(swipe) ? singleRow(h, ui, decorated) : decorated)
 }

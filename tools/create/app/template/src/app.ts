@@ -3,6 +3,7 @@ import {Array, Function, Layer, Option, Predicate, Schema, pipe} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
 
+import {chooseRow} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -41,6 +42,8 @@ const Screen = Component.define({
 			canSubmit:
 				AsyncResult.isSuccess(model.items) && Option.exists(model.draft, draft => Option.isSome(titleToAdd(draft))),
 			cancelAdd: p.part((el, event: string) => el.on(event, Message.CancelAdd())),
+			// The row a native list's selection opens, or none after Back.
+			chosen: p.part(chooseRow<Message>({back: Message.Back(), open: row => Option.some(Message.Select({id: row}))})),
 			detail: item,
 			draft: model.draft,
 			editTitle: p.part((el, event: string) =>

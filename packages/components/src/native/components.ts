@@ -7,12 +7,12 @@ import type {View} from 'effect/ui'
 
 import {box} from './box.ts'
 import {History, Sparkline, Stacked} from './chart.ts'
-import {Layout, ListDetail} from './design.ts'
+import {Layout} from './design.ts'
 import {defaultSystem, hosted} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
+import {row} from './pane.ts'
 import {systemText} from './recycled.ts'
 import {NO_SEPARATOR} from './row-action.ts'
-import {Row} from './swipe.ts'
 import {nativeColor} from './theme.ts'
 import {formField} from './writing-field.ts'
 
@@ -191,7 +191,6 @@ export function nativeComponents<M>(appearance: {
 					.style({height: options.size, width: options.size})
 					.children(system.sourceImage<M>(options.source, [{$type: 'aspectRatio', contentMode: 'fit'}])),
 			layout: (h, options) => Layout(h, options, scheme),
-			listDetail: (h, options) => ListDetail(h, options, scheme),
 			logs: (_h, text) =>
 				mount(
 					systemText<M>(system, text, 'caption').prop('modifiers', [
@@ -264,19 +263,16 @@ export function nativeComponents<M>(appearance: {
 			},
 			paragraph: (_h, text) => mount(systemText<M>(system, text, 'body')),
 			regularSheetHeight: Option.some(0.58),
-			row: (h, hue, row) =>
-				Row(
-					h,
-					// A row that opens something says so, as the system's navigation rows do.
-					{...row, chevron: row.chevron ?? (row.select !== undefined && 'right')},
-					hue,
-					scheme,
-					Option.none(),
-					Option.liftPredicate(
-						row.item.title,
-						() => appearance.hue === 'trips' || appearance.hue === 'stash' || appearance.hue === 'opm'
-					)
-				),
+			// The one quiet row of the calm template, which a list's selection opens.
+			row: (_h, _hue, options) =>
+				row<M>(system, {
+					color: Option.getOrUndefined(
+						Option.map(options.item.problem, problem => palette[problem.status === 'error' ? 'error' : 'warning'])
+					),
+					id: options.item.id,
+					name: options.item.title,
+					value: Option.getOrUndefined(options.item.trailing)
+				}),
 			section: (h, title, content) =>
 				mount(
 					system

@@ -114,6 +114,9 @@ export type FieldOptions = {
 	value: string
 }
 
+// The web's list beside its detail; the iPhone draws its split with `splitPane`.
+export type ListDetailDrawing<H, C, S> = {listDetail: (host: H, options: ListOptions<C>) => S}
+
 // What a screen's view draws with, implemented once per host: `H` is the host's element builders and `C` its content.
 export type HueDrawing<H, C, S> = {
 	bar: (host: H, proportion: number) => PaneLeaf<C>
@@ -126,7 +129,6 @@ export type HueDrawing<H, C, S> = {
 	headline: (host: H, options: HeadlineOptions<C>) => PaneLeaf<C>
 	image: (host: H, options: ImageOptions) => PaneLeaf<C>
 	layout: (host: H, options: LayoutOptions<C> & {content: C}) => S
-	listDetail: (host: H, options: ListOptions<C>) => S
 	logs: (host: H, text: string) => PaneLeaf<C>
 	message: (host: H, text: string, actions: readonly C[]) => PaneLeaf<C>
 	metric: (host: H, options: MetricOptions<C>) => PaneLeaf<C>
@@ -210,14 +212,16 @@ export function keyed<E extends {key: (key: string) => E}>(element: E, key: Opti
 	return Option.match(key, {onNone: () => element, onSome: found => element.key(found)})
 }
 
-export function withHue<H, C, S>(
-	drawing: HueDrawing<H, C, S> & {
-		chip: (host: H, hue: string, options: ChipOptions) => PaneLeaf<C>
-		history: (host: H, hue: string, options: HistoryOptions) => PaneLeaf<C>
-		row: (host: H, hue: string, options: RowOptions<C>) => PaneLeaf<C>
-	},
+// The drawing with the app's hue bound, beside what only its host draws, such as the web's list beside its detail.
+export function withHue<H, C, S, Own extends object = object>(
+	drawing: HueDrawing<H, C, S> &
+		Own & {
+			chip: (host: H, hue: string, options: ChipOptions) => PaneLeaf<C>
+			history: (host: H, hue: string, options: HistoryOptions) => PaneLeaf<C>
+			row: (host: H, hue: string, options: RowOptions<C>) => PaneLeaf<C>
+		},
 	hue: string
-): Components<H, C, S> {
+): Components<H, C, S> & Own {
 	return {
 		...drawing,
 		chip: (host, options) => drawing.chip(host, hue, options),
