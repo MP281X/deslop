@@ -87,8 +87,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 		openAuthSessionAsync,
 		WebSocket
 	)
-	const offline = Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(options.offline), kept => ({
+	const offline = Option.map(Option.fromUndefinedOr(options.offline), kept => ({
 			clear: kept.clear,
 			read: kept.read.pipe(
 				Effect.map(Option.flatMap(Schema.decodeOption(AccountText))),
@@ -113,23 +112,24 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 			}),
 			wipe: Effect.map(kept.wipe, wiped => Option.liftPredicate(kept.failure, () => !wiped))
 		}))
-	)
 	const shell = layerShell(
 		layerSocketProtocol(session.layerIPhoneSocket),
 		{
 			acceptSignIn: session.acceptSignIn,
 			endSession: session.signOut(fetch),
-			hasSession: session.hasSession,
-			...Option.match(Option.fromUndefinedOr(offline), {onNone: () => ({}), onSome: kept => ({offline: kept})}),
+			hasSession: Option.some(session.hasSession),
+			leavesForSignIn: false,
+			offline,
 			read: session.readIPhoneAccount(fetch),
-			...(snapshots !== undefined && {
-				snapshot: {
-					app: options.name,
-					hasSession: Effect.map(Effect.option(session.hasSession), present => Option.contains(present, true)),
-					origin: `${origins.appOrigin}\n${origins.authOrigin}`,
-					storage: snapshots
-				}
-			})
+			recordFirstValue: Option.none(),
+			snapshot: Option.map(Option.fromUndefinedOr(snapshots), storage => ({
+				app: options.name,
+				hasSession: Option.some(
+					Effect.map(Effect.option(session.hasSession), present => Option.contains(present, true))
+				),
+				origin: `${origins.appOrigin}\n${origins.authOrigin}`,
+				storage
+			}))
 		},
 		'manual'
 	)

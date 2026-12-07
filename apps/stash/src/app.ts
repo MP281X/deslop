@@ -180,7 +180,7 @@ const Screen = Component.define({
 			searchText: model.search.text,
 			selection: selection(p, {
 				back: Message.Back(),
-				id: tag,
+				id: Option.fromUndefinedOr(tag),
 				open: isTag(model.route),
 				select: id => Message.Open({id})
 			}),
@@ -341,7 +341,7 @@ export function StashApp<V extends View.Elements, R>(
 			toolbar: {
 				...screen.toolbar,
 				choose: (el, event, idOf) =>
-					screen.accountSignOut.press(
+					screen.accountSignOut.pressWhen(
 						screen.toolbar.choose(el, event, idOf),
 						event,
 						payload => !screen.pending && Option.contains(idOf(payload), 'sign-out')

@@ -28,18 +28,28 @@ it.effect(
 	'a copy from another origin or without its local session is erased',
 	Effect.fnUntraced(function* () {
 		const storage = snapshotFixture()
-		const from = deviceSnapshots({app: 'trips', origin: 'https://one.example', storage}).snapshot(Schema.String)
+		const from = deviceSnapshots({
+			app: 'trips',
+			hasSession: Option.none(),
+			origin: 'https://one.example',
+			storage
+		}).snapshot(Schema.String)
 		yield* from.save(OWNER, 'Board from one')
 		assert.isTrue(Option.isSome(yield* from.load))
 		assert.deepStrictEqual(
-			yield* deviceSnapshots({app: 'trips', origin: 'https://two.example', storage}).snapshot(Schema.String).load,
+			yield* deviceSnapshots({
+				app: 'trips',
+				hasSession: Option.none(),
+				origin: 'https://two.example',
+				storage
+			}).snapshot(Schema.String).load,
 			Option.none()
 		)
 		assert.deepStrictEqual(yield* from.load, Option.none())
 		yield* from.save(OWNER, 'Board while signed in')
 		const signedOut = deviceSnapshots({
 			app: 'trips',
-			hasSession: Effect.succeed(false),
+			hasSession: Option.some(Effect.succeed(false)),
 			origin: 'https://one.example',
 			storage
 		}).snapshot(Schema.String)
@@ -67,7 +77,7 @@ it.effect(
 				return old
 			})
 		} satisfies SnapshotStorage
-		const device = deviceSnapshots({app: 'trips', origin: 'https://one.example', storage})
+		const device = deviceSnapshots({app: 'trips', hasSession: Option.none(), origin: 'https://one.example', storage})
 		const copy = device.snapshot(Schema.String)
 		yield* copy.save(OWNER, 'Last flight')
 		const reading = yield* Effect.forkChild(copy.load, {startImmediately: true})
@@ -81,7 +91,12 @@ it.effect(
 it.effect(
 	'a local sign-out marker hides a copy even if erasing the old bytes did not finish',
 	Effect.fnUntraced(function* () {
-		const device = deviceSnapshots({app: 'trips', origin: 'https://one.example', storage: snapshotFixture()})
+		const device = deviceSnapshots({
+			app: 'trips',
+			hasSession: Option.none(),
+			origin: 'https://one.example',
+			storage: snapshotFixture()
+		})
 		const copy = device.snapshot(Schema.String)
 		yield* copy.save(OWNER, 'Last flight')
 		yield* device.signOut(Schema.Boolean).write(true)

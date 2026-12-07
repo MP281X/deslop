@@ -1,6 +1,6 @@
 import {Effect, Layer, Option, Predicate} from 'effect'
 
-import {FetchHttpClient, HttpClient} from 'effect/http'
+import {FetchHttpClient, Headers, HttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
 import {Socket} from 'effect/socket'
 
@@ -16,7 +16,7 @@ import {signInUrl} from '#shared/auth.ts'
 import {RPC_PATH, SIGN_OUT_PATH} from '#shared/schema.ts'
 
 // Without an issuer the account is the developer, who cannot sign out.
-export const readPageAccount = readAccount('')
+export const readPageAccount = readAccount('', Headers.empty)
 
 export const endPageSession = HttpClient.post(SIGN_OUT_PATH, {headers: {accept: 'application/json'}}).pipe(
 	Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'same-origin', redirect: 'error'}),
@@ -84,7 +84,7 @@ export function pageSnapshots(name: string) {
 		write: (entry, text) =>
 			Effect.try({catch: cause => SnapshotError.make({cause}), try: () => localStorage.setItem(key(entry), text)})
 	} satisfies SnapshotStorage
-	return {app: name, origin: location.origin, storage}
+	return {app: name, hasSession: Option.none(), origin: location.origin, storage}
 }
 
 export const enableOfflineShell = Effect.fn('Client.enableOfflineShell')(function* (routes: readonly string[]) {

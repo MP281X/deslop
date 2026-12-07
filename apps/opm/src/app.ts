@@ -359,7 +359,7 @@ export function OpmApp<V extends View.Elements, R>(
 			...screen,
 			busy: screen.accountSignOut.pending,
 			choose: (el, event, idOf) =>
-				screen.accountSignOut.press(screen.choose(el, event, idOf), event, payload =>
+				screen.accountSignOut.pressWhen(screen.choose(el, event, idOf), event, payload =>
 					Option.contains(idOf(payload), 'sign-out')
 				)
 		})

@@ -120,7 +120,7 @@ export function withSignOut(screen: ShellScreen, options: {readonly retryUnconfi
 	}
 	const runs = {
 		choose: (el, event, identify) =>
-			signOut.press(
+			signOut.pressWhen(
 				baseToolbar.choose(el, event, payload => Option.filter(identify(payload), id => id !== 'sign-out')),
 				event,
 				payload => Option.contains(identify(payload), 'sign-out')

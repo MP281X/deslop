@@ -234,12 +234,14 @@ const Screen = definition.make({
 			routeMissing: notFound,
 			selection: selection(p, {
 				back: Message.Back(),
-				id: pipe(
-					Match.value(model.route),
-					Match.tag('NotFound', () => id),
-					Match.when({search: {pane: 'list'}}, Function.constUndefined),
-					Match.when({search: {pane: 'detail'}}, () => id ?? flight?.id ?? 'board'),
-					Match.orElse(() => id)
+				id: Option.fromUndefinedOr(
+					pipe(
+						Match.value(model.route),
+						Match.tag('NotFound', () => id),
+						Match.when({search: {pane: 'list'}}, Function.constUndefined),
+						Match.when({search: {pane: 'detail'}}, () => id ?? flight?.id ?? 'board'),
+						Match.orElse(() => id)
+					)
 				),
 				open: true,
 				select: rowId => Message.Select({id: rowId})
@@ -362,7 +364,7 @@ export function TripsApp<V extends View.Elements, R>(
 						]
 					: toolbar.actions,
 				choose: (el, event, idOf) =>
-					accountSignOut.press(toolbar.choose(el, event, idOf), event, payload => idOf(payload) === 'sign-out')
+					accountSignOut.pressWhen(toolbar.choose(el, event, idOf), event, payload => idOf(payload) === 'sign-out')
 			}
 		})
 	})
