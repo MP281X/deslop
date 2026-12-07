@@ -2,8 +2,10 @@ import {assert, it} from '@effect/vitest'
 
 import {ConfigProvider, DateTime, Effect, Layer, MutableHashMap, MutableRef, Option, Result, Schema, pipe} from 'effect'
 
+import {Headers} from 'effect/http'
+
 import {Origins} from '@deslop/runtime/server/origins'
-import {GitHubId, IdentifyRequest, UserId, asAuthError} from '@deslop/runtime/shared/auth'
+import {CLIENT_HEADER, GitHubId, IdentifyRequest, UserId, asAuthError} from '@deslop/runtime/shared/auth'
 
 import {Identity} from './server.ts'
 
@@ -13,7 +15,7 @@ import {People} from '#people/server.ts'
 import {CookieSession, SessionId} from '#sessions/contract.ts'
 import {Sessions} from '#sessions/server.ts'
 import {StatusJson, WhoisJson} from '#tailnet/contract.ts'
-import {Tailnet} from '#tailnet/server.ts'
+import {Tailnet, machineCaller} from '#tailnet/server.ts'
 
 // Two tailnet users whose ids differ only past 2^53, as `tailscale` writes them; the other user comes first.
 const OWNER = '{"DisplayName": "Person", "ID": 9007199254740993, "LoginName": "person@github"}'
@@ -41,6 +43,12 @@ const configuration = Layer.merge(
 			})
 		})
 	)
+)
+
+// Every request here is one an app on this machine forwards.
+const machine = machineCaller(
+	Headers.fromInput({[CLIENT_HEADER]: '127.0.0.1'}),
+	'Only this machine may identify callers'
 )
 
 // The account GitHub names for the person's login now, and how many times it was asked.
@@ -142,17 +150,27 @@ it.layer(layer([]))(test =>
 				session: Option.some('valid')
 			})
 			assert.deepStrictEqual(
-				[(yield* identity.resolve(request, 'members')).id, (yield* identity.resolve(request, 'members')).signOut],
+				[
+					(yield* identity.resolve(yield* machine, request, 'members')).id,
+					(yield* identity.resolve(yield* machine, request, 'members')).signOut
+				],
 				[ID, true]
 			)
-			assert.equal((yield* identity.resolve({...request, session: Option.none()}, 'members')).id, 'github:3')
 			assert.equal(
-				(yield* identity.resolve({...request, address: Option.some('127.0.0.1'), session: Option.none()}, 'members'))
-					.id,
+				(yield* identity.resolve(yield* machine, {...request, session: Option.none()}, 'members')).id,
+				'github:3'
+			)
+			assert.equal(
+				(yield* identity.resolve(
+					yield* machine,
+					{...request, address: Option.some('127.0.0.1'), session: Option.none()},
+					'members'
+				)).id,
 				'github:4'
 			)
 			assert.equal(
 				(yield* identity.resolve(
+					yield* machine,
 					{...request, address: Option.some('127.0.0.1'), onBehalfOf: Option.none(), session: Option.none()},
 					'members'
 				)).id,
@@ -161,7 +179,11 @@ it.layer(layer([]))(test =>
 			assert.isTrue(
 				Result.isFailure(
 					yield* Effect.result(
-						identity.resolve({...request, address: Option.some('8.8.8.8'), session: Option.none()}, 'members')
+						identity.resolve(
+							yield* machine,
+							{...request, address: Option.some('8.8.8.8'), session: Option.none()},
+							'members'
+						)
 					)
 				)
 			)
@@ -182,9 +204,9 @@ it.layer(layer([]))(test =>
 			})
 			assert.deepStrictEqual(
 				[
-					(yield* identity.resolve(request, 'members')).id,
-					(yield* identity.resolve({...request, address: Option.some('100.64.0.1')}, 'members')).id,
-					(yield* identity.resolve({...request, address: Option.some('100.64.0.2')}, 'members')).id
+					(yield* identity.resolve(yield* machine, request, 'members')).id,
+					(yield* identity.resolve(yield* machine, {...request, address: Option.some('100.64.0.1')}, 'members')).id,
+					(yield* identity.resolve(yield* machine, {...request, address: Option.some('100.64.0.2')}, 'members')).id
 				],
 				['github:3', 'github:3', 'tailnet:other@example.com']
 			)
@@ -202,6 +224,7 @@ it.layer(layer(['tag:server']))(test =>
 					Result.isFailure(
 						yield* Effect.result(
 							identity.resolve(
+								yield* machine,
 								IdentifyRequest.make({
 									address: Option.some(address),
 									onBehalfOf: Option.none(),
@@ -231,10 +254,10 @@ it.layer(layer([], {lookups: waitingLookups, status: Option.some('Waiting')}))(t
 				purpose: 'use',
 				session: Option.some('valid')
 			})
-			assert.isTrue(Result.isFailure(yield* Effect.result(identity.resolve(request, 'members'))))
-			assert.equal((yield* identity.resolve(request, 'waiting')).role, 'Waiting')
+			assert.isTrue(Result.isFailure(yield* Effect.result(identity.resolve(yield* machine, request, 'members'))))
+			assert.equal((yield* identity.resolve(yield* machine, request, 'waiting')).role, 'Waiting')
 			assert.deepStrictEqual(MutableRef.get(waitingLookups.counted), [false, true])
-			yield* Effect.result(identity.resolve({...request, purpose: 'verify'}, 'members'))
+			yield* Effect.result(identity.resolve(yield* machine, {...request, purpose: 'verify'}, 'members'))
 			assert.deepStrictEqual(MutableRef.get(waitingLookups.counted), [false, true])
 		})
 	)
@@ -251,17 +274,18 @@ it.layer(layer([], {status: Option.some('Waiting'), tailnet: true}))(test =>
 				purpose: 'use',
 				session: Option.none()
 			})
-			assert.equal((yield* identity.resolve(request, 'members')).role, 'Member')
+			assert.equal((yield* identity.resolve(yield* machine, request, 'members')).role, 'Member')
 			assert.equal(
 				(yield* identity.resolve(
+					yield* machine,
 					{...request, address: Option.some('127.0.0.1'), onBehalfOf: Option.some(UserId.make('github:4'))},
 					'members'
 				)).role,
 				'Member'
 			)
 			const browser = {...request, address: Option.none(), session: Option.some('valid')}
-			assert.isTrue(Result.isFailure(yield* Effect.result(identity.resolve(browser, 'members'))))
-			assert.equal((yield* identity.resolve(browser, 'waiting')).role, 'Waiting')
+			assert.isTrue(Result.isFailure(yield* Effect.result(identity.resolve(yield* machine, browser, 'members'))))
+			assert.equal((yield* identity.resolve(yield* machine, browser, 'waiting')).role, 'Waiting')
 		})
 	)
 )
@@ -279,12 +303,15 @@ it.layer(layer([], {lookups}))(test =>
 				purpose: 'use',
 				session: Option.none()
 			})
-			assert.equal((yield* identity.resolve(request, 'members')).id, 'github:3')
-			assert.equal((yield* identity.resolve(request, 'members')).id, 'github:3')
+			assert.equal((yield* identity.resolve(yield* machine, request, 'members')).id, 'github:3')
+			assert.equal((yield* identity.resolve(yield* machine, request, 'members')).id, 'github:3')
 			assert.equal(MutableRef.get(lookups.asked), 1)
 			// The login changed hands: the tailnet user is still the account it was bound to.
 			MutableRef.set(lookups.account, GitHubId.make(5))
-			assert.equal((yield* identity.resolve({...request, address: Option.some('127.0.0.1')}, 'members')).id, 'github:3')
+			assert.equal(
+				(yield* identity.resolve(yield* machine, {...request, address: Option.some('127.0.0.1')}, 'members')).id,
+				'github:3'
+			)
 			assert.equal(MutableRef.get(lookups.asked), 1)
 		})
 	)

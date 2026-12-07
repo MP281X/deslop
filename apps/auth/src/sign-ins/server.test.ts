@@ -100,8 +100,8 @@ function layer(
 		),
 		Layer.provide(
 			Layer.mock(Identity, {
-				resolve: request => {
-					MutableRef.update(purposes, Array.append(request.purpose))
+				session: (_secret, purpose) => {
+					MutableRef.update(purposes, Array.append(purpose))
 					const role = MutableRef.get(admission)
 					if (role === 'Denied') {
 						return Effect.fail(

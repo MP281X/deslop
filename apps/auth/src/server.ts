@@ -5,7 +5,7 @@ import {Effect, Layer, Schema} from 'effect'
 import {McpServer} from 'effect/ai'
 import {HttpServerResponse} from 'effect/http'
 
-import {Auth, identifyRequestOf} from '@deslop/runtime/server/auth'
+import {Auth} from '@deslop/runtime/server/auth'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
 
@@ -37,7 +37,7 @@ runApp({
 		Layer.effectContext(
 			Effect.map(Identity, identity =>
 				Auth.makeContext((headers, purpose) =>
-					Effect.withSpan(identity.resolve(identifyRequestOf(headers, purpose), 'members'), 'Identity.account')
+					Effect.withSpan(identity.caller(headers, purpose, 'members'), 'Identity.account')
 				)
 			)
 		),

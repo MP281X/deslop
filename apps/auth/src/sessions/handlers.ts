@@ -4,13 +4,13 @@ import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {identifyRequestOf, route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
-import {CLIENT_HEADER, CurrentUser} from '@deslop/runtime/shared/auth'
+import {CurrentUser} from '@deslop/runtime/shared/auth'
 
 import {SessionsRpcs} from './contract.ts'
 import {Sessions} from './server.ts'
 
 import {authResponse} from '#identity/handlers.ts'
-import {isMachine} from '#identity/server.ts'
+import {machineCaller} from '#tailnet/server.ts'
 
 type SessionIds = typeof SessionIds.Type
 const SessionIds = Schema.Array(Schema.String)
@@ -23,11 +23,10 @@ export const sessionsHttp = layerHttp(
 			'/api/sessions/active',
 			authResponse(
 				Effect.gen(function* () {
-					if (!isMachine((yield* HttpServerRequest.HttpServerRequest).headers[CLIENT_HEADER] ?? '')) {
-						return HttpServerResponse.text('Only this machine may verify sessions', {status: 403})
-					}
+					const request = yield* HttpServerRequest.HttpServerRequest
+					const machine = yield* machineCaller(request.headers, 'Only this machine may verify sessions')
 					const requested = yield* HttpServerRequest.schemaBodyJson(SessionIds)
-					return yield* HttpServerResponse.schemaJson(SessionIds)(yield* sessions.active(requested))
+					return yield* HttpServerResponse.schemaJson(SessionIds)(yield* sessions.active(machine, requested))
 				})
 			)
 		)

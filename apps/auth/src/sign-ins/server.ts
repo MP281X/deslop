@@ -10,12 +10,10 @@ import {
 	AuthError,
 	AuthReason,
 	CLIENT_HEADER,
-	IdentifyRequest,
 	isDenied,
 	SESSION_COOKIE,
 	UserId
 } from '@deslop/runtime/shared/auth'
-import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {returnTarget} from './shared.ts'
 
@@ -78,17 +76,6 @@ export class SignIns extends Context.Service<
 			function nativeCallback(app: AppSignIn['app'], answer: URLSearchParams) {
 				return new URL(`/signed-in/${app}?${answer}`, canonical).href
 			}
-			function accountFor(session: string, purpose: IdentifyPurpose) {
-				return identity.resolve(
-					IdentifyRequest.make({
-						address: Option.none(),
-						onBehalfOf: Option.none(),
-						purpose,
-						session: Option.some(session)
-					}),
-					'waiting'
-				)
-			}
 			function nextOf(query: URLSearchParams) {
 				return pipe(
 					returnTarget(query.get('next') ?? canonical, canonical, local ? 'local' : 'public'),
@@ -132,7 +119,7 @@ export class SignIns extends Context.Service<
 									Option.fromNullishOr(headers[CLIENT_HEADER]),
 									headers['user-agent'] ?? 'Browser'
 								)
-								return {role: (yield* accountFor(secret, 'use')).role, secret}
+								return {role: (yield* identity.session(secret, 'use')).role, secret}
 							}, sql.withTransaction)
 						),
 						asAuthError('Cannot finish the sign-in'),
@@ -238,7 +225,7 @@ export class SignIns extends Context.Service<
 					return yield* pipe(
 						sql.withTransaction(
 							Effect.gen(function* () {
-								const account = yield* accountFor(pending.session, 'verify')
+								const account = yield* identity.session(pending.session, 'verify')
 								if (!DateTime.isGreaterThan(pending.expires, yield* DateTime.now)) {
 									// A second request near the deadline cannot remove an approved session already sent to the app.
 									if (account.role === 'Waiting') yield* sessions.forget(pending.session)

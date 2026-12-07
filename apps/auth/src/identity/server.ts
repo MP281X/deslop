@@ -1,13 +1,13 @@
-import {networkInterfaces} from 'node:os'
-
 import {Array, Context, Effect, Layer, Option, RcMap, Record, Result, Schema, Semaphore, Stream, String} from 'effect'
 
+import type {Headers} from 'effect/http'
 import {IpNetwork, NetAddress} from 'effect/net'
 import {SqlClient} from 'effect/sql'
 
+import {identifyRequestOf} from '@deslop/runtime/server/auth'
 import {Origins} from '@deslop/runtime/server/origins'
-import {asAuthError, AuthError, AuthReason, DEVELOPER, UserId} from '@deslop/runtime/shared/auth'
-import type {IdentifyRequest} from '@deslop/runtime/shared/auth'
+import {asAuthError, AuthError, AuthReason, DEVELOPER, IdentifyRequest, UserId} from '@deslop/runtime/shared/auth'
+import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {GitHub} from '#github/server.ts'
 import type {SignedAccount} from '#identity/contract.ts'
@@ -15,14 +15,9 @@ import {People, adminIds, authorizeMember, roleOf} from '#people/server.ts'
 import type {Entry} from '#people/server.ts'
 import {Sessions} from '#sessions/server.ts'
 import type {Profile, TailnetUserId} from '#tailnet/contract.ts'
-import {Tailnet} from '#tailnet/server.ts'
+import {Tailnet, isMachine} from '#tailnet/server.ts'
+import type {Machine} from '#tailnet/server.ts'
 
-export function isMachine(address: string) {
-	return Array.some(
-		Record.values(networkInterfaces()),
-		entries => entries !== undefined && Array.some(entries, entry => entry.address === address)
-	)
-}
 // Whether a waiting browser resolves as the person it is, or only a member does.
 type Admittance = typeof Admittance.Type
 const Admittance = Schema.Literals(['members', 'waiting'])
@@ -42,7 +37,22 @@ function requireUntagged(tags: Option.Option<readonly string[]>) {
 
 export class Identity extends Context.Service<
 	Identity,
-	{readonly resolve: (request: IdentifyRequest, admit: Admittance) => Effect.Effect<SignedAccount, AuthError>}
+	{
+		// Auth's own caller, from the headers the runtime derived.
+		readonly caller: (
+			headers: Headers.Headers,
+			purpose: IdentifyPurpose,
+			admit: Admittance
+		) => Effect.Effect<SignedAccount, AuthError>
+		// The caller an app on this machine names: its address and on-behalf claim are believed only with that proof.
+		readonly resolve: (
+			machine: Machine,
+			request: IdentifyRequest,
+			admit: Admittance
+		) => Effect.Effect<SignedAccount, AuthError>
+		// A browser by its session alone.
+		readonly session: (secret: string, purpose: IdentifyPurpose) => Effect.Effect<SignedAccount, AuthError>
+	}
 >()('@deslop/auth/identity/server/Identity') {
 	static readonly layer = Layer.effect(
 		Identity,
@@ -90,7 +100,7 @@ export class Identity extends Context.Service<
 				)
 			})
 
-			const resolve = Effect.fn('Identity.resolve')(function* (request: IdentifyRequest, admit: Admittance) {
+			const identify = Effect.fnUntraced(function* (request: IdentifyRequest, admit: Admittance) {
 				if (local) return {...DEVELOPER, fullName: Option.none(), role: 'Admin' as const, signOut: false}
 				const session = yield* Option.match(request.session, {
 					onNone: () => Effect.succeedNone,
@@ -165,7 +175,25 @@ export class Identity extends Context.Service<
 					signOut: identified.signOut
 				}
 			}, asAuthError('Cannot identify the caller'))
-			return Identity.of({resolve})
+			return Identity.of({
+				caller: Effect.fn('Identity.caller')(function* (headers, purpose, admit) {
+					return yield* identify(identifyRequestOf(headers, purpose), admit)
+				}),
+				resolve: Effect.fn('Identity.resolve')(function* (_machine, request, admit) {
+					return yield* identify(request, admit)
+				}),
+				session: Effect.fn('Identity.session')(function* (secret, purpose) {
+					return yield* identify(
+						IdentifyRequest.make({
+							address: Option.none(),
+							onBehalfOf: Option.none(),
+							purpose,
+							session: Option.some(secret)
+						}),
+						'waiting'
+					)
+				})
+			})
 		})
 	)
 }
@@ -173,8 +201,8 @@ export class Identity extends Context.Service<
 export const watchIdentity = Effect.gen(function* () {
 	const identity = yield* Identity
 	const sql = yield* SqlClient.SqlClient
-	return (request: IdentifyRequest) =>
-		Stream.buffer(sql.reactive(['people', 'sessions'], identity.resolve(request, 'waiting')), {
+	return (headers: Headers.Headers) =>
+		Stream.buffer(sql.reactive(['people', 'sessions'], identity.caller(headers, 'verify', 'waiting')), {
 			capacity: 1,
 			strategy: 'sliding'
 		})
