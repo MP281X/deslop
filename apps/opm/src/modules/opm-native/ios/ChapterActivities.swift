@@ -6,7 +6,14 @@ final class ChapterActivities: Module {
     private var observing: Task<Void, Never>?
 
     func definition() -> ModuleDefinition {
-        Constant("bundle") { Bundle.main.bundleIdentifier }
+        // The Simulator registers on Apple's sandbox, which the server tells by the `.dev` after the app's bundle id.
+        Constant("bundle") { () -> String? in
+            #if targetEnvironment(simulator)
+            return Bundle.main.bundleIdentifier.map { "\($0).dev" }
+            #else
+            return Bundle.main.bundleIdentifier
+            #endif
+        }
         Events("chapterStartToken")
 
         OnStartObserving("chapterStartToken") {

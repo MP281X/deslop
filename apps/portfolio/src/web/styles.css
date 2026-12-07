@@ -1,10 +1,7 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/geist';
-@import '@fontsource-variable/geist-mono';
-@import '@fontsource-variable/ibm-plex-sans';
 
-/* A mouse that hovers draws the live cursor; touch and pens keep the system one. */
-@custom-variant mouse (@media (hover: hover) and (pointer: fine));
+/* A mouse that hovers draws the live cursor; touch, pens and Reduce Motion keep the system one. */
+@custom-variant mouse (@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference));
 
 :root {
 	--primary: var(--coral);
@@ -49,7 +46,7 @@
 	html {
 		@apply bg-background text-foreground font-sans;
 		overscroll-behavior: none;
-		touch-action: pan-x pan-y;
+		touch-action: manipulation;
 		-webkit-text-size-adjust: 100%;
 	}
 
@@ -172,8 +169,8 @@
 }
 
 /* Over links the browser's own pointer would return beside the drawn cursor. */
-@media (hover: hover) and (pointer: fine) {
-	.portfolio-page a {
+.portfolio-page a {
+	@variant mouse {
 		cursor: none;
 	}
 }

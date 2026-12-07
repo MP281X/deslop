@@ -7,8 +7,9 @@ import {ApnsToken, Device} from '@deslop/runtime/shared/apns'
 
 import {ChapterIdentity} from '#chapters/contract.ts'
 
+// The release app on the iPhone, the release app on the Simulator, and the development variant on the Simulator: the Simulator adds `.dev`, which the APNs sender reads as Apple's sandbox.
 export type ChapterBundle = typeof ChapterBundle.Type
-export const ChapterBundle = Schema.Literals(['xyz.mp281x.opm', 'xyz.mp281x.opm.dev'])
+export const ChapterBundle = Schema.Literals(['xyz.mp281x.opm', 'xyz.mp281x.opm.dev', 'xyz.mp281x.opm.dev.dev'])
 
 export class PushError extends Schema.TaggedError<PushError>()('PushError', {
 	cause: Schema.OptionFromOptional(Schema.Defect()),

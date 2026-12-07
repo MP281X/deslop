@@ -6,7 +6,7 @@ import {AiGateway, AiUnavailableError, aiFailure} from '@deslop/runtime/server/a
 import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {FlightExtraction, FlightsError, TicketSource} from './contract.ts'
-import type {BookingSource} from './import.ts'
+import type {ReadBooking} from './import.ts'
 
 const INSTRUCTIONS = `You read a booking confirmation, a ticket or a screenshot of one and list the flights and trains it confirms, for an app that tracks the owner's journeys in real time.
 
@@ -37,7 +37,7 @@ Return empty lists when the text confirms no flight or train. Never invent a val
 
 export class Extractor extends Context.Service<
 	Extractor,
-	{readonly read: (userId: UserId, booking: BookingSource) => Effect.Effect<FlightExtraction, FlightsError>}
+	{readonly read: (userId: UserId, booking: ReadBooking) => Effect.Effect<FlightExtraction, FlightsError>}
 >()('@deslop/trips/flights/extractor') {
 	static readonly layer = Layer.effect(
 		this,
@@ -68,7 +68,7 @@ export class Extractor extends Context.Service<
 										],
 										text: source => {
 											const artifact = booking.walletPass
-												? '\nThis input was parsed from the boarding-pass style of a Wallet archive. Attribute that pass only to its own passenger and segment.'
+												? '\nThis input is the printed fields of a Wallet boarding pass. Attribute that pass only to its own passenger and segment.'
 												: ''
 											return `${today}${artifact}\n\n${source.text}`
 										}

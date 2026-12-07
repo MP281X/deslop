@@ -44,7 +44,8 @@ export function Cursor<M>(h: Html.H<M>, cursor: Visitor, options: {own: boolean}
 
 // Before the first scene and through an outage, show the HUD, never a stale room.
 export function PresenceLayer<M>(draw: Html.H<M>, read: PresenceModel['scene'], viewport: Viewport) {
-	const stage = draw.div.class('contents print:hidden')
+	// Reduce Motion keeps the page still: no visitors' cursors or trails.
+	const stage = draw.div.class('contents print:hidden motion-reduce:hidden')
 	if (!AsyncResult.isSuccess(read)) return stage
 	const scene = read.value
 	return stage.children(

@@ -55,13 +55,8 @@ export function important(item: InventoryItem) {
 	if (item.kind === 'port') return appPort(item)
 	if (item.kind !== 'service') return false
 	if (Option.isSome(String.match(item.name, /^(?:deslop-|preview-|t3code)/u))) return true
-	return (
-		Option.contains(item.scope, 'user') &&
-		item.active &&
-		Option.isNone(
-			String.match(item.name, /^(?:dbus|dirmngr|gpg-|keyboxd|gcr-|gnome-|secret-service|ssh-agent|openvpn3-)/u)
-		)
-	)
+	// A running user service is an app unless a system package installed it.
+	return Option.contains(item.scope, 'user') && item.active && !Option.contains(item.packaged, true)
 }
 
 function httpPorts(items: readonly InventoryItem[]) {

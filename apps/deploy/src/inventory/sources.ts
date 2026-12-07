@@ -25,7 +25,7 @@ import {InventoryItem, ItemId, Process, ProcessIdFromString, Timer, UnitId} from
 import type {AppId, ServiceScope} from './contract.ts'
 import {executableLabel} from './labels.ts'
 import {statFields} from './listeners.ts'
-import {appUnitName, jobUnit, ownedUnits, unitFailures} from './parse.ts'
+import {appUnitName, jobUnit, ownedUnits, packagedUnits, unitFailures} from './parse.ts'
 
 import {DeployError} from '#machine/contract.ts'
 
@@ -157,7 +157,18 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 			owned: Array.match(names, {
 				onEmpty: () => Effect.succeed(HashSet.empty<UnitId>()),
 				onNonEmpty: listedNames => appDetails(command, listedNames)
-			})
+			}),
+			// Where each unit file came from; unread, every unit counts as the user's own.
+			packaged: Effect.option(
+				Effect.map(
+					command(
+						'systemctl',
+						[...scopeFlags, 'show', '--property=Id,FragmentPath', '--', ...Array.map(listed.rows, row => row.unit)],
+						'3 seconds'
+					),
+					packagedUnits
+				)
+			)
 		},
 		{concurrency: 'unbounded'}
 	)
@@ -172,6 +183,7 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 			name: row.unit,
 			next: Option.flatten(HashMap.get(listed.scheduled, row.unit)),
 			owned: Option.liftPredicate(true, () => HashSet.has(metadata.owned, row.unit)),
+			packaged: Option.map(metadata.packaged, HashSet.has(row.unit)),
 			running:
 				row.active === 'activating' ||
 				row.active === 'deactivating' ||

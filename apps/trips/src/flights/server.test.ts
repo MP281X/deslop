@@ -20,6 +20,7 @@ import {
 } from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
+import {Zip} from 'effect/encoding'
 import {Reactivity} from 'effect/reactivity'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- the test rolls back a transaction that spans two service calls.
 import {SqlClient} from 'effect/sql'
@@ -31,6 +32,7 @@ import {UserId} from '@deslop/runtime/shared/auth'
 import {
 	Flight,
 	FlightTracking,
+	FlightsError,
 	ImportError,
 	Place,
 	PlaceCode,
@@ -38,13 +40,41 @@ import {
 	TravelTime,
 	bareUrlMessage
 } from './contract.ts'
-import type {BoardEvent, ExtractedFlight, ExtractedFlights, FlightsError, ImportChannel} from './contract.ts'
+import type {BoardEvent, ExtractedFlight, ExtractedFlights, ImportChannel} from './contract.ts'
 import {Extractor} from './extractor.ts'
+import {BookingSource} from './import.ts'
+import {passBooking} from './pkpass.ts'
 import {Flights, Places} from './server.ts'
 
 import {FaFlight} from '#tracking/contract.ts'
 import {FlightAware} from '#tracking/flightaware.ts'
 import {Tracking} from '#tracking/server.ts'
+
+// An airline pass whose issuer typed its flight, its fields on the pass and on one printed field.
+const TYPED_PASS = `{
+	"boardingPass": {
+		"primaryFields": [
+			{"key": "from", "label": "Bergamo", "semantics": {"departureAirportCode": "BGY"}, "value": "BGY"},
+			{"key": "to", "label": "London Stansted", "semantics": {"destinationAirportCode": "STN"}, "value": "STN"}
+		],
+		"transitType": "PKTransitTypeAir"
+	},
+	"description": "Boarding pass",
+	"formatVersion": 1,
+	"organizationName": "Ryanair",
+	"passTypeIdentifier": "pass.com.ryanair.boardingpass",
+	"semantics": {
+		"airlineCode": "FR",
+		"boardingGroup": "PRIORITY",
+		"confirmationNumber": "ABC123",
+		"duration": 7500,
+		"flightNumber": 1234,
+		"originalBoardingDate": "2026-11-23T15:00+01:00",
+		"originalDepartureDate": "2026-11-23T15:30+01:00",
+		"passengerName": {"familyName": "LOVELACE", "givenName": "ADA"},
+		"seats": [{"seatNumber": "12A", "seatRow": "12"}]
+	}
+}`
 
 const USER = UserId.make('github:1')
 
@@ -77,7 +107,7 @@ function pass(confirmation: string, name: string, seat: string) {
 	} satisfies ExtractedFlight
 }
 
-const next = MutableRef.make<Effect.Effect<ExtractedFlights>>(Effect.succeed([]))
+const next = MutableRef.make<Effect.Effect<ExtractedFlights, FlightsError>>(Effect.succeed([]))
 
 // The test sets what the next shared ticket reads as; each test gets its own scratch database.
 const flightsLayer = Flights.layer.pipe(
@@ -117,7 +147,11 @@ const flightsLayer = Flights.layer.pipe(
 
 function submit(text: string, channel: ImportChannel) {
 	return Effect.flatMap(Flights, flights =>
-		flights.save(USER, Effect.succeed({source: TicketSource.cases.text.make({text}), walletPass: false}), channel)
+		flights.save(
+			USER,
+			Effect.succeed(BookingSource.cases.read.make({source: TicketSource.cases.text.make({text}), walletPass: false})),
+			channel
+		)
 	)
 }
 
@@ -328,13 +362,77 @@ it.layer(flightsLayer)(test =>
 
 			const wallet = yield* (yield* Flights).save(
 				USER,
-				Effect.succeed({source: TicketSource.cases.text.make({text: 'Wallet pass JSON'}), walletPass: true}),
+				Effect.succeed(
+					BookingSource.cases.read.make({
+						source: TicketSource.cases.text.make({text: 'Wallet pass JSON'}),
+						walletPass: true
+					})
+				),
 				'share'
 			)
 			assert.deepStrictEqual(
 				Array.flatMap(wallet.upserted, leg => Array.map(leg.travellers, Struct.get('boardingPass'))),
 				[true]
 			)
+		})
+	)
+)
+
+it.layer(flightsLayer)(test =>
+	test.effect(
+		'a typed Wallet pass imports while the AI is down, stored or deflated, and an untyped one still asks it',
+		Effect.fnUntraced(function* () {
+			const flights = yield* Flights
+			const down = FlightsError.make({cause: Option.none(), message: 'The AI is down.'})
+			MutableRef.set(next, Effect.fail(down))
+			for (const method of ['Store', 'Deflate'] as const) {
+				const bytes = yield* Stream.make(Zip.file('pass.json', TYPED_PASS, {method})).pipe(
+					Stream.pipeThroughChannel(Zip.encode()),
+					Stream.mkUint8Array
+				)
+				const saved = yield* flights.save(USER, passBooking(bytes), 'share')
+				assert.deepStrictEqual(
+					Array.map(saved.upserted, leg => ({
+						airline: leg.airline,
+						arrives: DateTime.formatIso(leg.arrives),
+						departs: DateTime.formatIso(leg.departs),
+						from: leg.from.code,
+						number: `${leg.airlineCode}${leg.number}`,
+						to: leg.to.code,
+						travellers: Array.map(
+							leg.travellers,
+							Struct.pick(['boardingGroup', 'boardingPass', 'confirmation', 'name', 'seat'])
+						)
+					})),
+					method === 'Store'
+						? [
+								{
+									airline: 'Ryanair',
+									arrives: '2026-11-23T16:35:00.000Z',
+									departs: '2026-11-23T14:30:00.000Z',
+									from: Option.some(PlaceCode.make('BGY')),
+									number: 'FR1234',
+									to: Option.some(PlaceCode.make('STN')),
+									travellers: [
+										{
+											boardingGroup: Option.some('PRIORITY'),
+											boardingPass: true,
+											confirmation: Option.some('ABC123'),
+											name: Option.some('Ada Lovelace'),
+											seat: Option.some('12A')
+										}
+									]
+								}
+							]
+						: []
+				)
+				// The deflated copy of the same pass reads as the flight already saved.
+				assert.strictEqual(saved.receipt.unchanged.count, method === 'Store' ? 0 : 1)
+			}
+			const untyped = yield* Stream.make(
+				Zip.file('pass.json', '{"boardingPass":{"primaryFields":[{"key":"f","label":"Flight","value":"FR 1234"}]}}')
+			).pipe(Stream.pipeThroughChannel(Zip.encode()), Stream.mkUint8Array)
+			assert.strictEqual(yield* Effect.flip(flights.save(USER, passBooking(untyped), 'share')), down)
 		})
 	)
 )
@@ -443,7 +541,9 @@ it.layer(flightsLayer)(test =>
 				MutableRef.set(next, Effect.succeed([pass('SAM123', 'Sam Example', seat)]))
 				return flights.save(
 					USER,
-					Effect.succeed({source: TicketSource.cases.text.make({text}), walletPass: false}),
+					Effect.succeed(
+						BookingSource.cases.read.make({source: TicketSource.cases.text.make({text}), walletPass: false})
+					),
 					'foreground'
 				)
 			}

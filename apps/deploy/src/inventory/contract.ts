@@ -98,6 +98,8 @@ const InventoryFields = Schema.Struct({
 		Schema.withConstructorDefault(Effect.succeedNone)
 	),
 	owned: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
+	// A service whose unit file a system package installed, such as the desktop session's D-Bus helpers.
+	packaged: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
 	port: pipe(Schema.OptionFromOptionalKey(Schema.Int), Schema.withConstructorDefault(Effect.succeedNone)),
 	process: pipe(OptionalTextFromEmpty, Schema.withConstructorDefault(Effect.succeedNone)),
 	processes: pipe(

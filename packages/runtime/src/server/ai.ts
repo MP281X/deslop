@@ -69,7 +69,7 @@ export class AiGateway extends Context.Service<
 	static readonly layer = Layer.effect(
 		this,
 		Effect.gen(function* () {
-			const app = Schema.decodeUnknownOption(AiApp)(yield* appName)
+			const app = Schema.decodeOption(AiApp)(yield* appName)
 			const apiUrl = pipe(
 				(yield* Origins).domain,
 				Option.match({

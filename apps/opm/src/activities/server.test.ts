@@ -142,7 +142,8 @@ it.layer(oversized.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const push = yield* Push
 			const long = chapter(261, String.repeat('💥', 1200))
-			yield* push.register(device('a', 'xyz.mp281x.opm.dev'))
+			// The development build on the Simulator, which marks its sandbox tokens with `.dev`.
+			yield* push.register(device('a', 'xyz.mp281x.opm.dev.dev'))
 			yield* push.takeRecipients(long)
 			yield* push.register(device('b'))
 			assert.isTrue(yield* push.announce(long))

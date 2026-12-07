@@ -8,8 +8,8 @@ import {layerHttp} from '@deslop/runtime/server/http'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 
 import {FlightsError, FlightsRpcs, IMAGE_BYTES, ImportError, ImportReceipt, TicketSource} from './contract.ts'
-import type {BookingSource} from './import.ts'
-import {passText} from './pkpass.ts'
+import {BookingSource} from './import.ts'
+import {passBooking} from './pkpass.ts'
 import {Flights} from './server.ts'
 
 export const flightsHandlers = FlightsRpcs.toLayer(
@@ -18,7 +18,11 @@ export const flightsHandlers = FlightsRpcs.toLayer(
 		'flights.remove': request => flights.remove(request.id),
 		'flights.save': request =>
 			Effect.flatMap(CurrentUser, user =>
-				flights.save(user.id, Effect.succeed({source: request, walletPass: false}), 'foreground')
+				flights.save(
+					user.id,
+					Effect.succeed(BookingSource.cases.read.make({source: request, walletPass: false})),
+					'foreground'
+				)
 			),
 		'travel.set': request => flights.setTravel(request)
 	}))
@@ -27,7 +31,7 @@ export const flightsHandlers = FlightsRpcs.toLayer(
 function ticket(made: Effect.Effect<TicketSource, SchemaIssue.Issue>) {
 	return Effect.mapBoth(made, {
 		onFailure: cause => FlightsError.make({cause: Option.some(cause), message: 'The ticket is empty or too large.'}),
-		onSuccess: source => ({source, walletPass: false}) satisfies BookingSource
+		onSuccess: source => BookingSource.cases.read.make({source, walletPass: false})
 	})
 }
 
@@ -39,10 +43,7 @@ const ImportRefusal = Schema.Struct(Struct.pick(ImportError.fields, ['issues', '
 
 const shareSources: Record.ReadonlyRecord<string, (bytes: Uint8Array) => Effect.Effect<BookingSource, FlightsError>> = {
 	'application/pdf': bytes => ticket(TicketSource.cases.pdf.makeEffect({pdf: bytes})),
-	'application/vnd.apple.pkpass': Effect.fnUntraced(function* (bytes) {
-		const pass = yield* passText(bytes)
-		return {...(yield* ticket(TicketSource.cases.text.makeEffect({text: pass.text}))), walletPass: pass.boardingPass}
-	}),
+	'application/vnd.apple.pkpass': passBooking,
 	'image/jpeg': bytes => ticket(TicketSource.cases.image.makeEffect({image: bytes})),
 	'text/plain': bytes => ticket(TicketSource.cases.text.makeEffect({text: new TextDecoder().decode(bytes)}))
 }

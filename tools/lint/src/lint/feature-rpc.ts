@@ -1,9 +1,9 @@
-import {Array, Option, Predicate, String} from 'effect'
+import {Array, Option} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {appFile} from '#lib/app-file.ts'
+import {appSource} from '#lib/app-file.ts'
 import {matches, memberName, resolveBinding} from '#lib/ast.ts'
 import {importedMember} from '#lib/imports.ts'
 
@@ -37,8 +37,8 @@ function rpcGroup(context: Context, call: ESTree.Node): boolean {
 
 export const featureRpc = defineRule({
 	create: context => {
-		const file = Option.getOrUndefined(appFile(context.filename, Array.filter(context.options, Predicate.isString)))
-		if (file === undefined || !String.startsWith(file, 'src/')) return {}
+		const file = appSource(context.filename)
+		if (file === undefined) return {}
 		const contract = matches(/^src\/[^/]+\/contract\.ts$/u)(file)
 		function report(node: ESTree.Class) {
 			if (
@@ -84,7 +84,6 @@ export class TelemetryRpcs extends RpcGroup.make(Rpc.make('telemetry.watch')).mi
 				]
 			}
 		},
-		schema: {items: {type: 'string'}, type: 'array', uniqueItems: true},
 		type: 'problem'
 	}
 })
