@@ -217,6 +217,7 @@ const readTracePage = Effect.fnUntraced(function* (search: typeof Search.Service
 		const key = Option.getOrUndefined(input.attribute)
 		if (key !== undefined && !Record.has(attrs, key)) {
 			return yield* TelemetryError.make({
+				cause: Option.none(),
 				message: pipe(
 					Record.keys(attrs),
 					Array.sort(Order.String),

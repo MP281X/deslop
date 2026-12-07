@@ -47,7 +47,7 @@ export function reply<A, I>(
 				) ||
 				(request.headers['content-encoding'] ?? 'identity') !== 'identity'
 			) {
-				return yield* OtlpError.make({reason: 'type'})
+				return yield* OtlpError.make({cause: Option.none(), reason: 'type'})
 			}
 
 			const rejected = yield* Effect.catchTags(
@@ -57,19 +57,19 @@ export function reply<A, I>(
 						Effect.catchTags({
 							HttpServerError: cause =>
 								OtlpError.make({
-									cause,
+									cause: Option.some(cause),
 									reason:
 										cause.reason instanceof HttpServerError.RequestParseError && cause.reason.reason === 'BodyTooLarge'
 											? ('size' as const)
 											: ('body' as const)
 								}),
-							SchemaError: cause => OtlpError.make({cause, reason: 'json'})
+							SchemaError: cause => OtlpError.make({cause: Option.some(cause), reason: 'json'})
 						})
 					)
 				),
 				{
-					MalformedExportError: cause => OtlpError.make({cause, reason: 'json'}),
-					TelemetryError: cause => OtlpError.make({cause, reason: 'storage'})
+					MalformedExportError: cause => OtlpError.make({cause: Option.some(cause), reason: 'json'}),
+					TelemetryError: cause => OtlpError.make({cause: Option.some(cause), reason: 'storage'})
 				}
 			)
 			if (rejected.malformed === 0) return HttpServerResponse.jsonUnsafe({})
