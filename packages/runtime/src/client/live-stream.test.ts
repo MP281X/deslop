@@ -14,8 +14,12 @@ import type {FirstValue} from '#shared/telemetry.ts'
 
 type Read = Stream.Stream<string, AuthError>
 
-const unavailable = AuthError.make({error: 'temporarily_unavailable', message: 'Auth is down'})
-const denied = AuthError.make({error: 'access_denied', message: 'Not allowed'})
+const unavailable = AuthError.make({
+	cause: Option.none(),
+	error: Option.some('temporarily_unavailable'),
+	message: 'Auth is down'
+})
+const denied = AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message: 'Not allowed'})
 const dropped = Stream.fail(unavailable)
 
 const openRead = Effect.fnUntraced(function* (

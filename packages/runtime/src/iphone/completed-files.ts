@@ -60,7 +60,7 @@ function list<F, D>(dir: DirectoryTree<F, D>) {
 }
 
 function fileError(cause: unknown) {
-	return CompletedFileError.make({cause, network: false})
+	return CompletedFileError.make({cause: Option.some(cause), network: false})
 }
 
 function fileDisk<A>(use: () => A) {
@@ -90,7 +90,7 @@ const download = Effect.fnUntraced(function* <F extends StoredFile<F, D>, D>(
 	limit: number
 ) {
 	const response = yield* Effect.tryPromise({
-		catch: cause => CompletedFileError.make({cause, network: true}),
+		catch: cause => CompletedFileError.make({cause: Option.some(cause), network: true}),
 		try: signal =>
 			fetch(request.src, {
 				credentials: 'omit',

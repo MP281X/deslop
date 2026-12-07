@@ -102,7 +102,7 @@ function observe<E, R>(request: Effect.Effect<Answer, E, R>) {
 
 				if (Schema.is(AuthError)(error)) {
 					return Effect.succeed({
-						kind: error.error === 'temporarily_unavailable' ? 'transport error' : 'auth rejection',
+						kind: Option.contains(error.error, 'temporarily_unavailable') ? 'transport error' : 'auth rejection',
 						observed: error.message
 					} satisfies Answer)
 				}

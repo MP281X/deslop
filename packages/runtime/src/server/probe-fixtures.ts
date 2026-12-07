@@ -129,7 +129,7 @@ export const fixtureAuth = Layer.succeedContext(
 				signOut: false
 			})
 		}
-		return Effect.fail(AuthError.make({message: 'Sign in first'}))
+		return Effect.fail(AuthError.make({cause: Option.none(), error: Option.none(), message: 'Sign in first'}))
 	})
 )
 

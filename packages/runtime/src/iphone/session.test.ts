@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Effect, Layer, Number, Ref, pipe} from 'effect'
+import {Array, Context, Effect, Layer, Number, Option, Ref, pipe} from 'effect'
 
 import {FetchHttpClient, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 
@@ -18,7 +18,13 @@ it.effect(
 		const session = iphoneSession(
 			ORIGINS,
 			{
-				clear: Effect.fail(AuthError.make({error: 'temporarily_unavailable', message: 'Keychain is locked'})),
+				clear: Effect.fail(
+					AuthError.make({
+						cause: Option.none(),
+						error: Option.some('temporarily_unavailable'),
+						message: 'Keychain is locked'
+					})
+				),
 				read: pipe(reads, Ref.update(Number.increment), Effect.as(SECRET)),
 				write: () => Effect.void
 			},
@@ -46,10 +52,12 @@ it.effect(
 			HttpClient.HttpClient,
 			Context.get(context, HttpClient.HttpClient)
 		)
-		assert.deepStrictEqual(ended, {local: 'sealed', remote: 'unconfirmed'})
-		assert.strictEqual(
+		assert.deepStrictEqual(ended, {cleanup: Option.none(), local: 'sealed', remote: 'unconfirmed'})
+		assert.deepStrictEqual(
 			signOutProblem(ended),
-			'This iPhone stopped using the session, but could not clear it from Keychain. Auth did not confirm ending the shared session.'
+			Option.some(
+				'This iPhone stopped using the session, but could not clear it from Keychain. Auth did not confirm ending the shared session.'
+			)
 		)
 		assert.isFalse(yield* session.hasSession)
 		assert.strictEqual(yield* Ref.get(reads), 2)
