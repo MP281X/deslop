@@ -179,7 +179,12 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 					Effect.tap(() => (Action.isAnyOf(['Capture'])(request.action) ? use.device.saved : Effect.void)),
 					Effect.timeoutOrElse({
 						duration: '1 minute',
-						orElse: () => NotesError.make({message: 'Stash did not answer in time. Retry to finish.'})
+						orElse: () =>
+							NotesError.make({
+								cause: Option.none(),
+								message: 'Stash did not answer in time. Retry to finish.',
+								reason: Option.none()
+							})
 					}),
 					Effect.matchCause({onFailure: problemText, onSuccess: Function.constUndefined})
 				)

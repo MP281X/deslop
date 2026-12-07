@@ -44,9 +44,17 @@ declare module 'effect/reactivity/Reactivity' {
 	}
 }
 
-export const missing = NotesError.make({message: 'No note has this id; find its id with search_notes.'})
+export const missing = NotesError.make({
+	cause: Option.none(),
+	message: 'No note has this id; find its id with search_notes.',
+	reason: Option.none()
+})
 
-const removed = NotesError.make({message: 'This note was deleted after it was saved.', reason: 'Removed'})
+const removed = NotesError.make({
+	cause: Option.none(),
+	message: 'This note was deleted after it was saved.',
+	reason: Option.some('Removed')
+})
 
 export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/Notes', {
 	make: Effect.fnUntraced(function* (directory: string) {
@@ -68,7 +76,11 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				yield* fs.remove(path.join(pictures, note.id), {force: true, recursive: true})
 			},
 			Effect.mapError(cause =>
-				NotesError.make({cause, message: 'The note was joined, but its saved files could not be removed.'})
+				NotesError.make({
+					cause: Option.some(cause),
+					message: 'The note was joined, but its saved files could not be removed.',
+					reason: Option.none()
+				})
 			)
 		)
 		const publications = yield* RcMap.make({lookup: (_id: NoteId) => Semaphore.make(1)})
@@ -107,7 +119,9 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					const stored = path.join(images, input.id)
 					yield* asNotesError(fs.rename(partial, stored))
 					yield* pipe(
-						writes.insertNote(newNote(userId, {id: input.id, text: ''}, Option.none(), Option.some(input.type))),
+						writes.insertNote(
+							newNote(userId, {id: input.id, text: ''}, Option.none(), Option.some(input.type), Option.none())
+						),
 						asNotesError,
 						Effect.onError(
 							Function.constant(
@@ -145,7 +159,11 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				const receivedAt = yield* Clock.currentTimeMillis
 				const text = String.trim(input.text)
 				if (String.isEmpty(text)) {
-					return yield* NotesError.make({message: 'Paste a link or write a note.', reason: 'Invalid'})
+					return yield* NotesError.make({
+						cause: Option.none(),
+						message: 'Paste a link or write a note.',
+						reason: Option.some('Invalid')
+					})
 				}
 				const capture = {id: input.id, text}
 				const location = captureLocation(capture, receivedAt)
@@ -179,13 +197,9 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				input: {body: Stream.Stream<Uint8Array, unknown>; id: NoteId; type: FileType}
 			) {
 				// A resend of a kept upload answers with its note and a deleted one as deleted, without reading the body again.
-				return yield* Option.match(yield* asNotesError(replay(input.id)), {
-					onNone: Effect.fnUntraced(function* () {
-						if (Option.isSome(yield* writes.findNote(input.id))) return false
-						return yield* Effect.scoped(receive(userId, input))
-					}),
-					onSome: () => Effect.succeed(false)
-				})
+				if (Option.isSome(yield* asNotesError(replay(input.id)))) return false
+				if (Option.isSome(yield* writes.findNote(input.id))) return false
+				return yield* Effect.scoped(receive(userId, input))
 			}, withReactivity),
 			change: writes.change,
 			destination: writes.retired.destination,
@@ -207,7 +221,9 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					return {bytes: yield* asNotesError(fs.readFile(path.join(pictures, id, `${position}`))), type}
 				},
 				Effect.catchTag('NoSuchElementError', () =>
-					Effect.fail(NotesError.make({message: 'This note has no such picture.'}))
+					Effect.fail(
+						NotesError.make({cause: Option.none(), message: 'This note has no such picture.', reason: Option.none()})
+					)
 				)
 			),
 			problem: (id: NoteId) => Option.liftPredicate('The result could not be saved.', () => runs.isUnrecorded(id)),
@@ -300,7 +316,12 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 
 export const layerNotes = Layer.unwrap(
 	Effect.mapBoth(dataDirectory, {
-		onFailure: cause => NotesError.make({cause, message: 'The notes folder could not be read.'}),
+		onFailure: cause =>
+			NotesError.make({
+				cause: Option.some(cause),
+				message: 'The notes folder could not be read.',
+				reason: Option.none()
+			}),
 		onSuccess: Notes.layer
 	})
 )

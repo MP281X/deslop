@@ -78,7 +78,11 @@ function* makeReader() {
 						)
 					),
 					Effect.mapError(cause =>
-						NotesError.make({cause, message: 'Stash could not hear the video.', reason: 'Unreachable'})
+						NotesError.make({
+							cause: Option.some(cause),
+							message: 'Stash could not hear the video.',
+							reason: Option.some('Unreachable')
+						})
 					)
 				),
 				media.frames(budget, video).pipe(
@@ -151,7 +155,7 @@ function* makeReader() {
 				(link: Linked) =>
 					pipe(
 						readLink(userId, link.url, link.url, {watching: false}),
-						timeLimit('1 minute', 'The linked page took too long.'),
+						timeLimit('1 minute', 'The linked page took too long.', Option.none()),
 						Effect.tapError(error => Effect.logWarning('A linked page was not read', error)),
 						Effect.option
 					),
@@ -182,7 +186,7 @@ function* makeReader() {
 						return Option.some<Image>({bytes: picture.bytes, type: picture.type})
 					}
 					return yield* sources.image(picture.url).pipe(
-						Effect.retry({times: 1, while: error => error.reason === 'Unreachable'}),
+						Effect.retry({times: 1, while: error => Option.contains(error.reason, 'Unreachable')}),
 						Effect.tapError(error => Effect.logWarning('A picture was not kept', error)),
 						Effect.option
 					)
@@ -205,7 +209,12 @@ function* makeReader() {
 		if (Option.isSome(note.file)) {
 			const photo = yield* Effect.mapError(
 				fs.readFile(path.join(notes.directories.images, coverName(note.id, 'original'))),
-				cause => NotesError.make({cause, message: 'The saved photo could not be read.', reason: 'UnreadablePhoto'})
+				cause =>
+					NotesError.make({
+						cause: Option.some(cause),
+						message: 'The saved photo could not be read.',
+						reason: Option.some('UnreadablePhoto')
+					})
 			)
 			return {
 				author: Option.none<string>(),
@@ -258,7 +267,12 @@ function* makeReader() {
 		// A link read through the same extractors as a note, its pictures fetched, nothing saved.
 		readUrl: Effect.fn('Notes.readUrl')(function* (userId: UserId, link: string) {
 			const url = yield* Effect.try({
-				catch: cause => NotesError.make({cause, message: 'The link is not a web address.', reason: 'Invalid'}),
+				catch: cause =>
+					NotesError.make({
+						cause: Option.some(cause),
+						message: 'The link is not a web address.',
+						reason: Option.some('Invalid')
+					}),
 				try: () => new URL(link)
 			})
 			return yield* fetchPictures(
@@ -270,7 +284,11 @@ function* makeReader() {
 			const found = yield* documentOf(note)
 			const document = yield* fetchPictures(found.draft)
 			const tags = yield* Effect.mapError(notes.tagEntries(), cause =>
-				NotesError.make({cause, message: 'The tags in use could not be read.'})
+				NotesError.make({
+					cause: Option.some(cause),
+					message: 'The tags in use could not be read.',
+					reason: Option.none()
+				})
 			)
 			const organized: {organization: Organization; spent: Spent} = yield* organizer.organize(note.requester, {
 				document: document.markdown,

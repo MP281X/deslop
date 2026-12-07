@@ -127,7 +127,7 @@ export const notesTools = Toolkit.make(
 		.annotate(Tool.Strict, true)
 )
 
-const noPicture = NotesError.make({message: 'No such picture.'})
+const noPicture = NotesError.make({cause: Option.none(), message: 'No such picture.', reason: Option.none()})
 
 // A piece of a document as text and, where it shows them, its pictures as images; a picture cut in half is left to the next piece.
 const answer = Effect.fnUntraced(function* (

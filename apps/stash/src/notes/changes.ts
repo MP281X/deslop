@@ -10,9 +10,10 @@ import {captureTarget, sourceOf} from './shared.ts'
 const earlier = Order.isLessThan(Order.Tuple([Order.Number, Order.String]))
 
 export function captureLocation(capture: Capture, receivedAt: number) {
-	const url = captureTarget(capture.text)
-	if (url === undefined) return undefined
-	return {order: [receivedAt, capture.id], url} satisfies CaptureLocation
+	return Option.map(
+		Option.fromUndefinedOr(captureTarget(capture.text)),
+		url => ({order: [receivedAt, capture.id], url}) satisfies CaptureLocation
+	)
 }
 
 function locationOrder(note: Note) {
@@ -20,11 +21,7 @@ function locationOrder(note: Note) {
 }
 
 export function savedLocation(note: Note) {
-	return Option.getOrUndefined(Option.map(note.openUrl, url => ({order: locationOrder(note), url})))
-}
-
-function locationFields(location?: CaptureLocation) {
-	return {openUrl: Option.fromUndefinedOr(location?.url), openUrlOrder: Option.fromUndefinedOr(location?.order)}
+	return Option.map(note.openUrl, url => ({order: locationOrder(note), url}))
 }
 
 // Decide the change without writes so the caller can apply it to the latest note in its transaction.
@@ -42,14 +39,15 @@ export function changeNote(note: Note, update: NoteChange) {
 				Array.filter(word => String.isNonEmpty(word) && !HashSet.has(known, String.toLowerCase(word))),
 				Array.join(' ')
 			)
-			const location = Option.filter(Option.fromUndefinedOr(change.location), candidate =>
-				earlier(candidate.order, locationOrder(note))
-			)
+			const location = Option.filter(change.location, candidate => earlier(candidate.order, locationOrder(note)))
 			if (String.isEmpty(words) && Option.isNone(location)) return NoteChangeResult.cases.Unchanged.make({})
 			return NoteChangeResult.cases.Changed.make({
 				note: {
 					...fields,
-					...Option.match(location, {onNone: () => ({}), onSome: locationFields}),
+					...Option.match(location, {
+						onNone: () => ({}),
+						onSome: found => ({openUrl: Option.some(found.url), openUrlOrder: Option.some(found.order)})
+					}),
 					...(String.isEmpty(words)
 						? {}
 						: {
@@ -141,7 +139,7 @@ export function newNote(
 	input: Capture,
 	url: Option.Option<string>,
 	file: Option.Option<FileType>,
-	location?: CaptureLocation
+	location: Option.Option<CaptureLocation>
 ) {
 	return {
 		author: Option.none(),
@@ -154,7 +152,8 @@ export function newNote(
 		image: file,
 		issue: Option.none(),
 		lessons: Option.none(),
-		...locationFields(location),
+		openUrl: Option.map(location, found => found.url),
+		openUrlOrder: Option.map(location, found => found.order),
 		readAt: Option.none(),
 		requester,
 		rereadIssue: Option.none(),

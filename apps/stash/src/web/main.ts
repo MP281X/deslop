@@ -28,7 +28,7 @@ const App = StashApp(Html.vocabulary, (h, screen) => {
 })
 
 function imageReadError(cause?: unknown) {
-	return NotesError.make({cause, message: IMAGE_READ_MESSAGE})
+	return NotesError.make({cause: Option.some(cause), message: IMAGE_READ_MESSAGE, reason: Option.none()})
 }
 
 const readImage = Effect.fnUntraced(function* (image: Blob) {
@@ -38,7 +38,13 @@ const readImage = Effect.fnUntraced(function* (image: Blob) {
 		quality: 0.9,
 		readError: imageReadError
 	})
-	if (jpeg.size > 20_000_000) return yield* NotesError.make({message: 'The copied image is larger than 20 MB.'})
+	if (jpeg.size > 20_000_000) {
+		return yield* NotesError.make({
+			cause: Option.none(),
+			message: 'The copied image is larger than 20 MB.',
+			reason: Option.none()
+		})
+	}
 	return Clipboard.cases.Photo.make({
 		jpeg: Base64.encode(new Uint8Array(yield* atDevice(IMAGE_READ_MESSAGE, () => jpeg.arrayBuffer())))
 	})
@@ -71,11 +77,19 @@ const savePhoto = Effect.fnUntraced(
 		const bytes = yield* Effect.mapError(Effect.fromResult(Base64.decode(jpeg)), imageReadError)
 		const response = yield* HttpClient.post(`/api/files/${id}`, {body: HttpBody.uint8Array(bytes, 'image/jpeg')})
 		if (response.status < 300) return
-		return yield* NotesError.make({message: (yield* response.text) || 'The copied image could not be saved.'})
+		return yield* NotesError.make({
+			cause: Option.none(),
+			message: (yield* response.text) || 'The copied image could not be saved.',
+			reason: Option.none()
+		})
 	},
 	effect =>
 		Effect.catchTag(effect, 'HttpClientError', cause =>
-			NotesError.make({cause, message: 'Stash did not confirm the photo was saved.'})
+			NotesError.make({
+				cause: Option.some(cause),
+				message: 'Stash did not confirm the photo was saved.',
+				reason: Option.none()
+			})
 		)
 )
 

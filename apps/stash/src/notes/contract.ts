@@ -1,4 +1,4 @@
-import {Schema, Struct, pipe} from 'effect'
+import {Schema, Struct, pipe, Option} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -41,7 +41,11 @@ export const CoverRevision = Schema.String.check(Schema.isPattern(/^(?:original|
 export type FileType = typeof FileType.Type
 export const FileType = Schema.Literals(['image/jpeg'])
 
-export const unsupportedUpload = NotesError.make({message: 'Share a link, text or a JPEG photo.', reason: 'Invalid'})
+export const unsupportedUpload = NotesError.make({
+	cause: Option.none(),
+	message: 'Share a link, text or a JPEG photo.',
+	reason: Option.some('Invalid')
+})
 
 // A rule a note teaches, under the short heading a page groups it by.
 export type Lesson = typeof Lesson.Type

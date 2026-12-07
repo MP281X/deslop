@@ -150,13 +150,21 @@ export const publicAddress = Effect.fn('Content.publicAddress')(function* (url: 
 		Result.isSuccess(NetAddress.ipFromString(url.hostname)) ||
 		!String.includes(url.hostname, '.')
 	) {
-		return yield* NotesError.make({message: 'Only public web links can be read.'})
+		return yield* NotesError.make({
+			cause: Option.none(),
+			message: 'Only public web links can be read.',
+			reason: Option.none()
+		})
 	}
 	const addresses = yield* Effect.mapError((yield* Dns.Dns).lookup(url.hostname, {family: 'IPv4'}), cause =>
-		NotesError.make({cause, message: 'The link host could not be found.'})
+		NotesError.make({cause: Option.some(cause), message: 'The link host could not be found.', reason: Option.none()})
 	)
 	if (!Array.every(addresses, isPublicIp)) {
-		return yield* NotesError.make({message: 'The link points to a private network.'})
+		return yield* NotesError.make({
+			cause: Option.none(),
+			message: 'The link points to a private network.',
+			reason: Option.none()
+		})
 	}
 	return Array.headNonEmpty(addresses)
 })
