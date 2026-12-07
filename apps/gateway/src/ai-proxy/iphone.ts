@@ -187,7 +187,7 @@ function history(
 	const clock = timeFormat(options.range)
 	return BoardState(h, {
 		key: options.key,
-		props: {first: 0},
+		props: {first: 0, span: Option.none()},
 		view: board =>
 			system
 				.Column<never>()

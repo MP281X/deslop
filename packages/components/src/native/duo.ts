@@ -59,6 +59,7 @@ export const DuoDisplay = Component.define({
 			halfOpen: false,
 			hid: false,
 			previous: 'all' as const,
+			region: Option.none(),
 			settling: false,
 			visibility: 'all' as const,
 			width: window.width
@@ -103,13 +104,19 @@ export const DuoDisplay = Component.define({
 			})
 		),
 		watch: p.part(el =>
-			el.on('globalEvent', event => {
-				if (!Schema.is(HingeEvent)(event) || event.onHingeChange.newContext.hinge === null) return undefined
-				return DisplayMessage.Changed({
-					display: event.onHingeChange.newContext.hinge.status === 'closed' ? ('cover' as const) : ('inner' as const),
-					halfOpen: event.onHingeChange.newContext.hinge.status === 'partiallyOpen'
-				})
-			})
+			el.on('globalEvent', event =>
+				pipe(
+					Schema.decodeUnknownOption(HingeEvent)(event),
+					Option.flatMap(decoded => decoded.onHingeChange.newContext.hinge),
+					Option.map(hinge =>
+						DisplayMessage.Changed({
+							display: hinge.status === 'closed' ? ('cover' as const) : ('inner' as const),
+							halfOpen: hinge.status === 'partiallyOpen'
+						})
+					),
+					Option.getOrUndefined
+				)
+			)
 		)
 	}),
 	// UIKit can still be presenting the cover's popover when the inner pane mounts, and builds the columns anew and reports them shown, whatever the person had hidden. A rotation reports the sidebar hidden just before its new width.
@@ -156,7 +163,7 @@ export const DuoDisplay = Component.define({
 		Kept: $ => $.evolve({hid: false}),
 		Measured: ($, event) => {
 			if (event.region.height <= 0 || event.region.width <= 0) return $.model
-			return $.evolve({region: event.region})
+			return $.evolve({region: Option.some(event.region)})
 		},
 		PresentTransferredChooser: $ => {
 			if ($.model.chooser !== 'transferring') return $.model
@@ -222,7 +229,7 @@ export function DuoBoard<M, R>(
 		board
 			.style(
 				pipe(
-					Option.fromUndefinedOr(duo.region),
+					duo.region,
 					Option.filter(() => duo.halfOpen),
 					Option.match({
 						onNone: Function.constant({bottom: 0, left: 0, right: 0, top: 0}),

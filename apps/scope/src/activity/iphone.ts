@@ -175,7 +175,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 	const dim = unread ? [{$type: 'opacity', value: 0.4}] : Array.empty()
 	return BoardState(h, {
 		key: options.screen.activityRange,
-		props: {first: board.first},
+		props: {first: board.first, span: Option.none()},
 		view: state => {
 			const index = pipe(
 				Option.fromUndefinedOr(state.slot),

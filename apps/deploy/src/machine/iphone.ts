@@ -129,7 +129,7 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 	const system = options.system
 	return BoardState(h, {
 		key: options.screen.historyRange,
-		props: {first: board.first},
+		props: {first: board.first, span: Option.none()},
 		view: state => {
 			const index = pipe(
 				Option.fromUndefinedOr(state.slot),
