@@ -30,7 +30,9 @@ export const pushSessions = Effect.gen(function* () {
 			return yield* HttpClientResponse.schemaBodyJson(SessionIds)(response)
 		},
 		Effect.timeout('10 seconds'),
-		Effect.mapError(cause => PushError.make({cause, message: 'Auth could not verify the push sessions.'}))
+		Effect.mapError(cause =>
+			PushError.make({cause: Option.some(cause), message: 'Auth could not verify the push sessions.'})
+		)
 	)
 
 	return {
@@ -39,7 +41,7 @@ export const pushSessions = Effect.gen(function* () {
 			if (Option.isNone(issuer) || credential === undefined) return Option.none<string>()
 			const id = Base64Url.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(credential)))
 			if (!Array.contains(yield* active([id]), id)) {
-				return yield* PushError.make({message: 'Sign in again to register this device.'})
+				return yield* PushError.make({cause: Option.none(), message: 'Sign in again to register this device.'})
 			}
 			return Option.some(id)
 		}),

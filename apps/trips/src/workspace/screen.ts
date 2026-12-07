@@ -1,4 +1,4 @@
-import {Array, Cause, DateTime, Option, Predicate, Schema, String} from 'effect'
+import {Array, Cause, DateTime, Equal, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
@@ -118,7 +118,12 @@ export const Message = UiSchema.TaggedEnum({
 export type Message = typeof Message.Type
 
 export function ownerOf(account: Model['account']) {
-	return Option.getOrUndefined(Option.map(AsyncResult.value(account), user => user.id))
+	return Option.map(AsyncResult.value(account), user => user.id)
+}
+
+// The delete question on show, if any.
+function deleting(dialog: Model['dialog']) {
+	return Option.filter(dialog, Dialog.isAnyOf(['Delete']))
 }
 
 export const definition = Component.define({
@@ -129,26 +134,26 @@ export const definition = Component.define({
 	restore: model =>
 		({
 			...model,
-			airportQuestion: undefined,
-			copy: undefined,
+			airportQuestion: Option.none(),
+			copy: Option.none(),
 			copyReady: false,
-			dialog: undefined,
-			paste: {...model.paste, selection: undefined, state: 'ready'},
+			dialog: Option.none(),
+			paste: {...model.paste, selection: Option.none(), state: 'ready'},
 			reachable: true
 		}) satisfies Model
 })
 
 export const update = {
 	Account: ($, message) => {
-		if (ownerOf($.model.account) === ownerOf(message.result)) {
+		if (Equal.equals(ownerOf($.model.account), ownerOf(message.result))) {
 			return $.evolve({account: message.result})
 		}
 		return $.evolve({
 			account: message.result,
-			airportQuestion: undefined,
+			airportQuestion: Option.none(),
 			board: AsyncResult.initial(),
-			dialog: undefined,
-			importNotice: undefined,
+			dialog: Option.none(),
+			importNotice: Option.none(),
 			paste: emptyBooking
 		})
 	},
@@ -157,17 +162,15 @@ export const update = {
 		if (olderBoard($.model.board, message.result)) return $.model
 		const step = $.evolve({board: message.result, copy: staleCopy(message.result, $.model.copy)})
 		if (!AsyncResult.isSuccess(message.result)) return step
-		const next =
-			Predicate.isTagged($.model.dialog, 'Delete') &&
-			!$.model.dialog.pending &&
-			!hasFlight(message.result.value.flights, $.model.dialog.id)
-				? step.evolve({dialog: undefined})
-				: step
+		const flights = message.result.value.flights
+		const next = Option.exists(deleting($.model.dialog), dialog => !dialog.pending && !hasFlight(flights, dialog.id))
+			? step.evolve({dialog: Option.none()})
+			: step
 		if (
 			!flightDisappeared(
-				message.result.value.flights,
-				shownBoard($.model).snapshot?.flights,
-				targetOf($.model.route)?.id
+				flights,
+				Option.map(shownBoard($.model).snapshot, board => board.flights),
+				Option.map(targetOf($.model.route), target => target.id)
 			)
 		) {
 			return next
@@ -176,22 +179,28 @@ export const update = {
 	},
 	Chose: ($, message) => $.evolve({when: message.when}),
 	ClosedDialog: $ => {
-		if (Predicate.isTagged($.model.dialog, 'Delete') && $.model.dialog.pending) return $.model
-		return $.evolve({airportQuestion: undefined, dialog: undefined})
+		if (Option.exists(deleting($.model.dialog), dialog => dialog.pending)) return $.model
+		return $.evolve({airportQuestion: Option.none(), dialog: Option.none()})
 	},
-	ConfirmedDelete: $ => {
-		const dialog = $.model.dialog
-		if (dialog === undefined || !Dialog.isAnyOf(['Delete'])(dialog) || dialog.pending) return $.model
-		if (
-			ownerOf($.model.account) === undefined ||
-			!Option.exists(AsyncResult.value($.model.board), board => hasFlight(board.flights, dialog.id))
-		) {
-			return $.evolve({dialog: undefined})
-		}
-		return $.evolve({dialog: {...dialog, pending: true}}).run(
-			Command.map(Run.make({action: Action.cases.Delete.make({id: dialog.id})}), Message.Deleted)
-		)
-	},
+	ConfirmedDelete: $ =>
+		pipe(
+			deleting($.model.dialog),
+			Option.filter(dialog => !dialog.pending),
+			Option.match({
+				onNone: () => $.model,
+				onSome: dialog => {
+					if (
+						Option.isNone(ownerOf($.model.account)) ||
+						!Option.exists(AsyncResult.value($.model.board), board => hasFlight(board.flights, dialog.id))
+					) {
+						return $.evolve({dialog: Option.none()})
+					}
+					return $.evolve({dialog: Option.some({...dialog, pending: true})}).run(
+						Command.map(Run.make({action: Action.cases.Delete.make({id: dialog.id})}), Message.Deleted)
+					)
+				}
+			})
+		),
 	Connect: ($, message) => {
 		if (!Schema.is(FlightId)(message.id)) return $.model
 		return $.run(Command.asNoop(Router.push(TripsRoute, flightRoute(message.id))))
@@ -203,33 +212,50 @@ export const update = {
 				onSuccess: text =>
 					String.isEmpty(String.trim(text))
 						? Message.PasteFailed({text: 'Nothing copied to paste.'})
-						: Message.Import({input: ImportIntent.cases.Text.make({text})})
+						: Message.Import({dropped: false, input: Option.some(ImportIntent.cases.Text.make({text}))})
 			})
 		),
-	Deleted: ($, message) => {
-		if (!Predicate.isTagged($.model.dialog, 'Delete') || !$.model.dialog.pending) return $.model
-		if (message.error !== undefined) {
-			return $.evolve({dialog: Dialog.cases.Failure.make({text: writeProblem(message.error)})})
-		}
-		if (message.saved) return $.evolve({dialog: undefined})
-		return $.evolve({dialog: {...$.model.dialog, pending: false}})
-	},
+	Deleted: ($, message) =>
+		pipe(
+			deleting($.model.dialog),
+			Option.filter(dialog => dialog.pending),
+			Option.match({
+				onNone: () => $.model,
+				onSome: dialog =>
+					Option.match(message.error, {
+						onNone: () => $.evolve({dialog: message.saved ? Option.none() : Option.some({...dialog, pending: false})}),
+						onSome: error => $.evolve({dialog: Option.some(Dialog.cases.Failure.make({text: writeProblem(error)}))})
+					})
+			})
+		),
 	// Every flight opens over the home, so Back returns to the home as it was; asked again, it closes. A flight's own page goes to the list.
 	Flights: $ => {
-		const list = TripsRoute.Home({search: {pane: 'list'}})
+		const list = TripsRoute.Home({search: {pane: Option.some('list' as const)}})
 		if (!TripsRoute.isAnyOf(['Home'])($.model.route)) return $.run(navigation.issue('change', $.model.route, list))
-		if ($.model.route.search.pane === 'list') return $.run(navigation.issue('back', $.model.route, home))
+		if (Option.contains($.model.route.search.pane, 'list')) return $.run(navigation.issue('back', $.model.route, home))
 		return $.run(Command.asNoop(Router.push(TripsRoute, list)))
 	},
-	GateExpired: ($, message) => $.evolve({woke: DateTime.max(message.now, $.model.woke ?? message.now)}),
-	Import: ($, message) => {
-		const capture = startBooking($.model.paste, message)
-		if (capture === undefined) return $.model
-		if (capture.intent === undefined) return $.evolve({paste: capture.draft})
-		return $.evolve({paste: capture.draft}).run(
-			Command.map(ImportBooking.make({intent: capture.intent}), (outcome: ImportOutcome) => Message.Imported({outcome}))
-		)
-	},
+	GateExpired: ($, message) =>
+		$.evolve({
+			woke: Option.some(
+				DateTime.max(
+					message.now,
+					Option.getOrElse($.model.woke, () => message.now)
+				)
+			)
+		}),
+	Import: ($, message) =>
+		Option.match(startBooking($.model.paste, message), {
+			onNone: () => $.model,
+			onSome: capture =>
+				Option.match(capture.intent, {
+					onNone: () => $.evolve({paste: capture.draft}),
+					onSome: intent =>
+						$.evolve({paste: capture.draft}).run(
+							Command.map(ImportBooking.make({intent}), (outcome: ImportOutcome) => Message.Imported({outcome}))
+						)
+				})
+		}),
 	Imported: ($, message) => {
 		const paste = $.model.paste
 		if (!importing(paste)) return $.model
@@ -239,57 +265,74 @@ export const update = {
 			Accepted: result =>
 				$.evolve({
 					board: AsyncResult.map($.model.board, board => applyBooking(board, result.booking)),
-					importNotice: importSummary(result.booking.receipt),
+					importNotice: Option.some(importSummary(result.booking.receipt)),
 					paste: {...emptyBooking, open: ignored, state}
 				}),
 			Cancelled: () => $.evolve({paste: {...paste, state}}),
 			Failed: result =>
 				$.evolve({
-					paste: {...paste, error: writeProblem(result.error), selection: result.selection ?? paste.selection, state}
+					paste: {
+						...paste,
+						error: Option.some(writeProblem(result.error)),
+						selection: Option.orElse(result.selection, () => paste.selection),
+						state
+					}
 				})
 		})
 	},
 	OpenUrl: ($, message) =>
 		$.run(
 			Command.match(OpenUrl.make({url: message.url}), {
-				onFailure: error => Message.Reported({error: Cause.fail(error), saved: false}),
+				onFailure: error => Message.Reported({error: Option.some(Cause.fail(error)), saved: false}),
 				onSuccess: () => Component.noop
 			})
 		),
 	Opened: ($, message) => $.run(navigateTo($.model.route, message.route)),
 	OpenedDelete: ($, message) => {
-		if (ownerOf($.model.account) === undefined || $.model.dialog !== undefined || $.model.paste.open) return $.model
-		const board = Option.getOrUndefined(AsyncResult.value($.model.board))
-		const found = Option.getOrUndefined(Array.findFirst(board?.flights ?? [], item => item.id === message.id))
-		if (found === undefined) return $.model
-		return $.evolve({dialog: Dialog.cases.Delete.make({id: found.id, name: titleOf(found), pending: false})})
+		if (Option.isNone(ownerOf($.model.account)) || Option.isSome($.model.dialog) || $.model.paste.open) {
+			return $.model
+		}
+		return pipe(
+			AsyncResult.value($.model.board),
+			Option.flatMap(board => Array.findFirst(board.flights, item => item.id === message.id)),
+			Option.match({
+				onNone: () => $.model,
+				onSome: found =>
+					$.evolve({
+						dialog: Option.some(Dialog.cases.Delete.make({id: found.id, name: titleOf(found), pending: false}))
+					})
+			})
+		)
 	},
 	OpenedTime: ($, message) => {
-		if ($.model.airportQuestion !== undefined || $.model.dialog !== undefined || $.model.paste.open) return $.model
-		return $.evolve({airportQuestion: message.question})
+		if (Option.isSome($.model.airportQuestion) || Option.isSome($.model.dialog) || $.model.paste.open) return $.model
+		return $.evolve({airportQuestion: Option.some(message.question)})
 	},
-	PasteFailed: ($, message) => $.evolve({paste: {...$.model.paste, error: message.text}}),
+	PasteFailed: ($, message) => $.evolve({paste: {...$.model.paste, error: Option.some(message.text)}}),
 	PasteVisibility: ($, message) => {
 		if (message.open === $.model.paste.open || importing($.model.paste)) return $.model
-		return $.evolve({error: undefined, importNotice: undefined, paste: {...emptyBooking, open: message.open}})
+		return $.evolve({error: Option.none(), importNotice: Option.none(), paste: {...emptyBooking, open: message.open}})
 	},
 	Reachable: ($, message) => $.evolve({reachable: message.reachable}),
 	Reopened: ($, message) => $.evolve({copy: message.copy, copyReady: true}),
-	Reported: ($, message) => {
-		if (message.error !== undefined) return $.evolve({error: writeProblem(message.error)})
-		if (!message.saved) return $.model
-		return $.evolve({error: undefined, ...(!importing($.model.paste) && {paste: emptyBooking})})
-	},
+	Reported: ($, message) =>
+		Option.match(message.error, {
+			onNone: () => {
+				if (!message.saved) return $.model
+				return $.evolve({error: Option.none(), ...(!importing($.model.paste) && {paste: emptyBooking})})
+			},
+			onSome: error => $.evolve({error: Option.some(writeProblem(error))})
+		}),
 	Reread: ($, message) => {
-		const step = $.evolve({error: undefined, woke: DateTime.nowUnsafe()})
+		const step = $.evolve({error: Option.none(), woke: Option.some(DateTime.nowUnsafe())})
 		if (message.foreground) return step.run(Command.asNoop(Reload.make({})))
 		return step
 	},
 	Route: ($, message) =>
 		slide(
 			$.evolve({
-				...(Predicate.isTagged($.model.dialog, 'Failure') && {dialog: undefined}),
-				importNotice: undefined,
+				...(Option.exists($.model.dialog, Dialog.isAnyOf(['Failure'])) && {dialog: Option.none()}),
+				importNotice: Option.none(),
 				route: message.route
 			}),
 			isOpen,
@@ -301,7 +344,7 @@ export const update = {
 		return $.run(navigateTo($.model.route, flightRoute(message.id)))
 	},
 	TripTime: ($, message) =>
-		$.evolve({airportQuestion: undefined, error: undefined}).run(
+		$.evolve({airportQuestion: Option.none(), error: Option.none()}).run(
 			Command.map(Run.make({action: Action.cases.TripTime.make({row: message.row})}), Message.Reported)
 		)
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>
@@ -314,7 +357,7 @@ export function toolbarButton<M>(action: ToolbarActionOptions, onPress: M) {
 
 // The toolbar: the time sheet, and the way to the airport.
 export function airportActions<M>(
-	time: NonNullable<ReturnType<typeof airportTime>>,
+	time: Option.Option.Value<ReturnType<typeof airportTime>>,
 	options: {pending: boolean},
 	press: {open: (question: TravelQuestion) => M; url: (value: string) => M}
 ) {
@@ -324,7 +367,7 @@ export function airportActions<M>(
 			press.open({airport: time.airport, minutes: time.minutes, place: time.place, train: time.train})
 		),
 		// Links on the web, buttons in the iPhone's toolbar.
-		...Array.map(Option.toArray(Option.fromUndefinedOr(time.directions)), href =>
+		...Array.map(Option.toArray(time.directions), href =>
 			toolbarButton({href, id: 'directions', label: 'Directions', symbol: 'location'}, press.url(href))
 		)
 	]

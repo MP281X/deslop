@@ -296,7 +296,11 @@ export function dayLineOf(journey: Journey, steps: readonly DayStep[]) {
 			Array.get(index - 1),
 			Option.exists(before => endsOf(before).to === ends.from)
 		)
-		const stops = Option.match(flight.live, {onNone: () => Array.empty<Stop>(), onSome: live => live.stops ?? []})
+		const stops = pipe(
+			flight.live,
+			Option.flatMap(live => live.stops),
+			Option.getOrElse(() => Array.empty<Stop>())
+		)
 		return [
 			...Option.toArray(Option.liftPredicate({at: departureOf(flight), label: ends.from}, () => !named)),
 			...Array.map(stops, stop => ({at: stop.at, label: String.toUpperCase(String.slice(stop.name, 0, 2))})),

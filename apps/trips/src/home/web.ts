@@ -1,4 +1,4 @@
-import {Array, Function, Option} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -33,22 +33,51 @@ export function TripsHeader(
 	h: WebHost,
 	screen: TripsScreen,
 	options: {home: boolean},
-	next?: Facts & {step?: Next['step']}
+	next: Option.Option<Facts & {readonly step: Next['step']}>
 ) {
 	const logo = h.button.attr('type', 'button')
 	// Only the home names the next step; every other screen keeps the leg's boarding, or a train's departure.
-	const fact = options.home ? (next?.step ?? next?.boarding) : next?.boarding
+	const fact = Option.map(next, found => (options.home ? found.step : found.boarding))
 	return HardHeader(h, {
 		figures: [
-			{label: next?.gateLabel ?? 'Gate', value: next?.gate ?? NONE},
-			{label: 'Seat', value: next?.seat ?? NONE},
-			{label: fact?.label ?? 'Boards', value: fact?.value ?? NONE}
+			{
+				label: pipe(
+					next,
+					Option.map(found => found.gateLabel),
+					Option.getOrElse(Function.constant('Gate'))
+				),
+				value: pipe(
+					next,
+					Option.flatMap(found => Option.fromUndefinedOr(found.gate)),
+					Option.getOrElse(Function.constant(NONE))
+				)
+			},
+			{
+				label: 'Seat',
+				value: pipe(
+					next,
+					Option.flatMap(found => Option.fromUndefinedOr(found.seat)),
+					Option.getOrElse(Function.constant(NONE))
+				)
+			},
+			{
+				label: pipe(
+					fact,
+					Option.map(found => found.label),
+					Option.getOrElse(Function.constant('Boards'))
+				),
+				value: pipe(
+					fact,
+					Option.map(found => found.value),
+					Option.getOrElse(Function.constant(NONE))
+				)
+			}
 		],
 		leading: screen.toolbar
-			.choose(logo, 'click', Function.constant(FLIGHTS))
-			.attr('aria-label', options.home || screen.selection.id !== undefined ? 'All flights' : 'Overview')
+			.choose(logo, 'click', Function.constant(Option.some(FLIGHTS)))
+			.attr('aria-label', options.home || Option.isSome(screen.selection.id) ? 'All flights' : 'Overview')
 			.children(h.img.attrs({alt: '', src: MARK}), h.span.children('Trips')),
-		returnsHome: !options.home && screen.selection.id === undefined,
+		returnsHome: !options.home && Option.isNone(screen.selection.id),
 		toolbar: screen.toolbar,
 		...(options.home
 			? {
@@ -82,19 +111,9 @@ function Segment(h: WebHost, kind: DayRow['above'], top: string) {
 	})
 }
 
-// The day as one row a step on its line, then the legs after it or the past ones as full-width link rows; the header goes above it in the page's frame.
-export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
-	if (screen.home === undefined) {
-		return Content(
-			h,
-			h.progress
-				.key('loading')
-				.attr('aria-label', 'Loading trips')
-				.style({accentColor: TINT, margin: '12px', width: 'calc(100% - 24px)'})
-		)
-	}
+function homeBoard(h: WebHost, ui: WebUi, screen: TripsScreen, home: Home) {
 	const upcoming = screen.when === 'upcoming'
-	const shown = upcoming ? screen.home.later : screen.home.past
+	const shown = upcoming ? home.later : home.past
 	return Content(h, [
 		...Array.map(
 			Option.toArray(
@@ -105,7 +124,7 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 			text => Notice(h, text, screen.local || screen.stale ? Option.some(screen.reload) : Option.none())
 		),
 		upcoming &&
-			screen.home.day !== undefined &&
+			home.day !== undefined &&
 			BoardPanel(
 				h,
 				'day',
@@ -113,7 +132,7 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 					.style({listStyle: 'none', margin: '0', padding: '8px 0'})
 					// One step a row: its time, its place on the day's line and what happens, the steps done faded and the next one bold, now a dot on the line.
 					.children(
-						Array.map(screen.home.day, row =>
+						Array.map(home.day, row =>
 							h.li.key(row.key).children(
 								screen.selection
 									.select(RowLink(h, Option.fromUndefinedOr(TripsRoute.print(flightRoute(row.id)))), ROW_OPEN, row.id)
@@ -174,7 +193,7 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 						)
 					)
 			),
-		upcoming && screen.home.day === undefined && BoardNote(h, 'upcoming', 'No upcoming trips'),
+		upcoming && home.day === undefined && BoardNote(h, 'upcoming', 'No upcoming trips'),
 		!upcoming && Array.isReadonlyArrayEmpty(shown) && BoardNote(h, 'past', 'No past trips'),
 		BoardCells(
 			h,
@@ -185,11 +204,34 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 						ui.row(h, {
 							active: false,
 							href: TripsRoute.print(flightRoute(row.id)),
-							item: {id: row.id, line: `${row.line} · ${row.date}`, title: `${row.route} · ${row.clock}`},
+							item: {
+								id: row.id,
+								line: `${row.line} · ${row.date}`,
+								overline: Option.none(),
+								problem: Option.none(),
+								summary: Option.none(),
+								title: `${row.route} · ${row.clock}`,
+								trailing: Option.none()
+							},
 							select: (el, event) => screen.selection.select(el, event, row.id)
 						})
 					)
 			)
 		)
 	])
+}
+
+// The day as one row a step on its line, then the legs after it or the past ones as full-width link rows; the header goes above it in the page's frame.
+export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
+	return Option.match(screen.home, {
+		onNone: () =>
+			Content(
+				h,
+				h.progress
+					.key('loading')
+					.attr('aria-label', 'Loading trips')
+					.style({accentColor: TINT, margin: '12px', width: 'calc(100% - 24px)'})
+			),
+		onSome: home => homeBoard(h, ui, screen, home)
+	})
 }

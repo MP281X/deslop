@@ -32,7 +32,12 @@ import {Push} from './server.ts'
 
 import {FlightId} from '#flights/contract.ts'
 
-const ALERT = {body: 'Gate B12', category: 'boarding', title: 'BA 553 boards at 10:00'} satisfies Alert
+const ALERT = {
+	body: 'Gate B12',
+	category: 'boarding',
+	title: 'BA 553 boards at 10:00',
+	value: Option.none()
+} satisfies Alert
 const ID = FlightId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d')
 
 function phone(id: string) {
@@ -111,8 +116,8 @@ it.layer(NodeServices.layer)(test => {
 					return ACCEPTED
 				})
 			)
-			const old = {body: '', category: 'gate', title: 'A1', value: 'A1'} satisfies Alert
-			const latest = {...old, title: 'B2', value: 'B2'}
+			const old = {body: '', category: 'gate', title: 'A1', value: Option.some('A1')} satisfies Alert
+			const latest = {...old, title: 'B2', value: Option.some('B2')}
 			yield* onDisk(
 				yield* scratchDirectory,
 				standIn.layer,

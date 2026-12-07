@@ -18,7 +18,7 @@ import {SavedFlight} from './saved.ts'
 // Italian trains run on Rome's clock.
 const ROME = 'Europe/Rome'
 
-export type BookingSource = {readonly source: TicketSource; readonly walletPass?: boolean}
+export type BookingSource = {readonly source: TicketSource; readonly walletPass: boolean}
 
 // Resolve each field in its own airport's zone and check the resulting instants, not the printed clock times.
 const resolve = Effect.fnUntraced(function* (
@@ -73,6 +73,7 @@ const resolve = Effect.fnUntraced(function* (
 					boardingPass: false,
 					name: Option.none(),
 					seat: Option.none(),
+					seatOnPass: Option.none(),
 					ticket: Option.none()
 				}
 			],
@@ -84,7 +85,7 @@ const resolve = Effect.fnUntraced(function* (
 						...reservation,
 						boardingPass,
 						name: Option.some(traveller.name),
-						...(boardingPass && Option.isSome(traveller.seat) && {seatOnPass: true as const})
+						seatOnPass: boardingPass && Option.isSome(traveller.seat) ? Option.some(true as const) : Option.none()
 					}
 				})
 		})
@@ -121,6 +122,7 @@ const resolveTrain = Effect.fnUntraced(function* (item: ExtractedTrain, segment:
 		boardingGroup: Option.none(),
 		boardingPass: false,
 		confirmation: item.confirmation,
+		seatOnPass: Option.none(),
 		status: item.status,
 		ticket: Option.none()
 	}
@@ -164,17 +166,21 @@ export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 	if (Array.isReadonlyArrayEmpty(items) && Array.isReadonlyArrayEmpty(extraction.trains)) {
 		if (extraction.codeOnly) {
 			return yield* ImportError.make({
+				cause: Option.none(),
+				issues: Option.none(),
 				message: 'This message has only the booking code, with no train, date or stations. Share the ticket PDF.',
 				reason: 'code-only'
 			})
 		}
 		return yield* ImportError.make({
+			cause: Option.none(),
+			issues: Option.none(),
 			message: 'No flight or train found. Copy a confirmation, ticket or boarding pass and try again.',
 			reason: 'no-flight'
 		})
 	}
 	// A parsed boarding-pass archive can identify its sole traveller and segment without the model inferring evidence.
-	const wallet = booking.walletPass === true && items.length === 1
+	const wallet = booking.walletPass && items.length === 1
 	return yield* pipe(
 		[
 			...Array.map(items, (item, index) => resolve(airport, item, index + 1, {wallet})),
@@ -194,8 +200,8 @@ export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 				Option.getOrElse(Function.constant(''))
 			)
 			return ImportError.make({
-				cause: issues,
-				issues,
+				cause: Option.some(issues),
+				issues: Option.some(issues),
 				message: `${details}${more} No segments were saved.`,
 				reason: 'invalid-segments'
 			})

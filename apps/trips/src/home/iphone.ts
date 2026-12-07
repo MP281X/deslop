@@ -106,7 +106,9 @@ function boardRows(
 ) {
 	const secondary = palettes[options.scheme].secondary
 	const ink = palettes[options.scheme].ink
-	const empty = Array.isReadonlyArrayEmpty(options.shown) && (!options.upcoming || screen.home?.day === undefined)
+	const home = Option.getOrUndefined(screen.home)
+	const failure = Option.getOrUndefined(screen.failure)
+	const empty = Array.isReadonlyArrayEmpty(options.shown) && (!options.upcoming || home?.day === undefined)
 	return [
 		...Array.map(
 			Option.toArray(
@@ -126,10 +128,12 @@ function boardRows(
 				)
 		),
 		// A first read that failed keeps the rail and says so here, with Retry.
-		screen.failure !== undefined &&
-			unavailable(system, screen.failure, Option.some({label: 'Retry', press: screen.reload})).key('failed').prop('modifiers', [NO_SEPARATOR]),
-		screen.home === undefined &&
-			screen.failure === undefined &&
+		failure !== undefined &&
+			unavailable(system, failure, Option.some({label: 'Retry', press: screen.reload}))
+				.key('failed')
+				.prop('modifiers', [NO_SEPARATOR]),
+		home === undefined &&
+			failure === undefined &&
 			system
 				.Progress<never>()
 				.key('loading')
@@ -137,7 +141,7 @@ function boardRows(
 				.children(text(system, 'Loading trips', [{$type: 'font', size: 13}, SECONDARY])),
 		// The day, one step a row on one line through them all: its time, its symbol on the line and what happens, the steps done faded and the next one bold, now a dot on the line.
 		...pipe(
-			screen.home?.day ?? [],
+			home?.day ?? [],
 			Array.filter(() => options.upcoming),
 			Array.map(row =>
 				screen.selection
@@ -196,9 +200,13 @@ function boardRows(
 					)
 			)
 		),
-		screen.home !== undefined &&
+		home !== undefined &&
 			empty &&
-			unavailable(system, options.upcoming ? 'No upcoming trips' : 'No past trips', Option.liftPredicate({label: 'Add booking', press: screen.paste}, () => !screen.local))
+			unavailable(
+				system,
+				options.upcoming ? 'No upcoming trips' : 'No past trips',
+				Option.liftPredicate({label: 'Add booking', press: screen.paste}, () => !screen.local)
+			)
 				.key('empty')
 				.prop('modifiers', [NO_SEPARATOR]),
 		...Array.map(options.shown, row =>
@@ -235,7 +243,7 @@ function boardRows(
 						)
 				)
 		),
-		screen.home !== undefined &&
+		home !== undefined &&
 			!empty &&
 			!screen.local &&
 			screen.paste(button(system, 'add', 'Add booking'), 'buttonPress').children(
@@ -262,7 +270,8 @@ function boardRows(
 // What the iPhone opens on: the day as a list of its steps, the later legs below it, and the Duo's rail with the way to every leg, a ring that fills as the day's first departure nears and the range between upcoming and past.
 export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen: TripsScreen, components: PhoneUi) {
 	const upcoming = screen.when === 'upcoming'
-	const shown = upcoming ? (screen.home?.later ?? []) : (screen.home?.past ?? [])
+	const home = Option.getOrUndefined(screen.home)
+	const shown = upcoming ? (home?.later ?? []) : (home?.past ?? [])
 	const children = boardRows(h, system, components, screen, {scheme, shown, upcoming})
 	return h.view.style({flex: 1}).children(
 		system
@@ -276,7 +285,7 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 						{
 							choose: screen.toolbar.choose,
 							icon: {id: FLIGHTS, label: 'All flights', source: MARK},
-							rings: [{fill: screen.home?.fill ?? 0, symbol: GLYPHS.upcoming}],
+							rings: [{fill: home?.fill ?? 0, symbol: GLYPHS.upcoming}],
 							selected: pipe(
 								When.literals,
 								Array.findFirstIndex(when => when === screen.when),

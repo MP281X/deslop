@@ -65,11 +65,11 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 				const compact = pose.display === 'inner' && !pose.halfOpen
 				return Option.match(shellProblem<PhoneHost, PhoneLeaf, View.Content<never>>(host, ui, screen, Option.none()), {
 					onNone: () => {
-						const alert = screen.pasteOpen ? undefined : screen.error
-						const message = alert ?? screen.importNotice
-						const sheet = Option.match(Option.fromUndefinedOr(screen.dialog), {
+						const alert = Option.filter(screen.error, () => !screen.pasteOpen)
+						const message = Option.getOrUndefined(Option.orElse(alert, () => screen.importNotice))
+						const sheet = Option.match(screen.dialog, {
 							onNone: () =>
-								Option.match(Option.fromUndefinedOr(screen.airportQuestion), {
+								Option.match(screen.airportQuestion, {
 									onNone: () => bookingSheet(host, ui, system, screen),
 									onSome: question => timeSheet(host, ui, system, screen, question)
 								}),
@@ -116,7 +116,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 						})
 						const quiet = quietOf(host, ui, screen)
 						const allFlights = ui.button(host, {label: 'All flights', press: screen.selection.back})
-						const detail = Option.match(Option.fromUndefinedOr(screen.board), {
+						const detail = Option.match(screen.board, {
 							onNone: () => {
 								if (screen.missing) {
 									if (screen.local) {
@@ -126,7 +126,10 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 										} satisfies ListOptions<PhoneLeaf>['detail']
 									}
 									const text =
-										screen.stale || screen.dialog !== undefined || screen.pasteOpen || screen.importNotice !== undefined
+										screen.stale ||
+										Option.isSome(screen.dialog) ||
+										screen.pasteOpen ||
+										Option.isSome(screen.importNotice)
 											? 'Flight not loaded'
 											: 'Flight not found'
 									return {
@@ -134,7 +137,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 										state: {state: 'ready'}
 									} satisfies ListOptions<PhoneLeaf>['detail']
 								}
-								if (screen.loading && screen.selection.id !== undefined) {
+								if (screen.loading && Option.isSome(screen.selection.id)) {
 									return {state: {state: 'loading'}} satisfies ListOptions<PhoneLeaf>['detail']
 								}
 								return undefined
@@ -149,7 +152,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 								}) satisfies ListOptions<PhoneLeaf>['detail']
 						})
 						const options = {
-							defaultId: screen.defaultId,
+							defaultId: Option.getOrUndefined(screen.defaultId),
 							detail,
 							list: {
 								...(quiet !== undefined && {empty: quiet}),
@@ -157,7 +160,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 									onNone: () =>
 										Option.getOrUndefined(
 											Option.map(
-												Option.fromUndefinedOr(screen.itinerary),
+												screen.itinerary,
 												list => (id: ListOptions<PhoneLeaf>['selection']['id'], wide: boolean) =>
 													itineraryRows(host, ui, screen, list, {activeId: id, compact, wide})
 											)
@@ -179,7 +182,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 							host.view
 								.style({bottom: 12, left: 16, position: 'absolute', right: 16})
 								.prop('pointerEvents', 'box-none')
-								.prop('accessibilityRole', alert === undefined ? 'text' : 'alert')
+								.prop('accessibilityRole', Option.isNone(alert) ? 'text' : 'alert')
 								.children(
 									system
 										.Host<never>()
@@ -217,7 +220,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 									choose: screen.toolbar.choose,
 									icon: {
 										id: FLIGHTS,
-										label: screen.selection.id === undefined ? 'Overview' : 'All flights',
+										label: Option.isNone(screen.selection.id) ? 'Overview' : 'All flights',
 										source: MARK
 									}
 								},

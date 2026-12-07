@@ -137,10 +137,8 @@ const alerts = Stream.callback<{value: string}>(
 			const observed = MutableRef.get(updates)
 			const token = yield* nativeCall(() => getDevicePushTokenAsync(), 'The iPhone could not register for push.')
 			if (observed !== MutableRef.get(updates)) return
-			yield* Option.match(Schema.decodeUnknownOption(AlertToken)(token), {
-				onNone: () => Effect.void,
-				onSome: alert => Queue.offer(queue, {value: alert.data})
-			})
+			const alert = Schema.decodeUnknownOption(AlertToken)(token)
+			if (Option.isSome(alert)) yield* Queue.offer(queue, {value: alert.value.data})
 		})
 		yield* Stream.make(undefined).pipe(
 			Stream.concat(activation),
@@ -196,7 +194,7 @@ const layerShell = layerIPhoneShell({
 	},
 	linkScheme: scheme,
 	name: 'trips',
-	replace: route => targetOf(route) !== undefined,
+	replace: route => Option.isSome(targetOf(route)),
 	route: TripsRoute,
 	snapshots,
 	store: secureSession({deleteItemAsync, getItemAsync, setItemAsync}, AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, sessionKey, {
@@ -207,12 +205,15 @@ const layerShell = layerIPhoneShell({
 
 const layerActions = Layer.succeed(Handset, {
 	activation,
-	clipboard,
-	committed: Effect.ignore(
-		nativeCall(() => notificationAsync(NotificationFeedbackType.Success), 'Haptic unavailable'),
-		{log: 'Warn', message: 'iOS could not play the success cue'}
+	clipboard: Option.some(clipboard),
+	committed: Option.some(
+		Effect.ignore(
+			nativeCall(() => notificationAsync(NotificationFeedbackType.Success), 'Haptic unavailable'),
+			{log: 'Warn', message: 'iOS could not play the success cue'}
+		)
 	),
 	copiedText,
+	drop: Option.none(),
 	notifications,
 	openUrl: url => Effect.asVoid(nativeCall(() => Linking.openURL(url), 'The link could not be opened.')),
 	paste: Stream.empty,

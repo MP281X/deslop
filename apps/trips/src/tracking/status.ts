@@ -171,6 +171,7 @@ export function flightTracking(answer: FaFlight, checkedAt: DateTime.Utc, last: 
 		),
 		providerId: Option.some(answer.fa_flight_id),
 		state,
+		stops: Option.none(),
 		takeoffActual: Option.orElse(answer.actual_off, () => Option.flatMap(same, previous => previous.takeoffActual))
 	} satisfies FlightTracking
 }

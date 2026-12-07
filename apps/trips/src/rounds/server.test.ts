@@ -112,7 +112,7 @@ const StartOutcome = Schema.Literals(['fails', 'hangs'])
 const apple = Effect.fnUntraced(function* (
 	deleted: readonly string[],
 	gate: Deferred.Deferred<void>,
-	how?: StartOutcome
+	how: Option.Option<StartOutcome>
 ) {
 	const asked = yield* Queue.unbounded<string>()
 	const created = MutableRef.make(0)
@@ -132,10 +132,10 @@ const apple = Effect.fnUntraced(function* (
 			enabled: true,
 			startActivity: () =>
 				Effect.suspend(() => {
-					if (how === 'fails') {
+					if (Option.contains(how, 'fails')) {
 						return ApnsError.make({cause: Option.none(), message: 'APNs did not answer.'})
 					}
-					if (how === 'hangs') return Effect.andThen(Deferred.succeed(sent, undefined), Effect.never)
+					if (Option.contains(how, 'hangs')) return Effect.andThen(Deferred.succeed(sent, undefined), Effect.never)
 					return Effect.succeed(ApnsAnswer.cases.Retry.make(ANSWER))
 				}),
 			startHeld: () => Effect.succeedNone
@@ -266,11 +266,11 @@ it.layer(NodeServices.layer)(test => {
 		'a channel Apple kept for a start it did not accept is deleted after every restart until Apple answers',
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			yield* serve(folder, (yield* apple([], yield* open)).layer, booked, registered)
+			yield* serve(folder, (yield* apple([], yield* open, Option.none())).layer, booked, registered)
 			// The flight left while the server was down; the channel Apple kept for it did not.
-			const throttled = yield* apple([], yield* open)
+			const throttled = yield* apple([], yield* open, Option.none())
 			assert.strictEqual(yield* serve(folder, throttled.layer, Effect.succeed([]), Queue.take(throttled.asked)), 'c1')
-			const answered = yield* apple(['c1'], yield* open)
+			const answered = yield* apple(['c1'], yield* open, Option.none())
 			assert.strictEqual(yield* serve(folder, answered.layer, Effect.succeed([]), Queue.take(answered.asked)), 'c1')
 		})
 	)
@@ -279,8 +279,13 @@ it.layer(NodeServices.layer)(test => {
 		'a channel of a start that failed after Apple created it is deleted after a restart',
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			yield* serve(folder, (yield* apple([], yield* open, 'fails')).layer, booked, registered)
-			const answered = yield* apple(['c1'], yield* open)
+			yield* serve(
+				folder,
+				(yield* apple([], yield* open, Option.some<StartOutcome>('fails'))).layer,
+				booked,
+				registered
+			)
+			const answered = yield* apple(['c1'], yield* open, Option.none())
 			assert.strictEqual(yield* serve(folder, answered.layer, Effect.succeed([]), Queue.take(answered.asked)), 'c1')
 		})
 	)
@@ -289,7 +294,7 @@ it.layer(NodeServices.layer)(test => {
 		'a channel whose start Trips stopped before Apple answered is deleted after a restart',
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			const hanging = yield* apple([], yield* open, 'hangs')
+			const hanging = yield* apple([], yield* open, Option.some<StartOutcome>('hangs'))
 			yield* serve(
 				folder,
 				hanging.layer,
@@ -299,7 +304,7 @@ it.layer(NodeServices.layer)(test => {
 					yield* Deferred.await(hanging.sent)
 				})
 			)
-			const answered = yield* apple(['c1'], yield* open)
+			const answered = yield* apple(['c1'], yield* open, Option.none())
 			assert.strictEqual(yield* serve(folder, answered.layer, Effect.succeed([]), Queue.take(answered.asked)), 'c1')
 		})
 	)
@@ -307,7 +312,7 @@ it.layer(NodeServices.layer)(test => {
 	test.effect(
 		'no channel is made for an app while one that never started is still owed its delete',
 		Effect.fnUntraced(function* () {
-			const throttled = yield* apple([], yield* open)
+			const throttled = yield* apple([], yield* open, Option.none())
 			yield* serve(
 				yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(),
 				throttled.layer,
@@ -325,7 +330,7 @@ it.layer(NodeServices.layer)(test => {
 		'retirements written while the worker is busy are all claimed by its next pass',
 		Effect.fnUntraced(function* () {
 			const gate = yield* Deferred.make<void>()
-			const throttled = yield* apple([], gate)
+			const throttled = yield* apple([], gate, Option.none())
 			yield* serve(
 				yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(),
 				throttled.layer,

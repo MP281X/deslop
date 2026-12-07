@@ -15,7 +15,8 @@ import {
 	Schema,
 	Stream,
 	String,
-	Struct
+	Struct,
+	pipe
 } from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
@@ -116,7 +117,7 @@ const flightsLayer = Flights.layer.pipe(
 
 function submit(text: string, channel: ImportChannel) {
 	return Effect.flatMap(Flights, flights =>
-		flights.save(USER, Effect.succeed({source: TicketSource.cases.text.make({text})}), channel)
+		flights.save(USER, Effect.succeed({source: TicketSource.cases.text.make({text}), walletPass: false}), channel)
 	)
 }
 
@@ -128,8 +129,8 @@ function share(document: ExtractedFlights) {
 }
 
 function timeError(error: unknown) {
-	assert.isTrue(Schema.is(ImportError)(error))
-	return Schema.decodeUnknownSync(ImportError)(error)
+	if (!Schema.is(ImportError)(error)) return assert.fail('The import did not fail with an ImportError')
+	return error
 }
 
 it.layer(flightsLayer)(test =>
@@ -207,7 +208,11 @@ it.layer(flightsLayer)(test =>
 				])
 			)
 			assert.deepStrictEqual(
-				Array.map(timeError(bad).issues ?? [], issue => [issue.segment, issue.field]),
+				pipe(
+					timeError(bad).issues,
+					Option.getOrElse(Array.empty),
+					Array.map(issue => [issue.segment, issue.field])
+				),
 				[
 					[2, 'boarding'],
 					[3, 'arrival'],
@@ -436,7 +441,11 @@ it.layer(flightsLayer)(test =>
 			const flights = yield* Flights
 			function save(text: string, seat: string) {
 				MutableRef.set(next, Effect.succeed([pass('SAM123', 'Sam Example', seat)]))
-				return flights.save(USER, Effect.succeed({source: TicketSource.cases.text.make({text})}), 'foreground')
+				return flights.save(
+					USER,
+					Effect.succeed({source: TicketSource.cases.text.make({text}), walletPass: false}),
+					'foreground'
+				)
 			}
 			yield* save('Boarding pass SAM123 for Sam Example, seat 12A', '12A')
 			const revised = yield* save('Sam Example · reissued boarding pass SAM123 · seat 14C', '14C')

@@ -1,4 +1,4 @@
-import {Array, String} from 'effect'
+import {Array, String, Option} from 'effect'
 
 import {colors, styles} from '@deslop/components/styles'
 
@@ -32,7 +32,9 @@ function place(
 			ui.text(host, styles.headline, time),
 			...present(day, text => ui.text(host, styles.title, text))
 		]),
-		...present(at.moved?.was, was => ui.text(host, {...styles.line, textDecorationLine: 'line-through'}, was))
+		...Option.toArray(
+			Option.map(at.moved, moved => ui.text(host, {...styles.line, textDecorationLine: 'line-through'}, moved.was))
+		)
 	])
 }
 
