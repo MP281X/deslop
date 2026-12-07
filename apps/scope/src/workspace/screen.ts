@@ -41,7 +41,7 @@ import {
 	traceReadOf,
 	type scopeNavigation
 } from '#operations/screen.ts'
-import {TraceRead, type SpanId, type SpanLocator, type TraceId} from '#telemetry/contract.ts'
+import {TraceRead, type OperationTrace, type SpanId, type SpanLocator, type TraceId} from '#telemetry/contract.ts'
 import type {LogDirection, LogScope} from '#telemetry/screen.ts'
 import {changePage, diagnosticReads, recordDiagnostic, traceReadState} from '#telemetry/screen.ts'
 import {detailOf, detailReadOf, resize, runRow} from '#traces/screen.ts'
@@ -117,7 +117,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			const trace = Option.map(selected.activeTrace, current => `trace:${current.id}`)
 			const depth = routeDepth(model.route)
 			const opened = (depth ?? 0) > 0
-			const traces = Option.match(selected.activeOperation, {
+			const traces: readonly OperationTrace[] = Option.match(selected.activeOperation, {
 				onNone: Array.empty,
 				onSome: value => value.operation.traces
 			})
@@ -157,6 +157,17 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				// The row a native list's selection opens, or none after Back.
 				chosen: p.part(
 					chooseRow<Message>({back: Message.Action({id: 'dismissed'}), open: id => chosenOperation(id, operations)})
+				),
+				// The run the detail's list selects, which the waterfall then draws.
+				chosenTrace: p.part(
+					chooseRow<Message>({
+						open: id =>
+							pipe(
+								traces,
+								Array.findFirst(item => `trace:${item.id}` === id),
+								Option.map(item => Message.Trace({id: item.id}))
+							)
+					})
 				),
 				defaultId: Option.getOrUndefined(active),
 				depth: depth ?? 0,

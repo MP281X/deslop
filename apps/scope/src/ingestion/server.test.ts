@@ -90,24 +90,24 @@ it.layer(layer)(test =>
 				traceId: id
 			}
 			yield* ingestion.ingestTraces(TRACES, 'identified')
-			yield* ingestion.ingestTraces(yield* serverExport('read-proof', [child]), 'identified')
+			yield* ingestion.ingestTraces(yield* serverExport('@deslop/gateway-server', [child]), 'identified')
 			yield* ingestion.ingestTraces(
-				yield* serverExport('read-proof', [{...root, links: [{spanId: '1111111111111111', traceId: ID}]}]),
+				yield* serverExport('@deslop/gateway-server', [{...root, links: [{spanId: '1111111111111111', traceId: ID}]}]),
 				'identified'
 			)
 			assert.deepStrictEqual(
 				Array.map(
-					(yield* search.findTraces(yield* Schema.decodeEffect(FindTracesParams)({app: 'read-proof'}))).traces,
+					(yield* search.findTraces(yield* Schema.decodeEffect(FindTracesParams)({app: 'gateway'}))).traces,
 					trace => [trace.operation, trace.spans, Duration.toMillis(trace.ms), trace.failure]
 				),
 				[['root', 2, 100, Option.some('child')]]
 			)
 			const replacement = {...child, endTimeUnixNano: '170000000', status: {code: 1}}
-			yield* ingestion.ingestTraces(yield* serverExport('read-proof', [replacement]), 'identified')
-			yield* ingestion.ingestTraces(yield* serverExport('read-proof', [replacement]), 'identified')
+			yield* ingestion.ingestTraces(yield* serverExport('@deslop/gateway-server', [replacement]), 'identified')
+			yield* ingestion.ingestTraces(yield* serverExport('@deslop/gateway-server', [replacement]), 'identified')
 			assert.deepStrictEqual(
 				Array.map(
-					(yield* search.findTraces(yield* Schema.decodeEffect(FindTracesParams)({app: 'read-proof'}))).traces,
+					(yield* search.findTraces(yield* Schema.decodeEffect(FindTracesParams)({app: 'gateway'}))).traces,
 					trace => [trace.operation, trace.spans, Duration.toMillis(trace.ms), trace.failure]
 				),
 				[['root', 2, 170, Option.some('root')]]
@@ -178,7 +178,7 @@ it.layer(slowDigestLayer)(test =>
 					yield* Schema.decodeEffect(LogsRequest)({
 						resourceLogs: [
 							{
-								resource: {attributes: [{key: 'service.name', value: {stringValue: 'log-server'}}]},
+								resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/gateway-server'}}]},
 								scopeLogs: [{logRecords: [{body: {stringValue: 'early'}, timeUnixNano: '1000000', traceId: early}]}]
 							}
 						]
@@ -206,7 +206,7 @@ it.layer(layer)(test =>
 			const search = yield* Search
 			const id = TraceId.make('fffffffffffffffffffffffffffffff3')
 			yield* ingestion.ingestTraces(
-				yield* serverExport('skew-server', [
+				yield* serverExport('@deslop/deploy-server', [
 					{
 						endTimeUnixNano: '1050000000',
 						name: 'orphan',
@@ -219,7 +219,7 @@ it.layer(layer)(test =>
 				'identified'
 			)
 			yield* ingestion.ingestTraces(
-				yield* serverExport('skew-client', [
+				yield* serverExport('@deslop/deploy-client', [
 					{
 						endTimeUnixNano: '10100000000',
 						name: 'root',
@@ -250,7 +250,7 @@ it.layer(layer)(test =>
 			const logs = yield* Schema.decodeEffect(LogsRequest)({
 				resourceLogs: [
 					{
-						resource: {attributes: [{key: 'service.name', value: {stringValue: 'log-server'}}]},
+						resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/gateway-server'}}]},
 						scopeLogs: [
 							{logRecords: Array.makeBy(2, () => ({body: {stringValue: 'identical'}, timeUnixNano: '1000000'}))}
 						]
@@ -276,13 +276,13 @@ it.layer(layer)(test =>
 			const other = TraceId.make('fffffffffffffffffffffffffffffff6')
 			yield* ingestion.ingestTraces(TRACES, 'identified')
 			yield* ingestion.ingestTraces(
-				yield* serverExport('owner-server', [
+				yield* serverExport('@deslop/auth-server', [
 					{...span, links: [{spanId: '1111111111111111', traceId: ID}], name: 'real'}
 				]),
 				'identified'
 			)
 			yield* ingestion.ingestTraces(
-				yield* serverExport('owner-server', [
+				yield* serverExport('@deslop/auth-server', [
 					{...span, links: [{spanId: '1111111111111111', traceId: other}], name: 'forged'}
 				]),
 				'anonymous'
@@ -290,13 +290,19 @@ it.layer(layer)(test =>
 			// The identified span keeps its name and its link; the forged link to the trace stored below never shows.
 			assert.deepStrictEqual(yield* names, ['Notes.capture', 'real'])
 			const anonymous = {...span, name: 'guess', traceId: other}
-			yield* ingestion.ingestTraces(yield* serverExport('owner-server', [anonymous]), 'anonymous')
-			yield* ingestion.ingestTraces(yield* serverExport('owner-server', [{...anonymous, name: 'real'}]), 'identified')
+			yield* ingestion.ingestTraces(yield* serverExport('@deslop/auth-server', [anonymous]), 'anonymous')
+			yield* ingestion.ingestTraces(
+				yield* serverExport('@deslop/auth-server', [{...anonymous, name: 'real'}]),
+				'identified'
+			)
 			assert.deepStrictEqual(
 				Array.map((yield* readTree(telemetry, other)).spans, item => item.name),
 				['real']
 			)
-			yield* ingestion.ingestTraces(yield* serverExport('owner-server', [{...anonymous, name: 'forged'}]), 'anonymous')
+			yield* ingestion.ingestTraces(
+				yield* serverExport('@deslop/auth-server', [{...anonymous, name: 'forged'}]),
+				'anonymous'
+			)
 			assert.deepStrictEqual(
 				Array.map((yield* readTree(telemetry, other)).spans, item => item.name),
 				['real']
@@ -320,9 +326,9 @@ it.layer(layer)(test =>
 				startTimeUnixNano: '0',
 				traceId: id
 			}
-			yield* ingestion.ingestTraces(yield* serverExport('owner-server', [span]), 'anonymous')
+			yield* ingestion.ingestTraces(yield* serverExport('@deslop/auth-server', [span]), 'anonymous')
 			yield* TestClock.adjust('29 days')
-			yield* ingestion.ingestTraces(yield* serverExport('owner-server', [{...span, name: 'real'}]), 'identified')
+			yield* ingestion.ingestTraces(yield* serverExport('@deslop/auth-server', [{...span, name: 'real'}]), 'identified')
 			yield* TestClock.adjust('2 days')
 			assert.deepStrictEqual(
 				Array.map((yield* readTree(telemetry, id)).spans, item => item.name),
@@ -341,7 +347,7 @@ it.layer(layer)(test =>
 			const logs = yield* Schema.decodeEffect(LogsRequest)({
 				resourceLogs: [
 					{
-						resource: {attributes: [{key: 'service.name', value: {stringValue: 'owner-server'}}]},
+						resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/auth-server'}}]},
 						// Without a time of its own the record happened when its export arrived.
 						scopeLogs: [{logRecords: [{body: {stringValue: 'kept'}}]}]
 					}
@@ -366,7 +372,7 @@ function runExport(started: bigint, at: bigint) {
 			{
 				resource: {
 					attributes: [
-						{key: 'service.name', value: {stringValue: 'run-server'}},
+						{key: 'service.name', value: {stringValue: '@deslop/opm-server'}},
 						{key: 'scope.run.started_unix_nano', value: {stringValue: ns(started)}}
 					]
 				},
@@ -398,7 +404,7 @@ it.layer(layer)(test =>
 			const long = TraceId.make('fffffffffffffffffffffffffffffffb')
 			yield* TestClock.adjust('1 hour')
 			yield* ingestion.ingestTraces(
-				yield* serverExport('clock-server', [
+				yield* serverExport('@deslop/scope-server', [
 					{
 						endTimeUnixNano: ns(FAST_NS + 4_000_000_000n),
 						name: 'parent',
@@ -489,7 +495,7 @@ it.layer(layer)(test =>
 				cases,
 				Effect.fnUntraced(function* (item) {
 					yield* ingestion.ingestTraces(
-						yield* serverExport('clock-server', [
+						yield* serverExport('@deslop/scope-server', [
 							{
 								endTimeUnixNano: ns(item.end),
 								name: 'work',
@@ -525,7 +531,7 @@ it.layer(layer)(test =>
 				yield* Schema.decodeEffect(LogsRequest)({
 					resourceLogs: [
 						{
-							resource: {attributes: [{key: 'service.name', value: {stringValue: 'clock-server'}}]},
+							resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/scope-server'}}]},
 							scopeLogs: [
 								{
 									logRecords: [

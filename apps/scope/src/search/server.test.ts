@@ -55,7 +55,7 @@ it.layer(layer)(test =>
 			}
 			const child = {...root, name: 'child', parentSpanId: '1111111111111111', spanId: '2222222222222222'}
 			yield* ingestion.ingestTraces(
-				yield* serverExport('stream-server', [
+				yield* serverExport('@deslop/gateway-server', [
 					root,
 					{...child, attributes: [method, {key: 'rpc.stream', value: {boolValue: true}}]}
 				]),
@@ -66,7 +66,7 @@ it.layer(layer)(test =>
 				search.measureLatency
 			)
 			assert.strictEqual((yield* measure).count, 0)
-			yield* ingestion.ingestTraces(yield* serverExport('stream-server', [child]), 'identified')
+			yield* ingestion.ingestTraces(yield* serverExport('@deslop/gateway-server', [child]), 'identified')
 			assert.strictEqual((yield* measure).count, 1)
 		})
 	)
@@ -90,7 +90,7 @@ it.layer(layer)(test =>
 			const ingestion = yield* Ingestion
 			const search = yield* Search
 			const retained = operationSpan(1, 'kept', {failed: false})
-			yield* ingestion.ingestTraces(yield* serverExport('scope-proof', [retained]), 'identified')
+			yield* ingestion.ingestTraces(yield* serverExport('@deslop/scope-server', [retained]), 'identified')
 			const id = TraceId.make(retained.traceId)
 			const span = Option.some({spanId: SpanId.make('9999999999999999'), traceId: id})
 			assert.isTrue(Option.isNone((yield* Effect.flip(search.readSpans({id, limit: 1}, 0, span))).cause))
@@ -113,12 +113,12 @@ it.layer(layer)(test =>
 			const search = yield* Search
 			for (const sender of [
 				{
-					service: '@deslop/alpha-server',
+					service: '@deslop/gateway-server',
 					spans: [operationSpan(1, 'task', {failed: true}), operationSpan(2, 'work', {failed: false})]
 				},
-				{service: 'alpha', spans: [operationSpan(3, 'task', {failed: false})]},
+				{service: 'gateway', spans: [operationSpan(3, 'task', {failed: false})]},
 				{
-					service: 'zulu',
+					service: 'trips',
 					spans: [
 						operationSpan(4, 'task', {failed: false}),
 						operationSpan(5, 'other', {failed: true}),
@@ -132,46 +132,46 @@ it.layer(layer)(test =>
 				return Effect.flatMap(Schema.decodeEffect(ListOperationsParams)(args), search.listOperations)
 			}
 			const all = yield* list({})
-			const alpha = Option.getOrThrow(Array.findFirst(all.apps, app => app.app === 'alpha'))
-			const zulu = Option.getOrThrow(Array.findFirst(all.apps, app => app.app === 'zulu'))
-			const task = Option.getOrThrow(Array.findFirst(alpha.operations, operation => operation.name === 'task'))
-			const zuluTask = Option.getOrThrow(Array.findFirst(zulu.operations, operation => operation.name === 'task'))
-			const alphaTask = {...alpha, operations: [task]} satisfies typeof alpha
+			const gateway = Option.getOrThrow(Array.findFirst(all.apps, app => app.app === 'gateway'))
+			const trips = Option.getOrThrow(Array.findFirst(all.apps, app => app.app === 'trips'))
+			const task = Option.getOrThrow(Array.findFirst(gateway.operations, operation => operation.name === 'task'))
+			const tripsTask = Option.getOrThrow(Array.findFirst(trips.operations, operation => operation.name === 'task'))
+			const gatewayTask = {...gateway, operations: [task]} satisfies typeof gateway
 			const cursor = {
-				app: alpha.app,
+				app: gateway.app,
 				failed: true,
 				name: 'task',
 				side: Option.getOrElse(task.side, Function.constant(''))
 			}
 			assert.strictEqual(task.runs, 2)
 
-			assert.deepStrictEqual(yield* list({app: 'alpha', limit: 1}), {
-				apps: [alphaTask],
+			assert.deepStrictEqual(yield* list({app: 'gateway', limit: 1}), {
+				apps: [gatewayTask],
 				nextCursor: Option.some(cursor)
 			})
-			assert.deepStrictEqual(yield* list({app: 'alpha', cursor, limit: 1}), {
+			assert.deepStrictEqual(yield* list({app: 'gateway', cursor, limit: 1}), {
 				apps: [
 					{
-						...alpha,
-						operations: [Option.getOrThrow(Array.findFirst(alpha.operations, operation => operation.name === 'work'))]
+						...gateway,
+						operations: [Option.getOrThrow(Array.findFirst(gateway.operations, operation => operation.name === 'work'))]
 					}
 				],
 				nextCursor: Option.none()
 			})
 			assert.deepStrictEqual(yield* list({operation: 'task'}), {
-				apps: [{...zulu, operations: [zuluTask]}, alphaTask],
+				apps: [{...trips, operations: [tripsTask]}, gatewayTask],
 				nextCursor: Option.none()
 			})
 			assert.deepStrictEqual(yield* list({limit: 1, operation: 'task'}), {
-				apps: [alphaTask],
+				apps: [gatewayTask],
 				nextCursor: Option.some(cursor)
 			})
 			assert.deepStrictEqual(yield* list({cursor, limit: 1, operation: 'task'}), {
-				apps: [{...zulu, operations: [zuluTask]}],
+				apps: [{...trips, operations: [tripsTask]}],
 				nextCursor: Option.none()
 			})
-			assert.deepStrictEqual(yield* list({app: 'alpha', limit: 1, operation: 'task'}), {
-				apps: [alphaTask],
+			assert.deepStrictEqual(yield* list({app: 'gateway', limit: 1, operation: 'task'}), {
+				apps: [gatewayTask],
 				nextCursor: Option.none()
 			})
 			assert.deepStrictEqual(yield* list({app: 'missing', operation: 'task'}), {apps: [], nextCursor: Option.none()})

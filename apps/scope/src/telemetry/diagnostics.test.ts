@@ -13,6 +13,8 @@ import {Telemetry} from './server.ts'
 import {LogsRequest, TracesRequest} from '#ingestion/contract.ts'
 import {Ingestion} from '#ingestion/server.ts'
 
+const RESOURCE = {attributes: [{key: 'service.name', value: {stringValue: '@deslop/gateway-server'}}]}
+
 const layer = Layer.provideMerge(Ingestion.layer, Telemetry.layer).pipe(
 	Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
 	Layer.provide(NodeCrypto.layer)
@@ -31,7 +33,7 @@ const records = {
 	traceId: ID
 }
 function spans(rows: readonly unknown[]) {
-	return Schema.decodeUnknownEffect(TracesRequest)({resourceSpans: [{scopeSpans: [{spans: rows}]}]})
+	return Schema.decodeUnknownEffect(TracesRequest)({resourceSpans: [{resource: RESOURCE, scopeSpans: [{spans: rows}]}]})
 }
 
 it.layer(layer)(test =>
@@ -56,7 +58,9 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(yield* marks, ['Present', 'Present'])
 
 			const logs = yield* Schema.decodeEffect(LogsRequest)({
-				resourceLogs: [{scopeLogs: [{logRecords: [{body: {stringValue: 'once'}, spanId: SPAN, traceId: ID}]}]}]
+				resourceLogs: [
+					{resource: RESOURCE, scopeLogs: [{logRecords: [{body: {stringValue: 'once'}, spanId: SPAN, traceId: ID}]}]}
+				]
 			})
 			yield* ingestion.ingestLogs(logs, 'identified')
 			yield* TestClock.adjust('2 seconds')

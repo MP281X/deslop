@@ -1,4 +1,4 @@
-import {Option, Schema, SchemaGetter, String, Struct, pipe} from 'effect'
+import {Array, Option, Schema, SchemaGetter, String, Struct, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -269,6 +269,19 @@ export const DiagnosticRead = Schema.TaggedUnion({
 
 export function appName(service: ServiceName) {
 	return AppName.make(pipe(service, String.replace(/^@deslop\//u, ''), String.replace(/-(?:server|client|ios)$/u, '')))
+}
+
+// The apps under apps/: telemetry from any other program is neither stored nor shown.
+export const OUR_APPS = ['auth', 'deploy', 'gateway', 'opm', 'portfolio', 'scope', 'stash', 'trips'] as const
+
+export function ourService(service: ServiceName) {
+	const name: string = appName(service)
+	return Array.some(OUR_APPS, app => app === name)
+}
+
+// The retained senders of our apps alone.
+export function ourServices(services: readonly RetainedService[]) {
+	return Array.filter(services, row => ourService(row.service))
 }
 
 export type TraceIds = typeof TraceIds.Type

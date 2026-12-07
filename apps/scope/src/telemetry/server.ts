@@ -35,7 +35,8 @@ import {
 	Span,
 	TelemetryError,
 	TraceDetail,
-	appName
+	appName,
+	ourServices
 } from './contract.ts'
 import {diagnosticReads, UNAVAILABLE} from './diagnostics.ts'
 import {migrations} from './migrations.ts'
@@ -172,7 +173,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		) {
 			const now = yield* DateTime.now
 			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
-			const services = yield* listRetainedServices({services: serviceFilter, settledBefore})
+			const services = ourServices(yield* listRetainedServices({services: serviceFilter, settledBefore}))
 
 			const query = {
 				apps: Record.fromIterableWith(services, row => [row.service, appName(row.service)]),
@@ -234,10 +235,10 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			const first = Math.floor(DateTime.toEpochMillis(now) / slot) - (SLOTS - 1)
 			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
 			const query = {
-				apps: Record.fromIterableWith(yield* listRetainedServices({services: Option.none(), settledBefore}), row => [
-					row.service,
-					appName(row.service)
-				]),
+				apps: Record.fromIterableWith(
+					ourServices(yield* listRetainedServices({services: Option.none(), settledBefore})),
+					row => [row.service, appName(row.service)]
+				),
 				cutoff: DateTime.makeUnsafe(first * slot),
 				name: Option.none<string>(),
 				settledBefore,
