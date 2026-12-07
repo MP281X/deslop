@@ -77,7 +77,7 @@ it('returning from a folded detail never selects the implicit history', () => {
 	const visible =
 		detailPaneReport({height: 678, web: Option.none(), width: 466}, {hasDetail: true, id: Option.some(second)}) !==
 		false
-	const detail = selectHistory(empty, DeployRoute.Home({search: {app: second}}), result, {
+	const detail = selectHistory(empty, DeployRoute.Home({search: {app: Option.some(second)}}), result, {
 		implicitDetailVisible: visible
 	})
 	assert.deepStrictEqual(detail.effectiveApp, Option.some(secondKey))
@@ -89,9 +89,11 @@ it('returning from a folded detail never selects the implicit history', () => {
 
 it('holds the linked target without reading it while its list is folded', () => {
 	const result = inventory([first, second], {failed: false})
-	const detail = selectHistory(empty, DeployRoute.Home({search: {app: second}}), result, {implicitDetailVisible: false})
+	const detail = selectHistory(empty, DeployRoute.Home({search: {app: Option.some(second)}}), result, {
+		implicitDetailVisible: false
+	})
 	assert.deepStrictEqual(detail.effectiveApp, Option.some(secondKey))
-	const list = DeployRoute.Home({search: {app: second, pane: 'apps'}})
+	const list = DeployRoute.Home({search: {app: Option.some(second), pane: Option.some('apps')}})
 	const back = selectHistory(detail, list, result, {implicitDetailVisible: detail.implicitDetailVisible})
 	assert.isTrue(Option.isNone(back.effectiveApp))
 	assert.isTrue(Option.isNone(selectHistory(empty, list, result, {implicitDetailVisible: false}).effectiveApp))
@@ -103,7 +105,7 @@ it('holds the linked target without reading it while its list is folded', () => 
 
 it('opens only the linked unit, keeps its history through a temporary failure, and never opens a replacement', () => {
 	const result = inventory([first, second], {failed: false})
-	const route = DeployRoute.Home({search: {app: second}})
+	const route = DeployRoute.Home({search: {app: Option.some(second)}})
 	const linked = selectHistory(empty, route, result, {implicitDetailVisible: false})
 	assert.deepStrictEqual(linked.effectiveApp, Option.some(secondKey))
 	const appHistory = AsyncResult.success({
@@ -116,7 +118,9 @@ it('opens only the linked unit, keeps its history through a temporary failure, a
 	const outage = selectHistory(
 		{...linked, appHistory},
 		route,
-		AsyncResult.failure(Cause.fail(DeployError.make({message: 'Unavailable'})), {previousSuccess: Option.some(result)}),
+		AsyncResult.failure(Cause.fail(DeployError.make({cause: Option.none(), message: 'Unavailable'})), {
+			previousSuccess: Option.some(result)
+		}),
 		{implicitDetailVisible: true}
 	)
 	assert.deepStrictEqual(outage.effectiveApp, linked.effectiveApp)
@@ -171,19 +175,27 @@ it('reuses chart projections until the history snapshot changes', () => {
 		storageUsed: Option.none(),
 		time: DateTime.add(now, {seconds: 1})
 	})
-	const snapshot = {disks: [], error: Option.none(), load: [], samples: [point], stale: false, time: point.time}
+	const snapshot = {
+		disks: [],
+		error: Option.none(),
+		latestCpu: Option.none(),
+		load: [],
+		samples: [point],
+		stale: false,
+		time: point.time
+	}
 	const item = unitItem(first)
-	const app = appReadings(item, snapshot)
-	const machine = machineReadings(snapshot)
+	const app = appReadings(item, Option.some(snapshot))
+	const machine = machineReadings(Option.some(snapshot))
 	assert.deepStrictEqual(
 		Array.map(app, reading => reading.value),
 		[Option.some(7)]
 	)
-	assert.strictEqual(appReadings(item, snapshot), app)
-	assert.strictEqual(machineReadings(snapshot), machine)
+	assert.strictEqual(appReadings(item, Option.some(snapshot)), app)
+	assert.strictEqual(machineReadings(Option.some(snapshot)), machine)
 	const expired = {...snapshot, samples: []}
-	assert.isEmpty(appReadings(item, expired))
-	assert.isEmpty(machineReadings(expired))
+	assert.isEmpty(appReadings(item, Option.some(expired)))
+	assert.isEmpty(machineReadings(Option.some(expired)))
 })
 
 it('a job opened from its service goes back to that service, a service back to the list, and the worker opens its own detail', () => {
@@ -195,14 +207,16 @@ it('a job opened from its service goes back to that service, a service back to t
 			time: now
 		})
 	)
-	const service = DeployRoute.Home({search: {app: first, pane: 'process', range: '1h'}})
+	const service = DeployRoute.Home({
+		search: {app: Option.some(first), pane: Option.some('process'), range: Option.some('1h')}
+	})
 	const opened = selectRoute(service, job, rows)
-	assert.strictEqual(opened.search.from, first)
-	assert.strictEqual(routeDepth(opened), 2)
-	assert.strictEqual(listRoute(opened, {missing: false}).search.app, first)
-	assert.strictEqual(listRoute(opened, {missing: false}).search.pane, 'process')
-	assert.strictEqual(listRoute(opened, {missing: false}).search.range, '1h')
-	assert.isUndefined(selectRoute(home, job, rows).search.from)
-	assert.strictEqual(routeDepth(selectRoute(service, MACHINE, rows)), 1)
-	assert.strictEqual(listRoute(service, {missing: false}).search.pane, 'apps')
+	assert.deepStrictEqual(opened.search.from, Option.some(first))
+	assert.deepStrictEqual(routeDepth(opened), Option.some(2))
+	assert.deepStrictEqual(listRoute(opened, {missing: false}).search.app, Option.some(first))
+	assert.deepStrictEqual(listRoute(opened, {missing: false}).search.pane, Option.some('process'))
+	assert.deepStrictEqual(listRoute(opened, {missing: false}).search.range, Option.some('1h'))
+	assert.isTrue(Option.isNone(selectRoute(home, job, rows).search.from))
+	assert.deepStrictEqual(routeDepth(selectRoute(service, MACHINE, rows)), Option.some(1))
+	assert.deepStrictEqual(listRoute(service, {missing: false}).search.pane, Option.some('apps'))
 })

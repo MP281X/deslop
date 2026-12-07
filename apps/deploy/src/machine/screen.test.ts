@@ -41,6 +41,7 @@ function sample(ago: number, cpu: number, apps: readonly AppSample[]) {
 const history = {
 	disks: [{mount: '/', total: 400 * GIB, used: 100 * GIB}],
 	error: Option.none(),
+	latestCpu: Option.none(),
 	load: [],
 	samples: [
 		sample(30, 20, [app(build, 6, 0.2), app(quiet, 1, 0.1), app(web, 2, 2)]),
