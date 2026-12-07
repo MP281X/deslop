@@ -1,97 +1,21 @@
-import type {Native} from '@effect/ui-native'
+import {Function, Option, pipe} from 'effect'
 
-import {Option, pipe} from 'effect'
-
-import type {View} from 'effect/ui'
-
-import {destructiveConfirmation} from '@deslop/components/components'
-import type {Components} from '@deslop/components/components'
-import type {PaneLeaf, ToolbarMenuItemOptions} from '@deslop/components/model'
-import {nativeComponents} from '@deslop/components/native/components'
-import {systemRow} from '@deslop/components/native/expo-ui'
-import type {ExpoUi} from '@deslop/components/native/expo-ui'
-import {unavailable} from '@deslop/components/native/navigation'
-import {NO_SEPARATOR} from '@deslop/components/native/row-action'
-import {Row} from '@deslop/components/native/swipe'
+import type {ToolbarMenuItemOptions} from '@deslop/components/model'
+import {system} from '@deslop/components/native/grouped'
+import {list, row, section} from '@deslop/components/native/pane'
 import {LogoTile} from '@deslop/components/native/tile'
-import {hues, palettes} from '@deslop/components/styles'
+import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
-import {sessionDescription} from './screen.ts'
-import type {SessionLabel} from './screen.ts'
 import {browserMarks} from './shared.ts'
 
-import type {ListedScreen} from '#identity/screen.ts'
-import type {AuthRow} from '#people/screen.ts'
+import type {BoardRow} from '#home/screen.ts'
 
-export type PhoneHost = Native.H<never>
-export type PhoneLeaf = PaneLeaf<Native.NoTextInput<never>>
-export type PhoneUi = Components<PhoneHost, PhoneLeaf, View.Content<never>>
-// `ui` draws what a detail holds, each row its own list for the system's swipe; `list` draws the rows and sections of the list itself.
-export type Drawing = {
-	readonly h: PhoneHost
-	readonly list: PhoneUi
-	readonly scheme: Scheme
-	readonly system: ExpoUi
-	readonly ui: PhoneUi
-}
-
-// Auth's iPhone drawing, on the shared rows and messages; its list's rows and sections are the system's own.
-export function drawingOf(h: PhoneHost, scheme: Scheme, system: ExpoUi): Drawing {
-	const ui = nativeComponents<never>({hue: hues.auth, scheme, system})
-	const accent = palettes[scheme].accent.auth
-	return {
-		h,
-		list: {
-			...ui,
-			empty: (_host, options) => {
-				const empty = Option.match(Option.fromUndefinedOr(options.title), {
-					onNone: () => system.Unavailable<never>().prop('title', options.line),
-					onSome: title => system.Unavailable<never>().prop('title', title).prop('description', options.line)
-				}).prop('systemImage', 'tray')
-				if (options.press === undefined) return empty.prop('modifiers', [NO_SEPARATOR])
-				return options.press(
-					empty.prop('modifiers', [NO_SEPARATOR, {$type: 'contentShape', shape: 'rectangle'}, {$type: 'onTapGesture'}]),
-					'globalEvent'
-				)
-			},
-			// A read the list couldn't make is Apple's empty-state view, with Retry when it can be read again.
-			notice: (_host, text, retry) =>
-				unavailable(
-					system,
-					text,
-					Option.map(retry, press => ({label: 'Retry', press})),
-					'exclamationmark.triangle'
-				),
-			row: (host, entry) =>
-				systemRow(host, system, Row(host, entry, accent, scheme, Option.some('list'), Option.none()), entry, {
-					inList: true,
-					preview: entry.actions?.label
-				}).key(entry.item.id),
-			section: (_host, title, content) => system.Section<never>().prop('title', title).children(content),
-			view: (_host, section, children) =>
-				system
-					.Slot<never>()
-					.key(section.key ?? 'section')
-					.prop('name', 'content')
-					.children(...children)
-		},
-		scheme,
-		system,
-		ui
-	}
-}
-
-// A session's logo on the neutral tile: the browser's own where it has one, else the kind of device it runs on.
-export function SessionTile(
-	system: ExpoUi,
-	scheme: Scheme,
-	session: {readonly browser: string; readonly device: string},
-	tint = palettes[scheme].secondary
-) {
+// A session's logo on the neutral tile: the browser's own where it has one, else the kind of device it runs on; this browser is in the app's colour.
+export function SessionTile(scheme: Scheme, session: BoardRow) {
 	return LogoTile<never>(system, {
 		scheme,
-		tint,
+		tint: session.current ? palettes[scheme].accent.auth : palettes[scheme].secondary,
 		...pipe(
 			session.browser,
 			Option.liftPredicate(name => name === 'Chrome' || name === 'Safari'),
@@ -108,48 +32,39 @@ export function SessionTile(
 	})
 }
 
-// A session leads with its browser and device; swiping it or holding it offers to end it, and the one under way shows progress until it is gone.
-export function SessionRow(drawing: Drawing, ui: PhoneUi, screen: ListedScreen, row: AuthRow, session: SessionLabel) {
-	const end: ToolbarMenuItemOptions = {
-		destructive: true,
-		id: `end:${row.item.id}`,
-		label: 'End session',
-		symbol: 'xmark'
-	}
-	return ui.row(drawing.h, {
-		actions:
-			row.current || row.pending
-				? undefined
-				: {
-						choose: screen.chooseSession,
-						items: [end],
-						label: sessionDescription(session, {current: row.current}),
-						swipe: end
-					},
-		active: false,
-		cover: SessionTile(
-			drawing.system,
-			drawing.scheme,
-			session,
-			row.current ? palettes[drawing.scheme].accent.auth : palettes[drawing.scheme].secondary
-		),
-		item: row.item,
-		...(row.pending && {trailing: drawing.system.Progress<never>()})
-	})
+// A session leads with its browser and the device it runs on.
+export function sessionName(session: BoardRow) {
+	if (session.device === 'Browser') return session.browser
+	return `${session.browser} · ${session.device}`
 }
 
-// The question before a browser session ends, as the system's own alert.
-export function EndingSheet(drawing: Drawing, screen: ListedScreen) {
-	return Option.map(screen.ending, asked =>
-		destructiveConfirmation<PhoneHost, PhoneLeaf>(drawing.h, drawing.ui, {
-			action: 'End session',
-			confirm: (el, event) => screen.endSession(el, event, asked.id),
-			dismiss: screen.endingCancel,
-			label: 'End session?',
-			message: asked.description,
-			open: true,
-			pending: false,
-			pendingLabel: 'Ending…'
-		})
-	)
+// The one way to end another browser session: the detail's toolbar asks, the alert confirms.
+export function endAction(session: BoardRow) {
+	return {
+		destructive: true,
+		id: `end:${session.id}`,
+		label: 'End session',
+		symbol: 'xmark'
+	} satisfies ToolbarMenuItemOptions
+}
+
+// A session's page under its chart: where it is from and when it last did anything.
+export function sessionDetail(options: {
+	readonly chart: ReturnType<typeof section<never>>
+	readonly session: BoardRow
+}) {
+	return list<never>(system, {
+		key: `session:${options.session.id}`,
+		rows: [
+			options.chart,
+			section<never>(system, 'session', '', [
+				row<never>(system, {id: 'address', name: 'Address', value: options.session.address}),
+				row<never>(system, {
+					id: 'active',
+					name: 'Last active',
+					value: Option.getOrElse(options.session.seen, Function.constant('—'))
+				})
+			])
+		]
+	})
 }

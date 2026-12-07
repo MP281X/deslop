@@ -71,15 +71,6 @@ export type Group = {entries: readonly Entry[]; title: string}
 // What a detail pane holds: the person's headline, its cards and the notices below them.
 export type Detail = {groups: readonly Group[]; notes: readonly Entry[]; person: Option.Option<AuthRow>}
 
-// Until the first read settles, a person not yet known shows no placeholder cards.
-export function withoutColdPlaceholders(detail: Detail, options: {readonly cold: boolean}): Detail {
-	if (!options.cold || Option.isSome(detail.person)) return detail
-	return {
-		...detail,
-		groups: Array.filter(detail.groups, card => Array.some(card.entries, entry => entry.kind !== 'skeleton'))
-	}
-}
-
 export type RetryTarget = typeof RetryTarget.Type
 const RetryTarget = Schema.Union([Reader, Schema.Literal('sign-out')])
 
@@ -224,19 +215,6 @@ export function peopleGroups(
 			]
 		}
 	})
-}
-
-// The first request still waiting, as the row to open from the top of the list.
-export function firstRequest(groups: readonly Group[]) {
-	return pipe(
-		groups,
-		Array.flatMap(found => found.entries),
-		Array.flatMap(entry => {
-			if (entry.kind !== 'row' || !entry.row.waiting) return []
-			return [entry.row]
-		}),
-		Array.head
-	)
 }
 
 export type Found = {actions: readonly ToolbarActionOptions[]; detail: Detail}
