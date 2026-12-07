@@ -21,7 +21,7 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		const queries = listingQueries(sql)
 
 		// Read one committed cut; the stream advances its cursor only after the transaction succeeds.
-		const readCut = Effect.fnUntraced(function* (previous: Option.Option<number>, query?: Query) {
+		const readCut = Effect.fnUntraced(function* (previous: Option.Option<number>, query: Option.Option<Query>) {
 			const changes = yield* Option.match(previous, {
 				onNone: () => Effect.succeed(Array.empty<NoteChangeVersion>()),
 				onSome: queries.listChanges
@@ -48,7 +48,7 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		})
 
 		// A slow queue reader coalesces signals, never patches: the next committed cut takes every change since its cursor.
-		function events(query?: Query) {
+		function events(query: Option.Option<Query>) {
 			return sql.reactive(['notes'], Effect.void).pipe(
 				Stream.buffer({capacity: 1, strategy: 'sliding'}),
 				Stream.mapAccumEffect(
@@ -56,12 +56,12 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 					previous => sql.withTransaction(readCut(previous, query))
 				),
 				Stream.mapError(asStorageNotesError),
-				Stream.withSpan(query === undefined ? 'Notes.events' : 'Notes.search', {attributes: {'rpc.stream': true}})
+				Stream.withSpan(Option.isNone(query) ? 'Notes.events' : 'Notes.search', {attributes: {'rpc.stream': true}})
 			)
 		}
 
 		return {
-			events: events(),
+			events: events(Option.none()),
 			// The note just saved, or the one it joined, as the list shows it.
 			item: Effect.fn('Listing.item')((id: NoteId) =>
 				Effect.flatMap(
@@ -96,7 +96,7 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 					total: total.count
 				}
 			}),
-			search: (query: string) => events(queryWords(query))
+			search: (query: string) => events(Option.some(queryWords(query)))
 		}
 	})
 }) {

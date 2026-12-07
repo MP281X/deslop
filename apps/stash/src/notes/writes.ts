@@ -40,7 +40,11 @@ export function asStorageNotesError(
 ) {
 	// A NotesError already says what happened, such as a deleted note's retired id.
 	if (Schema.is(NotesError)(cause)) return cause
-	return NotesError.make({cause, message: 'The notes or their files could not be read or written.'})
+	return NotesError.make({
+		cause: Option.some(cause),
+		message: 'The notes or their files could not be read or written.',
+		reason: Option.none()
+	})
 }
 
 export const asNotesError = Effect.mapError(asStorageNotesError)
@@ -202,7 +206,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		saved: Note,
 		capture: Capture,
 		requester: UserId,
-		location?: CaptureLocation
+		location: Option.Option<CaptureLocation>
 	) {
 		if (saved.id === capture.id) return false
 		const changed = yield* storeChange(saved, NoteChange.cases.share.make({capture, location}))

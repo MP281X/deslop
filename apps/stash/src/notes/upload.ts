@@ -1,9 +1,13 @@
-import {ByteSize, Effect, Stream} from 'effect'
+import {ByteSize, Effect, Stream, Option} from 'effect'
 import type {FileSystem} from 'effect'
 
 import {NotesError} from './contract.ts'
 
-const tooLarge = NotesError.make({message: 'The photo is larger than 20 MB.', reason: 'TooLarge'})
+const tooLarge = NotesError.make({
+	cause: Option.none(),
+	message: 'The photo is larger than 20 MB.',
+	reason: Option.some('TooLarge')
+})
 
 // A shared photo, written beside its note's folder until the note that owns it commits.
 export const stageUpload = Effect.fn('Upload.stageUpload')(function* (
@@ -12,11 +16,15 @@ export const stageUpload = Effect.fn('Upload.stageUpload')(function* (
 	body: Stream.Stream<Uint8Array, unknown>
 ) {
 	yield* body.pipe(
-		Stream.mapError(cause => NotesError.make({cause, message: 'The upload broke off.'})),
+		Stream.mapError(cause =>
+			NotesError.make({cause: Option.some(cause), message: 'The upload broke off.', reason: Option.none()})
+		),
 		Stream.limitBytes(ByteSize.bytes(20_000_000), () => Stream.fail(tooLarge)),
 		Stream.run(fs.sink(partial, {mode: 0o600})),
 		Effect.catchTag('PlatformError', cause =>
-			Effect.fail(NotesError.make({cause, message: 'The upload could not be written.'}))
+			Effect.fail(
+				NotesError.make({cause: Option.some(cause), message: 'The upload could not be written.', reason: Option.none()})
+			)
 		)
 	)
 })

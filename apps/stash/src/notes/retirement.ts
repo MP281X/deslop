@@ -36,14 +36,11 @@ export function retirement(sql: SqlClient.SqlClient) {
 
 	return {
 		destination: Effect.fnUntraced(function* (id: NoteId) {
-			return yield* Option.match(yield* retired(id), {
-				onNone: () => Effect.succeed<NoteDestination>(NoteDestination.cases.Missing.make({})),
-				onSome: Effect.fnUntraced(function* (row) {
-					const into = Option.flatten(yield* Effect.transposeOption(Option.map(row.mergedInto, follow)))
-					if (Option.isNone(into)) return NoteDestination.cases.Removed.make({})
-					return NoteDestination.cases.Joined.make({into: into.value})
-				})
-			})
+			const row = yield* retired(id)
+			if (Option.isNone(row)) return NoteDestination.cases.Missing.make({})
+			const into = Option.flatten(yield* Effect.transposeOption(Option.map(row.value.mergedInto, follow)))
+			if (Option.isNone(into)) return NoteDestination.cases.Removed.make({})
+			return NoteDestination.cases.Joined.make({into: into.value})
 		}),
 		retired
 	}

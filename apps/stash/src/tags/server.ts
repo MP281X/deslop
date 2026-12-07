@@ -83,7 +83,7 @@ const Lessons = Schema.fromJsonString(
 function failure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutError | NotesError | Schema.SchemaError) {
 	if (Predicate.isTagged(cause, 'NotesError')) return cause
 	return NotesError.make({
-		cause: Redacted.make(cause),
+		cause: Option.some(Redacted.make(cause)),
 		message: Option.getOrElse(
 			Predicate.isTagged(cause, 'SchemaError') ||
 				(Predicate.isTagged(cause, 'AiError') && Predicate.isTagged(cause.reason, 'InternalProviderError'))
@@ -91,7 +91,7 @@ function failure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutErro
 				: aiFailure(cause),
 			Function.constant('Stash could not organize this note.')
 		),
-		reason: 'Model'
+		reason: Option.some('Model')
 	})
 }
 
@@ -224,7 +224,11 @@ export class Organizer extends Context.Service<
 						schema: Nearest
 					})
 					if (!Array.some(others, tag => tag.name === answer.value.tag)) {
-						return yield* NotesError.make({message: 'The organizer named no tag in use.', reason: 'Model'})
+						return yield* NotesError.make({
+							cause: Option.none(),
+							message: 'The organizer named no tag in use.',
+							reason: Option.some('Model')
+						})
 					}
 					return answer.value.tag
 				}),
@@ -252,7 +256,12 @@ export class Organizer extends Context.Service<
 				page: Effect.fn('Organizer.page')(function* (userId, input) {
 					const page = yield* Effect.mapError(
 						Schema.encodeEffect(Lessons)({lessons: input.lessons, rules: input.rules}),
-						cause => NotesError.make({cause, message: 'The page could not be read.'})
+						cause =>
+							NotesError.make({
+								cause: Option.some(cause),
+								message: 'The page could not be read.',
+								reason: Option.none()
+							})
 					)
 					const answer = yield* ask(userId, {
 						content: [
