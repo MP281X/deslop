@@ -1,5 +1,6 @@
 import {Array, Effect, HashMap, Result, Schema, Tuple, pipe} from 'effect'
 
+import type {McpProtocol} from 'effect/ai'
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {HttpAuth} from '@deslop/runtime/server/auth'
@@ -10,6 +11,9 @@ import {ToolRequest} from './contract.ts'
 import {Gateway} from './server.ts'
 
 import {Connections} from '#connections/server.ts'
+
+// The sessionless protocol, whose every result says whether it is complete.
+const STATELESS_PROTOCOL: Exclude<McpProtocol.ProtocolVersion, McpProtocol.StatefulProtocolVersion> = '2026-07-28'
 
 // Discovery runs before MCP's registry lookup, inside the member gate, so only a named member starts it; calls await only their server.
 export const gatewayHttp = HttpRouter.middleware()(
@@ -23,11 +27,13 @@ export const gatewayHttp = HttpRouter.middleware()(
 		) {
 			const resolved = yield* Effect.result(gateway.resolve(tool.params.name, request.headers))
 			if (Result.isSuccess(resolved)) return yield* Effect.provideService(app, callingConnection, resolved.success)
-			// A tool the Gateway cannot route is shown to the agent as a failed tool result.
+			// A tool the Gateway cannot route is shown to the agent as a failed tool result, in the shape of the request's protocol.
+			const result = {content: [{text: resolved.failure.message, type: 'text'}], isError: true}
 			return HttpServerResponse.jsonUnsafe({
 				id: tool.id,
 				jsonrpc: '2.0',
-				result: {content: [{text: resolved.failure.message, type: 'text'}], isError: true}
+				result:
+					request.headers['mcp-protocol-version'] === STATELESS_PROTOCOL ? {...result, resultType: 'complete'} : result
 			})
 		})
 		return app =>
