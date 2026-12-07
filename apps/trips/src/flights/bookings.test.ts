@@ -1,11 +1,12 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Function, Option, Schema, String, Struct} from 'effect'
+import {Array, DateTime, Duration, Function, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {instantOf, mergeBooking} from './bookings.ts'
 import type {FlightList, ReservationStatus, Traveller} from './contract.ts'
 import {FlightId, Flight, FlightTracking, Place, PlaceCode, TravelTime} from './contract.ts'
 import {SavedFlight, publicFlight} from './saved.ts'
+import type {SavedTraveller} from './saved.ts'
 import {airportByOf, arrivalClockOf, daysBetween, cancelledOf, leaveByOf} from './shared.ts'
 
 const DEPARTS = DateTime.makeUnsafe('2026-10-28T15:40:00Z')
@@ -126,13 +127,13 @@ function traveller(
 }
 
 // One ticket for BA 553, or another flight on the same route, read under an id of its own as each shared ticket is.
-function ticket(travellers: readonly Traveller[], number = '553', departs = DEPARTS) {
+function ticket(travellers: readonly (Traveller | SavedTraveller)[], number = '553', departs = DEPARTS) {
 	return SavedFlight.make({
 		...FLIGHT,
 		departs,
 		id: FlightId.make(`${number}00000-0d0a-4a5e-9d8f-5b2a1c3d4e5f`),
 		number,
-		travellers
+		travellers: Array.map(travellers, held => ({seatOnPass: Option.none(), ...held}))
 	})
 }
 
@@ -143,7 +144,10 @@ function cancellation(code: string) {
 
 // A held or read flight as the store keeps it.
 function stored(flight: Flight | SavedFlight) {
-	return SavedFlight.make(Struct.pick(flight, Struct.keys(SavedFlight.fields)))
+	return SavedFlight.make({
+		...Struct.pick(flight, Struct.keys(SavedFlight.fields)),
+		travellers: Array.map([...flight.travellers], held => ({seatOnPass: Option.none(), ...held}))
+	})
 }
 
 // Who is on each flight, and whether it reads cancelled.
@@ -247,18 +251,26 @@ it('folds saved duplicates into the first place on re-import without moving othe
 })
 
 function seatedPass(seat: string) {
-	return SavedFlight.make({...FLIGHT, travellers: [{...alex(Option.some(seat)), boardingPass: true, seatOnPass: true}]})
+	return SavedFlight.make({
+		...FLIGHT,
+		travellers: [{...alex(Option.some(seat)), boardingPass: true, seatOnPass: Option.some<true>(true)}]
+	})
 }
 
 it('keeps a saved pass seat when assigning the first e-ticket to the unnumbered rows', () => {
 	const numbered = {...alex(Option.some('12A')), ticket: Option.some('1250000000001')}
 
 	const saved = mergeBooking(
-		[SavedFlight.make({...FLIGHT, travellers: [alex(Option.some('12A')), ...seatedPass('13B').travellers]})],
+		[
+			SavedFlight.make({
+				...FLIGHT,
+				travellers: [{...alex(Option.some('12A')), seatOnPass: Option.none()}, ...seatedPass('13B').travellers]
+			})
+		],
 		[ticket([{...numbered, seat: Option.some('14C')}])]
 	)
 	assert.deepStrictEqual(saved.flights[0]?.travellers, [
-		{...numbered, boardingPass: true, seat: Option.some('13B'), seatOnPass: true}
+		{...numbered, boardingPass: true, seat: Option.some('13B'), seatOnPass: Option.some<true>(true)}
 	])
 })
 
@@ -305,7 +317,7 @@ it('lets either a confirmation or a second pass update a seat saved without prov
 	const confirmation = ticket([alex(Option.some('14C'))])
 	const pass = seatedPass('14C')
 	assert.deepStrictEqual(mergeBooking([legacy], [confirmation]).flights[0]?.travellers, [
-		{...alex(Option.some('14C')), boardingPass: true}
+		{...alex(Option.some('14C')), boardingPass: true, seatOnPass: Option.none()}
 	])
 	assert.deepStrictEqual(mergeBooking([legacy], [pass]).flights[0]?.travellers, pass.travellers)
 })

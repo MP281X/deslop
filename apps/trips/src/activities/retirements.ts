@@ -74,7 +74,10 @@ export const retirements = Effect.gen(function* () {
 					now
 				)
 				if (ApnsAnswer.isAnyOf(['Refused', 'Retry'])(answer)) {
-					return yield* PushError.make({cause: answer, message: 'Apple did not accept the Live Activity end.'})
+					return yield* PushError.make({
+						cause: Option.some(answer),
+						message: 'Apple did not accept the Live Activity end.'
+					})
 				}
 				if (ApnsAnswer.isAnyOf(['Accepted'])(answer)) yield* asPushSaveError(endSent(retirement.channel))
 				// A dead channel or permanently invalid end has no end still to send; try its delete.
@@ -83,7 +86,10 @@ export const retirements = Effect.gen(function* () {
 				apns.deleteChannel(retirement.bundle, retirement.channel)
 			)
 			if (ApnsAnswer.isAnyOf(['Refused', 'Retry'])(deleted)) {
-				return yield* PushError.make({cause: deleted, message: 'Apple did not delete the Live Activity channel.'})
+				return yield* PushError.make({
+					cause: Option.some(deleted),
+					message: 'Apple did not delete the Live Activity channel.'
+				})
 			}
 			yield* asPushSaveError(forgetRetirement(retirement.channel))
 		},
@@ -94,10 +100,8 @@ export const retirements = Effect.gen(function* () {
 	const retireUnlessStarting = Effect.fnUntraced(function* (listed: Retirement, now: DateTime.Utc) {
 		if (HashSet.has(yield* Ref.get(starting), listed.channel)) return
 		// Read again, since the start may have saved the channel as an activity after the list was read.
-		yield* Option.match(yield* asPushReadError(findRetirement(listed.channel)), {
-			onNone: () => Effect.void,
-			onSome: current => retire(current, now)
-		})
+		const current = yield* asPushReadError(findRetirement(listed.channel))
+		if (Option.isSome(current)) yield* retire(current.value, now)
 	})
 
 	// Claims every pending retirement at start, after each signal, and each minute for the answers Apple asked to retry.

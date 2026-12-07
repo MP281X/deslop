@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Effect, Number, Ref, Result, pipe} from 'effect'
+import {Effect, Number, Ref, Result, pipe, Option} from 'effect'
 
 import {FlightsError, IMAGE_BYTES, TicketSource, readTicketFile} from './contract.ts'
 
@@ -43,7 +43,7 @@ it.effect(
 it.effect(
 	'refuses an out-of-range file before reading and preserves a host read error',
 	Effect.fnUntraced(function* () {
-		const unreadable = FlightsError.make({message: 'The booking PDF could not be read.'})
+		const unreadable = FlightsError.make({cause: Option.none(), message: 'The booking PDF could not be read.'})
 		const read = {
 			image: Effect.die('The PDF was treated as an image.'),
 			imageError: IMAGE_ERROR,

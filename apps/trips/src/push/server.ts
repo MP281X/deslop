@@ -29,7 +29,7 @@ export function asPushError(message: string) {
 				| FlightsError
 				| PushError
 				| Effect.Error<ReturnType<typeof Apns.Service.startActivity>>
-		) => PushError.make({cause, message})
+		) => PushError.make({cause: Option.some(cause), message})
 	)
 }
 
@@ -214,7 +214,7 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 				if (Array.isReadonlyArrayEmpty(due)) return
 				const delivered = yield* asPushReadError(listDeliveries(flightId))
 				for (const alert of due) {
-					const row = {category: alert.category, flightId, sentAt: now, value: Option.fromUndefinedOr(alert.value)}
+					const row = {category: alert.category, flightId, sentAt: now, value: alert.value}
 					const pending = unannouncedDevices(yield* alertDevices, delivered, alert)
 					if (Array.isReadonlyArrayNonEmpty(pending) || !announced(sent, alert)) {
 						yield* Effect.forEach(

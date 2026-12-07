@@ -1,4 +1,4 @@
-import {Array, pipe} from 'effect'
+import {Array, pipe, Option, Function} from 'effect'
 
 import type {SheetOptions} from '@deslop/components/model'
 import {styles, workbenchStyles} from '@deslop/components/styles'
@@ -31,7 +31,9 @@ function airport(host: WebHost, ui: WebUi, at: BoardingPass['from'], side: typeo
 				Array.join(' · ')
 			)
 		),
-		...present(at.moved?.was, was => ui.text(host, {...styles.line, textDecorationLine: 'line-through'}, was))
+		...Option.toArray(
+			Option.map(at.moved, moved => ui.text(host, {...styles.line, textDecorationLine: 'line-through'}, moved.was))
+		)
 	])
 }
 
@@ -47,9 +49,9 @@ export function timeSheet(host: WebHost, ui: WebUi, screen: TripsScreen, questio
 					.class('design-field')
 					.style(webStyle(workbenchStyles.field))
 					.disabled(screen.pending)
-					.value(`${question.minutes ?? ''}`)
+					.value(Option.match(question.minutes, {onNone: Function.constant(''), onSome: minutes => `${minutes}`}))
 					.children(
-						...(question.minutes === undefined
+						...(Option.isNone(question.minutes)
 							? [host.option.key('none').attrs({disabled: '', hidden: '', value: ''}).children('Choose a time')]
 							: []),
 						Array.map(travelOptions(question.minutes), option =>

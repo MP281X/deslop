@@ -54,8 +54,12 @@ it.effect(
 const PHONE = {bundle: 'xyz.mp281x.trips.dev', phone: PhoneId.make('phone')} satisfies PushPhone
 const FIRST = String.repeat('a', 64)
 const NEXT = String.repeat('b', 64)
-const DROP = AuthError.make({error: 'temporarily_unavailable', message: 'The connection dropped'})
-const DENIAL = AuthError.make({error: 'access_denied', message: 'Refused'})
+const DROP = AuthError.make({
+	cause: Option.none(),
+	error: Option.some('temporarily_unavailable'),
+	message: 'The connection dropped'
+})
+const DENIAL = AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message: 'Refused'})
 
 const handset = Effect.gen(function* () {
 	const alerts = yield* Queue.unbounded<{value: unknown}>()

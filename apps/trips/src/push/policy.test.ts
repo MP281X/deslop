@@ -93,7 +93,7 @@ function sentAlert(category: AlertCategory, value: string) {
 it('retries the other phone without resending an accepted alert, including an older delay step', () => {
 	const first = Device.make({...STARTER, kind: 'alert'})
 	const second = Device.make({...STARTER, kind: 'alert', token: Redacted.make(ApnsToken.make(String.repeat('b', 32)))})
-	const alert = {body: '', category: 'delay' as const, title: '', value: '15'}
+	const alert = {body: '', category: 'delay' as const, title: '', value: Option.some('15')}
 	const accepted = AlertDelivery.make({
 		category: 'delay',
 		disposition: 'accepted',
@@ -165,7 +165,7 @@ it('announces a platform change and a fifteen-minute delay of a train once each'
 		NO_CONTEXT
 	)
 	assert.deepStrictEqual(
-		Array.map(alerts, alert => ({category: alert.category, value: alert.value})),
+		Array.map(alerts, alert => ({category: alert.category, value: Option.getOrUndefined(alert.value)})),
 		[
 			{category: 'gate', value: 'B12'},
 			{category: 'delay', value: '15'}
@@ -178,8 +178,8 @@ it('announces a platform change and a fifteen-minute delay of a train once each'
 })
 
 it('reannounces a gate returning to an earlier value but remembers every delay step', () => {
-	const gate = {body: '', category: 'gate' as const, title: '', value: 'B12'}
-	const delay = {body: '', category: 'delay' as const, title: '', value: '15'}
+	const gate = {body: '', category: 'gate' as const, title: '', value: Option.some('B12')}
+	const delay = {body: '', category: 'delay' as const, title: '', value: Option.some('15')}
 	assert.isFalse(announced([sentAlert('gate', 'B12'), sentAlert('gate', 'A3')], gate))
 	assert.isTrue(announced([sentAlert('gate', 'A3'), sentAlert('gate', 'B12')], gate))
 	assert.isTrue(announced([sentAlert('delay', '15'), sentAlert('delay', '30')], delay))
@@ -367,7 +367,7 @@ it('measures a train that left by its arrival against the booked one, told apart
 			pipe(
 				alertsOf(flight, now, NO_CONTEXT),
 				Array.filter(alert => alert.category === 'delay'),
-				Array.map(alert => [alert.value, alert.title, alert.body])
+				Array.map(alert => [Option.getOrUndefined(alert.value), alert.title, alert.body])
 			)
 		),
 		[
@@ -377,7 +377,9 @@ it('measures a train that left by its arrival against the booked one, told apart
 		]
 	)
 	// The departure's 30-minute step told on the ground leaves the landing's own 30-minute step owed.
-	assert.isFalse(announced([sentAlert('delay', '30')], {body: '', category: 'delay', title: '', value: 'lands 30'}))
+	assert.isFalse(
+		announced([sentAlert('delay', '30')], {body: '', category: 'delay', title: '', value: Option.some('lands 30')})
+	)
 })
 
 function delivery(token: Device['token'], value: string, minutes: number) {
@@ -394,9 +396,9 @@ function delivery(token: Device['token'], value: string, minutes: number) {
 it('reconciles a gate per phone but a delay once per flight', () => {
 	assert.deepStrictEqual(
 		[
-			perDevice({body: '', category: 'gate', title: '', value: 'A'}),
-			perDevice({body: '', category: 'delay', title: '', value: '15'}),
-			perDevice({body: '', category: 'boarding', title: ''})
+			perDevice({body: '', category: 'gate', title: '', value: Option.some('A')}),
+			perDevice({body: '', category: 'delay', title: '', value: Option.some('15')}),
+			perDevice({body: '', category: 'boarding', title: '', value: Option.none()})
 		],
 		[true, false, false]
 	)
@@ -407,7 +409,7 @@ it('reconciles a gate per phone but a delay once per flight', () => {
 		unannouncedDevices(
 			[first, second],
 			[delivery(first.token, 'A', 0), delivery(second.token, 'A', 0), delivery(first.token, 'B', 1)],
-			{body: '', category: 'gate', title: '', value: 'A'}
+			{body: '', category: 'gate', title: '', value: Option.some('A')}
 		),
 		[first]
 	)
@@ -484,7 +486,7 @@ function delayAfter(minutes: number) {
 			NO_CONTEXT,
 			'delay'
 		),
-		alert => [alert.value, alert.title, alert.body]
+		alert => [Option.getOrUndefined(alert.value), alert.title, alert.body]
 	)
 }
 
@@ -534,7 +536,7 @@ it('warns of a connection under an hour or shrinking by fifteen minutes', () => 
 					},
 					'connection'
 				),
-				alert => [alert.value, alert.title, alert.body]
+				alert => [Option.getOrUndefined(alert.value), alert.title, alert.body]
 			)
 		),
 		[
@@ -620,8 +622,8 @@ it('calls boarding ten minutes before the pass says, moved by the delay, and aga
 	)
 	assert.deepStrictEqual(
 		[
-			Option.map(first, alert => [alert.title, alert.value]),
-			Option.map(moved, alert => [alert.title, alert.value]),
+			Option.map(first, alert => [alert.title, Option.getOrUndefined(alert.value)]),
+			Option.map(moved, alert => [alert.title, Option.getOrUndefined(alert.value)]),
 			Option.map(moved, alert => [perDevice(alert), announced([sentAlert('boarding', '0')], alert)])
 		],
 		[
@@ -647,7 +649,11 @@ it('keeps boarding tied to the last reported timing and departure state, but dro
 				liveFor(pass, {...late, state: 'departed'})
 			],
 			flight =>
-				Option.map(alertAt(flight, now, NO_CONTEXT, 'boarding'), alert => [alert.body, alert.title, alert.value])
+				Option.map(alertAt(flight, now, NO_CONTEXT, 'boarding'), alert => [
+					alert.body,
+					alert.title,
+					Option.getOrUndefined(alert.value)
+				])
 		),
 		[
 			Option.some(['Gate A3', 'FR 1234 boards at 10:50', '45']),
@@ -666,7 +672,7 @@ it("lets a running activity tell its day's changes only to the iPhone it runs on
 		token: Redacted.make(ApnsToken.make(String.repeat('b', 32)))
 	})
 	const activity = Activity.make(ACTIVITY)
-	const gate: Alert = {body: '', category: 'gate', title: '', value: 'A6'}
+	const gate: Alert = {body: '', category: 'gate', title: '', value: Option.some('A6')}
 	const told = AlertDelivery.make({
 		category: 'gate',
 		disposition: 'accepted',
