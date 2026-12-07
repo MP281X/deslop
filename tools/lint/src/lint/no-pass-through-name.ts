@@ -207,7 +207,8 @@ export const noPassThroughName = defineRule({
 			TaggedTemplateExpression: node => MutableList.append(effects, node),
 			UpdateExpression: node => MutableList.append(effects, node),
 			VariableDeclarator: node => {
-				MutableList.append(bindings, node)
+				// An alias of a property is no-property-alias's, which knows when its read may move.
+				if (node.init?.type !== 'MemberExpression') MutableList.append(bindings, node)
 				if (exportedAlias({context, node})) {
 					context.report({message: 'Export the value under one name; this second name is an alias.', node})
 				}

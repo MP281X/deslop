@@ -750,13 +750,12 @@ export class Admit`
 			assert.isNotEmpty(before.stdout.diagnostics)
 			assert.deepStrictEqual(
 				exampleProblems({
-					// A native rule may report the shape a custom fix settles, and no-pass-through-name shares every single-use binding; another custom rule, an Effect rule or a type error may not.
+					// A native rule may report the shape a custom fix settles; another custom rule, an Effect rule or a type error may not.
 					describe: (name, index, diagnostics) => {
 						const codes = pipe(
 							diagnostics,
 							Array.map(Struct.get('code')),
 							Array.filter(flow(String.match(/^(?:@deslop\/lint|effecttsgo)\(|^typescript\(TS\d+\)$/u), Option.isSome)),
-							Array.filter(code => name === 'no-pass-through-name' || code !== '@deslop/lint(no-pass-through-name)'),
 							Array.dedupe
 						)
 						if (Array.join(codes, ', ') === `@deslop/lint(${name})`) return []
@@ -2166,7 +2165,6 @@ export class Admit`
 			assert.deepStrictEqual(customCodes(result.stdout), [
 				'@deslop/lint(no-native-method-call)',
 				'@deslop/lint(no-native-method-call)',
-				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-pass-through-name)',
