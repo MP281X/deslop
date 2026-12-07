@@ -38,8 +38,8 @@ function readView(
 	read: Pick<GatewayScreen['keys'], 'problem'> & Pick<GatewayScreen['keys'], 'retry'>
 ) {
 	if (read.problem === undefined) return loading(system)
-	if (read.retry) return unavailable(system, read.problem, 'Retry', screen.retry, 'exclamationmark.triangle')
-	return unavailable(system, read.problem, undefined, undefined, 'exclamationmark.triangle')
+	if (read.retry) return unavailable(system, read.problem, Option.some({label: 'Retry', press: screen.retry}), 'exclamationmark.triangle')
+	return unavailable(system, read.problem, Option.none(), 'exclamationmark.triangle')
 }
 
 // The key or server saved last, with what its page is titled; a tie goes to the later row.
@@ -255,7 +255,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 															reveal: {request: reveal.request, section: serversSection(screen)},
 															selection: Array.fromNullishOr(screen.directory.selection.id)
 														}),
-														state
+														Option.fromUndefinedOr(state)
 													)
 											})
 									})
@@ -270,7 +270,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 											Array.findFirst(read => read.value === undefined),
 											Option.match({
 												onNone: () =>
-													unavailable(system, 'Paste a key or a server link to begin', undefined, undefined, 'key'),
+													unavailable(system, 'Paste a key or a server link to begin', Option.none(), 'key'),
 												onSome: read => readView(screen, read)
 											})
 										),

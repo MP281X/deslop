@@ -96,9 +96,8 @@ export function Reader(
 													.Progress<never>()
 													.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading chapter'}])
 											)
-									: unavailable(system, 'Chapter unavailable', 'Retry', (el, event) =>
-											screen.retryChapter(el, event, false)
-										)
+									: unavailable(system, 'Chapter unavailable', Option.some({label: 'Retry', press: (el, event) =>
+											screen.retryChapter(el, event, false)}))
 							)
 					),
 			reader.ready &&
@@ -176,12 +175,7 @@ export function Reader(
 																						.Host<never>()
 																						.style({height: '100%', width: '100%'})
 																						.children(
-																							unavailable(
-																								system,
-																								page.network ? 'This page needs the network' : 'Page unavailable',
-																								'Reload page',
-																								(el, event) => screen.retryPage(el, event, page.src)
-																							)
+																							unavailable(system, page.network ? 'This page needs the network' : 'Page unavailable', Option.some({label: 'Reload page', press: (el, event) => screen.retryPage(el, event, page.src)}))
 																						)
 																				)
 																			}
@@ -239,9 +233,8 @@ export function Reader(
 												.tapped(system.Group<never>().prop('modifiers', [{$type: 'onTapGesture'}]), 'globalEvent')
 												.children(
 													screen.edge.failed
-														? unavailable(system, `Chapter ${screen.edge.number} unavailable`, 'Retry', (el, event) =>
-																screen.retryChapter(el, event, true)
-															)
+														? unavailable(system, `Chapter ${screen.edge.number} unavailable`, Option.some({label: 'Retry', press: (el, event) =>
+																screen.retryChapter(el, event, true)}))
 														: system
 																.Column<never>()
 																.prop('spacing', 12)

@@ -215,7 +215,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 							)
 					)
 			})
-			return withProfile<never>(h, system, signOutOf(options.screen.toolbar), account =>
+			return withProfile<never>(h, system, signOutOf(Option.some(options.screen.toolbar)), account =>
 				h.view.style({flex: 1}).children(
 					system
 						.Host<never>()
@@ -243,62 +243,69 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 												])
 												.children(
 													// A pull reads the sessions and requests again; the spinner holds until the read answers.
-													refreshing(h, pulling(options.screen.pull, {busy: options.screen.pulling}).list, bind => {
-														const scroll = system
-															.Scroll<never>()
-															.prop('modifiers', bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
-														return (bind?.(scroll) ?? scroll).children(
-															system
-																.Column<never>()
-																.prop('spacing', 14)
-																.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
-																.children(
-																	profile !== undefined &&
-																		system
-																			.Stack<never>()
-																			.key('person')
-																			.prop('spacing', 10)
-																			.prop('modifiers', [{$type: 'frame', height: PERSON}])
-																			.children(
-																				Portrait(system, options.scheme, profile, AVATAR),
-																				system
-																					.Column<never>()
-																					.prop('alignment', 'leading')
-																					.prop('spacing', 1)
-																					.children(
-																						system
-																							.Text<never>()
-																							.prop('text', profile.name)
-																							.prop('modifiers', [{$type: 'font', size: 15, weight: 'bold'}, ONE_LINE]),
-																						system
-																							.Text<never>()
-																							.prop('text', profile.line)
-																							.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY, ONE_LINE])
-																					)
-																			),
-																	requests,
-																	!home.requested && system.Progress<never>().key('requests-loading'),
-																	home.empty &&
-																		system
-																			.Text<never>()
-																			.key('empty')
-																			.prop('text', `No requests in the ${TIME_FRAME_LABELS[home.range]}`)
-																			.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY]),
-																	notices,
-																	Array.isReadonlyArrayEmpty(board.rows) &&
-																		system
-																			.Text<never>()
-																			.key('no-sessions')
-																			.prop('text', 'No browser sessions')
-																			.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY]),
-																	rows
-																)
-														)
-													})
+													refreshing(
+														h,
+														Option.some(pulling(options.screen.pull, {busy: options.screen.pulling}).list),
+														bind => {
+															const scroll = system
+																.Scroll<never>()
+																.prop('modifiers', Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+															return Option.match(bind, {onNone: () => scroll, onSome: part => part(scroll)}).children(
+																system
+																	.Column<never>()
+																	.prop('spacing', 14)
+																	.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
+																	.children(
+																		profile !== undefined &&
+																			system
+																				.Stack<never>()
+																				.key('person')
+																				.prop('spacing', 10)
+																				.prop('modifiers', [{$type: 'frame', height: PERSON}])
+																				.children(
+																					Portrait(system, options.scheme, profile, AVATAR),
+																					system
+																						.Column<never>()
+																						.prop('alignment', 'leading')
+																						.prop('spacing', 1)
+																						.children(
+																							system
+																								.Text<never>()
+																								.prop('text', profile.name)
+																								.prop('modifiers', [
+																									{$type: 'font', size: 15, weight: 'bold'},
+																									ONE_LINE
+																								]),
+																							system
+																								.Text<never>()
+																								.prop('text', profile.line)
+																								.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY, ONE_LINE])
+																						)
+																				),
+																		requests,
+																		!home.requested && system.Progress<never>().key('requests-loading'),
+																		home.empty &&
+																			system
+																				.Text<never>()
+																				.key('empty')
+																				.prop('text', `No requests in the ${TIME_FRAME_LABELS[home.range]}`)
+																				.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY]),
+																		notices,
+																		Array.isReadonlyArrayEmpty(board.rows) &&
+																			system
+																				.Text<never>()
+																				.key('no-sessions')
+																				.prop('text', 'No browser sessions')
+																				.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY]),
+																		rows
+																	)
+															)
+														}
+													)
 												)
 										)
 									),
-									{profile: account}
+									{profile: account, toolbar: Option.none()}
 								)
 							)
 						),

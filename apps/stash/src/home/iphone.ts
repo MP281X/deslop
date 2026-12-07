@@ -96,18 +96,28 @@ export function StashPhone(
 		const state = Option.match(Option.fromUndefinedOr(screen.home.results), {
 			onNone: () => {
 				if (screen.failed) {
-					return unavailable(system, 'Couldn’t load Stash', 'Retry', screen.retry, 'exclamationmark.triangle')
+					return unavailable(
+						system,
+						'Couldn’t load Stash',
+						Option.some({label: 'Retry', press: screen.retry}),
+						'exclamationmark.triangle'
+					)
 				}
 				if (screen.home.loading && Array.isReadonlyArrayEmpty(screen.home.notes)) return loading(system)
 				return undefined
 			},
 			onSome: found => {
 				if (found.failed) {
-					return unavailable(system, 'Couldn’t search notes', 'Retry', screen.retry, 'exclamationmark.triangle')
+					return unavailable(
+						system,
+						'Couldn’t search notes',
+						Option.some({label: 'Retry', press: screen.retry}),
+						'exclamationmark.triangle'
+					)
 				}
 				if (found.loading) return loading(system)
 				if (Array.isReadonlyArrayEmpty(found.rows) && Array.isReadonlyArrayEmpty(found.tags)) {
-					return unavailable(system, 'No notes match', undefined, undefined, 'magnifyingglass')
+					return unavailable(system, 'No notes match', Option.none(), 'magnifyingglass')
 				}
 				return undefined
 			}
@@ -243,7 +253,12 @@ export function StashPhone(
 								section(
 									'stale',
 									'',
-									waitingRow('stale', 'Couldn’t refresh Stash', '', screen.retry(bordered('Retry'), 'buttonPress'))
+									waitingRow(
+										'stale',
+										'Couldn’t refresh Stash',
+										'',
+										Option.some(screen.retry(bordered('Retry'), 'buttonPress'))
+									)
 								),
 							// Shares Stash refused were never saved; saved links whose read failed are saved and unread.
 							...pipe(
@@ -253,7 +268,7 @@ export function StashPhone(
 										share.id,
 										share.text,
 										share.message,
-										screen.retryShare(bordered('Retry'), 'buttonPress', share.id)
+										Option.some(screen.retryShare(bordered('Retry'), 'buttonPress', share.id))
 									)
 								),
 								Array.match({onEmpty: Array.empty, onNonEmpty: waiting => [section('refused', 'Not saved', waiting)]})
@@ -265,7 +280,7 @@ export function StashPhone(
 										note.id,
 										note.title,
 										note.line,
-										screen.retryNote(bordered('Retry'), 'buttonPress', note.id)
+										Option.some(screen.retryNote(bordered('Retry'), 'buttonPress', note.id))
 									)
 								),
 								Array.match({onEmpty: Array.empty, onNonEmpty: waiting => [section('failed', 'Not read', waiting)]})
@@ -358,16 +373,21 @@ export function StashPhone(
 								search: {field, input: screen.searchInput, value: screen.searchText},
 								selection: []
 							}),
-							state
+							Option.fromUndefinedOr(state)
 						),
 					// Until the feed or the notes name a tag, the open Duo's second pane waits on them.
 					Option.match(Option.fromUndefinedOr(screen.detail), {
 						onNone: () => {
 							if (screen.failed) {
-								return unavailable(system, 'Couldn’t load rules', 'Retry', screen.retry, 'exclamationmark.triangle')
+								return unavailable(
+									system,
+									'Couldn’t load rules',
+									Option.some({label: 'Retry', press: screen.retry}),
+									'exclamationmark.triangle'
+								)
 							}
 							if (screen.home.feedLoading || screen.home.loading) return loading(system)
-							return unavailable(system, 'No rules yet', undefined, undefined, 'text.book.closed')
+							return unavailable(system, 'No rules yet', Option.none(), 'text.book.closed')
 						},
 						onSome: detail
 					}),

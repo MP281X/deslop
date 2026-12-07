@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Function, Option, Predicate, Schema, String} from 'effect'
+import {Array, Function, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {aspectRatio, resizable} from '@expo/ui/swift-ui/modifiers'
 import {View} from 'effect/ui'
@@ -62,13 +62,12 @@ export function expoUi(version: string) {
 	})
 	function view<Known extends object = object>(
 		name: string,
-		props?: Native.ViewKind['props'],
-		events?: Native.ViewKind['events']
+		kind: {events?: Native.ViewKind['events']; props?: Native.ViewKind['props']} = {}
 	) {
 		if (!Predicate.isObject(expo.getViewConfig('ExpoUI', name))) {
 			throw ExpoViewRegistrationError.make({message: `Expo UI ${version} did not register ${name}`})
 		}
-		return native<SwiftUIProps<Known>>(`swiftUI:${name}`, `ViewManagerAdapter_ExpoUI_${name}${suffix}`, props, events)
+		return native<SwiftUIProps<Known>>(`swiftUI:${name}`, `ViewManagerAdapter_ExpoUI_${name}${suffix}`, kind)
 	}
 	const image = view<SwiftUIViews['Image']>('ImageView')
 	const remoteImage = native<SwiftUIProps<{readonly template?: boolean; readonly url?: string}>>(
@@ -101,51 +100,52 @@ export function expoUi(version: string) {
 	return {
 		Alert: view<SwiftUIViews['Alert']>('AlertView'),
 		Arrangement: view('ArrangementViewView'),
-		Button: view<SwiftUIViews['Button']>(
-			'Button',
-			{buttonRole: (node, value, host) => host.set(node, 'role', value)},
-			{
+		Button: view<SwiftUIViews['Button']>('Button', {
+			events: {
 				topButtonPress: (node, payload, host) => {
 					host.fire(node, 'press', payload)
 					host.fire(node, 'buttonPress', payload)
 				}
-			}
-		),
-		Column: view<SwiftUIViews['Column']>('VStackView', undefined, contentEvents),
+			},
+			props: {buttonRole: (node, value, host) => host.set(node, 'role', value)}
+		}),
+		Column: view<SwiftUIViews['Column']>('VStackView', {events: contentEvents}),
 		ContextMenu: view('ContextMenu'),
 		Data: view('DataListForEachView'),
-		Field: view<SwiftUIViews['Field']>('TextFieldView', undefined, textEvents),
+		Field: view<SwiftUIViews['Field']>('TextFieldView', {events: textEvents}),
 		Form: view('FormView'),
 		Gauge: view<SwiftUIViews['Gauge']>('GaugeView'),
-		Group: view('GroupView', undefined, contentEvents),
+		Group: view('GroupView', {events: contentEvents}),
 		Host: view<SwiftUIViews['Host']>('HostView'),
 		Image: image,
 		Item: view('DataListForEachItemView'),
 		Labeled: view<SwiftUIViews['Labeled']>('LabeledContentView'),
 		Layer: view('OverlayView'),
-		List: view<SwiftUIViews['List']>('ListView', undefined, contentEvents),
+		List: view<SwiftUIViews['List']>('ListView', {events: contentEvents}),
 		Menu: view('MenuView'),
 		// The screen binds `path` to its own state and hears each step the stack takes, such as a swipe back.
-		Navigation: view('NavigationStackView', undefined, {
-			topPathChange: (node, payload: unknown, host) => host.fire(node, 'pathChange', payload)
+		Navigation: view('NavigationStackView', {
+			events: {topPathChange: (node, payload: unknown, host) => host.fire(node, 'pathChange', payload)}
 		}),
 		Overlay: view<SwiftUIViews['Overlay']>('ZStackView'),
-		Picker: view<SwiftUIViews['Picker']>('PickerView', undefined, {
-			topSelectionChange: (node, payload, host) => host.fire(node, 'selectionChange', payload)
+		Picker: view<SwiftUIViews['Picker']>('PickerView', {
+			events: {topSelectionChange: (node, payload, host) => host.fire(node, 'selectionChange', payload)}
 		}),
 		Pool: view('DataListForEachPoolView'),
 		Popover: view<SwiftUIViews['Popover']>('PopoverView'),
 		Progress: view<SwiftUIViews['Progress']>('ProgressView'),
 		RNHost: view<SwiftUIViews['RNHost']>('RNHostView'),
-		Scroll: view('ScrollViewComponent', undefined, contentEvents),
+		Scroll: view('ScrollViewComponent', {events: contentEvents}),
 		Section: view<SwiftUIViews['Section']>('SectionView'),
-		Secure: view<SwiftUIViews['Secure']>('SecureFieldView', undefined, textEvents),
+		Secure: view<SwiftUIViews['Secure']>('SecureFieldView', {events: textEvents}),
 		Sheet: view('BottomSheetView'),
 		Slot: view<SwiftUIViews['Slot']>('SlotView'),
 		Spacer: view<SwiftUIViews['Spacer']>('SpacerView'),
-		Split: view<SwiftUIViews['Split']>('NavigationSplitViewView', undefined, {
-			topPreferredCompactColumnChange: (node, payload, host) => {
-				if (Predicate.hasProperty(payload, 'column') && payload.column === 'sidebar') host.fire(node, 'back', {})
+		Split: view<SwiftUIViews['Split']>('NavigationSplitViewView', {
+			events: {
+				topPreferredCompactColumnChange: (node, payload, host) => {
+					if (Predicate.hasProperty(payload, 'column') && payload.column === 'sidebar') host.fire(node, 'back', {})
+				}
 			}
 		}),
 		Stack: view<SwiftUIViews['Stack']>('HStackView'),
@@ -178,8 +178,11 @@ export const defaultSystem = Function.memoize((source: {readonly version: string
 type ButtonPress = typeof ButtonPress.Type
 const ButtonPress = Schema.Struct({target: Schema.Finite, timeStamp: Schema.Finite})
 
-export function systemConfirmation<M, R>(ui: ExpoUi, sheet?: SheetOptions<Native.NoTextInput<M, R>>) {
-	if (sheet?.confirmation === undefined || !sheet.open || sheet.pending === true) return undefined
+function confirmationAlert<M, R>(
+	ui: ExpoUi,
+	sheet: SheetOptions<Native.NoTextInput<M, R>>,
+	confirmation: NonNullable<SheetOptions<Native.NoTextInput<M, R>>['confirmation']>
+) {
 	return ui
 		.Host<M>()
 		.key('confirmation')
@@ -196,15 +199,27 @@ export function systemConfirmation<M, R>(ui: ExpoUi, sheet?: SheetOptions<Native
 						.prop('name', 'actions')
 						.children(
 							sheet.dismiss(ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'Cancel'), 'buttonPress'),
-							sheet.confirmation.confirm(
-								ui.Button<M>().prop('buttonRole', 'destructive').prop('label', sheet.confirmation.action),
+							confirmation.confirm(
+								ui.Button<M>().prop('buttonRole', 'destructive').prop('label', confirmation.action),
 								'buttonPress'
 							)
 						),
-					sheet.confirmation.message !== undefined &&
-						ui.Slot<M>().prop('name', 'message').children(ui.Text<M>().prop('text', sheet.confirmation.message))
+					confirmation.message !== undefined &&
+						ui.Slot<M>().prop('name', 'message').children(ui.Text<M>().prop('text', confirmation.message))
 				)
 		)
+}
+
+export function systemConfirmation<M, R>(ui: ExpoUi, sheet: Option.Option<SheetOptions<Native.NoTextInput<M, R>>>) {
+	return pipe(
+		sheet,
+		Option.filter(open => open.open && open.pending !== true),
+		Option.flatMap(open =>
+			Option.map(Option.fromUndefinedOr(open.confirmation), confirmation => ({confirmation, open}))
+		),
+		Option.map(found => confirmationAlert<M, R>(ui, found.open, found.confirmation)),
+		Option.getOrUndefined
+	)
 }
 
 export function iconModifiers(label: string) {
@@ -248,8 +263,8 @@ export function command<M>(
 			]),
 		'buttonPress',
 		payload => {
-			if (Schema.is(ButtonPress)(payload) && item.disabled !== true) return item.id
-			return undefined
+			if (Schema.is(ButtonPress)(payload) && item.disabled !== true) return Option.some(item.id)
+			return Option.none()
 		}
 	)
 }
@@ -260,7 +275,7 @@ export function isSwiftUI<M, R>(child: Native.NoTextInput<M, R>) {
 }
 
 // Size the hosted row from its Effect content, at the width SwiftUI gives it.
-export function hosted<M, R>(h: Native.H<M>, ui: ExpoUi, child: Native.NoTextInput<M, R>, width?: number) {
+export function hosted<M, R>(h: Native.H<M>, ui: ExpoUi, child: Native.NoTextInput<M, R>) {
 	if (View.isElementBuilder(child) && isSwiftUI(child)) {
 		const element = View.build<M, R, []>(child, [])
 		if (element.tag !== 'swiftUI:HostView') return ui.Group<M>().children(element)
@@ -282,8 +297,8 @@ export function hosted<M, R>(h: Native.H<M>, ui: ExpoUi, child: Native.NoTextInp
 		.RNHost<M>()
 		.prop('matchContentsVertical', true)
 		.prop('expoInternalSizeFromChildren', true)
-		.prop('expoInternalBoundedByHost', width === undefined)
-		.children(h.view.style({width}).prop('collapsable', false).children(child))
+		.prop('expoInternalBoundedByHost', true)
+		.children(h.view.prop('collapsable', false).children(child))
 }
 
 export function contextMenu<M, R>(
@@ -291,23 +306,26 @@ export function contextMenu<M, R>(
 	content: Native.NoTextInput<M, R>,
 	items: readonly ToolbarMenuItemOptions[],
 	choose: ToolbarOptions['choose'],
-	title?: string
+	preview: Option.Option<string>
 ) {
 	return ui.ContextMenu<M>().children(
 		ui.Slot<M>().prop('name', 'trigger').children(content),
-		title !== undefined &&
-			ui
-				.Slot<M>()
-				.prop('name', 'preview')
-				.children(
-					ui
-						.Text<M>()
-						.prop('text', title)
-						.prop('modifiers', [
-							{$type: 'font', textStyle: 'headline'},
-							{$type: 'padding', all: 16}
-						])
-				),
+		...Option.toArray(
+			Option.map(preview, title =>
+				ui
+					.Slot<M>()
+					.prop('name', 'preview')
+					.children(
+						ui
+							.Text<M>()
+							.prop('text', title)
+							.prop('modifiers', [
+								{$type: 'font', textStyle: 'headline'},
+								{$type: 'padding', all: 16}
+							])
+					)
+			)
+		),
 		ui
 			.Slot<M>()
 			.prop('name', 'items')
@@ -349,7 +367,7 @@ export function systemRow<M, R>(
 		.children(
 			Option.match(Option.fromUndefinedOr(actions), {
 				onNone: () => content,
-				onSome: group => contextMenu(ui, content, group.items, group.choose, place.preview)
+				onSome: group => contextMenu(ui, content, group.items, group.choose, Option.fromUndefinedOr(place.preview))
 			}),
 			actions !== undefined &&
 				Option.match(swipe, {

@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Schema} from 'effect'
+import {Array, Option, Schema, pipe} from 'effect'
 
 import type {ExpoUi} from './expo-ui.ts'
 
@@ -52,9 +52,17 @@ export function Rail<M, R = never>(ui: ExpoUi, options: RailOptions, content: Na
 				]),
 			'globalEvent',
 			payload => {
-				if (Schema.is(RailStop)(payload)) return stops[payload.railStop]?.label
-				if (Schema.is(RailIcon)(payload)) return options.icon?.id
-				return undefined
+				if (Schema.is(RailStop)(payload)) {
+					return pipe(
+						stops,
+						Array.get(payload.railStop),
+						Option.map(stop => stop.label)
+					)
+				}
+				if (Schema.is(RailIcon)(payload)) {
+					return Option.map(Option.fromUndefinedOr(options.icon), icon => icon.id)
+				}
+				return Option.none()
 			}
 		)
 		.children(content)
