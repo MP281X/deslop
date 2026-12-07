@@ -119,7 +119,7 @@ export function entryRow(
 							text(options.line, [
 								font({design: options.mono === true ? 'monospaced' : 'default', textStyle: 'footnote'}),
 								foregroundStyle(options.problem ? palette.error : palette.secondary),
-								lineLimit(2)
+								lineLimit(1)
 							]),
 						options.action
 					),

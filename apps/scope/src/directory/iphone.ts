@@ -90,7 +90,11 @@ export function directoryTop(surface: Surface, screen: ScopeScreen) {
 								}),
 							onSome: app => appTile(system, surface.scheme, app, surface.apps)
 						}),
-						systemText<never>(system, name, 'headline'),
+						// The chosen app reads whole; the mode beside it gives way in a narrow pane.
+						systemText<never>(system, name, 'headline').prop('modifiers', [
+							{$type: 'font', textStyle: 'headline'},
+							{$type: 'fixedSize', horizontal: true, vertical: false}
+						]),
 						system
 							.Image<never>()
 							.prop('systemName', 'chevron.up.chevron.down')

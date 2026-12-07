@@ -117,7 +117,9 @@ export function choiceMenu<M>(
 			...(options.description === undefined
 				? Array.empty()
 				: [{$type: 'accessibilityLabel', label: options.description}]),
-			neutralTint
+			neutralTint,
+			// Its label keeps one line, as the system's controls do.
+			{$type: 'lineLimit', limit: 1}
 		])
 		.children(
 			options.face !== undefined && ui.Slot<M>().prop('name', 'label').children(options.face),
