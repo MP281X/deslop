@@ -4,7 +4,7 @@
 
 <details><summary>Decisions</summary>
 
-<!-- only what he would question, one line each, compact -->
+<!-- only what he would question, one line each -->
 
 </details>
 

@@ -16,8 +16,9 @@ description: Load before a command on `worker` or the Mac, starting a preview, o
 - **Git refs.** T3 checkpoints live under `refs/t3/`; search history with `--branches --remotes`.
 - **Project commands.** Run a project's checks, builds, tests and servers through its scripts (its `package.json`, the Vite+ tasks in its `vite.config.ts`, its T3 project scripts) or `vp` itself, such as `vp run check`. Never a global or direct binary such as `effect-tsgo`, `fallow`, `tsc`, `oxlint` or a bare `vp pack`, even one copied from a task's steps: it isn't on `PATH` or skips the project's setup.
 - **Scratch servers** take ports 20000–29999; 5101–5109 are production's.
+- **Scratch iPhone builds** on the Mac: the app's Simulator build with its bundle id set to `xyz.mp281x.scratch.<app>` (each extension's to `<that id>.<its last part>`) and `EXUpdatesEnabled` off in `Expo.plist`, then `codesign -f -s -` on each extension and then the app, which drops the entitlements: the Simulator refuses an ad hoc build that keeps them ("adhoc signed but contains restricted entitlements").
 - **Auxiliary services** a task needs run as temporary containers, not installs.
-- **Outside source.** Clone what you need on demand into `/tmp/repos/<name>` (`git pull --ff-only` an existing clone, else `git clone --depth 1`) and read it there, never editing. Start from Effect for Effect APIs; T3 Code, opencode and executor show how agent apps are built.
+- **Outside source.** Clone what you need on demand into `/tmp/repos/<name>` (`git pull --ff-only` an existing clone, else `git clone --depth 1`) and read it there, never editing; read a docs site through its `llms.txt` or Markdown pages, not its HTML. Start from Effect for Effect APIs; T3 Code, opencode and executor show how agent apps are built.
 
 | Reference                                    | For                                                                  |
 | -------------------------------------------- | -------------------------------------------------------------------- |

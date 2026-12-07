@@ -6,4 +6,4 @@
 - Every rule of every enabled plugin, and every Effect compiler rule, is listed on or off; an off rule carries its reason in `declined.ts`. The inventory test fails on a rule an upgrade adds until it is listed.
 - A custom rule accepts the intended forms; its accepted examples and fixes pass the whole preset, and repeated fixes reach a fixed point. Prove a replacement with the old rule's failing cases.
 - Test only custom rules and the inventory. Typecheck through the shared `check`, never per-package scripts.
-- Checks ship in the preset, so consuming codebases get them too.
+- Rules ship in the preset, so consuming codebases get them too; `deslop-lint`'s commands check only this workspace.
