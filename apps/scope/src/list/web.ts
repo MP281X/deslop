@@ -1,133 +1,183 @@
-import {Array, Function, Option, String} from 'effect'
+import {Array, Filter, Function, Number, Option, Order, Record, String, pipe} from 'effect'
 
-import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import type {Components} from '@deslop/components/components'
-import type {PaneLeaf} from '@deslop/components/model'
-import {problemScreen, shellProblem} from '@deslop/components/shell'
-import {hues} from '@deslop/components/styles'
-import {webComponents} from '@deslop/components/web/components'
-import {Segmented} from '@deslop/components/web/controls'
-import {ListDetail} from '@deslop/components/web/list-detail'
-import {inZone} from '@deslop/runtime/shared/format'
+import {momentLabel} from '@deslop/components/board'
+import {ROW_OPEN} from '@deslop/components/web/menu'
+import type {RowLink} from '@deslop/components/web/menu'
+import {chartCell, list, row, section} from '@deslop/components/web/split'
+import type {RowMark} from '@deslop/components/web/split'
+import {compactCountFormat, inZone} from '@deslop/runtime/shared/format'
 
 import type {ScopeScreen} from '#app'
 
-import {MARKS} from '#activity/screen.ts'
-import {ScopeHeader, ScopeHome, scopeFigures} from '#activity/web.ts'
-import {fieldsView, waterfallView} from '#detail/web.ts'
-import {appFilter, listRows} from '#directory/web.ts'
+import {appTile, boardChart, boardOfActivity, picking} from '#activity/web.ts'
+import type {Picked} from '#activity/web.ts'
 import type {BrowserParts} from '#search/screen.ts'
 
-export type WebLeaf = PaneLeaf<View.Input<never>>
-export type WebUi = Components<Html.H<never>, WebLeaf, View.Content<never>>
+const ERROR = 'var(--design-error)'
 
-const ui: WebUi = webComponents<never>({hue: hues.scope})
+const MODES = [
+	{id: 'operations', label: 'Operations'},
+	{id: 'logs', label: 'Logs'}
+]
 
-// The web's list and detail side by side, or with no operation chosen and the list not asked for the home.
-export function WebWorkspace(host: Html.H<never>, screen: ScopeScreen, filter: BrowserParts) {
-	const header = ScopeHeader(host, screen, scopeFigures(screen))
-	return Option.getOrElse(
-		shellProblem<Html.H<never>, WebLeaf, View.Content<never>>(host, ui, screen, Option.some(header)),
-		() => {
-			if (Option.isSome(screen.failure)) {
-				return problemScreen<Html.H<never>, WebLeaf, View.Content<never>>(host, ui, {
-					header,
-					retry: screen.retry,
-					text: 'Couldn’t load operations'
+// One line in the middle of the list, for what a search found nothing of.
+function none(h: Html.H<never>, text: string) {
+	return h.div.key('none').class('split-state').children(h.p.children(text))
+}
+
+// The search field and what it searches: operations by name, or log entries by their text.
+export function searchField(h: Html.H<never>, filter: BrowserParts) {
+	return h.form
+		.key('search')
+		.class('split-add')
+		.attr('role', 'search')
+		.on('submit', Function.constUndefined, {preventDefault: 'always'})
+		.children(
+			filter
+				.input(h.input, 'input')
+				.attrs({
+					'aria-label': filter.label,
+					autocapitalize: 'none',
+					autocomplete: 'off',
+					enterkeyhint: 'search',
+					placeholder: filter.label,
+					spellcheck: 'false',
+					type: 'search'
 				})
-			}
-			if (Option.isNone(screen.selection.id) && !screen.listed) return ScopeHome(host, screen)
-			const query = String.toLowerCase(String.trim(filter.value))
-			const operations = Array.filter(screen.operations, row =>
-				String.includes(String.toLowerCase(row.item.title), query)
-			)
-			const quiet =
-				!filter.logs &&
-				!screen.loading &&
-				screen.outOfDate === undefined &&
-				screen.detail.state === 'empty' &&
-				Array.isReadonlyArrayEmpty(screen.operations)
-			const line = Option.match(screen.directorySource, {
-				onNone: Function.constant('No operations'),
-				onSome: name => `No traces for ${name}`
-			})
-			const empty = ui.empty(host, {line: quiet || query === '' ? line : 'No matching operations', mark: MARKS.scope})
-			return host.div.class('design-trace-workspace').children(
-				ListDetail<never, never>(host, {
-					defaultId: screen.defaultId,
-					detail:
-						quiet || (filter.logs && Option.isNone(screen.selection.id))
-							? undefined
-							: {
-									content: [...waterfallView(host, screen, ui), ...(fieldsView(host, screen, ui) ?? [])],
-									state: {state: 'ready'} as const
-								},
-					header: cells =>
-						ScopeHeader(host, screen, scopeFigures(screen), {
-							filters: [
-								Segmented(
-									host,
-									'Scope mode',
-									[
-										{checked: !filter.logs, id: 'operations', label: 'Operations'},
-										{checked: filter.logs, id: 'logs', label: 'Logs'}
-									],
-									(el, event, idOf) => filter.changeMode(el, event, Option.contains(idOf(undefined), 'logs'))
-								),
-								appFilter(host, screen)
-							],
-							...cells,
-							// The trace's actions are cells of the header too.
-							toolbar: {
-								actions: [...(cells.toolbar ?? screen.toolbar).actions, ...screen.detailToolbar],
-								choose: screen.toolbar.choose
-							}
-						}),
-					list: {
-						empty,
-						// A failed refresh takes the place of the empty view.
-						rows:
-							Array.isReadonlyArrayEmpty(screen.operations) && screen.outOfDate !== undefined
-								? undefined
-								: listRows(host, ui, screen, {empty, filter, operations, query}),
-						state: screen.loading
-							? {state: 'loading'}
-							: Option.match(Option.fromUndefinedOr(screen.outOfDate), {
-									onNone: () => ({state: 'ready'}),
-									onSome: text => ({retry: screen.retry, state: 'stale', text})
-								}),
-						title: 'Scope',
-						toolbar: screen.toolbar
-					},
-					search: filter,
-					selection: screen.selection,
-					sheet: Option.getOrUndefined(
-						Option.map(filter.inspected, item => ({
-							actions: ui.button(host, {
-								label: 'Close',
-								press: (el, event) => filter.inspect(el, event, Option.none())
-							}),
-							body: [
-								ui.paragraph(host, item.message, false),
-								...ui.facts(host, {
-									values: [
-										{label: 'Time', value: inZone(item.time, 'millisecond')},
-										{label: 'Level', value: String.capitalize(item.level)},
-										{label: 'Operation', value: item.operation},
-										...Option.toArray(Option.map(item.spanName, value => ({label: 'Span', value})))
-									]
-								})
-							],
-							dismiss: (el, event) => filter.inspect(el, event, Option.none()),
-							label: item.operation,
-							open: true
+				.value(filter.value),
+			h.div
+				.class('split-range')
+				.attrs({'aria-label': 'Search', role: 'group'})
+				.children(
+					Array.map(MODES, mode =>
+						filter
+							.changeMode(h.button.key(mode.id).attr('type', 'button'), 'click', mode.id === 'logs')
+							.attr('aria-pressed', filter.logs === (mode.id === 'logs') ? 'true' : 'false')
+							.children(mode.label)
+					)
+				)
+		)
+}
+
+// What the log search found, newest first: an entry with a trace opens it; one without says all it has in its row.
+function logResults(h: Html.H<never>, screen: ScopeScreen, filter: BrowserParts) {
+	const query = String.trim(filter.value)
+	if (String.isEmpty(query)) return []
+	if (filter.failed) return [none(h, 'Couldn’t search logs')]
+	if (!filter.loading && Array.isReadonlyArrayEmpty(filter.rows)) return [none(h, `No logs for “${query}”`)]
+	return [
+		section(
+			h,
+			'logs',
+			'',
+			Array.map(filter.rows, log =>
+				row(h, {
+					color: log.level === 'error' ? ERROR : undefined,
+					id: `log:${log.id}`,
+					link: Option.getOrUndefined(
+						Option.map(log.trace, trace => ({
+							href: screen.links.log(trace, log.span),
+							open: (link: ReturnType<typeof RowLink<never>>) => screen.logTarget(link, ROW_OPEN, trace, log.span)
 						}))
 					),
-					workspaceBar: 'always'
+					name: log.message,
+					value: inZone(log.time, 'second')
 				})
 			)
-		}
+		)
+	]
+}
+
+// The list: the operations that failed, the chart of runs over the range, then every other operation of each app with its runs. The search finds operations by name, or log entries by their text.
+export function home(h: Html.H<never>, screen: ScopeScreen, filter: BrowserParts) {
+	if (filter.logs) return list(h, {key: 'home', rows: logResults(h, screen, filter)})
+	const apps = pipe(
+		screen.apps,
+		Array.map(app => app.name),
+		Array.sort(Order.String)
 	)
+	const query = pipe(filter.value, String.trim, String.toLowerCase)
+	const [failed, calm] = pipe(
+		screen.operations,
+		Array.filter(operation => String.includes(String.toLowerCase(operation.item.title), query)),
+		Array.partition(Filter.fromPredicate(operation => operation.failed))
+	)
+	const groups = pipe(
+		calm,
+		Array.groupBy(operation => operation.key.app),
+		Record.toEntries
+	)
+	const mark: RowMark = Option.isSome(screen.selection.id) ? 'chosen' : 'shown'
+	function opening(operation: ScopeScreen['operations'][number]) {
+		return {
+			active: screen.defaultId === operation.item.id ? mark : undefined,
+			id: operation.item.id,
+			link: {
+				href: screen.links.operation(operation.key),
+				open: (link: ReturnType<typeof RowLink<never>>) => screen.openOperation(link, ROW_OPEN, operation.key)
+			},
+			mark: appTile(h, operation.key.app, apps),
+			name: operation.item.title
+		}
+	}
+	function rows(chart: Option.Option<ReturnType<typeof chartCell<never>>>) {
+		return [
+			Array.isReadonlyArrayNonEmpty(failed) &&
+				section(
+					h,
+					'answer',
+					'',
+					Array.map(failed, operation => row(h, {...opening(operation), color: ERROR, value: operation.failures}))
+				),
+			// A search lists only the operations it finds, without the chart.
+			...(String.isEmpty(query) ? Option.toArray(chart) : []),
+			...Array.map(groups, group =>
+				section(
+					h,
+					`app:${group[0]}`,
+					String.capitalize(group[0]),
+					Array.map(group[1], operation => row(h, {...opening(operation), value: operation.runs}))
+				)
+			),
+			String.isNonEmpty(query) &&
+				Array.isReadonlyArrayEmpty(failed) &&
+				Array.isReadonlyArrayEmpty(calm) &&
+				none(h, 'No matching operations')
+		]
+	}
+	return Option.match(Option.fromUndefinedOr(screen.activity), {
+		onNone: () => list(h, {key: 'home', rows: rows(Option.none())}),
+		onSome: activity => {
+			const drawn = boardOfActivity(activity)
+			return picking(h, 'home', screen, drawn.board, (picked: Picked) => {
+				const runs = Option.match(picked.at, {
+					onNone: () => Number.sumAll(Array.map(drawn.board.moments, moment => moment.runs)),
+					onSome: index => drawn.board.moments[index]?.runs ?? 0
+				})
+				return list(h, {
+					key: 'home',
+					rows: rows(
+						Option.some(
+							chartCell(h, {
+								chart: boardChart(drawn.board, screen, picked, {
+									height: '140px',
+									label: 'Runs',
+									up: drawn.bars.total.up
+								}),
+								total: Option.some({
+									unit: Option.match(picked.at, {
+										onNone: Function.constant('runs'),
+										onSome: index => `runs at ${momentLabel(drawn.board, screen.activityRange, index)}`
+									}),
+									value: screen.activityUnread ? '—' : compactCountFormat.format(runs)
+								})
+							})
+						)
+					)
+				})
+			})
+		}
+	})
 }
