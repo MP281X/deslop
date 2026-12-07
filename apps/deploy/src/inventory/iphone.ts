@@ -1,4 +1,4 @@
-import {Array, Match, Option, Predicate, String, pipe} from 'effect'
+import {Array, Function, Match, Option, Predicate, String, pipe} from 'effect'
 
 import type {Selection, SheetOptions} from '@deslop/components/model'
 import {systemRow} from '@deslop/components/native/expo-ui'
@@ -23,7 +23,7 @@ import type {PhoneHost, PhoneLeaf, PhoneUi, SheetCommon} from '#metrics/iphone.t
 // A row's logo on the neutral tile: our own app's icon, else the brand of the program it runs, else a symbol.
 export function cover(system: ExpoUi, scheme: Scheme, item: InventoryItem) {
 	const name = workloadName(item)
-	const mark = markOf(name, item)
+	const mark = markOf(name, Option.some(item))
 	return LogoTile<never>(system, {
 		...(mark !== undefined && {pale: mark.pale, source: mark.source}),
 		scheme,
@@ -77,16 +77,16 @@ export function inventoryRows(
 	function row(app: DeployScreen['list'][number]) {
 		return ui.row(host, {
 			actions: rowActions(screen, app),
-			active: app.id === active,
+			active: Option.contains(active, app.id),
 			cover: cover(system, scheme, app.item),
 			item: app,
 			motionKey: app.id,
 			select: screen.selection.select,
 			status:
-				app.problem === undefined && app.item.running && !app.job
+				Option.isNone(app.problem) && app.item.running && !app.job
 					? {label: 'Running', presentation: 'led', tone: 'success'}
 					: undefined,
-			...(app.job ? {} : {trailing: ui.metric(host, {value: app.trailing})})
+			...(app.job ? {} : {trailing: ui.metric(host, {value: Option.getOrElse(app.trailing, Function.constant(''))})})
 		})
 	}
 	const problems = Array.filter(screen.list, app => app.item.health !== 'quiet')
@@ -96,14 +96,22 @@ export function inventoryRows(
 		Array.groupBy(app => app.section)
 	)
 	const rows = [
-		...Option.match(Option.fromUndefinedOr(screen.machine), {
+		...Option.match(screen.machine, {
 			onNone: Array.empty<PhoneLeaf>,
 			onSome: machine =>
 				phoneSection(host, ui, 'machine', '', [
 					ui.row(host, {
 						active: Option.contains(active, MACHINE),
 						cover: LogoTile<never>(system, {scheme, symbol: 'cpu', tint: palettes[scheme].secondary}),
-						item: {id: MACHINE, line: machine.memory, title: machine.name, trailing: machine.cpu},
+						item: {
+							id: MACHINE,
+							line: machine.memory,
+							overline: Option.none(),
+							problem: Option.none(),
+							summary: Option.none(),
+							title: machine.name,
+							trailing: Option.some(machine.cpu)
+						},
 						motionKey: MACHINE,
 						select: screen.selection.select,
 						trailing: ui.metric(host, {value: machine.cpu})
@@ -114,7 +122,7 @@ export function inventoryRows(
 		...Array.flatMap(SECTIONS, title => phoneSection(host, ui, title, title, Array.map(sections[title] ?? [], row)))
 	]
 	if (Array.isReadonlyArrayEmpty(screen.list)) {
-		if (screen.machine !== undefined) return rows
+		if (Option.isSome(screen.machine)) return rows
 		return [...rows, ui.notice(host, screen.searching === true ? 'No matches' : 'No apps', Option.none())]
 	}
 	return rows

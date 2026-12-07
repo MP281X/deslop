@@ -75,7 +75,10 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 	const heading = Option.match(Option.fromUndefinedOr(screen.detail), {
 		onNone: () => ({
 			leading: drawing.chip(h, {size: 56, symbol: 'cpu'}),
-			title: screen.machine?.name ?? (screen.machineSelected ? 'Machine' : 'App')
+			title: Option.match(screen.machine, {
+				onNone: () => (screen.machineSelected ? 'Machine' : 'App'),
+				onSome: machine => machine.name
+			})
 		}),
 		onSome: app => appHeading(h, drawing, app)
 	})
@@ -90,11 +93,12 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 		}),
 		choose: screen.choose
 	}
-	const unread =
-		screen.selection.id === undefined ? undefined : {heading, state: read, toolbar: {...toolbar, actions: []}}
-	const cpu = screen.machine?.cpu ?? '—'
-	const memory = screen.machine?.usedMemory ?? '—'
-	const disk = screen.machine?.usedDisk ?? '—'
+	const unread = Option.isNone(screen.selection.id)
+		? undefined
+		: {heading, state: read, toolbar: {...toolbar, actions: []}}
+	const cpu = Option.match(screen.machine, {onNone: Function.constant('—'), onSome: machine => machine.cpu})
+	const memory = Option.match(screen.machine, {onNone: Function.constant('—'), onSome: machine => machine.usedMemory})
+	const disk = Option.match(screen.machine, {onNone: Function.constant('—'), onSome: machine => machine.usedDisk})
 	const figures = [
 		{label: 'CPU', value: cpu},
 		{label: 'RAM', value: memory},
@@ -108,7 +112,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 				...drawing,
 				listDetail: (host, options) => {
 					// Without an app chosen or the list asked for, the home is the machine and the services busy in the range.
-					if (screen.selection.id === undefined && !screen.listed) return DeployHome(host, screen)
+					if (Option.isNone(screen.selection.id) && !screen.listed) return DeployHome(host, screen)
 					return ListFilter(host, {
 						key: 'inventory-filter',
 						view: filter => {

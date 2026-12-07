@@ -1,4 +1,4 @@
-import {Array, Cause, Function, Option, Result, Schema, Stream, pipe} from 'effect'
+import {Array, Cause, Equal, Function, Option, Result, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -34,15 +34,11 @@ import {heldOnRoute, metricsOnRoute} from '#metrics/screen.ts'
 import {serviceNotifications} from '#push/screen.ts'
 
 // A job returns to the service it opened from, anything else to the list.
-const navigation = workspaceNavigation(
-	DeployRoute,
-	route => Option.fromUndefinedOr(routeDepth(route)),
-	(previous, target) => {
-		if (selectedRange(previous) !== selectedRange(target)) return false
-		if (!isDetail(target)) return routeDepth(previous) === 0
-		return routeDepth(previous) === 1 && appOf(previous) === appOf(target)
-	}
-)
+const navigation = workspaceNavigation(DeployRoute, routeDepth, (previous, target) => {
+	if (!Equal.equals(selectedRange(previous), selectedRange(target))) return false
+	if (!isDetail(target)) return Option.contains(routeDepth(previous), 0)
+	return Option.contains(routeDepth(previous), 1) && Equal.equals(appOf(previous), appOf(target))
+})
 
 const Screen = Component.define({
 	message: Message,
@@ -69,45 +65,51 @@ const Screen = Component.define({
 		dialog: Option.none(),
 		effectiveApp: Option.none(),
 		executing: false,
-		held: undefined,
+		held: Option.none(),
 		implicitDetailVisible: false,
+		interactiveHistory: false,
 		inventory: AsyncResult.initial(),
 		metrics: AsyncResult.initial(),
 		process: Option.none(),
 		requested: [],
 		route: $.props.route,
-		signOutAccount: undefined
+		signOutAccount: Option.none()
 	}),
 	parts: (p, model) => {
 		const screen = screenOf(model, p.props.now)
+		// `native` marks a choice made on the iPhone's own control, which moves the history by hand.
+		function chosen(value: unknown, id: Parameters<ToolbarOptions['choose']>[2], options: {readonly native: boolean}) {
+			const action = Option.getOrUndefined(id(value))
+			if (action === undefined) return undefined
+			if (Schema.is(TimeFrame)(action)) return Message.Range({native: options.native, range: action})
+			if (action === 'close') return Message.ClosedDialog()
+			if (action === 'services') return Message.Services()
+			if (action === 'tailnet' || action === 'public') return Message.ExposureKind({kind: action})
+			const target = splitAction(action)
+
+			const row = Option.getOrUndefined(Array.findFirst(screen.rows, candidate => candidate.item.id === target.id))
+			if (row === undefined) return undefined
+
+			const request = Option.getOrUndefined(reachRequest(target.action, row, freePorts(screen.rows)))
+			if (request !== undefined) return Message.OpenedExposure(request)
+			const app = Option.getOrUndefined(ownerOf(row.item))
+			if (app === undefined) return undefined
+			if (target.action === 'logs') return Message.OpenedLogs({id: app, name: workloadName(row.item)})
+			if (target.action === 'restart') {
+				return Message.Operation({
+					operation: Operation.cases.Restart.make({id: app}),
+					requested: {id: row.item.id, text: 'Restart requested'}
+				})
+			}
+			return undefined
+		}
 		return {
 			...screen,
-			choose: p.part((el, event: string, id: Parameters<ToolbarOptions['choose']>[2], native?: true) =>
-				el.on(event, value => {
-					const action = Option.getOrUndefined(id(value))
-					if (action === undefined) return undefined
-					if (Schema.is(TimeFrame)(action)) return Message.Range({...(native && {native}), range: action})
-					if (action === 'close') return Message.ClosedDialog()
-					if (action === 'services') return Message.Services()
-					if (action === 'tailnet' || action === 'public') return Message.ExposureKind({kind: action})
-					const target = splitAction(action)
-
-					const row = Option.getOrUndefined(Array.findFirst(screen.rows, candidate => candidate.item.id === target.id))
-					if (row === undefined) return undefined
-
-					const request = Option.getOrUndefined(reachRequest(target.action, row, freePorts(screen.rows)))
-					if (request !== undefined) return Message.OpenedExposure(request)
-					const app = Option.getOrUndefined(ownerOf(row.item))
-					if (app === undefined) return undefined
-					if (target.action === 'logs') return Message.OpenedLogs({id: app, name: workloadName(row.item)})
-					if (target.action === 'restart') {
-						return Message.Operation({
-							operation: Operation.cases.Restart.make({id: app}),
-							requested: {id: row.item.id, text: 'Restart requested'}
-						})
-					}
-					return undefined
-				})
+			choose: p.part((el, event: string, id: Parameters<ToolbarOptions['choose']>[2]) =>
+				el.on(event, value => chosen(value, id, {native: false}))
+			),
+			chooseNative: p.part((el, event: string, id: Parameters<ToolbarOptions['choose']>[2]) =>
+				el.on(event, value => chosen(value, id, {native: true}))
 			),
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			// Picks a process in the service's tree for the charts; picked again, the charts return to the whole service.
@@ -122,7 +124,7 @@ const Screen = Component.define({
 				back: Message.Back(),
 				id: appOf(model.route),
 				open: isDetail(model.route),
-				select: id => Message.Select({id: ItemId.make(id)})
+				select: id => Message.Select({id: ItemId.make(id), native: false})
 			}),
 			signOutAccount: model.signOutAccount,
 			submit: p.part((el, event: string) =>
@@ -133,13 +135,10 @@ const Screen = Component.define({
 	subscriptions: $ => [
 		serviceNotifications,
 		Router.subscription(DeployRoute, $.model.route, route => {
-			if (!isDetail(route) || (isDetail($.model.route) && appOf(route) === appOf($.model.route))) {
-				return Message.Route({motion: undefined, route})
+			if (!isDetail(route) || (isDetail($.model.route) && Equal.equals(appOf(route), appOf($.model.route)))) {
+				return Message.Route({motion: Option.none(), route})
 			}
-			return Message.Route({
-				motion: Option.getOrUndefined(selectionMotion(Option.flatten(Option.fromUndefinedOr(appOf(route))))),
-				route
-			})
+			return Message.Route({motion: selectionMotion(appOf(route)), route})
 		}),
 		Subscription.make(
 			'detail-pane',
@@ -169,9 +168,16 @@ const Screen = Component.define({
 							const account = AsyncResult.value(result)
 							return Message.Account({
 								admin: Option.exists(account, viewer => viewer.admin),
-								signOutAccount:
-									Option.getOrUndefined(Option.filter(account, viewer => viewer.signOut))?.name ??
-									(reads.savedSignOut() || undefined)
+								signOutAccount: pipe(
+									account,
+									Option.filter(viewer => viewer.signOut),
+									Option.map(viewer => viewer.name),
+									Option.orElse(() =>
+										reads.savedSignOut()
+											? Option.some<Option.Option.Value<Model['signOutAccount']>>(true)
+											: Option.none()
+									)
+								)
 							})
 						})
 					)
@@ -248,7 +254,7 @@ const Screen = Component.define({
 			}
 			const input = exposureInput(dialog)
 			if (!Schema.is(ReachInput)(input)) return $.model
-			return $.evolve({executing: true}).run(execute(Operation.cases.Expose.make({input})))
+			return $.evolve({executing: true}).run(execute(Operation.cases.Expose.make({input}), Option.none()))
 		},
 		ExposureKind: ($, message) =>
 			$.evolve({
@@ -285,7 +291,7 @@ const Screen = Component.define({
 		OpenedUrl: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
 		Operation: ($, message) => {
 			if (!$.model.admin || $.model.executing) return $.model
-			return $.evolve({executing: true}).run(execute(message.operation, message.requested))
+			return $.evolve({executing: true}).run(execute(message.operation, Option.some(message.requested)))
 		},
 		OperationDone: ($, message) =>
 			$.evolve({
@@ -302,10 +308,17 @@ const Screen = Component.define({
 		Process: ($, message) =>
 			$.evolve({process: Option.filter(Option.some(message.track), track => !Option.contains($.model.process, track))}),
 		Range: ($, message) => {
-			if (!DeployRoute.isAnyOf(['Home'])($.model.route) || $.model.route.search.range === message.range) return $.model
+			if (!DeployRoute.isAnyOf(['Home'])($.model.route) || Option.contains($.model.route.search.range, message.range)) {
+				return $.model
+			}
 			return $.evolve({...(message.native && {interactiveHistory: true})}).run(
 				Command.asNoop(
-					Router.patchSearch(DeployRoute, $.model.route, {range: message.range}, {history: 'replace', scroll: false})
+					Router.patchSearch(
+						DeployRoute,
+						$.model.route,
+						{range: Option.some(message.range)},
+						{history: 'replace', scroll: false}
+					)
 				)
 			)
 		},
@@ -318,14 +331,18 @@ const Screen = Component.define({
 				dialog: Option.none(),
 				held: heldOnRoute($.model, message.route),
 				metrics: metricsOnRoute($.model, message.route),
-				process: Option.filter($.model.process, () => appOf(message.route) === appOf($.model.route)),
+				process: Option.filter($.model.process, () => Equal.equals(appOf(message.route), appOf($.model.route))),
 				route: message.route
 			})
-			if (message.motion !== undefined) return next.viewTransition([message.motion])
-			if (routeDepth(message.route) !== 0 || !isDetail($.model.route)) return next
-			const fade = missingApp($.model.route, $.model.inventory) && missingSelectionMotion()
-			if (fade === false || fade === undefined) return next
-			return next.viewTransition([fade])
+			return Option.match(message.motion, {
+				onNone: () => {
+					if (!Option.contains(routeDepth(message.route), 0) || !isDetail($.model.route)) return next
+					const fade = missingApp($.model.route, $.model.inventory) && missingSelectionMotion()
+					if (fade === false || fade === undefined) return next
+					return next.viewTransition([fade])
+				},
+				onSome: motion => next.viewTransition([motion])
+			})
 		},
 		Select: ($, message) => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
@@ -337,11 +354,18 @@ const Screen = Component.define({
 		Services: $ => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
 			// The inventory opens over the home, so Back returns to the home as it was; asked again, it closes.
-			if ($.model.route.search.pane === 'apps') {
+			if (Option.contains($.model.route.search.pane, 'apps')) {
 				return $.run(navigation.issue('back', $.model.route, listRoute($.model.route, {missing: true})))
 			}
 			return $.run(
-				Command.asNoop(Router.patchSearch(DeployRoute, $.model.route, {pane: 'apps'}, {history: 'push', scroll: false}))
+				Command.asNoop(
+					Router.patchSearch(
+						DeployRoute,
+						$.model.route,
+						{pane: Option.some<'apps'>('apps')},
+						{history: 'push', scroll: false}
+					)
+				)
 			)
 		}
 	}
