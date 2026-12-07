@@ -1,10 +1,10 @@
-import {Array, Equal, Option, Schema, String, pipe, DateTime, Effect, Order} from 'effect'
+import {Array, Equal, Option, Schema, String, pipe, DateTime, Order} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {Command, UiSchema} from 'effect/ui'
+import {UiSchema} from 'effect/ui'
 
 import type {ToolbarActionOptions} from '@deslop/components/model'
-import type {PaneRead} from '@deslop/components/native/pane'
+import type {PaneRead} from '@deslop/components/panes'
 import type {RowData} from '@deslop/components/row'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
@@ -293,12 +293,10 @@ export const Model = Schema.Struct({
 	// The range the activity was read for, which stays on the board until the chosen range answers.
 	activityRange: TimeFrame,
 	chartWidth: Schema.Finite,
-	copyFeedback: Schema.OptionFromUndefinedOr(Schema.String),
 	diagnostics: DiagnosticStates,
 	knownSources: Schema.Array(AppName),
 	opened: Schema.Option(AppName),
 	overview: OverviewRead,
-	picking: Schema.Boolean,
 	route: ScopeRoute,
 	savedSignOut: Schema.Boolean,
 	trace: Schema.OptionFromOptionalKey(Schema.Struct({id: TraceId, result: TimelineResult}))
@@ -310,24 +308,18 @@ export const Message = UiSchema.TaggedEnum({
 	Action: {id: Schema.String},
 	Activity: {range: TimeFrame, result: ActivityRead},
 	Back: {},
-	CopyFeedback: {text: Schema.OptionFromOptionalKey(Schema.String)},
 	Diagnostic: DiagnosticUpdate.fields,
 	LogPage: {direction: LogDirection, scope: LogScope},
 	LogTarget: {span: Schema.Option(SpanId), trace: TraceId},
 	OpenLink: {url: Schema.String},
 	Operation: {operation: OperationKey},
 	Overview: {range: TimeFrame, result: OverviewRead},
-	Picker: {open: Schema.Boolean},
 	Resize: {width: Schema.Finite},
 	Route: {route: ScopeRoute},
 	Span: {locator: SpanLocator},
 	Trace: {id: TraceId},
 	TraceRead: {id: TraceId, result: TimelineResult}
 })
-
-export const ExpireCopyFeedback = Command.make('Scope/ExpireCopyFeedback', {args: {}}, () =>
-	Effect.as(Effect.sleep('3 seconds'), Message.CopyFeedback({text: Option.none()}))
-)
 
 export function selectionFor(model: Model) {
 	return selectionOf(AsyncResult.value(model.overview), model.route.search, model.opened)

@@ -60,9 +60,6 @@ export const chaptersMessages = {
 	Image: {aspect: Schema.Finite, index: Schema.Natural, src: Schema.String},
 	Manifest: {key: ChapterKey, result: ManifestRead},
 	Progress: {places: Places, progress: ProgressRead},
-	RetryCatalogue: {},
-	RetryChapter: {next: Schema.Boolean},
-	RetryPage: {src: Schema.String},
 	Tapped: {},
 	Turned: {page: Schema.Natural}
 }

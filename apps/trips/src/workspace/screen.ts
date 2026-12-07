@@ -29,7 +29,6 @@ import {
 	BookingCapture,
 	BookingDraft,
 	emptyBooking,
-	importSummary,
 	importing,
 	shownBoard,
 	staleCopy,
@@ -72,7 +71,6 @@ const Model = Schema.Struct({
 	copyReady: Schema.Boolean,
 	dialog: Schema.OptionFromUndefinedOr(Dialog),
 	error: Schema.OptionFromUndefinedOr(Schema.String),
-	importNotice: Schema.OptionFromUndefinedOr(Schema.String),
 	paste: BookingDraft,
 	// Whether the latest attempt to reach the server got an answer.
 	reachable: Schema.Boolean,
@@ -147,7 +145,6 @@ export const update = {
 			airportQuestion: Option.none(),
 			board: AsyncResult.initial(),
 			dialog: Option.none(),
-			importNotice: Option.none(),
 			paste: emptyBooking
 		})
 	},
@@ -249,7 +246,6 @@ export const update = {
 			Accepted: result =>
 				$.evolve({
 					board: AsyncResult.map($.model.board, board => applyBooking(board, result.booking)),
-					importNotice: Option.some(importSummary(result.booking.receipt)),
 					paste: {...emptyBooking, open: ignored, state}
 				}),
 			Cancelled: () => $.evolve({paste: {...paste, state}}),
@@ -294,7 +290,7 @@ export const update = {
 	},
 	PasteVisibility: ($, message) => {
 		if (message.open === $.model.paste.open || importing($.model.paste)) return $.model
-		return $.evolve({error: Option.none(), importNotice: Option.none(), paste: {...emptyBooking, open: message.open}})
+		return $.evolve({error: Option.none(), paste: {...emptyBooking, open: message.open}})
 	},
 	Reachable: ($, message) => $.evolve({reachable: message.reachable}),
 	Reopened: ($, message) => $.evolve({copy: message.copy, copyReady: true}),
@@ -315,7 +311,6 @@ export const update = {
 		slide(
 			$.evolve({
 				...(Option.exists($.model.dialog, Dialog.isAnyOf(['Failure'])) && {dialog: Option.none()}),
-				importNotice: Option.none(),
 				route: message.route
 			}),
 			isOpen,

@@ -17,17 +17,14 @@ import {layerWebShell} from '@deslop/runtime/web/shell'
 import {StashApp} from '#app'
 import {Device, StashRoute, layerStash} from '#reads'
 
-import {HomePage} from '#home/web.ts'
+import {Stash} from '#home/web.ts'
 import {NotesError} from '#notes/contract.ts'
 import type {NoteId} from '#notes/contract.ts'
 import {CaptureInput, Clipboard, atDevice, copiedLink} from '#notes/shared.ts'
-import {TagScreen} from '#rules/web.ts'
 
 const IMAGE_READ_MESSAGE = 'The copied image could not be read.'
 
-const App = StashApp(Html.vocabulary, (h, screen) =>
-	Option.match(screen.tag, {onNone: () => HomePage(h, screen), onSome: page => TagScreen(h, screen, page)})
-)
+const App = StashApp(Html.vocabulary, Stash)
 
 function imageReadError(cause: Option.Option<unknown>) {
 	return NotesError.make({cause, message: IMAGE_READ_MESSAGE, reason: Option.none()})

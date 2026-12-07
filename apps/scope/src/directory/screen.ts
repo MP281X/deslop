@@ -1,7 +1,6 @@
 import {Array, Option, String} from 'effect'
 
-import type {Press} from '@deslop/components/model'
-import {compactCountFormat} from '@deslop/runtime/shared/format'
+import type {ToolbarOptions} from '@deslop/components/model'
 
 import type {ScopeScreen} from '#app'
 import type {Search} from '#reads'
@@ -12,11 +11,24 @@ import type {ActiveOperation, OperationKey} from '#operations/screen.ts'
 import {TraceId} from '#telemetry/contract.ts'
 import type {SpanId} from '#telemetry/contract.ts'
 
-export function sourceFilters(screen: ScopeScreen) {
-	return Array.map(
-		[{active: Option.isNone(screen.directorySource), id: 'all-apps', name: 'All'}, ...screen.apps],
-		app => ({...app, press: ((el, event) => screen.pickApp(el, event, app.id)) satisfies Press})
-	)
+// The list's toolbar: the apps to read, in a menu with the chosen one checked, beside the account's.
+export function toolbarOf(screen: ScopeScreen) {
+	if (!Array.isReadonlyArrayNonEmpty(screen.apps)) return screen.toolbar
+	return {
+		...screen.toolbar,
+		actions: [
+			{
+				id: 'apps',
+				label: 'Apps',
+				menu: [
+					{checked: Option.isNone(screen.directorySource), id: 'all-apps', label: 'All apps'},
+					...Array.map(screen.apps, app => ({checked: app.active, id: app.id, label: app.name}))
+				],
+				symbol: 'line.3.horizontal.decrease'
+			},
+			...screen.toolbar.actions
+		]
+	} satisfies ToolbarOptions
 }
 
 // The opened operation's heading over its runs: its app, name and figures.
@@ -24,10 +36,8 @@ export function operationHeading(active: Option.Option<ActiveOperation>) {
 	return Option.map(active, found => ({
 		app: found.app.name,
 		failures: found.operation.failures,
-		failuresLabel: `${compactCountFormat.format(found.operation.failures)} failed`,
 		key: {app: found.app.name, name: found.operation.name, runtime: found.operation.runtime},
 		name: found.operation.name,
-		runsLabel: `${compactCountFormat.format(found.operation.count)} runs`,
 		side: SIDES[found.operation.runtime]
 	}))
 }

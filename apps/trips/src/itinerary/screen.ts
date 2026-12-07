@@ -1,8 +1,6 @@
 import {Array, DateTime, Function, HashSet, MutableHashMap, Option, Record, Schema, pipe} from 'effect'
 
-import type {View} from 'effect/ui'
-
-import type {SFSymbol, Selection, SymbolName} from '@deslop/components/model'
+import type {SFSymbol, SymbolName} from '@deslop/components/model'
 import type {RowData} from '@deslop/components/row'
 import {clockIn, isSameDay} from '@deslop/runtime/shared/format'
 
@@ -67,16 +65,6 @@ export function row(id: string, title: string, muted: string, value: Option.Opti
 		short: Option.fromUndefinedOr(options.short),
 		target: Option.fromUndefinedOr(options.target)
 	}
-}
-
-// Opens a flight in place of the one open, or, from a connection, over it so Back returns to it.
-export function selectFlight(
-	screen: {readonly connect: View.Part<string, [event: string, id: string]>; readonly selection: Selection},
-	id: FlightId,
-	options: {connection: boolean}
-): Selection['select'] {
-	if (options.connection) return (el, event) => screen.connect(el, event, id)
-	return (el, event) => screen.selection.select(el, event, id)
 }
 
 // A flight as a row: its route and, muted, the flight, the date and the time; at the trailing edge how long until it leaves, for the next one, or how long it flies.

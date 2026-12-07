@@ -126,7 +126,6 @@ export type HueDrawing<H, C, S> = {
 	headline: (host: H, options: HeadlineOptions<C>) => PaneLeaf<C>
 	image: (host: H, options: ImageOptions) => PaneLeaf<C>
 	layout: (host: H, options: LayoutOptions<C> & {content: C}) => S
-	listDetail: (host: H, options: ListOptions<C>) => S
 	logs: (host: H, text: string) => PaneLeaf<C>
 	message: (host: H, text: string, actions: readonly C[]) => PaneLeaf<C>
 	metric: (host: H, options: MetricOptions<C>) => PaneLeaf<C>
@@ -147,13 +146,17 @@ export type HueDrawing<H, C, S> = {
 	view: (host: H, options: ViewOptions, children: readonly C[]) => PaneLeaf<C>
 }
 
-// A host's drawing with an app's hue bound into the pieces it tints.
-export type Components<H, C, S> = HueDrawing<H, C, S> & {
-	chip: (host: H, options: ChipOptions) => PaneLeaf<C>
-	history: (host: H, options: HistoryOptions) => PaneLeaf<C>
-	// The hue colours the iPhone's swipe button.
-	row: (host: H, options: RowOptions<C>) => PaneLeaf<C>
-}
+// The web's list beside its detail; the iPhone draws its split with `splitPane`.
+export type ListDetailDrawing<H, C, S> = {listDetail: (host: H, options: ListOptions<C>) => S}
+
+// A host's drawing with an app's hue bound into the pieces it tints, and `Own`, what only that host draws.
+export type Components<H, C, S, Own extends object = object> = HueDrawing<H, C, S> &
+	Own & {
+		chip: (host: H, options: ChipOptions) => PaneLeaf<C>
+		history: (host: H, options: HistoryOptions) => PaneLeaf<C>
+		// The hue colours the iPhone's swipe button.
+		row: (host: H, options: RowOptions<C>) => PaneLeaf<C>
+	}
 
 export function deleteItem(id: string, options: {disabled: boolean}) {
 	return {destructive: true, disabled: options.disabled, id, label: 'Delete'} satisfies ToolbarMenuItemOptions
@@ -193,31 +196,21 @@ export function destructiveConfirmation<H, C>(
 	}
 }
 
-// A titled card of rows, omitted when empty.
-export function sectionRows<H, C, S>(
-	host: H,
-	ui: Components<H, C, S>,
-	key: string,
-	title: string,
-	rows: readonly PaneLeaf<C>[]
-) {
-	if (Array.isReadonlyArrayEmpty(rows)) return []
-	return [ui.section(host, title, ui.view(host, {key}, rows))]
-}
-
 // An element with the key its options name, if any.
 export function keyed<E extends {key: (key: string) => E}>(element: E, key: Option.Option<string>) {
 	return Option.match(key, {onNone: () => element, onSome: found => element.key(found)})
 }
 
-export function withHue<H, C, S>(
-	drawing: HueDrawing<H, C, S> & {
-		chip: (host: H, hue: string, options: ChipOptions) => PaneLeaf<C>
-		history: (host: H, hue: string, options: HistoryOptions) => PaneLeaf<C>
-		row: (host: H, hue: string, options: RowOptions<C>) => PaneLeaf<C>
-	},
+// The drawing with the app's hue bound, beside what only its host draws, such as the web's list beside its detail.
+export function withHue<H, C, S, Own extends object = object>(
+	drawing: HueDrawing<H, C, S> &
+		Own & {
+			chip: (host: H, hue: string, options: ChipOptions) => PaneLeaf<C>
+			history: (host: H, hue: string, options: HistoryOptions) => PaneLeaf<C>
+			row: (host: H, hue: string, options: RowOptions<C>) => PaneLeaf<C>
+		},
 	hue: string
-): Components<H, C, S> {
+): Components<H, C, S, Own> {
 	return {
 		...drawing,
 		chip: (host, options) => drawing.chip(host, hue, options),

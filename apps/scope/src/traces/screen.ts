@@ -17,7 +17,7 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {PaneRead} from '@deslop/components/native/pane'
+import type {PaneRead} from '@deslop/components/panes'
 import type {RowData} from '@deslop/components/row'
 import {ageOf, durationOf, inZone} from '@deslop/runtime/shared/format'
 
@@ -135,7 +135,6 @@ export function detailReadOf(detail: ReturnType<typeof detailOf>) {
 	return {loading: false, problem: Option.none<string>(), retry: false} satisfies PaneRead
 }
 
-export const RUNTIME_LABELS = {mobile: 'iPhone', server: 'Server', web: 'Web'}
 export function inlineError(span: Option.Option<TraceSpan>) {
 	return pipe(
 		span,
@@ -150,7 +149,7 @@ export function milliseconds(ms: number) {
 }
 
 export function spanLabel(span: TraceSpan, value: string, error: Option.Option<string>, side: Option.Option<Side>) {
-	const runtime = Option.match(side, {onNone: Function.constant(''), onSome: known => ` ${RUNTIME_LABELS[known]}`})
+	const runtime = Option.match(side, {onNone: Function.constant(''), onSome: known => ` ${SIDE[known]}`})
 	const reason =
 		span.status === 'failed'
 			? Option.match(error, {onNone: Function.constant(', failed'), onSome: message => `, failed: ${message}`})

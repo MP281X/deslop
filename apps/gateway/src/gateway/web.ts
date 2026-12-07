@@ -1,172 +1,113 @@
-import {Array, Option, Predicate, pipe} from 'effect'
+import {Array, Function, Option, Predicate, pipe} from 'effect'
 
-import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {shellProblem} from '@deslop/components/shell'
+import {READY} from '@deslop/components/panes'
+import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
-import {ListDetail} from '@deslop/components/web/list-detail'
+import {headerActions, rangeControl, section, splitPane} from '@deslop/components/web/split'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {GatewayScreen} from '#app'
+import {GatewayRoute} from '#reads'
 
-import {ADD_LABEL, ADD_PLACEHOLDER, DirectoryPane, entriesOf, inputValue} from './screen.ts'
+import {ADD_LABEL, ADD_PLACEHOLDER, inputValue} from './screen.ts'
 
-import {keyDetail, keyRow, logos, webSection} from '#ai-proxy/web.ts'
-import type {WebLeaf, WebUi} from '#ai-proxy/web.ts'
-import {serverDetail, serverRow} from '#connections/web.ts'
-import {attentionOf} from '#usage/screen.ts'
-import {GatewayHeader, ProblemHeader, UsageHome} from '#usage/web.ts'
-import icon from '#web/icon.svg'
+import type {KeyRow} from '#ai-proxy/screen.ts'
+import type {ServerRow} from '#connections/screen.ts'
+import {boardOf} from '#usage/screen.ts'
+import {detail, home} from '#usage/web.ts'
 
 const ADD = 'gateway-add-entry'
-const FORM = {alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 8, padding: 8} as const
-const FIELD = {flex: 1, minWidth: 0} as const
 
-type Out = View.Content<never>
-
-function readNotice(
-	host: Html.H<never>,
-	ui: WebUi,
-	screen: GatewayScreen,
-	read: {problem: Option.Option<string>; retry: boolean}
-) {
-	return pipe(
-		read.problem,
-		Option.map(text =>
-			ui.notice(
-				host,
-				text,
-				Option.liftPredicate(screen.retry, () => read.retry)
+// The one field a key or a server's address is pasted into, with its submit button and why it was refused.
+function addField(h: Html.H<never>, screen: GatewayScreen) {
+	return screen.directory
+		.submit(h.form, 'submit', (payload: unknown) => {
+			if (!Predicate.hasProperty(payload, 'fields') || !Predicate.hasProperty(payload.fields, 'entry')) {
+				return Option.none<string>()
+			}
+			return Option.liftPredicate(payload.fields.entry, Predicate.isString)
+		})
+		.attr('id', ADD)
+		.class('split-add')
+		.children(
+			screen.directory
+				.edit(h.input, 'input', inputValue)
+				.key(screen.fieldVersion)
+				.attrs({
+					'aria-describedby': Option.isNone(screen.fieldError) ? undefined : 'gateway-add-error',
+					'aria-invalid': Option.isNone(screen.fieldError) ? undefined : 'true',
+					'aria-label': ADD_LABEL,
+					autocapitalize: 'none',
+					autocomplete: 'off',
+					disabled: screen.busy ? '' : undefined,
+					enterkeyhint: 'go',
+					name: 'entry',
+					placeholder: ADD_PLACEHOLDER,
+					spellcheck: 'false',
+					type: 'password'
+				})
+				.value(screen.directory.draft),
+			h.button
+				.class('split-button')
+				.attrs({form: ADD, type: 'submit'})
+				.disabled(screen.busy || screen.directory.draft === '')
+				.children(screen.adding ? 'Saving…' : 'Add'),
+			...pipe(
+				screen.fieldError,
+				Option.map(text => h.p.id('gateway-add-error').attr('role', 'alert').children(text)),
+				Option.toArray
 			)
-		),
-		Option.toArray
-	)
+		)
 }
 
-// The directory of keys and servers drawn for the web: the home's hard header over the list and detail.
+// Gateway's one screen: the keys and servers over the range beside the one chosen.
 export function Directory(h: Html.H<never>, screen: GatewayScreen) {
-	const base = webComponents<never>({hue: hues.gateway})
-	const ui = {
-		...base,
-		board: (host, current) => UsageHome(host, current, {logos, mark: icon}),
-		listDetail: (host, options) =>
-			ListDetail(host, {
-				...options,
-				header: cells => GatewayHeader(host, screen, icon, [], cells),
-				keepListFooterVisible: true,
-				...(options.list.bottom !== undefined && {listFooter: options.list.bottom}),
-				list: {...options.list, bottom: undefined}
-			}),
-		logos,
-		mark: Option.some(icon),
-		// One form: the field, its submit button and what is happening to it.
-		pasteField: (host, current) =>
-			current.directory
-				.submit(host.form, 'submit', (payload: unknown) => {
-					if (!Predicate.hasProperty(payload, 'fields') || !Predicate.hasProperty(payload.fields, 'entry')) {
-						return Option.none<string>()
-					}
-					return Option.liftPredicate(payload.fields.entry, Predicate.isString)
-				})
-				.attr('id', ADD)
-				.children(
-					base.view(host, {style: FORM}, [
-						base.view(host, {style: FIELD}, [
-							current.directory
-								.edit(host.input, 'input', inputValue)
-								.key(current.fieldVersion)
-								.class('design-field')
-								.attrs({
-									'aria-describedby': Option.isNone(current.fieldError) ? undefined : 'gateway-add-error',
-									'aria-invalid': Option.isNone(current.fieldError) ? undefined : 'true',
-									'aria-label': ADD_LABEL,
-									autocapitalize: 'none',
-									autocomplete: 'off',
-									disabled: current.busy ? '' : undefined,
-									enterkeyhint: 'go',
-									name: 'entry',
-									placeholder: ADD_PLACEHOLDER,
-									spellcheck: 'false',
-									type: 'password'
-								})
-								.value(current.directory.draft)
-						]),
-						base.button(host, {
-							disabled: current.busy || current.directory.draft === '',
-							form: ADD,
-							label: current.adding ? 'Saving…' : 'Add',
-							// The form submits; this is never pressed.
-							press: current.back
-						}),
-						current.adding && host.progress.attr('aria-label', 'Saving…')
-					]),
-					...pipe(
-						current.fieldError,
-						Option.map(text => host.p.id('gateway-add-error').attr('role', 'alert').children(text)),
-						Option.toArray
-					)
-				)
-	} satisfies WebUi
-	return Option.getOrElse(
-		shellProblem<Html.H<never>, WebLeaf, Out>(
-			h,
-			ui,
-			{...screen, selection: screen.directory.selection},
-			Option.some(ProblemHeader(h, screen, icon))
-		),
-		() => {
-			if (screen.home.open) return ui.board(h, screen)
-			const directory = screen.directory
-			const entries = entriesOf({keys: screen.keys.rows, servers: screen.servers.rows}, directory.open)
-			const keys = attentionOf(entries.keys)
-			const servers = attentionOf(entries.servers)
-			return ui.listDetail(h, {
-				detail: {
-					content: Option.match(directory.pane, {
-						onNone: () => [ui.empty(h, {line: 'Select a key or server', mark: ''})],
-						onSome: pane =>
-							DirectoryPane.match(pane, {
-								Key: key => keyDetail(h, ui, screen, key),
-								Server: server => serverDetail(h, screen, ui, server.id)
-							})
-					}),
-					state: {state: 'ready'}
-				},
-				list: {
-					bottom: ui.view(h, {key: 'add-entry'}, [ui.pasteField(h, screen)]),
-					rows: () => [
-						...webSection(h, ui, 'attention', 'Needs attention', [
-							...Array.map(keys, item =>
-								keyRow(h, ui, item.row, {
-									active: Option.contains(directory.selection.id, item.entry.id),
-									href: directory.href(DirectoryPane.cases.Key.make({provider: item.row.provider})),
-									select: (el, event) => item.entry.press(el, event)
-								})
-							),
-							...Array.map(servers, item => serverRow(h, screen, ui, item.row, item.entry)),
-							...(Array.isReadonlyArrayEmpty(keys)
-								? Array.empty<WebLeaf>()
-								: [ui.paragraph(h, 'Paste a new key below to replace a refused one.', false)])
-						]),
-						...readNotice(h, ui, screen, screen.keys),
-						...readNotice(h, ui, screen, screen.servers)
-					],
-					state: {state: 'ready'},
-					title: 'Gateway',
-					toolbar: screen.toolbar(true),
-					top: ui.view(
-						h,
-						{key: 'directory-status'},
-						pipe(
-							screen.signOutProblem,
-							Option.map(text => ui.notice(h, text, Option.none())),
-							Option.toArray
-						)
-					)
-				},
-				selection: directory.selection
-			})
-		}
-	)
+	const ui = webComponents<never>({hue: hues.gateway})
+	return Option.match(shellProblem(h, ui, {...screen, selection: screen.directory.selection}, Option.none()), {
+		onNone: () => {
+			const directory = {
+				board: boardOf(screen.directory.usagePeriod, {
+					ai: screen.aiUsage.value,
+					keys: screen.keys.value,
+					mcp: screen.mcpUsage.value,
+					servers: screen.servers.value
+				}),
+				keys: Option.getOrElse(screen.keys.rows, Array.empty<KeyRow>),
+				servers: Option.getOrElse(screen.servers.rows, Array.empty<ServerRow>)
+			}
+			const toolbar = screen.toolbar(true)
+			return h.div.children(
+				splitPane(h, {
+					back: Option.map(screen.directory.pane, () => ({
+						href: GatewayRoute.print(GatewayRoute.Home({search: {period: Option.some(screen.directory.period)}})),
+						press: screen.directory.selection.back
+					})),
+					detail: detail(h, screen, directory),
+					list: {
+						content: () => [home(h, screen, directory), section(h, 'add', '', addField(h, screen))],
+						controls: [
+							rangeControl(h, {choose: toolbar.choose, ranges: TimeFrame.literals, selected: screen.directory.period}),
+							headerActions(h, toolbar)
+						],
+						// Until the keys or the servers are read there is nothing to list.
+						read:
+							Option.isSome(screen.keys.value) || Option.isSome(screen.servers.value)
+								? READY
+								: pipe(
+										[screen.keys, screen.servers],
+										Array.findFirst(read => Option.isSome(read.problem)),
+										Option.getOrElse(() => ({...READY, loading: true}))
+									),
+						title: 'Gateway'
+					},
+					retry: screen.retry
+				}),
+				...Option.toArray(accountNotice(h, ui, screen.signOutProblem))
+			)
+		},
+		onSome: Function.identity
+	})
 }

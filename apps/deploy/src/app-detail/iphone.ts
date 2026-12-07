@@ -4,8 +4,9 @@ import {Array, Function, Option, String, pipe} from 'effect'
 
 import type {SFSymbol} from '@deslop/components/model'
 import {system} from '@deslop/components/native/grouped'
-import {READY, list, row, rowAction, section} from '@deslop/components/native/pane'
+import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/pane'
+import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 
 import type {DeployScreen} from '#app'
@@ -32,7 +33,7 @@ export function detail(h: Native.H<never>, screen: DeployScreen, directory: Dire
 	const app = screen.detail
 	if (screen.machineSelected) return {...machinePage(h, screen, directory), toolbar}
 	if (app === undefined) {
-		if (screen.loading) return {content: () => system.Progress<never>(), read: {...READY, loading: true}, title: ''}
+		if (screen.loading) return {content: Function.constUndefined, read: {...READY, loading: true}, title: ''}
 		if (Option.isSome(screen.id) && screen.routeMissing) return unavailable('Not Found', 'questionmark.folder')
 		return unavailable('No Apps', 'tray')
 	}

@@ -30,7 +30,6 @@ import {
 	sourceSearch,
 	ACTIVITY_NOTICE,
 	COPY_MENU,
-	ExpireCopyFeedback,
 	Message,
 	Model,
 	OVERVIEW_NOTICE,
@@ -102,12 +101,10 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			activity: AsyncResult.initial(),
 			activityRange: rangeOf($.props.route.search),
 			chartWidth: 0,
-			copyFeedback: Option.none(),
 			diagnostics: {span: Option.none(), trace: Option.none()},
 			knownSources: [],
 			opened: Option.none(),
 			overview: AsyncResult.initial(),
-			picking: false,
 			route: $.props.route,
 			savedSignOut: false,
 			trace: Option.none()
@@ -161,8 +158,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				chosen: p.part(
 					chooseRow<Message>({back: Message.Action({id: 'dismissed'}), open: id => chosenOperation(id, operations)})
 				),
-				closePicker: p.part((el, event: string) => el.on(event, () => Message.Picker({open: false}))),
-				copyFeedback: model.copyFeedback,
 				defaultId: Option.getOrUndefined(active),
 				depth: depth ?? 0,
 				detail,
@@ -191,14 +186,11 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				openOperation: p.part((el, event: string, key: OperationKey) =>
 					el.on(event, Message.Operation({operation: key}))
 				),
-				openPicker: p.part((el, event: string, _id: string) => el.on(event, () => Message.Picker({open: true}))),
 				operationHeading: operationHeading(selected.activeOperation),
 				operations,
 				outOfDate: isSavedRead(model.overview)
 					? SAVED_VIEW
 					: Option.getOrUndefined(Option.map(overviewState, state => OVERVIEW_NOTICE[state])),
-				pickApp: p.part((el, event: string, id: string) => el.on(event, () => Message.Action({id}))),
-				picking: model.picking,
 				range: rangeOf(model.route.search),
 				reads: readsOf(model, {home, notFound}, traceReads),
 				resize: p.part((el, event: string) =>
@@ -252,8 +244,8 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 							onSome: read =>
 								$.run(
 									Command.match(CopyTrace.make({path: tracePath(read.trace.id)}), {
-										onFailure: () => Message.CopyFeedback({text: Option.some('Couldn’t copy trace link')}),
-										onSuccess: () => Message.CopyFeedback({text: Option.some('Trace link copied')})
+										onFailure: Function.constant(Component.noop),
+										onSuccess: Function.constant(Component.noop)
 									})
 								)
 						})
@@ -268,7 +260,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				if (message.id === 'overview') return navigate($, homeSearch($.model.route.search), 'back')
 				if (message.id === 'back' || message.id === 'dismissed') return back($, {dismissed: message.id === 'dismissed'})
 				if (message.id === 'all-apps') {
-					return navigate($.evolve({picking: false}), sourceSearch($.model.route.search, Option.none()))
+					return navigate($, sourceSearch($.model.route.search, Option.none()))
 				}
 				if (String.startsWith(message.id, 'app:')) {
 					return pipe(
@@ -276,7 +268,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 						Array.findFirst(app => message.id === `app:${app}`),
 						Option.match({
 							onNone: () => $.model,
-							onSome: app => navigate($.evolve({picking: false}), sourceSearch($.model.route.search, Option.some(app)))
+							onSome: app => navigate($, sourceSearch($.model.route.search, Option.some(app)))
 						})
 					)
 				}
@@ -303,11 +295,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				return $.evolve(activityRead($.model, message))
 			},
 			Back: $ => back($, {dismissed: false}),
-			CopyFeedback: ($, message) => {
-				const step = $.evolve({copyFeedback: message.text})
-				if (Option.isNone(message.text)) return step.model
-				return step.run(ExpireCopyFeedback.make({}))
-			},
 			Diagnostic: ($, message) =>
 				Option.match(recordDiagnostic($.model.diagnostics, diagnosticsFor($.model), message), {
 					onNone: () => $.model,
@@ -333,7 +320,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			Overview: ($, message) => {
 				if (message.range !== rangeOf($.model.route.search)) return $.model
 				if (AsyncResult.isFailure(message.result) && isDeniedCause(message.result.cause)) {
-					return $.evolve({knownSources: [], opened: Option.none(), overview: message.result, picking: false})
+					return $.evolve({knownSources: [], opened: Option.none(), overview: message.result})
 				}
 				const selection = selectionFor({...$.model, overview: message.result})
 				return $.evolve({
@@ -347,7 +334,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					overview: message.result
 				})
 			},
-			Picker: ($, message) => $.evolve({picking: message.open}),
 			Resize: ($, message) => {
 				if (message.width === $.model.chartWidth) return $.model
 				return $.evolve({chartWidth: message.width})

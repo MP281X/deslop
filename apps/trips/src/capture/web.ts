@@ -2,17 +2,16 @@ import {Array, Effect, Option, Predicate, Queue, Schema, Stream, pipe} from 'eff
 
 import {HtmlFiles} from 'effect/ui/html'
 
-import type {SheetOptions} from '@deslop/components/model'
-import {colors, workbenchStyles} from '@deslop/components/styles'
-import {webStyle} from '@deslop/components/web'
+import {colors} from '@deslop/components/styles'
 import {dropTarget} from '@deslop/components/web/drop'
+import type {Sheet} from '@deslop/components/web/split'
 import {encodeJpeg} from '@deslop/runtime/web/image'
 
 import type {TripsScreen} from '#app'
 
 import {FlightsError, bookingInstructions, readTicketFile} from '#flights/contract.ts'
 import {ImportIntent, PickedBooking, bookingFile, importButton} from '#flights/screen.ts'
-import type {WebHost, WebLeaf, WebUi} from '#itinerary/web.ts'
+import type {WebHost} from '#itinerary/web.ts'
 
 const BOOKING = 'trips-booking'
 
@@ -71,7 +70,7 @@ export function droppedBookings(options: {available: boolean}) {
 }
 
 // The sheet that takes a booking as a form: pasted text, or an image or PDF chosen, then Add booking submits it.
-export function bookingSheet(h: WebHost, ui: WebUi, screen: TripsScreen): SheetOptions<WebLeaf> {
+export function bookingSheet(h: WebHost, screen: TripsScreen) {
 	const choose = screen.choose(
 		h.input,
 		'change',
@@ -85,40 +84,44 @@ export function bookingSheet(h: WebHost, ui: WebUi, screen: TripsScreen): SheetO
 	)
 	return {
 		actions: [
-			ui.button(h, {disabled: screen.pending, label: 'Cancel', press: screen.cancel}),
-			ui.button(h, {
-				disabled: screen.submitDisabled,
-				form: BOOKING,
-				label: importButton({retry: screen.retryImport}, screen.pending ? 'Adding…' : 'Add booking'),
-				press: screen.submit
-			})
+			screen
+				.cancel(h.button.class('split-button').attr('type', 'button').disabled(screen.pending), 'click')
+				.children('Cancel'),
+			h.button
+				.class('split-button')
+				.attrs({'data-prominent': '', form: BOOKING, type: 'submit'})
+				.style({'--split-hue': 'var(--design-accent-trips)'})
+				.disabled(screen.submitDisabled)
+				.children(importButton({retry: screen.retryImport}, screen.pending ? 'Adding…' : 'Add booking'))
 		],
-		body: ui.form(h, BOOKING, screen.submit, [
-			h.p.style(webStyle(workbenchStyles.body)).children(bookingInstructions),
-			...Option.toArray(Option.map(screen.error, text => h.p.attr('role', 'alert').children(text))),
-			screen.pasteRefused &&
-				h.p
-					.attr('role', 'alert')
-					.children('A booking was already being added. Paste this file again once it finishes.'),
-			screen.pending && h.progress.attr('aria-label', 'Adding booking'),
-			h.label
-				.class('design-boarding-pass-file-control')
-				.style(webStyle(workbenchStyles.control))
-				.children(
-					'Choose an image or PDF',
-					choose
-						.attrs({
-							accept: 'image/*,application/pdf',
-							'aria-label': 'Choose an image or PDF',
-							disabled: screen.pending ? '' : undefined,
-							type: 'file'
-						})
-						.value('')
-				)
-		]),
+		body: screen
+			.submit(h.form, 'submit')
+			.attr('id', BOOKING)
+			.class('split-form')
+			.children(
+				h.p.class('split-caption').children(bookingInstructions),
+				...Option.toArray(Option.map(screen.error, text => h.p.attr('role', 'alert').children(text))),
+				screen.pasteRefused &&
+					h.p
+						.attr('role', 'alert')
+						.children('A booking was already being added. Paste this file again once it finishes.'),
+				h.label
+					.class('split-button split-file')
+					.children(
+						'Choose an image or PDF',
+						choose
+							.attrs({
+								accept: 'image/*,application/pdf',
+								'aria-label': 'Choose an image or PDF',
+								disabled: screen.pending ? '' : undefined,
+								type: 'file'
+							})
+							.value('')
+					)
+			),
 		dismiss: screen.cancel,
+		dismissible: !screen.pending,
 		label: 'Add booking',
-		open: screen.pasteOpen,
-		pending: screen.pending
-	} satisfies SheetOptions<WebLeaf>
+		open: screen.pasteOpen
+	} satisfies Sheet<never>
 }

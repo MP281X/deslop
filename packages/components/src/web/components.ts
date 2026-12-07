@@ -14,7 +14,7 @@ import {actionLabel} from './status.ts'
 import {Icon, webStyle} from './style.ts'
 
 import {chipImageSize, keyed, numberTileLine, withHue} from '#src/shared/components.ts'
-import type {Components, ImageOptions} from '#src/shared/components.ts'
+import type {Components, ImageOptions, ListDetailDrawing} from '#src/shared/components.ts'
 import type {ButtonOptions, PaneLeaf, StatusOptions} from '#src/shared/model.ts'
 import {colors, workbenchStyles} from '#src/shared/styles.ts'
 import type {Hue} from '#src/shared/styles.ts'
@@ -119,8 +119,18 @@ const FollowLogs = Mount.make('FollowDesignLogs', {}, (node: HTMLElement) =>
 // The drawing for one app: its hue tints the glyph chips and the chart.
 export function webComponents<M>(appearance: {
 	hue: Hue
-}): Components<Html.H<M>, PaneLeaf<View.Input<M>>, View.Content<M>> {
-	return withHue<Html.H<M>, PaneLeaf<View.Input<M>>, View.Content<M>>(
+}): Components<
+	Html.H<M>,
+	PaneLeaf<View.Input<M>>,
+	View.Content<M>,
+	ListDetailDrawing<Html.H<M>, PaneLeaf<View.Input<M>>, View.Content<M>>
+> {
+	return withHue<
+		Html.H<M>,
+		PaneLeaf<View.Input<M>>,
+		View.Content<M>,
+		ListDetailDrawing<Html.H<M>, PaneLeaf<View.Input<M>>, View.Content<M>>
+	>(
 		{
 			bar: Bar,
 			button: Button,

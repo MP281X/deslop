@@ -1,34 +1,25 @@
-import {Option, pipe} from 'effect'
+import {Function, Option, pipe} from 'effect'
 
-import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {destructiveConfirmation} from '@deslop/components/components'
-import type {Components} from '@deslop/components/components'
-import type {PaneLeaf} from '@deslop/components/model'
-import {hues} from '@deslop/components/styles'
-import {webComponents} from '@deslop/components/web/components'
+import type {Press, ToolbarMenuItemOptions} from '@deslop/components/model'
+import {row, section} from '@deslop/components/web/split'
+import type {Sheet} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
-import {sessionDescription} from './screen.ts'
-import type {SessionLabel} from './screen.ts'
 import {browserMarks} from './shared.ts'
 
+import type {BoardRow} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
-import type {AuthRow} from '#people/screen.ts'
 
 const QUIET = 'var(--design-secondary)'
 
 export type WebHost = Html.H<never>
-export type WebLeaf = PaneLeaf<View.Input<never>>
-export type WebUi = Components<WebHost, WebLeaf, View.Content<never>>
 
-// Auth's web drawing, on the shared rows, sections and messages.
-export const ui: WebUi = webComponents<never>({hue: hues.auth})
-
-// A session's logo: the browser's own where it has one, else the kind of device it runs on.
-export function SessionTile<M>(h: Html.H<M>, session: {browser: string; device: string}, tint = QUIET) {
+// A session's logo on the neutral tile: the browser's own where it has one, else the kind of device it runs on; this browser is in the app's colour.
+export function SessionTile(h: WebHost, session: BoardRow) {
 	return LogoTile(h, {
+		tint: session.current ? 'var(--design-accent-auth)' : QUIET,
 		...pipe(
 			session.browser,
 			Option.liftPredicate(name => name === 'Chrome' || name === 'Safari'),
@@ -41,42 +32,47 @@ export function SessionTile<M>(h: Html.H<M>, session: {browser: string; device: 
 				}),
 				onSome: name => ({source: browserMarks[name]})
 			})
-		),
-		tint
+		)
 	})
 }
 
-// A session leads with its browser and device; ending it is its menu's, and the one under way shows progress until it is gone.
-export function SessionRow(h: WebHost, screen: ListedScreen, row: AuthRow, session: SessionLabel) {
-	return ui.row(h, {
-		actions:
-			row.current || row.pending
-				? undefined
-				: {
-						choose: screen.chooseSession,
-						items: [{destructive: true, id: `end:${row.item.id}`, label: 'End session', symbol: 'xmark'}],
-						label: sessionDescription(session, {current: row.current})
-					},
-		active: false,
-		cover: SessionTile(h, session),
-		item: row.item,
-		...(row.pending && {trailing: h.progress.attr('aria-label', 'Ending session')})
-	})
+// The one way to end another browser session: the detail's menu asks, the confirmation answers.
+export function endAction(session: BoardRow) {
+	return {
+		destructive: true,
+		id: `end:${session.id}`,
+		label: 'End session',
+		symbol: 'xmark'
+	} satisfies ToolbarMenuItemOptions
 }
 
-// The question before a browser session ends; it stays mounted while closed, so it fades out.
+// A session's page under its chart: where it is from and when it last did anything.
+export function sessionDetail(h: WebHost, session: BoardRow) {
+	return section(h, 'session', '', [
+		row(h, {id: 'address', name: 'Address', value: session.address}),
+		row(h, {id: 'active', name: 'Last active', value: Option.getOrElse(session.seen, Function.constant('—'))})
+	])
+}
+
+// The question before a browser session ends; it stays drawn while closed, and only its answers close it.
 export function EndingSheet(h: WebHost, screen: ListedScreen) {
-	return destructiveConfirmation<WebHost, WebLeaf>(h, ui, {
-		action: 'End session',
-		confirm: Option.match(screen.ending, {
-			onNone: () => screen.endingCancel,
-			onSome: asked => (el, event) => screen.endSession(el, event, asked.id)
-		}),
-		dismiss: screen.endingCancel,
-		label: 'End session?',
-		open: Option.isSome(screen.ending),
-		pending: false,
-		pendingLabel: 'Ending…',
-		...Option.match(screen.ending, {onNone: () => ({}), onSome: asked => ({message: asked.description})})
+	const confirm: Press = Option.match(screen.ending, {
+		onNone: () => screen.endingCancel,
+		onSome: asked => (el, event) => screen.endSession(el, event, asked.id)
 	})
+	return {
+		actions: [
+			screen.endingCancel(h.button.class('split-button').attr('type', 'button'), 'click').children('Cancel'),
+			confirm(h.button.class('split-button').attrs({'data-danger': '', type: 'button'}), 'click').children(
+				'End session'
+			)
+		],
+		body: Option.getOrUndefined(
+			Option.map(screen.ending, asked => h.p.class('split-caption').children(asked.description))
+		),
+		dismiss: screen.endingCancel,
+		dismissible: false,
+		label: 'End session?',
+		open: Option.isSome(screen.ending)
+	} satisfies Sheet<never>
 }

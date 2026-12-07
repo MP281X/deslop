@@ -1,156 +1,214 @@
-import {Array, Option, pipe} from 'effect'
+import {Array, Function, Option, String, pipe} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
-import {colors, styles} from '@deslop/components/styles'
+import {READY} from '@deslop/components/panes'
+import {ROW_OPEN} from '@deslop/components/web/menu'
+import {chartCell, headerActions, list, row, rowAction, section} from '@deslop/components/web/split'
+import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {ScopeScreen} from '#app'
 
-import {MARKS} from '#activity/screen.ts'
-import type {WebUi} from '#list/web.ts'
+import type {Row} from '#activity/screen.ts'
+import {boardChart, boardOfActivity, picking} from '#activity/web.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
 import {spanChart} from '#traces/web.ts'
 
-const ROW = {
-	alignItems: 'flex-start',
-	display: 'flex',
-	flexDirection: 'row',
-	gap: 12,
-	paddingBlock: 10,
-	paddingInline: 16
-} as const
+const ERROR = 'var(--design-error)'
+const HUE = 'var(--design-accent-scope)'
 
-const CODE = {
-	fontFamily: 'ui-monospace, "SF Mono", "Geist Mono Variable", monospace',
-	overflowWrap: 'anywhere'
-} as const
+type Ready = Extract<ScopeScreen['detail'], {state: 'ready'}>
 
-function logs(
-	host: Html.H<never>,
-	screen: ScopeScreen,
-	ui: WebUi,
-	scope: LogScope,
-	title: string,
-	page: ReturnType<typeof logRows>
-) {
-	if (!Array.isReadonlyArrayNonEmpty(page.entries) && !page.previous && !page.loading) return []
-	const content = ui.view(host, {key: title}, [
-		...Array.map(page.entries, log =>
-			ui.view(host, {key: log.id, style: ROW}, [
-				ui.text(host, {...CODE, ...styles.line}, log.time),
-				ui.view(host, {style: {flex: 1, minWidth: 0}}, [
-					ui.text(host, {...CODE, ...styles.line, color: log.failed ? colors.error : colors.ink}, log.text)
-				])
-			])
-		),
-		...(page.loading ? [host.progress.key('loading').attr('aria-label', `Loading ${title}`)] : Array.empty()),
-		...(page.previous
-			? [ui.button(host, {label: 'Previous logs', press: (el, event) => screen.logPage(el, event, scope, 'previous')})]
-			: Array.empty()),
-		...(page.next
-			? [ui.button(host, {label: 'Next logs', press: (el, event) => screen.logPage(el, event, scope, 'next')})]
-			: Array.empty())
-	])
-	return [ui.section(host, title, content)]
+// A detail with nothing to show: one centred line.
+function unavailable(line: string) {
+	return {
+		content: Function.constUndefined,
+		read: {...READY, problem: Option.some(line)},
+		title: ''
+	} satisfies ColumnOptions<never>
 }
 
-// The chosen trace's headline and waterfall.
-export function waterfallView(host: Html.H<never>, screen: ScopeScreen, ui: WebUi) {
-	const detail: ScopeScreen['detail'] = screen.detail
-	if (detail.state === 'empty') return [ui.empty(host, {line: detail.text, mark: MARKS.scope})]
-	if (detail.state === 'loading') return [ui.skeleton(host)]
-	// While the operations are out of date their notice holds the one Retry, which reads the trace again too.
-	if (detail.state === 'problem') {
-		return [
-			ui.message(
-				host,
-				'Couldn’t load',
-				screen.outOfDate === undefined ? [ui.button(host, {label: 'Retry', press: screen.retry})] : Array.empty()
-			)
-		]
-	}
+// A page of log entries, newest first, with its pager beneath.
+function logs(h: Html.H<never>, screen: ScopeScreen, scope: LogScope, title: string, page: ReturnType<typeof logRows>) {
+	if (!Array.isReadonlyArrayNonEmpty(page.entries)) return []
 	return [
-		...Option.toArray(Option.map(screen.copyFeedback, text => ui.notice(host, text, Option.none()))),
-		...(screen.diagnosticFailure && screen.outOfDate === undefined && screen.traceOutOfDate === undefined
-			? [ui.notice(host, 'Couldn’t load the diagnostic', Option.some(screen.retry))]
-			: Array.empty()),
-		...Option.toArray(
-			Option.map(Option.fromUndefinedOr(screen.traceOutOfDate), text =>
-				ui.notice(host, text, Option.some(screen.retry))
-			)
-		),
-		host.div
-			.key('trace-headline')
-			.attr('title', Option.getOrUndefined(detail.started))
-			.children(ui.headline(host, {line: detail.line, title: detail.title})),
-		Option.getOrElse(
-			pipe(
-				detail.chart,
-				Option.liftPredicate(chart => Array.isReadonlyArrayNonEmpty(chart.spans)),
-				Option.map(chart => spanChart(host, screen, chart))
+		section(h, `logs:${scope}`, title, [
+			...Array.map(page.entries, log =>
+				row(h, {
+					color: log.failed ? ERROR : undefined,
+					id: log.id,
+					mono: true,
+					name: log.text,
+					value: log.time,
+					wrap: true
+				})
 			),
-			() => ui.notice(host, 'No spans', Option.none())
-		)
+			(page.previous || page.next) &&
+				row(h, {
+					action: [
+						page.previous &&
+							rowAction(h, {disabled: false, hue: HUE, label: 'Previous logs'}, (el, event) =>
+								screen.logPage(el, event, scope, 'previous')
+							),
+						page.next &&
+							rowAction(h, {disabled: false, hue: HUE, label: 'Next logs'}, (el, event) =>
+								screen.logPage(el, event, scope, 'next')
+							)
+					],
+					id: 'pager',
+					name: ''
+				})
+		])
 	]
 }
 
-export function fieldsView(host: Html.H<never>, screen: ScopeScreen, ui: WebUi) {
-	if (screen.detail.state !== 'ready') return undefined
-	const detail = screen.detail
-	return [
-		...Option.match(detail.span, {
-			onNone: () =>
-				screen.inspecting && !detail.spanMissing && !screen.diagnosticFailure
-					? [host.progress.key('span').attr('aria-label', 'Loading span')]
-					: Array.empty(),
-			onSome: found => [
-				...Option.match(found.failure, {
-					onNone: Array.empty,
-					onSome: error => [
-						ui.section(
-							host,
-							'',
-							ui.view(host, {key: 'failure', style: ROW}, [
-								ui.chip(host, {problem: true, symbol: 'exclamationmark.circle'}),
-								ui.view(host, {style: {display: 'flex', flex: 1, flexDirection: 'column', gap: 3, minWidth: 0}}, [
-									ui.text(host, {...styles.title, fontWeight: '600'}, error.title),
-									ui.text(host, {...CODE, ...styles.line, color: colors.error}, error.message)
-								])
-							])
-						)
-					]
-				}),
-				...(Array.isReadonlyArrayNonEmpty(found.fields)
-					? [
-							ui.section(
-								host,
-								'Attributes',
-								host.dl
-									.key('attributes')
-									.class('design-facts')
-									.children(
-										Array.map(found.fields, field =>
-											host.div
-												.key(field.id)
-												.children(
-													host.dt.class('design-caption').children(field.label),
-													host.dd.children(
-														Option.match(Option.fromUndefinedOr(field.url), {
-															onNone: () => field.value,
-															onSome: url =>
-																host.a.attrs({href: url, rel: 'noreferrer', target: '_blank'}).children(field.value)
-														})
-													)
-												)
-										)
-									)
-							)
+// The runs of the operation, the one under the waterfall marked.
+function runs(h: Html.H<never>, screen: ScopeScreen) {
+	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) return false
+	return section(
+		h,
+		'runs',
+		'Runs',
+		Array.map(screen.runs, item =>
+			row(h, {
+				active: item.id === screen.activeTrace ? 'chosen' : undefined,
+				color: Option.isSome(item.problem) ? ERROR : undefined,
+				id: item.id,
+				link: {href: screen.links.run(item.id), open: link => screen.selection.select(link, ROW_OPEN, item.id)},
+				name: item.title,
+				value: Option.getOrUndefined(item.trailing)
+			})
+		)
+	)
+}
+
+// The chosen span's failure and attributes under its name, and its logs.
+function span(h: Html.H<never>, screen: ScopeScreen, ready: Ready) {
+	const found = Option.getOrUndefined(ready.span)
+	const rows =
+		found === undefined
+			? []
+			: [
+					...Option.match(found.failure, {
+						onNone: Array.empty,
+						onSome: error => [
+							row(h, {color: ERROR, id: 'failure', name: error.title}),
+							row(h, {color: ERROR, id: 'failure:message', mono: true, name: error.message, wrap: true})
 						]
-					: Array.empty())
-			]
-		}),
-		...(detail.spanMissing ? [ui.notice(host, 'No kept span has this locator', Option.none())] : Array.empty()),
-		...logs(host, screen, ui, 'span', 'Logs', detail.spanLogs),
-		...logs(host, screen, ui, 'trace', 'Trace logs', detail.logs)
+					}),
+					// Each attribute by its name, its value beside it, which may be long.
+					...Array.map(found.fields, field =>
+						row(h, {
+							action: Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(field.url), url =>
+									h.a.class('split-button').attrs({href: url, rel: 'noreferrer', target: '_blank'}).children('Open')
+								)
+							),
+							id: field.id,
+							mono: true,
+							name: field.label,
+							value: field.value,
+							wrap: true
+						})
+					)
+				]
+	return [
+		...(Array.isReadonlyArrayNonEmpty(rows) ? [section(h, 'span', found?.row.title ?? '', rows)] : []),
+		...(ready.spanMissing
+			? [section(h, 'missing', '', row(h, {id: 'missing', name: 'No kept span has this locator'}))]
+			: []),
+		...logs(h, screen, 'span', 'Logs', ready.spanLogs),
+		...logs(h, screen, 'trace', 'Trace logs', ready.logs)
 	]
+}
+
+// The chosen operation: its own chart over its runs, the chosen run's spans along time at full width, then the chosen span.
+function body(
+	h: Html.H<never>,
+	screen: ScopeScreen,
+	ready: Ready,
+	chart: Option.Option<ReturnType<typeof chartCell<never>>>
+) {
+	const key = Option.match(screen.operationHeading, {onNone: () => ready.title, onSome: found => found.name})
+	return h.div
+		.key(`operation:${key}`)
+		.children(
+			list(h, {columns: true, key: `runs:${key}`, rows: [...Option.toArray(chart), runs(h, screen)]}),
+			...(Array.isReadonlyArrayNonEmpty(ready.chart.spans)
+				? [
+						list(h, {
+							key: `waterfall:${key}`,
+							rows: section(h, 'waterfall', ready.line, spanChart(h, screen, ready.chart))
+						})
+					]
+				: []),
+			list(h, {columns: true, key: `span:${key}`, rows: span(h, screen, ready)})
+		)
+}
+
+// The detail beside or over the list: the chosen operation, else the first of the list.
+export function detail(h: Html.H<never>, screen: ScopeScreen): ColumnOptions<never> {
+	const heading = Option.getOrUndefined(screen.operationHeading)
+	const found = screen.detail
+	if (found.state === 'ready') {
+		return {
+			// The operation's own chart is the list's, cut to it.
+			content: () =>
+				Option.match(
+					Option.all({activity: Option.fromUndefinedOr(screen.activity), heading: screen.operationHeading}),
+					{
+						onNone: () => body(h, screen, found, Option.none()),
+						onSome: own => {
+							const drawn = boardOfActivity(own.activity)
+							return pipe(
+								drawn.board.rows,
+								Array.findFirstIndex(
+									(candidate: Row) =>
+										candidate.app === own.heading.key.app &&
+										candidate.name === own.heading.key.name &&
+										candidate.runtime === own.heading.key.runtime
+								),
+								Option.match({
+									onNone: () => body(h, screen, found, Option.none()),
+									onSome: index =>
+										picking(h, `detail:${own.heading.name}`, screen, drawn.board, picked =>
+											body(
+												h,
+												screen,
+												found,
+												Option.some(
+													chartCell(h, {
+														chart: boardChart(drawn.board, screen, picked, {
+															height: 'clamp(160px, 28dvh, 320px)',
+															label: `${own.heading.name} runs`,
+															up: drawn.bars.rows[index]?.up ?? []
+														}),
+														total: Option.none()
+													})
+												)
+											)
+										)
+								})
+							)
+						}
+					}
+				),
+			controls: Array.isReadonlyArrayNonEmpty(screen.detailToolbar)
+				? headerActions(h, {actions: screen.detailToolbar, choose: screen.toolbar.choose})
+				: undefined,
+			read: screen.detailRead,
+			subtitle:
+				heading === undefined
+					? found.line
+					: pipe([heading.app, heading.side], Array.filter(String.isNonEmpty), Array.join(' · ')),
+			title: heading?.name ?? found.title
+		}
+	}
+	if (found.state === 'empty') {
+		if (heading !== undefined) return unavailable('No traces in this time frame')
+		if (Option.isSome(screen.selection.id)) return unavailable('Not found')
+		return unavailable('No operations')
+	}
+	// While the trace is on its way or failed, the pane draws that state in place of this.
+	return {content: Function.constUndefined, read: screen.detailRead, title: heading?.name ?? ''}
 }

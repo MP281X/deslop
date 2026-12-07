@@ -1,78 +1,106 @@
-import {Array, Option} from 'effect'
+import {Array, Function, Option} from 'effect'
 
-import type {View} from 'effect/ui'
+import type {Html} from 'effect/ui/html'
 
-import {sectionRows} from '@deslop/components/components'
-import type {RowOptions} from '@deslop/components/model'
-import {problemScreen, shellProblem} from '@deslop/components/shell'
-import {BoardNote, BoardPage} from '@deslop/components/web/board'
+import {ROW_OPEN} from '@deslop/components/web/menu'
+import type {RowLink} from '@deslop/components/web/menu'
+import {list, row, section} from '@deslop/components/web/split'
+import type {ColumnOptions} from '@deslop/components/web/split'
+import {LogoTile} from '@deslop/components/web/tile'
 import {countFormat} from '@deslop/runtime/shared/format'
 
 import type {StashScreen} from '#app'
 
-import type {TagPage} from './screen.ts'
+import type {ruleSections} from './screen.ts'
 
-import {Header, components, noteRows} from '#home/web.ts'
-import type {WebHost, WebLeaf} from '#home/web.ts'
+import type {noteRow} from '#home/screen.ts'
 
-// A tag's living page: its rules under their headings, each with how many notes it cites, then the notes it was distilled from.
-export function TagScreen(h: WebHost, screen: StashScreen, page: TagPage) {
-	const header = Header(h, screen, {
-		figures: [
-			{label: page.tag, value: countFormat.format(page.notes.length)},
-			{label: 'Rules', value: countFormat.format(Array.length(Array.flatMap(page.headings, heading => heading.rules)))}
-		],
-		home: false
-	})
-	return Option.getOrElse(shellProblem(h, components, screen, Option.some(header)), () => {
-		if (screen.failed) return problemScreen(h, components, {header, retry: screen.retry, text: 'Couldn’t load rules'})
-		const unwritten = screen.home.loading ? 'Loading rules' : 'No rules yet'
-		return BoardPage(h, header, [
-			page.written ? undefined : BoardNote(h, 'unwritten', unwritten),
-			// A tag's rules are its content: each shows whole at every width, where a row's title would be cut.
-			h.div
-				.key('rules')
-				.class('design-stash-rules')
-				.children(
-					Array.flatMap(page.headings, heading =>
-						sectionRows<WebHost, WebLeaf, View.Content<never>>(
-							h,
-							components,
-							`heading:${heading.heading}`,
-							heading.heading,
-							Array.flatMap(heading.rules, rule => [
-								// A citation of one note opens its original post in a new tab; of several, it lists them under the rule.
-								components.row(h, {
-									active: false,
-									item: {
-										id: rule.key,
-										line: '',
-										overline: Option.none(),
-										problem: Option.none(),
-										summary: Option.none(),
-										title: rule.rule,
-										trailing: Option.some(`[${rule.cited.length}]`)
-									},
-									...Option.match(rule.post, {
-										onNone: () => (rule.cited.length > 1 ? {select: screen.cite} : {}),
-										onSome: post =>
-											({href: post.link, select: (el, event) => screen.openNote(el, event, post.id)}) satisfies Partial<
-												RowOptions<never>
-											>
-									})
-								}),
-								...(rule.open ? noteRows(h, screen, rule.cited, Option.some(1)) : Array.empty())
-							])
-						)
-					)
-				),
-			...sectionRows<WebHost, WebLeaf, View.Content<never>>(
-				h,
-				components,
-				'notes',
-				page.title,
-				noteRows(h, screen, page.notes, Option.none())
-			)
-		])
+// A note as a row: its title, opening its original post in a new tab.
+export function noteRows(
+	h: Html.H<never>,
+	screen: StashScreen,
+	key: string,
+	notes: readonly ReturnType<typeof noteRow>[]
+) {
+	return Array.map(notes, note =>
+		row(h, {
+			id: `${key}:${note.id}`,
+			link: Option.getOrUndefined(
+				Option.map(note.link, href => ({
+					href,
+					open: (link: ReturnType<typeof RowLink<never>>) => screen.openNote(link, ROW_OPEN, note.id)
+				}))
+			),
+			mark: LogoTile(h, {symbol: 'link', tint: 'var(--design-secondary)'}),
+			name: note.title
+		})
+	)
+}
+
+// The detail's one centred line, said only once the notes are read; until then it waits, and a failed read says so once, in the list.
+function unavailable(screen: StashScreen, line: string) {
+	return {
+		content: Function.constUndefined,
+		read: {
+			loading: screen.notesRead.loading,
+			problem: Option.liftPredicate(line, () => !screen.notesRead.loading && Option.isNone(screen.notesRead.problem)),
+			retry: false
+		},
+		title: ''
+	} satisfies ColumnOptions<never>
+}
+
+// A rule: the heading it sits under and what it says, then the notes it cites, each opening its post.
+function rules(
+	h: Html.H<never>,
+	screen: StashScreen,
+	place: {readonly key: string; readonly title: string},
+	lines: ReturnType<typeof ruleSections>['added']
+) {
+	return (
+		Array.isReadonlyArrayNonEmpty(lines) &&
+		section(
+			h,
+			place.key,
+			place.title,
+			Array.flatMap(lines, line => [
+				row(h, {
+					id: `${place.key}:${line.key}`,
+					mark: LogoTile(h, {symbol: 'note.text', tint: 'var(--design-secondary)'}),
+					name: `${line.title}: ${line.rule}`,
+					wrap: true
+				}),
+				...noteRows(h, screen, `${place.key}:${line.key}`, line.cited)
+			])
+		)
+	)
+}
+
+// The detail beside or over the list: the tag chosen, else the one the rules changed in last, its rules added and rewritten over the range, then the rest of its page and its notes.
+export function detail(h: Html.H<never>, screen: StashScreen): ColumnOptions<never> {
+	return Option.match(screen.detail, {
+		onNone: () => unavailable(screen, 'No rules yet'),
+		onSome: found => {
+			// A tag in the route that no note carries.
+			if (Array.isReadonlyArrayEmpty(found.notes) && Option.isSome(screen.selection.id)) {
+				return unavailable(screen, 'Not found')
+			}
+			return {
+				content: () =>
+					list(h, {
+						key: `rules:${found.tag}`,
+						rows: [
+							rules(h, screen, {key: 'added', title: 'Added'}, found.added),
+							rules(h, screen, {key: 'changed', title: 'Changed'}, found.changed),
+							rules(h, screen, {key: 'rest', title: 'Rules'}, found.rest),
+							Array.isReadonlyArrayNonEmpty(found.notes) &&
+								section(h, 'notes', 'Notes', noteRows(h, screen, 'note', found.notes))
+						]
+					}),
+				read: screen.pageRead,
+				subtitle: `${countFormat.format(found.notes.length)} notes`,
+				title: found.tag
+			}
+		}
 	})
 }

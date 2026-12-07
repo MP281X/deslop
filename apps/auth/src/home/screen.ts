@@ -3,16 +3,16 @@ import {Array, DateTime, Function, Number, Option, Order, Record, Schema, String
 import {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, bars} from '@deslop/components/board'
+import {READY} from '@deslop/components/panes'
 import {UserId} from '@deslop/runtime/shared/auth'
 import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
-import {TimeFrame} from '@deslop/runtime/shared/time'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import type {AuthScreen} from '#app'
 import {isBoard, isHome, rangeOf, readValue} from '#reads'
 import type {AuthRoute} from '#reads'
 
 import type {SignedAccount} from '#identity/contract.ts'
-import type {Model} from '#identity/screen.ts'
+import type {ListedScreen, Model} from '#identity/screen.ts'
 import {Mark, personRow, problem} from '#people/screen.ts'
 import {activityOf} from '#sessions/screen.ts'
 import {SLOTS, SLOT_MINUTES, browserOf, deviceOf} from '#sessions/shared.ts'
@@ -28,11 +28,6 @@ const COMPACT_FROM = 10_000_000
 // What the refused half of every chart is drawn in.
 export const DENIED_COLOR = 9
 
-export const RANGES = Array.reverse(TimeFrame.literals)
-
-// The screens that carry the home: a person's own, and an admin's directory.
-export type HomeScreen = Extract<AuthScreen, {readonly home: unknown}>
-
 export type Count = {readonly allowed: number; readonly denied: number}
 
 export type BoardRow = {
@@ -44,6 +39,12 @@ export type BoardRow = {
 	readonly device: string
 	readonly id: string
 	readonly seen: Option.Option<string>
+}
+
+// A session leads with its browser and the device it runs on.
+export function sessionName(session: BoardRow) {
+	if (session.device === 'Browser') return session.browser
+	return `${session.browser} · ${session.device}`
 }
 
 export type Board = {
@@ -97,50 +98,6 @@ export function shareOf(count: Count) {
 export function figureOf(value: number) {
 	if (value < COMPACT_FROM) return countFormat.format(value)
 	return compactCountFormat.format(value)
-}
-
-export function shareLabel(count: Count) {
-	return `${Number.round(shareOf(count) * 100, 0)}%`
-}
-
-// The bars of the chart over every session, requests up stacked by device and refused ones down, and of each session's own, all on one scale per half so the charts line up.
-export function barsOf(board: Board, color: (index: number) => string, denied: string) {
-	const upMax = Array.reduce(board.moments, 1, (most, moment) => Number.max(most, moment.allowed))
-	const downMax = Array.reduce(board.moments, 1, (most, moment) => Number.max(most, moment.denied))
-	const rowUp = Array.reduce(board.rows, 1, (most, row) =>
-		Array.reduce(row.counts, most, (peak, count) => Number.max(peak, count.allowed))
-	)
-	const rowDown = Array.reduce(board.rows, 1, (most, row) =>
-		Array.reduce(row.counts, most, (peak, count) => Number.max(peak, count.denied))
-	)
-	return {
-		all: {
-			down: Array.flatMap(board.moments, (moment, at) =>
-				bars(at, [{color: denied, value: moment.denied}], downMax * HEADROOM, moment.denied / downMax)
-			),
-			downScale: downMax,
-			up: Array.flatMap(board.moments, (moment, at) =>
-				bars(
-					at,
-					Array.map(board.devices, device => ({color: color(device.color), value: device.allowed[at] ?? 0})),
-					upMax * HEADROOM,
-					moment.allowed / upMax
-				)
-			),
-			upScale: upMax
-		},
-		rows: Record.fromIterableWith(board.rows, row => [
-			row.id,
-			{
-				down: Array.flatMap(row.counts, (count, at) =>
-					bars(at, [{color: denied, value: count.denied}], rowDown, count.denied / rowDown)
-				),
-				up: Array.flatMap(row.counts, (count, at) =>
-					bars(at, [{color: color(row.color), value: count.allowed}], rowUp, count.allowed / rowUp)
-				)
-			}
-		])
-	}
 }
 
 // One request count over a span of slots: those a finger is on, else the whole range.
@@ -312,4 +269,30 @@ export function homeOf(model: Model, now: DateTime.Utc, viewer: Option.Option<Si
 		requested: Option.isSome(requests),
 		shown: isBoard(model.route)
 	}
+}
+
+// Until the sessions and their requests are read there is nothing to draw; a failed read says so, with Retry where asking again can help.
+export function readOf(screen: ListedScreen) {
+	if (Option.isSome(screen.home.board) && screen.home.requested) return READY
+	return Option.match(Array.head(screen.home.notices), {
+		onNone: () => ({...READY, loading: true}),
+		onSome: notice => ({loading: false, problem: Option.some(notice.text), retry: Option.isSome(notice.retry)})
+	})
+}
+
+// The pane the detail shows: the one chosen, else this browser's session, else the first.
+export function shownPane(screen: ListedScreen, board: Option.Option<Board>) {
+	const rows = Option.match(board, {onNone: Array.empty<BoardRow>, onSome: found => found.rows})
+	return pipe(
+		screen.directory.selected,
+		Option.flatMap(paneFromId),
+		Option.orElse(() =>
+			pipe(
+				rows,
+				Array.findFirst(session => session.current),
+				Option.orElse(() => Array.head(rows)),
+				Option.map(session => Pane.cases.Session.make({id: session.id}))
+			)
+		)
+	)
 }

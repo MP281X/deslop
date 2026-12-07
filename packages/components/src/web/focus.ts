@@ -4,8 +4,8 @@ import {Component, Mount} from 'effect/ui'
 
 import {watch} from './layout.ts'
 
-// What the arrows walk: the menu's items and the filters a folded hard header carries into its … menu.
-const MENU_STOPS = '.design-menu-item:not(:disabled), .design-hard-filters :is(button, select):not(:disabled)'
+// What the arrows walk: the menu's items.
+const MENU_STOPS = '.design-menu-item:not(:disabled)'
 
 // Takes focus when its element appears.
 export const FocusNode = Mount.make('FocusDesignNode', {}, (node: unknown) =>

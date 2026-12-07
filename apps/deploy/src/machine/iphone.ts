@@ -6,9 +6,10 @@ import {SLOTS, momentLabel, ticksOf} from '@deslop/components/board'
 import {system} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
-import {READY, chartCell, list, rangeRow, row, section} from '@deslop/components/native/pane'
+import {chartCell, list, rangeRow, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/pane'
 import {LogoTile} from '@deslop/components/native/tile'
+import {READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -214,7 +215,7 @@ export function withChart(
 // The machine's page: its memory over the range, its disk and its load.
 export function machinePage(h: Native.H<never>, screen: DeployScreen, directory: Directory) {
 	return Option.match(screen.machine, {
-		onNone: () => ({content: () => system.Progress<never>(), read: {...READY, loading: true}, title: ''}),
+		onNone: () => ({content: Function.constUndefined, read: {...READY, loading: true}, title: ''}),
 		onSome: machine =>
 			({
 				content: () =>

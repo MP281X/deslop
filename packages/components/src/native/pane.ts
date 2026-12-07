@@ -17,16 +17,20 @@ import {
 } from '@expo/ui/swift-ui/modifiers'
 import type {View} from 'effect/ui'
 
+import {Beside} from './beside.ts'
 import type {ExpoUi} from './expo-ui.ts'
 import type {Modifier, SwiftUIPropsEncoded} from './host.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
 import {rangePicker, signOutOf, withProfile, withoutAccount} from './navigation.ts'
+import {searchable} from './search-binding.ts'
+import type {SearchOptions} from './search-binding.ts'
 import {packageView} from './swift-view.ts'
 import {toolbarControl} from './toolbar-control.ts'
 import type {SwiftUIViewsEncoded} from './view-props.ts'
 
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
+import type {PaneRead} from '#src/shared/panes.ts'
 
 export type Content<M> = Native.NoTextInput<M>
 export type Leaf<M> = Exclude<Content<M>, readonly unknown[]>
@@ -40,16 +44,6 @@ export type ButtonElement<M> = Native.ViewElement<
 
 const FILL = frame({maxHeight: Infinity, maxWidth: Infinity})
 const SECONDARY = foregroundStyle({style: 'secondary', type: 'hierarchical'})
-
-// How a pane's read stands: waiting for its first answer, failed with nothing to show, or ready.
-export type PaneRead = {
-	readonly loading: boolean
-	readonly problem: Option.Option<string>
-	// Whether asking again can help; a refusal cannot.
-	readonly retry: boolean
-}
-
-export const READY: PaneRead = {loading: false, problem: Option.none(), retry: false}
 
 // A grouped list's section: an optional header over its rows.
 export function section<M>(ui: ExpoUi, key: string, title: string, rows: Content<M>) {
@@ -129,6 +123,18 @@ export function rowAction<M>(
 				tint(options.hue),
 				{$type: 'fixedSize', horizontal: true}
 			])
+	)
+}
+
+// A row that opens something outside the list, such as a note's post: the whole row is the system's button, its name in the label colour.
+export function linkRow<M>(ui: ExpoUi, options: Parameters<typeof row<M>>[1], open: (el: ButtonElement<M>) => Leaf<M>) {
+	return open(
+		ui
+			.Button<M>()
+			.key(options.id)
+			.prop('modifiers', [foregroundStyle({style: 'primary', type: 'hierarchical'})])
+			// The row opens, never selects: it carries no selection tag.
+			.children(row(ui, options).prop('modifiers', [{$type: 'contentShape', shape: 'rectangle'}]))
 	)
 }
 
@@ -306,6 +312,7 @@ export function list<M>(
 	options: {
 		readonly key: string
 		readonly rows: Content<M>
+		readonly search?: SearchOptions<M> | undefined
 		readonly selection?: {readonly id: Option.Option<string>; readonly select: Press} | undefined
 	}
 ) {
@@ -313,14 +320,20 @@ export function list<M>(
 		.List<M>()
 		.key(options.key)
 		.prop('modifiers', [listStyle('insetGrouped')])
-	return Option.match(Option.fromUndefinedOr(options.selection), {
+	const selected = Option.match(Option.fromUndefinedOr(options.selection), {
 		onNone: () => base,
 		onSome: selection => selection.select(base.prop('selection', Option.toArray(selection.id)), 'selectionChange')
-	}).children(options.rows)
+	})
+	return Option.match(Option.fromUndefinedOr(options.search), {
+		onNone: () => selected.children(options.rows),
+		onSome: search => searchable(selected, search, options.rows)
+	})
 }
 
 // The system's split in Swift, its first child the list and its second the detail.
-const split = packageView('PaneSplitView', {})
+const split = packageView('PaneSplitView', {
+	topBeside: (node, payload: unknown, host) => host.fire(node, 'beside', payload)
+})
 
 // One SwiftUI tree for the whole screen: the system's split view, the list beside its detail when there is room and the detail pushed over the list when there is not. The split owns its columns, scroll, search, rotation and the fold; the screen gives only what each column shows.
 export function splitPane<M>(
@@ -334,22 +347,26 @@ export function splitPane<M>(
 			avatar,
 			(found): found is Leaf<M> => Predicate.isNotNullish(found) && found !== false
 		)
-		return ui
-			.Host<M>()
-			.key('pane')
-			.style({flex: 1})
-			.children(
-				split<M>().children(
-					ui
-						.Group<M>()
-						.key('list')
-						.prop('modifiers', [{$type: 'navigationSplitViewColumnWidth', ideal: 320, max: 400, min: 280}])
-						.children(column(ui, options.list, {large: true, profile, retry: options.retry})),
-					ui
-						.Group<M>()
-						.key('detail')
-						.children(column(ui, options.detail, {large: false, profile: Option.none(), retry: options.retry}))
-				)
-			)
+		return Beside(h, {
+			key: 'beside',
+			view: beside =>
+				ui
+					.Host<M>()
+					.key('pane')
+					.style({flex: 1})
+					.children(
+						beside.arranged(split<M>()).children(
+							ui
+								.Group<M>()
+								.key('list')
+								.prop('modifiers', [{$type: 'navigationSplitViewColumnWidth', ideal: 320, max: 400, min: 280}])
+								.children(column(ui, options.list, {large: true, profile, retry: options.retry})),
+							ui
+								.Group<M>()
+								.key('detail')
+								.children(column(ui, options.detail, {large: false, profile: Option.none(), retry: options.retry}))
+						)
+					)
+		})
 	})
 }

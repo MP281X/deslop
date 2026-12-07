@@ -1,13 +1,11 @@
 import {Dismiss} from '@effect/ui-native/kit/Keyboard'
 
-import {Array, Equal, Option, Predicate, Redacted, Result, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Equal, Option, Predicate, Redacted, Result, Schema, String, pipe} from 'effect'
 
 import {Url} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
-import type {View} from 'effect/ui'
 
-import type {Destination} from '@deslop/components/model'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
@@ -46,6 +44,37 @@ export function inputValue(payload: unknown) {
 export type DirectoryPane = typeof DirectoryPane.Type
 export const DirectoryPane = Schema.TaggedUnion({Key: {provider: AiProvider}, Server: {id: ServerId}})
 
+// The key or server the detail shows: the one chosen, else the one saved last.
+export function shownPane(
+	chosen: Option.Option<DirectoryPane>,
+	directory: {
+		readonly keys: readonly {readonly addedAt: DateTime.Utc; readonly provider: AiProvider}[]
+		readonly servers: readonly {readonly addedAt: DateTime.Utc; readonly id: ServerId}[]
+	}
+) {
+	return Option.orElse(chosen, () =>
+		pipe(
+			[
+				...Array.map(directory.keys, key => ({
+					addedAt: key.addedAt,
+					pane: DirectoryPane.cases.Key.make({provider: key.provider})
+				})),
+				...Array.map(directory.servers, server => ({
+					addedAt: server.addedAt,
+					pane: DirectoryPane.cases.Server.make({id: server.id})
+				}))
+			],
+			Array.reduce(Option.none<{readonly addedAt: DateTime.Utc; readonly pane: DirectoryPane}>(), (best, next) =>
+				Option.match(best, {
+					onNone: () => Option.some(next),
+					onSome: found => (DateTime.isLessThan(next.addedAt, found.addedAt) ? best : Option.some(next))
+				})
+			),
+			Option.map(found => found.pane)
+		)
+	)
+}
+
 const KeyUsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiKeyUsageWindow})
 
 const directoryFields = {
@@ -64,31 +93,6 @@ const directoryMessages = {
 
 export function paneId(pane: DirectoryPane) {
 	return DirectoryPane.match(pane, {Key: item => `key:${item.provider}`, Server: item => `server:${item.id}`})
-}
-
-// The keys and servers as the places the directory opens, each with its row: the list's rows are drawn from them.
-export function entriesOf<
-	Key extends {readonly item: {readonly title: string}; readonly provider: AiProvider},
-	Server extends {readonly id: ServerId; readonly item: {readonly title: string}}
->(
-	rows: {readonly keys: Option.Option<readonly Key[]>; readonly servers: Option.Option<readonly Server[]>},
-	open: View.Part<string, [event: string, pane: DirectoryPane]>
-) {
-	function location(pane: DirectoryPane, label: string) {
-		return {id: paneId(pane), label, press: (el, event) => open(el, event, pane)} satisfies Destination
-	}
-	return {
-		keys: pipe(
-			rows.keys,
-			Option.getOrElse(Array.empty<Key>),
-			Array.map(row => ({entry: location(DirectoryPane.cases.Key.make({provider: row.provider}), row.item.title), row}))
-		),
-		servers: pipe(
-			rows.servers,
-			Option.getOrElse(Array.empty<Server>),
-			Array.map(row => ({entry: location(DirectoryPane.cases.Server.make({id: row.id}), row.item.title), row}))
-		)
-	}
 }
 
 // The pane a row id names, the inverse of `paneId`.
@@ -259,7 +263,7 @@ export const update = definition.update({
 		}
 		return $.run(
 			Command.asNoop(
-				Router.patchSearch(GatewayRoute, $.model.route, {period: Option.some(message.id)}, {history: 'push'})
+				Router.patchSearch(GatewayRoute, $.model.route, {period: Option.some(message.id)}, {history: 'replace'})
 			)
 		)
 	},

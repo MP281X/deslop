@@ -1,5 +1,6 @@
-import {Array, Option, Schema} from 'effect'
+import {Array, Cause, Effect, Option, Schedule, Schema} from 'effect'
 
+import {HttpClientError} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
 
 import type {AuthError} from '#shared/auth.ts'
@@ -17,6 +18,17 @@ export const ENDING = {cleanup: Option.none(), local: 'unconfirmed', remote: 'un
 
 export type LocalSignOut = typeof LocalSignOut.Type
 export const LocalSignOut = Schema.Struct({outcome: SignOutOutcome, sealed: Schema.Boolean})
+
+// Asks Auth again when the sign-out request timed out or never connected, 2 seconds later and doubling, five times: an unconfirmed sign-out mends itself, never by a button. An answer, even a refusal, is final.
+export function askAgainUnanswered<A, R>(
+	ask: Effect.Effect<A, Cause.TimeoutError | HttpClientError.HttpClientError, R>
+) {
+	return Effect.retry(ask, {
+		schedule: Schedule.exponential('2 seconds'),
+		times: 5,
+		while: error => Cause.isTimeoutError(error) || error.reason instanceof HttpClientError.TransportError
+	})
+}
 
 export function signOutProblem(outcome: SignOutOutcome) {
 	const remote = 'Auth did not confirm ending the shared session.'

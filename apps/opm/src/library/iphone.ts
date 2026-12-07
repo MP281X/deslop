@@ -1,4 +1,4 @@
-import {Array, Number, Option, Order, pipe} from 'effect'
+import {Array, HashSet, Number, Option, Order, pipe} from 'effect'
 
 import {HEADROOM, bars} from '@deslop/components/board'
 import {command, contextMenu} from '@deslop/components/native/expo-ui'
@@ -7,8 +7,9 @@ import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
 import {chartCell, list, rangeRow, row, section} from '@deslop/components/native/pane'
-import type {ColumnOptions, PaneRead} from '@deslop/components/native/pane'
+import type {ColumnOptions} from '@deslop/components/native/pane'
 import {LogoTile} from '@deslop/components/native/tile'
+import type {PaneRead} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
@@ -20,9 +21,18 @@ import {Range} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 import {SERIES_NAMES, Series} from '#chapters/contract.ts'
+import type {ChapterKey} from '#chapters/contract.ts'
 
 // A glyph for each series when it has no cover: a book for the manga and a globe for the web.
 const GLYPHS = {manga: 'book.closed.fill', webcomic: 'globe'} as const
+
+// A series on the home: the cover of its newest chapter, how many chapters are new, and how many it has.
+type Shelf = {
+	readonly cover: Option.Option<{readonly id: ChapterKey; readonly src: string}>
+	readonly fresh: number
+	readonly series: Series
+	readonly total: number
+}
 
 // The home: the series with something new first, the range and the chart of chapters over it, then the other series.
 export function home(h: PhoneHost, screen: OpmScreen, scheme: Scheme) {
@@ -35,7 +45,14 @@ export function home(h: PhoneHost, screen: OpmScreen, scheme: Scheme) {
 		Array.map(series => {
 			const chapters = screen.shelves[series]
 			return {
-				cover: Option.fromUndefinedOr(chapters[0]?.cover),
+				cover: Option.flatMap(Array.head(chapters), chapter =>
+					pipe(
+						Option.fromUndefinedOr(chapter.cover),
+						// A cover that failed shows the series' glyph until its repair brings another.
+						Option.filter(src => !HashSet.has(screen.failedArt, src)),
+						Option.map(src => ({id: chapter.data.id, src}))
+					)
+				),
 				fresh: Array.countBy(chapters, chapter => chapter.fresh),
 				series,
 				total: chapters.length
@@ -44,17 +61,23 @@ export function home(h: PhoneHost, screen: OpmScreen, scheme: Scheme) {
 		Array.filter(shelf => shelf.total > 0)
 	)
 	if (Array.isReadonlyArrayEmpty(shelves)) return system.Unavailable<never>().prop('title', 'No Chapters')
-	function seriesRow(shelf: {readonly cover: Option.Option<string>; readonly fresh: number; readonly series: Series}) {
+	function seriesRow(shelf: Shelf) {
 		return row<never>(system, {
 			color: shelf.fresh > 0 ? hue : undefined,
 			id: shelf.series,
 			mark: Option.match(shelf.cover, {
 				onNone: () => LogoTile<never>(system, {scheme, symbol: GLYPHS[shelf.series], tint: palettes[scheme].secondary}),
-				onSome: source =>
-					system.sourceImage<never>(source, [
-						{$type: 'frame', height: 42, width: 30},
-						{$type: 'cornerRadius', radius: 6}
-					])
+				// A cover that does not load asks for the chapter's art again.
+				onSome: cover =>
+					screen.coverFailed(
+						system.sourceImage<never>(cover.src, [
+							{$type: 'frame', height: 42, width: 30},
+							{$type: 'cornerRadius', radius: 6}
+						]),
+						'error',
+						cover.id,
+						cover.src
+					)
 			}),
 			name: SERIES_NAMES[shelf.series],
 			value: shelf.fresh > 0 ? compactCountFormat.format(shelf.fresh) : undefined

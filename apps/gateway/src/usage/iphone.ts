@@ -1,4 +1,4 @@
-import {Array, DateTime, Filter, Function, Option, pipe} from 'effect'
+import {Array, Filter, Function, Option, pipe} from 'effect'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
 import type {SFSymbol} from '@deslop/components/model'
@@ -6,8 +6,9 @@ import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
-import {READY, chartCell, list, rangeRow, row, rowAction, section} from '@deslop/components/native/pane'
+import {chartCell, list, rangeRow, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/pane'
+import {READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -24,7 +25,7 @@ import {PROVIDERS} from '#ai-proxy/screen.ts'
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import {serverDetail, serverTile} from '#connections/iphone.ts'
 import type {ServerRow} from '#connections/screen.ts'
-import {DirectoryPane, paneId} from '#gateway/screen.ts'
+import {DirectoryPane, paneId, shownPane} from '#gateway/screen.ts'
 
 // What both columns draw from: the board over the range, the app's hue, and the keys and servers as rows.
 export type Directory = {
@@ -175,100 +176,73 @@ function unavailable(title: string, symbol: SFSymbol) {
 // The detail beside or over the list: the chosen key or server, else the one saved last; its chart is the home's, cut to it.
 export function detail(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, directory: Directory) {
 	const period = screen.directory.usagePeriod
-	const latest = pipe(
-		[
-			...Array.map(directory.keys, key => ({
-				addedAt: key.addedAt,
-				pane: DirectoryPane.cases.Key.make({provider: key.provider})
-			})),
-			...Array.map(directory.servers, server => ({
-				addedAt: server.addedAt,
-				pane: DirectoryPane.cases.Server.make({id: server.id})
-			}))
-		],
-		Array.reduce(Option.none<{readonly addedAt: DateTime.Utc; readonly pane: DirectoryPane}>(), (best, next) =>
-			Option.match(best, {
-				onNone: () => Option.some(next),
-				onSome: found => (DateTime.isLessThan(next.addedAt, found.addedAt) ? best : Option.some(next))
-			})
-		),
-		Option.map(found => found.pane)
-	)
-	return pipe(
-		screen.directory.pane,
-		Option.orElse(() => latest),
-		Option.match({
-			onNone: () => unavailable('No Keys or Servers', 'key'),
-			onSome: pane =>
-				Option.match(
-					DirectoryPane.match(pane, {
-						Key: key =>
-							pipe(
-								directory.keys,
-								Array.findFirst(found => found.provider === key.provider),
-								Option.map(found => ({
-									read: screen.aiUsage,
-									subtitle: found.masked,
-									title: PROVIDERS[key.provider].name
-								}))
-							),
-						Server: server =>
-							pipe(
-								directory.servers,
-								Array.findFirst(found => found.id === server.id),
-								Option.map(found => ({read: screen.mcpUsage, subtitle: found.detail, title: found.item.title}))
-							)
-					}),
-					{
-						onNone: () => unavailable('Not Found', 'questionmark.folder'),
-						onSome: found =>
-							({
-								content: () =>
-									Option.match(directory.board, {
-										onNone: () => system.Progress<never>(),
-										onSome: board =>
-											BoardState(h, {
-												key: `detail:${paneId(pane)}`,
-												props: {first: board.first, span: Option.some(period)},
-												view: state => {
-													const bars = barsOf(board, Function.constant(directory.hue), directory.hue)
-													function chart(up: readonly MirrorBar[]) {
-														return chartCell<never>(system, {
-															chart: boardChart(board, period, up),
-															height: 110,
-															pick: state.pick,
-															total: Option.none()
-														})
-													}
-													return DirectoryPane.match(pane, {
-														Key: key =>
-															keyDetail({
-																chart: chart(bars.keys[key.provider] ?? []),
-																provider: key.provider,
-																scheme,
-																usage: screen.aiUsage.value
-															}),
-														Server: server =>
-															serverDetail({
-																chart: chart(bars.servers[server.id] ?? []),
-																id: server.id,
-																tools: pipe(
-																	screen.servers.value,
-																	Option.flatMap(Array.findFirst(item => item.id === server.id)),
-																	Option.match({onNone: Function.constant(0), onSome: item => item.tools})
-																)
-															})
+	return Option.match(shownPane(screen.directory.pane, directory), {
+		onNone: () => unavailable('No Keys or Servers', 'key'),
+		onSome: pane =>
+			Option.match(
+				DirectoryPane.match(pane, {
+					Key: key =>
+						pipe(
+							directory.keys,
+							Array.findFirst(found => found.provider === key.provider),
+							Option.map(found => ({read: screen.aiUsage, subtitle: found.masked, title: PROVIDERS[key.provider].name}))
+						),
+					Server: server =>
+						pipe(
+							directory.servers,
+							Array.findFirst(found => found.id === server.id),
+							Option.map(found => ({read: screen.mcpUsage, subtitle: found.detail, title: found.item.title}))
+						)
+				}),
+				{
+					onNone: () => unavailable('Not Found', 'questionmark.folder'),
+					onSome: found =>
+						({
+							content: () =>
+								Option.getOrUndefined(
+									Option.map(directory.board, board =>
+										BoardState(h, {
+											key: `detail:${paneId(pane)}`,
+											props: {first: board.first, span: Option.some(period)},
+											view: state => {
+												const bars = barsOf(board, Function.constant(directory.hue), directory.hue)
+												function chart(up: readonly MirrorBar[]) {
+													return chartCell<never>(system, {
+														chart: boardChart(board, period, up),
+														height: 110,
+														pick: state.pick,
+														total: Option.none()
 													})
 												}
-											})
-									}),
-								// Until the board is drawn the detail waits as the read does.
-								read: {...found.read, loading: Option.isNone(directory.board) && Option.isNone(found.read.problem)},
-								subtitle: found.subtitle,
-								title: found.title
-							}) satisfies ColumnOptions<never>
-					}
-				)
-		})
-	)
+												return DirectoryPane.match(pane, {
+													Key: key =>
+														keyDetail({
+															chart: chart(bars.keys[key.provider] ?? []),
+															provider: key.provider,
+															scheme,
+															usage: screen.aiUsage.value
+														}),
+													Server: server =>
+														serverDetail({
+															chart: chart(bars.servers[server.id] ?? []),
+															id: server.id,
+															tools: pipe(
+																screen.servers.value,
+																Option.flatMap(Array.findFirst(item => item.id === server.id)),
+																Option.match({onNone: Function.constant(0), onSome: item => item.tools})
+															)
+														})
+												})
+											}
+										})
+									)
+								),
+							// Until the board is drawn the detail waits as the read does.
+							read: {...found.read, loading: Option.isNone(directory.board) && Option.isNone(found.read.problem)},
+							subtitle: found.subtitle,
+							title: found.title
+						}) satisfies ColumnOptions<never>
+				}
+			)
+	})
 }

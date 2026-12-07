@@ -1,130 +1,56 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {Function, Option} from 'effect'
 
-import type {View} from 'effect/ui'
-
-import {destructiveConfirmation, sectionRows} from '@deslop/components/components'
-import {Icon} from '@deslop/components/web'
-import {RosterAvatar} from '@deslop/components/web/roster'
-import {UserId} from '@deslop/runtime/shared/auth'
-
-import {AuthRoute} from '#reads'
+import {avatar, row, section} from '@deslop/components/web/split'
+import type {Sheet} from '@deslop/components/web/split'
 
 import {Mark} from './screen.ts'
-import type {AuthRow, Detail, Entry} from './screen.ts'
+import type {AuthRow} from './screen.ts'
 
-import type {DirectoryScreen, ListedScreen} from '#identity/screen.ts'
-import {marks} from '#identity/shared.ts'
-import {SessionRow, ui} from '#sessions/web.ts'
-import type {WebHost, WebLeaf} from '#sessions/web.ts'
+import type {DirectoryScreen} from '#identity/screen.ts'
+import type {WebHost} from '#sessions/web.ts'
 
-const SESSIONS_HEADING = 'Browser sessions'
-
-// A person's picture, or the glyph of what they are waiting for.
-export function Cover(h: WebHost, mark: Mark, size: number) {
-	return Mark.match(mark, {
-		Avatar: avatar => RosterAvatar(h, {initial: avatar.initial, size, url: Option.getOrUndefined(avatar.url)}),
-		Device: () => RosterAvatar(h, {initial: '', size}),
-		Glyph: glyph => RosterAvatar(h, {content: Icon(h, glyph.symbol, size / 2), initial: '', size})
+// A person's picture in a circle, or their initial where they have none.
+export function personMark(h: WebHost, person: AuthRow) {
+	const found = Option.liftPredicate(person.mark, Mark.isAnyOf(['Avatar']))
+	return avatar(h, {
+		initial: Option.match(found, {onNone: Function.constant(''), onSome: mark => mark.initial}),
+		url: Option.flatMap(found, mark => mark.url)
 	})
 }
 
-// What is not a row: a notice to retry, a line that says there is nothing, or a read still arriving.
-function Line(h: WebHost, screen: ListedScreen, entry: Exclude<Entry, {kind: 'row'}>) {
-	if (entry.kind === 'skeleton') return ui.skeleton(h)
-	if (entry.kind === 'empty') {
-		return ui.empty(h, {line: entry.text, mark: marks.auth})
-	}
-	return Option.match(entry.retry, {
-		onNone: () => ui.notice(h, entry.text, Option.none()),
-		onSome: target =>
-			ui.notice(
-				h,
-				entry.text,
-				Option.some((el, event) => screen.reload(el, event, target))
-			)
-	})
-}
-
-// The people an admin lists, those waiting for approval first. Each person opens as a link; those waiting answer in their row's menu.
-export function PeopleRows(h: WebHost, screen: DirectoryScreen) {
-	return [
-		...Array.flatMap(screen.groups, group =>
-			Array.map(group.entries, entry => {
-				if (entry.kind !== 'row') return Line(h, screen, entry)
-				const person = entry.row
-				return ui.row(h, {
-					active: pipe(
-						screen.selection.id,
-						Option.orElse(() => screen.id),
-						Option.contains(person.item.id)
-					),
-					cover: Cover(h, person.waiting ? Mark.cases.Glyph.make({symbol: 'clock'}) : person.mark, 36),
-					href: AuthRoute.Home.href({
-						search: {pane: Option.some('detail'), person: Option.some(UserId.make(person.item.id))}
-					}),
-					item: {
-						...person.item,
-						line: Option.match(person.item.problem, {onNone: () => person.item.line, onSome: problem => problem.reason})
-					},
-					motionKey: person.item.id,
-					select: screen.selection.select
-				})
-			})
-		),
-		...Array.map(screen.accountNotes, note => Line(h, screen, note))
-	]
-}
-
-// A person's sessions and the notices under them; the headline is the detail's heading.
-export function PersonContent(h: WebHost, screen: ListedScreen, detail: Detail) {
-	return [
-		...Array.flatMap(detail.groups, group =>
-			sectionRows<WebHost, WebLeaf, View.Content<never>>(
-				h,
-				ui,
-				group.title,
-				group.title === 'Sessions' ? SESSIONS_HEADING : group.title,
-				Array.map(group.entries, entry => {
-					if (entry.kind !== 'row') return Line(h, screen, entry)
-					return Option.match(entry.row.session, {
-						onNone: () => ui.skeleton(h),
-						onSome: session => SessionRow(h, screen, entry.row, session)
-					})
-				})
-			)
-		),
-		...Array.flatMap(detail.notes, note => {
-			if (note.kind === 'row') return []
-			return [Line(h, screen, note)]
+// A person's page: when they asked to join, or since when they have been in. Approve and Deny are its header menu's.
+export function personPage(h: WebHost, person: AuthRow) {
+	return section(
+		h,
+		'person',
+		'',
+		row(h, {
+			id: 'since',
+			name: person.waiting ? 'Requested' : 'Joined',
+			value: Option.getOrElse(person.item.trailing, Function.constant('—'))
 		})
-	]
-}
-
-// A person's picture, name and line above everything else of theirs.
-export function PersonHeading(h: WebHost, person: Option.Option<AuthRow>) {
-	return pipe(
-		person,
-		Option.map(found => ({leading: Cover(h, found.mark, 56), subtitle: found.item.line, title: found.item.title})),
-		Option.getOrUndefined
 	)
 }
 
-// The question before a waiting person is turned away; it stays mounted while closed, so it fades out.
+// The question before a waiting person is turned away; only its answers close it.
 export function DenySheet(h: WebHost, screen: DirectoryScreen) {
-	return pipe(
-		screen.deny,
-		Option.filter(deny => Option.isSome(deny.prompt)),
-		Option.map(deny =>
-			destructiveConfirmation<WebHost, WebLeaf>(h, ui, {
-				action: 'Deny',
-				confirm: deny.confirm,
-				dismiss: deny.cancel,
-				label: Option.match(deny.prompt, {onNone: Function.constant('Deny request?'), onSome: prompt => prompt.label}),
-				message: 'Their request for access is declined.',
-				open: Option.isSome(deny.prompt),
-				pending: false,
-				pendingLabel: 'Denying…'
-			})
+	return Option.flatMap(screen.deny, deny =>
+		Option.map(
+			deny.prompt,
+			prompt =>
+				({
+					actions: [
+						deny.cancel(h.button.class('split-button').attr('type', 'button'), 'click').children('Cancel'),
+						deny
+							.confirm(h.button.class('split-button').attrs({'data-danger': '', type: 'button'}), 'click')
+							.children('Deny')
+					],
+					body: h.p.class('split-caption').children('Their request for access is declined.'),
+					dismiss: deny.cancel,
+					dismissible: false,
+					label: prompt.label,
+					open: true
+				}) satisfies Sheet<never>
 		)
 	)
 }

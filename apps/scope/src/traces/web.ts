@@ -4,15 +4,14 @@ import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {Icon} from '@deslop/components/web'
-import {LogoTile} from '@deslop/components/web/tile'
 
 import type {ScopeScreen} from '#app'
 
-import {RUNTIME_LABELS, TimelineRow, inlineError, milliseconds, spanLabel, timelineOf, unitOf} from './screen.ts'
+import {TimelineRow, inlineError, milliseconds, spanLabel, timelineOf, unitOf} from './screen.ts'
 import type {Chart} from './screen.ts'
 import {SpanDirection, SpanNode, spanInDirection} from './shared.ts'
 
-import {appColor, appTextColor, sourceMark} from '#activity/screen.ts'
+import {appColor} from '#activity/screen.ts'
 import {locatorOf, spanKey} from '#telemetry/contract.ts'
 
 const NavigateSpans = Mount.makeStream(
@@ -75,7 +74,6 @@ export function spanChart(host: Html.H<never>, screen: ScopeScreen, chart: Chart
 				}
 				const value = milliseconds(row.ms)
 				const error = inlineError(row.span)
-				const logo = sourceMark(row.app)
 				const failed = Option.exists(row.span, span => span.status === 'failed')
 				const active = Option.contains(chart.active, row.id)
 				const side = row.side
@@ -101,16 +99,8 @@ export function spanChart(host: Html.H<never>, screen: ScopeScreen, chart: Chart
 						host.span
 							.class('design-time-label')
 							.children(
-								LogoTile(host, {
-									...Option.match(Option.fromUndefinedOr(logo), {onNone: () => ({}), onSome: source => ({source})}),
-									symbol: 'terminal',
-									tint: `light-dark(${appTextColor('light', row.app, apps)}, ${appTextColor('dark', row.app, apps)})`
-								}),
 								failed && host.span.class('design-time-error-icon').children(Icon(host, 'exclamationmark.circle', 13)),
-								host.span.attr('title', row.label).children(row.label),
-								Option.getOrUndefined(
-									Option.map(side, known => host.span.class('design-time-runtime').children(RUNTIME_LABELS[known]))
-								)
+								host.span.attr('title', row.label).children(row.label)
 							),
 						host.span
 							.class('design-time-track')

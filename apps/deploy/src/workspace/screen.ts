@@ -3,7 +3,7 @@ import {Array, DateTime, Equal, Option, Schema, String, pipe} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
 
-import type {PaneRead, Press, Status, ToolbarActionOptions} from '@deslop/components/model'
+import type {Status, ToolbarActionOptions} from '@deslop/components/model'
 import {SelectionMotion} from '@deslop/components/navigation'
 import {readState} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -93,20 +93,6 @@ export function acknowledge(previous: readonly Acknowledgment[], requested: Requ
 		...Array.filter(previous, ack => ack.id !== requested.id && DateTime.isLessThan(now, ack.until)),
 		{...requested, until: DateTime.add(now, {seconds: 8})}
 	]
-}
-
-// What the list says about its read: loading, stale or failed with the way to retry it.
-export function listRead(screen: {
-	readonly inventoryFailed: boolean
-	readonly listStatus: Option.Option<string>
-	readonly loading: boolean
-	readonly retry: Press
-}) {
-	if (screen.loading) return {state: 'loading'} satisfies PaneRead
-	return Option.match(screen.listStatus, {
-		onNone: () => ({state: 'ready'}) satisfies PaneRead,
-		onSome: text => ({retry: screen.retry, state: screen.inventoryFailed ? 'failed' : 'stale', text}) satisfies PaneRead
-	})
 }
 
 export function execute(operation: Operation, requested: Option.Option<Requested>) {

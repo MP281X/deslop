@@ -1,7 +1,7 @@
 import {Option, pipe} from 'effect'
 
 import type {Components} from '#src/shared/components.ts'
-import type {ListOptions, Press, Selection} from '#src/shared/model.ts'
+import type {Press, Selection} from '#src/shared/model.ts'
 import {colors} from '#src/shared/styles.ts'
 
 // The screen in place of an app's content when the shell finds a refusal or a sign-in to make, a link that leads nowhere, or the app has a read to retry.
@@ -111,25 +111,5 @@ export function accountNotice<H, C, S>(host: H, ui: Components<H, C, S>, notice:
 			},
 			[ui.notice(host, text, Option.none())]
 		)
-	)
-}
-
-// An app's whole screen: the shell's problem when there is one, else its list beside its detail.
-export function workspace<H, C, S>(
-	host: H,
-	ui: Components<H, C, S>,
-	screen: Parameters<typeof shellProblem>[2] & {readonly id: Option.Option<string>; readonly selection: Selection},
-	options: Pick<ListOptions<C>, 'list'> &
-		Pick<ListOptions<C>, 'detail'> &
-		Pick<ListOptions<C>, 'sheet'> &
-		Pick<ListOptions<C>, 'resizeList'>,
-	header: Option.Option<C>
-) {
-	return Option.getOrElse(shellProblem(host, ui, screen, header), () =>
-		ui.listDetail(host, {
-			...options,
-			defaultId: options.detail === undefined ? undefined : Option.getOrUndefined(screen.id),
-			selection: screen.selection
-		})
 	)
 }

@@ -37,7 +37,7 @@ const APP_COLORS: Readonly<Record<string, {readonly dark: string; readonly index
 const SPARE = [7, 4, 11, 9]
 const NONE = {failures: 0, runs: 0}
 
-export const MARKS = {
+const MARKS = {
 	auth: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAnUExURQAAAFZZYbS4xMjL1oaKldzf5kNNYbK+2cnR5ZyrynB9mRYWHYeVsjrhxtAAAAABdFJOUwBA5thmAAAAAWJLR0QAiAUdSAAAAAd0SU1FB+oLGw8nFq6OM8IAAACMSURBVDjLxc1JDsMwCEDRQFwG2/c/b4vtpJECdFGpZcHmP8G2/XYAIAeI+54RQMwJYClGHh9AKREga6b8J8SMhZleJ8DPE9h2AIlYW4AcoDLJukN3oCeZj+gO9HKFpZIDTiK1uqC1QSxHoNmVGgJtY38DNAa958BET8GVBOBNQnCQkd2+SJInSfM/5gnFjAqHEobgPwAAACV0RVh0ZGF0ZTpjcmVhdGUAMjAyNi0xMS0yN1QxNTozOToyMiswMDowMNVA5iQAAAAldEVYdGRhdGU6bW9kaWZ5ADIwMjYtMTEtMjdUMTU6Mzk6MjIrMDA6MDCkHV6YAAAAKHRFWHRkYXRlOnRpbWVzdGFtcAAyMDI2LTExLTI3VDE1OjM5OjIyKzAwOjAw8wh/RwAAAABJRU5ErkJggg==',
 	deploy:
 		'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAnUExURQAAAC1AZpeu41tbbLLB6EpKXn6c2CQkNVRvpRYWHfLZjLS4xGuHvs6PcYoAAAABdFJOUwBA5thmAAAAAWJLR0QAiAUdSAAAAAd0SU1FB+oLGw8nFq6OM8IAAACBSURBVDjL3dE7EoAgDEVRouGn7H+9EiIQBkKvKblnXoMxvzs4DthnOthnjXA+8y1Jz2sCiPRmrUbAYSFWI+DcSLynjgEaiDF24kvHECS4rthWapbA0UZbefMIMrlvXqlZgJSY8EqYAInUVxZAEgUI0gBMP/ISJXei5ko2mck2f/Qe0lcHdT1JQZkAAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTEtMjdUMTU6Mzk6MjIrMDA6MDDVQOYkAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTExLTI3VDE1OjM5OjIyKzAwOjAwpB1emAAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMS0yN1QxNTozOToyMiswMDowMPMIf0cAAAAASUVORK5CYII=',
@@ -93,6 +93,11 @@ export function appTextColor(scheme: Scheme, name: string, apps: readonly string
 		return palette.dark
 	}
 	return systemTextColor(scheme, palette.index)
+}
+
+// The unit under a count of runs, one run or several.
+export function runsUnit(runs: number) {
+	return runs === 1 ? 'run' : 'runs'
 }
 
 // How many runs and how many of them failed.
@@ -290,11 +295,6 @@ export function figuresAt(board: Board, index: number) {
 	}
 }
 
-// Whether any app ran in the range.
-export function quiet(board: Board) {
-	return Array.every(board.moments, moment => moment.runs === 0)
-}
-
 // The URL of the home, which shows what the apps did: no app, operation or trace chosen.
 export function homeSearch(search: Search) {
 	return {
@@ -335,11 +335,6 @@ export function activityRead(model: Model, message: {readonly range: TimeFrame; 
 	if (!AsyncResult.isFailure(message.result) || isDeniedCause(message.result.cause)) return plain
 	const previous = Option.map(held, AsyncResult.success)
 	return {activity: AsyncResult.failureWithPrevious(message.result.cause, {previous})}
-}
-
-// A figure of the board, unread while the board shows another range or its read has failed.
-export function figureText(text: string, options: {readonly unread: boolean}) {
-	return options.unread ? '—' : text
 }
 
 // What the screen reads: the account, the overview and the home's activity of the range, the picked trace and its diagnostics, and the route.

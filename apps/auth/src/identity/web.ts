@@ -1,98 +1,73 @@
-import {Function, Option, pipe} from 'effect'
+import {Array, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import type {ToolbarOptions} from '@deslop/components/model'
-import {problemScreen} from '@deslop/components/shell'
-import {HardHeader} from '@deslop/components/web/header'
-import {ListDetail} from '@deslop/components/web/list-detail'
-import type {HeaderCellsOptions} from '@deslop/components/web/workspace'
+import type {PaneLeaf} from '@deslop/components/model'
+import {accountNotice, problemScreen} from '@deslop/components/shell'
+import {hues} from '@deslop/components/styles'
+import {webComponents} from '@deslop/components/web/components'
+import {headerActions, rangeControl, sheet, splitPane} from '@deslop/components/web/split'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {AuthScreen} from '#app'
 
-import {accessProblem} from './screen.ts'
-import {marks} from './shared.ts'
+import {accessProblem, othersOf} from './screen.ts'
 
-import {AuthHome} from '#home/web.ts'
-import {Cover, DenySheet, PeopleRows, PersonContent, PersonHeading} from '#people/web.ts'
-import {EndingSheet, ui} from '#sessions/web.ts'
-import type {WebHost, WebLeaf} from '#sessions/web.ts'
+import {readOf} from '#home/screen.ts'
+import {detail, home, listHref} from '#home/web.ts'
+import type {Directory} from '#home/web.ts'
+import {DenySheet} from '#people/web.ts'
+import {EndingSheet} from '#sessions/web.ts'
+import type {WebHost} from '#sessions/web.ts'
 
-// The one hard header of every screen but the home: Auth's mark, the way back to the home once someone is in, what the screen holds, and the account's menu with Sign out where it is allowed.
-function Header(
-	h: WebHost,
-	options: {readonly cells?: HeaderCellsOptions<View.Input<never>>; readonly toolbar?: ToolbarOptions}
-) {
-	const mark = h.button.attr('type', 'button').attr('aria-label', 'Requests')
-	return HardHeader(h, {
-		figures: [],
-		leading: Option.match(Option.fromUndefinedOr(options.toolbar), {
-			onNone: () => mark.disabled(true),
-			onSome: toolbar => toolbar.choose(mark, 'click', () => Option.some('requests'))
-		}).children(h.img.attrs({alt: '', 'data-pixel': '', src: marks.auth}), h.span.children('Auth')),
-		returnsHome: true,
-		...(options.cells !== undefined && {search: options.cells.search, toggle: options.cells.toggle}),
-		...(options.toolbar !== undefined && {toolbar: options.toolbar})
-	})
-}
+type WebLeaf = PaneLeaf<View.Input<never>>
 
-export function Workspace(h: WebHost, screen: AuthScreen) {
+// The shared drawing the screen's problem and the account's notice are made of.
+const ui = webComponents<never>({hue: hues.auth})
+
+// Auth's one screen: the viewer's requests over the range, their sessions and the people, beside the one chosen. Someone not in yet sees why, and how to get in.
+export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 	if (screen.kind === 'not-found') {
-		return problemScreen<WebHost, WebLeaf, View.Content<never>>(h, ui, {
-			back: screen.back,
-			header: Header(h, {}),
-			text: 'Page not found'
-		})
+		return problemScreen<WebHost, WebLeaf, View.Content<never>>(h, ui, {back: screen.back, text: 'Page not found'})
 	}
-	// Where someone who is not in yet starts: sign in, wait for an admin, or read why they were refused. The header stays, and the wait shows progress.
 	if (screen.kind === 'access') {
+		const signOut = Array.findFirst(screen.toolbar.actions, action => action.id === 'sign-out')
 		return problemScreen<WebHost, WebLeaf, View.Content<never>>(h, ui, {
 			...accessProblem(screen),
-			header: Header(h, {toolbar: screen.toolbar})
+			signOut: Option.getOrUndefined(
+				Option.map(signOut, action => ({
+					pending: action.disabled === true,
+					press: (el, event) => screen.toolbar.choose(el, event, () => Option.some(action.id))
+				}))
+			)
 		})
 	}
-	if (screen.home.shown) return AuthHome(h, screen)
-	// A member's whole screen: their own browser sessions.
-	if (screen.kind === 'sessions') {
-		return ListDetail<never, never>(h, {
-			header: cells => Header(h, {cells, toolbar: screen.toolbar}),
+	const directory = {board: screen.home.board, people: othersOf(screen)} satisfies Directory
+	return h.div.children(
+		splitPane(h, {
+			back: Option.map(screen.directory.selected, () => ({href: listHref(screen), press: screen.directory.back})),
+			detail: detail(h, screen, directory),
 			list: {
-				rows: () => PersonContent(h, screen, screen.detail),
-				state: {state: 'ready'},
-				title: 'Auth',
-				toolbar: screen.toolbar,
-				...Option.match(screen.detail.person, {
-					onNone: () => ({}),
-					onSome: person => ({
-						top: ui.headline(h, {lead: Cover(h, person.mark, 56), line: person.item.line, title: person.item.title})
-					})
-				})
+				content: () => home(h, screen, directory),
+				controls: [
+					rangeControl(h, {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.home.range}),
+					headerActions(h, screen.toolbar)
+				],
+				read: readOf(screen),
+				title: 'Auth'
 			},
-			selection: screen.selection,
-			sheet: EndingSheet(h, screen)
-		})
-	}
-	// An admin's is the people beside the person.
-	return ListDetail<never, never>(h, {
-		defaultId: Option.getOrUndefined(screen.id),
-		detail: pipe(
-			screen.detail,
-			Option.map(found => ({
-				content: PersonContent(h, screen, found),
-				heading: PersonHeading(h, found.person),
-				state: {state: 'ready'} as const,
-				toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
-			})),
-			Option.getOrUndefined
+			retry: screen.retry
+		}),
+		sheet(
+			h,
+			Option.getOrElse(screen.kind === 'directory' ? DenySheet(h, screen) : Option.none(), () => EndingSheet(h, screen))
 		),
-		header: cells => Header(h, {cells, toolbar: screen.toolbar}),
-		list: {
-			rows: () => PeopleRows(h, screen),
-			state: screen.loading ? ({state: 'loading'} as const) : ({state: 'ready'} as const),
-			title: 'Auth',
-			toolbar: screen.toolbar
-		},
-		selection: screen.selection,
-		sheet: Option.match(DenySheet(h, screen), {onNone: () => EndingSheet(h, screen), onSome: Function.identity})
-	})
+		...Option.toArray(
+			accountNotice(
+				h,
+				ui,
+				Option.orElse(screen.accountSignOut.problem, () => Option.map(screen.problem, problem => problem.text))
+			)
+		)
+	)
 }

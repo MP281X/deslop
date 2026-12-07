@@ -5,7 +5,6 @@ import {Array, Function, Option, String, pipe} from 'effect'
 import {buttonStyle, font, foregroundStyle, frame, lineLimit} from '@expo/ui/swift-ui/modifiers'
 
 import {system} from '@deslop/components/native/grouped'
-import {NativeImage} from '@deslop/components/native/host'
 import {NATIVE_STYLES} from '@deslop/components/native/theme'
 import {toolbarControl} from '@deslop/components/native/toolbar-control'
 import type {Scheme} from '@deslop/components/styles'
@@ -18,39 +17,16 @@ import {spreadFrame} from './screen.ts'
 const FILL = frame({maxHeight: Infinity, maxWidth: Infinity})
 const SECONDARY = foregroundStyle({style: 'secondary', type: 'hierarchical'})
 
-function image(src: string) {
-	return NativeImage<never>()
-		.prop('source', [{uri: src}])
-		.prop('pointerEvents', 'none')
-}
-
 type Pages = OpmScreen['turns'][number]['pages']
 
-// A page lies in the pane alone, or in its half of a spread.
+// A page fills the pane alone, or its half of a spread: its frame, and how far its centre lies from the pane's.
 function placed(screen: OpmScreen, pages: Pages, side: Pages[number]['side']) {
-	return {...spreadFrame(pages, screen.readerSize), single: undefined}[side]
-}
-
-// A hidden page still loads.
-function wrapped(
-	h: Native.H<never>,
-	key: string,
-	place: ReturnType<typeof placed>,
-	options: {readonly hidden: boolean}
-) {
-	return h.view
-		.key(key)
-		.style({
-			alignItems: 'center',
-			bottom: 0,
-			justifyContent: 'center',
-			left: place?.left ?? 0,
-			opacity: options.hidden ? 0 : 1,
-			position: 'absolute',
-			right: place === undefined ? 0 : undefined,
-			top: 0,
-			width: place?.width
-		})
+	const place = {...spreadFrame(pages, screen.readerSize), single: undefined}[side]
+	if (place === undefined) return [frame({height: screen.readerSize.height, width: screen.readerSize.width})]
+	return [
+		frame({height: place.height, width: place.width}),
+		{$type: 'offset', x: place.left + place.width / 2 - screen.readerSize.width / 2, y: 0}
+	]
 }
 
 function unavailable(title: string) {
@@ -62,7 +38,7 @@ function unavailable(title: string) {
 }
 
 // The chapter's pages turned right to left by the system's own paging: the page follows the finger and settles or springs back. The pager never changes size, so the bars come and go over the page, which stays as it is.
-function pager(h: Native.H<never>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
+function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	return screen
 		.turned(
 			system
@@ -110,75 +86,63 @@ function pager(h: Native.H<never>, screen: OpmScreen, reader: NonNullable<OpmScr
 						screen.tapped(system.Group<never>().prop('modifiers', [{$type: 'onTapGesture'}]), 'globalEvent').children(
 							Array.isReadonlyArrayNonEmpty(turn.pages) &&
 								system
-									.RNHost<never>()
-									.prop('modifiers', [
-										{$type: 'frame', height: screen.readerSize.height, width: screen.readerSize.width}
-									])
+									.Overlay<never>()
+									.prop('modifiers', [frame({height: screen.readerSize.height, width: screen.readerSize.width})])
 									.children(
-										h.view.style({height: screen.readerSize.height, width: screen.readerSize.width}).children(
-											// While any page of the turn decodes, the last spread drawn whole stays, and the new pages wait unseen behind it.
-											Array.map(turn.held, page =>
-												wrapped(h, `held:${page.index}`, placed(screen, turn.held, page.side), {hidden: false})
-													.prop('accessibilityElementsHidden', true)
-													.children(
-														Option.match(page.file, {
-															onNone: Function.constUndefined,
-															onSome: file =>
-																image(file)
-																	.prop('resizeMode', 'contain')
-																	.style({
-																		height: placed(screen, turn.held, page.side)?.height ?? '100%',
-																		width: '100%'
-																	})
-														})
-													)
-											),
-											Array.map(turn.pages, page => {
-												const place = placed(screen, turn.pages, page.side)
-												const wrapper = wrapped(h, `${screen.renderer}:${page.index}:${page.src}`, place, {
-													hidden: Array.isReadonlyArrayNonEmpty(turn.held)
-												}).prop('accessibilityElementsHidden', !page.visible)
-												// A page that did not download asks again by itself.
-												if (page.failed || page.downloadFailed) {
-													return wrapper.children(
-														system
-															.Host<never>()
-															.style({height: '100%', width: '100%'})
-															.children(unavailable(page.network ? 'This page needs the network' : 'Page unavailable'))
-													)
-												}
-												return wrapper.children(
-													Option.match(page.file, {
-														onNone: Function.constUndefined,
-														onSome: file => {
-															const location = [page.index, page.src, screen.renderer, file] as const
-															return screen
-																.shape(screen.shape(image(file), 'error', ...location), 'load', ...location)
-																.prop('accessible', page.visible)
-																.prop('accessibilityLabel', `Page ${page.index + 1}`)
-																.prop('resizeMode', 'contain')
-																.style({height: place?.height ?? '100%', width: '100%'})
-														}
-													}),
-													!page.nativeLoaded &&
-														Array.isReadonlyArrayEmpty(turn.held) &&
-														page.visible &&
-														system
-															.Host<never>()
-															.key('progress')
-															.style({height: '100%', position: 'absolute', width: '100%'})
-															.prop('pointerEvents', 'none')
-															.children(
-																system
-																	.Progress<never>()
-																	.prop('modifiers', [
-																		FILL,
-																		{$type: 'accessibilityLabel', label: `Loading page ${page.index + 1}`}
-																	])
-															)
-												)
+										// While any page of the turn decodes, the last spread drawn whole stays, and the new pages wait unseen behind it; a hidden page still loads.
+										Array.map(turn.held, page =>
+											Option.match(page.file, {
+												onNone: Function.constUndefined,
+												onSome: file =>
+													system
+														.sourceImage<never>(file, [
+															...placed(screen, turn.held, page.side),
+															{$type: 'accessibilityHidden', hidden: true}
+														])
+														.key(`held:${page.index}`)
 											})
-										)
+										),
+										Array.map(turn.pages, page => {
+											const key = `${screen.renderer}:${page.index}:${page.src}`
+											const place = placed(screen, turn.pages, page.side)
+											// A page that did not download asks again by itself.
+											if (page.failed || page.downloadFailed) {
+												return unavailable(page.network ? 'This page needs the network' : 'Page unavailable')
+													.key(key)
+													.prop('modifiers', place)
+											}
+											return Option.match(page.file, {
+												onNone: Function.constUndefined,
+												onSome: file => {
+													const location = [page.index, page.src, screen.renderer, file] as const
+													return screen
+														.shape(
+															screen.shape(
+																system.sourceImage<never>(file, [
+																	...place,
+																	{$type: 'opacity', value: Array.isReadonlyArrayNonEmpty(turn.held) ? 0 : 1},
+																	{$type: 'accessibilityHidden', hidden: !page.visible},
+																	{$type: 'accessibilityLabel', label: `Page ${page.index + 1}`}
+																]),
+																'error',
+																...location
+															),
+															'load',
+															...location
+														)
+														.key(key)
+												}
+											})
+										}),
+										Array.some(
+											turn.pages,
+											page => !page.nativeLoaded && page.visible && !page.failed && !page.downloadFailed
+										) &&
+											Array.isReadonlyArrayEmpty(turn.held) &&
+											system
+												.Progress<never>()
+												.key('progress')
+												.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading page'}])
 									)
 						)
 					)
@@ -187,11 +151,11 @@ function pager(h: Native.H<never>, screen: OpmScreen, reader: NonNullable<OpmScr
 }
 
 // The one state of the pane: a centred spinner, Apple's empty-state view with the one Retry, or the page.
-function body(h: Native.H<never>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
+function body(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	if (reader.waiting) return system.Progress<never>().prop('modifiers', [FILL])
 	if (reader.ready) {
 		if (screen.readerSize.width <= 0) return system.Progress<never>().prop('modifiers', [FILL])
-		return pager(h, screen, reader)
+		return pager(screen, reader)
 	}
 	return unavailable('Chapter unavailable').children(
 		system
@@ -247,7 +211,7 @@ export function Reader(
 									// The bars stay while there is no page to turn, so Back is always there.
 									{$type: 'readerChrome', hidden: shown && !screen.bars}
 								])
-								.children(body(h, screen, reader)),
+								.children(body(screen, reader)),
 							system
 								.Slot<never>()
 								.prop('name', 'content')

@@ -1,20 +1,24 @@
-import {Array, Effect, Exit, Filter, Function, Number, Option, Predicate, Schema, Stream} from 'effect'
+import {Array, Effect, Exit, Filter, Function, Number, Option, Predicate, Schema, String, Stream, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import {Icon} from '@deslop/components/web'
 import {WatchLayout} from '@deslop/components/web/layout'
+import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
+import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
 import type {OpmScreen} from '#app'
 
 import {pageAspect, pageImage} from '#downloads/screen.ts'
+import {OpmRoute} from '#library/screen.ts'
 import {imaged, readerSized, turned} from '#navigation/screen.ts'
 import {spreadFrame} from '#reader/screen.ts'
 
 type ImageEvent = typeof ImageEvent.Type
 const ImageEvent = Schema.Literals(['load', 'error'])
 
-export function mountedImage(node: unknown) {
+function mountedImage(node: unknown) {
 	if (!(node instanceof HTMLImageElement)) throw new TypeError('An image mount needs an image element')
 	return node
 }
@@ -33,25 +37,23 @@ function imageEvents(image: HTMLImageElement, type: ImageEvent) {
 	)
 }
 
-// An image's shape once it loads, or none when it failed; a failed one drops its source.
-export function loadedImage(image: HTMLImageElement) {
-	return Effect.acquireUseRelease(
-		Effect.succeed(image),
-		node =>
-			imageEvents(node, 'load').pipe(
-				Stream.merge(imageEvents(node, 'error')),
-				Stream.map(() => pageAspect(node.naturalWidth, node.naturalHeight)),
-				pageImage
-			),
-		(node, exit) =>
-			Effect.sync(() => {
-				if (!node.complete || (Exit.isSuccess(exit) && exit.value <= 0)) node.removeAttribute('src')
-			})
-	)
-}
-
+// A page's shape once it loads, or none when it failed; a failed one drops its source.
 const PageShape = Mount.makeStream('Opm/PageShape', {args: {}}, (node: unknown) =>
-	Stream.fromEffect(loadedImage(mountedImage(node)))
+	Stream.fromEffect(
+		Effect.acquireUseRelease(
+			Effect.succeed(mountedImage(node)),
+			image =>
+				imageEvents(image, 'load').pipe(
+					Stream.merge(imageEvents(image, 'error')),
+					Stream.map(() => pageAspect(image.naturalWidth, image.naturalHeight)),
+					pageImage
+				),
+			(image, exit) =>
+				Effect.sync(() => {
+					if (!image.complete || (Exit.isSuccess(exit) && exit.value <= 0)) image.removeAttribute('src')
+				})
+		)
+	)
 )
 
 const nextFrame = Effect.callback<void>(resume => {
@@ -115,7 +117,7 @@ const ReaderFocus = Mount.make('Opm/ReaderFocus', {}, (node: unknown) =>
 
 // A turn's pages laid out as a spread, or alone.
 function paper<M>(h: Html.H<M>, screen: OpmScreen, pages: readonly {aspect: number}[]) {
-	return h.div.class('design-book-reader-paper').style({
+	return h.div.class('split-paper').style({
 		'--spread-columns': Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(spreadFrame(pages, screen.readerSize)), found => {
 				const width = found.left.width + found.right.width
@@ -127,14 +129,7 @@ function paper<M>(h: Html.H<M>, screen: OpmScreen, pages: readonly {aspect: numb
 }
 
 // The chapter's pages in a strip, one page or the two of a spread to a slot, turned by swipe and by the arrow keys.
-export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	function retry(options: {readonly next: boolean}) {
-		return screen
-			.retryChapter(h.button, 'click', options.next)
-			.class('design-control design-book-reader-retry-page')
-			.attr('type', 'button')
-			.children('Retry')
-	}
+function strip<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	return screen
 		.watch(
 			screen.choose(h.div, 'keydown', event => {
@@ -147,22 +142,18 @@ export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullabl
 		)
 		.onMount(ReaderFocus({}))
 		.key(reader.id)
-		.class('design-book-reader-reader design-detail')
+		.class('split-page')
 		.attrs({'aria-keyshortcuts': 'ArrowLeft ArrowRight', 'aria-label': reader.title, tabindex: '0'})
 		.children(
 			!reader.ready &&
 				(reader.waiting
-					? h.div
-							.class('design-book-reader-page-placeholder')
-							.attrs({'aria-busy': 'true', role: 'status'})
-							.children(h.p.class('design-muted').children('Loading chapter'))
-					: h.div
-							.attrs({'data-opm-status': '', role: 'status'})
-							.children(h.p.children('Chapter unavailable'), retry({next: false}))),
+					? h.div.class('split-page-wait').attrs({'aria-busy': 'true', 'aria-label': 'Loading', role: 'status'})
+					: h.p.class('split-page-status').attr('role', 'status').children('Chapter unavailable')),
 			reader.ready &&
 				screen
 					.watch(h.div, Mount.map(Pager({placed: reader.placed, selection: reader.selection}), turned))
-					.attrs({'aria-label': 'Pages', 'data-opm-strip': ''})
+					.class('split-strip')
+					.attr('aria-label', 'Pages')
 					.children(
 						Array.map(screen.turns, turn =>
 							h.div
@@ -178,7 +169,7 @@ export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullabl
 												Array.map(turn.held, page =>
 													h.div
 														.key(`${page.index}`)
-														.class('design-book-reader-leaf')
+														.class('split-leaf')
 														.attr('data-side', page.side)
 														.children(
 															h.img.attrs({alt: '', draggable: 'false', referrerpolicy: 'no-referrer', src: page.src})
@@ -192,51 +183,74 @@ export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullabl
 												Array.map(turn.pages, page =>
 													h.div
 														.key(`${page.index}`)
-														.class('design-book-reader-leaf')
+														.class('split-leaf')
 														.attr('hidden', Array.isReadonlyArrayNonEmpty(turn.held) ? '' : undefined)
 														.attr('data-side', page.side)
 														.children(
 															page.failed
-																? h.div.children(
-																		h.p.class('design-muted').children(`Page ${page.index + 1} unavailable`),
-																		screen
-																			.retryPage(h.button, 'click', page.src)
-																			.class('design-control design-book-reader-retry-page')
-																			.attr('type', 'button')
-																			.children('Retry')
-																	)
-																: [
-																		screen
-																			.watch(
-																				h.img,
-																				Mount.map(PageShape({}), aspect => imaged(page.index, page.src, aspect))
-																			)
-																			.key(page.src)
-																			.attrs({
-																				alt: `Page ${page.index + 1}`,
-																				draggable: 'false',
-																				referrerpolicy: 'no-referrer',
-																				src: page.src
-																			}),
-																		!page.loaded &&
-																			Array.isReadonlyArrayEmpty(turn.held) &&
-																			h.progress.attr('aria-label', `Loading page ${page.index + 1}`)
-																	]
+																? h.p.class('split-page-status').children(`Page ${page.index + 1} unavailable`)
+																: screen
+																		.watch(
+																			h.img,
+																			Mount.map(PageShape({}), aspect => imaged(page.index, page.src, aspect))
+																		)
+																		.key(page.src)
+																		.attrs({
+																			alt: `Page ${page.index + 1}`,
+																			draggable: 'false',
+																			referrerpolicy: 'no-referrer',
+																			src: page.src
+																		})
 														)
 												)
 											)
 								)
 						),
-						// Until the next chapter's pages arrive, its place at the end of the strip says so, or offers to ask again.
+						// Until the next chapter's pages arrive, its place at the end of the strip names it.
 						screen.edge !== undefined &&
-							h.div
+							h.p
 								.key('edge')
-								.attrs({'data-opm-status': '', 'data-turn': screen.edge.key, role: 'status'})
+								.class('split-page-status')
+								.attrs({'data-turn': screen.edge.key, role: 'status'})
 								.children(
-									screen.edge.failed
-										? [h.p.children(`Chapter ${screen.edge.number} unavailable`), retry({next: true})]
-										: [h.progress.attr('aria-label', 'Loading chapter'), h.p.children(`Chapter ${screen.edge.number}`)]
+									screen.edge.failed ? `Chapter ${screen.edge.number} unavailable` : `Chapter ${screen.edge.number}`
 								)
 					)
 		)
+}
+
+// The reader fills the screen: Back, the chapter and where you are in it over the pages.
+export function ReaderPage<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
+	const place = pipe(
+		Option.fromUndefinedOr(screen.reading),
+		Option.flatMap(found =>
+			pipe(
+				Option.fromUndefinedOr(found.page),
+				Option.filter(page => page > 0),
+				Option.map(page => `${page} of ${found.count}`)
+			)
+		),
+		Option.getOrElse(Function.constant(''))
+	)
+	const line =
+		screen.saveProblem ??
+		pipe([screen.offline ? SAVED_VIEW : '', place], Array.filter(String.isNonEmpty), Array.join(' · '))
+	return h.main.class('split-reader').children(
+		h.header.class('split-head').children(
+			screen.selection
+				.back(
+					RowLink(
+						h,
+						Option.some(OpmRoute.print(OpmRoute.Library({params: {}, search: {series: Option.some(screen.series)}})))
+					),
+					ROW_OPEN
+				)
+				.class('split-back')
+				.attr('aria-label', 'Back')
+				.children(Icon(h, 'chevron.left', 16)),
+			h.h1.children(reader.title),
+			line !== '' && h.span.class('split-reader-line').children(line)
+		),
+		strip(h, screen, reader)
+	)
 }

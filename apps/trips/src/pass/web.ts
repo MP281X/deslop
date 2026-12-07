@@ -1,116 +1,166 @@
-import {Array, pipe, Option, Function} from 'effect'
+import {Array, Function, Option} from 'effect'
 
-import type {SheetOptions} from '@deslop/components/model'
-import {styles, workbenchStyles} from '@deslop/components/styles'
-import {webStyle} from '@deslop/components/web'
+import type {Html} from 'effect/ui/html'
+
+import {deleteItem} from '@deslop/components/components'
+import type {ToolbarOptions} from '@deslop/components/model'
+import {READY} from '@deslop/components/panes'
+import {ROW_OPEN} from '@deslop/components/web/menu'
+import {headerActions, list, row, section} from '@deslop/components/web/split'
+import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {TripsScreen} from '#app'
 
 import {dayFacts} from './screen.ts'
 import type {BoardingPass} from './screen.ts'
 
-import {travelOptions} from '#flights/shared.ts'
-import {travelCaption} from '#itinerary/screen.ts'
-import type {TravelQuestion} from '#itinerary/screen.ts'
-import {COLUMN, END, START, present} from '#itinerary/shared.ts'
-import {flightRow, section, travelNotice} from '#itinerary/web.ts'
-import type {WebHost, WebLeaf, WebUi} from '#itinerary/web.ts'
+import {stateColor, tile} from '#home/web.ts'
+import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
+import type {FlightRow} from '#itinerary/screen.ts'
 
-// An airport's code large, or a station's, with its time and the names it does not already show under it, lined up to the side it is on.
-function airport(host: WebHost, ui: WebUi, at: BoardingPass['from'], side: typeof END | typeof START) {
-	return ui.view(host, {style: {...COLUMN, ...side, flex: 1, minWidth: 0}}, [
-		ui.text(host, {...styles.heading, textAlign: side === END ? 'right' : 'left'}, at.code),
-		ui.text(host, styles.title, at.time),
-		ui.text(
-			host,
-			styles.line,
-			pipe(
-				[at.city, at.name],
-				Array.dedupe,
-				Array.filter(name => name !== at.code),
-				Array.join(' · ')
-			)
-		),
-		...Option.toArray(
-			Option.map(at.moved, moved => ui.text(host, {...styles.line, textDecorationLine: 'line-through'}, moved.was))
-		)
-	])
+// A leg's end: where it is and when, an airport by its code and city, a station by its name.
+function place(h: Html.H<never>, pass: BoardingPass, at: BoardingPass['from'], id: string) {
+	return row(h, {
+		id,
+		mark: tile(h, pass.train ? 'train.side.front.car' : 'airplane'),
+		name: pass.train || at.code === at.city ? at.name : `${at.code} · ${at.city}`,
+		value: at.time
+	})
 }
 
-// The sheet that asks how long the way to an airport takes: the times as one choice, the saved one marked, and the airport named.
-export function timeSheet(host: WebHost, ui: WebUi, screen: TripsScreen, question: TravelQuestion) {
-	return {
-		actions: [],
-		body: [
-			host.label.style({...webStyle(workbenchStyles.line), alignItems: 'center', display: 'flex', gap: '8px'}).children(
-				`Time to ${question.place}`,
-				screen
-					.chooseTime(host.select, 'change')
-					.class('design-field')
-					.style(webStyle(workbenchStyles.field))
-					.disabled(screen.pending)
-					.value(Option.match(question.minutes, {onNone: Function.constant(''), onSome: minutes => `${minutes}`}))
-					.children(
-						...(Option.isNone(question.minutes)
-							? [host.option.key('none').attrs({disabled: '', hidden: '', value: ''}).children('Choose a time')]
-							: []),
-						Array.map(travelOptions(question.minutes), option =>
-							host.option.key(`${option.minutes}`).attr('value', `${option.minutes}`).children(option.label)
+// A flight as a row of a section: its name, its one number, and colour when it is wrong.
+function flightLine(
+	h: Html.H<never>,
+	flight: FlightRow,
+	name: string,
+	link: Option.Option<NonNullable<Parameters<typeof row<never>>[1]['link']>>
+) {
+	return row(h, {
+		color: stateColor(Option.map(flight.item.problem, problem => problem.status)),
+		id: flight.item.id,
+		link: Option.getOrUndefined(link),
+		name,
+		value: Option.getOrUndefined(flight.item.trailing)
+	})
+}
+
+// The pass's page: how the leg stands, its two ends, the facts of the day, then the calls, the onward leg and who sits where.
+function passList(h: Html.H<never>, screen: TripsScreen, pass: BoardingPass) {
+	const facts = Array.map(dayFacts(pass, Option.none()).facts, fact =>
+		row(h, {id: fact.label, name: fact.label, value: fact.value})
+	)
+	return list(h, {
+		columns: true,
+		key: `flight:${Option.getOrElse(screen.defaultId, () => pass.headline)}`,
+		rows: [
+			...Option.toArray(
+				Option.map(pass.status, state =>
+					section(
+						h,
+						'status',
+						'',
+						row(h, {
+							color: stateColor(Option.fromUndefinedOr(state.problem)),
+							id: 'status',
+							name: state.text,
+							wrap: true
+						})
+					)
+				)
+			),
+			section(h, 'route', '', [place(h, pass, pass.from, 'from'), place(h, pass, pass.to, 'to')]),
+			Array.isReadonlyArrayNonEmpty(facts) &&
+				section(h, 'facts', '', [
+					...facts,
+					...Option.toArray(
+						Option.map(pass.aircraft, aircraft => row(h, {id: 'aircraft', name: 'Aircraft', value: aircraft}))
+					)
+				]),
+			Array.isReadonlyArrayNonEmpty(pass.stops) &&
+				section(
+					h,
+					'stops',
+					'Stops',
+					Array.map(pass.stops, stop => flightLine(h, stop, stop.item.title, Option.none()))
+				),
+			...Option.toArray(
+				Option.map(pass.connection, found =>
+					section(
+						h,
+						'then',
+						'Then',
+						// The onward leg opens over this one, so Back returns to it.
+						flightLine(
+							h,
+							found,
+							found.item.line,
+							Option.map(found.target, target => ({
+								href: TripsRoute.print(flightRoute(target)),
+								open: link => screen.connect(link, ROW_OPEN, target)
+							}))
 						)
 					)
+				)
 			),
-			ui.caption(host, travelCaption(question))
-		],
-		dismiss: screen.dismiss,
-		label: question.place,
-		open: true,
-		toolbar: {actions: [{id: 'close', label: 'Not now', symbol: 'xmark'}], choose: screen.toolbar.choose}
-	} satisfies SheetOptions<WebLeaf>
+			Array.isReadonlyArrayNonEmpty(pass.travellers) &&
+				section(
+					h,
+					'travellers',
+					'Travellers',
+					Array.map(pass.travellers, traveller => flightLine(h, traveller, traveller.item.title, Option.none()))
+				)
+		]
+	})
 }
 
-// The leg's pass: the airline or operator and number as its one heading, how it stands, the route, the day's facts, a train's stops, then the onward leg and who sits where.
-export function boardingPassView(host: WebHost, ui: WebUi, screen: TripsScreen, pass: BoardingPass) {
-	const day = dayFacts(pass, pass.countdown)
-	return [
-		host.article
-			.attr('aria-label', `${pass.airline} ${pass.flightNumber}`)
-			.style({...COLUMN, gap: '16px', maxWidth: '960px', width: '100%'})
-			.children(
-				ui.headline(host, {line: pass.line, title: pass.headline}),
-				...present(pass.status, state =>
-					ui.status(host, {label: state.text, presentation: 'led', tone: state.problem ?? 'identity'})
-				),
-				ui.view(host, {style: {alignItems: 'flex-start', display: 'flex', gap: 12, justifyContent: 'space-between'}}, [
-					airport(host, ui, pass.from, START),
-					airport(host, ui, pass.to, END)
-				]),
-				...ui.facts(host, {values: day.facts}),
-				...present(pass.aircraft, name => ui.caption(host, name)),
-				...present(pass.note, note => ui.caption(host, note)),
-				...(pass.toAirport ? travelNotice(host, ui, screen) : Array.empty()),
-				...(Array.isReadonlyArrayNonEmpty(pass.stops)
-					? [
-							section(
-								host,
-								ui,
-								'Stops',
-								Array.map(pass.stops, item => flightRow(host, ui, screen, item, {wide: false}))
-							)
-						]
-					: []),
-				...present(pass.connection, found =>
-					section(host, ui, 'Then', [flightRow(host, ui, screen, found, {connection: true, wide: false})])
-				),
-				...(Array.isReadonlyArrayNonEmpty(pass.travellers)
-					? [
-							section(
-								host,
-								ui,
-								'Travellers',
-								Array.map(pass.travellers, item => flightRow(host, ui, screen, item, {wide: false}))
-							)
-						]
-					: [])
+// The detail's toolbar: the way to the airport, and Delete under a menu while the board is live.
+function toolbarOf(screen: TripsScreen, id: string) {
+	return {
+		actions: [
+			...screen.detailToolbar,
+			...(screen.local
+				? []
+				: [
+						{id: 'more', label: 'More', menu: [deleteItem(id, {disabled: screen.pending})], symbol: 'ellipsis' as const}
+					])
+		],
+		choose: (el, event, idOf) =>
+			screen.requestDelete(
+				screen.toolbar.choose(el, event, payload => Option.filter(idOf(payload), found => found !== id)),
+				event,
+				payload => Option.filter(idOf(payload), found => found === id)
 			)
-	]
+	} satisfies ToolbarOptions
+}
+
+// A detail with nothing to show: one centred line, or just the waiting while the board loads.
+function unavailable(options: {readonly line: string; readonly loading: boolean}) {
+	return {
+		content: Function.constUndefined,
+		read: {
+			loading: options.loading,
+			problem: Option.liftPredicate(options.line, line => line !== '' && !options.loading),
+			retry: false
+		},
+		title: ''
+	} satisfies ColumnOptions<never>
+}
+
+// The leg open beside or over the list: the one chosen, else the next one.
+export function detail(h: Html.H<never>, screen: TripsScreen) {
+	return Option.match(Option.all({board: screen.board, id: screen.defaultId}), {
+		onNone: () => {
+			if (screen.loading) return unavailable({line: '', loading: true})
+			if (screen.missing) return unavailable({line: 'Not found', loading: false})
+			return unavailable({line: '', loading: false})
+		},
+		onSome: found =>
+			({
+				content: () => passList(h, screen, found.board),
+				controls: headerActions(h, toolbarOf(screen, found.id)),
+				read: READY,
+				subtitle: found.board.line,
+				title: found.board.headline
+			}) satisfies ColumnOptions<never>
+	})
 }

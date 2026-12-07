@@ -1,6 +1,22 @@
+import type {Native} from '@effect/ui-native'
+
 import {Array, Effect, Equal, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
+import {listStyle} from '@expo/ui/swift-ui/modifiers'
 import {Component, Mount, UiSchema} from 'effect/ui'
+
+import type {SwiftUIPropsEncoded} from './host.ts'
+import type {SwiftUIViewsEncoded} from './view-props.ts'
+
+import type {Press} from '#src/shared/model.ts'
+
+export type ListElement<M> = Native.ViewElement<
+	M,
+	never,
+	Record<string, unknown>,
+	string,
+	SwiftUIPropsEncoded<SwiftUIViewsEncoded['List']>
+>
 
 type QueryState = {
 	readonly __expo_shared_object_id__: number
@@ -67,3 +83,49 @@ export const NativeField = Component.define({
 	}),
 	update: {Attached: ($, event) => $.set(Option.some(event.id))}
 })
+
+// A list's search, as Mail's: the system's field, at the bottom of the iPhone, its text the screen's `query`. Each edit reaches `input` as a `searchText` event with its `value`; `scopes` are the choices under the field while it searches, such as Operations and Logs, each reaching `choose` as a `searchScope` event with its `value`.
+export type SearchOptions<M> = {
+	readonly host: Native.H<M>
+	readonly input: Press
+	readonly prompt: string
+	readonly query: string
+	readonly scopes?:
+		| {
+				readonly choose: Press
+				readonly options: readonly {readonly id: string; readonly label: string}[]
+				readonly selected: string
+		  }
+		| undefined
+}
+
+// The list with its search: the field binds to the screen's query once it attaches, and hears each edit and each scope chosen.
+export function searchable<M>(list: ListElement<M>, search: SearchOptions<M>, rows: Native.NoTextInput<M>) {
+	return NativeField(search.host, {
+		key: 'search',
+		view: field => {
+			const scopes = Option.fromUndefinedOr(search.scopes)
+			const searching = Option.match(field.id, {
+				onNone: () => list,
+				// The field takes the shared text object's numeric id, absent until it attaches.
+				onSome: text =>
+					list.prop('modifiers', [
+						listStyle('insetGrouped'),
+						{$type: 'searchable', placement: 'automatic', prompt: search.prompt, text},
+						...Option.toArray(
+							Option.map(scopes, found => ({
+								$type: 'searchScopes',
+								scopes: Array.map(found.options, option => ({id: option.id, label: option.label})),
+								selected: found.selected
+							}))
+						)
+					])
+			})
+			const scoped = Option.match(scopes, {
+				onNone: () => searching,
+				onSome: found => found.choose(searching, 'searchScope')
+			})
+			return field.bind(search.input(scoped, 'searchText'), search.query).children(rows)
+		}
+	})
+}

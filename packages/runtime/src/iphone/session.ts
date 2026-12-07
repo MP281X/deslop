@@ -5,6 +5,7 @@ import {FetchHttpClient, Headers, HttpClientRequest} from 'effect/http'
 import {Socket} from 'effect/socket'
 
 import {readAccount} from '#client/account.ts'
+import {askAgainUnanswered} from '#client/sign-out.ts'
 import type {SignOutOutcome} from '#client/sign-out.ts'
 import {AuthError, AuthReason, isSignOutConfirmed, SESSION_COOKIE} from '#shared/auth.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
@@ -243,12 +244,14 @@ export function iphoneSession(
 					}
 
 					if (
-						yield* fetchDecoded(
-							HttpClientRequest.post(`${origins.authOrigin}/sign-out`, {
-								headers: Headers.set(headersFor(origins.authOrigin, credential.success), 'origin', origins.authOrigin)
-							}),
-							response => Effect.succeed(isSignOutConfirmed(response.status)),
-							'10 seconds'
+						yield* askAgainUnanswered(
+							fetchDecoded(
+								HttpClientRequest.post(`${origins.authOrigin}/sign-out`, {
+									headers: Headers.set(headersFor(origins.authOrigin, credential.success), 'origin', origins.authOrigin)
+								}),
+								response => Effect.succeed(isSignOutConfirmed(response.status)),
+								'10 seconds'
+							)
 						).pipe(
 							Effect.provideService(FetchHttpClient.Fetch, fetch),
 							Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'omit', redirect: 'manual'}),

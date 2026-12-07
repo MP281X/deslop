@@ -1,71 +1,19 @@
-import {Array, Option, pipe} from 'effect'
+import {Option} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
-import type {Destination} from '@deslop/components/model'
+import {row, section} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
+import {countFormat} from '@deslop/runtime/shared/format'
 
-import type {GatewayScreen} from '#app'
-
-import type {ServerId} from './contract.ts'
 import type {ServerRow} from './screen.ts'
 
-import type {WebUi} from '#ai-proxy/web.ts'
-import {DirectoryPane} from '#gateway/screen.ts'
-
-function tile(host: Html.H<never>, row: ServerRow) {
-	return LogoTile(host, {...Option.getOrUndefined(row.mark), symbol: 'link', tint: 'currentColor'})
+// A server's logo, or a link symbol for one nobody has a logo for.
+export function serverTile(h: Html.H<never>, server: ServerRow) {
+	return LogoTile(h, {...Option.getOrUndefined(server.mark), symbol: 'link', tint: 'currentColor'})
 }
 
-// A server's row; the action that mends it is on the server's page.
-export function serverRow(host: Html.H<never>, screen: GatewayScreen, ui: WebUi, row: ServerRow, entry: Destination) {
-	return ui.row(host, {
-		active: Option.contains(screen.directory.selection.id, entry.id),
-		cover: tile(host, row),
-		href: screen.directory.href(DirectoryPane.cases.Server.make({id: row.id})),
-		item: row.item,
-		select: (el, event) => entry.press(el, event)
-	})
-}
-
-// A server's page: its name, how it is connected, its host and the action that mends it. Until the directory is read nothing claims the server is gone.
-export function serverDetail(host: Html.H<never>, screen: GatewayScreen, ui: WebUi, id: ServerId) {
-	return pipe(
-		screen.servers.rows,
-		Option.getOrElse(Array.empty<ServerRow>),
-		Array.findFirst(item => item.id === id),
-		Option.match({
-			onNone: () => {
-				if (Option.isNone(screen.servers.rows)) {
-					return Option.isNone(screen.servers.problem) ? [ui.message(host, 'Loading server…', [])] : Array.empty()
-				}
-				return [ui.empty(host, {line: 'No longer connected', mark: ''})]
-			},
-			onSome: (row: ServerRow) => [
-				ui.headline(host, {
-					...(Option.isSome(row.item.problem) && {dot: 'error' as const}),
-					lead: tile(host, row),
-					line: Array.join([row.state, row.detail], ' · '),
-					title: row.item.title
-				}),
-				...pipe(
-					row.action,
-					Option.map(label =>
-						Option.match(row.failure, {
-							onNone: () =>
-								ui.button(host, {disabled: screen.busy, label, press: (el, event) => screen.connect(el, event, id)}),
-							// A failed connect says so in place, with Retry for the action.
-							onSome: text =>
-								ui.notice(
-									host,
-									text,
-									Option.some((el, event) => screen.connect(el, event, id))
-								)
-						})
-					),
-					Option.toArray
-				)
-			]
-		})
-	)
+// A server's page under its chart: how many tools it offers.
+export function serverDetail(h: Html.H<never>, tools: number) {
+	return [section(h, 'tools', '', row(h, {id: 'tools', name: 'Tools', value: countFormat.format(tools)}))]
 }

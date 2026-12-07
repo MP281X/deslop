@@ -2,7 +2,6 @@ import {Array, DateTime, Function, Number, Option, Order, Record, Schema} from '
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {SFSymbol} from '@deslop/components/model'
 import {countFormat, usdOf} from '@deslop/runtime/shared/format'
 import {TIME_FRAME_RULERS, TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -45,13 +44,6 @@ function amounts(rows: readonly AiUsageBucket[]) {
 
 export type SpendKind = typeof SpendKind.Type
 const SpendKind = Schema.Literals(['app', 'model', 'payer'])
-
-// The symbol each kind of spend row wears in place of a logo.
-export const SPEND_SYMBOLS = {
-	app: 'desktopcomputer',
-	model: 'cube.fill',
-	payer: 'rectangle.on.rectangle'
-} satisfies Record<SpendKind, SFSymbol>
 
 // The buckets of one kind that name a value, grouped by it.
 function groupedBy(

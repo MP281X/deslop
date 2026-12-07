@@ -8,7 +8,6 @@ import type {
 	HStackProps,
 	ImageProps,
 	ListProps,
-	NavigationSplitViewProps,
 	PickerProps,
 	ProgressViewProps,
 	SectionProps,
@@ -79,12 +78,6 @@ export type SwiftUIViewsEncoded = {
 	// A slot names the part of its parent it fills; its extra props are the parent's settings for that part.
 	Slot: {readonly extraProps?: Readonly<Record<string, Schema.Json>>; readonly name: string}
 	Spacer: {readonly minLength?: SpacerProps['minLength']}
-	// The split view reports its compact column's changes only when asked to.
-	Split: {
-		readonly columnVisibility?: NavigationSplitViewProps['columnVisibility']
-		readonly onPreferredCompactColumnChange?: boolean
-		readonly preferredCompactColumn?: NavigationSplitViewProps['preferredCompactColumn']
-	}
 	Stack: {readonly alignment?: HStackProps['alignment']; readonly spacing?: HStackProps['spacing']}
 	Text: {readonly text?: string}
 	Toggle: {

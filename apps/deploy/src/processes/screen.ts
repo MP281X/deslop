@@ -2,10 +2,7 @@ import {Array, DateTime, Function, HashSet, MutableHashMap, Number, Option, Orde
 
 import {axisPosition, restartPositions} from '@deslop/components/chart'
 import type {ReadingOptions} from '@deslop/components/chart'
-import type {Selection} from '@deslop/components/model'
-import {colors} from '@deslop/components/styles'
 import {inZone} from '@deslop/runtime/shared/format'
-import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {processTree} from './shared.ts'
 import type {ProcessNode} from './shared.ts'
@@ -192,26 +189,12 @@ type Usage = {readonly cpu: Option.Option<number>; readonly memory: number}
 type Measure = (usage: Usage) => Option.Option<number>
 type Frame = {readonly at: number; readonly from: number; readonly roles: Readonly<Record<string, Usage>>}
 type Span = {readonly at: number; readonly from: number; readonly values: readonly number[]}
-export type ProcessMeter = {
-	readonly depth: number
-	readonly label: string
-	readonly mark: ReturnType<typeof processMarkOf>
-	readonly track: string
-}
 // What the charts plot: the service's last hour, or only the process picked in its tree.
 export type PlotOptions = {
 	readonly focus?: string | undefined
 	readonly history?: AppHour | undefined
 	readonly now: DateTime.Utc
 }
-export type ProcessHistoryOptions = PlotOptions & {
-	readonly app: string
-	readonly range: TimeFrame
-	readonly rows: readonly ProcessMeter[]
-	// Picks a process in the tree; picked again, the charts return to the whole service.
-	readonly select: Selection['select']
-}
-
 // Each frame's named roles, and the rest summed when the others are shown too.
 function stacks(
 	frames: readonly Frame[],
@@ -375,12 +358,4 @@ export function stackGeometry(column: ProcessPlot['columns'][number], plot: Proc
 		if (right <= left) return []
 		return [{left, right, values: Array.map(span.values, value => (value * 100) / column.max)}]
 	})
-}
-export function bands(layer: number) {
-	return [colors.accent.deploy, colors.accent.scope, colors.outline][layer] ?? colors.quiet
-}
-
-export function processClock() {
-	const clock = new Intl.DateTimeFormat(undefined, {hour: '2-digit', hourCycle: 'h23', minute: '2-digit'})
-	return {axis: (at: number) => clock.format(at), cursor: (at: number) => clock.format(at)}
 }

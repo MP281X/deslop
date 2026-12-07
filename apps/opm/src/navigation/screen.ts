@@ -270,9 +270,6 @@ export function chapterParts(
 				)
 			)
 		),
-		retryCatalogue: p.part((el, event: string) => el.on(event, Message.RetryCatalogue())),
-		retryChapter: p.part((el, event: string, next: boolean) => el.on(event, Message.RetryChapter({next}))),
-		retryPage: p.part((el, event: string, src: string) => el.on(event, Message.RetryPage({src}))),
 		// A chapters read that failed is what the page shows, before a route it does not answer.
 		routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
 		selection: selection(p, {
@@ -359,16 +356,4 @@ export function turned(page: number) {
 // A page's picture reports its shape once it loads, or none when it failed.
 export function imaged(index: number, src: string, aspect: number) {
 	return Message.Image({aspect, index, renderer: Option.none(), src, uri: Option.none()})
-}
-
-export function visibleCovers(id: string, visible: readonly ChapterKey[]) {
-	return Message.CoversVisible({id, visible})
-}
-
-export function coverFailed(id: ChapterKey, src: string) {
-	return Message.CoverFailed({id, src})
-}
-
-export function coverSettled(id: ChapterKey, src: string) {
-	return Message.CoverSettled({id, src})
 }

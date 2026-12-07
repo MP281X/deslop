@@ -4,34 +4,58 @@ import {font, frame} from '@expo/ui/swift-ui/modifiers'
 
 import type {SFSymbol} from '@deslop/components/model'
 import {SECONDARY, system, text} from '@deslop/components/native/grouped'
-import {READY, list, section} from '@deslop/components/native/pane'
+import {linkRow, list, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/pane'
+import {LogoTile} from '@deslop/components/native/tile'
+import {READY} from '@deslop/components/panes'
+import {palettes} from '@deslop/components/styles'
+import type {Scheme} from '@deslop/components/styles'
 import {countFormat} from '@deslop/runtime/shared/format'
 
 import type {StashScreen} from '#app'
 
+import type {noteRow} from '#home/screen.ts'
 import type {ruleSections} from '#rules/screen.ts'
 
-// A rule: the short heading it sits under, then what it says.
-function rules(key: string, title: string, lines: ReturnType<typeof ruleSections>['added']) {
+// A note as a row that opens its original post.
+export function noteLink(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof noteRow>, key: string) {
+	return linkRow<never>(
+		system,
+		{
+			id: key,
+			mark: LogoTile<never>(system, {scheme, symbol: 'link', tint: palettes[scheme].secondary}),
+			name: note.title
+		},
+		el => screen.openNote(el, 'buttonPress', note.id)
+	)
+}
+
+// A rule: the short heading it sits under, what it says, then the notes it cites, each opening its post.
+function rules(
+	screen: StashScreen,
+	scheme: Scheme,
+	place: {readonly key: string; readonly title: string},
+	lines: ReturnType<typeof ruleSections>['added']
+) {
 	return (
 		Array.isReadonlyArrayNonEmpty(lines) &&
 		section<never>(
 			system,
-			key,
-			title,
-			Array.map(lines, line =>
+			place.key,
+			place.title,
+			Array.flatMap(lines, line => [
 				system
 					.Column<never>()
-					.key(`${key}:${line.key}`)
+					.key(`${place.key}:${line.key}`)
 					.prop('alignment', 'leading')
 					.prop('spacing', 2)
 					.prop('modifiers', [frame({alignment: 'leading', maxWidth: Infinity})])
 					.children(
 						text(line.title, [font({textStyle: 'headline'})]),
 						text(line.rule, [font({textStyle: 'subheadline'}), SECONDARY])
-					)
-			)
+					),
+				...Array.map(line.cited, note => noteLink(screen, scheme, note, `${place.key}:${line.key}:${note.id}`))
+			])
 		)
 	)
 }
@@ -45,32 +69,34 @@ function unavailable(title: string, symbol: SFSymbol) {
 }
 
 // The detail beside or over the list: the tag chosen, else the one the rules changed in last, its rules added and rewritten over the range, then the rest of its page.
-export function detail(screen: StashScreen): ColumnOptions<never> {
+export function detail(screen: StashScreen, scheme: Scheme): ColumnOptions<never> {
 	return Option.match(screen.detail, {
 		onNone: () => unavailable('No Rules Yet', 'text.book.closed'),
 		onSome: found => {
 			const tag = found.tag
-			const notes = Array.length(Array.filter(screen.home.notes, note => Array.contains(note.tags, tag)))
 			// A tag in the route that no note carries.
-			if (!screen.home.loading && notes === 0 && Option.isSome(screen.selection.id)) {
+			if (!screen.home.loading && Array.isReadonlyArrayEmpty(found.notes) && Option.isSome(screen.selection.id)) {
 				return unavailable('Not Found', 'questionmark.folder')
 			}
 			return {
 				content: () =>
-					Array.isReadonlyArrayEmpty(found.added) &&
-					Array.isReadonlyArrayEmpty(found.changed) &&
-					Array.isReadonlyArrayEmpty(found.rest)
-						? system.Unavailable<never>().prop('title', 'No Rules Yet').prop('systemImage', 'text.book.closed')
-						: list<never>(system, {
-								key: `rules:${tag}`,
-								rows: [
-									rules('added', 'Added', found.added),
-									rules('changed', 'Changed', found.changed),
-									rules('rest', 'Rules', found.rest)
-								]
-							}),
+					list<never>(system, {
+						key: `rules:${tag}`,
+						rows: [
+							rules(screen, scheme, {key: 'added', title: 'Added'}, found.added),
+							rules(screen, scheme, {key: 'changed', title: 'Changed'}, found.changed),
+							rules(screen, scheme, {key: 'rest', title: 'Rules'}, found.rest),
+							Array.isReadonlyArrayNonEmpty(found.notes) &&
+								section<never>(
+									system,
+									'notes',
+									'Notes',
+									Array.map(found.notes, note => noteLink(screen, scheme, note, `note:${note.id}`))
+								)
+						]
+					}),
 				read: screen.pageRead,
-				subtitle: `${countFormat.format(notes)} notes`,
+				subtitle: `${countFormat.format(found.notes.length)} notes`,
 				title: tag
 			}
 		}

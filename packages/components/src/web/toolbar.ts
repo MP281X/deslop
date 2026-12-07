@@ -25,8 +25,42 @@ function toolbarRange(action: ToolbarActionOptions) {
 
 // An action reads as its glyph where it has one to show, as More where it opens the overflow menu, else as its label.
 function actionContent<M>(h: Html.H<M>, action: ToolbarActionOptions, symbol: Option.Option<SymbolName>) {
-	if (action.menu !== undefined && action.symbol === 'ellipsis') return 'More'
-	return Option.match(symbol, {onNone: () => actionLabel(action.label), onSome: name => Icon(h, name, ICON_SIZE)})
+	return Option.match(symbol, {
+		onNone: () => (action.menu !== undefined && action.symbol === 'ellipsis' ? 'More' : actionLabel(action.label)),
+		onSome: name => Icon(h, name, ICON_SIZE)
+	})
+}
+
+// A narrow header keeps its first action and folds the rest into one More menu, as the system toolbar does; an existing More gives up its items to it.
+function narrowOverflow(actions: readonly ToolbarActionOptions[]) {
+	const kept = Option.getOrUndefined(
+		Array.findFirst(actions, action => !(action.menu !== undefined && action.symbol === 'ellipsis'))
+	)
+	const folded =
+		actions.length < 3 ? Array.empty<ToolbarActionOptions>() : Array.filter(actions, action => action !== kept)
+	return {
+		folded,
+		id: encodeURIComponent(
+			pipe(
+				folded,
+				Array.map(action => action.id),
+				Array.join('-')
+			)
+		),
+		items: Array.flatMap(folded, action =>
+			Array.map(
+				action.menu ?? [
+					{
+						href: action.href,
+						id: action.id,
+						label: action.label,
+						symbol: action.symbol
+					} satisfies ToolbarMenuItemOptions
+				],
+				item => ({...item, disabled: action.disabled === true || item.disabled === true})
+			)
+		)
+	}
 }
 
 export function toolbarView<M>(
@@ -61,12 +95,15 @@ export function toolbarView<M>(
 				]
 			})
 		: Array.empty<ToolbarMenuItemOptions>()
+	const narrow = look.icons === true ? narrowOverflow(toolbar.actions) : narrowOverflow([])
+	const narrowId = `design-menu-${scope}-${narrow.id}`
 	return h.div
 		.class('design-toolbar')
 		.attrs({'aria-label': label, role: 'group'})
 		.children(
 			// A named action either dispatches its existing binding or opens its own scoped popover.
 			Array.map(toolbar.actions, action => {
+				const past = Array.contains(narrow.folded, action) && 'design-toolbar-past'
 				const range = toolbarRange(action)
 				if (range !== undefined) {
 					return Segmented(
@@ -104,18 +141,16 @@ export function toolbarView<M>(
 							)
 						)
 				}
-				// The header draws every action as its glyph, a menu's too.
-				const symbol = Option.filter(
-					Option.fromUndefinedOr(action.symbol),
-					() => look.icons === true && (action.menu === undefined || scope === 'header')
-				)
+				// A header draws every action as its glyph, a menu's too.
+				const symbol = Option.filter(Option.fromUndefinedOr(action.symbol), () => look.icons === true)
 				if (action.href !== undefined && action.menu === undefined) {
 					return h.a
 						.key(action.id)
 						.class(
 							'design-control design-icon-control',
 							Option.isSome(symbol) && 'design-toolbar-symbol',
-							folds && 'design-toolbar-folded'
+							folds && 'design-toolbar-folded',
+							past
 						)
 						.attrs({
 							'aria-label': actionLabel(action.label),
@@ -131,7 +166,7 @@ export function toolbarView<M>(
 					.attrs({'aria-label': actionLabel(action.label), title: actionLabel(action.label)})
 					.children(actionContent(h, action, symbol))
 				if (action.menu === undefined) {
-					return toolbar.choose(button.class(folds && 'design-toolbar-folded').key(action.id), 'click', () =>
+					return toolbar.choose(button.class(folds && 'design-toolbar-folded', past).key(action.id), 'click', () =>
 						action.disabled === true || Array.countBy(toolbar.actions, other => other.id === action.id) !== 1
 							? Option.none()
 							: Option.some(action.id)
@@ -141,6 +176,7 @@ export function toolbarView<M>(
 				const extra = folds && action.symbol !== 'ellipsis' ? Array.empty<ToolbarMenuItemOptions>() : overflow
 				return h.div
 					.key(action.id)
+					.class(past)
 					.attr('data-action', action.id)
 					.children(
 						button.attrs({'aria-controls': id, popovertarget: id}),
@@ -149,7 +185,18 @@ export function toolbarView<M>(
 							'auto'
 						)
 					)
-			})
+			}),
+			Array.isReadonlyArrayNonEmpty(narrow.items) &&
+				h.div
+					.key('narrow-more')
+					.class('design-toolbar-overflow')
+					.children(
+						Button(h, {props: {}})
+							.class('design-control design-icon-control design-toolbar-symbol')
+							.attrs({'aria-controls': narrowId, 'aria-label': 'More', popovertarget: narrowId, title: 'More'})
+							.children(Icon(h, 'ellipsis', ICON_SIZE)),
+						Menu(h, {choose: toolbar.choose, id: narrowId, items: narrow.items, label: 'More'}).attr('popover', 'auto')
+					)
 		)
 }
 
@@ -196,9 +243,4 @@ export function Sheet<M, R>(h: Html.H<M>, options: SheetOptions<View.Input<M, R>
 					.style(webStyle(workbenchStyles.sheetActions))
 					.children(paneChildren(Option.fromUndefinedOr(options.actions)))
 		)
-}
-
-// The actions as cells of the hard header.
-export function HeaderActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
-	return toolbarView(h, Option.some(toolbar), 'header', 'Actions', {icons: true})
 }

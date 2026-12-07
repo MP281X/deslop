@@ -3,21 +3,18 @@ import 'react-native/Libraries/Core/setUpTimers'
 
 import type {Native} from '@effect/ui-native'
 
-import {Array, Function, Option, pipe} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 
 import {systemConfirmation} from './confirmation.ts'
 import {GLASS, defaultSystem, hosted, isSwiftUI} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
-import {placedToolbar, signOutOf, systemSheet, unavailable, withProfile, withoutAccount} from './navigation.ts'
-import {noteSplit} from './note-split.ts'
-import {systemText} from './recycled.ts'
+import {placedToolbar, systemSheet} from './navigation.ts'
 import {UpdateModel} from './update.ts'
 
-import {detailState, paneChildren, readChildren, splitToolbar} from '#src/shared/model.ts'
-import type {LayoutOptions, ListOptions, PaneLeaf, SheetOptions, Stale} from '#src/shared/model.ts'
-import {ListModel} from '#src/shared/panes.ts'
+import {paneChildren} from '#src/shared/model.ts'
+import type {LayoutOptions, SheetOptions} from '#src/shared/model.ts'
 import type {Scheme} from '#src/shared/styles.ts'
 
 // What an open sheet or confirmation presents over a screen that has no list beside it.
@@ -112,124 +109,4 @@ export function Layout<M, R>(
 		overlay(h, ui, {sheet: options.sheet}),
 		updateBar(h, ui)
 	)
-}
-
-export function ListDetail<M, R>(h: Native.H<M>, options: ListOptions<Native.NoTextInput<M, R>>, scheme: Scheme) {
-	const ui = defaultSystem(expoUiPackage)
-	const selection = options.selection
-	const props = detailState(options).props
-	return ListModel(h, {
-		props,
-		view: frame => {
-			const panel = options.detail
-			const read = {
-				// A read with nothing to show is Apple's empty-state view with Retry, as every failed pane is.
-				failed: (failed: Stale) =>
-					unavailable<M>(
-						ui,
-						failed.text,
-						Option.some({label: 'Retry', press: failed.retry}),
-						'exclamationmark.triangle'
-					),
-				notice: (stale: Stale) =>
-					ui
-						.Unavailable<M>()
-						.prop('title', stale.text)
-						.prop('systemImage', 'exclamationmark.circle')
-						.children(
-							ui
-								.Slot<M>()
-								.prop('name', 'actions')
-								.children(stale.retry(ui.Button<M>().prop('label', 'Retry'), 'buttonPress'))
-						),
-				skeleton: () => ui.Progress<M>()
-			}
-			const sidebar = ui
-				.List<M>()
-				.prop('selection', Array.fromOption(Option.orElse(frame.activeId, () => selection.id)))
-				.prop('modifiers', [
-					{$type: 'navigationTitle', title: options.list.title},
-					{$type: 'listStyle', style: 'plain'}
-				])
-				.children(
-					options.list.leading !== undefined && hosted(h, ui, options.list.leading),
-					options.list.top !== undefined && hosted(h, ui, options.list.top),
-					readChildren<PaneLeaf<Native.NoTextInput<M, R>>>(
-						options.list.state,
-						() =>
-							Option.map(Option.fromUndefinedOr(options.list.rows), rows =>
-								Array.map(paneChildren(Option.some(rows(frame.activeId, frame.wide, frame.listRoomy))), child =>
-									hosted(h, ui, child)
-								)
-							),
-						read,
-						Option.some(
-							Array.map(paneChildren(Option.fromUndefinedOr(options.list.empty)), child => hosted(h, ui, child))
-						)
-					),
-					options.list.bottom !== undefined && hosted(h, ui, options.list.bottom)
-				)
-			const listOnly = !props.hasDetail && Option.isNone(props.id)
-			const toolbar = Option.fromUndefinedOr(options.list.toolbar)
-			const drawn = listOnly
-				? withProfile<M, R>(h, ui, signOutOf(toolbar), profile =>
-						ui
-							.Host<M>()
-							.prop('colorScheme', scheme)
-							.style({flex: 1})
-							.children(
-								ui.Navigation<M>().children(placedToolbar(ui, sidebar, {profile, toolbar: withoutAccount(toolbar)}))
-							)
-					)
-				: noteSplit<M, R>(
-						h,
-						ui,
-						selection,
-						sidebar,
-						ui
-							.Scroll<M>()
-							.key(
-								pipe(
-									props.id,
-									Option.orElse(() => props.defaultId),
-									Option.getOrElse(Function.constant('detail'))
-								)
-							)
-							.children(
-								ui
-									.Column<M>()
-									.prop('alignment', 'leading')
-									.prop('spacing', 12)
-									.prop('modifiers', [{$type: 'padding', all: 16}])
-									.children(
-										panel?.heading?.leading !== undefined && hosted(h, ui, panel.heading.leading),
-										panel?.heading !== undefined && systemText<M>(ui, panel.heading.title, 'title'),
-										panel?.heading?.subtitle !== undefined && systemText<M>(ui, panel.heading.subtitle, 'subheadline'),
-										panel !== undefined &&
-											readChildren<PaneLeaf<Native.NoTextInput<M, R>>>(
-												panel.state,
-												() =>
-													Option.some(
-														Array.map(paneChildren(Option.fromUndefinedOr(panel.content)), child =>
-															hosted(h, ui, child)
-														)
-													),
-												read,
-												Option.none()
-											)
-									)
-							),
-						{
-							detail: Option.getOrUndefined(
-								splitToolbar(Option.none(), Option.fromUndefinedOr(panel?.toolbar), {hidden: !frame.showSidebar})
-							),
-							detailTitle: panel?.heading?.title,
-							list: options.list.toolbar
-						}
-					)
-			return frame
-				.layout(h.view.style({flex: 1}), 'layout')
-				.children(drawn, overlay(h, ui, {sheet: options.sheet}), updateBar(h, ui))
-		}
-	})
 }

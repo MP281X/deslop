@@ -35,7 +35,6 @@ import {FLIGHTS, When, factsOf, homeOf} from '#home/screen.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import type {TravelQuestion} from '#itinerary/screen.ts'
 import {itinerary} from '#itinerary/screen.ts'
-import {nextBoardOf} from '#itinerary/shared.ts'
 import {airportTime, chosenMinutes} from '#journey/shared.ts'
 import {gateCutover} from '#tracking/screen.ts'
 
@@ -53,7 +52,6 @@ const Screen = definition.make({
 		copyReady: false,
 		dialog: Option.none(),
 		error: Option.none(),
-		importNotice: Option.none(),
 		paste: emptyBooking,
 		reachable: true,
 		route: $.props.route,
@@ -173,18 +171,11 @@ const Screen = definition.make({
 					return 'Couldn’t load Trips'
 				})
 			),
-			halfStep: pipe(
-				flights,
-				Option.filter(() => loaded && Option.isNone(target)),
-				Option.flatMap(rows => nextBoardOf(rows, now))
-			),
 			home: pipe(
 				flights,
 				Option.filter(() => loaded),
 				Option.map(rows => homeOf(rows, now, {privateDetails: !read.local}, travel))
 			),
-			homeShown: TripsRoute.isAnyOf(['Home'])(model.route) && Option.isNone(model.route.search.pane),
-			importNotice: Option.filter(model.importNotice, () => !model.paste.open),
 			itinerary: pipe(
 				flights,
 				Option.filter(() => loaded),
@@ -223,7 +214,6 @@ const Screen = definition.make({
 				open: true,
 				select: rowId => Message.Select({id: rowId})
 			}),
-			stale: loaded && AsyncResult.isFailure(model.board),
 			submit: p.part((el, event: string) =>
 				el.on(event, Message.Import({dropped: false, input: Option.none()}), {preventDefault: true})
 			),
@@ -251,7 +241,6 @@ const Screen = definition.make({
 					})
 				)
 			},
-			travelFailed: AsyncResult.isFailure(model.board),
 			when: model.when
 		}
 	},

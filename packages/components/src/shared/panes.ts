@@ -3,6 +3,16 @@ import {Context, Effect, Option, Predicate, Schema, Stream, SubscriptionRef} fro
 import {Component, Subscription, UiSchema} from 'effect/ui'
 import type {Mount} from 'effect/ui'
 
+// How a pane's read stands, on the web and the iPhone alike: waiting for its first answer, failed with nothing to show, or ready.
+export type PaneRead = {
+	readonly loading: boolean
+	readonly problem: Option.Option<string>
+	// Whether asking again can help; a refusal cannot.
+	readonly retry: boolean
+}
+
+export const READY: PaneRead = {loading: false, problem: Option.none(), retry: false}
+
 export type WebFrame = typeof WebFrame.Type
 const WebFrame = Schema.Struct({
 	seam: Schema.OptionFromOptionalKey(
