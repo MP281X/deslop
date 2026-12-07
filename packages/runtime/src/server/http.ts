@@ -160,14 +160,13 @@ export const layerRoutes = HttpRouter.use(router =>
 					target.search = new URLSearchParams({
 						next: new URL(request.url, canonical).searchParams.get('next') ?? canonical
 					}).toString()
-					const result = yield* pipe(
-						client.post(target.href, {
-							headers: {cookie: request.headers['cookie'] ?? '', origin: new URL(origin).origin}
-						}),
-						Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
-						Effect.timeout('10 seconds'),
-						Effect.result
-					)
+					const result = yield* client
+						.post(target.href, {headers: {cookie: request.headers['cookie'] ?? '', origin: new URL(origin).origin}})
+						.pipe(
+							Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
+							Effect.timeout('10 seconds'),
+							Effect.result
+						)
 					if (Result.isFailure(result)) {
 						yield* Effect.logWarning('Auth did not confirm sign-out')
 						return HttpServerResponse.text('Auth sign-out was not confirmed; the shared session may remain', {
@@ -265,21 +264,17 @@ export function layerRpc<Rpcs extends Rpc.AnyWithProps, E, R>(options: {
 	group: RpcGroup.RpcGroup<Rpcs>
 	handlers: Layer.Layer<Rpc.ToHandler<Rpcs>, E, R>
 }) {
-	return pipe(
-		Layer.merge(
-			Layer.effectDiscard(recordRpcContracts(options.group)),
-			Layer.provide(
-				RpcServer.layer(
-					// Marked for every server before its handler or auth check runs, so a subscription is never read as a failed call.
-					options.group.middleware(RpcStream),
-					{disableTracing: options.disableTracing}
-				),
-				layerRpcProtocol
-			)
-		),
-		Layer.provide(options.handlers),
-		Layer.provide(layerRpcStream)
-	)
+	return Layer.merge(
+		Layer.effectDiscard(recordRpcContracts(options.group)),
+		Layer.provide(
+			RpcServer.layer(
+				// Marked for every server before its handler or auth check runs, so a subscription is never read as a failed call.
+				options.group.middleware(RpcStream),
+				{disableTracing: options.disableTracing}
+			),
+			layerRpcProtocol
+		)
+	).pipe(Layer.provide(options.handlers), Layer.provide(layerRpcStream))
 }
 
 // Codex speaks MCP's stateless 2026-07-28 revision; Claude still opens a session, which it ends with DELETE. Callers are named as on every route: by tailnet, Auth's cookie or an app's on-behalf claim.

@@ -353,8 +353,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				Semaphore.withPermit(lock),
 				asExposureError
 			),
-			items: pipe(
-				Effect.all({current: owned, failing: Ref.get(problems)}, {concurrency: 'unbounded'}),
+			items: Effect.all({current: owned, failing: Ref.get(problems)}, {concurrency: 'unbounded'}).pipe(
 				Effect.map(read => exposureItems(read.current, read.failing)),
 				Effect.withSpan('Exposures.items')
 			),
@@ -368,7 +367,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 	)
 
 	static readonly layer = (directory: string) =>
-		pipe(Layer.effect(this, this.make), Layer.provide(Proxies.layer(directory)), Layer.provide(this.migrations))
+		Layer.effect(this, this.make).pipe(Layer.provide(Proxies.layer(directory)), Layer.provide(this.migrations))
 
 	// Scratch reads saved rows without loading a proxy layer or starting the reconciler.
 	static readonly scratch = Layer.provide(

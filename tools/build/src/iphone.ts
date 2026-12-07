@@ -47,8 +47,7 @@ const build = Effect.gen(function* () {
 })
 
 NodeRuntime.runMain(
-	pipe(
-		configureWeb,
+	configureWeb.pipe(
 		Effect.andThen(configureIPhone),
 		Effect.andThen(
 			pipe(

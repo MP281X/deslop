@@ -86,40 +86,38 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 			get.setSelf(AsyncResult.failureWithPrevious(failure, {previous: get.self()}))
 		})
 	)
-	return pipe(
-		Stream.unwrap(
-			Effect.gen(function* () {
-				const start = yield* Clock.currentTimeNanos
-				const sink = yield* FirstValueSink
-				const parent = yield* Effect.option(Effect.currentParentSpan)
-				const sampled = (yield* References.TracerEnabled) && !Option.exists(parent, span => !span.sampled)
-				const useful = MutableRef.make(false)
-				const method = MutableRef.make(Option.none<string>())
-				return pipe(
-					observed,
-					Stream.tap(
-						Effect.fnUntraced(function* () {
-							if (sampled && !MutableRef.getAndSet(useful, true)) {
-								yield* sink({end: yield* Clock.currentTimeNanos, method: MutableRef.get(method), start})
-							}
-						})
-					),
-					Stream.provideService(
-						ReadMethod,
-						Option.some(tag => {
-							if (Option.isNone(MutableRef.get(method))) MutableRef.set(method, Option.some(tag))
-						})
-					),
-					recover,
-					Stream.tap(() =>
-						Effect.sync(() => {
-							MutableRef.set(denied, Option.none())
-							MutableRef.set(misses, 0)
-						})
-					)
+	return Stream.unwrap(
+		Effect.gen(function* () {
+			const start = yield* Clock.currentTimeNanos
+			const sink = yield* FirstValueSink
+			const parent = yield* Effect.option(Effect.currentParentSpan)
+			const sampled = (yield* References.TracerEnabled) && !Option.exists(parent, span => !span.sampled)
+			const useful = MutableRef.make(false)
+			const method = MutableRef.make(Option.none<string>())
+			return observed.pipe(
+				Stream.tap(
+					Effect.fnUntraced(function* () {
+						if (sampled && !MutableRef.getAndSet(useful, true)) {
+							yield* sink({end: yield* Clock.currentTimeNanos, method: MutableRef.get(method), start})
+						}
+					})
+				),
+				Stream.provideService(
+					ReadMethod,
+					Option.some(tag => {
+						if (Option.isNone(MutableRef.get(method))) MutableRef.set(method, Option.some(tag))
+					})
+				),
+				recover,
+				Stream.tap(() =>
+					Effect.sync(() => {
+						MutableRef.set(denied, Option.none())
+						MutableRef.set(misses, 0)
+					})
 				)
-			})
-		),
+			)
+		})
+	).pipe(
 		Stream.catchCause(cause => Stream.failCause(gated(cause))),
 		Stream.concat(
 			Stream.suspend(() => Option.match(MutableRef.get(denied), {onNone: () => Stream.empty, onSome: Stream.failCause}))

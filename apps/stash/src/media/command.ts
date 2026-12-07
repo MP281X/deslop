@@ -30,22 +30,21 @@ export function mediaCommand(fs: FileSystem.FileSystem, path: Path.Path, locate:
 	const used = Effect.fnUntraced(function* (folder: string) {
 		return Array.reduce(
 			yield* Effect.forEach(
-				yield* pipe(
-					fs.readDirectory(folder, {recursive: true}),
-					Effect.option,
-					Effect.map(Option.getOrElse(Array.empty<string>))
-				),
+				yield* fs
+					.readDirectory(folder, {recursive: true})
+					.pipe(Effect.option, Effect.map(Option.getOrElse(Array.empty<string>))),
 				name =>
-					pipe(
-						fs.stat(path.join(folder, name)),
-						Effect.option,
-						Effect.map(
-							Option.match({
-								onNone: () => ByteSize.bytes(0),
-								onSome: found => (found.type === 'File' ? found.size : ByteSize.bytes(0))
-							})
-						)
-					),
+					fs
+						.stat(path.join(folder, name))
+						.pipe(
+							Effect.option,
+							Effect.map(
+								Option.match({
+									onNone: () => ByteSize.bytes(0),
+									onSome: found => (found.type === 'File' ? found.size : ByteSize.bytes(0))
+								})
+							)
+						),
 				{concurrency: 'unbounded'}
 			),
 			ByteSize.bytes(0),
@@ -77,15 +76,14 @@ export function mediaCommand(fs: FileSystem.FileSystem, path: Path.Path, locate:
 			}),
 			stdout: 'pipe'
 		})
-		return yield* pipe(
-			Effect.all(
-				{
-					exitCode: child.exitCode,
-					stderr: pipe(output(child.stderr, command, ByteSize.mebibytes(1)), Stream.decodeText, Stream.mkString),
-					stdout: Stream.mkUint8Array(output(child.stdout, command, options.output))
-				},
-				{concurrency: 'unbounded'}
-			),
+		return yield* Effect.all(
+			{
+				exitCode: child.exitCode,
+				stderr: output(child.stderr, command, ByteSize.mebibytes(1)).pipe(Stream.decodeText, Stream.mkString),
+				stdout: Stream.mkUint8Array(output(child.stdout, command, options.output))
+			},
+			{concurrency: 'unbounded'}
+		).pipe(
 			Effect.raceFirst(overspent(budget.directory)),
 			Effect.tap(() => withinAllowance(budget.directory)),
 			Effect.timeoutOrElse({

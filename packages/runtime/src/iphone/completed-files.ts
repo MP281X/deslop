@@ -163,15 +163,11 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 
 	const storage: SnapshotStorage = {
 		read: Effect.fnUntraced(function* (entry) {
-			return yield* pipe(
-				access(() => {
-					const file = entryFile(entry)
-					if (file.exists && file.size <= 6_000_000) return Option.some(file.textSync())
-					return Option.none<string>()
-				}),
-				Effect.option,
-				Effect.map(Option.flatten)
-			)
+			return yield* access(() => {
+				const file = entryFile(entry)
+				if (file.exists && file.size <= 6_000_000) return Option.some(file.textSync())
+				return Option.none<string>()
+			}).pipe(Effect.option, Effect.map(Option.flatten))
 		}),
 		remove: entry =>
 			access(() => {

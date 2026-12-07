@@ -1,4 +1,4 @@
-import {Array, Cause, Context, Effect, Layer, Option, Redacted, Schema, pipe} from 'effect'
+import {Array, Cause, Context, Effect, Layer, Option, Redacted, Schema} from 'effect'
 
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -195,8 +195,7 @@ export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 				})
 			)
 			return request =>
-				pipe(
-					Effect.sync(() => registry.set(actionAtom, request.action)),
+				Effect.sync(() => registry.set(actionAtom, request.action)).pipe(
 					Effect.flatMap(() => AtomRegistry.getResult(registry, actionAtom, {suspendOnWaiting: true})),
 					Effect.flatMap(
 						Option.match({
@@ -206,8 +205,7 @@ export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 					),
 					Effect.tap(result => {
 						if (result?.outcome !== 'connected') return Effect.void
-						return pipe(
-							Effect.sync(() => registry.refresh(reads.servers)),
+						return Effect.sync(() => registry.refresh(reads.servers)).pipe(
 							Effect.andThen(AtomRegistry.getResult(registry, reads.servers, {suspendOnWaiting: true})),
 							Effect.ignore({log: 'Warn', message: 'Could not refresh MCP servers after Connect'})
 						)

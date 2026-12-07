@@ -1,4 +1,4 @@
-import {Context, Effect, Option, Stream, pipe} from 'effect'
+import {Context, Effect, Option, Stream} from 'effect'
 
 import {Atom} from 'effect/reactivity'
 import {Subscription} from 'effect/ui'
@@ -23,8 +23,7 @@ export const serviceNotifications = Subscription.make(
 			if (phone === undefined) return Stream.empty
 			const reads = yield* DeployReads
 			return Stream.merge(
-				pipe(
-					Atom.toStream(reads.signedInAtom),
+				Atom.toStream(reads.signedInAtom).pipe(
 					Stream.changes,
 					Stream.switchMap(
 						Option.match({

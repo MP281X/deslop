@@ -39,8 +39,7 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 	yield* Effect.annotateCurrentSpan({command, 'command.arguments': args.length})
 	const process = yield* ChildProcess.make(command, args, {stderr: 'pipe', stdout: 'pipe'})
 	function text(stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, name: string) {
-		return pipe(
-			stream,
+		return stream.pipe(
 			Stream.limitBytes<PlatformError.PlatformError | AppError, never>(ByteSize.mebibytes(4), () =>
 				Stream.fail(AppError.make({message: `${command} wrote more than 4 MiB of ${name}`}))
 			),

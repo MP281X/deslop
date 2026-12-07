@@ -13,8 +13,7 @@ import {
 	Predicate,
 	Queue,
 	Schema,
-	Stream,
-	pipe
+	Stream
 } from 'effect'
 
 import {HttpClient} from 'effect/http'
@@ -91,8 +90,7 @@ it.effect(
 
 const mount = Effect.fnUntraced(function* <A, R>(updates: Stream.Stream<A, never, R>) {
 	const events = yield* Queue.unbounded<A>()
-	const reader = yield* pipe(
-		updates,
+	const reader = yield* updates.pipe(
 		Stream.runForEach(event => Queue.offer(events, event)),
 		Effect.forkChild({startImmediately: true})
 	)
@@ -101,7 +99,7 @@ const mount = Effect.fnUntraced(function* <A, R>(updates: Stream.Stream<A, never
 		detach: Fiber.interrupt(reader),
 		next,
 		until: Effect.fnUntraced(function* (test: Predicate.Predicate<A>) {
-			return yield* pipe(Stream.fromQueue(events), Stream.filter(test), Stream.runHead, Effect.map(Option.getOrThrow))
+			return yield* Stream.fromQueue(events).pipe(Stream.filter(test), Stream.runHead, Effect.map(Option.getOrThrow))
 		})
 	}
 })
@@ -120,8 +118,7 @@ it.layer(host)(test => {
 			const readAtom = Atom.make(
 				Stream.suspend(() => {
 					if (MutableRef.incrementAndGet(openings) === 1) return Stream.fromEffect(Deferred.await(first))
-					return pipe(
-						Stream.fromEffect(Deferred.await(recovered)),
+					return Stream.fromEffect(Deferred.await(recovered)).pipe(
 						Stream.concat(Stream.never),
 						Stream.ensuring(Deferred.succeed(closed, undefined))
 					)

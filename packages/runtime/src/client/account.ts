@@ -30,8 +30,7 @@ const ENDING = {local: 'unconfirmed', remote: 'unconfirmed'} satisfies SignOutOu
 
 // Both clients distinguish a refusal from an outage, which must keep retrying.
 export function readAccount(origin: string, headers?: Headers.Input) {
-	return pipe(
-		HttpClient.get(`${origin}${ACCOUNT_PATH}`, {headers}),
+	return HttpClient.get(`${origin}${ACCOUNT_PATH}`, {headers}).pipe(
 		Effect.flatMap(
 			Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
 				if (response.status === 401) return yield* AuthError.make({message: 'Sign in first'})
@@ -321,8 +320,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 				if (registry.get(changingAtom)) return Effect.void
 				const expected = generation()
 				MutableRef.set(checking, Option.some(expected))
-				return pipe(
-					checkAccount(expected),
+				return checkAccount(expected).pipe(
 					Effect.repeat($ => Schedule.while($(Schedule.spaced('2 seconds')), step => step.input)),
 					Effect.ensuring(
 						Effect.sync(() => {

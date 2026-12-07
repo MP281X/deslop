@@ -21,8 +21,7 @@ const Container = Schema.Struct({
 // One JSON container per line of `docker ps --format '{{json .}}'`.
 
 export function dockerSource(command: Command) {
-	return pipe(
-		command('docker', ['ps', '--all', '--format', '{{json .}}']),
+	return command('docker', ['ps', '--all', '--format', '{{json .}}']).pipe(
 		Effect.flatMap((listing: string) =>
 			pipe(
 				listing,

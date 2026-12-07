@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Option, Ref, Result, pipe} from 'effect'
+import {Array, Effect, Option, Ref, Result} from 'effect'
 
 import {Dns, NetAddress} from 'effect/net'
 
@@ -33,10 +33,9 @@ it.effect(
 		const seen = yield* Effect.forEach(
 			cases,
 			candidate =>
-				pipe(
-					readPublicArticle(new URL(candidate[0]), new URL(candidate[1]), url =>
-						Ref.update(requests, Array.append(url.href))
-					),
+				readPublicArticle(new URL(candidate[0]), new URL(candidate[1]), url =>
+					Ref.update(requests, Array.append(url.href))
+				).pipe(
 					Effect.provideService(Dns.Dns, dns),
 					Effect.result,
 					Effect.map(Result.getFailure),

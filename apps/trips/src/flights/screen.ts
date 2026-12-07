@@ -82,13 +82,11 @@ export function bookingPastes(
 				if (get(shell.blocked) || !AsyncResult.isSuccess(get(shell.account))) return undefined
 				return get(shell.credentials)
 			})
-			return pipe(
-				Atom.toStream(signedInAtom),
+			return Atom.toStream(signedInAtom).pipe(
 				Stream.changes,
 				Stream.switchMap(generation => {
 					if (generation === undefined) return Stream.empty
-					return pipe(
-						readClipboard(generation, () => registry.get(signedInAtom) === generation),
+					return readClipboard(generation, () => registry.get(signedInAtom) === generation).pipe(
 						Stream.mapEffect(answer =>
 							Effect.match(answer, {
 								onFailure: error => Option.some(bookingFile(new PickedBooking(Effect.fail(error), generation))),

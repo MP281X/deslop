@@ -99,32 +99,27 @@ export const layerAnswerDeadline = Layer.effect(
 						Effect.gen(function* () {
 							const tracked: Waiting = {
 								clientId,
-								deadline: yield* pipe(
-									Effect.gen(function* () {
-										const expired = Option.getOrUndefined(take(request.id))
-										if (expired === undefined) return
-										// A send can reach the wire before its effect finishes.
-										const error = RpcClientError.RpcClientError.make({
-											reason: Socket.SocketReadError.make({cause: `No answer within ${Duration.format(ANSWER_WITHIN)}`})
-										})
-										yield* Deferred.fail(expired.timedOut, error)
-										const receive = Option.getOrUndefined(MutableHashMap.get(receivers, clientId))
-										if (receive !== undefined) {
-											yield* receive(ClientProtocolErrorFrame.make({error, requestIds: [request.id]}))
-										}
-										yield* Effect.ignore(protocol.send(clientId, InterruptFrame.make({requestId: request.id})), {
-											log: 'Warn',
-											message: 'The server was not told to stop an unanswered request'
-										})
-									}),
-									Effect.delay(ANSWER_WITHIN),
-									Effect.forkIn(scope)
-								),
+								deadline: yield* Effect.gen(function* () {
+									const expired = Option.getOrUndefined(take(request.id))
+									if (expired === undefined) return
+									// A send can reach the wire before its effect finishes.
+									const error = RpcClientError.RpcClientError.make({
+										reason: Socket.SocketReadError.make({cause: `No answer within ${Duration.format(ANSWER_WITHIN)}`})
+									})
+									yield* Deferred.fail(expired.timedOut, error)
+									const receive = Option.getOrUndefined(MutableHashMap.get(receivers, clientId))
+									if (receive !== undefined) {
+										yield* receive(ClientProtocolErrorFrame.make({error, requestIds: [request.id]}))
+									}
+									yield* Effect.ignore(protocol.send(clientId, InterruptFrame.make({requestId: request.id})), {
+										log: 'Warn',
+										message: 'The server was not told to stop an unanswered request'
+									})
+								}).pipe(Effect.delay(ANSWER_WITHIN), Effect.forkIn(scope)),
 								timedOut: yield* Deferred.make<never, RpcClientError.RpcClientError>()
 							}
 							MutableHashMap.set(waiting, request.id, tracked)
-							yield* pipe(
-								protocol.send(clientId, request, transferables),
+							yield* protocol.send(clientId, request, transferables).pipe(
 								Effect.raceFirst(Deferred.await(tracked.timedOut)),
 								Effect.onError(() => settle([request.id]))
 							)
@@ -136,8 +131,7 @@ export const layerAnswerDeadline = Layer.effect(
 
 // The one RPC transport of the web and iOS clients: binary frames over a socket that reopens after a drop; iOS supplies its guarded session handshake. A socket that cannot open fails every waiting request and read, so a cold start without a network says so instead of waiting for one.
 export function layerSocketProtocol(socket: Layer.Layer<Socket.Socket>) {
-	return pipe(
-		layerAnswerDeadline,
+	return layerAnswerDeadline.pipe(
 		// The default ping timeout equals the 5-second ping interval, so any pong delay closes the socket.
 		Layer.provide(RpcClient.layerProtocolSocket({pingTimeout: '15 seconds'})),
 		Layer.provide(socket),

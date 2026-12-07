@@ -82,8 +82,7 @@ const readReply = Effect.fnUntraced(
 	) {
 		// Keep the headers if APNs answers but stalls before sending the optional reason.
 		const received = yield* Ref.make(Option.none<Effect.Success<typeof exchange>>())
-		const reason = yield* pipe(
-			exchange,
+		const reason = yield* exchange.pipe(
 			Effect.tap(reply => Ref.set(received, Option.some(reply))),
 			Effect.flatMap(reply => (reply.status < 300 ? Effect.succeedNone : reply.reason)),
 			Effect.timeoutOrElse({duration: '20 seconds', orElse: () => Effect.succeedNone})
@@ -157,20 +156,20 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 			const tooLarge = Option.getOrUndefined(yield* oversized(request))
 			if (tooLarge !== undefined) return tooLarge
 			const token = Redacted.value(yield* providerToken)
-			const reply = yield* pipe(
-				client.execute(HttpClientRequest.setHeader(request, 'authorization', `bearer ${token}`)),
-				Effect.provideService(HttpClient.TracerDisabledWhen, outgoing => String.includes(outgoing.url, '/3/device/')),
-				Effect.map(response => ({
-					channel: Option.fromNullishOr(response.headers['apns-channel-id']),
-					reason: pipe(
-						HttpClientResponse.schemaBodyJson(Refusal)(response),
-						Effect.map(Struct.get('reason')),
-						Effect.option
-					),
-					status: response.status
-				})),
-				readReply
-			)
+			const reply = yield* client
+				.execute(HttpClientRequest.setHeader(request, 'authorization', `bearer ${token}`))
+				.pipe(
+					Effect.provideService(HttpClient.TracerDisabledWhen, outgoing => String.includes(outgoing.url, '/3/device/')),
+					Effect.map(response => ({
+						channel: Option.fromNullishOr(response.headers['apns-channel-id']),
+						reason: HttpClientResponse.schemaBodyJson(Refusal)(response).pipe(
+							Effect.map(Struct.get('reason')),
+							Effect.option
+						),
+						status: response.status
+					})),
+					readReply
+				)
 			if (reply.status >= 300) {
 				yield* Effect.logWarning(
 					`APNs refused a push: ${reply.status} ${Option.getOrElse(reply.reason, Function.constant(''))}`

@@ -46,8 +46,7 @@ export const reconcileCaddy = Effect.fnUntraced(function* (
 		onSome: last =>
 			!Array.makeEquivalence<Exposure>((a, b) => a.hostname === b.hostname && a.port === b.port)(last, sites)
 	})
-		? pipe(
-				proxies.apply(sites),
+		? proxies.apply(sites).pipe(
 				Effect.andThen(Ref.set(loaded, Option.some(sites))),
 				Effect.tapError(() => Ref.set(loaded, Option.none())),
 				Effect.flip,

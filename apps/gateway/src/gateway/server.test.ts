@@ -81,8 +81,7 @@ const setup = Effect.fnUntraced(function* (
 	const reports = yield* Ref.make<readonly Discovery[]>([])
 	const reads = yield* Ref.make<readonly string[]>([])
 	const storage = Layer.mock(Connections, {
-		definitions: pipe(
-			Ref.update(scans, Number.increment),
+		definitions: Ref.update(scans, Number.increment).pipe(
 			Effect.andThen(Ref.get(rows)),
 			Effect.map(found => Array.fromIterable(HashMap.values(found)))
 		),
@@ -116,8 +115,7 @@ const setup = Effect.fnUntraced(function* (
 		)
 	)
 	const context = yield* Layer.build(
-		pipe(
-			Gateway.layer,
+		Gateway.layer.pipe(
 			Layer.provideMerge(McpServer.McpServer.layer),
 			Layer.provide(Layer.mergeAll(clients, storage, Layer.mock(Auth, {}), Layer.mock(Grants, {}), NodeCrypto.layer)),
 			Layer.provide(

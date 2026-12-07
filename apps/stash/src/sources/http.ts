@@ -25,8 +25,7 @@ export function timeLimit(duration: Duration.Input, message: string, reason?: No
 
 function readText(bytes: number) {
 	return (response: HttpClientResponse.HttpClientResponse) =>
-		pipe(
-			response.stream,
+		response.stream.pipe(
 			Stream.mapError(cause =>
 				NotesError.make({cause: Redacted.make(cause), message: 'The source could not be read.'})
 			),
@@ -39,8 +38,7 @@ function readText(bytes: number) {
 }
 
 export function imageBytes(response: HttpClientResponse.HttpClientResponse) {
-	return pipe(
-		response.stream,
+	return response.stream.pipe(
 		Stream.mapError(cause => NotesError.make({cause: Redacted.make(cause), message: 'The picture could not be read.'})),
 		// Pictures are kept at full size; only one larger than any photo is refused.
 		Stream.limitBytes(ByteSize.mebibytes(40), () =>
@@ -60,17 +58,15 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 	const address = NetAddress.formatIp(yield* publicAddress(url))
 	const session = `${yield* Random.nextIntBetween(10_000_000, 99_999_999)}`
 	const proxy = Option.map(yield* Exit, sticky(session))
-	return yield* pipe(
-		HttpClient.get(url, {
-			headers: {
-				accept: 'text/html,application/json,image/*',
-				'accept-language': 'en-US,en;q=0.9',
-				'user-agent': 'Mozilla/5.0 (compatible; DeslopNotes/1.0)'
-			}
-		}),
+	return yield* HttpClient.get(url, {
+		headers: {
+			accept: 'text/html,application/json,image/*',
+			'accept-language': 'en-US,en;q=0.9',
+			'user-agent': 'Mozilla/5.0 (compatible; DeslopNotes/1.0)'
+		}
+	}).pipe(
 		Effect.flatMap(response =>
-			pipe(
-				read(response),
+			read(response).pipe(
 				Effect.when(Effect.succeed(response.status === 200)),
 				Effect.map(body => ({
 					body,
@@ -117,8 +113,7 @@ export function attempt<A, E>(
 	url: URL,
 	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>
 ) {
-	return pipe(
-		readSource(url, read),
+	return readSource(url, read).pipe(
 		Effect.tap(found => Effect.annotateCurrentSpan('status', found.status)),
 		Effect.withSpan('Sources.fetch', {attributes: sourceSpanAttributes(url)})
 	)
@@ -132,8 +127,7 @@ export const follow = Effect.fnUntraced(function* <A, E>(
 ): Effect.fn.Return<{body: A; type: string; url: URL}, NotesError, Dns.Dns> {
 	yield* visit(url)
 	const proxied = Option.isSome(yield* Exit)
-	const answer = yield* pipe(
-		attempt(url, read),
+	const answer = yield* attempt(url, read).pipe(
 		Effect.filterOrFail(
 			// A residential exit can be offline or flagged; each new try gets another exit address.
 			found => !proxied || !Array.contains([403, 429, 500, 502, 503], found.status),

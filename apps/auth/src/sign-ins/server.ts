@@ -93,17 +93,16 @@ export class SignIns extends Context.Service<
 					)
 					const pending = yield* github.resume(state, sealedBy(headers, state))
 					// Only a flow this browser started hears why GitHub ended it; a callback that matches none is refused above.
-					return yield* pipe(
-						Effect.gen(function* () {
-							if (query.has('error')) {
-								return yield* AuthError.make({error: 'access_denied', message: 'GitHub sign-in was cancelled'})
-							}
-							const params = yield* Effect.mapError(
-								Schema.decodeUnknownEffect(CallbackParams)(Record.fromEntries(query)),
-								invalid
-							)
-							return yield* github.finish(params.code, pending)
-						}),
+					return yield* Effect.gen(function* () {
+						if (query.has('error')) {
+							return yield* AuthError.make({error: 'access_denied', message: 'GitHub sign-in was cancelled'})
+						}
+						const params = yield* Effect.mapError(
+							Schema.decodeUnknownEffect(CallbackParams)(Record.fromEntries(query)),
+							invalid
+						)
+						return yield* github.finish(params.code, pending)
+					}).pipe(
 						Effect.flatMap(
 							Effect.fnUntraced(function* (profile) {
 								const person = UserId.make(`github:${profile.id}`)
@@ -169,8 +168,7 @@ export class SignIns extends Context.Service<
 				}),
 				start: Effect.fn('SignIns.start')(function* (query) {
 					const app = yield* query.has('app')
-						? pipe(
-								Schema.decodeUnknownEffect(AppSignIn)(Record.fromEntries(query)),
+						? Schema.decodeUnknownEffect(AppSignIn)(Record.fromEntries(query)).pipe(
 								Effect.asSome,
 								Effect.mapError(cause =>
 									AuthError.make({cause, error: 'access_denied', message: 'Invalid app sign-in'})

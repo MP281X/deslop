@@ -2,7 +2,7 @@ import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Function, Layer, Option, Schema, String, pipe} from 'effect'
+import {Array, Effect, Function, Layer, Option, Schema, String} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -15,8 +15,7 @@ import {SpanId, TraceId} from '#telemetry/contract.ts'
 import {Telemetry} from '#telemetry/server.ts'
 
 // Each test builds its own database, so no case sees another's rows or clock.
-const layer = pipe(
-	Layer.mergeAll(Ingestion.layer, Search.layer),
+const layer = Layer.mergeAll(Ingestion.layer, Search.layer).pipe(
 	Layer.provideMerge(Telemetry.layer),
 	Layer.provide(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
 	Layer.provide(NodeCrypto.layer)

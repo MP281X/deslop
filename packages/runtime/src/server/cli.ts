@@ -79,8 +79,7 @@ const configProvider = Effect.fnUntraced(function* (given: Record<string, string
 	// Without a domain, Tailscale Serve publishes the app on this machine's tailnet name at the same port, as worker Deploys and previews do.
 	const urls = yield* Option.match(Option.fromUndefinedOr(given['DOMAIN']), {
 		onNone: () =>
-			pipe(
-				executeProcess('tailscale', ['status', '--json']),
+			executeProcess('tailscale', ['status', '--json']).pipe(
 				Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(TailnetSelf))),
 				Effect.map(status => ({APP_URL: `https://${String.replace(status.Self.DNSName, /\.$/u, '')}:${port}`})),
 				Effect.timeout('5 seconds')
@@ -157,8 +156,7 @@ export type App<A, E> = {
 
 function server<A, E>(app: App<A, E>, listener = layerNodeHttpServer) {
 	const frames = app.maxFrameSize ?? ByteSize.mebibytes(1)
-	const routes = pipe(
-		Layer.mergeAll(app.routes, layerRoutes, layerIcon(app.icon), layerWeb),
+	const routes = Layer.mergeAll(app.routes, layerRoutes, layerIcon(app.icon), layerWeb).pipe(
 		Layer.provide(layerProbeRouter),
 		Layer.provide(
 			Option.match(Option.fromUndefinedOr(app.middleware), {
@@ -167,15 +165,14 @@ function server<A, E>(app: App<A, E>, listener = layerNodeHttpServer) {
 			})
 		)
 	)
-	return pipe(
-		HttpRouter.serve(
-			pipe(
-				Option.fromUndefinedOr(app.auth),
-				Option.match({onNone: () => Layer.provide(routes, Auth.layer), onSome: auth => Layer.provide(routes, auth)}),
-				Layer.provide(app.store === false ? layerMemoryStore : Layer.unwrap(Effect.map(dataDirectory, layerDataStore)))
-			),
-			{disableLogger: true, middleware: serverMiddleware}
+	return HttpRouter.serve(
+		pipe(
+			Option.fromUndefinedOr(app.auth),
+			Option.match({onNone: () => Layer.provide(routes, Auth.layer), onSome: auth => Layer.provide(routes, auth)}),
+			Layer.provide(app.store === false ? layerMemoryStore : Layer.unwrap(Effect.map(dataDirectory, layerDataStore)))
 		),
+		{disableLogger: true, middleware: serverMiddleware}
+	).pipe(
 		Layer.provide(Layer.mergeAll(layerServerProtocol, app.telemetry === false ? Layer.empty : layerTelemetry)),
 		Layer.provideMerge(listener(frames)),
 		Layer.provide(layerPlatform)
@@ -264,6 +261,6 @@ export function runApp<A, E>(app: App<A, E>) {
 		)
 	})
 	NodeRuntime.runMain(
-		pipe(program, Effect.scoped, Effect.provideService(Logger.LogToStderr, true), Effect.provide(layerPlatform))
+		program.pipe(Effect.scoped, Effect.provideService(Logger.LogToStderr, true), Effect.provide(layerPlatform))
 	)
 }

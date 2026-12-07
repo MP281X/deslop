@@ -122,8 +122,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			Option.getOrUndefined(Option.map(AsyncResult.value(result), user => user.id))
 		)
 		const snapshot = shell.snapshot(SavedTrips)
-		const events = pipe(
-			Client,
+		const events = Client.pipe(
 			Effect.map(call => call('flights.events', undefined)),
 			Stream.unwrap,
 			Stream.scan(
@@ -191,8 +190,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				return Option.contains(registry.get(signedInAtom), generation)
 			}
 			if (!active()) return yield* AuthError.make({error: 'access_denied', message: 'The account changed'})
-			yield* pipe(
-				Effect.flatMap(Client, call => call('push.register', {...phone, kind, token: Redacted.make(token)})),
+			yield* Effect.flatMap(Client, call => call('push.register', {...phone, kind, token: Redacted.make(token)})).pipe(
 				Effect.provideContext(context),
 				Effect.onError(cause => {
 					if (isDeniedCause(cause) && active()) return Effect.sync(shell.recheck)
@@ -205,20 +203,17 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			onNone: () => Stream.empty,
 			onSome: source => {
 				// A foreground asks Auth again; an outage retains the old account, not a new approval.
-				const accountRecovered = pipe(
-					Atom.toStream(shell.account),
+				const accountRecovered = Atom.toStream(shell.account).pipe(
 					Stream.filter(AsyncResult.isSuccess),
 					Stream.changesWith((previous, current) => previous.value === current.value),
 					Stream.drop(1),
 					Stream.as(undefined)
 				)
-				const socketRecovered = pipe(
-					Atom.toStream(ownerAtom),
+				const socketRecovered = Atom.toStream(ownerAtom).pipe(
 					Stream.changes,
 					Stream.switchMap(account => {
 						if (account === undefined) return Stream.empty
-						return pipe(
-							Atom.toStream(boardAtoms(account)),
+						return Atom.toStream(boardAtoms(account)).pipe(
 							Stream.scan(
 								() => ({dropped: false, recovered: false}),
 								(previous, board) => {
@@ -263,12 +258,10 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			},
 			register,
 			// The generation is the sign-in a copy is saved under; a copy never outlives it.
-			remember: pipe(
-				AtomRegistry.AtomRegistry,
+			remember: AtomRegistry.AtomRegistry.pipe(
 				Effect.map(registry => registry.get(shell.credentials)),
 				Effect.map(generation =>
-					pipe(
-						Atom.toStream(ownerAtom),
+					Atom.toStream(ownerAtom).pipe(
 						Stream.changes,
 						Stream.switchMap(account => {
 							if (account === undefined) return Stream.empty

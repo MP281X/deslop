@@ -29,8 +29,7 @@ const Attach = Mount.makeStream('NativeSearch', {args: {value: Schema.String}}, 
 				Effect.sync(() => new expo.modules.ExpoUI.ObservableState(initial)),
 				shared => Effect.sync(shared.release.bind(shared))
 			)
-			const updated = pipe(
-				changes,
+			const updated = changes.pipe(
 				Stream.drop(1),
 				Stream.map(next => {
 					if (Predicate.isObject(node)) {

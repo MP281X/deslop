@@ -1,7 +1,7 @@
 import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, FileSystem, Layer, Option, Queue, Stream, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, FileSystem, Layer, Option, Queue, Stream} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -26,8 +26,7 @@ function counts(sessions: typeof Sessions.Service, user: UserId, range: TimeFram
 	)
 }
 
-const layer = pipe(
-	Sessions.layer,
+const layer = Sessions.layer.pipe(
 	Layer.provideMerge(
 		Layer.unwrap(
 			Effect.gen(function* () {
@@ -90,13 +89,11 @@ it.layer(layer)(test =>
 			const second = yield* sessions.create(user, Option.none(), 'Safari')
 			const a = yield* Queue.unbounded<readonly ListedSession[]>()
 			const b = yield* Queue.unbounded<readonly ListedSession[]>()
-			yield* pipe(
-				sessions.watch(user, Option.some(first)),
+			yield* sessions.watch(user, Option.some(first)).pipe(
 				Stream.runForEach(rows => Queue.offer(a, rows)),
 				Effect.forkScoped
 			)
-			yield* pipe(
-				sessions.watch(user, Option.some(second)),
+			yield* sessions.watch(user, Option.some(second)).pipe(
 				Stream.runForEach(rows => Queue.offer(b, rows)),
 				Effect.forkScoped
 			)

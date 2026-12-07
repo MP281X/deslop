@@ -42,8 +42,7 @@ function lookupsOf() {
 
 function layer(tags: string[], status: Member['status'] = member.status, tailnet = false, lookups = lookupsOf()) {
 	const bindings = MutableHashMap.empty<string, UserId>()
-	return pipe(
-		Identity.layer,
+	return Identity.layer.pipe(
 		Layer.provide(
 			Layer.mock(People, {
 				bind: (tailnetId, id) => Effect.sync(() => MutableHashMap.set(bindings, tailnetId, id)),
@@ -90,10 +89,9 @@ function layer(tags: string[], status: Member['status'] = member.status, tailnet
 		),
 		Layer.provide(
 			Layer.succeed(Tailnet, {
-				status: pipe(
-					Schema.decodeEffect(StatusJson)(
-						`{"Self": {"UserID": 9007199254740993}, "User": {"9007199254740992": ${OTHER}, "9007199254740993": ${OWNER}}}`
-					),
+				status: Schema.decodeEffect(StatusJson)(
+					`{"Self": {"UserID": 9007199254740993}, "User": {"9007199254740992": ${OTHER}, "9007199254740993": ${OWNER}}}`
+				).pipe(
 					Effect.map(found => ({...found, Self: {...found.Self, Tags: tags}})),
 					asAuthError('Cannot read the tailnet owner')
 				),

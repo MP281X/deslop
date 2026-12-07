@@ -1,4 +1,4 @@
-import {Effect, Number, Option, Schema, Semaphore, String, pipe} from 'effect'
+import {Effect, Number, Option, Schema, Semaphore, String} from 'effect'
 
 import {requireNativeModule} from 'expo'
 import {getImageAsync, getStringAsync} from 'expo-clipboard'
@@ -72,8 +72,7 @@ const bookingJpeg = Effect.fnUntraced(function* (uri: string) {
 	const image = yield* fitted(yield* readImage(() => ImageManipulator.manipulate(uri).renderAsync()))
 	return yield* finishBookingImage(
 		Effect.acquireUseRelease(
-			pipe(
-				readImage(() => image.saveAsync({compress: 0.88, format: SaveFormat.JPEG})),
+			readImage(() => image.saveAsync({compress: 0.88, format: SaveFormat.JPEG})).pipe(
 				Effect.flatMap(decodeReply(FileLocation, 'The booking image could not be read.')),
 				Effect.map(saved => new File(saved.uri))
 			),

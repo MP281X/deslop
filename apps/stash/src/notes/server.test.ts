@@ -2,7 +2,7 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, FileSystem, Layer, Option, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Effect, FileSystem, Layer, Option, String, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -23,8 +23,7 @@ const THIRD = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c03')
 const notesLayer = Layer.provide(
 	Layer.unwrap(
 		Effect.gen(function* () {
-			return pipe(
-				Listing.layer,
+			return Listing.layer.pipe(
 				Layer.provideMerge(Notes.layer(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped())),
 				Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
 				Layer.provide(Runs.layer)

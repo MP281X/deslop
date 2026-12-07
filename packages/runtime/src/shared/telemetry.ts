@@ -1,4 +1,4 @@
-import {Array, Cause, Clock, Context, Effect, Exit, Layer, Option, Schema, pipe} from 'effect'
+import {Array, Cause, Clock, Context, Effect, Exit, Layer, Option, Schema} from 'effect'
 import type {Tracer} from 'effect'
 
 import {FetchHttpClient, UrlParams} from 'effect/http'
@@ -54,25 +54,24 @@ export const layerTelemetryRedaction = Layer.effect(
 
 // Scope's receiver is public, so exporters send no credentials; a release names its version, so Scope can drop what older ones sent.
 export function layerOtlp(serviceName: string, url: string, runtime: Runtime, version: string, started?: bigint) {
-	return pipe(
-		Layer.unwrap(
-			Effect.gen(function* () {
-				const start = `${started ?? (yield* Clock.currentTimeNanos)}`
-				const resource = {
-					attributes: {'scope.run.started_unix_nano': start, 'scope.runtime': runtime, 'service.instance.id': start},
-					serviceName,
-					// A local build or Simulator run is 0.1.0, unreleased: without a version, Scope never takes it for an old release.
-					serviceVersion: Option.getOrUndefined(Option.liftPredicate(version, current => current !== '0.1.0'))
-				}
-				return Layer.provide(
-					Layer.mergeAll(
-						OtlpTracer.layer({resource, url: new URL('/v1/traces', url).href}),
-						OtlpLogger.layer({resource, url: new URL('/v1/logs', url).href})
-					),
-					[OtlpSerialization.layerJson, FetchHttpClient.layer]
-				)
-			})
-		),
+	return Layer.unwrap(
+		Effect.gen(function* () {
+			const start = `${started ?? (yield* Clock.currentTimeNanos)}`
+			const resource = {
+				attributes: {'scope.run.started_unix_nano': start, 'scope.runtime': runtime, 'service.instance.id': start},
+				serviceName,
+				// A local build or Simulator run is 0.1.0, unreleased: without a version, Scope never takes it for an old release.
+				serviceVersion: Option.getOrUndefined(Option.liftPredicate(version, current => current !== '0.1.0'))
+			}
+			return Layer.provide(
+				Layer.mergeAll(
+					OtlpTracer.layer({resource, url: new URL('/v1/traces', url).href}),
+					OtlpLogger.layer({resource, url: new URL('/v1/logs', url).href})
+				),
+				[OtlpSerialization.layerJson, FetchHttpClient.layer]
+			)
+		})
+	).pipe(
 		Layer.catchCause(cause => {
 			if (Cause.hasInterrupts(cause)) return Layer.effectDiscard(Effect.interrupt)
 			return Layer.effectDiscard(Effect.logWarning('Telemetry is unavailable'))

@@ -1,7 +1,7 @@
 import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, ConfigProvider, DateTime, Duration, Effect, FileSystem, Function, Layer, Option, pipe} from 'effect'
+import {Array, ConfigProvider, DateTime, Duration, Effect, FileSystem, Function, Layer, Option} from 'effect'
 
 import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
@@ -27,8 +27,7 @@ function daysAgo(days: number) {
 }
 
 // Both servers sit under the gateway's own domain, so adding them asks only Auth and Upstreams, never the network.
-const layer = pipe(
-	Layer.mergeAll(Usage.layer, AiMetering.layer, Connections.layer),
+const layer = Layer.mergeAll(Usage.layer, AiMetering.layer, Connections.layer).pipe(
 	Layer.provideMerge(
 		Layer.unwrap(
 			Effect.gen(function* () {

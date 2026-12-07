@@ -1,6 +1,6 @@
 import {userInfo} from 'node:os'
 
-import {Array, DateTime, Effect, Function, Option, Result, Schedule, Stream, pipe} from 'effect'
+import {Array, DateTime, Effect, Function, Option, Result, Schedule, Stream} from 'effect'
 import type {Context} from 'effect'
 
 import type {ChildProcessSpawner} from 'effect/process'
@@ -25,40 +25,38 @@ export function watchJournal(
 		Option.match(appUnit(input.id), {
 			onNone: () => Stream.succeed(Result.succeed<AppHour['restarts']>([])),
 			onSome: unit =>
-				pipe(
-					Stream.unwrap(
-						Effect.gen(function* () {
-							const since = DateTime.toEpochMillis(yield* DateTime.now) / 1000
-							return pipe(
-								Stream.succeed(undefined),
-								Stream.concat(
-									Stream.map(
-										followJournal(spawner, [
-											'--quiet',
-											'--no-pager',
-											'--follow',
-											'--no-tail',
-											`--since=@${since}`,
-											'--output=json',
-											`USER_UNIT=${unit}`,
-											`_UID=${uid}`,
-											'_SYSTEMD_USER_UNIT=init.scope',
-											...Array.map(APP_LIFECYCLE_MESSAGES, id => `MESSAGE_ID=${id}`)
-										]),
-										Function.constUndefined
-									)
-								),
-								Stream.mapError(cause =>
-									DeployError.make({cause, message: 'The service journal could not be followed.'})
-								),
-								Stream.concat(
-									Stream.fail(DeployError.make({message: 'The service journal stopped following lifecycle events.'}))
-								),
-								Stream.mapEffect(() => Effect.flatMap(DateTime.now, time => read(input, time))),
-								Stream.map(Result.succeed)
-							)
-						})
-					),
+				Stream.unwrap(
+					Effect.gen(function* () {
+						const since = DateTime.toEpochMillis(yield* DateTime.now) / 1000
+						return Stream.succeed(undefined).pipe(
+							Stream.concat(
+								Stream.map(
+									followJournal(spawner, [
+										'--quiet',
+										'--no-pager',
+										'--follow',
+										'--no-tail',
+										`--since=@${since}`,
+										'--output=json',
+										`USER_UNIT=${unit}`,
+										`_UID=${uid}`,
+										'_SYSTEMD_USER_UNIT=init.scope',
+										...Array.map(APP_LIFECYCLE_MESSAGES, id => `MESSAGE_ID=${id}`)
+									]),
+									Function.constUndefined
+								)
+							),
+							Stream.mapError(cause =>
+								DeployError.make({cause, message: 'The service journal could not be followed.'})
+							),
+							Stream.concat(
+								Stream.fail(DeployError.make({message: 'The service journal stopped following lifecycle events.'}))
+							),
+							Stream.mapEffect(() => Effect.flatMap(DateTime.now, time => read(input, time))),
+							Stream.map(Result.succeed)
+						)
+					})
+				).pipe(
 					Stream.catch(error => Stream.succeed(Result.fail(error))),
 					Stream.repeat(Schedule.spaced('5 seconds'))
 				)

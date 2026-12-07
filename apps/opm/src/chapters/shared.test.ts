@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, Fiber, HashMap, HashSet, Option, Ref, Schema, Stream, pipe} from 'effect'
+import {Array, DateTime, Effect, Fiber, HashMap, HashSet, Option, Ref, Schema, Stream} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -37,7 +37,7 @@ it.effect(
 	'fails and releases a stalled image after 20 seconds, then accepts a fresh load',
 	Effect.fnUntraced(function* () {
 		const released = yield* Ref.make(false)
-		const reading = yield* pipe(Stream.never, Stream.ensuring(Ref.set(released, true)), pageImage, Effect.forkChild)
+		const reading = yield* Stream.never.pipe(Stream.ensuring(Ref.set(released, true)), pageImage, Effect.forkChild)
 		yield* TestClock.adjust('19 seconds')
 		assert.isUndefined(reading.pollUnsafe())
 		yield* TestClock.adjust('1 second')

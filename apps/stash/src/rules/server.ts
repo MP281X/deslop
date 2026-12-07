@@ -197,18 +197,17 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			) {
 				return yield* Effect.logWarning('The organizer split the tag unevenly', {tag: tag.name})
 			}
-			yield* pipe(
-				Effect.forEach(
-					halves,
-					Effect.fnUntraced(function* (half) {
-						yield* sql`INSERT INTO tags (name, definition, createdAt) VALUES (${half.name}, ${half.definition}, ${now})
+			yield* Effect.forEach(
+				halves,
+				Effect.fnUntraced(function* (half) {
+					yield* sql`INSERT INTO tags (name, definition, createdAt) VALUES (${half.name}, ${half.definition}, ${now})
 							ON CONFLICT (name) DO UPDATE SET writtenAt = NULL`
-						if (Array.isReadonlyArrayNonEmpty(half.notes)) {
-							yield* sql`UPDATE OR IGNORE note_tags SET tag = ${half.name} WHERE tag = ${tag.name} AND noteId IN ${sql.in(half.notes)}`
-						}
-					}),
-					{concurrency: 1, discard: true}
-				),
+					if (Array.isReadonlyArrayNonEmpty(half.notes)) {
+						yield* sql`UPDATE OR IGNORE note_tags SET tag = ${half.name} WHERE tag = ${tag.name} AND noteId IN ${sql.in(half.notes)}`
+					}
+				}),
+				{concurrency: 1, discard: true}
+			).pipe(
 				// A note the answer left out, one in ten at most, goes with the first half.
 				Effect.andThen(
 					Option.match(Array.head(halves), {
@@ -229,8 +228,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			const notes = yield* asNotesError(tagNotes(tag.name))
 			const into = yield* organizer.fold(userId, {tag, tags: found, titles: Array.map(notes, note => note.title)})
 			const earliest = Array.reduce(notes, now, (least, note) => Number.min(least, note.readAt ?? now))
-			yield* pipe(
-				sql`INSERT OR IGNORE INTO note_tags (noteId, tag, position) SELECT noteId, ${into}, position FROM note_tags WHERE tag = ${tag.name}`,
+			yield* sql`INSERT OR IGNORE INTO note_tags (noteId, tag, position) SELECT noteId, ${into}, position FROM note_tags WHERE tag = ${tag.name}`.pipe(
 				Effect.andThen(sql`DELETE FROM note_tags WHERE tag = ${tag.name}`),
 				Effect.andThen(sql`DELETE FROM tags WHERE name = ${tag.name}`),
 				// The notes it brings are lessons its new page has not taken yet.
@@ -271,8 +269,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			}
 		})
 
-		yield* pipe(
-			Stream.merge(Stream.tick('30 minutes'), Stream.fromQueue(signals)),
+		yield* Stream.merge(Stream.tick('30 minutes'), Stream.fromQueue(signals)).pipe(
 			Stream.debounce('30 seconds'),
 			Stream.runForEach(() => Effect.catch(pass, error => Effect.logWarning('The pages were not rewritten', error))),
 			Effect.forkScoped
@@ -291,8 +288,8 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		})
 
 		return {
-			feed: pipe(
-				sql.reactive(
+			feed: sql
+				.reactive(
 					['pages'],
 					Effect.flatMap(DateTime.now, now =>
 						SqlSchema.findAll({
@@ -302,10 +299,8 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 								sql`SELECT * FROM rule_changes WHERE createdAt > ${since} ORDER BY createdAt DESC, tag, position`
 						})(DateTime.toEpochMillis(DateTime.subtract(now, {days: 30})))
 					)
-				),
-				Stream.mapError(asStorageNotesError),
-				Stream.withSpan('Pages.feed', {attributes: {'rpc.stream': true}})
-			),
+				)
+				.pipe(Stream.mapError(asStorageNotesError), Stream.withSpan('Pages.feed', {attributes: {'rpc.stream': true}})),
 			// The page as an agent reads it.
 			markdown: Effect.fn('Pages.markdown')(function* (tag: TagName) {
 				const page = yield* pageOf(tag)
@@ -322,12 +317,13 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				)
 			}),
 			page: (tag: TagName) =>
-				pipe(
-					sql.reactive(['pages'], pageOf(tag)),
-					Stream.changesWith(Schema.toEquivalence(Page)),
-					Stream.mapError(asStorageNotesError),
-					Stream.withSpan('Pages.page', {attributes: {'rpc.stream': true}})
-				),
+				sql
+					.reactive(['pages'], pageOf(tag))
+					.pipe(
+						Stream.changesWith(Schema.toEquivalence(Page)),
+						Stream.mapError(asStorageNotesError),
+						Stream.withSpan('Pages.page', {attributes: {'rpc.stream': true}})
+					),
 			tags,
 			// A note was read whole, so its tags' pages have lessons to take.
 			touched: Effect.asVoid(Queue.offer(signals, undefined))

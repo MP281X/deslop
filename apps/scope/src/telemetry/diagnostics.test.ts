@@ -2,7 +2,7 @@ import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Layer, Queue, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Effect, Layer, Queue, Schema, Stream, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
@@ -13,8 +13,7 @@ import {Telemetry} from './server.ts'
 import {LogsRequest, TracesRequest} from '#ingestion/contract.ts'
 import {Ingestion} from '#ingestion/server.ts'
 
-const layer = pipe(
-	Layer.provideMerge(Ingestion.layer, Telemetry.layer),
+const layer = Layer.provideMerge(Ingestion.layer, Telemetry.layer).pipe(
 	Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
 	Layer.provide(NodeCrypto.layer)
 )
@@ -43,8 +42,7 @@ it.layer(layer)(test =>
 			const ingestion = yield* Ingestion
 			const views = [yield* Queue.unbounded<TraceRead>(), yield* Queue.unbounded<TraceRead>()]
 			for (const view of views) {
-				yield* pipe(
-					telemetry.watchTrace(ID),
+				yield* telemetry.watchTrace(ID).pipe(
 					Stream.runForEach(read => Queue.offer(view, read)),
 					Effect.forkChild
 				)

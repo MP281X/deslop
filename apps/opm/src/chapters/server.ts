@@ -157,8 +157,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 			sql`DELETE FROM deliveries WHERE EXISTS (SELECT 1 FROM chapters WHERE chapters.series = deliveries.series AND chapters.number = deliveries.number AND notified = 1)`,
 			{log: 'Warn', message: 'Finished deliveries were not pruned'}
 		)
-		const cycle = pipe(
-			notify,
+		const cycle = notify.pipe(
 			Effect.andThen(Effect.ignore(sync, {log: 'Warn', message: 'The chapter sync failed'})),
 			Effect.andThen(notify),
 			Effect.andThen(prune),
@@ -166,8 +165,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 		)
 
 		// Alerts left by an earlier round or a restart go out before discovery's wait; what discovery finds is announced in the same round, then an hour passes, or a reader reports a dead page, before both communities are read again.
-		yield* pipe(
-			cycle,
+		yield* cycle.pipe(
 			Effect.andThen(
 				Effect.forever(
 					Effect.gen(function* () {

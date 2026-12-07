@@ -221,7 +221,7 @@ it.effect(
 		const fixture = yield* fixtureHost()
 		const capability = yield* admin
 		assert.deepStrictEqual(
-			yield* pipe(fixture.inventory.logs(appRequest(APP), capability), Stream.take(2), Stream.runCollect),
+			yield* fixture.inventory.logs(appRequest(APP), capability).pipe(Stream.take(2), Stream.runCollect),
 			['same time, first cursor', 'same time, first cursor\nsame time, newer cursor']
 		)
 		assert.strictEqual(yield* Ref.get(fixture.closed), 1)

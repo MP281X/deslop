@@ -1,4 +1,4 @@
-import {Effect, Filter, Function, MutableRef, Option, Queue, Schema, Semaphore, Stream, pipe} from 'effect'
+import {Effect, Filter, Function, MutableRef, Option, Queue, Schema, Semaphore, Stream} from 'effect'
 
 import {Alert, AppState} from 'react-native'
 
@@ -75,8 +75,7 @@ export function clipboardOffers<A, E>(
 		}
 	}
 	return (generation, active) =>
-		pipe(
-			foreground,
+		foreground.pipe(
 			Stream.mapEffect(() =>
 				Effect.catch(
 					modal.withPermit(

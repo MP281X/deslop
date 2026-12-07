@@ -24,17 +24,13 @@ function imageReadError(cause?: unknown) {
 function offer(file: File) {
 	return offerTicket(
 		readTicketFile(file, {
-			image: pipe(
-				encodeJpeg(file, {
-					alpha: true,
-					canvasError: () => FlightsError.make({message: 'The image canvas is not available.'}),
-					maxEdge: 1800,
-					quality: 0.88,
-					readError: imageReadError
-				}),
-				Effect.flatMap(HtmlFiles.readAsBytes),
-				Effect.mapError(imageReadError)
-			),
+			image: encodeJpeg(file, {
+				alpha: true,
+				canvasError: () => FlightsError.make({message: 'The image canvas is not available.'}),
+				maxEdge: 1800,
+				quality: 0.88,
+				readError: imageReadError
+			}).pipe(Effect.flatMap(HtmlFiles.readAsBytes), Effect.mapError(imageReadError)),
 			imageError: 'The booking image is too large.',
 			pdf: Effect.mapError(HtmlFiles.readAsBytes(file), cause =>
 				FlightsError.make({cause, message: 'The booking PDF could not be read.'})

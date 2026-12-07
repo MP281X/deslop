@@ -41,8 +41,7 @@ function delta<A, K extends FlightId | PlaceCode>(before: readonly A[], current:
 
 // A slow reader drops snapshots, never patches: each patch is from the last board that reader saw.
 export function boardEvents<E>(watch: Stream.Stream<Board & {cut: BoardCut}, E>) {
-	return pipe(
-		watch,
+	return watch.pipe(
 		Stream.buffer({capacity: 1, strategy: 'sliding'}),
 		Stream.mapAccum(
 			() => Option.none<Board & {cut: BoardCut}>(),
@@ -67,13 +66,12 @@ export function boardEvents<E>(watch: Stream.Stream<Board & {cut: BoardCut}, E>)
 
 // The watcher replays the latest committed board; a round never waits indefinitely for its first value.
 export function latestBoard(watch: Stream.Stream<Board, FlightsError>) {
-	return pipe(Stream.runHead(watch), Effect.timeout('5 seconds'), Effect.map(Option.getOrUndefined))
+	return Stream.runHead(watch).pipe(Effect.timeout('5 seconds'), Effect.map(Option.getOrUndefined))
 }
 
 export function retryBoard<A>(watch: Stream.Stream<A, FlightsError>) {
 	return Stream.retry(watch, $ =>
-		pipe(
-			$(Schedule.recurs(2)),
+		$(Schedule.recurs(2)).pipe(
 			Schedule.addDelay(Function.constant(Effect.succeed('5 seconds'))),
 			Schedule.while(metadata => SqlError.isSqlError(metadata.input.cause))
 		)

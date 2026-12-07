@@ -12,8 +12,7 @@ function collect<E extends {readonly message: string}, R>(
 	effect: Effect.Effect<InventoryItem[], E, R>,
 	settled: Ref.Ref<Readonly<Record<string, InventoryItem[]>>>
 ) {
-	return pipe(
-		effect,
+	return effect.pipe(
 		Effect.timeout(Duration.seconds(10)),
 		Effect.withSpan('Inventory.collect', {attributes: {source: name}}),
 		Effect.matchEffect({
@@ -43,8 +42,7 @@ export function inventorySources(
 
 		collect(
 			'Tailnet',
-			pipe(
-				command('tailscale', ['status', '--json']),
+			command('tailscale', ['status', '--json']).pipe(
 				Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(TailnetStatus))),
 				Effect.map(status =>
 					Array.map(Option.toArray(status.Self), peer =>
@@ -65,8 +63,7 @@ export function inventorySources(
 		),
 		collect(
 			'Tailscale Serve',
-			pipe(
-				command('tailscale', ['serve', 'status', '--json']),
+			command('tailscale', ['serve', 'status', '--json']).pipe(
 				Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(Serve))),
 				Effect.map(status => {
 					const grants = Option.getOrUndefined(status.AllowFunnel)

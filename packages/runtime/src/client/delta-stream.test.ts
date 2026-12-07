@@ -20,8 +20,7 @@ it.effect(
 				)
 			)
 		)
-		const shown = yield* pipe(
-			foldDeltas(deltas, (items: readonly number[], delta) => [...items, delta]),
+		const shown = yield* foldDeltas(deltas, (items: readonly number[], delta) => [...items, delta]).pipe(
 			Stream.retry($ => Schedule.while($(Schedule.recurs(1)), metadata => metadata.input === 'offline')),
 			Stream.runCollect
 		)

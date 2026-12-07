@@ -81,8 +81,7 @@ const acquireSession = Effect.fnUntraced(function* <A, E>(
 ) {
 	const borrower = yield* Effect.scope
 	const acquisition = yield* Scope.fork(sessions.scope)
-	return yield* pipe(
-		RcMap.get(sessions, url),
+	return yield* RcMap.get(sessions, url).pipe(
 		Effect.provideService(Scope.Scope, acquisition),
 		Effect.timeout(SESSION_DEADLINE),
 		// The next borrower must not see the failed entry.
@@ -104,8 +103,7 @@ function negotiate<A, B, E, R, R2>(
 	) => Effect.Effect<A, McpClientError.McpClientError, R>,
 	legacy: Effect.Effect<B, E, R2>
 ) {
-	return pipe(
-		connect(McpProtocol.v2026_07_28),
+	return connect(McpProtocol.v2026_07_28).pipe(
 		Effect.catchIf(unsupportedProtocol, () => connect(McpProtocol.v2025_11_25)),
 		Effect.catchIf(unsupportedProtocol, () => legacy)
 	)
@@ -122,13 +120,12 @@ const makeConnector = Effect.gen(function* () {
 			Effect.fnUntraced(function* (protocol: McpProtocol.ProtocolAdapter<McpClient.ProtocolVersion>) {
 				const scope = yield* Scope.make()
 				yield* Effect.addFinalizer(exit => Scope.close(scope, exit))
-				const client = yield* pipe(
+				const client = yield* McpClient.make({
+					discoveryLimits: {maxItems: 1000, maxPages: 20},
+					name: 'Deslop MCP gateway',
+					version: '0.1.0'
+				}).pipe(
 					// A catalogue past these bounds is refused rather than held in memory.
-					McpClient.make({
-						discoveryLimits: {maxItems: 1000, maxPages: 20},
-						name: 'Deslop MCP gateway',
-						version: '0.1.0'
-					}),
 					Effect.provideServiceEffect(
 						McpClient.Transport,
 						McpClient.http({maxMessageBytes: ByteSize.mebibytes(4), protocol, url})
@@ -168,8 +165,7 @@ const makeSessions = Effect.fnUntraced(function* (
 		// Removal, replacement and expiry are checked again before a rejected session is reopened.
 		const access = yield* authorize
 		const lock = yield* RcMap.get(locks, access.url)
-		const session = yield* pipe(
-			acquireSession(sessions, access.url, lock),
+		const session = yield* acquireSession(sessions, access.url, lock).pipe(
 			Effect.provideService(accessHeaders, access.headers),
 			Effect.mapError(error => failureOf(error, false))
 		)

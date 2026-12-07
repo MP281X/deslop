@@ -1,4 +1,4 @@
-import {Layer, pipe} from 'effect'
+import {Layer} from 'effect'
 
 import {McpServer, Toolkit} from 'effect/ai'
 import {FetchHttpClient} from 'effect/http'
@@ -25,8 +25,7 @@ import icon from '#web/icon.svg'
 const toolkit = Toolkit.merge(connectionsTools, aiProxyTools)
 
 // Upstream servers and their providers are reached only at public HTTPS addresses. The registry is the memoized one layerMcp serves.
-const layerServices = pipe(
-	Layer.mergeAll(Gateway.layer, Layer.provide(AiProxy.layer, FetchHttpClient.layer)),
+const layerServices = Layer.mergeAll(Gateway.layer, Layer.provide(AiProxy.layer, FetchHttpClient.layer)).pipe(
 	Layer.provide(McpServer.McpServer.layer),
 	Layer.provideMerge(Grants.layer),
 	Layer.provideMerge(Connections.layer),
@@ -45,19 +44,15 @@ runApp({
 					group: RpcContracts,
 					handlers: Layer.mergeAll(aiProxyHandlers, aiMeteringHandlers, connectionsHandlers)
 				}),
-				pipe(
-					layerMcp({
-						contracts: toolkit,
-						instructions:
-							'Tools use <server>__<tool>. Use list_mcp_connections for missing or failing tools; name a server to read its full instructions.',
-						registrations: Layer.provide(
-							McpServer.toolkit(toolkit),
-							Layer.merge(connectionsToolHandlers, aiProxyToolHandlers)
-						)
-					}),
-					Layer.provide(gatewayHttp.layer),
-					Layer.provide(McpServer.McpServer.layer)
-				)
+				layerMcp({
+					contracts: toolkit,
+					instructions:
+						'Tools use <server>__<tool>. Use list_mcp_connections for missing or failing tools; name a server to read its full instructions.',
+					registrations: Layer.provide(
+						McpServer.toolkit(toolkit),
+						Layer.merge(connectionsToolHandlers, aiProxyToolHandlers)
+					)
+				}).pipe(Layer.provide(gatewayHttp.layer), Layer.provide(McpServer.McpServer.layer))
 			),
 			layerServices
 		),

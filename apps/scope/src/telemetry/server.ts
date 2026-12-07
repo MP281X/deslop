@@ -307,38 +307,33 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			// Moments the read changes by itself, such as a slot of the range passing.
 			wakes: Stream.Stream<void> = Stream.empty
 		) {
-			return pipe(
-				// liveRead owns buffering and the cooldown; the shared stream replays its latest answer.
-				Stream.merge(
-					sql.reactive(['telemetry'], Effect.void),
-					pipe(
-						Effect.gen(function* () {
-							const now = yield* DateTime.now
-							const next = yield* listChanges({
-								cutoff: rangeStart(range, now),
-								settledBefore: DateTime.subtractDuration(now, Duration.minutes(1))
-							})
-							const deadlines = Array.getSomes([
-								Option.map(next.oldest, DateTime.addDuration(timeFrameDuration(range))),
-								Option.map(next.unsettled, DateTime.addDuration(Duration.minutes(1)))
-							])
-							if (!Array.isReadonlyArrayNonEmpty(deadlines)) {
-								yield* Effect.sleep(Duration.minutes(1))
-								return false
-							}
-							const at = Array.min(deadlines, DateTime.Order)
-							const wait = pipe(
-								DateTime.distance(now, at),
-								Duration.sum(Duration.millis(1)),
-								Duration.min(Duration.minutes(1))
-							)
-							yield* Effect.sleep(wait)
-							return DateTime.isLessThanOrEqualTo(at, DateTime.addDuration(now, wait))
-						}),
-						Stream.fromEffectRepeat,
-						Stream.filter(Function.identity)
+			return Stream.merge(
+				sql.reactive(['telemetry'], Effect.void),
+				Effect.gen(function* () {
+					const now = yield* DateTime.now
+					const next = yield* listChanges({
+						cutoff: rangeStart(range, now),
+						settledBefore: DateTime.subtractDuration(now, Duration.minutes(1))
+					})
+					const deadlines = Array.getSomes([
+						Option.map(next.oldest, DateTime.addDuration(timeFrameDuration(range))),
+						Option.map(next.unsettled, DateTime.addDuration(Duration.minutes(1)))
+					])
+					if (!Array.isReadonlyArrayNonEmpty(deadlines)) {
+						yield* Effect.sleep(Duration.minutes(1))
+						return false
+					}
+					const at = Array.min(deadlines, DateTime.Order)
+					const wait = pipe(
+						DateTime.distance(now, at),
+						Duration.sum(Duration.millis(1)),
+						Duration.min(Duration.minutes(1))
 					)
-				),
+					yield* Effect.sleep(wait)
+					return DateTime.isLessThanOrEqualTo(at, DateTime.addDuration(now, wait))
+				}).pipe(Stream.fromEffectRepeat, Stream.filter(Function.identity))
+			).pipe(
+				// liveRead owns buffering and the cooldown; the shared stream replays its latest answer.
 				Stream.merge(wakes),
 				liveRead(read),
 				Stream.changesWith(same),

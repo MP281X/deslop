@@ -181,8 +181,7 @@ const worker = Effect.fnUntraced(function* () {
 function start(folder: string, standIns: Layer.Layer<Proxies | Inventory>) {
 	return Effect.map(
 		Layer.build(
-			pipe(
-				Layer.effect(Exposures, Exposures.make),
+			Layer.effect(Exposures, Exposures.make).pipe(
 				Layer.provide(Exposures.migrations),
 				Layer.provide(standIns),
 				Layer.provide(layerDataStore(folder))
@@ -297,8 +296,7 @@ it.layer(NodeServices.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const database = yield* Layer.build(Layer.provideMerge(Exposures.migrations, layerDataStore(folder)))
-			yield* pipe(
-				SqlClient.SqlClient,
+			yield* SqlClient.SqlClient.pipe(
 				Effect.flatMap(
 					sql => sql`INSERT INTO exposures (hostname, kind, name, port, state)
 					VALUES ('web.example.com', ${WEB.kind}, ${WEB.name}, ${WEB.port}, 'active')`

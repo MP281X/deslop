@@ -69,8 +69,7 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 				const processes = Stream.mapAccumEffect(
 					Stream.unwrap(
 						Effect.map(PubSub.subscribe(changes), subscription =>
-							pipe(
-								Stream.fromSubscription(subscription),
+							Stream.fromSubscription(subscription).pipe(
 								Stream.map(Option.some),
 								Stream.merge(Stream.as(Stream.tick('1 second'), Option.none<ProcessUpdate>()))
 							)
@@ -124,12 +123,11 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 				}
 
 				return Stream.share(
-					pipe(
-						Stream.map(processes, process => (previous: AppState) => ({
-							ready: true,
-							rows: process.rows,
-							status: {...previous.status, processError: process.error, time: process.time}
-						})),
+					Stream.map(processes, process => (previous: AppState) => ({
+						ready: true,
+						rows: process.rows,
+						status: {...previous.status, processError: process.error, time: process.time}
+					})).pipe(
 						Stream.merge(
 							Stream.map(restartRows, restart => (previous: AppState) => ({
 								...previous,

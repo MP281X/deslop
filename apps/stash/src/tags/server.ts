@@ -149,8 +149,7 @@ export class Organizer extends Context.Service<
 					schema: Schema.Codec<A, I>
 				}
 			) {
-				return yield* pipe(
-					AiGateway.languageModel(userId, {maxTokens: input.maxTokens}),
+				return yield* AiGateway.languageModel(userId, {maxTokens: input.maxTokens}).pipe(
 					Effect.provideContext(modelContext),
 					Effect.flatMap(model =>
 						model.generateObject({

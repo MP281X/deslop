@@ -24,8 +24,7 @@ const makeProbe = Effect.fnUntraced(function* (http: HttpClient.HttpClient) {
 	function head(port: number) {
 		return Effect.flatMap(
 			Effect.useSpan('Deploy.probe', {root: true, sampled: false}, span =>
-				pipe(
-					http.head(`http://127.0.0.1:${port}/`, {headers: HttpTraceContext.toHeaders(span)}),
+				http.head(`http://127.0.0.1:${port}/`, {headers: HttpTraceContext.toHeaders(span)}).pipe(
 					Effect.map(value => ({
 						http: true,
 						ui:
@@ -119,31 +118,30 @@ export function makeListeners(command: Command, fs: FileSystem.FileSystem, http:
 				Array.dedupeWith((left, right) => left.pid === right.pid),
 				Effect.forEach(
 					process =>
-						pipe(
-							Effect.gen(function* () {
-								const start = yield* socketStart(fs, process.pid)
-								const cgroup = yield* fs.readFileString(`/proc/${process.pid}/cgroup`)
-								const cwd = yield* String.startsWith(process.name, 'node')
-									? Effect.option(fs.readLink(`/proc/${process.pid}/cwd`))
-									: Effect.succeedNone
-								const unit = socketUnit(cgroup)
-								const executable = yield* Effect.option(fs.readLink(`/proc/${process.pid}/exe`))
-								if (!String.startsWith(cgroup, '0::') || start !== (yield* socketStart(fs, process.pid))) {
-									return UNREADABLE_SOCKET_PROCESS
-								}
-								const stamp = `${process.pid}:${start}`
+						Effect.gen(function* () {
+							const start = yield* socketStart(fs, process.pid)
+							const cgroup = yield* fs.readFileString(`/proc/${process.pid}/cgroup`)
+							const cwd = yield* String.startsWith(process.name, 'node')
+								? Effect.option(fs.readLink(`/proc/${process.pid}/cwd`))
+								: Effect.succeedNone
+							const unit = socketUnit(cgroup)
+							const executable = yield* Effect.option(fs.readLink(`/proc/${process.pid}/exe`))
+							if (!String.startsWith(cgroup, '0::') || start !== (yield* socketStart(fs, process.pid))) {
+								return UNREADABLE_SOCKET_PROCESS
+							}
+							const stamp = `${process.pid}:${start}`
 
-								const owned = Option.getOrUndefined(unit)
-								if (owned === undefined) {
-									const path = Option.getOrUndefined(executable)
-									if (path === undefined) return {cwd, executable, identity: Option.none(), unit}
-									return {cwd, executable, identity: Option.some({owner: `process:${path}:${stamp}`, stamp}), unit}
-								}
-								if (owned.scope === 'user' && !String.includes(cgroup, `/user@${uid}.service/`)) {
-									return {cwd, executable, identity: Option.none(), unit}
-								}
-								return {cwd, executable, identity: Option.some({owner: `${owned.scope}:${owned.unit}`, stamp}), unit}
-							}),
+							const owned = Option.getOrUndefined(unit)
+							if (owned === undefined) {
+								const path = Option.getOrUndefined(executable)
+								if (path === undefined) return {cwd, executable, identity: Option.none(), unit}
+								return {cwd, executable, identity: Option.some({owner: `process:${path}:${stamp}`, stamp}), unit}
+							}
+							if (owned.scope === 'user' && !String.includes(cgroup, `/user@${uid}.service/`)) {
+								return {cwd, executable, identity: Option.none(), unit}
+							}
+							return {cwd, executable, identity: Option.some({owner: `${owned.scope}:${owned.unit}`, stamp}), unit}
+						}).pipe(
 							Effect.option,
 							Effect.map(
 								found => [process.pid, Option.getOrElse(found, Function.constant(UNREADABLE_SOCKET_PROCESS))] as const

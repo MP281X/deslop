@@ -114,8 +114,7 @@ export const chapterSnapshot = Effect.gen(function* () {
 				const router = yield* Router.Router
 				const start = router.location()
 				if (start.url !== '/' || (device !== undefined && !(yield* device.reopenDefault))) return
-				yield* pipe(
-					Atom.toStream(resumeAtom),
+				yield* Atom.toStream(resumeAtom).pipe(
 					Stream.filterMap(Filter.fromPredicateOption(Option.fromUndefinedOr)),
 					Stream.take(1),
 					Stream.runForEach(chapter => {

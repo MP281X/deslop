@@ -32,8 +32,7 @@ import {DeployError} from '#machine/contract.ts'
 // A command that hangs is killed within its source's ten seconds; optional metadata names a shorter wait so a stall drops only itself.
 export function commandRunner(spawner: ChildProcessSpawner.ChildProcessSpawner['Service']) {
 	return function command(name: string, args: string[], timeout: Duration.Input = '10 seconds') {
-		return pipe(
-			executeProcess(name, args, {timeout}),
+		return executeProcess(name, args, {timeout}).pipe(
 			Effect.mapError(cause =>
 				DeployError.make({cause, message: `Could not run ${name}; inspect Deploy's process logs.`})
 			),
@@ -50,12 +49,11 @@ const Unit = Schema.Struct({active: Schema.String, description: Schema.String, s
 
 // The units of these names that are owned apps.
 export function appDetails(command: Command, names: readonly UnitId[]) {
-	return pipe(
-		command(
-			'systemctl',
-			['--user', 'show', '--all', '--property=Id,LoadState,Slice,TriggeredBy,Type', '--', ...names],
-			'3 seconds'
-		),
+	return command(
+		'systemctl',
+		['--user', 'show', '--all', '--property=Id,LoadState,Slice,TriggeredBy,Type', '--', ...names],
+		'3 seconds'
+	).pipe(
 		Effect.map(ownedUnits),
 		Effect.flatMap(report => {
 			if (Array.every(names, name => HashSet.has(report.checked, name))) return Effect.succeed(report.owned)
@@ -79,8 +77,7 @@ export const units = Effect.fnUntraced(function* (command: Command, system: bool
 				Schema.decodeEffect(Schema.fromJsonString(Schema.Array(Unit)))
 			),
 			// Only a known next start participates in ordering; a malformed timer cannot hide a different timer's valid target.
-			scheduled: pipe(
-				command('systemctl', [...scopeFlags, 'list-timers', '--all', '--output=json', '--no-pager']),
+			scheduled: command('systemctl', [...scopeFlags, 'list-timers', '--all', '--output=json', '--no-pager']).pipe(
 				Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))),
 				Effect.map(rows =>
 					pipe(
@@ -138,20 +135,19 @@ export const units = Effect.fnUntraced(function* (command: Command, system: bool
 			failures: Array.match(failed, {
 				onEmpty: () => Effect.succeed(unitFailures('')),
 				onNonEmpty: Effect.fnUntraced(function* (failedUnits) {
-					return yield* pipe(
-						command(
-							'systemctl',
-							[
-								...scopeFlags,
-								'show',
-								'-p',
-								'Id,ActiveState,Result,ExecMainCode,ExecMainStatus,StateChangeTimestamp',
-								'--timestamp=unix',
-								'--',
-								...failedUnits
-							],
-							'3 seconds'
-						),
+					return yield* command(
+						'systemctl',
+						[
+							...scopeFlags,
+							'show',
+							'-p',
+							'Id,ActiveState,Result,ExecMainCode,ExecMainStatus,StateChangeTimestamp',
+							'--timestamp=unix',
+							'--',
+							...failedUnits
+						],
+						'3 seconds'
+					).pipe(
 						Effect.option,
 						Effect.map(reason => unitFailures(Option.getOrElse(reason, Function.constant(''))))
 					)

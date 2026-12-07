@@ -1,4 +1,4 @@
-import {Array, Cause, Context, Effect, Layer, Option, Schedule, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Cause, Context, Effect, Layer, Option, Schedule, Schema, Stream, Struct} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -210,4 +210,4 @@ export class StartSignIn extends Command.Service<StartSignIn>()('Auth/StartSignI
 export class ReturnTo extends Command.Service<ReturnTo>()('Auth/ReturnTo', {args: {next: Schema.String}}) {}
 
 // Auth's own part of what a host mounts on: its reads, and the commands that run on them.
-export const layerAuth = pipe(Admit.layer, Layer.merge(EndSession.layer), Layer.provideMerge(AuthReads.layer))
+export const layerAuth = Admit.layer.pipe(Layer.merge(EndSession.layer), Layer.provideMerge(AuthReads.layer))

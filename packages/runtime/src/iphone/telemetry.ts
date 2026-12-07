@@ -261,8 +261,7 @@ export function layerIPhoneTelemetry(options: {
 			const started = yield* Clock.currentTimeNanos
 			const record = yield* makeRecorder({app: options.app, device: options.device})
 
-			const connect = pipe(
-				HttpClient.HttpClient,
+			const connect = HttpClient.HttpClient.pipe(
 				Effect.flatMap(client => client.get(new URL(RUNTIME_PATH, options.appOrigin).href)),
 				Effect.flatMap(HttpClientResponse.filterStatusOk),
 				Effect.flatMap(HttpClientResponse.schemaBodyJson(RuntimeConfig)),
@@ -271,8 +270,7 @@ export function layerIPhoneTelemetry(options: {
 					Effect.fnUntraced(function* (config) {
 						const url = Option.getOrUndefined(config.traces)
 						if (url === undefined) return
-						yield* pipe(
-							Layer.build(layerOtlp(`${options.app}-ios`, url, 'mobile', config.version, started)),
+						yield* Layer.build(layerOtlp(`${options.app}-ios`, url, 'mobile', config.version, started)).pipe(
 							Effect.map(exported => Context.getOption(exported, Tracer.Tracer)),
 							Effect.map(Option.map(active => record.connect(active)))
 						)
@@ -292,7 +290,7 @@ export function layerIPhoneTelemetry(options: {
 					Effect.gen(function* () {
 						yield* Effect.forkScoped(connect)
 						yield* Effect.forkScoped(record.follow)
-						yield* pipe(record.beat, Effect.forever, Effect.forkScoped)
+						yield* record.beat.pipe(Effect.forever, Effect.forkScoped)
 					})
 				)
 			)

@@ -83,8 +83,7 @@ export const makeCatalogue = Effect.gen(function* () {
 					return admitted.status === 'Connected'
 				}
 				return Option.exists(
-					yield* pipe(
-						connections.target(owner.id),
+					yield* connections.target(owner.id).pipe(
 						Effect.tapError(error => Effect.logWarning('Tool visibility could not read its connection', error)),
 						Effect.option
 					),
@@ -195,8 +194,7 @@ export const makeCatalogue = Effect.gen(function* () {
 		},
 		// The agent reads the failure as a tool result; the trace keeps its cause.
 		(effect, server) =>
-			pipe(
-				effect,
+			effect.pipe(
 				Effect.tapCause(cause => Effect.logWarning(`${server.name} call failed`, cause)),
 				Effect.catch(error =>
 					Effect.succeed(
@@ -216,8 +214,7 @@ export const makeCatalogue = Effect.gen(function* () {
 	function readCatalogue(server: ConnectionAccess, headers: Headers.Headers) {
 		return Effect.timeout(
 			withClient(server, headers, client =>
-				pipe(
-					client.listTools(),
+				client.listTools().pipe(
 					Effect.flatMap(Schema.decodeUnknownEffect(RemoteTools)),
 					Effect.map(tools => ({icons: serverIcons(client.serverInfo), instructions: client.instructions, tools}))
 				)

@@ -127,8 +127,7 @@ export class Connections extends Context.Service<
 		const get = Effect.fn('Connections.get')(function* (id: ServerId) {
 			return yield* existing(storage.findState({id, now: yield* DateTime.now}))
 		})
-		const definitions = pipe(
-			DateTime.now,
+		const definitions = DateTime.now.pipe(
 			Effect.flatMap(now => asStorageAuthError(storage.listStates(now))),
 			Effect.withSpan('Connections.definitions')
 		)
@@ -155,12 +154,11 @@ export class Connections extends Context.Service<
 						String.slice(0, 6)
 					)
 					const id = Array.some(taken, row => row.id === base) ? ServerId.make(`${base}-${suffix}`) : base
-					const row = yield* pipe(
-						discover(
-							{generation: ConnectionGeneration.make(yield* nonce), id, name: String.capitalize(base), url},
-							headers,
-							parent
-						),
+					const row = yield* discover(
+						{generation: ConnectionGeneration.make(yield* nonce), id, name: String.capitalize(base), url},
+						headers,
+						parent
+					).pipe(
 						// Discovery takes seconds, so the URL and id are checked again where the server is saved.
 						Effect.flatMap(
 							Effect.fnUntraced(
@@ -244,11 +242,9 @@ export class Connections extends Context.Service<
 				Stream.withSpan(storage.reports(period), 'Connections.usage', {attributes: {period, 'rpc.stream': true}}),
 			// The list is read again after each change and once a minute, so an expired provider shows as expired.
 			watch: user =>
-				pipe(
-					sql.reactive(['connections'], list),
+				sql.reactive(['connections'], list).pipe(
 					Stream.merge(
-						pipe(
-							Stream.tick(Duration.minutes(1)),
+						Stream.tick(Duration.minutes(1)).pipe(
 							Stream.drop(1),
 							Stream.mapEffect(() => list)
 						)

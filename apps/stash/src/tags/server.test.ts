@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Effect, Layer, pipe} from 'effect'
+import {Effect, Layer} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 
@@ -29,10 +29,9 @@ it.layer(
 		'keeps the gateway instruction when no gateway is configured',
 		Effect.fnUntraced(function* () {
 			assert.deepStrictEqual(
-				yield* pipe(
-					Effect.flatMap(Organizer, organizer =>
-						organizer.organize(USER, {document: '# Saved words', pictures: [], tags: []})
-					),
+				yield* Effect.flatMap(Organizer, organizer =>
+					organizer.organize(USER, {document: '# Saved words', pictures: [], tags: []})
+				).pipe(
 					Effect.flip,
 					Effect.map(error => ({issue: error.message, tag: error._tag}))
 				),

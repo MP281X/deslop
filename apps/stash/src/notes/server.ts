@@ -236,9 +236,8 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				) {
 					return yield* discard
 				}
-				yield* pipe(
+				yield* fs.rename(path.join(pictures, id), `${staged}.old`).pipe(
 					// A note read for the first time has no pictures to set aside.
-					fs.rename(path.join(pictures, id), `${staged}.old`),
 					Effect.catchTag('PlatformError', () => Effect.void),
 					Effect.andThen(fs.rename(staged, path.join(pictures, id))),
 					Effect.andThen(fs.remove(`${staged}.old`, {force: true, recursive: true})),
@@ -275,13 +274,14 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					Option.toArray(
 						yield* runs.exclusive(
 							Effect.uninterruptible(
-								pipe(
-									writes.changeIn(id, NoteChange.cases.retry.make({requester: userId})),
-									Effect.andThen(writes.organizeLater(id)),
-									sql.withTransaction,
-									asNotesError,
-									Effect.andThen(runs.cancel(id))
-								)
+								writes
+									.changeIn(id, NoteChange.cases.retry.make({requester: userId}))
+									.pipe(
+										Effect.andThen(writes.organizeLater(id)),
+										sql.withTransaction,
+										asNotesError,
+										Effect.andThen(runs.cancel(id))
+									)
 							)
 						)
 					),

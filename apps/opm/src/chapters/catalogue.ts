@@ -1,4 +1,4 @@
-import {Array, Effect, Equal, Function, HashMap, Option, Schema, Semaphore, Stream, SubscriptionRef, pipe} from 'effect'
+import {Array, Effect, Equal, Function, HashMap, Option, Schema, Semaphore, Stream, SubscriptionRef} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import type {SqlError} from 'effect/sql'
@@ -59,11 +59,9 @@ export const makeCatalogue = Effect.gen(function* () {
 			FROM chapters ORDER BY number DESC, series
 		`
 	})
-	const catalogue = yield* pipe(
-		sql.reactive(['chapters'], listCatalogue()),
-		Stream.mapError(readError),
-		Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
-	)
+	const catalogue = yield* sql
+		.reactive(['chapters'], listCatalogue())
+		.pipe(Stream.mapError(readError), Stream.share({capacity: 1, replay: 1, strategy: 'sliding'}))
 
 	const readManifest = SqlSchema.findOneOption({
 		Request: ChapterIdentity,
@@ -102,8 +100,7 @@ export const makeCatalogue = Effect.gen(function* () {
 		events: listEvents(catalogue, keyOf),
 		manifest: (chapter: ChapterIdentity) => {
 			const key = keyOf(chapter)
-			return pipe(
-				sql.reactive([manifestKey(chapter)], readManifest(chapter)),
+			return sql.reactive([manifestKey(chapter)], readManifest(chapter)).pipe(
 				Stream.mapError(readError),
 				Stream.mapEffect(
 					Effect.fnUntraced(function* (row) {
@@ -129,8 +126,7 @@ export const makeCatalogue = Effect.gen(function* () {
 				Stream.changes
 			)
 		},
-		progress: pipe(
-			SubscriptionRef.changes(progress),
+		progress: SubscriptionRef.changes(progress).pipe(
 			Stream.buffer({capacity: 1, strategy: 'sliding'}),
 			Stream.mapAccum(Function.constant(-1), (previous, snapshot) => {
 				const reset = previous < 0 || previous + 1 !== snapshot.version
@@ -152,8 +148,7 @@ export const makeCatalogue = Effect.gen(function* () {
 					return ReadingWrite.cases.Stale.make({base})
 				}
 				const page = yield* turn.mark === true
-					? pipe(
-							readManifest(turn.position),
+					? readManifest(turn.position).pipe(
 							Effect.flatMap(Effect.fromOption),
 							Effect.flatMap(row => Effect.fromOption(Schema.decodeOption(ManifestPages)(row.pages))),
 							Effect.mapBoth({

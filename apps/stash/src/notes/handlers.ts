@@ -146,8 +146,7 @@ const answer = Effect.fnUntraced(function* (
 		documentParts(chunk),
 		DocumentPart.match({
 			Picture: Effect.fnUntraced(function* (part) {
-				return yield* pipe(
-					picture(part.position),
+				return yield* picture(part.position).pipe(
 					Effect.map(found => [Prompt.makePart('file', {data: found.bytes, mediaType: found.type})]),
 					Effect.catchTag('NotesError', () =>
 						Effect.succeed([Prompt.makePart('text', {text: `[picture ${part.position} unavailable]`})])

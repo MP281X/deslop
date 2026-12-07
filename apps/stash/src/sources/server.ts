@@ -34,8 +34,7 @@ function whole<A extends FxPost>(post: A) {
 	) {
 		return Effect.succeed(post)
 	}
-	return pipe(
-		fx(FxStatus, `status/${post.id}`),
+	return fx(FxStatus, `status/${post.id}`).pipe(
 		Effect.map(found => ({...post, ...found.status})),
 		Effect.catch(error => Effect.as(Effect.logWarning('The article body was not read', error), post))
 	)
@@ -117,8 +116,7 @@ const reader = Effect.fnUntraced(function* (url: URL, captured: URL) {
 
 const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
 	const last = yield* Ref.make(url)
-	const loaded = yield* pipe(
-		follow(url, page, 0, target => Ref.set(last, target)),
+	const loaded = yield* follow(url, page, 0, target => Ref.set(last, target)).pipe(
 		Effect.filterOrFail(
 			found => !CHALLENGE.test(found.body),
 			() => NotesError.make({message: 'The site answered with a bot check.'})
@@ -141,8 +139,7 @@ const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
 					onNone: () => reader(found.url, captured),
 					onSome: extraction =>
 						String.length(extraction.text) * 40 < String.length(found.body)
-							? pipe(
-									reader(found.url, captured),
+							? reader(found.url, captured).pipe(
 									Effect.tapError(error =>
 										Effect.logWarning('The rendered article could not be read; keeping its extracted text', error)
 									),
@@ -181,8 +178,7 @@ const xThread = Effect.fnUntraced(function* (url: URL) {
 		yield* Effect.forEach(
 			plan.posts,
 			linkedId =>
-				pipe(
-					Effect.map(fx(FxStatus, `status/${linkedId}`), found => found.status),
+				Effect.map(fx(FxStatus, `status/${linkedId}`), found => found.status).pipe(
 					Effect.tapError(error => Effect.logWarning('The linked post was not read', error)),
 					Effect.option
 				),

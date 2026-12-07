@@ -217,8 +217,7 @@ const KeepPaneFocus = Mount.makeStream(
 				)
 			),
 			Stream.drain(
-				pipe(
-					changes,
+				changes.pipe(
 					Stream.map(next => ({next, prior: MutableRef.getAndSet(previous, next)})),
 					Stream.tap(change =>
 						Effect.sync(() => {

@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Deferred, Effect, MutableRef, Option, Queue, Stream, String, SubscriptionRef, pipe} from 'effect'
+import {Array, Deferred, Effect, MutableRef, Option, Queue, Stream, String, SubscriptionRef} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -29,8 +29,7 @@ it.effect(
 				),
 			file => Deferred.succeed(removed, file)
 		)
-		yield* pipe(
-			finishBookingImage(conversion),
+		yield* finishBookingImage(conversion).pipe(
 			Effect.timeoutOrElse({duration: '40 millis', orElse: () => Effect.succeed('deadline')}),
 			Effect.flatMap(reply => Deferred.succeed(answered, reply)),
 			Effect.forkChild

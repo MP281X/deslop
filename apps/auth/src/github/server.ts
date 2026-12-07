@@ -70,11 +70,9 @@ export class GitHub extends Context.Service<
 				secret: Config.Redacted('GITHUB_CLIENT_SECRET')
 			})
 			const user = Effect.fnUntraced(function* (request: HttpClientRequest.HttpClientRequest) {
-				return yield* pipe(
-					client.execute(HttpClientRequest.setHeaders(request, HEADERS)),
-					Effect.flatMap(HttpClientResponse.schemaBodyJson(GitHubUser)),
-					Effect.timeout('10 seconds')
-				)
+				return yield* client
+					.execute(HttpClientRequest.setHeaders(request, HEADERS))
+					.pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(GitHubUser)), Effect.timeout('10 seconds'))
 			})
 			return GitHub.of({
 				...waiting,

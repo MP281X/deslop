@@ -49,8 +49,7 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 
 		// A slow queue reader coalesces signals, never patches: the next committed cut takes every change since its cursor.
 		function events(query?: Query) {
-			return pipe(
-				sql.reactive(['notes'], Effect.void),
+			return sql.reactive(['notes'], Effect.void).pipe(
 				Stream.buffer({capacity: 1, strategy: 'sliding'}),
 				Stream.mapAccumEffect(
 					() => Option.none<number>(),

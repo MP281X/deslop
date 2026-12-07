@@ -96,8 +96,7 @@ export const observedAnswer = Effect.fnUntraced(function* <E>(
 		})
 	}
 	const response = HttpServerResponse.stream(
-		pipe(
-			stream,
+		stream.pipe(
 			Stream.onEnd(end('complete')),
 			Stream.onExit(exit => {
 				if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) return end('failed')
@@ -176,8 +175,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 		})
 		return {
 			key: (id: UserId) =>
-				pipe(
-					sql.reactive({aiKeys: [id]}, asAuthError(listKeys(id))),
+				sql.reactive({aiKeys: [id]}, asAuthError(listKeys(id))).pipe(
 					// A slow reader gets only the newest list.
 					Stream.buffer({capacity: 1, strategy: 'sliding'}),
 					Stream.provideService(Reactivity.Reactivity, reactivity),
@@ -236,8 +234,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					)
 					// Key bookkeeping cannot turn an upstream action that committed into a failed forwarding request.
 					yield* Effect.ignore(
-						pipe(
-							markKey({...key, lastStatus: Option.some(response.status)}),
+						markKey({...key, lastStatus: Option.some(response.status)}).pipe(
 							Effect.tap(row => {
 								if (Option.isNone(row)) return Effect.void
 								return reactivity.invalidate({aiKeys: [person.success.id]})
@@ -258,8 +255,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						}
 					)
 					return yield* observedAnswer(
-						pipe(
-							response.stream,
+						response.stream.pipe(
 							Stream.timeoutOrElse({
 								duration: ANSWER_DEADLINE,
 								orElse: () => Stream.fail(new Cause.TimeoutError('The AI provider stopped answering'))
@@ -313,8 +309,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 	static readonly migrations = Layer.effectDiscard(
 		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'ai_migrations'})
 	)
-	static readonly layer = pipe(
-		Layer.effect(AiProxy, AiProxy.make),
+	static readonly layer = Layer.effect(AiProxy, AiProxy.make).pipe(
 		Layer.provideMerge(AiMetering.layer),
 		Layer.provide(AiProxy.migrations)
 	)

@@ -59,8 +59,7 @@ export const connectLegacy = Effect.fnUntraced(function* (
 			const ready = yield* Ref.get(connected)
 			// A finished session says goodbye within a bound before closing.
 			if (ready) {
-				yield* pipe(
-					Effect.tryPromise({catch: describe, try: () => transport.terminateSession()}),
+				yield* Effect.tryPromise({catch: describe, try: () => transport.terminateSession()}).pipe(
 					Effect.timeout(Duration.seconds(3)),
 					Effect.ignore({log: 'Warn', message: 'Cannot terminate the upstream MCP session'})
 				)

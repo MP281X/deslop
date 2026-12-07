@@ -77,7 +77,7 @@ function onDisk<A, E>(folder: string, apns: Layer.Layer<Apns>, body: Effect.Effe
 		Effect.gen(function* () {
 			return yield* Effect.provideContext(
 				body,
-				yield* Layer.build(pipe(Push.layer, Layer.provide(apns), Layer.provide(layerDataStore(folder))))
+				yield* Layer.build(Push.layer.pipe(Layer.provide(apns), Layer.provide(layerDataStore(folder))))
 			)
 		})
 	)
@@ -288,8 +288,7 @@ it.layer(NodeServices.layer)(test => {
 			const accept = yield* Deferred.make<void>()
 			const standIn = apple(token => {
 				if (token !== Redacted.value(FIRST.token)) return Effect.succeed(ACCEPTED)
-				return pipe(
-					Deferred.succeed(sentToFirst, undefined),
+				return Deferred.succeed(sentToFirst, undefined).pipe(
 					Effect.andThen(Deferred.await(accept)),
 					Effect.as(ACCEPTED)
 				)

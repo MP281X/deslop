@@ -2,7 +2,7 @@ import 'react-native/Libraries/Core/setUpXHR'
 
 import {Native, NativeApp} from '@effect/ui-native'
 
-import {Effect, Filter, Layer, MutableRef, Option, Queue, Schema, Stream, String, pipe} from 'effect'
+import {Effect, Filter, Layer, MutableRef, Option, Queue, Schema, Stream, String} from 'effect'
 
 import {Atom} from 'effect/reactivity'
 import {Router} from 'effect/ui'
@@ -137,8 +137,7 @@ const alerts = Stream.callback<{value: string}>(
 				onSome: alert => Queue.offer(queue, {value: alert.data})
 			})
 		})
-		yield* pipe(
-			Stream.make(undefined),
+		yield* Stream.make(undefined).pipe(
 			Stream.concat(activation),
 			Stream.runForEach(() => Effect.ignore(read, {log: 'Warn', message: 'The notification token could not be read'}))
 		)

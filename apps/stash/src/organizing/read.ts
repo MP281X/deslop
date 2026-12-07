@@ -70,8 +70,7 @@ function* makeReader() {
 		const budget = yield* media.budget
 		const [details, stills] = yield* Effect.all(
 			[
-				pipe(
-					transcripts.read(budget, userId, url, Option.some(video)),
+				transcripts.read(budget, userId, url, Option.some(video)).pipe(
 					Effect.flatMap(found =>
 						Effect.map(
 							found.transcript(() => Effect.void),
@@ -82,8 +81,7 @@ function* makeReader() {
 						NotesError.make({cause, message: 'Stash could not hear the video.', reason: 'Unreachable'})
 					)
 				),
-				pipe(
-					media.frames(budget, video),
+				media.frames(budget, video).pipe(
 					Effect.tapError(error => Effect.logWarning('No video stills', error)),
 					Effect.orElseSucceed(Array.empty<Still>)
 				)
@@ -178,8 +176,7 @@ function* makeReader() {
 					if (PictureSource.isAnyOf(['Made'])(picture)) {
 						return Option.some<Image>({bytes: picture.bytes, type: picture.type})
 					}
-					return yield* pipe(
-						sources.image(picture.url),
+					return yield* sources.image(picture.url).pipe(
 						Effect.retry({times: 1, while: error => error.reason === 'Unreachable'}),
 						Effect.tapError(error => Effect.logWarning('A picture was not kept', error)),
 						Effect.option

@@ -17,8 +17,7 @@ import {TailnetUserId} from '#tailnet/contract.ts'
 
 // Each test gets its own scratch database; `forgotten` hears whose sessions were deleted.
 function layer(forgotten = MutableRef.make(Array.empty<UserId>())) {
-	return pipe(
-		People.layer,
+	return People.layer.pipe(
 		Layer.provideMerge(
 			Layer.unwrap(
 				Effect.gen(function* () {

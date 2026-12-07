@@ -103,8 +103,7 @@ export function asAuthError(message: string) {
 // Only an AuthError refuses a caller; a slow, failing or unreadable answer is an outage, which clients keep retrying.
 export function outageUnlessRefused(message: string) {
 	return <A, E, R>(answer: Effect.Effect<A, E, R>) =>
-		pipe(
-			answer,
+		answer.pipe(
 			Effect.timeout('10 seconds'),
 			Effect.mapError(cause => {
 				if (Schema.is(AuthError)(cause)) return cause
@@ -127,8 +126,7 @@ const IDENTITY_LEASE = Duration.minutes(15)
 
 // Fails once Auth refuses the caller or names someone else, or stays unreachable until its last answer is fifteen minutes old, counting the time an unanswered check is in flight.
 export function recheckUser(current: Effect.Effect<User, AuthError>, found: User) {
-	return pipe(
-		current,
+	return current.pipe(
 		Effect.retry({
 			schedule: Schedule.upTo(Schedule.spaced('5 seconds'), {duration: IDENTITY_LEASE}),
 			while: error => error.error === 'temporarily_unavailable'

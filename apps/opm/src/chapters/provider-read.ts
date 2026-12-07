@@ -31,8 +31,7 @@ export const makeProviderRead = Effect.gen(function* () {
 	return {
 		// A saved first page is dead only when its host says the file is gone; any other answer, error or timeout keeps it.
 		probe: Effect.fnUntraced(function* (url: string) {
-			return yield* pipe(
-				probeClient.get(url),
+			return yield* probeClient.get(url).pipe(
 				Effect.flatMap(response => Effect.as(response.text, response.status === 404 || response.status === 410)),
 				Effect.timeout('10 seconds'),
 				Effect.option,
@@ -50,8 +49,7 @@ export const makeProviderRead = Effect.gen(function* () {
 			) => Effect.Effect<A, HttpClientError.HttpClientError | Schema.SchemaError>,
 			empty: (answer: A) => boolean
 		) {
-			return yield* pipe(
-				client.get(url),
+			return yield* client.get(url).pipe(
 				Effect.flatMap(decode),
 				Effect.scoped,
 				Effect.timeout('20 seconds'),

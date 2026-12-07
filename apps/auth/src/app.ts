@@ -176,8 +176,7 @@ const Screen = Component.define({
 					'sealed-sign-out',
 					Stream.unwrap(
 						AuthReads.useSync(reads =>
-							pipe(
-								observe(reads.signedOut, Function.identity),
+							observe(reads.signedOut, Function.identity).pipe(
 								Stream.filter(Function.identity),
 								Stream.map(() => Message.Account({result: AsyncResult.success(Option.none())}))
 							)

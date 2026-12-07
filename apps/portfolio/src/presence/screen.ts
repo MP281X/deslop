@@ -37,23 +37,20 @@ export const cursorPublisher = Effect.fnUntraced(function* (moves: Stream.Stream
 			Effect.gen(function* () {
 				const joined = yield* Deferred.make<void>()
 				const last = Option.getOrUndefined(yield* Ref.get(published))
-				const pending = pipe(
-					moves,
+				const pending = moves.pipe(
 					Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
 					Stream.dropWhile(move => last !== undefined && !hasMeaningfulMove(last, move)),
 					Stream.changesWith((previous, next) => !hasMeaningfulMove(previous, next)),
 					Stream.buffer({capacity: 1, strategy: 'sliding'}),
 					Stream.throttle({cost: Array.length, duration: '50 millis', units: 1}),
 					Stream.tap(move =>
-						pipe(
-							send(move),
+						send(move).pipe(
 							Effect.andThen(Ref.set(published, Option.some(move))),
 							Effect.ignore({log: 'Debug', message: 'The cursor move did not reach the room'})
 						)
 					)
 				)
-				return pipe(
-					join,
+				return join.pipe(
 					Stream.onFirst(() => Deferred.succeed(joined, undefined)),
 					Stream.drainFork(Stream.flatMap(Stream.fromEffect(Deferred.await(joined)), () => pending))
 				)
@@ -108,11 +105,10 @@ const sceneAtom = Atom.keepAlive(
 				// A dropped socket can rejoin, but retrying an unreadable scene will not repair it.
 				return keepValueThroughOutages(
 					get,
-					pipe(
-						withMoves(
-							Stream.suspend(() => call('presence.join', {...identity, color: get.once(ownColorAtom)})),
-							cursor => call('presence.move', cursor)
-						),
+					withMoves(
+						Stream.suspend(() => call('presence.join', {...identity, color: get.once(ownColorAtom)})),
+						cursor => call('presence.move', cursor)
+					).pipe(
 						Stream.map(scene => {
 							for (const visitor of scene.visitors) {
 								if (visitor.id === scene.own && visitor.color !== get.once(ownColorAtom)) {
@@ -198,8 +194,7 @@ export function presenceSubscriptions(host: PresenceHost) {
 			'pointer',
 			Stream.unwrap(
 				Effect.map(AtomRegistry.AtomRegistry, registry =>
-					pipe(
-						host.pointer,
+					host.pointer.pipe(
 						Stream.tap(move => Effect.sync(() => registry.set(ownCursorAtom, Option.some(move)))),
 						Stream.drain
 					)

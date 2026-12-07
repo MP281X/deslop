@@ -1,17 +1,4 @@
-import {
-	Cause,
-	Effect,
-	Filter,
-	Function,
-	MutableRef,
-	Option,
-	Predicate,
-	Schedule,
-	Schema,
-	Stream,
-	String,
-	pipe
-} from 'effect'
+import {Cause, Effect, Filter, Function, MutableRef, Option, Predicate, Schedule, Schema, Stream, String} from 'effect'
 
 import {isDeniedCause, isDropped} from '#client/live-stream.ts'
 import {ApnsToken} from '#shared/apns.ts'
@@ -21,8 +8,7 @@ export function observeVisibleActivityTargets<A, R, R2>(
 	targets: Stream.Stream<Option.Option<A>, never, R>,
 	foreground: Stream.Stream<boolean, never, R2>
 ) {
-	return pipe(
-		targets,
+	return targets.pipe(
 		Stream.zipLatestWith(Stream.rechunk(foreground, 1), (target, active) => Option.filter(target, () => active)),
 		Stream.changes,
 		Stream.filterMap(Filter.fromPredicateOption(Function.identity))
@@ -40,8 +26,7 @@ export function observePushTokens<Input extends {readonly value: unknown}, E, R,
 ) {
 	return Stream.suspend(() => {
 		const latest = MutableRef.make(0)
-		return pipe(
-			tokens,
+		return tokens.pipe(
 			Stream.filterMap(
 				Filter.fromPredicateOption(event => {
 					if (!Predicate.isString(event.value)) return Option.none()
@@ -52,8 +37,9 @@ export function observePushTokens<Input extends {readonly value: unknown}, E, R,
 			Stream.changesWith((previous, current) => previous.token === current.token),
 			Stream.map(current => ({...current, sequence: MutableRef.incrementAndGet(latest)})),
 			Stream.switchMap(current => {
-				const attempt: Effect.Effect<Registration, never, R> = pipe(
-					Effect.suspend(() => register(current.token, current.event)),
+				const attempt: Effect.Effect<Registration, never, R> = Effect.suspend(() =>
+					register(current.token, current.event)
+				).pipe(
 					Effect.retry({schedule: Schedule.exponential('250 millis'), times: 3, while: isDropped}),
 					Effect.matchCause({
 						onFailure: (cause: Cause.Cause<unknown>) => {
@@ -64,8 +50,7 @@ export function observePushTokens<Input extends {readonly value: unknown}, E, R,
 						onSuccess: Function.constant('acknowledged')
 					})
 				)
-				return pipe(
-					Stream.concat(Stream.make(undefined), recovered),
+				return Stream.concat(Stream.make(undefined), recovered).pipe(
 					// Keep one recovery that arrives before the current round has answered.
 					Stream.buffer({capacity: 1, strategy: 'sliding'}),
 					Stream.mapEffect(() => attempt),

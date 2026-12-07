@@ -1,4 +1,4 @@
-import {DateTime, Effect, Option, pipe, Schema, Stream, Struct} from 'effect'
+import {DateTime, Effect, Option, Schema, Stream, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlModel, SqlSchema} from 'effect/sql'
@@ -111,11 +111,9 @@ export const connectionStorage = Effect.gen(function* () {
 
 	// The server as it is now, if it is still the one a piece of work began with.
 	function current(id: ServerId, generation: ConnectionGeneration) {
-		return pipe(
-			connections.findById(id),
-			Effect.catchNoSuchElement,
-			Effect.map(Option.filter(found => found.generation === generation))
-		)
+		return connections
+			.findById(id)
+			.pipe(Effect.catchNoSuchElement, Effect.map(Option.filter(found => found.generation === generation)))
 	}
 
 	return {

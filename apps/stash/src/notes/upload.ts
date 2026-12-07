@@ -1,4 +1,4 @@
-import {ByteSize, Effect, Stream, pipe} from 'effect'
+import {ByteSize, Effect, Stream} from 'effect'
 import type {FileSystem} from 'effect'
 
 import {NotesError} from './contract.ts'
@@ -11,8 +11,7 @@ export const stageUpload = Effect.fnUntraced(function* (
 	partial: string,
 	body: Stream.Stream<Uint8Array, unknown>
 ) {
-	yield* pipe(
-		body,
+	yield* body.pipe(
 		Stream.mapError(cause => NotesError.make({cause, message: 'The upload broke off.'})),
 		Stream.limitBytes(ByteSize.bytes(20_000_000), () => Stream.fail(tooLarge)),
 		Stream.run(fs.sink(partial, {mode: 0o600})),

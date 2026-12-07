@@ -10,39 +10,33 @@ export const makeReconciler = Effect.fnUntraced(function* <A, E>(
 	const wake = yield* Queue.sliding<void>(1)
 	const waiting = yield* Ref.make(Option.none<Deferred.Deferred<A, E>>())
 	const retry = yield* Ref.make(Option.none<{readonly failed: number; readonly outcome: Option.Option<A>}>())
-	yield* pipe(
-		Effect.gen(function* () {
-			yield* Option.match(yield* Ref.get(retry), {
-				onNone: () => Queue.take(wake),
-				onSome: state =>
-					Effect.raceFirst(
-						Queue.take(wake),
-						Effect.sleep(
-							pipe(Duration.seconds(5), Duration.times(2 ** state.failed), Duration.min(Duration.minutes(10)))
-						)
-					)
-			})
-			const served = yield* Ref.getAndSet(waiting, Option.none())
-			const exit = yield* Effect.exit(pass)
-			yield* Effect.forEach(Option.toArray(served), deferred => Deferred.done(deferred, exit), {
-				concurrency: 1,
-				discard: true
-			})
-			yield* Ref.update(retry, state => {
-				if (Exit.isSuccess(exit) && finished(exit.value)) return Option.none()
-				const last = Option.getOrUndefined(state)
-				const before = last?.outcome ?? Option.none<A>()
-				const outcome = Exit.match(exit, {onFailure: () => before, onSuccess: Option.some})
-				// A failed pass and one that left the same things unfinished wait longer; anything new is tried again soon.
-				if (last !== undefined && Option.makeEquivalence(unchanged)(before, outcome)) {
-					return Option.some({failed: Number.min(last.failed + 1, 7), outcome})
-				}
-				return Option.some({failed: 0, outcome})
-			})
-		}),
-		Effect.forever,
-		Effect.forkScoped
-	)
+	yield* Effect.gen(function* () {
+		yield* Option.match(yield* Ref.get(retry), {
+			onNone: () => Queue.take(wake),
+			onSome: state =>
+				Effect.raceFirst(
+					Queue.take(wake),
+					Effect.sleep(pipe(Duration.seconds(5), Duration.times(2 ** state.failed), Duration.min(Duration.minutes(10))))
+				)
+		})
+		const served = yield* Ref.getAndSet(waiting, Option.none())
+		const exit = yield* Effect.exit(pass)
+		yield* Effect.forEach(Option.toArray(served), deferred => Deferred.done(deferred, exit), {
+			concurrency: 1,
+			discard: true
+		})
+		yield* Ref.update(retry, state => {
+			if (Exit.isSuccess(exit) && finished(exit.value)) return Option.none()
+			const last = Option.getOrUndefined(state)
+			const before = last?.outcome ?? Option.none<A>()
+			const outcome = Exit.match(exit, {onFailure: () => before, onSuccess: Option.some})
+			// A failed pass and one that left the same things unfinished wait longer; anything new is tried again soon.
+			if (last !== undefined && Option.makeEquivalence(unchanged)(before, outcome)) {
+				return Option.some({failed: Number.min(last.failed + 1, 7), outcome})
+			}
+			return Option.some({failed: 0, outcome})
+		})
+	}).pipe(Effect.forever, Effect.forkScoped)
 	return {
 		// Asks for a pass and answers with the first one that starts after the request.
 		request: Effect.gen(function* () {

@@ -101,8 +101,7 @@ export class Sessions extends Context.Service<
 					execute: row => sql`INSERT INTO ${table} ${sql.insert(row)}`
 				})
 				// Expired sessions already disappear at their cutoff; the sweep only reclaims their rows, and the counts of sessions gone or older than any range.
-				yield* pipe(
-					DateTime.now,
+				yield* DateTime.now.pipe(
 					Effect.flatMap(now =>
 						Effect.andThen(
 							sql`DELETE FROM ${table} WHERE lastSeenAt <= ${cutoff(now)}`,
@@ -174,8 +173,7 @@ export class Sessions extends Context.Service<
 				}, asAuthError('Cannot list requests'))
 				const liveRows = yield* RcMap.make({
 					lookup: (user: UserId) =>
-						pipe(
-							sql.reactive([sessionRows(user)], list(user)),
+						sql.reactive([sessionRows(user)], list(user)).pipe(
 							Stream.switchMap(rows =>
 								Stream.concat(
 									Stream.succeed(rows),
@@ -257,12 +255,13 @@ export class Sessions extends Context.Service<
 						yield* changed(user, true)
 					}, asAuthError('Cannot sign out the session; no changes committed')),
 					requests: (user, range) =>
-						pipe(
-							sql.reactive([sessionRows(user)], counted(user, range)),
-							Stream.merge(Stream.mapEffect(Stream.tick(REFRESH), () => counted(user, range))),
-							Stream.changesWith(Schema.toEquivalence(Schema.Array(SlotRequests))),
-							Stream.buffer({capacity: 1, strategy: 'sliding'})
-						),
+						sql
+							.reactive([sessionRows(user)], counted(user, range))
+							.pipe(
+								Stream.merge(Stream.mapEffect(Stream.tick(REFRESH), () => counted(user, range))),
+								Stream.changesWith(Schema.toEquivalence(Schema.Array(SlotRequests))),
+								Stream.buffer({capacity: 1, strategy: 'sliding'})
+							),
 					watch: (user, secret) =>
 						Stream.unwrap(
 							Effect.gen(function* () {
@@ -270,8 +269,7 @@ export class Sessions extends Context.Service<
 									onNone: () => Effect.succeedNone,
 									onSome: value => Effect.asSome(hash(value))
 								})
-								return pipe(
-									yield* RcMap.get(liveRows, user),
+								return (yield* RcMap.get(liveRows, user)).pipe(
 									Stream.map(
 										Array.map(row =>
 											ListedSession.make({

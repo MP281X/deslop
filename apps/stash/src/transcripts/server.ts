@@ -154,7 +154,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			const work = yield* tools.workspace(budget, 'deslop-media-')
 			for (const track of captionTracks(media)) {
 				// A broken authored track must not hide a working automatic or alternate-language track.
-				const captioned = yield* pipe(fetchCaptions(budget, link, track), Effect.scoped, Effect.result)
+				const captioned = yield* fetchCaptions(budget, link, track).pipe(Effect.scoped, Effect.result)
 				if (Result.isFailure(captioned)) {
 					yield* Effect.logWarning('Caption track failed; trying another track or audio', captioned.failure)
 				} else {
@@ -197,8 +197,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 						info: mediaMarkdown(found.media, link),
 						title: found.media.title,
 						transcript: Effect.fnUntraced(function* (progress: TranscriptionProgress) {
-							return yield* pipe(
-								transcribe(budget, userId, found.url, found.media, video, progress),
+							return yield* transcribe(budget, userId, found.url, found.media, video, progress).pipe(
 								Effect.scoped,
 								tools.withProcesses,
 								withinDeadline(budget)

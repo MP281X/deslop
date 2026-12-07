@@ -59,8 +59,7 @@ export const trackHistory = Effect.gen(function* () {
 	const router = yield* Router.Router
 	const initial = router.location()
 	const history = yield* SubscriptionRef.make<AppHistory>({entries: [initial.url], index: 0, seq: initial.seq})
-	yield* pipe(
-		router.changes,
+	yield* router.changes.pipe(
 		Stream.runForEach(location => SubscriptionRef.update(history, state => move(state, location))),
 		Effect.forkScoped({startImmediately: true})
 	)

@@ -37,31 +37,27 @@ const serviceDirectory = Effect.fnUntraced(function* (name: string) {
 // Install, update and uninstall of one app take turns; SQLite's write lock is held by the kernel, so a killed holder never leaves it behind.
 export function withLifecycleLock(name: string) {
 	return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-		pipe(
-			Effect.gen(function* () {
-				const directory = yield* serviceDirectory(name)
-				yield* (yield* FileSystem.FileSystem).makeDirectory(directory, {mode: 0o700, recursive: true})
-				const sql = yield* SqliteClient.make({
-					busyTimeout: 0,
-					disableWAL: true,
-					filename: (yield* Path.Path).join(directory, 'lifecycle.sqlite')
-				})
-				yield* Effect.acquireRelease(
-					Effect.mapError(sql`BEGIN IMMEDIATE`, cause =>
-						AppError.make({
-							cause,
-							message: Schema.is(SqlError.LockTimeoutError)(cause.reason)
-								? `Another install, update or uninstall of ${name} is running; try again when it ends`
-								: `The ${name} lifecycle lock could not be taken`
-						})
-					),
-					() => Effect.ignore(sql`ROLLBACK`, {log: 'Warn', message: 'The lifecycle lock was released by closing it'})
-				)
-				return yield* effect
-			}),
-			Effect.scoped,
-			Effect.provideServiceEffect(Reactivity.Reactivity, Reactivity.make)
-		)
+		Effect.gen(function* () {
+			const directory = yield* serviceDirectory(name)
+			yield* (yield* FileSystem.FileSystem).makeDirectory(directory, {mode: 0o700, recursive: true})
+			const sql = yield* SqliteClient.make({
+				busyTimeout: 0,
+				disableWAL: true,
+				filename: (yield* Path.Path).join(directory, 'lifecycle.sqlite')
+			})
+			yield* Effect.acquireRelease(
+				Effect.mapError(sql`BEGIN IMMEDIATE`, cause =>
+					AppError.make({
+						cause,
+						message: Schema.is(SqlError.LockTimeoutError)(cause.reason)
+							? `Another install, update or uninstall of ${name} is running; try again when it ends`
+							: `The ${name} lifecycle lock could not be taken`
+					})
+				),
+				() => Effect.ignore(sql`ROLLBACK`, {log: 'Warn', message: 'The lifecycle lock was released by closing it'})
+			)
+			return yield* effect
+		}).pipe(Effect.scoped, Effect.provideServiceEffect(Reactivity.Reactivity, Reactivity.make))
 }
 
 // The address the updater asks for the version, built before anything is installed.
@@ -107,8 +103,7 @@ export function activateRelease(name: string, target: string) {
 }
 
 const serving = Effect.fnUntraced(function* (url: string, name: string, version: AppVersion) {
-	return yield* pipe(
-		HttpClient.get(url),
+	return yield* HttpClient.get(url).pipe(
 		Effect.flatMap(HttpClientResponse.filterStatusOk),
 		Effect.flatMap(HttpClientResponse.schemaBodyJson(RuntimeConfig)),
 		Effect.filterOrFail(
@@ -140,8 +135,7 @@ export const confirmRelease = Effect.fnUntraced(function* (name: string, url: st
 })
 
 function startRelease(name: string, url: string, release: string) {
-	return pipe(
-		activateRelease(name, release),
+	return activateRelease(name, release).pipe(
 		Effect.andThen(restartService(name)),
 		Effect.andThen(confirmRelease(name, url))
 	)
@@ -231,11 +225,12 @@ export const updateRelease = Effect.fnUntraced(function* (name: string, url: str
 	} else {
 		yield* linkRelease(name, 'serving', linked)
 	}
-	const latest = (yield* pipe(
-		HttpClient.filterStatusOk(yield* HttpClient.HttpClient).get(`https://registry.npmjs.org/@deslop%2f${name}/latest`),
-		Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Struct({version: AppVersion}))),
-		Effect.timeout('15 seconds')
-	)).version
+	const latest = (yield* HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
+		.get(`https://registry.npmjs.org/@deslop%2f${name}/latest`)
+		.pipe(
+			Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Struct({version: AppVersion}))),
+			Effect.timeout('15 seconds')
+		)).version
 	if (latest === running) {
 		return restarted ? `${name} ${running} was not serving; it is serving now\n` : `${name} ${running} is current\n`
 	}

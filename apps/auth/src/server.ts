@@ -1,6 +1,6 @@
 import {NodeHttpClient} from '@effect/platform-node'
 
-import {Effect, Layer, Schema, pipe} from 'effect'
+import {Effect, Layer, Schema} from 'effect'
 
 import {McpServer} from 'effect/ai'
 import {HttpServerResponse} from 'effect/http'
@@ -24,8 +24,7 @@ import {Tailnet} from '#tailnet/server.ts'
 import icon from '#web/icon.svg'
 
 // Identity resolves people through shared cookie sessions or the tailnet.
-const layerServices = pipe(
-	SignIns.layer,
+const layerServices = SignIns.layer.pipe(
 	Layer.provideMerge(Identity.layer),
 	Layer.provide(Tailnet.layer),
 	Layer.provideMerge(People.layer),

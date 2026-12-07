@@ -27,8 +27,7 @@ function bootout(file: string) {
 
 const loaded = Effect.fn('Launchd.loaded')(function* (target: string) {
 	yield* Effect.annotateCurrentSpan({command: 'launchctl', target})
-	return yield* pipe(
-		executeProcess('launchctl', ['print', target]),
+	return yield* executeProcess('launchctl', ['print', target]).pipe(
 		Effect.as(true),
 		Effect.catchTag('AppError', error => {
 			// launchctl error 113: "Could not find specified service".

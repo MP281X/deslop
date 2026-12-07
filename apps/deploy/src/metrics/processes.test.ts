@@ -37,16 +37,14 @@ it.effect(
 		const first = yield* Queue.unbounded<AppHistoryFrame>()
 		const second = yield* Queue.unbounded<AppHistoryFrame>()
 		const stream = watch({id: APP})
-		const a = yield* pipe(
-			stream,
+		const a = yield* stream.pipe(
 			Stream.runForEach(value => Queue.offer(first, value)),
 			Effect.forkChild
 		)
 		const reset = yield* Queue.take(first)
 		assert.strictEqual(reset.revision, 0)
 		assert.deepStrictEqual(reset.upsert[0]?.samples, [{cpu: Option.none(), memory: 4, time: seeded.time}])
-		const b = yield* pipe(
-			stream,
+		const b = yield* stream.pipe(
 			Stream.runForEach(value => Queue.offer(second, value)),
 			Effect.forkChild
 		)
@@ -83,12 +81,11 @@ it.effect(
 		yield* TestClock.setTime(4000)
 		const changes = yield* PubSub.unbounded<ProcessUpdate>()
 
-		const frame = yield* pipe(
-			(yield* makeAppHistories(
-				() => Effect.fail(DeployError.make({message: 'Samples offline'})),
-				changes,
-				() => Stream.succeed(Result.succeed([DateTime.makeUnsafe(3000)]))
-			))({id: APP}),
+		const frame = yield* (yield* makeAppHistories(
+			() => Effect.fail(DeployError.make({message: 'Samples offline'})),
+			changes,
+			() => Stream.succeed(Result.succeed([DateTime.makeUnsafe(3000)]))
+		))({id: APP}).pipe(
 			Stream.filter(
 				value => Option.isSome(value.status.processError) && Array.isReadonlyArrayNonEmpty(value.status.restarts)
 			),

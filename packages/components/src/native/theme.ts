@@ -54,19 +54,18 @@ const Theme = Component.define({message: ThemeMessage, model: Scheme, name: 'Nat
 	subscriptions: () => [
 		Subscription.make(
 			'NativeTheme',
-			pipe(
-				Stream.callback<Scheme>(queue =>
-					Effect.acquireRelease(
-						Effect.sync(() => {
-							const listener = addChangeListener(event => {
-								Queue.offerUnsafe(queue, schemeOf(event.colorScheme))
-							})
-							Queue.offerUnsafe(queue, currentScheme())
-							return listener
-						}),
-						listener => Effect.sync(() => listener.remove())
-					)
-				),
+			Stream.callback<Scheme>(queue =>
+				Effect.acquireRelease(
+					Effect.sync(() => {
+						const listener = addChangeListener(event => {
+							Queue.offerUnsafe(queue, schemeOf(event.colorScheme))
+						})
+						Queue.offerUnsafe(queue, currentScheme())
+						return listener
+					}),
+					listener => Effect.sync(() => listener.remove())
+				)
+			).pipe(
 				Stream.changes,
 				Stream.map(scheme => ThemeMessage.Changed({scheme}))
 			)

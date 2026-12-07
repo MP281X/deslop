@@ -65,8 +65,7 @@ it.layer(NodeServices.layer)(test => {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 
 			const metrics = Context.get(
-				yield* pipe(
-					Metrics.layer,
+				yield* Metrics.layer.pipe(
 					Layer.provide([
 						files,
 						Layer.mock(Inventory, {appProcesses: Effect.map(DateTime.now, time => ({readings: [], time}))}),

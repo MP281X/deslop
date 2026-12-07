@@ -1,4 +1,4 @@
-import {Context, DateTime, Duration, Effect, Layer, Option, Schedule, Schema, Stream, pipe} from 'effect'
+import {Context, DateTime, Duration, Effect, Layer, Option, Schedule, Schema, Stream} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -41,8 +41,7 @@ export class Usage extends Context.Service<Usage>()('@deslop/gateway/usage/serve
 				)
 			)
 		}
-		const sweep = pipe(
-			DateTime.now,
+		const sweep = DateTime.now.pipe(
 			Effect.flatMap(now => {
 				const before = DateTime.subtractDuration(now, Duration.days(30))
 				return Effect.all(
@@ -56,8 +55,7 @@ export class Usage extends Context.Service<Usage>()('@deslop/gateway/usage/serve
 			Effect.withSpan('Usage.sweep')
 		)
 		// At start, then hourly, so an owner or server that stopped calling is cleaned too; a failed sweep is tried again next hour.
-		yield* pipe(
-			sweep,
+		yield* sweep.pipe(
 			Effect.catchCause(cause => Effect.logWarning('Old usage could not be deleted', cause)),
 			Effect.repeat(Schedule.spaced('1 hour')),
 			Effect.forkScoped

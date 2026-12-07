@@ -98,8 +98,7 @@ export class Presence extends Context.Service<
 				Schedule.spaced('55 millis')
 			)
 			// One untraced timer for the room, interrupted as soon as the last tab leaves.
-			yield* pipe(
-				SubscriptionRef.changes(room),
+			yield* SubscriptionRef.changes(room).pipe(
 				Stream.map(scene => !Array.isReadonlyArrayEmpty(scene.visitors)),
 				Stream.changes,
 				Stream.switchMap(occupied => (occupied ? wander : Stream.empty)),
@@ -111,8 +110,7 @@ export class Presence extends Context.Service<
 				),
 				Effect.forkScoped
 			)
-			yield* pipe(
-				SubscriptionRef.changes(room),
+			yield* SubscriptionRef.changes(room).pipe(
 				Stream.map(scene => ({bots: scene.bots, visitors: scene.visitors})),
 				// A second tab of a present guest changes no cursor.
 				Stream.changesWith((previous, next) => previous.bots === next.bots && previous.visitors === next.visitors),
@@ -206,8 +204,7 @@ export class Presence extends Context.Service<
 										onSome: id =>
 											Effect.as(
 												Effect.annotateCurrentSpan('visitorId', id),
-												pipe(
-													SubscriptionRef.changes(published),
+												SubscriptionRef.changes(published).pipe(
 													Stream.map(scene => ({...scene, own: id})),
 													Stream.buffer({capacity: 1, strategy: 'sliding'})
 												)

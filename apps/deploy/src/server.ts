@@ -1,4 +1,4 @@
-import {Effect, Layer, String, pipe} from 'effect'
+import {Effect, Layer, String} from 'effect'
 
 import {McpServer, Toolkit} from 'effect/ai'
 import {Headers, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -63,8 +63,7 @@ const layerServices = Layer.unwrap(
 		const directory = yield* dataDirectory
 		const live = yield* liveHostControls(directory)
 		const inventory = live ? Inventory.layer : Layer.provide(Inventory.scratchControls, Inventory.layer)
-		return pipe(
-			Layer.provideMerge(ServiceAlerts.layer, Machine.layer),
+		return Layer.provideMerge(ServiceAlerts.layer, Machine.layer).pipe(
 			// Live exposures read port owners from the inventory.
 			Layer.provideMerge(live ? Exposures.layer(directory) : Exposures.scratch),
 			Layer.provideMerge(Layer.provideMerge(Metrics.layer, inventory)),

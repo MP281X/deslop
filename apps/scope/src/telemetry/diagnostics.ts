@@ -281,8 +281,7 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 		function watchComponent<A, E>(id: TraceId, read: (ids: readonly TraceId[]) => Effect.Effect<A, E>) {
 			return Stream.unwrap(
 				Effect.map(SubscriptionRef.make<readonly TraceId[]>([id]), shown =>
-					pipe(
-						SubscriptionRef.changes(shown),
+					SubscriptionRef.changes(shown).pipe(
 						Stream.changesWith(Schema.toEquivalence(Schema.Array(TraceId))),
 						Stream.switchMap(ids => sql.reactive(Array.map(ids, traceKey), Effect.void)),
 						liveRead(
@@ -302,8 +301,7 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 		}
 		const timelines = yield* RcMap.make({
 			lookup: (id: TraceId) =>
-				pipe(
-					watchComponent(id, ids => timelineOf(id, ids)),
+				watchComponent(id, ids => timelineOf(id, ids)).pipe(
 					Stream.changesWith(Schema.toEquivalence(TraceRead)),
 					Stream.withSpan('Telemetry.watchTrace', {attributes: {id, 'rpc.stream': true}}),
 					Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})

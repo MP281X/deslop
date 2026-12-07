@@ -70,8 +70,7 @@ export const DecodedPage = Command.make(
 	'Opm/DecodedPage',
 	{args: {success: Schema.Boolean, uri: Schema.String}},
 	request =>
-		pipe(
-			Effect.serviceOption(PageDevice),
+		Effect.serviceOption(PageDevice).pipe(
 			Effect.flatMap(
 				Option.match({onNone: () => Effect.void, onSome: device => device.decoded(request.uri, request.success)})
 			),
@@ -110,8 +109,7 @@ export function pageAspect(width: number, height: number) {
 
 // A response that starts but never finishes won't give the reader a load or error event.
 export function pageImage(aspects: Stream.Stream<number>) {
-	return pipe(
-		aspects,
+	return aspects.pipe(
 		Stream.runHead,
 		Effect.timeoutOrElse({duration: '20 seconds', orElse: Function.constant(Effect.succeedNone)}),
 		Effect.map(Option.getOrElse(Function.constant(0)))

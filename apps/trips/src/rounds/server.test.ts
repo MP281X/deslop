@@ -17,8 +17,7 @@ import {
 	Schema,
 	Stream,
 	String,
-	Struct,
-	pipe
+	Struct
 } from 'effect'
 
 import {TestClock} from 'effect/testing'
@@ -231,8 +230,7 @@ const serve = Effect.fnUntraced(function* <A, E>(
 	const listed = yield* Deferred.make<void>()
 	const snapshot = yield* list
 	const context = yield* Layer.build(
-		pipe(
-			Rounds.layer,
+		Rounds.layer.pipe(
 			Layer.provideMerge(Activities.layer),
 			Layer.provideMerge(Push.layer),
 			Layer.provide(apns),

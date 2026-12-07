@@ -1,4 +1,4 @@
-import {Effect, Function, Layer, Option, Stream, pipe} from 'effect'
+import {Effect, Function, Layer, Option, Stream} from 'effect'
 
 import {Router} from 'effect/ui'
 import {BrowserHost, Html} from 'effect/ui/html'
@@ -35,8 +35,9 @@ const layerActions = Layer.mergeAll(
 	// On confirmed sign-out Auth returns to its home page; an unconfirmed end stays put with the shell's notice.
 	Layer.effectDiscard(
 		Effect.gen(function* () {
-			yield* pipe(
-				observe((yield* Shell).outcome, outcome => Option.exists(outcome, result => result.remote === 'confirmed')),
+			yield* observe((yield* Shell).outcome, outcome =>
+				Option.exists(outcome, result => result.remote === 'confirmed')
+			).pipe(
 				Stream.filter(Function.identity),
 				Stream.runForEach(() => Effect.sync(() => location.replace('/'))),
 				Effect.forkScoped
@@ -45,8 +46,7 @@ const layerActions = Layer.mergeAll(
 	)
 )
 
-const layerPage = pipe(
-	layerAuth,
+const layerPage = layerAuth.pipe(
 	Layer.merge(layerActions),
 	Layer.provideMerge(layerWebShell('auth', {autoSignIn: false, snapshots: ['/']}))
 )

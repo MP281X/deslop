@@ -25,8 +25,7 @@ export function readAppCgroups(fs: FileSystem.FileSystem) {
 			pending,
 			Effect.forEach(
 				path =>
-					pipe(
-						fs.readDirectory(`${CGROUP}${path}`),
+					fs.readDirectory(`${CGROUP}${path}`).pipe(
 						Effect.catchTag('PlatformError', cause => {
 							if (Predicate.isTagged(cause.reason, 'NotFound')) return Effect.succeed(Array.empty<string>())
 							return Effect.fail(cause)
@@ -69,8 +68,7 @@ export function readAppCgroups(fs: FileSystem.FileSystem) {
 
 	// Each app cgroup's memory and CPU time, which count processes that came and went between samples.
 
-	return pipe(
-		walk([CgroupPath.make('')], []),
+	return walk([CgroupPath.make('')], []).pipe(
 		Effect.flatMap(
 			Effect.forEach(
 				Effect.fnUntraced(function* (path: CgroupPath) {

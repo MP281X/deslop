@@ -48,8 +48,7 @@ const layerActions = Open.toLayer(request => {
 NativeApp.register(
 	Layer.provide(
 		NativeApp.mount(App, Router.props(GatewayRoute)),
-		pipe(
-			layerGateway,
+		layerGateway.pipe(
 			Layer.provideMerge(layerActions),
 			Layer.provideMerge(layerIPhoneShell({keepView: true, name: 'gateway', route: GatewayRoute}))
 		)

@@ -88,30 +88,26 @@ function makeShell(
 			function active() {
 				return !blocked && !registry.get(lifecycle.blocked) && registry.get(lifecycle.credentials) === generation
 			}
-			return pipe(
-				Layer.effect(
-					RpcClient.Protocol,
-					Effect.map(RpcClient.Protocol, protocol =>
-						RpcClient.Protocol.of({
-							...protocol,
-							run: (client, receive) =>
-								protocol.run(client, response =>
-									Effect.suspend(() => {
-										if (!active()) return Effect.void
-										return receive(response)
-									})
-								),
-							send: (client, request, transferables) =>
+			return Layer.effect(
+				RpcClient.Protocol,
+				Effect.map(RpcClient.Protocol, protocol =>
+					RpcClient.Protocol.of({
+						...protocol,
+						run: (client, receive) =>
+							protocol.run(client, response =>
 								Effect.suspend(() => {
-									if (!active()) return Effect.fail(retired)
-									return protocol.send(client, request, transferables)
+									if (!active()) return Effect.void
+									return receive(response)
 								})
-						})
-					)
-				),
-				Layer.provideMerge(transport),
-				Layer.fresh
-			)
+							),
+						send: (client, request, transferables) =>
+							Effect.suspend(() => {
+								if (!active()) return Effect.fail(retired)
+								return protocol.send(client, request, transferables)
+							})
+					})
+				)
+			).pipe(Layer.provideMerge(transport), Layer.fresh)
 		},
 		// Reads every observed read again and finishes once each has answered with a new result, or after five seconds. A live read stays `waiting` for good, so only a new result tells.
 		pull: Effect.suspend(() => {
@@ -148,7 +144,7 @@ export class NativeFirstRead extends Context.Service<NativeFirstRead, Subscripti
 		this,
 		Effect.gen(function* () {
 			const elapsed = yield* SubscriptionRef.make(false)
-			yield* pipe(Effect.sleep('300 millis'), Effect.andThen(SubscriptionRef.set(elapsed, true)), Effect.forkScoped)
+			yield* Effect.sleep('300 millis').pipe(Effect.andThen(SubscriptionRef.set(elapsed, true)), Effect.forkScoped)
 			return elapsed
 		})
 	)
@@ -183,25 +179,24 @@ export function layerShell(
 	host: AccountHost<HttpClient.HttpClient>,
 	autoSignIn: boolean
 ) {
-	return pipe(
-		Layer.mergeAll(
-			Refresh.layer,
-			Pull.toLayer(Effect.map(Shell, shell => () => shell.pull)),
-			Authenticate.toLayer(Effect.map(Shell, shell => () => shell.authenticate)),
-			SignOut.toLayer(
-				Effect.map(
-					Shell,
-					shell => () =>
-						Effect.flatMap(shell.signOut, outcome => {
-							const problem = signOutProblem(outcome)
-							if (problem !== undefined) {
-								return AuthError.make({error: 'temporarily_unavailable', message: problem})
-							}
-							return Effect.succeed(true)
-						})
-				)
+	return Layer.mergeAll(
+		Refresh.layer,
+		Pull.toLayer(Effect.map(Shell, shell => () => shell.pull)),
+		Authenticate.toLayer(Effect.map(Shell, shell => () => shell.authenticate)),
+		SignOut.toLayer(
+			Effect.map(
+				Shell,
+				shell => () =>
+					Effect.flatMap(shell.signOut, outcome => {
+						const problem = signOutProblem(outcome)
+						if (problem !== undefined) {
+							return AuthError.make({error: 'temporarily_unavailable', message: problem})
+						}
+						return Effect.succeed(true)
+					})
 			)
-		),
+		)
+	).pipe(
 		Layer.provideMerge(
 			Layer.effect(
 				Shell,
@@ -247,8 +242,7 @@ export function observeRead<A extends AsyncResult.AsyncResult<unknown, unknown>,
 			const account = atom === shell.account
 			const generation = registry.get(shell.credentials)
 			if (!account) yield* shell.trackRead(atom)
-			return pipe(
-				Atom.toStream(atom),
+			return Atom.toStream(atom).pipe(
 				Stream.filter(
 					() => account || (!registry.get(shell.blocked) && registry.get(shell.credentials) === generation)
 				),
@@ -392,8 +386,7 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 						Option.match({
 							onNone: () => Stream.empty,
 							onSome: elapsed =>
-								pipe(
-									SubscriptionRef.changes(elapsed),
+								SubscriptionRef.changes(elapsed).pipe(
 									Stream.filter(Function.identity),
 									Stream.take(1),
 									Stream.map(() => ShellMessage.FirstReadElapsed())
@@ -427,8 +420,7 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 				Stream.unwrap(
 					Effect.map(Shell, shell =>
 						shell.autoSignIn
-							? pipe(
-									observe(shell.signInRequested, Function.identity),
+							? observe(shell.signInRequested, Function.identity).pipe(
 									Stream.filter(Function.identity),
 									Stream.map(() => ShellMessage.SignInRequested())
 								)

@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Boolean, Deferred, Effect, Number, Option, PubSub, Queue, Ref, Stream, String, pipe} from 'effect'
+import {Boolean, Deferred, Effect, Number, Option, PubSub, Queue, Ref, Stream, String} from 'effect'
 
 import {RpcClientError} from 'effect/rpc'
 import {Socket} from 'effect/socket'
@@ -110,8 +110,7 @@ it.effect(
 		const foreground = yield* Queue.unbounded<boolean>()
 		const activity = yield* Ref.make(Option.none<string>())
 		const checks = yield* Queue.unbounded<string>()
-		yield* pipe(
-			observeVisibleActivityTargets(Stream.fromQueue(targets), Stream.fromQueue(foreground)),
+		yield* observeVisibleActivityTargets(Stream.fromQueue(targets), Stream.fromQueue(foreground)).pipe(
 			Stream.runForEach(
 				Effect.fnUntraced(function* (chapter: string) {
 					yield* Ref.update(
@@ -195,8 +194,7 @@ it.effect(
 		const phone = yield* standIn()
 		const sessions = yield* Queue.unbounded<Option.Option<number>>()
 		yield* Effect.forkChild(
-			pipe(
-				Stream.fromQueue(sessions),
+			Stream.fromQueue(sessions).pipe(
 				Stream.switchMap(
 					Option.match({
 						onNone: () => Stream.empty,

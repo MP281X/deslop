@@ -18,8 +18,7 @@ export function layerWebTelemetry(applicationName: string) {
 				const exportLoggers = MutableRef.make<readonly Logger.Logger<unknown, unknown>[]>([])
 				const pending = MutableRef.make(Option.some<readonly FirstValue[]>([]))
 
-				yield* pipe(
-					(yield* HttpClient.HttpClient).get(RUNTIME_PATH),
+				yield* (yield* HttpClient.HttpClient).get(RUNTIME_PATH).pipe(
 					Effect.flatMap(HttpClientResponse.filterStatusOk),
 					Effect.flatMap(HttpClientResponse.schemaBodyJson(RuntimeConfig)),
 					Effect.timeout('3 seconds'),

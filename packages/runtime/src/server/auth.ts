@@ -94,8 +94,7 @@ export class Auth extends Context.Service<
 		refresh = identify
 	) => {
 		function user(headers: Headers.Headers, purpose: IdentifyPurpose, options?: Tracer.SpanOptionsNoTrace) {
-			return pipe(
-				Effect.suspend(() => identify(headers, purpose)),
+			return Effect.suspend(() => identify(headers, purpose)).pipe(
 				Effect.map(found => ({admin: found.admin, id: found.id, name: found.name})),
 				Effect.withSpan('Auth.user', options)
 			)
@@ -113,8 +112,7 @@ export class Auth extends Context.Service<
 				RpcAuth,
 				RpcAuth.of((effect, request) =>
 					Effect.flatMap(user(request.headers, purposeOf(request.rpc.successSchema)), found =>
-						pipe(
-							effect,
+						effect.pipe(
 							Effect.provideService(CurrentUser, found),
 							Effect.raceFirst(recheckUser(user(request.headers, 'verify', {root: true}), found))
 						)

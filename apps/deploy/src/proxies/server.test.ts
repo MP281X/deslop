@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Context, Effect, FileSystem, Function, Layer, Option, Path, pipe} from 'effect'
+import {Context, Effect, FileSystem, Function, Layer, Option, Path} from 'effect'
 
 import {FetchHttpClient, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process/ChildProcessSpawner'
@@ -11,8 +11,7 @@ import {Proxies} from './server.ts'
 
 const probe = Effect.fnUntraced(function* (status: number, body: string, type: string) {
 	return yield* Context.get(
-		yield* pipe(
-			Proxies.layer('/fixture'),
+		yield* Proxies.layer('/fixture').pipe(
 			Layer.provide(
 				Layer.mergeAll(
 					Layer.succeed(

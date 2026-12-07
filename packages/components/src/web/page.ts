@@ -40,5 +40,5 @@ export function mountPage(
 		initial.observe(root, {childList: true, subtree: true})
 	}
 
-	pipe(mount(root), Layer.provide(BrowserRouter.layer({routes})), Layer.launch, Effect.runFork)
+	mount(root).pipe(Layer.provide(BrowserRouter.layer({routes})), Layer.launch, Effect.runFork)
 }

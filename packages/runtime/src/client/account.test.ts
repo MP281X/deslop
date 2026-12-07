@@ -88,8 +88,7 @@ it.effect(
 
 		app.lifecycle.check()
 		yield* Queue.offer(replies, Effect.succeed({...github, name: 'Updated'}))
-		yield* pipe(
-			AtomRegistry.toStream(app.registry, app.lifecycle.account),
+		yield* AtomRegistry.toStream(app.registry, app.lifecycle.account).pipe(
 			Stream.filter(result => Option.exists(AsyncResult.value(result), found => found.name === 'Updated')),
 			Stream.runHead
 		)
@@ -238,8 +237,7 @@ it.effect(
 		app.lifecycle.check()
 		yield* Queue.offer(replies, Deferred.await(checked))
 		yield* Deferred.succeed(checked, github)
-		const approved = yield* pipe(
-			AtomRegistry.toStream(app.registry, app.lifecycle.account),
+		const approved = yield* AtomRegistry.toStream(app.registry, app.lifecycle.account).pipe(
 			Stream.filter(AsyncResult.isSuccess),
 			Stream.runHead
 		)
@@ -275,8 +273,7 @@ it.effect(
 
 		app.lifecycle.check()
 		yield* Queue.offer(replies, Effect.succeed(tailnet))
-		const admitted = yield* pipe(
-			AtomRegistry.toStream(app.registry, app.lifecycle.account),
+		const admitted = yield* AtomRegistry.toStream(app.registry, app.lifecycle.account).pipe(
 			Stream.filter(AsyncResult.isSuccess),
 			Stream.runHead
 		)
@@ -383,8 +380,7 @@ it.effect(
 		const ended = yield* Deferred.make<void>()
 		const host = {
 			acceptSignIn: Effect.succeedNone,
-			endSession: pipe(
-				Deferred.succeed(started, undefined),
+			endSession: Deferred.succeed(started, undefined).pipe(
 				Effect.andThen(Effect.interruptible(Deferred.await(ended))),
 				Effect.as({local: 'unconfirmed', remote: 'unconfirmed'} as const)
 			),

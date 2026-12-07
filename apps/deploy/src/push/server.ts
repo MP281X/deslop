@@ -1,4 +1,4 @@
-import {Array, Config, Context, Effect, Layer, Option, Redacted, Schedule, Schema, pipe} from 'effect'
+import {Array, Config, Context, Effect, Layer, Option, Redacted, Schedule, Schema} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
@@ -77,8 +77,7 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 			}
 		})
 		if (apns.enabled && (yield* liveHostControls(yield* dataDirectory))) {
-			yield* pipe(
-				send,
+			yield* send.pipe(
 				Effect.ignore({log: 'Warn', message: 'Service alerts could not be delivered'}),
 				Effect.repeat(Schedule.spaced('15 seconds')),
 				Effect.forkScoped

@@ -71,32 +71,31 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		const store = makeStore(sql)
 
 		const processChanges = yield* PubSub.unbounded<ProcessUpdate>()
-		const collectProcesses = pipe(
-			Effect.gen(function* () {
-				const current = yield* Effect.withSpan(inventory.appProcesses, 'Metrics.sampleProcesses')
-				const rows = pipe(
-					current.readings,
-					Array.groupBy(reading => reading.app),
-					Record.values,
-					Array.map(group =>
-						ProcessSample.make({
-							app: group[0].app,
-							processes: pipe(group, Array.map(Struct.get('process')), processTrackUsage),
-							time: current.time
-						})
-					)
-				)
-				yield* Effect.uninterruptible(
-					Effect.gen(function* () {
-						if (Array.isReadonlyArrayNonEmpty(rows)) {
-							yield* Effect.withSpan(asHistoryError(store.saveProcessSamples(rows)), 'Metrics.flushProcesses', {
-								attributes: {buckets: rows.length}
-							})
-						}
-						yield* PubSub.publish(processChanges, {error: Option.none(), rows})
+		const collectProcesses = Effect.gen(function* () {
+			const current = yield* Effect.withSpan(inventory.appProcesses, 'Metrics.sampleProcesses')
+			const rows = pipe(
+				current.readings,
+				Array.groupBy(reading => reading.app),
+				Record.values,
+				Array.map(group =>
+					ProcessSample.make({
+						app: group[0].app,
+						processes: pipe(group, Array.map(Struct.get('process')), processTrackUsage),
+						time: current.time
 					})
 				)
-			}),
+			)
+			yield* Effect.uninterruptible(
+				Effect.gen(function* () {
+					if (Array.isReadonlyArrayNonEmpty(rows)) {
+						yield* Effect.withSpan(asHistoryError(store.saveProcessSamples(rows)), 'Metrics.flushProcesses', {
+							attributes: {buckets: rows.length}
+						})
+					}
+					yield* PubSub.publish(processChanges, {error: Option.none(), rows})
+				})
+			)
+		}).pipe(
 			Effect.withSpan('Metrics.collectProcesses'),
 			Effect.catch(error =>
 				Effect.andThen(
@@ -126,31 +125,29 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		const writes = yield* Semaphore.make(1)
 		const machineChanges = yield* PubSub.unbounded<readonly Sample[]>()
 		const sortApps = Option.map(Array.sort(Order.mapInput(Order.String, (app: AppSample) => app.id)))
-		const collect = pipe(
-			Effect.gen(function* () {
-				const time = yield* DateTime.now
-				const inBucket = Filter.fromPredicate((row: Sample) => sameBucket(row, time))
-				const measurement = yield* sampler.measure(time, yield* Ref.get(sampler.storage), yield* Ref.get(lastCounters))
-				yield* Ref.set(lastCounters, Option.some(measurement.current))
-				yield* pipe(
-					Ref.modify(pending, rows => {
-						const [current, completed] = Array.partition(rows, inBucket)
-						const changed = Array.map(rollup(measurement.value.point, current), Struct.evolve({apps: sortApps}))
-						return [changed, [...completed, ...changed]] as const
-					}),
-					Effect.tap(
-						Ref.set(latest, {
-							disks: measurement.value.disks,
-							...Option.match(measurement.value.point.cpu, {onNone: () => ({}), onSome: value => ({latestCpu: value})}),
-							load: measurement.value.load
-						})
-					),
-					Effect.flatMap(changed => PubSub.publish(machineChanges, changed)),
-					Effect.uninterruptible,
-					writes.withPermits(1)
-				)
-				yield* report('sample', Option.none())
-			}),
+		const collect = Effect.gen(function* () {
+			const time = yield* DateTime.now
+			const inBucket = Filter.fromPredicate((row: Sample) => sameBucket(row, time))
+			const measurement = yield* sampler.measure(time, yield* Ref.get(sampler.storage), yield* Ref.get(lastCounters))
+			yield* Ref.set(lastCounters, Option.some(measurement.current))
+			yield* Ref.modify(pending, rows => {
+				const [current, completed] = Array.partition(rows, inBucket)
+				const changed = Array.map(rollup(measurement.value.point, current), Struct.evolve({apps: sortApps}))
+				return [changed, [...completed, ...changed]] as const
+			}).pipe(
+				Effect.tap(
+					Ref.set(latest, {
+						disks: measurement.value.disks,
+						...Option.match(measurement.value.point.cpu, {onNone: () => ({}), onSome: value => ({latestCpu: value})}),
+						load: measurement.value.load
+					})
+				),
+				Effect.flatMap(changed => PubSub.publish(machineChanges, changed)),
+				Effect.uninterruptible,
+				writes.withPermits(1)
+			)
+			yield* report('sample', Option.none())
+		}).pipe(
 			Effect.tapError(cause => Effect.logWarning('Metrics could not be sampled', cause)),
 			Effect.catch(error => report('sample', Option.some(error.message)))
 		)
@@ -197,26 +194,26 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 				return yield* Effect.logDebug('The wall clock moved recently; history is kept until it holds')
 			}
 			const now = yield* DateTime.now
-			yield* pipe(
-				store.deleteExpired(now),
-				Effect.andThen(store.deleteProcessSamples(DateTime.subtractDuration(now, Duration.hours(1)))),
-				sql.withTransaction,
-				asHistoryError,
-				Effect.withSpan('Metrics.prune')
-			)
+			yield* store
+				.deleteExpired(now)
+				.pipe(
+					Effect.andThen(store.deleteProcessSamples(DateTime.subtractDuration(now, Duration.hours(1)))),
+					sql.withTransaction,
+					asHistoryError,
+					Effect.withSpan('Metrics.prune')
+				)
 		})
 
 		// The first sample doesn't wait for df: its disks arrive with the first answer.
 		yield* collect
 		// Registered before the collectors: their scoped fibers stop before the final commit.
 		yield* Effect.addFinalizer(() => flush)
-		yield* pipe(collect, Effect.schedule(Schedule.fixed(Duration.seconds(1))), Effect.forkScoped)
-		yield* pipe(flush, Effect.schedule(Schedule.fixed(Duration.seconds(10))), Effect.forkScoped)
-		yield* pipe(collectProcesses, Effect.repeat(Schedule.spaced(Duration.seconds(5))), Effect.forkScoped)
-		yield* pipe(sampler.refreshStorage, Effect.repeat(Schedule.spaced(Duration.seconds(30))), Effect.forkScoped)
+		yield* collect.pipe(Effect.schedule(Schedule.fixed(Duration.seconds(1))), Effect.forkScoped)
+		yield* flush.pipe(Effect.schedule(Schedule.fixed(Duration.seconds(10))), Effect.forkScoped)
+		yield* collectProcesses.pipe(Effect.repeat(Schedule.spaced(Duration.seconds(5))), Effect.forkScoped)
+		yield* sampler.refreshStorage.pipe(Effect.repeat(Schedule.spaced(Duration.seconds(30))), Effect.forkScoped)
 		// Expired points go every minute.
-		yield* pipe(
-			prune,
+		yield* prune.pipe(
 			Effect.ignore({log: 'Error', message: 'Expired resource history could not be deleted'}),
 			Effect.schedule(Schedule.spaced(Duration.minutes(1))),
 			Effect.forkScoped

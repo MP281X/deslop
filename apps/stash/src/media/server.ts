@@ -45,8 +45,7 @@ const NOTE_DEADLINE = Duration.hours(1)
 // Keep tool diagnostics on the existing media operation, not on the timing stages.
 function timeStills(name: string) {
 	return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-		pipe(
-			effect,
+		effect.pipe(
 			Effect.exit,
 			Effect.tap(exit => {
 				if (Exit.isFailure(exit)) return Effect.annotateCurrentSpan('outcome', 'failed')
@@ -104,11 +103,10 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 
 		// yt-dlp fetches only a link the page reader would read itself; where it connects after that is up to it and the proxy.
 		const publicLink = Effect.fnUntraced(function* (link: string) {
-			yield* pipe(
-				Effect.try({
-					catch: cause => NotesError.make({cause, message: 'The media link is invalid.'}),
-					try: () => new URL(link)
-				}),
+			yield* Effect.try({
+				catch: cause => NotesError.make({cause, message: 'The media link is invalid.'}),
+				try: () => new URL(link)
+			}).pipe(
 				Effect.flatMap(publicAddress),
 				Effect.provideService(Dns.Dns, dns),
 				Effect.mapError(cause => MediaError.make({cause, message: 'yt-dlp reads only public web links.'}))
@@ -141,8 +139,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 		function withProcesses<A, E>(
 			effect: Effect.Effect<A, E, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>
 		) {
-			return pipe(
-				effect,
+			return effect.pipe(
 				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
 				Effect.provideService(FileSystem.FileSystem, fs),
 				Effect.provideService(Path.Path, path),
@@ -242,16 +239,15 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 				function* (budget: MediaBudget, link: string) {
 					const work = yield* workspace(budget, 'deslop-media-')
 					// A slow stills download shouldn't hold tagging or leave a budget issue on the note.
-					yield* pipe(
-						fetch(budget, link, [
-							'-f',
-							// YouTube offers no plain mp4 to a server, so the stills come from a video-only stream; 480p keeps slide text readable.
-							'bv*[height<=480]/wv*/b',
-							'--max-filesize',
-							'500M',
-							'-o',
-							path.join(work, 'video.%(ext)s')
-						]),
+					yield* fetch(budget, link, [
+						'-f',
+						// YouTube offers no plain mp4 to a server, so the stills come from a video-only stream; 480p keeps slide text readable.
+						'bv*[height<=480]/wv*/b',
+						'--max-filesize',
+						'500M',
+						'-o',
+						path.join(work, 'video.%(ext)s')
+					]).pipe(
 						Effect.timeoutOrElse({
 							duration: '2 minutes',
 							orElse: () =>

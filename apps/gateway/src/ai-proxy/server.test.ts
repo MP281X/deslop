@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, MutableRef, Number, Predicate, Ref, Stream, Tracer, pipe} from 'effect'
+import {Array, Effect, MutableRef, Number, Predicate, Ref, Stream, Tracer} from 'effect'
 
 import {Headers} from 'effect/http'
 
@@ -20,7 +20,7 @@ it.effect(
 		const saves = yield* Ref.make(0)
 		const pulls = yield* Ref.make(0)
 		const chunk = new Uint8Array([1])
-		const source = pipe(Ref.update(pulls, Number.increment), Effect.as(chunk), Stream.fromEffect)
+		const source = Ref.update(pulls, Number.increment).pipe(Effect.as(chunk), Stream.fromEffect)
 		const answer = Effect.fnUntraced(function* <E>(stream: Stream.Stream<Uint8Array, E>, head: boolean) {
 			const response = yield* observedAnswer(stream, Ref.update(saves, Number.increment), 'openai', head, {
 				headers: Headers.empty,
@@ -38,8 +38,7 @@ it.effect(
 					)
 				)
 				yield* Effect.scoped(
-					pipe(
-						answer(Stream.concat(source, Stream.fail('private upstream error')), false),
+					answer(Stream.concat(source, Stream.fail('private upstream error')), false).pipe(
 						Effect.flatMap(Stream.runDrain),
 						Effect.exit
 					)

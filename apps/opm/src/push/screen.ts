@@ -1,4 +1,4 @@
-import {Cause, Effect, Filter, Function, Option, Stream, pipe} from 'effect'
+import {Cause, Effect, Filter, Function, Option, Stream} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 
@@ -12,15 +12,13 @@ export const registerChapters = Stream.unwrap(
 	Effect.gen(function* () {
 		const reads = yield* OpmReads
 		const tokens = yield* ChapterTokens
-		const recovered = pipe(
-			Atom.toStream(reads.account),
+		const recovered = Atom.toStream(reads.account).pipe(
 			Stream.filterMap(Filter.fromPredicateOption(AsyncResult.value)),
 			// Foreground rechecks Auth. An outage keeps the same account, not a new approval.
 			Stream.changesWith((previous, current) => previous === current),
 			Stream.drop(1),
 			Stream.merge(
-				pipe(
-					Atom.toStream(reads.liveChaptersAtom),
+				Atom.toStream(reads.liveChaptersAtom).pipe(
 					Stream.filterMap(
 						Filter.fromPredicateOption(result => {
 							if (AsyncResult.isSuccess(result)) return Option.some(true)
@@ -37,8 +35,7 @@ export const registerChapters = Stream.unwrap(
 			),
 			Stream.as(undefined)
 		)
-		return pipe(
-			Atom.toStream(reads.signedInAtom),
+		return Atom.toStream(reads.signedInAtom).pipe(
 			Stream.changes,
 			Stream.switchMap(
 				Option.match({

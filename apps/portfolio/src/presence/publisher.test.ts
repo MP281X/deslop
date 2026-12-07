@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Context, Deferred, Effect, Fiber, Layer, Option, Queue, Stream, SubscriptionRef, pipe} from 'effect'
+import {Context, Deferred, Effect, Fiber, Layer, Option, Queue, Stream, SubscriptionRef} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -24,8 +24,7 @@ it.effect(
 			CursorSink
 		)
 		function start(gate: Deferred.Deferred<void>) {
-			return pipe(
-				withMoves(Stream.concat(Stream.fromEffect(Deferred.await(gate)), Stream.never), sink.send),
+			return withMoves(Stream.concat(Stream.fromEffect(Deferred.await(gate)), Stream.never), sink.send).pipe(
 				Stream.runForEach(() => Queue.offer(scenes, undefined)),
 				Effect.forkScoped
 			)

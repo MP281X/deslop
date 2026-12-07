@@ -88,8 +88,7 @@ export function rpcFailureCodec(error: Schema.Constraint) {
 }
 
 function observe<E, R>(request: Effect.Effect<Answer, E, R>) {
-	return pipe(
-		request,
+	return request.pipe(
 		Effect.timeout('30 seconds'),
 		Effect.matchCauseEffect({
 			onFailure: cause => {

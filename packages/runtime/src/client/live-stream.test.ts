@@ -27,18 +27,17 @@ const openRead = Effect.fnUntraced(function* (
 		self: () => Option.some(MutableRef.get(current)),
 		setSelf: (result: AsyncResult.AsyncResult<string, AuthError>) => MutableRef.set(current, result)
 	}
-	yield* pipe(
-		keepValueThroughOutages(
-			state,
-			Stream.unwrap(
-				pipe(
-					yield* Ref.make(0),
-					Ref.getAndUpdate(Number.increment),
-					Effect.map(index => Option.getOrThrow(Array.get(attempts, index)))
-				)
-			),
-			recover
+	yield* keepValueThroughOutages(
+		state,
+		Stream.unwrap(
+			pipe(
+				yield* Ref.make(0),
+				Ref.getAndUpdate(Number.increment),
+				Effect.map(index => Option.getOrThrow(Array.get(attempts, index)))
+			)
 		),
+		recover
+	).pipe(
 		Stream.runForEach(value => Effect.sync(() => state.setSelf(AsyncResult.success(value)))),
 		Effect.forkChild({startImmediately: true})
 	)

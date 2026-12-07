@@ -52,8 +52,7 @@ export function reply<A, I>(
 
 			const rejected = yield* Effect.catchTags(
 				save(
-					yield* pipe(
-						HttpServerRequest.schemaBodyJson(schema),
+					yield* HttpServerRequest.schemaBodyJson(schema).pipe(
 						Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.mebibytes(1)),
 						Effect.catchTags({
 							HttpServerError: cause =>

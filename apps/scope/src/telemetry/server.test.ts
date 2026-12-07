@@ -16,8 +16,7 @@ import {FoundDiagnostic} from '#search/contract.ts'
 import {Search} from '#search/server.ts'
 
 // Each test builds its own database, so no case sees another's rows or clock.
-const layer = pipe(
-	Layer.mergeAll(Ingestion.layer, Search.layer),
+const layer = Layer.mergeAll(Ingestion.layer, Search.layer).pipe(
 	Layer.provideMerge(Telemetry.layer),
 	Layer.provide(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
 	Layer.provide(NodeCrypto.layer)

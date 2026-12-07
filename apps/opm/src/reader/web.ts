@@ -1,4 +1,4 @@
-import {Array, Effect, Exit, Filter, Function, Number, Option, Predicate, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Exit, Filter, Function, Number, Option, Predicate, Schema, Stream} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -38,8 +38,7 @@ export function loadedImage(image: HTMLImageElement) {
 	return Effect.acquireUseRelease(
 		Effect.succeed(image),
 		node =>
-			pipe(
-				imageEvents(node, 'load'),
+			imageEvents(node, 'load').pipe(
 				Stream.merge(imageEvents(node, 'error')),
 				Stream.map(() => pageAspect(node.naturalWidth, node.naturalHeight)),
 				pageImage
@@ -88,8 +87,7 @@ const Pager = Mount.makeStream(
 						)
 					)
 				),
-				pipe(
-					Stream.fromEventListener(node, 'scroll', {passive: true}),
+				Stream.fromEventListener(node, 'scroll', {passive: true}).pipe(
 					Stream.debounce('120 millis'),
 					// The slots are as wide as the strip, so the scroll position says which one rests in view.
 					Stream.map(() =>

@@ -1,4 +1,4 @@
-import {Layer, Schema, pipe} from 'effect'
+import {Layer, Schema} from 'effect'
 
 import {Apns, layerApnsClient} from '@deslop/runtime/server/apns'
 import {runApp} from '@deslop/runtime/server/cli'
@@ -16,8 +16,7 @@ runApp({
 	icon,
 	routes: Layer.provide(
 		layerRpc({group: RpcContracts, handlers: Layer.merge(chaptersHandlers, pushHandlers)}),
-		pipe(
-			Chapters.layer,
+		Chapters.layer.pipe(
 			Layer.provideMerge(Push.layer),
 			Layer.provide([Chapters.migrations, Layer.provide(Apns.layer, layerApnsClient)])
 		)

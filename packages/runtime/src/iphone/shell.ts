@@ -1,6 +1,6 @@
 import 'react-native/Libraries/Core/setUpXHR'
 
-import {Effect, Layer, Option, Schema, Stream, String, pipe} from 'effect'
+import {Effect, Layer, Option, Schema, Stream, String} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
@@ -90,8 +90,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	const offline = Option.getOrUndefined(
 		Option.map(Option.fromUndefinedOr(options.offline), kept => ({
 			clear: kept.clear,
-			read: pipe(
-				kept.read,
+			read: kept.read.pipe(
 				Effect.map(Option.flatMap(Schema.decodeOption(AccountText))),
 				Effect.flatMap(found =>
 					Option.match(found, {
@@ -107,8 +106,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 				)
 			),
 			save: Effect.fnUntraced(function* (account: Account) {
-				yield* pipe(
-					Schema.encodeEffect(AccountText)(account),
+				yield* Schema.encodeEffect(AccountText)(account).pipe(
 					Effect.flatMap(kept.write),
 					Effect.ignore({log: 'Warn', message: 'The offline account could not be saved'})
 				)
@@ -138,32 +136,24 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 
 	return Layer.mergeAll(
 		NativeFirstRead.layer,
-		pipe(
-			Layer.effectDiscard(
-				Effect.gen(function* () {
-					const account = yield* Shell
-					yield* Effect.acquireRelease(
-						Effect.sync(() =>
-							AppState.addEventListener('change', state => {
-								if (state === 'active') account.recheck()
-							})
-						),
-						subscription => Effect.sync(() => subscription.remove())
-					)
-					// The sidebar's profile shows whoever the shell has admitted.
-					yield* pipe(
-						observe(account.account, result => {
-							if (!AsyncResult.isSuccess(result)) return setProfile(Option.none())
-							return setProfile(Option.some({id: result.value.id, name: result.value.name}))
-						}),
-						Stream.runDrain,
-						Effect.forkScoped
-					)
-				})
-			),
-			Layer.provideMerge(shell),
-			Layer.provide(FetchHttpClient.layer)
-		),
+		Layer.effectDiscard(
+			Effect.gen(function* () {
+				const account = yield* Shell
+				yield* Effect.acquireRelease(
+					Effect.sync(() =>
+						AppState.addEventListener('change', state => {
+							if (state === 'active') account.recheck()
+						})
+					),
+					subscription => Effect.sync(() => subscription.remove())
+				)
+				// The sidebar's profile shows whoever the shell has admitted.
+				yield* observe(account.account, result => {
+					if (!AsyncResult.isSuccess(result)) return setProfile(Option.none())
+					return setProfile(Option.some({id: result.value.id, name: result.value.name}))
+				}).pipe(Stream.runDrain, Effect.forkScoped)
+			})
+		).pipe(Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer)),
 		layerUpdates,
 		OpenUrl.toLayer(request =>
 			Effect.ignore(
@@ -174,23 +164,22 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 				{log: 'Warn', message: 'Could not open the URL'}
 			)
 		),
-		pipe(
-			layerIPhoneTelemetry({
-				app: options.name,
-				appOrigin: origins.appOrigin,
-				device: {
-					active: () => AppState.currentState === 'active',
-					// One frame starts after the commit reaches the main thread, the next shows it.
-					frame: callback => {
-						requestAnimationFrame(() => {
-							requestAnimationFrame(callback)
-						})
-					},
-					// The Simulator runs the app from a folder of its own.
-					simulator: String.includes(NativeSourceCode.getConstants().scriptURL ?? '', 'CoreSimulator'),
-					window: () => Dimensions.get('window')
-				}
-			}),
+		layerIPhoneTelemetry({
+			app: options.name,
+			appOrigin: origins.appOrigin,
+			device: {
+				active: () => AppState.currentState === 'active',
+				// One frame starts after the commit reaches the main thread, the next shows it.
+				frame: callback => {
+					requestAnimationFrame(() => {
+						requestAnimationFrame(callback)
+					})
+				},
+				// The Simulator runs the app from a folder of its own.
+				simulator: String.includes(NativeSourceCode.getConstants().scriptURL ?? '', 'CoreSimulator'),
+				window: () => Dimensions.get('window')
+			}
+		}).pipe(
 			Layer.provide(FetchHttpClient.layer),
 			Layer.provideMerge(
 				iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {

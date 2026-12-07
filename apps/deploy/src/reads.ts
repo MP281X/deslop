@@ -133,8 +133,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		registerToken: Effect.fnUntraced(function* (token: ApnsToken, generation: number) {
 			const context = yield* AtomRegistry.getResult(registry, Client.runtime)
 			if (!Option.contains(registry.get(signedInAtom), generation)) return
-			yield* pipe(
-				Client,
+			yield* Client.pipe(
 				Effect.flatMap(call => call('push.register', {bundle: 'xyz.mp281x.deploy', token: Redacted.make(token)})),
 				Effect.provideContext(context)
 			)

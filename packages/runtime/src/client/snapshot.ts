@@ -181,8 +181,7 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 		return copy
 	})
 
-	yield* pipe(
-		router.changes,
+	yield* router.changes.pipe(
 		Stream.switchMap(
 			Function.flow(
 				(location: Router.Location) => (get: Atom.AtomContext) => {

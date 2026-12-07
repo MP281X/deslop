@@ -1,4 +1,4 @@
-import {Effect, Schema, pipe} from 'effect'
+import {Effect, Schema} from 'effect'
 
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
@@ -11,8 +11,7 @@ import {Identity, isMachine, watchIdentity} from './server.ts'
 import {IdentityRpcs} from '#identity/contract.ts'
 
 export function authResponse<E, R>(effect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) {
-	return pipe(
-		effect,
+	return effect.pipe(
 		Effect.catchIf(Schema.is(AuthError), error =>
 			Effect.succeed(HttpServerResponse.text(error.message, failureOptions(error, 401)))
 		),

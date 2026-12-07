@@ -1,4 +1,4 @@
-import {Effect, Layer, Option, Queue, Schema, Stream, pipe} from 'effect'
+import {Effect, Layer, Option, Queue, Schema, Stream} from 'effect'
 
 import {
 	addUpdatesStateChangeListener,
@@ -26,11 +26,10 @@ const restart = Effect.ignore(
 )
 
 // Downloads the newer version when the server has one; the state listener reports it once it is down.
-const fetchNewer = pipe(
-	Effect.tryPromise({
-		catch: cause => UpdateError.make({cause, message: 'Could not check for a new version'}),
-		try: () => checkForUpdateAsync()
-	}),
+const fetchNewer = Effect.tryPromise({
+	catch: cause => UpdateError.make({cause, message: 'Could not check for a new version'}),
+	try: () => checkForUpdateAsync()
+}).pipe(
 	Effect.flatMap(found => {
 		if (!found.isAvailable) return Effect.void
 		return Effect.tryPromise({
@@ -65,8 +64,7 @@ export const layerUpdates = Layer.effectDiscard(
 			Effect.sync(() => addUpdatesStateChangeListener(event => report(event.context.isUpdatePending))),
 			subscription => Effect.sync(() => subscription.remove())
 		)
-		yield* pipe(
-			foreground,
+		yield* foreground.pipe(
 			Stream.runForEach(() => fetchNewer),
 			Effect.forkScoped
 		)

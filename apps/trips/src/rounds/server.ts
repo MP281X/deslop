@@ -102,7 +102,7 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 			Effect.ignore({log: 'Warn', message: 'The push round failed'})
 		)
 
-		yield* pipe(tick, Effect.repeat(Schedule.spaced('30 seconds')), Effect.forkScoped)
+		yield* tick.pipe(Effect.repeat(Schedule.spaced('30 seconds')), Effect.forkScoped)
 		yield* Effect.forkScoped(
 			pipe(
 				flights.watch,
@@ -114,7 +114,7 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 		)
 
 		const registered = yield* Queue.sliding<void>(1)
-		yield* pipe(Queue.take(registered), Effect.andThen(tick), Effect.forever, Effect.forkScoped)
+		yield* Queue.take(registered).pipe(Effect.andThen(tick), Effect.forever, Effect.forkScoped)
 		return {registered: Effect.asVoid(Queue.offer(registered, undefined)), tick}
 	})
 }) {

@@ -1,4 +1,4 @@
-import {Effect, Option, Predicate, Result, Schema, pipe} from 'effect'
+import {Effect, Option, Predicate, Result, Schema} from 'effect'
 
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
@@ -20,8 +20,7 @@ const COOKIE = {httpOnly: true, path: '/', sameSite: 'lax', secure: true} as con
 
 // A step's answer is never cached, and its address is read inside it, so every malformed one gets the same answer.
 function returning<E, R>(step: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) {
-	return pipe(
-		step,
+	return step.pipe(
 		Effect.tapError(error =>
 			Effect.logWarning(`The sign-in step could not be completed: ${failureMessage(describe(error))}`)
 		),

@@ -1,4 +1,4 @@
-import {Array, Effect, FileSystem, Number, Option, Path, Predicate, Schema, String, flow, pipe} from 'effect'
+import {Array, Effect, FileSystem, Number, Option, Path, Predicate, Schema, String, flow} from 'effect'
 
 import {CliError} from 'effect/cli'
 
@@ -19,8 +19,7 @@ export const createApp = Effect.fnUntraced(function* (input: {readonly name: str
 	const ports = yield* Effect.forEach(
 		yield* fs.readDirectory(apps),
 		app =>
-			pipe(
-				fs.readFileString(path.join(apps, app, 'package.json')),
+			fs.readFileString(path.join(apps, app, 'package.json')).pipe(
 				Effect.flatMap(content =>
 					Effect.mapError(Schema.decodeEffect(Schema.fromJsonString(AppPackage))(content), cause =>
 						CliError.UserError.make({

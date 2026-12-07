@@ -125,8 +125,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		// An activity ends in the transaction that queues its channel's retirement; the worker then sends the end and deletes the channel.
 		const finish = Effect.fn('Activities.finish')(function* (activity: Activity, now: DateTime.Utc) {
 			if (HashSet.has(yield* Ref.get(lost), activity.channel)) return yield* forget(activity)
-			yield* pipe(
-				finishRunning({channel: activity.channel, endedAt: now}),
+			yield* finishRunning({channel: activity.channel, endedAt: now}).pipe(
 				Effect.flatMap(
 					Option.match({
 						onNone: () => Effect.void,
@@ -170,25 +169,26 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 						props: showing.props,
 						startedAt: showing.now
 					}
-					yield* pipe(
-						channels.forgetRetirement(channel),
-						Effect.andThen(findRunning(row)),
-						Effect.tap(
-							Option.match({
-								onNone: () => Effect.void,
-								onSome: activity =>
-									channels.recordRetirement({
-										bundle: activity.bundle,
-										channel: activity.channel,
-										props: Option.some(activity.props),
-										retiredAt: showing.now
-									})
-							})
-						),
-						Effect.andThen(startActivity(row)),
-						sql.withTransaction,
-						asPushSaveError
-					)
+					yield* channels
+						.forgetRetirement(channel)
+						.pipe(
+							Effect.andThen(findRunning(row)),
+							Effect.tap(
+								Option.match({
+									onNone: () => Effect.void,
+									onSome: activity =>
+										channels.recordRetirement({
+											bundle: activity.bundle,
+											channel: activity.channel,
+											props: Option.some(activity.props),
+											retiredAt: showing.now
+										})
+								})
+							),
+							Effect.andThen(startActivity(row)),
+							sql.withTransaction,
+							asPushSaveError
+						)
 				}),
 				() => pipe(channels.starting, Ref.update(HashSet.remove(channel)), Effect.andThen(channels.wake))
 			)
@@ -271,8 +271,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			)
 			yield* ApnsAnswer.match(answer, {
 				Accepted: () =>
-					pipe(
-						confirmUpdate({channel: activity.channel, props: showing.props}),
+					confirmUpdate({channel: activity.channel, props: showing.props}).pipe(
 						Effect.flatMap(Option.match({onNone: () => Effect.void, onSome: () => deliver})),
 						sql.withTransaction,
 						asPushSaveError

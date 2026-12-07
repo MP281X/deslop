@@ -147,7 +147,7 @@ export const noteWrites = Effect.fnUntraced(function* (
 	})
 
 	function findNote(id: NoteId) {
-		return pipe(notes.findById(id), Effect.catchNoSuchElement, asNotesError)
+		return notes.findById(id).pipe(Effect.catchNoSuchElement, asNotesError)
 	}
 
 	// Store a transition against the note the caller reread inside its write transaction, so an intervening change survives and a note removed meanwhile stays removed.
@@ -157,8 +157,7 @@ export const noteWrites = Effect.fnUntraced(function* (
 			Match.tag('Unchanged', () => Effect.succeed(false)),
 			// The id stays retired, so a late resend of its capture cannot bring the note back.
 			Match.tag('Removed', () =>
-				pipe(
-					notes.delete(note.id),
+				notes.delete(note.id).pipe(
 					Effect.andThen(
 						retire({
 							id: note.id,
@@ -174,12 +173,9 @@ export const noteWrites = Effect.fnUntraced(function* (
 				)
 			),
 			Match.tag('Changed', changed =>
-				pipe(
-					notes.update(Struct.pick(changed.note, Struct.keys(Note.update.fields))),
-					Effect.andThen(reindex(note.id)),
-					Reactivity.mutation(detailKeys(note.id)),
-					Effect.as(true)
-				)
+				notes
+					.update(Struct.pick(changed.note, Struct.keys(Note.update.fields)))
+					.pipe(Effect.andThen(reindex(note.id)), Reactivity.mutation(detailKeys(note.id)), Effect.as(true))
 			),
 			Match.exhaustive
 		)
@@ -271,8 +267,7 @@ export const noteWrites = Effect.fnUntraced(function* (
 		findSaved,
 		// A new note is searchable and waits for a claim from the transaction that saves it.
 		insertNote: Effect.fnUntraced(function* (note: ReturnType<typeof newNote>) {
-			return yield* pipe(
-				Note.insert.makeEffect(note),
+			return yield* Note.insert.makeEffect(note).pipe(
 				Effect.flatMap(notes.insert),
 				Effect.tap(() => reindex(note.id)),
 				Effect.tap(() => organizeLater(note.id)),

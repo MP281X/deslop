@@ -1,19 +1,7 @@
 import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {
-	Array,
-	ConfigProvider,
-	DateTime,
-	Effect,
-	FileSystem,
-	Layer,
-	MutableRef,
-	Option,
-	Result,
-	Schema,
-	pipe
-} from 'effect'
+import {Array, ConfigProvider, DateTime, Effect, FileSystem, Layer, MutableRef, Option, Result, Schema} from 'effect'
 
 import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
@@ -51,8 +39,7 @@ function layer(
 	forgotten = MutableRef.make(Array.empty<string>()),
 	purposes = MutableRef.make(Array.empty<IdentifyPurpose>())
 ) {
-	return pipe(
-		SignIns.layer,
+	return SignIns.layer.pipe(
 		Layer.provide(
 			Layer.provide(
 				Layer.unwrap(

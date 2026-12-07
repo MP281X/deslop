@@ -1,4 +1,4 @@
-import {Effect, Function, Schema, Stream, pipe} from 'effect'
+import {Effect, Function, Schema, Stream} from 'effect'
 
 import {Component, Subscription, UiSchema} from 'effect/ui'
 import {requireNativeModule} from 'expo'
@@ -34,8 +34,7 @@ export const Thumbnail = Component.define({
 	parts: (_p, source) => ({source}),
 	subscriptions: $ => [
 		Subscription.make('picture', $.props.path, path =>
-			pipe(
-				atDevice('The picture could not be read.', () => StashNative.image(path)),
+			atDevice('The picture could not be read.', () => StashNative.image(path)).pipe(
 				Effect.map(image => ThumbnailMessage.Loaded({source: `data:${image.type};base64,${image.data}`})),
 				Stream.fromEffect,
 				Stream.catchTag('NotesError', () => Stream.empty)

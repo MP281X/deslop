@@ -166,17 +166,16 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 		Effect.map(
 			services,
 			use => request =>
-				pipe(
-					Action.match(request.action, {
-						Capture: input =>
-							Clipboard.match(input.input, {
-								Link: link => use.reads.capture(use.registry, input.id, link.text),
-								Photo: photo => use.device.savePhoto(input.id, photo.jpeg)
-							}),
-						OpenLink: input => use.device.openLink(input.url),
-						Retry: input => use.reads.retry(use.registry, input.id),
-						RetryShare: input => use.device.retryShare(input.id)
-					}),
+				Action.match(request.action, {
+					Capture: input =>
+						Clipboard.match(input.input, {
+							Link: link => use.reads.capture(use.registry, input.id, link.text),
+							Photo: photo => use.device.savePhoto(input.id, photo.jpeg)
+						}),
+					OpenLink: input => use.device.openLink(input.url),
+					Retry: input => use.reads.retry(use.registry, input.id),
+					RetryShare: input => use.device.retryShare(input.id)
+				}).pipe(
 					Effect.tap(() => (Action.isAnyOf(['Capture'])(request.action) ? use.device.saved : Effect.void)),
 					Effect.timeoutOrElse({
 						duration: '1 minute',
@@ -229,9 +228,10 @@ export class Settle extends Command.Service<Settle>()('Stash/Settle', {args: {},
 
 export const clipboardCaptures = Stream.unwrap(
 	Effect.map(services, use =>
-		pipe(
+		(
 			use.device.clipboard?.(0, () => Option.isSome(AsyncResult.value(use.registry.get(use.reads.account)))) ??
-				Stream.empty,
+			Stream.empty
+		).pipe(
 			Stream.mapEffect(answer => Effect.option(answer)),
 			Stream.flatMap(answer => Stream.fromIterable(Option.toArray(Option.flatten(answer))))
 		)

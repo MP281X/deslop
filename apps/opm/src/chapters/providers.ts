@@ -48,8 +48,7 @@ export const chapterSources = Effect.fnUntraced(function* (provider: Effect.Succ
 				indexes: Effect.forEach(
 					Series.literals,
 					kind =>
-						pipe(
-							Cache.get(cubari, `https://cubari.moe/read/api/gist/series/${INDEXES[kind]}/`),
+						Cache.get(cubari, `https://cubari.moe/read/api/gist/series/${INDEXES[kind]}/`).pipe(
 							Effect.map(answer => ({chapters: chaptersFromIndex(answer, kind), kind})),
 							Effect.tapError(error => Effect.logWarning(`The ${kind} community index was not read`, error)),
 							Effect.option
@@ -60,18 +59,19 @@ export const chapterSources = Effect.fnUntraced(function* (provider: Effect.Succ
 					Series.literals,
 					kind => {
 						const url = READERS[kind]
-						return pipe(
-							provider.read(
+						return provider
+							.read(
 								url,
 								READER_PROVIDER[kind],
 								'releases',
 								response => Effect.map(response.text, postsFromReader(kind)),
 								Array.isReadonlyArrayEmpty
-							),
-							Effect.filterOrFail(Array.isReadonlyArrayNonEmpty, () => EmptyListingError.make({url})),
-							Effect.tapError(error => Effect.logWarning(`The ${kind} reader was not read`, error)),
-							Effect.option
-						)
+							)
+							.pipe(
+								Effect.filterOrFail(Array.isReadonlyArrayNonEmpty, () => EmptyListingError.make({url})),
+								Effect.tapError(error => Effect.logWarning(`The ${kind} reader was not read`, error)),
+								Effect.option
+							)
 					},
 					{concurrency: 'unbounded'}
 				)

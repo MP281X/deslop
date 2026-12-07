@@ -1,6 +1,6 @@
 import {SqliteClient} from '@effect/sql-sqlite-node'
 
-import {Config, Duration, Effect, FileSystem, Layer, Option, Path, Schedule, Schema, pipe} from 'effect'
+import {Config, Duration, Effect, FileSystem, Layer, Option, Path, Schedule, Schema} from 'effect'
 import type {PlatformError} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
@@ -54,8 +54,7 @@ const tuned = Layer.effectDiscard(
 	Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`PRAGMA synchronous = NORMAL`
-		yield* pipe(
-			sql`PRAGMA incremental_vacuum`,
+		yield* sql`PRAGMA incremental_vacuum`.pipe(
 			Effect.andThen(sql`PRAGMA optimize`),
 			Effect.withSpan('Store.maintain'),
 			Effect.ignore({log: 'Warn', message: 'The database could not be compacted'}),
@@ -76,28 +75,24 @@ export function layerDataStore(directory: string) {
 			yield* fs.writeFile(filename, new Uint8Array(), {flag: 'a', mode: 0o600})
 			// Incremental vacuum is fixed when SQLite writes the first page, and the WAL switch writes it, so a new database takes both on a connection that has not enabled WAL.
 			if ((yield* fs.stat(filename)).size === 0n) {
-				yield* pipe(
-					Effect.gen(function* () {
-						const sql = yield* SqliteClient.make({disableWAL: true, filename})
-						yield* sql`PRAGMA auto_vacuum = INCREMENTAL`
-						yield* sql`PRAGMA journal_mode = WAL`
+				yield* Effect.gen(function* () {
+					const sql = yield* SqliteClient.make({disableWAL: true, filename})
+					yield* sql`PRAGMA auto_vacuum = INCREMENTAL`
+					yield* sql`PRAGMA journal_mode = WAL`
 
-						if (
-							!Option.exists(
-								yield* SqlSchema.findOneOption({
-									Request: Schema.Void,
-									Result: Schema.Struct({auto_vacuum: Schema.Int}),
-									execute: () => sql`PRAGMA auto_vacuum`
-								})(),
-								row => row.auto_vacuum === 2
-							)
-						) {
-							return yield* Effect.die(`${filename} was created without incremental vacuum`)
-						}
-					}),
-					Effect.scoped,
-					Effect.provideServiceEffect(Reactivity.Reactivity, Reactivity.make)
-				)
+					if (
+						!Option.exists(
+							yield* SqlSchema.findOneOption({
+								Request: Schema.Void,
+								Result: Schema.Struct({auto_vacuum: Schema.Int}),
+								execute: () => sql`PRAGMA auto_vacuum`
+							})(),
+							row => row.auto_vacuum === 2
+						)
+					) {
+						return yield* Effect.die(`${filename} was created without incremental vacuum`)
+					}
+				}).pipe(Effect.scoped, Effect.provideServiceEffect(Reactivity.Reactivity, Reactivity.make))
 			}
 			return Layer.provideMerge(
 				retiredSessions,

@@ -89,8 +89,7 @@ const layerPublicFetch = Layer.effect(
 )
 
 // Fresh: a shared NodeHttpClient.layerFetch is memoized, and Auth's unguarded client would be reused here.
-export const layerUpstream = pipe(
-	Layer.fresh(NodeHttpClient.layerFetch),
+export const layerUpstream = Layer.fresh(NodeHttpClient.layerFetch).pipe(
 	Layer.provide(Layer.succeed(NodeHttpClient.RequestInit, {redirect: 'error'})),
 	Layer.provideMerge(layerPublicFetch)
 )
