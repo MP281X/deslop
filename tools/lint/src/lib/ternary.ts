@@ -37,8 +37,8 @@ const OPEN_PARENTS = [
 
 export type TernaryTest = {swapped: boolean; text: string}
 
-function wrap(text: string, tight: boolean) {
-	return tight ? text : `(${text})`
+function wrap(text: string, options: {readonly tight: boolean}) {
+	return options.tight ? text : `(${text})`
 }
 
 // A negated test reads as its positive with the branches swapped, which no-negated-condition asks for.
@@ -46,7 +46,7 @@ export function ternaryTest(context: Context, node: ESTree.Node) {
 	if (node.type === 'UnaryExpression' && node.operator === '!') {
 		return {
 			swapped: true,
-			text: wrap(context.sourceCode.getText(node.argument), Array.contains(TIGHT_TESTS, node.argument.type))
+			text: wrap(context.sourceCode.getText(node.argument), {tight: Array.contains(TIGHT_TESTS, node.argument.type)})
 		}
 	}
 	return Option.match(
@@ -59,7 +59,7 @@ export function ternaryTest(context: Context, node: ESTree.Node) {
 		{
 			onNone: () => ({
 				swapped: false,
-				text: wrap(context.sourceCode.getText(node), Array.contains(TIGHT_TESTS, node.type))
+				text: wrap(context.sourceCode.getText(node), {tight: Array.contains(TIGHT_TESTS, node.type)})
 			}),
 			onSome: operator => ({
 				swapped: true,
@@ -73,8 +73,7 @@ export function ternaryTest(context: Context, node: ESTree.Node) {
 export function ternaryText(input: {parent: ESTree.Node | null; test: string; whenFalse: string; whenTrue: string}) {
 	if (input.whenTrue === 'true' && input.whenFalse === 'false') return input.test
 	if (input.whenTrue === 'false' && input.whenFalse === 'true') return `!(${input.test})`
-	return wrap(
-		`${input.test} ? ${input.whenTrue} : ${input.whenFalse}`,
-		Option.exists(Option.fromNullishOr(input.parent), parent => Array.contains(OPEN_PARENTS, parent.type))
-	)
+	return wrap(`${input.test} ? ${input.whenTrue} : ${input.whenFalse}`, {
+		tight: Option.exists(Option.fromNullishOr(input.parent), parent => Array.contains(OPEN_PARENTS, parent.type))
+	})
 }

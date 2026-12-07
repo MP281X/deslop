@@ -49,7 +49,7 @@ const RuleExampleKind = Schema.Literals(['accepted', 'fixes'])
 const lintSource = Effect.fnUntraced(function* (
 	input: Record<string, string>,
 	flags: string[] = [],
-	presetOnly: boolean = false
+	options: {readonly presetOnly?: boolean} = {}
 ) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
@@ -68,7 +68,7 @@ const lintSource = Effect.fnUntraced(function* (
 	const root = path.resolve(import.meta.dirname, '../../..')
 	yield* fs.symlink(path.join(root, 'node_modules'), path.join(directory, 'node_modules'))
 	const config = path.join(directory, 'vite.config.ts')
-	if (presetOnly) {
+	if (options.presetOnly === true) {
 		yield* fs.writeFileString(
 			config,
 			`import {lint} from '${path.join(root, 'tools/lint/src/lint.ts')}'\nexport default {lint}\n`
@@ -103,7 +103,7 @@ const lintSource = Effect.fnUntraced(function* (
 					'--threads=1',
 					'--type-aware',
 					'--type-check',
-					...(presetOnly ? ['--config', config] : []),
+					...(options.presetOnly === true ? ['--config', config] : []),
 					...flags
 				],
 				{cwd: root, stderr: 'pipe', stdout: 'pipe'}
@@ -469,7 +469,7 @@ export class Admit`
 						'\n'
 					)
 				}
-				const rejected = yield* lintSource(inputs, [], true)
+				const rejected = yield* lintSource(inputs, [], {presetOnly: true})
 				assert.deepStrictEqual(customCodes(rejected.stdout), [
 					'@deslop/lint(schema-type-pair)',
 					'@deslop/lint(schema-type-pair)'
@@ -481,7 +481,7 @@ export class Admit`
 						'Export the Schema and its type together from schema.ts'
 					]
 				)
-				const fixed = yield* lintSource(inputs, ['--fix'], true)
+				const fixed = yield* lintSource(inputs, ['--fix'], {presetOnly: true})
 				assert.deepStrictEqual(fixed.stdout.diagnostics, [])
 				const sources = Record.fromEntries(Array.zip(Record.keys(inputs), fixed.sources))
 				assert.include(
@@ -490,7 +490,7 @@ export class Admit`
 				)
 				assert.include(sources['src/services/public/schema.ts'] ?? '', 'export const Note = Schema.Struct')
 				assert.include(sources['outside.ts'] ?? '', '\ntype Note = typeof Note.Type\nconst Note = Schema.Struct')
-				const settled = yield* lintSource(sources, ['--fix'], true)
+				const settled = yield* lintSource(sources, ['--fix'], {presetOnly: true})
 				assert.deepStrictEqual(settled.stdout.diagnostics, [])
 				assert.deepStrictEqual(settled.sources, fixed.sources)
 			})
@@ -631,10 +631,10 @@ export class Admit`
 						)
 					)
 				}
-				const accepted = yield* lintSource(inputs('accepted'), [], true)
+				const accepted = yield* lintSource(inputs('accepted'), [], {presetOnly: true})
 				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
 				assert.strictEqual(accepted.exitCode, ChildProcessSpawner.ExitCode(0))
-				const before = yield* lintSource(inputs('fixes'), [], true)
+				const before = yield* lintSource(inputs('fixes'), [], {presetOnly: true})
 				assert.isNotEmpty(before.stdout.diagnostics)
 				assert.deepStrictEqual(
 					Array.flatMap(examples, rule =>
@@ -656,13 +656,13 @@ export class Admit`
 					),
 					[]
 				)
-				const fixed = yield* lintSource(inputs('fixes'), ['--fix'], true)
+				const fixed = yield* lintSource(inputs('fixes'), ['--fix'], {presetOnly: true})
 				assert.isTrue(fixed.settled)
 				assert.deepStrictEqual(fixed.stdout.diagnostics, [])
 				const settled = yield* lintSource(
 					Record.fromEntries(Array.zip(Record.keys(inputs('fixes')), fixed.sources)),
 					['--fix'],
-					true
+					{presetOnly: true}
 				)
 				assert.deepStrictEqual(settled.stdout.diagnostics, [])
 				assert.deepStrictEqual(settled.sources, fixed.sources)
@@ -921,12 +921,12 @@ export class Admit`
 			})
 		)
 		testApi.effect(
-			'rejects a boolean parameter, optional or defaulted, and accepts a named choice or a union with data',
+			'rejects a positional boolean parameter, optional or defaulted, and accepts an options key, an inline callback or a union with data',
 			Effect.fnUntraced(function* () {
 				const result = yield* lintSource({
 					'choices.ts': Array.join(
 						[
-							"import {Schema} from 'effect'",
+							"import {Array, Effect, Schema} from 'effect'",
 							'',
 							'export type Mode = typeof Mode.Type',
 							"export const Mode = Schema.Literals(['on', 'off'])",
@@ -936,13 +936,103 @@ export class Admit`
 							'export function absent(count: number, flag: boolean | undefined) { return [count, flag] } // reported',
 							'export const literal = (count: number, flag: true) => [count, flag] // reported',
 							'export function data(count: number, value: string | boolean) { return [count, value] }',
-							'export function chosen(count: number, mode: Mode) { return [count, mode] }'
+							'export function chosen(count: number, mode: Mode) { return [count, mode] }',
+							'export function keyed(count: number, options: {readonly active: boolean}) { return [count, options.active] }',
+							'export const mapped = Array.map([1], (count: number, first: boolean) => [count, first])',
+							'export const handlers = {toggle: (open: boolean) => open}',
+							'export const curried = Array.map([1], count => (flag: boolean) => [count, flag])',
+							"export const traced = Effect.fn('Choices.traced')(function* (flag: boolean) { return yield* Effect.succeed(flag) }) // reported",
+							'export const untraced = Effect.fnUntraced(function* (flag: boolean) { return yield* Effect.succeed(flag) }) // reported',
+							'export class Holder { set(flag: boolean) { return flag } } // reported'
 						],
 						'\n'
 					)
 				})
 				const lines = reportedLines(result, 'no-boolean-parameter')
 				assert.deepStrictEqual(lines.reported, lines.marked)
+			})
+		)
+		testApi.effect(
+			'groups the trailing flags of a function only this file calls into one options object, in argument order',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource(
+					{
+						'flags.ts': Array.join(
+							[
+								"import {Effect} from 'effect'",
+								'',
+								'declare function first(): boolean',
+								'function row(title: string, active: boolean, fresh?: boolean, quiet = false) {',
+								'\treturn {active, fresh, quiet, title}',
+								'}',
+								'const chip = (label: string, wide: boolean) => [label, wide]',
+								'const load = Effect.fnUntraced(function* (id: string, cached: boolean) {',
+								'\treturn yield* Effect.succeed([id, cached])',
+								'})',
+								'function shared(id: string, cached: boolean) { return [id, cached] }',
+								'function padded(id: string, extra: string[] = [], cached = false) { return [id, extra, cached] }',
+								'function loose(id: string, cached = false) { return [id, cached] }',
+								'function leading(open: boolean, id: string) { return [open, id] }',
+								'export function exported(id: string, cached: boolean) { return [id, cached] }',
+								'declare const active: boolean',
+								"export const rows = [row('a', active), row('b', first(), true, true), chip('c', false)]",
+								"export const loaded = load('d', true)",
+								"export const passed = [shared, shared('e', false), leading(true, 'f'), exported('g', true), padded('h'), loose('i', active)]",
+								''
+							],
+							'\n'
+						)
+					},
+					['--fix']
+				)
+				assert.deepStrictEqual(result.sources, [
+					Array.join(
+						[
+							"import {Effect} from 'effect'",
+							'',
+							'declare function first(): boolean',
+							'function row(title: string, options: {readonly active: boolean; readonly fresh?: boolean; readonly quiet: boolean}) {',
+							'\treturn {active: options.active, fresh: options.fresh, quiet: options.quiet, title}',
+							'}',
+							'const chip = (label: string, options: {readonly wide: boolean}) => [label, options.wide]',
+							'const load = Effect.fnUntraced(function* (id: string, options: {readonly cached: boolean}) {',
+							'\treturn yield* Effect.succeed([id, options.cached])',
+							'})',
+							'function shared(id: string, cached: boolean) {',
+							'\treturn [id, cached]',
+							'}',
+							'function padded(id: string, extra: string[] = [], cached = false) {',
+							'\treturn [id, extra, cached]',
+							'}',
+							'function loose(id: string, cached = false) {',
+							'\treturn [id, cached]',
+							'}',
+							'function leading(open: boolean, id: string) {',
+							'\treturn [open, id]',
+							'}',
+							'export function exported(id: string, cached: boolean) {',
+							'\treturn [id, cached]',
+							'}',
+							'declare const active: boolean',
+							'export const rows = [',
+							"\trow('a', {active, quiet: false}),",
+							"\trow('b', {active: first(), fresh: true, quiet: true}),",
+							"\tchip('c', {wide: false})",
+							']',
+							"export const loaded = load('d', {cached: true})",
+							'export const passed = [',
+							'\tshared,',
+							"\tshared('e', false),",
+							"\tleading(true, 'f'),",
+							"\texported('g', true),",
+							"\tpadded('h'),",
+							"\tloose('i', active)",
+							']',
+							''
+						],
+						'\n'
+					)
+				])
 			})
 		)
 		testApi.effect(
@@ -2229,7 +2319,7 @@ export const first = Array.getUnsafe(names, 0)
 export const nested = Option.getOrNull(title)`
 					},
 					[],
-					true
+					{presetOnly: true}
 				)
 				assert.lengthOf(
 					Array.filter(
@@ -2249,7 +2339,7 @@ assert.strictEqual(Array.getUnsafe(['name'], 0), 'name')
 })`
 					},
 					[],
-					true
+					{presetOnly: true}
 				)
 				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
 			})
@@ -2285,7 +2375,7 @@ export function titleOf(state: State) { if (State.guards.Ready(state)) return st
 export function computed(state: State) { return State['guards']['Ready'](state) }`
 					},
 					[],
-					true
+					{presetOnly: true}
 				)
 				assert.lengthOf(
 					Array.filter(
@@ -2303,7 +2393,7 @@ export function titleOf(state: State) { if (State.isAnyOf(['Ready'])(state)) ret
 export function decode(input: unknown) { return Schema.decodeUnknownOption(State)(input) }`
 					},
 					[],
-					true
+					{presetOnly: true}
 				)
 				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
 			})

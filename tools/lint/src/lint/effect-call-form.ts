@@ -13,7 +13,6 @@ import {
 	plainForwarding,
 	schemaOperation,
 	subjectOf,
-	text,
 	typeArguments,
 	unparenthesized
 } from '#lib/call-text.ts'
@@ -35,7 +34,7 @@ function normalizeForwarding(context: Context, node: ESTree.CallExpression) {
 				Option.filter(call => inertCallee(context, call.callee)),
 				Option.match({
 					onNone: () => [],
-					onSome: call => [fixer.replaceText(node, forwardCall(context, call, text(context, subject)))]
+					onSome: call => [fixer.replaceText(node, forwardCall(context, call, context.sourceCode.getText(subject)))]
 				})
 			)
 		},
@@ -55,7 +54,7 @@ function normalizeCallee(context: Context, node: ESTree.CallExpression) {
 		) {
 			const callee = node.callee
 			context.report({
-				fix: fixer => fixer.replaceText(callee, text(context, call)),
+				fix: fixer => fixer.replaceText(callee, context.sourceCode.getText(call)),
 				message: 'Use the plain call form so its subject and type stay visible.',
 				node
 			})
@@ -79,7 +78,10 @@ function normalizeCurriedSchema(context: Context, node: ESTree.CallExpression) {
 					effectImport({context, fixer, name: 'pipe', node}),
 					Option.map(imports => [
 						...imports,
-						fixer.replaceText(node, `pipe(${text(context, subject)}, ${text(context, curried)})`)
+						fixer.replaceText(
+							node,
+							`pipe(${context.sourceCode.getText(subject)}, ${context.sourceCode.getText(curried)})`
+						)
 					]),
 					Option.getOrElse(() => [])
 				),
@@ -103,7 +105,7 @@ function normalizeSchemaMethod(context: Context, node: ESTree.CallExpression) {
 			fix: fixer =>
 				fixer.replaceText(
 					node,
-					`(${text(context, subject)}).${text(context, method)}(${argumentListText(context, curried.arguments)})`
+					`(${context.sourceCode.getText(subject)}).${context.sourceCode.getText(method)}(${argumentListText(context, curried.arguments)})`
 				),
 			message: 'Refine and annotate a schema through its methods so the subject determines its type.',
 			node
@@ -129,7 +131,7 @@ function normalizeCurriedDual(context: Context, node: ESTree.CallExpression) {
 				}
 				return fixer.replaceText(
 					node,
-					`${text(context, curried.callee)}${typeArguments(context, curried)}(${argumentListText(context, directArguments(curried.callee, node.arguments, curried.arguments))})`
+					`${context.sourceCode.getText(curried.callee)}${typeArguments(context, curried)}(${argumentListText(context, directArguments(curried.callee, node.arguments, curried.arguments))})`
 				)
 			},
 			message: 'Call a dual function data-first, never curried then applied.',

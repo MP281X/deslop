@@ -3,7 +3,7 @@ import {Array, Function, Option, pipe} from 'effect'
 import type {Context, ESTree, Fixer} from 'vite-plus/lint/plugins'
 
 import {variableFromScope} from '#lib/ast.ts'
-import {inertCallee, reportable, stable} from '#lib/call-shape.ts'
+import {inertCallee, stable} from '#lib/call-shape.ts'
 import {
 	argumentListText,
 	directArguments,
@@ -15,7 +15,6 @@ import {
 	schemaOperation,
 	stepsText,
 	subjectOf,
-	text,
 	typeArguments
 } from '#lib/call-text.ts'
 import {dual, tagFirst} from '#lib/effect-modules.ts'
@@ -31,7 +30,7 @@ function normalizeBoundary(context: Context, piped: Pipeline) {
 	const before = Array.take(piped.steps, boundary.index)
 	const inner = boundary.body.steps
 	const after = Array.drop(piped.steps, boundary.index + 1)
-	if (!Array.every(after, argument => reportable(context, argument))) return false
+	if (!Array.every(after, argument => stable(context, argument, {allowPropertyReads: true}))) return false
 	context.report({
 		fix: fixer => {
 			if (!Array.every(after, argument => stable(context, argument))) return []
@@ -68,14 +67,14 @@ function singleStepReplacement(context: Context, piped: Pipeline) {
 		return pipe(
 			plain,
 			Option.filter(call => !isPipeCall(context, call) && inertCallee(context, call.callee)),
-			Option.map(call => forwardCall(context, call, text(context, subject)))
+			Option.map(call => forwardCall(context, call, context.sourceCode.getText(subject)))
 		)
 	}
 	if (step.type === 'ArrowFunctionExpression') return Option.none<string>()
 	if (step.type === 'CallExpression') {
 		if (schemaOperation(context, step.callee, ['check', 'annotate'])) {
 			return Option.some(
-				`(${text(context, subject)}).${text(context, step.callee.property)}(${argumentListText(context, step.arguments)})`
+				`(${context.sourceCode.getText(subject)}).${context.sourceCode.getText(step.callee.property)}(${argumentListText(context, step.arguments)})`
 			)
 		}
 		if (
@@ -88,11 +87,11 @@ function singleStepReplacement(context: Context, piped: Pipeline) {
 			return Option.none<string>()
 		}
 		return Option.some(
-			`${text(context, step.callee)}${typeArguments(context, step)}(${argumentListText(context, directArguments(step.callee, [subject], step.arguments))})`
+			`${context.sourceCode.getText(step.callee)}${typeArguments(context, step)}(${argumentListText(context, directArguments(step.callee, [subject], step.arguments))})`
 		)
 	}
 	if (!inertCallee(context, step)) return Option.none<string>()
-	return Option.some(`${text(context, step)}(${text(context, subject)})`)
+	return Option.some(`${context.sourceCode.getText(step)}(${context.sourceCode.getText(subject)})`)
 }
 
 function singleStepFixes(context: Context, piped: Pipeline, fixer: Fixer) {
@@ -191,7 +190,7 @@ export function normalizePipe(context: Context, node: ESTree.CallExpression) {
 	if (inner !== undefined) {
 		const steps = piped.steps
 		// Flattening otherwise evaluates a step's arguments before the inner pipe has run.
-		if (!Array.every(steps, step => reportable(context, step))) return
+		if (!Array.every(steps, step => stable(context, step, {allowPropertyReads: true}))) return
 		context.report({
 			fix: fixer => {
 				if (!Array.every(steps, step => stable(context, step))) return []
@@ -240,7 +239,7 @@ export function normalizePipe(context: Context, node: ESTree.CallExpression) {
 							Option.map(forwarded[index] ?? Option.none(), call =>
 								fixer.replaceText(
 									step,
-									`${text(context, call.callee)}${typeArguments(context, call)}(${argumentListText(context, Array.drop(call.arguments, 1))})`
+									`${context.sourceCode.getText(call.callee)}${typeArguments(context, call)}(${argumentListText(context, Array.drop(call.arguments, 1))})`
 								)
 							)
 						)

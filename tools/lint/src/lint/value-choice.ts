@@ -334,9 +334,9 @@ export const valueChoice = defineRule({
 				accepted: [
 					{
 						'sample.ts': `import {Effect} from 'effect'
-export function label(done: boolean) { return done ? 'Done' : 'Running' }
-export function save(saved: boolean) { return saved ? Effect.void : Effect.logInfo('saving') }
-export function pick(first: boolean) { return first ? (n: number) => n + 1 : (n: number) => n - 1 }
+export function label(task: {done: boolean}) { return task.done ? 'Done' : 'Running' }
+export function save(note: {saved: boolean}) { return note.saved ? Effect.void : Effect.logInfo('saving') }
+export function pick(order: {first: boolean}) { return order.first ? (n: number) => n + 1 : (n: number) => n - 1 }
 export function guard(count: number) {
 	if (count > 3) return 'many'
 	return 'few'
@@ -346,12 +346,12 @@ export function guard(count: number) {
 				fixes: [
 					{
 						'sample.ts': `import {Array, Boolean, Function, String, pipe} from 'effect'
-export function label(done: boolean, name: string) { return Boolean.match(done, {onFalse: () => \`\${name} running\`, onTrue: () => \`\${name} done\`}) }
-export function constant(done: boolean) { return Boolean.match(done, {onFalse: Function.constant('Running'), onTrue: Function.constant('Done')}) }
-export function negated(done: boolean) { return Boolean.match(!done, {onFalse: Function.constant('Done'), onTrue: Function.constant('Running')}) }
+export function label(task: {done: boolean}, name: string) { return Boolean.match(task.done, {onFalse: () => \`\${name} running\`, onTrue: () => \`\${name} done\`}) }
+export function constant(task: {done: boolean}) { return Boolean.match(task.done, {onFalse: Function.constant('Running'), onTrue: Function.constant('Done')}) }
+export function negated(task: {done: boolean}) { return Boolean.match(!task.done, {onFalse: Function.constant('Done'), onTrue: Function.constant('Running')}) }
 export function differs(count: number) { return Boolean.match(count !== 0, {onFalse: Array.empty, onTrue: () => [count]}) }
 export function piped(names: readonly string[]) { return pipe(names, Array.map(String.trim), Array.isReadonlyArrayEmpty, Boolean.match({onFalse: Function.constant('Some'), onTrue: Function.constant('None')})) }
-export function spread(done: boolean) { return ['Start', ...Boolean.match(done, {onFalse: Array.empty, onTrue: () => ['Done']})] }`
+export function spread(task: {done: boolean}) { return ['Start', ...Boolean.match(task.done, {onFalse: Array.empty, onTrue: () => ['Done']})] }`
 					}
 				]
 			}

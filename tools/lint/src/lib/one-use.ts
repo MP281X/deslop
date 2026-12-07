@@ -29,12 +29,13 @@ function stable(context: Context, node: ESTree.Node) {
 	)
 }
 
-function eager(context: Context, child: ESTree.Node, end: ESTree.Node, inert: boolean): boolean {
+function eager(context: Context, child: ESTree.Node, end: ESTree.Node, options: {readonly inert: boolean}): boolean {
 	if (child === end) return true
 	if (child.parent === null) return false
 	function before(items: readonly (ESTree.Node | null)[]) {
 		return (
-			inert || Array.every(items, item => item === null || item.range[0] >= child.range[0] || stable(context, item))
+			options.inert ||
+			Array.every(items, item => item === null || item.range[0] >= child.range[0] || stable(context, item))
 		)
 	}
 	return (
@@ -50,7 +51,7 @@ function eager(context: Context, child: ESTree.Node, end: ESTree.Node, inert: bo
 			Match.when(
 				{type: 'ObjectExpression'},
 				p =>
-					inert ||
+					options.inert ||
 					Array.every(
 						p.properties,
 						property =>
@@ -59,7 +60,7 @@ function eager(context: Context, child: ESTree.Node, end: ESTree.Node, inert: bo
 					)
 			),
 			Match.when({type: 'SequenceExpression'}, p => before(p.expressions)),
-			Match.when({type: 'TemplateLiteral'}, p => p.expressions[0] === child || inert),
+			Match.when({type: 'TemplateLiteral'}, p => p.expressions[0] === child || options.inert),
 			Match.when({type: 'ArrayExpression'}, p => before(p.elements)),
 			Match.when({type: 'LogicalExpression'}, p => p.left === child),
 			Match.when({type: Match.is('ConditionalExpression', 'IfStatement')}, p => p.test === child),
@@ -83,7 +84,7 @@ function eager(context: Context, child: ESTree.Node, end: ESTree.Node, inert: bo
 					p.type
 				)
 			)
-		) && eager(context, child.parent, end, inert)
+		) && eager(context, child.parent, end, options)
 	)
 }
 
@@ -124,7 +125,7 @@ function nextUse(
 	) {
 		return
 	}
-	if (eager(context, read, next, name === id && stable(context, init))) return name
+	if (eager(context, read, next, {inert: name === id && stable(context, init)})) return name
 	return undefined
 }
 

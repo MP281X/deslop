@@ -114,10 +114,10 @@ export const tagChoice = defineRule({
 			examples: {
 				accepted: [
 					{
-						'sample.ts': `import {Match, Predicate, Schema} from 'effect'
+						'sample.ts': `import {Array, Match, Predicate, Schema} from 'effect'
 export type Loaded = typeof Loaded.Type
 export const Loaded = Schema.TaggedUnion({Failed: {reason: Schema.String}, Ready: {value: Schema.Finite}})
-export function ready(state: Loaded) { return Predicate.isTagged(state, 'Ready') }
+export function ready(states: readonly Loaded[]) { return Array.filter(states, Predicate.isTagged('Ready')) }
 export function describe(state: Loaded) { return Match.valueTags(state, {Failed: failed => failed.reason, Ready: loaded => \`\${loaded.value}\`}) }`
 					}
 				],
@@ -126,7 +126,7 @@ export function describe(state: Loaded) { return Match.valueTags(state, {Failed:
 						'sample.ts': `import {Schema} from 'effect'
 export type Loaded = typeof Loaded.Type
 export const Loaded = Schema.TaggedUnion({Failed: {reason: Schema.String}, Ready: {value: Schema.Finite}})
-export function ready(state: Loaded) { return state._tag === 'Ready' }
+export function ready(state: Loaded) { return state._tag === 'Ready' && state.value > 0 }
 export function failed(state?: Loaded) { return state?._tag !== 'Ready' }`
 					}
 				]

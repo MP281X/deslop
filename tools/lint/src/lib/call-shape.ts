@@ -170,45 +170,48 @@ export function effectModuleMember(context: Context, node: ESTree.Node) {
 	)
 }
 
-export function stable(context: Context, node: ESTree.Node, allowPropertyReads = false): boolean {
+export function stable(
+	context: Context,
+	node: ESTree.Node,
+	options: {readonly allowPropertyReads?: boolean} = {}
+): boolean {
 	return pipe(
 		Match.value(node),
 		Match.when({type: Match.is('TSAsExpression', 'TSSatisfiesExpression', 'TSInstantiationExpression')}, value =>
-			stable(context, value.expression, allowPropertyReads)
+			stable(context, value.expression, options)
 		),
 		Match.when({type: 'TemplateLiteral'}, value =>
-			Array.every(value.expressions, expression => stable(context, expression, allowPropertyReads))
+			Array.every(value.expressions, expression => stable(context, expression, options))
 		),
 		Match.when(
 			{type: Match.is('BinaryExpression', 'LogicalExpression')},
-			value => stable(context, value.left, allowPropertyReads) && stable(context, value.right, allowPropertyReads)
+			value => stable(context, value.left, options) && stable(context, value.right, options)
 		),
 		Match.when(
 			{type: 'UnaryExpression'},
-			value => value.operator !== 'delete' && stable(context, value.argument, allowPropertyReads)
+			value => value.operator !== 'delete' && stable(context, value.argument, options)
 		),
 		Match.when(
 			{type: 'ConditionalExpression'},
 			value =>
-				stable(context, value.test, allowPropertyReads) &&
-				stable(context, value.consequent, allowPropertyReads) &&
-				stable(context, value.alternate, allowPropertyReads)
+				stable(context, value.test, options) &&
+				stable(context, value.consequent, options) &&
+				stable(context, value.alternate, options)
 		),
 		Match.when(
 			{type: 'CallExpression'},
 			value =>
 				(stableConstructor(context, value) ||
 					(Option.isSome(dual(context, value.callee)) && !dataFirst(context, value))) &&
-				Array.every(value.arguments, arg => stable(context, arg, allowPropertyReads))
+				Array.every(value.arguments, arg => stable(context, arg, options))
 		),
 		Match.when({type: 'ArrayExpression'}, value =>
-			Array.every(value.elements, element => element === null || stable(context, element, allowPropertyReads))
+			Array.every(value.elements, element => element === null || stable(context, element, options))
 		),
 		Match.when({type: 'ObjectExpression'}, value =>
 			Array.every(
 				value.properties,
-				property =>
-					property.type === 'Property' && !property.computed && stable(context, property.value, allowPropertyReads)
+				property => property.type === 'Property' && !property.computed && stable(context, property.value, options)
 			)
 		),
 		Match.when(
@@ -216,15 +219,10 @@ export function stable(context: Context, node: ESTree.Node, allowPropertyReads =
 			value =>
 				transaction(context, value) ||
 				effectModuleMember(context, value) ||
-				(allowPropertyReads && stable(context, value.object, allowPropertyReads))
+				(options.allowPropertyReads === true && stable(context, value.object, options))
 		),
 		Match.orElse(value => immutable(context, value))
 	)
-}
-
-// A property read is a reportable operand, but its getter must not move across another operation in a fix.
-export function reportable(context: Context, node: ESTree.Node) {
-	return stable(context, node, true)
 }
 
 // A direct call reads its callee before the subject and calls a member on its object, so only an immutable binding, an Effect module's export or a built step keeps the result.

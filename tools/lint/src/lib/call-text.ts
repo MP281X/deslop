@@ -3,7 +3,7 @@ import {Array, Option, Predicate, pipe} from 'effect'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
 import {memberName, variableFromScope} from '#lib/ast.ts'
-import {dataFirst, reportable, stable} from '#lib/call-shape.ts'
+import {dataFirst, stable} from '#lib/call-shape.ts'
 import {tagFirst} from '#lib/effect-modules.ts'
 import {importedMember} from '#lib/imports.ts'
 import {pipeline} from '#lib/pipeline.ts'
@@ -14,19 +14,15 @@ export function directArguments(callee: ESTree.Node, subjects: ESTree.Node[], ar
 	return [...subjects, ...args]
 }
 
-export function text(context: Context, node: ESTree.Node) {
-	return context.sourceCode.getText(node)
-}
-
 export function typeArguments(context: Context, node: ESTree.CallExpression) {
 	if (Predicate.isNullish(node.typeArguments)) return ''
-	return text(context, node.typeArguments)
+	return context.sourceCode.getText(node.typeArguments)
 }
 
 export function argumentListText(context: Context, args: ESTree.Node[]) {
 	return pipe(
 		args,
-		Array.map(arg => text(context, arg)),
+		Array.map(arg => context.sourceCode.getText(arg)),
 		Array.join(', ')
 	)
 }
@@ -57,8 +53,8 @@ export function chain(
 		steps: [
 			...inner.steps,
 			Array.isArrayEmpty(args)
-				? `${text(context, node.callee)}${typeArguments(context, node)}`
-				: `${text(context, node.callee)}${typeArguments(context, node)}(${argumentListText(context, args)})`
+				? `${context.sourceCode.getText(node.callee)}${typeArguments(context, node)}`
+				: `${context.sourceCode.getText(node.callee)}${typeArguments(context, node)}(${argumentListText(context, args)})`
 		],
 		subject: inner.subject
 	}))
@@ -86,18 +82,18 @@ export function forwarding(context: Context, node: ESTree.Node) {
 }
 
 export function plainForwarding(context: Context, node: ESTree.Node) {
-	return Option.filter(forwardedBody(context, node), body => reportable(context, body.callee))
+	return Option.filter(forwardedBody(context, node), body => stable(context, body.callee, {allowPropertyReads: true}))
 }
 
 export function forwardCall(context: Context, call: ESTree.CallExpression, subject: string) {
-	return `${text(context, call.callee)}${typeArguments(context, call)}(${subject}, ${argumentListText(context, Array.drop(call.arguments, 1))})`
+	return `${context.sourceCode.getText(call.callee)}${typeArguments(context, call)}(${subject}, ${argumentListText(context, Array.drop(call.arguments, 1))})`
 }
 
 // An Effect, Stream, Layer, Schedule or Sink subject pipes through its method, plain data through pipe.
 export type Subject = {plain: string; receiver: string}
 
 export function subjectOf(context: Context, node: ESTree.Node) {
-	return {plain: text(context, node), receiver: receiverText(context, node)}
+	return {plain: context.sourceCode.getText(node), receiver: receiverText(context, node)}
 }
 
 function methodPipeline(context: Context, steps: ESTree.Node[]) {
@@ -116,7 +112,7 @@ export function pipelineText(context: Context, subject: Subject, steps: ESTree.N
 }
 
 export function stepsText(context: Context, steps: ESTree.Node[]) {
-	return Array.map(steps, step => text(context, step))
+	return Array.map(steps, step => context.sourceCode.getText(step))
 }
 
 // A forwarding arrow whose whole body pipes its parameter onward.

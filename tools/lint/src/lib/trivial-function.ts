@@ -153,7 +153,7 @@ function removalEnd(context: Context, node: ESTree.Node | ESTree.Comment): numbe
 	})
 }
 
-type Inlined = {
+export type Inlined = {
 	context: Context
 	expression: ESTree.Expression
 	fixer: Fixer

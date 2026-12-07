@@ -141,7 +141,7 @@ function coversWait(context: Context, wait: ESTree.MemberExpression, advance: ES
 }
 
 // Whether a fiber forked before the wait moves the clock, and with `enough` by as much as the wait lasts.
-function movedBefore(context: Context, wait: ESTree.MemberExpression, enough: boolean) {
+function movedBefore(context: Context, wait: ESTree.MemberExpression, options: {readonly enough: boolean}) {
 	const owner = ownerOf(wait)
 	return containsNode({
 		context,
@@ -149,7 +149,7 @@ function movedBefore(context: Context, wait: ESTree.MemberExpression, enough: bo
 			(isTestClockCall(context, child, 'adjust') || isTestClockCall(context, child, 'setTime')) &&
 			child.range[1] < wait.range[0] &&
 			forkedUnder(context, child, owner) &&
-			(!enough || coversWait(context, wait, child)),
+			(!options.enough || coversWait(context, wait, child)),
 		node: owner,
 		throughFunctions: true
 	})
@@ -168,8 +168,8 @@ function sleepsBeforeAdvancing(context: Context, node: ESTree.Node) {
 	const owner = ownerOf(node)
 	return (
 		suspends(context, node) &&
-		!movedBefore(context, node, true) &&
-		(movedBefore(context, node, false) ||
+		!movedBefore(context, node, {enough: true}) &&
+		(movedBefore(context, node, {enough: false}) ||
 			containsNode({
 				context,
 				matches: child =>

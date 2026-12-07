@@ -17,11 +17,13 @@ const GUARDS: Record<string, string> = {
 	undefined: 'isUndefined'
 }
 
-function optionCheck(context: Context, test: ESTree.Node, text: string, some: boolean): boolean {
-	if (test.type === 'UnaryExpression' && test.operator === '!') return optionCheck(context, test.argument, text, !some)
-	const variant = some ? {name: 'isSome', operator: '&&'} : {name: 'isNone', operator: '||'}
+function optionCheck(context: Context, test: ESTree.Node, text: string, options: {readonly some: boolean}): boolean {
+	if (test.type === 'UnaryExpression' && test.operator === '!') {
+		return optionCheck(context, test.argument, text, {some: !options.some})
+	}
+	const variant = options.some ? {name: 'isSome', operator: '&&'} : {name: 'isNone', operator: '||'}
 	if (test.type === 'LogicalExpression' && test.operator === variant.operator) {
-		return optionCheck(context, test.left, text, some) || optionCheck(context, test.right, text, some)
+		return optionCheck(context, test.left, text, options) || optionCheck(context, test.right, text, options)
 	}
 	return (
 		test.type === 'CallExpression' &&
@@ -29,7 +31,7 @@ function optionCheck(context: Context, test: ESTree.Node, text: string, some: bo
 		importedMember({context, importedName: 'Option', node: test.callee}) &&
 		Option.exists(
 			memberName(test.callee),
-			name => name === variant.name || (some && Array.contains(['exists', 'contains'], name))
+			name => name === variant.name || (options.some && Array.contains(['exists', 'contains'], name))
 		) &&
 		test.arguments[0] !== undefined &&
 		context.sourceCode.getText(test.arguments[0]) === text
@@ -52,7 +54,7 @@ function earlyExit(context: Context, node: ESTree.Node, text: string) {
 			statement =>
 				statement.type === 'IfStatement' &&
 				exits(statement.consequent) &&
-				optionCheck(context, statement.test, text, false)
+				optionCheck(context, statement.test, text, {some: false})
 		)
 	)
 }
@@ -62,11 +64,11 @@ function guardedOption(context: Context, node: ESTree.Node, text: string): boole
 	return (
 		((node.parent.type === 'IfStatement' || node.parent.type === 'ConditionalExpression') &&
 			node.parent.consequent === node &&
-			optionCheck(context, node.parent.test, text, true)) ||
+			optionCheck(context, node.parent.test, text, {some: true})) ||
 		(node.parent.type === 'LogicalExpression' &&
 			node.parent.right === node &&
-			((node.parent.operator === '&&' && optionCheck(context, node.parent.left, text, true)) ||
-				(node.parent.operator === '||' && optionCheck(context, node.parent.left, text, false)))) ||
+			((node.parent.operator === '&&' && optionCheck(context, node.parent.left, text, {some: true})) ||
+				(node.parent.operator === '||' && optionCheck(context, node.parent.left, text, {some: false})))) ||
 		earlyExit(context, node, text) ||
 		guardedOption(context, node.parent, text)
 	)

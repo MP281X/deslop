@@ -89,7 +89,7 @@ function keepsCause(context: Context, fields: ESTree.ObjectExpression, parameter
 	)
 }
 
-function dropsCause(context: Context, argument: ESTree.Node, bare: boolean) {
+function dropsCause(context: Context, argument: ESTree.Node, options: {readonly bare: boolean}) {
 	const node = resolveBinding(context, argument)
 	if (
 		node.type !== 'ArrowFunctionExpression' &&
@@ -99,7 +99,7 @@ function dropsCause(context: Context, argument: ESTree.Node, bare: boolean) {
 		return false
 	}
 	// Leaving a detailed failure out of the parameters drops it as surely as leaving it out of the fields.
-	if (Array.isArrayEmpty(node.params)) return bare && Option.isSome(constructedFields(returnedExpression(node)))
+	if (Array.isArrayEmpty(node.params)) return options.bare && Option.isSome(constructedFields(returnedExpression(node)))
 	const parameter = node.params[0]
 	if (parameter?.type !== 'Identifier') return false
 	return Option.exists(constructedFields(returnedExpression(node)), fields => !keepsCause(context, fields, parameter))
@@ -238,14 +238,14 @@ function report(context: Context, node: ESTree.Node) {
 	})
 }
 
-function reportOption(context: Context, key: string, bare: boolean, options?: ESTree.Node) {
-	if (options?.type !== 'ObjectExpression') return
-	for (const property of options.properties) {
+function reportOption(context: Context, key: string, options: {readonly bare: boolean}, argument?: ESTree.Node) {
+	if (argument?.type !== 'ObjectExpression') return
+	for (const property of argument.properties) {
 		if (
 			property.type === 'Property' &&
 			property.key.type === 'Identifier' &&
 			property.key.name === key &&
-			dropsCause(context, property.value, bare)
+			dropsCause(context, property.value, options)
 		) {
 			report(context, property.value)
 		}
@@ -319,18 +319,18 @@ export const recoverNamedFailures = defineRule({
 				const bare = detailedFailure(context, node)
 				pipe(
 					node.arguments,
-					Array.filter(argument => dropsCause(context, argument, bare)),
+					Array.filter(argument => dropsCause(context, argument, {bare})),
 					Array.forEach(callback => report(context, callback))
 				)
 				return
 			}
 			if (Option.contains(name, 'mapBoth')) {
 				const bare = detailedFailure(context, node)
-				Array.forEach(node.arguments, argument => reportOption(context, 'onFailure', bare, argument))
+				Array.forEach(node.arguments, argument => reportOption(context, 'onFailure', {bare}, argument))
 				return
 			}
 			if (!Option.exists(name, method => method === 'try' || method === 'tryPromise')) return
-			reportOption(context, 'catch', true, node.arguments[0])
+			reportOption(context, 'catch', {bare: true}, node.arguments[0])
 		},
 		MemberExpression: node => {
 			if (!importedMember({context, importedName: 'Effect', node})) return
