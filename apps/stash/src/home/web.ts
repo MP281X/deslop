@@ -1,253 +1,201 @@
-import {Array, Number, Option, pipe} from 'effect'
+import {Array, Function, Option, String} from 'effect'
 
-import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {sectionRows} from '@deslop/components/components'
-import type {PaneLeaf} from '@deslop/components/model'
-import {accountNotice, problemScreen, shellProblem} from '@deslop/components/shell'
-import {colors, hues} from '@deslop/components/styles'
-import {systemColor} from '@deslop/components/system-colors'
-import {BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
+import {accountNotice, shellProblem} from '@deslop/components/shell'
+import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
-import {Notice} from '@deslop/components/web/controls'
-import {HardHeader} from '@deslop/components/web/header'
-import type {Figure} from '@deslop/components/web/header'
-import {MirrorChart} from '@deslop/components/web/mirror'
-import {Search} from '@deslop/components/web/search'
+import {ROW_OPEN} from '@deslop/components/web/menu'
+import type {RowLink} from '@deslop/components/web/menu'
+import {BoardState} from '@deslop/components/web/mirror'
+import {chartCell, headerActions, list, rangeControl, row, section, splitPane} from '@deslop/components/web/split'
+import type {RowMark} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
-import {countFormat} from '@deslop/runtime/shared/format'
-import {TimeFrame, TIME_FRAME_LABELS} from '@deslop/runtime/shared/time'
+import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
-import {chartOf, mark} from './screen.ts'
-import type {noteRow} from './screen.ts'
+import {chartOf, organizingOf, tagRows} from './screen.ts'
 
-// How the feed marks a rule a page added and one it rewrote.
-const KIND_MARKS = {added: '+', changed: '~', removed: '−'} as const
+import type {TagName} from '#notes/contract.ts'
+import {detail, noteRows} from '#rules/web.ts'
 
-export type WebHost = Html.H<never>
-export type WebLeaf = PaneLeaf<View.Input<never>>
+const HUE = 'var(--design-accent-stash)'
+const ERROR = 'var(--design-error)'
+const QUIET = 'var(--design-secondary)'
 
-export const components = webComponents<never>({hue: hues.stash})
+const components = webComponents<never>({hue: hues.stash})
 
-// What every save the busiest tags don't name is drawn in.
-const NEUTRAL = 'var(--design-secondary)'
+// Where a tag's row leads, and whether it is the page the detail shows.
+function opening(screen: StashScreen, tag: TagName) {
+	const mark: RowMark = Option.isSome(screen.selection.id) ? 'chosen' : 'shown'
+	return {
+		active: Option.exists(screen.detail, shown => shown.tag === tag) ? mark : undefined,
+		link: {
+			href: StashRoute.Tag.href({params: {tag}, search: {range: Option.some(screen.home.range)}}),
+			open: (link: ReturnType<typeof RowLink<never>>) => screen.openTag(link, ROW_OPEN, tag, Option.none())
+		}
+	}
+}
 
-// The header every page shares: the mark that leads home, the figures, and the account's menu; the home adds its range and search.
-export function Header(h: WebHost, screen: StashScreen, options: {figures: readonly Figure[]; home: boolean}) {
-	return HardHeader(h, {
-		figures: options.figures,
-		leading: screen.toolbar
-			.choose(h.button.attr('type', 'button'), 'click', () => Option.some('home'))
-			.attr('aria-label', 'Stash home')
-			.children(h.img.attrs({alt: '', 'data-pixel': '', src: mark}), h.span.children('Stash')),
-		...(options.home && {
-			range: {
-				choose: screen.toolbar.choose,
-				items: Array.map(TimeFrame.literals, range => ({
-					checked: range === screen.home.range,
-					id: range,
-					label: range
-				})),
-				label: 'Range'
-			},
-			search: Search(h, {
-				clear: screen.clearSearch,
-				input: screen.searchInput,
-				label: 'Search notes',
-				value: screen.searchText
-			})
-		}),
-		returnsHome: !options.home,
-		toolbar: screen.toolbar
+// A search shows the tags it names, then the notes it finds, in place of the home.
+function found(h: Html.H<never>, screen: StashScreen, results: Option.Option.Value<StashScreen['home']['results']>) {
+	const tags = Array.map(results.tags, match =>
+		row(h, {
+			...opening(screen, match.tag),
+			id: `tag:${match.tag}`,
+			mark: LogoTile(h, {symbol: 'note.text', tint: QUIET}),
+			name: match.tag,
+			value: match.line
+		})
+	)
+	const notes = noteRows(h, screen, 'note', results.rows)
+	return list(h, {
+		key: 'found',
+		rows: [
+			Array.isReadonlyArrayNonEmpty(tags) && section(h, 'tags', 'Tags', tags),
+			Array.isReadonlyArrayNonEmpty(notes) && section(h, 'notes', 'Notes', notes),
+			Array.isReadonlyArrayEmpty(tags) &&
+				Array.isReadonlyArrayEmpty(notes) &&
+				!results.loading &&
+				h.p
+					.key('none')
+					.class('split-state')
+					.attr('role', 'status')
+					.children(results.failed ? 'Couldn’t search notes' : `No results for “${String.trim(screen.searchText)}”`)
+		]
 	})
 }
 
-// A note's row, under its parent at a depth: its picture, title, and where and when it was saved; it opens the original post in a new tab.
-export function noteRows(
-	h: WebHost,
-	screen: StashScreen,
-	rows: readonly ReturnType<typeof noteRow>[],
-	depth: Option.Option<number>
-) {
-	return Array.map(rows, row =>
-		components.row(h, {
-			active: false,
-			cover: LogoTile(h, {
-				tint: colors.secondary,
-				...Option.match(row.picture, {onNone: () => ({symbol: 'globe'}), onSome: source => ({source})})
-			}),
-			...Option.match(depth, {onNone: () => ({}), onSome: found => ({depth: found})}),
-			item: {
-				id: row.id,
-				line: row.line,
-				overline: Option.none(),
-				problem: Option.none(),
-				summary: Option.none(),
-				title: row.title,
-				trailing: Option.none()
-			},
-			...Option.match(row.link, {onNone: () => ({}), onSome: link => ({href: link, select: screen.openNote})})
-		})
-	)
-}
-
-function noticesOf(h: WebHost, screen: StashScreen) {
-	return [
-		...Option.toArray(Option.map(screen.actionProblem, text => Notice(h, text, Option.none()))),
-		screen.stale && Notice(h, 'Couldn’t refresh Stash', Option.some(screen.retry))
-	]
-}
-
-// The home without a search: the saves that wait for the person, the chart of what was saved, then each day's new rules.
-function FeedPage(
-	h: WebHost,
-	screen: StashScreen,
-	header: ReturnType<typeof Header>,
-	chart: ReturnType<typeof chartOf>
-) {
-	if (screen.home.loading && Array.isReadonlyArrayEmpty(screen.home.notes)) {
-		return BoardPage(h, header, [h.progress.key('loading').attr('aria-label', 'Loading notes')])
-	}
-	return BoardPage(h, header, [
-		...noticesOf(h, screen),
-		// Notes whose read failed; Stash asks again by itself.
-		...sectionRows<WebHost, WebLeaf, View.Content<never>>(
-			h,
-			components,
-			'failed',
-			'Not read',
-			Array.map(screen.home.failed, note =>
-				components.row(h, {
-					active: false,
-					item: {
-						id: note.id,
-						line: note.line,
-						overline: Option.none(),
-						problem: Option.none(),
-						summary: Option.none(),
-						title: note.title,
-						trailing: Option.none()
-					}
-				})
-			)
-		),
-		BoardPanel(
-			h,
-			'saves',
-			MirrorChart(h, {
-				down: [],
-				height: 'clamp(140px, 24dvh, 360px)',
-				label: `Notes saved per slot, ${TIME_FRAME_LABELS[screen.home.range]}, by tag: ${pipe(
-					chart.legend,
-					Array.map(entry => entry.tag),
-					Array.join(', ')
-				)}`,
-				legend: Array.map(chart.legend, entry => ({color: entry.color, label: entry.tag})),
-				slots: chart.slots,
-				ticks: chart.ticks,
-				up: chart.up,
-				whole: true
-			})
-		),
-		Array.isReadonlyArrayEmpty(screen.home.feed) && BoardNote(h, 'quiet', 'No new rules'),
-		...Array.flatMap(screen.home.feed, day =>
-			sectionRows<WebHost, WebLeaf, View.Content<never>>(
-				h,
-				components,
-				day.key,
-				day.title,
-				Array.map(day.rows, row =>
-					components.row(h, {
-						active: false,
-						href: StashRoute.Tag.href({params: {tag: row.tag}, search: {range: Option.some(screen.home.range)}}),
-						item: {
-							id: row.key,
-							line: '',
-							overline: Option.none(),
-							problem: Option.none(),
-							summary: Option.none(),
-							title: `${KIND_MARKS[row.kind]} ${row.text}`,
-							trailing: Option.none()
-						},
-						select: (el, event) => screen.openTag(el, event, row.tag, Option.none())
+// A tag's rules sit beside the list of saves, so the home and a tag's page are one screen.
+export function Stash(h: Html.H<never>, screen: StashScreen) {
+	return Option.match(shellProblem(h, components, screen, Option.none()), {
+		onNone: () => {
+			const range = screen.home.range
+			const chart = chartOf(screen.home.notes, range, screen.now, Function.constant(HUE), HUE)
+			// What needs him: a refused action and the notes whose read failed.
+			const answer = [
+				...Option.toArray(
+					Option.map(screen.actionProblem, problem =>
+						row(h, {color: ERROR, id: 'problem', mark: LogoTile(h, {symbol: 'link', tint: ERROR}), name: problem})
+					)
+				),
+				...Array.map(screen.home.failed, note =>
+					row(h, {
+						color: ERROR,
+						id: `failed:${note.id}`,
+						mark: LogoTile(h, {symbol: 'link', tint: ERROR}),
+						name: note.title
 					})
 				)
-			)
-		),
-		...Option.toArray(accountNotice(h, components, screen.accountSignOut.problem))
-	])
-}
-
-// A search shows the pages of the tags it names and the notes it finds in place of the home.
-function SearchPage(
-	h: WebHost,
-	screen: StashScreen,
-	header: ReturnType<typeof Header>,
-	found: Option.Option.Value<StashScreen['home']['results']>
-) {
-	return BoardPage(h, header, [
-		...noticesOf(h, screen),
-		// The pages of the tags the search names come before the notes it finds, in one list.
-		...sectionRows<WebHost, WebLeaf, View.Content<never>>(h, components, 'results', '', [
-			...Array.map(found.tags, match =>
-				components.row(h, {
-					active: false,
-					cover: LogoTile(h, {symbol: 'note.text', tint: colors.secondary}),
-					href: StashRoute.Tag.href({params: {tag: match.tag}, search: {range: Option.some(screen.home.range)}}),
-					item: {
-						id: `tag:${match.tag}`,
-						line: match.line,
-						overline: Option.none(),
-						problem: Option.none(),
-						summary: Option.none(),
-						title: `#${match.tag}`,
-						trailing: Option.none()
-					},
-					select: (el, event) => screen.openTag(el, event, match.tag, Option.none())
+			]
+			const reading = Array.map(organizingOf(screen.home.notes), note =>
+				row(h, {
+					color: QUIET,
+					id: `reading:${note.id}`,
+					mark: LogoTile(h, {symbol: 'link', tint: QUIET}),
+					name: note.title
 				})
-			),
-			...noteRows(h, screen, found.rows, Option.none())
-		]),
-		found.loading && h.progress.key('searching').attr('aria-label', 'Searching notes'),
-		!found.loading &&
-			Array.isReadonlyArrayEmpty(found.rows) &&
-			Array.isReadonlyArrayEmpty(found.tags) &&
-			BoardNote(h, 'none', 'No notes match')
-	])
-}
-
-// The home: what was saved over the range, stacked by tag, then each day's new rules; a search shows the notes it finds instead.
-export function HomePage(h: WebHost, screen: StashScreen) {
-	const chart = chartOf(
-		screen.home.notes,
-		screen.home.range,
-		screen.now,
-		index => `light-dark(${systemColor('light', index)}, ${systemColor('dark', index)})`,
-		NEUTRAL
-	)
-	// Figures wait for the notes: none read yet, or a failed read, is not zero saved.
-	const known = !screen.home.loading && !screen.failed
-	const header = Header(h, screen, {
-		figures: [
-			{label: 'Saved', value: known ? countFormat.format(chart.saved) : '—'},
-			{label: 'Read', value: known ? `${Number.round(screen.home.read * 100, 0)}%` : '—'}
-		],
-		home: true
-	})
-	return Option.getOrElse(shellProblem(h, components, screen, Option.some(header)), () => {
-		if (Option.exists(screen.home.results, found => found.failed)) {
-			return problemScreen(h, components, {header, retry: screen.retry, text: 'Couldn’t search notes'})
-		}
-		if (screen.failed && Option.isNone(screen.home.results)) {
-			return problemScreen(h, components, {header, retry: screen.retry, text: 'Couldn’t load Stash'})
-		}
-		return Option.match(screen.home.results, {
-			onNone: () => FeedPage(h, screen, header, chart),
-			onSome: found => SearchPage(h, screen, header, found)
-		})
+			)
+			return h.div.children(
+				splitPane(h, {
+					back: Option.map(screen.selection.id, () => ({
+						href: StashRoute.Home.href({search: {range: Option.some(range)}}),
+						press: screen.selection.back
+					})),
+					detail: detail(h, screen),
+					list: {
+						content: () => [
+							h.div
+								.key('search')
+								.class('split-add')
+								.children(
+									screen
+										.searchInput(h.input, 'input')
+										.attrs({
+											'aria-label': 'Search notes',
+											autocapitalize: 'none',
+											autocomplete: 'off',
+											enterkeyhint: 'search',
+											name: 'search',
+											placeholder: 'Search notes',
+											spellcheck: 'false',
+											type: 'search'
+										})
+										.value(screen.searchText)
+								),
+							Option.match(screen.home.results, {
+								onNone: () =>
+									BoardState(h, {
+										key: 'home',
+										props: {first: 0, range},
+										view: state => {
+											// The slot a tap or the keys chose, else the whole range: every number follows it.
+											const slot = Option.fromUndefinedOr(state.slot)
+											const at = Option.getOrElse(slot, () => chart.slots - 1)
+											const readout = chart.readouts[at] ?? ''
+											const tags = Array.map(tagRows(chart.saves, slot), tag =>
+												row(h, {
+													...opening(screen, tag.tag),
+													id: `tag:${tag.tag}`,
+													mark: LogoTile(h, {symbol: 'note.text', tint: QUIET}),
+													name: tag.tag,
+													value: tag.count === 0 ? '—' : countFormat.format(tag.count)
+												})
+											)
+											return list(h, {
+												key: 'home',
+												rows: [
+													Array.isReadonlyArrayNonEmpty(answer) && section(h, 'answer', '', answer),
+													chartCell(h, {
+														chart: {
+															down: [],
+															grid: value => compactCountFormat.format(value),
+															height: '140px',
+															label: `Notes saved, last ${range}`,
+															moment: {index: at, text: readout},
+															picked: state.slot,
+															slots: chart.slots,
+															ticks: chart.ticks,
+															up: chart.up,
+															watch: state.watch
+														},
+														total: Option.some({
+															unit: Option.match(slot, {
+																onNone: Function.constant('saved'),
+																onSome: () => `saved at ${Array.headNonEmpty(String.split(readout, ' · '))}`
+															}),
+															value: compactCountFormat.format(
+																Option.match(slot, {
+																	onNone: () => chart.saved,
+																	onSome: picked => chart.totals[picked] ?? 0
+																})
+															)
+														})
+													}),
+													(Array.isReadonlyArrayNonEmpty(reading) || Array.isReadonlyArrayNonEmpty(tags)) &&
+														section(h, 'tags', '', [...reading, ...tags])
+												]
+											})
+										}
+									}),
+								onSome: results => found(h, screen, results)
+							})
+						],
+						controls: [
+							rangeControl(h, {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: range}),
+							headerActions(h, screen.toolbar)
+						],
+						read: screen.notesRead,
+						title: 'Stash'
+					},
+					retry: screen.retry
+				}),
+				...Option.toArray(accountNotice(h, components, screen.accountSignOut.problem))
+			)
+		},
+		onSome: Function.identity
 	})
 }
