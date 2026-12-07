@@ -8,7 +8,7 @@ import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '
 
 export class TelemetryError extends Schema.TaggedError<TelemetryError>()('TelemetryError', {
 	// Keep the diagnostic on the server; neither RPC nor MCP encodes it.
-	cause: Schema.decodeTo<Schema.optionalKey<Schema.Unknown>, Schema.optionalKey<Schema.Never>>(
+	cause: Schema.decodeTo<Schema.OptionFromOptionalKey<Schema.Unknown>, Schema.OptionFromOptionalKey<Schema.Never>>(
 		Schema.OptionFromOptionalKey(Schema.Unknown),
 		{decode: SchemaGetter.omit(), encode: SchemaGetter.omit()}
 	)(Schema.OptionFromOptionalKey(Schema.Never)),

@@ -50,7 +50,11 @@ function requireLocatedSpan<A, E, R>(read: Effect.Effect<Option.Option<A>, E, R>
 	return Effect.flatMap(
 		read,
 		Option.match({
-			onNone: () => TelemetryError.make({message: 'This span is not in this trace; choose a locator from its spans.'}),
+			onNone: () =>
+				TelemetryError.make({
+					cause: Option.none(),
+					message: 'This span is not in this trace; choose a locator from its spans.'
+				}),
 			onSome: Effect.succeed
 		})
 	)
@@ -269,7 +273,10 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 						return Option.map(
 							yield* Option.match(input.span, {
 								onNone: () =>
-									TelemetryError.make({message: 'section=attributes requires span; choose a locator from read_trace.'}),
+									TelemetryError.make({
+										cause: Option.none(),
+										message: 'section=attributes requires span; choose a locator from read_trace.'
+									}),
 								onSome: span => telemetry.readAttributes(result.ids, span)
 							}),
 							row =>
