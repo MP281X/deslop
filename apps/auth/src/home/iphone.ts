@@ -9,7 +9,14 @@ import {momentLabel, ticksOf} from '@deslop/components/board'
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {placedToolbar, rangePicker, signOutOf, unavailable, withProfile} from '@deslop/components/native/navigation'
+import {
+	boardNavigation,
+	placedToolbar,
+	rangePicker,
+	signOutOf,
+	unavailable,
+	withProfile
+} from '@deslop/components/native/navigation'
 import {Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
 import type {Scheme} from '@deslop/components/styles'
@@ -235,7 +242,7 @@ function BoardScreen(
 						.prop('colorScheme', options.scheme)
 						.style({flex: 1})
 						.children(
-							system.Navigation<never>().children(
+							boardNavigation<never>(system).children(
 								placedToolbar<never>(
 									system,
 									Rail<never>(
