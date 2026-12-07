@@ -65,7 +65,12 @@ export const authorizeMember = Effect.fn('People.authorizeMember')(function* (
 		row,
 		Option.filter(member => isLetIn(member, entry)),
 		Option.match({
-			onNone: () => AuthError.make({error: 'access_denied', message: 'An admin has not allowed this account yet'}),
+			onNone: () =>
+				AuthError.make({
+					cause: Option.none(),
+					error: Option.some('access_denied'),
+					message: 'An admin has not allowed this account yet'
+				}),
 			onSome: member => Effect.succeed({admin: false, id: member.id, name: member.name})
 		})
 	)
@@ -202,14 +207,18 @@ export class People extends Context.Service<
 							})
 						)
 					},
-					Effect.mapError(cause => PeopleReadError.make({cause, message: 'Cannot read people'}))
+					Effect.mapError(cause => PeopleReadError.make({cause: Option.some(cause), message: 'Cannot read people'}))
 				)
 				return People.of({
 					admit: Effect.fn('People.admit')(
 						function* (params) {
 							const row = yield* existing(params.id)
 							if (!Option.contains(row.status, 'Waiting') || isAdmin(admins, row.id)) {
-								return yield* AuthError.make({message: 'This account is not asking for access'})
+								return yield* AuthError.make({
+									cause: Option.none(),
+									error: Option.none(),
+									message: 'This account is not asking for access'
+								})
 							}
 							if (params.allow) {
 								yield* sql`UPDATE ${table} SET status = 'Allowed', requestedAt = NULL, since = ${DateTime.toEpochMillis(yield* DateTime.now)} WHERE id = ${params.id}`
@@ -287,7 +296,11 @@ export class People extends Context.Service<
 					remove: Effect.fn('People.remove')(
 						function* (id) {
 							if (isAdmin(admins, id)) {
-								return yield* AuthError.make({error: 'access_denied', message: 'Admins cannot be removed'})
+								return yield* AuthError.make({
+									cause: Option.none(),
+									error: Option.some('access_denied'),
+									message: 'Admins cannot be removed'
+								})
 							}
 							const row = yield* existing(id)
 							yield* removeRow(id)

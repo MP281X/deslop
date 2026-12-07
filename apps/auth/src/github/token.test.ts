@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Effect} from 'effect'
+import {Effect, Option} from 'effect'
 
 import {accessTokenOf} from './token.ts'
 
@@ -9,10 +9,10 @@ it.effect('an accepted code is the token', () =>
 )
 
 it.effect.each([
-	['bad_verification_code', undefined],
-	['unverified_user_email', 'access_denied'],
-	['incorrect_client_credentials', 'temporarily_unavailable'],
-	['temporarily_unavailable', 'temporarily_unavailable']
+	['bad_verification_code', Option.none()],
+	['unverified_user_email', Option.some('access_denied')],
+	['incorrect_client_credentials', Option.some('temporarily_unavailable')],
+	['temporarily_unavailable', Option.some('temporarily_unavailable')]
 ] as const)('GitHub refusing with %s', refusal =>
-	Effect.map(Effect.flip(accessTokenOf({error: refusal[0]})), error => assert.equal(error.error, refusal[1]))
+	Effect.map(Effect.flip(accessTokenOf({error: refusal[0]})), error => assert.deepStrictEqual(error.error, refusal[1]))
 )

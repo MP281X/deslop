@@ -1,4 +1,4 @@
-import {Cache, Context, Effect, Exit, Function, Layer, Schema, String} from 'effect'
+import {Cache, Context, Effect, Exit, Function, Layer, Option, Schema, String} from 'effect'
 
 import {AppError, executeProcess} from '@deslop/runtime/server/process'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -10,9 +10,9 @@ import type {Status, Whois} from './contract.ts'
 function unavailable(message: string) {
 	return Effect.mapError(cause => {
 		if (Schema.is(AppError)(cause) && String.includes(cause.message, 'peer not found')) {
-			return AuthError.make({cause, message: 'Sign in first'})
+			return AuthError.make({cause: Option.some(cause), error: Option.none(), message: 'Sign in first'})
 		}
-		return AuthError.make({cause, error: 'temporarily_unavailable', message})
+		return AuthError.make({cause: Option.some(cause), error: Option.some('temporarily_unavailable'), message})
 	})
 }
 
