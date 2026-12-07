@@ -5,7 +5,6 @@ import type {Html} from 'effect/ui/html'
 
 import {RestoreSheetFocus} from './focus.ts'
 
-
 // An app's overview page: its hard header over a body that scrolls.
 export function BoardPage<M>(h: Html.H<M>, header: View.Input<M>, body: View.Input<M>) {
 	return h.main

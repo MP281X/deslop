@@ -238,7 +238,9 @@ export function nativeComponents<M>(appearance: {
 						.Column<M>()
 						.children(
 							systemText<M>(system, text, 'callout'),
-							...Option.toArray(Option.map(retry, press => press(system.Button<M>().prop('label', 'Retry'), 'buttonPress')))
+							...Option.toArray(
+								Option.map(retry, press => press(system.Button<M>().prop('label', 'Retry'), 'buttonPress'))
+							)
 						)
 				),
 			numberTile: (h, options) => {
@@ -280,9 +282,7 @@ export function nativeComponents<M>(appearance: {
 					)
 				),
 			rowWithAction: (h, id, row, action) =>
-				mount(
-					system.Stack<M>().children(hosted(h, system, row), hosted(h, system, action))
-				).key(id),
+				mount(system.Stack<M>().children(hosted(h, system, row), hosted(h, system, action))).key(id),
 			section: (h, title, content) =>
 				mount(
 					system

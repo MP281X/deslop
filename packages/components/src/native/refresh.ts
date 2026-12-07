@@ -61,9 +61,7 @@ export function refreshing<M, R>(
 	return Option.match(options, {
 		onNone: () => draw(Option.none()),
 		onSome: pull =>
-			RefreshModel(h, {
-				view: state => draw(Option.some(el => state.watch(pull.press(el, 'refresh'), pull.refreshing)))
-			})
+			RefreshModel(h, {view: state => draw(Option.some(el => state.watch(pull.press(el, 'refresh'), pull.refreshing)))})
 	})
 }
 
@@ -92,7 +90,11 @@ export function pulledList<M>(
 				...options.modifiers,
 				keptScroll(options.key, {reveal: options.reveal}),
 				// Rows come and go with the system's animation.
-				{$type: 'animation', animatedValue: paneChildren(Option.some(options.children)).length, animation: {type: 'default'}},
+				{
+					$type: 'animation',
+					animatedValue: paneChildren(Option.some(options.children)).length,
+					animation: {type: 'default'}
+				},
 				...(Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
 			])
 		const searched = Option.match(Option.fromUndefinedOr(options.search), {

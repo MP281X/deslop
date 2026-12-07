@@ -151,15 +151,10 @@ export function noteSplit<M, R = never>(
 					)
 				const sidebar = open
 					? sidebarList
-					: placedToolbar<M, R>(system, sidebarList, {
-							menu: chooser,
-							profile,
-							toolbar: toolbars.list
-						})
+					: placedToolbar<M, R>(system, sidebarList, {menu: chooser, profile, toolbar: toolbars.list})
 				const listWhole = system.Navigation<M>().children(
 					Option.match(wholeEmpty, {
-						onNone: () =>
-							placedToolbar<M, R>(system, listBody, {profile, toolbar: toolbars.list}),
+						onNone: () => placedToolbar<M, R>(system, listBody, {profile, toolbar: toolbars.list}),
 						onSome: empty =>
 							placedToolbar<M, R>(
 								system,

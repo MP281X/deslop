@@ -105,7 +105,11 @@ export const BoardState = Component.define({
 		),
 		slot: Option.getOrUndefined(Option.orElse(state.scrub, () => state.slot))
 	}),
-	subscriptions: $ => [Subscription.make('span', Option.getOrElse($.props.span, Function.constant('')), span => Stream.make(BoardMessage.Shown({span})))],
+	subscriptions: $ => [
+		Subscription.make('span', Option.getOrElse($.props.span, Function.constant('')), span =>
+			Stream.make(BoardMessage.Shown({span}))
+		)
+	],
 	update: {
 		// A second tap on the moment chosen goes back to the busiest.
 		Moment: ($, message) =>
@@ -116,11 +120,7 @@ export const BoardState = Component.define({
 		},
 		Shown: ($, message) => {
 			if (message.span === $.model.span) return $.model
-			return $.evolve({
-				scrub: Option.none(),
-				slot: Option.none(),
-				span: message.span
-			})
+			return $.evolve({scrub: Option.none(), slot: Option.none(), span: message.span})
 		},
 		Sized: ($, message) => {
 			if (message.height === $.model.height) return $.model

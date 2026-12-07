@@ -62,10 +62,12 @@ export function withState<M, R>(
 	pane: Native.NoTextInput<M, R>,
 	state: Option.Option<Native.NoTextInput<M, R>>
 ) {
-	return system.Layer<M>().children(
-		pane,
-		...Option.toArray(Option.map(state, found => system.Slot<M>().prop('name', 'content').children(found)))
-	)
+	return system
+		.Layer<M>()
+		.children(
+			pane,
+			...Option.toArray(Option.map(state, found => system.Slot<M>().prop('name', 'content').children(found)))
+		)
 }
 
 // The time ranges as Apple's labelled segmented control, under the screen's title.
