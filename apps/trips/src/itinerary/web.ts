@@ -10,7 +10,7 @@ import {styles} from '@deslop/components/styles'
 
 import type {TripsScreen} from '#app'
 
-import {ACROSS, when} from './shared.ts'
+import {ACROSS} from './shared.ts'
 
 import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
 import {selectFlight} from '#itinerary/screen.ts'
@@ -64,7 +64,7 @@ export function section(host: WebHost, ui: WebUi, title: string, rows: readonly 
 }
 
 export function travelNotice(host: WebHost, ui: WebUi, screen: TripsScreen) {
-	return when(screen.travelFailed, () => ui.notice(host, 'Couldn’t refresh travel times', screen.reload))
+	return screen.travelFailed ? [ui.notice(host, 'Couldn’t refresh travel times', screen.reload)] : []
 }
 
 // What the list shows: a section for each day, past flights last.
@@ -73,7 +73,7 @@ export function itineraryRows(
 	ui: WebUi,
 	screen: TripsScreen,
 	list: Itinerary,
-	wide: boolean,
+	options: {wide: boolean},
 	activeId: Selection['id']
 ) {
 	return Array.map(list.directory, group =>
@@ -88,7 +88,7 @@ export function itineraryRows(
 						flightRow(host, ui, screen, row, {
 							...(activeId !== undefined && {activeId}),
 							canDelete: !screen.local,
-							wide
+							wide: options.wide
 						})
 					)
 				)

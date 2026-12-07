@@ -28,10 +28,15 @@ function Content(h: WebHost, children: View.Input<never>) {
 }
 
 // The one hard bar every screen carries: the logo opens every flight from the home or a flight, and returns to the home from the list, and the gate, seat and boarding of the leg on show, else the next one, sit beside the range, boarding giving way to the next step on the home.
-export function TripsHeader(h: WebHost, screen: TripsScreen, home: boolean, next?: Facts & {step?: Next['step']}) {
+export function TripsHeader(
+	h: WebHost,
+	screen: TripsScreen,
+	options: {home: boolean},
+	next?: Facts & {step?: Next['step']}
+) {
 	const logo = h.button.attr('type', 'button')
 	// Only the home names the next step; every other screen keeps the leg's boarding, or a train's departure.
-	const fact = home ? (next?.step ?? next?.boarding) : next?.boarding
+	const fact = options.home ? (next?.step ?? next?.boarding) : next?.boarding
 	return HardHeader(h, {
 		figures: [
 			{label: next?.gateLabel ?? 'Gate', value: next?.gate ?? NONE},
@@ -40,9 +45,9 @@ export function TripsHeader(h: WebHost, screen: TripsScreen, home: boolean, next
 		],
 		leading: screen.toolbar
 			.choose(logo, 'click', Function.constant(FLIGHTS))
-			.attr('aria-label', home || screen.selection.id !== undefined ? 'All flights' : 'Overview')
+			.attr('aria-label', options.home || screen.selection.id !== undefined ? 'All flights' : 'Overview')
 			.children(h.img.attrs({alt: '', src: MARK}), h.span.children('Trips')),
-		returnsHome: !home && screen.selection.id === undefined,
+		returnsHome: !options.home && screen.selection.id === undefined,
 		toolbar: screen.toolbar,
 		...(home
 			? {
@@ -78,8 +83,7 @@ function Segment(h: WebHost, kind: DayRow['above'], top: string) {
 
 // The day as one row a step on its line, then the legs after it or the past ones as full-width link rows; the header goes above it in the page's frame.
 export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
-	const home = screen.home
-	if (home === undefined) {
+	if (screen.home === undefined) {
 		return Content(
 			h,
 			h.progress
@@ -89,7 +93,7 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 		)
 	}
 	const upcoming = screen.when === 'upcoming'
-	const shown = upcoming ? home.later : home.past
+	const shown = upcoming ? screen.home.later : screen.home.past
 	return Content(h, [
 		...Array.map(
 			Option.toArray(
@@ -100,7 +104,7 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 			text => Notice(h, text, screen.local || screen.stale ? screen.reload : undefined)
 		),
 		upcoming &&
-			home.day !== undefined &&
+			screen.home.day !== undefined &&
 			BoardPanel(
 				h,
 				'day',
@@ -108,7 +112,7 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 					.style({listStyle: 'none', margin: '0', padding: '8px 0'})
 					// One step a row: its time, its place on the day's line and what happens, the steps done faded and the next one bold, now a dot on the line.
 					.children(
-						Array.map(home.day, row =>
+						Array.map(screen.home.day, row =>
 							h.li.key(row.key).children(
 								screen.selection
 									.select(RowLink(h, TripsRoute.print(flightRoute(row.id))), ROW_OPEN, row.id)
@@ -169,7 +173,7 @@ export function TripsHome(h: WebHost, ui: WebUi, screen: TripsScreen) {
 						)
 					)
 			),
-		upcoming && home.day === undefined && BoardNote(h, 'upcoming', 'No upcoming trips'),
+		upcoming && screen.home.day === undefined && BoardNote(h, 'upcoming', 'No upcoming trips'),
 		!upcoming && Array.isReadonlyArrayEmpty(shown) && BoardNote(h, 'past', 'No past trips'),
 		BoardCells(
 			h,

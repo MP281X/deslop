@@ -14,9 +14,9 @@ import {
 	reported,
 	gateAt,
 	arrived,
-	bookedOf,
 	cityOf,
 	directionsTo,
+	isBooked,
 	travelOptions,
 	travelTo
 } from '#flights/shared.ts'
@@ -245,7 +245,7 @@ export function airportTime(flight: Flight, travel: readonly TravelTime[]) {
 	return Option.getOrUndefined(
 		Option.map(flight.from.code, airport => {
 			const saved = Option.getOrUndefined(Option.map(travelTo(flight, travel), Duration.toMinutes))
-			const booked = bookedOf(flight)
+			const booked = Array.some(flight.travellers, isBooked)
 			const train = flight.mode === 'train'
 			return {
 				airport,

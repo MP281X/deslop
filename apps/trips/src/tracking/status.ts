@@ -3,7 +3,7 @@ import {Array, DateTime, Duration, Equal, Function, Option, Order, Result, Strin
 import type {FaFlight, FaFlights} from './contract.ts'
 
 import type {Flight, FlightTracking, PlaceCode} from '#flights/contract.ts'
-import {bookedOf, checkEvery} from '#flights/shared.ts'
+import {checkEvery, isBooked} from '#flights/shared.ts'
 
 const PHASE_ORDER = {
 	airborne: 2,
@@ -105,7 +105,7 @@ export function trackingIdentity(flight: Flight) {
 			Option.getOrElse(flight.from.code, Function.constant('')),
 			Option.getOrElse(flight.to.code, Function.constant('')),
 			`${DateTime.toEpochMillis(flight.arrives)}`,
-			`${Array.isReadonlyArrayEmpty(flight.travellers) || bookedOf(flight)}`
+			`${Array.isReadonlyArrayEmpty(flight.travellers) || Array.some(flight.travellers, isBooked)}`
 		],
 		'|'
 	)

@@ -14,7 +14,7 @@ import type {Alert} from '#push/policy.ts'
 const ACTIVITY_LIFETIME = Duration.hours(7.5)
 
 // What a running Live Activity tells as its own alert, in place of a notification.
-const ACTIVITY_CATEGORIES = HashSet.make<AlertCategory[]>(
+export const ACTIVITY_CATEGORIES = HashSet.make<AlertCategory[]>(
 	'cancelled',
 	'diverted',
 	'gate',
@@ -73,10 +73,6 @@ export function unannouncedDevices(devices: readonly Device[], deliveries: reado
 	)
 }
 
-export function ridesActivity(alert: Alert) {
-	return HashSet.has(ACTIVITY_CATEGORIES, alert.category)
-}
-
 // The alert tokens of the iPhone and app an activity runs on, the only ones its alerts reach.
 export function activityPhones(devices: readonly Device[], activity: Activity) {
 	return Array.filter(
@@ -97,7 +93,7 @@ export function ridingAlerts(
 	return Array.filter(
 		alerts,
 		alert =>
-			ridesActivity(alert) &&
+			HashSet.has(ACTIVITY_CATEGORIES, alert.category) &&
 			(perDevice(alert) || !announced(sent, alert)) &&
 			Array.isReadonlyArrayNonEmpty(unannouncedDevices(phones, deliveries, alert))
 	)

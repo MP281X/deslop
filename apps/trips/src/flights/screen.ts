@@ -12,7 +12,7 @@ import type {FlightsError, ImportReceipt, ReadBoard, TicketSource} from './contr
 import type {LocalBoard} from '#itinerary/contract.ts'
 
 // Hold the host's read of the picked original, not another stored copy.
-class PickedBooking {
+export class PickedBooking {
 	readonly read: Effect.Effect<TicketSource, FlightsError>
 	readonly generation?: number
 	constructor(read: Effect.Effect<TicketSource, FlightsError>, generation?: number) {
@@ -23,10 +23,6 @@ class PickedBooking {
 
 export type TicketSelection = typeof TicketSelection.Type
 export const TicketSelection = Schema.instanceOf(PickedBooking)
-
-export function offerTicket(read: Effect.Effect<TicketSource, FlightsError>) {
-	return new PickedBooking(read)
-}
 
 export type BookingDraft = typeof BookingDraft.Type
 export const BookingDraft = Schema.Struct({
@@ -142,8 +138,8 @@ export function importSummary(receipt: ImportReceipt) {
 	return 'No changes'
 }
 
-export function importButton(retry: boolean, otherwise: string) {
-	return retry ? 'Retry import' : otherwise
+export function importButton(options: {retry: boolean}, otherwise: string) {
+	return options.retry ? 'Retry import' : otherwise
 }
 
 export function staleCopy(board: AsyncResult.AsyncResult<ReadBoard, unknown>, copy?: LocalBoard) {

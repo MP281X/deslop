@@ -315,12 +315,12 @@ export function toolbarButton<M>(action: ToolbarAction, onPress: M) {
 // The toolbar: the time sheet, and the way to the airport.
 export function airportActions<M>(
 	time: NonNullable<ReturnType<typeof airportTime>>,
-	pending: boolean,
+	options: {pending: boolean},
 	press: {open: (question: TravelQuestion) => M; url: (value: string) => M}
 ) {
 	return [
 		toolbarButton(
-			{disabled: pending, id: 'airport', label: time.train ? 'Station time' : 'Airport time', symbol: 'clock'},
+			{disabled: options.pending, id: 'airport', label: time.train ? 'Station time' : 'Airport time', symbol: 'clock'},
 			press.open({airport: time.airport, minutes: time.minutes, place: time.place, train: time.train})
 		),
 		// Links on the web, buttons in the iPhone's toolbar.
@@ -330,13 +330,13 @@ export function airportActions<M>(
 	]
 }
 
-export function deleteAction<M>(flight: Flight, pending: boolean, press: (id: FlightId) => M) {
+export function deleteAction<M>(flight: Flight, options: {pending: boolean}, press: (id: FlightId) => M) {
 	return {
 		action: {
-			disabled: pending,
+			disabled: options.pending,
 			id: 'more',
 			label: 'More',
-			menu: [deleteItem('delete', {disabled: pending})],
+			menu: [deleteItem('delete', {disabled: options.pending})],
 			symbol: 'ellipsis'
 		},
 		messages: [{id: 'delete', onPress: press(flight.id)}]

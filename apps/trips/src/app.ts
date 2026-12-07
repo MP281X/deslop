@@ -33,6 +33,7 @@ import {
 	deleteAction,
 	toolbarButton
 } from './workspace/screen.ts'
+import type {Model} from './workspace/screen.ts'
 
 import {TravelTime} from '#flights/contract.ts'
 import {bookingFile, emptyBooking, hasDraft, shownBoard} from '#flights/screen.ts'
@@ -49,6 +50,77 @@ import {gateCutover} from '#tracking/screen.ts'
 const travelPress = {
 	open: (question: TravelQuestion) => Message.OpenedTime({question}),
 	url: (url: string) => Message.OpenUrl({url})
+}
+
+// What the model shows now: the board and its flights, the leg on view and the toolbars acting on it.
+function shownOf(model: Model, options: {now: DateTime.DateTime; pending: boolean}) {
+	const {now, pending} = options
+	const read = shownBoard(model)
+	const flights = read.snapshot?.flights
+	const travel = read.snapshot?.travel ?? []
+	const next = Option.getOrUndefined(Option.flatMap(Option.fromUndefinedOr(flights), rows => boardOf(rows, now)))
+	const target = targetOf(model.route)
+	const id = Option.match(
+		Option.all({flights: Option.fromUndefinedOr(flights), target: Option.fromUndefinedOr(target)}),
+		{onNone: () => target?.id, onSome: pair => openedFlight(pair.flights, pair.target, now)}
+	)
+	const flight = Option.getOrUndefined(
+		Option.match(Option.fromUndefinedOr(id), {
+			onNone: () => Option.fromUndefinedOr(next),
+			onSome: found =>
+				Option.flatMap(Option.fromUndefinedOr(flights), rows => HashMap.get(flightIndex(rows).byId, found))
+		})
+	)
+	const missing = target !== undefined && flights !== undefined && flight === undefined
+	const notFound = TripsRoute.isAnyOf(['NotFound'])(model.route)
+	const loaded = read.problem === undefined && flights !== undefined && !notFound
+	const toolbar = Array.getSomes([
+		Option.liftPredicate(
+			toolbarButton(
+				{disabled: pending, id: 'paste', label: 'Add booking', symbol: 'plus'},
+				Message.PasteVisibility({open: true})
+			),
+			() => loaded && !read.local
+		)
+	])
+	const board = Option.getOrUndefined(
+		pipe(
+			Option.all({flight: Option.fromUndefinedOr(flight), flights: Option.fromUndefinedOr(flights)}),
+			Option.filter(() => loaded),
+			Option.map(found => boardingPass(found.flight, found.flights, now, travel, {privateDetails: !read.local}))
+		)
+	)
+	const time = Option.getOrUndefined(
+		pipe(
+			Option.fromUndefinedOr(flight),
+			Option.filter(() => !read.local && board?.toAirport === true),
+			Option.flatMap(found => Option.fromUndefinedOr(airportTime(found, travel)))
+		)
+	)
+	const detailToolbar = [
+		...Array.flatMap(Option.toArray(Option.fromUndefinedOr(time)), found =>
+			airportActions<Message>(found, {pending}, travelPress)
+		),
+		...Array.map(Option.toArray(Option.filter(Option.fromUndefinedOr(flight), () => loaded && !read.local)), found =>
+			deleteAction(found, {pending}, row => Message.OpenedDelete({id: row}))
+		)
+	]
+	return {
+		board,
+		detailToolbar,
+		flight,
+		flights,
+		id,
+		loaded,
+		missing,
+		notFound,
+		now,
+		read,
+		target,
+		time,
+		toolbar,
+		travel
+	}
 }
 
 const Screen = definition.make({
@@ -69,57 +141,22 @@ const Screen = definition.make({
 	}),
 	parts: (p, model) => {
 		const pending = Boolean.some([p.isRunning(Run), p.isRunning(ImportBooking)])
-		const now = DateTime.max(p.props.now, model.woke ?? p.props.now)
-		const read = shownBoard(model)
-		const flights = read.snapshot?.flights
-		const travel = read.snapshot?.travel ?? []
-		const next = Option.getOrUndefined(Option.flatMap(Option.fromUndefinedOr(flights), rows => boardOf(rows, now)))
-		const target = targetOf(model.route)
-		const id = Option.match(
-			Option.all({flights: Option.fromUndefinedOr(flights), target: Option.fromUndefinedOr(target)}),
-			{onNone: () => target?.id, onSome: pair => openedFlight(pair.flights, pair.target, now)}
-		)
-		const flight = Option.getOrUndefined(
-			Option.match(Option.fromUndefinedOr(id), {
-				onNone: () => Option.fromUndefinedOr(next),
-				onSome: found =>
-					Option.flatMap(Option.fromUndefinedOr(flights), rows => HashMap.get(flightIndex(rows).byId, found))
-			})
-		)
-		const missing = target !== undefined && flights !== undefined && flight === undefined
-		const notFound = TripsRoute.isAnyOf(['NotFound'])(model.route)
-		const loaded = read.problem === undefined && flights !== undefined && !notFound
-		const toolbar = Array.getSomes([
-			Option.liftPredicate(
-				toolbarButton(
-					{disabled: pending, id: 'paste', label: 'Add booking', symbol: 'plus'},
-					Message.PasteVisibility({open: true})
-				),
-				() => loaded && !read.local
-			)
-		])
-		const board = Option.getOrUndefined(
-			pipe(
-				Option.all({flight: Option.fromUndefinedOr(flight), flights: Option.fromUndefinedOr(flights)}),
-				Option.filter(() => loaded),
-				Option.map(found => boardingPass(found.flight, found.flights, now, travel, !read.local))
-			)
-		)
-		const time = Option.getOrUndefined(
-			pipe(
-				Option.fromUndefinedOr(flight),
-				Option.filter(() => !read.local && board?.toAirport === true),
-				Option.flatMap(found => Option.fromUndefinedOr(airportTime(found, travel)))
-			)
-		)
-		const detailToolbar = [
-			...Array.flatMap(Option.toArray(Option.fromUndefinedOr(time)), found =>
-				airportActions<Message>(found, pending, travelPress)
-			),
-			...Array.map(Option.toArray(Option.filter(Option.fromUndefinedOr(flight), () => loaded && !read.local)), found =>
-				deleteAction(found, pending, row => Message.OpenedDelete({id: row}))
-			)
-		]
+		const {
+			board,
+			detailToolbar,
+			flight,
+			flights,
+			id,
+			loaded,
+			missing,
+			notFound,
+			now,
+			read,
+			target,
+			time,
+			toolbar,
+			travel
+		} = shownOf(model, {now: DateTime.max(p.props.now, model.woke ?? p.props.now), pending})
 
 		return {
 			airportQuestion: model.airportQuestion,
@@ -174,7 +211,7 @@ const Screen = definition.make({
 				pipe(
 					Option.fromUndefinedOr(flight),
 					Option.filter(() => loaded),
-					Option.map(found => factsOf(found, now, !read.local))
+					Option.map(found => factsOf(found, now, {privateDetails: !read.local}))
 				)
 			),
 			failure: Option.getOrUndefined(
@@ -200,7 +237,7 @@ const Screen = definition.make({
 				pipe(
 					Option.fromUndefinedOr(flights),
 					Option.filter(() => loaded),
-					Option.map(rows => homeOf(rows, now, !read.local, travel))
+					Option.map(rows => homeOf(rows, now, {privateDetails: !read.local}, travel))
 				)
 			),
 			homeShown: TripsRoute.isAnyOf(['Home'])(model.route) && model.route.search.pane === undefined,
@@ -274,7 +311,7 @@ const Screen = definition.make({
 		const expires = Option.flatMap(AsyncResult.value($.model.board), board => nextGateExpiry(board.flights, now))
 		return [
 			reopenBoard(copy => Message.Reopened({copy})),
-			keepBoard($.model.copyReady),
+			keepBoard({ready: $.model.copyReady}),
 			Router.subscription(TripsRoute, $.model.route, route => Message.Route({route})),
 			Subscription.make(
 				'account',
@@ -309,9 +346,12 @@ const Screen = definition.make({
 				Stream.map(tapped, tap => Message.Opened({route: tap.route}))
 			),
 			Subscription.make('drop', ownerOf($.model.account) !== undefined, available =>
-				Stream.map(bookingDrops(available), Message.Import)
+				Stream.map(bookingDrops({available}), Message.Import)
 			),
-			pasted($.model.paste.open, account !== undefined && $.model.dialog === undefined, Message.Import)
+			pasted(
+				{available: account !== undefined && $.model.dialog === undefined, open: $.model.paste.open},
+				Message.Import
+			)
 		]
 	},
 	update

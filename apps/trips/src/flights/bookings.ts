@@ -1,11 +1,11 @@
-import {Array, Boolean, DateTime, Duration, Equal, HashSet, Option, Result, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Equal, HashSet, Option, Result, String, Struct, pipe} from 'effect'
 
 import type {Flight, LocalTime} from './contract.ts'
 import {SavedFlight} from './saved.ts'
 import type {SavedTraveller} from './saved.ts'
-import {codeOf, ticketOf, nameOf, newer, agree, leaversOf, among, seatTicket} from './seating.ts'
+import {printed, ticketOf, nameOf, newer, agree, leaversOf, among, seatTicket} from './seating.ts'
 import type {Leaver} from './seating.ts'
-import {HOUR, bookedOf, isBooked, localDate} from './shared.ts'
+import {HOUR, isBooked, localDate} from './shared.ts'
 
 const OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/u
 
@@ -98,8 +98,11 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 			const movers = pipe(
 				item.travellers,
 				Array.filter(isBooked),
-				Array.dedupeWith((left, right) =>
-					Array.every([ticketOf, nameOf, codeOf], field => Equal.equals(field(left), field(right)))
+				Array.dedupeWith(
+					(left, right) =>
+						Equal.equals(ticketOf(left), ticketOf(right)) &&
+						Equal.equals(nameOf(left), nameOf(right)) &&
+						Equal.equals(printed(left.confirmation), printed(right.confirmation))
 				)
 			)
 			// The travellers a segment takes off each flight, by their places there: those it names or its whole reservation, still booked, from the flights it replaces outside the ticket's own.
@@ -159,9 +162,9 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 			const merged = Option.match(target, {
 				onNone: () => withTravellers(item, seating.travellers),
 				onSome: found => {
-					if (!bookedOf(item) && seating.matchedCancellations === 0) return found
+					if (!Array.some(item.travellers, isBooked) && seating.matchedCancellations === 0) return found
 
-					const booked = bookedOf(item)
+					const booked = Array.some(item.travellers, isBooked)
 					const fields = booked ? item : found
 					const same = pipe(
 						DateTime.distance(fields.departs, found.departs),
@@ -189,27 +192,23 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 				}
 			})
 			// A flight without the travellers leaving it, or nothing once nobody is left on it.
-			const rest = Array.filterMap(leaving, other =>
-				Boolean.match(sameService(other.flight, item), {
-					onFalse: () => {
-						if (Array.isReadonlyArrayEmpty(other.leavers)) return Result.succeed(other.flight)
-						return pipe(
-							Array.filter(other.flight.travellers, (_, index) => !among(other.leavers)(index)),
-							Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
-							Option.match({
-								onNone: () => Result.failVoid,
-								onSome: left => Result.succeed(withTravellers(other.flight, left))
-							})
-						)
-					},
-					onTrue: () => Result.succeed(merged)
-				})
-			)
+			const rest = Array.filterMap(leaving, other => {
+				if (sameService(other.flight, item)) return Result.succeed(merged)
+				if (Array.isReadonlyArrayEmpty(other.leavers)) return Result.succeed(other.flight)
+				return pipe(
+					Array.filter(other.flight.travellers, (_, index) => !among(other.leavers)(index)),
+					Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
+					Option.match({
+						onNone: () => Result.failVoid,
+						onSome: left => Result.succeed(withTravellers(other.flight, left))
+					})
+				)
+			})
 			const next = {
 				cancelled: seating.matchedCancellations > 0,
 				flights: Option.isNone(target) && Array.isReadonlyArrayNonEmpty(merged.travellers) ? [...rest, merged] : rest,
 				id: merged.id,
-				touched: bookedOf(item) || seating.matchedCancellations > 0,
+				touched: Array.some(item.travellers, isBooked) || seating.matchedCancellations > 0,
 				unmatchedCancellations: Array.countBy(item.travellers, entry => !isBooked(entry)) - seating.matchedCancellations
 			}
 			return {

@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, Function, Option, Predicate, Queue, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Option, Predicate, Queue, Schema, Stream, pipe} from 'effect'
 
 import {HtmlFiles} from 'effect/ui/html'
 
@@ -10,19 +10,17 @@ import {encodeJpeg} from '@deslop/runtime/web/image'
 import type {TripsScreen} from '#app'
 
 import {FlightsError, bookingInstructions, readTicketFile} from '#flights/contract.ts'
-import {ImportIntent, bookingFile, importButton, offerTicket} from '#flights/screen.ts'
+import {ImportIntent, PickedBooking, bookingFile, importButton} from '#flights/screen.ts'
 import type {WebHost, WebLeaf, WebUi} from '#itinerary/web.ts'
 
 const BOOKING = 'trips-booking'
-
-const present = Boolean.match({onFalse: Function.constUndefined, onTrue: Function.constant('')})
 
 function imageReadError(cause?: unknown) {
 	return FlightsError.make({cause, message: 'The booking image could not be read.'})
 }
 
 function offer(file: File) {
-	return offerTicket(
+	return new PickedBooking(
 		readTicketFile(file, {
 			image: encodeJpeg(file, {
 				alpha: true,
@@ -60,8 +58,8 @@ export const pastedFiles = Stream.map(
 )
 
 // The text or file dropped on the page, as what to add.
-export function droppedBookings(available: boolean) {
-	return Stream.map(dropTarget('Drop an image or PDF to add a booking', colors.accent.trips, {available}), input => {
+export function droppedBookings(options: {available: boolean}) {
+	return Stream.map(dropTarget('Drop an image or PDF to add a booking', colors.accent.trips, options), input => {
 		if (Predicate.isString(input)) return ImportIntent.cases.Text.make({text: input})
 		return bookingFile(offer(input))
 	})
@@ -82,7 +80,7 @@ export function bookingSheet(h: WebHost, ui: WebUi, screen: TripsScreen): SheetO
 			ui.button(h, {
 				disabled: screen.submitDisabled,
 				form: BOOKING,
-				label: importButton(screen.retryImport, screen.pending ? 'Adding…' : 'Add booking'),
+				label: importButton({retry: screen.retryImport}, screen.pending ? 'Adding…' : 'Add booking'),
 				press: screen.submit
 			})
 		],
@@ -103,7 +101,7 @@ export function bookingSheet(h: WebHost, ui: WebUi, screen: TripsScreen): SheetO
 						.attrs({
 							accept: 'image/*,application/pdf',
 							'aria-label': 'Choose an image or PDF',
-							disabled: present(screen.pending),
+							disabled: screen.pending ? '' : undefined,
 							type: 'file'
 						})
 						.value('')

@@ -9,7 +9,7 @@ import type {ImageRef} from 'expo-image-manipulator'
 import {clipboardOffers, clipboardRevision} from '@deslop/components/native/clipboard'
 
 import {FlightsError, TicketSource, readTicketFile, rejectBookingLink} from '#flights/contract.ts'
-import {finishBookingImage, offerTicket} from '#flights/screen.ts'
+import {PickedBooking, finishBookingImage} from '#flights/screen.ts'
 import type {TicketSelection} from '#flights/screen.ts'
 
 export type ActivityModule = {
@@ -18,13 +18,9 @@ export type ActivityModule = {
 	device: () => PromiseLike<unknown>
 }
 
-export function activity() {
-	return requireNativeModule<ActivityModule>('TripsActivity')
-}
-
-export function nativeCall<A>(read: () => PromiseLike<A>, message: string) {
-	return Effect.tryPromise({catch: cause => FlightsError.make({cause, message}), try: read})
-}
+export const nativeCall = Effect.fn('Capture.nativeCall')(<A>(read: () => PromiseLike<A>, message: string) =>
+	Effect.tryPromise({catch: cause => FlightsError.make({cause, message}), try: read})
+)
 
 export function decodeReply<S extends Schema.ConstraintDecoder<unknown>>(schema: S, message: string) {
 	return (reply: unknown) =>
@@ -116,7 +112,9 @@ export const clipboard = clipboardOffers<TicketSource, FlightsError>({
 			)
 		)
 	}),
-	revision: clipboardRevision((classify, answered) => activity().clipboardMetadata(classify, answered))
+	revision: clipboardRevision((classify, answered) =>
+		requireNativeModule<ActivityModule>('TripsActivity').clipboardMetadata(classify, answered)
+	)
 })
 
 export const chooseTicket = Effect.gen(function* () {
@@ -128,7 +126,7 @@ export const chooseTicket = Effect.gen(function* () {
 	if (picked.canceled) return Option.none<TicketSelection>()
 	const file = picked.result
 	return Option.some(
-		offerTicket(
+		new PickedBooking(
 			Effect.flatMap(decodeReply(FileDetails, message)(file), details =>
 				readTicketFile(details, {
 					image: bookingJpeg(details.uri),

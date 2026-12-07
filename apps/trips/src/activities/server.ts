@@ -23,7 +23,7 @@ import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 
 import {Activity, ActivityProps, ActivityPropsJson, ChannelId, ShowAction} from './contract.ts'
 import type {Leg} from './contract.ts'
-import {activityPhones, holds, ridesActivity, ridingAlerts, showPlan, startAlert, urgencyOf} from './policy.ts'
+import {ACTIVITY_CATEGORIES, activityPhones, holds, ridingAlerts, showPlan, startAlert, urgencyOf} from './policy.ts'
 import type {Span} from './policy.ts'
 import {ACTIVITY_NAME, UNSTARTED, retirements} from './retirements.ts'
 import {startAnswers} from './start.ts'
@@ -296,7 +296,8 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					journey,
 					Effect.fnUntraced(function* (flight) {
 						const candidates = alerts[flight.id] ?? []
-						if (!Array.some(candidates, ridesActivity)) return {alerts: Array.empty<Alert>(), flight}
+						if (!Array.some(candidates, alert => HashSet.has(ACTIVITY_CATEGORIES, alert.category)))
+							return {alerts: Array.empty<Alert>(), flight}
 						const receipts = yield* push.receipts(flight.id)
 						return {alerts: ridingAlerts(candidates, receipts.sent, receipts.delivered, devices, activity), flight}
 					}),

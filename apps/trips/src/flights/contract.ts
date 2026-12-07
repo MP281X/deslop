@@ -43,13 +43,12 @@ export const bookingInstructions =
 	'Copy the booking text, choose an image or PDF, or share a Wallet pass from your iPhone.'
 export const bareUrlMessage = 'Use booking text, an image or a PDF instead.'
 
-export function rejectBookingLink(text: string) {
+export const rejectBookingLink = Effect.fn('Flights.rejectBookingLink')(function* (text: string) {
 	// A link alone is not a ticket. Keep the text of a confirmation that includes one.
 	if (Option.isSome(String.match(String.trim(text), /^https?:\/\/[^\s]+$/iu))) {
-		return Effect.fail(ImportError.make({message: bareUrlMessage, reason: 'bare-url'}))
+		return yield* ImportError.make({message: bareUrlMessage, reason: 'bare-url'})
 	}
-	return Effect.void
-}
+})
 
 export const IMAGE_BYTES = 4_000_000
 
@@ -61,7 +60,7 @@ export const TicketSource = Schema.TaggedUnion({
 })
 
 // The picker's metadata rejects an unusable file early; only the bytes read from it make a ticket.
-export function readTicketFile(
+export const readTicketFile = Effect.fn('Flights.readTicketFile')(function* (
 	file: {readonly size: number; readonly type: string},
 	read: {
 		readonly image: Effect.Effect<Uint8Array, FlightsError>
@@ -69,20 +68,18 @@ export function readTicketFile(
 		readonly pdf: Effect.Effect<Uint8Array, FlightsError>
 	}
 ) {
-	return Effect.gen(function* () {
-		if (file.size === 0 || file.size > IMAGE_BYTES) {
-			return yield* FlightsError.make({message: 'Choose an image or PDF up to 4 MB.'})
-		}
-		if (file.type === 'application/pdf') {
-			return yield* Effect.mapError(TicketSource.cases.pdf.makeEffect({pdf: yield* read.pdf}), cause =>
-				FlightsError.make({cause, message: 'The booking PDF could not be read.'})
-			)
-		}
-		return yield* Effect.mapError(TicketSource.cases.image.makeEffect({image: yield* read.image}), cause =>
-			FlightsError.make({cause, message: read.imageError})
+	if (file.size === 0 || file.size > IMAGE_BYTES) {
+		return yield* FlightsError.make({message: 'Choose an image or PDF up to 4 MB.'})
+	}
+	if (file.type === 'application/pdf') {
+		return yield* Effect.mapError(TicketSource.cases.pdf.makeEffect({pdf: yield* read.pdf}), cause =>
+			FlightsError.make({cause, message: 'The booking PDF could not be read.'})
 		)
-	})
-}
+	}
+	return yield* Effect.mapError(TicketSource.cases.image.makeEffect({image: yield* read.image}), cause =>
+		FlightsError.make({cause, message: read.imageError})
+	)
+})
 
 export type FlightId = typeof FlightId.Type
 export const FlightId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('FlightId'))

@@ -8,12 +8,8 @@ import {isBooked} from './shared.ts'
 const TITLES = ['MR', 'MRS', 'MS', 'MISS', 'MSTR', 'DR']
 
 // A field as printed, so "abc123 " and "ABC123" are the same code.
-function printed(value: Option.Option<string>) {
+export function printed(value: Option.Option<string>) {
 	return pipe(value, Option.map(String.trim), Option.map(String.toUpperCase), Option.filter(String.isNonEmpty))
-}
-
-export function codeOf(traveller: Traveller) {
-	return printed(traveller.confirmation)
 }
 
 // An e-ticket number as its digits, so "125-2345678901" and "1252345678901" are one ticket.
@@ -67,7 +63,7 @@ const bySurety = Order.combineAll([
 
 function evidenceBetween(held: Traveller, incoming: Traveller) {
 	return {
-		code: agree(codeOf(held), codeOf(incoming)),
+		code: agree(printed(held.confirmation), printed(incoming.confirmation)),
 		name: agree(nameOf(held), nameOf(incoming)),
 		ticket: agree(ticketOf(held), ticketOf(incoming))
 	} satisfies Evidence
@@ -144,7 +140,7 @@ export function seatTicket(existing: readonly SavedTraveller[], entries: readonl
 			// A ticket that names nobody and prints no seat speaks for its whole reservation, such as the booking's cancellation, but only for the travellers holding its code whose reservation still stands, so a cancelled one is reinstated only by a ticket naming them. With no code, or one nobody holds, a reservation that stands joins a flight nobody is on yet, or with its code any flight, and otherwise it changes nobody.
 			if (wholeBooking(incoming)) {
 				function holds(held: Traveller) {
-					return agree(codeOf(held), codeOf(incoming))
+					return agree(printed(held.confirmation), printed(incoming.confirmation))
 				}
 				if (Array.some(seating.travellers, holds)) {
 					return {
@@ -155,7 +151,10 @@ export function seatTicket(existing: readonly SavedTraveller[], entries: readonl
 						)
 					}
 				}
-				if (isBooked(incoming) && (Array.isReadonlyArrayEmpty(seating.travellers) || Option.isSome(codeOf(incoming)))) {
+				if (
+					isBooked(incoming) &&
+					(Array.isReadonlyArrayEmpty(seating.travellers) || Option.isSome(printed(incoming.confirmation)))
+				) {
 					return {...seating, travellers: [...seating.travellers, incoming]}
 				}
 				return seating
@@ -185,7 +184,7 @@ export function seatTicket(existing: readonly SavedTraveller[], entries: readonl
 				match =>
 					match.evidence.ticket ||
 					((match.evidence.code || match.evidence.name) &&
-						!differ(codeOf(match.traveller), codeOf(incoming)) &&
+						!differ(printed(match.traveller.confirmation), printed(incoming.confirmation)) &&
 						!differ(ticketOf(match.traveller), ticketOf(incoming)) &&
 						!differ(nameOf(match.traveller), nameOf(incoming)))
 			)

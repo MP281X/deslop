@@ -12,7 +12,7 @@ import type {BoardingPass} from './screen.ts'
 import {travelOptions} from '#flights/shared.ts'
 import {travelCaption} from '#itinerary/screen.ts'
 import type {TravelQuestion} from '#itinerary/screen.ts'
-import {COLUMN, END, START, present, when} from '#itinerary/shared.ts'
+import {COLUMN, END, START, present} from '#itinerary/shared.ts'
 import {flightRow, section, travelNotice} from '#itinerary/web.ts'
 import type {WebHost, WebLeaf, WebUi} from '#itinerary/web.ts'
 
@@ -49,9 +49,9 @@ export function timeSheet(host: WebHost, ui: WebUi, screen: TripsScreen, questio
 					.disabled(screen.pending)
 					.value(`${question.minutes ?? ''}`)
 					.children(
-						...when(question.minutes === undefined, () =>
-							host.option.key('none').attrs({disabled: '', hidden: '', value: ''}).children('Choose a time')
-						),
+						...(question.minutes === undefined
+							? [host.option.key('none').attrs({disabled: '', hidden: '', value: ''}).children('Choose a time')]
+							: []),
 						Array.map(travelOptions(question.minutes), option =>
 							host.option.key(`${option.minutes}`).attr('value', `${option.minutes}`).children(option.label)
 						)
@@ -86,25 +86,29 @@ export function boardingPassView(host: WebHost, ui: WebUi, screen: TripsScreen, 
 				...present(pass.aircraft, name => ui.caption(host, name)),
 				...present(pass.note, note => ui.caption(host, note)),
 				...(pass.toAirport ? travelNotice(host, ui, screen) : Array.empty()),
-				...when(Array.isReadonlyArrayNonEmpty(pass.stops), () =>
-					section(
-						host,
-						ui,
-						'Stops',
-						Array.map(pass.stops, item => flightRow(host, ui, screen, item, {wide: false}))
-					)
-				),
+				...(Array.isReadonlyArrayNonEmpty(pass.stops)
+					? [
+							section(
+								host,
+								ui,
+								'Stops',
+								Array.map(pass.stops, item => flightRow(host, ui, screen, item, {wide: false}))
+							)
+						]
+					: []),
 				...present(pass.connection, found =>
 					section(host, ui, 'Then', [flightRow(host, ui, screen, found, {connection: true, wide: false})])
 				),
-				...when(Array.isReadonlyArrayNonEmpty(pass.travellers), () =>
-					section(
-						host,
-						ui,
-						'Travellers',
-						Array.map(pass.travellers, item => flightRow(host, ui, screen, item, {wide: false}))
-					)
-				)
+				...(Array.isReadonlyArrayNonEmpty(pass.travellers)
+					? [
+							section(
+								host,
+								ui,
+								'Travellers',
+								Array.map(pass.travellers, item => flightRow(host, ui, screen, item, {wide: false}))
+							)
+						]
+					: [])
 			)
 	]
 }

@@ -112,7 +112,9 @@ it('keeps the flight and drops every passenger field from a saved copy', () => {
 	])
 	const restored = restoreTrips(copy)
 
-	const pass = boardingPass(Option.getOrThrow(Array.head(restored.flights)), restored.flights, NOW, [], false)
+	const pass = boardingPass(Option.getOrThrow(Array.head(restored.flights)), restored.flights, NOW, [], {
+		privateDetails: false
+	})
 	assert.deepStrictEqual(pass.travellers, [])
 	assert.strictEqual(pass.status?.text, 'Cancelled')
 })

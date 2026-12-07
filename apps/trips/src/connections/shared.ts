@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	DateTime,
 	Duration,
 	Function,
@@ -191,6 +190,20 @@ function dayOf(at: DateTime.Utc) {
 	return `${DateTime.toParts(at).day}`
 }
 
+// "4–16 Dec", "28 Nov – 3 Dec" or "4 Dec": the local dates of the first departure and the last landing.
+function dateSpan(start: DateTime.Utc, end: DateTime.Utc) {
+	const from = `${dayOf(start)} ${DateTime.formatIntl(start, SHORT_MONTH)}`
+	if (DateTime.toEpochMillis(start) === DateTime.toEpochMillis(end)) return from
+	const to = `${dayOf(end)} ${DateTime.formatIntl(end, SHORT_MONTH)}`
+	if (
+		DateTime.toParts(start).year === DateTime.toParts(end).year &&
+		DateTime.formatIntl(start, SHORT_MONTH) === DateTime.formatIntl(end, SHORT_MONTH)
+	) {
+		return `${dayOf(start)}–${to}`
+	}
+	return `${from} – ${to}`
+}
+
 // The coming flights as trips, soonest first, each with the name and dates it is told by; a connection follows the change to it, found among every flight saved so it keeps its row across a date and after the flight before it left the list.
 export function tripsOf(flights: FlightList, now: DateTime.Utc) {
 	const seen = MutableHashSet.empty<FlightId>()
@@ -237,35 +250,31 @@ export function tripsOf(flights: FlightList, now: DateTime.Utc) {
 		trip => {
 			const last = Array.lastNonEmpty(trip)
 			const first = Array.headNonEmpty(trip)
-			// "4–16 Dec", "28 Nov – 3 Dec" or "4 Dec": the local dates of the first departure and the last landing.
 			const start = localDate(departureOf(first), first.from.timeZone)
 			const end = localDate(arrivalOf(last), last.to.timeZone)
+			// A trip is named for where it ends, or for where the stay is longest when it comes back home.
+			const where =
+				placeOf(last.to) === placeOf(first.from)
+					? pipe(
+							trip,
+							Array.filterMap((flight, index) =>
+								pipe(
+									trip,
+									Array.get(index + 1),
+									Option.match({
+										onNone: () => Result.failVoid,
+										onSome: next =>
+											Result.succeed({place: flight.to, stay: DateTime.distance(arrivalOf(flight), departureOf(next))})
+									})
+								)
+							),
+							Array.sort(Order.mapInput(Duration.Order, (found: {stay: Duration.Duration}) => found.stay)),
+							Array.last,
+							Option.match({onNone: () => cityOf(last.to), onSome: found => cityOf(found.place)})
+						)
+					: cityOf(last.to)
 			return {
-				// A trip is named for where it ends, or for where the stay is longest when it comes back home.
-				name: `${
-					placeOf(last.to) === placeOf(first.from)
-						? pipe(
-								trip,
-								Array.filterMap((flight, index) =>
-									pipe(
-										trip,
-										Array.get(index + 1),
-										Option.match({
-											onNone: () => Result.failVoid,
-											onSome: next =>
-												Result.succeed({
-													place: flight.to,
-													stay: DateTime.distance(arrivalOf(flight), departureOf(next))
-												})
-										})
-									)
-								),
-								Array.sort(Order.mapInput(Duration.Order, (found: {stay: Duration.Duration}) => found.stay)),
-								Array.last,
-								Option.match({onNone: () => cityOf(last.to), onSome: found => cityOf(found.place)})
-							)
-						: cityOf(last.to)
-				} · ${Boolean.match(DateTime.toEpochMillis(start) === DateTime.toEpochMillis(end), {onFalse: () => Boolean.match(DateTime.toParts(start).year === DateTime.toParts(end).year && DateTime.formatIntl(start, SHORT_MONTH) === DateTime.formatIntl(end, SHORT_MONTH), {onFalse: () => `${dayOf(start)} ${DateTime.formatIntl(start, SHORT_MONTH)} – ${dayOf(end)} ${DateTime.formatIntl(end, SHORT_MONTH)}`, onTrue: () => `${dayOf(start)}–${dayOf(end)} ${DateTime.formatIntl(end, SHORT_MONTH)}`}), onTrue: () => `${dayOf(start)} ${DateTime.formatIntl(start, SHORT_MONTH)}`})}`,
+				name: `${where} · ${dateSpan(start, end)}`,
 				rows: Array.map(trip, flight => ({feeder: feederOf(flight, flights), flight}))
 			}
 		}

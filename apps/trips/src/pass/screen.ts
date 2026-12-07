@@ -69,7 +69,7 @@ export function boardingPass(
 	flights: FlightList,
 	now: DateTime.Utc,
 	travel: readonly TravelTime[],
-	privateDetails = true
+	options: {readonly privateDetails: boolean} = {privateDetails: true}
 ) {
 	const day = dayAt(flight, flights, now, travel)
 	const train = flight.mode === 'train'
@@ -89,10 +89,10 @@ export function boardingPass(
 	const facts = [
 		...Option.toArray(Option.liftPredicate({label: 'Terminal', value: terminal}, () => !train)),
 		{label: postOf(flight), value: gate},
-		...Option.toArray(Option.liftPredicate({label: 'Seat', value: seats}, () => privateDetails)),
-		...Option.toArray(Option.liftPredicate({label: 'Group', value: groups}, () => privateDetails && !train))
+		...Option.toArray(Option.liftPredicate({label: 'Seat', value: seats}, () => options.privateDetails)),
+		...Option.toArray(Option.liftPredicate({label: 'Group', value: groups}, () => options.privateDetails && !train))
 	]
-	const travellers = Array.flatMap(privateDetails ? flight.travellers : Array.empty(), (traveller, index) => {
+	const travellers = Array.flatMap(options.privateDetails ? flight.travellers : Array.empty(), (traveller, index) => {
 		const detail = line([labelled('Group', traveller.boardingGroup), traveller.confirmation])
 		if (
 			flight.travellers.length === 1 &&

@@ -144,11 +144,6 @@ export function troubleOf(flight: Flight, now: DateTime.Utc) {
 	})
 }
 
-// The elements when the condition holds, none when it does not.
-export function when<A>(condition: boolean, draw: () => A) {
-	return condition ? [draw()] : Array.empty<A>()
-}
-
 // A step of the day: what happens and when. At the gate its `gate` and `brief` lead above a laptop's fold.
 type TripStep = {
 	at: DateTime.Utc
@@ -207,15 +202,21 @@ export function nextBoardOf(flights: FlightList, now: DateTime.Utc) {
 		const train = flight.mode === 'train'
 		return [
 			// A train is boarded as it departs.
-			...when(!train, () => ({
-				at: boardsAt(flight),
-				brief: pipe(line([terminal, seat, group]), String.capitalize, Option.liftPredicate(String.isNonEmpty)),
-				gate,
-				problem: Option.none<ListProblem>(),
-				time: clockIn(boardsAt(flight), flight.from.timeZone),
-				title: `${titleOf(flight)} boards`,
-				was: Option.flatMap(flight.boardingAt, booked => movedFrom(booked, boardsAt(flight), flight.from.timeZone))
-			})),
+			...(!train
+				? [
+						{
+							at: boardsAt(flight),
+							brief: pipe(line([terminal, seat, group]), String.capitalize, Option.liftPredicate(String.isNonEmpty)),
+							gate,
+							problem: Option.none<ListProblem>(),
+							time: clockIn(boardsAt(flight), flight.from.timeZone),
+							title: `${titleOf(flight)} boards`,
+							was: Option.flatMap(flight.boardingAt, booked =>
+								movedFrom(booked, boardsAt(flight), flight.from.timeZone)
+							)
+						}
+					]
+				: []),
 			{
 				at: departureOf(flight),
 				brief: Option.none<string>(),

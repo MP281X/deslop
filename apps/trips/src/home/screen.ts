@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Duration, Function, HashSet, Number, Option, Schema, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, HashSet, Number, Option, Schema, pipe} from 'effect'
 
 import {clockIn} from '@deslop/runtime/shared/format'
 
@@ -27,22 +27,17 @@ export const When = Schema.Literals(['upcoming', 'past'])
 // A leg after the day on show: "RM → NA" at 08:05, "FR 9503 · 7 · 9A 9B" on 7 Dec.
 function laterOf(flight: Flight, now: DateTime.Utc, options: {readonly privateDetails: boolean}) {
 	const today = daysBetween(now, flight.from.timeZone, departureOf(flight), flight.from.timeZone) === 0
+	const day = today
+		? 'Today'
+		: DateTime.format(departureOf(flight), {
+				day: 'numeric',
+				locale: 'en-GB',
+				month: 'short',
+				timeZone: flight.from.timeZone
+			})
 	return {
 		clock: clockIn(departureOf(flight), flight.from.timeZone),
-		date: Boolean.match(cancelledOf(flight), {
-			onFalse: () =>
-				Boolean.match(today, {
-					onFalse: () =>
-						DateTime.format(departureOf(flight), {
-							day: 'numeric',
-							locale: 'en-GB',
-							month: 'short',
-							timeZone: flight.from.timeZone
-						}),
-					onTrue: Function.constant('Today')
-				}),
-			onTrue: Function.constant('Cancelled')
-		}),
+		date: cancelledOf(flight) ? 'Cancelled' : day,
 		id: flight.id,
 		line: Array.join(
 			[titleOf(flight), ...Option.toArray(Option.filter(seatLine(flight), () => options.privateDetails))],
@@ -54,7 +49,7 @@ function laterOf(flight: Flight, now: DateTime.Utc, options: {readonly privateDe
 }
 
 // The header's facts of one leg: its gate or platform, its seats, and when a flight boards or a train departs.
-export function factsOf(flight: Flight, now: DateTime.Utc, privateDetails: boolean) {
+export function factsOf(flight: Flight, now: DateTime.Utc, options: {readonly privateDetails: boolean}) {
 	return {
 		boarding: {
 			label: flight.mode === 'train' ? 'Departs' : 'Boards',
@@ -63,7 +58,7 @@ export function factsOf(flight: Flight, now: DateTime.Utc, privateDetails: boole
 		gate: Option.getOrUndefined(gateAt(flight, now).current),
 		gateLabel: postOf(flight),
 		id: flight.id,
-		seat: Option.getOrUndefined(Option.filter(seatLine(flight), () => privateDetails))
+		seat: Option.getOrUndefined(Option.filter(seatLine(flight), () => options.privateDetails))
 	}
 }
 
@@ -91,7 +86,12 @@ function stretchOf(steps: readonly DayStep[], parts: ReturnType<typeof dayLineOf
 }
 
 // The coming day as a list of its steps on one line, what is done faded, the next one bold and now a dot between them, then the legs after it and those of the last thirty days.
-export function homeOf(flights: FlightList, now: DateTime.Utc, privateDetails: boolean, travel: readonly TravelTime[]) {
+export function homeOf(
+	flights: FlightList,
+	now: DateTime.Utc,
+	options: {readonly privateDetails: boolean},
+	travel: readonly TravelTime[]
+) {
 	const next = Option.getOrUndefined(boardOf(flights, now))
 	const journey = nextJourney(flights, now)
 	const day = Option.map(journey, legs => {
@@ -151,7 +151,7 @@ export function homeOf(flights: FlightList, now: DateTime.Utc, privateDetails: b
 		later: pipe(
 			upcomingOf(flights, now),
 			Array.filter(flight => !HashSet.has(shown, flight.id)),
-			Array.map(flight => laterOf(flight, now, {privateDetails}))
+			Array.map(flight => laterOf(flight, now, options))
 		),
 		// The web header's facts: the gate, the seats and boarding, or the next step on the way to the airport.
 		next: Option.getOrUndefined(
@@ -163,7 +163,7 @@ export function homeOf(flights: FlightList, now: DateTime.Utc, privateDetails: b
 						found => found.flight.id === flight.id && (found.phase === 'leave' || found.phase === 'airport')
 					)
 				)
-				const facts = factsOf(flight, now, privateDetails)
+				const facts = factsOf(flight, now, options)
 				return {
 					...facts,
 					step: pipe(
@@ -174,7 +174,7 @@ export function homeOf(flights: FlightList, now: DateTime.Utc, privateDetails: b
 				}
 			})
 		),
-		past: Array.map(pastOf(flights, now), flight => laterOf(flight, now, {privateDetails}))
+		past: Array.map(pastOf(flights, now), flight => laterOf(flight, now, options))
 	}
 }
 

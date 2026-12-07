@@ -1,9 +1,9 @@
-import {Array, Boolean, Function, Option} from 'effect'
+import {Array, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {destructiveConfirmation} from '@deslop/components/components'
-import type {ListOptions, Selection, SheetOptions} from '@deslop/components/model'
+import type {ListOptions, PaneRead, Selection, SheetOptions} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {ListDetail} from '@deslop/components/web'
@@ -24,9 +24,30 @@ import {boardingPassView, timeSheet} from '#pass/web.ts'
 
 const ui = webComponents<never>({hue: hues.trips})
 
+// The empty board's words: where there is no flight to list, the way to add one.
+function quietOf(host: WebHost, screen: TripsScreen) {
+	if (screen.itinerary === undefined || screen.itinerary.coming || !Array.isReadonlyArrayEmpty(screen.itinerary.past)) {
+		return undefined
+	}
+	if (screen.local) return ui.message(host, 'No flights in the saved board', [])
+	return ui.empty(host, {
+		line: 'Paste text or add an image or PDF.',
+		mark: MARK,
+		press: screen.paste,
+		title: 'Add booking'
+	})
+}
+
+function listStateOf(screen: TripsScreen): PaneRead {
+	if (screen.loading) return {state: 'loading'}
+	if (screen.local) return {retry: screen.reload, state: 'stale', text: 'Last known board · Not current'}
+	if (screen.stale) return {retry: screen.reload, state: 'stale', text: 'Couldn’t refresh flights'}
+	return {state: 'ready'}
+}
+
 // The page: the home, or every flight beside the one open, under the same hard header.
 export function TripsPage(host: WebHost, screen: TripsScreen) {
-	const header = TripsHeader(host, screen, false)
+	const header = TripsHeader(host, screen, {home: false})
 	const problem = shellProblem<WebHost, WebLeaf, View.Content<never>>(host, ui, screen, header)
 	if (problem !== undefined) return problem
 	if (screen.failure !== undefined) {
@@ -66,23 +87,7 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 					}) satisfies SheetOptions<WebLeaf>
 			})
 	})
-	const quiet = Boolean.match(
-		screen.itinerary !== undefined && !screen.itinerary.coming && Array.isReadonlyArrayEmpty(screen.itinerary.past),
-		{
-			onFalse: Function.constUndefined,
-			onTrue: () =>
-				Boolean.match(screen.local, {
-					onFalse: () =>
-						ui.empty(host, {
-							line: 'Paste text or add an image or PDF.',
-							mark: MARK,
-							press: screen.paste,
-							title: 'Add booking'
-						}),
-					onTrue: () => ui.message(host, 'No flights in the saved board', [])
-				})
-		}
-	)
+	const quiet = quietOf(host, screen)
 	const allFlights = ui.button(host, {label: 'All flights', press: screen.selection.back})
 	const detail: ListOptions<WebLeaf>['detail'] = Option.match(Option.fromUndefinedOr(screen.board), {
 		onNone: () => {
@@ -117,70 +122,63 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 				toolbar: {actions: [], choose: screen.toolbar.choose}
 			}) satisfies ListOptions<WebLeaf>['detail']
 	})
-	return host.div.class('design-bookings').children(
-		Boolean.match(screen.homeShown, {
-			onFalse: () =>
-				HardFrame(
-					host,
-					TripsHeader(
-						host,
-						{
-							...screen,
-							toolbar: {actions: [...screen.detailToolbar, ...screen.toolbar.actions], choose: screen.toolbar.choose}
-						},
-						false,
-						screen.facts
-					),
-					ListDetail<never, never>(host, {
-						defaultId: screen.defaultId,
-						detail,
-						headingInBar: true,
-						list: {
-							...(quiet !== undefined && {empty: quiet}),
-							leading: ui.image(host, {pixel: true, size: 22, source: MARK}),
-							rows: Option.match(Option.fromUndefinedOr(quiet), {
-								onNone: () =>
-									Option.getOrUndefined(
-										Option.map(
-											Option.fromUndefinedOr(screen.itinerary),
-											list => (id: Selection['id'], wide: boolean) => itineraryRows(host, ui, screen, list, wide, id)
-										)
-									),
-								onSome: found => (screen.local ? () => found : undefined)
-							}),
-							state: Boolean.match(screen.loading, {
-								onFalse: () =>
-									Boolean.match(screen.stale || screen.local, {
-										onFalse: () => ({state: 'ready'}),
-										onTrue: () => ({
-											retry: screen.reload,
-											state: 'stale',
-											text: Boolean.match(screen.local, {
-												onFalse: Function.constant('Couldn’t refresh flights'),
-												onTrue: Function.constant('Last known board · Not current')
-											})
-										})
-									}),
-								onTrue: () => ({state: 'loading'})
-							}),
-							title: 'Trips'
-						},
-						selection: screen.selection,
-						sheet,
-						workspaceBar: true
-					})
-				),
-			onTrue: () =>
+	const notice =
+		message !== undefined &&
+		host.p
+			.class('design-boarding-pass-report')
+			.attr('role', report === undefined ? 'status' : 'alert')
+			.children(message)
+	if (screen.homeShown) {
+		return host.div
+			.class('design-bookings')
+			.children(
 				ui.layout(host, {
 					content: TripsHome(host, ui, screen),
-					header: TripsHeader(host, screen, true, screen.home?.next),
+					header: TripsHeader(host, screen, {home: true}, screen.home?.next),
 					sheet
+				}),
+				notice
+			)
+	}
+	return host.div
+		.class('design-bookings')
+		.children(
+			HardFrame(
+				host,
+				TripsHeader(
+					host,
+					{
+						...screen,
+						toolbar: {actions: [...screen.detailToolbar, ...screen.toolbar.actions], choose: screen.toolbar.choose}
+					},
+					{home: false},
+					screen.facts
+				),
+				ListDetail<never, never>(host, {
+					defaultId: screen.defaultId,
+					detail,
+					headingInBar: true,
+					list: {
+						...(quiet !== undefined && {empty: quiet}),
+						leading: ui.image(host, {pixel: true, size: 22, source: MARK}),
+						rows: Option.match(Option.fromUndefinedOr(quiet), {
+							onNone: () =>
+								Option.getOrUndefined(
+									Option.map(
+										Option.fromUndefinedOr(screen.itinerary),
+										list => (id: Selection['id'], wide: boolean) => itineraryRows(host, ui, screen, list, {wide}, id)
+									)
+								),
+							onSome: found => (screen.local ? () => found : undefined)
+						}),
+						state: listStateOf(screen),
+						title: 'Trips'
+					},
+					selection: screen.selection,
+					sheet,
+					workspaceBar: true
 				})
-		}),
-		message !== undefined &&
-			host.p
-				.class('design-boarding-pass-report')
-				.attr('role', report === undefined ? 'status' : 'alert')
-				.children(message)
-	)
+			),
+			notice
+		)
 }

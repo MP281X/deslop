@@ -6,6 +6,7 @@ import {Effect, Filter, Layer, MutableRef, Option, Queue, Schema, Stream, String
 
 import {Atom} from 'effect/reactivity'
 import {Router} from 'effect/ui'
+import {requireNativeModule} from 'expo'
 import {File, Paths} from 'expo-file-system'
 import {notificationAsync, NotificationFeedbackType} from 'expo-haptics'
 import {
@@ -33,7 +34,8 @@ import {layerTrips} from '#reads'
 
 import {Handset} from '#board/screen.ts'
 import type {Tap} from '#board/screen.ts'
-import {activity, nativeCall, decodeReply, modal, clipboard, chooseTicket, copiedText} from '#capture/screen.ts'
+import {nativeCall, decodeReply, modal, clipboard, chooseTicket, copiedText} from '#capture/screen.ts'
+import type {ActivityModule} from '#capture/screen.ts'
 import {FlightId} from '#flights/contract.ts'
 import {TripsRoute, flightRoute, targetOf} from '#itinerary/contract.ts'
 import {PushPhone} from '#push/screen.ts'
@@ -147,7 +149,7 @@ const alerts = Stream.callback<{value: string}>(
 const starts = Stream.filterMap(
 	Stream.callback<unknown>(queue =>
 		listen(() =>
-			activity().addListener('activityToken', reply => {
+			requireNativeModule<ActivityModule>('TripsActivity').addListener('activityToken', reply => {
 				Queue.offerUnsafe(queue, reply)
 			})
 		)
@@ -215,7 +217,7 @@ const layerActions = Layer.succeed(Handset, {
 	push: Option.some({
 		alerts,
 		device: Effect.flatMap(
-			nativeCall(() => activity().device(), 'iOS did not name this iPhone.'),
+			nativeCall(() => requireNativeModule<ActivityModule>('TripsActivity').device(), 'iOS did not name this iPhone.'),
 			decodeReply(PushPhone, 'iOS did not name this iPhone.')
 		),
 		starts

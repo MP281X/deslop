@@ -12,7 +12,7 @@ import {colors, styles} from '@deslop/components/styles'
 
 import type {TripsScreen} from '#app'
 
-import {ACROSS, COLUMN, present, when} from './shared.ts'
+import {ACROSS, COLUMN, present} from './shared.ts'
 
 import {travelOptions} from '#flights/shared.ts'
 import {selectFlight, travelCaption} from '#itinerary/screen.ts'
@@ -105,7 +105,7 @@ export function section(host: PhoneHost, ui: PhoneUi, title: string, rows: reado
 }
 
 export function travelNotice(host: PhoneHost, ui: PhoneUi, screen: TripsScreen) {
-	return when(screen.travelFailed, () => ui.notice(host, 'Couldn’t refresh travel times', screen.reload))
+	return screen.travelFailed ? [ui.notice(host, 'Couldn’t refresh travel times', screen.reload)] : []
 }
 
 // What the list shows: the next step large on a narrow list, a section for each trip and for the past, and the way to the airport; on the open Duo a section for each day.
@@ -166,11 +166,11 @@ export function itineraryRows(
 					: travelNotice(host, ui, screen))
 			])
 		),
-		...when(!list.coming, () =>
-			ui.view(host, {style: {paddingBlock: 12, paddingInline: 6}}, [ui.caption(host, 'No upcoming flights')])
-		),
-		...when(Array.isReadonlyArrayNonEmpty(list.past), () =>
-			ui.view(host, {key: 'past'}, [section(host, ui, 'Past', rows(list.past))])
-		)
+		...(!list.coming
+			? [ui.view(host, {style: {paddingBlock: 12, paddingInline: 6}}, [ui.caption(host, 'No upcoming flights')])]
+			: []),
+		...(Array.isReadonlyArrayNonEmpty(list.past)
+			? [ui.view(host, {key: 'past'}, [section(host, ui, 'Past', rows(list.past))])]
+			: [])
 	]
 }

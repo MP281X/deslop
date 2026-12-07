@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Cause,
 	Context,
 	Effect,
@@ -64,7 +63,7 @@ export class Handset extends Context.Service<
 		readonly clipboard?: ClipboardOffers<TicketSource, FlightsError>
 		readonly committed?: Effect.Effect<void>
 		readonly copiedText: Effect.Effect<string, FlightsError>
-		readonly drop?: (available: boolean) => Stream.Stream<ImportIntent>
+		readonly drop?: (options: {available: boolean}) => Stream.Stream<ImportIntent>
 		readonly notifications: Stream.Stream<Tap>
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
 		readonly paste: Stream.Stream<TicketSelection>
@@ -152,10 +151,8 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 					events,
 					Function.flow(
 						Stream.tapCause(
-							Function.flow(
-								Function.identity<Cause.Cause<FlightsReadFailure>>,
-								isDeniedCause,
-								Boolean.match({onFalse: () => Effect.void, onTrue: Function.constant(shell.refuseSnapshot(generation))})
+							Function.flow(Function.identity<Cause.Cause<FlightsReadFailure>>, isDeniedCause, denied =>
+								denied ? shell.refuseSnapshot(generation) : Effect.void
 							)
 						),
 						reconnectOnDrop
@@ -316,8 +313,8 @@ export function reopenBoard<M>(show: (copy?: LocalBoard) => M) {
 	)
 }
 
-export function keepBoard(ready: boolean) {
-	if (!ready) return undefined
+export function keepBoard(options: {ready: boolean}) {
+	if (!options.ready) return undefined
 	return Subscription.make('remember', Stream.unwrap(TripsReads.useSync(reads => reads.remember)))
 }
 
@@ -327,14 +324,14 @@ export const activated = Stream.unwrap(Effect.map(Handset, device => device.acti
 
 export const tapped = Stream.unwrap(Effect.map(Handset, device => device.notifications))
 
-export function pasted<M>(open: boolean, available: boolean, show: (capture: BookingCapture) => M) {
-	return Subscription.make('paste', [open, available] as const, state =>
+export function pasted<M>(options: {available: boolean; open: boolean}, show: (capture: BookingCapture) => M) {
+	return Subscription.make('paste', [options.open, options.available] as const, state =>
 		Stream.unwrap(Handset.useSync(device => Stream.map(bookingPastes(device, state), show)))
 	)
 }
 
-export function bookingDrops(available: boolean) {
+export function bookingDrops(options: {available: boolean}) {
 	return Stream.unwrap(
-		Handset.useSync(device => Stream.map(device.drop?.(available) ?? Stream.empty, input => ({dropped: true, input})))
+		Handset.useSync(device => Stream.map(device.drop?.(options) ?? Stream.empty, input => ({dropped: true, input})))
 	)
 }
