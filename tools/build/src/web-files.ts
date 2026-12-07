@@ -146,26 +146,23 @@ ${frame.html}
 
 function viteSource(web: Web) {
 	const heap = Option.getOrElse(web.heap, Function.constant(512))
-	const tools = Option.match(web.tools, {
-		onNone: Function.constant(''),
-		onSome: list =>
-			`, [${pipe(
-				list,
-				Array.map(tool => `'${tool}'`),
-				Array.join(', ')
-			)}]`
-	})
+	const tools = pipe(
+		web.tools,
+		Option.getOrElse(() => Array.empty<string>()),
+		Array.map(tool => `'${tool}'`),
+		Array.join(', ')
+	)
 	if (!Option.contains(web.document, 'profile')) {
 		return `import {appBuild} from '@deslop/build/vite'
 
-export default appBuild(${heap}${tools})
+export default appBuild(${heap}, [${tools}])
 `
 	}
 	return `import {appBuild} from '@deslop/build/vite'
 
 import {profilePlugins} from './src/profile/document.ts'
 
-const base = appBuild(${heap}${tools})
+const base = appBuild(${heap}, [${tools}])
 export default {...base, plugins: [...base.plugins, ...profilePlugins]}
 `
 }
