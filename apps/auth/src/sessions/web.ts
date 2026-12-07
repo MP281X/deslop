@@ -48,20 +48,19 @@ export function SessionTile<M>(h: Html.H<M>, session: {browser: string; device: 
 
 // A session leads with its browser and device; ending it is its menu's, and the one under way shows progress until it is gone.
 export function SessionRow(h: WebHost, screen: ListedScreen, row: AuthRow, session: SessionLabel) {
-	const current = row.current === true
 	return ui.row(h, {
 		actions:
-			current || row.pending === true
+			row.current || row.pending
 				? undefined
 				: {
 						choose: screen.chooseSession,
 						items: [{destructive: true, id: `end:${row.item.id}`, label: 'End session', symbol: 'xmark'}],
-						label: sessionDescription(session, {current})
+						label: sessionDescription(session, {current: row.current})
 					},
 		active: false,
 		cover: SessionTile(h, session),
 		item: row.item,
-		...(row.pending === true && {trailing: h.progress.attr('aria-label', 'Ending session')})
+		...(row.pending && {trailing: h.progress.attr('aria-label', 'Ending session')})
 	})
 }
 
@@ -69,15 +68,15 @@ export function SessionRow(h: WebHost, screen: ListedScreen, row: AuthRow, sessi
 export function EndingSheet(h: WebHost, screen: ListedScreen) {
 	return destructiveConfirmation<WebHost, WebLeaf>(h, ui, {
 		action: 'End session',
-		confirm: Option.match(Option.fromUndefinedOr(screen.ending), {
+		confirm: Option.match(screen.ending, {
 			onNone: () => screen.endingCancel,
 			onSome: asked => (el, event) => screen.endSession(el, event, asked.id)
 		}),
 		dismiss: screen.endingCancel,
 		label: 'End session?',
-		open: screen.ending !== undefined,
+		open: Option.isSome(screen.ending),
 		pending: false,
 		pendingLabel: 'Ending…',
-		...(screen.ending !== undefined && {message: screen.ending.description})
+		...Option.match(screen.ending, {onNone: () => ({}), onSome: asked => ({message: asked.description})})
 	})
 }
