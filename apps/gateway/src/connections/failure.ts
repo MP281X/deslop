@@ -1,4 +1,4 @@
-import {Cause, Option, Predicate, Result, Schema} from 'effect'
+import {Cause, Option, Predicate, Result, Schema, pipe} from 'effect'
 
 import {SdkHttpError, UnauthorizedError} from '@modelcontextprotocol/client'
 import {McpClientError} from 'effect/ai'
@@ -50,6 +50,16 @@ function thrownReason(cause: unknown, depth: number): Result.Result<FailureReaso
 	return Result.succeed(FailureReason.cases.Unknown.make({}))
 }
 
+// A failure that wraps no other: an Auth refusal or outage, or unknown.
+function describeOwn(failure: ConnectionFailure) {
+	if (Predicate.isTagged(failure, 'AuthError')) {
+		return Option.contains(failure.error, 'temporarily_unavailable')
+			? FailureReason.cases.Unavailable.make({})
+			: FailureReason.cases.Unauthorized.make({})
+	}
+	return FailureReason.cases.Unknown.make({})
+}
+
 // What a connection's failure was: its own reason, its status, or what its cause says; a chain deeper than eight is unknown.
 export function describe(failure: ConnectionFailure, depth = 0): FailureReason {
 	if (Predicate.isTagged(failure, 'UpstreamExchangeError')) return failure.reason
@@ -60,17 +70,14 @@ export function describe(failure: ConnectionFailure, depth = 0): FailureReason {
 			: Option.none()
 	)
 	if (status !== undefined) return FailureReason.cases.HttpStatus.make({code: status})
-	// A failure of ours holds its cause as an Option, a library's error as the value itself.
-	const inner = Option.isOption(failure.cause) ? Option.getOrUndefined(failure.cause) : failure.cause
-	if (inner !== undefined) {
-		return Result.getOrElse(thrownReason(inner, depth + 1), found => describe(found, depth + 1))
-	}
-	if (Predicate.isTagged(failure, 'AuthError')) {
-		return Option.contains(failure.error, 'temporarily_unavailable')
-			? FailureReason.cases.Unavailable.make({})
-			: FailureReason.cases.Unauthorized.make({})
-	}
-	return FailureReason.cases.Unknown.make({})
+	return pipe(
+		// A failure of ours holds its cause as an Option, a library's error as the value itself.
+		Option.isOption(failure.cause) ? failure.cause : Option.fromUndefinedOr(failure.cause),
+		Option.match({
+			onNone: () => describeOwn(failure),
+			onSome: inner => Result.getOrElse(thrownReason(inner, depth + 1), found => describe(found, depth + 1))
+		})
+	)
 }
 
 // Only fixed failure labels cross the boundary, including the serialized error's optional cause.
