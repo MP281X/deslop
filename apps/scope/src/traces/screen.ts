@@ -24,7 +24,7 @@ import type {ScopeReadFailure} from '#reads'
 
 import {problemDot} from '#operations/screen.ts'
 import {DiagnosticRead, Side, TraceRead, TraceSpan, appName, sideOf, spanKey} from '#telemetry/contract.ts'
-import type {Attributes, OperationTrace, SpanLocator, TraceId} from '#telemetry/contract.ts'
+import type {OperationTrace, SpanLocator, TraceId} from '#telemetry/contract.ts'
 import type {DiagnosticSelection} from '#telemetry/screen.ts'
 import {logRows, spanOf, spanDetail} from '#telemetry/screen.ts'
 import {diagnosis} from '#telemetry/shared.ts'
@@ -43,13 +43,20 @@ export function runRow(trace: OperationTrace, now: DateTime.Utc) {
 	return {
 		id: `trace:${trace.id}`,
 		line: Option.getOrElse(reason, () => `${traceLabel(trace)} · ${inZone(trace.start, 'second')}`),
-		...problemDot(Option.getOrElse(reason, Function.constant('')), {failed: Option.isSome(reason)}),
+		overline: Option.none(),
+		problem: problemDot(Option.getOrElse(reason, Function.constant('')), {failed: Option.isSome(reason)}),
+		summary: Option.none(),
 		title: age === 'now' ? 'Just now' : `${age} ago`,
-		trailing: durationOf(trace.duration)
+		trailing: Option.some(durationOf(trace.duration))
 	} satisfies RowData
 }
 
-export type Chart = {active?: string; duration: Duration.Duration; spans: readonly TraceSpan[]; width: number}
+export type Chart = {
+	active: Option.Option<string>
+	duration: Duration.Duration
+	spans: readonly TraceSpan[]
+	width: number
+}
 
 // Paint the timeline while the independently keyed diagnostics catch up.
 export function detailOf(options: {
@@ -80,17 +87,17 @@ export function detailOf(options: {
 	const trace = result.trace
 	const root = Array.findFirst(trace.spans, span => span.depth === 0)
 	const focus = spanOf(trace, options.pickedSpan)
-	const spanRead = options.diagnostics.span?.result
+	const spanRead = Option.map(options.diagnostics.span, page => page.result)
 	const selected = Option.flatMap(focus, locator =>
 		Array.findFirst(trace.spans, span => spanKey(span) === spanKey(locator))
 	)
-	const attributes = options.diagnostics.span?.attributes ?? Option.none<Attributes>()
+	const attributes = Option.flatMap(options.diagnostics.span, page => page.attributes)
 	const label = Option.match(active.summary, {onNone: () => String.slice(active.id, 0, 8), onSome: traceLabel})
 	const start = Option.match(active.summary, {onNone: () => trace.start, onSome: summary => summary.start})
 
 	return {
 		chart: {
-			...pipe(focus, Option.map(spanKey), Option.match({onNone: () => ({}), onSome: current => ({active: current})})),
+			active: Option.map(focus, spanKey),
 			duration: trace.durationMs,
 			spans: trace.spans,
 			width: options.chartWidth
@@ -103,8 +110,9 @@ export function detailOf(options: {
 		logs: logRows(options.diagnostics.trace),
 		span: Option.map(Option.all({attrs: attributes, span: selected}), found => spanDetail(found.span, found.attrs)),
 		spanLogs: logRows(options.diagnostics.span),
-		spanMissing:
-			spanRead !== undefined && Option.exists(AsyncResult.value(spanRead), DiagnosticRead.isAnyOf(['Missing'])),
+		spanMissing: Option.exists(spanRead, read =>
+			Option.exists(AsyncResult.value(read), DiagnosticRead.isAnyOf(['Missing']))
+		),
 		started: Option.some(inZone(start, 'second')),
 		state: 'ready' as const,
 		title: pipe(
@@ -122,9 +130,12 @@ export function detailHeading(detail: ReturnType<typeof detailOf>) {
 }
 
 export const RUNTIME_LABELS = {mobile: 'iPhone', server: 'Server', web: 'Web'}
-export function inlineError(span?: TraceSpan) {
-	if (span?.status !== 'failed') return Option.none<string>()
-	return diagnosis(span)
+export function inlineError(span: Option.Option<TraceSpan>) {
+	return pipe(
+		span,
+		Option.filter(current => current.status === 'failed'),
+		Option.flatMap(diagnosis)
+	)
 }
 
 export function milliseconds(ms: number) {
@@ -132,11 +143,8 @@ export function milliseconds(ms: number) {
 	return `${Number.round(ms, 1)}`
 }
 
-export function spanLabel(span: TraceSpan, value: string, error: Option.Option<string>, side?: Side) {
-	const runtime = Option.match(Option.fromUndefinedOr(side), {
-		onNone: Function.constant(''),
-		onSome: known => ` ${RUNTIME_LABELS[known]}`
-	})
+export function spanLabel(span: TraceSpan, value: string, error: Option.Option<string>, side: Option.Option<Side>) {
+	const runtime = Option.match(side, {onNone: Function.constant(''), onSome: known => ` ${RUNTIME_LABELS[known]}`})
 	const reason =
 		span.status === 'failed'
 			? Option.match(error, {onNone: Function.constant(', failed'), onSome: message => `, failed: ${message}`})
@@ -256,7 +264,7 @@ export function timelineOf(
 					return {depth, range: rangeOf(span), span}
 				}),
 				server: Option.contains(side, 'server'),
-				side: Option.getOrUndefined(side)
+				side
 			}
 		})
 	)
@@ -274,10 +282,10 @@ export function timelineOf(
 	const multi = sources.length > 1
 	const summary = multi
 		? Array.map(sources, source => {
-				const span = source.server || source.rows.length !== 1 ? undefined : source.rows[0].span
+				const span = source.server || source.rows.length !== 1 ? Option.none() : Option.some(source.rows[0].span)
 				return TimelineRow.cases.Track.make({
 					app: source.app,
-					id: Option.match(Option.fromUndefinedOr(span), {onNone: () => source.id, onSome: spanKey}),
+					id: Option.match(span, {onNone: () => source.id, onSome: spanKey}),
 					label: options.flat ? source.name : source.label,
 					ms: pipe(
 						source.ranges,
@@ -297,17 +305,30 @@ export function timelineOf(
 	const overview = options.flat
 		? [TimelineRow.cases.Scale.make({...whole, id: 'scale'}), ...summary]
 		: [
-				TimelineRow.cases.Heading.make({caption: `${spans.length} ${spanWord}`, id: 'request', label: 'Whole request'}),
+				TimelineRow.cases.Heading.make({
+					app: Option.none(),
+					caption: Option.some(`${spans.length} ${spanWord}`),
+					id: 'request',
+					label: 'Whole request'
+				}),
 				...summary,
 				TimelineRow.cases.Scale.make({...whole, id: 'scale'})
 			]
-	const serverCaption = options.flat ? {} : {caption: `${zoom.start}–${zoom.end} ms`}
+	const serverCaption = options.flat ? Option.none() : Option.some(`${zoom.start}–${zoom.end} ms`)
 	const serverScale = options.flat
 		? [TimelineRow.cases.Scale.make({...zoom, id: 'server-scale'})]
 		: Array.empty<TimelineRow>()
 	const serverDetail =
 		multi && Array.isReadonlyArrayNonEmpty(servers)
-			? [TimelineRow.cases.Heading.make({...serverCaption, id: 'server', label: 'Server detail'}), ...serverScale]
+			? [
+					TimelineRow.cases.Heading.make({
+						app: Option.none(),
+						caption: serverCaption,
+						id: 'server',
+						label: 'Server detail'
+					}),
+					...serverScale
+				]
 			: Array.empty<TimelineRow>()
 	return [
 		...overview,
@@ -319,7 +340,8 @@ export function timelineOf(
 				const zoomed = multi && source.server
 				const scale = multi && !zoomed ? [TimelineRow.cases.Scale.make({...whole, id: `scale:${source.id}`})] : []
 				const heading = TimelineRow.cases.Heading.make({
-					app: source.app,
+					app: Option.some(source.app),
+					caption: Option.none(),
 					id: `heading:${source.id}`,
 					label: zoomed ? source.name : source.label
 				})
@@ -336,7 +358,7 @@ export function timelineOf(
 							ms: Duration.toMillis(row.span.durationMs),
 							overview: false,
 							side: source.side,
-							span: row.span,
+							span: Option.some(row.span),
 							tracks: [trackOf(row.range, zoomed ? zoom : whole)],
 							wide: !options.flat && !multi
 						})

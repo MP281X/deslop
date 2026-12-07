@@ -108,6 +108,7 @@ export function tracePath(id: TraceId) {
 	return ScopeRoute.print(
 		ScopeRoute.Home({
 			search: {
+				all: Option.none(),
 				operation: Option.none(),
 				pane: Option.none(),
 				range: Option.none(),
