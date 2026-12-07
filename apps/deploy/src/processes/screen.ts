@@ -1,7 +1,7 @@
 import {Array, DateTime, Function, HashSet, MutableHashMap, Number, Option, Order, Record, String, pipe} from 'effect'
 
 import {axisPosition, restartPositions} from '@deslop/components/chart'
-import type {Reading} from '@deslop/components/chart'
+import type {ReadingOptions} from '@deslop/components/chart'
 import type {Selection} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
 import {inZone} from '@deslop/runtime/shared/format'
@@ -18,7 +18,7 @@ import {processKey, processTrackUsage} from '#metrics/shared.ts'
 
 type Samples = AppHour['processes'][number]['samples']
 
-const traces = new WeakMap<Samples, readonly Reading[]>()
+const traces = new WeakMap<Samples, readonly ReadingOptions[]>()
 
 function processReadingsOf(samples: Samples) {
 	const cached = traces.get(samples)
@@ -69,7 +69,7 @@ function labelOf(label: ProcessLabel) {
 	return pipe([label.name, label.detail], Array.filter(String.isNonEmpty), Array.join(' '))
 }
 
-function rowOf(role: Role, key: string, depth: number, readings?: readonly Reading[], line = '') {
+function rowOf(role: Role, key: string, depth: number, readings?: readonly ReadingOptions[], line = '') {
 	return {
 		cpu: Option.match(role.cpu, {onNone: Function.constant('—'), onSome: cpuPercentOf}),
 		depth,
@@ -84,7 +84,7 @@ function rowOf(role: Role, key: string, depth: number, readings?: readonly Readi
 }
 
 // What a process's last-hour trend says: that it has readings in the hour, or why it has none, with the app's restarts counted.
-export function trendOf(now: DateTime.Utc, history?: AppHour, readings?: readonly Reading[]) {
+export function trendOf(now: DateTime.Utc, history?: AppHour, readings?: readonly ReadingOptions[]) {
 	const restarts = history?.restarts ?? []
 	const count = restartPositions(restarts, now).length
 	const marks = {0: '', 1: ' · 1 service restart'}[count] ?? ` · ${count} service restarts`
@@ -125,7 +125,7 @@ export function processRows(item: InventoryItem, now: DateTime.Utc, history?: Ap
 					`live:${key}:${index}`,
 					depth,
 					groups[key]?.length === 1 && Array.isReadonlyArrayEmpty(past[key]?.samples ?? [])
-						? Array.empty<Reading>()
+						? Array.empty<ReadingOptions>()
 						: undefined
 				),
 				...visit(node.children, depth + 1)
@@ -141,7 +141,7 @@ export function processRows(item: InventoryItem, now: DateTime.Utc, history?: Ap
 			const trace = pipe(
 				past,
 				Record.get(role.key),
-				Option.match({onNone: Array.empty<Reading>, onSome: track => processReadingsOf(track.samples)})
+				Option.match({onNone: Array.empty<ReadingOptions>, onSome: track => processReadingsOf(track.samples)})
 			)
 			if (count <= 1 && Array.isReadonlyArrayEmpty(trace)) return []
 			return [rowOf(role, role.key, 0, trace, count > 1 ? `All ${count} live instances` : 'All instances over time')]

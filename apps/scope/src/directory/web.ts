@@ -111,10 +111,10 @@ export function listRows(
 		const runs = screen.depth > 0 ? runList(host, ui, screen) : undefined
 		if (runs !== undefined) return runs
 		if (list.filter.logs) {
-			if (list.query === '') return ui.notice(host, 'Search log text')
-			if (list.filter.failed) return ui.notice(host, 'Couldn’t search logs', screen.retry)
+			if (list.query === '') return ui.notice(host, 'Search log text', Option.none())
+			if (list.filter.failed) return ui.notice(host, 'Couldn’t search logs', Option.some(screen.retry))
 			if (list.filter.loading) return ui.skeleton(host)
-			if (Array.isReadonlyArrayEmpty(list.filter.rows)) return ui.notice(host, 'No matching logs')
+			if (Array.isReadonlyArrayEmpty(list.filter.rows)) return ui.notice(host, 'No matching logs', Option.none())
 			return Array.map(list.filter.rows, row =>
 				ui.row(host, {
 					active: false,

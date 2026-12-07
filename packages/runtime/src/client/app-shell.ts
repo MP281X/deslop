@@ -95,18 +95,18 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 				Option.match(model.session.signOutGate, {
 					onNone: () => {
 						if (Array.some(reads, read => AsyncResult.isFailure(read) && needsSignInCause(read.cause))) {
-							return {
+							return Option.some({
 								signIn: true,
 								signInFailed: Option.isSome(model.authError),
 								text: Option.getOrElse(model.authError, Function.constant(`Sign in to ${options.name}`))
-							}
+							})
 						}
 						if (Array.some(reads, read => AsyncResult.isFailure(read) && isDeniedCause(read.cause))) {
-							return {signIn: false, signInFailed: false, text: 'Access denied'}
+							return Option.some({signIn: false, signInFailed: false, text: 'Access denied'})
 						}
-						return undefined
+						return Option.none()
 					},
-					onSome: text => ({signIn: true, signInFailed: true, text})
+					onSome: text => Option.some({signIn: true, signInFailed: true, text})
 				}),
 			pull: p.part((el, event: string) => el.on(event, ShellMessage.Pull())),
 			pulling: p.isRunning(Pull),
@@ -207,10 +207,11 @@ export type ScreenParts = {
 
 // The shell's refusals and sign-in come first, then a route the screen does not answer.
 function problemOf(screen: ScreenParts, shell: Component.Headless.Parts<ReturnType<typeof appShell>>, missing: string) {
-	const refusal = shell.problem(screen.reads)
-	if (refusal !== undefined) return {...refusal, back: false}
-	if (screen.routeMissing) return {back: true, signIn: false, signInFailed: false, text: missing}
-	return undefined
+	return Option.match(shell.problem(screen.reads), {
+		onNone: () =>
+			Option.liftPredicate({back: true, signIn: false, signInFailed: false, text: missing}, () => screen.routeMissing),
+		onSome: refusal => Option.some({...refusal, back: false})
+	})
 }
 
 // What an app's views draw from: its screen, the shell's parts, and the one problem that replaces the screen.

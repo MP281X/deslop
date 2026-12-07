@@ -75,256 +75,262 @@ function newest(screen: GatewayScreen) {
 export function Directory(h: PhoneHost, screen: GatewayScreen) {
 	return NativeTheme(h, scheme => {
 		const ui = nativeComponents<never>({hue: hues.gateway, scheme, system})
-		const problem = shellProblem(h, ui, {...screen, selection: screen.directory.selection})
-		if (problem !== undefined) return problem
-		const board = boardOf(screen.directory.usagePeriod, {
-			ai: screen.aiUsage.value,
-			keys: screen.keys.value,
-			mcp: screen.mcpUsage.value,
-			servers: screen.servers.value
-		})
-		const indexes = Option.match(Option.fromUndefinedOr(board), {
-			onNone: Record.empty<string, number>,
-			onSome: colorIndexes
-		})
-		// Until the keys or servers are read there is nothing to list: one spinner, or the one failure with Retry when it can be asked for again.
-		const state =
-			screen.keys.value !== undefined || screen.servers.value !== undefined
-				? undefined
-				: pipe(
-						[screen.keys, screen.servers],
-						Array.findFirst(read => read.problem !== undefined),
-						Option.match({onNone: () => loading(system), onSome: read => readView(screen, read)})
-					)
-		// What stands and what does not: the connected servers and the accepted keys, each as a ring; one that has a failure opens it, and several failing servers scroll the home to its Servers section.
-		const down = Array.filter(screen.servers.value ?? [], failing)
-		const refused = Array.filter(screen.keys.rows ?? [], row => row.refused)
-		const rings = [
-			...Array.match(screen.servers.value ?? [], {
-				onEmpty: Array.empty,
-				onNonEmpty: servers => [
-					{
-						color: Array.isReadonlyArrayEmpty(down) ? systemColor(scheme, 3) : palettes[scheme].error,
-						count: servers.length - down.length,
-						fill: 1 - failedFill(servers),
-						key: 'servers',
-						line: Array.isReadonlyArrayEmpty(down)
-							? `All ${servers.length} connected`
-							: `${down.length} failing of ${servers.length}`,
-						open: screen.directory.open,
-						reveals: down.length > 1,
-						target: Option.flatMap(Array.head(down), server =>
-							Option.some<DirectoryPane>(DirectoryPane.cases.Server.make({id: server.id}))
-						),
-						title: 'Servers'
-					}
+		return Option.getOrElse(
+			shellProblem(h, ui, {...screen, selection: screen.directory.selection}, Option.none()),
+			() => {
+				const board = boardOf(screen.directory.usagePeriod, {
+					ai: screen.aiUsage.value,
+					keys: screen.keys.value,
+					mcp: screen.mcpUsage.value,
+					servers: screen.servers.value
+				})
+				const indexes = Option.match(Option.fromUndefinedOr(board), {
+					onNone: Record.empty<string, number>,
+					onSome: colorIndexes
+				})
+				// Until the keys or servers are read there is nothing to list: one spinner, or the one failure with Retry when it can be asked for again.
+				const state =
+					screen.keys.value !== undefined || screen.servers.value !== undefined
+						? undefined
+						: pipe(
+								[screen.keys, screen.servers],
+								Array.findFirst(read => read.problem !== undefined),
+								Option.match({onNone: () => loading(system), onSome: read => readView(screen, read)})
+							)
+				// What stands and what does not: the connected servers and the accepted keys, each as a ring; one that has a failure opens it, and several failing servers scroll the home to its Servers section.
+				const down = Array.filter(screen.servers.value ?? [], failing)
+				const refused = Array.filter(screen.keys.rows ?? [], row => row.refused)
+				const rings = [
+					...Array.match(screen.servers.value ?? [], {
+						onEmpty: Array.empty,
+						onNonEmpty: servers => [
+							{
+								color: Array.isReadonlyArrayEmpty(down) ? systemColor(scheme, 3) : palettes[scheme].error,
+								count: servers.length - down.length,
+								fill: 1 - failedFill(servers),
+								key: 'servers',
+								line: Array.isReadonlyArrayEmpty(down)
+									? `All ${servers.length} connected`
+									: `${down.length} failing of ${servers.length}`,
+								open: screen.directory.open,
+								reveals: down.length > 1,
+								target: Option.flatMap(Array.head(down), server =>
+									Option.some<DirectoryPane>(DirectoryPane.cases.Server.make({id: server.id}))
+								),
+								title: 'Servers'
+							}
+						]
+					}),
+					...Array.match(screen.keys.rows ?? [], {
+						onEmpty: Array.empty,
+						onNonEmpty: keys => [
+							{
+								color: Array.isReadonlyArrayEmpty(refused) ? systemColor(scheme, 3) : palettes[scheme].error,
+								count: keys.length - refused.length,
+								fill: (keys.length - refused.length) / keys.length,
+								key: 'keys',
+								line: Array.isReadonlyArrayEmpty(refused)
+									? `All ${keys.length} accepted`
+									: `${refused.length} refused of ${keys.length}`,
+								open: screen.directory.open,
+								reveals: false,
+								target: Option.flatMap(Array.head(refused), row =>
+									Option.some<DirectoryPane>(DirectoryPane.cases.Key.make({provider: row.provider}))
+								),
+								title: 'Keys'
+							}
+						]
+					})
 				]
-			}),
-			...Array.match(screen.keys.rows ?? [], {
-				onEmpty: Array.empty,
-				onNonEmpty: keys => [
-					{
-						color: Array.isReadonlyArrayEmpty(refused) ? systemColor(scheme, 3) : palettes[scheme].error,
-						count: keys.length - refused.length,
-						fill: (keys.length - refused.length) / keys.length,
-						key: 'keys',
-						line: Array.isReadonlyArrayEmpty(refused)
-							? `All ${keys.length} accepted`
-							: `${refused.length} refused of ${keys.length}`,
-						open: screen.directory.open,
-						reveals: false,
-						target: Option.flatMap(Array.head(refused), row =>
-							Option.some<DirectoryPane>(DirectoryPane.cases.Key.make({provider: row.provider}))
+				// The field that adds a key or an MCP server, at the foot of the list: the keyboard fits a pasted link and its Go key saves.
+				const add = formField(h, system, {
+					disabled: screen.busy,
+					events: field =>
+						screen.directory.submit(
+							screen.directory.focus(screen.directory.focus(field, 'focus', true), 'blur', false),
+							'globalEvent',
+							payload => {
+								if (Predicate.hasProperty(payload, 'onSubmit')) return screen.directory.draft
+								return undefined
+							}
 						),
-						title: 'Keys'
-					}
-				]
-			})
-		]
-		// The field that adds a key or an MCP server, at the foot of the list: the keyboard fits a pasted link and its Go key saves.
-		const add = formField(h, system, {
-			disabled: screen.busy,
-			events: field =>
-				screen.directory.submit(
-					screen.directory.focus(screen.directory.focus(field, 'focus', true), 'blur', false),
-					'globalEvent',
-					payload => {
-						if (Predicate.hasProperty(payload, 'onSubmit')) return screen.directory.draft
-						return undefined
-					}
-				),
-			footer: screen.fieldError ?? (screen.adding ? 'Saving…' : undefined),
-			input: (el, event) => screen.directory.edit(el, event, inputValue),
-			key: 'add-entry',
-			keyboard: 'url',
-			label: ADD_LABEL,
-			placeholder: ADD_PLACEHOLDER,
-			secret: true,
-			submit: true,
-			title: 'Add',
-			value: screen.directory.draft
-		})
-		const account = screen.toolbar(false)
-		return h.view.style(NATIVE_STYLES[scheme].frame).children(
-			noteSplit(
-				h,
-				system,
-				screen.directory.selection,
-				pane =>
-					RevealState(h, {
-						key: 'reveal',
-						view: reveal =>
-							BoardState(h, {
-								key: 'board',
-								props: {first: board?.first ?? 0, span: screen.directory.usagePeriod},
-								view: boardState =>
-									NativeField(h, {
-										key: 'heading',
-										view: field =>
-											withState(
-												system,
-												pulledList(h, system, {
-													children:
-														state === undefined
-															? [
-																	...usageSections(h, {
-																		board,
-																		health: pipe(
-																			rings,
-																			Array.map(option => {
-																				const content = system
-																					.Stack<never>()
-																					.key(option.key)
-																					.prop('spacing', 16)
-																					.children(
-																						system
-																							.Gauge<never>()
-																							.prop('value', option.fill)
-																							.prop('modifiers', [gaugeStyle('circularCapacity'), tint(option.color)])
+					footer: screen.fieldError ?? (screen.adding ? 'Saving…' : undefined),
+					input: (el, event) => screen.directory.edit(el, event, inputValue),
+					key: 'add-entry',
+					keyboard: 'url',
+					label: ADD_LABEL,
+					placeholder: ADD_PLACEHOLDER,
+					secret: true,
+					submit: true,
+					title: 'Add',
+					value: screen.directory.draft
+				})
+				const account = screen.toolbar(false)
+				return h.view.style(NATIVE_STYLES[scheme].frame).children(
+					noteSplit(
+						h,
+						system,
+						screen.directory.selection,
+						pane =>
+							RevealState(h, {
+								key: 'reveal',
+								view: reveal =>
+									BoardState(h, {
+										key: 'board',
+										props: {first: board?.first ?? 0, span: screen.directory.usagePeriod},
+										view: boardState =>
+											NativeField(h, {
+												key: 'heading',
+												view: field =>
+													withState(
+														system,
+														pulledList(h, system, {
+															children:
+																state === undefined
+																	? [
+																			...usageSections(h, {
+																				board,
+																				health: pipe(
+																					rings,
+																					Array.map(option => {
+																						const content = system
+																							.Stack<never>()
+																							.key(option.key)
+																							.prop('spacing', 16)
 																							.children(
 																								system
-																									.Slot<never>()
-																									.prop('name', 'currentValue')
-																									.children(text(`${option.count}`))
-																							),
-																						titled(option.title, option.line),
-																						Option.isSome(option.target) && !pane.openDirectory && chevron()
-																					)
-																				// What is wrong opens on a tap.
-																				return Option.match(option.target, {
-																					onNone: () => content.prop('modifiers', [KEPT_ROW]),
-																					onSome: target =>
-																						systemRow(
-																							h,
-																							system,
-																							content,
-																							{
-																								active: false,
-																								item: {id: option.key, line: option.line, title: option.title},
-																								select: (el, event) =>
-																									option.reveals
-																										? reveal.press(el, event)
-																										: option.open(el, event, target)
-																							},
-																							{inList: true}
-																						)
-																				})
+																									.Gauge<never>()
+																									.prop('value', option.fill)
+																									.prop('modifiers', [
+																										gaugeStyle('circularCapacity'),
+																										tint(option.color)
+																									])
+																									.children(
+																										system
+																											.Slot<never>()
+																											.prop('name', 'currentValue')
+																											.children(text(`${option.count}`))
+																									),
+																								titled(option.title, option.line),
+																								Option.isSome(option.target) && !pane.openDirectory && chevron()
+																							)
+																						// What is wrong opens on a tap.
+																						return Option.match(option.target, {
+																							onNone: () => content.prop('modifiers', [KEPT_ROW]),
+																							onSome: target =>
+																								systemRow(
+																									h,
+																									system,
+																									content,
+																									{
+																										active: false,
+																										item: {id: option.key, line: option.line, title: option.title},
+																										select: (el, event) =>
+																											option.reveals
+																												? reveal.press(el, event)
+																												: option.open(el, event, target)
+																									},
+																									{inList: true}
+																								)
+																						})
+																					}),
+																					Array.match({
+																						onEmpty: Function.constUndefined,
+																						onNonEmpty: items => section('health', '', items)
+																					})
+																				),
+																				indexes,
+																				open: pane.openDirectory,
+																				scheme,
+																				screen,
+																				state: boardState
 																			}),
-																			Array.match({
-																				onEmpty: Function.constUndefined,
-																				onNonEmpty: items => section('health', '', items)
-																			})
-																		),
-																		indexes,
-																		open: pane.openDirectory,
-																		scheme,
-																		screen,
-																		state: boardState
-																	}),
-																	add
-																]
-															: Array.empty(),
-													key: 'directory',
-													modifiers: field.modifiers('Gateway', '', pane.openDirectory),
-													press: screen.pull,
-													pulling: screen.pulling,
-													reveal: {request: reveal.request, section: serversSection(screen)},
-													selection: Array.fromNullishOr(screen.directory.selection.id)
-												}),
-												state
-											)
+																			add
+																		]
+																	: Array.empty(),
+															key: 'directory',
+															modifiers: field.modifiers('Gateway', '', pane.openDirectory),
+															press: screen.pull,
+															pulling: screen.pulling,
+															reveal: {request: reveal.request, section: serversSection(screen)},
+															selection: Array.fromNullishOr(screen.directory.selection.id)
+														}),
+														state
+													)
+											})
 									})
-							})
-					}),
-				// The Duo's second pane shows the newest key or server until one is chosen; folded, it is never seen unchosen. Until they are read it waits or fails as the list does.
-				Option.match(Option.fromUndefinedOr(screen.directory.pane), {
-					onNone: () =>
-						Option.match(newest(screen), {
+							}),
+						// The Duo's second pane shows the newest key or server until one is chosen; folded, it is never seen unchosen. Until they are read it waits or fails as the list does.
+						Option.match(Option.fromUndefinedOr(screen.directory.pane), {
 							onNone: () =>
-								pipe(
-									[screen.keys, screen.servers],
-									Array.findFirst(read => read.value === undefined),
-									Option.match({
-										onNone: () =>
-											unavailable(system, 'Paste a key or a server link to begin', undefined, undefined, 'key'),
-										onSome: read => readView(screen, read)
-									})
-								),
-							onSome: found =>
-								DirectoryPane.match(found.pane, {
-									Key: key =>
-										Option.match(
-											Option.all({
-												board: Option.fromUndefinedOr(board),
-												row: Array.findFirst(screen.keys.rows ?? [], row => row.provider === key.provider)
-											}),
-											{
-												onNone: () => loading(system),
-												onSome: ready => keySummary(h, {...ready, indexes, scheme, screen})
-											}
+								Option.match(newest(screen), {
+									onNone: () =>
+										pipe(
+											[screen.keys, screen.servers],
+											Array.findFirst(read => read.value === undefined),
+											Option.match({
+												onNone: () =>
+													unavailable(system, 'Paste a key or a server link to begin', undefined, undefined, 'key'),
+												onSome: read => readView(screen, read)
+											})
 										),
+									onSome: found =>
+										DirectoryPane.match(found.pane, {
+											Key: key =>
+												Option.match(
+													Option.all({
+														board: Option.fromUndefinedOr(board),
+														row: Array.findFirst(screen.keys.rows ?? [], row => row.provider === key.provider)
+													}),
+													{
+														onNone: () => loading(system),
+														onSome: ready => keySummary(h, {...ready, indexes, scheme, screen})
+													}
+												),
+											Server: server => serverDetail(screen, scheme, server.id)
+										})
+								}),
+							onSome: pane =>
+								DirectoryPane.match(pane, {
+									Key: key =>
+										keyDetail(h, screen, scheme, {
+											color: systemColor(scheme, indexes[key.provider] ?? 0),
+											provider: key.provider
+										}),
 									Server: server => serverDetail(screen, scheme, server.id)
 								})
 						}),
-					onSome: pane =>
-						DirectoryPane.match(pane, {
-							Key: key =>
-								keyDetail(h, screen, scheme, {
-									color: systemColor(scheme, indexes[key.provider] ?? 0),
-									provider: key.provider
+						{
+							accent: palettes[scheme].accent.gateway,
+							detailTitle: pipe(
+								Option.fromUndefinedOr(screen.directory.pane),
+								Option.match({
+									// The open Duo's right half shows the newest key or server until one is chosen.
+									onNone: () => Option.map(newest(screen), found => found.title),
+									onSome: pane =>
+										Option.some(
+											DirectoryPane.match(pane, {
+												Key: key => PROVIDERS[key.provider].name,
+												Server: server =>
+													pipe(
+														screen.servers.rows ?? [],
+														Array.findFirst(row => row.id === server.id),
+														Option.match({onNone: Function.constant(''), onSome: row => row.item.title})
+													)
+											})
+										)
 								}),
-							Server: server => serverDetail(screen, scheme, server.id)
-						})
-				}),
-				{
-					accent: palettes[scheme].accent.gateway,
-					detailTitle: pipe(
-						Option.fromUndefinedOr(screen.directory.pane),
-						Option.match({
-							// The open Duo's right half shows the newest key or server until one is chosen.
-							onNone: () => Option.map(newest(screen), found => found.title),
-							onSome: pane =>
-								Option.some(
-									DirectoryPane.match(pane, {
-										Key: key => PROVIDERS[key.provider].name,
-										Server: server =>
-											pipe(
-												screen.servers.rows ?? [],
-												Array.findFirst(row => row.id === server.id),
-												Option.match({onNone: Function.constant(''), onSome: row => row.item.title})
-											)
-									})
-								)
-						}),
-						Option.getOrUndefined
+								Option.getOrUndefined
+							),
+							duoArtwork: ARTWORK,
+							// The account button at the top right; the range is in the list.
+							list: {actions: Array.filter(account.actions, action => action.id === 'options'), choose: account.choose}
+						}
 					),
-					duoArtwork: ARTWORK,
-					// The account button at the top right; the range is in the list.
-					list: {actions: Array.filter(account.actions, action => action.id === 'options'), choose: account.choose}
-				}
-			),
-			accountNotice(h, ui, screen.signOutProblem),
-			updateBar(h, system)
+					...Option.toArray(accountNotice(h, ui, Option.fromUndefinedOr(screen.signOutProblem))),
+					updateBar(h, system)
+				)
+			}
 		)
 	})
 }

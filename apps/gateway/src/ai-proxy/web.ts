@@ -67,16 +67,20 @@ export function keyDetail(
 	const notices = pipe(
 		Option.fromUndefinedOr(screen.directory.key.problem),
 		Option.map(text =>
-			ui.notice(host, text, Option.getOrUndefined(Option.liftPredicate(screen.retry, () => screen.directory.key.retry)))
+			ui.notice(
+				host,
+				text,
+				Option.liftPredicate(screen.retry, () => screen.directory.key.retry)
+			)
 		),
 		Option.toArray
 	)
 	if (screen.directory.key.report === undefined) return [heading, ...notices]
 	if (Option.isNone(screen.directory.key.report.key)) {
-		return [heading, ...notices, ui.paragraph(host, 'No key saved. Paste one below.')]
+		return [heading, ...notices, ui.paragraph(host, 'No key saved. Paste one below.', false)]
 	}
 	if (!screen.directory.key.report.hasCalls) {
-		return [heading, ...notices, ui.paragraph(host, 'No calls for this key in this range.')]
+		return [heading, ...notices, ui.paragraph(host, 'No calls for this key in this range.', false)]
 	}
 	const id = `key:${pane.provider}`
 	return [

@@ -32,7 +32,11 @@ function readNotice(
 	read: {problem: string | undefined; retry: boolean}
 ) {
 	return Array.map(Option.toArray(Option.fromUndefinedOr(read.problem)), text =>
-		ui.notice(host, text, Option.getOrUndefined(Option.liftPredicate(screen.retry, () => read.retry)))
+		ui.notice(
+			host,
+			text,
+			Option.liftPredicate(screen.retry, () => read.retry)
+		)
 	)
 }
 
@@ -104,58 +108,63 @@ export function Directory(h: Html.H<never>, screen: GatewayScreen) {
 						host.p.id('gateway-add-error').attr('role', 'alert').children(current.fieldError)
 				)
 	} satisfies WebUi
-	const problem = shellProblem<Html.H<never>, WebLeaf, Out>(
-		h,
-		ui,
-		{...screen, selection: screen.directory.selection},
-		ProblemHeader(h, screen, icon)
+	return Option.getOrElse(
+		shellProblem<Html.H<never>, WebLeaf, Out>(
+			h,
+			ui,
+			{...screen, selection: screen.directory.selection},
+			Option.some(ProblemHeader(h, screen, icon))
+		),
+		() => {
+			if (screen.home.open) return ui.board(h, screen)
+			const directory = screen.directory
+			const entries = entriesOf({keys: screen.keys.rows, servers: screen.servers.rows}, directory.open)
+			const keys = attentionOf(entries.keys)
+			const servers = attentionOf(entries.servers)
+			return ui.listDetail(h, {
+				detail: {
+					content: Option.match(Option.fromUndefinedOr(directory.pane), {
+						onNone: () => [ui.empty(h, {line: 'Select a key or server', mark: ''})],
+						onSome: pane =>
+							DirectoryPane.match(pane, {
+								Key: key => keyDetail(h, ui, screen, key),
+								Server: server => serverDetail(h, screen, ui, server.id)
+							})
+					}),
+					state: {state: 'ready'}
+				},
+				list: {
+					bottom: ui.view(h, {key: 'add-entry'}, [ui.pasteField(h, screen)]),
+					rows: () => [
+						...webSection(h, ui, 'attention', 'Needs attention', [
+							...Array.map(keys, item =>
+								keyRow(h, ui, item.row, {
+									active: directory.selection.id === item.entry.id,
+									href: directory.href(DirectoryPane.cases.Key.make({provider: item.row.provider})),
+									select: (el, event) => item.entry.press(el, event)
+								})
+							),
+							...Array.map(servers, item => serverRow(h, screen, ui, item.row, item.entry)),
+							...(Array.isReadonlyArrayEmpty(keys)
+								? Array.empty<WebLeaf>()
+								: [ui.paragraph(h, 'Paste a new key below to replace a refused one.', false)])
+						]),
+						...readNotice(h, ui, screen, screen.keys),
+						...readNotice(h, ui, screen, screen.servers)
+					],
+					state: {state: 'ready'},
+					title: 'Gateway',
+					toolbar: screen.toolbar(true),
+					top: ui.view(
+						h,
+						{key: 'directory-status'},
+						Array.map(Option.toArray(Option.fromUndefinedOr(screen.signOutProblem)), text =>
+							ui.notice(h, text, Option.none())
+						)
+					)
+				},
+				selection: directory.selection
+			})
+		}
 	)
-	if (problem !== undefined) return problem
-	if (screen.home.open) return ui.board(h, screen)
-	const directory = screen.directory
-	const entries = entriesOf({keys: screen.keys.rows, servers: screen.servers.rows}, directory.open)
-	const keys = attentionOf(entries.keys)
-	const servers = attentionOf(entries.servers)
-	return ui.listDetail(h, {
-		detail: {
-			content: Option.match(Option.fromUndefinedOr(directory.pane), {
-				onNone: () => [ui.empty(h, {line: 'Select a key or server', mark: ''})],
-				onSome: pane =>
-					DirectoryPane.match(pane, {
-						Key: key => keyDetail(h, ui, screen, key),
-						Server: server => serverDetail(h, screen, ui, server.id)
-					})
-			}),
-			state: {state: 'ready'}
-		},
-		list: {
-			bottom: ui.view(h, {key: 'add-entry'}, [ui.pasteField(h, screen)]),
-			rows: () => [
-				...webSection(h, ui, 'attention', 'Needs attention', [
-					...Array.map(keys, item =>
-						keyRow(h, ui, item.row, {
-							active: directory.selection.id === item.entry.id,
-							href: directory.href(DirectoryPane.cases.Key.make({provider: item.row.provider})),
-							select: (el, event) => item.entry.press(el, event)
-						})
-					),
-					...Array.map(servers, item => serverRow(h, screen, ui, item.row, item.entry)),
-					...(Array.isReadonlyArrayEmpty(keys)
-						? Array.empty<WebLeaf>()
-						: [ui.paragraph(h, 'Paste a new key below to replace a refused one.')])
-				]),
-				...readNotice(h, ui, screen, screen.keys),
-				...readNotice(h, ui, screen, screen.servers)
-			],
-			state: {state: 'ready'},
-			title: 'Gateway',
-			toolbar: screen.toolbar(true),
-			top: ui.view(
-				h,
-				{key: 'directory-status'},
-				Array.map(Option.toArray(Option.fromUndefinedOr(screen.signOutProblem)), text => ui.notice(h, text))
-			)
-		},
-		selection: directory.selection
-	})
 }

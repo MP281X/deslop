@@ -1,12 +1,12 @@
 import type {Native} from '@effect/ui-native'
 
-import {Match, Array, Function, Number, pipe} from 'effect'
+import {Array, Function, Match, Number, Option, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {PERCENT} from '@deslop/components/chart'
-import type {Reading} from '@deslop/components/chart'
+import type {ReadingOptions} from '@deslop/components/chart'
 import {sectionRows} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
 import type {PaneLeaf, Press, SheetOptions} from '@deslop/components/model'
@@ -47,7 +47,7 @@ export function historyChart(
 	host: PhoneHost,
 	screen: DeployScreen,
 	ui: PhoneUi,
-	readings: readonly Reading[],
+	readings: readonly ReadingOptions[],
 	restarts: readonly DateTime.Utc[],
 	metric = 'CPU'
 ) {
@@ -114,5 +114,5 @@ export function workloadCharts(host: PhoneHost, screen: DeployScreen, ui: PhoneU
 
 export function historyNotices(host: PhoneHost, screen: DeployScreen, ui: PhoneUi) {
 	if (screen.historyStatus === undefined || screen.historyStatus.retry) return []
-	return [ui.notice(host, screen.historyStatus.text)]
+	return [ui.notice(host, screen.historyStatus.text, Option.none())]
 }

@@ -3,7 +3,7 @@ import {Array, DateTime, Duration, Filter, MutableHashMap, Number, Option, Order
 import {AsyncResult} from 'effect/reactivity'
 
 import {axisPosition, ruler} from '@deslop/components/chart'
-import type {Reading} from '@deslop/components/chart'
+import type {ReadingOptions} from '@deslop/components/chart'
 import {readState} from '@deslop/runtime/client/shell'
 import {countFormat, fractionFormat, percentOf} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -69,8 +69,8 @@ function appsOf(sample: Sample) {
 }
 
 type ChartReadings = {
-	readonly apps: MutableHashMap.MutableHashMap<AppId, readonly Reading[]>
-	readonly machine: readonly Reading[]
+	readonly apps: MutableHashMap.MutableHashMap<AppId, readonly ReadingOptions[]>
+	readonly machine: readonly ReadingOptions[]
 }
 
 const charts = new WeakMap<MachineHistory, ChartReadings>()
@@ -79,11 +79,14 @@ function chartReadings(history: MachineHistory) {
 	const saved = charts.get(history)
 	if (saved !== undefined) return saved
 	const chart = {
-		apps: MutableHashMap.empty<AppId, readonly Reading[]>(),
+		apps: MutableHashMap.empty<AppId, readonly ReadingOptions[]>(),
 		machine: Array.map(
 			history.samples,
 			(sample, index) =>
-				({...sampleSpan(history.samples, sample, index, sample.cpuCoverage), value: sample.cpu}) satisfies Reading
+				({
+					...sampleSpan(history.samples, sample, index, sample.cpuCoverage),
+					value: sample.cpu
+				}) satisfies ReadingOptions
 		)
 	}
 	charts.set(history, chart)
@@ -177,7 +180,7 @@ export function cpuPercentOf(value: number) {
 }
 
 // The note uses the same window and clipping as the chart.
-export function summary(readings: readonly Reading[], now: DateTime.Utc, duration: Duration.Duration) {
+export function summary(readings: readonly ReadingOptions[], now: DateTime.Utc, duration: Duration.Duration) {
 	const start = chartWindow(duration, now).start
 	const values = pipe(
 		readings,
@@ -351,6 +354,6 @@ export function diskReadings(total: number, history?: MachineHistory) {
 			({
 				...sampleSpan(history.samples, sample, index, sample.storageCoverage),
 				value: Option.map(sample.storageUsed, used => Number.clamp((used / total) * 100, {maximum: 100, minimum: 0}))
-			}) satisfies Reading
+			}) satisfies ReadingOptions
 	)
 }

@@ -60,11 +60,14 @@ export function drawingOf(h: PhoneHost, scheme: Scheme, system: ExpoUi): Drawing
 					.prop('title', text)
 					.prop('systemImage', 'exclamationmark.circle')
 					.children(
-						retry !== undefined &&
-							system
-								.Slot<never>()
-								.prop('name', 'actions')
-								.children(retry(system.Button<never>().prop('label', 'Retry'), 'buttonPress'))
+						...Option.toArray(
+							Option.map(retry, press =>
+								system
+									.Slot<never>()
+									.prop('name', 'actions')
+									.children(press(system.Button<never>().prop('label', 'Retry'), 'buttonPress'))
+							)
+						)
 					),
 			row: (host, entry) =>
 				systemRow(host, system, Row(host, entry, accent, scheme, Option.some('list'), Option.none()), entry, {

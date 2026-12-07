@@ -133,8 +133,9 @@ export function withSignOut(screen: ShellScreen, options: {readonly retryUnconfi
 	const toolbar = {actions: actions(baseToolbar.actions), choose: runs.choose}
 	const notices = Option.toArray(
 		// Auth draws its own access screen. With no other shell reads or missing route, a shell gate is a sign-out notice.
-		Option.map(Option.fromUndefinedOr(signOut.problem ?? screen.problem?.text), text =>
-			notice(text, options.retryUnconfirmedSignOut ? 'sign-out' : undefined)
+		Option.map(
+			Option.orElse(signOut.problem, () => Option.map(screen.problem, problem => problem.text)),
+			text => notice(text, options.retryUnconfirmedSignOut ? 'sign-out' : undefined)
 		)
 	)
 	if (screen.kind === 'access') {

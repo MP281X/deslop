@@ -234,7 +234,8 @@ export function runsHeading(surface: Surface, screen: ScopeScreen) {
 
 // The opened operation's runs in the overview's order, the chosen one marked beside the trace.
 export function runsSection(host: Native.H<never>, ui: PhoneUi, screen: ScopeScreen, activeId: Selection['id']) {
-	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) return ui.notice(host, `No runs in the last ${screen.range}`)
+	if (!Array.isReadonlyArrayNonEmpty(screen.runs))
+		return ui.notice(host, `No runs in the last ${screen.range}`, Option.none())
 	return Array.map(screen.runs, item =>
 		ui.row(host, {active: item.id === activeId, item, select: screen.selection.select})
 	)
@@ -242,10 +243,10 @@ export function runsSection(host: Native.H<never>, ui: PhoneUi, screen: ScopeScr
 
 // What the log search found: a row for each entry, its severity first, which opens its trace or, with none, its context.
 export function logResults(host: Native.H<never>, ui: PhoneUi, surface: Surface, screen: ScopeScreen, query: string) {
-	if (query === '') return ui.notice(host, 'Search log text')
-	if (surface.filter.failed) return ui.notice(host, 'Couldn’t search logs', screen.retry)
+	if (query === '') return ui.notice(host, 'Search log text', Option.none())
+	if (surface.filter.failed) return ui.notice(host, 'Couldn’t search logs', Option.some(screen.retry))
 	if (surface.filter.loading) return ui.skeleton(host)
-	if (Array.isReadonlyArrayEmpty(surface.filter.rows)) return ui.notice(host, 'No matching logs')
+	if (Array.isReadonlyArrayEmpty(surface.filter.rows)) return ui.notice(host, 'No matching logs', Option.none())
 	return Array.map(surface.filter.rows, row =>
 		ui.row(host, {
 			active: false,
@@ -297,7 +298,7 @@ export function logSheet(
 ): SheetOptions<PhoneLeaf> {
 	return {
 		body: [
-			ui.paragraph(host, item.message),
+			ui.paragraph(host, item.message, false),
 			...ui.facts(host, {
 				values: [
 					{label: 'Time', value: inZone(item.time, 'millisecond')},
