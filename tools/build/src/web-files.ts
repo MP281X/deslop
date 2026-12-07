@@ -59,11 +59,12 @@ const Web = Schema.Struct({
 	viewport: Schema.OptionFromOptional(Schema.Literal('stash'))
 })
 
-type Manifest = typeof Manifest.Type
-const Manifest = Schema.fromJsonString(Schema.Struct({config: Schema.Struct({web: Web})}))
+export type WebManifest = typeof WebManifest.Type
+export const WebManifest = Schema.Struct({config: Schema.Struct({web: Web})})
 const webOptions = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
-	return (yield* Schema.decodeEffect(Manifest)(yield* fs.readFileString('package.json'))).config.web
+	return (yield* Schema.decodeEffect(Schema.fromJsonString(WebManifest))(yield* fs.readFileString('package.json')))
+		.config.web
 })
 
 function escaped(value: string) {
@@ -144,26 +145,22 @@ ${frame.html}
 `
 }
 
-function viteSource(web: Web) {
-	const heap = Option.getOrElse(web.heap, Function.constant(512))
-	const tools = pipe(
-		web.tools,
-		Option.getOrElse(() => Array.empty<string>()),
-		Array.map(tool => `'${tool}'`),
-		Array.join(', ')
-	)
-	if (!Option.contains(web.document, 'profile')) {
+// The config holds nothing read from the manifest: `appBuild` reads it whole at load, so a later change to either never leaves a written config stale.
+export function viteSource(document: Web['document']) {
+	if (!Option.contains(document, 'profile')) {
 		return `import {appBuild} from '@deslop/build/vite'
 
-export default appBuild(${heap}, [${tools}])
+import manifest from './package.json' with {type: 'json'}
+
+export default appBuild(manifest)
 `
 	}
 	return `import {appBuild} from '@deslop/build/vite'
 
+import manifest from './package.json' with {type: 'json'}
 import {profilePlugins} from './src/profile/document.ts'
 
-const base = appBuild(${heap}, [${tools}])
-export default {...base, plugins: [...base.plugins, ...profilePlugins]}
+export default appBuild(manifest, profilePlugins)
 `
 }
 
@@ -175,7 +172,7 @@ export const configureWeb = Effect.gen(function* () {
 	if (Option.contains(web.document, 'profile')) {
 		yield* fs.copyFile('src/profile/phosphor-license.txt', 'public/phosphor-license.txt')
 	}
-	yield* fs.writeFileString('vite.config.ts', viteSource(web))
+	yield* fs.writeFileString('vite.config.ts', viteSource(web.document))
 	yield* fs.writeFileString('index.html', documentSource(web))
 	yield* fs.writeFileString(
 		'tsconfig.json',
