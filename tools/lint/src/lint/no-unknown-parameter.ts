@@ -44,7 +44,7 @@ function guard(callee: ESTree.Expression | ESTree.Super) {
 	)
 }
 
-// A decoder checks its input: a type predicate, a class check, a guard, or a Schema decode over the parameter. A thrown value only ever becomes a typed failure's `cause`.
+// A decoder checks its input: a type predicate, a class or typeof check, a guard, or a Schema decode over the parameter. A thrown value only ever becomes a typed failure's `cause`.
 function decodes(context: Context, node: Callable, parameter: ESTree.Node) {
 	if (node.returnType?.typeAnnotation.type === 'TSTypePredicate') return true
 	if (parameter.type !== 'Identifier' || node.body === null) return false
@@ -71,6 +71,10 @@ function decodes(context: Context, node: Callable, parameter: ESTree.Node) {
 					child.operator === 'instanceof' &&
 					child.left.type === 'Identifier' &&
 					child.left.name === name) ||
+				(child.type === 'UnaryExpression' &&
+					child.operator === 'typeof' &&
+					child.argument.type === 'Identifier' &&
+					child.argument.name === name) ||
 				(child.type === 'CallExpression' &&
 					Array.some(child.arguments, argument => argument.type === 'Identifier' && argument.name === name) &&
 					(guard(child.callee) ||
@@ -105,6 +109,7 @@ export const noUnknownParameter = defineRule({
 				accepted: [
 					{
 						'sample.ts': `import {Schema} from 'effect'
+type Port = typeof Port.Type
 const Port = Schema.Int
 export function readPort(input: unknown) { return Schema.decodeUnknownSync(Port)(input) }`
 					}

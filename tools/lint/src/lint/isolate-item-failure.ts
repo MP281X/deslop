@@ -10,8 +10,8 @@ import {isTestFile} from '#lib/test-api.ts'
 const MESSAGE =
 	"One item's failure here fails every other item: use Effect.partition, which returns the failures beside the successes, or end the callback in a recovery such as Effect.catch, Effect.result or Effect.ignore."
 
-// The combinators that turn an item's failure into a value, so its siblings still run.
-const RECOVERY = /^(?:catch\w*|either|exit|ignore\w*|match\w*|option|orElse\w*|result)$/u
+// The combinators that turn an item's failure into a value, so its siblings still run, and those that cannot fail.
+const RECOVERY = /^(?:catch\w*|either|exit|ignore\w*|match\w*|option|orElse\w*|result|succeed|sync)$/u
 
 function recovers(context: Context, node: ESTree.Node): boolean {
 	if (node.type !== 'CallExpression') return false
@@ -64,15 +64,15 @@ export const isolateItemFailure = defineRule({
 				accepted: [
 					{
 						'sample.ts': `import {Effect} from 'effect'
-declare function send(device: string): Effect.Effect<void, Error>
-export const sent = Effect.forEach(['a', 'b'], device => Effect.result(send(device)))`
+declare function send(device: string): Effect.Effect<void, string>
+export const sent = Effect.forEach(['a', 'b'], device => Effect.result(send(device)), {concurrency: 'unbounded'})`
 					}
 				],
 				rejected: [
 					{
 						'sample.ts': `import {Effect} from 'effect'
-declare function send(device: string): Effect.Effect<void, Error>
-export const sent = Effect.forEach(['a', 'b'], device => send(device))`
+declare function send(device: string): Effect.Effect<void, string>
+export const sent = Effect.forEach(['a', 'b'], device => send(device), {concurrency: 'unbounded'})`
 					}
 				]
 			}
