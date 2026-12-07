@@ -102,10 +102,15 @@ export const noUnvalidatedJsonDecode = defineRule({
 				const schema = node.arguments[0]
 				if (schema === undefined || node.callee.type === 'Super') return
 				const callee = resolveBinding(context, node.callee)
-				const unvalidated =
-					(schemaDecoder(context, callee) && unknownJsonSchema(context, schema)) ||
-					(httpDecoder(context, callee) && unknownSchema(context, schema))
-				if (!unvalidated || validatesResult(context, node)) return
+				if (
+					!(
+						(schemaDecoder(context, callee) && unknownJsonSchema(context, schema)) ||
+						(httpDecoder(context, callee) && unknownSchema(context, schema))
+					) ||
+					validatesResult(context, node)
+				) {
+					return
+				}
 				context.report({message: 'Replace Schema.Unknown with the protocol Schema at this JSON boundary.', node})
 			}
 		}

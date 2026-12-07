@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, Predicate, String, pipe} from 'effect'
+import {Array, Number, Option, Predicate, String, pipe} from 'effect'
 
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
@@ -116,14 +116,14 @@ function forwardedChain(input: {context: Context; names: string[]; returned: EST
 	function fixed(node: ESTree.Node) {
 		return node.type === 'Literal' || Option.exists(rootName(node), root => !Array.contains(input.names, root))
 	}
-	return Array.matchRight(chain.groups, {
-		onEmpty: Function.constFalse,
-		onNonEmpty: (earlier, last) =>
-			fixed(chain.callee) &&
-			Array.every(Array.flatten(earlier), fixed) &&
-			forwarded({args: last, names: input.names}) &&
-			(Array.isArrayNonEmpty(earlier) || detachable({context: input.context, node: chain.callee}))
-	})
+	if (!Array.isArrayNonEmpty(chain.groups)) return false
+	const earlier = Array.initNonEmpty(chain.groups)
+	return (
+		fixed(chain.callee) &&
+		Array.every(Array.flatten(earlier), fixed) &&
+		forwarded({args: Array.lastNonEmpty(chain.groups), names: input.names}) &&
+		(Array.isArrayNonEmpty(earlier) || detachable({context: input.context, node: chain.callee}))
+	)
 }
 
 function directFunctionBody(node: ESTree.Function | ESTree.ArrowFunctionExpression) {
@@ -191,26 +191,6 @@ function unexportedBindingName(node: ESTree.Function | ESTree.ArrowFunctionExpre
 	return Option.none()
 }
 
-// Inlining a call copies each argument into every use of its parameter, so an argument whose parameter is read twice must be a name or a literal.
-function copiesSafely(input: {
-	call: ESTree.CallExpression
-	context: Context
-	names: string[]
-	returned: ESTree.Expression
-}) {
-	return Array.every(input.names, (name, index) => {
-		const argument = input.call.arguments[index]
-		return (
-			argument?.type === 'Identifier' ||
-			argument?.type === 'Literal' ||
-			Option.exists(
-				variableFromScope({name, scope: input.context.sourceCode.getScope(input.returned)}),
-				variable => variable.references.length <= 1
-			)
-		)
-	})
-}
-
 // A function read once, as a call or an argument, reads better as its body there: one line anywhere, a longer call only where readable allows it.
 export function singleUseFunction(input: {context: Context; node: ESTree.Function | ESTree.ArrowFunctionExpression}) {
 	const body = directFunctionBody(input.node)
@@ -228,14 +208,27 @@ export function singleUseFunction(input: {context: Context; node: ESTree.Functio
 		Option.filter(read => !Number.between(read.range[0], {maximum: input.node.range[1], minimum: input.node.range[0]})),
 		Option.exists(read => {
 			if (read.parent.type !== 'CallExpression') return false
-			if (read.parent.callee !== read) {
-				return oneLine && Array.some(read.parent.arguments, argument => argument === read)
+			const call: ESTree.CallExpression = read.parent
+			if (call.callee !== read) return oneLine && Array.some(call.arguments, argument => argument === read)
+			// Inlining a call copies each argument into every use of its parameter, so an argument whose parameter is read twice must be a name or a literal.
+			if (
+				!Array.every(body.names, (name, index) => {
+					const argument = call.arguments[index]
+					return (
+						argument?.type === 'Identifier' ||
+						argument?.type === 'Literal' ||
+						Option.exists(
+							variableFromScope({name, scope: input.context.sourceCode.getScope(body.returned)}),
+							variable => variable.references.length <= 1
+						)
+					)
+				})
+			) {
+				return false
 			}
-			if (!copiesSafely({call: read.parent, context: input.context, ...body})) return false
 			return (
 				oneLine ||
-				(body.returned.type === 'CallExpression' &&
-					readable({context: input.context, init: body.returned, read: read.parent}))
+				(body.returned.type === 'CallExpression' && readable({context: input.context, init: body.returned, read: call}))
 			)
 		})
 	)

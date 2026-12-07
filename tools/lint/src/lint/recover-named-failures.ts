@@ -130,21 +130,6 @@ function logged(context: Context, node: ESTree.Node) {
 	})
 }
 
-function messageTest(context: Context, node: ESTree.Node) {
-	return containsNode({
-		context,
-		matches: child =>
-			child.type === 'BinaryExpression' &&
-			Array.contains(['===', '!==', '==', '!='], child.operator) &&
-			Array.some(
-				[child.left, child.right],
-				side => side.type === 'MemberExpression' && Option.contains(memberName(side), 'message')
-			),
-		node,
-		throughFunctions: true
-	})
-}
-
 function loggedRecovery(context: Context, node: ESTree.CallExpression) {
 	return (
 		logged(context, node) ||
@@ -176,7 +161,21 @@ export const recoverNamedFailures = defineRule({
 				})
 				return
 			}
-			if (Option.exists(name, method => method === 'catchIf' || method === 'retry') && messageTest(context, node)) {
+			if (
+				Option.exists(name, method => method === 'catchIf' || method === 'retry') &&
+				containsNode({
+					context,
+					matches: child =>
+						child.type === 'BinaryExpression' &&
+						Array.contains(['===', '!==', '==', '!='], child.operator) &&
+						Array.some(
+							[child.left, child.right],
+							side => side.type === 'MemberExpression' && Option.contains(memberName(side), 'message')
+						),
+					node,
+					throughFunctions: true
+				})
+			) {
 				context.report({message: 'Choose recovery or retry by a typed reason or tag, not message wording.', node})
 				return
 			}

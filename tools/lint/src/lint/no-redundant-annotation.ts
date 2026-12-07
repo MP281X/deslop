@@ -30,14 +30,6 @@ function boundName(node: FunctionNode) {
 	return bindingName(node)
 }
 
-function functionScopes(input: {context: Context; node: ESTree.Node}) {
-	const scope = input.context.sourceCode.getScope(input.node)
-	return Array.filter(
-		[scope, ...scope.childScopes],
-		child => child.block.range[0] >= input.node.range[0] && child.block.range[1] <= input.node.range[1]
-	)
-}
-
 // `read.name` reads a property, and TypeScript infers it without the return type.
 function propertyRead(reference: Reference) {
 	return (
@@ -54,7 +46,13 @@ function propertyRead(reference: Reference) {
 function reaches(input: {context: Context; nodes: ESTree.Node[]; targets: Variable[]; visited: Variable[]}): boolean {
 	const reached = pipe(
 		input.nodes,
-		Array.flatMap(node => functionScopes({context: input.context, node})),
+		Array.flatMap(node => {
+			const scope = input.context.sourceCode.getScope(node)
+			return Array.filter(
+				[scope, ...scope.childScopes],
+				child => child.block.range[0] >= node.range[0] && child.block.range[1] <= node.range[1]
+			)
+		}),
 		Array.flatMap(scope => scope.through),
 		Array.filter(reference => !propertyRead(reference)),
 		Array.flatMap(reference => Option.toArray(Option.fromNullishOr(reference.resolved))),

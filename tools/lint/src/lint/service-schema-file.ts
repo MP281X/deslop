@@ -33,10 +33,6 @@ function extendsSchema(input: {context: Context; node: ESTree.Class}) {
 	return input.node.superClass !== null && schemaClass({context: input.context, node: input.node.superClass})
 }
 
-function report(context: Context, node: ESTree.Node) {
-	context.report({message: "Move this schema into the service's schema.ts and import it.", node})
-}
-
 // A default export can hold a class or an expression such as a class.
 function exported(statement: ESTree.Statement | ESTree.ModuleDeclaration) {
 	if (statement.type === 'ExportDefaultDeclaration') return statement.declaration
@@ -97,7 +93,7 @@ function checkUtilsName(context: Context, program: ESTree.Program) {
 function checkSchemaPlacement(context: Context, program: ESTree.Program) {
 	if (!SERVICE_PATH.test(context.filename) || SCHEMA_FILE.test(context.filename) || isTestFile(context)) return
 	for (const node of Array.flatMap(program.body, statement => definitions(context, exported(statement)))) {
-		report(context, node)
+		context.report({message: "Move this schema into the service's schema.ts and import it.", node})
 	}
 }
 

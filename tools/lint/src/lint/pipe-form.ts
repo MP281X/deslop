@@ -103,31 +103,23 @@ function commentText(comment: ESTree.Comment) {
 	return `\n/*${comment.value}*/\n`
 }
 
-// Comments between the call's opening and its first step that the subject does not own, kept on their own lines before the first step.
-function looseComments(context: Context, input: {end: number; start: number; subject: ESTree.Node}) {
-	return pipe(
-		context.sourceCode.getAllComments(),
-		Array.filter(
-			comment =>
-				comment.range[0] >= input.start &&
-				comment.range[1] <= input.end &&
-				(comment.range[1] <= input.subject.range[0] || comment.range[0] >= input.subject.range[1])
-		),
-		Array.map(commentText),
-		Array.join('')
-	)
-}
-
 function rewrite(context: Context, piped: Pipeline, fixer: Fixer, opening: string) {
 	const first = piped.steps[0]
 	if (first === undefined) return []
 	const start = piped.node.range[0]
-	return [
-		fixer.replaceTextRange(
-			[start, first.range[0]],
-			`${opening}${looseComments(context, {end: first.range[0], start, subject: piped.subject})}`
-		)
-	]
+	// Comments between the call's opening and its first step that the subject does not own, kept on their own lines before the first step.
+	const loose = pipe(
+		context.sourceCode.getAllComments(),
+		Array.filter(
+			comment =>
+				comment.range[0] >= start &&
+				comment.range[1] <= first.range[0] &&
+				(comment.range[1] <= piped.subject.range[0] || comment.range[0] >= piped.subject.range[1])
+		),
+		Array.map(commentText),
+		Array.join('')
+	)
+	return [fixer.replaceTextRange([start, first.range[0]], `${opening}${loose}`)]
 }
 
 export const pipeForm = defineRule({

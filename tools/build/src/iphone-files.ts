@@ -84,20 +84,6 @@ export default {
 `
 }
 
-function iphoneFingerprint(native: readonly string[], tools: string, shareIcon: Option.Option<string>) {
-	// Both ios/ and the target projection are generated, even in a source archive without the root Git ignore.
-	const extraSources = [
-		...Array.map(native, filePath => ({filePath, reasons: ['nativeSource'], type: 'dir'})),
-		{filePath: tools, reasons: ['nativeGenerator'], type: 'file'},
-		...pipe(
-			shareIcon,
-			Option.map(filePath => ({filePath, reasons: ['nativeTargetIcon'], type: 'file'})),
-			Option.toArray
-		)
-	]
-	return `const options = ${encode({extraSources, ignorePaths: [`${TARGETS}/**`, 'ios/**']})}\nexport {options as 'module.exports'}\n`
-}
-
 const projectTargets = Effect.fnUntraced(function* (
 	targets: readonly string[],
 	module: string,
@@ -154,10 +140,17 @@ export default iphoneMetro(ExpoMetro.getDefaultConfig(import.meta.dirname))
 	yield* fs.writeFileString('.expo/entry.ts', "import '../src/iphone/main.ts'\n")
 	yield* fs.writeFileString(
 		'fingerprint.config.js',
-		iphoneFingerprint(
-			nativeSources,
-			path.relative(process.cwd(), import.meta.filename),
-			manifest.config.iphone.shareIcon
-		)
+		`const options = ${encode({
+			extraSources: [
+				...Array.map(nativeSources, filePath => ({filePath, reasons: ['nativeSource'], type: 'dir'})),
+				{filePath: path.relative(process.cwd(), import.meta.filename), reasons: ['nativeGenerator'], type: 'file'},
+				...pipe(
+					manifest.config.iphone.shareIcon,
+					Option.map(filePath => ({filePath, reasons: ['nativeTargetIcon'], type: 'file'})),
+					Option.toArray
+				)
+			],
+			ignorePaths: [`${TARGETS}/**`, 'ios/**']
+		})}\nexport {options as 'module.exports'}\n`
 	)
 })

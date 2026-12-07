@@ -1,7 +1,7 @@
 import {Array, Option, Predicate, Schema, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
-import type {Context, ESTree} from 'vite-plus/lint/plugins'
+import type {ESTree} from 'vite-plus/lint/plugins'
 
 import {isFunction, matches, memberName, optionKeys, resolveBinding} from '#lib/ast.ts'
 import {isImportBinding} from '#lib/imports.ts'
@@ -11,20 +11,6 @@ const MESSAGE = 'Run every test: remove this .only, .skip, .skipIf, .runIf or .f
 
 type RegistrationContext = typeof RegistrationContext.Type
 const RegistrationContext = Schema.Literals(['callback', 'loop', false])
-
-// vitest/no-focused-tests and no-disabled-tests read it.only and it.skip, not @effect/vitest's it.effect.only, a layer's test.skip, a condition or an options object.
-function skips(context: Context, node: ESTree.MemberExpression) {
-	return Option.exists(testChain(context, node), chain =>
-		Option.exists(Array.last(chain.members), last => {
-			if (Array.contains(['fails', 'runIf', 'skipIf'], last)) return true
-			// A runner import's plain .skip and .only are the native rules' even when renamed; everything else is this rule's.
-			return (
-				Array.contains(['only', 'skip'], last) &&
-				(!isImportBinding({context, node: chain.root, source: TEST_RUNNERS}) || hasEffectMember(chain.members))
-			)
-		})
-	)
-}
 
 function repeated(node: ESTree.Node): RegistrationContext {
 	if (Predicate.isNullish(node.parent)) return false
@@ -104,7 +90,21 @@ export const testRegistration = defineRule({
 			})
 		},
 		MemberExpression: node => {
-			if (skips(context, node)) context.report({message: MESSAGE, node: node.property})
+			// vitest/no-focused-tests and no-disabled-tests read it.only and it.skip, not @effect/vitest's it.effect.only, a layer's test.skip, a condition or an options object.
+			if (
+				Option.exists(testChain(context, node), chain =>
+					Option.exists(Array.last(chain.members), last => {
+						if (Array.contains(['fails', 'runIf', 'skipIf'], last)) return true
+						// A runner import's plain .skip and .only are the native rules' even when renamed; everything else is this rule's.
+						return (
+							Array.contains(['only', 'skip'], last) &&
+							(!isImportBinding({context, node: chain.root, source: TEST_RUNNERS}) || hasEffectMember(chain.members))
+						)
+					})
+				)
+			) {
+				context.report({message: MESSAGE, node: node.property})
+			}
 		}
 	}),
 	meta: {

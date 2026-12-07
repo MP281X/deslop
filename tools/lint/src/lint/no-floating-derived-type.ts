@@ -20,16 +20,19 @@ export const noFloatingDerivedType = defineRule({
 	create: context => ({
 		TSTypeAliasDeclaration: node => {
 			if (node.parent.type === 'ExportNamedDeclaration' || !derived(node.typeAnnotation)) return
-			const listed = Array.some(
-				context.sourceCode.ast.body,
-				statement =>
-					statement.type === 'ExportNamedDeclaration' &&
-					Array.some(
-						statement.specifiers,
-						specifier => specifier.local.type === 'Identifier' && specifier.local.name === node.id.name
-					)
-			)
-			if (listed) return
+			if (
+				Array.some(
+					context.sourceCode.ast.body,
+					statement =>
+						statement.type === 'ExportNamedDeclaration' &&
+						Array.some(
+							statement.specifiers,
+							specifier => specifier.local.type === 'Identifier' && specifier.local.name === node.id.name
+						)
+				)
+			) {
+				return
+			}
 			context.report({
 				message:
 					"Import the library's exported type, else write ReturnType<typeof f> in the signature that needs it, or pass the value straight to the call that types it.",

@@ -1,7 +1,7 @@
 import {Array, Option, Order, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
-import type {Context, ESTree, Fixer, Reference} from 'vite-plus/lint/plugins'
+import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
 import {boundVariable, insideGenerator, isFunction, optionKeys, rootName, variableOf} from '#lib/ast.ts'
 import {importedMember} from '#lib/imports.ts'
@@ -76,30 +76,9 @@ function voidCase(context: Context, node: ESTree.Node) {
 	)
 }
 
-function insideClosure(reference: Reference, body: ESTree.Node) {
-	function climb(node: ESTree.Node): boolean {
-		if (node === body || node.parent === null) return false
-		return isFunction(node) || climb(node.parent)
-	}
-	return climb(reference.identifier)
-}
-
-function substituted(input: {body: ESTree.Node; references: Reference[]; text: string; value: string}) {
-	return pipe(
-		input.references,
-		Array.map(reference => {
-			if (reference.identifier.parent.type === 'Property' && reference.identifier.parent.shorthand) {
-				return {node: reference.identifier.parent, text: `${reference.identifier.name}: ${input.value}`}
-			}
-			return {node: reference.identifier, text: input.value}
-		}),
-		Array.sort(Order.flip(Order.mapInput(Order.Number, (edit: {node: ESTree.Node}) => edit.node.range[0]))),
-		Array.reduce(
-			input.text,
-			(result, edit) =>
-				`${String.slice(result, 0, edit.node.range[0] - input.body.range[0])}${edit.text}${String.slice(result, edit.node.range[1] - input.body.range[0])}`
-		)
-	)
+function insideClosure(node: ESTree.Node, body: ESTree.Node): boolean {
+	if (node === body || node.parent === null) return false
+	return isFunction(node) || insideClosure(node.parent, body)
 }
 
 // A branch's expression with its parameter read as the narrowed Option's value, or Option.none when it holds statements.
@@ -121,14 +100,31 @@ function branchText(context: Context, node: ESTree.Node, narrowed: Narrowed) {
 	const parameter = node.params[0]
 	if (parameter === undefined) return Option.some(text)
 	if (parameter.type !== 'Identifier') return Option.none()
-	return pipe(
+	const variable = pipe(
 		context.sourceCode.getDeclaredVariables(node),
-		Array.findFirst(variable => variable.name === parameter.name),
-		Option.map(variable => variable.references),
-		Option.filter(
-			references => narrowed.closures || !Array.some(references, reference => insideClosure(reference, body))
-		),
-		Option.map(references => substituted({body, references, text, value: `${narrowed.test}.value`}))
+		Array.findFirst(declared => declared.name === parameter.name),
+		Option.getOrUndefined
+	)
+	if (variable === undefined) return Option.none()
+	if (!narrowed.closures && Array.some(variable.references, reference => insideClosure(reference.identifier, body))) {
+		return Option.none()
+	}
+	return Option.some(
+		pipe(
+			variable.references,
+			Array.map(reference => {
+				if (reference.identifier.parent.type === 'Property' && reference.identifier.parent.shorthand) {
+					return {node: reference.identifier.parent, text: `${reference.identifier.name}: ${narrowed.test}.value`}
+				}
+				return {node: reference.identifier, text: `${narrowed.test}.value`}
+			}),
+			Array.sort(Order.flip(Order.mapInput(Order.Number, (edit: {node: ESTree.Node}) => edit.node.range[0]))),
+			Array.reduce(
+				text,
+				(result, edit) =>
+					`${String.slice(result, 0, edit.node.range[0] - body.range[0])}${edit.text}${String.slice(result, edit.node.range[1] - body.range[0])}`
+			)
+		)
 	)
 }
 
@@ -190,13 +186,6 @@ function rewrite(context: Context, match: Match) {
 	)
 }
 
-function fix(context: Context, fixer: Fixer, match: Match) {
-	return Option.match(rewrite(context, match), {
-		onNone: () => [],
-		onSome: text => [fixer.replaceText(match.statement, text)]
-	})
-}
-
 function messageOf(match: Match) {
 	if (match.statement.type === 'ReturnStatement') {
 		return 'In a generator, return early with `if (Option.isNone(x)) return …`, then read `x.value`.'
@@ -207,11 +196,17 @@ function messageOf(match: Match) {
 export const optionEarlyReturn = defineRule({
 	create: context => ({
 		CallExpression: node => {
-			pipe(
-				optionMatch(context, node),
-				Option.filter(match => match.statement.type === 'ReturnStatement' || voidCase(context, match.none)),
-				Option.map(match => context.report({fix: fixer => fix(context, fixer, match), message: messageOf(match), node}))
-			)
+			const match = Option.getOrUndefined(optionMatch(context, node))
+			if (match === undefined || (match.statement.type !== 'ReturnStatement' && !voidCase(context, match.none))) return
+			context.report({
+				fix: fixer => {
+					const text = Option.getOrUndefined(rewrite(context, match))
+					if (text === undefined) return []
+					return [fixer.replaceText(match.statement, text)]
+				},
+				message: messageOf(match),
+				node
+			})
 		}
 	}),
 	meta: {

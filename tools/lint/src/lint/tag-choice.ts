@@ -64,18 +64,18 @@ function chainNeighbours(node: ESTree.IfStatement) {
 }
 
 function inChain(context: Context, node: ESTree.BinaryExpression, test: TagTest) {
-	return Option.exists(conditionOf(node), statement =>
-		Array.some(
-			chainNeighbours(statement),
-			neighbour =>
-				neighbour.type === 'IfStatement' &&
-				Array.some(
-					testsIn(context, neighbour.test),
-					other =>
-						context.sourceCode.getText(other.subject) === context.sourceCode.getText(test.subject) &&
-						other.value !== test.value
-				)
-		)
+	const statement = Option.getOrUndefined(conditionOf(node))
+	if (statement === undefined) return false
+	return Array.some(
+		chainNeighbours(statement),
+		neighbour =>
+			neighbour.type === 'IfStatement' &&
+			Array.some(
+				testsIn(context, neighbour.test),
+				other =>
+					context.sourceCode.getText(other.subject) === context.sourceCode.getText(test.subject) &&
+					other.value !== test.value
+			)
 	)
 }
 

@@ -125,18 +125,6 @@ function optionPolicy(property: Property, read: (node: ESTree.Node) => RetryPoli
 	return {...NONE, predicate: Array.contains(['while', 'until'], name)}
 }
 
-// `Schedule.upTo` ends only with a duration or a count; options that name neither bound nothing.
-function upToBound(node: ESTree.CallExpression) {
-	return Option.match(Array.last(node.arguments), {
-		onNone: Function.constTrue,
-		onSome: options =>
-			options.type !== 'ObjectExpression' ||
-			Array.some(effectiveProperties(options), property =>
-				Array.contains(['duration', 'times'], propertyName(property))
-			)
-	})
-}
-
 function scheduleCall(node: ESTree.CallExpression, read: (node: ESTree.Node) => RetryPolicy) {
 	const name = pipe(
 		node.callee,
@@ -150,7 +138,22 @@ function scheduleCall(node: ESTree.CallExpression, read: (node: ESTree.Node) => 
 		}
 		return [read(argument)]
 	})
-	if (name === 'upTo') return {...either(parts), bound: either(parts).bound || upToBound(node)}
+	// `Schedule.upTo` ends only with a duration or a count; options that name neither bound nothing.
+	if (name === 'upTo') {
+		return {
+			...either(parts),
+			bound:
+				either(parts).bound ||
+				Option.match(Array.last(node.arguments), {
+					onNone: Function.constTrue,
+					onSome: options =>
+						options.type !== 'ObjectExpression' ||
+						Array.some(effectiveProperties(options), property =>
+							Array.contains(['duration', 'times'], propertyName(property))
+						)
+				})
+		}
+	}
 	if (Array.contains(['recurs', 'during'], name)) return {...either(parts), bound: true}
 	if (name === 'while') return {...either(parts), predicate: true}
 	if (Array.contains(['min', 'concat'], name)) return both(parts)
@@ -163,11 +166,13 @@ function callPolicy(context: Context, node: ESTree.CallExpression, read: (node: 
 	if (piped !== undefined) return either(Array.map([piped.subject, ...piped.steps], read))
 	if (node.callee.type !== 'Identifier') return NONE
 	// A builder's own parameter, as `$` in `Stream.retry(stream, $ => …)`, only types the schedule it receives.
-	const builder = Option.exists(
-		variableFromScope({name: node.callee.name, scope: context.sourceCode.getScope(node)}),
-		variable => Array.some(variable.defs, definition => definition.type === 'Parameter')
-	)
-	if (builder) return either(Array.map(node.arguments, read))
+	if (
+		Option.exists(variableFromScope({name: node.callee.name, scope: context.sourceCode.getScope(node)}), variable =>
+			Array.some(variable.defs, definition => definition.type === 'Parameter')
+		)
+	) {
+		return either(Array.map(node.arguments, read))
+	}
 	const callee = resolveBinding(context, node.callee)
 	if (callee === node.callee) return NONE
 	return read(callee)

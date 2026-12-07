@@ -96,18 +96,18 @@ export function subjectOf(context: Context, node: ESTree.Node) {
 	return {plain: context.sourceCode.getText(node), receiver: receiverText(context, node)}
 }
 
-function methodPipeline(context: Context, steps: ESTree.Node[]) {
-	return Option.exists(Array.head(steps), first =>
-		pipeableSubject(
-			context,
-			Option.getOrElse(forwardedBody(context, first), () => first)
-		)
-	)
-}
-
 export function pipelineText(context: Context, subject: Subject, steps: ESTree.Node[], texts: string[]) {
 	if (Array.isArrayEmpty(texts)) return subject.plain
-	if (methodPipeline(context, steps)) return `${subject.receiver}.pipe(${Array.join(texts, ', ')})`
+	if (
+		Option.exists(Array.head(steps), first =>
+			pipeableSubject(
+				context,
+				Option.getOrElse(forwardedBody(context, first), () => first)
+			)
+		)
+	) {
+		return `${subject.receiver}.pipe(${Array.join(texts, ', ')})`
+	}
 	return `pipe(${subject.plain}, ${Array.join(texts, ', ')})`
 }
 

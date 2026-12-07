@@ -222,18 +222,19 @@ export function normalizePipe(context: Context, node: ESTree.CallExpression) {
 				) {
 					return []
 				}
-				const safe = Array.every(forwarded, call =>
-					Option.match(call, {
-						onNone: Function.constTrue,
-						onSome: operation =>
-							pipe(
-								operation.arguments,
-								Array.drop(1),
-								Array.every(arg => stable(context, arg))
-							)
-					})
-				)
-				if (safe) {
+				if (
+					Array.every(forwarded, call =>
+						Option.match(call, {
+							onNone: Function.constTrue,
+							onSome: operation =>
+								pipe(
+									operation.arguments,
+									Array.drop(1),
+									Array.every(arg => stable(context, arg))
+								)
+						})
+					)
+				) {
 					return Array.flatMap(steps, (step, index) =>
 						Option.toArray(
 							Option.map(forwarded[index] ?? Option.none(), call =>

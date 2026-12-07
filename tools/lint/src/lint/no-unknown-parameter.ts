@@ -13,13 +13,6 @@ const CLASSIFIER =
 
 type Callable = ESTree.Function | ESTree.ArrowFunctionExpression
 
-function unknownParameters(parameters: readonly ESTree.Node[]) {
-	return Array.filter(parameters, parameter => {
-		const binding = parameter.type === 'AssignmentPattern' ? parameter.left : parameter
-		return binding.type === 'Identifier' && binding.typeAnnotation?.typeAnnotation.type === 'TSUnknownKeyword'
-	})
-}
-
 // Our own function: declared, bound to a name, or the body Effect.fn traces; a callback a library's call or object types is its parameter types' owner.
 function owned(context: Context, node: Callable) {
 	// An overloaded function's implementation is never called by its own signature; its overloads type the calls.
@@ -111,11 +104,15 @@ function decodes(context: Context, node: Callable, parameter: ESTree.Node) {
 	if (node.returnType?.typeAnnotation.type === 'TSTypePredicate') return Option.none()
 	if (parameter.type !== 'Identifier' || node.body === null) return Option.some(MESSAGE)
 	const name = parameter.name
-	const onlyCause = Option.exists(
-		readsOf({context, name, node: node.body}),
-		reads => Array.isArrayNonEmpty(reads) && Array.every(reads, reference => causeValue(context, reference.identifier))
-	)
-	if (onlyCause) return Option.none()
+	if (
+		Option.exists(
+			readsOf({context, name, node: node.body}),
+			reads =>
+				Array.isArrayNonEmpty(reads) && Array.every(reads, reference => causeValue(context, reference.identifier))
+		)
+	) {
+		return Option.none()
+	}
 	if (
 		Array.contains(['cause', 'error', 'failure'], name) ||
 		containsNode({
@@ -127,7 +124,7 @@ function decodes(context: Context, node: Callable, parameter: ESTree.Node) {
 	) {
 		return Option.some(CLASSIFIER)
 	}
-	const checked = containsNode({
+	return containsNode({
 		context,
 		matches: child =>
 			(child.type === 'BinaryExpression' &&
@@ -144,14 +141,18 @@ function decodes(context: Context, node: Callable, parameter: ESTree.Node) {
 		node: node.body,
 		throughFunctions: true
 	})
-	return checked ? Option.none() : Option.some(MESSAGE)
+		? Option.none()
+		: Option.some(MESSAGE)
 }
 
 function check(context: Context, node: Callable) {
 	if (!owned(context, node)) return
-	for (const parameter of unknownParameters(node.params)) {
-		const message = Option.getOrUndefined(decodes(context, node, parameter))
-		if (message !== undefined) context.report({message, node: parameter})
+	for (const parameter of node.params) {
+		const binding = parameter.type === 'AssignmentPattern' ? parameter.left : parameter
+		if (binding.type === 'Identifier' && binding.typeAnnotation?.typeAnnotation.type === 'TSUnknownKeyword') {
+			const message = Option.getOrUndefined(decodes(context, node, parameter))
+			if (message !== undefined) context.report({message, node: parameter})
+		}
 	}
 }
 

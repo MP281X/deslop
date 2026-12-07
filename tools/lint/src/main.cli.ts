@@ -16,36 +16,32 @@ const TACTICS = `Fix each diagnostic at the cause its message names:
 type Manifest = typeof Manifest.Type
 const Manifest = Schema.fromJsonString(Schema.Struct({version: Schema.String}))
 
-const checkAppStyles = Effect.fnUntraced(function* () {
+const checkAppStyle = Effect.fnUntraced(function* (app: string) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
-	yield* pipe(
-		yield* fs.readDirectory('apps'),
-		Array.filter(app => app !== 'portfolio'),
-		Effect.forEach(
-			app =>
-				Effect.gen(function* () {
-					const root = path.join('apps', app)
-					const html = yield* fs.readFileString(path.join(root, 'index.html'))
-					if (
-						Array.some(yield* fs.readDirectory(path.join(root, 'src'), {recursive: true}), String.endsWith('.css')) ||
-						Option.isSome(String.match(html, /<style\b|\sstyle\s*=/iu)) ||
-						Array.some(
-							Array.fromIterable(String.matchAll(html, /<link\b[^>]*>/giu)),
-							link =>
-								Option.isSome(String.match(link[0], /\brel\s*=\s*["']stylesheet["']/iu)) &&
-								Option.isNone(
-									String.match(link[0], /\bhref=["']\.\.\/\.\.\/packages\/components\/src\/web\/[a-z-]+\.css["']/u)
-								)
-						)
-					) {
-						return yield* Effect.fail(
-							`${root}: draw web styles in packages/components/src/web, not app stylesheets or inline HTML styles.`
-						)
-					}
-				}),
-			{concurrency: 1}
+	const root = path.join('apps', app)
+	const html = yield* fs.readFileString(path.join(root, 'index.html'))
+	if (
+		Array.some(yield* fs.readDirectory(path.join(root, 'src'), {recursive: true}), String.endsWith('.css')) ||
+		Option.isSome(String.match(html, /<style\b|\sstyle\s*=/iu)) ||
+		Array.some(
+			Array.fromIterable(String.matchAll(html, /<link\b[^>]*>/giu)),
+			link =>
+				Option.isSome(String.match(link[0], /\brel\s*=\s*["']stylesheet["']/iu)) &&
+				Option.isNone(String.match(link[0], /\bhref=["']\.\.\/\.\.\/packages\/components\/src\/web\/[a-z-]+\.css["']/u))
 		)
+	) {
+		return yield* Effect.fail(
+			`${root}: draw web styles in packages/components/src/web, not app stylesheets or inline HTML styles.`
+		)
+	}
+})
+
+const checkAppStyles = Effect.fnUntraced(function* () {
+	yield* pipe(
+		yield* (yield* FileSystem.FileSystem).readDirectory('apps'),
+		Array.filter(app => app !== 'portfolio'),
+		Effect.forEach(checkAppStyle, {concurrency: 1})
 	)
 })
 
@@ -101,21 +97,19 @@ function appPlacement(file: string) {
 
 const checkAppFiles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
-	const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-	const files = yield* spawner.string(
-		ChildProcess.make('git', [
-			'ls-files',
-			'-z',
-			'--cached',
-			'--others',
-			'--exclude-standard',
-			'--',
-			'apps',
-			'tools/create/app/template'
-		])
-	)
 	const findings = yield* pipe(
-		files,
+		yield* (yield* ChildProcessSpawner.ChildProcessSpawner).string(
+			ChildProcess.make('git', [
+				'ls-files',
+				'-z',
+				'--cached',
+				'--others',
+				'--exclude-standard',
+				'--',
+				'apps',
+				'tools/create/app/template'
+			])
+		),
 		String.split('\0'),
 		Effect.forEach(
 			Effect.fnUntraced(function* (file) {
@@ -133,45 +127,46 @@ const checkAppFiles = Effect.gen(function* () {
 // An agent reads the repository's instructions together, so a sentence of eight or more words written twice is said once; each app's own AGENTS.md stands alone, so apps may repeat one another.
 const checkAgentText = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
-	const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-	const files = yield* spawner.string(
-		ChildProcess.make('git', ['ls-files', '-z', '--', '.claude/*.md', '.codex/*.md', 'AGENTS.md', '*/AGENTS.md'])
-	)
-	const sentences = yield* pipe(
-		files,
-		String.split('\0'),
-		Array.filter(String.isNonEmpty),
-		Effect.forEach(
-			file =>
-				Effect.map(fs.readFileString(file), text =>
-					pipe(
-						text,
-						String.split('\n'),
-						Array.flatMap((line, index) =>
-							pipe(
-								String.split(line, /(?<=[.;:])\s+/u),
-								Array.map(sentence =>
-									pipe(
-										sentence,
-										String.toLowerCase,
-										String.replaceAll(/[^a-z0-9 ]/gu, ''),
-										String.split(' '),
-										Array.filter(String.isNonEmpty),
-										Array.join(' ')
-									)
-								),
-								Array.filter(sentence => Array.length(String.split(sentence, ' ')) >= 8),
-								Array.map(sentence => ({at: `${file}:${index + 1}`, sentence}))
-							)
+	const findings = pipe(
+		Array.groupBy(
+			yield* pipe(
+				yield* (yield* ChildProcessSpawner.ChildProcessSpawner).string(
+					ChildProcess.make('git', ['ls-files', '-z', '--', '.claude/*.md', '.codex/*.md', 'AGENTS.md', '*/AGENTS.md'])
+				),
+				String.split('\0'),
+				Array.filter(String.isNonEmpty),
+				Effect.forEach(file => Effect.map(fs.readFileString(file), text => ({file, text})), {concurrency: 1}),
+				Effect.map(
+					Array.flatMap(entry =>
+						pipe(
+							entry.text,
+							String.split('\n'),
+							Array.map((line, index) => ({at: `${entry.file}:${index + 1}`, line}))
 						)
 					)
 				),
-			{concurrency: 1}
+				Effect.map(
+					Array.flatMap(entry =>
+						pipe(
+							String.split(entry.line, /(?<=[.;:])\s+/u),
+							Array.map(sentence =>
+								pipe(
+									sentence,
+									String.toLowerCase,
+									String.replaceAll(/[^a-z0-9 ]/gu, ''),
+									String.split(' '),
+									Array.filter(String.isNonEmpty),
+									Array.join(' ')
+								)
+							),
+							Array.filter(sentence => Array.length(String.split(sentence, ' ')) >= 8),
+							Array.map(sentence => ({at: entry.at, sentence}))
+						)
+					)
+				)
+			),
+			entry => entry.sentence
 		),
-		Effect.map(Array.flatten)
-	)
-	const findings = pipe(
-		Array.groupBy(sentences, entry => entry.sentence),
 		Record.values,
 		Array.filter(group => group.length > 1 && !Array.every(group, entry => String.startsWith(entry.at, 'apps/'))),
 		Array.map(
@@ -202,12 +197,13 @@ const command = pipe(
 
 // The release bumps the packed manifest after the build, so the version is read from the manifest beside the running file, in source and in dist alike.
 const cli = Effect.gen(function* () {
-	const manifest = yield* Schema.decodeEffect(Manifest)(
-		yield* (yield* FileSystem.FileSystem).readFileString(
-			yield* (yield* Path.Path).fromFileUrl(new URL('../package.json', import.meta.url))
-		)
-	)
-	return yield* Command.run(command, {version: manifest.version})
+	return yield* Command.run(command, {
+		version: (yield* Schema.decodeEffect(Manifest)(
+			yield* (yield* FileSystem.FileSystem).readFileString(
+				yield* (yield* Path.Path).fromFileUrl(new URL('../package.json', import.meta.url))
+			)
+		)).version
+	})
 })
 
 NodeRuntime.runMain(Effect.provide(cli, NodeServices.layer))

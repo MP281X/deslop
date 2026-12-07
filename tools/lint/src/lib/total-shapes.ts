@@ -36,47 +36,11 @@ function summand(context: Context, callback: ESTree.Node) {
 	)
 }
 
-// A holder made with `MutableRef.make(0)`.
-function madeFromZero(context: Context, reference: ESTree.IdentifierReference) {
-	return Option.exists(
-		variableFromScope({name: reference.name, scope: context.sourceCode.getScope(reference)}),
-		variable =>
-			Array.some(
-				variable.defs,
-				definition =>
-					definition.node.type === 'VariableDeclarator' &&
-					definition.node.init?.type === 'CallExpression' &&
-					definition.node.init.callee.type !== 'Super' &&
-					importedMember({
-						context,
-						importedName: 'MutableRef',
-						node: definition.node.init.callee,
-						propertyName: 'make'
-					}) &&
-					Predicate.isTupleOf(definition.node.init.arguments, 1) &&
-					isNumber(0, definition.node.init.arguments[0])
-			)
-	)
-}
-
 // What runs a node as its whole body: through its expression statement and a block holding only it.
 function holderOf(node: ESTree.Node): Option.Option<ESTree.Node> {
 	if (node.parent?.type === 'ExpressionStatement') return holderOf(node.parent)
 	if (node.parent?.type === 'BlockStatement' && node.parent.body.length === 1) return holderOf(node.parent)
 	return Option.fromNullishOr(node.parent)
-}
-
-// The call is the whole step of a `for…of` loop or of an `Array.forEach` or `forEach` callback.
-function isLoopStep(node: ESTree.CallExpression) {
-	return Option.exists(holderOf(node), holder => {
-		if (holder.type === 'ForOfStatement') return !holder.await
-		return (
-			isFunction(holder) &&
-			holder.parent?.type === 'CallExpression' &&
-			holder.parent.callee.type === 'MemberExpression' &&
-			Option.contains(memberName(holder.parent.callee), 'forEach')
-		)
-	})
 }
 
 // `MutableRef.update(total, count => count + amount)` as a loop's whole step, into a holder made from 0: a running total.
@@ -95,10 +59,35 @@ export function runningTotal(context: Context, value: ESTree.Node) {
 	if (reference?.type !== 'Identifier' || callback?.type !== 'ArrowFunctionExpression') return []
 	const total = callback.params[0]
 	if (callback.params.length !== 1 || total?.type !== 'Identifier') return []
+	// A holder made with `MutableRef.make(0)`, whose call is the whole step of a `for…of` loop or of an `Array.forEach` or `forEach` callback.
 	if (
 		Option.isSome(addedTo(context, callback.body, total.name)) &&
-		madeFromZero(context, reference) &&
-		isLoopStep(node)
+		Option.exists(variableFromScope({name: reference.name, scope: context.sourceCode.getScope(reference)}), variable =>
+			Array.some(
+				variable.defs,
+				definition =>
+					definition.node.type === 'VariableDeclarator' &&
+					definition.node.init?.type === 'CallExpression' &&
+					definition.node.init.callee.type !== 'Super' &&
+					importedMember({
+						context,
+						importedName: 'MutableRef',
+						node: definition.node.init.callee,
+						propertyName: 'make'
+					}) &&
+					Predicate.isTupleOf(definition.node.init.arguments, 1) &&
+					isNumber(0, definition.node.init.arguments[0])
+			)
+		) &&
+		Option.exists(holderOf(node), holder => {
+			if (holder.type === 'ForOfStatement') return !holder.await
+			return (
+				isFunction(holder) &&
+				holder.parent?.type === 'CallExpression' &&
+				holder.parent.callee.type === 'MemberExpression' &&
+				Option.contains(memberName(holder.parent.callee), 'forEach')
+			)
+		})
 	) {
 		return operation('Number.sumAll of mapped amounts, or Array.countBy', 'a running total in a MutableRef', node)
 	}

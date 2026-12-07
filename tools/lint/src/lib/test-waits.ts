@@ -22,10 +22,6 @@ export function isWait(context: Context, node: ESTree.Node) {
 	)
 }
 
-function exits(node: ESTree.Node) {
-	return Array.contains(['BreakStatement', 'ReturnStatement', 'ThrowStatement'], node.type)
-}
-
 function advances(node: ESTree.Node, counter: string) {
 	return (
 		(node.type === 'UpdateExpression' && node.argument.type === 'Identifier' && node.argument.name === counter) ||
@@ -105,7 +101,13 @@ export function polls(context: Context, loop: Loop) {
 		containsNode({
 			context,
 			matches: node =>
-				node.type === 'IfStatement' && containsNode({context, matches: exits, node, throughFunctions: false}),
+				node.type === 'IfStatement' &&
+				containsNode({
+					context,
+					matches: child => Array.contains(['BreakStatement', 'ReturnStatement', 'ThrowStatement'], child.type),
+					node,
+					throughFunctions: false
+				}),
 			node: loop.body,
 			throughFunctions: false
 		}) ||

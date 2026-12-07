@@ -43,16 +43,19 @@ function constantName(node: ESTree.Node) {
 }
 
 function fixedCallback(context: Context, node: ESTree.Function | ESTree.ArrowFunctionExpression, replacement: string) {
+	const message = `Use ${replacement} for a fixed-value callback.`
+	if (node.parent.type === 'Property' && node.parent.method) {
+		context.report({message, node})
+		return
+	}
 	context.report({
-		fix: fixer => {
-			if (node.parent.type === 'Property' && node.parent.method) return undefined
-			return pipe(
+		fix: fixer =>
+			pipe(
 				effectImport({context, fixer, name: 'Function', node}),
 				Option.map(imports => [...imports, fixer.replaceText(node, replacement)]),
 				Option.getOrElse(() => [])
-			)
-		},
-		message: `Use ${replacement} for a fixed-value callback.`,
+			),
+		message,
 		node
 	})
 }
