@@ -1,11 +1,11 @@
-import {ByteSize, Effect, Match, Option, Record, String, Struct, pipe} from 'effect'
+import {ByteSize, Effect, Match, Option, Record, Schema, String, Struct, pipe} from 'effect'
 import type {SchemaIssue} from 'effect'
 
 import {HttpIncomingMessage, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 
-import {FlightsError, FlightsRpcs, IMAGE_BYTES, ImportReceipt, TicketSource} from './contract.ts'
+import {FlightsError, FlightsRpcs, IMAGE_BYTES, ImportError, ImportReceipt, TicketSource} from './contract.ts'
 import type {BookingSource} from './import.ts'
 import {passText} from './pkpass.ts'
 import {Flights} from './server.ts'
@@ -26,6 +26,12 @@ function ticket(made: Effect.Effect<TicketSource, SchemaIssue.Issue>) {
 		onSuccess: source => ({source}) satisfies BookingSource
 	})
 }
+
+// A refusal is encoded from the failure through these fields, so Share gets its safe copy and never its cause.
+type FlightsRefusal = typeof FlightsRefusal.Type
+const FlightsRefusal = Schema.Struct(Struct.pick(FlightsError.fields, ['message']))
+type ImportRefusal = typeof ImportRefusal.Type
+const ImportRefusal = Schema.Struct(Struct.pick(ImportError.fields, ['issues', 'message', 'reason']))
 
 const shareSources: Record.ReadonlyRecord<string, (bytes: Uint8Array) => Effect.Effect<BookingSource, FlightsError>> = {
 	'application/pdf': bytes => ticket(TicketSource.cases.pdf.makeEffect({pdf: bytes})),
@@ -66,14 +72,7 @@ export const flightsHttp = HttpRouter.use(
 			}).pipe(
 				Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(IMAGE_BYTES)),
 				Effect.catchTags({
-					// FlightsError already supplies safe copy; its cause never goes to Share.
-					FlightsError: error =>
-						Effect.succeed(HttpServerResponse.jsonUnsafe(Struct.pick(error, ['message']), {status: 422})),
-					HttpBodyError: cause =>
-						Effect.as(
-							Effect.logWarning('Trips could not encode the booking receipt', cause),
-							HttpServerResponse.empty({status: 500})
-						),
+					FlightsError: error => HttpServerResponse.schemaJson(FlightsRefusal)(error, {status: 422}),
 					HttpServerError: error =>
 						Effect.succeed(
 							pipe(
@@ -84,15 +83,14 @@ export const flightsHttp = HttpRouter.use(
 								Match.orElse(() => HttpServerResponse.text('The ticket could not be read.', {status: 400}))
 							)
 						),
-					ImportError: error =>
-						Effect.succeed(
-							HttpServerResponse.jsonUnsafe(
-								// Only the typed issues and their safe summary cross the share boundary.
-								Struct.pick(error, ['issues', 'message', 'reason']),
-								{status: 422}
-							)
-						)
+					ImportError: error => HttpServerResponse.schemaJson(ImportRefusal)(error, {status: 422})
 				}),
+				Effect.catchTag('HttpBodyError', cause =>
+					Effect.as(
+						Effect.logWarning('Trips could not encode its reply to Share', cause),
+						HttpServerResponse.empty({status: 500})
+					)
+				),
 				Effect.withSpan('Trips.share')
 			)
 		)
