@@ -9,6 +9,7 @@ import {layerWebTelemetry} from './telemetry.ts'
 import {readAccount} from '#client/account.ts'
 import {layerSocketProtocol} from '#client/protocol.ts'
 import type {SignInMode} from '#client/shell.ts'
+import {askAgainUnanswered} from '#client/sign-out.ts'
 import type {SignOutOutcome} from '#client/sign-out.ts'
 import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
@@ -19,10 +20,12 @@ import {RPC_PATH, SIGN_OUT_PATH} from '#shared/schema.ts'
 // Without an issuer the account is the developer, who cannot sign out.
 export const readPageAccount = readAccount('', Headers.empty)
 
-export const endPageSession = fetchDecoded(
-	HttpClientRequest.post(SIGN_OUT_PATH, {headers: {accept: 'application/json'}}),
-	response => Effect.succeed(response.status === 204),
-	'10 seconds'
+export const endPageSession = askAgainUnanswered(
+	fetchDecoded(
+		HttpClientRequest.post(SIGN_OUT_PATH, {headers: {accept: 'application/json'}}),
+		response => Effect.succeed(response.status === 204),
+		'10 seconds'
+	)
 ).pipe(
 	Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'same-origin', redirect: 'error'}),
 	Effect.interruptible,
