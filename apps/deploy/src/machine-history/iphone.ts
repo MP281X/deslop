@@ -61,30 +61,33 @@ export function MachineChart<M>(h: Native.H<M>, options: MachineHistoryOptions, 
 
 // The worker's tiles: its CPU and memory over the range's trend, where the machine has no chart of its own.
 export function workerTiles(host: PhoneHost, screen: DeployScreen, ui: PhoneUi) {
-	if (screen.machine === undefined) return undefined
-	return ui.view(host, {style: {display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: 12}}, [
-		ui.numberTile(host, {
-			label: 'CPU',
-			trend: {duration: screen.duration, hue: 'deploy', now: screen.now, readings: screen.machine.readings},
-			unit: '%',
-			value: Option.getOrUndefined(
-				pipe(
-					screen.machine.cpu,
-					Option.liftPredicate(value => value !== '—'),
-					Option.map(String.slice(0, -1))
-				)
-			)
-		}),
-		ui.numberTile(host, {
-			label: 'Memory',
-			line: Option.getOrUndefined(
-				Option.map(Option.fromUndefinedOr(screen.workerMemory), memory => `of ${memory.total} GiB`)
-			),
-			progress: screen.workerMemory?.progress,
-			unit: 'GiB',
-			value: screen.workerMemory?.used
-		})
-	])
+	return Option.getOrUndefined(
+		Option.map(screen.machine, machine =>
+			ui.view(host, {style: {display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: 12}}, [
+				ui.numberTile(host, {
+					label: 'CPU',
+					trend: {duration: screen.duration, hue: 'deploy', now: screen.now, readings: machine.readings},
+					unit: '%',
+					value: Option.getOrUndefined(
+						pipe(
+							machine.cpu,
+							Option.liftPredicate(value => value !== '—'),
+							Option.map(String.slice(0, -1))
+						)
+					)
+				}),
+				ui.numberTile(host, {
+					label: 'Memory',
+					line: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(screen.workerMemory), memory => `of ${memory.total} GiB`)
+					),
+					progress: screen.workerMemory?.progress,
+					unit: 'GiB',
+					value: screen.workerMemory?.used
+				})
+			])
+		)
+	)
 }
 
 // The machine's charts: its own history when it is picked, else its workloads' charts and the disk's.
@@ -92,12 +95,14 @@ function overviewCharts(
 	host: PhoneHost,
 	screen: DeployScreen,
 	ui: PhoneUi,
-	machine: NonNullable<DeployScreen['machine']>
+	machine: Option.Option.Value<DeployScreen['machine']>
 ) {
 	if (screen.machineSelected) {
 		if (screen.historyLoading) return [ui.skeleton(host)]
-		if (machine.history === undefined) return []
-		return [ui.machineHistory(host, {history: machine.history, name: machine.name, range: screen.range})]
+		return Option.match(machine.history, {
+			onNone: Array.empty,
+			onSome: history => [ui.machineHistory(host, {history, name: machine.name, range: screen.range})]
+		})
 	}
 	return [
 		...Option.toArray(Option.fromUndefinedOr(workerTiles(host, screen, ui))),
@@ -105,7 +110,7 @@ function overviewCharts(
 			if (index !== 0) return [chart]
 			return [chart, ui.rangeControl(host)]
 		}),
-		...(screen.historyLoading || machine.usage === undefined
+		...(screen.historyLoading || Option.isNone(machine.usage)
 			? []
 			: [historyChart(host, screen, ui, machine.diskReadings, [], 'Disk')])
 	]
@@ -113,32 +118,48 @@ function overviewCharts(
 
 // The machine's page: its history, the problems the sources report and its details.
 export function overview(host: PhoneHost, screen: DeployScreen, ui: PhoneUi) {
-	if (screen.machine === undefined) return undefined
-	const disk = ui.row(host, {
-		active: false,
-		item: {id: 'Disk', line: screen.machine.disk, title: 'Disk used'},
-		trailing: ui.metric(host, {
-			trend: {duration: screen.duration, hue: 'deploy', now: screen.now, readings: screen.machine.diskReadings},
-			value: pipe(
-				screen.machine.diskReadings,
-				Array.last,
-				Option.flatMap(reading => reading.value),
-				Option.match({onNone: Function.constant('—'), onSome: cpuPercentOf})
-			),
-			wide: true
-		})
-	})
-	return [
-		...overviewCharts(host, screen, ui, screen.machine),
-		...historyNotices(host, screen, ui),
-		...phoneSection(host, ui, 'details', 'Details', [
-			disk,
-			...Array.map(load('Load', screen.load), entry =>
+	return Option.getOrUndefined(
+		Option.map(screen.machine, machine => [
+			...overviewCharts(host, screen, ui, machine),
+			...historyNotices(host, screen, ui),
+			...phoneSection(host, ui, 'details', 'Details', [
 				ui.row(host, {
 					active: false,
-					item: {id: entry.label, line: entry.line ?? '', title: entry.label, trailing: entry.value}
-				})
-			)
+					item: {
+						id: 'Disk',
+						line: machine.disk,
+						overline: Option.none(),
+						problem: Option.none(),
+						summary: Option.none(),
+						title: 'Disk used',
+						trailing: Option.none()
+					},
+					trailing: ui.metric(host, {
+						trend: {duration: screen.duration, hue: 'deploy', now: screen.now, readings: machine.diskReadings},
+						value: pipe(
+							machine.diskReadings,
+							Array.last,
+							Option.flatMap(reading => reading.value),
+							Option.match({onNone: Function.constant('—'), onSome: cpuPercentOf})
+						),
+						wide: true
+					})
+				}),
+				...Array.map(load('Load', screen.load), entry =>
+					ui.row(host, {
+						active: false,
+						item: {
+							id: entry.label,
+							line: Option.getOrElse(entry.line, Function.constant('')),
+							overline: Option.none(),
+							problem: Option.none(),
+							summary: Option.none(),
+							title: entry.label,
+							trailing: Option.some(entry.value)
+						}
+					})
+				)
+			])
 		])
-	]
+	)
 }

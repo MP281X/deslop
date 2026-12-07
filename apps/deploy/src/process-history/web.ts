@@ -26,7 +26,7 @@ const Clock = Component.define({
 }).make({
 	init: Option.none,
 	parts: (p, fraction) => ({
-		fraction: Option.getOrUndefined(fraction),
+		fraction,
 		watch: p.part((el, mount: Mount.Issued<typeof ProcessPoint.Type, never, unknown, typeof ProcessPoint.Type>) =>
 			el.onMount(Mount.map(mount, Function.identity))
 		)
