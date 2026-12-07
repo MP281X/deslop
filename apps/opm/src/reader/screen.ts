@@ -88,7 +88,7 @@ function turnTo<Model extends ChaptersModel>(model: Model, index: number) {
 	if (target === undefined || current === undefined || reading === undefined) return model
 	const pages = reading.turns[index]
 	if (pages === undefined) return model
-	const progress = Option.getOrUndefined(AsyncResult.value(model.progress))
+	const progress = AsyncResult.value(model.progress)
 	const reader = readerAfterReset(current, model.places, progress)
 	const turned = Option.getOrUndefined(turnPage(reader, {opened: target.number, pages}))
 	if (turned === undefined) return model

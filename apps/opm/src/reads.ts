@@ -154,7 +154,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	const progressView = snapshot.withCopy(progressAtom, saved => saved.progress)
 	const progressViewAtom = Atom.make(get => {
 		const progress = get(progressView)
-		return {places: pendingPlaces(get(placesAtom), Option.getOrUndefined(AsyncResult.value(progress))), progress}
+		return {places: pendingPlaces(get(placesAtom), AsyncResult.value(progress)), progress}
 	})
 
 	const writesAtom = progressWrites(

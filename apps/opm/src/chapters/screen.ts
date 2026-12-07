@@ -144,10 +144,7 @@ export function opened<Model extends ChaptersModel>(model: Model) {
 						...model,
 						reader: Option.some({
 							...reader,
-							strip: [
-								...reader.strip,
-								openedPlace(chapter, model.places, Option.getOrUndefined(AsyncResult.value(model.progress)))
-							]
+							strip: [...reader.strip, openedPlace(chapter, model.places, AsyncResult.value(model.progress))]
 						})
 					})
 				})
@@ -155,7 +152,7 @@ export function opened<Model extends ChaptersModel>(model: Model) {
 			return Option.match(selected(model.manifest, keyOf(target)), {
 				onNone: () => model,
 				onSome: chapter => {
-					const shown = openedPlace(chapter, model.places, Option.getOrUndefined(AsyncResult.value(model.progress)))
+					const shown = openedPlace(chapter, model.places, AsyncResult.value(model.progress))
 					return {...model, reader: Option.some({...reader, page: Option.some(savedPage(shown)), strip: [shown]})}
 				}
 			})
