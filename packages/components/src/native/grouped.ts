@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Function, Option, Schema} from 'effect'
+import {Option} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {
@@ -14,7 +14,6 @@ import {
 	lineLimit,
 	listStyle
 } from '@expo/ui/swift-ui/modifiers'
-import {Component, UiSchema} from 'effect/ui'
 
 import {KEPT_ROW, defaultSystem, neutralTint} from './expo-ui.ts'
 import type {Modifier} from './host.ts'
@@ -54,20 +53,6 @@ export function keptScroll(
 		section: options.at?.section ?? -1
 	}
 }
-
-const RevealMessage = UiSchema.TaggedEnum({Revealed: {}})
-
-// How many times a tap has asked the list to scroll to a section of its own, for `keptScroll`'s reveal.
-export const RevealState = Component.define({
-	message: RevealMessage,
-	model: Schema.Int,
-	name: 'DeslopReveal',
-	restore: false
-}).make({
-	init: Function.constant(0),
-	parts: (p, request) => ({press: p.part((el, event: string) => el.on(event, RevealMessage.Revealed())), request}),
-	update: {Revealed: $ => $.set($.model + 1)}
-})
 
 // A page's own list: its sections, in the grouped style of Settings, opened at the row `at` when given.
 export function page(

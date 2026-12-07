@@ -1,318 +1,274 @@
-import {Array, Function, Option, Record, pipe} from 'effect'
-
-import {font, frame, listRowBackground, listRowInsets} from '@expo/ui/swift-ui/modifiers'
+import {Array, DateTime, Filter, Function, Option, pipe} from 'effect'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
-import {KEPT_ROW} from '@deslop/components/native/expo-ui'
-import {SECONDARY, bordered, page, section, system, text, titled, waitingRow} from '@deslop/components/native/grouped'
+import type {SFSymbol} from '@deslop/components/model'
+import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {rangePicker} from '@deslop/components/native/navigation'
-import {LogoTile} from '@deslop/components/native/tile'
+import {BoardState} from '@deslop/components/native/mirror'
+import type {MirrorOptions} from '@deslop/components/native/mirror'
+import {READY, chartCell, list, rangeRow, row, rowAction, section} from '@deslop/components/native/pane'
+import type {ColumnOptions} from '@deslop/components/native/pane'
+import type {MirrorBar} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import {remainderColor, systemColor, systemTextColor} from '@deslop/components/system-colors'
-import {compactCountFormat} from '@deslop/runtime/shared/format'
+import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {GatewayScreen} from '#app'
 
-import {
-	barsOf,
-	callsLabel,
-	callsOver,
-	failing,
-	indexOf,
-	keyOver,
-	spanOf,
-	spendLabel,
-	tokensLabel,
-	totalsOver
-} from './screen.ts'
+import {barsOf, callsOver, indexOf, keyOver, spanOf, spendLabel, totalsOver} from './screen.ts'
 import type {Board} from './screen.ts'
 
-import {SPEND_SYMBOLS} from '#ai-metering/screen.ts'
-import {figure, heading, keyRow, keyTile} from '#ai-proxy/iphone.ts'
-import type {Leaf} from '#ai-proxy/iphone.ts'
+import {keyDetail, keyTile} from '#ai-proxy/iphone.ts'
+import {PROVIDERS} from '#ai-proxy/screen.ts'
 import type {KeyRow} from '#ai-proxy/screen.ts'
-import type {WatchedConnection} from '#connections/contract.ts'
-import {serverRow} from '#connections/iphone.ts'
+import {serverDetail, serverTile} from '#connections/iphone.ts'
 import type {ServerRow} from '#connections/screen.ts'
 import {DirectoryPane, paneId} from '#gateway/screen.ts'
 
-// The chart over the keys and servers, of the whole range.
-const CHART_HEIGHT = 150
-
-// The Servers section's place among the home's sections, under the range, the rings, the usage and the keys when there are any.
-export function serversSection(screen: GatewayScreen) {
-	return Option.exists(screen.keys.rows, Array.isReadonlyArrayNonEmpty) ? 4 : 3
+// What both columns draw from: the board over the range, the app's hue, and the keys and servers as rows.
+export type Directory = {
+	readonly board: Option.Option<Board>
+	readonly hue: string
+	readonly keys: readonly KeyRow[]
+	readonly servers: readonly ServerRow[]
 }
 
-// The home's sections: the range under the title, what stands, the keys and servers over time, then what the range cost. A pending range keeps the keys and servers and waits only in the chart.
-export function usageSections(
-	h: PhoneHost,
-	options: {
-		readonly board: Option.Option<Board>
-		// What stands: the rings under the range.
-		readonly health: Option.Option<Leaf>
-		readonly indexes: Readonly<Record<string, number>>
-		// The open Duo's sidebar, where a row has no chevron.
-		readonly open: boolean
-		readonly scheme: Scheme
-		readonly screen: GatewayScreen
-		readonly state: Parameters<Parameters<typeof BoardState>[1]['view']>[0]
-	}
-) {
-	const aiRead = Option.isSome(options.screen.aiUsage.value)
-	const mcpRead = Option.isSome(options.screen.mcpUsage.value)
-	const shown = Option.map(options.board, board => ({
-		bars: barsOf(
-			board,
-			name => systemColor(options.scheme, options.indexes[name] ?? 0),
-			remainderColor[options.scheme]
-		),
-		board,
-		readouts: Array.makeBy(board.length, index => momentLabel(board, options.screen.directory.usagePeriod, index))
-	}))
-	// The slot the finger chose, else the whole range: every figure says the range's total until the chart is scrubbed.
-	const scrubbed = Option.flatMap(shown, found =>
-		Option.flatMap(Option.fromUndefinedOr(options.state.slot), slot => indexOf(found.board, slot))
+// Bars over a board's slots: time along the foot, and a finger across them names each slot.
+function boardChart(board: Board, period: TimeFrame, up: readonly MirrorBar[]) {
+	return {
+		down: [],
+		readouts: Array.makeBy(board.length, index => momentLabel(board, period, index)),
+		slots: board.length,
+		span: period,
+		ticks: Array.filter(ticksOf(board, period), (_tick, index) => index % 2 === 0),
+		up
+	} satisfies MirrorOptions
+}
+
+// The home: what needs him, the range, the chart of tokens over it, then every other key and server with its one number.
+export function home(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, directory: Directory) {
+	const period = screen.directory.usagePeriod
+	const [calm, needs] = Array.partition(
+		directory.servers,
+		Filter.fromPredicate(server => Option.isNone(server.item.problem))
 	)
-	const named = pipe(
-		options.screen.servers.value,
-		Option.getOrElse(Array.empty<WatchedConnection>),
-		Record.fromIterableWith(server => [server.id, server])
+	const [refused, keys] = Array.partition(
+		directory.keys,
+		Filter.fromPredicate(key => key.refused)
 	)
-	const keyRows = pipe(
-		options.screen.keys.rows,
-		Option.getOrElse(Array.empty<KeyRow>),
-		Array.map(row => {
-			const target = DirectoryPane.cases.Key.make({provider: row.provider})
-			const use = Option.map(shown, found => keyOver(found.board, spanOf(found.board, scrubbed), row.provider))
-			return keyRow(h, options.scheme, row, {
-				chevron: !options.open,
-				color: systemTextColor(options.scheme, options.indexes[row.provider] ?? 0),
-				id: paneId(target),
-				more: Option.match(use, {
-					onNone: Function.constant('—'),
-					onSome: found => `${spendLabel(found)} · ${tokensLabel(found)}`
-				}),
-				select: (el, event) => options.screen.directory.open(el, event, target)
-			})
-		})
-	)
-	const serverRows = pipe(
-		options.screen.servers.rows,
-		Option.getOrElse(Array.empty<ServerRow>),
-		Array.map(row => {
-			const target = DirectoryPane.cases.Server.make({id: row.id})
-			const calls = Option.map(shown, found => callsOver(found.board, spanOf(found.board, scrubbed), row.id))
-			return serverRow(h, options.scheme, row, {
-				chevron: !options.open,
-				id: paneId(target),
-				more: `${Option.match(calls, {onNone: Function.constant('—'), onSome: callsLabel})} · ${
-					Option.exists(Option.fromNullishOr(named[row.id]), failing) ? 'failed' : '0 failed'
-				}`,
-				select: (el, event) => options.screen.directory.open(el, event, target)
-			})
-		})
-	)
-	const empty = Option.exists(shown, found => aiRead && mcpRead && found.board.tokens === 0 && found.board.calls === 0)
-	return [
-		section(
-			'range',
-			'',
-			system
-				.Group<never>()
-				.prop('modifiers', [
-					listRowBackground('#00000000'),
-					listRowInsets({bottom: 0, leading: 0, top: 0, trailing: 0}),
-					KEPT_ROW
-				])
-				.children(
-					rangePicker<never>(system, {
-						choose: options.screen.toolbar(false).choose,
-						ranges: TimeFrame.literals,
-						selected: options.screen.directory.period
-					})
-				)
-		),
-		...Option.toArray(options.health),
-		section(
-			'usage',
-			'Usage',
-			Option.match(shown, {
-				onNone: () =>
-					system
-						.Stack<never>()
-						.key('pending')
-						.prop('modifiers', [KEPT_ROW])
-						.children(system.Spacer<never>(), system.Progress<never>(), system.Spacer<never>()),
-				onSome: found => {
-					if (empty) {
-						return text('No usage', [SECONDARY, KEPT_ROW]).key('none')
-					}
-					const moment = totalsOver(found.board, spanOf(found.board, scrubbed))
-					return [
-						system
-							.Column<never>()
-							.key('chart')
-							.prop('modifiers', [frame({height: CHART_HEIGHT}), KEPT_ROW])
-							.children(
-								MirrorChart<never>(
-									{
-										down: found.bars.down,
-										readouts: found.readouts,
-										slots: found.board.length,
-										span: options.screen.directory.usagePeriod,
-										ticks: Array.filter(
-											ticksOf(found.board, options.screen.directory.usagePeriod),
-											(_tick, index) => index % 2 === 0
-										),
-										up: found.bars.up
-									},
-									options.state.pick
-								)
-							),
-						system
-							.Stack<never>()
-							.key('moment')
-							.prop('spacing', 24)
-							.prop('modifiers', [KEPT_ROW])
-							.children(
-								titled(
-									aiRead ? compactCountFormat.format(moment.tokens) : '—',
-									Option.match(scrubbed, {
-										onNone: Function.constant('Tokens'),
-										onSome: at => `Tokens · ${momentLabel(found.board, options.screen.directory.usagePeriod, at)}`
-									})
-								),
-								titled(mcpRead ? callsLabel(moment.calls) : '—', 'MCP')
-							)
-					]
-				}
+	const answer = [
+		...Array.map(needs, server =>
+			row<never>(system, {
+				action: rowAction<never>(
+					system,
+					{
+						disabled: screen.busy,
+						hue: directory.hue,
+						label: Option.contains(server.action, 'Reconnect') ? 'Reconnect' : 'Sign In'
+					},
+					el => screen.connect(el, 'buttonPress', server.id)
+				),
+				id: paneId(DirectoryPane.cases.Server.make({id: server.id})),
+				mark: serverTile(scheme, server),
+				name: server.item.title
 			})
 		),
-		!Array.isReadonlyArrayEmpty(keyRows) && section('keys', 'Keys', keyRows),
-		!Array.isReadonlyArrayEmpty(serverRows) && section('servers', 'Servers', serverRows),
-		...pipe(
-			options.screen.aiUsage.spend,
-			Option.filter(spend => Array.isReadonlyArrayNonEmpty(spend)),
-			Option.match({
-				onNone: Array.empty,
-				onSome: spend => [
-					section(
-						'spend',
-						'Spend',
-						Array.map(spend, item =>
-							system
-								.Stack<never>()
-								.key(item.id)
-								.prop('spacing', 12)
-								.prop('modifiers', [KEPT_ROW])
-								.children(
-									LogoTile<never>(system, {
-										scheme: options.scheme,
-										symbol: SPEND_SYMBOLS[item.kind],
-										tint: palettes[options.scheme].secondary
-									}),
-									titled(item.name, item.kind),
-									figure(item.cost, font({textStyle: 'body'}))
-								)
-						)
-					)
-				]
+		...Array.map(refused, key =>
+			row<never>(system, {
+				color: palettes[scheme].error,
+				id: paneId(DirectoryPane.cases.Key.make({provider: key.provider})),
+				mark: keyTile(scheme, key.provider),
+				name: key.item.title
 			})
-		),
-		...pipe(
-			[options.screen.keys, options.screen.servers, options.screen.aiUsage, options.screen.mcpUsage],
-			Array.findFirst((read: {readonly problem: Option.Option<string>; readonly retry: boolean}) =>
-				Option.map(read.problem, problem =>
-					section(
-						'stale',
-						'',
-						waitingRow(
-							'stale',
-							problem,
-							'',
-							read.retry ? Option.some(options.screen.retry(bordered('Retry'), 'buttonPress')) : Option.none()
-						)
-					)
-				)
-			),
-			Option.toArray
 		)
 	]
+	return BoardState(h, {
+		key: 'board',
+		props: {
+			first: Option.match(directory.board, {onNone: Function.constant(0), onSome: found => found.first}),
+			span: Option.some(period)
+		},
+		view: state => {
+			// The slot a finger is on, else the whole range: every number follows it.
+			const span = Option.map(directory.board, board => ({
+				board,
+				slots: spanOf(
+					board,
+					Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot))
+				)
+			}))
+			return list<never>(system, {
+				key: 'home',
+				rows: [
+					Array.isReadonlyArrayNonEmpty(answer) && section<never>(system, 'answer', '', answer),
+					rangeRow<never>(system, {
+						choose: screen.toolbar(false).choose,
+						ranges: TimeFrame.literals,
+						selected: screen.directory.period
+					}),
+					...Option.toArray(
+						Option.map(span, found =>
+							chartCell<never>(system, {
+								chart: boardChart(
+									found.board,
+									period,
+									barsOf(found.board, Function.constant(directory.hue), directory.hue).up
+								),
+								pick: state.pick,
+								total: Option.some({
+									unit: 'tokens',
+									value: compactCountFormat.format(totalsOver(found.board, found.slots).tokens)
+								})
+							})
+						)
+					),
+					Array.isReadonlyArrayNonEmpty(keys) &&
+						section<never>(
+							system,
+							'keys',
+							'Keys',
+							Array.map(keys, key =>
+								row<never>(system, {
+									id: paneId(DirectoryPane.cases.Key.make({provider: key.provider})),
+									mark: keyTile(scheme, key.provider),
+									name: key.item.title,
+									value: Option.match(span, {
+										onNone: Function.constant('—'),
+										onSome: found => spendLabel(keyOver(found.board, found.slots, key.provider))
+									})
+								})
+							)
+						),
+					Array.isReadonlyArrayNonEmpty(calm) &&
+						section<never>(
+							system,
+							'servers',
+							'Servers',
+							Array.map(calm, server =>
+								row<never>(system, {
+									id: paneId(DirectoryPane.cases.Server.make({id: server.id})),
+									mark: serverTile(scheme, server),
+									name: server.item.title,
+									value: Option.match(span, {
+										onNone: Function.constant('—'),
+										onSome: found => countFormat.format(callsOver(found.board, found.slots, server.id))
+									})
+								})
+							)
+						)
+				],
+				selection: {id: screen.directory.selection.id, select: screen.directory.chosen}
+			})
+		}
+	})
 }
 
-// A key's page before its own read: what the home already has for it, its spend and tokens over the range and its chart.
-export function keySummary(
-	h: PhoneHost,
-	options: {
-		readonly board: Board
-		readonly indexes: Readonly<Record<string, number>>
-		readonly row: KeyRow
-		readonly scheme: Scheme
-		readonly screen: GatewayScreen
-	}
-) {
-	const chart = barsOf(
-		options.board,
-		name => systemColor(options.scheme, options.indexes[name] ?? 0),
-		remainderColor[options.scheme]
-	)
-	const total = keyOver(options.board, spanOf(options.board, Option.none()), options.row.provider)
-	return page(
-		`key:${options.row.provider}`,
+function unavailable(title: string, symbol: SFSymbol) {
+	return {
+		content: () => system.Unavailable<never>().prop('title', title).prop('systemImage', symbol),
+		read: READY,
+		title: ''
+	} satisfies ColumnOptions<never>
+}
+
+// The detail beside or over the list: the chosen key or server, else the one saved last; its chart is the home's, cut to it.
+export function detail(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, directory: Directory) {
+	const period = screen.directory.usagePeriod
+	const latest = pipe(
 		[
-			section(
-				'heading',
-				'',
-				heading(options.scheme, {
-					cover: keyTile(options.scheme, options.row.provider),
-					line: Option.match(options.row.item.problem, {
-						onNone: () => options.row.masked,
-						onSome: problem => problem.reason
-					}),
-					problem: options.row.refused
-				})
-			),
-			section(
-				'chart',
-				'Tokens',
-				BoardState(h, {
-					key: `summary:${options.row.provider}:${options.screen.directory.period}`,
-					props: {first: options.board.first, span: Option.none()},
-					view: state =>
-						system
-							.Column<never>()
-							.prop('modifiers', [frame({height: CHART_HEIGHT})])
-							.children(
-								MirrorChart<never>(
-									{
-										down: [],
-										readouts: Array.makeBy(options.board.length, index =>
-											momentLabel(options.board, options.screen.directory.period, index)
-										),
-										slots: options.board.length,
-										ticks: ticksOf(options.board, options.screen.directory.period),
-										up: chart.keys[options.row.provider] ?? []
-									},
-									state.pick
-								)
-							)
-				})
-			),
-			section(
-				'totals',
-				'',
-				system
-					.Stack<never>()
-					.key('totals')
-					.prop('spacing', 24)
-					.children(titled(tokensLabel(total), 'Tokens'), titled(spendLabel(total), 'Cost'))
-			)
+			...Array.map(directory.keys, key => ({
+				addedAt: key.addedAt,
+				pane: DirectoryPane.cases.Key.make({provider: key.provider})
+			})),
+			...Array.map(directory.servers, server => ({
+				addedAt: server.addedAt,
+				pane: DirectoryPane.cases.Server.make({id: server.id})
+			}))
 		],
-		Option.none()
+		Array.reduce(Option.none<{readonly addedAt: DateTime.Utc; readonly pane: DirectoryPane}>(), (best, next) =>
+			Option.match(best, {
+				onNone: () => Option.some(next),
+				onSome: found => (DateTime.isLessThan(next.addedAt, found.addedAt) ? best : Option.some(next))
+			})
+		),
+		Option.map(found => found.pane)
+	)
+	return pipe(
+		screen.directory.pane,
+		Option.orElse(() => latest),
+		Option.match({
+			onNone: () => unavailable('No Keys or Servers', 'key'),
+			onSome: pane =>
+				Option.match(
+					DirectoryPane.match(pane, {
+						Key: key =>
+							pipe(
+								directory.keys,
+								Array.findFirst(found => found.provider === key.provider),
+								Option.map(found => ({
+									read: screen.aiUsage,
+									subtitle: found.masked,
+									title: PROVIDERS[key.provider].name
+								}))
+							),
+						Server: server =>
+							pipe(
+								directory.servers,
+								Array.findFirst(found => found.id === server.id),
+								Option.map(found => ({read: screen.mcpUsage, subtitle: found.detail, title: found.item.title}))
+							)
+					}),
+					{
+						onNone: () => unavailable('Not Found', 'questionmark.folder'),
+						onSome: found =>
+							({
+								content: () =>
+									Option.match(directory.board, {
+										onNone: () => system.Progress<never>(),
+										onSome: board =>
+											BoardState(h, {
+												key: `detail:${paneId(pane)}`,
+												props: {first: board.first, span: Option.some(period)},
+												view: state => {
+													const bars = barsOf(board, Function.constant(directory.hue), directory.hue)
+													function chart(up: readonly MirrorBar[]) {
+														return chartCell<never>(system, {
+															chart: boardChart(board, period, up),
+															height: 110,
+															pick: state.pick,
+															total: Option.none()
+														})
+													}
+													return DirectoryPane.match(pane, {
+														Key: key =>
+															keyDetail({
+																chart: chart(bars.keys[key.provider] ?? []),
+																provider: key.provider,
+																scheme,
+																usage: screen.aiUsage.value
+															}),
+														Server: server =>
+															serverDetail({
+																chart: chart(bars.servers[server.id] ?? []),
+																id: server.id,
+																tools: pipe(
+																	screen.servers.value,
+																	Option.flatMap(Array.findFirst(item => item.id === server.id)),
+																	Option.match({onNone: Function.constant(0), onSome: item => item.tools})
+																)
+															})
+													})
+												}
+											})
+									}),
+								// Until the board is drawn the detail waits as the read does.
+								read: {...found.read, loading: Option.isNone(directory.board) && Option.isNone(found.read.problem)},
+								subtitle: found.subtitle,
+								title: found.title
+							}) satisfies ColumnOptions<never>
+					}
+				)
+		})
 	)
 }

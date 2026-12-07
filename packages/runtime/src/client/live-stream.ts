@@ -161,11 +161,24 @@ export function isOutOfReach(error: AuthError) {
 	)
 }
 
-// Reopens a stream each second after a dropped transport or an authorization outage.
+// Whether a failure is a refusal, which only a sign-in or a grant mends.
+// oxlint-disable-next-line @deslop/lint/no-unknown-parameter -- every read fails with its own union; this narrows each to AuthError before reading it.
+function isRefusal(error: unknown) {
+	return Schema.is(AuthError)(error) && isDenied(error)
+}
+
+// Reopens a stream each second after a dropped transport or an authorization outage, and after any other failure but a refusal from 2 seconds, doubling up to a minute: a read comes back by itself, never by a Retry.
 export function reconnectOnDrop<A, E, R>(stream: Stream.Stream<A, E, R>) {
-	// oxlint-disable-next-line @deslop/lint/retry-policy -- a live subscription reopens for the page's whole life, so its cadence is its bound.
-	return Stream.retry(stream, $ =>
-		Schedule.while($(Schedule.spaced('1 second')), metadata => isDropped(metadata.input))
+	return stream.pipe(
+		// oxlint-disable-next-line @deslop/lint/retry-policy -- a live subscription reopens for the page's whole life, so its cadence is its bound.
+		Stream.retry($ => Schedule.while($(Schedule.spaced('1 second')), metadata => isDropped(metadata.input))),
+		// oxlint-disable-next-line @deslop/lint/retry-policy -- a live subscription reopens for the page's whole life; the backoff caps at a minute.
+		Stream.retry($ =>
+			Schedule.while(
+				$(Schedule.min([Schedule.exponential('2 seconds'), Schedule.spaced('1 minute')])),
+				metadata => !isRefusal(metadata.input)
+			)
+		)
 	)
 }
 

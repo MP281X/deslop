@@ -351,12 +351,3 @@ export function callsLabel(calls: number) {
 export function failing(server: WatchedConnection) {
 	return server.status !== 'Connected' || Option.isSome(server.error)
 }
-
-// The share of the servers that are failing, 0...1.
-export function failedFill(servers: Option.Option<readonly WatchedConnection[]>) {
-	return pipe(
-		servers,
-		Option.filter(Array.isReadonlyArrayNonEmpty),
-		Option.match({onNone: Function.constant(0), onSome: found => Array.countBy(found, failing) / found.length})
-	)
-}

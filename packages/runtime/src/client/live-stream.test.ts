@@ -145,3 +145,22 @@ it.effect(
 		assert.strictEqual(Option.getOrThrow(AsyncResult.value(read())), 'fresh')
 	})
 )
+
+it.effect(
+	'reopens a read that failed for good after 2 seconds, then 4, and never after a refusal',
+	Effect.fnUntraced(function* () {
+		const failed = Stream.fail(
+			AuthError.make({cause: Option.none(), message: 'Broken', reason: AuthReason.cases.Failed.make({})})
+		)
+		const read = yield* openRead([failed, failed, Stream.make('back')])
+
+		yield* TestClock.adjust('2 seconds')
+		assert.strictEqual(read()._tag, 'Failure')
+		yield* TestClock.adjust('4 seconds')
+		assert.strictEqual(Option.getOrThrow(AsyncResult.value(read())), 'back')
+
+		const refused = yield* openRead([Stream.fail(denied), Stream.make('never')])
+		yield* TestClock.adjust('1 minute')
+		assert.isTrue(Option.exists(blockingFailure(refused()), isDeniedCause))
+	})
+)

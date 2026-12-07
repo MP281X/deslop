@@ -10,6 +10,7 @@ public class DeslopComponentsModule: Module {
 
     ExpoUIView(RemoteImageView.self)
     ExpoUIView(MirrorChartView.self)
+    ExpoUIView(PaneSplitView.self)
 
     // Never unregistered: after an update reload the old module is destroyed after the new one registered, and would remove it.
     OnCreate {

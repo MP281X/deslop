@@ -108,6 +108,7 @@
 	},
 	"ignoreDependencies": [
 		// Expo reads these in native linking and app configuration, not through a JS import.
+		"@expo/ui",
 		"expo-system-ui"
 	],
 	"ignoreExports": [

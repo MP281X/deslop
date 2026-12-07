@@ -5,7 +5,7 @@ import {Router, Subscription} from 'effect/ui'
 import type {View, Component} from 'effect/ui'
 
 import type {Components} from '@deslop/components/components'
-import {chooseToolbar, signOutChoice} from '@deslop/components/model'
+import {chooseToolbar, listSelection, signOutChoice} from '@deslop/components/model'
 import type {PaneLeaf, ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -23,7 +23,16 @@ import type {AiProvider} from '#ai-proxy/contract.ts'
 import {keyRows} from '#ai-proxy/screen.ts'
 import type {ServerId} from '#connections/contract.ts'
 import {serverRows} from '#connections/screen.ts'
-import {connectionFeedback, definition, DirectoryPane, Message, paneId, paneOf, update} from '#gateway/screen.ts'
+import {
+	connectionFeedback,
+	definition,
+	DirectoryPane,
+	Message,
+	paneFromId,
+	paneId,
+	paneOf,
+	update
+} from '#gateway/screen.ts'
 import {listWaits, readPane} from '#usage/screen.ts'
 
 function readEntry(text: Parameters<ToolbarOptions['choose']>[2], message: (entry: Entry) => Message) {
@@ -74,6 +83,19 @@ const Screen = definition.make({
 			busy: model.busy,
 			connect: p.part((el, event: string, id: ServerId) => el.on(event, Message.Perform({id}))),
 			directory: {
+				// The row a native list's selection opens, or none after Back.
+				chosen: p.part((el, event: string) =>
+					el.on(event, payload =>
+						Option.getOrUndefined(
+							Option.map(listSelection(payload), id =>
+								Option.match(paneFromId(id), {
+									onNone: () => Message.DirectoryBack(),
+									onSome: chosen => Message.DirectoryOpened({pane: chosen})
+								})
+							)
+						)
+					)
+				),
 				draft: Option.match(model.entryDraft, {onNone: Function.constant(''), onSome: Redacted.value}),
 				edit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
 					el.on(
