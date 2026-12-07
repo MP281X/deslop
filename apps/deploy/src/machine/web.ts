@@ -1,54 +1,67 @@
-import {Array, Function, Number, Option, Predicate, pipe} from 'effect'
+import {Array, Function, Option, Predicate, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {momentLabel, ticksOf} from '@deslop/components/board'
+import {SLOTS, momentLabel, ticksOf} from '@deslop/components/board'
 import type {ToolbarOptions} from '@deslop/components/model'
-import {remainderColor, systemColor, systemTextColor} from '@deslop/components/system-colors'
-import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
-import {Notice} from '@deslop/components/web/controls'
-import {HardHeader} from '@deslop/components/web/header'
-import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
-import {BoardState, MirrorChart} from '@deslop/components/web/mirror'
+import type {MirrorBar} from '@deslop/components/slots'
+import {ROW_OPEN} from '@deslop/components/web/menu'
+import type {RowLink} from '@deslop/components/web/menu'
+import {BoardState} from '@deslop/components/web/mirror'
+import type {MirrorOptions} from '@deslop/components/web/mirror'
+import {READY, chartCell, list, row, section} from '@deslop/components/web/split'
+import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
-import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
-import {
-	barsOf,
-	boardOf,
-	colorOrder,
-	cpuLabel,
-	indexOf,
-	load,
-	memoryLabel,
-	serviceOf,
-	servicesAt,
-	storageLabel
-} from './screen.ts'
+import {MACHINE, barsOf, boardOf, cpuLabel, indexOf, memoryBarsOf, memoryLabel} from './screen.ts'
 import type {Board} from './screen.ts'
 
-import {artwork} from '#inventory/artwork.gen.ts'
-import type {AppId} from '#inventory/contract.ts'
-import {markOf, symbolOf} from '#inventory/screen.ts'
-import {webSection} from '#inventory/web.ts'
-import type {WebHost, WebUi} from '#inventory/web.ts'
+import type {ItemId} from '#inventory/contract.ts'
+import {SECTIONS} from '#inventory/screen.ts'
+import {itemOwner} from '#inventory/shared.ts'
+import {cover} from '#inventory/web.ts'
 import type {MachineHistory} from '#metrics/contract.ts'
-import {cpuPercentOf} from '#metrics/screen.ts'
 
-const NONE = [
-	{label: 'CPU', value: '—'},
-	{label: 'RAM', value: '—'},
-	{label: 'Disk', value: '—'}
-]
+const MB = 1024
 
-const GIB = 1024 ** 3
+export const HUE = 'var(--design-accent-deploy)'
+const ERROR = 'var(--design-error)'
+const WARNING = 'var(--design-warning)'
 
-const boards = new WeakMap<MachineHistory, {board: Board; range: TimeFrame}>()
+// Colour is for state only: a quiet row has none.
+export function colorOf(health: string) {
+	if (health === 'error') return ERROR
+	if (health === 'warning') return WARNING
+	return undefined
+}
 
-// The signed-in account's menu: who it is and how to sign out, the avatar's items in the hard bar.
+export type WebHost = Html.H<never>
+
+// The board and what a tap on its chart chose, which both columns draw from.
+export type Directory = {readonly board: Option.Option<Board>}
+export type Picked = {readonly at: Option.Option<number>; readonly watch: MirrorOptions['watch']}
+
+const boards = new WeakMap<MachineHistory, Board>()
+
+// The history over the range as a board, kept for as long as the history is the one drawn.
+export function directoryOf(screen: DeployScreen) {
+	return {
+		board: pipe(
+			screen.machine,
+			Option.flatMap(machine => machine.history),
+			Option.map(history => {
+				const board = boards.get(history) ?? boardOf(history, screen.historyRange)
+				boards.set(history, board)
+				return board
+			})
+		)
+	} satisfies Directory
+}
+
+// The signed-in account's menu: who it is and how to sign out.
 export function accountToolbar(screen: DeployScreen) {
 	return Option.match(screen.signOutAccount, {
 		onNone: () => ({actions: [], choose: screen.choose}),
@@ -80,276 +93,229 @@ export function accountToolbar(screen: DeployScreen) {
 	})
 }
 
-// The one hard bar every screen carries: the logo on the home and on a service opens every service, the list's goes back to the home.
-export function DeployHeader<M>(
-	h: Html.H<M>,
+// The row's address, and whether it is the one the detail shows.
+function opening(screen: DeployScreen, id: ItemId) {
+	const href = screen.href(id)
+	const mark: RowMark = Option.isSome(screen.selection.id) ? 'chosen' : 'shown'
+	return {
+		active: Option.contains(screen.id, id) ? mark : undefined,
+		id,
+		link:
+			href === undefined
+				? undefined
+				: {href, open: (link: ReturnType<typeof RowLink<never>>) => screen.selection.select(link, ROW_OPEN, id)}
+	} as const
+}
+
+// The moment a tap chose, else the latest read: every number follows it.
+function momentOf(board: Board, picked: Picked) {
+	const index = Option.getOrElse(picked.at, () =>
+		pipe(board.moments, Array.findLastIndex(Option.isSome), Option.getOrElse(Function.constant(SLOTS - 1)))
+	)
+	return {index, moment: Option.flatten(Option.fromUndefinedOr(board.moments[index]))}
+}
+
+// The chart's state, kept around a column's content: a tap or the arrow keys pick a slot, a second tap returns to the whole range.
+function picking(
+	h: WebHost,
+	key: string,
 	screen: DeployScreen,
-	shown: readonly {label: string; value: string}[],
-	page: {readonly home: boolean},
-	cells: {
-		readonly search?: View.Input<M>
-		readonly toggle?: View.Input<M>
-		readonly toolbar?: ToolbarOptions | undefined
-	} = {}
+	board: Board,
+	view: (picked: Picked) => View.Content<never>
 ) {
-	const logo = h.button.attr('type', 'button')
-	const toList = page.home || Option.isSome(screen.selection.id)
-	return HardHeader(h, {
-		figures: shown,
-		...cells,
-		leading: (toList
-			? screen.choose(logo, 'click', Function.constant(Option.some('services')))
-			: screen.selection.back(logo, 'click')
-		)
-			.attr('aria-label', toList ? 'All services' : 'Overview')
-			.children(h.img.attrs({alt: '', src: artwork.deploy}), h.span.children('Deploy')),
-		range: {
-			choose: screen.choose,
-			items: Array.map(TimeFrame.literals, frame => ({checked: frame === screen.range, id: frame, label: frame})),
-			label: 'Range'
-		},
-		returnsHome: !toList
+	return BoardState(h, {
+		key,
+		props: {first: board.first, range: screen.historyRange},
+		view: state =>
+			view({at: Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot)), watch: state.watch})
 	})
 }
 
-// What the history says about itself, as the app said it before: a read to retry, or a source's problem.
-function Status<M>(h: Html.H<M>, screen: DeployScreen) {
-	return [
-		Option.getOrUndefined(
-			Option.map(screen.listStatus, text =>
-				Notice(
-					h,
-					text,
-					Option.liftPredicate(screen.retry, () => screen.inventoryFailed)
-				)
-			)
-		),
-		Option.getOrUndefined(
-			Option.map(Option.fromUndefinedOr(screen.historyStatus), status =>
-				Notice(
-					h,
-					status.text,
-					Option.liftPredicate(screen.retry, () => status.retry)
-				)
-			)
-		)
-	]
+// Bars over a board's slots under round gridlines, time along the foot.
+function boardChart(
+	board: Board,
+	screen: DeployScreen,
+	picked: Picked,
+	options: {
+		readonly format: (value: number) => string
+		readonly height: string
+		readonly label: string
+		readonly up: readonly MirrorBar[]
+	}
+) {
+	const index = momentOf(board, picked).index
+	return {
+		down: [],
+		grid: options.format,
+		height: options.height,
+		label: `${options.label}, last ${screen.historyRange}`,
+		moment: {index, text: momentLabel(board, screen.historyRange, index)},
+		picked: Option.getOrUndefined(picked.at),
+		slots: board.moments.length,
+		ticks: ticksOf(board, screen.historyRange),
+		up: options.up,
+		...(picked.watch !== undefined && {watch: picked.watch})
+	} satisfies MirrorOptions
 }
 
-// The machine and the services busy in the range: what the iPhone's home draws, in one page.
-export function DeployHome<M>(h: Html.H<M>, screen: DeployScreen) {
-	// A board's bars depend only on its readings and colours, so a tap redraws the figures and leaves the charts as they were.
-	const drawing = Option.flatMap(screen.machine, machine =>
-		Option.map(machine.history, history => {
-			const saved = boards.get(history)
-			const board = saved?.range === screen.range ? saved.board : boardOf(history, screen.range)
-			boards.set(history, {board, range: screen.range})
-			const known = colorOrder(machine.workloadNames, board)
-			function indexOfService(id: AppId) {
-				return pipe(
-					known,
-					Array.findFirstIndex(name => name === id),
-					Option.getOrElse(Function.constant(0))
-				)
-			}
-			return {
-				board,
-				chart: barsOf(
-					board,
-					id => `light-dark(${systemColor('light', indexOfService(id))}, ${systemColor('dark', indexOfService(id))})`,
-					`light-dark(${remainderColor.light}, ${remainderColor.dark})`
-				),
-				history,
-				labels: machine.workloadNames,
-				textOf: (id: AppId) =>
-					`light-dark(${systemTextColor('light', indexOfService(id))}, ${systemTextColor('dark', indexOfService(id))})`,
-				ticks: ticksOf(board, screen.range)
-			}
-		})
-	)
-
-	return BoardState(h, {
-		props: {
-			first: Option.match(drawing, {onNone: Function.constant(0), onSome: found => found.board.first}),
-			range: screen.range
-		},
-		view: state =>
-			Option.match(drawing, {
-				onNone: () =>
-					BoardPage(
-						h,
-						DeployHeader(h, screen, NONE, {home: true}),
-						screen.loading || screen.historyLoading
-							? BoardNote(h, 'loading', 'Loading…')
-							: [
-									...Status(h, screen),
-									screen.historyStatus === undefined &&
-										Option.isNone(screen.listStatus) &&
-										BoardNote(h, 'empty', 'No readings')
-								]
-					),
-				onSome: found => {
-					const index = pipe(
-						Option.fromUndefinedOr(state.slot),
-						Option.flatMap(slot => indexOf(found.board, slot)),
-						Option.getOrElse(() => found.board.peak)
+// A detail's chart, which waits for the board and follows a tap on it.
+export function withChart(
+	h: WebHost,
+	screen: DeployScreen,
+	directory: Directory,
+	key: string,
+	options: {readonly label: string; readonly up: (board: Board) => readonly MirrorBar[]},
+	rows: (chart: Option.Option<ReturnType<typeof chartCell<never>>>) => ReturnType<typeof list<never>>
+) {
+	return Option.match(directory.board, {
+		onNone: () => rows(Option.none()),
+		onSome: board =>
+			picking(h, key, screen, board, picked =>
+				rows(
+					Option.some(
+						chartCell(h, {
+							chart: boardChart(board, screen, picked, {
+								// The chart's steps never fall under one, so its bars are in MB and the steps read in GB from a gigabyte.
+								format: mb => memoryLabel(mb / MB),
+								height: 'clamp(160px, 28dvh, 320px)',
+								label: options.label,
+								up: Array.map(options.up(board), bar => ({...bar, value: bar.value * MB}))
+							}),
+							total: Option.none()
+						})
 					)
-					const moment = Option.flatten(Option.fromUndefinedOr(found.board.moments[index]))
-					const services = servicesAt(found.board, index)
-					const shown = [
-						{
-							label: 'CPU',
+				)
+			)
+	})
+}
+
+// The list: what needs him, the machine's CPU over the range, then the machine and every service with its memory.
+export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
+	const needs = Array.filter(screen.list, app => app.item.health === 'error')
+	const sections = pipe(
+		screen.list,
+		Array.filter(app => app.item.health !== 'error'),
+		Array.groupBy(app => app.section)
+	)
+	function rows(picked: Picked) {
+		const found = Option.map(directory.board, board => ({board, ...momentOf(board, picked)}))
+		function appRow(app: DeployScreen['list'][number], options: {readonly valued: boolean}) {
+			// A job reads when it runs next, any other service what it held in the moment.
+			const reading = app.job
+				? Option.getOrElse(app.trailing, Function.constant('—'))
+				: pipe(
+						found,
+						Option.flatMapNullishOr(entry => Option.getOrUndefined(entry.moment)?.apps[itemOwner(app.item)]),
+						Option.match({onNone: Function.constant('—'), onSome: use => memoryLabel(use.memory)})
+					)
+			return row(h, {
+				...opening(screen, app.id),
+				color: colorOf(app.item.health),
+				mark: cover(h, app.item),
+				name: app.title,
+				value: options.valued ? reading : undefined
+			})
+		}
+		return [
+			Array.isReadonlyArrayNonEmpty(needs) &&
+				section(
+					h,
+					'answer',
+					'',
+					Array.map(needs, app => appRow(app, {valued: false}))
+				),
+			...Option.toArray(
+				Option.map(found, entry =>
+					chartCell(h, {
+						chart: boardChart(entry.board, screen, picked, {
+							format: cpuLabel,
+							height: '140px',
+							label: 'Machine CPU',
+							up: barsOf(entry.board, Function.constant(HUE), HUE).machine.up
+						}),
+						total: Option.some({
+							unit: Option.match(picked.at, {
+								onNone: Function.constant('CPU'),
+								onSome: at => `CPU at ${momentLabel(entry.board, screen.historyRange, at)}`
+							}),
 							value: pipe(
-								moment,
+								entry.moment,
 								Option.flatMap(read => read.cpu),
 								Option.match({onNone: Function.constant('—'), onSome: cpuLabel})
 							)
-						},
-						{
-							label: 'RAM',
+						})
+					})
+				)
+			),
+			...Option.toArray(
+				Option.map(screen.machine, machine =>
+					section(
+						h,
+						'machine',
+						'',
+						row(h, {
+							...opening(screen, MACHINE),
+							mark: LogoTile(h, {symbol: 'desktopcomputer', tint: 'currentColor'}),
+							name: machine.name,
 							value: pipe(
-								moment,
-								Option.flatMap(read => read.memory),
+								found,
+								Option.flatMap(entry => Option.flatMap(entry.moment, read => read.memory)),
 								Option.match({onNone: Function.constant('—'), onSome: memoryLabel})
 							)
-						},
-						{
-							label: 'Disk',
-							value: pipe(
-								moment,
-								Option.flatMap(read => read.storageFill),
-								Option.match({
-									onNone: Function.constant('—'),
-									onSome: fill =>
-										storageLabel((fill * Number.sumAll(Array.map(found.history.disks, disk => disk.total))) / GIB)
-								})
-							)
-						}
-					]
-					return BoardPage(h, DeployHeader(h, screen, shown, {home: true}), [
-						...Status(h, screen),
-						BoardPanel(
-							h,
-							'machine',
-							MirrorChart(h, {
-								down: found.chart.machine.down,
-								height: 'clamp(200px, 30dvh, 520px)',
-								label: `${Option.match(screen.machine, {onNone: Function.constant('Machine'), onSome: machine => machine.name})} CPU and memory, last ${screen.range}`,
-								moment: {
-									index,
-									text: `${momentLabel(found.board, screen.range, index)}: ${pipe(
-										shown,
-										Array.map(figure => `${figure.label} ${figure.value}`),
-										Array.join(', ')
-									)}`
-								},
-								scale: {
-									down: {name: 'RAM', scale: memoryLabel(found.chart.machine.memoryScale)},
-									up: {name: 'CPU', scale: '100%'}
-								},
-								slots: found.board.moments.length,
-								ticks: found.ticks,
-								up: found.chart.machine.up,
-								watch: state.watch
-							})
-						),
-						Array.isReadonlyArrayEmpty(Array.getSomes(found.board.moments)) && BoardNote(h, 'empty', 'No readings'),
-						!Array.isReadonlyArrayEmpty(Array.getSomes(found.board.moments)) &&
-							Array.isReadonlyArrayEmpty(services) &&
-							BoardNote(h, 'idle', 'No service was busy'),
-						BoardCells(
-							h,
-							Array.map(services, use => {
-								const service = serviceOf(screen.rows, found.labels, use.id)
-								const color = found.textOf(use.id)
-								return BoardCell(h, {
-									chart: MirrorChart(h, {
-										down: found.chart.rows[use.id]?.down ?? [],
-										height: '48px',
-										label: `${service.name} CPU and memory`,
-										slots: found.board.moments.length,
-										ticks: [],
-										up: found.chart.rows[use.id]?.up ?? [],
-										watch: state.watch
-									}),
-									figures: [
-										h.b
-											.key('cpu')
-											.style({'--tint': color})
-											.children(use.cpuRead ? cpuLabel(use.cpu) : '—'),
-										h.span.key('memory').children(use.read ? memoryLabel(use.memory) : '—')
-									],
-									key: use.id,
-									name: Option.match(service.item, {
-										onNone: () => h.span.children(service.name),
-										onSome: item =>
-											screen.selection
-												.select(RowLink(h, Option.fromUndefinedOr(screen.href(item.id))), ROW_OPEN, item.id)
-												.attr('title', service.name)
-												.children(service.name)
-									}),
-									tile: LogoTile(h, {
-										...markOf(service.name, service.item),
-										symbol: symbolOf(service.name),
-										tint: color
-									})
-								})
-							})
-						)
-					])
-				}
+						})
+					)
+				)
+			),
+			...Array.map(SECTIONS, title => {
+				const apps = sections[title] ?? []
+				return (
+					Array.isReadonlyArrayNonEmpty(apps) &&
+					section(
+						h,
+						title,
+						title,
+						Array.map(apps, app => appRow(app, {valued: true}))
+					)
+				)
 			})
+		]
+	}
+	return Option.match(directory.board, {
+		onNone: () => list(h, {key: 'home', rows: rows({at: Option.none(), watch: undefined})}),
+		onSome: board => picking(h, 'home', screen, board, picked => list(h, {key: 'home', rows: rows(picked)}))
 	})
 }
 
-// What the machine's row opens: its disk and load, and what its history said about itself.
-export function machineRows(host: WebHost, screen: DeployScreen, ui: WebUi) {
-	return Option.getOrUndefined(
-		Option.map(screen.machine, machine => [
-			...pipe(
-				Option.fromUndefinedOr(screen.historyStatus),
-				Option.filter(status => !status.retry),
-				Option.map(status => ui.notice(host, status.text, Option.none())),
-				Option.toArray
-			),
-			...webSection(host, ui, 'details', 'Details', [
-				ui.row(host, {
-					active: false,
-					item: {
-						id: 'Disk',
-						line: machine.disk,
-						overline: Option.none(),
-						problem: Option.none(),
-						summary: Option.none(),
-						title: 'Disk used',
-						trailing: Option.none()
-					},
-					trailing: ui.metric(host, {
-						trend: {duration: screen.duration, hue: 'deploy', now: screen.now, readings: machine.diskReadings},
-						value: pipe(
-							machine.diskReadings,
-							Array.last,
-							Option.flatMap(reading => reading.value),
-							Option.match({onNone: Function.constant('—'), onSome: cpuPercentOf})
-						),
-						wide: true
-					})
-				}),
-				...Array.map(load('Load', screen.load), entry =>
-					ui.row(host, {
-						active: false,
-						item: {
-							id: entry.label,
-							line: Option.getOrElse(entry.line, Function.constant('')),
-							overline: Option.none(),
-							problem: Option.none(),
-							summary: Option.none(),
-							title: entry.label,
-							trailing: Option.some(entry.value)
-						}
-					})
-				)
-			])
-		])
-	)
+// The machine's page: its memory over the range, its disk and its load.
+export function machinePage(h: WebHost, screen: DeployScreen, directory: Directory) {
+	return Option.match(screen.machine, {
+		onNone: () => ({content: Function.constUndefined, read: {...READY, loading: true}, title: ''}),
+		onSome: machine =>
+			({
+				content: () =>
+					withChart(
+						h,
+						screen,
+						directory,
+						`detail:${MACHINE}`,
+						{label: `${machine.name} memory`, up: board => memoryBarsOf(board, HUE, Option.none())},
+						chart =>
+							list(h, {
+								columns: true,
+								key: MACHINE,
+								rows: [
+									...Option.toArray(chart),
+									section(h, 'details', '', [
+										row(h, {id: 'disk', name: 'Disk used', value: machine.disk}),
+										...Option.toArray(
+											Option.map(screen.load, value => row(h, {id: 'load', name: 'Load average', value}))
+										)
+									])
+								]
+							})
+					),
+				read: {...READY, loading: Option.isNone(directory.board) && screen.historyLoading},
+				title: machine.name
+			}) satisfies ColumnOptions<never>
+	})
 }
