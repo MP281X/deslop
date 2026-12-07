@@ -4515,7 +4515,7 @@ export type Unknown = 'ready' | unknown`
 							"import {RpcClient} from 'effect/rpc'",
 							"import {vi} from '@effect/vitest' // reported",
 							"import {createServer} from 'node:http' // reported",
-							"import {ChildProcess} from 'effect/process' // reported",
+							"import {ChildProcess} from 'effect/process'",
 							"import {handlers} from './handlers.ts' // reported",
 							"import {view} from './view.ts' // reported",
 							"import * as V from '@effect/vitest' // reported",
