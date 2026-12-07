@@ -19,15 +19,6 @@ export type RailOptions = {
 	readonly stops?: readonly {readonly glyph: string; readonly label: string}[]
 }
 
-// The glyph of each range a time-based screen offers.
-export const RANGE_GLYPHS = {
-	'1h': 'clock',
-	'7d': 'calendar',
-	'10m': 'timer',
-	'24h': 'sun.max',
-	'30d': 'calendar.badge.clock'
-} as const
-
 type RailStop = typeof RailStop.Type
 const RailStop = Schema.Struct({railStop: Schema.Int})
 type RailIcon = typeof RailIcon.Type
