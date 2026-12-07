@@ -45,7 +45,7 @@ export type SnapshotStorage = {
 
 export type SnapshotHost = {
 	readonly app: string
-	readonly hasSession?: Effect.Effect<boolean>
+	readonly hasSession: Option.Option<Effect.Effect<boolean>>
 	readonly origin: string
 	readonly storage: SnapshotStorage
 }
@@ -109,7 +109,10 @@ export function deviceSnapshots(host: SnapshotHost) {
 					const session = yield* pipe(
 						found,
 						Option.filter(copy => copy.key.signOut),
-						Option.match({onNone: () => Effect.succeed(true), onSome: () => host.hasSession ?? Effect.succeed(true)})
+						Option.match({
+							onNone: () => Effect.succeed(true),
+							onSome: () => Option.getOrElse(host.hasSession, () => Effect.succeed(true))
+						})
 					)
 					if (!Option.contains(yield* storage.read('epoch'), epoch)) return Option.none()
 					if (Option.isSome(yield* signedOut)) return Option.none()
@@ -164,7 +167,10 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 	shell: Context.Service.Shape<typeof Shell>,
 	schema: Schema.Codec<A, unknown>,
 	routes: {readonly parse: (path: string) => Option.Option<R>},
-	select: (read: <B>(atom: Atom.Atom<AsyncResult.AsyncResult<B, unknown>>) => B | undefined, route: R) => A | undefined,
+	select: (
+		read: <B>(atom: Atom.Atom<AsyncResult.AsyncResult<B, unknown>>) => Option.Option<B>,
+		route: R
+	) => Option.Option<A>,
 	options: {readonly admin?: true} = {}
 ) {
 	const router = yield* Router.Router
@@ -196,7 +202,8 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 						return {
 							atoms: MutableHashSet.empty<Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>>(),
 							denied: true,
-							generation
+							generation,
+							value: Option.none()
 						} as const
 					}
 					const route = Option.getOrUndefined(routes.parse(location.url))
@@ -207,12 +214,16 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 						MutableHashSet.add(atoms, atom)
 						const read = get(atom)
 						if (AsyncResult.isFailure(read) && isDeniedCause(read.cause)) MutableRef.set(denied, true)
-						if (AsyncResult.isSuccess(read)) return read.value
-						return undefined
+						if (AsyncResult.isSuccess(read)) return Option.some(read.value)
+						return Option.none()
 					}, route)
-					if (MutableRef.get(denied)) return {atoms, denied: true, generation} as const
-					if (value === undefined || generation === get(refusedAtom)) return {atoms, denied: false, generation} as const
-					return {atoms, denied: false, generation, value} as const
+					if (MutableRef.get(denied)) return {atoms, denied: true, generation, value: Option.none()} as const
+					return {
+						atoms,
+						denied: false,
+						generation,
+						value: Option.filter(value, () => generation !== get(refusedAtom))
+					} as const
 				},
 				Atom.readable,
 				Atom.toStream
@@ -237,7 +248,7 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 					yield* shell.refuseSnapshot(current.generation)
 					return
 				}
-				if (current.value !== undefined) yield* snapshot.save(current.generation, current.value)
+				if (Option.isSome(current.value)) yield* snapshot.save(current.generation, current.value.value)
 			})
 		),
 		Effect.forkScoped
@@ -246,7 +257,7 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 	return {
 		read<B, E>(
 			live: Atom.Atom<AsyncResult.AsyncResult<B, E>>,
-			project: (value: A, signOut: boolean) => B | undefined,
+			project: (value: A, signOut: boolean) => Option.Option<B>,
 			start: ReadStart = 'immediately'
 		) {
 			return Atom.readable(
@@ -262,9 +273,11 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 					}
 					const found = get(availableAtom)
 					if (found === undefined || get(shell.reachable)) return result
-					const value = project(found.value, found.signOut)
-					if (value === undefined) return result
-					return AsyncResult.failureWithPrevious(savedRead, {previous: Option.some(AsyncResult.success(value))})
+					return Option.match(project(found.value, found.signOut), {
+						onNone: () => result,
+						onSome: value =>
+							AsyncResult.failureWithPrevious(savedRead, {previous: Option.some(AsyncResult.success(value))})
+					})
 				},
 				() => registry.refresh(live)
 			)

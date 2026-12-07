@@ -37,7 +37,6 @@ it('routes only the matching toolbar payload to sign-out', () => {
 	assert.strictEqual(signOutMessage({id: 'sign-out'}, isSignOut)?._tag, 'SignOut')
 	assert.isUndefined(signOutMessage({id: 'retry'}, isSignOut))
 	assert.isUndefined(signOutMessage(undefined, isSignOut))
-	assert.isDefined(signOutMessage(undefined))
 })
 
 const Frames = Data.taggedEnum<RpcMessage.FromClientEncoded>()
@@ -59,7 +58,12 @@ function testHost(read: Effect.Effect<Account, AuthError>) {
 			{
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const),
-				read
+				hasSession: Option.none(),
+				leavesForSignIn: false,
+				offline: Option.none(),
+				read,
+				recordFirstValue: Option.none(),
+				snapshot: Option.none()
 			},
 			'automatic'
 		),

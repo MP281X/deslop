@@ -1,4 +1,4 @@
-import {Array, Cause, Context, Effect, Layer, Option, Redacted, Schema} from 'effect'
+import {Array, Cause, Context, Effect, Layer, Option, Redacted, Schema, Struct} from 'effect'
 
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -109,41 +109,29 @@ const makeReads = Effect.fnUntraced(function* () {
 		SavedGateway,
 		GatewayRoute,
 		(read, route) => {
-			if (!GatewayRoute.isAnyOf(['Home'])(route)) return undefined
+			if (!GatewayRoute.isAnyOf(['Home'])(route)) return Option.none()
 			const period = periodOf(route)
 			const items = read(servers)
 			const ai = read(aiUsageAtoms(period))
 			const mcp = read(mcpUsageAtoms(period))
-			if (items === undefined) return undefined
-			return {
-				...(ai !== undefined && {ai}),
-				...(mcp !== undefined && {mcp}),
-				period,
-				servers: Array.map(items, server => ({...server, icons: []}))
-			}
+			return Option.map(items, found => ({ai, mcp, period, servers: Array.map(found, Struct.assign({icons: []}))}))
 		},
 		{admin: true}
 	)
 	return {
 		account: shell.account,
 		aiUsage: Atom.family((period: TimeFrame) =>
-			saved.read(aiUsageAtoms(period), copy => {
-				if (copy.period !== period) return undefined
-				return copy.ai
-			})
+			saved.read(aiUsageAtoms(period), copy => (copy.period === period ? copy.ai : Option.none()))
 		),
 		client: Client,
 		keyUsage: Atom.family((request: AiKeyUsageRequest) => liveAtom(Client, 'ai-metering.keyUsage', request)),
 		keys: liveAtom(Client, 'ai-proxy.key'),
 		mcpUsage: Atom.family((period: TimeFrame) =>
-			saved.read(mcpUsageAtoms(period), copy => {
-				if (copy.period !== period) return undefined
-				return copy.mcp
-			})
+			saved.read(mcpUsageAtoms(period), copy => (copy.period === period ? copy.mcp : Option.none()))
 		),
 		runtime: Client.runtime,
 		savedSignOut: saved.signOut,
-		servers: saved.read(servers, copy => copy.servers)
+		servers: saved.read(servers, copy => Option.some(copy.servers))
 	}
 })
 
