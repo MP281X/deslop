@@ -241,16 +241,21 @@ function pagesOf(
 	)
 }
 
+// The chapter the reader is in, else the one the route opens.
+export function inChapterOf(model: ChaptersModel) {
+	return pipe(
+		model.reader,
+		Option.flatMap(reader => reader.inView),
+		Option.orElse(() => Option.map(Option.fromUndefinedOr(targetOf(model.route)), chapter => chapter.number))
+	)
+}
+
 export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options: {readonly viewer: boolean}) {
 	const target = targetOf(model.route)
 	const series = seriesOf(model.route)
 	const waiting = !options.viewer || Option.isNone(AsyncResult.value(model.catalogue))
 	const reading = options.viewer ? chapterView(model) : undefined
-	const current = pipe(
-		model.reader,
-		Option.flatMap(reader => reader.inView),
-		Option.orElse(() => Option.map(Option.fromUndefinedOr(target), chapter => chapter.number))
-	)
+	const current = inChapterOf(model)
 	const wide = isWide(model)
 
 	const covers = Option.match(model.coverWindow, {
