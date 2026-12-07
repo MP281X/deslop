@@ -3,7 +3,8 @@ import {Array, Option, Order, String, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree, Fixer, Reference} from 'vite-plus/lint/plugins'
 
-import {boundVariable, importedMember, insideGenerator, isFunction, optionKeys, rootName, variableOf} from '#lib/ast.ts'
+import {boundVariable, insideGenerator, isFunction, optionKeys, rootName, variableOf} from '#lib/ast.ts'
+import {importedMember} from '#lib/imports.ts'
 
 type Match = {
 	call: ESTree.CallExpression
