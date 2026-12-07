@@ -1,11 +1,11 @@
-import {Array} from 'effect'
+import {Array, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {deleteItem} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
-import type {Absent, PaneLeaf, PaneRead, RowOptions, Selection} from '@deslop/components/model'
+import type {PaneLeaf, PaneRead, RowOptions, Selection} from '@deslop/components/model'
 import {styles} from '@deslop/components/styles'
 
 import type {TripsScreen} from '#app'
@@ -26,7 +26,7 @@ export function flightRow(
 	host: WebHost,
 	ui: WebUi,
 	screen: TripsScreen,
-	row: FlightRow & {inbound?: string | Absent},
+	row: FlightRow & {inbound?: string | undefined},
 	options: {activeId?: string; canDelete?: boolean; connection?: boolean; wide: boolean}
 ) {
 	const title = options.wide ? (row.short ?? row.item.title) : row.item.title
@@ -87,7 +87,7 @@ export function itineraryRows(
 					{},
 					Array.map(group.rows, row =>
 						flightRow(host, ui, screen, row, {
-							...(activeId !== undefined && {activeId}),
+							...Option.match(activeId, {onNone: () => ({}), onSome: id => ({activeId: id})}),
 							canDelete: !screen.local,
 							wide: options.wide
 						})

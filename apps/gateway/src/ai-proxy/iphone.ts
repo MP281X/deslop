@@ -5,7 +5,7 @@ import {Array, DateTime, Function, Number, Option, Order, pipe} from 'effect'
 import {font, foregroundStyle, frame, lineLimit, monospacedDigit} from '@expo/ui/swift-ui/modifiers'
 
 import {bars, timeFormat} from '@deslop/components/board'
-import type {Absent, RowOptions} from '@deslop/components/model'
+import type {RowOptions} from '@deslop/components/model'
 import {systemRow} from '@deslop/components/native/expo-ui'
 import {SECONDARY, page, section, system, text, titled} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -66,11 +66,11 @@ export function entryRow(
 	h: PhoneHost,
 	scheme: Scheme,
 	options: {
-		readonly action?: Leaf | Absent
+		readonly action?: Leaf | undefined
 		// A pushed page shows its chevron; the open Duo's sidebar has no room for one.
 		readonly chevron: boolean
 		// The colour its chart draws it in, as a dot before its name; a server has none.
-		readonly color?: string | Absent
+		readonly color?: string | undefined
 		readonly id: string
 		readonly line: string
 		readonly mono?: boolean
@@ -133,7 +133,7 @@ export function keyTile(scheme: Scheme, provider: AiProvider) {
 // What a page leads with under its title: the logo and how it stands, in the error colour when it does not.
 export function heading(
 	scheme: Scheme,
-	options: {readonly cover: Leaf; readonly line?: string | Absent; readonly problem: boolean}
+	options: {readonly cover: Leaf; readonly line?: string | undefined; readonly problem: boolean}
 ) {
 	const palette = palettes[scheme]
 	return system

@@ -3,7 +3,6 @@ import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {Absent} from '@deslop/components/model'
 import {UserId} from '@deslop/runtime/shared/auth'
 import {ageOf} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -21,7 +20,7 @@ export type SessionsRead = typeof SessionsRead.Type
 const RequestsRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Array(SlotRequests)})
 type RequestsRead = typeof RequestsRead.Type
 export type SessionLabel = {
-	activity: string | Absent
+	activity: string | undefined
 	address: string
 	browser: ReturnType<typeof browserOf>
 	device: string
@@ -79,7 +78,7 @@ function labelOf(session: ListedSession, now: DateTime.Utc) {
 }
 
 // The question before a session ends, for as long as that session is listed.
-export function endingOf(ending: Ending | Absent, sessions: SessionsRead, now: DateTime.Utc) {
+export function endingOf(ending: Ending | undefined, sessions: SessionsRead, now: DateTime.Utc) {
 	return pipe(
 		Option.fromUndefinedOr(ending),
 		Option.flatMap(asked =>

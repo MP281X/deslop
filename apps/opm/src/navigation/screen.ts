@@ -5,7 +5,7 @@ import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
 import {chooseToolbar} from '@deslop/components/model'
-import type {ToolbarAction} from '@deslop/components/model'
+import type {ToolbarActionOptions} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
 import {selection} from '@deslop/runtime/client/workspace'
@@ -309,7 +309,7 @@ export function toolbarOf(screen: {
 	readonly listed: boolean
 	readonly reader: unknown
 	readonly signOut: boolean
-}): readonly ToolbarAction[] {
+}): readonly ToolbarActionOptions[] {
 	return Array.filter(
 		[
 			(screen.reader !== undefined || screen.listed) && {id: 'back', label: 'Back', symbol: 'chevron.left'},
@@ -319,7 +319,7 @@ export function toolbarOf(screen: {
 				label: 'Sign out',
 				symbol: 'rectangle.portrait.and.arrow.right'
 			}
-		] satisfies readonly (ToolbarAction | boolean)[],
+		] satisfies readonly (ToolbarActionOptions | boolean)[],
 		action => action !== false
 	)
 }

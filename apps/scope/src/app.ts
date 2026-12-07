@@ -57,11 +57,9 @@ export function scopeApp(options: {readonly iphone: boolean}) {
 					],
 					choose: (el, event, idOf) =>
 						signOut.press(
-							toolbar.choose(el, event, payload =>
-								Option.getOrUndefined(Option.liftPredicate(idOf(payload), id => id !== 'sign-out'))
-							),
+							toolbar.choose(el, event, payload => Option.filter(idOf(payload), id => id !== 'sign-out')),
 							event,
-							payload => idOf(payload) === 'sign-out'
+							payload => Option.contains(idOf(payload), 'sign-out')
 						)
 				} satisfies ToolbarOptions
 			})

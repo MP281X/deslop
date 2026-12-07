@@ -3,7 +3,7 @@ import type {DateTime} from 'effect'
 
 import {Route} from 'effect/ui'
 
-import type {ToolbarMenuItem} from '@deslop/components/model'
+import type {ToolbarMenuItemOptions} from '@deslop/components/model'
 import {dayOf, isSameDay} from '@deslop/runtime/shared/format'
 
 import {ChapterNumberFromString, Series, ChapterEntry, ChapterKey, keyOf} from '#chapters/contract.ts'
@@ -67,8 +67,8 @@ function rowOf(
 		onSome: at => (isSameDay(at, now) ? 'Today' : dayOf(at, now))
 	})
 	const toggle = done
-		? ({id: `unread:${keyOf(entry)}`, label: 'Unread', symbol: 'xmark'} satisfies ToolbarMenuItem)
-		: ({id: `read:${keyOf(entry)}`, label: 'Read', symbol: 'checkmark'} satisfies ToolbarMenuItem)
+		? ({id: `unread:${keyOf(entry)}`, label: 'Unread', symbol: 'xmark'} satisfies ToolbarMenuItemOptions)
+		: ({id: `read:${keyOf(entry)}`, label: 'Read', symbol: 'checkmark'} satisfies ToolbarMenuItemOptions)
 	return {
 		active: options.active,
 		arc: entry.title,

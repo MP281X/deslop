@@ -2,7 +2,7 @@ import {Match, Array, DateTime, Function, Number, Option, Order, Record, Result,
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {Absent, ToolbarAction} from '@deslop/components/model'
+import type {ToolbarActionOptions} from '@deslop/components/model'
 import {ageOf, inZone} from '@deslop/runtime/shared/format'
 
 import {DeployReadFailure} from '#reads'
@@ -171,7 +171,7 @@ export function absenceConfirmed(inventory: InventoryRead, id: ItemId) {
 export function failureSheet(
 	dialog: {readonly _tag: 'Failure'} & Schema.Struct.Type<typeof inventoryDialogs.Failure>,
 	state: {readonly pending: boolean},
-	toolbar: readonly ToolbarAction[]
+	toolbar: readonly ToolbarActionOptions[]
 ) {
 	return {...dialog, label: 'Couldn’t complete the action', pending: state.pending, toolbar}
 }
@@ -179,7 +179,7 @@ export function failureSheet(
 export function logsSheet(
 	dialog: {readonly _tag: 'Logs'} & Schema.Struct.Type<typeof inventoryDialogs.Logs>,
 	state: {readonly pending: boolean},
-	toolbar: readonly ToolbarAction[]
+	toolbar: readonly ToolbarActionOptions[]
 ) {
 	// The reading, an empty one and a failed one each have their own state, so a view draws them apart from the log itself.
 	const read = Option.match(dialog.result, {
@@ -255,7 +255,7 @@ export function symbolOf(name: string) {
 export function filteredInventory<
 	S extends {
 		readonly list: readonly {readonly item: {readonly name: string}; readonly line: string; readonly title: string}[]
-		readonly machine?: {readonly name: string} | Absent
+		readonly machine?: {readonly name: string} | undefined
 	}
 >(screen: S, filter: {matches: (text: string) => boolean; value: string}) {
 	return {

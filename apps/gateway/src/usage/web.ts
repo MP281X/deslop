@@ -3,7 +3,7 @@ import {Array, Function, Option, Record, pipe} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import type {Absent, ToolbarOptions} from '@deslop/components/model'
+import type {ToolbarOptions} from '@deslop/components/model'
 import {remainderColor, systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
 import {Notice} from '@deslop/components/web/controls'
@@ -51,14 +51,14 @@ export function GatewayHeader<M>(
 	screen: GatewayScreen,
 	mark: string,
 	shown: readonly {label: string; value: string}[],
-	cells: {readonly toggle?: View.Input<M>; readonly toolbar?: ToolbarOptions | Absent} = {}
+	cells: {readonly toggle?: View.Input<M>; readonly toolbar?: ToolbarOptions | undefined} = {}
 ) {
 	const choose = screen.toolbar(false).choose
 	const listed = cells.toolbar !== undefined
 	return HardHeader(h, {
 		...cells,
 		figures: shown,
-		leading: choose(h.button.attr('type', 'button'), 'click', Function.constant(listed ? 'board' : 'all'))
+		leading: choose(h.button.attr('type', 'button'), 'click', () => Option.some(listed ? 'board' : 'all'))
 			.attr('aria-label', listed ? 'Usage' : 'All keys and servers')
 			.children(h.img.attrs({alt: '', src: mark}), h.span.children('Gateway')),
 		range: {
@@ -106,7 +106,13 @@ export function UsageHome<M>(
 		pipe(
 			reads,
 			Array.findFirst(read => read.problem !== undefined),
-			Option.map(read => Notice(h, read.problem ?? '', read.retry ? screen.retry : undefined))
+			Option.map(read =>
+				Notice(
+					h,
+					read.problem ?? '',
+					Option.liftPredicate(screen.retry, () => read.retry)
+				)
+			)
 		)
 	)
 	if (board === undefined) {
@@ -207,7 +213,7 @@ export function UsageHome<M>(
 							],
 							key: `key:${provider}`,
 							name: screen.directory
-								.open(RowLink(h, screen.directory.href(opened)), ROW_OPEN, opened)
+								.open(RowLink(h, Option.fromUndefinedOr(screen.directory.href(opened))), ROW_OPEN, opened)
 								.attr('title', PROVIDERS[provider].name)
 								.children(PROVIDERS[provider].name),
 							tile: LogoTile(h, {source: marks.logos[provider], tint: color})
@@ -237,7 +243,7 @@ export function UsageHome<M>(
 							],
 							key: `server:${id}`,
 							name: screen.directory
-								.open(RowLink(h, screen.directory.href(opened)), ROW_OPEN, opened)
+								.open(RowLink(h, Option.fromUndefinedOr(screen.directory.href(opened))), ROW_OPEN, opened)
 								.attr('title', name)
 								.children(name),
 							tile: LogoTile(h, {...markOf(Option.getOrUndefined(server)), symbol: 'link', tint: color})

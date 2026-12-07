@@ -2,7 +2,6 @@ import {Array, Function, Option, Record, pipe} from 'effect'
 
 import {font, frame, listRowBackground, listRowInsets} from '@expo/ui/swift-ui/modifiers'
 
-import type {Absent} from '@deslop/components/model'
 import {KEPT_ROW} from '@deslop/components/native/expo-ui'
 import {SECONDARY, bordered, page, section, system, text, titled, waitingRow} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -52,9 +51,9 @@ export function serversSection(screen: GatewayScreen) {
 export function usageSections(
 	h: PhoneHost,
 	options: {
-		readonly board: Board | Absent
+		readonly board: Board | undefined
 		// What stands: the rings under the range.
-		readonly health: Leaf | Absent
+		readonly health: Leaf | undefined
 		readonly indexes: Readonly<Record<string, number>>
 		// The open Duo's sidebar, where a row has no chevron.
 		readonly open: boolean

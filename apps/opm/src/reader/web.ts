@@ -138,10 +138,10 @@ export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullabl
 	return screen
 		.watch(
 			screen.choose(h.div, 'keydown', event => {
-				if (!Predicate.hasProperty(event, 'key')) return undefined
-				if (event.key === 'ArrowLeft') return 'next-page'
-				if (event.key === 'ArrowRight') return 'previous-page'
-				return undefined
+				if (!Predicate.hasProperty(event, 'key')) return Option.none()
+				if (event.key === 'ArrowLeft') return Option.some('next-page')
+				if (event.key === 'ArrowRight') return Option.some('previous-page')
+				return Option.none()
 			}),
 			Mount.map(WatchLayout({}), readerSized)
 		)

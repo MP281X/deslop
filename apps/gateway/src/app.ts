@@ -6,7 +6,7 @@ import type {View, Component} from 'effect/ui'
 
 import type {Components} from '@deslop/components/components'
 import {chooseToolbar} from '@deslop/components/model'
-import type {Absent, PaneLeaf, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
+import type {PaneLeaf, ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
@@ -35,7 +35,7 @@ function readEntry(text: Parameters<ToolbarOptions['choose']>[2], message: (entr
 	}
 }
 
-function whenReady<A, B>(value: A | Absent, project: (ready: A) => B) {
+function whenReady<A, B>(value: A | undefined, project: (ready: A) => B) {
 	if (value === undefined) return undefined
 	return project(value)
 }
@@ -176,10 +176,10 @@ const Screen = definition.make({
 				return {
 					actions: [
 						...(Array.isReadonlyArrayEmpty(account)
-							? Array.empty<ToolbarAction>()
+							? Array.empty<ToolbarActionOptions>()
 							: [{id: 'options', label: 'Gateway controls', menu: account, symbol: 'ellipsis' as const}]),
 						{id: 'range', label: `Range: ${range}`, menu: timeFrameMenu(range, Function.identity), symbol: 'clock'}
-					] satisfies readonly ToolbarAction[],
+					] satisfies readonly ToolbarActionOptions[],
 					choose
 				}
 			}
@@ -267,12 +267,12 @@ export type GatewayUi<H, C, S> = Components<H, C, S> & {
 	// The home: keys and servers over time.
 	board: (host: H, screen: GatewayScreen) => S
 	logos: Record<AiProvider, string>
-	mark: string | Absent
+	mark: string | undefined
 	pasteField: (host: H, screen: GatewayScreen) => PaneLeaf<C>
 }
 
 export type GatewayScreen = Omit<AppScreen<Component.Headless.Parts<typeof Screen>>, 'toolbar'> & {
-	readonly signOutProblem: string | Absent
+	readonly signOutProblem: string | undefined
 	readonly toolbar: (accountCaption: boolean) => ToolbarOptions
 }
 
@@ -291,13 +291,9 @@ export function GatewayApp<V extends View.Elements, R>(
 					actions: toolbar.actions,
 					choose: (el, event, idOf) =>
 						accountSignOut.press(
-							toolbar.choose(el, event, payload => {
-								const id = idOf(payload)
-								if (id === 'sign-out') return undefined
-								return id
-							}),
+							toolbar.choose(el, event, payload => Option.filter(idOf(payload), id => id !== 'sign-out')),
 							event,
-							payload => idOf(payload) === 'sign-out'
+							payload => Option.contains(idOf(payload), 'sign-out')
 						)
 				}
 			}

@@ -109,7 +109,7 @@ export function listRows(
 			onSome: machine =>
 				webSection(host, ui, 'machine', '', [
 					ui.row(host, {
-						active: active === MACHINE,
+						active: Option.contains(active, MACHINE),
 						cover: ui.chip(host, {symbol: 'cpu'}),
 						href: screen.href(MACHINE),
 						item: {id: MACHINE, line: machine.memory, title: machine.name, trailing: machine.cpu},

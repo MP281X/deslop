@@ -21,7 +21,7 @@ import {detailHeading} from '#traces/screen.ts'
 
 // The Duo's list and detail: with a span chosen, beside the list or in a sheet over it, and the apps along the list's foot.
 export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: PhoneList, surface: Surface) {
-	const waterfall = paneChildren(options.detail?.content)
+	const waterfall = paneChildren(Option.fromUndefinedOr(options.detail?.content))
 	const body =
 		screen.detail.state === 'ready'
 			? waterfall
@@ -72,7 +72,7 @@ export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: Pho
 				.prop('alignment', 'leading')
 				.prop('spacing', 16)
 				.prop('modifiers', [{$type: 'padding', horizontal: 16}])
-				.children(paneChildren(options.detail?.rail?.content))
+				.children(paneChildren(Option.fromUndefinedOr(options.detail?.rail?.content)))
 		]
 	}
 	const inspected = inspect({closable: true})

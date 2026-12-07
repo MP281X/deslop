@@ -67,7 +67,7 @@ export function drawingOf(h: PhoneHost, scheme: Scheme, system: ExpoUi): Drawing
 								.children(retry(system.Button<never>().prop('label', 'Retry'), 'buttonPress'))
 					),
 			row: (host, entry) =>
-				systemRow(host, system, Row(host, entry, accent, scheme, 'list'), entry, {
+				systemRow(host, system, Row(host, entry, accent, scheme, Option.some('list'), Option.none()), entry, {
 					inList: true,
 					preview: entry.actions?.label
 				}).key(entry.item.id),

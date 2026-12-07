@@ -6,7 +6,7 @@ import type {View} from 'effect/ui'
 
 import {deleteItem} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
-import type {Absent, PaneLeaf, PaneRead, RowOptions, Selection, SheetOptions} from '@deslop/components/model'
+import type {PaneLeaf, PaneRead, RowOptions, Selection, SheetOptions} from '@deslop/components/model'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {colors, styles} from '@deslop/components/styles'
 
@@ -29,7 +29,7 @@ export function flightRow(
 	host: PhoneHost,
 	ui: PhoneUi,
 	screen: TripsScreen,
-	row: FlightRow & {inbound?: string | Absent},
+	row: FlightRow & {inbound?: string | undefined},
 	options: {activeId?: string; canDelete?: boolean; connection?: boolean; wide: boolean}
 ) {
 	const title = options.wide ? (row.short ?? row.item.title) : row.item.title
@@ -119,10 +119,10 @@ export function itineraryRows(
 	list: Itinerary,
 	options: {activeId: Selection['id']; compact: boolean; wide: boolean}
 ) {
-	function rows(items: readonly (FlightRow & {inbound?: string | Absent})[]) {
+	function rows(items: readonly (FlightRow & {inbound?: string | undefined})[]) {
 		return Array.map(items, row =>
 			flightRow(host, ui, screen, row, {
-				...(options.activeId !== undefined && {activeId: options.activeId}),
+				...Option.match(options.activeId, {onNone: () => ({}), onSome: id => ({activeId: id})}),
 				canDelete: !screen.local,
 				wide: options.wide
 			})

@@ -4,7 +4,7 @@ import {Array, Function, Option, pipe} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
-import type {ToolbarAction} from '@deslop/components/model'
+import type {ToolbarActionOptions} from '@deslop/components/model'
 import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {unavailable} from '@deslop/components/native/navigation'
@@ -49,7 +49,7 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 	const directory = noteSplit<never, AtomRegistry.AtomRegistry | OpmReads>(
 		h,
 		system,
-		screen.selection,
+		{...screen.selection, id: Option.fromUndefinedOr(screen.selection.id)},
 		pane =>
 			home
 				? HomeCovers(h, screen, scheme, {barBelow: pane.openDirectory && screen.width < RAIL_BESIDE})
@@ -101,7 +101,7 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 								label: choice.title,
 								nativeText: SHORT[choice.series],
 								selected: choice.checked
-							})) satisfies readonly ToolbarAction[],
+							})) satisfies readonly ToolbarActionOptions[],
 							choose: screen.choose
 						}
 					: undefined,

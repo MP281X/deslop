@@ -101,11 +101,9 @@ function Frame(h: Native.H<never>, options: Parameters<typeof ScopeBoard>[1], co
 								{
 									// The slider names a stop by its range; the toolbar's range choice carries it as `range:`.
 									choose: (el, event, idOf) =>
-										options.screen.toolbar.choose(el, event, payload => {
-											const id = idOf(payload)
-											if (Schema.is(TimeFrame)(id)) return `range:${id}`
-											return id
-										}),
+										options.screen.toolbar.choose(el, event, payload =>
+											Option.map(idOf(payload), id => (Schema.is(TimeFrame)(id) ? `range:${id}` : id))
+										),
 									icon: {id: 'operations', label: 'All operations', source: MARKS.scope},
 									rings: [{fill: ring, symbol: 'exclamationmark.triangle'}],
 									selected: pipe(

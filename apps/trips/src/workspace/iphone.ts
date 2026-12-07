@@ -48,7 +48,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 						.prop('alignment', 'leading')
 						.prop('spacing', 0)
 						.children(
-							Row(h, row, accent, scheme, 'list'),
+							Row(h, row, accent, scheme, Option.some('list'), Option.none()),
 							hosted(
 								h,
 								system,
