@@ -1,4 +1,4 @@
-import {Array, DateTime, Equal, Option, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Equal, Function, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
@@ -27,6 +27,7 @@ import {
 } from '#inventory/screen.ts'
 import type {InventoryRead} from '#inventory/screen.ts'
 import type {Row} from '#inventory/shared.ts'
+import {workloadName} from '#inventory/shared.ts'
 import {MACHINE, loadAverages, machineDetail} from '#machine/screen.ts'
 import {historyStatus, restartReason, metricsFields, metricsMessages} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
@@ -61,6 +62,8 @@ export const Model = Schema.Struct({
 	// The process picked in the service's tree, whose readings the charts show instead of the whole service's.
 	process: Schema.Option(Schema.String),
 	requested: Schema.Array(Acknowledgment),
+	// The service a Restart waits on him to confirm.
+	restart: Schema.Option(Schema.Struct({id: ItemId})),
 	route: DeployRoute,
 	signOutAccount: Schema.OptionFromUndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)]))
 })
@@ -74,7 +77,9 @@ export const Message = UiSchema.TaggedEnum({
 		admin: Schema.Boolean,
 		signOutAccount: Schema.OptionFromUndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)]))
 	},
+	AskRestart: {id: ItemId},
 	Back: {},
+	CancelRestart: {},
 	ClosedDialog: {},
 	ImplicitDetailVisibility: {visible: Schema.Boolean},
 	Logs: {id: AppId, result: inventoryDialogs.Logs.result},
@@ -83,6 +88,7 @@ export const Message = UiSchema.TaggedEnum({
 	OperationFailed: {error: Schema.String},
 	Process: {track: Schema.String},
 	Range: {range: TimeFrame},
+	Restart: {id: ItemId},
 	Route: {motion: Schema.OptionFromUndefinedOr(SelectionMotion), route: DeployRoute},
 	Select: inventoryMessages.Select,
 	Services: {}
@@ -217,6 +223,14 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			return {...panel, jobs: Array.map(panel.jobs, annotate), request: requested(value.item)}
 		})
 	)
+	const restartAsk = Option.map(model.restart, asked => ({
+		...asked,
+		name: pipe(
+			rows,
+			Array.findFirst(candidate => candidate.item.id === asked.id),
+			Option.match({onNone: Function.constant(''), onSome: found => workloadName(found.item)})
+		)
+	}))
 	const inventoryState = readState([model.inventory])
 	return {
 		actions: actionsOf(Option.flatMap(Option.fromUndefinedOr(row), menu)),
@@ -279,6 +293,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		pending: model.executing,
 		range,
 		reads: [model.inventory, model.metrics, model.appHistory],
+		restart: restartAsk,
 		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),
 		row,
 		rows

@@ -17,7 +17,7 @@ import {LogoTile} from '@deslop/components/web/tile'
 
 import type {DeployScreen} from '#app'
 
-import {MACHINE, barsOf, boardOf, cpuLabel, indexOf, memoryBarsOf, memoryLabel} from './screen.ts'
+import {MACHINE, barsOf, boardOf, cpuLabel, indexOf, memoryBarsOf, memoryLabel, ramLabel} from './screen.ts'
 import type {Board} from './screen.ts'
 
 import type {ItemId} from '#inventory/contract.ts'
@@ -261,7 +261,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 							value: pipe(
 								found,
 								Option.flatMap(entry => Option.flatMap(entry.moment, read => read.memory)),
-								Option.match({onNone: Function.constant('—'), onSome: memoryLabel})
+								Option.match({onNone: Function.constant('—'), onSome: used => ramLabel(used, machine.memoryTotal)})
 							)
 						})
 					)
@@ -307,6 +307,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 								rows: [
 									...Option.toArray(chart),
 									section(h, 'details', '', [
+										row(h, {id: 'memory', name: 'Memory used', value: machine.memory}),
 										row(h, {id: 'disk', name: 'Disk used', value: machine.disk}),
 										...Option.toArray(
 											Option.map(screen.load, value => row(h, {id: 'load', name: 'Load average', value}))

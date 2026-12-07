@@ -55,6 +55,7 @@ const Screen = Component.define({
 		metrics: metricsOnRoute(model, props.route),
 		process: Option.none(),
 		requested: [],
+		restart: Option.none(),
 		route: props.route
 	})
 }).make({
@@ -72,6 +73,7 @@ const Screen = Component.define({
 		metrics: AsyncResult.initial(),
 		process: Option.none(),
 		requested: [],
+		restart: Option.none(),
 		route: $.props.route,
 		signOutAccount: Option.none()
 	}),
@@ -97,12 +99,7 @@ const Screen = Component.define({
 					const app = Option.getOrUndefined(ownerOf(row.item))
 					if (app === undefined) return undefined
 					if (target.action === 'logs') return Message.OpenedLogs({id: app, name: workloadName(row.item)})
-					if (target.action === 'restart') {
-						return Message.Operation({
-							operation: Operation.cases.Restart.make({id: app}),
-							requested: {id: row.item.id, text: 'Restart requested'}
-						})
-					}
+					if (target.action === 'restart') return Message.AskRestart({id: row.item.id})
 					return undefined
 				})
 			),
@@ -116,6 +113,9 @@ const Screen = Component.define({
 				el.on(event, Message.Process({track}), event === 'click' ? {preventDefault: 'always' as const} : undefined)
 			),
 			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
+			// The confirmation of a Restart: its one answer sends the operation.
+			restartCancel: p.part((el, event: string) => el.on(event, Message.CancelRestart())),
+			restartConfirm: p.part((el, event: string, id: ItemId) => el.on(event, Message.Restart({id}))),
 			selection: selection(p, {
 				back: Message.Back(),
 				id: appOf(model.route),
@@ -230,6 +230,10 @@ const Screen = Component.define({
 			if (!Option.contains($.model.effectiveApp, message.id)) return $.model
 			return $.evolve({appHistory: message.result})
 		},
+		AskRestart: ($, message) => {
+			if (!$.model.admin || $.model.executing) return $.model
+			return $.evolve({restart: Option.some({id: message.id})})
+		},
 		Back: $ =>
 			$.run(
 				navigation.issue(
@@ -238,6 +242,7 @@ const Screen = Component.define({
 					listRoute($.model.route, {missing: missingApp($.model.route, $.model.inventory)})
 				)
 			),
+		CancelRestart: $ => $.evolve({restart: Option.none()}),
 		ClosedDialog: $ => {
 			const dialog = Option.getOrUndefined($.model.dialog)
 			if (dialog === undefined || ($.model.executing && Dialog.isAnyOf(['Expose'])(dialog))) return $.model
@@ -318,6 +323,19 @@ const Screen = Component.define({
 				)
 			)
 		},
+		Restart: ($, message) =>
+			pipe(
+				rowsOf($.model.inventory),
+				Array.findFirst(candidate => candidate.item.id === message.id),
+				Option.flatMap(found => ownerOf(found.item)),
+				Option.match({
+					onNone: () => $.evolve({restart: Option.none()}),
+					onSome: id =>
+						$.evolve({executing: true, restart: Option.none()}).run(
+							execute(Operation.cases.Restart.make({id}), Option.some({id: message.id, text: 'Restart requested'}))
+						)
+				})
+			),
 		Route: ($, message) => {
 			const next = $.set({
 				...$.model,
@@ -328,6 +346,7 @@ const Screen = Component.define({
 				held: heldOnRoute($.model, message.route),
 				metrics: metricsOnRoute($.model, message.route),
 				process: Option.filter($.model.process, () => Equal.equals(appOf(message.route), appOf($.model.route))),
+				restart: Option.none(),
 				route: message.route
 			})
 			return Option.match(message.motion, {

@@ -33,6 +33,11 @@ export function memoryLabel(gib: number) {
 	return `${(gib * 1024).toFixed(0)} MB`
 }
 
+// RAM used against what the machine holds, so the row says what its number is.
+export function ramLabel(used: number, total: number) {
+	return total > 0 ? `${memoryLabel(used)} / ${memoryLabel(total)}` : memoryLabel(used)
+}
+
 export function machineDetail(snapshot: Snapshot, history: Option.Option<MachineHistory>) {
 	const latest = Option.flatMap(history, found => Array.last(found.samples))
 	const readings = machineReadings(history)
@@ -52,6 +57,7 @@ export function machineDetail(snapshot: Snapshot, history: Option.Option<Machine
 			onNone: Function.constant('—'),
 			onSome: sample => `${gibOf(sample.memoryUsed)} / ${gibOf(sample.memoryTotal)} GiB`
 		}),
+		memoryTotal: Option.match(latest, {onNone: Function.constant(0), onSome: sample => sample.memoryTotal / GIB}),
 		name: Option.match(machineHost(snapshot), {
 			onNone: Function.constant('Machine'),
 			onSome: hostname => Array.headNonEmpty(String.split(hostname, '.'))
