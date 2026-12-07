@@ -50,7 +50,7 @@ const BUSIEST = 30
 
 export const asTelemetryError = Effect.mapError(
 	(cause: SqlError.SqlError | Schema.SchemaError | Cause.NoSuchElementError | TelemetryError) =>
-		TelemetryError.make({cause, message: UNAVAILABLE})
+		TelemetryError.make({cause: Option.some(cause), message: UNAVAILABLE})
 )
 
 // The tables and the live reads the page and the tools build on: what is stored, as the page watches it.
@@ -336,7 +336,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				Stream.merge(wakes),
 				liveRead(read),
 				Stream.changesWith(same),
-				Stream.mapError(cause => TelemetryError.make({cause, message: UNAVAILABLE})),
+				Stream.mapError(cause => TelemetryError.make({cause: Option.some(cause), message: UNAVAILABLE})),
 				Stream.withSpan(span, {attributes: {range, 'rpc.stream': true}}),
 				Stream.share({capacity: 1, replay: 1, strategy: 'sliding'}),
 				Effect.provideService(Scope.Scope, serviceScope)

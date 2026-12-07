@@ -93,10 +93,12 @@ it.layer(layer)(test =>
 			yield* ingestion.ingestTraces(yield* serverExport('scope-proof', [retained]), 'identified')
 			const id = TraceId.make(retained.traceId)
 			const span = Option.some({spanId: SpanId.make('9999999999999999'), traceId: id})
-			assert.isUndefined((yield* Effect.flip(search.readSpans({id, limit: 1}, 0, span))).cause)
+			assert.isTrue(Option.isNone((yield* Effect.flip(search.readSpans({id, limit: 1}, 0, span))).cause))
 			for (const section of DiagnosticSection.literals) {
-				assert.isUndefined(
-					(yield* Effect.flip(search.readDiagnostic({cursor: Option.none(), id, logLimit: 20, section, span}))).cause
+				assert.isTrue(
+					Option.isNone(
+						(yield* Effect.flip(search.readDiagnostic({cursor: Option.none(), id, logLimit: 20, section, span}))).cause
+					)
 				)
 			}
 		})

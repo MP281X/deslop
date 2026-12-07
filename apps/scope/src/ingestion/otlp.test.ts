@@ -104,9 +104,9 @@ it.effect(
 it.effect(
 	'keeps storage diagnostics off the telemetry wire',
 	Effect.fnUntraced(function* () {
-		const error = TelemetryError.make({cause: 'private database diagnostic', message: 'Unavailable'})
+		const error = TelemetryError.make({cause: Option.some('private database diagnostic'), message: 'Unavailable'})
 		const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(TelemetryError))(error)
-		assert.strictEqual(error.cause, 'private database diagnostic')
+		assert.deepStrictEqual(error.cause, Option.some('private database diagnostic'))
 		assert.strictEqual(encoded, '{"_tag":"TelemetryError","message":"Unavailable"}')
 	})
 )
