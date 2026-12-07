@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Option, Predicate, Schema, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -145,17 +145,10 @@ export function personRow(person: Account, membership?: Person, now?: DateTime.U
 			id: person.id,
 			line: lineOf([
 				username,
-				pipe(
-					person.id,
-					String.startsWith('github:'),
-					Boolean.match({onFalse: Function.constant('Tailnet'), onTrue: Function.constant('GitHub')})
-				),
+				String.startsWith(person.id, 'github:') ? 'GitHub' : 'Tailnet',
 				person.role === 'Admin' && 'admin'
 			]),
-			problem: Boolean.match(waiting, {
-				onFalse: Function.constUndefined,
-				onTrue: () => ({reason: lineOf([username, 'Waiting for approval']), status: 'warning' as const})
-			}),
+			problem: waiting ? {reason: lineOf([username, 'Waiting for approval']), status: 'warning' as const} : undefined,
 			title: Option.getOrElse(person.fullName, () => person.name),
 			trailing: Option.getOrUndefined(
 				Option.flatMap(Option.fromUndefinedOr(membership), member => {
@@ -223,18 +216,13 @@ export function peopleGroups(
 	admission?: Admission
 ): readonly Group[] {
 	return Option.match(readValue(people), {
-		onNone: () =>
-			Boolean.match(Array.isReadonlyArrayEmpty(notices), {onFalse: () => [group('', notices)], onTrue: () => []}),
+		onNone: () => (Array.isReadonlyArrayEmpty(notices) ? [] : [group('', notices)]),
 		onSome: rows => {
 			if (Array.isReadonlyArrayEmpty(rows)) return [group('', [empty('No people'), ...notices])]
 			return [
 				group('', [
 					...Array.flatMap(rows, person => {
-						const made = personRow(
-							Boolean.match(person.id === viewer.id, {onFalse: () => person, onTrue: () => viewer}),
-							person,
-							now
-						)
+						const made = personRow(person.id === viewer.id ? viewer : person, person, now)
 						if (person.role !== 'Waiting') return [row(made)]
 						const entry = row({...made, answers: admissionItems(person, admission?.pending === true)})
 						const failure = admissionNotice(person.id, 'row', admission)
@@ -286,13 +274,9 @@ export function personDetail(
 		return {actions: [], detail: {groups: [], notes: [notice('Person not found'), ...tail.signOut]}}
 	}
 	const waiting = person.role === 'Waiting'
-	const actions = Boolean.match(waiting, {
-		onFalse: () => [],
-		onTrue: () => admissionItems(person, admission?.pending === true)
-	})
+	const actions = waiting ? admissionItems(person, admission?.pending === true) : []
 	const notes = Option.match(Option.fromUndefinedOr(admissionNotice(id, 'detail', admission)), {
-		onNone: () =>
-			Boolean.match(waiting, {onFalse: () => [notice('Only your browser sessions are visible')], onTrue: Array.empty}),
+		onNone: () => (waiting ? Array.empty() : [notice('Only your browser sessions are visible')]),
 		onSome: Array.of
 	})
 	return {

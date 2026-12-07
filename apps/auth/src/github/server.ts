@@ -1,4 +1,4 @@
-import {Boolean, Config, Context, Effect, Layer, Option, Redacted, pipe} from 'effect'
+import {Config, Context, Effect, Layer, Option, Redacted, pipe} from 'effect'
 
 import {Digest, SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
@@ -105,11 +105,9 @@ export class GitHub extends Context.Service<
 					return yield* Effect.mapError(
 						user(HttpClientRequest.get(`https://api.github.com/users/${encodeURIComponent(login)}`)),
 						cause =>
-							Boolean.match(HttpClientError.isHttpClientError(cause) && cause.response?.status === 404, {
-								onFalse: () =>
-									AuthError.make({cause, error: 'temporarily_unavailable', message: 'GitHub could not be reached'}),
-								onTrue: () => AuthError.make({cause, message: 'GitHub no longer knows this login'})
-							})
+							HttpClientError.isHttpClientError(cause) && cause.response?.status === 404
+								? AuthError.make({cause, message: 'GitHub no longer knows this login'})
+								: AuthError.make({cause, error: 'temporarily_unavailable', message: 'GitHub could not be reached'})
 					)
 				}),
 				resume: sealing.open,

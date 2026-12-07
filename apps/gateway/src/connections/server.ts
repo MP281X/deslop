@@ -1,12 +1,10 @@
 import {
 	Array,
-	Boolean,
 	Config,
 	Context,
 	DateTime,
 	Duration,
 	Effect,
-	Function,
 	Layer,
 	Match,
 	Option,
@@ -156,11 +154,7 @@ export class Connections extends Context.Service<
 						String.replaceAll(/[^a-z0-9]/gu, ''),
 						String.slice(0, 6)
 					)
-					const id = pipe(
-						taken,
-						Array.some(row => row.id === base),
-						Boolean.match({onFalse: () => base, onTrue: () => ServerId.make(`${base}-${suffix}`)})
-					)
+					const id = Array.some(taken, row => row.id === base) ? ServerId.make(`${base}-${suffix}`) : base
 					const row = yield* pipe(
 						discover(
 							{generation: ConnectionGeneration.make(yield* nonce), id, name: String.capitalize(base), url},
@@ -187,10 +181,7 @@ export class Connections extends Context.Service<
 					return {
 						...connectionItem({
 							...row,
-							status: Boolean.match(row.mode === 'oauth', {
-								onFalse: Function.constant('Connected' as const),
-								onTrue: Function.constant('Not connected' as const)
-							})
+							status: row.mode === 'oauth' ? ('Not connected' as const) : ('Connected' as const)
 						}),
 						generation: row.generation
 					}

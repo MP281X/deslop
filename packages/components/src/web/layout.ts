@@ -93,10 +93,7 @@ export const WatchWorkspace = Mount.makeStream('WatchDesignWorkspace', {args: {}
 										seam: {
 											axis,
 											gap: Number.max(0, start - end),
-											lead: Number.max(
-												0,
-												end - Boolean.match(columns.matches, {onFalse: () => bounds.top, onTrue: () => bounds.left})
-											)
+											lead: Number.max(0, end - (columns.matches ? bounds.left : bounds.top))
 										}
 									})
 							}
@@ -389,7 +386,7 @@ export function paneDivider<M>(
 			role: 'separator'
 		})
 		.attr('tabindex', '0')
-		.attr('hidden', Boolean.match(options.active, {onFalse: Function.constant(''), onTrue: Function.constUndefined}))
+		.attr('hidden', options.active ? undefined : '')
 		.style({cursor: 'col-resize', flex: `0 0 ${DIVIDER}px`, position: 'relative', touchAction: 'none'})
 		.children(
 			h.span.style({
@@ -420,40 +417,32 @@ export function panePair<M, R>(
 	}
 ) {
 	const scroll = {overflowY: 'auto', overscrollBehaviorY: 'contain'} as const
-	const paired = Boolean.match(options.active, {onFalse: () => ({}), onTrue: () => ({...COLUMN, ...scroll})})
-	return h.div
-		.style(Boolean.match(options.active, {onFalse: () => ({}), onTrue: () => ({...COLUMN, display: 'flex'})}))
-		.children(
-			h.div
-				.attr('aria-label', options.primaryLabel)
-				.attr('id', options.id)
-				.attr(
-					'role',
-					Boolean.match(options.active, {onFalse: Function.constUndefined, onTrue: Function.constant('region')})
-				)
-				.onMount(KeepPaneScroll({}))
-				.style({
-					...paired,
-					flex: options.active && splitBasis(options.split, options.initial, parts.paneWidths[options.pane])
-				})
-				.children(options.primary),
-			paneDivider(h, parts, options.split, {
-				active: options.active,
-				controls: options.id,
-				label: `Resize ${options.primaryLabel}`,
-				pane: options.pane
-			}),
-			h.section
-				.attr('aria-label', options.label)
-				.attr('data-design-rail', '')
-				.attr(
-					'hidden',
-					Boolean.match(options.visible, {onFalse: Function.constant(''), onTrue: Function.constUndefined})
-				)
-				.onMount(KeepPaneScroll({}))
-				.style(paired)
-				.children(options.rail)
-		)
+	const paired = options.active ? {...COLUMN, ...scroll} : {}
+	return h.div.style(options.active ? {...COLUMN, display: 'flex'} : {}).children(
+		h.div
+			.attr('aria-label', options.primaryLabel)
+			.attr('id', options.id)
+			.attr('role', options.active ? 'region' : undefined)
+			.onMount(KeepPaneScroll({}))
+			.style({
+				...paired,
+				flex: options.active && splitBasis(options.split, options.initial, parts.paneWidths[options.pane])
+			})
+			.children(options.primary),
+		paneDivider(h, parts, options.split, {
+			active: options.active,
+			controls: options.id,
+			label: `Resize ${options.primaryLabel}`,
+			pane: options.pane
+		}),
+		h.section
+			.attr('aria-label', options.label)
+			.attr('data-design-rail', '')
+			.attr('hidden', options.visible ? undefined : '')
+			.onMount(KeepPaneScroll({}))
+			.style(paired)
+			.children(options.rail)
+	)
 }
 
 // Takes focus when its element appears.

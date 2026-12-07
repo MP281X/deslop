@@ -145,15 +145,7 @@ it.effect(
 		const owner = connection('a', 'one')
 		const other = connection('a__b', 'one')
 		const service = yield* setup([owner, other], url =>
-			Effect.succeed(
-				peer(
-					Effect.succeed([
-						descriptor(
-							Boolean.match(url === owner.url, {onFalse: Function.constant('run'), onTrue: Function.constant('b__run')})
-						)
-					])
-				)
-			)
+			Effect.succeed(peer(Effect.succeed([descriptor(url === owner.url ? 'b__run' : 'run')])))
 		)
 		assert.isTrue(yield* service.gateway.connected(owner, headers))
 		assert.isTrue(yield* service.gateway.connected(other, headers))

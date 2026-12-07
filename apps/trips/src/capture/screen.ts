@@ -1,4 +1,4 @@
-import {Boolean, Effect, Function, Number, Option, Schema, Semaphore, String, pipe} from 'effect'
+import {Effect, Number, Option, Schema, Semaphore, String, pipe} from 'effect'
 
 import {requireNativeModule} from 'expo'
 import {getImageAsync, getStringAsync} from 'expo-clipboard'
@@ -64,10 +64,7 @@ const FileDetails = Schema.Struct({size: Schema.Finite, type: Schema.String, uri
 const fitted = Effect.fnUntraced(function* (source: ImageRef) {
 	const dimensions = yield* decodeReply(ImageSize, 'The booking image could not be read.')(source)
 	if (Number.max(dimensions.width, dimensions.height) <= 1800) return source
-	const size = Boolean.match(dimensions.width >= dimensions.height, {
-		onFalse: () => ({height: 1800}),
-		onTrue: () => ({width: 1800})
-	})
+	const size = dimensions.width >= dimensions.height ? {width: 1800} : {height: 1800}
 	return yield* readImage(() => ImageManipulator.manipulate(source).resize(size).renderAsync())
 })
 
@@ -98,11 +95,7 @@ export const copiedText = nativeCall(getStringAsync, 'The copied booking text co
 export const clipboard = clipboardOffers<TicketSource, FlightsError>({
 	confirm: 'Add',
 	modal,
-	question: kind =>
-		Boolean.match(kind === 'image', {
-			onFalse: Function.constant('Add copied booking text?'),
-			onTrue: Function.constant('Add copied booking screenshot?')
-		}),
+	question: kind => (kind === 'image' ? 'Add copied booking screenshot?' : 'Add copied booking text?'),
 	read: Effect.fnUntraced(function* (kind) {
 		if (kind === 'image') {
 			const image = yield* nativeCall(() => getImageAsync({format: 'png'}), 'The copied screenshot could not be read.')

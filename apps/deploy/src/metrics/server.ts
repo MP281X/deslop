@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Clock,
 	Context,
 	DateTime,
@@ -174,12 +173,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 				const time = yield* DateTime.now
 				yield* Ref.set(
 					pending,
-					Array.filter(rows, row =>
-						Boolean.match(Exit.isSuccess(saved), {
-							onFalse: () => !expired(row, time),
-							onTrue: () => sameBucket(row, time)
-						})
-					)
+					Array.filter(rows, row => (Exit.isSuccess(saved) ? sameBucket(row, time) : !expired(row, time)))
 				)
 				return yield* saved
 			}),
@@ -197,10 +191,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		const prune = Effect.gen(function* () {
 			const current = yield* offset
 			const since = yield* Ref.updateAndGet(steady, last =>
-				Boolean.match(Math.abs(current.offset - last.offset) > 60_000, {
-					onFalse: () => ({...last, offset: current.offset}),
-					onTrue: () => current
-				})
+				Math.abs(current.offset - last.offset) > 60_000 ? current : {...last, offset: current.offset}
 			)
 			if (current.monotonic - since.monotonic < Duration.toMillis(Duration.minutes(10))) {
 				return yield* Effect.logDebug('The wall clock moved recently; history is kept until it holds')
@@ -296,10 +287,9 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 						Effect.map(PubSub.subscribe(machineChanges), subscription =>
 							Stream.mapAccumEffect(
 								Stream.tick(
-									Boolean.match(minutes === 60, {
-										onFalse: () => Duration.min(resolution(Duration.minutes(minutes)), Duration.seconds(30)),
-										onTrue: () => Duration.seconds(5)
-									})
+									minutes === 60
+										? Duration.seconds(5)
+										: Duration.min(resolution(Duration.minutes(minutes)), Duration.seconds(30))
 								),
 								() => EMPTY_HISTORY,
 								Effect.fnUntraced(function* (previous: typeof EMPTY_HISTORY) {

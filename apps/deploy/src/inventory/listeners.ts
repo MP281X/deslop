@@ -1,5 +1,5 @@
 import type {FileSystem} from 'effect'
-import {Array, Boolean, Cache, Duration, Effect, Exit, Function, HashMap, Option, String, pipe} from 'effect'
+import {Array, Cache, Duration, Effect, Exit, Function, HashMap, Option, String, pipe} from 'effect'
 
 import {FetchHttpClient, HttpClient, HttpTraceContext} from 'effect/http'
 
@@ -51,11 +51,7 @@ const makeProbe = Effect.fnUntraced(function* (http: HttpClient.HttpClient) {
 	// A process that keeps its PID can still change what it serves, so an answer is asked again after ten minutes.
 	const probes = yield* Cache.makeWith((key: readonly [number, string]) => head(key[0]), {
 		capacity: 1024,
-		timeToLive: exit =>
-			Boolean.match(Exit.isSuccess(exit) && Option.isSome(exit.value), {
-				onFalse: () => Duration.seconds(5),
-				onTrue: () => Duration.minutes(10)
-			})
+		timeToLive: exit => (Exit.isSuccess(exit) && Option.isSome(exit.value) ? Duration.minutes(10) : Duration.seconds(5))
 	})
 	return function probe(port: number, identity: string) {
 		// Without a readable start time a reused PID cannot be distinguished, so do not cache it.
@@ -127,14 +123,9 @@ export function makeListeners(command: Command, fs: FileSystem.FileSystem, http:
 							Effect.gen(function* () {
 								const start = yield* socketStart(fs, process.pid)
 								const cgroup = yield* fs.readFileString(`/proc/${process.pid}/cgroup`)
-								const cwd = yield* pipe(
-									process.name,
-									String.startsWith('node'),
-									Boolean.match({
-										onFalse: () => Effect.succeedNone,
-										onTrue: () => Effect.option(fs.readLink(`/proc/${process.pid}/cwd`))
-									})
-								)
+								const cwd = yield* String.startsWith(process.name, 'node')
+									? Effect.option(fs.readLink(`/proc/${process.pid}/cwd`))
+									: Effect.succeedNone
 								const unit = socketUnit(cgroup)
 								const executable = yield* Effect.option(fs.readLink(`/proc/${process.pid}/exe`))
 								if (!String.startsWith(cgroup, '0::') || start !== (yield* socketStart(fs, process.pid))) {
@@ -178,14 +169,12 @@ export function makeListeners(command: Command, fs: FileSystem.FileSystem, http:
 							return Option.some(executableLabel(origin.executable).name)
 						})
 					)
-					const response = yield* Boolean.match(probeSocket(socket, Option.getOrElse(process, Function.constant(''))), {
-						onFalse: () => Effect.succeedNone,
-						onTrue: () =>
-							probe(
+					const response = yield* probeSocket(socket, Option.getOrElse(process, Function.constant('')))
+						? probe(
 								socket.port,
 								Option.match(origin.identity, {onNone: Function.constant(''), onSome: value => value.stamp})
 							)
-					})
+						: Effect.succeedNone
 					return {
 						identities: Array.map(origins, entry => entry.identity),
 						item: InventoryItem.make({

@@ -45,7 +45,7 @@ export function runRow(trace: OperationTrace, now: DateTime.Utc) {
 		id: `trace:${trace.id}`,
 		line: Option.getOrElse(reason, () => `${traceLabel(trace)} · ${clockOf(trace.start, 'second')}`),
 		...problemDot(Option.isSome(reason), Option.getOrElse(reason, Function.constant(''))),
-		title: Boolean.match(age === 'now', {onFalse: () => `${age} ago`, onTrue: Function.constant('Just now')}),
+		title: age === 'now' ? 'Just now' : `${age} ago`,
 		trailing: durationOf(trace.duration)
 	} satisfies RowData
 }
@@ -138,19 +138,15 @@ export function spanLabel(span: TraceSpan, value: string, error: Option.Option<s
 		onNone: Function.constant(''),
 		onSome: known => ` ${RUNTIME_LABELS[known]}`
 	})
-	const reason = Boolean.match(span.status === 'failed', {
-		onFalse: Function.constant(''),
-		onTrue: () =>
-			Option.match(error, {onNone: Function.constant(', failed'), onSome: message => `, failed: ${message}`})
-	})
+	const reason =
+		span.status === 'failed'
+			? Option.match(error, {onNone: Function.constant(', failed'), onSome: message => `, failed: ${message}`})
+			: ''
 	return `${span.name}, ${appName(span.service)}${runtime}, ${value} ms at ${milliseconds(Duration.toMillis(span.offsetMs))} ms${reason}`
 }
 
 export function resize(event: string, payload: unknown) {
-	const key = Boolean.match(event === 'globalEvent', {
-		onFalse: Function.constant('layout' as const),
-		onTrue: Function.constant('onGeometryChange' as const)
-	})
+	const key = event === 'globalEvent' ? ('onGeometryChange' as const) : ('layout' as const)
 	if (!Predicate.hasProperty(payload, key)) return Option.none<number>()
 	const measured = payload[key]
 	if (Predicate.hasProperty(measured, 'width') && Predicate.isNumber(measured.width)) {
@@ -201,9 +197,8 @@ function rangeOf(span: TraceSpan) {
 export function unitOf(duration: Duration.Duration) {
 	const seconds = Duration.toMillis(duration) > 10_000
 	return {
-		label: Boolean.match(seconds, {onFalse: Function.constant('ms'), onTrue: Function.constant('s')}),
-		show: (ms: number) =>
-			Boolean.match(seconds, {onFalse: () => milliseconds(ms), onTrue: () => `${Number.round(ms / 1000, 1)}`})
+		label: seconds ? 's' : 'ms',
+		show: (ms: number) => (seconds ? `${Number.round(ms / 1000, 1)}` : milliseconds(ms))
 	}
 }
 
@@ -274,18 +269,13 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 	// Display and draw the very same window. Rounding outward keeps every backend span in it.
 	const zoom = {end: Math.ceil(backend.end), start: Math.floor(backend.start)}
 	const multi = sources.length > 1
-	const summary = Boolean.match(multi, {
-		onFalse: Array.empty<TimelineRow>,
-		onTrue: () =>
-			Array.map(sources, source => {
-				const span = Boolean.match(source.server || source.rows.length !== 1, {
-					onFalse: () => source.rows[0].span,
-					onTrue: Function.constUndefined
-				})
+	const summary = multi
+		? Array.map(sources, source => {
+				const span = source.server || source.rows.length !== 1 ? undefined : source.rows[0].span
 				return TimelineRow.cases.Track.make({
 					app: source.app,
 					id: Option.match(Option.fromUndefinedOr(span), {onNone: () => source.id, onSome: spanKey}),
-					label: Boolean.match(flat, {onFalse: () => source.label, onTrue: () => source.name}),
+					label: flat ? source.name : source.label,
 					ms: pipe(
 						source.ranges,
 						Array.map(range => range.end - range.start),
@@ -298,7 +288,7 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 					wide: !flat
 				})
 			})
-	})
+		: Array.empty<TimelineRow>()
 	const details = Array.filter(sources, source => !multi || source.server || source.rows.length !== 1)
 	return [
 		...Boolean.match(flat, {
@@ -354,15 +344,15 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 						TimelineRow.cases.Track.make({
 							app: source.app,
 							id: spanKey(row.span),
-							label: Boolean.match(flat || row.depth === 0, {
-								onFalse: () => `${String.repeat(' ', Number.min(row.depth, 4))}└ ${row.span.name}`,
-								onTrue: () => row.span.name
-							}),
+							label:
+								flat || row.depth === 0
+									? row.span.name
+									: `${String.repeat(' ', Number.min(row.depth, 4))}└ ${row.span.name}`,
 							ms: Duration.toMillis(row.span.durationMs),
 							overview: false,
 							side: source.side,
 							span: row.span,
-							tracks: [trackOf(row.range, Boolean.match(zoomed, {onFalse: () => whole, onTrue: () => zoom}))],
+							tracks: [trackOf(row.range, zoomed ? zoom : whole)],
 							wide: !flat && !multi
 						})
 					)

@@ -1,4 +1,4 @@
-import {Boolean, Predicate, Schema} from 'effect'
+import {Predicate, Schema} from 'effect'
 
 import {SdkHttpError, UnauthorizedError} from '@modelcontextprotocol/client'
 import {McpClientError} from 'effect/ai'
@@ -22,10 +22,9 @@ export function describe(cause: unknown, depth = 0): FailureReason {
 	}
 	if (Predicate.isError(cause) && cause.cause !== undefined) return describe(cause.cause, depth + 1)
 	if (Schema.is(AuthError)(cause)) {
-		return Boolean.match(cause.error === 'temporarily_unavailable', {
-			onFalse: () => FailureReason.cases.Unauthorized.make({}),
-			onTrue: () => FailureReason.cases.Unavailable.make({})
-		})
+		return cause.error === 'temporarily_unavailable'
+			? FailureReason.cases.Unavailable.make({})
+			: FailureReason.cases.Unauthorized.make({})
 	}
 	if (Predicate.hasProperty(cause, 'code') && cause.code === 'ECONNREFUSED') return FailureReason.cases.Refused.make({})
 	return FailureReason.cases.Unknown.make({})

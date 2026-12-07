@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, pipe} from 'effect'
+import {Array, pipe} from 'effect'
 
 import type {SheetOptions} from '@deslop/components/model'
 import {styles, workbenchStyles} from '@deslop/components/styles'
@@ -19,14 +19,7 @@ import type {WebHost, WebLeaf, WebUi} from '#itinerary/web.ts'
 // An airport's code large, or a station's, with its time and the names it does not already show under it, lined up to the side it is on.
 function airport(host: WebHost, ui: WebUi, at: BoardingPass['from'], side: typeof END | typeof START) {
 	return ui.view(host, {style: {...COLUMN, ...side, flex: 1, minWidth: 0}}, [
-		ui.text(
-			host,
-			{
-				...styles.heading,
-				textAlign: Boolean.match(side === END, {onFalse: Function.constant('left'), onTrue: Function.constant('right')})
-			},
-			at.code
-		),
+		ui.text(host, {...styles.heading, textAlign: side === END ? 'right' : 'left'}, at.code),
 		ui.text(host, styles.title, at.time),
 		ui.text(
 			host,
@@ -92,7 +85,7 @@ export function boardingPassView(host: WebHost, ui: WebUi, screen: TripsScreen, 
 				...ui.facts(host, {values: day.facts}),
 				...present(pass.aircraft, name => ui.caption(host, name)),
 				...present(pass.note, note => ui.caption(host, note)),
-				...Boolean.match(pass.toAirport, {onFalse: Array.empty, onTrue: () => travelNotice(host, ui, screen)}),
+				...(pass.toAirport ? travelNotice(host, ui, screen) : Array.empty()),
 				...when(Array.isReadonlyArrayNonEmpty(pass.stops), () =>
 					section(
 						host,

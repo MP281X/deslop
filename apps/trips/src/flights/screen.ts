@@ -1,4 +1,4 @@
-import {Array, Boolean, Cause, Effect, Fiber, Filter, Function, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, Cause, Effect, Fiber, Filter, Function, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 
@@ -145,7 +145,7 @@ export function importSummary(receipt: ImportReceipt) {
 }
 
 export function importButton(retry: boolean, otherwise: string) {
-	return Boolean.match(retry, {onFalse: Function.constant(otherwise), onTrue: Function.constant('Retry import')})
+	return retry ? 'Retry import' : otherwise
 }
 
 export function staleCopy(board: AsyncResult.AsyncResult<ReadBoard, unknown>, copy?: LocalBoard) {

@@ -149,15 +149,9 @@ export function bucketOf(range: TimeFrame) {
 	const minutes = SLOT_MINUTES[range]
 	const hours = minutes / 60
 	if (minutes < 60) {
-		return {
-			short: `${minutes}m`,
-			words: Boolean.match(minutes === 1, {onFalse: () => `${minutes} minutes`, onTrue: Function.constant('minute')})
-		}
+		return {short: `${minutes}m`, words: minutes === 1 ? 'minute' : `${minutes} minutes`}
 	}
-	return {
-		short: `${hours}h`,
-		words: Boolean.match(hours === 1, {onFalse: () => `${hours} hours`, onTrue: Function.constant('hour')})
-	}
+	return {short: `${hours}h`, words: hours === 1 ? 'hour' : `${hours} hours`}
 }
 
 // The time a slot's index stands for.
@@ -169,13 +163,7 @@ export function momentLabel(board: Board, range: TimeFrame, index: number) {
 export function ticksOf(board: Board, range: TimeFrame) {
 	return Array.makeBy(TICKS, tick => {
 		const x = Number.round((tick * (board.slots - 1)) / (TICKS - 1), 0)
-		return {
-			label: Boolean.match(x === board.slots - 1, {
-				onFalse: () => momentLabel(board, range, x),
-				onTrue: Function.constant('now')
-			}),
-			x
-		}
+		return {label: x === board.slots - 1 ? 'now' : momentLabel(board, range, x), x}
 	})
 }
 
@@ -234,10 +222,7 @@ export function homeOf(model: Model, now: DateTime.Utc, viewer?: SignedAccount) 
 					peak: pipe(
 						moments,
 						Array.reduce({index: slots - 1, total: 0}, (best, moment, index) =>
-							Boolean.match(totalOf(moment) > best.total, {
-								onFalse: Function.constant(best),
-								onTrue: Function.constant({index, total: totalOf(moment)})
-							})
+							totalOf(moment) > best.total ? {index, total: totalOf(moment)} : best
 						),
 						best => best.index
 					),
@@ -257,7 +242,7 @@ export function homeOf(model: Model, now: DateTime.Utc, viewer?: SignedAccount) 
 				const count = sessions?.length ?? 0
 				return {
 					initial: Option.match(avatar, {onNone: Function.constant(''), onSome: mark => mark.initial}),
-					line: `${Boolean.match(found.role === 'Admin', {onFalse: Function.constant('member'), onTrue: Function.constant('admin')})} · ${count} ${Boolean.match(count === 1, {onFalse: Function.constant('sessions'), onTrue: Function.constant('session')})}`,
+					line: `${found.role === 'Admin' ? 'admin' : 'member'} · ${count} ${count === 1 ? 'session' : 'sessions'}`,
 					name: person.item.title,
 					...pipe(
 						avatar,

@@ -1,4 +1,4 @@
-import {Boolean, Context, Effect, Function, Layer, Option, pipe} from 'effect'
+import {Context, Effect, Function, Layer, Option, pipe} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
@@ -23,10 +23,9 @@ export function layerWebShell(
 ) {
 	return Layer.unwrap(
 		Effect.gen(function* () {
-			const telemetry = yield* Boolean.match(options.telemetry !== false, {
-				onFalse: () => Effect.succeed(Context.empty()),
-				onTrue: () => Layer.build(Layer.provide(layerWebTelemetry(`@deslop/${name}`), FetchHttpClient.layer))
-			})
+			const telemetry = yield* options.telemetry === false
+				? Effect.succeed(Context.empty())
+				: Layer.build(Layer.provide(layerWebTelemetry(`@deslop/${name}`), FetchHttpClient.layer))
 			// The account belongs to the shell, while RPC reads run in atoms. Share the one exporter across both.
 			if (options.telemetry !== false) Atom.runtime.addGlobalLayer(Layer.succeedContext(telemetry))
 			const autoSignIn = options.autoSignIn !== false

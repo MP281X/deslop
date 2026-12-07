@@ -3,7 +3,6 @@ import {NodeHttpClient, NodeSocket} from '@effect/platform-node'
 import {
 	Array,
 	Arbitrary,
-	Boolean,
 	Clock,
 	ConfigProvider,
 	Console,
@@ -228,9 +227,7 @@ const fixtureAuth = Layer.succeedContext(
 		if (caller === 'admin' || caller === 'member') {
 			return Effect.succeed({
 				admin: caller === 'admin',
-				id: UserId.make(
-					`github:${Boolean.match(caller === 'admin', {onFalse: Function.constant(2), onTrue: Function.constant(1)})}`
-				),
+				id: UserId.make(`github:${caller === 'admin' ? 1 : 2}`),
 				name: caller,
 				signOut: false
 			})
@@ -403,10 +400,10 @@ export function probeServer<A, E>(
 						String.replaceAll(/:[a-zA-Z]+/gu, 'probe'),
 						String.replaceAll('*', 'probe')
 					)
-					const methods = Boolean.match(route.method === '*', {
-						onFalse: () => Array.filter(Array.fromIterable(HttpMethod.all), method => method === route.method),
-						onTrue: () => Array.fromIterable(HttpMethod.all)
-					})
+					const methods =
+						route.method === '*'
+							? Array.fromIterable(HttpMethod.all)
+							: Array.filter(Array.fromIterable(HttpMethod.all), method => method === route.method)
 					if (Array.isReadonlyArrayEmpty(methods)) return yield* fail(`Unprobed HTTP method ${route.method}`)
 					for (const method of methods) {
 						// A request comes from the app's own page, so a refusal is authorization's, not the cross-site guard's; MCP refuses pages and answers agents, which send no Origin.
@@ -414,18 +411,14 @@ export function probeServer<A, E>(
 							HttpClientRequest.make(method)(`${origin}${path}`, {
 								headers: {
 									'x-probe-caller': caller,
-									...Boolean.match(route.path === MCP_PATH, {
-										onFalse: () => ({origin: canonical, 'sec-fetch-site': 'same-origin'}),
-										onTrue: () => ({})
-									})
+									...(route.path === MCP_PATH ? {} : {origin: canonical, 'sec-fetch-site': 'same-origin'})
 								},
 								urlParams: {code: 'probe', id: 'probe', state: 'probe'}
 							}),
 							fixture =>
-								Boolean.match(app === 'scope' && method === 'POST' && route.path === '/v1/traces', {
-									onFalse: () => HttpClientRequest.bodyJson(fixture, {}),
-									onTrue: () => Effect.flatMap(traceExport, body => HttpClientRequest.bodyJson(fixture, body))
-								}),
+								app === 'scope' && method === 'POST' && route.path === '/v1/traces'
+									? Effect.flatMap(traceExport, body => HttpClientRequest.bodyJson(fixture, body))
+									: HttpClientRequest.bodyJson(fixture, {}),
 							Effect.flatMap(HttpClient.execute),
 							Effect.flatMap(response =>
 								Effect.map(response.text, text => ({

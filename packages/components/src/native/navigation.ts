@@ -139,9 +139,7 @@ export function signOutOf(toolbar: ToolbarOptions | Absent) {
 	if (toolbar === undefined) return undefined
 	return pipe(
 		toolbar.actions,
-		Array.flatMap(action =>
-			Boolean.match(action.id === SIGN_OUT, {onFalse: () => action.menu ?? [], onTrue: () => [action]})
-		),
+		Array.flatMap(action => (action.id === SIGN_OUT ? [action] : (action.menu ?? []))),
 		Array.findFirst(item => item.id === SIGN_OUT),
 		Option.map(item => ({choose: toolbar.choose, item})),
 		Option.getOrUndefined
@@ -298,11 +296,9 @@ export function placedToolbar<M, R = never>(
 								.prop('name', 'item')
 								.prop('extraProps', {
 									placement,
-									visibilityPriority: pipe(
-										directory?.frequent ?? [],
-										Array.some(item => item.id === action.id),
-										Boolean.match({onFalse: Function.constant('low'), onTrue: Function.constant('high')})
-									)
+									visibilityPriority: Array.some(directory?.frequent ?? [], item => item.id === action.id)
+										? 'high'
+										: 'low'
 								})
 								.children(toolbarControl<M>(ui, action, toolbar.choose, menu, true, placement === 'keyboard'))
 						)
@@ -336,13 +332,7 @@ export function noteSplit<M, R = never>(
 	const split = selection.back(
 		system
 			.Split<M>()
-			.prop(
-				'preferredCompactColumn',
-				Boolean.match(selection.id === undefined && actions?.showDetail !== true, {
-					onFalse: Function.constant('detail'),
-					onTrue: Function.constant('sidebar')
-				})
-			)
+			.prop('preferredCompactColumn', selection.id === undefined && actions?.showDetail !== true ? 'sidebar' : 'detail')
 			.prop('onPreferredCompactColumnChange', true),
 		'back'
 	)
@@ -366,25 +356,18 @@ export function noteSplit<M, R = never>(
 				const wholeEmpty = Option.all({artwork, content: Option.fromUndefinedOr(actions?.wholeListEmpty)})
 				const listBody = Option.match(Option.fromUndefinedOr(actions?.rail), {
 					onNone: () => list(open),
-					onSome: rail =>
-						Boolean.match(open, {onFalse: () => Rail<M, R>(system, rail, list(open)), onTrue: () => list(open)})
+					onSome: rail => (open ? list(open) : Rail<M, R>(system, rail, list(open)))
 				})
 				const chooser = Option.getOrUndefined(
 					Option.map(Option.fromUndefinedOr(actions?.chooser), id => ({id, state: pose}))
 				)
-				const listToolbar = Boolean.match(actions?.showDetail === true, {
-					onFalse: () => toolbars.duo ?? toolbars.list,
-					onTrue: Function.constUndefined
-				})
-				const openList = Boolean.match(railed, {
-					onFalse: Function.constant(listToolbar),
-					onTrue: Function.constUndefined
-				})
+				const listToolbar = actions?.showDetail === true ? undefined : (toolbars.duo ?? toolbars.list)
+				const openList = railed ? undefined : listToolbar
 				// With a rail, the list's buttons yield to the icon and the slider in a short pose and fold into "More" first; the note's stay.
-				const frequent = Boolean.match(actions?.showDetail === true || Predicate.isNotUndefined(actions?.rail), {
-					onFalse: () => listToolbar?.actions ?? [],
-					onTrue: () => toolbars.detail?.actions ?? []
-				})
+				const frequent =
+					actions?.showDetail === true || Predicate.isNotUndefined(actions?.rail)
+						? (toolbars.detail?.actions ?? [])
+						: (listToolbar?.actions ?? [])
 				const drawn = pipe(
 					Match.value(detail),
 					Match.when(
@@ -413,10 +396,7 @@ export function noteSplit<M, R = never>(
 								])
 								.children(railedDetail)
 					}),
-					Boolean.match(open, {
-						onFalse: () => toolbars.detail,
-						onTrue: () => splitToolbar(openList, toolbars.detail, pose.visibility === 'detailOnly')
-					}),
+					open ? splitToolbar(openList, toolbars.detail, pose.visibility === 'detailOnly') : toolbars.detail,
 					'bottomBar',
 					chooser,
 					Option.getOrUndefined(Option.map(artwork, source => ({artwork: source, frequent, rail: actions?.rail}))),
@@ -428,10 +408,9 @@ export function noteSplit<M, R = never>(
 					.prop('spacing', 0)
 					.prop(
 						'modifiers',
-						Boolean.match(open, {
-							onFalse: Array.empty,
-							onTrue: () => [{$type: 'background', style: {color: PlatformColor('systemBackground'), type: 'color'}}]
-						})
+						open
+							? [{$type: 'background', style: {color: PlatformColor('systemBackground'), type: 'color'}}]
+							: Array.empty()
 					)
 					.children(
 						listBody,
@@ -443,11 +422,9 @@ export function noteSplit<M, R = never>(
 								.prop('modifiers', [padding({all: 12})])
 								.children(system.Spacer<M>(), glassToolbar<M>(system, toolbars.list, chooser))
 					)
-				const sidebar = Boolean.match(open, {
-					onFalse: () =>
-						placedToolbar<M, R>(system, sidebarList, toolbars.list, 'bottomBar', chooser, undefined, profile),
-					onTrue: () => sidebarList
-				})
+				const sidebar = open
+					? sidebarList
+					: placedToolbar<M, R>(system, sidebarList, toolbars.list, 'bottomBar', chooser, undefined, profile)
 				return pose.size(h.view.style({flex: 1})).children(
 					Hinge<M>(system, pose),
 					system

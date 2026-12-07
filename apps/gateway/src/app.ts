@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, Redacted, Schema, Stream, String, Struct, pipe} from 'effect'
+import {Array, Function, Option, Redacted, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
@@ -144,10 +144,7 @@ const Screen = definition.make({
 			servers: {
 				...servers,
 				loading: waiting && servers.loading,
-				problem: Boolean.match(isSavedRead(model.servers), {
-					onFalse: () => servers.problem,
-					onTrue: Function.constant(SAVED_VIEW)
-				}),
+				problem: isSavedRead(model.servers) ? SAVED_VIEW : servers.problem,
 				rows: whenReady(servers.value, items =>
 					Array.map(serverRows(items, connectionFeedback(model)), row => {
 						if (isSavedRead(model.servers)) return Struct.omit(row, ['action'])
@@ -156,33 +153,29 @@ const Screen = definition.make({
 				)
 			},
 			toolbar: (accountCaption: boolean, signingOut: boolean) => {
-				const account = Boolean.match(
-					Option.exists(AsyncResult.value(model.account), viewer => viewer.signOut) || model.savedSignOut === true,
-					{
-						onFalse: Array.empty,
-						onTrue: () => [
-							...Option.toArray(
-								pipe(
-									AsyncResult.value(model.account),
-									Option.filter(() => accountCaption),
-									Option.map(viewer => ({disabled: true, id: 'account', label: `@${viewer.name}`}))
-								)
-							),
-							{
-								disabled: signingOut,
-								id: 'sign-out',
-								label: 'Sign out',
-								symbol: 'rectangle.portrait.and.arrow.right' as const
-							}
-						]
-					}
-				)
+				const account =
+					Option.exists(AsyncResult.value(model.account), viewer => viewer.signOut) || model.savedSignOut === true
+						? [
+								...Option.toArray(
+									pipe(
+										AsyncResult.value(model.account),
+										Option.filter(() => accountCaption),
+										Option.map(viewer => ({disabled: true, id: 'account', label: `@${viewer.name}`}))
+									)
+								),
+								{
+									disabled: signingOut,
+									id: 'sign-out',
+									label: 'Sign out',
+									symbol: 'rectangle.portrait.and.arrow.right' as const
+								}
+							]
+						: Array.empty()
 				return {
 					actions: [
-						...Boolean.match(Array.isReadonlyArrayEmpty(account), {
-							onFalse: () => [{id: 'options', label: 'Gateway controls', menu: account, symbol: 'ellipsis' as const}],
-							onTrue: Array.empty<ToolbarAction>
-						}),
+						...(Array.isReadonlyArrayEmpty(account)
+							? Array.empty<ToolbarAction>()
+							: [{id: 'options', label: 'Gateway controls', menu: account, symbol: 'ellipsis' as const}]),
 						{id: 'range', label: `Range: ${range}`, menu: timeFrameMenu(range, Function.identity), symbol: 'clock'}
 					] satisfies readonly ToolbarAction[],
 					choose

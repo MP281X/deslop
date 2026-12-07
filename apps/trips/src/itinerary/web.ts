@@ -1,4 +1,4 @@
-import {Array, Boolean} from 'effect'
+import {Array} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -28,7 +28,7 @@ export function flightRow(
 	row: FlightRow & {inbound?: string | Absent},
 	options: {wide: boolean; activeId?: string; canDelete?: boolean; connection?: boolean}
 ) {
-	const title = Boolean.match(options.wide, {onFalse: () => row.item.title, onTrue: () => row.short ?? row.item.title})
+	const title = options.wide ? (row.short ?? row.item.title) : row.item.title
 	return ui.row(host, {
 		item: {...row.item, title},
 		...(row.moved !== undefined && {

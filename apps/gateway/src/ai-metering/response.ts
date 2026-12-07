@@ -1,4 +1,4 @@
-import {Boolean, Function, Number, Option, Record, Result, Schema, String, pipe} from 'effect'
+import {Function, Number, Option, Record, Result, Schema, String, pipe} from 'effect'
 
 import {Usage} from './contract.ts'
 import type {AiUsageEntry} from './contract.ts'
@@ -26,23 +26,21 @@ export function readUsage(text: string, entry: AiUsageEntry, provider: AiProvide
 	const usage = Option.flatten(decoded.usage)
 	const messageUsage = Option.flatMap(decoded.message, message => message.usage)
 	const responseUsage = Option.flatMap(decoded.response, response => Option.flatten(response.usage))
-	const finalUsage = Boolean.match(provider === 'anthropic', {
-		onFalse: () =>
-			Option.isSome(decoded.cost) ||
-			Option.exists(
-				usage,
-				value =>
-					Option.isSome(value.output_tokens) || Option.isSome(value.completion_tokens) || Option.isSome(value.cost)
-			) ||
-			Option.exists(responseUsage, value => Option.isSome(value.output_tokens)) ||
-			Option.exists(
-				decoded.usageMetadata,
-				value => Option.isSome(value.candidatesTokenCount) || Option.isSome(value.cost)
-			),
-		onTrue: () =>
-			Option.contains(decoded.type, 'message_stop') ||
-			(Option.contains(decoded.type, 'message') && Option.isSome(usage))
-	})
+	const finalUsage =
+		provider === 'anthropic'
+			? Option.contains(decoded.type, 'message_stop') ||
+				(Option.contains(decoded.type, 'message') && Option.isSome(usage))
+			: Option.isSome(decoded.cost) ||
+				Option.exists(
+					usage,
+					value =>
+						Option.isSome(value.output_tokens) || Option.isSome(value.completion_tokens) || Option.isSome(value.cost)
+				) ||
+				Option.exists(responseUsage, value => Option.isSome(value.output_tokens)) ||
+				Option.exists(
+					decoded.usageMetadata,
+					value => Option.isSome(value.candidatesTokenCount) || Option.isSome(value.cost)
+				)
 	const details = pipe(
 		Option.flatMap(usage, value => value.prompt_tokens_details),
 		Option.orElse(() => Option.flatMap(usage, value => value.input_tokens_details)),
@@ -155,10 +153,8 @@ export function readUsage(text: string, entry: AiUsageEntry, provider: AiProvide
 			// GPT-6.1 prompts above 272K input tokens double input and cache rates and multiply output by 1.5.
 			return (
 				((current.inputTokens * rate.input + cacheReadTokens * rate.cached + cacheWriteTokens * rate.input * 1.25) *
-					Boolean.match(long, {onFalse: Function.constant(1), onTrue: Function.constant(2)}) +
-					current.outputTokens *
-						rate.output *
-						Boolean.match(long, {onFalse: Function.constant(1), onTrue: Function.constant(1.5)})) /
+					(long ? 2 : 1) +
+					current.outputTokens * rate.output * (long ? 1.5 : 1)) /
 				1_000_000
 			)
 		})
@@ -182,17 +178,11 @@ export function readUsage(text: string, entry: AiUsageEntry, provider: AiProvide
 	}
 	// Standard Messages rates: https://platform.claude.com/docs/en/about-claude/pricing
 	const priced = Option.exists(current.model, model => model === 'claude-haiku-5-5')
-	const inputRate = Boolean.match(current.inputTokens + current.cacheReadTokens + current.cacheWriteTokens > 100_000, {
-		onFalse: Function.constant(0.1),
-		onTrue: Function.constant(0.5)
-	})
+	const inputRate = current.inputTokens + current.cacheReadTokens + current.cacheWriteTokens > 100_000 ? 0.5 : 0.1
 	return Result.succeed({
 		entry: {
 			...current,
-			costSource: Boolean.match(priced, {
-				onFalse: Function.constant('unknown' as const),
-				onTrue: Function.constant('estimated' as const)
-			}),
+			costSource: priced ? ('estimated' as const) : ('unknown' as const),
 			costUsd: Option.liftPredicate(
 				((current.inputTokens +
 					current.cacheReadTokens * 0.1 +

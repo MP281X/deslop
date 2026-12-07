@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option} from 'effect'
+import {Array, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -56,14 +56,7 @@ export function PeopleRows(h: WebHost, screen: DirectoryScreen) {
 						}))
 					),
 					active: person.item.id === (screen.selection.id ?? screen.id),
-					cover: Cover(
-						h,
-						Boolean.match(person.answers === undefined, {
-							onFalse: () => Mark.cases.Glyph.make({symbol: 'clock'}),
-							onTrue: () => person.mark
-						}),
-						36
-					),
+					cover: Cover(h, person.answers === undefined ? person.mark : Mark.cases.Glyph.make({symbol: 'clock'}), 36),
 					href: AuthRoute.Home.href({search: {pane: 'detail', person: UserId.make(person.item.id)}}),
 					item: {...person.item, line: person.item.problem?.reason ?? person.item.line},
 					motionKey: person.item.id,
@@ -83,10 +76,7 @@ export function PersonContent(h: WebHost, screen: ListedScreen, detail: Detail) 
 				h,
 				ui,
 				group.title,
-				Boolean.match(group.title === 'Sessions', {
-					onFalse: () => group.title,
-					onTrue: Function.constant(SESSIONS_HEADING)
-				}),
+				group.title === 'Sessions' ? SESSIONS_HEADING : group.title,
 				Array.map(group.entries, entry => {
 					if (entry.kind !== 'row') return Line(h, screen, entry)
 					return Option.match(Option.fromUndefinedOr(entry.row.session), {

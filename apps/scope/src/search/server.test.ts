@@ -2,7 +2,7 @@ import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Boolean, Effect, Function, Layer, Option, Schema, String, pipe} from 'effect'
+import {Array, Effect, Function, Layer, Option, Schema, String, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -79,7 +79,7 @@ function operationSpan(index: number, name: string, failed: boolean = false) {
 		name,
 		spanId: '1111111111111111',
 		startTimeUnixNano: '0',
-		status: {code: Boolean.match(failed, {onFalse: Function.constant(1), onTrue: Function.constant(2)})},
+		status: {code: failed ? 2 : 1},
 		traceId: String.padStart(index.toString(16), 32, '0')
 	}
 }

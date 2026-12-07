@@ -87,15 +87,14 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 			onSome: colorIndexes
 		})
 		// Until the keys or servers are read there is nothing to list: one spinner, or the one failure with Retry when it can be asked for again.
-		const state = Boolean.match(screen.keys.value !== undefined || screen.servers.value !== undefined, {
-			onFalse: () =>
-				pipe(
-					[screen.keys, screen.servers],
-					Array.findFirst(read => read.problem !== undefined),
-					Option.match({onNone: () => loading(system), onSome: read => readView(screen, read)})
-				),
-			onTrue: Function.constUndefined
-		})
+		const state =
+			screen.keys.value !== undefined || screen.servers.value !== undefined
+				? undefined
+				: pipe(
+						[screen.keys, screen.servers],
+						Array.findFirst(read => read.problem !== undefined),
+						Option.match({onNone: () => loading(system), onSome: read => readView(screen, read)})
+					)
 		// What stands and what does not: the connected servers and the accepted keys, each as a ring; one that has a failure opens it, and several failing servers scroll the home to its Servers section.
 		const down = Array.filter(screen.servers.value ?? [], failing)
 		const refused = Array.filter(screen.keys.rows ?? [], row => row.refused)
@@ -104,17 +103,13 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 				onEmpty: Array.empty,
 				onNonEmpty: servers => [
 					{
-						color: Boolean.match(Array.isReadonlyArrayEmpty(down), {
-							onFalse: Function.constant(palettes[scheme].error),
-							onTrue: () => systemColor(scheme, 3)
-						}),
+						color: Array.isReadonlyArrayEmpty(down) ? systemColor(scheme, 3) : palettes[scheme].error,
 						count: servers.length - down.length,
 						fill: 1 - failedFill(servers),
 						key: 'servers',
-						line: Boolean.match(Array.isReadonlyArrayEmpty(down), {
-							onFalse: () => `${down.length} failing of ${servers.length}`,
-							onTrue: () => `All ${servers.length} connected`
-						}),
+						line: Array.isReadonlyArrayEmpty(down)
+							? `All ${servers.length} connected`
+							: `${down.length} failing of ${servers.length}`,
 						open: screen.directory.open,
 						reveals: down.length > 1,
 						target: Option.flatMap(Array.head(down), server =>
@@ -128,17 +123,13 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 				onEmpty: Array.empty,
 				onNonEmpty: keys => [
 					{
-						color: Boolean.match(Array.isReadonlyArrayEmpty(refused), {
-							onFalse: Function.constant(palettes[scheme].error),
-							onTrue: () => systemColor(scheme, 3)
-						}),
+						color: Array.isReadonlyArrayEmpty(refused) ? systemColor(scheme, 3) : palettes[scheme].error,
 						count: keys.length - refused.length,
 						fill: (keys.length - refused.length) / keys.length,
 						key: 'keys',
-						line: Boolean.match(Array.isReadonlyArrayEmpty(refused), {
-							onFalse: () => `${refused.length} refused of ${keys.length}`,
-							onTrue: () => `All ${keys.length} accepted`
-						}),
+						line: Array.isReadonlyArrayEmpty(refused)
+							? `All ${keys.length} accepted`
+							: `${refused.length} refused of ${keys.length}`,
 						open: screen.directory.open,
 						reveals: false,
 						target: Option.flatMap(Array.head(refused), row =>
@@ -161,9 +152,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 						return undefined
 					}
 				),
-			footer:
-				screen.fieldError ??
-				Boolean.match(screen.adding, {onFalse: Function.constUndefined, onTrue: Function.constant('Saving…')}),
+			footer: screen.fieldError ?? (screen.adding ? 'Saving…' : undefined),
 			input: (el, event) => screen.directory.edit(el, event, inputValue),
 			key: 'add-entry',
 			keyboard: 'url',
@@ -232,10 +221,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 																						active: false,
 																						item: {id: option.key, line: option.line, title: option.title},
 																						select: (el, event) =>
-																							Boolean.match(option.reveals, {
-																								onFalse: () => option.open(el, event, target),
-																								onTrue: () => reveal.press(el, event)
-																							})
+																							option.reveals ? reveal.press(el, event) : option.open(el, event, target)
 																					},
 																					true
 																				)

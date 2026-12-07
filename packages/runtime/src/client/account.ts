@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Cause,
 	Clock,
 	Effect,
@@ -217,10 +216,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			}
 			registry.set(
 				currentAtom,
-				Boolean.match(registry.get(blockedAtom), {
-					onFalse: () => Option.match(kept, {onNone: () => failed, onSome: AsyncResult.success}),
-					onTrue: () => failed
-				})
+				registry.get(blockedAtom) ? failed : Option.match(kept, {onNone: () => failed, onSome: AsyncResult.success})
 			)
 			return
 		}
@@ -310,10 +306,9 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		const answer = yield* Effect.result(host.read)
 		const end = yield* Clock.currentTimeNanos
 		if (isCurrent(expected)) registry.set(reachableAtom, !(Result.isFailure(answer) && isOutOfReach(answer.failure)))
-		const saved = yield* Boolean.match(
-			Result.isFailure(answer) && isDenied(answer.failure) && !needsSignIn(answer.failure),
-			{onFalse: () => Effect.succeed(false), onTrue: () => refusedSession}
-		)
+		const saved = yield* Result.isFailure(answer) && isDenied(answer.failure) && !needsSignIn(answer.failure)
+			? refusedSession
+			: Effect.succeed(false)
 		yield* commits.withPermit(
 			Effect.uninterruptible(settle(expected, answer, saved, {end, method: Option.some('account.read'), start}))
 		)

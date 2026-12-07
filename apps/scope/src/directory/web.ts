@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, Function, Option, Schema, Stream} from 'effect'
+import {Array, Effect, Option, Schema, Stream} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -53,23 +53,18 @@ export function appFilter(host: Html.H<never>, screen: ScopeScreen) {
 					.class('design-control')
 					.attrs({
 						'aria-label': app.name,
-						'aria-pressed': Boolean.match(app.active, {
-							onFalse: Function.constant('false' as const),
-							onTrue: Function.constant('true' as const)
-						}),
+						'aria-pressed': app.active ? ('true' as const) : ('false' as const),
 						title: app.name,
 						type: 'button'
 					})
 					.children(
-						Boolean.match(app.id === 'all-apps', {
-							onFalse: () =>
-								LogoTile(host, {
+						app.id === 'all-apps'
+							? app.name
+							: LogoTile(host, {
 									...Option.match(Option.fromUndefinedOr(mark), {onNone: () => ({}), onSome: source => ({source})}),
 									symbol: 'terminal',
 									tint: appTint(screen, app.name)
-								}),
-							onTrue: () => app.name
-						})
+								})
 					)
 			})
 		)

@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Boolean, DateTime, Deferred, Duration, Effect, Function, Number, Option, Ref, Stream, pipe} from 'effect'
+import {Array, DateTime, Deferred, Duration, Effect, Function, Number, Option, Ref, Stream, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
@@ -79,18 +79,12 @@ it.layer(Reactivity.layer)(test => {
 					'24h',
 					TEST_USAGE,
 					Effect.fnUntraced(function* (range) {
-						return pipe(
-							yield* Ref.get(changed),
-							Boolean.match({
-								onFalse: Function.constant([atMinute(15 - 24 * 60)]),
-								onTrue: Function.constant([atMinute(15 - 24 * 60), atMinute(12)])
-							}),
-							Array.countBy(
-								Number.between({
-									maximum: DateTime.toEpochMillis(range.to) - 1,
-									minimum: DateTime.toEpochMillis(range.from)
-								})
-							)
+						return Array.countBy(
+							(yield* Ref.get(changed)) ? [atMinute(15 - 24 * 60), atMinute(12)] : [atMinute(15 - 24 * 60)],
+							Number.between({
+								maximum: DateTime.toEpochMillis(range.to) - 1,
+								minimum: DateTime.toEpochMillis(range.from)
+							})
 						)
 					})
 				),

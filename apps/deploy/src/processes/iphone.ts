@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Number, Option, String} from 'effect'
+import {Array, Number, Option, String} from 'effect'
 
 import {View} from 'effect/ui'
 
@@ -21,7 +21,7 @@ const LEAD = {alignItems: 'center', flexDirection: 'row', gap: 4, minWidth: 0} a
 
 function historyMark<M>(system: ExpoUi, symbol: string, scheme: Scheme, mark?: ProcessMeter['mark']) {
 	const backed = mark?.pale === true && scheme === 'light'
-	const size = Boolean.match(backed, {onFalse: Function.constant(12), onTrue: Function.constant(10)})
+	const size = backed ? 10 : 12
 	return system
 		.Host<M>()
 		.prop('accessibilityElementsHidden', true)
@@ -83,10 +83,7 @@ export function NativeProcessHistory<M>(
 	// The busiest slot is where memory and CPU together were fullest, the latest of them.
 	const loads = Array.makeBy(SLOTS, slot => (charts[0]?.loads[slot] ?? 0) + (charts[1]?.loads[slot] ?? 0))
 	const busiest = Array.reduce(loads, SLOTS - 1, (best, load, slot) =>
-		Boolean.match(load > 0 && load >= (loads[best] ?? 0), {
-			onFalse: Function.constant(best),
-			onTrue: Function.constant(slot)
-		})
+		load > 0 && load >= (loads[best] ?? 0) ? slot : best
 	)
 	return BoardState(h, {
 		key: `${options.app}:${options.range}`,
@@ -126,7 +123,7 @@ export function NativeProcessHistory<M>(
 											{
 												down: [],
 												readouts: charts[index]?.readouts ?? [],
-												restarts: Boolean.match(index === 1, {onFalse: Array.empty<number>, onTrue: () => restarts}),
+												restarts: index === 1 ? restarts : Array.empty<number>(),
 												slots: SLOTS,
 												ticks: [],
 												up: charts[index]?.bars ?? [],
@@ -178,10 +175,7 @@ export function NativeProcessHistory<M>(
 									.style({
 										...styles.body,
 										flex: 1,
-										fontWeight: Boolean.match(picked, {
-											onFalse: Function.constant('normal' as const),
-											onTrue: Function.constant('600' as const)
-										}),
+										fontWeight: picked ? ('600' as const) : ('normal' as const),
 										minWidth: 0
 									})
 									.prop('numberOfLines', 1)

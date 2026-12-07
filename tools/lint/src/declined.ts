@@ -35,8 +35,7 @@ const DECLINED = [
 		]
 	},
 	{
-		reason:
-			'Another enabled rule bans the syntax it tunes: let and var, labels, switch, non-null and type assertions.',
+		reason: 'Another enabled rule bans the syntax it tunes: let and var, labels, switch, non-null and type assertions.',
 		rules: [
 			'eslint/block-scoped-var',
 			'eslint/default-case',

@@ -143,22 +143,18 @@ export function IPhoneWorkspace(
 	const heading = Option.match(Option.fromUndefinedOr(phone.detail), {
 		onNone: () => ({
 			leading: LogoTile<never>(system, {scheme, symbol: 'cpu', tint: palettes[scheme].secondary}),
-			title:
-				phone.machine?.name ??
-				Boolean.match(phone.machineSelected, {onFalse: Function.constant('App'), onTrue: Function.constant('Machine')})
+			title: phone.machine?.name ?? (phone.machineSelected ? 'Machine' : 'App')
 		}),
 		onSome: app => appHeading(app, tile(app.item))
 	})
-	const detailRanges = Boolean.match(phone.machineSelected, {
-		onFalse: Array.empty<ToolbarAction>,
-		onTrue: () =>
-			Array.map(TimeFrame.literals, frame => ({
+	const detailRanges = phone.machineSelected
+		? Array.map(TimeFrame.literals, frame => ({
 				id: frame,
 				label: frame,
 				nativeText: frame,
 				selected: frame === phone.range
 			}))
-	})
+		: Array.empty<ToolbarAction>()
 	const toolbar = {actions: [...detailRanges, ...phone.actions], choose: phone.choose}
 	const read = listRead(phone)
 
@@ -203,10 +199,7 @@ export function IPhoneWorkspace(
 								id: 'options',
 								label: 'Deploy controls',
 								menu: [
-									...Boolean.match(Predicate.isString(account), {
-										onFalse: () => [],
-										onTrue: () => [{disabled: true, id: 'account', label: `@${account}`}]
-									}),
+									...(Predicate.isString(account) ? [{disabled: true, id: 'account', label: `@${account}`}] : []),
 									{
 										disabled: signOut.pending,
 										id: 'sign-out',

@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Effect,
 	Function,
 	MutableRef,
@@ -313,10 +312,7 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 			return h.figure
 				.class('design-history')
 				.attrs({
-					'aria-label': Boolean.match(empty, {
-						onFalse: () => `${options.title}, ${options.summary}`,
-						onTrue: () => options.empty
-					}),
+					'aria-label': empty ? options.empty : `${options.title}, ${options.summary}`,
 					...(Array.isArrayEmpty(points) && {role: 'img'})
 				})
 				.style({'--hue': hue})
@@ -327,9 +323,9 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 							h.figcaption.class('design-history-title').children(options.title),
 							h.span.class('design-caption').children(options.summary)
 						),
-					Boolean.match(empty, {
-						onFalse: () =>
-							h.div.class('design-axis').children(
+					empty
+						? h.p.class('design-caption').children(options.empty)
+						: h.div.class('design-axis').children(
 								target.children(
 									svg(h).children(
 										h.el('defs').children(
@@ -390,9 +386,7 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 									.class('design-ruler')
 									.attr('aria-hidden', 'true')
 									.children(Array.map(options.ruler, label => h.span.key(label).children(label)))
-							),
-						onTrue: () => h.p.class('design-caption').children(options.empty)
-					})
+							)
 				)
 		}
 	})
@@ -401,15 +395,11 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 export function Stacked<M>(h: Html.H<M>, options: StackedOptions) {
 	const chart = stackedChart(options)
 	const timed = options.window !== undefined
-	const bar = webStyle(Boolean.match(timed, {onFalse: () => stackedStyles.bar, onTrue: () => stackedStyles.rangeBar}))
-	const ruler = webStyle(
-		Boolean.match(timed, {onFalse: () => stackedStyles.ruler, onTrue: () => stackedStyles.rangeRuler})
-	)
-	const tick = webStyle(Boolean.match(timed, {onFalse: () => stackedStyles.axis, onTrue: () => stackedStyles.summary}))
-	const title = webStyle(
-		Boolean.match(timed, {onFalse: () => stackedStyles.title, onTrue: () => workbenchStyles.overline})
-	)
-	const unit = Boolean.match(timed, {onFalse: Function.constant('date'), onTrue: Function.constant('sample')})
+	const bar = webStyle(timed ? stackedStyles.rangeBar : stackedStyles.bar)
+	const ruler = webStyle(timed ? stackedStyles.rangeRuler : stackedStyles.ruler)
+	const tick = webStyle(timed ? stackedStyles.summary : stackedStyles.axis)
+	const title = webStyle(timed ? workbenchStyles.overline : stackedStyles.title)
+	const unit = timed ? 'sample' : 'date'
 	return Plot(h, {
 		key: options.pointKey,
 		view: cursor => {

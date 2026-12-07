@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Duration, Function, Option, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Option, String, pipe} from 'effect'
 
 import {clockIn} from '@deslop/runtime/shared/format'
 
@@ -58,9 +58,7 @@ function seatingOf(flight: Flight) {
 		Array.filter(isBooked),
 		Array.flatMap(traveller => Option.toArray(traveller.seat)),
 		Array.dedupe,
-		Array.map(seat =>
-			Boolean.match(flight.mode === 'train', {onFalse: () => [seat], onTrue: () => String.split(seat, ' ')})
-		)
+		Array.map(seat => (flight.mode === 'train' ? String.split(seat, ' ') : [seat]))
 	)
 	return {
 		coaches: pipe(
@@ -144,15 +142,11 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc, travel: readonly
 					cornerWarn: false,
 					glyph: 'car.fill',
 					listGlyph: 'car.fill',
-					listText: `Leave · ${spanLabel(found.trip)} ${Boolean.match(train, {
-						onFalse: Function.constant('drive'),
-						onTrue: Function.constant('to the station')
-					})}`,
+					listText: `Leave · ${spanLabel(found.trip)} ${train ? 'to the station' : 'drive'}`,
 					problem: late,
-					side: Boolean.match(train, {
-						onFalse: () => `${spanLabel(found.trip)} to ${cityOf(flight.from)}`,
-						onTrue: () => lines([`${spanLabel(found.trip)} to`, placeName(flight.from)])
-					}),
+					side: train
+						? lines([`${spanLabel(found.trip)} to`, placeName(flight.from)])
+						: `${spanLabel(found.trip)} to ${cityOf(flight.from)}`,
 					verb: 'Leave in'
 				}) satisfies DayStep
 		)
@@ -163,29 +157,22 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc, travel: readonly
 			Option.exists(before => !Option.exists(before.to.code, code => Option.contains(flight.from.code, code)))
 		)
 		// The day's first airport by its city, a station or the end of a transfer by its own name.
-		const reached = Boolean.match(first && !train, {
-			onFalse: () => placeName(flight.from),
-			onTrue: () => cityOf(flight.from)
-		})
+		const reached = first && !train ? cityOf(flight.from) : placeName(flight.from)
 		const airport = {
 			...base,
 			at: airportByOf(flight),
 			corner: clock(airportByOf(flight), flight.from),
 			cornerWarn: false,
 			glyph: 'car.fill',
-			listGlyph: Boolean.match(train, {
-				onFalse: Function.constant('checkmark.shield.fill'),
-				onTrue: Function.constant('figure.walk')
-			}),
+			listGlyph: train ? 'figure.walk' : 'checkmark.shield.fill',
 			listText: `At ${reached}`,
 			problem: late,
 			side: '',
 			verb: `At ${reached} in`
 		} satisfies DayStep
-		const home = Boolean.match(first, {
-			onFalse: () => Option.toArray(Option.liftPredicate(airport, () => crossed)),
-			onTrue: () => [...Option.toArray(leave), airport]
-		})
+		const home = first
+			? [...Option.toArray(leave), airport]
+			: Option.toArray(Option.liftPredicate(airport, () => crossed))
 		const boards = {
 			...base,
 			at: boardsAt(flight),
@@ -193,20 +180,18 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc, travel: readonly
 			cornerWarn: Option.isSome(moved),
 			glyph: 'door.left.hand.open',
 			listGlyph: 'door.left.hand.open',
-			listText: Boolean.match(first, {onFalse: () => `${title} boards`, onTrue: () => joined(['Boards', seats])}),
+			listText: first ? joined(['Boards', seats]) : `${title} boards`,
 			problem: Option.orElse(trouble, () => moved),
-			side: Boolean.match(first, {
-				onFalse: () => lines([Option.getOrElse(where, Function.constant('Gate —')), `to ${cityOf(flight.to)}`]),
-				onTrue: () =>
-					lines([
+			side: first
+				? lines([
 						Option.match(where, {
 							onNone: Function.constant('Gate —'),
 							onSome: () => clock(boardsAt(flight), flight.from)
 						}),
 						seats
 					])
-			}),
-			verb: Boolean.match(first, {onFalse: () => `${title} boards in`, onTrue: Function.constant('Boarding in')})
+				: lines([Option.getOrElse(where, Function.constant('Gate —')), `to ${cityOf(flight.to)}`]),
+			verb: first ? 'Boarding in' : `${title} boards in`
 		} satisfies DayStep
 		const flies = {
 			...base,
@@ -244,29 +229,21 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc, travel: readonly
 			Option.flatMap(found => Option.map(changeOf(flight, found), time => ({found, time}))),
 			Option.filter(pair => pair.time.tight),
 			Option.map(pair =>
-				pipe(
-					pair.time.now,
-					Duration.isLessThanOrEqualTo(Duration.zero),
-					Boolean.match({
-						onFalse: () => `${spanLabel(pair.time.now)} to change`,
-						onTrue: () => `${titleOf(pair.found)} may leave before ${title} lands`
-					})
-				)
+				Duration.isLessThanOrEqualTo(pair.time.now, Duration.zero)
+					? `${titleOf(pair.found)} may leave before ${title} lands`
+					: `${spanLabel(pair.time.now)} to change`
 			)
 		)
 		const arrival = {
 			at: arrives,
-			corner: Boolean.match(flight.from.timeZone !== flight.to.timeZone, {
-				onFalse: () => clock(arrives, flight.to),
-				onTrue: () => `${clock(arrives, flight.to)} ${cityOf(flight.to)}`
-			}),
+			corner:
+				flight.from.timeZone === flight.to.timeZone
+					? clock(arrives, flight.to)
+					: `${clock(arrives, flight.to)} ${cityOf(flight.to)}`,
 			cornerWarn: train && landing >= 5,
 			flight,
-			glyph: Boolean.match(train, {onFalse: Function.constant('airplane'), onTrue: Function.constant(TRAIN_GLYPH)}),
-			listGlyph: Boolean.match(train, {
-				onFalse: Function.constant('airplane.arrival'),
-				onTrue: Function.constant(TRAIN_GLYPH)
-			}),
+			glyph: train ? TRAIN_GLYPH : 'airplane',
+			listGlyph: train ? TRAIN_GLYPH : 'airplane.arrival',
 			listText: placeName(flight.to),
 			problem: Option.firstSomeOf([
 				trouble,
@@ -274,21 +251,13 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc, travel: readonly
 				Option.liftPredicate(`${landing} min late`, () => train && landing >= 5)
 			]),
 			side: Option.match(next, {
-				onNone: () =>
-					Boolean.match(train, {
-						onFalse: () => seats,
-						onTrue: () => lines([Option.getOrElse(coach, Function.constant('')), seats])
-					}),
+				onNone: () => (train ? lines([Option.getOrElse(coach, Function.constant('')), seats]) : seats),
 				onSome: found => lines([titleOf(found), clock(departureOf(found), found.from)])
 			}),
 			timeZone: flight.to.timeZone,
-			verb: Boolean.match(train, {onFalse: Function.constant('Lands in'), onTrue: () => `${placeName(flight.to)} in`})
+			verb: train ? `${placeName(flight.to)} in` : 'Lands in'
 		} satisfies DayStep
-		return [
-			...home,
-			...Boolean.match(train, {onFalse: () => [boards, flies], onTrue: () => [rides]}),
-			arrival
-		] satisfies DayStep[]
+		return [...home, ...(train ? [rides] : [boards, flies]), arrival] satisfies DayStep[]
 	})
 }
 
@@ -304,12 +273,9 @@ export function dayDoneOf(journey: Journey) {
 	return {
 		big: cityOf(last.to),
 		corner: `Ends ${clock(dayEndOf(journey), last.to)}`,
-		glyph: Boolean.match(train, {
-			onFalse: Function.constant('airplane.arrival'),
-			onTrue: Function.constant(TRAIN_GLYPH)
-		}),
+		glyph: train ? TRAIN_GLYPH : 'airplane.arrival',
 		side: clock(arrivalOf(last), last.to),
-		verb: Boolean.match(train, {onFalse: Function.constant('Landed'), onTrue: Function.constant('Arrived')})
+		verb: train ? 'Arrived' : 'Landed'
 	} satisfies {big: string; corner: string; glyph: Glyph; side: string; verb: string}
 }
 

@@ -1,18 +1,4 @@
-import {
-	Array,
-	Boolean,
-	DateTime,
-	Duration,
-	Filter,
-	Function,
-	MutableHashMap,
-	Number,
-	Option,
-	Order,
-	Record,
-	Schema,
-	pipe
-} from 'effect'
+import {Array, DateTime, Duration, Filter, MutableHashMap, Number, Option, Order, Record, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -149,20 +135,18 @@ export function appFigures(item: InventoryItem, latest?: Sample) {
 	)
 	const cpu = Array.flatMap(processes, process => Option.toArray(process.cpu))
 	return {
-		cpu: Boolean.match(Array.isArrayNonEmpty(cpu) && cpu.length === processes.length, {
-			onFalse: () => Option.flatMap(reading, app => app.cpu),
-			onTrue: () => Option.some(Number.sumAll(cpu))
-		}),
-		memory: Boolean.match(Array.isReadonlyArrayNonEmpty(processes), {
-			onFalse: () => Option.map(reading, app => app.memory),
-			onTrue: () =>
-				pipe(
+		cpu:
+			Array.isArrayNonEmpty(cpu) && cpu.length === processes.length
+				? Option.some(Number.sumAll(cpu))
+				: Option.flatMap(reading, app => app.cpu),
+		memory: Array.isReadonlyArrayNonEmpty(processes)
+			? pipe(
 					processes,
 					Array.map(process => process.memory),
 					Number.sumAll,
 					Option.some
 				)
-		})
+			: Option.map(reading, app => app.memory)
 	}
 }
 
@@ -283,7 +267,7 @@ function sampledWorkloads(history: MachineHistory) {
 				const measured = Record.fromIterableWith(apps, app => [app.id, (app.memory / sample.memoryTotal) * 100])
 				const used = Number.sumAll(Record.values(measured))
 				// Cgroup memory and machine memory are sampled separately. Fit the bands inside reported use.
-				const fit = Boolean.match(used > total, {onFalse: Function.constant(1), onTrue: () => total / used})
+				const fit = used > total ? total / used : 1
 				return {apps: Record.map(measured, value => value * fit), system: Number.max(0, total - used)}
 			})
 		)
@@ -334,7 +318,7 @@ export function workloadSeries(usage: ReturnType<typeof sampledWorkloads>, metri
 	)
 	const bands: readonly BandId[] = [
 		...Array.map(named, app => app.id),
-		...Boolean.match(Array.isArrayNonEmpty(low), {onFalse: Array.empty<'other'>, onTrue: () => ['other' as const]}),
+		...(Array.isArrayNonEmpty(low) ? ['other' as const] : Array.empty<'other'>()),
 		'system'
 	]
 

@@ -4,7 +4,6 @@ import {SqliteClient} from '@effect/sql-sqlite-node'
 
 import {
 	Array,
-	Boolean,
 	Cause,
 	Config,
 	Effect,
@@ -51,10 +50,9 @@ export function withLifecycleLock(name: string) {
 					Effect.mapError(sql`BEGIN IMMEDIATE`, cause =>
 						AppError.make({
 							cause,
-							message: Boolean.match(Schema.is(SqlError.LockTimeoutError)(cause.reason), {
-								onFalse: () => `The ${name} lifecycle lock could not be taken`,
-								onTrue: () => `Another install, update or uninstall of ${name} is running; try again when it ends`
-							})
+							message: Schema.is(SqlError.LockTimeoutError)(cause.reason)
+								? `Another install, update or uninstall of ${name} is running; try again when it ends`
+								: `The ${name} lifecycle lock could not be taken`
 						})
 					),
 					() => Effect.ignore(sql`ROLLBACK`, {log: 'Warn', message: 'The lifecycle lock was released by closing it'})
@@ -239,10 +237,7 @@ export const updateRelease = Effect.fnUntraced(function* (name: string, url: str
 		Effect.timeout('15 seconds')
 	)).version
 	if (latest === running) {
-		return Boolean.match(restarted, {
-			onFalse: () => `${name} ${running} is current\n`,
-			onTrue: () => `${name} ${running} was not serving; it is serving now\n`
-		})
+		return restarted ? `${name} ${running} was not serving; it is serving now\n` : `${name} ${running} is current\n`
 	}
 	const npm = yield* updaterNpm
 	const directory = path.join(releases, latest)

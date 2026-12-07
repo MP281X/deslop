@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Context,
 	DateTime,
 	Duration,
@@ -311,15 +310,13 @@ export class Trains extends Context.Service<Trains>()('@deslop/trips/tracking/se
 		})
 		const check = Effect.fn('Trains.check')(function* (train: Flight, now: DateTime.Utc) {
 			yield* Effect.annotateCurrentSpan('flightId', train.id)
-			const live = yield* Boolean.match(train.airline === 'Italo', {
-				onFalse: () => trenitalia(train, now),
-				onTrue: () =>
-					pipe(
+			const live = yield* train.airline === 'Italo'
+				? pipe(
 						get(`https://italoinviaggio.italotreno.com/api/RicercaTrenoService?TrainNumber=${train.number}`),
 						Effect.flatMap(HttpClientResponse.schemaBodyJson(Italo)),
 						Effect.map(answer => italoTracking(answer, train, now))
 					)
-			})
+				: trenitalia(train, now)
 			if (Option.isNone(live)) return
 			yield* flights.replace(train, Flight.make({...Struct.pick(train, Struct.keys(Flight.fields)), live}))
 		})

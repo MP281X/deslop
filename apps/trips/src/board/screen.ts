@@ -131,14 +131,14 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				(before: ReadBoard, event: BoardEvent) =>
 					({
 						cut: event.cut,
-						flights: Boolean.match(event.reset || changed(event.flights), {
-							onFalse: Function.constant(before.flights),
-							onTrue: () => reduceFlights(before.flights, {...event.flights, reset: event.reset})
-						}),
-						travel: Boolean.match(event.reset || changed(event.travel), {
-							onFalse: Function.constant(before.travel),
-							onTrue: () => reduceTravel(before.travel, {...event.travel, reset: event.reset})
-						})
+						flights:
+							event.reset || changed(event.flights)
+								? reduceFlights(before.flights, {...event.flights, reset: event.reset})
+								: before.flights,
+						travel:
+							event.reset || changed(event.travel)
+								? reduceTravel(before.travel, {...event.travel, reset: event.reset})
+								: before.travel
 					}) satisfies ReadBoard
 			),
 			Stream.drop(1)

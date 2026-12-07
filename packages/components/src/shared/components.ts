@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Number, Option} from 'effect'
+import {Array, Number, Option} from 'effect'
 import type {DateTime, Duration, Record} from 'effect'
 
 import type {Reading, StackedOptions} from '#src/shared/chart.ts'
@@ -182,10 +182,7 @@ export function destructiveConfirmation<H, C>(
 			ui.button(host, {
 				destructive: true,
 				disabled: options.pending,
-				label: Boolean.match(options.pending, {
-					onFalse: Function.constant(options.action),
-					onTrue: Function.constant(options.pendingLabel)
-				}),
+				label: options.pending ? options.pendingLabel : options.action,
 				press: options.confirm
 			})
 		],
@@ -233,7 +230,7 @@ export function withHue<H, C, S>(
 
 // A chip's image: a pixel-art app mark nearly fills it, a brand logo keeps clear of the rounded corners.
 export function chipImageSize(size: number, pixel: boolean) {
-	return Number.round(size * Boolean.match(pixel, {onFalse: Function.constant(0.6), onTrue: Function.constant(0.8)}), 0)
+	return Number.round(size * (pixel ? 0.8 : 0.6), 0)
 }
 
 // The height of the logo before a row's overline, about its text.

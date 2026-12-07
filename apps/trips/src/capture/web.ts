@@ -86,13 +86,7 @@ export function bookingSheet(h: WebHost, ui: WebUi, screen: TripsScreen): SheetO
 			ui.button(h, {
 				disabled: screen.submitDisabled,
 				form: BOOKING,
-				label: importButton(
-					screen.retryImport,
-					Boolean.match(screen.pending, {
-						onFalse: Function.constant('Add booking'),
-						onTrue: Function.constant('Adding…')
-					})
-				),
+				label: importButton(screen.retryImport, screen.pending ? 'Adding…' : 'Add booking'),
 				press: screen.submit
 			})
 		],

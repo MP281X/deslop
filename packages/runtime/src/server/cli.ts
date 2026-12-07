@@ -4,13 +4,11 @@ import {NodeCrypto, NodeHttpClient, NodeRuntime, NodeServices} from '@effect/pla
 
 import {
 	Array,
-	Boolean,
 	ByteSize,
 	Config,
 	ConfigProvider,
 	Effect,
 	FileSystem,
-	Function,
 	Layer,
 	Logger,
 	Option,
@@ -174,21 +172,11 @@ function server<A, E>(app: App<A, E>, listener = layerNodeHttpServer) {
 			pipe(
 				Option.fromUndefinedOr(app.auth),
 				Option.match({onNone: () => Layer.provide(routes, Auth.layer), onSome: auth => Layer.provide(routes, auth)}),
-				Layer.provide(
-					Boolean.match(app.store === false, {
-						onFalse: () => Layer.unwrap(Effect.map(dataDirectory, layerDataStore)),
-						onTrue: () => layerMemoryStore
-					})
-				)
+				Layer.provide(app.store === false ? layerMemoryStore : Layer.unwrap(Effect.map(dataDirectory, layerDataStore)))
 			),
 			{disableLogger: true, middleware: serverMiddleware}
 		),
-		Layer.provide(
-			Layer.mergeAll(
-				layerServerProtocol,
-				Boolean.match(app.telemetry === false, {onFalse: () => layerTelemetry, onTrue: () => Layer.empty})
-			)
-		),
+		Layer.provide(Layer.mergeAll(layerServerProtocol, app.telemetry === false ? Layer.empty : layerTelemetry)),
 		Layer.provideMerge(listener(frames)),
 		Layer.provide(layerPlatform)
 	)
@@ -210,7 +198,7 @@ export function runApp<A, E>(app: App<A, E>) {
 		const root = Command.withSharedFlags(
 			Command.make(name),
 			Record.map(settings, (setting, key) => {
-				const env = Boolean.match(key === 'DOMAIN', {onFalse: () => key, onTrue: Function.constant('DESLOP_DOMAIN')})
+				const env = key === 'DOMAIN' ? 'DESLOP_DOMAIN' : key
 				return pipe(
 					Flag.String(setting.flag),
 					Flag.withSchema(setting.schema),

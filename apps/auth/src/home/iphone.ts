@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Number, Option, pipe} from 'effect'
+import {Array, Function, Number, Option, pipe} from 'effect'
 
 import {Dimensions} from 'react-native'
 
@@ -89,26 +89,22 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 				.prop('colorScheme', options.scheme)
 				.style({flex: 1})
 				.children(
-					Boolean.match(home.loading && Array.isReadonlyArrayEmpty(notices), {
-						onFalse: () =>
-							system
+					home.loading && Array.isReadonlyArrayEmpty(notices)
+						? system.Progress<never>()
+						: system
 								.Column<never>()
 								.prop('modifiers', [{$type: 'padding', all: 16}])
-								.children(notices),
-						onTrue: () => system.Progress<never>()
-					})
+								.children(notices)
 				)
 		)
 	}
 	// A board's bars depend only on its readings and colours, so a tap redraws the figures and leaves the charts as they were.
 	const saved = drawings.get(board)
-	const chart = Boolean.match(saved?.key === options.scheme, {
-		onFalse: () =>
-			barsOf(board, index => systemColor(options.scheme, index), systemColor(options.scheme, DENIED_COLOR)),
-		onTrue: () =>
-			saved?.value ??
-			barsOf(board, index => systemColor(options.scheme, index), systemColor(options.scheme, DENIED_COLOR))
-	})
+	const chart =
+		saved?.key === options.scheme
+			? (saved?.value ??
+				barsOf(board, index => systemColor(options.scheme, index), systemColor(options.scheme, DENIED_COLOR)))
+			: barsOf(board, index => systemColor(options.scheme, index), systemColor(options.scheme, DENIED_COLOR))
 	drawings.set(board, {key: options.scheme, value: chart})
 	const ticks = ticksOf(board, home.range)
 	const readouts = Array.makeBy(board.slots, index => momentLabel(board, home.range, index))
@@ -116,7 +112,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 	const profile = home.profile
 	// Figures not read yet are held as a dash, never a zero.
 	function figure(text: string) {
-		return Boolean.match(home.requested, {onFalse: Function.constant('—'), onTrue: Function.constant(text)})
+		return home.requested ? text : '—'
 	}
 	const rail = pipe(
 		RANGES,
@@ -133,10 +129,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 				Option.getOrElse(() => board.peak)
 			)
 			const moment = momentAt(board, index)
-			const pane = Boolean.match(state.height > 0, {
-				onFalse: () => Dimensions.get('window').height * 0.85,
-				onTrue: Function.constant(state.height)
-			})
+			const pane = state.height > 0 ? state.height : Dimensions.get('window').height * 0.85
 			const chartHeight = pane * CHART_SHARE
 			const rowHeight = Number.clamp(
 				(pane - chartHeight - PERSON - 22 - 14 * board.rows.length) / Number.max(board.rows.length, 1),
@@ -194,13 +187,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 										system.Spacer<never>(),
 										system
 											.Text<never>()
-											.prop(
-												'text',
-												Boolean.match(home.requested, {
-													onFalse: Function.constant('—'),
-													onTrue: () => countOf(totalOf(count ?? {allowed: 0, denied: 0}))
-												})
-											)
+											.prop('text', home.requested ? countOf(totalOf(count ?? {allowed: 0, denied: 0})) : '—')
 											.prop('modifiers', [
 												{$type: 'monospacedDigit'},
 												{$type: 'foregroundStyle', style: {color: textColor, type: 'color'}},
@@ -259,13 +246,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 														bind => {
 															const scroll = system
 																.Scroll<never>()
-																.prop(
-																	'modifiers',
-																	Boolean.match(bind === undefined, {
-																		onFalse: () => [{$type: 'refreshable'}],
-																		onTrue: Array.empty
-																	})
-																)
+																.prop('modifiers', bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
 															return (bind?.(scroll) ?? scroll).children(
 																system
 																	.Column<never>()

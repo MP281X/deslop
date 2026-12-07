@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Effect,
 	Function,
 	Option,
@@ -194,7 +193,7 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 						onNone: () => sql``,
 						onSome: after => sql`AND (logs.time, logs.id) > (${after.time}, ${after.id})`
 					})}
-					${Boolean.match(query.orphans, {onFalse: () => sql``, onTrue: () => sql`AND NOT EXISTS (SELECT 1 FROM spans WHERE spans.trace = logs.trace AND spans.span = logs.span)`})}
+					${query.orphans ? sql`AND NOT EXISTS (SELECT 1 FROM spans WHERE spans.trace = logs.trace AND spans.span = logs.span)` : sql``}
 					ORDER BY logs.time, logs.id LIMIT ${query.limit + 1}
 				`
 			}

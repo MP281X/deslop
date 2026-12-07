@@ -1,7 +1,5 @@
 import type {Native} from '@effect/ui-native'
 
-import {Boolean, Function} from 'effect'
-
 import {updateBar} from '@deslop/components/native'
 import {documentSystem} from '@deslop/components/native/document'
 import {DuoDisplay} from '@deslop/components/native/duo'
@@ -36,13 +34,7 @@ export function NativePortfolio(h: Native.H<Message>, model: PortfolioModel, pri
 						.children(
 							documentSystem
 								.Split<Message>()
-								.prop(
-									'preferredCompactColumn',
-									Boolean.match(PortfolioRoute.isAnyOf(['Cv'])(model.route), {
-										onFalse: Function.constant('sidebar'),
-										onTrue: Function.constant('detail')
-									})
-								)
+								.prop('preferredCompactColumn', PortfolioRoute.isAnyOf(['Cv'])(model.route) ? 'detail' : 'sidebar')
 								.prop('onPreferredCompactColumnChange', true)
 								.on('back', Message.ShowProfile())
 								.prop('modifiers', [

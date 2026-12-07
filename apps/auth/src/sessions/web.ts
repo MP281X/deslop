@@ -1,4 +1,4 @@
-import {Boolean, Function, Option, pipe} from 'effect'
+import {Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -34,10 +34,10 @@ export function SessionTile<M>(h: Html.H<M>, session: {browser: string; device: 
 			Option.liftPredicate(name => name === 'Chrome' || name === 'Safari'),
 			Option.match({
 				onNone: () => ({
-					symbol: Boolean.match(
-						session.device === 'iPhone' || session.device === 'iPad' || session.device === 'Android',
-						{onFalse: Function.constant('desktopcomputer'), onTrue: Function.constant('iphone')}
-					)
+					symbol:
+						session.device === 'iPhone' || session.device === 'iPad' || session.device === 'Android'
+							? 'iphone'
+							: 'desktopcomputer'
 				}),
 				onSome: name => ({source: browserMarks[name]})
 			})
@@ -50,14 +50,14 @@ export function SessionTile<M>(h: Html.H<M>, session: {browser: string; device: 
 export function SessionRow(h: WebHost, screen: ListedScreen, row: AuthRow, session: SessionLabel) {
 	const current = row.current === true
 	return ui.row(h, {
-		actions: Boolean.match(current || row.pending === true, {
-			onFalse: () => ({
-				choose: screen.chooseSession,
-				items: [{destructive: true, id: `end:${row.item.id}`, label: 'End session', symbol: 'xmark'}],
-				label: sessionDescription(session, current)
-			}),
-			onTrue: Function.constUndefined
-		}),
+		actions:
+			current || row.pending === true
+				? undefined
+				: {
+						choose: screen.chooseSession,
+						items: [{destructive: true, id: `end:${row.item.id}`, label: 'End session', symbol: 'xmark'}],
+						label: sessionDescription(session, current)
+					},
 		active: false,
 		cover: SessionTile(h, session),
 		item: row.item,

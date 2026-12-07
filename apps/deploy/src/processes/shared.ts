@@ -1,4 +1,4 @@
-import {Array, Boolean, Filter, Function, MutableHashSet, Number, Option, Order, Record, String, pipe} from 'effect'
+import {Array, Filter, Function, MutableHashSet, Number, Option, Order, Record, String, pipe} from 'effect'
 
 import {AppId} from '#inventory/contract.ts'
 import type {InventoryItem, Process, ProcessId, ProcessLabel} from '#inventory/contract.ts'
@@ -91,20 +91,17 @@ export function processTree(rows: readonly Process[], options?: {readonly live: 
 		Array.match({onEmpty: () => Array.take(rows, 1), onNonEmpty: Function.identity}),
 		Array.map(build)
 	)
-	const trees = Boolean.match(options?.live === true, {
-		onFalse: () => Array.map(roots, fold),
-		onTrue: () => [
-			...roots,
-			...Array.flatMap(rows, row => {
-				if (MutableHashSet.has(visited, row.pid)) return []
-				return [build(row)]
-			})
-		]
-	})
-	const appMemory = Boolean.match(options?.live === true, {
-		onFalse: () => usage(trees).memory,
-		onTrue: () => Number.sumAll(Array.map(rows, row => row.memory))
-	})
+	const trees =
+		options?.live === true
+			? [
+					...roots,
+					...Array.flatMap(rows, row => {
+						if (MutableHashSet.has(visited, row.pid)) return []
+						return [build(row)]
+					})
+				]
+			: Array.map(roots, fold)
+	const appMemory = options?.live === true ? Number.sumAll(Array.map(rows, row => row.memory)) : usage(trees).memory
 	function place(node: ProcessNode): ProcessNode {
 		return {...node, children: settle(Array.map(node.children, place), appMemory)}
 	}
@@ -138,11 +135,7 @@ export function processOwner(cgroup: string) {
 		Option.orElse(() =>
 			Option.map(service, index =>
 				AppId.make(
-					`service:${pipe(
-						userService,
-						Option.exists(first => index > first),
-						Boolean.match({onFalse: Function.constant('system'), onTrue: Function.constant('user')})
-					)}:${segments[index]}`
+					`service:${Option.exists(userService, first => index > first) ? 'user' : 'system'}:${segments[index]}`
 				)
 			)
 		)
@@ -160,10 +153,9 @@ export function attachProcesses(
 	return Array.map(items, item => ({
 		...item,
 		processes: Option.some(
-			pipe(
-				item.kind === 'service' || item.kind === 'container',
-				Boolean.match({onFalse: () => [], onTrue: () => owners[itemOwner(item)] ?? []}),
-				Array.map(record => record.process)
+			Array.map(
+				item.kind === 'service' || item.kind === 'container' ? (owners[itemOwner(item)] ?? []) : [],
+				record => record.process
 			)
 		)
 	}))

@@ -76,10 +76,10 @@ export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 								)
 							}
 						],
-						leading: Boolean.match(Option.isSome(back), {
-							onFalse: () => screen.choose(logo, 'click', Function.constant('chapters')),
-							onTrue: () => screen.selection.back(logo, 'click')
-						})
+						leading: (Option.isSome(back)
+							? screen.selection.back(logo, 'click')
+							: screen.choose(logo, 'click', Function.constant('chapters'))
+						)
 							.attr(
 								'aria-label',
 								Boolean.match(Option.isSome(back), {
@@ -108,10 +108,9 @@ export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 							label: 'Series'
 						},
 						toolbar: {
-							actions: Boolean.match(screen.signOut, {
-								onFalse: Array.empty,
-								onTrue: () => Array.filter(toolbarOf(screen), action => action.id === 'sign-out')
-							}),
+							actions: screen.signOut
+								? Array.filter(toolbarOf(screen), action => action.id === 'sign-out')
+								: Array.empty(),
 							choose: screen.choose
 						}
 					}),

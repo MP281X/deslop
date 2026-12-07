@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	DateTime,
 	Duration,
 	Effect,
@@ -70,11 +69,8 @@ type TimerMicros = typeof TimerMicros.Type
 const TimerMicros = Schema.Finite.check(Schema.isBetween({maximum: 2 ** 53 - 1, minimum: 1}))
 
 export const units = Effect.fnUntraced(function* (command: Command, system: boolean) {
-	const scope = Boolean.match(system, {
-		onFalse: Function.constant('user' as const),
-		onTrue: Function.constant('system' as const)
-	})
-	const scopeFlags = Boolean.match(system, {onFalse: () => ['--user'], onTrue: Array.empty<string>})
+	const scope = system ? ('system' as const) : ('user' as const)
+	const scopeFlags = system ? Array.empty<string>() : ['--user']
 	// Each systemctl call costs a few hundred milliseconds, so the timers and units are read side by side.
 	const listed = yield* Effect.all(
 		{
@@ -173,10 +169,7 @@ export const units = Effect.fnUntraced(function* (command: Command, system: bool
 			active: row.active === 'active',
 			detail: `${scope} · ${row.description}`,
 			failure: Record.get(metadata.failures, row.unit),
-			health: Boolean.match(row.active === 'failed', {
-				onFalse: Function.constant('quiet' as const),
-				onTrue: Function.constant('error' as const)
-			}),
+			health: row.active === 'failed' ? ('error' as const) : ('quiet' as const),
 			id: ItemId.make(`${scope}:${row.unit}`),
 			kind: 'service',
 			name: row.unit,
@@ -188,10 +181,7 @@ export const units = Effect.fnUntraced(function* (command: Command, system: bool
 				(row.active === 'active' && row.sub === 'running'),
 			scheduled: pipe(listed.scheduled, HashMap.get(row.unit), Option.map(Function.constTrue)),
 			scope: Option.some(scope),
-			state: Boolean.match(row.active === 'active', {
-				onFalse: () => `${row.active} · ${row.sub}`,
-				onTrue: () => row.sub
-			}),
+			state: row.active === 'active' ? row.sub : `${row.active} · ${row.sub}`,
 			url: Option.none()
 		})
 	)

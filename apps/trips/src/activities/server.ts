@@ -1,12 +1,10 @@
 import type {Record} from 'effect'
 import {
 	Array,
-	Boolean,
 	Context,
 	DateTime,
 	Duration,
 	Effect,
-	Function,
 	HashSet,
 	Layer,
 	Option,
@@ -254,10 +252,9 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					activity.bundle,
 					activity.channel,
 					{...props, timestamp: DateTime.toEpochSeconds(showing.now)},
-					Boolean.match(urgencyOf(activity.props) === urgencyOf(showing.props) && Array.isReadonlyArrayEmpty(riding), {
-						onFalse: Function.constant(10 as const),
-						onTrue: Function.constant(5 as const)
-					}),
+					urgencyOf(activity.props) === urgencyOf(showing.props) && Array.isReadonlyArrayEmpty(riding)
+						? (5 as const)
+						: (10 as const),
 					showing.now
 				),
 				() => channels.retries.defer(key)

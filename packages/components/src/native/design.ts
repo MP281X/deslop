@@ -2,7 +2,7 @@ import 'react-native/Libraries/Core/setUpTimers'
 
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Array, Boolean, Option, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 
@@ -81,20 +81,15 @@ export function Layout<M, R>(
 			.Host<M>()
 			.prop('seedColor', accent)
 			.style({flex: 1})
-			.prop(
-				'colorScheme',
-				Boolean.match(options.portfolio === true, {onFalse: () => scheme, onTrue: Function.constant('dark')})
-			)
+			.prop('colorScheme', options.portfolio === true ? 'dark' : scheme)
 			.children(
 				ui.Navigation<M>().children(
 					placedToolbar(
 						ui,
 						// A SwiftUI message, such as a sign-in or a failure, fills the screen and centres itself.
-						Boolean.match(isSwiftUI(options.content), {
-							onFalse: () =>
-								ui.RNHost<M>().children(h.view.style({flex: 1}).prop('collapsable', false).children(options.content)),
-							onTrue: () => hosted(h, ui, options.content)
-						}),
+						isSwiftUI(options.content)
+							? hosted(h, ui, options.content)
+							: ui.RNHost<M>().children(h.view.style({flex: 1}).prop('collapsable', false).children(options.content)),
 						options.toolbar
 					)
 				)
@@ -174,22 +169,14 @@ export function ListDetail<M, R>(
 									if (openDirectory && options.list.state.state === 'ready' && settings?.duoListEmpty !== undefined) {
 										return settings.duoListEmpty
 									}
-									const drawing = Boolean.match(openDirectory, {
-										onFalse: () => options.list,
-										onTrue: () => settings?.duoListContent ?? options.list
-									})
-									const footer = Boolean.match(openDirectory, {
-										onFalse: Function.constUndefined,
-										onTrue: () => settings?.duoListFooter
-									})
+									const drawing = openDirectory ? (settings?.duoListContent ?? options.list) : options.list
+									const footer = openDirectory ? settings?.duoListFooter : undefined
 									const content = readChildren<PaneLeaf<Native.NoTextInput<M, R>>>(
 										options.list.state,
 										() => {
 											const children = drawing.rows?.(frame.activeId, frame.wide, frame.listRoomy)
 											if (children === undefined) return undefined
-											return Array.map(paneChildren(children), child =>
-												Boolean.match(raw, {onFalse: () => slot(child), onTrue: () => child})
-											)
+											return Array.map(paneChildren(children), child => (raw ? child : slot(child)))
 										},
 										read,
 										Array.map(paneChildren(options.list.empty), slot)
@@ -209,16 +196,11 @@ export function ListDetail<M, R>(
 											.List<M>()
 											.prop('selection', Array.fromOption(Option.fromUndefinedOr(frame.activeId ?? selection.id)))
 											.prop('modifiers', [
-												...Boolean.match(footer === undefined, {onFalse: Array.empty, onTrue: () => modifiers}),
-												...Boolean.match(bind !== undefined, {
-													onFalse: Array.empty,
-													onTrue: () => [{$type: 'refreshable'}]
-												})
+												...(footer === undefined ? modifiers : Array.empty()),
+												...(bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
 											])
-										const base = Boolean.match(footer === undefined, {
-											onFalse: () => ui.Column<M>().prop('spacing', 0).prop('modifiers', modifiers),
-											onTrue: () => list
-										})
+										const base =
+											footer === undefined ? list : ui.Column<M>().prop('spacing', 0).prop('modifiers', modifiers)
 										const searched = Option.match(Option.fromUndefinedOr(onSearch), {
 											onNone: () => base,
 											onSome: input => field.bind(input(base, 'searchInput'), search?.value ?? '')
@@ -303,21 +285,12 @@ export function ListDetail<M, R>(
 												.prop('modifiers', [
 													...Option.match(Option.fromUndefinedOr(settings?.reveal), {
 														onNone: () =>
-															Boolean.match(settings?.rememberDetailScroll === true, {
-																onFalse: Array.empty,
-																onTrue: () => memory.modifiers(id)
-															}),
+															settings?.rememberDetailScroll === true ? memory.modifiers(id) : Array.empty(),
 														onSome: target => [{$type: 'readingOffset', y: target.y}]
 													}),
-													...Boolean.match(bind !== undefined, {
-														onFalse: Array.empty,
-														onTrue: () => [{$type: 'refreshable'}]
-													})
+													...(bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
 												])
-											const base = Boolean.match(settings?.rememberDetailScroll === true, {
-												onFalse: () => scroll,
-												onTrue: () => memory.watch(scroll, id)
-											})
+											const base = settings?.rememberDetailScroll === true ? memory.watch(scroll, id) : scroll
 											const column = ui
 												.Column<M>()
 												.prop('alignment', 'leading')
@@ -336,11 +309,9 @@ export function ListDetail<M, R>(
 														readChildren<PaneLeaf<Native.NoTextInput<M, R>>>(
 															panel.state,
 															() =>
-																Boolean.match(openDirectory, {
-																	onFalse: () => Array.map(paneChildren(panel.content), slot),
-																	onTrue: () =>
-																		Array.map(paneChildren(settings?.duoDetailContent ?? panel.content), slot)
-																}),
+																openDirectory
+																	? Array.map(paneChildren(settings?.duoDetailContent ?? panel.content), slot)
+																	: Array.map(paneChildren(panel.content), slot),
 															read
 														)
 												)

@@ -12,11 +12,9 @@ const OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/u
 // A time with an offset or Z stands for itself; a wall time the place never shows, such as 30 February or 02:30 as summer time begins, reads as nothing rather than as another moment.
 export function instantOf(time: LocalTime, timeZone: Option.Option<string>) {
 	return pipe(
-		Boolean.match(Option.isSome(String.match(time, OFFSET)), {
-			onFalse: () =>
-				Option.flatMap(timeZone, zone => DateTime.makeZoned(time, {adjustForTimeZone: true, timeZone: zone})),
-			onTrue: () => DateTime.makeZonedFromString(String.replace(time, /Z$/u, '+00:00'))
-		}),
+		Option.isSome(String.match(time, OFFSET))
+			? DateTime.makeZonedFromString(String.replace(time, /Z$/u, '+00:00'))
+			: Option.flatMap(timeZone, zone => DateTime.makeZoned(time, {adjustForTimeZone: true, timeZone: zone})),
 		Option.filter(at => {
 			const parts = DateTime.toParts(at)
 			return (
@@ -163,7 +161,7 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 					if (!bookedOf(item) && seating.matchedCancellations === 0) return found
 
 					const booked = bookedOf(item)
-					const fields = Boolean.match(booked, {onFalse: () => found, onTrue: () => item})
+					const fields = booked ? item : found
 					const same = pipe(
 						DateTime.distance(fields.departs, found.departs),
 						Duration.abs,
@@ -208,10 +206,7 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 			)
 			const next = {
 				cancelled: seating.matchedCancellations > 0,
-				flights: Boolean.match(Option.isNone(target) && Array.isReadonlyArrayNonEmpty(merged.travellers), {
-					onFalse: () => rest,
-					onTrue: () => [...rest, merged]
-				}),
+				flights: Option.isNone(target) && Array.isReadonlyArrayNonEmpty(merged.travellers) ? [...rest, merged] : rest,
 				id: merged.id,
 				touched: bookedOf(item) || seating.matchedCancellations > 0,
 				unmatchedCancellations: Array.countBy(item.travellers, entry => !isBooked(entry)) - seating.matchedCancellations

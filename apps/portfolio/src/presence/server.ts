@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Clock,
 	Context,
 	DateTime,
@@ -103,7 +102,7 @@ export class Presence extends Context.Service<
 				SubscriptionRef.changes(room),
 				Stream.map(scene => !Array.isReadonlyArrayEmpty(scene.visitors)),
 				Stream.changes,
-				Stream.switchMap(occupied => Boolean.match(occupied, {onFalse: () => Stream.empty, onTrue: () => wander})),
+				Stream.switchMap(occupied => (occupied ? wander : Stream.empty)),
 				Stream.runForEach(bots =>
 					SubscriptionRef.updateSome(room, scene => {
 						if (Array.isReadonlyArrayEmpty(scene.visitors)) return Option.none()
@@ -173,14 +172,12 @@ export class Presence extends Context.Service<
 															})
 														}
 													},
-													visitors: Boolean.match(Option.isNone(guest), {
-														onFalse: () => scene.visitors,
-														onTrue: () =>
-															Array.append(
+													visitors: Option.isNone(guest)
+														? Array.append(
 																scene.visitors,
 																Visitor.make({color: payload.color, id, name: payload.name, x: 0.5, y: 0.5})
 															)
-													})
+														: scene.visitors
 												}
 											]
 										}),
@@ -196,10 +193,7 @@ export class Presence extends Context.Service<
 													}
 													const visitors = Array.filter(scene.visitors, Predicate.not(visitorWithId(id)))
 													return {
-														bots: Boolean.match(Array.isReadonlyArrayEmpty(visitors), {
-															onFalse: () => scene.bots,
-															onTrue: () => []
-														}),
+														bots: Array.isReadonlyArrayEmpty(visitors) ? [] : scene.bots,
 														guests: Record.remove(scene.guests, payload.key),
 														visitors
 													}

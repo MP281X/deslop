@@ -71,7 +71,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 					return View.build(host.view.style({flex: 1}), [Hinge<never>(system, pose), problem])
 				}
 
-				const alert = Boolean.match(screen.pasteOpen, {onFalse: () => screen.error, onTrue: Function.constUndefined})
+				const alert = screen.pasteOpen ? undefined : screen.error
 				const message = alert ?? screen.importNotice
 				const sheet = Option.match(Option.fromUndefinedOr(screen.dialog), {
 					onNone: () =>
@@ -146,10 +146,10 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 									state: {retry: screen.reload, state: 'stale', text: 'Not current'}
 								} satisfies ListOptions<PhoneLeaf>['detail']
 							}
-							const text = Boolean.match(
-								screen.stale || screen.dialog !== undefined || screen.pasteOpen || screen.importNotice !== undefined,
-								{onFalse: Function.constant('Flight not found'), onTrue: Function.constant('Flight not loaded')}
-							)
+							const text =
+								screen.stale || screen.dialog !== undefined || screen.pasteOpen || screen.importNotice !== undefined
+									? 'Flight not loaded'
+									: 'Flight not found'
 							return {
 								content: ui.message(host, text, [allFlights]),
 								state: {state: 'ready'}
@@ -163,10 +163,9 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 					onSome: board =>
 						({
 							content: boardingPassView(host, ui, screen, board),
-							state: Boolean.match(screen.local, {
-								onFalse: () => ({state: 'ready'}),
-								onTrue: () => ({retry: screen.reload, state: 'stale', text: 'Last known flight · Not current'})
-							}),
+							state: screen.local
+								? {retry: screen.reload, state: 'stale', text: 'Last known flight · Not current'}
+								: {state: 'ready'},
 							toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
 						}) satisfies ListOptions<PhoneLeaf>['detail']
 				})
@@ -184,13 +183,12 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 											itineraryRows(host, ui, screen, list, {activeId: id, compact, wide})
 									)
 								),
-							onSome: found =>
-								Boolean.match(screen.local, {onFalse: Function.constUndefined, onTrue: () => () => found})
+							onSome: found => (screen.local ? () => found : undefined)
 						}),
 						// A first read that failed keeps the list and its rail, with the error and Retry inside.
-						state: Boolean.match(screen.loading, {
-							onFalse: () =>
-								Option.match(Option.fromUndefinedOr(screen.failure), {
+						state: screen.loading
+							? {state: 'loading'}
+							: Option.match(Option.fromUndefinedOr(screen.failure), {
 									onNone: () =>
 										Boolean.match(screen.stale || screen.local, {
 											onFalse: () => ({state: 'ready'}),
@@ -205,8 +203,6 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 										}),
 									onSome: text => ({retry: screen.reload, state: 'failed', text})
 								}),
-							onTrue: () => ({state: 'loading'})
-						}),
 						...(!screen.local &&
 							!compact &&
 							quiet === undefined && {top: ui.caption(host, 'Paste text or add an image or PDF.')}),
@@ -257,13 +253,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 						host.view
 							.style({bottom: 12, left: 16, position: 'absolute', right: 16})
 							.prop('pointerEvents', 'box-none')
-							.prop(
-								'accessibilityRole',
-								Boolean.match(alert === undefined, {
-									onFalse: Function.constant('alert'),
-									onTrue: Function.constant('text')
-								})
-							)
+							.prop('accessibilityRole', alert === undefined ? 'text' : 'alert')
 							.children(
 								system
 									.Host<never>()

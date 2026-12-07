@@ -1,4 +1,4 @@
-import {Array, Boolean, Formatter, Function, Option, Predicate, Record, Schema, String, pipe} from 'effect'
+import {Array, Formatter, Function, Option, Predicate, Record, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Subscription} from 'effect/ui'
@@ -66,13 +66,10 @@ export type DiagnosticSelection = {span?: ReturnType<typeof diagnosticOf>; trace
 
 function diagnosticOf(id: TraceId, span: Option.Option<SpanLocator>, state?: DiagnosticState) {
 	const scope = Option.match(span, {onNone: () => id, onSome: locator => `${id}:${spanKey(locator)}`})
-	const current = Boolean.match(state?.scope === scope, {onFalse: Function.constUndefined, onTrue: () => state})
+	const current = state?.scope === scope ? state : undefined
 	const history = current?.history ?? []
 	const key = encodeDiagnostic({after: Array.last(history), id, span})
-	const result = Boolean.match(current?.value?.key === key, {
-		onFalse: AsyncResult.initial,
-		onTrue: () => current?.value?.result ?? AsyncResult.initial()
-	})
+	const result = current?.value?.key === key ? (current?.value?.result ?? AsyncResult.initial()) : AsyncResult.initial()
 	const present = Option.filter(AsyncResult.value(result), DiagnosticRead.isAnyOf(['Present']))
 
 	return {
@@ -94,10 +91,10 @@ function diagnosticOf(id: TraceId, span: Option.Option<SpanLocator>, state?: Dia
 }
 
 export function changePage(page: ReturnType<typeof diagnosticOf>, direction: LogDirection): DiagnosticState {
-	const history = Boolean.match(direction === 'previous', {
-		onFalse: () => [...page.history, ...Option.toArray(page.next)],
-		onTrue: () => Array.take(page.history, page.history.length - 1)
-	})
+	const history =
+		direction === 'previous'
+			? Array.take(page.history, page.history.length - 1)
+			: [...page.history, ...Option.toArray(page.next)]
 	if (page.value === undefined) return {history, scope: page.scope}
 	return {history, scope: page.scope, value: page.value}
 }
@@ -235,13 +232,7 @@ export function spanDetail(span: TraceSpan, values: Attributes) {
 				message,
 				String.match(/^StatusCode error \((?<status>\d{3}) (?<method>\w+) (?<address>https?:\/\/[^\s)]+)\)$/u),
 				Option.match({
-					onNone: () => ({
-						message,
-						title: Boolean.match(span.status === 'denied', {
-							onFalse: Function.constant('Error'),
-							onTrue: Function.constant('Denied')
-						})
-					}),
+					onNone: () => ({message, title: span.status === 'denied' ? 'Denied' : 'Error'}),
 					onSome: parts => {
 						const address = parts.groups?.['address'] ?? ''
 						const label = pipe(

@@ -1,4 +1,4 @@
-import {Array, Boolean, Cause, Effect, Equal, Exit, HashMap, MutableRef, Option, Semaphore} from 'effect'
+import {Array, Cause, Effect, Equal, Exit, HashMap, MutableRef, Option, Semaphore} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 
@@ -66,10 +66,10 @@ export function progressWrites<E extends {readonly message: string}, P>(
 								MutableRef.set(chain, {generation: request.generation, versions: HashMap.empty()})
 							}
 							const point = Option.getOrUndefined(HashMap.get(MutableRef.get(chain).versions, key))
-							const base = Boolean.match(
-								point !== undefined && update.mark !== true && Equal.equals(point.opened, update.base),
-								{onFalse: () => update.base, onTrue: () => point?.saved ?? update.base}
-							)
+							const base =
+								point !== undefined && update.mark !== true && Equal.equals(point.opened, update.base)
+									? (point?.saved ?? update.base)
+									: update.base
 							const result = yield* Effect.exit(write(get, {...update, base}))
 							if (Exit.isFailure(result)) {
 								if (isDeniedCause(result.cause)) {
@@ -104,10 +104,10 @@ export function progressWrites<E extends {readonly message: string}, P>(
 								return
 							}
 							const state = MutableRef.get(chain)
-							const versions = Boolean.match(update.mark === true, {
-								onFalse: () => HashMap.set(state.versions, key, {opened: update.base, saved: result.value.base}),
-								onTrue: () => HashMap.remove(state.versions, key)
-							})
+							const versions =
+								update.mark === true
+									? HashMap.remove(state.versions, key)
+									: HashMap.set(state.versions, key, {opened: update.base, saved: result.value.base})
 							MutableRef.set(chain, {...state, versions})
 						}),
 						{concurrency: 1, discard: true}

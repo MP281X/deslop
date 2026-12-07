@@ -27,7 +27,7 @@ function chapterView(model: ChaptersModel) {
 	const current = model.reader.page
 	const strip = model.reader.strip
 	const wide = model.widePages
-	const spread = Boolean.match(model.native, {onFalse: () => bookOf(model), onTrue: () => model.spread})
+	const spread = model.native ? model.spread : bookOf(model)
 	const cached = cachedStrips.get(strip)
 	const found = Boolean.match(cached?.spread === spread && cached.wide === wide, {
 		onFalse: () => {
@@ -119,11 +119,7 @@ function turnTo<Model extends ChaptersModel>(model: Model, index: number) {
 			...reader,
 			bars: false,
 			edge: false,
-			held: pipe(
-				before,
-				Array.every(page => HashSet.has(model.loaded, page)),
-				Boolean.match({onFalse: () => reader.held, onTrue: () => before})
-			),
+			held: Array.every(before, page => HashSet.has(model.loaded, page)) ? before : reader.held,
 			inView: turned.next.inView,
 			page: turned.index,
 			pending
@@ -180,19 +176,14 @@ export function visibleSaves<Model extends ChaptersModel>(model: Model) {
 	const active = reading.turns[reading.turn] ?? []
 	const ready = !Array.isReadonlyArrayEmpty(active) && Array.every(active, index => HashSet.has(loaded, index))
 	// Once the turn is drawn, the page held for it has done its work.
-	const settled = Boolean.match(ready && !Array.isReadonlyArrayEmpty(model.reader.held), {
-		onFalse: () => model,
-		onTrue: () => ({...model, reader: {...model.reader, held: []}})
-	})
+	const settled =
+		ready && !Array.isReadonlyArrayEmpty(model.reader.held) ? {...model, reader: {...model.reader, held: []}} : model
 	if (!ready || Array.isReadonlyArrayEmpty(model.reader.pending)) {
 		if (HashSet.size(loaded) === HashSet.size(model.loaded)) return {model: settled, ready, updates: []}
 		return {model: {...settled, loaded}, ready, updates: []}
 	}
 	const finished = Array.reduce(model.reader.pending, model.reader.finished, (done, update) =>
-		Boolean.match(update.position.done, {
-			onFalse: Function.constant(done),
-			onTrue: () => HashSet.add(done, update.position.number)
-		})
+		update.position.done ? HashSet.add(done, update.position.number) : done
 	)
 	return {
 		model: {...settled, loaded, reader: {...settled.reader, finished, pending: []}},
@@ -221,10 +212,7 @@ export function imageOf<Model extends ChaptersModel>(
 		failed: HashSet.remove(model.failed, image.src),
 		loaded: HashSet.add(model.loaded, image.index),
 		shapes: HashMap.set(model.shapes, image.src, image.aspect),
-		widePages: Boolean.match(image.aspect > 1, {
-			onFalse: () => HashSet.remove(model.widePages, image.src),
-			onTrue: () => HashSet.add(model.widePages, image.src)
-		})
+		widePages: image.aspect > 1 ? HashSet.add(model.widePages, image.src) : HashSet.remove(model.widePages, image.src)
 	}
 }
 
@@ -261,7 +249,7 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 	const target = targetOf(model.route)
 	const series = seriesOf(model.route)
 	const waiting = !viewer || Option.isNone(AsyncResult.value(model.catalogue))
-	const reading = Boolean.match(viewer, {onFalse: Function.constUndefined, onTrue: () => chapterView(model)})
+	const reading = viewer ? chapterView(model) : undefined
 	const current = Option.getOrUndefined(model.reader?.inView ?? Option.none()) ?? target?.number
 	const wide = isWide(model)
 
@@ -317,10 +305,7 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 				placed: model.reader?.placed ?? 0,
 				ready: turn >= 0,
 				// The place the pager rests on: the turn's first page, or the next chapter's.
-				selection: Boolean.match(atEdge, {
-					onFalse: () => `${reading?.turns[turn]?.[0] ?? 0}`,
-					onTrue: () => edge?.key ?? '0'
-				}),
+				selection: atEdge ? (edge?.key ?? '0') : `${reading?.turns[turn]?.[0] ?? 0}`,
 				title: `Chapter ${current ?? chapter.number}`,
 				waiting: turn < 0 && (!viewer || (!AsyncResult.isFailure(model.manifest) && model.reader?.expired === false))
 			}))
@@ -349,18 +334,16 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 		turns: Array.map(reading?.turns ?? [], (indexes, at) => ({
 			current: at === turn,
 			// While the shown turn decodes, the last page drawn whole stays under it.
-			held: Boolean.match(
+			held:
 				at === turn &&
-					!Array.every(indexes, index => HashSet.has(model.loaded, index)) &&
-					!Array.some(indexes, index => HashSet.has(model.failed, reading?.pages[index]?.src ?? '')),
-				{onFalse: Array.empty<never>, onTrue: () => pagesOf(model, reading, model.reader?.held ?? [], false)}
-			),
+				!Array.every(indexes, index => HashSet.has(model.loaded, index)) &&
+				!Array.some(indexes, index => HashSet.has(model.failed, reading?.pages[index]?.src ?? ''))
+					? pagesOf(model, reading, model.reader?.held ?? [], false)
+					: Array.empty(),
 			key: `${indexes[0]}`,
-			pages: pipe(
-				at,
-				Number.between({maximum: turn + 2, minimum: turn - 1}),
-				Boolean.match({onFalse: Array.empty<never>, onTrue: () => pagesOf(model, reading, indexes, at === turn)})
-			)
+			pages: Number.between(at, {maximum: turn + 2, minimum: turn - 1})
+				? pagesOf(model, reading, indexes, at === turn)
+				: Array.empty()
 		})),
 		waiting,
 		wide,

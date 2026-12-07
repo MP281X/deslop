@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Boolean, Effect, Option, Result, String, pipe} from 'effect'
+import {Array, Effect, Option, Result, String, pipe} from 'effect'
 
 import {Dns, NetAddress} from 'effect/net'
 
@@ -97,10 +97,7 @@ it.effect(
 		const dns = Dns.make({
 			lookup: Effect.fnUntraced(function* (host) {
 				return yield* pipe(
-					Boolean.match(host === 'intranet.example', {
-						onFalse: () => ['93.184.216.34'],
-						onTrue: () => ['93.184.216.34', '10.0.0.7']
-					}),
+					host === 'intranet.example' ? ['93.184.216.34', '10.0.0.7'] : ['93.184.216.34'],
 					Array.map(address => Result.getOrThrow(NetAddress.ipFromString(address))),
 					Effect.succeed
 				)

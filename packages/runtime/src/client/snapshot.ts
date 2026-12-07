@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Cause,
 	Clock,
 	Effect,
@@ -250,10 +249,7 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 			return Atom.readable(
 				get => {
 					const answer = get(shell.account)
-					const result = Boolean.match(afterAdmission && !AsyncResult.isSuccess(answer), {
-						onFalse: () => get(live),
-						onTrue: () => AsyncResult.initial<B, E>()
-					})
+					const result = afterAdmission && !AsyncResult.isSuccess(answer) ? AsyncResult.initial<B, E>() : get(live)
 					if (
 						Option.isSome(AsyncResult.value(result)) ||
 						(AsyncResult.isFailure(result) && isDeniedCause(result.cause))

@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, Predicate} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -100,10 +100,7 @@ export function Directory(h: Html.H<never>, screen: GatewayScreen) {
 						base.button(host, {
 							disabled: current.busy || current.directory.draft === '',
 							form: ADD,
-							label: Boolean.match(current.adding, {
-								onFalse: Function.constant('Add'),
-								onTrue: Function.constant('Saving…')
-							}),
+							label: current.adding ? 'Saving…' : 'Add',
 							// The form submits; this is never pressed.
 							press: current.back
 						}),
@@ -149,10 +146,9 @@ export function Directory(h: Html.H<never>, screen: GatewayScreen) {
 						})
 					),
 					...Array.map(servers, item => serverRow(h, screen, ui, item.row, item.entry)),
-					...Boolean.match(Array.isReadonlyArrayEmpty(keys), {
-						onFalse: () => [ui.paragraph(h, 'Paste a new key below to replace a refused one.')],
-						onTrue: Array.empty<WebLeaf>
-					})
+					...(Array.isReadonlyArrayEmpty(keys)
+						? Array.empty<WebLeaf>()
+						: [ui.paragraph(h, 'Paste a new key below to replace a refused one.')])
 				]),
 				...readNotice(h, ui, screen, screen.keys),
 				...readNotice(h, ui, screen, screen.servers)

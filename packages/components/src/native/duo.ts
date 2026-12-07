@@ -55,10 +55,7 @@ export const DuoDisplay = Component.define({
 		const window = Dimensions.get('window')
 		return {
 			chooser: 'closed' as const,
-			display: Boolean.match(Number.min(window.width, window.height) >= 600, {
-				onFalse: Function.constant('cover' as const),
-				onTrue: Function.constant('inner' as const)
-			}),
+			display: Number.min(window.width, window.height) >= 600 ? ('inner' as const) : ('cover' as const),
 			halfOpen: false,
 			hid: false,
 			previous: 'all' as const,
@@ -109,10 +106,7 @@ export const DuoDisplay = Component.define({
 			el.on('globalEvent', event => {
 				if (!Schema.is(HingeEvent)(event) || event.onHingeChange.newContext.hinge === null) return undefined
 				return DisplayMessage.Changed({
-					display: Boolean.match(event.onHingeChange.newContext.hinge.status === 'closed', {
-						onFalse: Function.constant('inner' as const),
-						onTrue: Function.constant('cover' as const)
-					}),
+					display: event.onHingeChange.newContext.hinge.status === 'closed' ? ('cover' as const) : ('inner' as const),
 					halfOpen: event.onHingeChange.newContext.hinge.status === 'partiallyOpen'
 				})
 			})
@@ -151,10 +145,7 @@ export const DuoDisplay = Component.define({
 		},
 		Chooser: ($, event) => {
 			if ($.model.display !== event.display || (event.open && $.model.chooser === 'transferring')) return $.model
-			const chooser = Boolean.match(event.open, {
-				onFalse: Function.constant('closed' as const),
-				onTrue: Function.constant('open' as const)
-			})
+			const chooser = event.open ? ('open' as const) : ('closed' as const)
 			if ($.model.chooser === chooser) return $.model
 			return $.evolve({chooser})
 		},

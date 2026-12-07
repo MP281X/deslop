@@ -1,4 +1,4 @@
-import {Array, Boolean, Option, pipe} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
@@ -39,34 +39,17 @@ function logs(
 			ui.view(host, {key: log.id, style: ROW}, [
 				ui.text(host, {...CODE, ...styles.line}, log.time),
 				ui.view(host, {style: {flex: 1, minWidth: 0}}, [
-					ui.text(
-						host,
-						{
-							...CODE,
-							...styles.line,
-							color: Boolean.match(log.failed, {onFalse: () => colors.ink, onTrue: () => colors.error})
-						},
-						log.text
-					)
+					ui.text(host, {...CODE, ...styles.line, color: log.failed ? colors.error : colors.ink}, log.text)
 				])
 			])
 		),
-		...Boolean.match(page.loading, {
-			onFalse: Array.empty,
-			onTrue: () => [host.progress.key('loading').attr('aria-label', `Loading ${title}`)]
-		}),
-		...Boolean.match(page.previous, {
-			onFalse: Array.empty,
-			onTrue: () => [
-				ui.button(host, {label: 'Previous logs', press: (el, event) => screen.logPage(el, event, scope, 'previous')})
-			]
-		}),
-		...Boolean.match(page.next, {
-			onFalse: Array.empty,
-			onTrue: () => [
-				ui.button(host, {label: 'Next logs', press: (el, event) => screen.logPage(el, event, scope, 'next')})
-			]
-		})
+		...(page.loading ? [host.progress.key('loading').attr('aria-label', `Loading ${title}`)] : Array.empty()),
+		...(page.previous
+			? [ui.button(host, {label: 'Previous logs', press: (el, event) => screen.logPage(el, event, scope, 'previous')})]
+			: Array.empty()),
+		...(page.next
+			? [ui.button(host, {label: 'Next logs', press: (el, event) => screen.logPage(el, event, scope, 'next')})]
+			: Array.empty())
 	])
 	return [ui.section(host, title, content)]
 }
@@ -82,19 +65,15 @@ export function waterfallView(host: Html.H<never>, screen: ScopeScreen, ui: WebU
 			ui.message(
 				host,
 				'Couldn’t load',
-				Boolean.match(screen.outOfDate === undefined, {
-					onFalse: Array.empty,
-					onTrue: () => [ui.button(host, {label: 'Retry', press: screen.retry})]
-				})
+				screen.outOfDate === undefined ? [ui.button(host, {label: 'Retry', press: screen.retry})] : Array.empty()
 			)
 		]
 	}
 	return [
 		...Option.toArray(Option.map(Option.fromUndefinedOr(screen.copyFeedback), text => ui.notice(host, text))),
-		...Boolean.match(
-			screen.diagnosticFailure && screen.outOfDate === undefined && screen.traceOutOfDate === undefined,
-			{onFalse: Array.empty, onTrue: () => [ui.notice(host, 'Couldn’t load the diagnostic', screen.retry)]}
-		),
+		...(screen.diagnosticFailure && screen.outOfDate === undefined && screen.traceOutOfDate === undefined
+			? [ui.notice(host, 'Couldn’t load the diagnostic', screen.retry)]
+			: Array.empty()),
 		...Option.toArray(
 			Option.map(Option.fromUndefinedOr(screen.traceOutOfDate), text => ui.notice(host, text, screen.retry))
 		),
@@ -119,10 +98,9 @@ export function fieldsView(host: Html.H<never>, screen: ScopeScreen, ui: WebUi) 
 	return [
 		...Option.match(detail.span, {
 			onNone: () =>
-				Boolean.match(screen.inspecting && !detail.spanMissing && !screen.diagnosticFailure, {
-					onFalse: Array.empty,
-					onTrue: () => [host.progress.key('span').attr('aria-label', 'Loading span')]
-				}),
+				screen.inspecting && !detail.spanMissing && !screen.diagnosticFailure
+					? [host.progress.key('span').attr('aria-label', 'Loading span')]
+					: Array.empty(),
 			onSome: found => [
 				...Option.match(found.failure, {
 					onNone: Array.empty,
@@ -140,40 +118,36 @@ export function fieldsView(host: Html.H<never>, screen: ScopeScreen, ui: WebUi) 
 						)
 					]
 				}),
-				...Boolean.match(Array.isReadonlyArrayNonEmpty(found.fields), {
-					onFalse: Array.empty,
-					onTrue: () => [
-						ui.section(
-							host,
-							'Attributes',
-							host.dl
-								.key('attributes')
-								.class('design-facts')
-								.children(
-									Array.map(found.fields, field =>
-										host.div
-											.key(field.id)
-											.children(
-												host.dt.class('design-caption').children(field.label),
-												host.dd.children(
-													Option.match(Option.fromUndefinedOr(field.url), {
-														onNone: () => field.value,
-														onSome: url =>
-															host.a.attrs({href: url, rel: 'noreferrer', target: '_blank'}).children(field.value)
-													})
+				...(Array.isReadonlyArrayNonEmpty(found.fields)
+					? [
+							ui.section(
+								host,
+								'Attributes',
+								host.dl
+									.key('attributes')
+									.class('design-facts')
+									.children(
+										Array.map(found.fields, field =>
+											host.div
+												.key(field.id)
+												.children(
+													host.dt.class('design-caption').children(field.label),
+													host.dd.children(
+														Option.match(Option.fromUndefinedOr(field.url), {
+															onNone: () => field.value,
+															onSome: url =>
+																host.a.attrs({href: url, rel: 'noreferrer', target: '_blank'}).children(field.value)
+														})
+													)
 												)
-											)
+										)
 									)
-								)
-						)
-					]
-				})
+							)
+						]
+					: Array.empty())
 			]
 		}),
-		...Boolean.match(detail.spanMissing, {
-			onFalse: Array.empty,
-			onTrue: () => [ui.notice(host, 'No kept span has this locator')]
-		}),
+		...(detail.spanMissing ? [ui.notice(host, 'No kept span has this locator')] : Array.empty()),
 		...logs(host, screen, ui, 'span', 'Logs', detail.spanLogs),
 		...logs(host, screen, ui, 'trace', 'Trace logs', detail.logs)
 	]

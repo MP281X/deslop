@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, Record, pipe} from 'effect'
+import {Array, Function, Option, Record, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -58,15 +58,8 @@ export function GatewayHeader<M>(
 	return HardHeader(h, {
 		...cells,
 		figures: shown,
-		leading: choose(
-			h.button.attr('type', 'button'),
-			'click',
-			Function.constant(Boolean.match(listed, {onFalse: Function.constant('all'), onTrue: Function.constant('board')}))
-		)
-			.attr(
-				'aria-label',
-				Boolean.match(listed, {onFalse: Function.constant('All keys and servers'), onTrue: Function.constant('Usage')})
-			)
+		leading: choose(h.button.attr('type', 'button'), 'click', Function.constant(listed ? 'board' : 'all'))
+			.attr('aria-label', listed ? 'Usage' : 'All keys and servers')
 			.children(h.img.attrs({alt: '', src: mark}), h.span.children('Gateway')),
 		range: {
 			choose,
@@ -113,23 +106,16 @@ export function UsageHome<M>(
 		pipe(
 			reads,
 			Array.findFirst(read => read.problem !== undefined),
-			Option.map(read =>
-				Notice(
-					h,
-					read.problem ?? '',
-					Boolean.match(read.retry, {onFalse: Function.constUndefined, onTrue: Function.constant(screen.retry)})
-				)
-			)
+			Option.map(read => Notice(h, read.problem ?? '', read.retry ? screen.retry : undefined))
 		)
 	)
 	if (board === undefined) {
 		return BoardPage(
 			h,
 			GatewayHeader(h, screen, marks.mark, NONE),
-			Boolean.match(Array.isReadonlyArrayEmpty(notices) && Array.some(reads, read => read.loading), {
-				onFalse: Function.constant(notices),
-				onTrue: () => BoardNote(h, 'loading', 'Loading…')
-			})
+			Array.isReadonlyArrayEmpty(notices) && Array.some(reads, read => read.loading)
+				? BoardNote(h, 'loading', 'Loading…')
+				: notices
 		)
 	}
 	const indexes = colorIndexes(board)
@@ -161,20 +147,11 @@ export function UsageHome<M>(
 			const totals = totalsAt(board, at)
 			const shown = [
 				{label: 'At', value: momentLabel(board, range, at)},
-				{
-					label: 'Tokens',
-					value: Boolean.match(aiRead, {onFalse: Function.constant('—'), onTrue: () => compactCountOf(totals.tokens)})
-				},
-				{
-					label: 'Calls',
-					value: Boolean.match(mcpRead, {onFalse: Function.constant('—'), onTrue: () => countOf(totals.calls)})
-				},
+				{label: 'Tokens', value: aiRead ? compactCountOf(totals.tokens) : '—'},
+				{label: 'Calls', value: mcpRead ? countOf(totals.calls) : '—'},
 				{
 					label: 'Failed',
-					value: Boolean.match(Array.isReadonlyArrayEmpty(servers), {
-						onFalse: () => `${Array.countBy(servers, failing)}/${servers.length}`,
-						onTrue: Function.constant('—')
-					})
+					value: Array.isReadonlyArrayEmpty(servers) ? '—' : `${Array.countBy(servers, failing)}/${servers.length}`
 				}
 			]
 			return BoardPage(h, GatewayHeader(h, screen, marks.mark, shown), [
@@ -196,17 +173,8 @@ export function UsageHome<M>(
 							)}`
 						},
 						scale: {
-							down: {
-								name: 'MCP',
-								scale: Boolean.match(mcpRead, {onFalse: Function.constant('—'), onTrue: () => callsLabel(board.calls)})
-							},
-							up: {
-								name: 'TOKENS',
-								scale: Boolean.match(aiRead, {
-									onFalse: Function.constant('—'),
-									onTrue: () => compactCountOf(board.tokens)
-								})
-							}
+							down: {name: 'MCP', scale: mcpRead ? callsLabel(board.calls) : '—'},
+							up: {name: 'TOKENS', scale: aiRead ? compactCountOf(board.tokens) : '—'}
 						},
 						slots: board.length,
 						ticks,
@@ -234,10 +202,8 @@ export function UsageHome<M>(
 								h.b
 									.key('spend')
 									.style({'--tint': color})
-									.children(Boolean.match(aiRead, {onFalse: Function.constant('—'), onTrue: () => spendLabel(use)})),
-								h.span
-									.key('tokens')
-									.children(Boolean.match(aiRead, {onFalse: Function.constant('—'), onTrue: () => tokensLabel(use)}))
+									.children(aiRead ? spendLabel(use) : '—'),
+								h.span.key('tokens').children(aiRead ? tokensLabel(use) : '—')
 							],
 							key: `key:${provider}`,
 							name: screen.directory
@@ -266,21 +232,8 @@ export function UsageHome<M>(
 								h.b
 									.key('calls')
 									.style({'--tint': color})
-									.children(
-										Boolean.match(mcpRead, {
-											onFalse: Function.constant('—'),
-											onTrue: () => callsLabel(callsAt(board, at, id))
-										})
-									),
-								h.span
-									.key('failed')
-									.children(
-										pipe(
-											server,
-											Option.exists(failing),
-											Boolean.match({onFalse: Function.constant('0 failed'), onTrue: Function.constant('failed')})
-										)
-									)
+									.children(mcpRead ? callsLabel(callsAt(board, at, id)) : '—'),
+								h.span.key('failed').children(Option.exists(server, failing) ? 'failed' : '0 failed')
 							],
 							key: `server:${id}`,
 							name: screen.directory

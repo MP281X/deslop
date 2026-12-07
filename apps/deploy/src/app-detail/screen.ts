@@ -34,11 +34,7 @@ function endpointsOf(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
 			id: listener.id,
 			label: shown(listener.port, port => `:${port}`),
 			target: Array.findFirst(listeners, candidate =>
-				pipe(
-					candidate.port,
-					Equal.equals(listener.port),
-					Boolean.match({onFalse: Option.none, onTrue: () => HashMap.get(free, candidate.id)})
-				)
+				Equal.equals(candidate.port, listener.port) ? HashMap.get(free, candidate.id) : Option.none()
 			)
 		}))
 	)
@@ -50,7 +46,7 @@ function endpointsOf(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
 				Option.map(host),
 				Option.getOrElse(() => shown(site.port, port => `:${port}`))
 			),
-			line: Boolean.match(site.health === 'quiet', {onFalse: () => reasonOf(site), onTrue: Function.constUndefined}),
+			line: site.health === 'quiet' ? undefined : reasonOf(site),
 			status: Option.getOrUndefined(Option.liftPredicate(site.health, health => health !== 'quiet')),
 			url: Option.getOrUndefined(site.url)
 		})),
@@ -119,11 +115,7 @@ export function reachRequest(name: string, row: Row, free: HashMap.HashMap<ItemI
 }
 
 function reachOf(site: InventoryItem) {
-	return pipe(
-		site.publicAccess,
-		Option.contains(true),
-		Boolean.match({onFalse: Function.constant('tailnet' as const), onTrue: Function.constant('public' as const)})
-	)
+	return Option.contains(site.publicAccess, true) ? ('public' as const) : ('tailnet' as const)
 }
 
 // What an admin can do with an owned service: Restart, Logs and who can reach its port.
@@ -135,10 +127,9 @@ export function rowMenu(admin: boolean, pending: boolean, row: Row, free: HashMa
 
 	const targets = targetsOf(ports)
 	const several = targets.length > 1
-	const choices = Boolean.match(several, {
-		onFalse: () => [{label: Option.none<string>(), target: Option.fromUndefinedOr(targets[0]?.target)}],
-		onTrue: () => Array.map(targets, port => ({label: Option.some(port.label), target: Option.some(port.target)}))
-	})
+	const choices = several
+		? Array.map(targets, port => ({label: Option.some(port.label), target: Option.some(port.target)}))
+		: [{label: Option.none<string>(), target: Option.fromUndefinedOr(targets[0]?.target)}]
 
 	const rest: readonly ToolbarMenuItem[] = Boolean.match(Array.isReadonlyArrayEmpty(ports), {
 		onFalse: () =>
@@ -169,14 +160,12 @@ export function rowMenu(admin: boolean, pending: boolean, row: Row, free: HashMa
 			),
 		onTrue: Array.empty<ToolbarMenuItem>
 	})
-	const restart: readonly ToolbarAction[] = Boolean.match(owned, {
-		onFalse: Array.empty<ToolbarAction>,
-		onTrue: () => [{disabled: pending, id: actionId('restart', item.id), label: 'Restart', symbol: 'arrow.clockwise'}]
-	})
-	const lead: readonly ToolbarAction[] = Boolean.match(owned, {
-		onFalse: Array.empty<ToolbarAction>,
-		onTrue: () => [{disabled: pending, id: actionId('logs', item.id), label: 'Logs', symbol: 'doc.text'}]
-	})
+	const restart: readonly ToolbarAction[] = owned
+		? [{disabled: pending, id: actionId('restart', item.id), label: 'Restart', symbol: 'arrow.clockwise'}]
+		: Array.empty<ToolbarAction>()
+	const lead: readonly ToolbarAction[] = owned
+		? [{disabled: pending, id: actionId('logs', item.id), label: 'Logs', symbol: 'doc.text'}]
+		: Array.empty<ToolbarAction>()
 	if (!owned && Array.isReadonlyArrayEmpty(rest)) return Option.none<RowMenu>()
 	return Option.some({lead, rest, restart} satisfies RowMenu)
 }
@@ -186,14 +175,9 @@ export function actionsOf(menu: Option.Option<RowMenu>): readonly ToolbarAction[
 	return Option.match(menu, {
 		onNone: Array.empty<ToolbarAction>,
 		onSome: found =>
-			Boolean.match(Array.isReadonlyArrayEmpty(found.rest), {
-				onFalse: () => [
-					{id: 'more', label: 'More', menu: found.rest, symbol: 'ellipsis'} as const,
-					...found.restart,
-					...found.lead
-				],
-				onTrue: () => [...found.restart, ...found.lead]
-			})
+			Array.isReadonlyArrayEmpty(found.rest)
+				? [...found.restart, ...found.lead]
+				: [{id: 'more', label: 'More', menu: found.rest, symbol: 'ellipsis'} as const, ...found.restart, ...found.lead]
 	})
 }
 
@@ -219,10 +203,7 @@ export function appDetail(
 	const restarts = app?.restarts ?? []
 	const restart = restartReason(restarts, now)
 
-	const state = Boolean.match(item.kind === 'service' || item.kind === 'container', {
-		onFalse: Function.constant(''),
-		onTrue: Function.constant(item.state)
-	})
+	const state = item.kind === 'service' || item.kind === 'container' ? item.state : ''
 	const subtitle = pipe(
 		[statusLine(row, now) ?? '', addressOf(row) ?? ''],
 		Array.filter(String.isNonEmpty),
@@ -236,27 +217,22 @@ export function appDetail(
 			candidate.item.name === jobName(item)
 	)
 	const endpoints = endpointsOf(row, context.free)
-	const processes = pipe(
-		charted,
-		Boolean.match({onFalse: () => [], onTrue: () => processRows(item, now, app)}),
-		Array.map(process => ({...process, trend: trendOf(now, app, process.readings)}))
-	)
+	const processes = Array.map(charted ? processRows(item, now, app) : [], process => ({
+		...process,
+		trend: trendOf(now, app, process.readings)
+	}))
 	const facts = [
-		...Boolean.match(Array.isReadonlyArrayNonEmpty(restarts), {
-			onFalse: () => [],
-			onTrue: () => [{label: 'Restarts', value: restart ?? `${restarts.length} in 1 h`}]
-		}),
+		...(Array.isReadonlyArrayNonEmpty(restarts)
+			? [{label: 'Restarts', value: restart ?? `${restarts.length} in 1 h`}]
+			: []),
 		...pipe(
 			Array.last(restarts),
 			Option.filter(() => item.running),
 			Option.map(at => ({label: 'Uptime', value: durationOf(DateTime.distance(at, now))})),
 			Option.toArray
 		),
-		...Boolean.match(scheduled, {
-			onFalse: () => [],
-			onTrue: () => [{label: 'Next run', value: shown(item.next, at => clockOf(at))}]
-		}),
-		...Boolean.match(item.kind === 'service', {onFalse: () => [], onTrue: () => [{label: 'Unit', value: item.name}]}),
+		...(scheduled ? [{label: 'Next run', value: shown(item.next, at => clockOf(at))}] : []),
+		...(item.kind === 'service' ? [{label: 'Unit', value: item.name}] : []),
 		...Array.match(endpoints.ports, {
 			onEmpty: () =>
 				pipe(
@@ -275,20 +251,19 @@ export function appDetail(
 				}
 			]
 		}),
-		...Boolean.match(Array.isReadonlyArrayNonEmpty(row.exposures), {
-			onFalse: () => [],
-			onTrue: () => [
-				{
-					label: 'Exposure',
-					value: pipe(
-						row.exposures,
-						Array.map(site => String.capitalize(reachOf(site))),
-						Array.dedupe,
-						Array.join(' · ')
-					)
-				}
-			]
-		})
+		...(Array.isReadonlyArrayNonEmpty(row.exposures)
+			? [
+					{
+						label: 'Exposure',
+						value: pipe(
+							row.exposures,
+							Array.map(site => String.capitalize(reachOf(site))),
+							Array.dedupe,
+							Array.join(' · ')
+						)
+					}
+				]
+			: [])
 	]
 	return {
 		...endpoints,

@@ -1,4 +1,4 @@
-import {Boolean, Config, Context, DateTime, Effect, Layer, Option, Record, Schema, pipe} from 'effect'
+import {Config, Context, DateTime, Effect, Layer, Option, Record, Schema, pipe} from 'effect'
 
 import {Cookies} from 'effect/http'
 import type {Headers} from 'effect/http'
@@ -123,10 +123,7 @@ export class SignIns extends Context.Service<
 									return {
 										session: Option.some(signed.secret),
 										state,
-										target: Boolean.match(signed.role === 'Waiting', {
-											onFalse: () => pending.next,
-											onTrue: () => `/?${new URLSearchParams({next: pending.next})}`
-										})
+										target: signed.role === 'Waiting' ? `/?${new URLSearchParams({next: pending.next})}` : pending.next
 									}
 								}
 								// Auth can show its own live account while waiting. Other apps must not receive a session until admitted.
@@ -171,17 +168,15 @@ export class SignIns extends Context.Service<
 					return next
 				}),
 				start: Effect.fn('SignIns.start')(function* (query) {
-					const app = yield* Boolean.match(query.has('app'), {
-						onFalse: () => Effect.succeedNone,
-						onTrue: () =>
-							pipe(
+					const app = yield* query.has('app')
+						? pipe(
 								Schema.decodeUnknownEffect(AppSignIn)(Record.fromEntries(query)),
 								Effect.asSome,
 								Effect.mapError(cause =>
 									AuthError.make({cause, error: 'access_denied', message: 'Invalid app sign-in'})
 								)
 							)
-					})
+						: Effect.succeedNone
 					return yield* github.start({
 						app,
 						next: yield* Option.match(app, {onNone: () => nextOf(query), onSome: () => Effect.succeed(canonical)})

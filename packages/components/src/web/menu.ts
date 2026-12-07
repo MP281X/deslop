@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, Function, Option, Predicate, String, pipe} from 'effect'
+import {Array, Effect, Option, Predicate, String, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -49,28 +49,18 @@ export function Row<M, R>(
 	const element = Option.match(Option.fromUndefinedOr(options.select), {
 		onNone: () => h.div,
 		onSome: select =>
-			Boolean.match(options.href === undefined, {
-				onFalse: () => select(RowLink(h, options.href), ROW_OPEN, options.item.id),
-				onTrue: () => select(Button(h), 'click', options.item.id)
-			})
+			options.href === undefined
+				? select(Button(h), 'click', options.item.id)
+				: select(RowLink(h, options.href), ROW_OPEN, options.item.id)
 	})
 	const indent = options.depth !== undefined && {
 		paddingInlineStart: `${workbenchStyles.row.paddingInline + options.depth * ROW_DEPTH_STEP}px`
 	}
 	const title = {
 		...webStyle(workbenchStyles.title),
-		color: Boolean.match(options.muted === true, {
-			onFalse: Function.constant(colors.ink),
-			onTrue: Function.constant(workbenchStyles.line.color)
-		})
+		color: options.muted === true ? workbenchStyles.line.color : colors.ink
 	}
-	const line = {
-		...webStyle(workbenchStyles.line),
-		fontFamily: Boolean.match(options.mono === true, {
-			onFalse: Function.constUndefined,
-			onTrue: Function.constant(MONO)
-		})
-	}
+	const line = {...webStyle(workbenchStyles.line), fontFamily: options.mono === true ? MONO : undefined}
 	const description = pipe(
 		[options.item.overline?.text, options.item.summary],
 		Array.filter(Predicate.isNotUndefined),
@@ -91,29 +81,15 @@ export function Row<M, R>(
 		key: options.item.id,
 		props: options.item,
 		view: row => {
-			const drawn = Boolean.match(
-				options.actions === undefined || options.select === undefined || options.href !== undefined,
-				{onFalse: () => row.contextMenu(row.contextKey(element, 'keydown'), 'contextmenu'), onTrue: () => element}
+			const drawn = (
+				options.actions === undefined || options.select === undefined || options.href !== undefined
+					? element
+					: row.contextMenu(row.contextKey(element, 'keydown'), 'contextmenu')
 			)
-				.attr(
-					'aria-current',
-					Boolean.match(options.active, {onFalse: Function.constUndefined, onTrue: Function.constant('true')})
-				)
-				.attr(
-					'data-interactive',
-					Boolean.match(options.select !== undefined, {onFalse: Function.constUndefined, onTrue: Function.constant('')})
-				)
-				.attr(
-					'data-menu-open',
-					Boolean.match(row.menuOpen, {onFalse: Function.constUndefined, onTrue: Function.constant('')})
-				)
-				.attr(
-					'data-menu-keyed',
-					Boolean.match(row.menuOpen && row.menuX === undefined, {
-						onFalse: Function.constUndefined,
-						onTrue: Function.constant('')
-					})
-				)
+				.attr('aria-current', options.active ? 'true' : undefined)
+				.attr('data-interactive', options.select === undefined ? undefined : '')
+				.attr('data-menu-open', row.menuOpen ? '' : undefined)
+				.attr('data-menu-keyed', row.menuOpen && row.menuX === undefined ? '' : undefined)
 				.attr('data-motion-key', options.motionKey)
 				.class('design-row')
 				.style({
@@ -161,10 +137,7 @@ export function Row<M, R>(
 											)
 											.style({
 												...line,
-												color: Boolean.match(row.status === 'error', {
-													onFalse: () => colors[options.lineTone ?? 'secondary'],
-													onTrue: Function.constant(colors.error)
-												})
+												color: row.status === 'error' ? colors.error : colors[options.lineTone ?? 'secondary']
 											})
 											.children(row.line),
 									mark,
@@ -181,14 +154,7 @@ export function Row<M, R>(
 							options.chevron !== undefined &&
 								options.chevron !== false &&
 								options.select !== undefined &&
-								Icon(
-									h,
-									Boolean.match(options.chevron === 'down', {
-										onFalse: Function.constant('chevron.right'),
-										onTrue: Function.constant('chevron.down')
-									}),
-									14
-								)
+								Icon(h, options.chevron === 'down' ? 'chevron.down' : 'chevron.right', 14)
 						)
 				)
 			if (options.actions === undefined) return drawn

@@ -22,20 +22,14 @@ export function machineCharts(host: WebHost, screen: DeployScreen, ui: WebUi) {
 	return [
 		...Array.map(WorkloadMetric.literals, metric => {
 			const series = workloadSeries(usage, metric, selected)
-			const title = `Machine ${Boolean.match(metric === 'cpu', {
-				onFalse: Function.constant('Memory'),
-				onTrue: Function.constant('CPU')
-			})} · ${label}`
+			const title = `Machine ${metric === 'cpu' ? 'CPU' : 'Memory'} · ${label}`
 			const focused = selected !== undefined && Array.contains(series.bands, selected)
 			return ui.stacked(host, {
 				bins: series.bins,
 				label: title,
 				pointKey: `${screen.id}:${screen.range}:stacked:${metric}`,
 				series: Array.map(series.bands, (id, index) => {
-					const opacity = Boolean.match(id === 'system', {
-						onFalse: () => 0.85 - (index * 0.55) / Number.max(1, series.bands.length - 2),
-						onTrue: Function.constant(0.4)
-					})
+					const opacity = id === 'system' ? 0.4 : 0.85 - (index * 0.55) / Number.max(1, series.bands.length - 2)
 					return {
 						color: pipe(
 							Match.value(id),
@@ -56,10 +50,7 @@ export function machineCharts(host: WebHost, screen: DeployScreen, ui: WebUi) {
 				title,
 				window: {
 					duration: screen.duration,
-					empty: Boolean.match(metric === 'cpu', {
-						onFalse: Function.constant('No complete memory readings'),
-						onTrue: Function.constant('Per-app CPU unavailable')
-					}),
+					empty: metric === 'cpu' ? 'Per-app CPU unavailable' : 'No complete memory readings',
 					now: screen.now,
 					ruler: RULERS[screen.range]
 				}

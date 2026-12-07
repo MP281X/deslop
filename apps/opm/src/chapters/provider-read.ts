@@ -1,4 +1,4 @@
-import {Boolean, Cause, Effect, Exit, Function, Option, Schedule, Schema, pipe} from 'effect'
+import {Cause, Effect, Exit, Function, Option, Schedule, Schema, pipe} from 'effect'
 
 import type {HttpClientResponse} from 'effect/http'
 import {HttpClient, HttpClientError, HttpClientRequest} from 'effect/http'
@@ -37,12 +37,7 @@ export const makeProviderRead = Effect.gen(function* () {
 				Effect.timeout('10 seconds'),
 				Effect.option,
 				Effect.map(Option.getOrElse(Function.constFalse)),
-				Effect.tap(dead =>
-					Effect.annotateCurrentSpan(
-						'outcome',
-						Boolean.match(dead, {onFalse: Function.constant('alive'), onTrue: Function.constant('dead')})
-					)
-				),
+				Effect.tap(dead => Effect.annotateCurrentSpan('outcome', dead ? 'dead' : 'alive')),
 				Effect.withSpan('Chapters.pageProbe')
 			)
 		}),

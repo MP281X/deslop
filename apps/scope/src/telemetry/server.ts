@@ -1,7 +1,6 @@
 import type {Cause, Equivalence} from 'effect'
 import {
 	Array,
-	Boolean,
 	Cache,
 	Context,
 	DateTime,
@@ -185,10 +184,9 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			const selection = pick(yield* listOperationCounts(query))
 
 			const tracesByOperation = pipe(
-				yield* Boolean.match(Array.isReadonlyArrayNonEmpty(selection.items), {
-					onFalse: () => Effect.succeed([]),
-					onTrue: () => listKeptTraces({...query, picked: selection.items})
-				}),
+				yield* Array.isReadonlyArrayNonEmpty(selection.items)
+					? listKeptTraces({...query, picked: selection.items})
+					: Effect.succeed([]),
 				Array.map(row => ({
 					key: operationKey(row),
 					trace: {

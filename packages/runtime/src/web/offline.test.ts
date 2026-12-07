@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Boolean, Cause, Effect, FiberSet, MutableRef, pipe} from 'effect'
+import {Array, Cause, Effect, FiberSet, MutableRef} from 'effect'
 
 import {keptAsset, networkFirst, nextActivation} from './offline.ts'
 
@@ -84,11 +84,9 @@ it.effect(
 function keptDuring(deployments: readonly string[]) {
 	const [, kept] = Array.mapAccum(deployments, Array.empty<{name: string; sequence: number}>(), (releases, current) => {
 		// CacheStorage keeps creation order even when an existing cache becomes active again.
-		const installed = pipe(
-			releases,
-			Array.some(release => release.name === current),
-			Boolean.match({onFalse: () => Array.append(releases, {name: current, sequence: 0}), onTrue: () => releases})
-		)
+		const installed = Array.some(releases, release => release.name === current)
+			? releases
+			: Array.append(releases, {name: current, sequence: 0})
 		const next = nextActivation(current, installed)
 		const retained = Array.flatMap(installed, release => {
 			if (release.name === current) return [{name: current, sequence: next.sequence}]

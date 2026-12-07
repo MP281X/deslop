@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Function, Layer, Option, Order, Schema, Stream, String, pipe} from 'effect'
+import {Array, DateTime, Layer, Option, Order, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -104,10 +104,7 @@ const Screen = Component.define({
 		const loading = AsyncResult.isInitial(model.notes)
 		// A read the page stands on that failed with nothing to show: the notes, and the feed on the home or the rules on a tag's page.
 		const failed = Option.contains(
-			readState([
-				model.notes,
-				...Boolean.match(tag === undefined, {onFalse: () => [model.page], onTrue: () => [model.feed]})
-			]),
+			readState([model.notes, ...(tag === undefined ? [model.feed] : [model.page])]),
 			'failed'
 		)
 		return {
@@ -130,18 +127,17 @@ const Screen = Component.define({
 				notes,
 				range,
 				// Unknown while the notes are read or failed to be, so the ring stays empty rather than claiming all of them.
-				read: Boolean.match(loading || failed, {onFalse: () => readShare(notes), onTrue: Function.constant(0)}),
+				read: loading || failed ? 0 : readShare(notes),
 				reading: readingCount(notes),
 				refused: model.refused,
-				results: Boolean.match(String.isEmpty(query), {
-					onFalse: () => ({
-						failed: Option.contains(readState([model.search.result]), 'failed'),
-						loading: AsyncResult.isInitial(model.search.result),
-						rows: Array.map(valueOf(model.search.result), note => noteRow(note, now)),
-						tags: tagMatches(notes, query)
-					}),
-					onTrue: Function.constUndefined
-				})
+				results: String.isEmpty(query)
+					? undefined
+					: {
+							failed: Option.contains(readState([model.search.result]), 'failed'),
+							loading: AsyncResult.isInitial(model.search.result),
+							rows: Array.map(valueOf(model.search.result), note => noteRow(note, now)),
+							tags: tagMatches(notes, query)
+						}
 			},
 			now,
 			// A note opens its original post.
@@ -164,7 +160,7 @@ const Screen = Component.define({
 			pending: model.pending,
 			problem: model.problem,
 			// A refusal or outage on the account or the notes is what the shell judges; a route that is not one comes first.
-			reads: Boolean.match(notFound, {onFalse: () => [model.account, model.notes], onTrue: Array.empty}),
+			reads: notFound ? Array.empty() : [model.account, model.notes],
 			retryNote: p.part((el, event: string, id: NoteId) =>
 				el.on(event, Message.Run({action: Action.cases.Retry.make({id})}))
 			),
@@ -265,10 +261,7 @@ const Screen = Component.define({
 		Account: ($, input) => $.evolve({account: input.result}),
 		Back: $ =>
 			$.evolve({hasListBehind: false}).run(
-				Boolean.match($.model.hasListBehind, {
-					onFalse: () => homeOf($.model.route),
-					onTrue: () => Command.asNoop(Router.Back.make({}))
-				})
+				$.model.hasListBehind ? Command.asNoop(Router.Back.make({})) : homeOf($.model.route)
 			),
 		Choose: ($, input) => {
 			if (input.id === 'home') return $.evolve({hasListBehind: false}).run(homeOf($.model.route))
@@ -279,13 +272,7 @@ const Screen = Component.define({
 				)
 			)
 		},
-		Cite: ($, input) =>
-			$.evolve({
-				citing: Boolean.match($.model.citing === input.key, {
-					onFalse: Function.constant(input.key),
-					onTrue: Function.constUndefined
-				})
-			}),
+		Cite: ($, input) => $.evolve({citing: $.model.citing === input.key ? undefined : input.key}),
 		ClearSearch: $ => $.set(changeSearch($.model, '')),
 		ClipboardAccepted: ($, input) =>
 			start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: input.input})),
@@ -297,12 +284,7 @@ const Screen = Component.define({
 			if (tagOf($.model.route) === input.id) return $.evolve({focus: input.focus})
 			const route = StashRoute.Tag({params: {tag: input.id}, search: {range: rangeOf($.model.route)}})
 			return $.evolve({focus: input.focus, hasListBehind: $.model.hasListBehind || !isTag($.model.route)}).run(
-				Command.asNoop(
-					Boolean.match(isTag($.model.route), {
-						onFalse: () => Router.push(StashRoute, route),
-						onTrue: () => Router.replace(StashRoute, route)
-					})
-				)
+				Command.asNoop(isTag($.model.route) ? Router.replace(StashRoute, route) : Router.push(StashRoute, route))
 			)
 		},
 		Page: ($, input) => {

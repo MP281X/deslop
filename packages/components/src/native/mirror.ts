@@ -1,4 +1,4 @@
-import {Boolean, Function, Schema, Stream} from 'effect'
+import {Function, Schema, Stream} from 'effect'
 
 import {Component, Subscription, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -98,12 +98,7 @@ export const BoardState = Component.define({
 				})
 				.on('scrub', payload => {
 					if (!Schema.is(ScrubEvent)(payload)) return undefined
-					return BoardMessage.Scrubbed({
-						slot: Boolean.match(payload.scrub < 0, {
-							onFalse: () => p.props.first + payload.scrub,
-							onTrue: Function.constUndefined
-						})
-					})
+					return BoardMessage.Scrubbed({slot: payload.scrub < 0 ? undefined : p.props.first + payload.scrub})
 				})
 		),
 		slot: state.scrub ?? state.slot
@@ -111,13 +106,7 @@ export const BoardState = Component.define({
 	subscriptions: $ => [Subscription.make('span', $.props.span ?? '', span => Stream.make(BoardMessage.Shown({span})))],
 	update: {
 		// A second tap on the moment chosen goes back to the busiest.
-		Moment: ($, message) =>
-			$.evolve({
-				slot: Boolean.match($.model.slot === message.slot, {
-					onFalse: Function.constant(message.slot),
-					onTrue: Function.constUndefined
-				})
-			}),
+		Moment: ($, message) => $.evolve({slot: $.model.slot === message.slot ? undefined : message.slot}),
 		Scrubbed: ($, message) => {
 			if (message.slot === $.model.scrub) return $.model
 			return $.evolve({scrub: Function.constant(message.slot)})

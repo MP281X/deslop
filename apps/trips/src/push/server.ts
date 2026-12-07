@@ -1,4 +1,4 @@
-import {Array, Boolean, Context, DateTime, Effect, Function, Layer, Option, Redacted, Schema, pipe} from 'effect'
+import {Array, Context, DateTime, Effect, Layer, Option, Redacted, Schema, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {FetchHttpClient} from 'effect/http'
@@ -169,10 +169,7 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 					body,
 					10,
 					// Replace a previous gate or boarding time the phone must end on.
-					Boolean.match(perDevice(alert), {
-						onFalse: Function.constUndefined,
-						onTrue: () => `${row.flightId}-${row.category}`
-					})
+					perDevice(alert) ? `${row.flightId}-${row.category}` : undefined
 				),
 				() => retries.defer(key)
 			)
@@ -201,15 +198,7 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 					alert
 				)
 			)
-			yield* recordSent([
-				{
-					...row,
-					disposition: Boolean.match(legacy, {
-						onFalse: Function.constant('accepted' as const),
-						onTrue: Function.constant('legacy' as const)
-					})
-				}
-			])
+			yield* recordSent([{...row, disposition: legacy ? ('legacy' as const) : ('accepted' as const)}])
 		})
 
 		return {

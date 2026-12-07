@@ -1,6 +1,6 @@
 import './mirror.css'
 
-import {Array, Boolean, Function, Match, Number, Option, Queue, Record, Schema, String, pipe} from 'effect'
+import {Array, Function, Match, Number, Option, Queue, Record, Schema, String, pipe} from 'effect'
 
 import {Component, Mount, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -94,10 +94,7 @@ function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, up: bo
 		.el('svg')
 		.attrs({
 			'aria-hidden': 'true',
-			class: Boolean.match(up, {
-				onFalse: Function.constant('design-mirror-down'),
-				onTrue: Function.constant('design-mirror-up')
-			}),
+			class: up ? 'design-mirror-up' : 'design-mirror-down',
 			preserveAspectRatio: 'none',
 			viewBox: `0 0 ${slots} 100`
 		})
@@ -111,7 +108,7 @@ function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, up: bo
 						d: pipe(
 							entry[1],
 							Array.map(span => {
-								const top = Boolean.match(up, {onFalse: () => span.from * 100, onTrue: () => (1 - span.to) * 100})
+								const top = up ? (1 - span.to) * 100 : span.from * 100
 								return `M${(span.x + (1 - BAR) / 2).toFixed(2)} ${top.toFixed(2)}h${BAR}v${((span.to - span.from) * 100).toFixed(2)}h-${BAR}z`
 							}),
 							Array.join('')
@@ -152,14 +149,8 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 		)
 	return h.div
 		.class('design-mirror')
-		.attr(
-			'data-scale',
-			Boolean.match(options.scale === undefined, {onFalse: Function.constant(''), onTrue: Function.constUndefined})
-		)
-		.attr(
-			'data-held',
-			Boolean.match(options.held === true, {onFalse: Function.constUndefined, onTrue: Function.constant('')})
-		)
+		.attr('data-scale', options.scale === undefined ? undefined : '')
+		.attr('data-held', options.held === true ? '' : undefined)
 		.style({'--mirror-height': options.height})
 		.children(
 			options.scale !== undefined && [

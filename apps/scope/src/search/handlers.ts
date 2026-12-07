@@ -1,18 +1,4 @@
-import {
-	Effect,
-	Schema,
-	pipe,
-	Array,
-	Boolean,
-	Function,
-	Number,
-	Option,
-	Order,
-	Predicate,
-	Record,
-	String,
-	Struct
-} from 'effect'
+import {Effect, Schema, pipe, Array, Function, Number, Option, Order, Predicate, Record, String, Struct} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -144,11 +130,7 @@ function sliceWhole(text: string, offset: number, limit: number) {
 		String.charCodeAt(offset + limit - 1),
 		Option.exists(Number.between({maximum: 0xdb_ff, minimum: 0xd8_00}))
 	)
-	return String.slice(
-		text,
-		offset + Boolean.match(startsInside, {onFalse: Function.constant(0), onTrue: Function.constant(1)}),
-		offset + limit + Boolean.match(endsInside, {onFalse: Function.constant(0), onTrue: Function.constant(1)})
-	)
+	return String.slice(text, offset + (startsInside ? 1 : 0), offset + limit + (endsInside ? 1 : 0))
 }
 
 // The leading rows whose text fits 64,000 characters, always at least one; past it, a page ends early and its continuation picks up the rest.
@@ -261,10 +243,10 @@ const readTracePage = Effect.fnUntraced(function* (search: typeof Search.Service
 	return {
 		...metadata,
 		logs: Option.some(Array.map(logs, row => row.log)),
-		nextLogCursor: Boolean.match(logs.length < answer.page.logs.length, {
-			onFalse: () => answer.page.next,
-			onTrue: () => Option.map(Array.last(logs), row => ({id: row.id, time: row.log.at}))
-		}),
+		nextLogCursor:
+			logs.length < answer.page.logs.length
+				? Option.map(Array.last(logs), row => ({id: row.id, time: row.log.at}))
+				: answer.page.next,
 		nextTextOffset: Option.liftPredicate(input.textOffset + input.textLimit, next =>
 			Array.some(logs, row => row.whole.length > next)
 		)
@@ -301,10 +283,10 @@ const searchLogPage = Effect.fnUntraced(function* (
 	// A page cut short by the budget continues after its last row, as a full one does.
 	return {
 		logs,
-		nextCursor: Boolean.match(logs.length < answer.logs.length, {
-			onFalse: () => answer.nextCursor,
-			onTrue: () => Option.map(Array.last(logs), log => ({id: log.id, time: log.at}))
-		})
+		nextCursor:
+			logs.length < answer.logs.length
+				? Option.map(Array.last(logs), log => ({id: log.id, time: log.at}))
+				: answer.nextCursor
 	}
 })
 

@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Predicate, Record, Schema, String, pipe} from 'effect'
+import {Array, Predicate, Record, Schema, String, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -51,14 +51,7 @@ export function ReadingSections<M>(h: Html.H<M>, stale: boolean) {
 								.key(item.label)
 								.attrs({
 									href: item.href,
-									...pipe(
-										item.href,
-										String.startsWith('/'),
-										Boolean.match({
-											onFalse: () => ({rel: 'noopener noreferrer', target: '_blank'}),
-											onTrue: Function.constant({})
-										})
-									)
+									...(String.startsWith(item.href, '/') ? {} : {rel: 'noopener noreferrer', target: '_blank'})
 								})
 								.class('hover:text-primary flex h-7 items-center gap-2 text-sm')
 								.children(

@@ -45,25 +45,15 @@ export function formField<M>(
 					$type: 'keyboardType',
 					keyboardType: KEYBOARDS[keyboard]
 				})),
-				...Boolean.match(options.keyboard === 'url' || options.secret === true, {
-					onFalse: Array.empty,
-					onTrue: () => [
-						{$type: 'textInputAutocapitalization', autocapitalization: 'never'},
-						{$type: 'autocorrectionDisabled', disabled: true}
-					]
-				}),
-				...Boolean.match(options.keyboardDismiss === true, {
-					onFalse: Array.empty,
-					onTrue: () => [{$type: 'keyboardAccessory'}]
-				}),
-				...Boolean.match(options.lines === undefined, {
-					onFalse: () => [{$type: 'lineLimit', max: 12, min: options.lines}],
-					onTrue: Array.empty
-				}),
-				...Boolean.match(options.submit === true, {
-					onFalse: Array.empty,
-					onTrue: () => [{$type: 'submitLabel', submitLabel: 'go'}, {$type: 'onSubmit'}]
-				})
+				...(options.keyboard === 'url' || options.secret === true
+					? [
+							{$type: 'textInputAutocapitalization', autocapitalization: 'never'},
+							{$type: 'autocorrectionDisabled', disabled: true}
+						]
+					: Array.empty()),
+				...(options.keyboardDismiss === true ? [{$type: 'keyboardAccessory'}] : Array.empty()),
+				...(options.lines === undefined ? Array.empty() : [{$type: 'lineLimit', max: 12, min: options.lines}]),
+				...(options.submit === true ? [{$type: 'submitLabel', submitLabel: 'go'}, {$type: 'onSubmit'}] : Array.empty())
 			]
 			const text = Boolean.match(options.secret === true, {
 				onFalse: () =>

@@ -1,4 +1,4 @@
-import {Array, Boolean, ByteSize, Effect, Function, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, ByteSize, Effect, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {HttpIncomingMessage, HttpServerError, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
@@ -59,10 +59,10 @@ export function reply<A, I>(
 							HttpServerError: cause =>
 								OtlpError.make({
 									cause,
-									reason: Boolean.match(
-										cause.reason instanceof HttpServerError.RequestParseError && cause.reason.reason === 'BodyTooLarge',
-										{onFalse: Function.constant('body' as const), onTrue: Function.constant('size' as const)}
-									)
+									reason:
+										cause.reason instanceof HttpServerError.RequestParseError && cause.reason.reason === 'BodyTooLarge'
+											? ('size' as const)
+											: ('body' as const)
 								}),
 							SchemaError: cause => OtlpError.make({cause, reason: 'json'})
 						})

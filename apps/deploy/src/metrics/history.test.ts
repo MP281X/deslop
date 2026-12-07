@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Boolean, DateTime, Duration, HashMap, Option, pipe} from 'effect'
+import {Array, DateTime, Duration, HashMap, Option, pipe} from 'effect'
 
 import {CgroupPath, Sample} from './contract.ts'
 import {alignedSamples, EMPTY_HISTORY, expired, historySamples, rollup, updateHistory} from './history.ts'
@@ -208,9 +208,7 @@ it('averages apps over the seconds that measured them, an empty measurement coun
 		rollup(
 			{
 				...POINT,
-				apps: Option.some(
-					Boolean.match(second === 0, {onFalse: () => [], onTrue: () => [{cpu: Option.none(), id: APP, memory: 100}]})
-				),
+				apps: Option.some(second === 0 ? [{cpu: Option.none(), id: APP, memory: 100}] : []),
 				appsCoverage: Duration.seconds(1),
 				time: DateTime.makeUnsafe(second * 1000)
 			},

@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, String} from 'effect'
+import {Array, String} from 'effect'
 
 import {colors, styles} from '@deslop/components/styles'
 
@@ -20,17 +20,11 @@ function place(
 	side: typeof END | typeof START
 ) {
 	const [time, day] = String.split(at.time, ' ')
-	const under = Boolean.match(pass.train, {onFalse: () => at.city, onTrue: () => at.name})
+	const under = pass.train ? at.name : at.city
 	return ui.view(host, {style: {...COLUMN, flex: 1, minWidth: 0, ...side}}, [
 		ui.text(
 			host,
-			{
-				color: colors.ink,
-				fontSize: 40,
-				fontWeight: '700',
-				lineHeight: 46,
-				textAlign: Boolean.match(side === END, {onFalse: Function.constant('left'), onTrue: Function.constant('right')})
-			},
+			{color: colors.ink, fontSize: 40, fontWeight: '700', lineHeight: 46, textAlign: side === END ? 'right' : 'left'},
 			at.code
 		),
 		...when(under !== at.code, () => ui.text(host, styles.line, under)),
@@ -60,7 +54,7 @@ export function boardingPassView(host: PhoneHost, ui: PhoneUi, screen: TripsScre
 		...ui.facts(host, {values: day.facts}),
 		...present(pass.aircraft, name => ui.caption(host, name)),
 		...present(pass.note, note => ui.caption(host, note)),
-		...Boolean.match(pass.toAirport, {onFalse: Array.empty, onTrue: () => travelNotice(host, ui, screen)}),
+		...(pass.toAirport ? travelNotice(host, ui, screen) : Array.empty()),
 		...when(Array.isReadonlyArrayNonEmpty(pass.stops), () =>
 			section(
 				host,

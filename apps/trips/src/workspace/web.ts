@@ -36,7 +36,7 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 			text: screen.failure
 		})
 	}
-	const report = Boolean.match(screen.pasteOpen, {onFalse: () => screen.error, onTrue: Function.constUndefined})
+	const report = screen.pasteOpen ? undefined : screen.error
 	const message = report ?? screen.importNotice
 	const sheet = Option.match(Option.fromUndefinedOr(screen.dialog), {
 		onNone: () =>
@@ -93,10 +93,10 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 						state: {retry: screen.reload, state: 'stale', text: 'Not current'}
 					} satisfies ListOptions<WebLeaf>['detail']
 				}
-				const text = Boolean.match(
-					screen.stale || screen.dialog !== undefined || screen.pasteOpen || screen.importNotice !== undefined,
-					{onFalse: Function.constant('Flight not found'), onTrue: Function.constant('Flight not loaded')}
-				)
+				const text =
+					screen.stale || screen.dialog !== undefined || screen.pasteOpen || screen.importNotice !== undefined
+						? 'Flight not loaded'
+						: 'Flight not found'
 				return {
 					content: ui.message(host, text, [allFlights]),
 					state: {state: 'ready'}
@@ -110,10 +110,9 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 		onSome: board =>
 			({
 				content: boardingPassView(host, ui, screen, board),
-				state: Boolean.match(screen.local, {
-					onFalse: () => ({state: 'ready'}),
-					onTrue: () => ({retry: screen.reload, state: 'stale', text: 'Last known flight · Not current'})
-				}),
+				state: screen.local
+					? {retry: screen.reload, state: 'stale', text: 'Last known flight · Not current'}
+					: {state: 'ready'},
 				// The flight's actions are in the header; an empty toolbar keeps the detail from drawing Back beside the list.
 				toolbar: {actions: [], choose: screen.toolbar.choose}
 			}) satisfies ListOptions<WebLeaf>['detail']
@@ -147,8 +146,7 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 											list => (id: Selection['id'], wide: boolean) => itineraryRows(host, ui, screen, list, wide, id)
 										)
 									),
-								onSome: found =>
-									Boolean.match(screen.local, {onFalse: Function.constUndefined, onTrue: () => () => found})
+								onSome: found => (screen.local ? () => found : undefined)
 							}),
 							state: Boolean.match(screen.loading, {
 								onFalse: () =>
@@ -182,13 +180,7 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 		message !== undefined &&
 			host.p
 				.class('design-boarding-pass-report')
-				.attr(
-					'role',
-					Boolean.match(report === undefined, {
-						onFalse: Function.constant('alert'),
-						onTrue: Function.constant('status')
-					})
-				)
+				.attr('role', report === undefined ? 'status' : 'alert')
 				.children(message)
 	)
 }

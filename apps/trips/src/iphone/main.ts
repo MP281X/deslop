@@ -2,7 +2,7 @@ import 'react-native/Libraries/Core/setUpXHR'
 
 import {Native, NativeApp} from '@effect/ui-native'
 
-import {Boolean, Effect, Filter, Layer, MutableRef, Option, Queue, Schema, Stream, String, pipe} from 'effect'
+import {Effect, Filter, Layer, MutableRef, Option, Queue, Schema, Stream, String, pipe} from 'effect'
 
 import {Atom} from 'effect/reactivity'
 import {Router} from 'effect/ui'
@@ -188,10 +188,7 @@ const layerShell = layerIPhoneShell({
 		const app = `${scheme}://`
 		if (!String.startsWith(url, app)) return Option.none()
 		const path = String.slice(url, app.length)
-		return Option.some({
-			followed: Effect.void,
-			path: pipe(path, String.startsWith('/'), Boolean.match({onFalse: () => `/${path}`, onTrue: () => path}))
-		})
+		return Option.some({followed: Effect.void, path: String.startsWith(path, '/') ? path : `/${path}`})
 	},
 	linkScheme: scheme,
 	name: 'trips',

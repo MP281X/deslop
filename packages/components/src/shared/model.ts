@@ -3,7 +3,6 @@ import {
 	Boolean,
 	Context,
 	Effect,
-	Function,
 	Number,
 	Option,
 	Predicate,
@@ -86,12 +85,11 @@ export const RowModel = Component.define({
 			el.on(
 				event,
 				value =>
-					Boolean.match(
-						Predicate.hasProperty(value, 'key') &&
-							(value.key === 'ContextMenu' ||
-								(value.key === 'F10' && Predicate.hasProperty(value, 'shift') && value.shift === true)),
-						{onFalse: Function.constUndefined, onTrue: () => RowMessage.OpenedMenu({x: undefined, y: undefined})}
-					),
+					Predicate.hasProperty(value, 'key') &&
+					(value.key === 'ContextMenu' ||
+						(value.key === 'F10' && Predicate.hasProperty(value, 'shift') && value.shift === true))
+						? RowMessage.OpenedMenu({x: undefined, y: undefined})
+						: undefined,
 				{preventDefault: true}
 			)
 		),
@@ -276,10 +274,7 @@ export const ListModel = Component.define({
 		})
 		return {
 			...panes,
-			activeId: Boolean.match(panes.showSidebar && !listHidden, {
-				onFalse: Function.constUndefined,
-				onTrue: () => p.props.id ?? p.props.defaultId
-			}),
+			activeId: panes.showSidebar && !listHidden ? (p.props.id ?? p.props.defaultId) : undefined,
 			bounded: model.web !== undefined,
 			focusToggle: model.focusToggle,
 			layout: p.part((el, event: string) =>
@@ -292,10 +287,7 @@ export const ListModel = Component.define({
 					return LayoutMessage.Resized({height: value.layout.height, width: value.layout.width})
 				})
 			),
-			listAction: Boolean.match(listHidden, {
-				onFalse: Function.constant('Hide list'),
-				onTrue: Function.constant('Show list')
-			}),
+			listAction: listHidden ? 'Show list' : 'Hide list',
 			listHidden,
 			// Whether the list column itself has room for a trend beside a row's figures.
 			listRoomy: model.listRoomy ?? listWidth >= 360,

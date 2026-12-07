@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Boolean, Cause, Function, DateTime, HashMap, HashSet, Option, pipe} from 'effect'
+import {Array, Cause, DateTime, HashMap, HashSet, Option, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -208,9 +208,7 @@ it('does not save a closing spread until both visible pages have loaded', () => 
 })
 
 it('limits cover eligibility to visible chapters and starts the next cover when a slot clears', () => {
-	const chapters = Array.makeBy(10, i =>
-		entry(manga(253 - i, [Boolean.match(i === 9, {onFalse: () => `cover/${i}`, onTrue: Function.constant('cover/0')})]))
-	)
+	const chapters = Array.makeBy(10, i => entry(manga(253 - i, [i === 9 ? 'cover/0' : `cover/${i}`])))
 	const model = catalogued<ChaptersModel>(
 		{...empty(), reader: undefined, route: OpmRoute.Library({params: {}, search: {}})},
 		AsyncResult.success(chapters)

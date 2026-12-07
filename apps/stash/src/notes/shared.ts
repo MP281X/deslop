@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, Match, Option, Random, Schema, String, pipe} from 'effect'
+import {Array, Effect, Match, Option, Random, Schema, String, pipe} from 'effect'
 import type {Record} from 'effect'
 
 import {NoteId, NotesError} from './contract.ts'
@@ -61,9 +61,7 @@ export function captureTarget(text: string) {
 	return pipe(
 		String.match(trimmed, URL_PATTERN),
 		Option.flatMap(Array.head),
-		Option.map(link =>
-			Boolean.match(link === trimmed, {onFalse: () => withoutTrailingPunctuation(link), onTrue: () => link})
-		),
+		Option.map(link => (link === trimmed ? link : withoutTrailingPunctuation(link))),
 		Option.filter(isWebLink),
 		Option.getOrUndefined
 	)

@@ -1,4 +1,4 @@
-import {Boolean, Option} from 'effect'
+import {Option} from 'effect'
 
 import type {ExpoUi} from './expo-ui.ts'
 
@@ -30,10 +30,7 @@ export function LogoTile<M>(ui: ExpoUi, options: LogoOptions) {
 				$type: 'background',
 				cornerRadius: 7,
 				shape: 'roundedRectangle',
-				style: {
-					color: Boolean.match(backed, {onFalse: () => TILES[options.scheme], onTrue: () => BACKED}),
-					type: 'color'
-				}
+				style: {color: backed ? BACKED : TILES[options.scheme], type: 'color'}
 			}
 		])
 		.children(

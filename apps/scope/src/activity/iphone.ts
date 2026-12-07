@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Number, Option, Schema, pipe} from 'effect'
+import {Array, Function, Number, Option, Schema, pipe} from 'effect'
 
 import {Dimensions} from 'react-native'
 
@@ -156,11 +156,9 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 					{$type: 'padding', all: 16}
 				])
 				.children(
-					Boolean.match(options.screen.activityStatus === undefined, {
-						onFalse: () => failure(options),
-						onTrue: () =>
-							system.Progress<never>().prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading activity'}])
-					})
+					options.screen.activityStatus === undefined
+						? system.Progress<never>().prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading activity'}])
+						: failure(options)
 				),
 			0
 		)
@@ -172,10 +170,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 		return appColor(options.scheme, app, board.apps)
 	}
 	const saved = drawings.get(board)
-	const chart = Boolean.match(saved?.key === options.scheme, {
-		onFalse: () => barsOf(board, colorOf),
-		onTrue: () => saved?.value ?? barsOf(board, colorOf)
-	})
+	const chart = saved?.key === options.scheme ? (saved?.value ?? barsOf(board, colorOf)) : barsOf(board, colorOf)
 	drawings.set(board, {key: options.scheme, value: chart})
 	const ticks = ticksOf(board, options.screen.activityRange)
 	const readouts = Array.makeBy(board.moments.length, index => momentLabel(board, options.screen.activityRange, index))
@@ -183,7 +178,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 	// A range just chosen leaves the board of the last one in place, its figures unread until the new range answers.
 	const unread = options.screen.activityUnread
 	// A board held from another range, or past a failed read, is dimmed and answers no tap.
-	const dim = Boolean.match(unread, {onFalse: Array.empty, onTrue: () => [{$type: 'opacity', value: 0.4}]})
+	const dim = unread ? [{$type: 'opacity', value: 0.4}] : Array.empty()
 	return BoardState(h, {
 		key: options.screen.activityRange,
 		props: {first: board.first},
@@ -197,10 +192,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 			const figures = figuresAt(board, index)
 			const groups = groupsAt(board, index)
 			const count = Number.sumAll(Array.map(groups, group => group.rows.length))
-			const pane = Boolean.match(state.height > 0, {
-				onFalse: () => Dimensions.get('window').height * 0.85,
-				onTrue: Function.constant(state.height)
-			})
+			const pane = state.height > 0 ? state.height : Dimensions.get('window').height * 0.85
 			const chartHeight = pane * CHART_SHARE
 			const rowHeight = Number.clamp((pane - chartHeight - 52 - 14 * count) / Number.max(count, 1), {
 				maximum: 96,
@@ -265,10 +257,9 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 						figure(
 							system,
 							`${figureText(unread, countLabel(group.failures))} failed`,
-							Boolean.match(group.failures > 0 && !unread, {
-								onFalse: Function.constant(SECONDARY),
-								onTrue: () => ({$type: 'foregroundStyle', style: {color: error, type: 'color'}})
-							})
+							group.failures > 0 && !unread
+								? {$type: 'foregroundStyle', style: {color: error, type: 'color'}}
+								: SECONDARY
 						)
 					)
 				const rows = Array.map(group.rows, row => {
@@ -344,10 +335,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 							refreshing<never, never>(h, pulling(options.screen.pull, options.screen.pulling).list, bind => {
 								const scroll = system
 									.Scroll<never>()
-									.prop(
-										'modifiers',
-										Boolean.match(bind === undefined, {onFalse: () => [{$type: 'refreshable'}], onTrue: Array.empty})
-									)
+									.prop('modifiers', bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
 								return (bind?.(scroll) ?? scroll).children(
 									system
 										.Column<never>()
@@ -358,20 +346,18 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 											options.screen.activityStatus !== undefined && failure(options),
 											total,
 											moment,
-											Boolean.match(quiet(board) && !unread, {
-												onFalse: () => sections,
-												onTrue: () =>
-													system
+											quiet(board) && !unread
+												? system
 														.Text<never>()
 														.prop('text', `No runs in the last ${options.screen.activityRange}`)
 														.prop('modifiers', [SECONDARY])
-											})
+												: sections
 										)
 								)
 							})
 						)
 				),
-				Boolean.match(unread, {onFalse: Function.constant(figures.ring), onTrue: Function.constant(0)})
+				unread ? 0 : figures.ring
 			)
 		}
 	})

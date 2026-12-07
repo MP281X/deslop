@@ -1,9 +1,7 @@
 import {
-	Boolean,
 	Cache,
 	Duration,
 	Context,
-	Function,
 	Effect,
 	Equal,
 	HashMap,
@@ -203,10 +201,11 @@ export class Grants extends Context.Service<
 			const reason = describe(cause)
 			yield* Effect.logWarning(`The MCP connection could not be completed: ${failureMessage(reason)}`)
 
-			return Boolean.match(
-				yield* commit(connections.change(connection.id, connection.generation, () => ({error: Option.some(reason)}))),
-				{onFalse: Function.constant('superseded' as const), onTrue: Function.constant('failed' as const)}
-			)
+			return (yield* commit(
+				connections.change(connection.id, connection.generation, () => ({error: Option.some(reason)}))
+			))
+				? ('failed' as const)
+				: ('superseded' as const)
 		})
 
 		const discoverOutcome = Effect.fnUntraced(function* (target: ServerIdentity, commit: Commit, discover: Discover) {

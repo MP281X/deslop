@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, HashMap, HashSet, Number, Option, Record, Tuple, pipe} from 'effect'
+import {Array, HashMap, HashSet, Number, Option, Record, Tuple, pipe} from 'effect'
 
 import type {Color, Visitor, VisitorId, Visitors} from './contract.ts'
 
@@ -73,15 +73,11 @@ export function trailCells(trails: Visitors, viewport: {height: number; width: n
 			)
 			const stepCount = Number.max(Math.abs(current.col - previous.col), Math.abs(current.row - previous.row))
 			const segment = Array.makeBy(stepCount + 1, step => {
-				const progress = Boolean.match(stepCount === 0, {onFalse: () => step / stepCount, onTrue: Function.constant(1)})
+				const progress = stepCount === 0 ? 1 : step / stepCount
 				const col = Number.round(previous.col + (current.col - previous.col) * progress, 0)
 				const row = Number.round(previous.row + (current.row - previous.row) * progress, 0)
 
-				return {
-					color: Boolean.match(progress < 1, {onFalse: () => current.trail.color, onTrue: () => previous.trail.color}),
-					x: col * CELL + 1,
-					y: row * CELL + 1
-				}
+				return {color: progress < 1 ? previous.trail.color : current.trail.color, x: col * CELL + 1, y: row * CELL + 1}
 			})
 			return [HashMap.set(previousByVisitor, trail.id, current), segment]
 		}

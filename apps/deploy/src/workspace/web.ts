@@ -74,9 +74,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 	const heading = Option.match(Option.fromUndefinedOr(screen.detail), {
 		onNone: () => ({
 			leading: drawing.chip(h, {size: 56, symbol: 'cpu'}),
-			title:
-				screen.machine?.name ??
-				Boolean.match(screen.machineSelected, {onFalse: Function.constant('App'), onTrue: Function.constant('Machine')})
+			title: screen.machine?.name ?? (screen.machineSelected ? 'Machine' : 'App')
 		}),
 		onSome: app => appHeading(h, drawing, app)
 	})
@@ -160,20 +158,19 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 					state: read,
 					title: 'Deploy',
 					toolbar: accountToolbar(screen),
-					top: Boolean.match(screen.detail?.charted === true, {
-						onFalse: () =>
-							MachineTable(
-								h,
-								machineCharts(h, screen, drawing),
-								[
-									{label: 'CPU', value: cpu},
-									{label: 'Memory', value: memory},
-									{label: 'Disk', value: disk}
-								],
-								screen.range
-							),
-						onTrue: Function.constUndefined
-					})
+					top:
+						screen.detail?.charted === true
+							? undefined
+							: MachineTable(
+									h,
+									machineCharts(h, screen, drawing),
+									[
+										{label: 'CPU', value: cpu},
+										{label: 'Memory', value: memory},
+										{label: 'Disk', value: disk}
+									],
+									screen.range
+								)
 				},
 				resizeList: {detailMinimum: 320, label: 'Resize Deploy list', minimum: 248},
 				sheet: Option.getOrUndefined(

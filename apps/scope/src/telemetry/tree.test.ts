@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Boolean, DateTime, Duration, Function, Option, Schema} from 'effect'
+import {Array, DateTime, Duration, Option, Schema} from 'effect'
 
 import {AppName, OperationTrace, ServiceName, Span, SpanId, SpanLink, TraceId} from './contract.ts'
 import {overviewOf, traceTree} from './tree.ts'
@@ -60,7 +60,7 @@ const TRACES = Array.map(
 	input => ({
 		app: AppName.make(input.app),
 		count: 1,
-		failures: Boolean.match(input.failed, {onFalse: Function.constant(0), onTrue: Function.constant(1)}),
+		failures: input.failed ? 1 : 0,
 		latest: DateTime.makeUnsafe(input.start),
 		name: input.name,
 		p50Ms: Duration.millis(input.duration),

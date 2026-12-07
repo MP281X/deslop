@@ -1,4 +1,4 @@
-import {Boolean, Effect, FiberSet, Function, Layer, Option, String, pipe} from 'effect'
+import {Effect, FiberSet, Function, Layer, Option, String, pipe} from 'effect'
 
 import {Router} from 'effect/ui'
 import Linking from 'react-native/Libraries/Linking/Linking'
@@ -40,10 +40,9 @@ export function iphoneRouter(
 						const route = Option.getOrUndefined(routes.parse(link.path))
 						if (route === undefined) return
 						runLink(
-							pipe(
-								options.replace?.(router.location()) ?? true,
-								Boolean.match({onFalse: () => router.push(route), onTrue: () => router.replace(route)}),
-								Effect.andThen(link.followed)
+							Effect.andThen(
+								(options.replace?.(router.location()) ?? true) ? router.replace(route) : router.push(route),
+								link.followed
 							)
 						)
 					})

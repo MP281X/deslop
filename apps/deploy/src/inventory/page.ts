@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Filter, Function, HashSet, Number, Option, Order, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Filter, HashSet, Number, Option, Order, String, Struct, pipe} from 'effect'
 
 import {ExposureName, JobName} from './contract.ts'
 import type {
@@ -146,14 +146,7 @@ export function inventoryPage(
 					item.url,
 					url =>
 						({
-							access: pipe(
-								item.publicAccess,
-								Option.contains(true),
-								Boolean.match({
-									onFalse: Function.constant('tailnet' as const),
-									onTrue: Function.constant('public' as const)
-								})
-							),
+							access: Option.contains(item.publicAccess, true) ? ('public' as const) : ('tailnet' as const),
 							failure: failureOf(item).failure,
 							id: item.id,
 							name: ExposureName.make(item.name),

@@ -1,4 +1,4 @@
-import {Array, Boolean, Context, Effect, Function, HashSet, Layer, Option, Stream, pipe} from 'effect'
+import {Array, Context, Effect, HashSet, Layer, Option, Stream, pipe} from 'effect'
 
 import {SqlClient} from 'effect/sql'
 
@@ -57,13 +57,7 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 					previous => sql.withTransaction(readCut(previous, query))
 				),
 				Stream.mapError(asStorageNotesError),
-				Stream.withSpan(
-					Boolean.match(query === undefined, {
-						onFalse: Function.constant('Notes.search'),
-						onTrue: Function.constant('Notes.events')
-					}),
-					{attributes: {'rpc.stream': true}}
-				)
+				Stream.withSpan(query === undefined ? 'Notes.events' : 'Notes.search', {attributes: {'rpc.stream': true}})
 			)
 		}
 

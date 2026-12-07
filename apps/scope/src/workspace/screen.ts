@@ -60,10 +60,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 		return navigate($, parentSearch($.model.route.search, iphone, dismissed), 'back')
 	}
 	function selectTrace($: Step, trace: TraceId, span: Option.Option<SpanLocator>) {
-		const pane = Boolean.match(Option.isNone(span), {
-			onFalse: Function.constant('Span' as const),
-			onTrue: Function.constant('Trace' as const)
-		})
+		const pane = Option.isNone(span) ? ('Trace' as const) : ('Span' as const)
 		return navigate(
 			$,
 			Option.match(selectionFor($.model).activeKey, {
@@ -110,10 +107,10 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 			const diagnostics = diagnosticReads(timeline, selected.pickedSpan, model.diagnostics)
 			const source = Option.orElse(selected.source, () => model.route.search.source)
 			const actions = controls(rangeOf(model.route.search))
-			const backActions: readonly ToolbarAction[] = Boolean.match(iphone && (depth ?? 0) > 1, {
-				onFalse: Array.empty,
-				onTrue: () => [{id: 'back', label: 'Back', symbol: 'chevron.left'} satisfies ToolbarAction]
-			})
+			const backActions: readonly ToolbarAction[] =
+				iphone && (depth ?? 0) > 1
+					? [{id: 'back', label: 'Back', symbol: 'chevron.left'} satisfies ToolbarAction]
+					: Array.empty()
 			const overviewState = readState([model.overview])
 			const traceReads = traceReadState(read, diagnostics)
 			const notFound = depth === undefined
@@ -156,10 +153,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 						Option.map(() => COPY_MENU),
 						Option.toArray
 					),
-					...Boolean.match(placeActionsInDetail, {
-						onFalse: Array.empty,
-						onTrue: () => Array.map(actions, action => ({...action, repeatsList: !iphone}))
-					})
+					...(placeActionsInDetail ? Array.map(actions, action => ({...action, repeatsList: !iphone})) : Array.empty())
 				],
 				diagnosticFailure: Option.contains(traceReads.diagnosticState, 'failed'),
 				directorySource: Option.getOrUndefined(directory),
@@ -183,10 +177,9 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 				openPicker: p.part((el, event: string, _id: string) => el.on(event, () => Message.Picker({open: true}))),
 				operationHeading: operationHeading(selected.activeOperation),
 				operations,
-				outOfDate: Boolean.match(isSavedRead(model.overview), {
-					onFalse: () => Option.getOrUndefined(Option.map(overviewState, state => OVERVIEW_NOTICE[state])),
-					onTrue: Function.constant(SAVED_VIEW)
-				}),
+				outOfDate: isSavedRead(model.overview)
+					? SAVED_VIEW
+					: Option.getOrUndefined(Option.map(overviewState, state => OVERVIEW_NOTICE[state])),
 				pickApp: p.part((el, event: string, id: string) => el.on(event, () => Message.Action({id}))),
 				picking: model.picking,
 				range: rangeOf(model.route.search),
@@ -208,18 +201,9 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 				selectSpan: p.part((el, event: string, locator: SpanLocator) => el.on(event, Message.Span({locator}))),
 				selection: {
 					back: p.part((el, event: string) =>
-						el.on(
-							event,
-							Boolean.match(event === 'dismissed', {
-								onFalse: Message.Back,
-								onTrue: () => Message.Action({id: 'dismissed'})
-							})
-						)
+						el.on(event, event === 'dismissed' ? Message.Action({id: 'dismissed'}) : Message.Back())
 					),
-					id: Boolean.match(opened, {
-						onFalse: Function.constUndefined,
-						onTrue: () => Option.getOrElse(active, Function.constant('trace'))
-					}),
+					id: opened ? Option.getOrElse(active, Function.constant('trace')) : undefined,
 					select: p.part((el, event: string, id: string) =>
 						el.on(event, () => {
 							if (String.startsWith(id, 'trace:')) {
@@ -242,7 +226,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 					(model.savedSignOut === true || undefined),
 				source: Option.getOrUndefined(source),
 				toolbar: {
-					actions: Boolean.match(iphone && placeActionsInDetail, {onFalse: () => actions, onTrue: Array.empty}),
+					actions: iphone && placeActionsInDetail ? Array.empty() : actions,
 					choose: p.part(chooseToolbar<Message>(Message.Action))
 				},
 				// The operations' Retry reaches the trace as well.
@@ -361,10 +345,9 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 						onNone: () => $.model.knownSources,
 						onSome: current => Array.map(current.apps, app => app.name)
 					}),
-					opened: Boolean.match(Option.isSome($.model.route.search.source), {
-						onFalse: () => Option.orElse($.model.opened, () => selection.source),
-						onTrue: () => $.model.opened
-					}),
+					opened: Option.isSome($.model.route.search.source)
+						? $.model.opened
+						: Option.orElse($.model.opened, () => selection.source),
 					overview: message.result
 				})
 			},

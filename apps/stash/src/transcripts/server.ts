@@ -1,7 +1,6 @@
 import {
 	Semaphore,
 	Array,
-	Boolean,
 	ByteSize,
 	Context,
 	Duration,
@@ -77,10 +76,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			const result = yield* tools.fetch(budget, link, [
 				'--skip-download',
 				'--no-simulate',
-				...Boolean.match(track.authored, {
-					onFalse: () => ['--write-auto-subs', '--no-write-subs'],
-					onTrue: () => ['--write-subs', '--no-write-auto-subs']
-				}),
+				...(track.authored ? ['--write-subs', '--no-write-auto-subs'] : ['--write-auto-subs', '--no-write-subs']),
 				'--sub-langs',
 				`^${RegExp.escape(track.language)}$`,
 				'--sub-format',

@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -107,10 +107,9 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 		return BoardPage(
 			h,
 			ScopeHeader(h, screen, NONE),
-			Boolean.match(screen.activityLoading, {
-				onFalse: () => Notice(h, screen.activityStatus ?? 'No activity', screen.retry),
-				onTrue: () => BoardNote(h, 'loading', 'Loading…')
-			})
+			screen.activityLoading
+				? BoardNote(h, 'loading', 'Loading…')
+				: Notice(h, screen.activityStatus ?? 'No activity', screen.retry)
 		)
 	}
 	// A board's bars depend only on its readings, so a tap redraws the figures and leaves the charts as they were.

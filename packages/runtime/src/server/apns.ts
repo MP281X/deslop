@@ -2,7 +2,6 @@ import {NodeHttpClient} from '@effect/platform-node'
 import Undici from '@effect/platform-node/Undici'
 
 import {
-	Boolean,
 	Config,
 	Context,
 	DateTime,
@@ -86,9 +85,7 @@ const readReply = Effect.fnUntraced(
 		const reason = yield* pipe(
 			exchange,
 			Effect.tap(reply => Ref.set(received, Option.some(reply))),
-			Effect.flatMap(reply =>
-				Boolean.match(reply.status < 300, {onFalse: () => reply.reason, onTrue: () => Effect.succeedNone})
-			),
+			Effect.flatMap(reply => (reply.status < 300 ? Effect.succeedNone : reply.reason)),
 			Effect.timeoutOrElse({duration: '20 seconds', orElse: () => Effect.succeedNone})
 		)
 		const reply = yield* Effect.flatMap(Ref.get(received), Effect.fromOption)
@@ -190,13 +187,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				if (!ApnsAnswer.isAnyOf(['Retry'])(answer)) return HashMap.remove(current, key)
 				return HashMap.set(current, key, {
 					answer,
-					until: DateTime.addDuration(
-						receivedAt,
-						Boolean.match(answer.status >= 500, {
-							onFalse: () => Duration.seconds(30),
-							onTrue: () => Duration.minutes(15)
-						})
-					)
+					until: DateTime.addDuration(receivedAt, answer.status >= 500 ? Duration.minutes(15) : Duration.seconds(30))
 				})
 			})
 			return answer

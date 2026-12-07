@@ -70,13 +70,12 @@ export function appRows(
 			),
 			...Array.map(
 				[
-					...Boolean.match(app.scheduled, {
-						onFalse: () => [
-							{label: 'Memory', value: app.memory},
-							{label: 'CPU', value: app.cpu}
-						],
-						onTrue: () => []
-					}),
+					...(app.scheduled
+						? []
+						: [
+								{label: 'Memory', value: app.memory},
+								{label: 'CPU', value: app.cpu}
+							]),
 					...app.facts
 				] satisfies readonly Fact[],
 				(entry: Fact) =>

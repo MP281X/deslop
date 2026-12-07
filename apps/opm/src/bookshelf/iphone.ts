@@ -50,9 +50,9 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 		system,
 		screen.selection,
 		open =>
-			Boolean.match(home, {
-				onFalse: () =>
-					pulledList(h, system, {
+			home
+				? HomeCovers(h, screen, scheme, open && screen.width < RAIL_BESIDE)
+				: pulledList(h, system, {
 						children: [screen.stale && StaleNotice(screen), ChapterRows(h, screen, scheme)],
 						key: 'directory',
 						modifiers: [{$type: 'scrollIndicators', visibility: 'hidden'}],
@@ -60,8 +60,6 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 						pulling: screen.pulling,
 						selection: Array.fromNullishOr(screen.selection.id)
 					}),
-				onTrue: () => HomeCovers(h, screen, scheme, open && screen.width < RAIL_BESIDE)
-			}),
 		open => {
 			const chrome = open || !showing || screen.bars
 			return system
@@ -70,10 +68,7 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 				.prop('spacing', 0)
 				.prop('modifiers', [
 					{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000},
-					...Boolean.match(chrome, {
-						onFalse: () => [{$type: 'ignoreSafeArea', edges: 'all', regions: 'container'}],
-						onTrue: Array.empty
-					}),
+					...(chrome ? Array.empty() : [{$type: 'ignoreSafeArea', edges: 'all', regions: 'container'}]),
 					{$type: 'readerChrome', hidden: !chrome}
 				])
 				.children(
@@ -103,38 +98,29 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 		{
 			accent: systemColor(scheme, 10),
 			// Reading folded or half open, the bar keeps the series choices; open, the rail has them.
-			detail: Boolean.match(showing && screen.bars && !screen.innerReader, {
-				onFalse: Function.constUndefined,
-				onTrue: () => ({
-					actions: Array.map(screen.seriesChoices, choice => ({
-						id: choice.series,
-						label: choice.title,
-						nativeText: SHORT[choice.series],
-						selected: choice.checked
-					})) satisfies readonly ToolbarAction[],
-					choose: screen.choose
-				})
-			}),
+			detail:
+				showing && screen.bars && !screen.innerReader
+					? {
+							actions: Array.map(screen.seriesChoices, choice => ({
+								id: choice.series,
+								label: choice.title,
+								nativeText: SHORT[choice.series],
+								selected: choice.checked
+							})) satisfies readonly ToolbarAction[],
+							choose: screen.choose
+						}
+					: undefined,
 			// Read offline, the chapter is the copy saved on this device, which the reader's bar says.
-			detailTitle: Boolean.match(showing && screen.offline, {
-				onFalse: Function.constUndefined,
-				onTrue: Function.constant(SAVED_VIEW)
-			}),
+			detailTitle: showing && screen.offline ? SAVED_VIEW : undefined,
 			duoArtwork: MARK,
 			list: {actions: Array.filter(toolbarOf(screen), action => action.id === 'sign-out'), choose: screen.choose},
 			listOnly: home,
 			// The icon opens every chapter, the ring shows how far into the chapter you are, the slider switches the series.
 			rail: {
 				choose: screen.choose,
-				icon: {
-					id: 'chapters',
-					label: Boolean.match(home, {onFalse: Function.constant('Home'), onTrue: Function.constant('All chapters')}),
-					source: MARK
-				},
-				rings: Boolean.match(screen.reading?.page === undefined, {
-					onFalse: () => [{fill: screen.reading?.fill ?? 0, symbol: 'book.fill'}],
-					onTrue: Array.empty
-				}),
+				icon: {id: 'chapters', label: home ? 'All chapters' : 'Home', source: MARK},
+				rings:
+					screen.reading?.page === undefined ? Array.empty() : [{fill: screen.reading?.fill ?? 0, symbol: 'book.fill'}],
 				selected: pipe(
 					Series.literals,
 					Array.findFirstIndex(series => series === screen.series),
@@ -142,10 +128,7 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 				),
 				stops: Array.map(Series.literals, series => ({glyph: GLYPHS[series], label: series}))
 			},
-			wholeListEmpty: Boolean.match(home, {
-				onFalse: Function.constUndefined,
-				onTrue: () => HomeCovers(h, screen, scheme, screen.width < RAIL_BESIDE)
-			})
+			wholeListEmpty: home ? HomeCovers(h, screen, scheme, screen.width < RAIL_BESIDE) : undefined
 		}
 	)
 	return screen

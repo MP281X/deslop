@@ -66,7 +66,7 @@ function rowOf(
 	)
 	const date = Option.match(entry.postedAt, {
 		onNone: Function.constant(''),
-		onSome: at => Boolean.match(isSameDay(at, now), {onFalse: () => dayOf(at, now), onTrue: Function.constant('Today')})
+		onSome: at => (isSameDay(at, now) ? 'Today' : dayOf(at, now))
 	})
 	return {
 		active,
@@ -95,16 +95,14 @@ function rowOf(
 		number: `${entry.number}`,
 		progress,
 		// How far into the chapter the saved page is: none before it was opened, all of it once read.
-		ratio: Boolean.match(done, {onFalse: () => progress?.ratio ?? 0, onTrue: Function.constant(1)}),
+		ratio: done ? 1 : (progress?.ratio ?? 0),
 		series: entry.series,
-		state: Boolean.match(done, {
-			onFalse: () =>
-				Option.match(Option.fromUndefinedOr(progress), {
+		state: done
+			? 'Read'
+			: Option.match(Option.fromUndefinedOr(progress), {
 					onNone: () => `${entry.pageCount} pages`,
 					onSome: point => `Page ${String.replace(point.text, '/', ' of ')}`
-				}),
-			onTrue: Function.constant('Read')
-		})
+				})
 	}
 }
 
@@ -160,11 +158,7 @@ function canMark(chapter: ChapterEntry, state: Selection) {
 }
 
 export function markTurn(library: Library, places: Places, progress: Progress, id: string) {
-	const prefix = pipe(
-		id,
-		String.startsWith('unread:'),
-		Boolean.match({onFalse: Function.constant('read:'), onTrue: Function.constant('unread:')})
-	)
+	const prefix = String.startsWith(id, 'unread:') ? 'unread:' : 'read:'
 	if (!String.startsWith(id, prefix)) return undefined
 	const key = ChapterKey.make(String.slice(id, prefix.length))
 	const chapter = Option.getOrUndefined(HashMap.get(library.entries, key))
@@ -176,12 +170,7 @@ export function markTurn(library: Library, places: Places, progress: Progress, i
 	return {
 		base: {epoch: progress.epoch, version: point?.version ?? 0},
 		mark: true,
-		position: {
-			done,
-			number: chapter.number,
-			page: Boolean.match(done, {onFalse: Function.constant(0), onTrue: () => chapter.pageCount - 1}),
-			series: chapter.series
-		}
+		position: {done, number: chapter.number, page: done ? chapter.pageCount - 1 : 0, series: chapter.series}
 	} satisfies ReadingTurn
 }
 
@@ -235,7 +224,7 @@ export function placeOf(library: Library, series: Series, saved: Selection, numb
 			const page = Number.min(position.page + 1, chapter.pageCount)
 			return {
 				count: chapter.pageCount,
-				fill: Boolean.match(position.done, {onFalse: () => page / chapter.pageCount, onTrue: Function.constant(1)}),
+				fill: position.done ? 1 : page / chapter.pageCount,
 				number: chapter.number,
 				page
 			}

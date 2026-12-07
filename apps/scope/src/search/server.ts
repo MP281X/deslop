@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Context,
 	DateTime,
 	Duration,
@@ -80,12 +79,11 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				const after = Option.match(Option.fromNullOr(query.cursor), {
 					onNone: () => sql`1=1`,
 					onSome: cursor =>
-						Boolean.match(query.slowest, {
-							onFalse: () => sql`(traces.start < ${cursor.start}
-								OR (traces.start = ${cursor.start} AND traces.traceId < unhex(${cursor.id})))`,
-							onTrue: () => sql`(traces.duration < ${cursor.duration}
+						query.slowest
+							? sql`(traces.duration < ${cursor.duration}
 								OR (traces.duration = ${cursor.duration} AND traces.traceId < unhex(${cursor.id})))`
-						})
+							: sql`(traces.start < ${cursor.start}
+								OR (traces.start = ${cursor.start} AND traces.traceId < unhex(${cursor.id})))`
 				})
 				return sql`
 					SELECT
@@ -120,7 +118,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 							Option.liftPredicate(sql`traces.broken IS NOT NULL`, () => query.errors)
 						])
 					])} AND ${after}
-					ORDER BY ${Boolean.match(query.slowest, {onFalse: () => sql`traces.start DESC`, onTrue: () => sql`traces.duration DESC`})}, traces.traceId DESC
+					ORDER BY ${query.slowest ? sql`traces.duration DESC` : sql`traces.start DESC`}, traces.traceId DESC
 					LIMIT ${query.limit + 1}
 				`
 			}

@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Function, Number, Option, Order, Record, Schema} from 'effect'
+import {Array, DateTime, Function, Number, Option, Order, Record, Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -120,17 +120,12 @@ export function keyChart(window: AiKeyUsageWindow, period: TimeFrame) {
 			pointLabel: 'Cost',
 			pointPrefix: '$',
 			// An unmeasured cost shows the empty chart, never a flat zero from empty buckets.
-			readings: Boolean.match(hasMeasuredCost, {
-				onFalse: Array.empty,
-				onTrue: () =>
-					Array.zipWith(costReadings, buckets, (reading, bucket) => ({...reading, approximate: bucket.costUncertain}))
-			}),
+			readings: hasMeasuredCost
+				? Array.zipWith(costReadings, buckets, (reading, bucket) => ({...reading, approximate: bucket.costUncertain}))
+				: Array.empty(),
 			restarts: [],
 			ruler,
-			summary: Boolean.match(hasMeasuredCost, {
-				onFalse: Function.constant('Unknown'),
-				onTrue: () => costOf(total.costUsd, total.costUncertain)
-			}),
+			summary: hasMeasuredCost ? costOf(total.costUsd, total.costUncertain) : 'Unknown',
 			title: 'Cost',
 			unit: ''
 		},

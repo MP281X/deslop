@@ -1,19 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {
-	Array,
-	Boolean,
-	DateTime,
-	Duration,
-	Effect,
-	FileSystem,
-	Function,
-	Option,
-	Record,
-	Schema,
-	String,
-	pipe
-} from 'effect'
+import {Array, DateTime, Duration, Effect, FileSystem, Option, Record, Schema, String} from 'effect'
 
 import {AppId, InventoryItem, ItemId, Process, Snapshot, UnitId} from './contract.ts'
 import {processReadings, processes, units} from './sources.ts'
@@ -72,15 +59,10 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const partial = units(
 			(_name, args) =>
-				pipe(
-					Array.contains(args, 'list-units'),
-					Boolean.match({
-						onFalse: Function.constant('[]'),
-						onTrue: Function.constant(
-							'[{"unit":"kept.service","active":"active","sub":"running","description":"Kept"},{"unit":"open.service","active":"active","sub":7,"description":"Open"}]'
-						)
-					}),
-					Effect.succeed
+				Effect.succeed(
+					Array.contains(args, 'list-units')
+						? '[{"unit":"kept.service","active":"active","sub":"running","description":"Kept"},{"unit":"open.service","active":"active","sub":7,"description":"Open"}]'
+						: '[]'
 				),
 			true
 		)

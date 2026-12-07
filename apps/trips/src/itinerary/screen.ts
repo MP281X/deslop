@@ -77,10 +77,10 @@ function bookedRow(flight: Flight, now: DateTime.Utc, options: {glyph: SymbolNam
 	const zone = flight.from.timeZone
 
 	const flies = spanLabel(DateTime.distance(departureOf(flight), arrivalOf(flight)))
-	const leaves = Boolean.match(options.soon === true && DateTime.isGreaterThan(departureOf(flight), now), {
-		onFalse: Function.constant(flies),
-		onTrue: () => inSpan(DateTime.distance(now, departureOf(flight)))
-	})
+	const leaves =
+		options.soon === true && DateTime.isGreaterThan(departureOf(flight), now)
+			? inSpan(DateTime.distance(now, departureOf(flight)))
+			: flies
 
 	return row(
 		flight.id,
@@ -121,10 +121,7 @@ function bookedRow(flight: Flight, now: DateTime.Utc, options: {glyph: SymbolNam
 		leaves,
 		{
 			glyph: options.glyph,
-			moved: Boolean.match(options.past === true, {
-				onFalse: () => movedOf(times.was, Option.getOrUndefined(times.value)),
-				onTrue: Function.constUndefined
-			}),
+			moved: options.past === true ? undefined : movedOf(times.was, Option.getOrUndefined(times.value)),
 			muted: options.past === true,
 			problem: Option.getOrUndefined(troubleOf(flight, now)),
 			short: shortRouteOf(flight),
@@ -198,11 +195,9 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 	const first = Option.getOrUndefined(Option.flatMap(Array.head(trips), trip => Array.head(trip.rows)))
 	const next = Option.getOrUndefined(nextHero(flights, now, travel))
 	// Whether a flight ends its day of flying, which is where it arrives.
-	const journeyEnds = Boolean.match(coming, {
-		onFalse: HashSet.empty<FlightId>,
-		onTrue: () =>
-			HashSet.fromIterable(Array.map(flightIndex(flights).journeys, journey => Array.lastNonEmpty(journey).id))
-	})
+	const journeyEnds = coming
+		? HashSet.fromIterable(Array.map(flightIndex(flights).journeys, journey => Array.lastNonEmpty(journey).id))
+		: HashSet.empty<FlightId>()
 	return {
 		airport: Option.getOrUndefined(
 			pipe(
@@ -212,14 +207,8 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 				Option.map(found =>
 					row(
 						'airport-by',
-						Boolean.match(found.flight.mode === 'train', {
-							onFalse: Function.constant('At the airport by'),
-							onTrue: () => `At ${found.flight.from.name} by`
-						}),
-						Boolean.match(found.flight.mode === 'train', {
-							onFalse: Function.constant('An hour before departure'),
-							onTrue: Function.constant('A quarter of an hour before departure')
-						}),
+						found.flight.mode === 'train' ? `At ${found.flight.from.name} by` : 'At the airport by',
+						found.flight.mode === 'train' ? 'A quarter of an hour before departure' : 'An hour before departure',
 						clockIn(airportByOf(found.flight), found.flight.from.timeZone),
 						{glyph: 'location'}
 					)
@@ -263,22 +252,14 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 						const reason = Option.getOrUndefined(change.was)
 						return row(`${found.flight.id}-change`, change.label, '', undefined, {
 							glyph: 'clock',
-							problem: Boolean.match(reason === undefined, {
-								onFalse: () => ({reason: reason ?? '', status: 'warning' as const}),
-								onTrue: Function.constUndefined
-							})
+							problem: reason === undefined ? undefined : {reason: reason ?? '', status: 'warning' as const}
 						})
 					})
 				),
 				bookedRow(found.flight, now, {
-					glyph: pipe(
-						journeyEnds,
-						HashSet.has(found.flight.id),
-						Boolean.match({
-							onFalse: Function.constant('airplane.departure' as const),
-							onTrue: Function.constant('airplane.arrival' as const)
-						})
-					),
+					glyph: HashSet.has(journeyEnds, found.flight.id)
+						? ('airplane.arrival' as const)
+						: ('airplane.departure' as const),
 					soon: first?.flight.id === found.flight.id
 				})
 			])

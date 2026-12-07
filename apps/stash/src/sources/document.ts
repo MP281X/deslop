@@ -1,4 +1,4 @@
-import {Array, Boolean, Duration, Function, Number, Option, Order, Schema, String, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Order, Schema, String, pipe} from 'effect'
 
 import type {Still} from '#media/contract.ts'
 import {clock} from '#media/media-text.ts'
@@ -187,7 +187,7 @@ export function section(draft: Draft, found: Found, top: boolean) {
 		draft,
 		pipe(
 			[
-				`${Boolean.match(top, {onFalse: Function.constant('##'), onTrue: Function.constant('#')})} ${found.extraction.title}`,
+				`${top ? '#' : '##'} ${found.extraction.title}`,
 				Array.join(Array.getSomes([found.extraction.author, Option.some(found.extraction.url)]), ' · '),
 				pipe(
 					found.extraction.image,
@@ -213,10 +213,7 @@ export function section(draft: Draft, found: Found, top: boolean) {
 				read,
 				pipe(
 					[
-						Boolean.match(String.isEmpty(found.extraction.text) || sourceOf(found.extraction.url) !== 'X', {
-							onFalse: Function.constant(''),
-							onTrue: () => video.info
-						}),
+						String.isEmpty(found.extraction.text) || sourceOf(found.extraction.url) !== 'X' ? video.info : '',
 						`### Transcript\n\n${withStills(video.transcript, stills)}`
 					],
 					Array.filter(String.isNonEmpty),

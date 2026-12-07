@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option, Predicate, Schema, String} from 'effect'
+import {Array, Function, Option, Predicate, Schema, String} from 'effect'
 
 import {aspectRatio, resizable} from '@expo/ui/swift-ui/modifiers'
 import {View} from 'effect/ui'
@@ -66,11 +66,7 @@ export function expoUi(version: string) {
 	const textEvents: Native.ViewKind['events'] = {
 		topFocusChange: (node, payload: unknown, host) => {
 			if (!Predicate.hasProperty(payload, 'value')) return
-			host.fire(
-				node,
-				Boolean.match(payload.value === true, {onFalse: Function.constant('blur'), onTrue: Function.constant('focus')}),
-				payload
-			)
+			host.fire(node, payload.value === true ? 'focus' : 'blur', payload)
 		},
 		topGlobalEvent: (node, payload: unknown, host) => host.fire(node, 'globalEvent', payload),
 		topTextChange: (node, payload: unknown, host) => {
@@ -146,10 +142,7 @@ export function expoUi(version: string) {
 			return image<M>()
 				.prop('uiImage', source)
 				.prop('modifiers', [
-					...Boolean.match(template, {
-						onFalse: Array.empty,
-						onTrue: () => [{$type: 'renderingMode', mode: 'template'}]
-					}),
+					...(template ? [{$type: 'renderingMode', mode: 'template'}] : Array.empty()),
 					// A picture keeps its own proportions inside whatever frame it is given.
 					resizable(),
 					aspectRatio({contentMode: 'fit'}),
@@ -215,35 +208,21 @@ export function command<M>(
 			.Button<M>()
 			.key(item.id)
 			.prop('label', item.label)
-			.prop(
-				'systemImage',
-				Boolean.match(item.checked === true, {
-					onFalse: () => item.nativeSymbol ?? item.symbol,
-					onTrue: Function.constant('checkmark')
-				})
-			)
+			.prop('systemImage', item.checked === true ? 'checkmark' : (item.nativeSymbol ?? item.symbol))
 			// A destructive role in a swipe lets UIKit take the row out at once, before the confirmation, so the later removal finds one row fewer than the list holds: the swipe takes the red tint alone.
-			.prop(
-				'buttonRole',
-				Boolean.match(item.destructive === true && !swiped, {
-					onFalse: Function.constUndefined,
-					onTrue: Function.constant('destructive')
-				})
-			)
+			.prop('buttonRole', item.destructive === true && !swiped ? 'destructive' : undefined)
 			.prop('modifiers', [
-				...Boolean.match(icon, {onFalse: Array.empty, onTrue: () => iconModifiers(item.label)}),
-				...Boolean.match(neutral, {onFalse: Array.empty, onTrue: () => [neutralTint]}),
-				...Boolean.match(swiped && item.destructive === true, {
-					onFalse: Array.empty,
-					onTrue: () => [{$type: 'tint', tint: {color: PlatformColor('systemRed'), type: 'color'}}]
-				}),
-				...Boolean.match(icon && item.selected === true, {
-					onFalse: Array.empty,
-					onTrue: () => [
-						{$type: 'buttonStyle', style: 'glassProminent'},
-						{$type: 'accessibilityAddTraits', traits: ['isSelected']}
-					]
-				}),
+				...(icon ? iconModifiers(item.label) : Array.empty()),
+				...(neutral ? [neutralTint] : Array.empty()),
+				...(swiped && item.destructive === true
+					? [{$type: 'tint', tint: {color: PlatformColor('systemRed'), type: 'color'}}]
+					: Array.empty()),
+				...(icon && item.selected === true
+					? [
+							{$type: 'buttonStyle', style: 'glassProminent'},
+							{$type: 'accessibilityAddTraits', traits: ['isSelected']}
+						]
+					: Array.empty()),
 				{$type: 'disabled', disabled: item.disabled === true}
 			]),
 		'buttonPress',
@@ -271,10 +250,9 @@ export function hosted<M, R>(h: Native.H<M>, ui: ExpoUi, child: Native.NoTextInp
 				NO_SEPARATOR,
 				...Option.getOrElse(modifiers, Array.empty),
 				{$type: 'frame', height: element.props['height'], width: element.props['width']},
-				...Boolean.match(Predicate.isString(element.props['seedColor']), {
-					onFalse: Array.empty,
-					onTrue: () => [{$type: 'tint', tint: {color: element.props['seedColor'], type: 'color'}}]
-				})
+				...(Predicate.isString(element.props['seedColor'])
+					? [{$type: 'tint', tint: {color: element.props['seedColor'], type: 'color'}}]
+					: Array.empty())
 			])
 			.children(Array.filter(element.children, node => !Predicate.isTagged(node, 'Text')))
 	}
@@ -334,7 +312,7 @@ export function systemRow<M, R>(
 		.prop('modifiers', [
 			{$type: 'contentShape', shape: 'rectangle'},
 			{$type: 'tag', tag: options.item.id},
-			...Boolean.match(options.select !== undefined, {onFalse: Array.empty, onTrue: () => [{$type: 'onTapGesture'}]})
+			...(options.select === undefined ? Array.empty() : [{$type: 'onTapGesture'}])
 		])
 	const content = Option.match(Option.fromUndefinedOr(options.select), {
 		onNone: () => row,
@@ -345,11 +323,7 @@ export function systemRow<M, R>(
 	const decorated = ui
 		.Swipe<M>()
 		// In a list, rows keep the system's separators, as in Settings; the id is the list's place when the row is at its top.
-		.prop('modifiers', [
-			{$type: 'tag', tag: options.item.id},
-			KEPT_ROW,
-			...Boolean.match(inList, {onFalse: () => [NO_SEPARATOR], onTrue: Array.empty})
-		])
+		.prop('modifiers', [{$type: 'tag', tag: options.item.id}, KEPT_ROW, ...(inList ? Array.empty() : [NO_SEPARATOR])])
 		.children(
 			Option.match(Option.fromUndefinedOr(actions), {
 				onNone: () => content,
@@ -373,9 +347,7 @@ export function systemRow<M, R>(
 		.prop('seedColor', accent)
 		.prop('matchContentsVertical', true)
 		.prop('modifiers', [NO_SEPARATOR])
-		.children(
-			Boolean.match(Option.isSome(swipe), {onFalse: () => decorated, onTrue: () => singleRow(h, ui, decorated)})
-		)
+		.children(Option.isSome(swipe) ? singleRow(h, ui, decorated) : decorated)
 }
 
 export function glassUpdate<M>(ui: ExpoUi, restart: Press) {
@@ -418,7 +390,7 @@ export function toolbarControl<M>(
 	}
 	const modifiers = [
 		...iconModifiers(action.label),
-		...Boolean.match(neutral, {onFalse: Array.empty, onTrue: () => [neutralTint]}),
+		...(neutral ? [neutralTint] : Array.empty()),
 		{$type: 'disabled', disabled: action.disabled === true}
 	]
 	if (menu?.id === action.id) {

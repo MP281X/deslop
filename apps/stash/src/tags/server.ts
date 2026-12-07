@@ -1,4 +1,4 @@
-import {Array, Boolean, Cause, Context, Effect, Function, Layer, Option, Redacted, Result, Schema, pipe} from 'effect'
+import {Array, Cause, Context, Effect, Function, Layer, Option, Redacted, Result, Schema, pipe} from 'effect'
 
 import {AiError} from 'effect/ai'
 import type {Prompt} from 'effect/ai'
@@ -47,7 +47,7 @@ export function spentBoth(left: Spent, right: Spent): Spent {
 
 // Claude Haiku 5.5's standard rates: a request with over 100,000 input tokens costs five times as much.
 export function dollarsOf(spent: Spent) {
-	const rate = Boolean.match(spent.input > 100_000, {onFalse: Function.constant(0.1), onTrue: Function.constant(0.5)})
+	const rate = spent.input > 100_000 ? 0.5 : 0.1
 	return ((spent.input + spent.output * 5) * rate) / 1_000_000
 }
 
@@ -85,10 +85,11 @@ function failure(cause: unknown) {
 	if (Schema.is(NotesError)(cause)) return cause
 	return NotesError.make({
 		cause: Redacted.make(cause),
-		message: pipe(
-			AiError.isAiError(cause) && Schema.is(AiError.InternalProviderError)(cause.reason),
-			Boolean.match({onFalse: () => aiFailure(cause), onTrue: () => Option.none<string>()}),
-			Option.getOrElse(Function.constant('Stash could not organize this note.'))
+		message: Option.getOrElse(
+			AiError.isAiError(cause) && Schema.is(AiError.InternalProviderError)(cause.reason)
+				? Option.none<string>()
+				: aiFailure(cause),
+			Function.constant('Stash could not organize this note.')
 		),
 		reason: 'Model'
 	})

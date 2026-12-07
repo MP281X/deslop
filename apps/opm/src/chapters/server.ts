@@ -1,4 +1,4 @@
-import {Array, Boolean, Context, Effect, Layer, Order, Queue, Schema, Struct, pipe} from 'effect'
+import {Array, Context, Effect, Layer, Order, Queue, Schema, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
@@ -95,10 +95,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 					if (Array.isReadonlyArrayNonEmpty(round.backfilled)) {
 						yield* Effect.logInfo(`Backfilled ${round.backfilled.length} chapters from the community indexes`)
 					}
-					const catalogue = yield* Boolean.match(changed, {
-						onFalse: () => Effect.succeed(round.current),
-						onTrue: () => states
-					})
+					const catalogue = yield* changed ? states : Effect.succeed(round.current)
 					yield* Effect.annotateCurrentSpan({
 						backfilled: round.backfilled.length,
 						committed: changed,

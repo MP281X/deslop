@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Boolean, Function, Option} from 'effect'
+import {Option} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import type {View} from 'effect/ui'
@@ -121,7 +121,7 @@ export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme
 		)
 	)
 	const options = {
-		defaultId: Boolean.match(Option.isNone(detail), {onFalse: Function.constUndefined, onTrue: () => screen.id}),
+		defaultId: Option.isNone(detail) ? screen.id : undefined,
 		detail: Option.match(detail, {
 			onNone: () => {
 				if (!screen.loading || screen.selection.id === undefined) return undefined
@@ -143,21 +143,13 @@ export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme
 		}),
 		list: {
 			rows: () => PeopleRows(drawing, screen),
-			state: {
-				state: Boolean.match(screen.loading, {
-					onFalse: Function.constant('ready' as const),
-					onTrue: Function.constant('loading' as const)
-				})
-			},
+			state: {state: screen.loading ? ('loading' as const) : ('ready' as const)},
 			title: 'Auth',
 			toolbar: screen.toolbar,
 			top: Request(drawing, screen)
 		},
 		selection: screen.selection,
-		sheet: Boolean.match(screen.deny?.prompt !== undefined, {
-			onFalse: () => EndingSheet(drawing, screen),
-			onTrue: () => DenySheet(drawing, screen)
-		})
+		sheet: screen.deny?.prompt === undefined ? EndingSheet(drawing, screen) : DenySheet(drawing, screen)
 	} as const
 	if (screen.id === undefined) return ListDetail<never, never>(h, options, scheme, system, settings)
 	return ListDetail<never, never>(h, options, scheme, system, {

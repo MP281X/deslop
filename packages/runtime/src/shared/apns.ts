@@ -1,4 +1,4 @@
-import {Boolean, Option, Schema, pipe} from 'effect'
+import {Option, Schema, pipe} from 'effect'
 
 import {HttpBody} from 'effect/http'
 import {Model} from 'effect/schema'
@@ -30,10 +30,7 @@ export function deviceHeaders(
 	return {
 		'apns-priority': `${priority}`,
 		'apns-push-type': type,
-		'apns-topic': Boolean.match(type === 'liveactivity', {
-			onFalse: () => bundle,
-			onTrue: () => `${bundle}.push-type.liveactivity`
-		}),
+		'apns-topic': type === 'liveactivity' ? `${bundle}.push-type.liveactivity` : bundle,
 		...Option.match(Option.fromUndefinedOr(collapseId), {onNone: () => ({}), onSome: id => ({'apns-collapse-id': id})})
 	}
 }

@@ -59,10 +59,7 @@ function departsNote(flight: Flight) {
 	const late = delayOf(flight) >= 5
 	return {
 		note: `Departs ${clockIn(departureOf(flight), flight.from.timeZone)}`,
-		noteTone: Boolean.match(late, {
-			onFalse: Function.constant('plain' as const),
-			onTrue: Function.constant('warn' as const)
-		}),
+		noteTone: late ? ('warn' as const) : ('plain' as const),
 		noteWas: Option.liftPredicate(clockIn(flight.departs, flight.from.timeZone), () => late)
 	}
 }
@@ -166,17 +163,11 @@ export function flightWords(journey: Journey, current: Step, travel: readonly Tr
 			...common,
 			...departsNote(flight),
 			gate: current.gate.current,
-			label: Boolean.match(connection, {
-				onFalse: () => postOf(flight),
-				onTrue: () => `${postOf(flight)} for ${titleOf(flight)}`
-			}),
+			label: connection ? `${postOf(flight)} for ${titleOf(flight)}` : postOf(flight),
 			pending: Option.isNone(current.gate.current),
-			small: line([
-				Option.some(Boolean.match(connection, {onFalse: () => titleOf(flight), onTrue: () => routeOf(flight)})),
-				seats
-			]),
+			small: line([Option.some(connection ? routeOf(flight) : titleOf(flight)), seats]),
 			symbol: 'airplane.departure' as const,
-			until: `${Boolean.match(flight.mode === 'train', {onFalse: Function.constant('Boards'), onTrue: Function.constant('Departs')})} ${clockIn(boardsAt(flight), flight.from.timeZone)}`,
+			until: `${flight.mode === 'train' ? 'Departs' : 'Boards'} ${clockIn(boardsAt(flight), flight.from.timeZone)}`,
 			value: Option.getOrElse(current.gate.current, Function.constant('Not yet')),
 			was: current.gate.previous
 		}
@@ -221,20 +212,17 @@ export function flightWords(journey: Journey, current: Step, travel: readonly Tr
 		return {
 			...QUIET,
 			...common,
-			label: `${Boolean.match(flight.mode === 'train', {onFalse: Function.constant('Lands'), onTrue: Function.constant('Arrives')})} in ${cityOf(flight.to)}`,
+			label: `${flight.mode === 'train' ? 'Arrives' : 'Lands'} in ${cityOf(flight.to)}`,
 			note: Option.match(next, {
 				onNone: () => `Departed ${clockIn(departureOf(flight), flight.from.timeZone)}`,
 				onSome: found => `${titleOf(found)} at ${clockIn(departureOf(found), found.from.timeZone)}`
 			}),
 			noteTone: 'plain' as const,
-			small: Boolean.match(
-				DateTime.zonedOffset(DateTime.makeZonedUnsafe(arrivalOf(flight), {timeZone: flight.from.timeZone})) !==
-					DateTime.zonedOffset(DateTime.makeZonedUnsafe(arrivalOf(flight), {timeZone: flight.to.timeZone})),
-				{
-					onFalse: () => `${titleOf(flight)} · ${routeOf(flight)}`,
-					onTrue: () => `${titleOf(flight)} · ${cityOf(flight.to)} time`
-				}
-			),
+			small:
+				DateTime.zonedOffset(DateTime.makeZonedUnsafe(arrivalOf(flight), {timeZone: flight.from.timeZone})) ===
+				DateTime.zonedOffset(DateTime.makeZonedUnsafe(arrivalOf(flight), {timeZone: flight.to.timeZone}))
+					? `${titleOf(flight)} · ${routeOf(flight)}`
+					: `${titleOf(flight)} · ${cityOf(flight.to)} time`,
 			symbol: 'airplane' as const,
 			until: Option.match(current.deadline, {
 				onNone: Function.constant('Estimate passed'),
@@ -247,10 +235,7 @@ export function flightWords(journey: Journey, current: Step, travel: readonly Tr
 		return {
 			...QUIET,
 			...common,
-			label: Boolean.match(current.flight.mode === 'train', {
-				onFalse: Function.constant('Landed in'),
-				onTrue: Function.constant('Arrived in')
-			}),
+			label: current.flight.mode === 'train' ? 'Arrived in' : 'Landed in',
 			note: '',
 			noteTone: 'plain' as const,
 			small: `${titleOf(current.flight)} · ${routeOf(current.flight)}`,
@@ -271,15 +256,11 @@ export function flightWords(journey: Journey, current: Step, travel: readonly Tr
 			noteTone: 'plain' as const,
 			small: routeOf(current.flight),
 			symbol: 'exclamationmark.triangle.fill' as const,
-			until: Boolean.match(cancelled, {
-				onFalse: Function.constant('Was to land'),
-				onTrue: Function.constant('Was to depart')
-			}),
-			untilValue: Boolean.match(cancelled, {
-				onFalse: () => clockIn(current.flight.arrives, current.flight.to.timeZone),
-				onTrue: () => clockIn(current.flight.departs, current.flight.from.timeZone)
-			}),
-			value: Boolean.match(cancelled, {onFalse: Function.constant('Diverted'), onTrue: Function.constant('Cancelled')})
+			until: cancelled ? 'Was to depart' : 'Was to land',
+			untilValue: cancelled
+				? clockIn(current.flight.departs, current.flight.from.timeZone)
+				: clockIn(current.flight.arrives, current.flight.to.timeZone),
+			value: cancelled ? 'Cancelled' : 'Diverted'
 		}
 	}
 }

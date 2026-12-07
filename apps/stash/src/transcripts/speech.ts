@@ -1,4 +1,4 @@
-import {Array, Boolean, Duration, Effect, Function, MutableList, Option, Redacted, Result, String, pipe} from 'effect'
+import {Array, Duration, Effect, MutableList, Option, Redacted, Result, String, pipe} from 'effect'
 
 import {MediaError} from '#media/contract.ts'
 import type {Transcript} from '#media/contract.ts'
@@ -110,12 +110,10 @@ export const recoverSpeech = Effect.fnUntraced(function* <R>(
 			Effect.fail(
 				MediaError.make({
 					cause: Redacted.make(failures),
-					message: Boolean.match(failures.length === answers.length, {
-						onFalse: Function.constant(
-							'Audio chunks failed and no speech was recovered; silence could not be confirmed.'
-						),
-						onTrue: Function.constant('Every audio chunk failed or was refused; no transcript was recovered.')
-					})
+					message:
+						failures.length === answers.length
+							? 'Every audio chunk failed or was refused; no transcript was recovered.'
+							: 'Audio chunks failed and no speech was recovered; silence could not be confirmed.'
 				})
 			),
 		onSome: Effect.fail

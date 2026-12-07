@@ -3,7 +3,6 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
-	Boolean,
 	Context,
 	Deferred,
 	Effect,
@@ -146,10 +145,9 @@ const worker = Effect.fnUntraced(function* () {
 						}))
 					}),
 				serveStatus: Effect.suspend(() =>
-					Boolean.match(MutableRef.get(statusUnreadable), {
-						onFalse: () => Effect.succeed(MutableRef.get(serving)),
-						onTrue: () => DeployError.make({message: 'Tailscale is down'})
-					})
+					MutableRef.get(statusUnreadable)
+						? DeployError.make({message: 'Tailscale is down'})
+						: Effect.succeed(MutableRef.get(serving))
 				),
 				tailnetName: Effect.succeedSome('web.ts.net'),
 				unserve: Effect.fnUntraced(function* (port: number) {

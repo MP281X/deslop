@@ -1,4 +1,4 @@
-import {Array, Boolean, Equal, Function, HashSet, Option, Order, Result, String, pipe} from 'effect'
+import {Array, Equal, HashSet, Option, Order, Result, String, pipe} from 'effect'
 
 import type {Traveller} from './contract.ts'
 import type {SavedTraveller} from './saved.ts'
@@ -126,9 +126,7 @@ function seatedMatches(seating: Seating, incoming: SavedTraveller, matches: Arra
 	)
 	const indices = HashSet.fromIterable(Array.map(matches, match => match.index))
 	return {
-		matchedCancellations:
-			seating.matchedCancellations +
-			Boolean.match(isBooked(incoming), {onFalse: Function.constant(1), onTrue: Function.constant(0)}),
+		matchedCancellations: seating.matchedCancellations + (isBooked(incoming) ? 0 : 1),
 		travellers: Array.filterMap(seating.travellers, (traveller, index) => {
 			if (index === first.index) return Result.succeed(updated(held, incoming))
 			if (HashSet.has(indices, index)) return Result.failVoid
@@ -151,11 +149,9 @@ export function seatTicket(existing: readonly SavedTraveller[], entries: readonl
 				if (Array.some(seating.travellers, holds)) {
 					return {
 						...seating,
-						matchedCancellations:
-							seating.matchedCancellations +
-							Boolean.match(isBooked(incoming), {onFalse: Function.constant(1), onTrue: Function.constant(0)}),
+						matchedCancellations: seating.matchedCancellations + (isBooked(incoming) ? 0 : 1),
 						travellers: Array.map(seating.travellers, held =>
-							Boolean.match(holds(held) && isBooked(held), {onFalse: () => held, onTrue: () => updated(held, incoming)})
+							holds(held) && isBooked(held) ? updated(held, incoming) : held
 						)
 					}
 				}
@@ -214,9 +210,13 @@ export function leaversOf(travellers: readonly Traveller[], movers: readonly Tra
 				if (!isBooked(held) || among(taken)(index)) return Result.failVoid
 				return Result.succeed({evidence: evidenceBetween(held, mover), held, index})
 			})
-			const found = Boolean.match(wholeBooking(mover), {
-				onFalse: () =>
-					pipe(
+			const found = wholeBooking(mover)
+				? pipe(
+						available,
+						Array.filter(match => match.evidence.code),
+						Array.map(match => ({identified: false, index: match.index, mover: at}))
+					)
+				: pipe(
 						available,
 						Array.filter(
 							match =>
@@ -226,14 +226,7 @@ export function leaversOf(travellers: readonly Traveller[], movers: readonly Tra
 						chosen,
 						Option.map(match => ({identified: match.evidence.ticket, index: match.index, mover: at})),
 						Option.toArray
-					),
-				onTrue: () =>
-					pipe(
-						available,
-						Array.filter(match => match.evidence.code),
-						Array.map(match => ({identified: false, index: match.index, mover: at}))
 					)
-			})
 			return [Array.appendAll(taken, found), found]
 		})[1]
 	)

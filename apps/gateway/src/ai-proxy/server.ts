@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Cause,
 	Clock,
 	Context,
@@ -215,10 +214,10 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					const forwarded = kept(request.headers, REQUEST_HEADERS, REQUEST_PREFIXES[provider])
 					const response = yield* pipe(
 						HttpClientRequest.make(sent.method)(sent.url, {
-							headers: Boolean.match(provider === 'anthropic', {
-								onFalse: () => Headers.set(forwarded, 'authorization', `Bearer ${Redacted.value(foundKey.secret)}`),
-								onTrue: () => Headers.set(forwarded, 'x-api-key', Redacted.value(foundKey.secret))
-							})
+							headers:
+								provider === 'anthropic'
+									? Headers.set(forwarded, 'x-api-key', Redacted.value(foundKey.secret))
+									: Headers.set(forwarded, 'authorization', `Bearer ${Redacted.value(foundKey.secret)}`)
 						}),
 						outgoing =>
 							Option.match(sent.body, {

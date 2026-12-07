@@ -213,10 +213,7 @@ function Chapters(
 			.watch(
 				h.img,
 				Mount.map(CoverShape({}), aspect =>
-					Boolean.match(aspect <= 0, {
-						onFalse: () => coverSettled(row.data.id, src),
-						onTrue: () => coverFailed(row.data.id, src)
-					})
+					aspect <= 0 ? coverFailed(row.data.id, src) : coverSettled(row.data.id, src)
 				)
 			)
 			.key(src)
@@ -229,7 +226,7 @@ function Chapters(
 	}
 	return pane.screen
 		.watch(
-			Boolean.match(pane.home, {onFalse: () => h.div, onTrue: () => h.ul.class('design-opm-covers')}),
+			pane.home ? h.ul.class('design-opm-covers') : h.div,
 			Mount.map(position(args), keys => visibleCovers(pane.id, keys))
 		)
 		.children(
@@ -244,20 +241,10 @@ function Chapters(
 							return h.li.key(row.data.id).children(
 								drawing.row(h, {
 									active: row.active,
-									cover: Boolean.match(image === undefined, {
-										onFalse: () => thumbnail.children(image, state(row)),
-										onTrue: () => thumbnail.children(state(row))
-									}),
+									cover: image === undefined ? thumbnail.children(state(row)) : thumbnail.children(image, state(row)),
 									href: pane.screen.href(row.data.id),
 									// An undated row keeps the date line's height, so its title sits level with dated rows.
-									item: {
-										id: row.data.id,
-										line: Boolean.match(row.date === '', {
-											onFalse: () => row.date,
-											onTrue: Function.constant('\u00a0')
-										}),
-										title: row.data.title
-									},
+									item: {id: row.data.id, line: row.date === '' ? '\u00a0' : row.date, title: row.data.title},
 									muted: row.muted,
 									select: (el, event) => pane.screen.selection.select(el, event, row.data.id),
 									trailing: Option.match(Option.fromUndefinedOr(row.progress), {
@@ -279,14 +266,7 @@ function Chapters(
 								.attrs({
 									// The line along the cover's foot is drawn only; the name says how far in the reader is.
 									'aria-label': pipe(
-										[
-											row.data.title,
-											Boolean.match(row.fresh, {onFalse: Function.constant(''), onTrue: Function.constant('new')}),
-											Boolean.match(row.progress !== undefined || row.muted, {
-												onFalse: Function.constant(''),
-												onTrue: () => row.state
-											})
-										],
+										[row.data.title, row.fresh ? 'new' : '', row.progress !== undefined || row.muted ? row.state : ''],
 										Array.filter(String.isNonEmpty),
 										Array.join(', ')
 									),
@@ -320,7 +300,7 @@ const cachedPanes = new WeakMap<readonly ChapterRow[], ChapterPane>()
 
 // The covers of every chapter, newest first, or the list of them. A list keeps its scroll position while a chapter is read, so its pane is the same object until the rows, covers or account change.
 export function ChapterList(h: Html.H<never>, screen: OpmScreen, rows: readonly ChapterRow[], home: boolean) {
-	const id = Boolean.match(home, {onFalse: () => `${screen.series}:library`, onTrue: () => `${screen.series}:home`})
+	const id = home ? `${screen.series}:home` : `${screen.series}:library`
 	const previous = cachedPanes.get(rows)
 	if (
 		previous?.id === id &&

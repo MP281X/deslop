@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, FileSystem, Function, Path, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Path, Predicate, Schema, String, pipe} from 'effect'
 
 const TARGETS = '.expo/targets'
 const TARGET_SOURCES = 'src/targets'
@@ -45,7 +45,7 @@ import { iphoneOrigins } from '@deslop/runtime/shared/origins'
 ${when(hasVariant, `import { iphoneVariant } from './${VARIANT_CONFIG}'`)}
 ${when(hasTargets, `import { appleTargets } from './${module}/plugins.ts'`)}
 const origins = iphoneOrigins(${encode(slug)})
-const variant: { ios?: NonNullable<ExpoConfig['ios']>; infoPlist?: Record<string, unknown>; name?: string; plugins?: NonNullable<ExpoConfig['plugins']>; scheme?: string } = ${Boolean.match(hasVariant, {onFalse: Function.constant('{}'), onTrue: () => `iphoneVariant(${encode(options.name)})`})}
+const variant: { ios?: NonNullable<ExpoConfig['ios']>; infoPlist?: Record<string, unknown>; name?: string; plugins?: NonNullable<ExpoConfig['plugins']>; scheme?: string } = ${hasVariant ? `iphoneVariant(${encode(options.name)})` : '{}'}
 const ios = ${encode(options.ios)}
 
 export default {
@@ -125,11 +125,9 @@ export const configureIPhone = Effect.gen(function* () {
 	const slug = String.replace(manifest.name, /^@[^/]+\//u, '')
 	const module = path.join(MODULE_SOURCES, `${slug}-native`)
 	const nativeSources = yield* Effect.filter([MODULE_SOURCES, TARGET_SOURCES], fs.exists)
-	const targets = yield* pipe(
-		nativeSources,
-		Array.contains(TARGET_SOURCES),
-		Boolean.match({onFalse: () => Effect.succeed([]), onTrue: () => fs.readDirectory(TARGET_SOURCES)})
-	)
+	const targets = yield* Array.contains(nativeSources, TARGET_SOURCES)
+		? fs.readDirectory(TARGET_SOURCES)
+		: Effect.succeed([])
 	yield* projectTargets(targets, module, manifest.config.iphone.sharedSwift ?? {})
 	yield* fs.writeFileString(
 		'app.config.ts',

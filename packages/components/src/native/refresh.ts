@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Effect, Function, Option, Schema} from 'effect'
+import {Array, Effect, Function, Option, Schema} from 'effect'
 
 import {Component, Mount, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -88,7 +88,7 @@ export function pulledList<M>(
 				keptScroll(options.key, undefined, options.reveal),
 				// Rows come and go with the system's animation.
 				{$type: 'animation', animatedValue: paneChildren(options.children).length, animation: {type: 'default'}},
-				...Boolean.match(bind === undefined, {onFalse: () => [{$type: 'refreshable'}], onTrue: Array.empty})
+				...(bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
 			])
 		const searched = Option.match(Option.fromUndefinedOr(options.search), {
 			onNone: () => list,

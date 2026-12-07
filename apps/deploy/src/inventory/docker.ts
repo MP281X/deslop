@@ -62,10 +62,7 @@ export function dockerSource(command: Command) {
 									match => ({
 										address: `${match.groups?.['host']}:${match.groups?.['port']}`,
 										port: Option.getOrElse(Number.parse(match.groups?.['port'] ?? ''), Function.constant(0)),
-										protocol: Boolean.match(match.groups?.['protocol'] === 'udp', {
-											onFalse: Function.constant('tcp' as const),
-											onTrue: Function.constant('udp' as const)
-										})
+										protocol: match.groups?.['protocol'] === 'udp' ? ('udp' as const) : ('tcp' as const)
 									})
 								)
 							],
@@ -101,11 +98,7 @@ export function dockerSource(command: Command) {
 						)
 					),
 					name: row.Names,
-					state: pipe(
-						row.Status,
-						String.includes('unhealthy'),
-						Boolean.match({onFalse: () => row.State, onTrue: Function.constant('unhealthy')})
-					),
+					state: String.includes(row.Status, 'unhealthy') ? 'unhealthy' : row.State,
 					url: Option.none()
 				})
 			)

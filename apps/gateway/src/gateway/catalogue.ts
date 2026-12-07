@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Duration,
 	Context,
 	Effect,
@@ -145,10 +144,9 @@ export const makeCatalogue = Effect.gen(function* () {
 			return yield* AuthError.make({message: `${server.name} is not connected; connect it on ${url}`})
 		}
 		return {
-			headers: yield* Boolean.match(current.mode === 'deslop', {
-				onFalse: () => Effect.succeed(Headers.empty),
-				onTrue: () => Effect.map(auth.user(headers), user => Headers.fromInput({[ON_BEHALF_HEADER]: user.id}))
-			}),
+			headers: yield* current.mode === 'deslop'
+				? Effect.map(auth.user(headers), user => Headers.fromInput({[ON_BEHALF_HEADER]: user.id}))
+				: Effect.succeed(Headers.empty),
 			token: Option.none<string>(),
 			url: current.url
 		}

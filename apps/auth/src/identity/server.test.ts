@@ -1,18 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {
-	Boolean,
-	ConfigProvider,
-	DateTime,
-	Effect,
-	Layer,
-	MutableHashMap,
-	MutableRef,
-	Option,
-	Result,
-	Schema,
-	pipe
-} from 'effect'
+import {ConfigProvider, DateTime, Effect, Layer, MutableHashMap, MutableRef, Option, Result, Schema, pipe} from 'effect'
 
 import {GitHubId, IdentifyRequest, UserId, asAuthError} from '@deslop/runtime/shared/auth'
 
@@ -113,7 +101,7 @@ function layer(tags: string[], status: Member['status'] = member.status, tailnet
 					return {
 						...(yield* pipe(
 							Schema.decodeEffect(WhoisJson)(
-								`{"Node": {}, "UserProfile": ${Boolean.match(address === '100.64.0.2', {onFalse: () => OWNER, onTrue: () => OTHER})}}`
+								`{"Node": {}, "UserProfile": ${address === '100.64.0.2' ? OTHER : OWNER}}`
 							),
 							asAuthError('Cannot identify the tailnet caller')
 						)),

@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import {disabled} from '@expo/ui/swift-ui/modifiers'
 
@@ -22,7 +22,7 @@ function serverTile(scheme: Scheme, row: ServerRow) {
 		...row.mark,
 		scheme,
 		symbol: 'link',
-		tint: Boolean.match(row.item.problem === undefined, {onFalse: () => palette.error, onTrue: () => palette.secondary})
+		tint: row.item.problem === undefined ? palette.secondary : palette.error
 	})
 }
 
@@ -94,14 +94,7 @@ export function serverDetail(screen: GatewayScreen, scheme: Scheme, id: ServerId
 								.children(
 									row.failure !== undefined && titled(row.failure, ''),
 									system.Spacer<never>(),
-									mend(
-										screen,
-										Boolean.match(row.failure === undefined, {
-											onFalse: Function.constant('Retry'),
-											onTrue: Function.constant(row.action)
-										}),
-										id
-									)
+									mend(screen, row.failure === undefined ? row.action : 'Retry', id)
 								)
 						)
 				])

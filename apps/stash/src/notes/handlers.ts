@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Effect, Function, Match, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Effect, Function, Match, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {Prompt, Tool, Toolkit} from 'effect/ai'
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -190,7 +190,7 @@ export const notesToolHandlers = notesTools.toLayer(
 									onNone: Function.constant(''),
 									onSome: text => `## Transcript\n\n${text}`
 								}),
-								Boolean.match(String.isEmpty(note.content), {onFalse: Function.constant(''), onTrue: () => note.text})
+								String.isEmpty(note.content) ? note.text : ''
 							],
 							Array.filter(String.isNonEmpty),
 							Array.join('\n\n')
@@ -296,14 +296,13 @@ export const notesHttp = HttpRouter.use(router =>
 						Function.constant(Effect.fail(unsupportedUpload))
 					)
 					return HttpServerResponse.empty({
-						status: Boolean.match(
-							yield* notes.captureFile((yield* CurrentUser).id, {
-								body: request.stream,
-								id: (yield* noteIdParam).id,
-								type
-							}),
-							{onFalse: Function.constant(204), onTrue: Function.constant(201)}
-						)
+						status: (yield* notes.captureFile((yield* CurrentUser).id, {
+							body: request.stream,
+							id: (yield* noteIdParam).id,
+							type
+						}))
+							? 201
+							: 204
 					})
 				}),
 				'NotesError',

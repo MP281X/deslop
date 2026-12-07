@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Cause,
 	DateTime,
 	Duration,
@@ -141,16 +140,14 @@ export function chartOf(
 	const length = Duration.toMillis(timeFrameDuration(range)) / shape.count
 	const start =
 		-shape.count * length +
-		Boolean.match(shape.days, {
-			onFalse: () => Math.ceil(DateTime.toEpochMillis(now) / length) * length,
-			onTrue: () =>
-				pipe(
+		(shape.days
+			? pipe(
 					DateTime.setZone(now, DateTime.zoneMakeLocal()),
 					DateTime.startOf('day'),
 					DateTime.add({days: 1}),
 					DateTime.toEpochMillis
 				)
-		})
+			: Math.ceil(DateTime.toEpochMillis(now) / length) * length)
 	const placed = Array.filterMap(notes, note =>
 		pipe(
 			Math.floor((DateTime.toEpochMillis(note.createdAt) - start) / length),
@@ -183,7 +180,7 @@ export function chartOf(
 				Option.match({onNone: () => neutral, onSome: index => color(TAG_COLORS[index % TAG_COLORS.length] ?? 0)})
 			),
 			key: entry[0],
-			tag: Boolean.match(String.isEmpty(entry[0]), {onFalse: () => entry[0], onTrue: Function.constant('untagged')})
+			tag: String.isEmpty(entry[0]) ? 'untagged' : entry[0]
 		}))
 	)
 	const bySlot = Array.groupBy(placed, entry => `${entry.slot}`)

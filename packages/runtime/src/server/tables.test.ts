@@ -100,27 +100,18 @@ function columnOf(ast: SchemaAST.AST): {readonly nullable: boolean; readonly typ
 	}
 	if (SchemaAST.isString(ast) || SchemaAST.isTemplateLiteral(ast)) return {nullable: false, types: ['TEXT']}
 	if (SchemaAST.isLiteral(ast)) {
-		return {
-			nullable: false,
-			types: [
-				Boolean.match(Predicate.isString(ast.literal), {
-					onFalse: Function.constant('INTEGER'),
-					onTrue: Function.constant('TEXT')
-				})
-			]
-		}
+		return {nullable: false, types: [Predicate.isString(ast.literal) ? 'TEXT' : 'INTEGER']}
 	}
 	if (SchemaAST.isNumber(ast)) {
 		return {
 			nullable: false,
 			types: [
-				pipe(
+				Array.some(
 					ast.checks ?? Array.empty<SchemaAST.Check<unknown>>(),
-					Array.some(
-						(check: SchemaAST.Check<unknown>) => check.annotations?.representation?.id === 'effect/schema/isInt'
-					),
-					Boolean.match({onFalse: Function.constant('REAL'), onTrue: Function.constant('INTEGER')})
+					(check: SchemaAST.Check<unknown>) => check.annotations?.representation?.id === 'effect/schema/isInt'
 				)
+					? 'INTEGER'
+					: 'REAL'
 			]
 		}
 	}

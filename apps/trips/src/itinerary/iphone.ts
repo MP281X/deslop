@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option} from 'effect'
+import {Array, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -31,7 +31,7 @@ export function flightRow(
 	row: FlightRow & {inbound?: string | Absent},
 	options: {wide: boolean; activeId?: string; canDelete?: boolean; connection?: boolean}
 ) {
-	const title = Boolean.match(options.wide, {onFalse: () => row.item.title, onTrue: () => row.short ?? row.item.title})
+	const title = options.wide ? (row.short ?? row.item.title) : row.item.title
 	return ui.row(host, {
 		item: {...row.item, title},
 		...(row.moved !== undefined && {
@@ -132,7 +132,7 @@ export function itineraryRows(
 	}
 	return [
 		// A step said large: its label, its value with what it was struck through, and how long is left.
-		...present(Boolean.match(options.wide, {onFalse: () => list.hero, onTrue: Function.constUndefined}), hero =>
+		...present(options.wide ? undefined : list.hero, hero =>
 			ui.view(host, {style: {...COLUMN, gap: 4, paddingBlock: 12, paddingInline: 6}}, [
 				ui.view(host, {style: styles.titleLine}, [
 					...present(heroStatus(hero), found =>
@@ -143,13 +143,7 @@ export function itineraryRows(
 				ui.view(host, {style: {...ACROSS, alignItems: 'baseline', flexWrap: 'wrap', gap: 8}}, [
 					ui.text(
 						host,
-						{
-							color: colors.ink,
-							fontSize: 34,
-							fontWeight: '700',
-							lineHeight: 40,
-							opacity: Boolean.match(hero.pending, {onFalse: Function.constant(1), onTrue: Function.constant(0.55)})
-						},
+						{color: colors.ink, fontSize: 34, fontWeight: '700', lineHeight: 40, opacity: hero.pending ? 0.55 : 1},
 						hero.value
 					),
 					...present(Option.getOrUndefined(hero.was), was =>
@@ -167,10 +161,9 @@ export function itineraryRows(
 		...present(list.airport, found =>
 			section(host, ui, '', [
 				...rows([found]),
-				...Boolean.match(options.activeId !== undefined && screen.board?.toAirport === true, {
-					onFalse: () => travelNotice(host, ui, screen),
-					onTrue: Array.empty
-				})
+				...(options.activeId !== undefined && screen.board?.toAirport === true
+					? Array.empty()
+					: travelNotice(host, ui, screen))
 			])
 		),
 		...when(!list.coming, () =>

@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Cause,
 	Context,
 	DateTime,
@@ -427,15 +426,13 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 				'signIn',
 				Stream.unwrap(
 					Effect.map(Shell, shell =>
-						Boolean.match(shell.autoSignIn, {
-							onFalse: () => Stream.empty,
-							onTrue: () =>
-								pipe(
+						shell.autoSignIn
+							? pipe(
 									observe(shell.signInRequested, Function.identity),
 									Stream.filter(Function.identity),
 									Stream.map(() => ShellMessage.SignInRequested())
 								)
-						})
+							: Stream.empty
 					)
 				)
 			)
@@ -554,10 +551,7 @@ export function openItem<Route extends RouteValue>(
 ) {
 	return Command.asNoop(
 		Router.PatchSearch.make({
-			history: Boolean.match(isOpen(route), {
-				onFalse: Function.constant('push' as const),
-				onTrue: Function.constant('replace' as const)
-			}),
+			history: isOpen(route) ? ('replace' as const) : ('push' as const),
 			patch,
 			route,
 			scroll: false
@@ -597,7 +591,7 @@ export function selection<Msg, Props, V extends View.Elements>(
 ) {
 	return {
 		back: p.part((el, event: string) => el.on(event, input.back)),
-		id: Boolean.match(input.open, {onFalse: Function.constUndefined, onTrue: Function.constant(input.id)}),
+		id: input.open ? input.id : undefined,
 		select: p.part((el, event: string, id: string) => el.on(event, input.select(id)))
 	}
 }

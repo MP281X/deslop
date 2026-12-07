@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Duration, Function, Number, Option, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Schema, String, pipe} from 'effect'
 
 import {ProviderFlightId} from '#flights/contract.ts'
 import type {Flight, FlightTracking} from '#flights/contract.ts'
@@ -119,10 +119,10 @@ export function trenitaliaTracking(run: Run, train: Flight, key: string, now: Da
 				previousGate: Option.filter(planned, before => Option.isSome(posted) && !Option.contains(posted, before)),
 				providerId: Option.some(ProviderFlightId.make(key)),
 				// Only the operator's own word cancels a train: the whole run, or its stop at the boarding station.
-				state: Boolean.match(run.provvedimento === 1 || leg.board.actualFermataType === 3, {
-					onFalse: () => stateOf(departed, arrived),
-					onTrue: Function.constant('cancelled' as const)
-				}),
+				state:
+					run.provvedimento === 1 || leg.board.actualFermataType === 3
+						? ('cancelled' as const)
+						: stateOf(departed, arrived),
 				// "TORINO PORTA NUOVA" as Torino Porta Nuova.
 				stops: Array.getSomes(
 					Array.map(leg.calls, call =>
@@ -159,11 +159,9 @@ function italoAt(clock: string | null, train: Flight) {
 		),
 		Option.map(DateTime.toUtc),
 		Option.map(utc =>
-			pipe(
-				utc,
-				DateTime.isLessThan(DateTime.subtractDuration(train.departs, Duration.hours(12))),
-				Boolean.match({onFalse: () => utc, onTrue: () => DateTime.addDuration(utc, Duration.days(1))})
-			)
+			DateTime.isLessThan(utc, DateTime.subtractDuration(train.departs, Duration.hours(12)))
+				? DateTime.addDuration(utc, Duration.days(1))
+				: utc
 		)
 	)
 }

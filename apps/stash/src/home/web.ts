@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Number, Option, pipe} from 'effect'
+import {Array, Function, Number, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -94,17 +94,8 @@ export function HomePage(h: WebHost, screen: StashScreen) {
 	const known = !screen.home.loading && !screen.failed
 	const header = Header(h, screen, {
 		figures: [
-			{
-				label: 'Saved',
-				value: Boolean.match(known, {onFalse: Function.constant('—'), onTrue: () => countOf(chart.saved)})
-			},
-			{
-				label: 'Read',
-				value: Boolean.match(known, {
-					onFalse: Function.constant('—'),
-					onTrue: () => `${Number.round(screen.home.read * 100, 0)}%`
-				})
-			}
+			{label: 'Saved', value: known ? countOf(chart.saved) : '—'},
+			{label: 'Read', value: known ? `${Number.round(screen.home.read * 100, 0)}%` : '—'}
 		],
 		home: true
 	})

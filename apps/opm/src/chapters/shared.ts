@@ -42,7 +42,7 @@ export function turnPage(
 			const chapter = pair[0]
 			// The left page of a spread counts as read when it is the chapter's last page.
 			const atEnd = last === pair[1] + chapter.pages.length - 1
-			const index = Boolean.match(atEnd, {onFalse: () => first, onTrue: () => last})
+			const index = atEnd ? last : first
 			const page = index - pair[1]
 			const previous = Option.getOrElse(state.inView, () => turn.opened)
 			const before = Array.findFirst(state.strip, item => item.number === previous && item.number < chapter.number)
@@ -51,10 +51,8 @@ export function turnPage(
 				onSome: item => HashSet.add(state.finished, item.number)
 			})
 			// A finished chapter stays finished while it is read again; only "Unread" in the list starts it over.
-			const finished = Boolean.match(atEnd || Option.exists(chapter.reading, reading => reading.done), {
-				onFalse: () => passed,
-				onTrue: () => HashSet.add(passed, chapter.number)
-			})
+			const finished =
+				atEnd || Option.exists(chapter.reading, reading => reading.done) ? HashSet.add(passed, chapter.number) : passed
 			const saves: ReadingTurn[] = [
 				...Option.toArray(
 					Option.map(before, item => ({
@@ -132,10 +130,8 @@ export const Places = Schema.HashMap(ChapterKey, Place)
 export function progressWith(previous: Progress, event: ProgressEvent): Progress {
 	return {
 		epoch: event.epoch,
-		positions: Array.reduce(
-			event.upserted,
-			Boolean.match(event.reset, {onFalse: () => previous.positions, onTrue: () => HashMap.empty()}),
-			(positions, point) => HashMap.set(positions, keyOf(point.position), point)
+		positions: Array.reduce(event.upserted, event.reset ? HashMap.empty() : previous.positions, (positions, point) =>
+			HashMap.set(positions, keyOf(point.position), point)
 		),
 		version: event.version
 	}

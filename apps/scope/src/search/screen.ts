@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, Predicate, Schema, String} from 'effect'
+import {Array, Option, Predicate, Schema, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Component, Subscription, UiSchema} from 'effect/ui'
@@ -45,10 +45,7 @@ export const SourceBrowser = Component.define({
 		),
 		inspect: p.part((el, event: string, item?: SourceLog) => el.on(event, Message.Inspect({item}))),
 		inspected: model.inspected,
-		label: Boolean.match(model.logs, {
-			onFalse: Function.constant('Search operations'),
-			onTrue: Function.constant('Search log text')
-		}),
+		label: model.logs ? 'Search log text' : 'Search operations',
 		loading: AsyncResult.isInitial(model.result),
 		logs: model.logs,
 		rows: Option.getOrElse(AsyncResult.value(model.result), Array.empty<SourceLog>),

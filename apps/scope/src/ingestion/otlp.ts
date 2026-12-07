@@ -169,17 +169,16 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 						span.links,
 						Option.getOrElse(() => []),
 						Array.flatMap(link =>
-							Boolean.match(String.toLowerCase(link.traceId) === traceId, {
-								onFalse: () => [
-									{
-										linkedSpanId: SpanId.make(String.toLowerCase(link.spanId)),
-										linkedTraceId: TraceId.make(String.toLowerCase(link.traceId)),
-										spanId,
-										traceId
-									}
-								],
-								onTrue: () => []
-							})
+							String.toLowerCase(link.traceId) === traceId
+								? []
+								: [
+										{
+											linkedSpanId: SpanId.make(String.toLowerCase(link.spanId)),
+											linkedTraceId: TraceId.make(String.toLowerCase(link.traceId)),
+											spanId,
+											traceId
+										}
+									]
 						)
 					),
 					span: {

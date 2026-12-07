@@ -129,10 +129,7 @@ const Screen = definition.make({
 				el.on(
 					event,
 					Message.PasteVisibility({open: false}),
-					Boolean.match(event === 'cancel', {
-						onFalse: Function.constUndefined,
-						onTrue: () => ({preventDefault: true as const})
-					})
+					event === 'cancel' ? {preventDefault: true as const} : undefined
 				)
 			),
 			choose: p.part((el, event: string, select?: (value: unknown) => Option.Option<TicketSelection>) =>
@@ -171,7 +168,7 @@ const Screen = definition.make({
 			detailToolbar: Array.map(detailToolbar, item => item.action),
 			dialog: model.dialog,
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
-			error: Boolean.match(model.paste.open, {onFalse: () => model.error, onTrue: () => model.paste.error}),
+			error: model.paste.open ? model.paste.error : model.error,
 			// The header's facts of the leg on show, or of the next one where none is.
 			facts: Option.getOrUndefined(
 				pipe(
@@ -207,10 +204,7 @@ const Screen = definition.make({
 				)
 			),
 			homeShown: TripsRoute.isAnyOf(['Home'])(model.route) && model.route.search.pane === undefined,
-			importNotice: Boolean.match(model.paste.open, {
-				onFalse: () => model.importNotice,
-				onTrue: Function.constUndefined
-			}),
+			importNotice: model.paste.open ? undefined : model.importNotice,
 			itinerary: Option.getOrUndefined(
 				pipe(
 					Option.fromUndefinedOr(flights),
@@ -226,10 +220,7 @@ const Screen = definition.make({
 			pasteRefused: model.paste.state === 'refused' || model.paste.state === 'retry',
 			pending,
 			// A route the page does not answer comes before whatever failed to load.
-			reads: Boolean.match(notFound, {
-				onFalse: () => [model.account, model.board],
-				onTrue: () => Array.empty<AsyncResult.AsyncResult<unknown, unknown>>()
-			}),
+			reads: notFound ? Array.empty<AsyncResult.AsyncResult<unknown, unknown>>() : [model.account, model.board],
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
 			requestDelete: p.part(chooseToolbar<Message>(Message.OpenedDelete)),
 			retryImport: Boolean.every([model.paste.error !== undefined, hasDraft(model.paste)]),
@@ -349,18 +340,17 @@ export function TripsApp<V extends View.Elements, R>(
 			error: screen.error ?? accountSignOut.problem,
 			reload: (el, event) => screen.retry(screen.reload(el, event), event),
 			toolbar: {
-				actions: Boolean.match(screen.canSignOut, {
-					onFalse: () => toolbar.actions,
-					onTrue: () => [
-						{
-							disabled: screen.pending || accountSignOut.pending,
-							id: 'sign-out',
-							label: 'Sign out',
-							symbol: 'rectangle.portrait.and.arrow.right'
-						},
-						...toolbar.actions
-					]
-				}),
+				actions: screen.canSignOut
+					? [
+							{
+								disabled: screen.pending || accountSignOut.pending,
+								id: 'sign-out',
+								label: 'Sign out',
+								symbol: 'rectangle.portrait.and.arrow.right'
+							},
+							...toolbar.actions
+						]
+					: toolbar.actions,
 				choose: (el, event, idOf) =>
 					accountSignOut.press(toolbar.choose(el, event, idOf), event, payload => idOf(payload) === 'sign-out')
 			}

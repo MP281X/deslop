@@ -138,20 +138,14 @@ export function withSignOut(screen: ShellScreen, retryUnconfirmedSignOut: boolea
 	const notices = Option.toArray(
 		// Auth draws its own access screen. With no other shell reads or missing route, a shell gate is a sign-out notice.
 		Option.map(Option.fromUndefinedOr(signOut.problem ?? screen.problem?.text), text =>
-			notice(
-				text,
-				Boolean.match(retryUnconfirmedSignOut, {
-					onFalse: Function.constUndefined,
-					onTrue: Function.constant('sign-out')
-				})
-			)
+			notice(text, retryUnconfirmedSignOut ? 'sign-out' : undefined)
 		)
 	)
 	if (screen.kind === 'access') {
-		const accessToolbar = Boolean.match(signOut.canEndRefusedSession && Array.isReadonlyArrayEmpty(toolbar.actions), {
-			onFalse: () => toolbar,
-			onTrue: () => ({actions: actions([SIGN_OUT_ACTION]), choose: runs.choose})
-		})
+		const accessToolbar =
+			signOut.canEndRefusedSession && Array.isReadonlyArrayEmpty(toolbar.actions)
+				? {actions: actions([SIGN_OUT_ACTION]), choose: runs.choose}
+				: toolbar
 		return {...screen, entries: [...notices, ...screen.entries], reload: runs.reload, toolbar: accessToolbar}
 	}
 	if (screen.kind === 'sessions') {
@@ -188,10 +182,9 @@ export function selectedDetail(
 				// Signing out is the account menu's, never an answer to a request.
 				actions: [],
 				detail: {
-					groups: Boolean.match(isSavedRead(model.account), {
-						onFalse: () => [group('Sessions', sessionEntries(model.sessions, now, model.ended))],
-						onTrue: Array.empty
-					}),
+					groups: isSavedRead(model.account)
+						? Array.empty()
+						: [group('Sessions', sessionEntries(model.sessions, now, model.ended))],
 					notes: [
 						...account,
 						...Array.fromOption(
@@ -205,10 +198,7 @@ export function selectedDetail(
 				personDetail(
 					model.people,
 					id,
-					{
-						account: Boolean.match(isSavedRead(model.account), {onFalse: () => account, onTrue: Array.empty}),
-						signOut: []
-					},
+					{account: isSavedRead(model.account) ? Array.empty() : account, signOut: []},
 					model.admission
 				)
 		})
@@ -237,11 +227,9 @@ export function accessProblem(screen: AccessScreen) {
 			})
 		),
 		...(screen.state === 'sign-in' && {signIn: {press: screen.signIn, running: screen.startingSignIn}}),
-		...Option.match(
-			Option.fromUndefinedOr(
-				screen.error ?? Boolean.match(stopped, {onFalse: () => first?.text, onTrue: () => second?.text})
-			),
-			{onNone: Function.constant({}), onSome: signOutProblem => ({signOutProblem})}
-		)
+		...Option.match(Option.fromUndefinedOr(screen.error ?? (stopped ? second?.text : first?.text)), {
+			onNone: Function.constant({}),
+			onSome: signOutProblem => ({signOutProblem})
+		})
 	} satisfies {retry?: Press; signIn?: {press: Press; running: boolean}; signOutProblem?: string; text: string}
 }

@@ -1,18 +1,4 @@
-import {
-	Array,
-	Boolean,
-	Deferred,
-	Duration,
-	Effect,
-	Fiber,
-	Function,
-	Layer,
-	Match,
-	MutableHashMap,
-	Option,
-	Schema,
-	pipe
-} from 'effect'
+import {Array, Deferred, Duration, Effect, Fiber, Layer, Match, MutableHashMap, Option, Schema, pipe} from 'effect'
 
 import {RpcClient, RpcClientError, RpcSerialization} from 'effect/rpc'
 import type {RpcMessage} from 'effect/rpc'
@@ -173,10 +159,9 @@ export function writeOutcome<A, E, R>(write: Effect.Effect<A, E, R>) {
 		error =>
 			WriteError.make({
 				cause: error,
-				message: Boolean.match(Schema.is(Socket.SocketOpenError)(error.reason), {
-					onFalse: Function.constant('The server did not answer, so the change may or may not have been made.'),
-					onTrue: Function.constant('The server could not be reached, so nothing was changed.')
-				})
+				message: Schema.is(Socket.SocketOpenError)(error.reason)
+					? 'The server could not be reached, so nothing was changed.'
+					: 'The server did not answer, so the change may or may not have been made.'
 			})
 	)
 }

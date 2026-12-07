@@ -52,23 +52,17 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 		onNone: () => `No operations in the ${range}`,
 		onSome: name => `No traces for ${name} in the ${range}`
 	})
-	const empty = ui.empty(host, {
-		line: Boolean.match(quiet || query === '', {
-			onFalse: Function.constant('No matching operations'),
-			onTrue: () => line
-		}),
-		mark: MARKS.scope
-	})
+	const empty = ui.empty(host, {line: quiet || query === '' ? line : 'No matching operations', mark: MARKS.scope})
 	return host.div.class('design-trace-workspace').children(
 		ListDetail<never, never>(host, {
 			defaultId: screen.defaultId,
-			detail: Boolean.match(quiet || (filter.logs && screen.selection.id === undefined), {
-				onFalse: () => ({
-					content: [...waterfallView(host, screen, ui), ...(fieldsView(host, screen, ui) ?? [])],
-					state: {state: 'ready'} as const
-				}),
-				onTrue: Function.constUndefined
-			}),
+			detail:
+				quiet || (filter.logs && screen.selection.id === undefined)
+					? undefined
+					: {
+							content: [...waterfallView(host, screen, ui), ...(fieldsView(host, screen, ui) ?? [])],
+							state: {state: 'ready'} as const
+						},
 			header: cells =>
 				ScopeHeader(host, screen, scopeFigures(screen), {
 					filters: [
@@ -95,10 +89,7 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 				// A failed refresh takes the place of the empty view.
 				rows: Boolean.match(Array.isReadonlyArrayEmpty(screen.operations) && screen.outOfDate !== undefined, {
 					onFalse: () => (activeId: Selection['id']) => {
-						const runs = Boolean.match(screen.depth > 0, {
-							onFalse: Function.constUndefined,
-							onTrue: () => runList(host, ui, screen)
-						})
+						const runs = screen.depth > 0 ? runList(host, ui, screen) : undefined
 						if (runs !== undefined) return runs
 						if (filter.logs) {
 							if (query === '') return ui.notice(host, 'Search log text')
@@ -138,14 +129,12 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 					},
 					onTrue: Function.constUndefined
 				}),
-				state: Boolean.match(screen.loading, {
-					onFalse: () =>
-						Option.match(Option.fromUndefinedOr(screen.outOfDate), {
+				state: screen.loading
+					? {state: 'loading'}
+					: Option.match(Option.fromUndefinedOr(screen.outOfDate), {
 							onNone: () => ({state: 'ready'}),
 							onSome: text => ({retry: screen.retry, state: 'stale', text})
 						}),
-					onTrue: () => ({state: 'loading'})
-				}),
 				title: 'Scope',
 				toolbar: screen.toolbar
 			},

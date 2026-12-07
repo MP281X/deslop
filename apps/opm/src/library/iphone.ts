@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, HashSet, Number, Option, String, pipe} from 'effect'
+import {Array, HashSet, Number, Option, String, pipe} from 'effect'
 
 import {contextMenu, neutralTint, systemRow} from '@deslop/components/native/expo-ui'
 import {BoardState} from '@deslop/components/native/mirror'
@@ -79,16 +79,13 @@ export function StaleNotice(screen: OpmScreen) {
 export function HomeCovers(h: Native.H<never>, screen: OpmScreen, scheme: Scheme, barBelow: boolean) {
 	if (screen.failed) return centered(FirstReadFailed(screen))
 	if (screen.waiting) {
-		return Boolean.match(screen.stale || !screen.hideInitialPlaceholder, {
-			onFalse: () => system.Column<never>(),
-			onTrue: () => centered(system.Progress<never>())
-		})
+		return screen.stale || !screen.hideInitialPlaceholder ? centered(system.Progress<never>()) : system.Column<never>()
 	}
 	if (Array.isReadonlyArrayEmpty(screen.shelf)) return centered(unavailable(system, 'No chapters'))
 	const yellow = systemColor(scheme, YELLOW)
 	const rows = Array.chunksOf(screen.shelf, 2)
 	const keys = Array.map(rows, row => Array.map(row, chapter => chapter.data.id))
-	const bar = Boolean.match(barBelow, {onFalse: Function.constant(0), onTrue: Function.constant(BAR)})
+	const bar = barBelow ? BAR : 0
 	function cell(chapter: ChapterRow, height: number) {
 		const art = system.RNHost<never>().children(
 			h.view.style({backgroundColor: '#77777733', borderRadius: 8, flex: 1, overflow: 'hidden'}).children(
@@ -164,11 +161,8 @@ export function HomeCovers(h: Native.H<never>, screen: OpmScreen, scheme: Scheme
 							label: pipe(
 								[
 									chapter.data.title,
-									Boolean.match(chapter.fresh, {onFalse: Function.constant(''), onTrue: Function.constant('new')}),
-									Boolean.match(chapter.progress !== undefined || chapter.muted, {
-										onFalse: Function.constant(''),
-										onTrue: () => chapter.state
-									})
+									chapter.fresh ? 'new' : '',
+									chapter.progress !== undefined || chapter.muted ? chapter.state : ''
 								],
 								Array.filter(String.isNonEmpty),
 								Array.join(', ')
@@ -309,12 +303,9 @@ export function ChapterRows(h: Native.H<never>, screen: OpmScreen, scheme: Schem
 									.prop('modifiers', [
 										{$type: 'font', textStyle: 'headline'},
 										{$type: 'lineLimit', limit: 1},
-										...Boolean.match(chapter.active, {
-											onFalse: Array.empty,
-											onTrue: () => [
-												{$type: 'foregroundStyle', style: {color: palettes[scheme].accent.opm, type: 'color'}}
-											]
-										})
+										...(chapter.active
+											? [{$type: 'foregroundStyle', style: {color: palettes[scheme].accent.opm, type: 'color'}}]
+											: Array.empty())
 									]),
 								chapter.arc !== '' &&
 									system
@@ -334,30 +325,27 @@ export function ChapterRows(h: Native.H<never>, screen: OpmScreen, scheme: Schem
 							.Stack<never>()
 							.prop('modifiers', [{$type: 'frame', alignment: 'trailing', width: 34}])
 							.children(
-								Boolean.match(chapter.muted, {
-									onFalse: () =>
-										chapter.progress !== undefined &&
-										system
-											.Text<never>()
-											.prop('text', chapter.progress.text)
-											.prop('modifiers', [
-												{$type: 'font', textStyle: 'caption'},
-												{$type: 'lineLimit', limit: 1},
-												SECONDARY
-											]),
-									onTrue: () =>
-										system
+								chapter.muted
+									? system
 											.Image<never>()
 											.prop('systemName', 'checkmark')
 											.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Read'}, SECONDARY])
-								})
+									: chapter.progress !== undefined &&
+											system
+												.Text<never>()
+												.prop('text', chapter.progress.text)
+												.prop('modifiers', [
+													{$type: 'font', textStyle: 'caption'},
+													{$type: 'lineLimit', limit: 1},
+													SECONDARY
+												])
 							)
 					),
 				{
-					actions: Boolean.match(chapter.mark === undefined, {
-						onFalse: () => ({choose: screen.choose, items: Array.fromNullishOr(chapter.mark), swipe: chapter.mark?.id}),
-						onTrue: Function.constUndefined
-					}),
+					actions:
+						chapter.mark === undefined
+							? undefined
+							: {choose: screen.choose, items: Array.fromNullishOr(chapter.mark), swipe: chapter.mark?.id},
 					active: chapter.active,
 					item: {id: chapter.data.id, line: chapter.date, title: chapter.data.title},
 					select: screen.selection.select

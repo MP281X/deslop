@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Predicate, pipe} from 'effect'
+import {Array, Predicate, pipe} from 'effect'
 
 import {documentSystem} from '@deslop/components/native/document'
 
@@ -47,10 +47,7 @@ export function NativeProfile(kit: Kit) {
 				...Array.map(ProfileScreen.contactRows, item =>
 					link(
 						`${item.label} ${item.value}`,
-						Boolean.match(item.href === ProfileScreen.cvPath, {
-							onFalse: () => Message.OpenedLink({url: item.href}),
-							onTrue: () => Message.ShowCv()
-						}),
+						item.href === ProfileScreen.cvPath ? Message.ShowCv() : Message.OpenedLink({url: item.href}),
 						documentSystem
 							.Stack<Message>()
 							.prop('alignment', 'center')
@@ -77,7 +74,7 @@ export function NativeProfile(kit: Kit) {
 							titled(
 								kit,
 								entry.school,
-								`${entry.degree}${Boolean.match(Predicate.isNotUndefined(entry.grade), {onFalse: Function.constant(''), onTrue: () => ` (${entry.grade})`})}`
+								`${entry.degree}${Predicate.isNotUndefined(entry.grade) ? ` (${entry.grade})` : ''}`
 							),
 							run(kit, entry.period, 'date', 'muted')
 						)
@@ -88,11 +85,7 @@ export function NativeProfile(kit: Kit) {
 					runs(
 						kit,
 						...Array.flatMap(ProfileScreen.languages, (entry, index) => [
-							[
-								`${Boolean.match(index === 0, {onFalse: Function.constant('  '), onTrue: Function.constant('')})}${entry.language}`,
-								'heading',
-								'foreground'
-							] as const,
+							[`${index === 0 ? '' : '  '}${entry.language}`, 'heading', 'foreground'] as const,
 							[`  ${entry.level}`, 'small', 'muted'] as const
 						])
 					)

@@ -170,10 +170,7 @@ export function socketLine(line: string) {
 			),
 			Array.getSomes
 		),
-		protocol: Boolean.match(fields[0] === 'tcp', {
-			onFalse: Function.constant('udp' as const),
-			onTrue: Function.constant('tcp' as const)
-		}),
+		protocol: fields[0] === 'tcp' ? ('tcp' as const) : ('udp' as const),
 		state
 	}))
 }

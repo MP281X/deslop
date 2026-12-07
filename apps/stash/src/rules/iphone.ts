@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import {font, frame, monospacedDigit} from '@expo/ui/swift-ui/modifiers'
 
@@ -28,7 +28,7 @@ export function TagDetail(
 		Array.flatMap(
 			(heading, place) =>
 				Array.mapAccum(heading.rules, 0, (item, rule) => [
-					item + 1 + Boolean.match(rule.open, {onFalse: Function.constant(0), onTrue: () => rule.cited.length}),
+					item + 1 + (rule.open ? rule.cited.length : 0),
 					{focused: rule.focused, item, section: place}
 				])[1]
 		),
@@ -61,15 +61,14 @@ export function TagDetail(
 								active: false,
 								item: {id: rule.key, line: '', title: rule.rule},
 								...Option.match(rule.post, {
-									onNone: () =>
-										Boolean.match(rule.cited.length > 1, {onFalse: () => ({}), onTrue: () => ({select: screen.cite})}),
+									onNone: () => (rule.cited.length > 1 ? {select: screen.cite} : {}),
 									onSome: post =>
 										({select: (el, event) => screen.openNote(el, event, post.id)}) satisfies Partial<RowOptions<never>>
 								})
 							},
 							true
 						),
-						...Boolean.match(rule.open, {onFalse: Array.empty, onTrue: () => noteRows(h, screen, scheme, rule.cited)})
+						...(rule.open ? noteRows(h, screen, scheme, rule.cited) : Array.empty())
 					])
 				)
 			),

@@ -1,4 +1,4 @@
-import {Array, Boolean, Option, Predicate, Schema} from 'effect'
+import {Array, Option, Predicate, Schema} from 'effect'
 
 import type {Component, View} from 'effect/ui'
 
@@ -41,10 +41,9 @@ export function scopeApp(iphone: boolean) {
 							id: 'options',
 							label: 'Scope controls',
 							menu: [
-								...Boolean.match(Predicate.isString(screen.signOutAccount), {
-									onFalse: Array.empty,
-									onTrue: () => [{disabled: true, id: 'account', label: `@${screen.signOutAccount}`}]
-								}),
+								...(Predicate.isString(screen.signOutAccount)
+									? [{disabled: true, id: 'account', label: `@${screen.signOutAccount}`}]
+									: Array.empty()),
 								{
 									disabled: signOut.pending,
 									id: 'sign-out',

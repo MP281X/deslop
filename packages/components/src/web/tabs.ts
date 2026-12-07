@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option} from 'effect'
+import {Array, Function, Option} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -100,20 +100,14 @@ export function Tabs<M>(h: Html.H<M>, tabs: TabsOptions) {
 						'aria-selected': `${item.active}`,
 						id: tabId(tabs, index),
 						role: 'tab',
-						tabindex: Boolean.match(index === current, {
-							onFalse: Function.constant('-1'),
-							onTrue: Function.constant('0')
-						}),
+						tabindex: index === current ? '0' : '-1',
 						title: item.label
 					})
 					.style({
-						backgroundColor: Boolean.match(item.active, {
-							onFalse: Function.constant('transparent'),
-							onTrue: Function.constant(colors.control)
-						}),
+						backgroundColor: item.active ? colors.control : 'transparent',
 						border: '0',
 						borderRadius: '12px',
-						color: Boolean.match(item.active, {onFalse: () => colors.secondary, onTrue: () => colors.ink}),
+						color: item.active ? colors.ink : colors.secondary,
 						cursor: 'pointer',
 						flexShrink: '0',
 						fontFamily: 'inherit',

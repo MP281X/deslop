@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, Equal, Function, Option, Predicate, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Equal, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
 import {listStyle, navigationBarTitleDisplayMode, navigationTitle} from '@expo/ui/swift-ui/modifiers'
 import {Component, Mount, UiSchema} from 'effect/ui'
@@ -84,21 +84,12 @@ export const NativeField = Component.define({
 			if (state.id === undefined) return heading
 			return [
 				...heading,
-				{
-					$type: 'searchable',
-					placement: Boolean.match(sidebar, {
-						onFalse: Function.constant('automatic'),
-						onTrue: Function.constant('toolbar')
-					}),
-					prompt,
-					text: state.id
-				},
+				{$type: 'searchable', placement: sidebar ? 'toolbar' : 'automatic', prompt, text: state.id},
 				{$type: 'searchFocused', focused: state.focused},
 				{$type: 'keptSearch', query, shrinks: !sidebar},
-				...Boolean.match(sidebar, {
-					onFalse: () => [{$type: 'searchToolbarBehavior', behavior: 'minimize'}, {$type: 'bottomBarSearch'}],
-					onTrue: Array.empty
-				})
+				...(sidebar
+					? Array.empty()
+					: [{$type: 'searchToolbarBehavior', behavior: 'minimize'}, {$type: 'bottomBarSearch'}])
 			]
 		}
 	}),

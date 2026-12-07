@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Cause,
 	Context,
 	Duration,
@@ -211,12 +210,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			yield* Effect.forEach(removed, flight => flights.delete(flight.id), {concurrency: 1, discard: true})
 			yield* Effect.forEach(
 				writes,
-				flight =>
-					pipe(
-						stored,
-						Record.has(flight.id),
-						Boolean.match({onFalse: () => flights.insertVoid(flight), onTrue: () => flights.updateVoid(flight)})
-					),
+				flight => (Record.has(stored, flight.id) ? flights.updateVoid(flight) : flights.insertVoid(flight)),
 				{concurrency: 1, discard: true}
 			)
 			const changed = pipe(
@@ -229,11 +223,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			)
 			if (Array.isArrayNonEmpty(removed) || Array.isArrayNonEmpty(changed)) yield* publish
 			const [inserted, updated] = Array.partition(changed, flight =>
-				pipe(
-					stored,
-					Record.has(flight.id),
-					Boolean.match({onFalse: () => Result.succeed(flight), onTrue: () => Result.fail(flight)})
-				)
+				Record.has(stored, flight.id) ? Result.fail(flight) : Result.succeed(flight)
 			)
 			const changedById = Record.fromIterableBy(changed, flight => flight.id)
 			const removedIds = Array.map(removed, flight => flight.id)
@@ -307,10 +297,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 					prepare(source, booking => extractor.read(userId, booking), places.airport),
 					Effect.provideService(SecureRandom.SecureRandom, random),
 					Effect.timeoutOrElse({
-						duration: Boolean.match(channel === 'share', {
-							onFalse: Function.constant('45 seconds'),
-							onTrue: Function.constant('210 seconds')
-						}),
+						duration: channel === 'share' ? '210 seconds' : '45 seconds',
 						orElse: () =>
 							ImportError.make({
 								message: 'Reading the booking took too long. No segments were saved.',

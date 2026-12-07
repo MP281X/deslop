@@ -1,6 +1,6 @@
 import 'react-native/Libraries/Core/setUpXHR'
 
-import {Boolean, Effect, Layer, Option, Schema, Stream, String, pipe} from 'effect'
+import {Effect, Layer, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
@@ -80,10 +80,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	readonly store?: IPhoneSessionStore
 }) {
 	const origins = iphoneOrigins(options.name)
-	const snapshots = Boolean.match(options.keepView === true, {
-		onFalse: () => options.snapshots,
-		onTrue: () => SNAPSHOT_SETTINGS
-	})
+	const snapshots = options.keepView === true ? SNAPSHOT_SETTINGS : options.snapshots
 	const session = iphoneSession(
 		origins,
 		options.store ?? secureSession({deleteItemAsync, getItemAsync, setItemAsync}, AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY),

@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
@@ -93,14 +93,13 @@ export function AuthHome<M>(h: Html.H<M>, screen: HomeScreen) {
 				Option.getOrElse(() => board.peak)
 			)
 			const moment = momentAt(board, index)
-			const shown = Boolean.match(home.requested, {
-				onFalse: Function.constant(NONE),
-				onTrue: () => [
-					{label: 'Requests', value: figureOf(totalOf(moment))},
-					{label: 'Denied', value: figureOf(moment.denied)},
-					{label: 'Share', value: shareLabel(moment)}
-				]
-			})
+			const shown = home.requested
+				? [
+						{label: 'Requests', value: figureOf(totalOf(moment))},
+						{label: 'Denied', value: figureOf(moment.denied)},
+						{label: 'Share', value: shareLabel(moment)}
+					]
+				: NONE
 			return BoardPage(h, Header(h, screen, shown), [
 				profile !== undefined && PersonBand(h, profile),
 				...notices,
@@ -153,12 +152,7 @@ export function AuthHome<M>(h: Html.H<M>, screen: HomeScreen) {
 									.style({
 										'--tint': `light-dark(${systemTextColor('light', row.color)}, ${systemTextColor('dark', row.color)})`
 									})
-									.children(
-										Boolean.match(home.requested, {
-											onFalse: Function.constant('—'),
-											onTrue: () => countOf(totalOf(count))
-										})
-									),
+									.children(home.requested ? countOf(totalOf(count)) : '—'),
 								h.span.key('seen').children(row.seen ?? '—')
 							],
 							key: row.id,

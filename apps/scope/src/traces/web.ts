@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, Function, MutableRef, Option, Schema, Stream} from 'effect'
+import {Array, Effect, Function, MutableRef, Option, Schema, Stream} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -85,10 +85,7 @@ export function spanChart(host: Html.H<never>, screen: ScopeScreen, chart: Chart
 						screen
 							.selectSpan(host.button, 'click', locatorOf(span))
 							.attrs({
-								'aria-current': Boolean.match(active, {
-									onFalse: Function.constUndefined,
-									onTrue: Function.constant('true' as const)
-								}),
+								'aria-current': active ? ('true' as const) : undefined,
 								'aria-label': spanLabel(span, value, error, side),
 								'data-span-key': row.id,
 								type: 'button'
@@ -99,13 +96,7 @@ export function spanChart(host: Html.H<never>, screen: ScopeScreen, chart: Chart
 					.style({
 						'--design-time-app': `light-dark(${appColor('light', row.app, apps)}, ${appColor('dark', row.app, apps)})`
 					})
-					.attrs({
-						'data-app': row.app,
-						'data-inspected': Boolean.match(active && screen.inspecting, {
-							onFalse: Function.constUndefined,
-							onTrue: Function.constant('')
-						})
-					})
+					.attrs({'data-app': row.app, 'data-inspected': active && screen.inspecting ? '' : undefined})
 					.children(
 						host.span
 							.class('design-time-label')

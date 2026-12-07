@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Function, Match, Number, Option, Order, Predicate, Result, String, pipe} from 'effect'
+import {Array, DateTime, Function, Match, Number, Option, Order, Predicate, Result, String, pipe} from 'effect'
 
 import {load} from 'cheerio'
 import type {CheerioAPI} from 'cheerio'
@@ -54,10 +54,7 @@ function markdown(
 			return pipe(
 				Match.value(node.tagName),
 				Match.when('li', () => {
-					const marker = Boolean.match($(node).parent().is('ol'), {
-						onFalse: Function.constant('-'),
-						onTrue: () => `${$(node).index() + 1}.`
-					})
+					const marker = $(node).parent().is('ol') ? `${$(node).index() + 1}.` : '-'
 					return `\n${String.repeat('  ', $(node).parents('ul, ol').length - 1)}${marker} ${text}`
 				}),
 				Match.when('pre', () => `\n\n\`\`\`\n${$(node).text()}\n\`\`\`\n\n`),
@@ -131,17 +128,15 @@ export function pageText(html: string, url: URL) {
 		Array.join(''),
 		String.split('```'),
 		Array.map((part, index) =>
-			Boolean.match(index % 2 === 1, {
-				onFalse: () =>
-					pipe(
+			index % 2 === 1
+				? part
+				: pipe(
 						part,
 						String.split('\n'),
 						Array.map(line => String.replace(String.trimEnd(line), /^ (?=\S)/u, '')),
 						Array.join('\n'),
 						String.replaceAll(/\n{3,}/gu, '\n\n')
-					),
-				onTrue: () => part
-			})
+					)
 		),
 		Array.join('```'),
 		String.trim

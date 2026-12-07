@@ -1,7 +1,7 @@
 import './board.css'
 import './roster.css'
 
-import {Boolean, Function, Option} from 'effect'
+import {Option} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -25,11 +25,7 @@ export function RosterAvatar<M>(
 		.children(
 			options.content,
 			Option.match(Option.fromUndefinedOr(options.url), {
-				onNone: () =>
-					Boolean.match(options.content === undefined, {
-						onFalse: Function.constUndefined,
-						onTrue: () => options.initial
-					}),
+				onNone: () => (options.content === undefined ? options.initial : undefined),
 				onSome: url => h.img.attrs({alt: '', referrerpolicy: 'no-referrer', src: url})
 			})
 		)

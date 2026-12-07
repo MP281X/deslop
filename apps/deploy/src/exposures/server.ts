@@ -82,20 +82,14 @@ function exposureItems(current: readonly Exposure[], failing: Readonly<Record<Ex
 		return InventoryItem.make({
 			detail: `${row.kind} → 127.0.0.1:${row.port}`,
 			failure: Option.map(problem, reason => ({at: Option.none(), reason})),
-			health: Boolean.match(Option.isSome(problem), {
-				onFalse: Function.constant('quiet' as const),
-				onTrue: Function.constant('warning' as const)
-			}),
+			health: Option.isSome(problem) ? ('warning' as const) : ('quiet' as const),
 			id: ItemId.make(`exposure:${row.name}`),
 			kind: 'exposure',
 			name: row.name,
 			owned: Option.some(true),
 			port: Option.some(row.port),
 			publicAccess: Option.some(row.kind === 'public'),
-			state: Boolean.match(row.state === 'removing', {
-				onFalse: Function.constant('configured; check backend'),
-				onTrue: Function.constant('removing')
-			}),
+			state: row.state === 'removing' ? 'removing' : 'configured; check backend',
 			url: Option.some(exposureUrl(row))
 		})
 	})
@@ -269,17 +263,13 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				// The tailnet address is this machine's Tailscale name; the public one the app's own name on its Auth domain.
 				const tailnet = reach.kind === 'tailnet'
 				const hostname = yield* Option.match(
-					yield* Boolean.match(tailnet, {
-						onFalse: () => Effect.succeed(Option.flatMap(found.runtime, publicHost)),
-						onTrue: () => proxies.tailnetName
-					}),
+					yield* tailnet ? proxies.tailnetName : Effect.succeed(Option.flatMap(found.runtime, publicHost)),
 					{
 						onNone: () =>
 							DeployError.make({
-								message: Boolean.match(tailnet, {
-									onFalse: Function.constant('Only an app with Auth can be public, at its own name on the Auth domain'),
-									onTrue: Function.constant('This machine has no Tailscale DNS name')
-								})
+								message: tailnet
+									? 'This machine has no Tailscale DNS name'
+									: 'Only an app with Auth can be public, at its own name on the Auth domain'
 							}),
 						onSome: Effect.succeed
 					}

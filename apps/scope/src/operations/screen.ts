@@ -1,4 +1,4 @@
-import {Array, Boolean, Equal, Option, Schema, String, pipe, DateTime, Effect, Function, Order} from 'effect'
+import {Array, Equal, Option, Schema, String, pipe, DateTime, Effect, Order} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
@@ -31,10 +31,7 @@ export function directorySource(search: Search) {
 // The URL a selection produces in the given pane; a pick keeps the pane it was made in and the page's time frame.
 export function select(search: Search, selection: Selection, pane: Option.Option.Value<Search['pane']>) {
 	return {
-		...Boolean.match(Option.isNone(directorySource(search)), {
-			onFalse: () => ({}),
-			onTrue: () => ({all: '1' as const})
-		}),
+		...(Option.isNone(directorySource(search)) ? {all: '1' as const} : {}),
 		operation: Option.some(selection.operation.name),
 		pane: Option.some(pane),
 		range: search.range,
@@ -49,12 +46,7 @@ export function logSearch(search: Search, target: {trace: TraceId; span: Option.
 	return {
 		...search,
 		operation: Option.none(),
-		pane: Option.some(
-			Boolean.match(Option.isSome(target.span), {
-				onFalse: Function.constant('Trace' as const),
-				onTrue: Function.constant('Span' as const)
-			})
-		),
+		pane: Option.some(Option.isSome(target.span) ? ('Span' as const) : ('Trace' as const)),
 		side: Option.none(),
 		span: Option.map(target.span, spanId => ({spanId, traceId: target.trace})),
 		trace: Option.some(target.trace)
@@ -147,15 +139,13 @@ export function selectionOf(overview: Option.Option<ListOverview>, search: Searc
 		}),
 		Option.filter(active => Option.isNone(directorySource(search)) || Option.contains(source, active.app.name)),
 		Option.orElse(() =>
-			Boolean.match(Option.isSome(requested), {
-				onFalse: () =>
-					pipe(
+			Option.isSome(requested)
+				? Option.none<ActiveOperation>()
+				: pipe(
 						overview,
 						Option.filter(() => Option.isNone(search.operation)),
 						Option.flatMap(current => Array.head(operationsOf(current, directorySource(search))))
-					),
-				onTrue: () => Option.none<ActiveOperation>()
-			})
+					)
 		)
 	)
 	// A deliberate operation or trace stays selected even if its rows are outside this time frame.
@@ -229,7 +219,7 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 				}),
 				item: {
 					id: operationId(key),
-					line: Boolean.match(entry.operation.failures > 0, {onFalse: () => side, onTrue: () => reason}),
+					line: entry.operation.failures > 0 ? reason : side,
 					title: entry.operation.name
 				} satisfies RowData,
 				key,
@@ -357,12 +347,7 @@ export function searchForRange(model: Model, range: TimeFrame, now: DateTime.Utc
 	}
 	return {
 		...current,
-		pane: Option.map(current.pane, pane =>
-			Boolean.match(pane === 'Operations', {
-				onFalse: Function.constant('Traces' as const),
-				onTrue: Function.constant(pane)
-			})
-		),
+		pane: Option.map(current.pane, pane => (pane === 'Operations' ? pane : ('Traces' as const))),
 		range: Option.some(range),
 		span: Option.none(),
 		trace: Option.none()

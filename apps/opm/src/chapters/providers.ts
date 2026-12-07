@@ -1,4 +1,4 @@
-import {Array, Boolean, Cache, DateTime, Duration, Effect, Option, Record, Schema, pipe} from 'effect'
+import {Array, Cache, DateTime, Duration, Effect, Option, Record, Schema, pipe} from 'effect'
 
 import {HttpClientResponse} from 'effect/http'
 
@@ -80,9 +80,13 @@ export const chapterSources = Effect.fnUntraced(function* (provider: Effect.Succ
 		)),
 		chapter: Effect.fnUntraced(function* (post: Post, link: string, now: DateTime.Utc) {
 			const source = CUBARI.exec(link)?.groups
-			const details = yield* Boolean.match(source === undefined, {
-				onFalse: () =>
-					Effect.gen(function* () {
+			const details = yield* source === undefined
+				? pipe(
+						readerPages,
+						Cache.get({kind: post.series, url: link}),
+						Effect.map(found => ({pages: found, title: ''}))
+					)
+				: Effect.gen(function* () {
 						const api = `https://cubari.moe/read/api/${source?.['source']}/series/${source?.['slug']}/`
 						const number = source?.['chapter'] ?? '1'
 						const answer = yield* Cache.get(cubari, api)
@@ -92,24 +96,12 @@ export const chapterSources = Effect.fnUntraced(function* (provider: Effect.Succ
 								Option.getOrUndefined(Option.flatten(answer.chapters[number]?.title ?? Option.none())) ?? ''
 							)
 						}
-					}),
-				onTrue: () =>
-					pipe(
-						readerPages,
-						Cache.get({kind: post.series, url: link}),
-						Effect.map(found => ({pages: found, title: ''}))
-					)
-			})
+					})
 			return Chapter.make({
 				notified: pipe(
 					post.postedAt,
 					DateTime.distance(now),
-					Duration.isGreaterThan(
-						Boolean.match(post.series === 'manga' && !CUBARI.test(link), {
-							onFalse: () => Duration.days(1),
-							onTrue: () => Duration.days(2)
-						})
-					)
+					Duration.isGreaterThan(post.series === 'manga' && !CUBARI.test(link) ? Duration.days(2) : Duration.days(1))
 				),
 				number: post.number,
 				pages: yield* Effect.fromOption(details.pages, () => MissingPagesError.make({url: link})),

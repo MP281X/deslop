@@ -1,7 +1,6 @@
 import {
 	Array,
 	BigInt,
-	Boolean,
 	Clock,
 	Context,
 	Duration,
@@ -72,19 +71,10 @@ const BOUND = 64
 function emit(tracer: Tracer.Tracer, app: string, simulator: boolean, report: Report) {
 	const tags = {
 		app,
-		'device.kind': Boolean.match(simulator, {
-			onFalse: Function.constant('device'),
-			onTrue: Function.constant('simulator')
-		}),
-		'fold.orientation': Boolean.match(report.window.width > report.window.height, {
-			onFalse: Function.constant('portrait'),
-			onTrue: Function.constant('landscape')
-		}),
+		'device.kind': simulator ? 'simulator' : 'device',
+		'fold.orientation': report.window.width > report.window.height ? 'landscape' : 'portrait',
 		// A folded Duo is the only screen under 600 wide.
-		'fold.pose': Boolean.match(report.window.width < 600, {
-			onFalse: Function.constant('open'),
-			onTrue: Function.constant('folded')
-		}),
+		'fold.pose': report.window.width < 600 ? 'folded' : 'open',
 		screen: report.screen,
 		'window.height': report.window.height,
 		'window.width': report.window.width

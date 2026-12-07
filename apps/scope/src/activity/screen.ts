@@ -1,4 +1,4 @@
-import {Array, Boolean, Duration, Function, Number, Option, Order, Record, Stream, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Order, Record, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
@@ -147,9 +147,7 @@ export function boardOf(activity: Activity) {
 		peak: pipe(
 			moments,
 			Array.map((moment, index) => ({index, runs: moment.runs})),
-			Array.reduce({index: SLOTS - 1, runs: 0}, (best, next) =>
-				Boolean.match(next.runs > best.runs, {onFalse: Function.constant(best), onTrue: Function.constant(next)})
-			),
+			Array.reduce({index: SLOTS - 1, runs: 0}, (best, next) => (next.runs > best.runs ? next : best)),
 			point => point.index
 		),
 		rows: Array.map(activity.operations, operation => ({
@@ -176,13 +174,7 @@ export function momentLabel(board: Board, range: TimeFrame, index: number) {
 export function ticksOf(board: Board, range: TimeFrame) {
 	return Array.makeBy(5, step => {
 		const x = Number.round(((SLOTS - 1) * step) / 4, 0)
-		return {
-			label: Boolean.match(x === SLOTS - 1, {
-				onFalse: () => momentLabel(board, range, x),
-				onTrue: Function.constant('now')
-			}),
-			x
-		}
+		return {label: x === SLOTS - 1 ? 'now' : momentLabel(board, range, x), x}
 	})
 }
 
@@ -285,10 +277,7 @@ export function barsOf(board: Board, colorOf: (app: string) => string) {
 // What the figures beside the chart read at a moment, for each name the header or the rail gives them.
 export function figuresAt(board: Board, index: number) {
 	const moment = board.moments[index] ?? {apps: {}, ...NONE}
-	const ring = Boolean.match(moment.runs <= 0, {
-		onFalse: () => Number.clamp(moment.failures / moment.runs, {maximum: 1, minimum: 0}),
-		onTrue: Function.constant(0)
-	})
+	const ring = moment.runs <= 0 ? 0 : Number.clamp(moment.failures / moment.runs, {maximum: 1, minimum: 0})
 	const percent = ring * 100
 	return {
 		failed: countLabel(moment.failures),
@@ -355,7 +344,7 @@ export function activityRead(model: Model, message: {readonly range: TimeFrame; 
 
 // A figure of the board, unread while the board shows another range or its read has failed.
 export function figureText(unread: boolean, text: string) {
-	return Boolean.match(unread, {onFalse: Function.constant(text), onTrue: Function.constant('—')})
+	return unread ? '—' : text
 }
 
 // What the screen reads: the account, the overview and the home's activity of the range, the picked trace and its diagnostics, and the route.

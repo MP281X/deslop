@@ -1,11 +1,9 @@
 import {
 	Array,
-	Boolean,
 	Context,
 	DateTime,
 	Duration,
 	Effect,
-	Function,
 	Layer,
 	Number,
 	Option,
@@ -95,10 +93,7 @@ export class Sessions extends Context.Service<
 				const table = sql(CookieSession.table)
 				const counts = sql(RequestCount.table)
 				function changed(user: UserId, identity: boolean) {
-					const keys = Boolean.match(identity, {
-						onFalse: () => [sessionRows(user)],
-						onTrue: () => ['sessions', sessionRows(user)]
-					})
+					const keys = identity ? ['sessions', sessionRows(user)] : [sessionRows(user)]
 					return sql.afterCommit(Effect.sync(() => reactivity.invalidateUnsafe(keys)))
 				}
 				const insert = SqlSchema.void({
@@ -220,7 +215,7 @@ export class Sessions extends Context.Service<
 					}, asAuthError('Cannot read active sessions')),
 					count: Effect.fn('Sessions.count')(function* (id, allowed) {
 						const minute = minuteOf(yield* DateTime.now)
-						const accepted = Boolean.match(allowed, {onFalse: Function.constant(0), onTrue: Function.constant(1)})
+						const accepted = allowed ? 1 : 0
 						yield* sql`INSERT INTO ${counts} (sessionId, minute, allowed, denied) VALUES (${id}, ${minute}, ${accepted}, ${1 - accepted})
 							ON CONFLICT (sessionId, minute) DO UPDATE SET allowed = allowed + excluded.allowed, denied = denied + excluded.denied`
 					}, asAuthError('Cannot count the request')),

@@ -65,15 +65,11 @@ export function NativeWorkspace(
 	scheme: Scheme,
 	system: ExpoUi
 ) {
-	const chart = Boolean.match(source.detail.state === 'ready', {
-		onFalse: Function.constUndefined,
-		onTrue: () => source.detail.chart
-	})
+	const chart = source.detail.state === 'ready' ? source.detail.chart : undefined
 	const flat = pose.display === 'inner' && !pose.halfOpen
-	const selected = Boolean.match(source.inspecting, {
-		onFalse: Option.none<TraceSpan>,
-		onTrue: () => Array.findFirst(chart?.spans ?? [], span => spanKey(span) === chart?.active)
-	})
+	const selected = source.inspecting
+		? Array.findFirst(chart?.spans ?? [], span => spanKey(span) === chart?.active)
+		: Option.none<TraceSpan>()
 	// With a span chosen on the open Duo the waterfall narrows into the list's column.
 	const narrow = Option.isSome(selected) && pose.display === 'inner'
 	const timeline = Option.match(Option.fromUndefinedOr(chart), {
@@ -102,15 +98,13 @@ export function NativeWorkspace(
 	const compact = pose.display === 'cover'
 	const screen = {
 		...source,
-		defaultId: Boolean.match(runs, {onFalse: () => source.defaultId, onTrue: () => source.activeTrace}),
-		detailToolbar: Boolean.match(flat, {
-			onFalse: () =>
-				Array.map(source.detailToolbar, action => {
+		defaultId: runs ? source.activeTrace : source.defaultId,
+		detailToolbar: flat
+			? Array.filter(source.detailToolbar, action => action.id !== 'ranges')
+			: Array.map(source.detailToolbar, action => {
 					if (action.id === 'ranges') return {...action, repeatsList: true}
 					return action
 				}),
-			onTrue: () => Array.filter(source.detailToolbar, action => action.id !== 'ranges')
-		}),
 		selection: {
 			...source.selection,
 			id: Boolean.match(runs, {
@@ -131,13 +125,7 @@ export function NativeWorkspace(
 				.press(system.Button<never>(), 'buttonPress')
 				.key(options.key ?? options.label)
 				.prop('label', options.label)
-				.prop(
-					'buttonRole',
-					Boolean.match(options.destructive === true, {
-						onFalse: Function.constUndefined,
-						onTrue: Function.constant('destructive')
-					})
-				)
+				.prop('buttonRole', options.destructive === true ? 'destructive' : undefined)
 				.prop('modifiers', [
 					{$type: 'buttonStyle', style: 'glass'},
 					{$type: 'disabled', disabled: options.disabled === true},
@@ -163,10 +151,7 @@ export function NativeWorkspace(
 		screen.detail.state === 'empty' &&
 		Array.isReadonlyArrayEmpty(screen.operations)
 	const empty = ui.empty(host, {
-		line: Boolean.match(quiet || query === '', {
-			onFalse: Function.constant('No matching operations'),
-			onTrue: () => directoryEmptyLine(screen)
-		}),
+		line: quiet || query === '' ? directoryEmptyLine(screen) : 'No matching operations',
 		mark: MARKS.scope
 	})
 	const options: PhoneList = {
@@ -202,22 +187,17 @@ export function NativeWorkspace(
 				},
 				onTrue: Function.constUndefined
 			}),
-			state: Boolean.match(screen.loading, {
-				onFalse: () =>
-					Option.match(Option.fromUndefinedOr(screen.outOfDate), {
+			state: screen.loading
+				? {state: 'loading'}
+				: Option.match(Option.fromUndefinedOr(screen.outOfDate), {
 						onNone: () => ({state: 'ready'}),
 						onSome: text => ({retry: screen.retry, state: 'stale', text})
 					}),
-				onTrue: () => ({state: 'loading'})
-			}),
-			title: Boolean.match(runs, {onFalse: Function.constant('Scope'), onTrue: Function.constant('')}),
+			title: runs ? '' : 'Scope',
 			toolbar: screen.toolbar,
-			top: Boolean.match(runs, {
-				onFalse: () => directoryTop(surface, screen),
-				onTrue: () => runsHeading(surface, screen)
-			})
+			top: runs ? runsHeading(surface, screen) : directoryTop(surface, screen)
 		},
-		search: Boolean.match(runs, {onFalse: () => filter, onTrue: Function.constUndefined}),
+		search: runs ? undefined : filter,
 		selection: screen.selection,
 		sheet: pipe(
 			Option.fromUndefinedOr(filter.inspected),

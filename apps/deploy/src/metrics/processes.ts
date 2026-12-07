@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	DateTime,
 	Duration,
 	Effect,
@@ -81,23 +80,20 @@ export function makeAppHistories(read: ReadProcesses, changes: PubSub.PubSub<Pro
 					Effect.fnUntraced(function* (state: State, update: Option.Option<ProcessUpdate>) {
 						const time = yield* DateTime.now
 						const after = DateTime.subtractDuration(time, HOUR)
-						const next = yield* pipe(
-							state.readTime,
-							Option.match({onNone: Function.constTrue, onSome: at => DateTime.isLessThan(time, at)}),
-							Boolean.match({
-								onFalse: () => Effect.succeed(state),
-								onTrue: () =>
-									Effect.match(read({after, app: id, now: time}), {
-										onFailure: cause => ({...state, error: Option.some(cause.message)}),
-										onSuccess: rows => ({
-											...state,
-											error: Option.none(),
-											readTime: Option.some(time),
-											rows: rowsOf(HashMap.empty(), rows)
-										})
+						const next = yield* Option.match(state.readTime, {
+							onNone: Function.constTrue,
+							onSome: at => DateTime.isLessThan(time, at)
+						})
+							? Effect.match(read({after, app: id, now: time}), {
+									onFailure: cause => ({...state, error: Option.some(cause.message)}),
+									onSuccess: rows => ({
+										...state,
+										error: Option.none(),
+										readTime: Option.some(time),
+										rows: rowsOf(HashMap.empty(), rows)
 									})
-							})
-						)
+								})
+							: Effect.succeed(state)
 						const incoming = pipe(
 							update,
 							Option.map(value => value.rows),

@@ -1,4 +1,4 @@
-import {Array, Boolean, Cause, Function, Option, Result, Schema, Stream, pipe} from 'effect'
+import {Array, Cause, Option, Result, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -114,14 +114,7 @@ const Screen = Component.define({
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			// Picks a process in the service's tree for the charts; picked again, the charts return to the whole service.
 			focusProcess: p.part((el, event: string, track: string) =>
-				el.on(
-					event,
-					Message.Process({track}),
-					Boolean.match(event === 'click', {
-						onFalse: Function.constUndefined,
-						onTrue: () => ({preventDefault: 'always' as const})
-					})
-				)
+				el.on(event, Message.Process({track}), event === 'click' ? {preventDefault: 'always' as const} : undefined)
 			),
 			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
 			selectNative: p.part((el, event: string, id: string) =>
@@ -135,14 +128,7 @@ const Screen = Component.define({
 			}),
 			signOutAccount: model.signOutAccount,
 			submit: p.part((el, event: string) =>
-				el.on(
-					event,
-					Message.Expose(),
-					Boolean.match(event === 'submit', {
-						onFalse: Function.constUndefined,
-						onTrue: () => ({preventDefault: 'always' as const})
-					})
-				)
+				el.on(event, Message.Expose(), event === 'submit' ? {preventDefault: 'always' as const} : undefined)
 			)
 		}
 	},

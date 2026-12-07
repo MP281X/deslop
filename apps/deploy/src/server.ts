@@ -1,4 +1,4 @@
-import {Boolean, Effect, Layer, String, pipe} from 'effect'
+import {Effect, Layer, String, pipe} from 'effect'
 
 import {McpServer, Toolkit} from 'effect/ai'
 import {Headers, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -41,15 +41,13 @@ const signedInFraming = HttpRouter.middleware(
 				if (!(yield* Effect.isSuccess(auth.user(request.headers)))) return response
 
 				// Don't reuse a cached anonymous document when the same URL is now signed in.
-				const fresh = yield* Boolean.match(revalidating, {
-					onFalse: () => Effect.succeed(response),
-					onTrue: () =>
-						Effect.provideService(
+				const fresh = yield* revalidating
+					? Effect.provideService(
 							app,
 							HttpServerRequest.HttpServerRequest,
 							request.modify({headers: Headers.removeMany(request.headers, ['if-none-match', 'if-modified-since'])})
 						)
-				})
+					: Effect.succeed(response)
 				if (!isPage(fresh)) return response
 				return HttpServerResponse.setHeaders(fresh, {
 					'cache-control': 'no-store',
@@ -64,16 +62,11 @@ const layerServices = Layer.unwrap(
 	Effect.gen(function* () {
 		const directory = yield* dataDirectory
 		const live = yield* liveHostControls(directory)
-		const inventory = Boolean.match(live, {
-			onFalse: () => Layer.provide(Inventory.scratchControls, Inventory.layer),
-			onTrue: () => Inventory.layer
-		})
+		const inventory = live ? Inventory.layer : Layer.provide(Inventory.scratchControls, Inventory.layer)
 		return pipe(
 			Layer.provideMerge(ServiceAlerts.layer, Machine.layer),
 			// Live exposures read port owners from the inventory.
-			Layer.provideMerge(
-				Boolean.match(live, {onFalse: () => Exposures.scratch, onTrue: () => Exposures.layer(directory)})
-			),
+			Layer.provideMerge(live ? Exposures.layer(directory) : Exposures.scratch),
 			Layer.provideMerge(Layer.provideMerge(Metrics.layer, inventory)),
 			Layer.provide(ToolPath.layer)
 		)

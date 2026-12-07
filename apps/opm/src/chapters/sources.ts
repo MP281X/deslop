@@ -99,9 +99,9 @@ export function revisionCandidates(
 						Option.match(Option.fromUndefinedOr(saved), {
 							onNone: Function.constTrue,
 							onSome: item =>
-								Boolean.match(repairingKey, {
-									onFalse: () =>
-										post.revised &&
+								repairingKey
+									? link !== item.source
+									: post.revised &&
 										pipe(
 											item.revisedAt,
 											Option.orElse(() => item.postedAt),
@@ -110,9 +110,7 @@ export function revisionCandidates(
 												onSome: at => DateTime.isGreaterThan(post.postedAt, at)
 											})
 										) &&
-										link !== item.source,
-									onTrue: () => link !== item.source
-								})
+										link !== item.source
 						})
 				),
 				Array.match({onEmpty: () => Result.failVoid, onNonEmpty: links => Result.succeed({links, post})})
@@ -150,10 +148,7 @@ export function revisionCandidates(
 
 export function numbersOf(chapters: readonly ChapterIdentity[], kind: Series) {
 	return Array.filterMap(chapters, chapter =>
-		Boolean.match(chapter.series === kind, {
-			onFalse: () => Result.failVoid,
-			onTrue: () => Result.succeed(chapter.number)
-		})
+		chapter.series === kind ? Result.succeed(chapter.number) : Result.failVoid
 	)
 }
 
@@ -303,7 +298,7 @@ export function postsFromReader(kind: Series) {
 	return (html: string) => {
 		const manga = kind === 'manga'
 		return pipe(
-			String.matchAll(html, Boolean.match(manga, {onFalse: () => WEBCOMIC_RELEASE, onTrue: () => MANGA_RELEASE})),
+			String.matchAll(html, manga ? MANGA_RELEASE : WEBCOMIC_RELEASE),
 			Array.fromIterable,
 			Array.map(match => {
 				const date = match.groups?.['date']
@@ -312,7 +307,7 @@ export function postsFromReader(kind: Series) {
 				return Option.map(
 					Option.all({
 						number: Schema.decodeUnknownOption(ChapterNumberFromString)(match.groups?.['number']),
-						postedAt: DateTime.make(Boolean.match(manga, {onFalse: () => date, onTrue: () => `${date} UTC`}))
+						postedAt: DateTime.make(manga ? `${date} UTC` : date)
 					}),
 					found => Post.make({...found, links: [new URL(link, READERS[kind]).href], revised: false, series: kind})
 				)
@@ -331,10 +326,10 @@ export function chaptersFromIndex(index: CubariSeries, kind: Series) {
 					Chapter.make({
 						...found,
 						notified: true,
-						postedAt: Boolean.match(kind === 'webcomic', {
-							onFalse: () => pipe(entry[1].release_date, Option.map(Record.values), Option.flatMap(Array.head)),
-							onTrue: () => Option.none()
-						}),
+						postedAt:
+							kind === 'webcomic'
+								? Option.none()
+								: pipe(entry[1].release_date, Option.map(Record.values), Option.flatMap(Array.head)),
 						revisedAt: Option.none(),
 						series: kind,
 						source: `https://cubari.moe/read/gist/${INDEXES[kind]}/${entry[0]}/1/`,

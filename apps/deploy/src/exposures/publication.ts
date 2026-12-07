@@ -1,4 +1,4 @@
-import {HashSet, Array, Boolean, Effect, Function, Option, Record, Ref, Result, pipe} from 'effect'
+import {HashSet, Array, Effect, Function, Option, Record, Ref, Result, pipe} from 'effect'
 
 import type {Exposure} from './contract.ts'
 import {ownsMapping, servesPort} from './policy.ts'
@@ -41,25 +41,19 @@ export const reconcileCaddy = Effect.fnUntraced(function* (
 		Array.filter(entry => entry.publish || (entry.unreadable && HashSet.has(priorNames, entry.row.name))),
 		Array.map(entry => entry.row)
 	)
-	const failure = yield* pipe(
-		previous,
-		Option.match({
-			onNone: () => Array.isReadonlyArrayNonEmpty(rows),
-			onSome: last =>
-				!Array.makeEquivalence<Exposure>((a, b) => a.hostname === b.hostname && a.port === b.port)(last, sites)
-		}),
-		Boolean.match({
-			onFalse: () => Effect.succeedNone,
-			onTrue: () =>
-				pipe(
-					proxies.apply(sites),
-					Effect.andThen(Ref.set(loaded, Option.some(sites))),
-					Effect.tapError(() => Ref.set(loaded, Option.none())),
-					Effect.flip,
-					Effect.option
-				)
-		})
-	)
+	const failure = yield* Option.match(previous, {
+		onNone: () => Array.isReadonlyArrayNonEmpty(rows),
+		onSome: last =>
+			!Array.makeEquivalence<Exposure>((a, b) => a.hostname === b.hostname && a.port === b.port)(last, sites)
+	})
+		? pipe(
+				proxies.apply(sites),
+				Effect.andThen(Ref.set(loaded, Option.some(sites))),
+				Effect.tapError(() => Ref.set(loaded, Option.none())),
+				Effect.flip,
+				Effect.option
+			)
+		: Effect.succeedNone
 	if (Option.isNone(failure)) {
 		yield* pipe(
 			rows,

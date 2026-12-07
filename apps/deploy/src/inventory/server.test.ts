@@ -4,7 +4,6 @@ import {
 	Match,
 	Number,
 	Array,
-	Boolean,
 	Context,
 	Data,
 	DateTime,
@@ -86,7 +85,7 @@ const fixtureHost = Effect.fnUntraced(function* () {
 			yield* Ref.update(commandLog, Array.append([command.command, ...args]))
 			const following = Array.contains(args, '--follow')
 			if (following) yield* Effect.addFinalizer(() => Ref.update(closed, Number.increment))
-			const code = Boolean.match(yield* Ref.get(failed), {onFalse: Function.constant(0), onTrue: Function.constant(1)})
+			const code = (yield* Ref.get(failed)) ? 1 : 0
 			const broken = yield* Ref.get(malformed)
 			const user = Array.contains(args, '--user')
 			const properties = pipe(
@@ -99,28 +98,16 @@ const fixtureHost = Effect.fnUntraced(function* () {
 				Match.value(args),
 				Match.when(Array.contains('list-units'), () => {
 					if (!user) return {code: 0, stdout: '[]'}
-					return {
-						code,
-						stdout: Boolean.match(broken, {
-							onFalse: Function.constant(LISTING),
-							onTrue: Function.constant(MALFORMED_LISTING)
-						})
-					}
+					return {code, stdout: broken ? MALFORMED_LISTING : LISTING}
 				}),
-				Match.when(Array.contains('list-timers'), () => ({
-					code: 0,
-					stdout: Boolean.match(user, {onFalse: Function.constant('[]'), onTrue: Function.constant(TIMERS)})
-				})),
+				Match.when(Array.contains('list-timers'), () => ({code: 0, stdout: user ? TIMERS : '[]'})),
 				Match.when(Array.contains('show'), () => ({code, stdout: properties})),
 				Match.when(Array.contains('status'), Function.constant({code: 0, stdout: '{}'})),
 				Match.orElse(() => {
 					if (command.command !== 'journalctl') return {code: 0, stdout: ''}
 					return {
 						code: 0,
-						stdout: Boolean.match(following, {
-							onFalse: Function.constant('same time, first cursor\n-- cursor: fixture-cursor\n'),
-							onTrue: Function.constant('same time, newer cursor\n')
-						})
+						stdout: following ? 'same time, newer cursor\n' : 'same time, first cursor\n-- cursor: fixture-cursor\n'
 					}
 				})
 			)
@@ -136,10 +123,7 @@ const fixtureHost = Effect.fnUntraced(function* () {
 				pid: ProcessId(42),
 				stderr: Stream.empty,
 				stdin: Sink.drain,
-				stdout: Boolean.match(following, {
-					onFalse: () => output,
-					onTrue: () => Stream.concat(output, Stream.fromEffect(Effect.never))
-				}),
+				stdout: following ? Stream.concat(output, Stream.fromEffect(Effect.never)) : output,
 				unref: Effect.succeed(Effect.void)
 			})
 		})

@@ -246,27 +246,30 @@ export function tripsOf(flights: FlightList, now: DateTime.Utc) {
 			const end = localDate(arrivalOf(last), last.to.timeZone)
 			return {
 				// A trip is named for where it ends, or for where the stay is longest when it comes back home.
-				name: `${Boolean.match(placeOf(last.to) !== placeOf(first.from), {
-					onFalse: () =>
-						pipe(
-							trip,
-							Array.filterMap((flight, index) =>
-								pipe(
-									trip,
-									Array.get(index + 1),
-									Option.match({
-										onNone: () => Result.failVoid,
-										onSome: next =>
-											Result.succeed({place: flight.to, stay: DateTime.distance(arrivalOf(flight), departureOf(next))})
-									})
-								)
-							),
-							Array.sort(Order.mapInput(Duration.Order, (found: {stay: Duration.Duration}) => found.stay)),
-							Array.last,
-							Option.match({onNone: () => cityOf(last.to), onSome: found => cityOf(found.place)})
-						),
-					onTrue: () => cityOf(last.to)
-				})} · ${Boolean.match(DateTime.toEpochMillis(start) === DateTime.toEpochMillis(end), {onFalse: () => Boolean.match(DateTime.toParts(start).year === DateTime.toParts(end).year && monthOf(start) === monthOf(end), {onFalse: () => `${dayOf(start)} ${monthOf(start)} – ${dayOf(end)} ${monthOf(end)}`, onTrue: () => `${dayOf(start)}–${dayOf(end)} ${monthOf(end)}`}), onTrue: () => `${dayOf(start)} ${monthOf(start)}`})}`,
+				name: `${
+					placeOf(last.to) === placeOf(first.from)
+						? pipe(
+								trip,
+								Array.filterMap((flight, index) =>
+									pipe(
+										trip,
+										Array.get(index + 1),
+										Option.match({
+											onNone: () => Result.failVoid,
+											onSome: next =>
+												Result.succeed({
+													place: flight.to,
+													stay: DateTime.distance(arrivalOf(flight), departureOf(next))
+												})
+										})
+									)
+								),
+								Array.sort(Order.mapInput(Duration.Order, (found: {stay: Duration.Duration}) => found.stay)),
+								Array.last,
+								Option.match({onNone: () => cityOf(last.to), onSome: found => cityOf(found.place)})
+							)
+						: cityOf(last.to)
+				} · ${Boolean.match(DateTime.toEpochMillis(start) === DateTime.toEpochMillis(end), {onFalse: () => Boolean.match(DateTime.toParts(start).year === DateTime.toParts(end).year && monthOf(start) === monthOf(end), {onFalse: () => `${dayOf(start)} ${monthOf(start)} – ${dayOf(end)} ${monthOf(end)}`, onTrue: () => `${dayOf(start)}–${dayOf(end)} ${monthOf(end)}`}), onTrue: () => `${dayOf(start)} ${monthOf(start)}`})}`,
 				rows: Array.map(trip, flight => ({feeder: feederOf(flight, flights), flight}))
 			}
 		}

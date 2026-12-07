@@ -1,7 +1,6 @@
 import {
 	Match,
 	Array,
-	Boolean,
 	Equal,
 	Function,
 	HashMap,
@@ -118,12 +117,7 @@ export function workloadName(item: InventoryItem) {
 
 function socket(binding: SocketAddress) {
 	const loopback = Option.exists(binding.address, ipv4Reachable)
-	return Tuple.make(
-		binding.protocol,
-		binding.port,
-		loopback,
-		Boolean.match(loopback, {onFalse: () => binding.address, onTrue: () => Option.some('')})
-	)
+	return Tuple.make(binding.protocol, binding.port, loopback, loopback ? Option.some('') : binding.address)
 }
 
 // A service's unit under its manager: a user and a system unit may share a name.

@@ -62,28 +62,18 @@ export function changeNote(note: Note, update: NoteChange) {
 			})
 		}),
 		Match.tag('image', change =>
-			pipe(
-				note.coverRevision,
-				Option.contains(change.revision),
-				Boolean.match({
-					onFalse: () =>
-						NoteChangeResult.cases.Changed.make({
-							note: {...fields, coverRevision: Option.some(change.revision), image: Option.some(change.image)}
-						}),
-					onTrue: () => NoteChangeResult.cases.Unchanged.make({})
-				})
-			)
+			Option.contains(note.coverRevision, change.revision)
+				? NoteChangeResult.cases.Unchanged.make({})
+				: NoteChangeResult.cases.Changed.make({
+						note: {...fields, coverRevision: Option.some(change.revision), image: Option.some(change.image)}
+					})
 		),
 		Match.tag('resolve', change =>
 			NoteChangeResult.cases.Changed.make({
 				note: {
 					...fields,
 					source: sourceOf(change.url),
-					title: pipe(
-						note.url,
-						Option.contains(note.title),
-						Boolean.match({onFalse: () => note.title, onTrue: () => change.url})
-					),
+					title: Option.contains(note.url, note.title) ? change.url : note.title,
 					url: Option.some(change.url)
 				}
 			})
@@ -125,25 +115,18 @@ export function changeNote(note: Note, update: NoteChange) {
 				note: {
 					...fields,
 					issue: Option.orElse(note.issue, () =>
-						Option.some(
-							Boolean.match(Option.isSome(note.file), {
-								onFalse: Function.constant('Nothing to read at this link.'),
-								onTrue: Function.constant('Nothing to read in this file.')
-							})
-						)
+						Option.some(Option.isSome(note.file) ? 'Nothing to read in this file.' : 'Nothing to read at this link.')
 					),
 					status: 'failed' as const
 				}
 			})
 		),
 		Match.tag('stop', () =>
-			Boolean.match(visibleStatus(note.status) === 'organizing', {
-				onFalse: () => NoteChangeResult.cases.Unchanged.make({}),
-				onTrue: () =>
-					NoteChangeResult.cases.Changed.make({
+			visibleStatus(note.status) === 'organizing'
+				? NoteChangeResult.cases.Changed.make({
 						note: {...fields, issue: Option.some('Tagging stopped before it finished.'), status: 'failed' as const}
 					})
-			})
+				: NoteChangeResult.cases.Unchanged.make({})
 		),
 		Match.tag('retry', change =>
 			NoteChangeResult.cases.Changed.make({

@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Duration, Effect, HashMap, HashSet, Option, Ref, Result, Schema, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, HashMap, HashSet, Option, Ref, Result, Schema, pipe} from 'effect'
 
 import {HttpClientError} from 'effect/http'
 
@@ -69,7 +69,7 @@ const discoveryRound = Effect.fnUntraced(function* (
 				entry => Effect.map(fetched.probe(entry[1]), isDead => ({dead: isDead, key: entry[0]})),
 				{concurrency: 4}
 			),
-			item => Boolean.match(item.dead, {onFalse: () => Result.failVoid, onTrue: () => Result.succeed(item.key)})
+			item => (item.dead ? Result.succeed(item.key) : Result.failVoid)
 		)
 	)
 	const groups = revisionCandidates(posts, current, dead, gone)

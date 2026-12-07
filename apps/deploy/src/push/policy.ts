@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Function, Option, pipe} from 'effect'
+import {Array, DateTime, Function, Option, pipe} from 'effect'
 
 import type {Snapshot} from '#inventory/contract.ts'
 import {workloadName} from '#inventory/shared.ts'
@@ -11,11 +11,7 @@ export function persistentStops(snapshot: Snapshot) {
 		}
 		const source = Option.match(item.scope, {
 			onNone: Function.constant(''),
-			onSome: scope =>
-				Boolean.match(scope === 'system', {
-					onFalse: Function.constant('User services'),
-					onTrue: Function.constant('System services')
-				})
+			onSome: scope => (scope === 'system' ? 'System services' : 'User services')
 		})
 		if (!Array.some(snapshot.sources, row => row.name === source && Option.isNone(row.error))) return []
 		const at = pipe(

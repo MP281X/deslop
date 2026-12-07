@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Cause,
 	Context,
 	DateTime,
@@ -178,12 +177,7 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 						Retry: input => use.reads.retry(use.registry, input.id),
 						RetryShare: input => use.device.retryShare(input.id)
 					}),
-					Effect.tap(() =>
-						Boolean.match(Action.isAnyOf(['Capture'])(request.action), {
-							onFalse: () => Effect.void,
-							onTrue: () => use.device.saved
-						})
-					),
+					Effect.tap(() => (Action.isAnyOf(['Capture'])(request.action) ? use.device.saved : Effect.void)),
 					Effect.timeoutOrElse({
 						duration: '1 minute',
 						orElse: () => NotesError.make({message: 'Stash did not answer in time. Retry to finish.'})

@@ -201,11 +201,7 @@ it.effect(
 					Option.match({
 						onNone: () => Stream.empty,
 						onSome: generation =>
-							Stream.fromEffectDrain(
-								phone.watch(() =>
-									Boolean.match(generation === 1, {onFalse: () => Effect.void, onTrue: () => Effect.fail(refused)})
-								)
-							)
+							Stream.fromEffectDrain(phone.watch(() => (generation === 1 ? Effect.fail(refused) : Effect.void)))
 					})
 				),
 				Stream.runDrain

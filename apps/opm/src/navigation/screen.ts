@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, Function, HashMap, HashSet, Number, Option, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Function, HashMap, HashSet, Number, Option, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
@@ -191,13 +191,7 @@ export function chapterParts(
 				},
 				inChapter ?? model.resumes[chapters.series]
 			),
-			found => ({
-				...found,
-				page: Boolean.match(AsyncResult.isSuccess(model.progress), {
-					onFalse: Function.constUndefined,
-					onTrue: () => found.page
-				})
-			})
+			found => ({...found, page: AsyncResult.isSuccess(model.progress) ? found.page : undefined})
 		)
 	)
 	return {

@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option, String, pipe} from 'effect'
+import {Array, Option, String, pipe} from 'effect'
 
 import type {Selection, SheetOptions} from '@deslop/components/model'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
@@ -34,10 +34,7 @@ const SECONDARY = {$type: 'foregroundStyle', style: {hierarchical: 'secondary', 
 
 // A figure column, or with a heading the header over the columns.
 function columns(system: ExpoUi, count: string, latency: string, heading?: string) {
-	const font = Boolean.match(heading === undefined, {
-		onFalse: Function.constant('caption'),
-		onTrue: Function.constant('subheadline')
-	})
+	const font = heading === undefined ? 'subheadline' : 'caption'
 	return system
 		.Stack<never>()
 		.prop('spacing', 8)
@@ -99,14 +96,8 @@ export function directoryTop(surface: Surface, screen: ScopeScreen) {
 							system
 								.Button<never>()
 								.key(app.id)
-								.prop(
-									'label',
-									Boolean.match(app.id === 'all-apps', {onFalse: () => app.name, onTrue: Function.constant('All apps')})
-								)
-								.prop(
-									'systemImage',
-									Boolean.match(app.active, {onFalse: Function.constUndefined, onTrue: Function.constant('checkmark')})
-								),
+								.prop('label', app.id === 'all-apps' ? 'All apps' : app.name)
+								.prop('systemImage', app.active ? 'checkmark' : undefined),
 							'buttonPress',
 							app.id
 						)
@@ -116,38 +107,17 @@ export function directoryTop(surface: Surface, screen: ScopeScreen) {
 			system
 				.Menu<never>()
 				.key('mode')
-				.prop(
-					'label',
-					Boolean.match(surface.filter.logs, {
-						onFalse: Function.constant('Operations'),
-						onTrue: Function.constant('Logs')
-					})
-				)
-				.prop(
-					'systemImage',
-					Boolean.match(surface.filter.logs, {
-						onFalse: Function.constant('list.bullet'),
-						onTrue: Function.constant('text.alignleft')
-					})
-				)
+				.prop('label', surface.filter.logs ? 'Logs' : 'Operations')
+				.prop('systemImage', surface.filter.logs ? 'text.alignleft' : 'list.bullet')
 				.prop('modifiers', [neutralTint])
 				.children(
 					Array.map([false, true], logs =>
 						surface.filter.changeMode(
 							system
 								.Button<never>()
-								.key(Boolean.match(logs, {onFalse: Function.constant('operations'), onTrue: Function.constant('logs')}))
-								.prop(
-									'label',
-									Boolean.match(logs, {onFalse: Function.constant('Operations'), onTrue: Function.constant('Logs')})
-								)
-								.prop(
-									'systemImage',
-									Boolean.match(logs === surface.filter.logs, {
-										onFalse: Function.constUndefined,
-										onTrue: Function.constant('checkmark')
-									})
-								),
+								.key(logs ? 'logs' : 'operations')
+								.prop('label', logs ? 'Logs' : 'Operations')
+								.prop('systemImage', logs === surface.filter.logs ? 'checkmark' : undefined),
 							'buttonPress',
 							logs
 						)
@@ -177,15 +147,8 @@ export function operationSection(
 		ui.row(host, {
 			active: row.item.id === activeId,
 			cover: appTile(surface.system, surface.scheme, row.key.app, surface.apps),
-			item: {
-				...row.item,
-				...Boolean.match(surface.flat, {onFalse: () => ({}), onTrue: () => ({line: ''})}),
-				...problemDot(row.failed, Boolean.match(surface.flat, {onFalse: () => row.hint, onTrue: Function.constant('')}))
-			},
-			...Boolean.match(surface.flat, {
-				onFalse: () => ({trailing: columns(surface.system, row.count, row.latency)}),
-				onTrue: () => ({})
-			}),
+			item: {...row.item, ...(surface.flat ? {line: ''} : {}), ...problemDot(row.failed, surface.flat ? '' : row.hint)},
+			...(surface.flat ? {} : {trailing: columns(surface.system, row.count, row.latency)}),
 			select: screen.selection.select
 		})
 	)
@@ -258,10 +221,7 @@ export function runsHeading(surface: Surface, screen: ScopeScreen) {
 					),
 					figure(
 						screen.operationHeading.failuresLabel,
-						Boolean.match(screen.operationHeading.failures > 0, {
-							onFalse: () => palette.secondary,
-							onTrue: () => palette.error
-						})
+						screen.operationHeading.failures > 0 ? palette.error : palette.secondary
 					)
 				)
 		)

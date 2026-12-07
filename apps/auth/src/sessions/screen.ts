@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, Schema, String, pipe} from 'effect'
+import {Array, Function, Option, Schema, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -34,7 +34,7 @@ const Ending = Schema.Struct({id: Schema.String})
 // How long ago a session did something a person would notice.
 export function activityOf(at: DateTime.Utc, now: DateTime.Utc) {
 	const age = ageOf(at, now)
-	return Boolean.match(age === 'now', {onFalse: () => `${age} ago`, onTrue: Function.constant('Just now')})
+	return age === 'now' ? 'Just now' : `${age} ago`
 }
 
 export function sessionDescription(session: SessionLabel, current: boolean) {
@@ -100,10 +100,7 @@ export function sessionEntries(sessions: SessionsRead, now: DateTime.Utc, ended?
 	return [
 		...Array.map(rows, session => {
 			const label = labelOf(session, now)
-			const seen = Boolean.match(session.current, {
-				onFalse: () => label.activity,
-				onTrue: Function.constant('This browser')
-			})
+			const seen = session.current ? 'This browser' : label.activity
 			return row({
 				current: session.current,
 				item: {
@@ -118,10 +115,8 @@ export function sessionEntries(sessions: SessionsRead, now: DateTime.Utc, ended?
 					...(seen !== undefined && {trailing: seen})
 				},
 				mark: Mark.cases.Device.make({
-					device: Boolean.match(label.device === 'iPhone' || label.device === 'iPad' || label.device === 'Android', {
-						onFalse: Function.constant('computer'),
-						onTrue: Function.constant('phone')
-					})
+					device:
+						label.device === 'iPhone' || label.device === 'iPad' || label.device === 'Android' ? 'phone' : 'computer'
 				}),
 				pending: session.id === ended,
 				session: label

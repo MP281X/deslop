@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Predicate, String} from 'effect'
+import {Array, Predicate, String} from 'effect'
 
 import type {SheetOptions} from '@deslop/components/model'
 
@@ -20,10 +20,7 @@ export function exposeSheetOptions(
 		actions: ui.button(host, {
 			disabled: dialog.disabled,
 			form: EXPOSURE,
-			label: Boolean.match(screen.pending, {
-				onFalse: Function.constant('Expose'),
-				onTrue: Function.constant('Exposing…')
-			}),
+			label: screen.pending ? 'Exposing…' : 'Expose',
 			press: screen.submit
 		}),
 		body: ui.form(host, EXPOSURE, screen.submit, [

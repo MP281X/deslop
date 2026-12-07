@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, Schema, String, pipe} from 'effect'
+import {Array, Function, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -53,15 +53,14 @@ export function exposeSheet(
 ) {
 	const input = exposureInput(dialog)
 	// Where the sheet would publish the port: the machine's tailnet name and the port, or the app's own name on its Auth domain.
-	const address = Boolean.match(dialog.kind === 'public', {
-		onFalse: () =>
-			pipe(
-				AsyncResult.value(inventory),
-				Option.flatMap(machineHost),
-				Option.map(host => `https://${host}:${input.port}`)
-			),
-		onTrue: () => Option.map(dialog.port.publicHost, host => `https://${host}`)
-	})
+	const address =
+		dialog.kind === 'public'
+			? Option.map(dialog.port.publicHost, host => `https://${host}`)
+			: pipe(
+					AsyncResult.value(inventory),
+					Option.flatMap(machineHost),
+					Option.map(host => `https://${host}:${input.port}`)
+				)
 	return {
 		...dialog,
 		disabled: pending || Option.isNone(address) || !Schema.is(ReachInput)(input),

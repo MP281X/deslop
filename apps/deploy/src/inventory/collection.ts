@@ -1,4 +1,4 @@
-import {Duration, Ref, Array, Boolean, Effect, Function, Number, Option, Record, Schema, String, pipe} from 'effect'
+import {Duration, Ref, Array, Effect, Function, Number, Option, Record, Schema, String, pipe} from 'effect'
 
 import {ExposureName, InventoryItem, ItemId} from './contract.ts'
 import {dockerSource} from './docker.ts'
@@ -55,10 +55,7 @@ export function inventorySources(
 							kind: 'peer',
 							name: peer.HostName,
 							self: Option.some(true),
-							state: Boolean.match(peer.Online, {
-								onFalse: Function.constant('offline'),
-								onTrue: Function.constant('online')
-							}),
+							state: peer.Online ? 'online' : 'offline',
 							url: Option.none()
 						})
 					)
@@ -79,14 +76,8 @@ export function inventorySources(
 						Array.map(entry => {
 							const allowed = grants?.[entry.site] === true
 							return InventoryItem.make({
-								detail: `${Boolean.match(allowed, {
-									onFalse: Function.constant('tailnet'),
-									onTrue: Function.constant('Funnel permitted (public)')
-								})} → ${Option.getOrElse(entry.handler[1].Proxy, Function.constant('non-proxy handler'))}`,
-								health: Boolean.match(allowed, {
-									onFalse: Function.constant('quiet' as const),
-									onTrue: Function.constant('warning' as const)
-								}),
+								detail: `${allowed ? 'Funnel permitted (public)' : 'tailnet'} → ${Option.getOrElse(entry.handler[1].Proxy, Function.constant('non-proxy handler'))}`,
+								health: allowed ? ('warning' as const) : ('quiet' as const),
 								id: ItemId.make(`tailscale:${entry.site}:${entry.handler[0]}`),
 								kind: 'exposure',
 								name: ExposureName.make(`${entry.site}${entry.handler[0]}`),

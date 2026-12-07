@@ -1,4 +1,4 @@
-import {Boolean, Effect, Layer, Option, Queue, Schema, Stream, pipe} from 'effect'
+import {Effect, Layer, Option, Queue, Schema, Stream, pipe} from 'effect'
 
 import {
 	addUpdatesStateChangeListener,
@@ -53,9 +53,7 @@ const foreground = Stream.callback<void>(queue =>
 )
 
 function report(pending: boolean) {
-	setRestart(
-		Boolean.match(pending, {onFalse: () => Option.none<Effect.Effect<void>>(), onTrue: () => Option.some(restart)})
-	)
+	setRestart(pending ? Option.some(restart) : Option.none<Effect.Effect<void>>())
 }
 
 // Reports the version the launch downloaded in the background, and checks for one whenever the app returns to the foreground. Does nothing when updates are off, as in development.

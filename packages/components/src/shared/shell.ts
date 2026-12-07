@@ -1,4 +1,4 @@
-import {Boolean, Function, Option, pipe} from 'effect'
+import {Option, pipe} from 'effect'
 
 import type {Components} from '#src/shared/components.ts'
 import type {Absent, ListOptions, Press, Selection} from '#src/shared/model.ts'
@@ -20,38 +20,34 @@ export function problemScreen<H, C, S>(
 ) {
 	const signingIn = problem.signIn?.running === true
 	return ui.layout(host, {
-		content: ui.message(
-			host,
-			Boolean.match(signingIn, {onFalse: Function.constant(problem.text), onTrue: Function.constant('Signing in…')}),
-			[
-				...pipe(
-					Option.fromUndefinedOr(problem.signIn),
-					Option.filter(() => !signingIn),
-					Option.map(signIn => ui.button(host, {label: 'Continue with GitHub', press: signIn.press})),
-					Option.toArray
-				),
-				...pipe(
-					Option.fromUndefinedOr(problem.retry),
-					Option.map(press => ui.button(host, {label: 'Retry', press})),
-					Option.toArray
-				),
-				...pipe(
-					Option.fromUndefinedOr(problem.back),
-					Option.map(press => ui.button(host, {label: 'Back', press})),
-					Option.toArray
-				),
-				...pipe(
-					Option.fromUndefinedOr(problem.signOut),
-					Option.map(action => ui.button(host, {disabled: action.pending, label: 'Sign out', press: action.press})),
-					Option.toArray
-				),
-				...pipe(
-					Option.fromUndefinedOr(problem.signOutProblem),
-					Option.map(text => ui.notice(host, text)),
-					Option.toArray
-				)
-			]
-		),
+		content: ui.message(host, signingIn ? 'Signing in…' : problem.text, [
+			...pipe(
+				Option.fromUndefinedOr(problem.signIn),
+				Option.filter(() => !signingIn),
+				Option.map(signIn => ui.button(host, {label: 'Continue with GitHub', press: signIn.press})),
+				Option.toArray
+			),
+			...pipe(
+				Option.fromUndefinedOr(problem.retry),
+				Option.map(press => ui.button(host, {label: 'Retry', press})),
+				Option.toArray
+			),
+			...pipe(
+				Option.fromUndefinedOr(problem.back),
+				Option.map(press => ui.button(host, {label: 'Back', press})),
+				Option.toArray
+			),
+			...pipe(
+				Option.fromUndefinedOr(problem.signOut),
+				Option.map(action => ui.button(host, {disabled: action.pending, label: 'Sign out', press: action.press})),
+				Option.toArray
+			),
+			...pipe(
+				Option.fromUndefinedOr(problem.signOutProblem),
+				Option.map(text => ui.notice(host, text)),
+				Option.toArray
+			)
+		]),
 		header: problem.header
 	})
 }
@@ -85,11 +81,8 @@ export function shellProblem<H, C, S>(
 		signOut: Option.getOrUndefined(Option.liftPredicate(screen.accountSignOut, () => endRefused)),
 		signOutProblem: Option.getOrUndefined(Option.liftPredicate(notice, text => text !== problem.text)),
 		text: problem.text,
-		...Boolean.match(problem.back, {onFalse: () => ({}), onTrue: () => ({back: screen.back ?? screen.selection.back})}),
-		...Boolean.match(problem.signIn, {
-			onFalse: () => ({}),
-			onTrue: () => ({signIn: {press: screen.authenticate, running: screen.signingIn}})
-		})
+		...(problem.back ? {back: screen.back ?? screen.selection.back} : {}),
+		...(problem.signIn ? {signIn: {press: screen.authenticate, running: screen.signingIn}} : {})
 	})
 }
 
@@ -129,7 +122,7 @@ export function workspace<H, C, S>(
 	if (problem !== undefined) return problem
 	return ui.listDetail(host, {
 		...options,
-		defaultId: Boolean.match(options.detail === undefined, {onFalse: () => screen.id, onTrue: Function.constUndefined}),
+		defaultId: options.detail === undefined ? undefined : screen.id,
 		selection: screen.selection
 	})
 }

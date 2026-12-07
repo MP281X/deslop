@@ -2,7 +2,6 @@ import {execPath} from 'node:process'
 
 import {
 	Array,
-	Boolean,
 	ByteSize,
 	Config,
 	Context,
@@ -13,7 +12,6 @@ import {
 	Predicate,
 	Exit,
 	FileSystem,
-	Function,
 	Layer,
 	Number,
 	Option,
@@ -136,10 +134,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 						stderr: Option.match(proxy, {onNone: () => result.stderr, onSome: url => withoutProxy(result.stderr, url)})
 					}
 				}),
-				{
-					times: Boolean.match(Option.isSome(exit), {onFalse: Function.constant(0), onTrue: Function.constant(2)}),
-					while: result => result.exitCode !== 0 && isBlocked(result.stderr)
-				}
+				{times: Option.isSome(exit) ? 2 : 0, while: result => result.exitCode !== 0 && isBlocked(result.stderr)}
 			)
 		})
 
@@ -301,14 +296,9 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 								'--write-auto-subs',
 								'--simulate',
 								// The top comments hold corrections, answers and pushback; only YouTube can cap how many load.
-								...Boolean.match(isYouTube(link), {
-									onFalse: () => [],
-									onTrue: () => [
-										'--write-comments',
-										'--extractor-args',
-										'youtube:comment_sort=top;max_comments=60,60,0,0'
-									]
-								})
+								...(isYouTube(link)
+									? ['--write-comments', '--extractor-args', 'youtube:comment_sort=top;max_comments=60,60,0,0']
+									: [])
 							],
 							// Sixty comments and every format and caption track of a long video fit.
 							ByteSize.mebibytes(32)

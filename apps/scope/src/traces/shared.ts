@@ -1,4 +1,4 @@
-import {Array, Boolean, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Option, Schema, Struct, pipe} from 'effect'
 
 import {TraceSpan, spanKey} from '#telemetry/contract.ts'
 
@@ -26,12 +26,7 @@ export function spanInDirection(spans: readonly SpanNode[], key: string, directi
 			return pipe(
 				peers,
 				Array.findFirstIndex(item => item === current),
-				Option.flatMap(index =>
-					Array.get(
-						peers,
-						Boolean.match(direction === 'ArrowLeft', {onFalse: () => index + 1, onTrue: () => index - 1})
-					)
-				)
+				Option.flatMap(index => Array.get(peers, direction === 'ArrowLeft' ? index - 1 : index + 1))
 			)
 		})
 	)

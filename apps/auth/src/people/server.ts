@@ -225,13 +225,7 @@ export class People extends Context.Service<
 							} else {
 								yield* removeRow(params.id)
 							}
-							return personOf(
-								admins,
-								yield* Boolean.match(params.allow || row.tailnet, {
-									onFalse: () => Effect.succeed(row),
-									onTrue: () => existing(params.id)
-								})
-							)
+							return personOf(admins, yield* params.allow || row.tailnet ? existing(params.id) : Effect.succeed(row))
 						},
 						mutate,
 						sql.withTransaction,
@@ -280,21 +274,15 @@ export class People extends Context.Service<
 									fullName,
 									id: user.id,
 									name: user.name,
-									requestedAt: pipe(
-										status,
-										Option.contains<MemberStatus>('Waiting'),
-										Boolean.match({
-											onFalse: Option.none,
-											onTrue: () =>
-												Option.match(row, {
-													onNone: () => now,
-													onSome: member => {
-														if (Option.contains(member.status, 'Waiting')) return member.requestedAt
-														return now
-													}
-												})
-										})
-									),
+									requestedAt: Option.contains<MemberStatus>(status, 'Waiting')
+										? Option.match(row, {
+												onNone: () => now,
+												onSome: member => {
+													if (Option.contains(member.status, 'Waiting')) return member.requestedAt
+													return now
+												}
+											})
+										: Option.none(),
 									since: now,
 									status,
 									tailnet: seen

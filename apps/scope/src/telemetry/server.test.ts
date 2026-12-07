@@ -2,7 +2,7 @@ import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Boolean, DateTime, Duration, Effect, Function, Layer, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Layer, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -224,7 +224,7 @@ it.layer(layer)(test =>
 				name: 'example',
 				spanId: '1111111111111111',
 				startTimeUnixNano: `${index * 1_000_000}`,
-				status: {code: Boolean.match(index >= 28, {onFalse: Function.constant(1), onTrue: Function.constant(2)})},
+				status: {code: index >= 28 ? 2 : 1},
 				traceId: String.padStart((index + 1).toString(16), 32, '0')
 			}))
 			yield* ingestion.ingestTraces(
@@ -232,15 +232,7 @@ it.layer(layer)(test =>
 					resourceSpans: Array.map([0, 1], group => ({
 						resource: {
 							attributes: [
-								{
-									key: 'service.name',
-									value: {
-										stringValue: Boolean.match(group === 0, {
-											onFalse: Function.constant('example'),
-											onTrue: Function.constant('@deslop/example-server')
-										})
-									}
-								},
+								{key: 'service.name', value: {stringValue: group === 0 ? '@deslop/example-server' : 'example'}},
 								{key: 'scope.runtime', value: {stringValue: 'server'}}
 							]
 						},

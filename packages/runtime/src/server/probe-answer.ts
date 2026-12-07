@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Cause,
 	Console,
 	Effect,
@@ -104,10 +103,7 @@ function observe<E, R>(request: Effect.Effect<Answer, E, R>) {
 
 				if (Schema.is(AuthError)(error)) {
 					return Effect.succeed({
-						kind: Boolean.match(error.error === 'temporarily_unavailable', {
-							onFalse: Function.constant('auth rejection'),
-							onTrue: Function.constant('transport error')
-						}),
+						kind: error.error === 'temporarily_unavailable' ? 'transport error' : 'auth rejection',
 						observed: error.message
 					} satisfies Answer)
 				}
@@ -116,10 +112,7 @@ function observe<E, R>(request: Effect.Effect<Answer, E, R>) {
 				}
 				if (Schema.is(RpcClientError.RpcClientError)(error)) {
 					return Effect.succeed({
-						kind: Boolean.match(Schema.is(RpcClientError.RpcClientDefect)(error.reason), {
-							onFalse: Function.constant('transport error'),
-							onTrue: Function.constant('invalid response')
-						}),
+						kind: Schema.is(RpcClientError.RpcClientDefect)(error.reason) ? 'invalid response' : 'transport error',
 						observed: error.message
 					} satisfies Answer)
 				}

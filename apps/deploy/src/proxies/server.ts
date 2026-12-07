@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Context,
 	Duration,
 	Effect,
@@ -93,14 +92,9 @@ export class Proxies extends Context.Service<
 					fs.readDirectory(directory),
 					Effect.forEach(
 						name =>
-							pipe(
-								name,
-								String.startsWith('Caddyfile.'),
-								Boolean.match({
-									onFalse: () => Effect.void,
-									onTrue: () => fs.remove(path.join(directory, name), {force: true, recursive: true})
-								})
-							),
+							String.startsWith(name, 'Caddyfile.')
+								? fs.remove(path.join(directory, name), {force: true, recursive: true})
+								: Effect.void,
 						{discard: true}
 					)
 				)
@@ -145,12 +139,7 @@ export class Proxies extends Context.Service<
 							const running = yield* pipe(
 								run('systemctl', ['--user', 'show', '--property=MainPID', '--value', CADDY_UNIT]),
 								Effect.map(String.trim),
-								Effect.flatMap(pid =>
-									Boolean.match(pid === '0', {
-										onFalse: () => fs.readLink(`/proc/${pid}/exe`),
-										onTrue: () => Effect.succeed('')
-									})
-								),
+								Effect.flatMap(pid => (pid === '0' ? Effect.succeed('') : fs.readLink(`/proc/${pid}/exe`))),
 								Effect.option
 							)
 							yield* pipe(

@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option} from 'effect'
+import {Array, Function, Option} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 
@@ -47,9 +47,9 @@ function wrapped(h: Native.H<never>, key: string, place: ReturnType<typeof place
 			bottom: 0,
 			justifyContent: 'center',
 			left: place?.left ?? 0,
-			opacity: Boolean.match(hidden, {onFalse: Function.constant(1), onTrue: Function.constant(0)}),
+			opacity: hidden ? 0 : 1,
 			position: 'absolute',
-			right: Boolean.match(place === undefined, {onFalse: Function.constUndefined, onTrue: Function.constant(0)}),
+			right: place === undefined ? 0 : undefined,
 			top: 0,
 			width: place?.width
 		})
@@ -84,19 +84,16 @@ export function Reader(
 								'globalEvent'
 							)
 							.children(
-								Boolean.match(reader.waiting, {
-									onFalse: () =>
-										unavailable(system, 'Chapter unavailable', 'Retry', (el, event) =>
+								reader.waiting
+									? (!screen.hideInitialPlaceholder || screen.interactiveChapter) &&
+											centered(
+												system
+													.Progress<never>()
+													.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading chapter'}])
+											)
+									: unavailable(system, 'Chapter unavailable', 'Retry', (el, event) =>
 											screen.retryChapter(el, event, false)
-										),
-									onTrue: () =>
-										(!screen.hideInitialPlaceholder || screen.interactiveChapter) &&
-										centered(
-											system
-												.Progress<never>()
-												.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading chapter'}])
 										)
-								})
 							)
 					),
 			reader.ready &&
@@ -174,10 +171,7 @@ export function Reader(
 																						.children(
 																							unavailable(
 																								system,
-																								Boolean.match(page.network, {
-																									onFalse: Function.constant('Page unavailable'),
-																									onTrue: Function.constant('This page needs the network')
-																								}),
+																								page.network ? 'This page needs the network' : 'Page unavailable',
 																								'Reload page',
 																								(el, event) => screen.retryPage(el, event, page.src)
 																							)
@@ -237,20 +231,17 @@ export function Reader(
 											screen
 												.tapped(system.Group<never>().prop('modifiers', [{$type: 'onTapGesture'}]), 'globalEvent')
 												.children(
-													Boolean.match(screen.edge.failed, {
-														onFalse: () =>
-															system
+													screen.edge.failed
+														? unavailable(system, `Chapter ${screen.edge?.number} unavailable`, 'Retry', (el, event) =>
+																screen.retryChapter(el, event, true)
+															)
+														: system
 																.Column<never>()
 																.prop('spacing', 12)
 																.children(
 																	system.Progress<never>(),
 																	systemText<never>(system, `Chapter ${screen.edge?.number}`, 'headline')
-																),
-														onTrue: () =>
-															unavailable(system, `Chapter ${screen.edge?.number} unavailable`, 'Retry', (el, event) =>
-																screen.retryChapter(el, event, true)
-															)
-													})
+																)
 												)
 										)
 							)

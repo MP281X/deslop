@@ -123,15 +123,13 @@ export const layerOrganizing = Layer.effectDiscard(
 							),
 							// A run that ends without settling its note, failed or not, marks it failed, so while the server runs no claim asks the provider again: one run asks until it has one answer, at most twice when the provider answers with an error. When even that write fails for good, the note is remembered as unrecorded and left alone. A restart cuts a run short and the next start asks again, so a charge can repeat. Only a stop or removal interrupts the write.
 							Effect.onExit(exit =>
-								Boolean.match(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause), {
-									onFalse: () =>
-										pipe(
+								Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
+									? Effect.void
+									: pipe(
 											notes.persist(id, NoteChange.cases.stop.make({})),
 											Effect.interruptible,
 											Effect.ignore({log: 'Warn', message: 'A stopped tagging run could not be recorded'})
-										),
-									onTrue: () => Effect.void
-								})
+										)
 							),
 							// A finished or cancelled capture must not keep its request's trace open; the pipeline links back to it instead.
 							Effect.ensuring(runs.untrack(id)),

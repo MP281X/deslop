@@ -119,15 +119,12 @@ export function listItem(row: Row, now: DateTime.Utc, restart?: string, history?
 	const charted = !job && (row.item.kind === 'service' || row.item.kind === 'container')
 	const figures = appFigures(row.item, latest)
 	const reason = statusLine(row, now, restart)
-	const status = Boolean.match(row.item.health === 'warning' && restart === undefined, {
-		onFalse: Function.constant('error' as const),
-		onTrue: Function.constant('warning' as const)
-	})
+	const status = row.item.health === 'warning' && restart === undefined ? ('warning' as const) : ('error' as const)
 	const address = addressOf(row) ?? ''
-	const line = Boolean.match(row.item.kind === 'container', {
-		onFalse: Function.constant(address),
-		onTrue: () => pipe([address, 'Container'], Array.filter(String.isNonEmpty), Array.join(' · '))
-	})
+	const line =
+		row.item.kind === 'container'
+			? pipe([address, 'Container'], Array.filter(String.isNonEmpty), Array.join(' · '))
+			: address
 	return {
 		id: row.item.id,
 		item: row.item,
@@ -140,7 +137,7 @@ export function listItem(row: Row, now: DateTime.Utc, restart?: string, history?
 			}
 		}),
 		...(reason !== undefined && {problem: {reason, status}}),
-		readings: Boolean.match(charted, {onFalse: () => [], onTrue: () => appReadings(row.item, history)}),
+		readings: charted ? appReadings(row.item, history) : [],
 		section: pipe(
 			Match.value(row.item),
 			Match.when(() => job, Function.constant('Jobs')),
@@ -150,10 +147,9 @@ export function listItem(row: Row, now: DateTime.Utc, restart?: string, history?
 			Match.orElse(Function.constant('Services'))
 		),
 		title: workloadName(row.item),
-		trailing: Boolean.match(job, {
-			onFalse: () => `${shown(figures.memory, memoryOf)}\n${shown(figures.cpu, cpuPercentOf)}`,
-			onTrue: () => shown(row.item.next, at => clockOf(at))
-		})
+		trailing: job
+			? shown(row.item.next, at => clockOf(at))
+			: `${shown(figures.memory, memoryOf)}\n${shown(figures.cpu, cpuPercentOf)}`
 	}
 }
 
@@ -211,10 +207,9 @@ export function logsSheet(
 			Result.match(result, {
 				onFailure: text => ({state: 'failed' as const, text}),
 				onSuccess: text =>
-					Boolean.match(String.isNonEmpty(String.trim(text)), {
-						onFalse: () => ({state: 'empty' as const, text: 'No logs'}),
-						onTrue: () => ({state: 'ready' as const, text})
-					})
+					String.isNonEmpty(String.trim(text))
+						? {state: 'ready' as const, text}
+						: {state: 'empty' as const, text: 'No logs'}
 			})
 	})
 	return {...dialog, label: `${dialog.name} logs`, pending, ...read, toolbar}

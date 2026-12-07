@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, String, pipe} from 'effect'
+import {Array, Function, Option, String, pipe} from 'effect'
 
 import type {ProcessLabel} from './contract.ts'
 
@@ -11,8 +11,5 @@ export function executableLabel(path: Option.Option<string>): ProcessLabel {
 		Option.filter(String.isNonEmpty),
 		Option.getOrElse(Function.constant('Process'))
 	)
-	return {
-		detail: '',
-		name: Boolean.match(executable === 'vite-plus', {onFalse: () => executable, onTrue: Function.constant('vp')})
-	}
+	return {detail: '', name: executable === 'vite-plus' ? 'vp' : executable}
 }

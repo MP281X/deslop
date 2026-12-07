@@ -57,15 +57,14 @@ export function TagScreen(h: WebHost, screen: StashScreen, page: TagPage) {
 								active: false,
 								item: {id: rule.key, line: '', title: rule.rule, trailing: `[${rule.cited.length}]`},
 								...Option.match(rule.post, {
-									onNone: () =>
-										Boolean.match(rule.cited.length > 1, {onFalse: () => ({}), onTrue: () => ({select: screen.cite})}),
+									onNone: () => (rule.cited.length > 1 ? {select: screen.cite} : {}),
 									onSome: post =>
 										({href: post.link, select: (el, event) => screen.openNote(el, event, post.id)}) satisfies Partial<
 											RowOptions<never>
 										>
 								})
 							}),
-							...Boolean.match(rule.open, {onFalse: Array.empty, onTrue: () => noteRows(h, screen, rule.cited, 1)})
+							...(rule.open ? noteRows(h, screen, rule.cited, 1) : Array.empty())
 						])
 					)
 				)

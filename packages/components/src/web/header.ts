@@ -1,6 +1,6 @@
 import './header.css'
 
-import {Array, Boolean, Effect, Function, MutableRef, Number, Option, Result, String, pipe} from 'effect'
+import {Array, Effect, Function, MutableRef, Number, Option, Result, String, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -35,10 +35,8 @@ const RestoreFocus = Mount.make('RestoreHardHeaderFocus', {}, (header: HTMLEleme
 			Effect.sync(() => {
 				if (header.ownerDocument.activeElement === header.ownerDocument.body) {
 					Option.map(MutableRef.get(refocus), id => {
-						const control = Boolean.match(id === '', {
-							onFalse: () => header.querySelector(`[data-hard-id="${CSS.escape(id)}"]`),
-							onTrue: () => header.firstElementChild
-						})
+						const control =
+							id === '' ? header.firstElementChild : header.querySelector(`[data-hard-id="${CSS.escape(id)}"]`)
 						if (control instanceof HTMLElement) control.focus({preventScroll: true})
 					})
 				}
@@ -162,10 +160,7 @@ export function HardHeader<M>(
 	)
 	return h.header
 		.class('design-hard-header')
-		.attr(
-			'data-returns-home',
-			Boolean.match(options.returnsHome === true, {onFalse: Function.constUndefined, onTrue: Function.constant('')})
-		)
+		.attr('data-returns-home', options.returnsHome === true ? '' : undefined)
 		.onMount(RestoreFocus({}))
 		.children(
 			options.toggle,

@@ -49,10 +49,7 @@ function laterOf(flight: Flight, now: DateTime.Utc, privateDetails: boolean) {
 			' · '
 		),
 		route: shortRouteOf(flight),
-		symbol: Boolean.match(flight.mode === 'train', {
-			onFalse: Function.constant('airplane'),
-			onTrue: Function.constant('train.side.front.car')
-		})
+		symbol: flight.mode === 'train' ? 'train.side.front.car' : 'airplane'
 	}
 }
 
@@ -60,10 +57,7 @@ function laterOf(flight: Flight, now: DateTime.Utc, privateDetails: boolean) {
 export function factsOf(flight: Flight, now: DateTime.Utc, privateDetails: boolean) {
 	return {
 		boarding: {
-			label: Boolean.match(flight.mode === 'train', {
-				onFalse: Function.constant('Boards'),
-				onTrue: Function.constant('Departs')
-			}),
+			label: flight.mode === 'train' ? 'Departs' : 'Boards',
 			value: clockIn(boardsAt(flight), flight.from.timeZone)
 		},
 		gate: Option.getOrUndefined(gateAt(flight, now).current),

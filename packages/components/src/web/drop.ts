@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, Function, MutableRef, Option, Queue, Stream, String, pipe} from 'effect'
+import {Array, Effect, MutableRef, Option, Queue, Stream, String, pipe} from 'effect'
 
 const URI = 'text/uri-list'
 const TEXT = 'text/plain'
@@ -23,10 +23,7 @@ export function watchDrops(label: string, style: string, available: boolean) {
 	function over(event: DragEvent) {
 		const payload = transfer(event)
 		if (payload === undefined) return
-		payload.dropEffect = Boolean.match(available, {
-			onFalse: Function.constant('none' as const),
-			onTrue: Function.constant('copy' as const)
-		})
+		payload.dropEffect = available ? ('copy' as const) : ('none' as const)
 	}
 
 	return Stream.callback<File | string>(queue =>

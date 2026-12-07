@@ -1,20 +1,7 @@
 import {NodeHttpClient} from '@effect/platform-node'
 
 import type {Duration} from 'effect'
-import {
-	Array,
-	Boolean,
-	ByteSize,
-	Context,
-	Effect,
-	Function,
-	Option,
-	Random,
-	Redacted,
-	Schema,
-	Stream,
-	pipe
-} from 'effect'
+import {Array, ByteSize, Context, Effect, Function, Option, Random, Redacted, Schema, Stream, pipe} from 'effect'
 
 import {HttpClient} from 'effect/http'
 import type {HttpClientResponse} from 'effect/http'
@@ -153,10 +140,7 @@ export const follow = Effect.fnUntraced(function* <A, E>(
 			() => NotesError.make({message: UNREACHABLE, reason: 'Unreachable'})
 		),
 		timeLimit('15 seconds', UNREACHABLE, 'Unreachable'),
-		Effect.retry({
-			times: Boolean.match(proxied, {onFalse: Function.constant(0), onTrue: Function.constant(2)}),
-			while: error => error.reason === 'Unreachable'
-		})
+		Effect.retry({times: proxied ? 2 : 0, while: error => error.reason === 'Unreachable'})
 	)
 	if (answer.status >= 300 && answer.status < 400 && answer.location !== undefined) {
 		if (hops === 5) return yield* NotesError.make({message: 'The link redirects too often.'})

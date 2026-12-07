@@ -41,17 +41,12 @@ export function Sparkline<M>(h: Native.H<M>, options: SparklineOptions, scheme: 
 		onNone: () => palettes[scheme].secondary,
 		onSome: name => palettes[scheme].accent[name]
 	})
-	const plot = h.view.style({
-		flexShrink: 1000,
-		height: 18,
-		overflow: 'hidden',
-		width: Boolean.match(marks === undefined, {onFalse: Function.constant(64), onTrue: Function.constant(36)})
-	})
-	return Boolean.match(marks === undefined, {
-		onFalse: () =>
-			plot.prop('accessible', true).prop('accessibilityLabel', marks?.label).prop('accessibilityRole', 'image'),
-		onTrue: () => plot
-	}).children(
+	const plot = h.view.style({flexShrink: 1000, height: 18, overflow: 'hidden', width: marks === undefined ? 36 : 64})
+	return (
+		marks === undefined
+			? plot
+			: plot.prop('accessible', true).prop('accessibilityLabel', marks?.label).prop('accessibilityRole', 'image')
+	).children(
 		Array.map(segments, (point, i) => {
 			const previous = segments[i - 1]
 			const left = `${point.left}%` as const
@@ -112,16 +107,13 @@ export function Timeline<M>(h: Native.H<M>, options: TimelineOptions) {
 	const system = defaultSystem(expoUiPackage)
 	// A folded Duo is the only screen under 600 wide. The plot is 200 tall, 150 on a narrower window and 110 on the folded screen, and in landscape never over 22% of the window's height.
 	const window = Dimensions.get('window')
-	const height = pipe(
-		window.width > window.height,
-		Boolean.match({onFalse: () => Infinity, onTrue: () => Math.floor(window.height * 0.22)}),
-		Number.min(
-			Boolean.match(Number.min(window.width, window.height) < 600, {
-				onFalse: () =>
-					Boolean.match(window.width < 400, {onFalse: Function.constant(200), onTrue: Function.constant(150)}),
-				onTrue: Function.constant(110)
-			})
-		)
+	const height = Number.min(
+		window.width > window.height ? Math.floor(window.height * 0.22) : Infinity,
+		Boolean.match(Number.min(window.width, window.height) < 600, {
+			onFalse: () =>
+				Boolean.match(window.width < 400, {onFalse: Function.constant(200), onTrue: Function.constant(150)}),
+			onTrue: Function.constant(110)
+		})
 	)
 	const empty = Array.isArrayEmpty(options.plot.bars) && Array.isArrayEmpty(options.plot.restarts)
 	return BoardState(h, {
@@ -159,9 +151,12 @@ export function Timeline<M>(h: Native.H<M>, options: TimelineOptions) {
 									.Text<M>()
 									.prop('text', options.caption)
 									.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY, ONE_LINE]),
-							Boolean.match(empty, {
-								onFalse: () =>
-									system
+							empty
+								? system
+										.Text<M>()
+										.prop('text', options.empty ?? '')
+										.prop('modifiers', [font({textStyle: 'subheadline'}), SECONDARY])
+								: system
 										.Stack<M>()
 										.prop('modifiers', [frame({height})])
 										.children(
@@ -178,12 +173,6 @@ export function Timeline<M>(h: Native.H<M>, options: TimelineOptions) {
 												state.pick
 											)
 										),
-								onTrue: () =>
-									system
-										.Text<M>()
-										.prop('text', options.empty ?? '')
-										.prop('modifiers', [font({textStyle: 'subheadline'}), SECONDARY])
-							}),
 							pipe(
 								options.legend ?? [],
 								Array.chunksOf(LEGEND_ROW),

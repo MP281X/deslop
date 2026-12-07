@@ -1,4 +1,4 @@
-import {Boolean, Function, Option} from 'effect'
+import {Function, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -84,17 +84,11 @@ export function Workspace(h: WebHost, screen: AuthScreen) {
 		header: cells => Header(h, screen.toolbar, cells),
 		list: {
 			rows: () => PeopleRows(h, screen),
-			state: Boolean.match(screen.loading, {
-				onFalse: () => ({state: 'ready'}) as const,
-				onTrue: () => ({state: 'loading'}) as const
-			}),
+			state: screen.loading ? ({state: 'loading'} as const) : ({state: 'ready'} as const),
 			title: 'Auth',
 			toolbar: screen.toolbar
 		},
 		selection: screen.selection,
-		sheet: Boolean.match(screen.deny?.prompt !== undefined, {
-			onFalse: () => EndingSheet(h, screen),
-			onTrue: () => DenySheet(h, screen)
-		})
+		sheet: screen.deny?.prompt === undefined ? EndingSheet(h, screen) : DenySheet(h, screen)
 	})
 }

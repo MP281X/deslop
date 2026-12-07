@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Array, Boolean, Function, HashMap, Option, Result, Schema, pipe} from 'effect'
+import {Array, Function, HashMap, Option, Result, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -51,10 +51,7 @@ export function keyRows(keys: readonly AiKeyEntry[]): readonly KeyRow[] {
 					item: {
 						id: `key:${provider}`,
 						line: '',
-						problem: Boolean.match(refused, {
-							onFalse: Function.constUndefined,
-							onTrue: () => ({reason: `Key refused · ${masked}`, status: 'error' as const})
-						}),
+						problem: refused ? {reason: `Key refused · ${masked}`, status: 'error' as const} : undefined,
 						title: providerName(provider),
 						trailing: key.last4
 					},

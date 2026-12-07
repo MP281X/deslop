@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Effect, Option, Stream, String, pipe} from 'effect'
+import {Array, DateTime, Effect, Option, Stream, String, pipe} from 'effect'
 
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
@@ -44,11 +44,7 @@ export const followLogs = Effect.fnUntraced(function* (
 		Stream.mapError(cause => DeployError.make({cause, message: 'Could not follow the journal for this unit.'})),
 		Stream.concat(Stream.fail(DeployError.make({message: 'The journal stopped following this unit.'}))),
 		Stream.scan(
-			() =>
-				Boolean.match(entries === '', {
-					onFalse: () => pipe(entries, String.split('\n'), Array.takeRight(LOG_LINES)),
-					onTrue: Array.empty<string>
-				}),
+			() => (entries === '' ? Array.empty<string>() : pipe(entries, String.split('\n'), Array.takeRight(LOG_LINES))),
 			(lines, entry) => pipe(lines, Array.append(entry), Array.takeRight(LOG_LINES))
 		),
 		// Keep the full stream value within the RPC frame even with unusually long entries.

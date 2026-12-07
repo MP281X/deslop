@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Equal, Function, Option, Predicate, String, pipe, Schema} from 'effect'
+import {Array, DateTime, Equal, Option, Predicate, String, pipe, Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
@@ -110,10 +110,7 @@ export function listRead(screen: {
 	if (screen.listStatus === undefined) return {state: 'ready'} satisfies PaneRead
 	return {
 		retry: screen.retry,
-		state: Boolean.match(screen.inventoryFailed, {
-			onFalse: Function.constant('stale'),
-			onTrue: Function.constant('failed')
-		}),
+		state: screen.inventoryFailed ? 'failed' : 'stale',
 		text: screen.listStatus
 	} satisfies PaneRead
 }
@@ -171,21 +168,16 @@ export function selectHistory(
 		)
 	)
 	const target = appOf(route) ?? Option.getOrUndefined(defaultApp)
-	const effectiveApp = Boolean.match(routeDepth(route) !== undefined && (implicitDetailVisible || isDetail(route)), {
-		onFalse: Option.none,
-		onTrue: () =>
-			pipe(
-				rows,
-				Array.findFirst(row => row.item.id === target),
-				Option.flatMap(row => ownerOf(row.item))
-			)
-	})
+	const effectiveApp =
+		routeDepth(route) !== undefined && (implicitDetailVisible || isDetail(route))
+			? pipe(
+					rows,
+					Array.findFirst(row => row.item.id === target),
+					Option.flatMap(row => ownerOf(row.item))
+				)
+			: Option.none()
 	return {
-		appHistory: pipe(
-			current.effectiveApp,
-			Equal.equals(effectiveApp),
-			Boolean.match({onFalse: () => AsyncResult.initial(), onTrue: () => current.appHistory})
-		),
+		appHistory: Equal.equals(current.effectiveApp, effectiveApp) ? current.appHistory : AsyncResult.initial(),
 		defaultApp,
 		effectiveApp,
 		implicitDetailVisible,
@@ -197,10 +189,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	const snapshot = Option.getOrUndefined(AsyncResult.value(model.inventory))
 	const read = Option.getOrUndefined(AsyncResult.value(model.metrics))
 	// While a range just chosen loads, the history of the range left stays on the board.
-	const held = Boolean.match(AsyncResult.isInitial(model.metrics), {
-		onFalse: Function.constUndefined,
-		onTrue: () => model.held
-	})
+	const held = AsyncResult.isInitial(model.metrics) ? model.held : undefined
 	const history = read ?? held?.history
 	const app = Option.getOrUndefined(AsyncResult.value(model.appHistory))
 	const rows = rowsOf(model.inventory)
@@ -242,18 +231,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		return rowMenu(model.admin && !isSavedRead(model.inventory), model.executing, entry, free)
 	}
 	const list = Array.map(rows, entry => ({
-		...annotate(
-			listItem(
-				entry,
-				now,
-				Boolean.match(entry.item.id === row?.item.id, {
-					onFalse: Function.constUndefined,
-					onTrue: Function.constant(restart)
-				}),
-				history,
-				latest
-			)
-		),
+		...annotate(listItem(entry, now, entry.item.id === row?.item.id ? restart : undefined, history, latest)),
 		menu: menu(entry)
 	}))
 	const detail = Option.getOrUndefined(
@@ -296,10 +274,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		),
 		duration: timeFrameDuration(range),
 		historyLoading,
-		historyRange: Boolean.match(read === undefined, {
-			onFalse: Function.constant(range),
-			onTrue: () => held?.range ?? range
-		}),
+		historyRange: read === undefined ? (held?.range ?? range) : range,
 		historyStatus: pipe(
 			snapshot,
 			Option.fromUndefinedOr,
@@ -316,10 +291,9 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		interactiveHistory: model.interactiveHistory === true,
 		inventoryFailed: Option.contains(inventoryState, 'failed'),
 		list,
-		listStatus: Boolean.match(isSavedRead(model.inventory), {
-			onFalse: () => Option.getOrUndefined(Option.map(inventoryState, state => LIST_STATUS[state])),
-			onTrue: Function.constant(SAVED_VIEW)
-		}),
+		listStatus: isSavedRead(model.inventory)
+			? SAVED_VIEW
+			: Option.getOrUndefined(Option.map(inventoryState, state => LIST_STATUS[state])),
 		// The full inventory list, which the iPhone's rail opens from the home.
 		listed: DeployRoute.isAnyOf(['Home'])(model.route) && model.route.search.pane === 'apps',
 		load: loadAverages(history),
@@ -335,10 +309,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		rows,
 		workerMemory: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(latest), sample => ({
-				progress: Boolean.match(sample.memoryTotal > 0, {
-					onFalse: Function.constUndefined,
-					onTrue: () => (sample.memoryUsed * 100) / sample.memoryTotal
-				}),
+				progress: sample.memoryTotal > 0 ? (sample.memoryUsed * 100) / sample.memoryTotal : undefined,
 				total: gibOf(sample.memoryTotal),
 				used: gibOf(sample.memoryUsed)
 			}))

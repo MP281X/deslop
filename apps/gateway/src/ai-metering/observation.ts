@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Effect, MutableList, Option} from 'effect'
+import {Effect, MutableList, Option, Predicate} from 'effect'
 
 import {Sse} from 'effect/encoding'
 
@@ -57,7 +57,7 @@ export function observation<E>(
 		const decoder = new TextDecoder()
 		const events = MutableList.make<string>()
 		const parser = Sse.makeParser(event => {
-			if (event._tag === 'Event') MutableList.append(events, event.data)
+			if (Predicate.isTagged(event, 'Event')) MutableList.append(events, event.data)
 		})
 		const feed = Effect.fnUntraced(function* (text: string) {
 			const error = parser.feed(text)

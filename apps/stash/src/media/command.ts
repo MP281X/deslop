@@ -1,5 +1,5 @@
 import type {FileSystem, Path} from 'effect'
-import {Array, Boolean, ByteSize, Duration, Effect, Function, Match, Option, Stream, pipe} from 'effect'
+import {Array, ByteSize, Duration, Effect, Function, Match, Option, Stream, pipe} from 'effect'
 
 import type {PlatformError} from 'effect/PlatformError'
 import {ChildProcess} from 'effect/process'
@@ -42,8 +42,7 @@ export function mediaCommand(fs: FileSystem.FileSystem, path: Path.Path, locate:
 						Effect.map(
 							Option.match({
 								onNone: () => ByteSize.bytes(0),
-								onSome: found =>
-									Boolean.match(found.type === 'File', {onFalse: () => ByteSize.bytes(0), onTrue: () => found.size})
+								onSome: found => (found.type === 'File' ? found.size : ByteSize.bytes(0))
 							})
 						)
 					),

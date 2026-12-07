@@ -1,4 +1,4 @@
-import {Array, String, Boolean, Effect, Match, Function, MutableRef, Number, Option, pipe} from 'effect'
+import {Array, String, Effect, Match, Function, MutableRef, Number, Option, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -136,10 +136,7 @@ function Image<M>(h: Html.H<M>, options: ImageOptions) {
 		.style({
 			display: 'block',
 			height: `${options.size}px`,
-			imageRendering: Boolean.match(options.pixel, {
-				onFalse: Function.constUndefined,
-				onTrue: Function.constant('pixelated')
-			}),
+			imageRendering: options.pixel ? 'pixelated' : undefined,
 			objectFit: 'contain',
 			width: `${options.size}px`
 		})
@@ -159,12 +156,7 @@ function Status<M>(h: Html.H<M>, options: StatusOptions, hue: Hue) {
 		Match.orElse(kind => colors[kind])
 	)
 	return h.span
-		.class(
-			Boolean.match(options.presentation === 'pill', {
-				onFalse: Function.constant('design-status'),
-				onTrue: Function.constant('design-status design-status-pill')
-			})
-		)
+		.class(options.presentation === 'pill' ? 'design-status design-status-pill' : 'design-status')
 		.style({'--design-status-tone': tone})
 		.children(
 			(options.tone === 'warning' || options.tone === 'error') &&
@@ -248,12 +240,10 @@ export function webComponents<M>(appearance: {
 			caption: Caption,
 			chip: (h, hue, options) => {
 				const size = options.size ?? 36
-				const glyph = Boolean.match(options.problem === true, {onFalse: () => hue, onTrue: () => colors.error})
-				const background = Boolean.match(options.symbol === undefined, {
-					onFalse: () => `color-mix(in srgb, ${glyph} 22%, transparent)`,
-					onTrue: () => colors.raised
-				})
-				const foreground = Boolean.match(options.symbol === undefined, {onFalse: () => glyph, onTrue: () => colors.ink})
+				const glyph = options.problem === true ? colors.error : hue
+				const background =
+					options.symbol === undefined ? colors.raised : `color-mix(in srgb, ${glyph} 22%, transparent)`
+				const foreground = options.symbol === undefined ? colors.ink : glyph
 				return h.span
 					.class('design-chip')
 					.attr('aria-hidden', 'true')
@@ -427,21 +417,14 @@ export function webComponents<M>(appearance: {
 						options.value !== undefined && options.progress !== undefined && Bar(h, options.progress)
 					)
 			},
-			paragraph: (h, text, alert) =>
-				h.p
-					.attr(
-						'role',
-						Boolean.match(alert === true, {onFalse: Function.constUndefined, onTrue: Function.constant('alert')})
-					)
-					.children(text),
+			paragraph: (h, text, alert) => h.p.attr('role', alert === true ? 'alert' : undefined).children(text),
 			row: (h, hue, row) => Row(h, row, hue, (host, status) => Status(host, status, appearance.hue)),
 			rowWithAction: (h, id, row, action) => h.div.key(id).class('design-row-action').children(row, action),
 			section: (h, title, content) =>
 				h.div.children(
-					Boolean.match(title === '', {
-						onFalse: () => h.h2.style({...webStyle(workbenchStyles.groupHeading), margin: '0'}).children(title),
-						onTrue: () => h.div.style({height: '10px'})
-					}),
+					title === ''
+						? h.div.style({height: '10px'})
+						: h.h2.style({...webStyle(workbenchStyles.groupHeading), margin: '0'}).children(title),
 					Card(h, content)
 				),
 			skeleton: DetailSkeleton,
@@ -473,13 +456,7 @@ export function webComponents<M>(appearance: {
 				const element = Option.match(Option.fromUndefinedOr(options.key), {
 					onNone: () => h.div,
 					onSome: key => h.div.key(key)
-				}).attr(
-					'aria-hidden',
-					Boolean.match(options.decorative === true, {
-						onFalse: Function.constUndefined,
-						onTrue: Function.constant('true')
-					})
-				)
+				}).attr('aria-hidden', options.decorative === true ? 'true' : undefined)
 				return Option.match(Option.fromUndefinedOr(options.style), {
 					onNone: () => element.children(...children),
 					onSome: style => element.style(webStyle(style)).children(...children)

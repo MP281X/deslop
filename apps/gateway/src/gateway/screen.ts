@@ -1,6 +1,6 @@
 import {Dismiss} from '@effect/ui-native/kit/Keyboard'
 
-import {Array, Boolean, Function, Option, Predicate, Redacted, Result, Schema, String} from 'effect'
+import {Array, Option, Predicate, Redacted, Result, Schema, String} from 'effect'
 
 import {Url} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
@@ -197,15 +197,9 @@ export const update = definition.update({
 		const completion = completeConnect(message.result)
 		const done = $.evolve({
 			...completion.state,
-			entryDraft: Boolean.match(message.action === 'AddServer', {
-				onFalse: () => $.model.entryDraft,
-				onTrue: Function.constUndefined
-			}),
+			entryDraft: message.action === 'AddServer' ? undefined : $.model.entryDraft,
 			entryFocused: message.action !== 'AddServer' && $.model.entryFocused,
-			fieldVersion: Boolean.match(message.action === 'AddServer', {
-				onFalse: () => $.model.fieldVersion,
-				onTrue: () => $.model.fieldVersion + 1
-			})
+			fieldVersion: message.action === 'AddServer' ? $.model.fieldVersion + 1 : $.model.fieldVersion
 		})
 		if (completion.route === undefined) return done
 		return done.run(Command.asNoop(Router.replace(GatewayRoute, completion.route)))

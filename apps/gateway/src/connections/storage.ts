@@ -1,4 +1,4 @@
-import {Boolean, DateTime, Effect, Option, pipe, Schema, Stream, Struct} from 'effect'
+import {DateTime, Effect, Option, pipe, Schema, Stream, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlModel, SqlSchema} from 'effect/sql'
@@ -44,10 +44,7 @@ export const connectionStorage = Effect.gen(function* () {
 	function states(now: typeof DateTimeUtcFromFiniteMillis.Encoded, slim = false) {
 		const table = sql(Connection.table)
 		return sql`
-					SELECT ${Boolean.match(slim, {
-						onFalse: () => sql`${table}.*`,
-						onTrue: () => sql`generation, id, name, url, mode`
-					})}, CASE
+					SELECT ${slim ? sql`generation, id, name, url, mode` : sql`${table}.*`}, CASE
 						WHEN mode <> 'oauth' THEN 'Connected'
 						WHEN serverId IS NULL THEN 'Not connected'
 						WHEN expiresAt <= ${now} AND refreshToken IS NULL THEN 'Expired'

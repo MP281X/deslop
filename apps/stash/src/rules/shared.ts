@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, HashSet, Option, Record, String, pipe} from 'effect'
+import {Array, Function, HashSet, Option, Record, String, pipe} from 'effect'
 
 import type {Rule, RuleChangeKind} from '#notes/contract.ts'
 
@@ -25,11 +25,7 @@ export function ruleChanges(before: readonly Rule[], after: readonly Rule[]) {
 	return [
 		...Array.map(added, rule => ({
 			heading: rule.heading,
-			kind: pipe(
-				changedHeadings,
-				HashSet.has(rule.heading),
-				Boolean.match({onFalse: Function.constant(KINDS.added), onTrue: Function.constant(KINDS.changed)})
-			),
+			kind: HashSet.has(changedHeadings, rule.heading) ? KINDS.changed : KINDS.added,
 			rule: rule.rule
 		})),
 		...pipe(

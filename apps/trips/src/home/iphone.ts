@@ -91,35 +91,25 @@ function button(system: ExpoUi, key: string, name: string, modifiers: readonly o
 
 // What is done fades.
 function faded(done: boolean) {
-	return {$type: 'opacity', value: Boolean.match(done, {onFalse: Function.constant(1), onTrue: Function.constant(0.4)})}
+	return {$type: 'opacity', value: done ? 0.4 : 1}
 }
 
 // What the iPhone opens on: the day as a list of its steps, the later legs below it, and the Duo's rail with the way to every leg, a ring that fills as the day's first departure nears and the range between upcoming and past.
 export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen: TripsScreen, components: PhoneUi) {
 	const home = screen.home
 	const upcoming = screen.when === 'upcoming'
-	const shown = Boolean.match(upcoming, {onFalse: () => home?.past ?? [], onTrue: () => home?.later ?? []})
+	const shown = upcoming ? (home?.later ?? []) : (home?.past ?? [])
 	const secondary = palettes[scheme].secondary
 	const ink = palettes[scheme].ink
 	const empty = Array.isReadonlyArrayEmpty(shown) && (!upcoming || home?.day === undefined)
 	const children = [
 		...Array.map(
 			Option.toArray(
-				Boolean.match(screen.local, {
-					onFalse: () => Option.liftPredicate('Couldn’t refresh flights', () => screen.stale),
-					onTrue: Function.constant(Option.some('Last known board · Not current'))
-				})
+				screen.local
+					? Option.some('Last known board · Not current')
+					: Option.liftPredicate('Couldn’t refresh flights', () => screen.stale)
 			),
-			line =>
-				hosted(
-					h,
-					system,
-					components.notice(
-						h,
-						line,
-						Boolean.match(screen.local || screen.stale, {onFalse: Function.constUndefined, onTrue: () => screen.reload})
-					)
-				)
+			line => hosted(h, system, components.notice(h, line, screen.local || screen.stale ? screen.reload : undefined))
 		),
 		// A first read that failed keeps the rail and says so here, with Retry.
 		screen.failure !== undefined &&
@@ -174,14 +164,7 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 										segment(system, row.below, {dot: ink, line: secondary}, row.now !== undefined && row.now >= 0.5)
 									),
 								text(system, row.text, [
-									{
-										$type: 'font',
-										size: 15,
-										weight: Boolean.match(row.current, {
-											onFalse: Function.constant('regular'),
-											onTrue: Function.constant('bold')
-										})
-									},
+									{$type: 'font', size: 15, weight: row.current ? 'bold' : 'regular'},
 									faded(row.done)
 								]),
 								system.Spacer<never>()
@@ -193,12 +176,9 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 			empty &&
 			unavailable(
 				system,
-				Boolean.match(upcoming, {
-					onFalse: Function.constant('No past trips'),
-					onTrue: Function.constant('No upcoming trips')
-				}),
-				Boolean.match(screen.local, {onFalse: Function.constant('Add booking'), onTrue: Function.constUndefined}),
-				Boolean.match(screen.local, {onFalse: () => screen.paste, onTrue: Function.constUndefined})
+				upcoming ? 'No upcoming trips' : 'No past trips',
+				screen.local ? undefined : 'Add booking',
+				screen.local ? undefined : screen.paste
 			)
 				.key('empty')
 				.prop('modifiers', [NO_SEPARATOR]),
@@ -210,13 +190,7 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 						.Stack<never>()
 						.prop('alignment', 'center')
 						.prop('spacing', 12)
-						.prop('modifiers', [
-							HIT,
-							{
-								$type: 'opacity',
-								value: Boolean.match(upcoming, {onFalse: Function.constant(0.6), onTrue: Function.constant(1)})
-							}
-						])
+						.prop('modifiers', [HIT, {$type: 'opacity', value: upcoming ? 1 : 0.6}])
 						.children(
 							LogoTile<never>(system, {scheme, symbol: row.symbol, tint: secondary}),
 							system
@@ -297,7 +271,7 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 										{$type: 'listStyle', style: 'plain'},
 										// Rows come and go with the system's animation.
 										{$type: 'animation', animatedValue: shown.length, animation: {type: 'default'}},
-										...Boolean.match(bind === undefined, {onFalse: () => [{$type: 'refreshable'}], onTrue: Array.empty})
+										...(bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
 									])
 								return (bind?.(list) ?? list).children(children)
 							}

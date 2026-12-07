@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Duration, Function, Number, Option, Order, Record, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Order, Record, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -210,13 +210,9 @@ export function boardOf(
 			moments,
 			Array.map((moment, at) => ({
 				at,
-				score:
-					Boolean.match(tokens > 0, {onFalse: Function.constant(0), onTrue: () => tokensIn(moment) / tokens}) +
-					Boolean.match(peakCalls > 0, {onFalse: Function.constant(0), onTrue: () => callsIn(moment) / peakCalls})
+				score: (tokens > 0 ? tokensIn(moment) / tokens : 0) + (peakCalls > 0 ? callsIn(moment) / peakCalls : 0)
 			})),
-			Array.reduce({at: length - 1, score: 0}, (best, next) =>
-				Boolean.match(next.score > best.score, {onFalse: Function.constant(best), onTrue: Function.constant(next)})
-			),
+			Array.reduce({at: length - 1, score: 0}, (best, next) => (next.score > best.score ? next : best)),
 			found => found.at
 		),
 		servers: pipe(
@@ -275,10 +271,7 @@ export function totalsAt(board: Board, at: number) {
 // The order the keys and servers take their colours in: keys first, then servers by id, whatever the range.
 export function colorIndexes(board: Board) {
 	return Record.fromEntries(
-		Array.map([...board.keys, ...board.servers], (name, index) => [
-			name,
-			Boolean.match(index >= OWN_COLOR, {onFalse: Function.constant(index), onTrue: Function.constant(index + 1)})
-		])
+		Array.map([...board.keys, ...board.servers], (name, index) => [name, index >= OWN_COLOR ? index + 1 : index])
 	)
 }
 
@@ -341,13 +334,7 @@ export function ticksOf(board: Board, range: TimeFrame) {
 	return pipe(
 		Array.makeBy(5, step => Number.round(((board.length - 1) * step) / 4, 0)),
 		Array.dedupe,
-		Array.map(x => ({
-			label: Boolean.match(x === board.length - 1, {
-				onFalse: () => momentLabel(board, range, x),
-				onTrue: Function.constant('now')
-			}),
-			x
-		}))
+		Array.map(x => ({label: x === board.length - 1 ? 'now' : momentLabel(board, range, x), x}))
 	)
 }
 
@@ -362,7 +349,7 @@ export function spendLabel(use: {readonly cost: number; readonly costUncertain: 
 }
 
 export function callsLabel(calls: number) {
-	return `${countOf(calls)} ${Boolean.match(calls === 1, {onFalse: Function.constant('calls'), onTrue: Function.constant('call')})}`
+	return `${countOf(calls)} ${calls === 1 ? 'call' : 'calls'}`
 }
 
 // A server that is not connected, or whose last discovery failed.

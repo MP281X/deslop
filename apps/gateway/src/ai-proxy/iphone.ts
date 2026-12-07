@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, DateTime, Function, Number, Option, Order, pipe} from 'effect'
+import {Array, DateTime, Function, Number, Option, Order, pipe} from 'effect'
 
 import {font, foregroundStyle, frame, lineLimit, monospacedDigit} from '@expo/ui/swift-ui/modifiers'
 
@@ -107,16 +107,8 @@ export function entryRow(
 							),
 						options.line !== '' &&
 							text(options.line, [
-								font({
-									design: Boolean.match(options.mono === true, {
-										onFalse: Function.constant('default'),
-										onTrue: Function.constant('monospaced')
-									}),
-									textStyle: 'footnote'
-								}),
-								foregroundStyle(
-									Boolean.match(options.problem, {onFalse: () => palette.secondary, onTrue: () => palette.error})
-								),
+								font({design: options.mono === true ? 'monospaced' : 'default', textStyle: 'footnote'}),
+								foregroundStyle(options.problem ? palette.error : palette.secondary),
 								lineLimit(2)
 							]),
 						options.action
@@ -132,10 +124,7 @@ export function entryRow(
 export function keyTile(scheme: Scheme, provider: AiProvider) {
 	return LogoTile<never>(system, {
 		scheme,
-		source: Boolean.match(scheme === 'light', {
-			onFalse: () => DARK_MARKS[provider],
-			onTrue: () => LIGHT_MARKS[provider]
-		}),
+		source: scheme === 'light' ? LIGHT_MARKS[provider] : DARK_MARKS[provider],
 		tint: palettes[scheme].secondary
 	})
 }
@@ -161,9 +150,7 @@ export function heading(
 					options.line !== undefined &&
 						text(options.line, [
 							font({textStyle: 'body'}),
-							foregroundStyle(
-								Boolean.match(options.problem, {onFalse: () => palette.secondary, onTrue: () => palette.error})
-							),
+							foregroundStyle(options.problem ? palette.error : palette.secondary),
 							lineLimit(2)
 						])
 				)
@@ -244,12 +231,7 @@ export function keyDetail(
 		heading(scheme, {
 			cover: keyTile(scheme, pane.provider),
 			line: Option.getOrUndefined(
-				Option.map(row, found =>
-					Boolean.match(found.refused, {
-						onFalse: () => found.masked,
-						onTrue: () => found.item.problem?.reason ?? found.masked
-					})
-				)
+				Option.map(row, found => (found.refused ? (found.item.problem?.reason ?? found.masked) : found.masked))
 			),
 			problem: Option.exists(row, found => found.refused)
 		})

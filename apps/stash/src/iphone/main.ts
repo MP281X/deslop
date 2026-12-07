@@ -2,7 +2,7 @@ import 'react-native/Libraries/Core/setUpXHR'
 
 import {Native, NativeApp} from '@effect/ui-native'
 
-import {Boolean, Effect, Function, Layer, Option, Queue, Stream} from 'effect'
+import {Effect, Layer, Option, Queue, Stream} from 'effect'
 
 import {Router} from 'effect/ui'
 import {notificationAsync, NotificationFeedbackType} from 'expo-haptics'
@@ -46,11 +46,7 @@ const layerDevice = Layer.succeed(Device, {
 	activation,
 	clipboard: clipboardOffers<Clipboard, NotesError>({
 		confirm: 'Save',
-		question: kind =>
-			Boolean.match(kind === 'image', {
-				onFalse: Function.constant('Save copied link?'),
-				onTrue: Function.constant('Save copied photo?')
-			}),
+		question: kind => (kind === 'image' ? 'Save copied photo?' : 'Save copied link?'),
 		read: kind =>
 			Effect.gen(function* () {
 				const copy = yield* pasted
