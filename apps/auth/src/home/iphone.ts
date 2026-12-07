@@ -2,7 +2,7 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Function, Number, Option, pipe} from 'effect'
 
-import {gaugeStyle, tint} from '@expo/ui/swift-ui/modifiers'
+import {gaugeStyle, navigationBarTitleDisplayMode, navigationTitle, tint} from '@expo/ui/swift-ui/modifiers'
 import {Dimensions} from 'react-native'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
@@ -259,7 +259,11 @@ function BoardScreen(
 														bind => {
 															const scroll = system
 																.Scroll<never>()
-																.prop('modifiers', Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+																.prop('modifiers', [
+																	navigationTitle('Auth'),
+																	navigationBarTitleDisplayMode('large'),
+																	...(Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+																])
 															return Option.match(bind, {onNone: () => scroll, onSome: part => part(scroll)}).children(
 																system
 																	.Column<never>()
