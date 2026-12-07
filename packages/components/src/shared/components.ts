@@ -135,7 +135,6 @@ export type HueDrawing<H, C, S> = {
 	paragraph: (host: H, text: string, alert: boolean) => PaneLeaf<C>
 	// The iPhone's regular sheet detent; the web sizes the sheet to its content.
 	regularSheetHeight: Option.Option<number>
-	rowWithAction: (host: H, id: string, row: C, action: C) => PaneLeaf<C>
 	// A heading, if the title is not empty, above a rounded card holding its rows.
 	section: (host: H, title: string, content: C) => PaneLeaf<C>
 	// The detail's placeholder: a title bar, a line and a chart-sized block, drawn after 300 ms of loading.

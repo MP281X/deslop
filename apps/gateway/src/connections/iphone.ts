@@ -26,15 +26,9 @@ function serverTile(scheme: Scheme, row: ServerRow) {
 	})
 }
 
-// The action that mends a server, as the system's bordered button.
-function mend(screen: GatewayScreen, label: string, id: ServerId) {
-	return screen.connect(bordered(label, [disabled(screen.busy)]), 'buttonPress', id)
-}
-
-// A server's row: its logo, name and state, with the action that fixes it below when it needs one.
+// A server's row: its logo, name and state; the action that mends it is on the server's page.
 export function serverRow(
 	h: PhoneHost,
-	screen: GatewayScreen,
 	scheme: Scheme,
 	row: ServerRow,
 	options: {
@@ -46,7 +40,6 @@ export function serverRow(
 	}
 ) {
 	return entryRow(h, scheme, {
-		action: Option.getOrUndefined(Option.map(row.action, label => mend(screen, label, row.id))),
 		chevron: options.chevron,
 		id: options.id,
 		line: Option.match(row.item.problem, {
@@ -108,7 +101,12 @@ export function serverDetail(screen: GatewayScreen, scheme: Scheme, id: ServerId
 										.children(
 											...Option.toArray(Option.map(row.failure, failure => titled(failure, ''))),
 											system.Spacer<never>(),
-											mend(screen, Option.isNone(row.failure) ? label : 'Retry', id)
+											// The action that mends the server, as the system's bordered button.
+											screen.connect(
+												bordered(Option.isNone(row.failure) ? label : 'Retry', [disabled(screen.busy)]),
+												'buttonPress',
+												id
+											)
 										)
 								)
 							)

@@ -107,7 +107,7 @@ export function usageSections(
 		Array.map(row => {
 			const target = DirectoryPane.cases.Server.make({id: row.id})
 			const calls = Option.map(shown, found => callsOver(found.board, spanOf(found.board, scrubbed), row.id))
-			return serverRow(h, options.screen, options.scheme, row, {
+			return serverRow(h, options.scheme, row, {
 				chevron: !options.open,
 				id: paneId(target),
 				more: `${Option.match(calls, {onNone: Function.constant('—'), onSome: callsLabel})} · ${

@@ -75,7 +75,6 @@ export function entryRow(
 	h: PhoneHost,
 	scheme: Scheme,
 	options: {
-		readonly action?: Leaf | undefined
 		// A pushed page shows its chevron; the open Duo's sidebar has no room for one.
 		readonly chevron: boolean
 		// The colour its chart draws it in, as a dot before its name; a server has none.
@@ -120,8 +119,7 @@ export function entryRow(
 								font({design: options.mono === true ? 'monospaced' : 'default', textStyle: 'footnote'}),
 								foregroundStyle(options.problem ? palette.error : palette.secondary),
 								lineLimit(1)
-							]),
-						options.action
+							])
 					),
 				options.chevron && chevron()
 			),

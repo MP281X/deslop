@@ -277,8 +277,6 @@ export function nativeComponents<M>(appearance: {
 						() => appearance.hue === 'trips' || appearance.hue === 'stash' || appearance.hue === 'opm'
 					)
 				),
-			rowWithAction: (h, id, row, action) =>
-				mount(system.Stack<M>().children(hosted(h, system, row), hosted(h, system, action))).key(id),
 			section: (h, title, content) =>
 				mount(
 					system

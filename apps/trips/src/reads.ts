@@ -193,15 +193,6 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 	)
 }
 
-// The text the person copied, for the booking sheet's Paste.
-export class ReadClipboard extends Command.Service<ReadClipboard>()('Trips/ReadClipboard', {
-	args: {},
-	error: FlightsError,
-	success: Schema.String
-}) {
-	static readonly layer = this.toLayer(Effect.map(Handset, device => () => device.copiedText))
-}
-
 // Reloads the board after the iPhone comes to the front.
 export class Reload extends Command.Service<Reload>()('Trips/Reload', {args: {}}) {
 	static readonly layer = this.toLayer(
@@ -240,6 +231,6 @@ export const navigation = workspaceNavigation(
 )
 
 export const layerTrips = Layer.provideMerge(
-	Layer.mergeAll(Run.layer, ImportBooking.layer, ReadClipboard.layer, Reload.layer, OpenUrl.layer, CloseFlight.layer),
+	Layer.mergeAll(Run.layer, ImportBooking.layer, Reload.layer, OpenUrl.layer, CloseFlight.layer),
 	TripsReads.layer
 )

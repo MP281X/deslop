@@ -61,7 +61,6 @@ export class Handset extends Context.Service<
 		readonly activation: Stream.Stream<void>
 		readonly clipboard: Option.Option<ClipboardOffers<TicketSource, FlightsError>>
 		readonly committed: Option.Option<Effect.Effect<void>>
-		readonly copiedText: Effect.Effect<string, FlightsError>
 		readonly drop: Option.Option<(options: {available: boolean}) => Stream.Stream<ImportIntent>>
 		readonly notifications: Stream.Stream<Tap>
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>

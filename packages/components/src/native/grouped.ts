@@ -3,7 +3,17 @@ import type {Native} from '@effect/ui-native'
 import {Function, Option, Schema} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
-import {buttonBorderShape, buttonStyle, controlSize, fixedSize, font, foregroundStyle, frame, lineLimit, listStyle} from '@expo/ui/swift-ui/modifiers'
+import {
+	buttonBorderShape,
+	buttonStyle,
+	controlSize,
+	fixedSize,
+	font,
+	foregroundStyle,
+	frame,
+	lineLimit,
+	listStyle
+} from '@expo/ui/swift-ui/modifiers'
 import {Component, UiSchema} from 'effect/ui'
 
 import {KEPT_ROW, defaultSystem, neutralTint} from './expo-ui.ts'

@@ -21,7 +21,6 @@ const layerActions = Layer.succeed(Handset, {
 	activation: Stream.empty,
 	clipboard: Option.none(),
 	committed: Option.none(),
-	copiedText: Effect.succeed(''),
 	drop: Option.some(droppedBookings),
 	notifications: Stream.empty,
 	openUrl: url => Effect.sync(() => location.assign(url)),

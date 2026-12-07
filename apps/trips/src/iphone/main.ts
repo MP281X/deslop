@@ -35,7 +35,7 @@ import {layerTrips} from '#reads'
 
 import {Handset} from '#board/screen.ts'
 import type {Tap} from '#board/screen.ts'
-import {nativeCall, decodeReply, modal, clipboard, chooseTicket, copiedText} from '#capture/screen.ts'
+import {nativeCall, decodeReply, modal, clipboard, chooseTicket} from '#capture/screen.ts'
 import type {ActivityModule} from '#capture/screen.ts'
 import {FlightId} from '#flights/contract.ts'
 import {TripsRoute, flightRoute, targetOf} from '#itinerary/contract.ts'
@@ -212,7 +212,6 @@ const layerActions = Layer.succeed(Handset, {
 			{log: 'Warn', message: 'iOS could not play the success cue'}
 		)
 	),
-	copiedText,
 	drop: Option.none(),
 	notifications,
 	openUrl: url => Effect.asVoid(nativeCall(() => Linking.openURL(url), 'The link could not be opened.')),

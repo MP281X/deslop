@@ -53,17 +53,12 @@ export function PeopleRows(h: WebHost, screen: DirectoryScreen) {
 				if (entry.kind !== 'row') return Line(h, screen, entry)
 				const person = entry.row
 				return ui.row(h, {
-					actions: pipe(
-						person.answers,
-						Option.map(items => ({choose: screen.chooseRow, items, label: person.item.title})),
-						Option.getOrUndefined
-					),
 					active: pipe(
 						screen.selection.id,
 						Option.orElse(() => screen.id),
 						Option.contains(person.item.id)
 					),
-					cover: Cover(h, Option.isNone(person.answers) ? person.mark : Mark.cases.Glyph.make({symbol: 'clock'}), 36),
+					cover: Cover(h, person.waiting ? Mark.cases.Glyph.make({symbol: 'clock'}) : person.mark, 36),
 					href: AuthRoute.Home.href({
 						search: {pane: Option.some('detail'), person: Option.some(UserId.make(person.item.id))}
 					}),

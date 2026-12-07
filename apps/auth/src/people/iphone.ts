@@ -92,36 +92,21 @@ function Line(drawing: Drawing, ui: PhoneUi, screen: ListedScreen, entry: Exclud
 	})
 }
 
-// The people an admin lists, those waiting for approval first: rows open the person, swipe to turn a request away and hold to answer it.
+// The people an admin lists, those waiting for approval first: rows open the person, whose page answers a request.
 export function PeopleRows(drawing: Drawing, screen: DirectoryScreen) {
 	return [
 		...Array.flatMap(screen.groups, group =>
 			Array.map(group.entries, entry => {
 				if (entry.kind !== 'row') return Line(drawing, drawing.list, screen, entry)
-				const person = entry.row
 				return drawing.list.row(drawing.h, {
-					actions: pipe(
-						person.answers,
-						Option.map(items => ({
-							choose: screen.chooseRow,
-							items,
-							label: person.item.title,
-							swipe: `deny:${person.item.id}`
-						})),
-						Option.getOrUndefined
-					),
 					active: pipe(
 						screen.selection.id,
 						Option.orElse(() => screen.id),
-						Option.contains(person.item.id)
+						Option.contains(entry.row.item.id)
 					),
-					cover: Cover(
-						drawing,
-						Option.isNone(person.answers) ? person.mark : Mark.cases.Glyph.make({symbol: 'clock'}),
-						COVER
-					),
-					item: person.item,
-					motionKey: person.item.id,
+					cover: Cover(drawing, entry.row.waiting ? Mark.cases.Glyph.make({symbol: 'clock'}) : entry.row.mark, COVER),
+					item: entry.row.item,
+					motionKey: entry.row.item.id,
 					select: screen.selection.select
 				})
 			})

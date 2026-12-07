@@ -319,7 +319,6 @@ export function webComponents<M>(appearance: {
 			paragraph: (h, text, alert) => h.p.attr('role', alert ? 'alert' : undefined).children(text),
 			regularSheetHeight: Option.none(),
 			row: (h, hue, row) => Row(h, row, hue, (host, status) => Status(host, status, appearance.hue)),
-			rowWithAction: (h, id, row, action) => h.div.key(id).class('design-row-action').children(row, action),
 			section: (h, title, content) =>
 				h.div.children(
 					title === ''
