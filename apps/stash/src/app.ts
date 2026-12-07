@@ -136,7 +136,9 @@ const Screen = Component.define({
 							loading: AsyncResult.isInitial(model.search.result),
 							rows: Array.map(valueOf(model.search.result), note => noteRow(note, p.props.now)),
 							tags: tagMatches(notes, query)
-						})
+						}),
+				// Every tag with its symbol, the busiest first.
+				tags: valueOf(model.tags)
 			},
 			notesRead: paneOf(model.notes, 'Notes'),
 			now: p.props.now,
@@ -201,6 +203,13 @@ const Screen = Component.define({
 				observeRead(
 					StashReads.useSync(reads => reads.notes),
 					result => Message.Notes({result})
+				)
+			),
+			Subscription.make(
+				'tags',
+				observeRead(
+					StashReads.useSync(reads => reads.tags),
+					result => Message.Tags({result})
 				)
 			),
 			admitted &&
@@ -308,6 +317,7 @@ const Screen = Component.define({
 		},
 		SearchText: ($, input) => $.set(changeSearch($.model, input.text)),
 		Settled: ($, input) => $.evolve({pending: false, problem: input.problem}),
+		Tags: ($, input) => $.evolve({tags: input.result}),
 		Wake: $ => $.run(Command.map(Settle.make({}), refused => Message.Refused({refused})))
 	}
 })

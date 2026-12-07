@@ -115,7 +115,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		Request: Schema.Void,
 		Result: TagEntry,
 		execute: () => sql`
-				SELECT tags.name, tags.definition, count(*) AS count
+				SELECT tags.name, tags.definition, tags.symbol, count(*) AS count
 				FROM note_tags JOIN tags ON tags.name = note_tags.tag
 				GROUP BY tags.name
 				ORDER BY count DESC, tags.name
@@ -126,7 +126,8 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		Request: Schema.Struct({createdAt: Schema.DateTimeUtcFromMillis, tags: Schema.NonEmptyArray(NamedTag)}),
 		execute: request => sql`
 				INSERT INTO ${sql(Tag.table)} ${sql.insert(Array.map(request.tags, tag => ({...tag, createdAt: request.createdAt})))}
-				ON CONFLICT (name) DO UPDATE SET definition = coalesce(definition, excluded.definition)
+				ON CONFLICT (name) DO UPDATE SET definition = coalesce(definition, excluded.definition),
+				symbol = coalesce(symbol, excluded.symbol)
 			`
 	})
 	const deletePictures = SqlSchema.void({

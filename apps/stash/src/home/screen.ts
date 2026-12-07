@@ -28,7 +28,7 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {Action, Refused, StashRoute} from '#reads'
 
-import {NoteItem, NotesError, Page, RuleChange, TagName} from '#notes/contract.ts'
+import {NoteItem, NotesError, Page, RuleChange, TagItem, TagName} from '#notes/contract.ts'
 import {CaptureOffer, Clipboard, coverPath, openTarget, sourceLabelOf} from '#notes/shared.ts'
 import {tagSpelling} from '#rules/shared.ts'
 
@@ -52,6 +52,7 @@ const ReadFailure = Schema.Union([
 	Schema.declare(Cause.isNoSuchElementError)
 ])
 const ReadNotes = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(NoteItem.json)})
+const ReadTags = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(TagItem)})
 
 // What the screen keeps: the reads, the search typed, the saves the share extension could not hand over, and what the last action said.
 export type Model = typeof Model.Type
@@ -65,7 +66,8 @@ export const Model = Schema.Struct({
 	problem: Schema.OptionFromUndefinedOr(Schema.String),
 	refused: Schema.Array(Refused),
 	route: StashRoute,
-	search: Schema.Struct({result: ReadNotes, revision: Schema.Int, text: Schema.String})
+	search: Schema.Struct({result: ReadNotes, revision: Schema.Int, text: Schema.String}),
+	tags: ReadTags
 })
 
 export type Message = typeof Message.Type
@@ -86,6 +88,7 @@ export const Message = UiSchema.TaggedEnum({
 	Search: {result: Model.fields.notes, revision: Schema.Int},
 	SearchText: {text: Schema.String},
 	Settled: {problem: Schema.OptionFromUndefinedOr(Schema.String)},
+	Tags: {result: Model.fields.tags},
 	Wake: {}
 })
 
@@ -100,7 +103,8 @@ export function initialModel(route: StashRoute): Model {
 		problem: Option.none(),
 		refused: [],
 		route,
-		search: {result: AsyncResult.initial(), revision: 0, text: ''}
+		search: {result: AsyncResult.initial(), revision: 0, text: ''},
+		tags: AsyncResult.initial()
 	}
 }
 
@@ -260,6 +264,8 @@ export function feedOf(changes: readonly (typeof RuleChange.json.Type)[], range:
 // A note as a row: its picture, title, and where and when it was saved; it opens the original post.
 export function noteRow(note: NoteItem, now: DateTime.Utc) {
 	return {
+		// The one-line description the organizer wrote for it.
+		description: note.summary,
 		id: note.id,
 		line: `${sourceLabelOf(note)} · ${dayOf(note.createdAt, now)}`,
 		link: openTarget(note),
@@ -321,6 +327,15 @@ export function paneOf(read: AsyncResult.AsyncResult<unknown, unknown>, label: s
 // The id a tag's row is selected by, so rows of other kinds in the list never open a page.
 export function tagRowId(tag: TagName) {
 	return `tag:${tag}`
+}
+
+// The symbol the organizer stored for a tag, when the home has read it.
+export function storedSymbolOfTag(tags: readonly TagItem[], tag: TagName) {
+	return pipe(
+		tags,
+		Array.findFirst(found => found.name === tag),
+		Option.flatMap(found => found.symbol)
+	)
 }
 
 export function tagOfRowId(id: string) {

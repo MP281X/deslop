@@ -1,10 +1,10 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Exit, String} from 'effect'
+import {Array, Effect, Exit, Option, String} from 'effect'
 
 import {cited, normalizeOrganization, reconcileOrganization} from './tags.ts'
 
-import {NoteId, TagName} from '#notes/contract.ts'
+import {NoteId, TagName, tagSymbolOf} from '#notes/contract.ts'
 
 const ANSWER = {definitions: [], lessons: [], summary: '', title: 'Note'}
 
@@ -13,12 +13,12 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const normalized = yield* normalizeOrganization({
 			...ANSWER,
-			definitions: [{definition: '   Pages about design. ', tag: '#Web Design'}],
+			definitions: [{definition: '   Pages about design. ', symbol: Option.none(), tag: '#Web Design'}],
 			tags: ['#Web Design', 'web design', '  digital   marketing ']
 		})
 		assert.deepStrictEqual(normalized.tags, [TagName.make('web-design'), TagName.make('digital-marketing')])
 		assert.deepStrictEqual(normalized.definitions, [
-			{definition: 'Pages about design.', tag: TagName.make('web-design')}
+			{definition: 'Pages about design.', symbol: tagSymbolOf('web-design'), tag: TagName.make('web-design')}
 		])
 		for (const tag of ['###', String.repeat('İ', 40)]) {
 			assert.isTrue(Exit.isFailure(yield* Effect.exit(normalizeOrganization({...ANSWER, tags: [tag]}))))
