@@ -26,7 +26,7 @@ export function usageWindow<A, E, R>(
 		Stream.unfold(Option.none<DateTime.Utc>(), previous =>
 			Effect.gen(function* () {
 				if (Option.isSome(previous)) {
-					yield* Effect.flatMap(DateTime.now, now => Effect.sleep(DateTime.distance(now, previous.value)))
+					yield* Effect.sleep(DateTime.distance(yield* DateTime.now, previous.value))
 				}
 				const now = yield* DateTime.now
 

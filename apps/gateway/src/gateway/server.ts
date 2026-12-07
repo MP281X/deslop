@@ -41,7 +41,7 @@ export class Gateway extends Context.Service<
 		readonly connected: (
 			target: ServerIdentity,
 			headers: Headers.Headers,
-			commit?: (publish: Effect.Effect<void, AuthError>) => Effect.Effect<boolean, AuthError>
+			commit: Option.Option<(publish: Effect.Effect<void, AuthError>) => Effect.Effect<boolean, AuthError>>
 		) => Effect.Effect<boolean, AuthError>
 		// A tools/list: runs or joins the first discovery, so a fresh process lists its stored connections' tools.
 		readonly first: (headers: Headers.Headers) => Effect.Effect<void>
@@ -186,29 +186,29 @@ export class Gateway extends Context.Service<
 				const current = yield* connections.target(owner.id).pipe(
 					Effect.asSome,
 					Effect.catchIf(
-						error => error.error === undefined,
+						error => Option.isNone(error.error),
 						() => Effect.succeedNone
 					)
 				)
-				return yield* Option.match(current, {
-					onNone: () => Effect.succeedNone,
-					onSome: Effect.fnUntraced(function* (server) {
-						if (
-							server.generation === owner.generation &&
-							server.status === 'Connected' &&
-							HashSet.has(yield* Ref.get(catalogue.visible), name)
-						) {
-							return current
-						}
-						if (!(yield* authorize)) return Option.none()
-						if (server.status !== 'Connected') {
-							return yield* AuthError.make({message: `${server.name} is not connected; connect it on ${url}`})
-						}
-						// A replacement must publish its own descriptor for this name; never rediscover another prefix owner.
-						yield* readServer(server, headers)
-						return Option.none()
+				if (Option.isNone(current)) return Option.none()
+				if (
+					current.value.generation === owner.generation &&
+					current.value.status === 'Connected' &&
+					HashSet.has(yield* Ref.get(catalogue.visible), name)
+				) {
+					return current
+				}
+				if (!(yield* authorize)) return Option.none()
+				if (current.value.status !== 'Connected') {
+					return yield* AuthError.make({
+						cause: Option.none(),
+						error: Option.none(),
+						message: `${current.value.name} is not connected; connect it on ${url}`
 					})
-				})
+				}
+				// A replacement must publish its own descriptor for this name; never rediscover another prefix owner.
+				yield* readServer(current.value, headers)
+				return Option.none()
 			})
 
 			const resolveUnknown = Effect.fnUntraced(function* (
@@ -227,6 +227,8 @@ export class Gateway extends Context.Service<
 				const connected = Array.filter(candidates, server => server.status === 'Connected')
 				if (!Array.isArrayNonEmpty(connected)) {
 					return yield* AuthError.make({
+						cause: Option.none(),
+						error: Option.none(),
 						message: `${Array.headNonEmpty(candidates).name} is not connected; connect it on ${url}`
 					})
 				}
@@ -241,7 +243,11 @@ export class Gateway extends Context.Service<
 					const server = yield* connections.target(target.id)
 					if (server.generation !== target.generation) return false
 					if (server.status !== 'Connected') {
-						return yield* AuthError.make({message: `${server.name} is not connected; connect it on ${url}`})
+						return yield* AuthError.make({
+							cause: Option.none(),
+							error: Option.none(),
+							message: `${server.name} is not connected; connect it on ${url}`
+						})
 					}
 					// A new Connect attempt cannot join a read started under an older grant.
 					const readResult = yield* Effect.result(catalogue.readCatalogue(server, headers))
@@ -255,7 +261,7 @@ export class Gateway extends Context.Service<
 						Effect.mapError(connectionFailure(server.name)),
 						Semaphore.withPermit(publication.lock)
 					)
-					if (!(yield* (commit ?? Effect.as(true))(guarded))) {
+					if (!(yield* Option.match(commit, {onNone: () => Effect.as(guarded, true), onSome: run => run(guarded)}))) {
 						return false
 					}
 					if (Result.isFailure(readResult)) return yield* connectionFailure(server.name)(readResult.failure)

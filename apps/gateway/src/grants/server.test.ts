@@ -155,7 +155,9 @@ it.effect(
 			Ref.update(Number.increment),
 			Effect.andThen(Schema.decodeUnknownEffect(ConnectParams)({}))
 		)
-		const anonymous = yield* Effect.flip(authorizeConnect(AuthError.make({message: 'Sign in first'}), read))
+		const anonymous = yield* Effect.flip(
+			authorizeConnect(AuthError.make({cause: Option.none(), error: Option.none(), message: 'Sign in first'}), read)
+		)
 		assert.isTrue(Schema.is(AuthError)(anonymous))
 		const member = yield* Effect.flip(authorizeConnect(Effect.succeed({...DEVELOPER, admin: false}), read))
 		assert.isTrue(Schema.is(AuthError)(member))

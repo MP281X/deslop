@@ -36,35 +36,34 @@ const MARKS: Readonly<Record<string, {readonly pixel: boolean; readonly source: 
 }
 
 // A server's logo, or none for a server nobody has a logo for or one still unread.
-export function markOf(server?: {readonly host: string}) {
-	if (server === undefined) return undefined
-	return Option.getOrUndefined(Record.get(MARKS, server.host))
+export function markOf(server: Option.Option<{readonly host: string}>) {
+	return Option.flatMap(server, found => Record.get(MARKS, found.host))
 }
 
 export type ServerRow = {
-	readonly action?: string
+	readonly action: Option.Option<string>
 	readonly addedAt: DateTime.Utc
 	// What the server's page says under its name: its host.
 	readonly detail: string
 	// Why the last connect failed, for the server's page to say beside Retry.
-	readonly failure?: string
+	readonly failure: Option.Option<string>
 	readonly id: ServerId
 	readonly item: RowData
-	readonly mark?: ReturnType<typeof markOf>
+	readonly mark: ReturnType<typeof markOf>
 	// Its connection as the server's page leads with it, such as `Connected` or why it is not.
 	readonly state: string
 }
 
 function lastSeenTools(server: WatchedConnection, options: {readonly available: boolean}) {
 	const tools = server.tools === 1 ? '1 tool' : `${countFormat.format(server.tools)} tools`
-	if (options.available) return tools
-	if (server.tools > 0) return `${tools} last seen`
-	return undefined
+	if (options.available) return Option.some(tools)
+	if (server.tools > 0) return Option.some(`${tools} last seen`)
+	return Option.none<string>()
 }
 
 export function serverRows(
 	servers: readonly WatchedConnection[],
-	feedback?: {failed: boolean; id: ServerId; text: string}
+	feedback: Option.Option<{readonly failed: boolean; readonly id: ServerId; readonly text: string}>
 ): readonly ServerRow[] {
 	return pipe(
 		servers,
@@ -76,43 +75,42 @@ export function serverRows(
 			})
 		),
 		Array.map(server => {
-			const problem =
+			const problem: Option.Option<string> =
 				server.status === 'Expired'
-					? 'Authorization expired'
-					: Option.getOrUndefined(
-							pipe(
-								server.error,
-								Option.map(failureMessage),
-								Option.orElse(() => Option.liftPredicate(server.status, status => status === 'Not connected'))
-							)
+					? Option.some('Authorization expired')
+					: pipe(
+							server.error,
+							Option.map(failureMessage),
+							Option.orElse(() => Option.liftPredicate(server.status, status => status === 'Not connected'))
 						)
-			const entry = Option.getOrUndefined(
-				Option.filter(Option.fromUndefinedOr(feedback), found => found.id === server.id)
-			)
-			const note = entry?.text
+			const entry = Option.filter(feedback, found => found.id === server.id)
+			const note = Option.map(entry, found => found.text)
+			const failed = Option.exists(entry, found => found.failed)
 			const summary = pipe(
-				problem === undefined
-					? [note ?? server.status, lastSeenTools(server, {available: true})]
-					: [lastSeenTools(server, {available: false}), server.host, note],
-				Array.filter(value => value !== undefined),
+				Option.isNone(problem)
+					? [Option.orElse(note, () => Option.some(server.status)), lastSeenTools(server, {available: true})]
+					: [lastSeenTools(server, {available: false}), Option.some(server.host), note],
+				Array.getSomes,
 				Array.join(' · ')
 			)
 			return {
+				action: Option.map(problem, () => (server.status === 'Connected' ? 'Reconnect' : 'Connect')),
 				addedAt: server.addedAt,
-				...(problem !== undefined && {action: server.status === 'Connected' ? 'Reconnect' : 'Connect'}),
 				detail: server.host,
-				...(entry?.failed === true && {failure: entry.text}),
+				failure: Option.filter(note, () => failed),
 				id: server.id,
 				item: {
 					id: server.id,
 					line: server.host,
-					...(problem !== undefined && {problem: {reason: problem, status: 'error' as const}}),
-					summary,
-					title: server.name
+					overline: Option.none(),
+					problem: Option.map(problem, reason => ({reason, status: 'error' as const})),
+					summary: Option.some(summary),
+					title: server.name,
+					trailing: Option.none()
 				},
-				mark: markOf(server),
+				mark: markOf(Option.some(server)),
 				// A failed connect is the page's notice, so the line keeps the server's own state.
-				state: entry?.failed === true ? (problem ?? server.status) : (note ?? problem ?? server.status)
+				state: Option.getOrElse(failed ? problem : Option.orElse(note, () => problem), () => server.status)
 			}
 		})
 	)

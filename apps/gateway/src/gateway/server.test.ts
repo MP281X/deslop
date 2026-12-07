@@ -88,7 +88,7 @@ const setup = Effect.fnUntraced(function* (
 			return yield* pipe(
 				HashMap.get(yield* Ref.get(rows), id),
 				Effect.fromOption,
-				Effect.mapError(() => AuthError.make({message: 'Removed'}))
+				Effect.mapError(() => AuthError.make({cause: Option.none(), error: Option.none(), message: 'Removed'}))
 			)
 		}),
 		report: (_, __, outcome) => Ref.update(reports, Array.append(outcome)),
@@ -98,7 +98,7 @@ const setup = Effect.fnUntraced(function* (
 				yield* Ref.get(rows),
 				HashMap.get(id),
 				Option.match({
-					onNone: () => Effect.fail(AuthError.make({message: 'Removed'})),
+					onNone: () => Effect.fail(AuthError.make({cause: Option.none(), error: Option.none(), message: 'Removed'})),
 					onSome: row => Effect.succeed(Struct.pick(row, ['id', 'generation', 'mode', 'status', 'url', 'name']))
 				})
 			)
@@ -144,8 +144,8 @@ it.effect(
 		const service = yield* setup([owner, other], url =>
 			Effect.succeed(peer(Effect.succeed([descriptor(url === owner.url ? 'b__run' : 'run')])))
 		)
-		assert.isTrue(yield* service.gateway.connected(owner, headers))
-		assert.isTrue(yield* service.gateway.connected(other, headers))
+		assert.isTrue(yield* service.gateway.connected(owner, headers, Option.none()))
+		assert.isTrue(yield* service.gateway.connected(other, headers, Option.none()))
 		assert.deepStrictEqual(yield* Ref.get(service.reads), [owner.url, other.url])
 		assert.deepStrictEqual(
 			Array.map(service.registry.tools, entry => entry.tool.name),
@@ -177,12 +177,12 @@ it.effect(
 		const service = yield* setup([original], () =>
 			Effect.succeed(peer(Effect.map(Ref.get(type), current => [descriptor('run', current)])))
 		)
-		assert.isTrue(yield* service.gateway.connected(original, headers))
+		assert.isTrue(yield* service.gateway.connected(original, headers, Option.none()))
 		yield* Ref.update(service.rows, HashMap.set<ServerId, ConnectionState>(replacement.id, replacement))
-		assert.isFalse(yield* service.gateway.connected(original, headers))
+		assert.isFalse(yield* service.gateway.connected(original, headers, Option.none()))
 
 		yield* Ref.set(type, 'number')
-		assert.isTrue(yield* service.gateway.connected(replacement, headers))
+		assert.isTrue(yield* service.gateway.connected(replacement, headers, Option.none()))
 		assert.deepStrictEqual(
 			Array.map(service.registry.tools, entry => entry.tool.inputSchema.properties),
 			[{value: {type: 'number'}}]
@@ -220,16 +220,20 @@ it.effect(
 		const pending = yield* slowFirstRead(row)
 		const current = yield* Ref.make(true)
 		const old = yield* Effect.forkChild(
-			pending.service.gateway.connected(row, headers, publish =>
-				Effect.flatMap(Ref.get(current), isCurrent => {
-					if (isCurrent) return Effect.as(publish, true)
-					return Effect.succeed(false)
-				})
+			pending.service.gateway.connected(
+				row,
+				headers,
+				Option.some(publish =>
+					Effect.flatMap(Ref.get(current), isCurrent => {
+						if (isCurrent) return Effect.as(publish, true)
+						return Effect.succeed(false)
+					})
+				)
 			)
 		)
 		yield* Deferred.await(pending.started)
 		yield* Ref.set(current, false)
-		assert.isTrue(yield* pending.service.gateway.connected(row, headers))
+		assert.isTrue(yield* pending.service.gateway.connected(row, headers, Option.none()))
 		yield* Deferred.succeed(pending.resume, undefined)
 		assert.isFalse(yield* Fiber.join(old))
 		assert.deepStrictEqual(
@@ -247,7 +251,7 @@ it.effect(
 		const pending = yield* slowFirstRead(row)
 		const listing = yield* Effect.forkChild(pending.service.gateway.first(headers))
 		yield* Deferred.await(pending.started)
-		assert.isTrue(yield* pending.service.gateway.connected(row, headers))
+		assert.isTrue(yield* pending.service.gateway.connected(row, headers, Option.none()))
 		yield* Deferred.succeed(pending.resume, undefined)
 		yield* Fiber.join(listing)
 		assert.deepStrictEqual(yield* Ref.get(pending.service.reports), [

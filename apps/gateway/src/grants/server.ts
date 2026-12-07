@@ -133,10 +133,19 @@ export class Grants extends Context.Service<
 				Registered: () => Option.contains(route, flow.id)
 			})
 		) {
-			return yield* AuthError.make({message: 'The answer came from another authorization server'})
+			return yield* AuthError.make({
+				cause: Option.none(),
+				error: Option.none(),
+				message: 'The answer came from another authorization server'
+			})
 		}
 		yield* Effect.try({
-			catch: cause => AuthError.make({cause, message: 'The answer came from another authorization server'}),
+			catch: cause =>
+				AuthError.make({
+					cause: Option.some(cause),
+					error: Option.none(),
+					message: 'The answer came from another authorization server'
+				}),
 			try: () =>
 				validateAuthorizationResponseIssuer({
 					expectedIssuer: flow.metadata.issuer,
@@ -152,7 +161,12 @@ export class Grants extends Context.Service<
 				params.code,
 				Option.filter(() => Option.isNone(params.error)),
 				Option.match({
-					onNone: () => AuthError.make({message: 'The provider declined the connection'}),
+					onNone: () =>
+						AuthError.make({
+							cause: Option.none(),
+							error: Option.none(),
+							message: 'The provider declined the connection'
+						}),
 					onSome: Effect.succeed
 				})
 			)
@@ -171,7 +185,11 @@ export class Grants extends Context.Service<
 		const fetch = yield* FetchHttpClient.Fetch
 		const http = HttpClient.withScope(HttpClient.filterStatusOk(yield* HttpClient.HttpClient))
 		const browser = yield* makeFlow
-		const expired = AuthError.make({message: 'The connection expired; connect it again'})
+		const expired = AuthError.make({
+			cause: Option.none(),
+			error: Option.none(),
+			message: 'The connection expired; connect it again'
+		})
 		const pending = yield* Cache.make<ConnectionOAuthState, Pending, AuthError>({
 			capacity: 64,
 			lookup: () => Effect.fail(expired),
@@ -224,7 +242,7 @@ export class Grants extends Context.Service<
 		return Grants.of({
 			begin: Effect.fn('Grants.begin')(
 				function* (params: ConnectParams, user: Admin, discover: Discover) {
-					const back = {id: params.id, native: params.native === '1', period: params.period}
+					const back = {id: params.id, native: Option.contains(params.native, '1'), period: params.period}
 					const signed = yield* signIns.start(params.id, browser.seal({...back, userId: user.id}))
 					const connection = Option.getOrUndefined(yield* Effect.option(connections.get(params.id)))
 					if (connection === undefined) return {flow: Option.none(), url: destination(back, 'failed')}

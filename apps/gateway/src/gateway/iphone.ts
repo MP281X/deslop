@@ -38,7 +38,13 @@ function readView(
 	read: Pick<GatewayScreen['keys'], 'problem'> & Pick<GatewayScreen['keys'], 'retry'>
 ) {
 	if (read.problem === undefined) return loading(system)
-	if (read.retry) return unavailable(system, read.problem, Option.some({label: 'Retry', press: screen.retry}), 'exclamationmark.triangle')
+	if (read.retry)
+		return unavailable(
+			system,
+			read.problem,
+			Option.some({label: 'Retry', press: screen.retry}),
+			'exclamationmark.triangle'
+		)
 	return unavailable(system, read.problem, Option.none(), 'exclamationmark.triangle')
 }
 
