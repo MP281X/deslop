@@ -1,4 +1,12 @@
-import {DateTime, Duration, MutableHashMap, Number, Option, Schema, pipe} from 'effect'
+import {Array, DateTime, Duration, MutableHashMap, Number, Option, Schema, pipe} from 'effect'
+
+// Each step of a compact count, the largest first.
+const COMPACT_STEPS = [
+	{size: 1e12, suffix: 'T'},
+	{size: 1e9, suffix: 'B'},
+	{size: 1e6, suffix: 'M'},
+	{size: 1e3, suffix: 'K'}
+]
 
 // One English form for what a person reads on the web and the iPhone: dates day first on a 24-hour clock ("21 Oct", "15:28"), numbers grouped ("1,234", "$1.23").
 const NUMBERS = 'en'
@@ -20,9 +28,19 @@ export type DateKind = typeof DateKind.Type
 const DateKind = Schema.Union([ClockUnit, Schema.Literals(['day', 'dayWithYear', 'month', 'year'])])
 
 export const countFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 0})
-// A count that may run large: "980", "1.2K", "3.4M".
-export const compactCountFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 1, notation: 'compact'})
 export const fractionFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 1})
+// A count that may run large: "980", "1.2K", "3.4M". Hermes has no compact notation, so the step is chosen here; a count that rounds up to the next step takes it, as "1M" for 999,990.
+export const compactCountFormat = {
+	format: (value: number) =>
+		pipe(
+			COMPACT_STEPS,
+			Array.findFirst(step => Math.abs(value) >= step.size * 0.99995),
+			Option.match({
+				onNone: () => fractionFormat.format(value),
+				onSome: step => `${fractionFormat.format(value / step.size)}${step.suffix}`
+			})
+		)
+}
 const usd = new Intl.NumberFormat(NUMBERS, {
 	currency: 'USD',
 	maximumFractionDigits: 2,

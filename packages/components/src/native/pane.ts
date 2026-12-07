@@ -21,6 +21,7 @@ import type {Modifier, SwiftUIPropsEncoded} from './host.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
 import {rangePicker, signOutOf, withProfile, withoutAccount} from './navigation.ts'
+import {packageView} from './swift-view.ts'
 import {toolbarControl} from './toolbar-control.ts'
 import type {SwiftUIViewsEncoded} from './view-props.ts'
 
@@ -307,6 +308,9 @@ export function list<M>(
 	}).children(options.rows)
 }
 
+// The system's split in Swift, its first child the list and its second the detail.
+const split = packageView('PaneSplitView', {})
+
 // One SwiftUI tree for the whole screen: the system's split view, the list beside its detail when there is room and the detail pushed over the list when there is not. The split owns its columns, scroll, search, rotation and the fold; the screen gives only what each column shows.
 export function splitPane<M>(
 	h: Native.H<M>,
@@ -324,24 +328,17 @@ export function splitPane<M>(
 			.key('pane')
 			.style({flex: 1})
 			.children(
-				ui
-					.Split<M>()
-					.prop('modifiers', [{$type: 'navigationSplitViewStyle', style: 'balanced'}])
-					.children(
-						ui
-							.Slot<M>()
-							.prop('name', 'sidebar')
-							.children(
-								ui
-									.Group<M>()
-									.prop('modifiers', [{$type: 'navigationSplitViewColumnWidth', ideal: 320, max: 400, min: 280}])
-									.children(column(ui, options.list, {large: true, profile, retry: options.retry}))
-							),
-						ui
-							.Slot<M>()
-							.prop('name', 'detail')
-							.children(column(ui, options.detail, {large: false, profile: Option.none(), retry: options.retry}))
-					)
+				split<M>().children(
+					ui
+						.Group<M>()
+						.key('list')
+						.prop('modifiers', [{$type: 'navigationSplitViewColumnWidth', ideal: 320, max: 400, min: 280}])
+						.children(column(ui, options.list, {large: true, profile, retry: options.retry})),
+					ui
+						.Group<M>()
+						.key('detail')
+						.children(column(ui, options.detail, {large: false, profile: Option.none(), retry: options.retry}))
+				)
 			)
 	})
 }
