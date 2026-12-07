@@ -1,4 +1,4 @@
-import {Array, Option, Schema, String} from 'effect'
+import {Array, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import type {ImageProps} from '@expo/ui/swift-ui'
 import type {View} from 'effect/ui'
@@ -6,11 +6,9 @@ import type {View} from 'effect/ui'
 import type {RowData} from '#src/shared/row.ts'
 import type {Hue, Tone} from '#src/shared/styles.ts'
 
-// A part can explicitly supply an absent value to either host.
-export type Absent = Schema.Undefined['Type']
 export type Selection = {
 	back: View.Part<string, [event: string]>
-	id: string | Absent
+	id: Option.Option<string>
 	select: View.Part<string, [event: string, id: string]>
 }
 
@@ -20,12 +18,12 @@ export type Press = Selection['back']
 // An existing button or destination, using the same binding and availability as its visible control.
 export type Destination = ButtonOptions & {id: string}
 
-export type Status = NonNullable<RowData['problem']>['status']
+export type Status = Option.Option.Value<RowData['problem']>['status']
 export type StatusTone = typeof StatusTone.Type
 const StatusTone = Schema.Literals(['success', 'warning', 'error', 'info', 'identity'])
 export type StatusPresentation = typeof StatusPresentation.Type
 const StatusPresentation = Schema.Literals(['led', 'pill'])
-export type StatusOptions = {hue?: Hue | Absent; label: string; presentation: StatusPresentation; tone: StatusTone}
+export type StatusOptions = {hue?: Hue | undefined; label: string; presentation: StatusPresentation; tone: StatusTone}
 
 // The name of a symbol SF Symbols ships, so a misspelt one does not compile.
 export type SFSymbol = NonNullable<ImageProps['systemName']>
@@ -33,34 +31,37 @@ export type SFSymbol = NonNullable<ImageProps['systemName']>
 export type Figure = {label: string; value: string}
 
 export type ButtonOptions = {
-	description?: string | Absent
+	description?: string | undefined
 	// Drawn in the error colour, for what can't be undone.
-	destructive?: boolean | Absent
-	disabled?: boolean | Absent
+	destructive?: boolean | undefined
+	disabled?: boolean | undefined
 	// The web submits this form instead of pressing; the iPhone presses.
-	form?: string | Absent
-	key?: string | Absent
+	form?: string | undefined
+	key?: string | undefined
 	label: string
 	press: Press
 }
 
-export type Choice = {
-	description?: string | Absent
-	disabled?: boolean | Absent
+export type ChoiceOptions = {
+	description?: string | undefined
+	disabled?: boolean | undefined
 	id: string
 	label: string
-	press?: Press | Absent
+	press?: Press | undefined
 }
 
-export type FactsOptions = {choices?: {items: readonly Choice[]; label: string} | Absent; values: readonly Figure[]}
+export type FactsOptions = {
+	choices?: {items: readonly ChoiceOptions[]; label: string} | undefined
+	values: readonly Figure[]
+}
 
 // What a row offers besides opening: on the web a menu at a right click, on the iPhone the `swipe` item's button under a swipe.
-export type RowActions = {
+export type RowActionOptions = {
 	choose: ToolbarOptions['choose']
-	items: readonly ToolbarMenuItem[]
-	label?: string | Absent
+	items: readonly ToolbarMenuItemOptions[]
+	label?: string | undefined
 	// The ID of an item with a symbol or a destructive item; the web does nothing with it.
-	swipe?: string | Absent
+	swipe?: string | undefined
 }
 
 // A row that shows its contents beneath it, closed and open, on both hosts.
@@ -68,23 +69,23 @@ export type Disclosure = typeof Disclosure.Type
 const Disclosure = Schema.Literals(['right', 'down'])
 
 export type RowOptions<Content> = {
-	actions?: RowActions | Absent
+	actions?: RowActionOptions | undefined
 	active: boolean
-	chevron?: boolean | Disclosure | Absent
-	cover?: Content | Absent
-	depth?: number | Absent
+	chevron?: boolean | Disclosure | undefined
+	cover?: Content | undefined
+	depth?: number | undefined
 	// The web draws the row as a link to this URL: a click opens it in place through `select`, and a modified click or the browser's menu opens or copies it.
-	href?: string | Absent
+	href?: string | undefined
 	item: RowData
-	lineTone?: Tone | Absent
+	lineTone?: Tone | undefined
 	// An image source drawn before the overline's text.
-	logo?: string | Absent
-	mono?: boolean | Absent
-	motionKey?: string | Absent
-	muted?: boolean | Absent
+	logo?: string | undefined
+	mono?: boolean | undefined
+	motionKey?: string | undefined
+	muted?: boolean | undefined
 	select?: Selection['select']
-	status?: StatusOptions | Absent
-	trailing?: Content | Absent
+	status?: StatusOptions | undefined
+	trailing?: Content | undefined
 }
 
 export const ROW_DEPTH_STEP = 12
@@ -92,31 +93,37 @@ export const ROW_DEPTH_STEP = 12
 export type SheetOptions<Content> = {
 	actions?: Content | PaneContent<PaneLeaf<Content>>
 	body: Content | PaneContent<PaneLeaf<Content>>
-	confirmation?: {action: string; confirm: Press; message?: string | Absent} | Absent
+	confirmation?: ConfirmationOptions | undefined
 	dismiss: Selection['back']
-	height?: number | Absent
+	height?: number | undefined
 	label: string
 	open: boolean
-	pending?: boolean | Absent
-	toolbar?: ToolbarOptions | Absent
+	pending?: boolean | undefined
+	toolbar?: ToolbarOptions | undefined
 }
+
+export type ConfirmationOptions = {action: string; confirm: Press; message?: string | undefined}
 
 export type LayoutOptions<Content> = {
 	// The web's hard header, which stays above the content.
-	header?: Content | Absent
-	sheet?: SheetOptions<Content> | Absent
-	title?: string | Absent
-	toolbar?: ToolbarOptions | Absent
+	header?: Content | undefined
+	sheet?: SheetOptions<Content> | undefined
+	title?: string | undefined
+	toolbar?: ToolbarOptions | undefined
 }
 
 export type PaneContent<Leaf> = Leaf | readonly PaneContent<Leaf>[]
 export type PaneLeaf<Content> = Exclude<Content, readonly unknown[]>
 
 // Effect UI builders flatten one level; app pane slots may compose several lists.
-export function paneChildren<Leaf>(content?: PaneContent<Leaf>): readonly Leaf[] {
-	if (content === undefined) return []
-	if (Array.isArray<PaneContent<Leaf>>(content)) return Array.flatMap(content, paneChildren<Leaf>)
-	return [content]
+export function paneChildren<Leaf>(content: Option.Option<PaneContent<Leaf>>): readonly Leaf[] {
+	return Option.match(content, {
+		onNone: Array.empty<Leaf>,
+		onSome: found =>
+			Array.isArray<PaneContent<Leaf>>(found)
+				? Array.flatMap(found, child => paneChildren<Leaf>(Option.some(child)))
+				: Array.of(found)
+	})
 }
 
 // A refresh that failed while the old data stays shown: the notice's text and the press that tries again.
@@ -132,49 +139,51 @@ export type ReadProblem = typeof ReadProblem.Type
 const ReadProblem = Schema.Literals(['failed', 'stale'])
 export type PaneRead = {state: ReadState} | ({state: ReadProblem} & Stale)
 
-export type PaneTitle<Content> = {
-	badge?: Content | Absent
-	leading?: Content | Absent
-	subtitle?: string | Absent
+export type PaneTitleOptions<Content> = {
+	badge?: Content | undefined
+	leading?: Content | undefined
+	subtitle?: string | undefined
 	title: string
 }
 
 export type SearchOptions = {cancel: Press; input: Press; label: string; placeholder: string; value: string}
 
 export type ListOptions<Content> = {
-	defaultId?: string | Absent
-	detail?:
-		| {
-				content?: PaneContent<PaneLeaf<Content>> | Absent
-				heading?: PaneTitle<Content> | Absent
-				motionKey?: string | Absent
-				rail?: PaneRail<Content> | Absent
-				state: PaneRead
-				toolbar?: ToolbarOptions | Absent
-		  }
-		| Absent
-	list: PaneTitle<Content> & {
-		bottom?: Content | Absent
-		empty?: PaneContent<PaneLeaf<Content>> | Absent
-		rail?: PaneRail<Content> | Absent
-		rows?: ((activeId: Selection['id'], wide: boolean, roomy: boolean) => PaneContent<PaneLeaf<Content>>) | Absent
-		search?: SearchOptions | Absent
-		state: PaneRead
-		toolbar?: ToolbarOptions | Absent
-		top?: Content | Absent
-	}
+	defaultId?: string | undefined
+	detail?: ListDetailOptions<Content> | undefined
+	list: ListPaneOptions<Content>
 	// A secondary region of the same page, not an item to navigate to.
-	region?: PaneContent<PaneLeaf<Content>> | Absent
+	region?: PaneContent<PaneLeaf<Content>> | undefined
 	// Flat web workspaces may drag the list's edge. A physical seam always owns the split instead.
-	resizeList?: {detailMinimum: number; label: string; minimum: number} | Absent
+	resizeList?: {detailMinimum: number; label: string; minimum: number} | undefined
 	selection: Selection
-	sheet?: SheetOptions<Content> | Absent
+	sheet?: SheetOptions<Content> | undefined
 }
 
-export type PaneRail<Content> = {
+export type ListDetailOptions<Content> = {
+	content?: PaneContent<PaneLeaf<Content>> | undefined
+	heading?: PaneTitleOptions<Content> | undefined
+	motionKey?: string | undefined
+	rail?: PaneRailOptions<Content> | undefined
+	state: PaneRead
+	toolbar?: ToolbarOptions | undefined
+}
+
+export type ListPaneOptions<Content> = PaneTitleOptions<Content> & {
+	bottom?: Content | undefined
+	empty?: PaneContent<PaneLeaf<Content>> | undefined
+	rail?: PaneRailOptions<Content> | undefined
+	rows?: ((activeId: Selection['id'], wide: boolean, roomy: boolean) => PaneContent<PaneLeaf<Content>>) | undefined
+	search?: SearchOptions | undefined
+	state: PaneRead
+	toolbar?: ToolbarOptions | undefined
+	top?: Content | undefined
+}
+
+export type PaneRailOptions<Content> = {
 	at: number
-	content: PaneContent<PaneLeaf<Content>> | Absent
-	empty?: PaneContent<PaneLeaf<Content>> | Absent
+	content?: PaneContent<PaneLeaf<Content>> | undefined
+	empty?: PaneContent<PaneLeaf<Content>> | undefined
 	label: string
 	primaryLabel: string
 }
@@ -215,37 +224,37 @@ const SymbolName = Schema.Literals([
 	'xmark'
 ])
 
-export type ToolbarMenuItem = {
-	checked?: boolean | Absent
-	destructive?: boolean | Absent
-	disabled?: boolean | Absent
+export type ToolbarMenuItemOptions = {
+	checked?: boolean | undefined
+	destructive?: boolean | undefined
+	disabled?: boolean | undefined
 	// A place the web opens in a new tab, drawn as a link so the browser can copy it, never as a command.
-	href?: string | Absent
+	href?: string | undefined
 	id: string
 	label: string
 	// Drawn only in a toolbar's menu when the toolbar has folded its controls into it.
-	overflow?: boolean | Absent
-	symbol?: SymbolName | Absent
+	overflow?: boolean | undefined
+	symbol?: SymbolName | undefined
 }
 
-export type ToolbarAction = {
-	disabled?: boolean | Absent
+export type ToolbarActionOptions = {
+	disabled?: boolean | undefined
 	// A place the web opens in a new tab, drawn as a link so the browser can copy it, never as a command.
-	href?: string | Absent
+	href?: string | undefined
 	id: string
 	label: string
-	menu?: readonly ToolbarMenuItem[] | Absent
-	nativeImage?: string | Absent
-	nativeSymbol?: SFSymbol | Absent
-	nativeText?: string | Absent
+	menu?: readonly ToolbarMenuItemOptions[] | undefined
+	nativeImage?: string | undefined
+	nativeSymbol?: SFSymbol | undefined
+	nativeText?: string | undefined
 	// Shown only while the list isn't beside the detail, as it repeats the list's rows.
-	repeatsList?: boolean | Absent
-	selected?: boolean | Absent
-	symbol?: SymbolName | Absent
+	repeatsList?: boolean | undefined
+	selected?: boolean | undefined
+	symbol?: SymbolName | undefined
 }
 
 export type ToolbarOptions = {
-	actions: readonly ToolbarAction[]
+	actions: readonly ToolbarActionOptions[]
 	choose: View.Part<string, [event: string, id: (payload: unknown) => Selection['id']]>
 }
 
@@ -255,69 +264,76 @@ function detailActionId(id: string) {
 
 // The single native split header still sends each event to its own pane.
 export function splitToolbar(
-	list: ToolbarOptions | Absent,
-	detail: ToolbarOptions | Absent,
+	list: Option.Option<ToolbarOptions>,
+	detail: Option.Option<ToolbarOptions>,
 	options: {hidden: boolean}
 ) {
-	if (detail === undefined) return list
-	const actions = Array.filter(detail.actions, action => options.hidden || action.repeatsList !== true)
-	if (list === undefined) return {...detail, actions}
-	return {
-		actions: [
-			...list.actions,
-			...Array.map(actions, action => ({
-				...action,
-				id: detailActionId(action.id),
-				menu: Option.getOrUndefined(
-					Option.map(Option.fromUndefinedOr(action.menu), items =>
-						Array.map(items, item => ({...item, id: detailActionId(item.id)}))
-					)
-				)
-			}))
-		],
-		choose: (el, event, identify) =>
-			detail.choose(
-				list.choose(el, event, payload => {
-					const id = identify(payload)
-					if (id === undefined || String.startsWith(id, 'detail:')) return undefined
-					return id
-				}),
-				event,
-				payload => {
-					const id = identify(payload)
-					if (id === undefined || !String.startsWith(id, 'detail:')) return undefined
-					return String.slice(id, 'detail:'.length)
-				}
+	const shown = Option.map(detail, toolbar => ({
+		...toolbar,
+		actions: Array.filter(toolbar.actions, action => options.hidden || action.repeatsList !== true)
+	}))
+	const prefixed = pipe(
+		shown,
+		Option.match({onNone: Array.empty<ToolbarActionOptions>, onSome: toolbar => toolbar.actions}),
+		Array.map(action => ({
+			...action,
+			id: detailActionId(action.id),
+			menu: pipe(
+				Option.fromUndefinedOr(action.menu),
+				Option.map(Array.map(item => ({...item, id: detailActionId(item.id)}))),
+				Option.getOrUndefined
 			)
-	} satisfies ToolbarOptions
+		}))
+	)
+	return pipe(
+		Option.zipWith(
+			list,
+			detail,
+			(listed, own) =>
+				({
+					actions: [...listed.actions, ...prefixed],
+					choose: (el, event, identify) =>
+						own.choose(
+							listed.choose(el, event, payload =>
+								Option.filter(identify(payload), Predicate.not(String.startsWith('detail:')))
+							),
+							event,
+							payload =>
+								pipe(
+									identify(payload),
+									Option.filter(String.startsWith('detail:')),
+									Option.map(String.slice('detail:'.length))
+								)
+						)
+				}) satisfies ToolbarOptions
+		),
+		Option.orElse(() => shown),
+		Option.orElse(() => list)
+	)
 }
 
 export function chooseToolbar<M>(message: (input: {id: string}) => M) {
 	return (el: View.ContainerBuilder<M>, event: string, identify: Parameters<ToolbarOptions['choose']>[2]) =>
-		el.on(event, payload => {
-			const id = identify(payload)
-			if (id === undefined) return undefined
-			return message({id})
-		})
+		el.on(event, payload => Option.getOrUndefined(Option.map(identify(payload), id => message({id}))))
 }
 
-export function detailState(options: {defaultId?: string | Absent; detail?: unknown; selection: Selection}) {
+export function detailState(options: {defaultId?: string | undefined; detail?: unknown; selection: Selection}) {
 	const hasDetail = options.detail !== undefined
 	return {
-		opened: options.selection.id !== undefined && hasDetail,
-		props: {defaultId: options.defaultId, hasDetail, id: options.selection.id}
+		opened: Option.isSome(options.selection.id) && hasDetail,
+		props: {defaultId: Option.fromUndefinedOr(options.defaultId), hasDetail, id: options.selection.id}
 	}
 }
 
 // A failed read has no content; a failed refresh keeps the last ready content, not the empty state.
 export function readChildren<Leaf>(
 	state: PaneRead,
-	content: () => PaneContent<Leaf> | Absent,
+	content: () => Option.Option<PaneContent<Leaf>>,
 	draw: {notice: (stale: Stale) => Leaf; skeleton: () => Leaf},
-	empty?: PaneContent<Leaf>
+	empty: Option.Option<PaneContent<Leaf>>
 ) {
 	if (state.state === 'loading') return [draw.skeleton()]
 	if (state.state === 'failed') return [draw.notice(state)]
 	if (state.state === 'stale') return [draw.notice(state), ...paneChildren(content())]
-	return paneChildren(content() ?? empty)
+	return paneChildren(Option.orElse(content(), () => empty))
 }

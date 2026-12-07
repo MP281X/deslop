@@ -4,8 +4,6 @@ import {Component, Mount} from 'effect/ui'
 
 import {watch} from './layout.ts'
 
-import type {Absent} from '#src/shared/model.ts'
-
 // What the arrows walk: the menu's items and the filters a folded hard header carries into its … menu.
 const MENU_STOPS = '.design-menu-item:not(:disabled), .design-hard-filters :is(button, select):not(:disabled)'
 
@@ -43,7 +41,7 @@ export const NavigateMenu = Mount.makeStream(
 	{args: {}, beforeCommit: true},
 	(node: HTMLElement) =>
 		watch<never>(() => {
-			const returnTo = MutableRef.make<HTMLElement | Absent>(undefined)
+			const returnTo = MutableRef.make<HTMLElement | undefined>(undefined)
 			function onKeyDown(event: KeyboardEvent) {
 				// Tab leaves the menu closed, continuing from its trigger.
 				if (event.key === 'Tab') {
@@ -123,7 +121,7 @@ type FocusedField = {field: HTMLInputElement; form: HTMLFormElement}
 export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {args: {}}, (node: HTMLElement) =>
 	watch<never>(() => {
 		const openers = new WeakMap<HTMLDialogElement, HTMLElement>()
-		const focusedField = MutableRef.make<FocusedField | Absent>(undefined)
+		const focusedField = MutableRef.make<FocusedField | undefined>(undefined)
 		function rememberField(event: FocusEvent) {
 			const field: Event['target'] = event.target
 			if (field instanceof HTMLInputElement && field.form !== null && field.name !== '') {

@@ -6,9 +6,9 @@ import {move, routeDecision} from '#src/shared/navigation.ts'
 
 const decision = {
 	depth: (path: string) => {
-		if (path === '/') return 0
-		if (String.startsWith(path, '/detail/')) return 1
-		return undefined
+		if (path === '/') return Option.some(0)
+		if (String.startsWith(path, '/detail/')) return Option.some(1)
+		return Option.none()
 	},
 	equal: (left: string, right: string) => left === right
 }

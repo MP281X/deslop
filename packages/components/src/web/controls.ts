@@ -7,7 +7,7 @@ import {NavigateMenu} from './focus.ts'
 import {actionLabel} from './status.ts'
 import {FONT, ICON_SIZE, Icon, webStyle} from './style.ts'
 
-import type {Absent, Press, ToolbarMenuItem, ToolbarOptions} from '#src/shared/model.ts'
+import type {Press, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
 import {colors, workbenchStyles} from '#src/shared/styles.ts'
 
 const control = {
@@ -21,7 +21,7 @@ const control = {
 // A menu's items: each is its symbol and label, destructive ones in red after a separator.
 export function menuItems<M>(
 	h: Html.H<M>,
-	options: {choose: ToolbarOptions['choose']; items: readonly ToolbarMenuItem[]}
+	options: {choose: ToolbarOptions['choose']; items: readonly ToolbarMenuItemOptions[]}
 ) {
 	return Array.flatMap(options.items, (item, index) => {
 		// A command and a link look alike: the symbol, then the label taking the row.
@@ -64,8 +64,8 @@ export function menuItems<M>(
 						'click',
 						() =>
 							item.disabled === true || Array.countBy(options.items, other => other.id === item.id) !== 1
-								? undefined
-								: item.id
+								? Option.none()
+								: Option.some(item.id)
 					),
 				onSome: href =>
 					h.a
@@ -82,7 +82,7 @@ export function menuItems<M>(
 // The popover under a menu.
 export function Menu<M>(
 	h: Html.H<M>,
-	options: {choose: ToolbarOptions['choose']; id?: string; items: readonly ToolbarMenuItem[]; label: string}
+	options: {choose: ToolbarOptions['choose']; id?: string; items: readonly ToolbarMenuItemOptions[]; label: string}
 ) {
 	return h.div
 		.class('design-menu')
@@ -91,7 +91,10 @@ export function Menu<M>(
 		.children(menuItems(h, options))
 }
 
-export function ControlButton<M>(h: Html.H<M>, options: {destructive?: boolean | Absent; disabled?: boolean | Absent}) {
+export function ControlButton<M>(
+	h: Html.H<M>,
+	options: {destructive?: boolean | undefined; disabled?: boolean | undefined}
+) {
 	return h.button
 		.class('design-control design-button')
 		.attr('type', 'button')
@@ -99,7 +102,7 @@ export function ControlButton<M>(h: Html.H<M>, options: {destructive?: boolean |
 		.style({...webStyle(workbenchStyles.control), ...(options.destructive === true && {color: colors.error})})
 }
 
-export function Notice<M>(h: Html.H<M>, text: string, retry?: Press) {
+export function Notice<M>(h: Html.H<M>, text: string, retry: Option.Option<Press>) {
 	return h.div
 		.class('design-notice')
 		.style({padding: '8px 12px'})
@@ -108,14 +111,16 @@ export function Notice<M>(h: Html.H<M>, text: string, retry?: Press) {
 				.attr('role', 'status')
 				.style({...webStyle(workbenchStyles.line), margin: '0'})
 				.children(text),
-			retry?.(ControlButton(h, {disabled: false}), 'click').children('Retry')
+			Option.getOrUndefined(
+				Option.map(retry, press => press(ControlButton(h, {disabled: false}), 'click').children('Retry'))
+			)
 		)
 }
 
 export function Segmented<M>(
 	h: Html.H<M>,
 	label: string,
-	items: readonly ToolbarMenuItem[],
+	items: readonly ToolbarMenuItemOptions[],
 	choose: ToolbarOptions['choose']
 ) {
 	return h.div
@@ -132,7 +137,7 @@ export function Segmented<M>(
 						)
 						.children(item.label),
 					'click',
-					() => item.id
+					() => Option.some(item.id)
 				)
 			)
 		)

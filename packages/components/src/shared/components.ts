@@ -5,7 +5,6 @@ import type {DateTime, Duration, Record} from 'effect'
 
 import type {Reading, StackedOptions} from '#src/shared/chart.ts'
 import type {
-	Absent,
 	ButtonOptions,
 	FactsOptions,
 	Figure,
@@ -19,7 +18,7 @@ import type {
 	Status,
 	StatusOptions,
 	SymbolName,
-	ToolbarMenuItem
+	ToolbarMenuItemOptions
 } from '#src/shared/model.ts'
 import type {Hue, Tone} from '#src/shared/styles.ts'
 
@@ -29,56 +28,56 @@ export type TextStyle = LayoutStyle & Native.TextStyle
 
 export type ViewOptions = {
 	// Hidden from assistive technology on the web.
-	decorative?: boolean | Absent
-	key?: string | Absent
-	style?: ViewStyle | Absent
+	decorative?: boolean | undefined
+	key?: string | undefined
+	style?: ViewStyle | undefined
 }
 
 export type ImageOptions = {pixel: boolean; size: number; source: string}
 
 // A rounded square holding an app's mark, a symbol tinted in the app's hue (red for a problem) or a letter.
 export type ChipOptions = {
-	image?: {pixel: boolean; source: string} | Absent
-	problem?: boolean | Absent
-	size?: number | Absent
-	symbol?: SymbolName | Absent
-	text?: string | Absent
+	image?: {pixel: boolean; source: string} | undefined
+	problem?: boolean | undefined
+	size?: number | undefined
+	symbol?: SymbolName | undefined
+	text?: string | undefined
 }
 
 // The app's mark centred over one quiet line; with a press the whole screen is the tap target.
-export type EmptyOptions = {line: string; mark: string; press?: Press | Absent; title?: string | Absent}
+export type EmptyOptions = {line: string; mark: string; press?: Press | undefined; title?: string | undefined}
 
 export type HeadlineOptions<Content> = {
-	dot?: Extract<Tone, Status> | Absent
-	lead?: Content | Absent
-	line?: string | Absent
+	dot?: Extract<Tone, Status> | undefined
+	lead?: Content | undefined
+	line?: string | undefined
 	title: string
 }
 
 export type Trend = {
-	duration?: Duration.Duration | Absent
-	hue?: Hue | Absent
+	duration?: Duration.Duration | undefined
+	hue?: Hue | undefined
 	now: DateTime.Utc
 	readings: readonly Reading[]
 }
 
-export type SparklineOptions = Trend & {marks?: {label: string; restarts: readonly DateTime.Utc[]} | Absent}
+export type SparklineOptions = Trend & {marks?: {label: string; restarts: readonly DateTime.Utc[]} | undefined}
 
 export type MetricOptions<Content> = {
-	leading?: Content | Absent
-	trend?: Trend | Absent
-	unit?: string | Absent
+	leading?: Content | undefined
+	trend?: Trend | undefined
+	unit?: string | undefined
 	value: string
-	wide?: boolean | Absent
+	wide?: boolean | undefined
 }
 
 export type NumberTileOptions = {
 	label: string
-	line?: string | Absent
-	progress?: number | Absent
-	trend?: Trend | Absent
-	unit?: string | Absent
-	value?: string | Absent
+	line?: string | undefined
+	progress?: number | undefined
+	trend?: Trend | undefined
+	unit?: string | undefined
+	value?: string | undefined
 }
 
 export function numberTileLine(options: NumberTileOptions) {
@@ -87,14 +86,14 @@ export function numberTileLine(options: NumberTileOptions) {
 }
 
 export type HistoryOptions = {
-	duration?: Duration.Duration | Absent
+	duration?: Duration.Duration | undefined
 	empty: string
-	max?: number | Absent
+	max?: number | undefined
 	now: DateTime.Utc
 	// Changes only when another chart or range replaces this one, not on live ticks.
 	pointKey: string
 	pointLabel: string
-	pointPrefix?: string | Absent
+	pointPrefix?: string | undefined
 	readings: readonly Reading[]
 	restarts: readonly DateTime.Utc[]
 	// The labels under the plot, oldest first, such as `ruler` for the last hour.
@@ -135,7 +134,7 @@ export type HueDrawing<H, C, S> = {
 	numberTile: (host: H, options: NumberTileOptions) => PaneLeaf<C>
 	paragraph: (host: H, text: string, alert?: boolean) => PaneLeaf<C>
 	// The iPhone's regular sheet detent; the web sizes the sheet to its content.
-	regularSheetHeight?: number | Absent
+	regularSheetHeight?: number | undefined
 	rowWithAction: (host: H, id: string, row: C, action?: C) => PaneLeaf<C>
 	// A heading, if the title is not empty, above a rounded card holding its rows.
 	section: (host: H, title: string, content: C) => PaneLeaf<C>
@@ -158,7 +157,7 @@ export type Components<H, C, S> = HueDrawing<H, C, S> & {
 }
 
 export function deleteItem(id: string, options: {disabled: boolean}) {
-	return {destructive: true, disabled: options.disabled, id, label: 'Delete'} satisfies ToolbarMenuItem
+	return {destructive: true, disabled: options.disabled, id, label: 'Delete'} satisfies ToolbarMenuItemOptions
 }
 
 // The web keeps the confirmation open but inert during the write, and drawn while closed so it can fade out; iPhone presents the same choice as a system alert.
@@ -208,7 +207,7 @@ export function sectionRows<H, C, S>(
 }
 
 // An element with the key its options name, if any.
-export function keyed<E extends {key: (key: string) => E}>(element: E, key: string | Absent) {
+export function keyed<E extends {key: (key: string) => E}>(element: E, key: string | undefined) {
 	return Option.match(Option.fromUndefinedOr(key), {onNone: () => element, onSome: found => element.key(found)})
 }
 
