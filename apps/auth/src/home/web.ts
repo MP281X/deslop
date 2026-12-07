@@ -34,7 +34,7 @@ import type {Board, BoardRow} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
-import {personDetail, personMark} from '#people/web.ts'
+import {personMark, personPage} from '#people/web.ts'
 import {SessionTile, endAction, sessionDetail} from '#sessions/web.ts'
 import type {WebHost} from '#sessions/web.ts'
 
@@ -235,8 +235,7 @@ export function detail(h: WebHost, screen: ListedScreen, directory: Directory) {
 							onNone: () => unavailable('Not found', {loading: screen.kind === 'directory' && screen.loading}),
 							onSome: person =>
 								({
-									content: () =>
-										list(h, {columns: true, key: `person:${person.item.id}`, rows: personDetail(h, person)}),
+									content: () => list(h, {columns: true, key: `person:${person.item.id}`, rows: personPage(h, person)}),
 									controls:
 										screen.kind === 'directory'
 											? headerActions(h, {actions: screen.detailToolbar, choose: screen.toolbar.choose})

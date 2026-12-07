@@ -87,10 +87,7 @@
 				"label": "Loading chapters",
 				"busy": true,
 				"detail": "chapter"
-			},
-			"styles": [
-				"book-reader"
-			]
+			}
 		}
 	},
 	"engines": {

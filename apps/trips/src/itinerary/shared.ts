@@ -269,14 +269,6 @@ export function nextBoardOf(flights: FlightList, now: DateTime.Utc) {
 	)
 }
 
-export const COLUMN = {display: 'flex', flexDirection: 'column'} as const
-
-export const START = {alignItems: 'flex-start', justifyContent: 'flex-start'} as const
-
-export const END = {alignItems: 'flex-end', justifyContent: 'flex-end'} as const
-
-export const ACROSS = {alignItems: 'center', display: 'flex', flexDirection: 'row'} as const
-
 // What a value that may be absent draws, as one element or none.
 export function present<A, B>(value: Option.Option<A>, draw: (found: A) => B) {
 	return Option.toArray(Option.map(value, draw))

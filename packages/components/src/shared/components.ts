@@ -196,18 +196,6 @@ export function destructiveConfirmation<H, C>(
 	}
 }
 
-// A titled card of rows, omitted when empty.
-export function sectionRows<H, C, S>(
-	host: H,
-	ui: Components<H, C, S>,
-	key: string,
-	title: string,
-	rows: readonly PaneLeaf<C>[]
-) {
-	if (Array.isReadonlyArrayEmpty(rows)) return []
-	return [ui.section(host, title, ui.view(host, {key}, rows))]
-}
-
 // An element with the key its options name, if any.
 export function keyed<E extends {key: (key: string) => E}>(element: E, key: Option.Option<string>) {
 	return Option.match(key, {onNone: () => element, onSome: found => element.key(found)})

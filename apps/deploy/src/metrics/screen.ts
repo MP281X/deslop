@@ -301,9 +301,8 @@ export function workloadUsage(history: Option.Option<MachineHistory>) {
 	})
 }
 
-type WorkloadMetric = typeof WorkloadMetric.Type
-
-export const WorkloadMetric = Schema.Literals(['cpu', 'memory'])
+export type WorkloadMetric = typeof WorkloadMetric.Type
+const WorkloadMetric = Schema.Literals(['cpu', 'memory'])
 
 export function workloadSeries(
 	usage: ReturnType<typeof sampledWorkloads>,

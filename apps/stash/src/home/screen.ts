@@ -53,17 +53,11 @@ const ReadFailure = Schema.Union([
 ])
 const ReadNotes = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(NoteItem.json)})
 
-type Focus = typeof Focus.Type
-// The rule a row of the feed opened its tag's page at.
-const Focus = Schema.Struct({heading: Schema.String, rule: Schema.String})
-
-// What the screen keeps: the reads, the search typed, the rule whose cited notes are listed, the rule the page opened at, the saves the share extension could not hand over, and what the last action said.
+// What the screen keeps: the reads, the search typed, the saves the share extension could not hand over, and what the last action said.
 export type Model = typeof Model.Type
 export const Model = Schema.Struct({
 	account: AsyncResult.Schema({error: AuthError, success: Account}),
-	citing: Schema.OptionFromUndefinedOr(Schema.String),
 	feed: AsyncResult.Schema({error: ReadFailure, success: Schema.Array(RuleChange.json)}),
-	focus: Schema.OptionFromUndefinedOr(Focus),
 	hasListBehind: Schema.Boolean,
 	notes: ReadNotes,
 	page: AsyncResult.Schema({error: ReadFailure, success: Page}),
@@ -79,13 +73,11 @@ export const Message = UiSchema.TaggedEnum({
 	Account: {result: Model.fields.account},
 	Back: {},
 	Choose: {id: Schema.String},
-	Cite: {key: Schema.String},
-	ClearSearch: {},
 	ClipboardAccepted: {input: Clipboard},
 	Dropped: {offer: CaptureOffer},
 	Feed: {result: Model.fields.feed},
 	Notes: {result: Model.fields.notes},
-	Open: {focus: Schema.OptionFromOptional(Focus), id: Schema.String},
+	Open: {id: Schema.String},
 	Page: {result: Model.fields.page, tag: Schema.String},
 	Pasted: {input: Schema.OptionFromOptional(Clipboard), problem: Schema.OptionFromOptional(Schema.String)},
 	Refused: {refused: Schema.Array(Refused)},
@@ -100,9 +92,7 @@ export const Message = UiSchema.TaggedEnum({
 export function initialModel(route: StashRoute): Model {
 	return {
 		account: AsyncResult.initial(),
-		citing: Option.none(),
 		feed: AsyncResult.initial(),
-		focus: Option.none(),
 		hasListBehind: false,
 		notes: AsyncResult.initial(),
 		page: AsyncResult.initial(),
@@ -122,10 +112,6 @@ export function changeSearch(model: Model, text: string): Model {
 export function valueOf<A>(read: AsyncResult.AsyncResult<readonly A[], unknown>) {
 	return Option.getOrElse(AsyncResult.value(read), Array.empty<A>)
 }
-
-// Stash's pixel-art book, its icon, as a PNG both hosts can draw.
-export const mark =
-	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADABAMAAACg8nE0AAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAtUExURQAAAAAAAAAAAAAAAH9hOvbXovj16ubDhP/tz7iSW9Csc8C9rZxUc9J+mQAAAKSL/r8AAAAEdFJOUwAtfWBUJdXKAAAAAWJLR0QAiAUdSAAAAAlwSFlzAAABIAAAASAAqP9mJQAAAAd0SU1FB+oLHQwdOHDcAfEAAAJMSURBVHja7Ze7UcNAFEUJXACacQMIOhAFMLAk5MvgBtyCKUHkEHggdIJjCBi34BbcC6uv9dkn7WpXK6/nnpDgnnevZXm4uAAAAAAAAAAAAAAAbWaMMQg60x855+M5PBfk6RljODwX1NLHcHgukKTbdXguINNtOTwX9KSbOzwXKKWbODwXaKQPc3gu6E1/Xi6XJg7vBQrpGUMdvgtmbPUax3Fv+mDH2Qhkjmb6MIcQCF7PQtByyAW6jkwgLeGjoO7QECSOux6BRonTFqis1Ap/ieO39TvrFSiVkF1/aoLuleTpAjVBTwny/OkEwVwqoFYi03UEZImu89dr4nswriAQzNl2u1JbiU7/3P3pCaifIFrwI/8ARhUEKeGNEGyVVqLTBaTgOorY03ZIiVMRhGGYCjRXqqcLfjn1FIkSt0y7RFPA+ZQC8SDprVSmf+33+0KwEO+i4NJOiaYg/ePEAo2VaumFYJG9rpMo4xJNQX6+eJuyiQWKK5VP5+FQCBb57wFj4VVgXIIQiHT2EEVTC/pXqnx7C0G5D7sP6YlUSzQFx/MZi7rS3Qm6V6q+n1PBcZ+uR0i5BK+/PnXOdyqgV0oE+UC76vdLbR+FEqVg0PlOBcRKFcGwffpKZAKD850KZCsVApN9Okskgg/D850KWiulAvN96BKlwOx8p4L6Sjz/f9V8H6IEr6Sbne9UUFmJ29xHVoLbPN+poFzp2+4+7RIbu+c7FWQrbazv0yxh/XyngmSlMfapOoKR0s9CUDrGSj8LAQAAAAAAAAAAIOcf4kv7OJPW1IkAAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTEtMjlUMTI6Mjk6NTYrMDA6MDC3teQdAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTExLTI5VDEyOjI5OjU2KzAwOjAwxuhcoQAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMS0yOVQxMjoyOTo1NiswMDowMJH9fX4AAAAASUVORK5CYII='
 
 // The saves of a range as bars stacked by tag, each tag in its own colour and untagged saves in the neutral, the legend naming the colours from the busiest tag down, and the axis under them. The day ranges split into whole local days, the others into equal spans ending now.
 export function chartOf(
@@ -235,7 +221,6 @@ export function chartOf(
 }
 
 type FeedRow = {
-	readonly focus: Focus
 	readonly key: string
 	readonly kind: (typeof RuleChange.json.Type)['kind']
 	readonly rule: string
@@ -260,7 +245,6 @@ export function feedOf(changes: readonly (typeof RuleChange.json.Type)[], range:
 				entry[1],
 				change =>
 					({
-						focus: {heading: change.heading, rule: change.rule},
 						key: `${change.tag}:${change.revision}:${change.position}`,
 						kind: change.kind,
 						rule: `${change.heading}: ${change.rule}`,

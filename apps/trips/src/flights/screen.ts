@@ -1,4 +1,4 @@
-import {Array, Cause, Effect, Fiber, Filter, Function, Option, Schema, Stream, String, pipe} from 'effect'
+import {Cause, Effect, Fiber, Filter, Function, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 
@@ -6,7 +6,7 @@ import type {ClipboardOffers} from '@deslop/components/native/clipboard'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
 
-import type {FlightsError, ImportReceipt, ReadBoard, TicketSource} from './contract.ts'
+import type {FlightsError, ReadBoard, TicketSource} from './contract.ts'
 
 import type {LocalBoard} from '#itinerary/contract.ts'
 
@@ -132,27 +132,6 @@ export function startBooking(paste: BookingDraft, request: BookingCapture) {
 		draft: {...paste, error: Option.none(), open: true, state: 'importing'},
 		intent: Option.some(intent)
 	})
-}
-
-function changes(count: number, label: string) {
-	return pipe(
-		count,
-		Option.liftPredicate(total => total > 0),
-		Option.map(total => `${total} ${label}`)
-	)
-}
-
-export function importSummary(receipt: ImportReceipt) {
-	const lines = Array.getSomes([
-		changes(receipt.inserted.count, 'added'),
-		changes(receipt.updated.count, 'updated'),
-		changes(receipt.removed.count, 'removed'),
-		changes(receipt.unchanged.count, 'unchanged'),
-		Option.liftPredicate('Cancellation matched', () => Array.isReadonlyArrayNonEmpty(receipt.cancelled)),
-		Option.liftPredicate('No matching reservation for a cancellation', () => receipt.unmatchedCancellations > 0)
-	])
-	if (Array.isArrayNonEmpty(lines)) return Array.join(lines, ' · ')
-	return 'No changes'
 }
 
 export function importButton(options: {retry: boolean}, otherwise: string) {

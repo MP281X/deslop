@@ -16,24 +16,18 @@ const ModeChoice = Schema.Struct({value: Schema.Literals(['operations', 'logs'])
 const LogRead = AsyncResult.Schema({error: ScopeReadFailure, success: Schema.Array(SourceLog)})
 const Message = UiSchema.TaggedEnum({
 	Changed: {value: Schema.String},
-	Inspect: {item: Schema.OptionFromUndefinedOr(SourceLog)},
 	Mode: {logs: Schema.Boolean},
 	Read: {result: LogRead, text: Schema.String}
 })
 
 export const SourceBrowser = Component.define({
 	message: Message,
-	model: Schema.Struct({
-		inspected: Schema.OptionFromUndefinedOr(SourceLog),
-		logs: Schema.Boolean,
-		result: LogRead,
-		value: Schema.String
-	}),
+	model: Schema.Struct({logs: Schema.Boolean, result: LogRead, value: Schema.String}),
 	name: 'ScopeSourceBrowser',
 	props: Schema.Struct({app: Schema.OptionFromUndefinedOr(AppName), range: TimeFrame}),
 	restore: false
 }).make({
-	init: () => ({inspected: Option.none(), logs: false, result: AsyncResult.initial(), value: ''}),
+	init: () => ({logs: false, result: AsyncResult.initial(), value: ''}),
 	parts: (p, model) => ({
 		changeMode: p.part((el, event: string, logs: boolean) => el.on(event, Message.Mode({logs}))),
 		// The search's scope chosen under the iPhone's field: `operations` or `logs`.
@@ -43,7 +37,6 @@ export const SourceBrowser = Component.define({
 				return undefined
 			})
 		),
-		clear: p.part((el, event: string) => el.on(event, Message.Changed({value: ''}))),
 		failed: AsyncResult.isFailure(model.result),
 		input: p.part((el, event: string) =>
 			el.on(event, value => {
@@ -53,8 +46,6 @@ export const SourceBrowser = Component.define({
 				return undefined
 			})
 		),
-		inspect: p.part((el, event: string, item: Option.Option<SourceLog>) => el.on(event, Message.Inspect({item}))),
-		inspected: model.inspected,
 		label: model.logs ? 'Search log text' : 'Search operations',
 		loading: AsyncResult.isInitial(model.result),
 		logs: model.logs,
@@ -79,7 +70,6 @@ export const SourceBrowser = Component.define({
 	},
 	update: {
 		Changed: ($, input) => $.evolve({result: AsyncResult.initial(), value: input.value}),
-		Inspect: ($, input) => $.evolve({inspected: input.item}),
 		// The text stays across a change of mode, as Mail keeps it across mailboxes.
 		Mode: ($, input) => $.evolve({logs: input.logs, result: AsyncResult.initial()}),
 		Read: ($, input) => {

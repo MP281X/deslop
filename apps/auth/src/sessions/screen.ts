@@ -36,7 +36,7 @@ export function activityOf(at: DateTime.Utc, now: DateTime.Utc) {
 	return age === 'now' ? 'Just now' : `${age} ago`
 }
 
-export function sessionDescription(session: SessionLabel, options: {readonly current: boolean}) {
+function sessionDescription(session: SessionLabel, options: {readonly current: boolean}) {
 	return pipe(
 		[
 			session.browser,

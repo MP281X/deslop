@@ -26,7 +26,7 @@ export const AuthReadFailure = Schema.Union([
 ])
 
 export type Reader = typeof Reader.Type
-export const Reader = Schema.Literals(['account', 'people', 'requests', 'sessions'])
+const Reader = Schema.Literals(['account', 'people', 'requests', 'sessions'])
 
 export type AuthRoute = typeof AuthRoute.Type
 export const AuthRoute = Route.union({

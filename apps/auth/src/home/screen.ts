@@ -100,50 +100,6 @@ export function figureOf(value: number) {
 	return compactCountFormat.format(value)
 }
 
-export function shareLabel(count: Count) {
-	return `${Number.round(shareOf(count) * 100, 0)}%`
-}
-
-// The bars of the chart over every session, requests up stacked by device and refused ones down, and of each session's own, all on one scale per half so the charts line up.
-export function barsOf(board: Board, color: (index: number) => string, denied: string) {
-	const upMax = Array.reduce(board.moments, 1, (most, moment) => Number.max(most, moment.allowed))
-	const downMax = Array.reduce(board.moments, 1, (most, moment) => Number.max(most, moment.denied))
-	const rowUp = Array.reduce(board.rows, 1, (most, row) =>
-		Array.reduce(row.counts, most, (peak, count) => Number.max(peak, count.allowed))
-	)
-	const rowDown = Array.reduce(board.rows, 1, (most, row) =>
-		Array.reduce(row.counts, most, (peak, count) => Number.max(peak, count.denied))
-	)
-	return {
-		all: {
-			down: Array.flatMap(board.moments, (moment, at) =>
-				bars(at, [{color: denied, value: moment.denied}], downMax * HEADROOM, moment.denied / downMax)
-			),
-			downScale: downMax,
-			up: Array.flatMap(board.moments, (moment, at) =>
-				bars(
-					at,
-					Array.map(board.devices, device => ({color: color(device.color), value: device.allowed[at] ?? 0})),
-					upMax * HEADROOM,
-					moment.allowed / upMax
-				)
-			),
-			upScale: upMax
-		},
-		rows: Record.fromIterableWith(board.rows, row => [
-			row.id,
-			{
-				down: Array.flatMap(row.counts, (count, at) =>
-					bars(at, [{color: denied, value: count.denied}], rowDown, count.denied / rowDown)
-				),
-				up: Array.flatMap(row.counts, (count, at) =>
-					bars(at, [{color: color(row.color), value: count.allowed}], rowUp, count.allowed / rowUp)
-				)
-			}
-		])
-	}
-}
-
 // One request count over a span of slots: those a finger is on, else the whole range.
 export function spanOf(board: Board, at: Option.Option<number>) {
 	return Option.match(at, {onNone: () => Array.makeBy(board.slots, Function.identity), onSome: Array.of})

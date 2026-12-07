@@ -35,7 +35,7 @@ function opening(screen: StashScreen, tag: TagName) {
 		active: Option.exists(screen.detail, shown => shown.tag === tag) ? mark : undefined,
 		link: {
 			href: StashRoute.Tag.href({params: {tag}, search: {range: Option.some(screen.home.range)}}),
-			open: (link: ReturnType<typeof RowLink<never>>) => screen.openTag(link, ROW_OPEN, tag, Option.none())
+			open: (link: ReturnType<typeof RowLink<never>>) => screen.openTag(link, ROW_OPEN, tag)
 		}
 	}
 }

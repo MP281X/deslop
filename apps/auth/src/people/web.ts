@@ -19,7 +19,7 @@ export function personMark(h: WebHost, person: AuthRow) {
 }
 
 // A person's page: when they asked to join, or since when they have been in. Approve and Deny are its header menu's.
-export function personDetail(h: WebHost, person: AuthRow) {
+export function personPage(h: WebHost, person: AuthRow) {
 	return section(
 		h,
 		'person',

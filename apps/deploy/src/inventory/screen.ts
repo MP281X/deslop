@@ -258,20 +258,3 @@ export function symbolOf(name: string) {
 	if (Option.isSome(String.match(name, /preview/iu))) return 'rectangle.on.rectangle'
 	return 'terminal'
 }
-
-// The inventory a search leaves: the rows and the machine whose names match.
-export function filteredInventory<
-	S extends {
-		readonly list: readonly {readonly item: {readonly name: string}; readonly line: string; readonly title: string}[]
-		readonly machine: Option.Option<{readonly name: string}>
-	}
->(screen: S, filter: {matches: (text: string) => boolean; value: string}) {
-	return {
-		...screen,
-		list: Array.filter<S['list'][number]>(screen.list, app =>
-			filter.matches(`${app.item.name} ${app.title} ${app.line}`)
-		),
-		machine: Option.filter(screen.machine, machine => filter.matches(machine.name)),
-		searching: String.isNonEmpty(String.trim(filter.value))
-	}
-}

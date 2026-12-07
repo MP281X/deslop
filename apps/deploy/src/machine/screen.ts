@@ -8,8 +8,7 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 import {AppId, ItemId} from '#inventory/contract.ts'
 import type {Snapshot} from '#inventory/contract.ts'
 import {shown} from '#inventory/screen.ts'
-import {itemOwner, ownerNames, workloadName} from '#inventory/shared.ts'
-import type {Row} from '#inventory/shared.ts'
+import {ownerNames} from '#inventory/shared.ts'
 import type {AppSample, MachineHistory, Sample} from '#metrics/contract.ts'
 import {cpuPercentOf, diskReadings, gibOf, machineReadings, workloadUsage} from '#metrics/screen.ts'
 
@@ -35,7 +34,7 @@ export function memoryLabel(gib: number) {
 }
 
 // What a total of storage reads as, in TB from a terabyte up.
-export function storageLabel(gib: number) {
+function storageLabel(gib: number) {
 	if (gib >= 1024) return `${(gib / 1024).toFixed(2)} TB`
 	return memoryLabel(gib)
 }
@@ -73,17 +72,6 @@ export function machineDetail(snapshot: Snapshot, history: Option.Option<Machine
 		}),
 		workloadNames: ownerNames(snapshot)
 	}
-}
-
-// A row of Details: a name, its value and, under the name, what the value covers.
-export type Fact = {label: string; line: Option.Option<string>; value: string}
-
-// The load averages as a fact, its windows on the line under the name so a narrow row keeps both.
-export function load(label: string, value: Option.Option<string>): readonly Fact[] {
-	return Option.match(value, {
-		onNone: Array.empty<Fact>,
-		onSome: found => [{label, line: Option.some('1m / 5m / 15m'), value: found}]
-	})
 }
 
 export function loadAverages(history: Option.Option<MachineHistory>) {
@@ -375,20 +363,4 @@ export function colorOrder(labels: Readonly<Record<string, string>>, board: Boar
 	const named = Array.sort(Record.keys(labels), Order.String)
 	const unnamed = pipe(board.services, Array.difference(named), Array.sort(Order.String))
 	return [...named, ...unnamed]
-}
-
-// A busy service's inventory item, if it still has one, and the name it goes by.
-export function serviceOf(rows: readonly Row[], labels: Readonly<Record<string, string>>, id: AppId) {
-	const item = pipe(
-		rows,
-		Array.findFirst(row => itemOwner(row.item) === id),
-		Option.map(row => row.item)
-	)
-	return {
-		item,
-		name: Option.match(Option.fromUndefinedOr(labels[id]), {
-			onNone: () => Option.match(item, {onNone: Function.constant<string>(id), onSome: workloadName}),
-			onSome: Function.identity
-		})
-	}
 }

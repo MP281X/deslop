@@ -279,29 +279,6 @@ export class RepairChapter extends Command.Service<RepairChapter>()('Opm/RepairC
 	)
 }
 
-// A chapter whose pages did not arrive asks for its manifest again.
-export class RetryManifest extends Command.Service<RetryManifest>()('Opm/RetryManifest', {
-	args: {chapter: ChapterIdentity}
-}) {
-	static readonly layer = this.toLayer(
-		Effect.gen(function* () {
-			const reads = yield* OpmReads
-			const registry = yield* AtomRegistry.AtomRegistry
-			return args => Effect.sync(() => registry.refresh(reads.manifestAtom(args.chapter)))
-		})
-	)
-}
-
-export class RetryCatalogue extends Command.Service<RetryCatalogue>()('Opm/RetryCatalogue', {args: {}}) {
-	static readonly layer = this.toLayer(
-		Effect.gen(function* () {
-			const reads = yield* OpmReads
-			const registry = yield* AtomRegistry.AtomRegistry
-			return () => Effect.sync(() => registry.refresh(reads.liveChaptersAtom))
-		})
-	)
-}
-
 export function saveProgress(
 	model: {generation: number; readerVisit: number},
 	updates: readonly ReadingTurn[],
@@ -311,9 +288,4 @@ export function saveProgress(
 }
 
 // OPM's own part of what a host mounts on: its reads, and the commands that run on them.
-export const layerOpm = Save.layer.pipe(
-	Layer.merge(RepairChapter.layer),
-	Layer.merge(RetryCatalogue.layer),
-	Layer.merge(RetryManifest.layer),
-	Layer.provideMerge(OpmReads.layer)
-)
+export const layerOpm = Save.layer.pipe(Layer.merge(RepairChapter.layer), Layer.provideMerge(OpmReads.layer))

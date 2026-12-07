@@ -70,9 +70,6 @@ export function systemColor(scheme: Scheme, index: number) {
 	return colors[index % colors.length] ?? colors[0]
 }
 
-// What a chart draws for the part of a total that no series names.
-export const remainderColor = {dark: '#4d4d4d', light: '#c7c7cc'} as const satisfies Record<Scheme, string>
-
 // The nth colour for text and glyphs, readable on the scheme's canvas.
 export function systemTextColor(scheme: Scheme, index: number) {
 	const colors = TEXT_COLORS[scheme]

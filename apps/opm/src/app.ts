@@ -10,7 +10,7 @@ import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {goBack, openItem, slide, workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {RepairChapter, RetryCatalogue, RetryManifest, saveProgress} from '#reads'
+import {RepairChapter, saveProgress} from '#reads'
 import type {Save} from '#reads'
 
 import {ChapterKey, Series, keyOf} from '#chapters/contract.ts'
@@ -20,7 +20,6 @@ import {
 	isChapter,
 	manifested,
 	markedChapter,
-	nextTargetOf,
 	readerFor,
 	refreshArt,
 	revisedArt
@@ -34,7 +33,7 @@ import {NO_RESUMES, denied} from '#offline/screen.ts'
 import {imageOf, mountedPage, moved, replaced, rested, visibleSaves} from '#reader/screen.ts'
 
 const SCROLL = {scroll: false} as const
-type Step = Component.Step<Model, Message, never, RepairChapter | RetryCatalogue | RetryManifest | Save>
+type Step = Component.Step<Model, Message, never, RepairChapter | Save>
 
 // A cover's load settles only while its row is visible and still shows that source.
 function coverShown(model: Model, cover: {readonly id: ChapterKey; readonly src: string}) {
@@ -300,13 +299,6 @@ const Screen = Component.define({
 			// The turns reflow with the pane, so the pager comes back to the turn shown.
 			return $.set(replaced(model))
 		},
-		RetryCatalogue: $ => $.run(Command.asNoop(RetryCatalogue.make({}))),
-		RetryChapter: ($, next) => {
-			const chapter = next.next ? nextTargetOf($.model) : targetOf($.model.route)
-			if (chapter === undefined) return $.model
-			return $.run(Command.asNoop(RetryManifest.make({chapter})))
-		},
-		RetryPage: ($, next) => $.evolve({failed: HashSet.remove($.model.failed, next.src)}),
 		Route: ($, next) => {
 			const previous = targetOf($.model.route)
 			const target = targetOf(next.route)
