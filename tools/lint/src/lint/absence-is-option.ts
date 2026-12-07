@@ -3,11 +3,11 @@ import {Array, Option, Predicate, String, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {matches, memberName} from '#lib/ast.ts'
+import {memberName} from '#lib/ast.ts'
 import {importedMember} from '#lib/imports.ts'
 
 const TYPE_MESSAGE =
-	'Type an absent value as Option.Option<A>. `?:` marks only a key a caller may omit from a parameter’s options object (inline, or a type named …Options); `undefined`, `null` and Absent stay in contract.ts, contracts.ts and shared.ts.'
+	'Type an absent value as Option.Option<A>. `?:` marks only a key a caller may omit from a parameter’s options object (inline, or a type named …Options); `?:`, `undefined` and `null` describe JSON only in a type named …Encoded, the encoded side of a schema.'
 const FLAG_MESSAGE =
 	'Make the flag a required boolean; `?:` marks only a key a caller may omit from a parameter’s options object (inline, or a type named …Options).'
 
@@ -28,9 +28,6 @@ const NESTED: Record<string, string> = {
 	'optionalKey(NullishOr)': 'OptionFromOptionalNullOr',
 	'optionalKey(UndefinedOr)': 'OptionFromOptional'
 }
-
-// The app layout's wire files: a feature's contract.ts and shared.ts, and an app's contracts.ts.
-const isWireFile = matches(/(?:^|[/\\])(?:contracts?|shared)\.ts$/u)
 
 function schemaName(context: Context, node: ESTree.Node) {
 	if (node.type !== 'MemberExpression' || !importedMember({context, importedName: 'Schema', node})) {
@@ -112,6 +109,17 @@ function ambient(node: ESTree.Node): boolean {
 
 const isOptionsName = String.endsWith('Options')
 
+// Inside a type or interface named …Encoded: the encoded side of a schema, whose keys and nulls are the JSON shape.
+function encodedSide(node: ESTree.Node): boolean {
+	if (
+		(node.type === 'TSTypeAliasDeclaration' || node.type === 'TSInterfaceDeclaration') &&
+		String.endsWith(node.id.name, 'Encoded')
+	) {
+		return true
+	}
+	return node.parent !== null && encodedSide(node.parent)
+}
+
 // A parameter, plain or defaulted, of any function or function type.
 function isParameter(node: ESTree.Node): boolean {
 	if (node.parent === null) return false
@@ -148,12 +156,12 @@ export const absenceIsOption = defineRule({
 				Option.map(schemaName(context, node.callee), name => reportSchema(context, node, name))
 			}
 		}
-		if (isWireFile(context.filename) || String.endsWith(context.filename, '.d.ts')) return schemaCalls
+		if (String.endsWith(context.filename, '.d.ts')) return schemaCalls
 		function report(node: ESTree.Node) {
-			if (!underOptional(node) && !ambient(node)) context.report({message: TYPE_MESSAGE, node})
+			if (!underOptional(node) && !ambient(node) && !encodedSide(node)) context.report({message: TYPE_MESSAGE, node})
 		}
 		function reportOptional(node: ESTree.Node) {
-			if (!optionalFlag(node) || ambient(node)) return
+			if (!optionalFlag(node) || ambient(node) || encodedSide(node)) return
 			if (node.type === 'TSPropertySignature' && optionsObject(node.parent)) return
 			if (flag(node)) {
 				context.report({message: FLAG_MESSAGE, node})
@@ -200,10 +208,13 @@ export function chip(label: string, options: ChipOptions) { return [label, optio
 export function badge(label: string, options: {readonly tint?: string}) { return [label, options.tint ?? 'gray'] }`
 					},
 					{
-						'contract.ts': `import {Schema} from 'effect'
-export type Encoded = {readonly note: string | undefined; readonly title?: string}
-export type Note = typeof Note.Type
-export const Note = Schema.Struct({title: Schema.OptionFromOptionalKey(Schema.String)})`
+						'sample.ts': `import {Option, Schema} from 'effect'
+type TreeEncoded = {readonly children?: readonly TreeEncoded[]; readonly note: string | null}
+export type Tree = {readonly children: Option.Option<readonly Tree[]>; readonly note: Option.Option<string>}
+export const Tree = Schema.Struct({
+	children: Schema.OptionFromOptionalKey(Schema.Array(Schema.suspend((): Schema.Codec<Tree, TreeEncoded> => Tree))),
+	note: Schema.OptionFromNullOr(Schema.String)
+})`
 					}
 				],
 				fixes: [
