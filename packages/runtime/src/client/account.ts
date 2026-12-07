@@ -21,9 +21,15 @@ export function readAccount(origin: string, headers?: Headers.Input) {
 	return HttpClient.get(`${origin}${ACCOUNT_PATH}`, {headers}).pipe(
 		Effect.flatMap(
 			Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
-				if (response.status === 401) return yield* AuthError.make({message: 'Sign in first'})
+				if (response.status === 401) {
+					return yield* AuthError.make({cause: Option.none(), error: Option.none(), message: 'Sign in first'})
+				}
 				if (response.status === 403) {
-					return yield* AuthError.make({error: 'access_denied', message: 'This account is refused'})
+					return yield* AuthError.make({
+						cause: Option.none(),
+						error: Option.some('access_denied'),
+						message: 'This account is refused'
+					})
 				}
 				return yield* pipe(
 					response,
@@ -52,8 +58,14 @@ export type AccountHost<R = never> = {
 	readonly snapshot?: SnapshotHost
 }
 
-const unavailable = AuthError.make({error: 'temporarily_unavailable', message: 'Account change in progress'})
-const signedOut = AsyncResult.failure<Account, AuthError>(Cause.fail(AuthError.make({message: 'Sign in first'})))
+const unavailable = AuthError.make({
+	cause: Option.none(),
+	error: Option.some('temporarily_unavailable'),
+	message: 'Account change in progress'
+})
+const signedOut = AsyncResult.failure<Account, AuthError>(
+	Cause.fail(AuthError.make({cause: Option.none(), error: Option.none(), message: 'Sign in first'}))
+)
 
 export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomRegistry, forgetReads: () => void) {
 	const state = accountState(host, registry, forgetReads)
@@ -229,7 +241,8 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		const legacyProblem = yield* host.offline?.wipe ?? Effect.succeedNone
 		if (Option.isSome(copyProblem) || Option.isSome(legacyProblem)) {
 			return yield* AuthError.make({
-				error: 'temporarily_unavailable',
+				cause: Option.none(),
+				error: Option.some('temporarily_unavailable'),
 				message: 'Could not clear offline data before signing in.'
 			})
 		}
@@ -245,8 +258,8 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 							retireForSignIn,
 							Effect.mapError(state.forgetSignOut, cause =>
 								AuthError.make({
-									cause,
-									error: 'temporarily_unavailable',
+									cause: Option.some(cause),
+									error: Option.some('temporarily_unavailable'),
 									message: 'Could not clear offline data before signing in.'
 								})
 							)
@@ -328,11 +341,11 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 							const result = pipe(
 								yield* host.offline?.wipe ?? Effect.succeedNone,
 								Option.orElse(() => copyProblem),
-								Option.match({onNone: () => ended, onSome: problem => ({...ended, cleanup: problem})})
+								Option.match({onNone: () => ended, onSome: problem => ({...ended, cleanup: Option.some(problem)})})
 							)
 							const outcome = Option.match(yield* state.rememberSignOut(result, {sealed}), {
 								onNone: () => result,
-								onSome: cleanup => ({...result, cleanup: result.cleanup ?? cleanup})
+								onSome: cleanup => ({...result, cleanup: Option.orElse(result.cleanup, () => Option.some(cleanup))})
 							})
 							Atom.batch(() => {
 								registry.set(state.sealedAtom, sealed)

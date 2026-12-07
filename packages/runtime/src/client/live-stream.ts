@@ -127,7 +127,7 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 
 // Whether a failure clears up on its own: a dropped or unanswered transport, or an authorization outage; never a refusal, a domain failure or a frame the client cannot read.
 export function isDropped(error: unknown) {
-	if (Schema.is(AuthError)(error)) return error.error === 'temporarily_unavailable'
+	if (Schema.is(AuthError)(error)) return Option.contains(error.error, 'temporarily_unavailable')
 	return Schema.is(RpcClientError.RpcClientError)(error) && !Schema.is(RpcClientError.RpcClientDefect)(error.reason)
 }
 
@@ -135,9 +135,13 @@ export function isDropped(error: unknown) {
 export function isOutOfReach(error: unknown) {
 	return (
 		Schema.is(AuthError)(error) &&
-		error.error === 'temporarily_unavailable' &&
-		(Cause.isTimeoutError(error.cause) ||
-			(HttpClientError.isHttpClientError(error.cause) && error.cause.reason instanceof HttpClientError.TransportError))
+		Option.contains(error.error, 'temporarily_unavailable') &&
+		Option.exists(
+			error.cause,
+			cause =>
+				Cause.isTimeoutError(cause) ||
+				(HttpClientError.isHttpClientError(cause) && cause.reason instanceof HttpClientError.TransportError)
+		)
 	)
 }
 

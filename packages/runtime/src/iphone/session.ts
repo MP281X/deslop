@@ -39,18 +39,30 @@ export type IPhoneWebSocket = new (
 ) => Socket.WebSocketLike
 
 function clearFailure(cause: unknown) {
-	return AuthError.make({cause, error: 'temporarily_unavailable', message: 'Could not clear the session'})
+	return AuthError.make({
+		cause: Option.some(cause),
+		error: Option.some('temporarily_unavailable'),
+		message: 'Could not clear the session'
+	})
 }
 
 export type SecureSessionIdentity = {accessGroup?: string; keychainService?: string}
 export type SecureSessionOptions = SecureSessionIdentity & {keychainAccessible: number}
 
 function readFailure(cause: unknown) {
-	return AuthError.make({cause, error: 'temporarily_unavailable', message: 'Could not read the session'})
+	return AuthError.make({
+		cause: Option.some(cause),
+		error: Option.some('temporarily_unavailable'),
+		message: 'Could not read the session'
+	})
 }
 
 function signInFailure(cause: unknown) {
-	return AuthError.make({cause, error: 'temporarily_unavailable', message: 'GitHub sign-in could not finish'})
+	return AuthError.make({
+		cause: Option.some(cause),
+		error: Option.some('temporarily_unavailable'),
+		message: 'GitHub sign-in could not finish'
+	})
 }
 
 export function secureSession(
@@ -138,7 +150,9 @@ export function iphoneSession(
 			Effect.acquireRelease(
 				Effect.mapBoth(sessionHeaders, {
 					onFailure: (cause: unknown) =>
-						Socket.SocketError.make({reason: Socket.SocketOpenError.make({cause, kind: 'Unknown'})}),
+						Socket.SocketError.make({
+							reason: Socket.SocketOpenError.make({cause: Option.some(cause), kind: 'Unknown'})
+						}),
 					onSuccess: headers => {
 						const socket = Equal.byReferenceUnsafe(new WebSocket(socketUrl, [], {headers}))
 						MutableHashSet.add(sockets, socket)
@@ -165,7 +179,7 @@ export function iphoneSession(
 			if (!String.startsWith(result.url, `${callback}?`)) return yield* signInFailure('Unexpected Auth callback')
 			const query = new URLSearchParams(String.slice(result.url, callback.length + 1))
 			const refusal = query.get('error')
-			if (refusal !== null) return yield* AuthError.make({message: refusal})
+			if (refusal !== null) return yield* AuthError.make({cause: Option.none(), error: Option.none(), message: refusal})
 			const secret = query.get('session')
 			if (!Schema.is(Session)(secret)) return yield* signInFailure('Auth did not return a session')
 			return Option.some(
@@ -201,10 +215,14 @@ export function iphoneSession(
 							onSuccess: Function.constant('ended' as const)
 						})
 					)
-					if (Result.isFailure(credential)) return {local, remote: 'unconfirmed'} satisfies SignOutOutcome
-					if (Option.isNone(credential.success)) return {local, remote: 'not_needed'} satisfies SignOutOutcome
+					if (Result.isFailure(credential)) {
+						return {cleanup: Option.none(), local, remote: 'unconfirmed'} satisfies SignOutOutcome
+					}
+					if (Option.isNone(credential.success)) {
+						return {cleanup: Option.none(), local, remote: 'not_needed'} satisfies SignOutOutcome
+					}
 					if (!String.startsWith(origins.authOrigin, 'https://')) {
-						return {local, remote: 'unconfirmed'} satisfies SignOutOutcome
+						return {cleanup: Option.none(), local, remote: 'unconfirmed'} satisfies SignOutOutcome
 					}
 
 					if (
@@ -219,9 +237,9 @@ export function iphoneSession(
 							Effect.catch(error => Effect.as(Effect.logWarning('Auth did not confirm sign-out', error), false))
 						)
 					) {
-						return {local, remote: 'confirmed'} satisfies SignOutOutcome
+						return {cleanup: Option.none(), local, remote: 'confirmed'} satisfies SignOutOutcome
 					}
-					return {local, remote: 'unconfirmed'} satisfies SignOutOutcome
+					return {cleanup: Option.none(), local, remote: 'unconfirmed'} satisfies SignOutOutcome
 				})
 			)
 	}

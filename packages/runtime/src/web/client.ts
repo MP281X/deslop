@@ -25,8 +25,8 @@ export const endPageSession = HttpClient.post(SIGN_OUT_PATH, {headers: {accept: 
 	Effect.map(response => response.status === 204),
 	Effect.catch(error => Effect.as(Effect.logWarning('Auth did not confirm sign-out', error), false)),
 	Effect.map(confirmed => {
-		if (confirmed) return {local: 'ended', remote: 'confirmed'} satisfies SignOutOutcome
-		return {local: 'unconfirmed', remote: 'unconfirmed'} satisfies SignOutOutcome
+		if (confirmed) return {cleanup: Option.none(), local: 'ended', remote: 'confirmed'} satisfies SignOutOutcome
+		return {cleanup: Option.none(), local: 'unconfirmed', remote: 'unconfirmed'} satisfies SignOutOutcome
 	})
 )
 

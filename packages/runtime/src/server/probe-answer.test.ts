@@ -90,12 +90,17 @@ it.effect(
 	'distinguishes an authorization refusal from Auth outage and an unavailable server',
 	Effect.fnUntraced(function* () {
 		assert.strictEqual(
-			(yield* rpcOutcome(authFailure(AuthError.make({message: 'Sign in first'})))).kind,
+			(yield* rpcOutcome(
+				authFailure(AuthError.make({cause: Option.none(), error: Option.none(), message: 'Sign in first'}))
+			)).kind,
 			'auth rejection'
 		)
 		assert.strictEqual(
-			(yield* rpcOutcome(authFailure(AuthError.make({error: 'temporarily_unavailable', message: 'Auth is down'}))))
-				.kind,
+			(yield* rpcOutcome(
+				authFailure(
+					AuthError.make({cause: Option.none(), error: Option.some('temporarily_unavailable'), message: 'Auth is down'})
+				)
+			)).kind,
 			'transport error'
 		)
 		assert.strictEqual((yield* rpcOutcome(Effect.fail(new Cause.TimeoutError()))).kind, 'transport error')
