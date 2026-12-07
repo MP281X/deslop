@@ -306,7 +306,6 @@ export const NotesRpcs = RpcGroup.make(
 		success: NotesEvent
 	}),
 	Rpc.make('notes.capture', {error: NotesError, payload: Capture, success: Schema.Boolean}),
-	Rpc.make('notes.retry', {error: NotesError, payload: Schema.Struct({id: NoteId})}),
 	// The rule changes of the last 30 days, newest first.
 	Rpc.make('pages.feed', {error: NotesError, stream: true, success: Schema.Array(RuleChange.json)}),
 	Rpc.make('pages.page', {error: NotesError, payload: Schema.Struct({tag: TagName}), stream: true, success: Page})

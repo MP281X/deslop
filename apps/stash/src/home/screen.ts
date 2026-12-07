@@ -19,6 +19,7 @@ import {RpcClientError} from 'effect/rpc'
 import {UiSchema} from 'effect/ui'
 
 import {HEADROOM, bars, timeFormat} from '@deslop/components/board'
+import {blockingFailure} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {countFormat, dayOf} from '@deslop/runtime/shared/format'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -27,8 +28,7 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {Action, Refused, StashRoute} from '#reads'
 
-import {NoteItem, NotesError, Page, RuleChange} from '#notes/contract.ts'
-import type {TagName} from '#notes/contract.ts'
+import {NoteItem, NotesError, Page, RuleChange, TagName} from '#notes/contract.ts'
 import {CaptureOffer, Clipboard, coverPath, openTarget, sourceLabelOf} from '#notes/shared.ts'
 import {tagSpelling} from '#rules/shared.ts'
 
@@ -93,7 +93,7 @@ export const Message = UiSchema.TaggedEnum({
 	Run: {action: Action},
 	Search: {result: Model.fields.notes, revision: Schema.Int},
 	SearchText: {text: Schema.String},
-	Settled: {action: Action, problem: Schema.OptionFromUndefinedOr(Schema.String)},
+	Settled: {problem: Schema.OptionFromUndefinedOr(Schema.String)},
 	Wake: {}
 })
 
@@ -147,10 +147,15 @@ export function chartOf(
 					DateTime.toEpochMillis
 				)
 			: Math.ceil(DateTime.toEpochMillis(now) / length) * length)
+	function slotOf(note: NoteItem) {
+		return Option.liftPredicate(
+			Math.floor((DateTime.toEpochMillis(note.createdAt) - start) / length),
+			index => index >= 0 && index < shape.count
+		)
+	}
 	const placed = Array.filterMap(notes, note =>
 		pipe(
-			Math.floor((DateTime.toEpochMillis(note.createdAt) - start) / length),
-			Option.liftPredicate(index => index >= 0 && index < shape.count),
+			slotOf(note),
 			Option.map(slot => ({slot, tag: Option.getOrElse(Array.head(note.tags), Function.constant(''))})),
 			Result.fromOption(Function.constVoid)
 		)
@@ -201,11 +206,20 @@ export function chartOf(
 			(total, x) => `${format.format(start + length * x)} · ${countFormat.format(total)} saved`
 		),
 		saved: placed.length,
+		// Each save with every tag it carries, for the tags' own counts.
+		saves: Array.filterMap(notes, note =>
+			pipe(
+				slotOf(note),
+				Option.map(slot => ({slot, tags: note.tags})),
+				Result.fromOption(Function.constVoid)
+			)
+		),
 		slots: shape.count,
 		ticks: Array.map([0, Math.floor((shape.count - 1) / 2), shape.count - 1], x => ({
 			label: format.format(start + length * x),
 			x
 		})),
+		totals,
 		up: Array.flatMap(counts, (slot, x) =>
 			bars(
 				x,
@@ -307,6 +321,55 @@ export function failedOf(notes: readonly NoteItem[]) {
 	return Array.filter(notes, note => note.status === 'failed')
 }
 
-export function readingCount(notes: readonly NoteItem[]) {
-	return Array.length(Array.filter(notes, note => note.status === 'organizing'))
+// Notes still being read and tagged.
+export function organizingOf(notes: readonly NoteItem[]) {
+	return Array.filter(notes, note => note.status === 'organizing')
+}
+
+// How a pane's read stands: waiting for its first answer, failed with nothing to show, or ready. A refusal is the shell's, and an outage after a first answer leaves the last one on screen.
+export function paneOf(read: AsyncResult.AsyncResult<unknown, unknown>, label: string) {
+	if (Option.isSome(blockingFailure(read))) {
+		return {loading: false, problem: Option.some(`Couldn’t load ${label}`), retry: true}
+	}
+	return {loading: Option.isNone(AsyncResult.value(read)), problem: Option.none<string>(), retry: false}
+}
+
+// The id a tag's row is selected by, so rows of other kinds in the list never open a page.
+export function tagRowId(tag: TagName) {
+	return `tag:${tag}`
+}
+
+export function tagOfRowId(id: string) {
+	return pipe(
+		Option.liftPredicate(id, String.startsWith('tag:')),
+		Option.map(String.slice('tag:'.length)),
+		Option.filter(Schema.is(TagName))
+	)
+}
+
+// The tags the saves of a range carry, the busiest first, each with its saves over the range or, once a slot is chosen, in that slot.
+export function tagRows(
+	saves: readonly {readonly slot: number; readonly tags: readonly TagName[]}[],
+	slot: Option.Option<number>
+) {
+	return pipe(
+		saves,
+		Array.flatMap(save => Array.map(save.tags, tag => ({slot: save.slot, tag}))),
+		Array.groupBy(entry => entry.tag),
+		Record.values,
+		Array.map(found => ({
+			count: Option.match(slot, {
+				onNone: () => found.length,
+				onSome: at => Array.length(Array.filter(found, entry => entry.slot === at))
+			}),
+			tag: Array.headNonEmpty(found).tag,
+			total: found.length
+		})),
+		Array.sort(
+			Order.combine(
+				Order.flip(Order.mapInput(Order.Number, (row: {readonly tag: TagName; readonly total: number}) => row.total)),
+				Order.mapInput(Order.String, (row: {readonly tag: TagName; readonly total: number}) => row.tag)
+			)
+		)
+	)
 }

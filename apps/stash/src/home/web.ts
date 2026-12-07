@@ -114,32 +114,7 @@ function FeedPage(
 	}
 	return BoardPage(h, header, [
 		...noticesOf(h, screen),
-		// Saves that wait for the person: shares Stash refused and notes whose read failed, each with Retry.
-		...sectionRows<WebHost, WebLeaf, View.Content<never>>(
-			h,
-			components,
-			'refused',
-			'Not saved',
-			Array.map(screen.home.refused, share =>
-				components.row(h, {
-					active: false,
-					item: {
-						id: share.id,
-						line: share.message,
-						overline: Option.none(),
-						problem: Option.none(),
-						summary: Option.none(),
-						title: share.text,
-						trailing: Option.none()
-					},
-					trailing: components.button(h, {
-						disabled: screen.pending,
-						label: 'Retry',
-						press: (el, event) => screen.retryShare(el, event, share.id)
-					})
-				})
-			)
-		),
+		// Notes whose read failed; Stash asks again by itself.
 		...sectionRows<WebHost, WebLeaf, View.Content<never>>(
 			h,
 			components,
@@ -156,12 +131,7 @@ function FeedPage(
 						summary: Option.none(),
 						title: note.title,
 						trailing: Option.none()
-					},
-					trailing: components.button(h, {
-						disabled: screen.pending,
-						label: 'Retry',
-						press: (el, event) => screen.retryNote(el, event, note.id)
-					})
+					}
 				})
 			)
 		),

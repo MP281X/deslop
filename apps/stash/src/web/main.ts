@@ -102,7 +102,6 @@ const layerDevice = Layer.provide(
 				Effect.sync(() => {
 					open(url, '_blank', 'noreferrer')
 				}),
-			retryShare: () => Effect.void,
 			savePhoto: (id: NoteId, jpeg: string) => Effect.provideContext(savePhoto(id, jpeg), client),
 			saved: Effect.void,
 			settleShares: Effect.succeed([])

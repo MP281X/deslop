@@ -11,7 +11,6 @@ import AppState from 'react-native/Libraries/AppState/AppState'
 import Linking from 'react-native/Libraries/Linking/Linking'
 
 import {clipboardOffers, clipboardRevision} from '@deslop/components/native/clipboard'
-import {NativeTheme} from '@deslop/components/native/theme'
 import {nativeSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
@@ -22,11 +21,8 @@ import {StashPhone} from '#home/iphone.ts'
 import {StashNative} from '#media/iphone.ts'
 import type {NotesError} from '#notes/contract.ts'
 import {Clipboard, atDevice, copiedLink} from '#notes/shared.ts'
-import {TagDetail} from '#rules/iphone.ts'
 
-const App = StashApp(Native.vocabulary, (host, screen) =>
-	NativeTheme(host, scheme => StashPhone(host, screen, scheme, page => TagDetail(host, screen, scheme, page)))
-)
+const App = StashApp(Native.vocabulary, StashPhone)
 
 const activation = Stream.callback<void>(queue =>
 	Effect.acquireRelease(
@@ -66,7 +62,6 @@ const layerDevice = Layer.succeed(Device, {
 	openLink: Effect.fnUntraced(function* (url: string) {
 		yield* atDevice('The link could not be opened.', () => Linking.openURL(url))
 	}),
-	retryShare: (id: string) => atDevice('The share could not be sent.', () => StashNative.retryShare(id)),
 	savePhoto: (id, jpeg) =>
 		atDevice('Stash did not confirm the photo was saved.', () => StashNative.saveImage(id, jpeg)),
 	saved: Effect.ignore(
