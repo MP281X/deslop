@@ -1,328 +1,204 @@
-import type {Cause} from 'effect'
-import {
-	Array,
-	Effect,
-	Equal,
-	Function,
-	HashSet,
-	MutableRef,
-	Number,
-	Option,
-	Order,
-	Predicate,
-	Queue,
-	Schema,
-	Stream,
-	String,
-	pipe
-} from 'effect'
+import {Array, Function, HashSet, Number, Option, Order, pipe} from 'effect'
 
-import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {colors, hues} from '@deslop/components/styles'
-import {webComponents} from '@deslop/components/web/components'
-import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
+import {HEADROOM, bars} from '@deslop/components/board'
+import {ROW_OPEN} from '@deslop/components/web/menu'
+import {BoardState} from '@deslop/components/web/mirror'
+import type {MirrorOptions} from '@deslop/components/web/mirror'
+import {chartCell, list, row, section} from '@deslop/components/web/split'
+import type {ColumnOptions, PaneRead, RowMark} from '@deslop/components/web/split'
+import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
+import {compactCountFormat} from '@deslop/runtime/shared/format'
 
 import type {OpmScreen} from '#app'
 
+import {OpmRoute} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
-import {ChapterKey} from '#chapters/contract.ts'
-import {coverFailed, coverSettled, visibleCovers} from '#navigation/screen.ts'
-import {loadedImage, mountedImage} from '#reader/web.ts'
+import {SERIES_NAMES, Series} from '#chapters/contract.ts'
+import type {ChapterKey} from '#chapters/contract.ts'
 
-// The list scrolls in the nearest ancestor that scrolls: the page's list pane, or the pane beside the reader.
-function scrollerOf(node: HTMLElement): Option.Option<HTMLElement> {
-	if (Predicate.isNull(node.parentElement)) return Option.none()
-	if (Array.contains(['auto', 'scroll'], getComputedStyle(node.parentElement).overflowY)) {
-		return Option.some(node.parentElement)
-	}
-	return scrollerOf(node.parentElement)
+const HUE = 'var(--design-accent-opm)'
+const QUIET = 'var(--design-secondary)'
+
+// The series as glyphs, a book for the manga and a globe for the web.
+const GLYPHS = {
+	manga:
+		"url(\"data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2024%2024'%20fill%3D'none'%20stroke%3D'black'%20stroke-width%3D'2'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M6%203h12a1%201%200%200%201%201%201v16a1%201%200%200%201-1%201H6a2%202%200%200%201-2-2V5a2%202%200%200%201%202-2z'%2F%3E%3Cpath%20d%3D'M8%203v18'%2F%3E%3C%2Fsvg%3E\")",
+	webcomic:
+		"url(\"data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2024%2024'%20fill%3D'none'%20stroke%3D'black'%20stroke-width%3D'2'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Ccircle%20cx%3D'12'%20cy%3D'12'%20r%3D'9'%2F%3E%3Cpath%20d%3D'M3%2012h18'%2F%3E%3Cpath%20d%3D'M12%203c3%203%203%2015%200%2018M12%203c-3%203-3%2015%200%2018'%2F%3E%3C%2Fsvg%3E\")"
+} as const
+
+// A series on the home: the cover of its newest chapter, how many chapters are new, and how many it has.
+type Shelf = {
+	readonly cover: Option.Option<{readonly id: ChapterKey; readonly src: string}>
+	readonly fresh: number
+	readonly series: Series
+	readonly total: number
 }
 
-const nextFrame = Effect.callback<void>(resume => {
-	const frame = requestAnimationFrame(() => resume(Effect.void))
-	return Effect.sync(() => cancelAnimationFrame(frame))
-})
-
-const coverOrder = Order.make<Element>((a, b) => {
-	if (a === b) return 0
-	// oxlint-disable-next-line eslint/no-bitwise -- the DOM reports document order as a bit mask.
-	if ((a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) return -1
-	return 1
-})
-
-function covers(item: Element) {
-	const descendants = Array.fromIterable(item.querySelectorAll('[data-opm-cover]'))
-	if (item.matches('[data-opm-cover]')) return [item, ...descendants]
-	return descendants
-}
-
-function coverNodes(nodes: NodeList) {
-	return Array.flatMap(Array.fromIterable(nodes), node => {
-		if (node instanceof Element) return covers(node)
-		return []
-	})
-}
-
-const observeCovers = Effect.fnUntraced(function* (
-	node: HTMLElement,
-	id: string,
-	queue: Queue.Queue<readonly ChapterKey[], Cause.Done>,
-	chapter: Option.Option<string>
-) {
-	yield* nextFrame
-	const key = `opm:list:${id}`
-	const scroller = Option.getOrElse(scrollerOf(node), Function.constant(node))
-	function save() {
-		if (scroller.clientHeight > 0) sessionStorage.setItem(key, `${scroller.scrollTop}`)
-	}
-	scroller.scrollTo({
-		top: pipe(
-			Option.fromNullOr(sessionStorage.getItem(key)),
-			Option.flatMap(Number.parse),
-			Option.getOrElse(Function.constant(0))
-		)
-	})
-	if (Option.isSome(chapter)) {
-		node.querySelector(`[data-opm-cover="${chapter.value}"]`)?.scrollIntoView({block: 'nearest', inline: 'nearest'})
-	}
-	scroller.addEventListener('scroll', save, {passive: true})
-	const visible = MutableRef.make(HashSet.empty<Element>())
-	function publish() {
-		Queue.offerUnsafe(
-			queue,
-			pipe(
-				MutableRef.get(visible),
-				Array.sort(coverOrder),
-				Array.map(item => Schema.decodeUnknownOption(ChapterKey)(item.getAttribute('data-opm-cover'))),
-				Array.getSomes
-			)
-		)
-	}
-	const viewport = new IntersectionObserver(
-		entries => {
-			MutableRef.set(
-				visible,
-				Array.reduce(entries, MutableRef.get(visible), (shown, entry) => {
-					const target = Equal.byReferenceUnsafe(entry.target)
-					if (entry.isIntersecting && entry.intersectionRatio > 0) return HashSet.add(shown, target)
-					return HashSet.remove(shown, target)
-				})
-			)
-			publish()
+// A series' row: its cover, or its glyph while the cover waits or failed, and in the app's colour with how many are new.
+function seriesRow(h: Html.H<never>, screen: OpmScreen, shelf: Shelf) {
+	const mark: RowMark = Option.isSome(screen.directory.selection) ? 'chosen' : 'shown'
+	return row(h, {
+		active: screen.series === shelf.series ? mark : undefined,
+		color: shelf.fresh > 0 ? HUE : undefined,
+		id: shelf.series,
+		link: {
+			href: OpmRoute.print(OpmRoute.Library({params: {}, search: {series: Option.some(shelf.series)}})),
+			open: link => screen.choose(link, ROW_OPEN, () => Option.some(shelf.series))
 		},
-		{root: scroller}
-	)
-	Array.forEach(covers(node), item => viewport.observe(item))
-	const observer = new MutationObserver(records => {
-		const removed = Array.flatMap(records, record => coverNodes(record.removedNodes))
-		Array.forEach(removed, item => viewport.unobserve(item))
-		for (const record of records) for (const item of coverNodes(record.addedNodes)) viewport.observe(item)
-		if (Array.isReadonlyArrayEmpty(removed)) return
-		MutableRef.set(
-			visible,
-			Array.reduce(removed, MutableRef.get(visible), (keep, item) =>
-				HashSet.remove(keep, Equal.byReferenceUnsafe(item))
-			)
-		)
-		publish()
-	})
-	observer.observe(node, {childList: true, subtree: true})
-	yield* Effect.addFinalizer(() => {
-		observer.disconnect()
-		viewport.disconnect()
-		scroller.removeEventListener('scroll', save)
-		return Effect.void
-	})
-})
-
-const ListPosition = Mount.makeStream(
-	'Opm/ListPosition',
-	{args: {chapter: Schema.OptionFromOptional(Schema.String), id: Schema.String}},
-	(node: unknown, _initial, changes) =>
-		Stream.switchMap(changes, state => {
-			if (!(node instanceof HTMLElement)) return Stream.empty
-			return Stream.callback<readonly ChapterKey[]>(queue => observeCovers(node, state.id, queue, state.chapter))
-		})
-)
-
-// Going back from a chapter leaves focus on the logo that was pressed; once the list is drawn again, the chapter's row takes it.
-export const BackFocus = Mount.makeStream(
-	'Opm/BackFocus',
-	{args: {chapter: Schema.OptionFromUndefinedOr(Schema.String)}},
-	(node: unknown, initial, changes) => {
-		const previous = MutableRef.make(initial.chapter)
-		return Stream.drain(
-			Stream.mapEffect(
-				changes,
-				Effect.fnUntraced(function* (next) {
-					const chapter = MutableRef.getAndSet(previous, next.chapter)
-					if (Option.isNone(chapter) || Option.isSome(next.chapter)) return
-					if (!(node instanceof HTMLElement) || node.ownerDocument.activeElement !== node) return
-					yield* nextFrame
-					const row = node.ownerDocument
-						.querySelector(`[data-opm-cover="${CSS.escape(chapter.value)}"]`)
-						?.closest<HTMLElement>('a, button')
-					if (Predicate.isNotNullish(row) && node.ownerDocument.activeElement === node) {
-						row.focus({preventScroll: true})
-					}
-				})
-			)
-		)
-	}
-)
-
-const CoverShape = Mount.makeStream('Opm/CoverShape', {args: {}}, (node: unknown) => {
-	const image = mountedImage(node)
-	return Stream.fromEffect(
-		Effect.tap(loadedImage(image), aspect =>
-			Effect.sync(() => {
-				if (aspect <= 0) image.hidden = true
-			})
-		)
-	)
-})
-
-const drawing = webComponents<never>({hue: hues.opm})
-
-// The home: each chapter's cover with its number on a glass label, a dot while it is new and a line along its foot for how far in you are; or, in the list of every chapter, a row with a small cover.
-function Chapters(
-	h: Html.H<never>,
-	pane: ChapterPane,
-	position: (args: {chapter: Option.Option<string>; id: string}) => Mount.Issued<readonly ChapterKey[]>
-) {
-	// The open chapter's row, so a link that opens the reader also brings its chapter into view.
-	const args = pipe(
-		pane.rows,
-		Array.findFirst(row => row.active),
-		Option.match({
-			onNone: () => ({chapter: Option.none(), id: pane.id}),
-			onSome: row => ({chapter: Option.some(row.data.id), id: pane.id})
-		})
-	)
-	function cover(row: ChapterRow) {
-		const src = row.cover
-		// A cover that has not loaded, or never will, shows the plain tile; its chapter number is on it either way.
-		if (
-			src === undefined ||
-			HashSet.has(pane.screen.failedArt, src) ||
-			!HashSet.has(pane.screen.loadCovers, row.data.id)
-		) {
-			return undefined
-		}
-		return pane.screen
-			.watch(
-				h.img,
-				Mount.map(CoverShape({}), aspect =>
-					aspect <= 0 ? coverFailed(row.data.id, src) : coverSettled(row.data.id, src)
+		mark: Option.match(shelf.cover, {
+			onNone: () =>
+				h.span
+					.class('design-tile opm-glyph')
+					.attr('aria-hidden', 'true')
+					.style({'--opm-glyph': GLYPHS[shelf.series], '--tile-tint': QUIET})
+					.children(h.i),
+			// A cover that does not load asks for the chapter's art again.
+			onSome: cover =>
+				screen.coverFailed(
+					h.img.key(cover.src).class('opm-cover').attrs({alt: '', referrerpolicy: 'no-referrer', src: cover.src}),
+					'error',
+					cover.id,
+					cover.src
 				)
+		}),
+		name: SERIES_NAMES[shelf.series],
+		value: shelf.fresh > 0 ? compactCountFormat.format(shelf.fresh) : undefined
+	})
+}
+
+// The home: the series with something new first, the chart of chapters over the range, then the other series.
+export function home(h: Html.H<never>, screen: OpmScreen) {
+	const last = screen.releases.counts.length - 1
+	const middle = Math.floor(last / 2)
+	const peak = pipe(screen.releases.counts, Array.prepend(1), Array.max(Order.Number))
+	const shelves = pipe(
+		Series.literals,
+		Array.map(series => {
+			const chapters = screen.shelves[series]
+			return {
+				cover: Option.flatMap(Array.head(chapters), chapter =>
+					pipe(
+						Option.fromUndefinedOr(chapter.cover),
+						// A cover that failed shows the series' glyph until its repair brings another.
+						Option.filter(src => !HashSet.has(screen.failedArt, src)),
+						Option.map(src => ({id: chapter.data.id, src}))
+					)
+				),
+				fresh: Array.countBy(chapters, chapter => chapter.fresh),
+				series,
+				total: chapters.length
+			} satisfies Shelf
+		}),
+		Array.filter(shelf => shelf.total > 0)
+	)
+	const needs = Array.filter(shelves, shelf => shelf.fresh > 0)
+	const calm = Array.filter(shelves, shelf => shelf.fresh === 0)
+	return BoardState(h, {
+		key: 'home',
+		props: {first: screen.releases.first, range: screen.range},
+		view: state => {
+			// The day chosen, else the whole range: the total follows it.
+			const picked = pipe(
+				Option.fromUndefinedOr(state.slot),
+				Option.map(slot => slot - screen.releases.first),
+				Option.filter(Number.between({maximum: last, minimum: 0}))
 			)
-			.key(src)
-			.attrs({alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', src})
-	}
-	// A cover that will not come says so; while it is on the way, the tile's grey block, shaped like the cover, stands in.
-	function state(row: ChapterRow) {
-		if (row.cover === undefined || !HashSet.has(pane.screen.failedArt, row.cover)) return undefined
-		return h.span.attrs({'aria-label': 'Cover unavailable', 'data-opm-state': 'failed', role: 'img'}).children('!')
-	}
-	return pane.screen
-		.watch(
-			pane.home ? h.ul.class('design-opm-covers') : h.div,
-			Mount.map(position(args), keys => visibleCovers(pane.id, keys))
-		)
-		.children(
-			pane.home
-				? Array.map(pane.rows, row =>
-						h.li.key(row.data.id).children(
-							pane.screen.selection
-								.select(RowLink(h, Option.fromUndefinedOr(pane.screen.href(row.data.id))), ROW_OPEN, row.data.id)
-								.class('design-opm-cover')
-								.attrs({
-									// The line along the cover's foot is drawn only; the name says how far in the reader is.
-									'aria-label': pipe(
-										[row.data.title, row.fresh ? 'new' : '', row.progress !== undefined || row.muted ? row.state : ''],
-										Array.filter(String.isNonEmpty),
-										Array.join(', ')
-									),
-									'data-opm-cover': row.data.id
-								})
-								.children(
-									cover(row),
-									state(row),
-									h.span
-										.class('design-opm-number')
-										.attr('aria-hidden', 'true')
-										.children(row.number, row.fresh && h.i.class('design-opm-dot')),
-									h.span
-										.class('design-opm-line')
-										.attr('aria-hidden', 'true')
-										.style({'--ratio': `${row.ratio}`})
-								)
-						)
-					)
-				: h.ol.attr('data-opm-index', '').children(
-						Array.map(pane.rows, row => {
-							const image = cover(row)
-							const thumbnail = h.span
-								.class('design-book-reader-cover')
-								.attrs({'aria-hidden': 'true', 'data-opm-cover': row.data.id})
-							return h.li.key(row.data.id).children(
-								drawing.row(h, {
-									active: row.active,
-									cover: image === undefined ? thumbnail.children(state(row)) : thumbnail.children(image, state(row)),
-									href: pane.screen.href(row.data.id),
-									// An undated row keeps the date line's height, so its title sits level with dated rows.
-									item: {
-										id: row.data.id,
-										line: row.date === '' ? '\u00a0' : row.date,
-										overline: Option.none(),
-										problem: Option.none(),
-										summary: Option.none(),
-										title: row.data.title,
-										trailing: Option.none()
-									},
-									muted: row.muted,
-									select: (el, event) => pane.screen.selection.select(el, event, row.data.id),
-									trailing: Option.match(Option.fromUndefinedOr(row.progress), {
-										onNone: () =>
-											Option.getOrUndefined(Option.liftPredicate(drawing.caption(h, 'Read'), () => row.muted)),
-										onSome: progress =>
-											drawing.text(h, {color: colors.accent.opm, fontSize: 13, lineHeight: 18}, progress.text)
-									})
-								})
-							)
+			const index = Option.getOrElse(picked, () => last)
+			const total = pipe(
+				picked,
+				Option.flatMap(at => Array.get(screen.releases.counts, at)),
+				Option.getOrElse(() => Number.sumAll(screen.releases.counts))
+			)
+			const unit = total === 1 ? 'chapter' : 'chapters'
+			const day = pipe(screen.releases.labels, Array.get(index), Option.getOrElse(Function.constant('')))
+			return list(h, {
+				key: 'home',
+				rows: [
+					Array.isReadonlyArrayNonEmpty(needs) &&
+						section(
+							h,
+							'answer',
+							'',
+							Array.map(needs, shelf => seriesRow(h, screen, shelf))
+						),
+					chartCell(h, {
+						chart: {
+							down: [],
+							grid: value => compactCountFormat.format(value),
+							height: '120px',
+							label: `Chapters, last ${screen.range}`,
+							moment: {index, text: `${day}, ${screen.releases.counts[index] ?? 0}`},
+							picked: Option.getOrUndefined(picked),
+							slots: screen.releases.counts.length,
+							ticks: [
+								{label: Array.headNonEmpty(screen.releases.labels), x: 0},
+								...pipe(
+									Array.get(screen.releases.labels, middle),
+									Option.map(label => ({label, x: middle})),
+									Option.toArray
+								),
+								{label: 'now', x: last}
+							],
+							up: Array.flatMap(screen.releases.counts, (count, at) =>
+								bars(at, [{color: HUE, value: count}], peak * HEADROOM, count / peak)
+							),
+							watch: state.watch
+						} satisfies MirrorOptions,
+						total: Option.some({
+							unit: Option.match(picked, {onNone: () => unit, onSome: () => `${unit} on ${day}`}),
+							value: compactCountFormat.format(total)
 						})
-					)
-		)
+					}),
+					Array.isReadonlyArrayNonEmpty(calm) &&
+						section(
+							h,
+							'series',
+							'Series',
+							Array.map(calm, shelf => seriesRow(h, screen, shelf))
+						)
+				]
+			})
+		}
+	})
 }
 
-type ChapterPane = {
-	readonly home: boolean
-	readonly id: string
-	readonly rows: readonly ChapterRow[]
-	readonly screen: OpmScreen
+// A chapter: its number, a dot while it is new, and how far in you are.
+function chapterRow(h: Html.H<never>, screen: OpmScreen, chapter: ChapterRow) {
+	const quiet = chapter.muted ? QUIET : undefined
+	return row(h, {
+		color: chapter.fresh ? HUE : quiet,
+		id: chapter.data.id,
+		link: {
+			href: screen.href(chapter.data.id) ?? '',
+			open: link => screen.selection.select(link, ROW_OPEN, chapter.data.id)
+		},
+		mark: h.span
+			.class('opm-dot')
+			.attrs({'aria-label': chapter.fresh ? 'New' : undefined, 'data-quiet': chapter.fresh ? undefined : ''}),
+		name: chapter.data.title,
+		value: chapter.progress?.text
+	})
 }
-const cachedPanes = new WeakMap<readonly ChapterRow[], ChapterPane>()
 
-// The covers of every chapter, newest first, or the list of them. A list keeps its scroll position while a chapter is read, so its pane is the same object until the rows, covers or account change.
-export function ChapterList(
-	h: Html.H<never>,
-	screen: OpmScreen,
-	rows: readonly ChapterRow[],
-	options: {readonly home: boolean}
-) {
-	const id = options.home ? `${screen.series}:home` : `${screen.series}:library`
-	const previous = cachedPanes.get(rows)
-	if (
-		previous?.id === id &&
-		previous.screen.accountGeneration === screen.accountGeneration &&
-		Equal.equals(previous.screen.loadCovers, screen.loadCovers)
-	) {
-		return h.lazy(Chapters, previous, ListPosition)
-	}
-	const pane = {home: options.home, id, rows, screen}
-	cachedPanes.set(rows, pane)
-	return h.lazy(Chapters, pane, ListPosition)
+// The series chosen, else the one the home leaves beside it: every chapter, newest first.
+export function detail(h: Html.H<never>, screen: OpmScreen, read: PaneRead) {
+	return {
+		content: () =>
+			list(h, {
+				key: `chapters:${screen.series}`,
+				rows: section(
+					h,
+					'chapters',
+					'',
+					Array.map(screen.chapters.rows, chapter => chapterRow(h, screen, chapter))
+				)
+			}),
+		read,
+		subtitle: screen.offline ? SAVED_VIEW : undefined,
+		title: SERIES_NAMES[screen.series]
+	} satisfies ColumnOptions<never>
 }
