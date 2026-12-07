@@ -233,7 +233,8 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		}
 	) {
 		const note = Option.getOrUndefined(yield* findNote(id))
-		if (note === undefined) return false
+		// A read a stop ended between its last answer and its save leaves the stopped note as it is.
+		if (note === undefined || note.status === 'failed') return false
 		const found = reconcileOrganization(input.organization, Array.map(yield* listTagEntries(), Struct.get('name')))
 		yield* deleteNoteTags(id)
 		yield* Array.match(found.tags, {

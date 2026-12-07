@@ -21,7 +21,7 @@ import {
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {Reader} from './read.ts'
+import {readNote} from './workflow.ts'
 
 import {Note, NoteChange, visibleStatus} from '#notes/contract.ts'
 import type {NoteId} from '#notes/contract.ts'
@@ -38,8 +38,6 @@ export const layerOrganizing = Layer.effectDiscard(
 		const path = yield* Path.Path
 		const notes = yield* Notes
 		const runs = yield* Runs
-
-		const reader = yield* Reader
 		const pages = yield* Pages
 		// The files each kept note owns: a preview or photo in images, the pictures of its document in pictures.
 		const listOwners = SqlSchema.findAll({
@@ -105,7 +103,7 @@ export const layerOrganizing = Layer.effectDiscard(
 									onNone: () => Effect.void,
 									onSome: note => {
 										if (visibleStatus(note.status) !== 'organizing') return Effect.void
-										return reader.readWhole(note).pipe(
+										return readNote(note).pipe(
 											Effect.andThen(pages.touched),
 											// The reader's message is safe to show, and some, such as a missing key, say what to do.
 											Effect.catchTag('NotesError', error =>
@@ -115,7 +113,7 @@ export const layerOrganizing = Layer.effectDiscard(
 									}
 								})
 							),
-							// A run that ends without settling its note, failed or not, marks it failed, so while the server runs no claim asks the provider again: one run asks until it has one answer, at most twice when the provider answers with an error. When even that write fails for good, the note is remembered as unrecorded and left alone. A restart cuts a run short and the next start asks again, so a charge can repeat. Only a stop or removal interrupts the write.
+							// A run that ends without settling its note, failed or not, marks it failed, so while the server runs no claim asks the provider again: one run asks until it has one answer, at most twice when the provider answers with an error. When even that write fails for good, the note is remembered as unrecorded and left alone. A restart cuts a run short and the next start resumes its read from the last step it finished. Only a stop or removal interrupts the write.
 							Effect.onExit(exit =>
 								Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
 									? Effect.void
@@ -156,7 +154,7 @@ export const layerOrganizing = Layer.effectDiscard(
 			const note = Option.getOrUndefined(Array.head(yield* asNotesError(listUnread())))
 			if (note === undefined) return yield* Effect.sleep('10 minutes')
 			const outcome = yield* Effect.result(
-				Effect.withSpan(reader.readWhole(note), 'Notes.reread', {attributes: {'note.id': note.id}, root: true})
+				Effect.withSpan(readNote(note), 'Notes.reread', {attributes: {'note.id': note.id}, root: true})
 			)
 			if (Result.isSuccess(outcome)) {
 				MutableHashMap.remove(tries, note.id)

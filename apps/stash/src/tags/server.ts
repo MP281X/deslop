@@ -36,7 +36,8 @@ const SPLIT = `A tag holds too many saved posts. Split it into two tags that eac
 const FOLD = `A tag holds too few saved posts to keep its own page. Answer the tag in use, other than this one, whose definition is nearest to what its posts are about.`
 
 // What one note's reading spent, in tokens, so its cost can be told.
-export type Spent = {readonly input: number; readonly output: number}
+export type Spent = typeof Spent.Type
+export const Spent = Schema.Struct({input: Schema.Int, output: Schema.Int})
 
 export const nothingSpent: Spent = {input: 0, output: 0}
 

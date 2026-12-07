@@ -17,14 +17,16 @@ import {Runs} from '#notes/runs.ts'
 import {layerNotes} from '#notes/server.ts'
 import {Reader} from '#organizing/read.ts'
 import {layerOrganizing} from '#organizing/server.ts'
+import {layerReads} from '#organizing/workflow.ts'
 import {Pages} from '#rules/server.ts'
 import {Sources} from '#sources/server.ts'
 import {Organizer} from '#tags/server.ts'
 import {Transcripts} from '#transcripts/server.ts'
 import icon from '#web/icon.svg'
 
-// Reading sources and the AI are the notes' own internals: the reader and the pages lean on the notes, and the workers on both.
+// Reading sources and the AI are the notes' own internals: the reader and the pages lean on the notes, and the workers on both, each note's read journaled so a restart resumes it.
 const layerServices = layerOrganizing.pipe(
+	Layer.provide(layerReads),
 	Layer.provideMerge(Layer.mergeAll(Listing.layer, Reader.layer, Pages.layer)),
 	Layer.provideMerge(layerNotes),
 	Layer.provideMerge(

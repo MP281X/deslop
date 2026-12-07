@@ -20,7 +20,7 @@ export const PictureSource = Schema.TaggedUnion({
 
 // A link the Markdown names, with the words it is named by.
 export type Linked = typeof Linked.Type
-const Linked = Schema.Struct({text: Schema.String, url: Schema.String})
+export const Linked = Schema.Struct({text: Schema.String, url: Schema.String})
 
 // A document's parts in reading order: its text, and each picture where it stands.
 type DocumentPart = typeof DocumentPart.Type
