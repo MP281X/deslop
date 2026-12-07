@@ -14,13 +14,13 @@ import {pulling} from '@deslop/components/native/refresh'
 import type {ScopeScreen} from '#app'
 
 import {MARKS} from '#activity/screen.ts'
-import type {PhoneList, Surface} from '#list/iphone.ts'
+import type {PhoneListOptions, Surface} from '#list/iphone.ts'
 import {spanKey} from '#telemetry/contract.ts'
 import {timelineOffset} from '#traces/iphone.ts'
 import {detailHeading} from '#traces/screen.ts'
 
 // The Duo's list and detail: with a span chosen, beside the list or in a sheet over it, and the apps along the list's foot.
-export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: PhoneList, surface: Surface) {
+export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: PhoneListOptions, surface: Surface) {
 	const waterfall = paneChildren(Option.fromUndefinedOr(options.detail?.content))
 	const body =
 		screen.detail.state === 'ready'
@@ -52,7 +52,11 @@ export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: Pho
 								Option.match(screen.detail.span, {
 									onNone: Function.constUndefined,
 									onSome: span =>
-										systemText<never>(surface.system, `${span.row.line} · ${span.row.trailing}`, 'subheadline')
+										systemText<never>(
+											surface.system,
+											`${span.row.line} · ${Option.getOrElse(span.row.trailing, Function.constant(''))}`,
+											'subheadline'
+										)
 								})
 						),
 					surface.system.Spacer<never>(),

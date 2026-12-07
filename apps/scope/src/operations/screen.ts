@@ -25,14 +25,14 @@ const OperationKey = Schema.Struct({app: AppName, name: Operation.fields.name, r
 export type Selection = {operation: OperationKey; spanId: Search['span']; traceId: Search['trace']}
 
 export function directorySource(search: Search) {
-	if (search.all === '1') return Option.none<AppName>()
+	if (Option.isSome(search.all)) return Option.none<AppName>()
 	return search.source
 }
 
 // The URL a selection produces in the given pane; a pick keeps the pane it was made in and the page's time frame.
 export function select(search: Search, selection: Selection, pane: Option.Option.Value<Search['pane']>) {
 	return {
-		...(Option.isNone(directorySource(search)) ? {all: '1' as const} : {}),
+		all: Option.isNone(directorySource(search)) ? Option.some('1' as const) : Option.none(),
 		operation: Option.some(selection.operation.name),
 		pane: Option.some(pane),
 		range: search.range,
@@ -58,7 +58,7 @@ export function logSearch(search: Search, target: {span: Option.Option<SpanId>; 
 export function sourceSearch(search: Search, source: Option.Option<AppName>) {
 	if (Equal.equals(directorySource(search), source)) return search
 	return {
-		...Option.match(source, {onNone: () => ({all: '1' as const}), onSome: () => ({})}),
+		all: Option.isNone(source) ? Option.some('1' as const) : Option.none(),
 		operation: Option.none(),
 		pane: Option.some('Operations' as const),
 		range: search.range,
@@ -187,8 +187,8 @@ export function operationId(key: OperationKey) {
 }
 
 export function problemDot(reason: string, options: {readonly failed: boolean}) {
-	if (options.failed) return {problem: {reason, status: 'error' as const}}
-	return {}
+	if (options.failed) return Option.some({reason, status: 'error' as const})
+	return Option.none()
 }
 
 // One row per operation of the chosen app, with the id its selection carries and the failure a hover names.
@@ -221,7 +221,11 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 				item: {
 					id: operationId(key),
 					line: entry.operation.failures > 0 ? reason : side,
-					title: entry.operation.name
+					overline: Option.none(),
+					problem: Option.none(),
+					summary: Option.none(),
+					title: entry.operation.name,
+					trailing: Option.none()
 				} satisfies RowData,
 				key,
 				latency: durationOf(entry.operation.p50Ms)
@@ -269,14 +273,14 @@ export const Model = Schema.Struct({
 	chartWidth: Schema.Finite,
 	copyFeedback: Schema.OptionFromUndefinedOr(Schema.String),
 	diagnostics: DiagnosticStates,
-	interactiveRange: Schema.OptionFromOptionalKey(Schema.Literal(true)),
-	interactiveTrace: Schema.OptionFromOptionalKey(Schema.Literal(true)),
+	interactiveRange: Schema.Boolean,
+	interactiveTrace: Schema.Boolean,
 	knownSources: Schema.Array(AppName),
 	opened: Schema.Option(AppName),
 	overview: OverviewRead,
 	picking: Schema.Boolean,
 	route: ScopeRoute,
-	savedSignOut: Schema.OptionFromOptionalKey(Schema.Boolean),
+	savedSignOut: Schema.Boolean,
 	trace: Schema.OptionFromOptionalKey(Schema.Struct({id: TraceId, result: TimelineResult}))
 })
 
@@ -302,7 +306,7 @@ export const Message = UiSchema.TaggedEnum({
 })
 
 export const ExpireCopyFeedback = Command.make('Scope/ExpireCopyFeedback', {args: {}}, () =>
-	Effect.as(Effect.sleep('3 seconds'), Message.CopyFeedback({}))
+	Effect.as(Effect.sleep('3 seconds'), Message.CopyFeedback({text: Option.none()}))
 )
 
 export function selectionFor(model: Model) {
@@ -316,8 +320,11 @@ export function pickedTraceOf(model: Model) {
 
 export function traceReadOf(model: Model) {
 	const id = pickedTraceOf(model)
-	if (model.trace !== undefined && Option.contains(id, model.trace.id)) return model.trace.result
-	return AsyncResult.initial()
+	return pipe(
+		model.trace,
+		Option.filter(trace => Option.contains(id, trace.id)),
+		Option.match({onNone: () => AsyncResult.initial(), onSome: trace => trace.result})
+	)
 }
 
 export function diagnosticsFor(model: Model) {
@@ -354,7 +361,7 @@ export function scopeNavigation(options: {readonly iphone: boolean}) {
 		(previous, target) =>
 			routeDepth(previous, options) === routeDepth(target, options) &&
 			rangeOf(previous.search) === rangeOf(target.search) &&
-			previous.search.all === target.search.all &&
+			Equal.equals(previous.search.all, target.search.all) &&
 			(Option.isNone(previous.search.source) || Equal.equals(previous.search.source, target.search.source)) &&
 			Equal.equals(previous.search.operation, target.search.operation) &&
 			Equal.equals(previous.search.side, target.search.side) &&

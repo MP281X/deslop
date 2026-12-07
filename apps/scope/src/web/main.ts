@@ -1,4 +1,4 @@
-import {Effect, Layer} from 'effect'
+import {Effect, Layer, Option} from 'effect'
 
 import {Router} from 'effect/ui'
 import {BrowserHost} from 'effect/ui/html'
@@ -13,7 +13,7 @@ import {ScopeWebApp} from '#workspace/web.ts'
 
 const clipboard = CopyTrace.toLayer(request =>
 	Effect.tryPromise({
-		catch: cause => TelemetryError.make({cause, message: 'Couldn’t copy trace link'}),
+		catch: cause => TelemetryError.make({cause: Option.some(cause), message: 'Couldn’t copy trace link'}),
 		try: () => navigator.clipboard.writeText(new URL(request.path, location.origin).href)
 	})
 )
