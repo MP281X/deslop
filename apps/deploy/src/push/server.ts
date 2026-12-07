@@ -62,7 +62,8 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 					},
 					body: {item: stop.id}
 				},
-				10
+				10,
+				Option.none()
 			)
 			if (ApnsAnswer.isAnyOf(['Accepted'])(answer)) {
 				yield* sql`INSERT INTO service_alerts (token, item, stoppedAt) VALUES (${token}, ${stop.id}, ${stop.stoppedAt})

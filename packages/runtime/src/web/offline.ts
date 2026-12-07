@@ -3,10 +3,11 @@ import {Schema} from 'effect'
 type AssetList = typeof AssetList.Type
 const AssetList = Schema.fromJsonString(Schema.Array(Schema.String))
 
+// The service worker runs this as plain JavaScript, so a cache miss stays the Cache API's own `undefined`, carried in `A`.
 export async function keptAsset<A>(
 	current: string,
 	previous: () => PromiseLike<readonly string[]>,
-	match: (release: string) => PromiseLike<A | undefined>
+	match: (release: string) => PromiseLike<A>
 ) {
 	const active = await match(current)
 	if (active !== undefined) return active
@@ -21,12 +22,13 @@ export function nextActivation(
 	current: string,
 	releases: readonly {readonly name: string; readonly sequence: number}[]
 ) {
-	const newest: {previous?: {readonly name: string; readonly sequence: number}; sequence: number} = {sequence: 0}
+	// With no other release, the previous one is the current one, which is kept anyway.
+	const newest = {previous: {name: current, sequence: 0}, sequence: 0}
 	for (const release of releases) {
 		if (release.sequence > newest.sequence) newest.sequence = release.sequence
-		if (release.name !== current && release.sequence > (newest.previous?.sequence ?? 0)) newest.previous = release
+		if (release.name !== current && release.sequence > newest.previous.sequence) newest.previous = release
 	}
-	return {previous: newest.previous?.name, sequence: newest.sequence + 1}
+	return {previous: newest.previous.name, sequence: newest.sequence + 1}
 }
 
 // The generated worker precaches only build artifacts, without credentials, and never stores a navigation response.

@@ -1,4 +1,4 @@
-import {Effect, Number, Predicate} from 'effect'
+import {Effect, Number, Option, Predicate} from 'effect'
 
 export const encodeJpeg = Effect.fn('Image.encodeJpeg')(function* <E>(
 	image: Blob,
@@ -7,11 +7,11 @@ export const encodeJpeg = Effect.fn('Image.encodeJpeg')(function* <E>(
 		readonly canvasError: () => E
 		readonly maxEdge?: number
 		readonly quality: number
-		readonly readError: (cause?: unknown) => E
+		readonly readError: (cause: Option.Option<unknown>) => E
 	}
 ) {
 	const bitmap = yield* Effect.acquireRelease(
-		Effect.tryPromise({catch: options.readError, try: () => createImageBitmap(image)}),
+		Effect.tryPromise({catch: cause => options.readError(Option.some(cause)), try: () => createImageBitmap(image)}),
 		value => Effect.sync(() => value.close())
 	)
 	const size = Number.min(1, (options.maxEdge ?? Infinity) / Number.max(bitmap.width, bitmap.height))
@@ -26,7 +26,7 @@ export const encodeJpeg = Effect.fn('Image.encodeJpeg')(function* <E>(
 	return yield* Effect.callback<Blob, E>(resume => {
 		canvas.toBlob(
 			blob => {
-				if (Predicate.isNull(blob)) resume(Effect.fail(options.readError()))
+				if (Predicate.isNull(blob)) resume(Effect.fail(options.readError(Option.none())))
 				else resume(Effect.succeed(blob))
 			},
 			'image/jpeg',

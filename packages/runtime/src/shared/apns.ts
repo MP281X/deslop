@@ -25,13 +25,13 @@ export function deviceHeaders(
 	bundle: string,
 	type: ApnsPushType,
 	priority: ApnsPriority,
-	collapseId?: string
+	collapseId: Option.Option<string>
 ): Record<string, string> {
 	return {
 		'apns-priority': `${priority}`,
 		'apns-push-type': type,
 		'apns-topic': type === 'liveactivity' ? `${bundle}.push-type.liveactivity` : bundle,
-		...Option.match(Option.fromUndefinedOr(collapseId), {onNone: () => ({}), onSome: id => ({'apns-collapse-id': id})})
+		...Option.match(collapseId, {onNone: () => ({}), onSome: id => ({'apns-collapse-id': id})})
 	}
 }
 

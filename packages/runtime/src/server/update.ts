@@ -211,13 +211,9 @@ const releaseToRun = Effect.fnUntraced(function* (name: string, current: string,
 			message: `The ${name} release at ${current} is missing or has no ${ENTRYPOINT}, and ${rest}`
 		})
 	}
-	return yield* Option.match(recorded, {
-		onNone: () => missing('none is recorded as serving'),
-		onSome: Effect.fnUntraced(function* (release) {
-			if (yield* releaseExists(release)) return release
-			return yield* missing(`so is the one recorded as serving at ${release}`)
-		})
-	})
+	if (Option.isNone(recorded)) return yield* missing('none is recorded as serving')
+	if (yield* releaseExists(recorded.value)) return recorded.value
+	return yield* missing(`so is the one recorded as serving at ${recorded.value}`)
 })
 
 // Never two processes: the service manager stops the old one before starting the new. Callers hold the lifecycle lock.
