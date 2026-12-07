@@ -244,9 +244,7 @@ export type ToolbarActionOptions = {
 	id: string
 	label: string
 	menu?: readonly ToolbarMenuItemOptions[] | undefined
-	nativeImage?: string | undefined
 	nativeSymbol?: SFSymbol | undefined
-	nativeText?: string | undefined
 	// Shown only while the list isn't beside the detail, as it repeats the list's rows.
 	repeatsList?: boolean | undefined
 	selected?: boolean | undefined
@@ -354,10 +352,16 @@ export function readChildren<Leaf>(
 type ListSelection = typeof ListSelection.Type
 const ListSelection = Schema.Struct({selection: Schema.Array(Schema.Union([Schema.String, Schema.Finite]))})
 
-// The row a native list's selection names, `''` once Back or a second tap leaves none.
-export function listSelection(payload: unknown) {
-	if (!Schema.is(ListSelection)(payload)) return Option.none<string>()
-	return Option.some(
-		pipe(Array.head(payload.selection), Option.filter(Predicate.isString), Option.getOrElse(Function.constant('')))
-	)
+// A native list's selection as the screen's message: a tap on a row sends what `open` makes of its id, and Back, or a second tap that leaves none, sends `back`.
+export function chooseRow<M>(choice: {readonly back?: M; readonly open: (id: string) => Option.Option<M>}) {
+	return (el: View.ContainerBuilder<M>, event: string) =>
+		el.on(event, payload => {
+			if (!Schema.is(ListSelection)(payload)) return undefined
+			const id = pipe(
+				Array.head(payload.selection),
+				Option.filter(Predicate.isString),
+				Option.getOrElse(Function.constant(''))
+			)
+			return id === '' ? choice.back : Option.getOrUndefined(choice.open(id))
+		})
 }

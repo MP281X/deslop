@@ -191,7 +191,7 @@ export function nativeComponents<M>(appearance: {
 					.style({height: options.size, width: options.size})
 					.children(system.sourceImage<M>(options.source, [{$type: 'aspectRatio', contentMode: 'fit'}])),
 			layout: (h, options) => Layout(h, options, scheme),
-			listDetail: (h, options) => ListDetail(h, options, scheme, {}),
+			listDetail: (h, options) => ListDetail(h, options, scheme),
 			logs: (_h, text) =>
 				mount(
 					systemText<M>(system, text, 'caption').prop('modifiers', [

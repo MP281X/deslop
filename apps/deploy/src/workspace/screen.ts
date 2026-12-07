@@ -28,7 +28,7 @@ import {
 import type {InventoryRead} from '#inventory/screen.ts'
 import type {Row} from '#inventory/shared.ts'
 import {MACHINE, loadAverages, machineDetail} from '#machine/screen.ts'
-import {gibOf, historyStatus, restartReason, metricsFields, metricsMessages} from '#metrics/screen.ts'
+import {historyStatus, restartReason, metricsFields, metricsMessages} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
 
 const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Apps may be out of date'} as const
@@ -58,7 +58,6 @@ export const Model = Schema.Struct({
 	effectiveApp: Schema.Option(AppId),
 	executing: Schema.Boolean,
 	implicitDetailVisible: Schema.Boolean,
-	interactiveHistory: Schema.Boolean,
 	// The process picked in the service's tree, whose readings the charts show instead of the whole service's.
 	process: Schema.Option(Schema.String),
 	requested: Schema.Array(Acknowledgment),
@@ -66,6 +65,7 @@ export const Model = Schema.Struct({
 	signOutAccount: Schema.OptionFromUndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)]))
 })
 
+export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	...exposuresMessages,
 	...inventoryMessages,
@@ -84,7 +84,7 @@ export const Message = UiSchema.TaggedEnum({
 	Process: {track: Schema.String},
 	Range: {range: TimeFrame},
 	Route: {motion: Schema.OptionFromUndefinedOr(SelectionMotion), route: DeployRoute},
-	Select: {...inventoryMessages.Select, native: Schema.Boolean},
+	Select: inventoryMessages.Select,
 	Services: {}
 })
 
@@ -278,7 +278,6 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 				Option.map(home, route => DeployRoute.Home.href({search: selectRoute(route, target, rows).search}))
 			),
 		id,
-		interactiveHistory: model.interactiveHistory,
 		inventoryFailed: Option.contains(inventoryState, 'failed'),
 		list,
 		listStatus: isSavedRead(model.inventory)
@@ -296,13 +295,6 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		reads: [model.inventory, model.metrics, model.appHistory],
 		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),
 		row,
-		rows,
-		workerMemory: Option.getOrUndefined(
-			Option.map(latest, sample => ({
-				progress: sample.memoryTotal > 0 ? (sample.memoryUsed * 100) / sample.memoryTotal : undefined,
-				total: gibOf(sample.memoryTotal),
-				used: gibOf(sample.memoryUsed)
-			}))
-		)
+		rows
 	}
 }

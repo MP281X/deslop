@@ -1,6 +1,4 @@
-import type {Native} from '@effect/ui-native'
-
-import {Effect, Function, Number, Option, Predicate, Schema, Stream, pipe} from 'effect'
+import {Effect, Number, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
 import {Component, Subscription, UiSchema} from 'effect/ui'
 import {Dimensions} from 'react-native'
@@ -17,19 +15,12 @@ const HingeEvent = Schema.Struct({
 })
 type Display = typeof Display.Type
 const Display = Schema.Literals(['cover', 'inner', 'ordinary'])
-type Region = typeof Region.Type
-const Region = Schema.Struct({height: Schema.Finite, width: Schema.Finite, x: Schema.Finite, y: Schema.Finite})
-type RegionEvent = typeof RegionEvent.Type
-const RegionEvent = Schema.Struct({onGeometryChange: Region})
 type Visibility = typeof Visibility.Type
 const Visibility = Schema.Literals(['all', 'automatic', 'doubleColumn', 'detailOnly'])
 const DisplayMessage = UiSchema.TaggedEnum({
 	Changed: {display: Display, halfOpen: Schema.Boolean},
-	Chooser: {display: Display, open: Schema.Boolean},
 	Columns: {visibility: Visibility},
 	Kept: {},
-	Measured: {region: Region},
-	PresentTransferredChooser: {},
 	Resized: {width: Schema.Finite},
 	Settled: {}
 })
@@ -37,12 +28,10 @@ const DisplayMessage = UiSchema.TaggedEnum({
 export const DuoDisplay = Component.define({
 	message: DisplayMessage,
 	model: Schema.Struct({
-		chooser: Schema.Literals(['closed', 'open', 'transferring']),
 		display: Display,
 		halfOpen: Schema.Boolean,
 		hid: Schema.Boolean,
 		previous: Visibility,
-		region: Schema.OptionFromOptionalKey(Region),
 		settling: Schema.Boolean,
 		visibility: Visibility,
 		width: Schema.Finite
@@ -54,12 +43,10 @@ export const DuoDisplay = Component.define({
 	init: () => {
 		const window = Dimensions.get('window')
 		return {
-			chooser: 'closed' as const,
 			display: Number.min(window.width, window.height) >= 600 ? ('inner' as const) : ('cover' as const),
 			halfOpen: false,
 			hid: false,
 			previous: 'all' as const,
-			region: Option.none(),
 			settling: false,
 			visibility: 'all' as const,
 			width: window.width
@@ -67,7 +54,6 @@ export const DuoDisplay = Component.define({
 	},
 	parts: (p, state) => ({
 		...state,
-		chooserOpen: state.chooser === 'open',
 		columns: p.part(el =>
 			el.on('columnVisibilityChange', event => {
 				if (Predicate.hasProperty(event, 'visibility') && Schema.is(Visibility)(event.visibility)) {
@@ -75,21 +61,6 @@ export const DuoDisplay = Component.define({
 				}
 				return undefined
 			})
-		),
-		dismiss: p.part((el, event: string) =>
-			el.on(event, value => {
-				if (!Predicate.hasProperty(value, 'isPresented') || value.isPresented !== false) return undefined
-				return DisplayMessage.Chooser({display: state.display, open: false})
-			})
-		),
-		measure: p.part(el =>
-			el.on('globalEvent', event => {
-				if (!Schema.is(RegionEvent)(event)) return undefined
-				return DisplayMessage.Measured({region: event.onGeometryChange})
-			})
-		),
-		present: p.part((el, event: string, open: boolean) =>
-			el.on(event, DisplayMessage.Chooser({display: state.display, open}))
 		),
 		size: p.part(el =>
 			el.on('layout', event => {
@@ -119,7 +90,7 @@ export const DuoDisplay = Component.define({
 			)
 		)
 	}),
-	// UIKit can still be presenting the cover's popover when the inner pane mounts, and builds the columns anew and reports them shown, whatever the person had hidden. A rotation reports the sidebar hidden just before its new width.
+	// UIKit builds the columns anew when the inner pane mounts and reports them shown, whatever the person had hidden. A rotation reports the sidebar hidden just before its new width.
 	subscriptions: $ => [
 		$.model.hid &&
 			Subscription.make('hid', Stream.fromEffect(Effect.as(Effect.sleep('500 millis'), DisplayMessage.Kept()))),
@@ -127,30 +98,12 @@ export const DuoDisplay = Component.define({
 			Subscription.make(
 				`settling:${$.model.display}:${$.model.halfOpen}:${$.model.width}`,
 				Stream.fromEffect(Effect.as(Effect.sleep('1 second'), DisplayMessage.Settled()))
-			),
-		$.model.chooser === 'transferring' &&
-			Subscription.make(
-				`chooser:${$.model.halfOpen}`,
-				Stream.fromEffect(Effect.as(Effect.sleep('600 millis'), DisplayMessage.PresentTransferredChooser()))
 			)
 	],
 	update: {
 		Changed: ($, event) => {
 			if ($.model.display === event.display && $.model.halfOpen === event.halfOpen) return $.model
-			const kept =
-				$.model.display === 'cover' && $.model.chooser === 'open' ? ('transferring' as const) : $.model.chooser
-			return $.evolve({
-				chooser: event.display === 'inner' ? kept : ('closed' as const),
-				display: event.display,
-				halfOpen: event.halfOpen,
-				settling: true
-			})
-		},
-		Chooser: ($, event) => {
-			if ($.model.display !== event.display || (event.open && $.model.chooser === 'transferring')) return $.model
-			const chooser = event.open ? ('open' as const) : ('closed' as const)
-			if ($.model.chooser === chooser) return $.model
-			return $.evolve({chooser})
+			return $.evolve({display: event.display, halfOpen: event.halfOpen, settling: true})
 		},
 		Columns: ($, event) => {
 			// A hide is always the person's; only the columns shown again are the rebuilt split view's own choice.
@@ -161,14 +114,6 @@ export const DuoDisplay = Component.define({
 			return $.evolve({visibility: event.visibility})
 		},
 		Kept: $ => $.evolve({hid: false}),
-		Measured: ($, event) => {
-			if (event.region.height <= 0 || event.region.width <= 0) return $.model
-			return $.evolve({region: Option.some(event.region)})
-		},
-		PresentTransferredChooser: $ => {
-			if ($.model.chooser !== 'transferring') return $.model
-			return $.evolve({chooser: 'open'})
-		},
 		Resized: ($, event) => {
 			if ($.model.width === event.width) return $.model
 			if ($.model.hid) return $.evolve({hid: false, settling: true, visibility: $.model.previous, width: event.width})
@@ -192,51 +137,4 @@ export function Hinge<M>(system: ExpoUi, parts: DuoDisplayParts) {
 				.watch(system.Stack<M>().prop('modifiers', [{$type: 'onHingeChange'}]))
 				.children(system.Text<M>().prop('text', ' '))
 		)
-}
-
-// Measure the system's primary pane without moving a focused board into a new native view.
-export function DuoBoard<M, R>(
-	h: Native.H<M>,
-	system: ExpoUi,
-	duo: DuoDisplayParts,
-	content: Native.NoTextInput<M, R>
-) {
-	const board = h.view.key('board').style({overflow: 'hidden', position: 'absolute'})
-
-	return h.view.style({flex: 1}).children(
-		system
-			.Host<M>()
-			.key('division')
-			.style({bottom: 0, left: 0, position: 'absolute', right: 0, top: 0})
-			.prop('ignoreSafeArea', 'all')
-			.prop('pointerEvents', 'none')
-			.prop('accessibilityElementsHidden', true)
-			.children(
-				system
-					.Arrangement<M>()
-					.prop('modifiers', [{$type: 'arrangementViewStyle', style: 'split'}])
-					.children(
-						system
-							.Slot<M>()
-							.prop('name', 'primary')
-							.children(
-								duo
-									.measure(system.Stack<M>().prop('modifiers', [{$type: 'onGeometryChange'}]))
-									.children(system.RNHost<M>().children(h.view.style({flex: 1}).prop('collapsable', false)))
-							)
-					)
-			),
-		board
-			.style(
-				pipe(
-					duo.region,
-					Option.filter(() => duo.halfOpen),
-					Option.match({
-						onNone: Function.constant({bottom: 0, left: 0, right: 0, top: 0}),
-						onSome: region => ({height: region.height, left: region.x, top: region.y, width: region.width})
-					})
-				)
-			)
-			.children(content)
-	)
 }

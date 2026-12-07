@@ -1,4 +1,4 @@
-import {Schema} from 'effect'
+import {Array, Predicate, Schema, String, pipe} from 'effect'
 
 import {PortfolioRoute} from '#app'
 
@@ -127,6 +127,47 @@ export const SectionName = Schema.Literals(['profile', 'skills', 'experience', '
 const name = `${PROFILE.firstName} ${PROFILE.lastName}`
 const cvPath = PortfolioRoute.print(PortfolioRoute.Cv())
 
+// What the iPhone list names and its detail lists: one row per job, project, study and skill area.
+const ITEMS = [
+	...Array.map(EXPERIENCE, job => ({
+		id: `experience:${job.company}`,
+		lines: job.highlights,
+		link: undefined,
+		name: job.company,
+		section: 'Experience',
+		subtitle: pipe([job.role, job.note, job.location], Array.filter(Predicate.isNotUndefined), Array.join(' · ')),
+		value: job.period
+	})),
+	...Array.map(PROJECTS, project => ({
+		id: `project:${project.name}`,
+		lines: [project.description, project.stack],
+		link: {href: project.href, label: 'GitHub'},
+		name: project.name,
+		section: 'Projects',
+		subtitle: project.role,
+		value: undefined
+	})),
+	...Array.map(EDUCATION, study => ({
+		id: `education:${study.school}`,
+		lines: [study.degree, ...(Predicate.isNotUndefined(study.grade) ? [study.grade] : [])],
+		link: undefined,
+		name: study.school,
+		section: 'Education',
+		subtitle: '',
+		value: study.period
+	})),
+	...Array.map(SKILLS, skill => ({
+		id: `skills:${skill.area}`,
+		// The commas inside parentheses stay in their item.
+		lines: pipe(skill.items, String.split(/,\s+(?![^()]*\))/u), Array.map(String.trim)),
+		link: undefined,
+		name: skill.area,
+		section: 'Skills',
+		subtitle: '',
+		value: undefined
+	}))
+]
+
 export const ProfileScreen = {
 	contactRows: [
 		{...CONTACTS.email, icon: 'envelope'},
@@ -139,6 +180,7 @@ export const ProfileScreen = {
 	cvPath,
 	education: EDUCATION,
 	experience: EXPERIENCE,
+	items: ITEMS,
 	languages: LANGUAGES,
 	legal: {full: `© 2026 ${name} · VAT ${PROFILE.vat}`, short: `© 2026 · VAT ${PROFILE.vat}`},
 	name,

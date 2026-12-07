@@ -5,7 +5,7 @@ import {Router, Subscription} from 'effect/ui'
 import type {View, Component} from 'effect/ui'
 
 import type {Components} from '@deslop/components/components'
-import {chooseToolbar, listSelection, signOutChoice} from '@deslop/components/model'
+import {chooseRow, chooseToolbar, signOutChoice} from '@deslop/components/model'
 import type {PaneLeaf, ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -84,17 +84,17 @@ const Screen = definition.make({
 			connect: p.part((el, event: string, id: ServerId) => el.on(event, Message.Perform({id}))),
 			directory: {
 				// The row a native list's selection opens, or none after Back.
-				chosen: p.part((el, event: string) =>
-					el.on(event, payload =>
-						Option.getOrUndefined(
-							Option.map(listSelection(payload), id =>
+				chosen: p.part(
+					chooseRow<Message>({
+						back: Message.DirectoryBack(),
+						open: id =>
+							Option.some(
 								Option.match(paneFromId(id), {
 									onNone: () => Message.DirectoryBack(),
 									onSome: chosen => Message.DirectoryOpened({pane: chosen})
 								})
 							)
-						)
-					)
+					})
 				),
 				draft: Option.match(model.entryDraft, {onNone: Function.constant(''), onSome: Redacted.value}),
 				edit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>

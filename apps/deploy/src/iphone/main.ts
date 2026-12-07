@@ -2,7 +2,6 @@ import {Native, NativeApp} from '@effect/ui-native'
 
 import {Effect, Layer, Option, Queue, Schema, Stream} from 'effect'
 
-import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {Router} from 'effect/ui'
 import {
 	addNotificationResponseReceivedListener,
@@ -14,8 +13,6 @@ import {
 } from 'expo-notifications'
 import type {NotificationResponse} from 'expo-notifications'
 
-import {expoUi} from '@deslop/components/native/expo-ui'
-import {NativeTheme} from '@deslop/components/native/theme'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {DeployApp} from '#app'
@@ -23,9 +20,8 @@ import {DeployRoute, isDetail, layerDeploy} from '#reads'
 
 import {ItemId} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
-import {ProcessDuo} from '#processes/iphone.ts'
 import {NotificationPhone} from '#push/screen.ts'
-import {IPhoneWorkspace} from '#workspace/iphone.ts'
+import {Workspace} from '#workspace/iphone.ts'
 
 type Token = typeof Token.Type
 const Token = Schema.Struct({data: Schema.String, type: Schema.Literal('ios')})
@@ -83,11 +79,7 @@ const notificationPhone = Layer.succeed(NotificationPhone, {
 	)
 })
 
-const system = expoUi(expoUiPackage.version)
-
-const App = DeployApp(Native.vocabulary, (h, screen) =>
-	NativeTheme(h, scheme => ProcessDuo(h, system, fullyOpen => IPhoneWorkspace(h, screen, scheme, system, {fullyOpen})))
-)
+const App = DeployApp(Native.vocabulary, (h, screen) => Workspace(h, screen))
 
 NativeApp.register(
 	Layer.provide(

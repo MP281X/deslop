@@ -1,12 +1,11 @@
-import {Array, Equal, Function, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, Equal, Function, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 
-import {chooseToolbar} from '@deslop/components/model'
+import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
-import {observe} from '@deslop/runtime/client/atom'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {goBack, listBehind, openItem, selection, slide} from '@deslop/runtime/client/workspace'
@@ -20,14 +19,13 @@ import {
 	StartSignIn,
 	homeStep,
 	navigation,
-	isBoard,
 	isDetail,
 	isHome,
 	rangeOf,
 	selectedOf
 } from './reads.ts'
 
-import {homeOf} from '#home/screen.ts'
+import {homeOf, paneId, paneOfRoute} from '#home/screen.ts'
 import {
 	Message,
 	accessState,
@@ -40,10 +38,13 @@ import {
 	Model,
 	adminOf,
 	answerOf,
+	closeSession,
 	denialToConfirm,
 	isMember,
 	isViewer,
 	memberOf,
+	pickStep,
+	sealedSignOut,
 	sameAccount,
 	type withSignOut
 } from '#identity/screen.ts'
@@ -98,8 +99,12 @@ const Screen = Component.define({
 		// Auth draws its own refusals and its own missing page, so the shell has none to put in their place.
 		const answered = {
 			chooseSession,
+			// The row a native list's selection opens, or none after Back.
+			directory: {
+				chosen: p.part(chooseRow<Message>({back: Message.Pick({id: ''}), open: id => Option.some(Message.Pick({id}))})),
+				selected: Option.map(paneOfRoute(model.route), paneId)
+			},
 			endSession: p.part((el, event: string, id: string) => el.on(event, Message.EndSession({id}))),
-			endingAsk: p.part((el, event: string, id: string) => el.on(event, Message.AskEndSession({id}))),
 			endingCancel: p.part((el, event: string) => el.on(event, Message.CancelEndSession())),
 			reads: [],
 			routeMissing: false,
@@ -194,18 +199,7 @@ const Screen = Component.define({
 						result => Message.Account({result: AsyncResult.map(result, Option.some)})
 					)
 				),
-			home &&
-				Subscription.make(
-					'sealed-sign-out',
-					Stream.unwrap(
-						AuthReads.useSync(reads =>
-							observe(reads.signedOut, Function.identity).pipe(
-								Stream.filter(Function.identity),
-								Stream.map(() => Message.Account({result: AsyncResult.success(Option.none())}))
-							)
-						)
-					)
-				),
+			home && sealedSignOut,
 			home &&
 				pipe(
 					adminOf($.model.account),
@@ -219,7 +213,7 @@ const Screen = Component.define({
 					),
 					Option.getOrUndefined
 				),
-			isBoard($.model.route) &&
+			home &&
 				pipe(
 					member,
 					Option.map(found =>
@@ -323,7 +317,8 @@ const Screen = Component.define({
 							Command.match(EndSession.make({id: message.id}), {
 								onFailure: () => Message.SessionEnded({failed: true, viewer: viewer.id}),
 								onSuccess: () => Message.SessionEnded({failed: false, viewer: viewer.id})
-							})
+							}),
+							...closeSession($.model.route, message.id)
 						)
 				})
 			),
@@ -334,6 +329,8 @@ const Screen = Component.define({
 				people: message.result
 			})
 		},
+		Pick: ($, message) =>
+			Option.match(pickStep($.model, message.id), {onNone: () => $.model, onSome: step => $.run(step)}),
 		Requests: ($, message) => {
 			if (!isMember($.model.account, message.viewer) || message.range !== rangeOf($.model.route)) return $.model
 			return $.evolve({requests: message.result})

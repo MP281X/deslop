@@ -111,7 +111,7 @@ export type TimelineOptions = {
 }
 
 // A flat chart under its title. The figure beside the title starts at the busiest moment, one tap on the chart moves it and a second returns; a finger dragging across moves only the chart's own rule and readout.
-export function Timeline<M>(h: Native.H<M>, options: TimelineOptions) {
+function Timeline<M>(h: Native.H<M>, options: TimelineOptions) {
 	const system = defaultSystem(expoUiPackage)
 	// A folded Duo is the only screen under 600 wide. The plot is 200 tall, 150 on a narrower window and 110 on the folded screen, and in landscape never over 22% of the window's height.
 	const window = Dimensions.get('window')

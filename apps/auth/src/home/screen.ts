@@ -1,13 +1,15 @@
-import {Array, DateTime, Function, Number, Option, Order, Record, String, pipe} from 'effect'
+import {Array, DateTime, Function, Number, Option, Order, Record, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, bars} from '@deslop/components/board'
+import {UserId} from '@deslop/runtime/shared/auth'
 import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {AuthScreen} from '#app'
-import {isBoard, rangeOf, readValue} from '#reads'
+import {isBoard, isHome, rangeOf, readValue} from '#reads'
+import type {AuthRoute} from '#reads'
 
 import type {SignedAccount} from '#identity/contract.ts'
 import type {Model} from '#identity/screen.ts'
@@ -141,6 +143,81 @@ export function barsOf(board: Board, color: (index: number) => string, denied: s
 	}
 }
 
+// One request count over a span of slots: those a finger is on, else the whole range.
+export function spanOf(board: Board, at: Option.Option<number>) {
+	return Option.match(at, {onNone: () => Array.makeBy(board.slots, Function.identity), onSome: Array.of})
+}
+
+export function countOver(counts: readonly Count[], span: readonly number[]) {
+	return sum(Array.getSomes(Array.map(span, at => Option.fromUndefinedOr(counts[at]))))
+}
+
+// The bars of the one chart: every slot's requests stacked by device, the refused ones on top in the refusal colour, and of each session's own on one scale.
+export function requestBars(board: Board, color: (index: number) => string, denied: string) {
+	const most = Array.reduce(board.moments, 1, (peak, moment) => Number.max(peak, totalOf(moment)))
+	const rowMost = Array.reduce(board.rows, 1, (peak, row) =>
+		Array.reduce(row.counts, peak, (best, count) => Number.max(best, totalOf(count)))
+	)
+	return {
+		all: Array.flatMap(board.moments, (moment, at) =>
+			bars(
+				at,
+				[
+					...Array.map(board.devices, device => ({color: color(device.color), value: device.allowed[at] ?? 0})),
+					{color: denied, value: moment.denied}
+				],
+				most * HEADROOM,
+				totalOf(moment) / most
+			)
+		),
+		rows: Record.fromIterableWith(board.rows, row => [
+			row.id,
+			Array.flatMap(row.counts, (count, at) =>
+				bars(
+					at,
+					[
+						{color: color(row.color), value: count.allowed},
+						{color: denied, value: count.denied}
+					],
+					rowMost * HEADROOM,
+					totalOf(count) / rowMost
+				)
+			)
+		])
+	}
+}
+
+// What a row of the list opens beside it: a person to answer, or a browser session.
+export type Pane = typeof Pane.Type
+export const Pane = Schema.TaggedUnion({Person: {id: UserId}, Session: {id: Schema.String}})
+
+export function paneId(pane: Pane) {
+	return Pane.match(pane, {Person: person => `person:${person.id}`, Session: found => `session:${found.id}`})
+}
+
+// The pane a row id names, the inverse of `paneId`.
+export function paneFromId(id: string) {
+	if (String.startsWith(id, 'person:')) {
+		return Option.map(Schema.decodeOption(UserId)(String.slice(id, 'person:'.length)), person =>
+			Pane.cases.Person.make({id: person})
+		)
+	}
+	if (String.startsWith(id, 'session:') && id.length > 'session:'.length) {
+		return Option.some(Pane.cases.Session.make({id: String.slice(id, 'session:'.length)}))
+	}
+	return Option.none<Pane>()
+}
+
+// The row the route has open: a person or a session.
+export function paneOfRoute(route: AuthRoute) {
+	if (!isHome(route)) return Option.none<Pane>()
+	return pipe(
+		route.search.person,
+		Option.map(id => Pane.cases.Person.make({id})),
+		Option.orElse(() => Option.map(route.search.session, id => Pane.cases.Session.make({id})))
+	)
+}
+
 // What a slot holds, in words and short, so a chart says what each bar sums.
 export function bucketOf(range: TimeFrame) {
 	const minutes = SLOT_MINUTES[range]
@@ -154,7 +231,7 @@ export function bucketOf(range: TimeFrame) {
 // The requests of a range as slots, newest last, and what each session and device sent in them; none until a signed-in person's sessions are read.
 function boardOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAccount>) {
 	const read = readValue(model.sessions)
-	if (!isBoard(model.route) || Option.isNone(viewer) || Option.isNone(read)) return Option.none<Board>()
+	if (Option.isNone(viewer) || Option.isNone(read)) return Option.none<Board>()
 	const sessions = Option.getOrElse(read, Array.empty)
 	const range = rangeOf(model.route)
 	const requests = Option.getOrElse(readValue(model.requests), Array.empty)

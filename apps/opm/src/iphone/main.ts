@@ -5,27 +5,22 @@ import {Native, NativeApp} from '@effect/ui-native'
 
 import {Effect, Layer} from 'effect'
 
-import type {AtomRegistry} from 'effect/reactivity'
 import {Router} from 'effect/ui'
 import {Directory, File, Paths} from 'expo-file-system'
 import Linking from 'react-native/Libraries/Linking/Linking'
 
-import {NativeTheme} from '@deslop/components/native/theme'
 import {completedFiles} from '@deslop/runtime/iphone/completed-files'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {OpmApp} from '#app'
-import type {OpmReads} from '#reads'
 import {layerOpm, ChapterTokens} from '#reads'
 
 import {linkScheme, tokens} from '#activities/iphone.ts'
-import {OpmDuo} from '#bookshelf/iphone.ts'
+import {OpmDirectory} from '#bookshelf/iphone.ts'
 import {layerPageFiles} from '#downloads/screen.ts'
 import {OpmRoute, chapterLink, targetOf} from '#library/screen.ts'
 
-const App = OpmApp(Native.vocabulary, (h, screen) =>
-	NativeTheme<never, AtomRegistry.AtomRegistry | OpmReads>(h, scheme => OpmDuo(h, screen, scheme))
-)
+const App = OpmApp(Native.vocabulary, OpmDirectory)
 
 const files = completedFiles(
 	{Directory, File, folder: 'pages', root: new Directory(Paths.cache, 'opm-offline')},

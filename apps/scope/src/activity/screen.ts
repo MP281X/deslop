@@ -343,7 +343,7 @@ export function figureText(text: string, options: {readonly unread: boolean}) {
 }
 
 // What the screen reads: the account, the overview and the home's activity of the range, the picked trace and its diagnostics, and the route.
-export function subscriptionsOf(model: Model, options: {readonly iphone: boolean}) {
+export function subscriptionsOf(model: Model) {
 	const trace = Option.getOrUndefined(pickedTraceOf(model))
 	return [
 		Subscription.make(
@@ -355,14 +355,14 @@ export function subscriptionsOf(model: Model, options: {readonly iphone: boolean
 			)
 		),
 		...diagnosticSubscriptions(diagnosticsFor(model), Message.Diagnostic),
-		routeDepth(model.route, options) !== undefined &&
+		routeDepth(model.route) !== undefined &&
 			Subscription.make('Scope/Overview', rangeOf(model.route.search), range =>
 				observeRead(
 					ScopeReads.useSync(reads => reads.overview(range)),
 					result => Message.Overview({range, result})
 				)
 			),
-		routeDepth(model.route, options) !== undefined &&
+		routeDepth(model.route) !== undefined &&
 			Subscription.make('Scope/Activity', rangeOf(model.route.search), range =>
 				observeRead(
 					ScopeReads.useSync(reads => reads.activity(range)),

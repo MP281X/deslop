@@ -1,6 +1,8 @@
 import {
 	Array,
 	Cause,
+	DateTime,
+	Duration,
 	Effect,
 	Exit,
 	Fiber,
@@ -30,6 +32,9 @@ import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {asNotesError} from '#notes/writes.ts'
 import {Pages} from '#rules/server.ts'
+
+type FailedNote = typeof FailedNote.Type
+const FailedNote = Schema.Struct(Struct.pick(Note.fields, ['id', 'requester']))
 
 export const layerOrganizing = Layer.effectDiscard(
 	Effect.gen(function* () {
@@ -86,6 +91,38 @@ export const layerOrganizing = Layer.effectDiscard(
 		yield* Stream.merge(Stream.tick('1 minute'), runs.signals).pipe(
 			Stream.runForEach(() =>
 				Effect.catch(claim, error => Effect.logWarning('The notes waiting to be organized could not be read', error))
+			),
+			Effect.forkScoped
+		)
+
+		// A failed note is asked again by itself: three times, ten minutes after it was first seen failed, then twenty, then forty.
+		const listFailed = SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: FailedNote,
+			execute: () => sql`SELECT id, requester FROM notes WHERE status = 'failed'`
+		})
+		const failures = MutableHashMap.empty<NoteId, {readonly asked: number; readonly at: DateTime.Utc}>()
+		const askAgain = Effect.fnUntraced(function* (note: FailedNote) {
+			const now = yield* DateTime.now
+			const last = pipe(
+				failures,
+				MutableHashMap.get(note.id),
+				Option.getOrElse(() => ({asked: 0, at: now}))
+			)
+			MutableHashMap.set(failures, note.id, last)
+			const wait = Duration.times(Duration.minutes(10), 2 ** last.asked)
+			if (last.asked >= 3 || pipe(last.at, DateTime.addDuration(wait), DateTime.isGreaterThan(now))) return
+			MutableHashMap.set(failures, note.id, {asked: last.asked + 1, at: now})
+			yield* notes.retry(note.requester, note.id)
+		})
+		yield* Stream.tick('1 minute').pipe(
+			Stream.runForEach(() =>
+				pipe(
+					listFailed(),
+					asNotesError,
+					Effect.flatMap(failed => Effect.forEach(failed, askAgain, {concurrency: 1, discard: true})),
+					Effect.catch(error => Effect.logWarning('The failed notes could not be asked again', error))
+				)
 			),
 			Effect.forkScoped
 		)

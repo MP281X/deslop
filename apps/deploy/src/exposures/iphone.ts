@@ -1,14 +1,19 @@
-import {Array, Option, Predicate, String} from 'effect'
+import {Array, Option, Predicate, String, pipe} from 'effect'
 
 import type {SheetOptions} from '@deslop/components/model'
-import type {ExpoUi} from '@deslop/components/native/expo-ui'
+import {nativeComponents} from '@deslop/components/native/components'
+import {system} from '@deslop/components/native/grouped'
+import type {PhoneHost} from '@deslop/components/native/grouped'
 import {systemText} from '@deslop/components/native/recycled'
+import {hues} from '@deslop/components/styles'
+import type {Scheme} from '@deslop/components/styles'
 
 import type {DeployScreen} from '#app'
 
-import type {PhoneLeaf, SheetCommon} from '#metrics/iphone.ts'
+import {actionSheet} from '#inventory/iphone.ts'
+import type {PhoneLeaf, SheetCommon} from '#inventory/iphone.ts'
 
-function section(system: ExpoUi, key: string, content: PhoneLeaf, footer: Option.Option<string>) {
+function section(key: string, content: PhoneLeaf, footer: Option.Option<string>) {
 	return system
 		.Section<never>()
 		.key(key)
@@ -25,10 +30,9 @@ function section(system: ExpoUi, key: string, content: PhoneLeaf, footer: Option
 		)
 }
 
-// The sheet that publishes a port, as a native form: who can reach it, the address it gets, and Expose.
-export function exposeSheetOptions(
+// The sheet that publishes a port, as a native form: who can reach it, the address it gets, and Expose. It takes the height its two rows need.
+function exposeSheet(
 	screen: DeployScreen,
-	system: ExpoUi,
 	dialog: Extract<NonNullable<DeployScreen['dialog']>, {readonly _tag: 'Expose'}>,
 	common: SheetCommon
 ) {
@@ -40,7 +44,7 @@ export function exposeSheetOptions(
 				.prop('selection', dialog.kind)
 				.prop('modifiers', [
 					{$type: 'pickerStyle', style: 'segmented'},
-					{$type: 'disabled', disabled: screen.pending}
+					{$type: 'disabled', disabled: dialog.pending}
 				]),
 			'selectionChange',
 			event => {
@@ -62,18 +66,15 @@ export function exposeSheetOptions(
 		)
 	return {
 		...common,
-		actions: [],
 		// One SwiftUI group, which the sheet hosts as a form.
 		body: system.Group<never>().children(
-			section(system, 'reach', kinds, Option.some(dialog.text)),
+			section('reach', kinds, Option.some(dialog.text)),
 			section(
-				system,
 				'expose',
 				screen.submit(
 					system
 						.Button<never>()
-						.prop('label', screen.pending ? 'Exposing…' : 'Expose')
-						// Bordered, not filled: a fill in the label colour leaves no colour for its label once dimmed.
+						.prop('label', dialog.pending ? 'Exposing…' : 'Expose')
 						.prop('modifiers', [
 							{$type: 'buttonStyle', style: 'bordered'},
 							{$type: 'disabled', disabled: dialog.disabled}
@@ -82,7 +83,25 @@ export function exposeSheetOptions(
 				),
 				Option.none()
 			)
-		),
-		height: 0.58
+		)
 	} satisfies SheetOptions<PhoneLeaf>
+}
+
+// The sheet an open dialog asks for: a port to expose, a service's logs, or why an action failed.
+export function dialogSheet(h: PhoneHost, screen: DeployScreen, scheme: Scheme) {
+	return pipe(
+		Option.fromUndefinedOr(screen.dialog),
+		Option.filter(dialog => dialog.open),
+		Option.map(dialog => {
+			const common = {
+				dismiss: screen.dismiss,
+				label: dialog.label,
+				open: true,
+				pending: dialog.pending
+			} satisfies SheetCommon
+			if (Predicate.isTagged(dialog, 'Expose')) return exposeSheet(screen, dialog, common)
+			return actionSheet(h, nativeComponents<never>({hue: hues.deploy, scheme, system}), dialog, common)
+		}),
+		Option.getOrUndefined
+	)
 }

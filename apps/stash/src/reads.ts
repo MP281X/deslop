@@ -87,29 +87,18 @@ const makeReads = Effect.fnUntraced(function* () {
 		)
 	}
 
-	function write<A, E>(registry: AtomRegistry.AtomRegistry, effect: Effect.Effect<A, E, Client>) {
-		return pipe(
-			registry,
-			AtomRegistry.getResult(Client.runtime),
-			Effect.flatMap(context => writeOutcome(Effect.provideContext(effect, context)))
-		)
-	}
-
 	return {
 		account: shell.account,
-		capture: (registry: AtomRegistry.AtomRegistry, id: NoteId, text: string) =>
-			write(
-				registry,
-				Effect.flatMap(Client, call => call('notes.capture', {id, text}))
-			),
+		capture: Effect.fnUntraced(function* (registry: AtomRegistry.AtomRegistry, id: NoteId, text: string) {
+			const context = yield* AtomRegistry.getResult(registry, Client.runtime)
+			return yield* Effect.flatMap(Client, call => call('notes.capture', {id, text})).pipe(
+				Effect.provideContext(context),
+				writeOutcome
+			)
+		}),
 		feed: liveAtom(Client, 'pages.feed'),
 		notes: notesAtom(Option.none()),
 		page: Atom.family((tag: TagName) => liveAtom(Client, 'pages.page', {tag})),
-		retry: (registry: AtomRegistry.AtomRegistry, id: NoteId) =>
-			write(
-				registry,
-				Effect.flatMap(Client, call => call('notes.retry', {id}))
-			),
 		search: Atom.family((query: string) => notesAtom(Option.some(query)))
 	}
 })
@@ -128,7 +117,6 @@ export class Device extends Context.Service<
 		readonly clipboard: Option.Option<ClipboardOffers<Clipboard, NotesError>>
 		readonly drop: Option.Option<(available: boolean) => Stream.Stream<CaptureOffer>>
 		readonly openLink: (url: string) => Effect.Effect<void, NotesError>
-		readonly retryShare: (id: string) => Effect.Effect<void, NotesError>
 		readonly savePhoto: (id: NoteId, jpeg: string) => Effect.Effect<boolean | void, NotesError>
 		readonly saved: Effect.Effect<void>
 		// The saves Stash refused or couldn’t take, after the ones it took are let go.
@@ -147,12 +135,7 @@ export function dropped(options: {available: boolean}) {
 }
 
 export type Action = typeof Action.Type
-export const Action = Schema.TaggedUnion({
-	Capture: {id: NoteId, input: Clipboard},
-	OpenLink: {url: Schema.String},
-	Retry: {id: NoteId},
-	RetryShare: {id: Schema.String}
-})
+export const Action = Schema.TaggedUnion({Capture: {id: NoteId, input: Clipboard}, OpenLink: {url: Schema.String}})
 
 const services = Effect.all({device: Device, reads: StashReads, registry: AtomRegistry.AtomRegistry}, {concurrency: 1})
 
@@ -177,19 +160,13 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 							Link: link => use.reads.capture(use.registry, input.id, link.text),
 							Photo: photo => use.device.savePhoto(input.id, photo.jpeg)
 						}),
-					OpenLink: input => use.device.openLink(input.url),
-					Retry: input => use.reads.retry(use.registry, input.id),
-					RetryShare: input => use.device.retryShare(input.id)
+					OpenLink: input => use.device.openLink(input.url)
 				}).pipe(
 					Effect.tap(() => (Action.isAnyOf(['Capture'])(request.action) ? use.device.saved : Effect.void)),
 					Effect.timeoutOrElse({
 						duration: '1 minute',
 						orElse: () =>
-							NotesError.make({
-								cause: Option.none(),
-								message: 'Stash did not answer in time. Retry to finish.',
-								reason: Option.none()
-							})
+							NotesError.make({cause: Option.none(), message: 'Stash did not answer in time.', reason: Option.none()})
 					}),
 					Effect.matchCause({
 						onFailure: cause => Option.some(problemText(cause)),

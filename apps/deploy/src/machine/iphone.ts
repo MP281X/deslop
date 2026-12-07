@@ -1,307 +1,244 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Function, Number, Option, pipe} from 'effect'
+import {Array, Function, Match, Option, pipe} from 'effect'
 
-import {navigationBarTitleDisplayMode, navigationTitle} from '@expo/ui/swift-ui/modifiers'
-import {Dimensions} from 'react-native'
-
-import {momentLabel, ticksOf} from '@deslop/components/board'
-import {updateBar} from '@deslop/components/native'
-import type {ExpoUi} from '@deslop/components/native/expo-ui'
-import type {Modifier} from '@deslop/components/native/host'
-import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {boardNavigation, rangePicker, unavailable} from '@deslop/components/native/navigation'
-import {Rail} from '@deslop/components/native/rail'
-import {pulling, refreshing} from '@deslop/components/native/refresh'
+import {SLOTS, momentLabel, ticksOf} from '@deslop/components/board'
+import {system} from '@deslop/components/native/grouped'
+import {BoardState} from '@deslop/components/native/mirror'
+import type {MirrorOptions} from '@deslop/components/native/mirror'
+import {READY, chartCell, list, rangeRow, row, section} from '@deslop/components/native/pane'
+import type {ColumnOptions} from '@deslop/components/native/pane'
 import {LogoTile} from '@deslop/components/native/tile'
+import type {MirrorBar} from '@deslop/components/slots'
+import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import {remainderColor, systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
-import {barsOf, boardOf, colorOrder, cpuLabel, indexOf, memoryLabel, servicesAt} from './screen.ts'
+import {MACHINE, barsOf, boardOf, cpuLabel, indexOf, memoryBarsOf, memoryLabel} from './screen.ts'
 import type {Board} from './screen.ts'
 
-import {artwork} from '#inventory/artwork.gen.ts'
-import type {AppId} from '#inventory/contract.ts'
-import {markOf, symbolOf} from '#inventory/screen.ts'
-import {itemOwner, workloadName} from '#inventory/shared.ts'
+import {cover} from '#inventory/iphone.ts'
+import {SECTIONS} from '#inventory/screen.ts'
+import {itemOwner} from '#inventory/shared.ts'
 import type {MachineHistory} from '#metrics/contract.ts'
 
-const SECONDARY = {$type: 'foregroundStyle', style: {hierarchical: 'secondary', type: 'hierarchical'}}
-const TERTIARY = {$type: 'foregroundStyle', style: {hierarchical: 'tertiary', type: 'hierarchical'}}
-const NUMERIC = {$type: 'contentTransition', transitionType: 'numericText'}
-const ONE_LINE = {$type: 'lineLimit', limit: 1, reservesSpace: false}
-// The gutter beside the charts: the machine's scale above, each service's logo below.
-const GUTTER = 30
-// The time axis under the machine chart, which its gutter leaves room for.
-const AXIS = 18
-const MACHINE_SHARE = 0.36
-
-const boards = new WeakMap<MachineHistory, Board>()
-const drawings = new WeakMap<Board, {key: string; value: ReturnType<typeof barsOf>}>()
-
-function scaleText(system: ExpoUi, text: string, style: Modifier) {
-	return system
-		.Text<never>()
-		.prop('text', text)
-		.prop('modifiers', [
-			{$type: 'font', size: 9, weight: 'semibold'},
-			{$type: 'monospacedDigit'},
-			ONE_LINE,
-			{$type: 'minimumScaleFactor', factor: 0.7},
-			style
-		])
+// What both columns draw from: the history as a board over the range, the app's hue, and the scheme.
+export type Directory = {
+	readonly board: Option.Option<Board>
+	readonly hue: string
+	readonly range: DeployScreen['historyRange']
+	readonly scheme: Scheme
 }
 
-export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen: DeployScreen; system: ExpoUi}) {
-	return pipe(
-		options.screen.machine,
-		Option.flatMap(machine => Option.map(machine.history, history => ({history, labels: machine.workloadNames}))),
-		Option.match({
-			onNone: () => {
-				// What a read that failed or came back empty says, with the way to read again; until a read answers, progress.
-				const notices = Array.getSomes([
-					Option.map(options.screen.listStatus, text => ({retry: options.screen.inventoryFailed, text})),
-					Option.fromUndefinedOr(options.screen.historyStatus)
-				])
-				return h.view.style({flex: 1}).children(
-					options.system
-						.Host<never>()
-						.prop('colorScheme', options.scheme)
-						.style({flex: 1})
-						.children(
-							options.screen.loading || options.screen.historyLoading
-								? options.system.Progress<never>()
-								: Option.match(Array.head(notices), {
-										onNone: () =>
-											options.system
-												.Text<never>()
-												.prop('text', 'No readings')
-												.prop('modifiers', [{$type: 'font', size: 13}, SECONDARY, {$type: 'padding', all: 16}]),
-										// A read that failed is Apple's empty-state view, with Retry when reading again can help.
-										onSome: notice =>
-											unavailable(
-												options.system,
-												notice.text,
-												Option.liftPredicate({label: 'Retry', press: options.screen.retry}, () => notice.retry),
-												'exclamationmark.triangle'
-											)
-									})
-						)
+const boards = new WeakMap<MachineHistory, Board>()
+
+// The history over the range as a board, kept for as long as the history is the one drawn.
+export function directoryOf(screen: DeployScreen, scheme: Scheme) {
+	return {
+		board: pipe(
+			screen.machine,
+			Option.flatMap(machine => machine.history),
+			Option.map(history => {
+				const board = boards.get(history) ?? boardOf(history, screen.historyRange)
+				boards.set(history, board)
+				return board
+			})
+		),
+		hue: palettes[scheme].accent.deploy,
+		range: screen.historyRange,
+		scheme
+	} satisfies Directory
+}
+
+// Bars over a board's slots: time along the foot, and a finger across them names each slot.
+function boardChart(board: Board, range: Directory['range'], up: readonly MirrorBar[]) {
+	return {
+		down: [],
+		readouts: Array.makeBy(board.moments.length, index => momentLabel(board, range, index)),
+		slots: board.moments.length,
+		span: range,
+		ticks: Array.filter(ticksOf(board, range), (_tick, index) => index % 2 === 0),
+		up
+	} satisfies MirrorOptions
+}
+
+// The home: what needs him, the range, the machine's CPU over it, then the machine and every service with its memory.
+export function home(h: Native.H<never>, screen: DeployScreen, directory: Directory) {
+	const scheme = directory.scheme
+	const needs = Array.filter(screen.list, app => app.item.health === 'error')
+	const sections = pipe(
+		screen.list,
+		Array.filter(app => app.item.health !== 'error'),
+		Array.groupBy(app => app.section)
+	)
+	return BoardState(h, {
+		key: 'board',
+		props: {
+			first: Option.match(directory.board, {onNone: Function.constant(0), onSome: found => found.first}),
+			span: Option.some(directory.range)
+		},
+		view: state => {
+			// What the moment under a finger read, else the latest: every number follows it.
+			const moment = Option.flatMap(directory.board, board =>
+				pipe(
+					Option.fromUndefinedOr(state.slot),
+					Option.flatMap(slot => indexOf(board, slot)),
+					Option.getOrElse(() =>
+						pipe(board.moments, Array.findLastIndex(Option.isSome), Option.getOrElse(Function.constant(SLOTS - 1)))
+					),
+					index => Option.flatten(Option.fromUndefinedOr(board.moments[index]))
 				)
-			},
-			onSome: drawn => {
-				// A board's bars depend only on its readings and colours, so a tap redraws the figures and leaves the charts as they were.
-				const board = boards.get(drawn.history) ?? boardOf(drawn.history, options.screen.historyRange)
-				boards.set(drawn.history, board)
-				const known = colorOrder(drawn.labels, board)
-				const colorKey = `${options.scheme}:${Array.join(known, '|')}`
-				function colorIndex(id: AppId) {
-					return pipe(
-						known,
-						Array.findFirstIndex(name => name === id),
-						Option.getOrElse(Function.constant(0))
-					)
-				}
-				function colorOf(id: AppId) {
-					return systemColor(options.scheme, colorIndex(id))
-				}
-				const saved = drawings.get(board)
-				const chart = saved?.key === colorKey ? saved.value : barsOf(board, colorOf, remainderColor[options.scheme])
-				drawings.set(board, {key: colorKey, value: chart})
-				const ticks = ticksOf(board, options.screen.historyRange)
-				const readouts = Array.makeBy(board.moments.length, index =>
-					momentLabel(board, options.screen.historyRange, index)
-				)
-				const system = options.system
-				return BoardState(h, {
-					key: options.screen.historyRange,
-					props: {first: board.first, span: Option.none()},
-					view: state => {
-						const index = pipe(
-							Option.fromUndefinedOr(state.slot),
-							Option.flatMap(slot => indexOf(board, slot)),
-							Option.getOrElse(() => board.peak)
+			)
+			function appRow(app: DeployScreen['list'][number], options: {readonly valued: boolean}) {
+				// A job reads when it runs next, any other service what it held in the moment.
+				const reading = app.job
+					? Option.getOrElse(app.trailing, Function.constant('—'))
+					: pipe(
+							moment,
+							Option.flatMapNullishOr(found => found.apps[itemOwner(app.item)]),
+							Option.match({onNone: Function.constant('—'), onSome: use => memoryLabel(use.memory)})
 						)
-						const fills = Option.match(Option.flatten(Option.fromUndefinedOr(board.moments[index])), {
-							onNone: () => ({cpu: 0, memory: 0, storage: 0}),
-							onSome: found => ({
-								cpu: Option.getOrElse(found.cpu, Function.constant(0)) / 100,
-								memory: found.memoryFill,
-								storage: Option.getOrElse(found.storageFill, Function.constant(0))
-							})
-						})
-						const services = servicesAt(board, index)
-						const pane = state.height > 0 ? state.height : Dimensions.get('window').height * 0.85
-						const machineHeight = pane * MACHINE_SHARE
-						const rowHeight = Number.clamp(
-							(pane - machineHeight - 22 - 14 * services.length) / Number.max(services.length, 1),
-							{maximum: 120, minimum: 64}
-						)
-						const machine = system
-							.Stack<never>()
-							.key('machine')
-							.prop('spacing', 10)
-							.prop('modifiers', [{$type: 'frame', height: machineHeight}])
-							.children(
-								system
-									.Column<never>()
-									.prop('alignment', 'leading')
-									.prop('spacing', 1)
-									.prop('modifiers', [
-										{$type: 'frame', alignment: 'topLeading', height: machineHeight - AXIS, width: GUTTER},
-										{$type: 'padding', bottom: AXIS}
-									])
-									.children(
-										scaleText(system, 'CPU', SECONDARY),
-										scaleText(system, '100%', TERTIARY),
-										system.Spacer<never>(),
-										scaleText(system, 'RAM', SECONDARY),
-										system.Spacer<never>(),
-										scaleText(system, memoryLabel(chart.machine.memoryScale), TERTIARY)
-									),
-								MirrorChart<never>(
-									{down: chart.machine.down, readouts, slots: board.moments.length, ticks, up: chart.machine.up},
-									state.pick
-								)
-							)
-						const rows = Array.map(services, use => {
-							const item = pipe(
-								options.screen.rows,
-								Array.findFirst(row => itemOwner(row.item) === use.id),
-								Option.map(row => row.item)
-							)
-							const name = Option.match(Option.fromUndefinedOr(drawn.labels[use.id]), {
-								onNone: () => Option.match(item, {onNone: () => use.id, onSome: workloadName}),
-								onSome: Function.identity
-							})
-							const mark = markOf(name, item)
-							const color = colorOf(use.id)
-							const textColor = systemTextColor(options.scheme, colorIndex(use.id))
-							const row = system
-								.Stack<never>()
-								.key(use.id)
-								.prop('alignment', 'center')
-								.prop('spacing', 10)
-								.prop('modifiers', [
-									{$type: 'frame', height: rowHeight},
-									{$type: 'contentShape', shape: 'rectangle'},
-									...(Option.isSome(item) ? [{$type: 'onTapGesture'}] : Array.empty())
-								])
-								.children(
-									LogoTile<never>(system, {...mark, scheme: options.scheme, symbol: symbolOf(name), tint: color}),
-									system
-										.Column<never>()
-										.prop('alignment', 'leading')
-										.prop('spacing', 4)
-										.children(
-											system
-												.Stack<never>()
-												.prop('spacing', 6)
-												.prop('modifiers', [{$type: 'font', size: 14, weight: 'medium'}])
-												.children(
-													system.Text<never>().prop('text', name).prop('modifiers', [ONE_LINE]),
-													system.Spacer<never>(),
-													system
-														.Text<never>()
-														.prop('text', use.cpuRead ? cpuLabel(use.cpu) : '—')
-														.prop('modifiers', [
-															{$type: 'monospacedDigit'},
-															{$type: 'foregroundStyle', style: {color: textColor, type: 'color'}},
-															NUMERIC
-														]),
-													system
-														.Text<never>()
-														.prop('text', use.read ? memoryLabel(use.memory) : '—')
-														.prop('modifiers', [{$type: 'monospacedDigit'}, SECONDARY, NUMERIC])
-												),
-											MirrorChart<never>(
-												{
-													down: chart.rows[use.id]?.down ?? [],
-													readouts,
-													slots: board.moments.length,
-													ticks: [],
-													up: chart.rows[use.id]?.up ?? []
-												},
-												state.pick
-											)
-										)
-								)
-							return Option.match(item, {
-								onNone: () => row,
-								onSome: found => options.screen.selectNative(row, 'globalEvent', found.id)
-							})
-						})
-						return h.view.style({flex: 1}).children(
-							system
-								.Host<never>()
-								.prop('colorScheme', options.scheme)
-								.style({flex: 1})
-								.children(
-									boardNavigation<never>(system).children(
-										Rail<never>(
-											system,
-											{
-												choose: options.screen.choose,
-												icon: {id: 'services', label: 'All services', source: artwork.deploy},
-												rings: [
-													{fill: fills.cpu, symbol: 'cpu'},
-													{fill: fills.memory, symbol: 'memorychip'},
-													{fill: fills.storage, symbol: 'internaldrive'}
-												]
-											},
-											state.measure(
-												system
-													.Column<never>()
-													.prop('modifiers', [
-														{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000},
-														{$type: 'onGeometryChange'}
-													])
-													.children(
-														// A pull reads the machine and its services again; the spinner holds until the read answers.
-														refreshing(
-															h,
-															Option.some(pulling(options.screen.pull, {busy: options.screen.pulling}).list),
-															bind => {
-																const scroll = system
-																	.Scroll<never>()
-																	.prop('modifiers', [
-																		navigationTitle('Deploy'),
-																		navigationBarTitleDisplayMode('large'),
-																		...(Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
-																	])
-																return Option.match(bind, {
-																	onNone: () => scroll,
-																	onSome: part => part(scroll)
-																}).children(
-																	system
-																		.Column<never>()
-																		.prop('spacing', 14)
-																		.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
-																		.children(
-																			rangePicker<never>(system, {
-																				choose: options.screen.choose,
-																				ranges: TimeFrame.literals,
-																				selected: options.screen.range
-																			}),
-																			machine,
-																			rows
-																		)
-																)
-															}
-														)
-													)
-											)
-										)
-									)
-								),
-							updateBar(h, system)
-						)
-					}
+				return row<never>(system, {
+					color: pipe(
+						Match.value(app.item.health),
+						Match.when('error', Function.constant(palettes[scheme].error)),
+						Match.when('warning', Function.constant(palettes[scheme].warning)),
+						Match.orElse(Function.constant(undefined))
+					),
+					id: app.id,
+					mark: cover(scheme, app.item),
+					name: app.title,
+					value: options.valued ? reading : undefined
 				})
 			}
-		})
-	)
+			return list<never>(system, {
+				key: 'home',
+				rows: [
+					Array.isReadonlyArrayNonEmpty(needs) &&
+						section<never>(
+							system,
+							'answer',
+							'',
+							Array.map(needs, app => appRow(app, {valued: false}))
+						),
+					rangeRow<never>(system, {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range}),
+					...Option.toArray(
+						Option.map(directory.board, board =>
+							chartCell<never>(system, {
+								chart: boardChart(
+									board,
+									directory.range,
+									barsOf(board, Function.constant(directory.hue), directory.hue).machine.up
+								),
+								pick: state.pick,
+								total: Option.some({
+									unit: 'CPU',
+									value: pipe(
+										moment,
+										Option.flatMap(found => found.cpu),
+										Option.match({onNone: Function.constant('—'), onSome: cpuLabel})
+									)
+								})
+							})
+						)
+					),
+					...Option.toArray(
+						Option.map(screen.machine, machine =>
+							section<never>(
+								system,
+								'machine',
+								'',
+								row<never>(system, {
+									id: MACHINE,
+									mark: LogoTile<never>(system, {scheme, symbol: 'cpu', tint: palettes[scheme].secondary}),
+									name: machine.name,
+									value: pipe(
+										moment,
+										Option.flatMap(found => found.memory),
+										Option.match({onNone: Function.constant('—'), onSome: memoryLabel})
+									)
+								})
+							)
+						)
+					),
+					...Array.map(SECTIONS, title => {
+						const apps = sections[title] ?? []
+						return (
+							Array.isReadonlyArrayNonEmpty(apps) &&
+							section<never>(
+								system,
+								title,
+								title,
+								Array.map(apps, app => appRow(app, {valued: true}))
+							)
+						)
+					})
+				],
+				selection: {id: screen.selection.id, select: screen.chosen}
+			})
+		}
+	})
+}
+
+// A detail's list under its chart, which waits for the board and lets a finger across it name each moment.
+export function withChart(
+	h: Native.H<never>,
+	directory: Directory,
+	key: string,
+	up: (board: Board) => readonly MirrorBar[],
+	rows: (chart: Option.Option<ReturnType<typeof chartCell<never>>>) => ReturnType<typeof list<never>>
+) {
+	return Option.match(directory.board, {
+		onNone: () => rows(Option.none()),
+		onSome: board =>
+			BoardState(h, {
+				key,
+				props: {first: board.first, span: Option.some(directory.range)},
+				view: state =>
+					rows(
+						Option.some(
+							chartCell<never>(system, {
+								chart: boardChart(board, directory.range, up(board)),
+								height: 110,
+								pick: state.pick,
+								total: Option.none()
+							})
+						)
+					)
+			})
+	})
+}
+
+// The machine's page: its memory over the range, its disk and its load.
+export function machinePage(h: Native.H<never>, screen: DeployScreen, directory: Directory) {
+	return Option.match(screen.machine, {
+		onNone: () => ({content: () => system.Progress<never>(), read: {...READY, loading: true}, title: ''}),
+		onSome: machine =>
+			({
+				content: () =>
+					withChart(
+						h,
+						directory,
+						`detail:${MACHINE}`,
+						board => memoryBarsOf(board, directory.hue, Option.none()),
+						chart =>
+							list<never>(system, {
+								key: MACHINE,
+								rows: [
+									...Option.toArray(chart),
+									section<never>(system, 'details', '', [
+										row<never>(system, {id: 'disk', name: 'Disk used', value: machine.disk}),
+										...Option.toArray(
+											Option.map(screen.load, value => row<never>(system, {id: 'load', name: 'Load average', value}))
+										)
+									])
+								]
+							})
+					),
+				read: {...READY, loading: Option.isNone(directory.board) && screen.historyLoading},
+				title: machine.name
+			}) satisfies ColumnOptions<never>
+	})
 }

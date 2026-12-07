@@ -3,7 +3,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 // Tapping Stash closes the sheet at once: the share goes to the App Group as a file the background session sends,
-// and Stash keeps whatever the server refuses for Retry.
+// and Stash sends it again until the server takes or refuses it.
 final class ShareViewController: UIViewController {
   override func viewDidLoad() {
     super.viewDidLoad()

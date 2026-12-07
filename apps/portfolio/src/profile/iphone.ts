@@ -1,16 +1,25 @@
-import {Array, Predicate, pipe} from 'effect'
+import {Array, Option, Predicate, Record, pipe} from 'effect'
 
 import type {SFSymbol} from '@deslop/components/model'
-import {documentSystem} from '@deslop/components/native/document'
+import {updateBar} from '@deslop/components/native'
+import {system} from '@deslop/components/native/grouped'
+import type {PhoneHost} from '@deslop/components/native/grouped'
+import {READY, list, row, rowAction, section, splitPane} from '@deslop/components/native/pane'
+import type {ColumnOptions} from '@deslop/components/native/pane'
+import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
+import {LogoTile} from '@deslop/components/native/tile'
+import {palettes} from '@deslop/components/styles'
+import type {Scheme} from '@deslop/components/styles'
 
-import {Message} from '#app'
+import type {PortfolioScreen} from '#app'
 
 import {ProfileScreen} from './screen.ts'
-import {profileSections} from './view.ts'
 import type {IconName} from './view.ts'
 
-import {block, column, line, link, pick, row, run, runs, symbol} from '#paper/iphone.ts'
-import type {Body, Kit} from '#paper/iphone.ts'
+// Portfolio's own accent, the web's primary in each appearance.
+const ACCENTS = {dark: '#fd7357', light: '#bd4630'} satisfies Record<Scheme, string>
+
+const PROFILE = 'profile'
 
 const SYMBOLS = {
 	arrowUpRight: 'arrow.up.right',
@@ -28,164 +37,132 @@ const SYMBOLS = {
 	stack: 'square.stack.3d.up'
 } satisfies Record<IconName, SFSymbol>
 
-// A name with its muted companion on the same wrapping line, as the web's heading draws them.
-function titled(kit: Kit, title: string, companion: string) {
-	return runs(kit, [title, 'heading', 'foreground'], [`  ${companion}`, 'heading', 'muted'])
+function tile(scheme: Scheme, symbol: SFSymbol) {
+	return LogoTile<never>(system, {scheme, symbol, tint: palettes[scheme].secondary})
 }
 
-// Where the web's `sm:` rows sit side by side, the phone's stack.
-function pair(kit: Kit, leading: Body, trailing: Body) {
-	if (kit.wide) return line(16, 'firstTextBaseline', leading, documentSystem.Spacer<Message>(), trailing)
-	return column(2, leading, trailing)
+function open(screen: PortfolioScreen, scheme: Scheme, href: string) {
+	return rowAction<never>(system, {disabled: false, hue: ACCENTS[scheme], label: 'Open'}, el =>
+		screen.open(el, 'buttonPress', href)
+	)
 }
 
-export function NativeProfile(kit: Kit) {
-	return profileSections<Body>({
-		contact: () =>
-			block(
-				kit,
-				pick(kit, 16, 24),
-				...Array.map(ProfileScreen.contactRows, item =>
-					link(
-						`${item.label} ${item.value}`,
-						item.href === ProfileScreen.cvPath ? Message.ShowCv() : Message.OpenedLink({url: item.href}),
-						documentSystem
-							.Stack<Message>()
-							.prop('alignment', 'center')
-							.prop('spacing', 8)
-							.prop('modifiers', [{$type: 'frame', alignment: 'leading', maxWidth: 10_000, minHeight: 28}])
-							.children(
-								symbol(kit, SYMBOLS[item.icon]),
-								run(kit, item.label, 'body', 'muted'),
-								documentSystem.Spacer<Message>(),
-								run(kit, item.value, 'small', 'foreground', {$type: 'multilineTextAlignment', alignment: 'trailing'})
-							)
+// Portfolio's one screen: the person, jobs, projects, studies and skills in a list, each by its name and, where it has one, its period, beside the one chosen, the person until another is.
+export function Directory(h: PhoneHost, screen: PortfolioScreen) {
+	return NativeTheme(h, scheme => {
+		const home = list<never>(system, {
+			key: 'home',
+			rows: [
+				section<never>(system, 'profile', '', [row<never>(system, {id: PROFILE, name: ProfileScreen.name})]),
+				...Array.map(Record.toEntries(Array.groupBy(ProfileScreen.items, entry => entry.section)), group =>
+					section<never>(
+						system,
+						group[0],
+						group[0],
+						Array.map(group[1], entry => row<never>(system, {id: entry.id, name: entry.name, value: entry.value}))
 					)
 				)
-			),
-		education: () =>
-			block(
-				kit,
-				pick(kit, 16, 24),
-				...Array.map(ProfileScreen.education, entry =>
-					row(
-						4,
-						pair(
-							kit,
-							titled(
-								kit,
-								entry.school,
-								`${entry.degree}${Predicate.isNotUndefined(entry.grade) ? ` (${entry.grade})` : ''}`
-							),
-							run(kit, entry.period, 'date', 'muted')
-						)
-					)
-				),
-				row(
-					4,
-					runs(
-						kit,
-						...Array.flatMap(ProfileScreen.languages, (entry, index) => [
-							[`${index === 0 ? '' : '  '}${entry.language}`, 'heading', 'foreground'] as const,
-							[`  ${entry.level}`, 'small', 'muted'] as const
-						])
-					)
-				)
-			),
-		experience: () =>
-			block(
-				kit,
-				pick(kit, 16, 24),
-				...Array.map(ProfileScreen.experience, job =>
-					row(
-						8,
-						pair(
-							kit,
-							titled(
-								kit,
-								job.company,
-								pipe([job.role, job.note, job.location], Array.filter(Predicate.isNotUndefined), Array.join(' · '))
-							),
-							run(kit, job.period, 'date', 'muted')
-						),
-						column(
-							4,
-							...Array.map(job.highlights, highlight =>
-								line(
-									8,
-									'top',
-									documentSystem
-										.Image<Message>()
-										.prop('systemName', 'circle.fill')
-										.prop('accessibilityElementsHidden', true)
-										.prop('modifiers', [
-											{$type: 'font', size: 4},
-											{$type: 'foregroundStyle', style: {hierarchical: 'secondary', type: 'hierarchical'}},
-											{$type: 'frame', width: 4},
-											{$type: 'padding', top: 9}
-										]),
-									run(kit, highlight, 'body', 'body')
+			],
+			selection: {id: screen.picked, select: screen.chosen}
+		})
+		const person = {
+			content: () =>
+				list<never>(system, {
+					key: PROFILE,
+					rows: [
+						section<never>(system, 'about', '', [
+							row<never>(system, {id: 'summary', name: ProfileScreen.summary}),
+							row<never>(system, {id: 'location', name: ProfileScreen.profile.location})
+						]),
+						section<never>(
+							system,
+							'contact',
+							'Contact',
+							pipe(
+								ProfileScreen.contactRows,
+								Array.filter(contact => contact.href !== ProfileScreen.cvPath),
+								Array.map(contact =>
+									row<never>(system, {
+										action: open(screen, scheme, contact.href),
+										id: contact.label,
+										mark: tile(scheme, SYMBOLS[contact.icon]),
+										name: contact.value
+									})
 								)
 							)
-						)
-					)
-				)
-			),
-		profile: () =>
-			block(
-				kit,
-				24,
-				column(
-					12,
-					run(kit, ProfileScreen.name, 'name', 'foreground'),
-					run(kit, ProfileScreen.profile.title, 'role', 'primary'),
-					run(kit, ProfileScreen.summary, 'summary', 'body'),
-					run(kit, ProfileScreen.profile.location, 'small', 'muted')
-				)
-			),
-		projects: () =>
-			block(
-				kit,
-				pick(kit, 16, 24),
-				...Array.map(ProfileScreen.projects, project =>
-					row(
-						4,
-						link(
-							`View ${project.name} on GitHub`,
-							Message.OpenedLink({url: project.href}),
-							line(
-								12,
-								'center',
-								titled(kit, project.name, project.role),
-								documentSystem.Spacer<Message>(),
-								symbol(kit, SYMBOLS.arrowUpRight)
-							).prop('modifiers', [{$type: 'frame', alignment: 'leading', maxWidth: 10_000, minHeight: 28}])
 						),
-						run(kit, project.description, 'body', 'body'),
-						run(kit, project.stack, 'small', 'muted')
-					)
-				)
-			),
-		skills: () =>
-			block(
-				kit,
-				pick(kit, 16, 24),
-				...Array.map(ProfileScreen.skills, skill => {
-					const heading = line(
-						8,
-						'firstTextBaseline',
-						symbol(kit, SYMBOLS[skill.icon]),
-						run(kit, skill.area, 'heading', 'foreground')
-					)
-					const items = run(kit, skill.items, 'body', 'muted')
-					if (kit.wide) {
-						return row(
-							4,
-							line(24, 'top', heading.prop('modifiers', [{$type: 'frame', alignment: 'leading', width: 160}]), items)
+						section<never>(
+							system,
+							'languages',
+							'Languages',
+							Array.map(ProfileScreen.languages, entry =>
+								row<never>(system, {id: entry.language, name: entry.language, value: entry.level})
+							)
 						)
-					}
-					return row(4, column(4, heading, items))
-				})
+					]
+				}),
+			read: READY,
+			subtitle: ProfileScreen.profile.title,
+			title: ProfileScreen.name
+		} satisfies ColumnOptions<never>
+		// A job, project, study or skill area: its lines, and the link a project has.
+		const detail = pipe(
+			screen.picked,
+			Option.filter(id => id !== PROFILE),
+			Option.match({
+				onNone: () => person,
+				onSome: id =>
+					pipe(
+						ProfileScreen.items,
+						Array.findFirst(entry => entry.id === id),
+						Option.match({
+							onNone: () =>
+								({
+									content: () =>
+										system.Unavailable<never>().prop('title', 'Not Found').prop('systemImage', 'questionmark.folder'),
+									read: READY,
+									title: ''
+								}) satisfies ColumnOptions<never>,
+							onSome: found =>
+								({
+									content: () =>
+										list<never>(system, {
+											key: found.id,
+											rows: [
+												section<never>(
+													system,
+													'lines',
+													'',
+													Array.map(found.lines, (line, index) => row<never>(system, {id: `line:${index}`, name: line}))
+												),
+												Predicate.isNotUndefined(found.link) &&
+													section<never>(system, 'link', '', [
+														row<never>(system, {
+															action: open(screen, scheme, found.link.href),
+															id: 'link',
+															mark: tile(scheme, SYMBOLS.github),
+															name: found.link.label
+														})
+													])
+											]
+										}),
+									read: READY,
+									subtitle: found.subtitle === '' ? undefined : found.subtitle,
+									title: found.name
+								}) satisfies ColumnOptions<never>
+						})
+					)
+			})
+		)
+		return h.view
+			.style(NATIVE_STYLES[scheme].frame)
+			.children(
+				splitPane<never>(h, system, {
+					detail,
+					list: {content: () => home, read: READY, title: 'Portfolio', toolbar: screen.toolbar},
+					retry: screen.back
+				}),
+				updateBar(h, system)
 			)
 	})
 }

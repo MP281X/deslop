@@ -80,11 +80,6 @@ export function slotPlot(spans: readonly SlotSpan[], start: number, end: number,
 	}
 }
 
-// The slot a time falls in.
-export function slotAt(time: number, start: number, end: number) {
-	return Number.clamp(Math.floor(((time - start) / (end - start)) * SLOTS), {maximum: SLOTS - 1, minimum: 0})
-}
-
 // Labels along a chart's time axis, spread over its slots.
 export function slotTicks(labels: readonly string[]) {
 	return Array.map(labels, (label, index) => ({
@@ -128,7 +123,8 @@ export function historySlots(options: HistoryOptions, color: string) {
 		),
 		// The slots the window's restarts fall in, where a chart draws its restart lines.
 		restarts: Array.map(restartPositions(options.restarts, options.now, duration), position =>
-			slotAt(position, 0, PERCENT)
+			// The slot each falls in.
+			Number.clamp(Math.floor((position / PERCENT) * SLOTS), {maximum: SLOTS - 1, minimum: 0})
 		),
 		ticks: slotTicks(options.ruler)
 	}

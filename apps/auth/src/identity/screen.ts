@@ -1,19 +1,21 @@
-import {Option, Schema, pipe, Array, Function} from 'effect'
+import {Option, Schema, Stream, pipe, Array, Function} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {Command, UiSchema} from 'effect/ui'
+import {Command, Router, Subscription, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 
 import type {Press, ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
+import {observe} from '@deslop/runtime/client/atom'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
 import type {AuthScreen, ShellScreen} from '#app'
-import {Admit, AuthReadFailure, AuthRoute, ReturnTo, isHome, readValue} from '#reads'
+import {Admit, AuthReadFailure, AuthReads, AuthRoute, ReturnTo, isHome, readValue} from '#reads'
 
+import {Pane, paneFromId} from '#home/screen.ts'
 import {SignedAccount} from '#identity/contract.ts'
 import {
 	admissionOf,
@@ -57,6 +59,7 @@ export const Message = UiSchema.TaggedEnum({
 	...peopleMessages,
 	...sessionsMessages,
 	Back: {},
+	Pick: {id: Schema.String},
 	Route: {route: AuthRoute}
 })
 
@@ -282,3 +285,57 @@ export function accessProblem(screen: AccessScreen) {
 		)
 	} satisfies AccessProblemOptions
 }
+
+// What choosing a row of the list does to the route: a person (for an admin) or a session opens beside it, anything else is Back and leaves none open.
+export function pickStep(model: Model, id: string) {
+	const route = model.route
+	if (!isHome(route)) return Option.none()
+	return Option.match(paneFromId(id), {
+		onNone: () =>
+			Option.some(Command.asNoop(Router.patchSearch(AuthRoute, route, {person: undefined, session: undefined}))),
+		onSome: pane =>
+			Pane.match(pane, {
+				Person: found =>
+					Option.map(adminOf(model.account), () =>
+						Command.asNoop(
+							Router.patchSearch(
+								AuthRoute,
+								route,
+								{person: Option.some(found.id), session: undefined},
+								{history: 'push'}
+							)
+						)
+					),
+				Session: found =>
+					Option.map(memberOf(model.account), () =>
+						Command.asNoop(
+							Router.patchSearch(
+								AuthRoute,
+								route,
+								{person: undefined, session: Option.some(found.id)},
+								{history: 'push'}
+							)
+						)
+					)
+			})
+	})
+}
+
+// The session that ends leaves nothing for its page to show.
+export function closeSession(route: AuthRoute, id: string) {
+	if (!isHome(route) || !Option.contains(route.search.session, id)) return []
+	return [Command.asNoop(Router.patchSearch(AuthRoute, route, {session: undefined}))]
+}
+
+// Once sign-out settles, a sealed host cannot read its own account to show the sign-in screen.
+export const sealedSignOut = Subscription.make(
+	'sealed-sign-out',
+	Stream.unwrap(
+		AuthReads.useSync(reads =>
+			observe(reads.signedOut, Function.identity).pipe(
+				Stream.filter(Function.identity),
+				Stream.map(() => Message.Account({result: AsyncResult.success(Option.none())}))
+			)
+		)
+	)
+)

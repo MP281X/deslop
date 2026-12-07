@@ -21,7 +21,6 @@
 		"#app": "./src/app.ts",
 		"#cursors/*": "./src/cursors/*",
 		"#cv/*": "./src/cv/*",
-		"#paper/*": "./src/paper/*",
 		"#presence/*": "./src/presence/*",
 		"#profile/*": "./src/profile/*"
 	},

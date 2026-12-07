@@ -1,243 +1,167 @@
-import {Array, Number, Option, pipe} from 'effect'
+import {Array, Duration, Number, Option} from 'effect'
 
-import type {ExpoUi} from '@deslop/components/native/expo-ui'
+import {
+	buttonStyle,
+	font,
+	foregroundStyle,
+	lineLimit,
+	listRowBackground,
+	monospacedDigit
+} from '@expo/ui/swift-ui/modifiers'
+
+import {system} from '@deslop/components/native/grouped'
 import {palettes} from '@deslop/components/styles'
+import type {Scheme} from '@deslop/components/styles'
 
 import type {ScopeScreen} from '#app'
 
-import {TimelineRow, inlineError, milliseconds, spanLabel, unitOf} from './screen.ts'
+import {inlineError, milliseconds, spanLabel, unitOf, waterfallTicks} from './screen.ts'
 import type {Chart} from './screen.ts'
 
-import {appTile} from '#activity/iphone.ts'
 import {appColor} from '#activity/screen.ts'
-import type {Surface} from '#list/iphone.ts'
-import {locatorOf, spanKey} from '#telemetry/contract.ts'
-import type {SpanLocator} from '#telemetry/contract.ts'
+import {appName, locatorOf, sideOf, spanKey} from '#telemetry/contract.ts'
+import type {TraceSpan} from '#telemetry/contract.ts'
 
-function rowHeight(row: TimelineRow) {
-	if (TimelineRow.isAnyOf(['Heading'])(row)) {
-		if (Option.isNone(row.caption)) return 36
-		return 46
-	}
-	if (TimelineRow.isAnyOf(['Scale'])(row)) return 22
-	if (Option.exists(row.span, span => span.status === 'failed')) return 76
-	return 44
+const TRACK = 5
+// The width a tick's label has to itself under the track.
+const TICK = 48
+const INDENT = 12
+// The first figure starts at the left edge, the last ends at the right one, the rest stand centred on their place.
+const TICKS = {
+	first: {alignment: 'leading', last: false, shift: 0},
+	last: {alignment: 'trailing', last: true, shift: -1},
+	middle: {alignment: 'center', last: false, shift: -0.5}
+} as const
+
+function rule(length: number, color: string) {
+	return system.Spacer<never>().prop('modifiers', [
+		{$type: 'frame', height: TRACK, width: length},
+		{$type: 'background', cornerRadius: TRACK / 2, shape: 'roundedRectangle', style: {color, type: 'color'}}
+	])
 }
 
-function rowFrame(row: TimelineRow) {
-	return [
-		{$type: 'frame', alignment: 'leading', height: rowHeight(row)},
-		{$type: 'frame', alignment: 'leading', maxWidth: 10_000, minWidth: 0}
-	]
-}
-
-export function timelineOffset(rows: readonly TimelineRow[], span: SpanLocator) {
-	return pipe(
-		rows,
-		Array.takeWhile(
-			row =>
-				!TimelineRow.isAnyOf(['Track'])(row) || !Option.exists(row.span, current => spanKey(current) === spanKey(span))
-		),
-		Array.map(rowHeight),
-		Number.sumAll
-	)
-}
-
-export function timelineView(screen: ScopeScreen, surface: Surface, layout: Chart) {
-	const system: ExpoUi = surface.system
-	const flat: boolean = surface.flat && !surface.narrow
+// A span's row: its name, how long it ran, and where in the trace it ran as a bar.
+function spanRow(
+	screen: ScopeScreen,
+	span: TraceSpan,
+	layout: Chart,
+	look: {readonly apps: readonly string[]; readonly first: boolean; readonly scheme: Scheme}
+) {
+	const palette = palettes[look.scheme]
 	const unit = unitOf(layout.duration)
-	const palette = palettes[surface.scheme]
-	const detailWidth = Number.max(1, (layout.width - 72) * 0.53)
-	const selectedId = Option.filter(layout.active, () => screen.inspecting)
-
-	function text(
-		label: string,
-		size: number,
-		color: string,
-		options: {readonly figures: boolean; readonly width?: number}
-	) {
-		return system
-			.Text<never>()
-			.prop('text', label)
-			.prop('modifiers', [
-				{$type: 'font', size},
-				...(options.figures ? [{$type: 'monospacedDigit'}] : Array.empty()),
-				{$type: 'lineLimit', limit: 1},
-				...(options.width === undefined
-					? Array.empty()
-					: [{$type: 'frame', alignment: 'trailing', width: options.width}]),
-				{$type: 'foregroundStyle', style: {color, type: 'color'}}
-			])
-	}
-
-	function rule(length: number | void, height: number, color: string, radius = 0) {
-		return system.Spacer<never>().prop('modifiers', [
-			{$type: 'frame', height, width: length},
-			{$type: 'background', cornerRadius: radius, shape: 'roundedRectangle', style: {color, type: 'color'}}
+	const total = Number.max(1, Duration.toMillis(layout.duration))
+	const failed = span.status === 'failed'
+	const active = Option.contains(layout.active, spanKey(span))
+	const width = Number.max(1, layout.width)
+	const value = `${unit.show(Duration.toMillis(span.durationMs))} ${unit.label}`
+	const fill = failed ? palette.error : appColor(look.scheme, appName(span.service), look.apps)
+	const column = system
+		.Column<never>()
+		.prop('alignment', 'leading')
+		.prop('spacing', 6)
+		.prop('modifiers', [
+			{$type: 'frame', alignment: 'leading', maxWidth: 10_000, minWidth: 0},
+			{$type: 'contentShape', shape: 'rectangle'},
+			...(look.first ? [{$type: 'onGeometryChange'}] : Array.empty())
 		])
-	}
-
-	return screen
-		.resize(
-			system
-				.Column<never>()
-				.prop('alignment', 'leading')
-				.prop('spacing', 0)
-				.prop('modifiers', [
-					{$type: 'frame', alignment: 'leading', maxWidth: 10_000, minWidth: 0},
-					{$type: 'onGeometryChange'}
-				]),
-			'globalEvent'
-		)
-		.children(
-			Array.map(
-				surface.timeline,
-				TimelineRow.match({
-					Heading: row =>
-						system
-							.Column<never>()
-							.key(row.id)
-							.prop('alignment', 'leading')
-							.prop('spacing', 8)
-							.prop('modifiers', rowFrame(row))
-							.children(
-								(Option.isSome(row.caption) || row.id === 'server') && rule(undefined, 0.5, palette.rule),
-								system
-									.Stack<never>()
-									.prop('spacing', 8)
-									.children(
-										Option.getOrUndefined(
-											Option.map(row.app, app => appTile(system, surface.scheme, app, surface.apps))
-										),
-										text(row.label, 15, palette.ink, {figures: false}),
-										system.Spacer<never>(),
-										Option.getOrUndefined(
-											Option.map(row.caption, caption => text(caption, 12, palette.secondary, {figures: true}))
-										)
-									)
-							),
-					Scale: row => {
-						const ticks = system.Overlay<never>().children(
-							system
-								.Stack<never>()
-								.prop('spacing', 0)
-								.children(
-									text(unit.show(row.start), 11, palette.secondary, {figures: true}),
-									system.Spacer<never>().prop('minLength', 0),
-									text(unit.show(row.end), 11, palette.secondary, {figures: true})
-								),
-							flat && text(unit.show((row.start + row.end) / 2), 11, palette.secondary, {figures: true})
-						)
-						return system
-							.Stack<never>()
-							.key(row.id)
-							.prop('spacing', 6)
-							.prop('modifiers', rowFrame(row))
-							.children(
-								flat && system.Spacer<never>().prop('minLength', 0),
-								ticks.prop('modifiers', [
-									flat ? {$type: 'frame', width: detailWidth} : {$type: 'frame', maxWidth: 10_000, minWidth: 0}
-								]),
-								text(unit.label, 11, palette.secondary, {figures: true, width: 64})
-							)
-					},
-					Track: row => {
-						const fill = appColor(surface.scheme, row.app, surface.apps)
-						const length = row.wide ? layout.width : detailWidth
-						const track = system
-							.Layer<never>()
-							.prop('alignment', 'leading')
-							.prop('modifiers', [{$type: 'accessibilityHidden', hidden: true}])
-							.children(
-								rule(row.wide ? undefined : length, 5, palette.raised, 2.5),
-								system
-									.Slot<never>()
-									.prop('name', 'content')
-									.children(
-										system
-											.Overlay<never>()
-											.prop('alignment', 'leading')
-											.prop('modifiers', [{$type: 'frame', alignment: 'leading', maxWidth: 10_000, minWidth: 0}])
-											.children(
-												Array.map(row.tracks, (mark, index) =>
-													system
-														.Group<never>()
-														.key(`range:${index}`)
-														.prop('modifiers', [{$type: 'offset', x: mark.left * length, y: 0}])
-														.children(rule(mark.width * length, 5, fill, 2.5))
-												)
-											)
-									)
-							)
-						const value = milliseconds(row.ms)
-						const failed = Option.exists(row.span, span => span.status === 'failed')
-						const message = inlineError(row.span)
-						const active = Option.exists(row.span, span => Option.contains(selectedId, spanKey(span)))
-						const content = system
-							.Column<never>()
-							.prop('alignment', 'leading')
-							.prop('spacing', 5)
-							.prop('modifiers', [
-								...rowFrame(row),
-								{$type: 'contentShape', shape: 'rectangle'},
-								...(active
-									? [
-											{
-												$type: 'background',
-												cornerRadius: 6,
-												shape: 'roundedRectangle',
-												style: {color: palette.raised, type: 'color'}
-											}
-										]
-									: Array.empty())
-							])
-							.children(
-								system
-									.Stack<never>()
-									.prop('spacing', 6)
-									.children(
-										(flat || row.overview) && appTile(system, surface.scheme, row.app, surface.apps),
-										failed &&
-											system
-												.Image<never>()
-												.prop('color', palette.error)
-												.prop('size', 12)
-												.prop('systemName', 'exclamationmark.circle'),
-										text(row.label, row.wide ? 15 : 13, palette.ink, {figures: false}),
-										system.Spacer<never>().prop('minLength', 0),
-										!row.wide && track,
-										text(unit.show(row.ms), 12, palette.secondary, {figures: true, width: 64})
-									),
-								row.wide && track,
-								Option.getOrUndefined(
-									Option.map(message, error =>
-										system
-											.Text<never>()
-											.prop('text', error)
-											.prop('modifiers', [
-												{$type: 'font', size: 12},
-												{$type: 'lineLimit', limit: 1},
-												{$type: 'foregroundStyle', style: {color: palette.error, type: 'color'}}
-											])
-									)
-								)
-							)
-						return Option.match(row.span, {
-							onNone: () => content.key(row.id),
-							onSome: span =>
-								screen
-									.selectSpan(system.Button<never>(), 'buttonPress', locatorOf(span))
-									.key(row.id)
-									.prop('modifiers', [
-										{$type: 'buttonStyle', style: 'plain'},
-										{$type: 'accessibilityLabel', label: spanLabel(span, value, message, row.side)},
-										...(active ? [{$type: 'accessibilityAddTraits', traits: ['isSelected']}] : Array.empty())
-									])
-									.children(content)
-						})
-					}
-				})
+	// The first row tells the screen how wide a bar may run.
+	const content = (look.first ? screen.resize(column, 'globalEvent') : column).children(
+		system
+			.Stack<never>()
+			.prop('spacing', 6)
+			.prop('modifiers', [{$type: 'padding', leading: Number.min(span.depth, 4) * INDENT}])
+			.children(
+				failed &&
+					system
+						.Image<never>()
+						.prop('color', palette.error)
+						.prop('systemName', 'exclamationmark.circle')
+						.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Failed'}]),
+				system
+					.Text<never>()
+					.prop('text', span.name)
+					.prop('modifiers', [
+						font({textStyle: 'subheadline'}),
+						lineLimit(2),
+						...(failed ? [foregroundStyle(palette.error)] : Array.empty())
+					]),
+				system.Spacer<never>().prop('minLength', 0),
+				system
+					.Text<never>()
+					.prop('text', value)
+					.prop('modifiers', [
+						font({textStyle: 'subheadline'}),
+						monospacedDigit(),
+						foregroundStyle({style: 'secondary', type: 'hierarchical'})
+					])
+			),
+		system
+			.Overlay<never>()
+			.prop('alignment', 'leading')
+			.prop('modifiers', [{$type: 'accessibilityHidden', hidden: true}])
+			.children(
+				rule(width, palette.raised),
+				system
+					.Group<never>()
+					.prop('modifiers', [{$type: 'offset', x: (Duration.toMillis(span.offsetMs) / total) * width, y: 0}])
+					.children(rule(Number.max(2, (Duration.toMillis(span.durationMs) / total) * width), fill))
 			)
-		)
+	)
+	const label = spanLabel(
+		span,
+		milliseconds(Duration.toMillis(span.durationMs)),
+		inlineError(Option.some(span)),
+		sideOf(span.service, span.runtime)
+	)
+	return screen
+		.selectSpan(system.Button<never>(), 'buttonPress', locatorOf(span))
+		.key(spanKey(span))
+		.prop('modifiers', [
+			buttonStyle('plain'),
+			{$type: 'accessibilityLabel', label},
+			...(active ? [listRowBackground(palette.raised), {$type: 'accessibilityAddTraits', traits: ['isSelected']}] : [])
+		])
+		.children(content)
+}
+
+// The round figures along the foot of the waterfall, each under the place it marks.
+function placement(index: number, count: number) {
+	if (index === 0) return TICKS.first
+	if (index === count - 1) return TICKS.last
+	return TICKS.middle
+}
+
+function tick(layout: Chart, at: number, place: ReturnType<typeof placement>) {
+	const unit = unitOf(layout.duration)
+	const x = (at / Number.max(1, Duration.toMillis(layout.duration))) * Number.max(1, layout.width)
+	return system
+		.Text<never>()
+		.key(`tick:${at}`)
+		.prop('text', place.last ? `${unit.show(at)} ${unit.label}` : unit.show(at))
+		.prop('modifiers', [
+			font({textStyle: 'caption'}),
+			monospacedDigit(),
+			lineLimit(1),
+			foregroundStyle({style: 'secondary', type: 'hierarchical'}),
+			{$type: 'frame', alignment: place.alignment, width: TICK},
+			{$type: 'offset', x: x + place.shift * TICK, y: 0}
+		])
+}
+
+// The trace's spans in the order they ran, each with its bar, over the round figures of its time.
+export function spanRows(
+	screen: ScopeScreen,
+	layout: Chart,
+	look: {readonly apps: readonly string[]; readonly scheme: Scheme}
+) {
+	const ticks = waterfallTicks(Duration.toMillis(layout.duration))
+	return [
+		...Array.map(layout.spans, (span, index) => spanRow(screen, span, layout, {...look, first: index === 0})),
+		system
+			.Overlay<never>()
+			.key('scale')
+			.prop('alignment', 'leading')
+			.prop('modifiers', [{$type: 'frame', alignment: 'leading', maxWidth: 10_000, minWidth: 0}])
+			.children(Array.map(ticks, (at, index) => tick(layout, at, placement(index, ticks.length))))
+	]
 }

@@ -36,7 +36,8 @@ export const AuthRoute = Route.union({
 			next: Schema.OptionFromOptional(Schema.String),
 			pane: Schema.OptionFromOptional(Schema.Literals(['list', 'detail'])),
 			person: Schema.OptionFromOptional(UserId),
-			range: Schema.OptionFromOptional(TimeFrame)
+			range: Schema.OptionFromOptional(TimeFrame),
+			session: Schema.OptionFromOptional(Schema.String)
 		}
 	}),
 	NotFound: Route.make('/*')
@@ -51,7 +52,12 @@ export function rangeOf(route: AuthRoute): TimeFrame {
 
 // The home draws requests over time; the people and sessions list is `pane=list`, and a person opens as a detail.
 export function isBoard(route: AuthRoute) {
-	return isHome(route) && Option.isNone(route.search.pane) && Option.isNone(route.search.person)
+	return (
+		isHome(route) &&
+		Option.isNone(route.search.pane) &&
+		Option.isNone(route.search.person) &&
+		Option.isNone(route.search.session)
+	)
 }
 
 // The home is one level, the people and sessions list and a person's page another.
@@ -98,7 +104,12 @@ export function selectedOf(route: AuthRoute) {
 }
 
 export function isDetail(route: AuthRoute) {
-	return isHome(route) && (Option.contains(route.search.pane, 'detail') || Option.isSome(selectedOf(route)))
+	return (
+		isHome(route) &&
+		(Option.contains(route.search.pane, 'detail') ||
+			Option.isSome(selectedOf(route)) ||
+			Option.isSome(route.search.session))
+	)
 }
 
 // What a read shows: nothing while it holds a refusal, or an outage with nothing kept.

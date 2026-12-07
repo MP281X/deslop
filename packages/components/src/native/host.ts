@@ -2,7 +2,7 @@ import {Native} from '@effect/ui-native'
 
 import {Function, Schema} from 'effect'
 
-import type {CommonViewModifierProps, HStackProps} from '@expo/ui/swift-ui'
+import type {CommonViewModifierProps} from '@expo/ui/swift-ui'
 
 // What a prop a view does not name carries to Swift or React Native: plain data, so an Option, a Schema or a function does not compile.
 export type PropValueEncoded = Schema.Json | undefined
@@ -11,8 +11,6 @@ export type PropValueEncoded = Schema.Json | undefined
 export type NativePropsEncoded<Known extends object> = Known & Readonly<Record<string, PropValueEncoded>>
 
 export type Modifier = NonNullable<CommonViewModifierProps['modifiers']>[number]
-// Where a row's children line up across it.
-export type RowAlignment = HStackProps['alignment']
 
 // Every SwiftUI view takes Expo UI's modifiers, beside the props Expo UI types for that view.
 export type SwiftUIPropsEncoded<Known extends object> = NativePropsEncoded<

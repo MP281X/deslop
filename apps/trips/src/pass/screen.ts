@@ -23,7 +23,6 @@ import {
 } from '#flights/shared.ts'
 import {dayAt, movedOf, row} from '#itinerary/screen.ts'
 import {changeWords, departureTimes, inSpan, movedFrom, present, troubleOf} from '#itinerary/shared.ts'
-import type {Hero} from '#itinerary/shared.ts'
 import {boardsAt, delayOf, spanLabel, stepOf} from '#journey/shared.ts'
 
 const PASS_PHASES: Partial<Record<FlightPhase, string>> = {
@@ -52,10 +51,6 @@ export function dayFacts(pass: BoardingPass, airport: BoardingPass['airportBy'])
 			...pass.facts
 		]
 	}
-}
-
-export function heroStatus(hero: Hero) {
-	return Option.map(hero.problem, problem => (problem === 'bad' ? ('error' as const) : ('warning' as const)))
 }
 
 export function boardingPass(

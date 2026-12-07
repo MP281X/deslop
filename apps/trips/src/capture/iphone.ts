@@ -33,10 +33,6 @@ export function bookingSheet(h: PhoneHost, ui: PhoneUi, system: ExpoUi, screen: 
 		height: 0.6,
 		label: 'Add booking',
 		open: screen.pasteOpen,
-		pending: screen.pending,
-		toolbar: {
-			actions: [{disabled: screen.pending, id: 'close', label: 'Close', symbol: 'xmark'}],
-			choose: screen.chooseBooking
-		}
+		pending: screen.pending
 	} satisfies SheetOptions<PhoneLeaf>
 }

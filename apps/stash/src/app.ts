@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import {chooseToolbar} from '@deslop/components/model'
+import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import type {ToolbarActionOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -37,14 +37,16 @@ import {
 	feedOf,
 	initialModel,
 	noteRow,
+	paneOf,
 	readShare,
-	readingCount,
 	tagMatches,
+	tagOfRowId,
+	tagRowId,
 	valueOf
 } from '#home/screen.ts'
 import {NoteId, TagName} from '#notes/contract.ts'
 import {captureId, openTarget} from '#notes/shared.ts'
-import {tagPage} from '#rules/screen.ts'
+import {ruleSections, tagPage} from '#rules/screen.ts'
 
 type Step = Component.Step<Model, Message, never>
 
@@ -80,12 +82,8 @@ function showing(model: Model, next: Model) {
 function start($: Step, action: Action) {
 	if ($.model.pending) return $.model
 	return $.evolve({pending: true, problem: Option.none()}).run(
-		Command.map(Run.make({action}), problem => Message.Settled({action, problem}))
+		Command.map(Run.make({action}), problem => Message.Settled({problem}))
 	)
-}
-
-function settle($: Step) {
-	return $.run(Command.map(Settle.make({}), refused => Message.Refused({refused})))
 }
 
 const Screen = Component.define({
@@ -110,25 +108,30 @@ const Screen = Component.define({
 		)
 		return {
 			actionProblem: model.problem,
+			// The row a native list's selection opens, or none after Back.
+			chosen: p.part(
+				chooseRow<Message>({
+					back: Message.Back(),
+					open: id => Option.map(tagOfRowId(id), found => Message.Open({focus: Option.none(), id: found}))
+				})
+			),
 			// A rule's citation lists the notes it cites, or hides them again.
 			cite: p.part((el, event: string, key: string) => el.on(event, Message.Cite({key}))),
 			clearSearch: p.part((el, event: string) => el.on(event, Message.ClearSearch())),
-			// The page the detail pane shows, the chosen tag's or the newest, and whether its reads failed with nothing to show.
+			// The tag the detail shows, the chosen one or the newest, with its rules over the range.
 			detail: Option.map(shown, found => ({
-				...tagPage(AsyncResult.value(model.page), notes, found, p.props.now, model.citing, model.focus),
-				failed: Option.contains(readState([model.notes, model.page]), 'failed')
+				...ruleSections(AsyncResult.value(model.page), valueOf(model.feed), found, range, p.props.now),
+				tag: found
 			})),
 			failed,
 			home: {
 				failed: Array.map(failedOf(notes), note => noteRow(note, p.props.now)),
 				feed: feedOf(valueOf(model.feed), range, p.props.now),
-				feedLoading: AsyncResult.isInitial(model.feed),
 				loading,
 				notes,
 				range,
 				// Unknown while the notes are read or failed to be, so the ring stays empty rather than claiming all of them.
 				read: loading || failed ? 0 : readShare(notes),
-				reading: readingCount(notes),
 				refused: model.refused,
 				results: String.isEmpty(query)
 					? Option.none()
@@ -139,6 +142,7 @@ const Screen = Component.define({
 							tags: tagMatches(notes, query)
 						})
 			},
+			notesRead: paneOf(model.notes, 'Notes'),
 			now: p.props.now,
 			// A note opens its original post.
 			openNote: p.part((el, event: string, id: string) =>
@@ -157,15 +161,10 @@ const Screen = Component.define({
 				(el, event: string, id: string, focus: Option.Option<{readonly heading: string; readonly rule: string}>) =>
 					el.on(event, Message.Open({focus, id}))
 			),
+			pageRead: paneOf(model.page, 'Rules'),
 			pending: model.pending,
 			// A refusal or outage on the account or the notes is what the shell judges; a route that is not one comes first.
 			reads: notFound ? Array.empty() : [model.account, model.notes],
-			retryNote: p.part((el, event: string, id: NoteId) =>
-				el.on(event, Message.Run({action: Action.cases.Retry.make({id})}))
-			),
-			retryShare: p.part((el, event: string, id: string) =>
-				el.on(event, Message.Run({action: Action.cases.RetryShare.make({id})}))
-			),
 			routeMissing: notFound,
 			searchInput: p.part((el, event: string) =>
 				el.on(event, payload => {
@@ -178,7 +177,7 @@ const Screen = Component.define({
 			searchText: model.search.text,
 			selection: selection(p, {
 				back: Message.Back(),
-				id: tag,
+				id: Option.map(tag, tagRowId),
 				open: isTag(model.route),
 				select: id => Message.Open({focus: Option.none(), id})
 			}),
@@ -258,7 +257,13 @@ const Screen = Component.define({
 			Subscription.make(
 				'activation',
 				Stream.map(activated, () => Message.Wake())
-			)
+			),
+			// Shares Stash has not taken are sent again each minute until it does.
+			Array.isReadonlyArrayNonEmpty($.model.refused) &&
+				Subscription.make(
+					'resend',
+					Stream.map(Stream.tick('1 minute'), () => Message.Wake())
+				)
 		]
 	},
 	update: {
@@ -317,12 +322,8 @@ const Screen = Component.define({
 			return $.evolve({search: {...$.model.search, result: input.result}})
 		},
 		SearchText: ($, input) => $.set(changeSearch($.model, input.text)),
-		Settled: ($, input) => {
-			const next = $.evolve({pending: false, problem: input.problem})
-			if (Action.isAnyOf(['RetryShare'])(input.action)) return settle(next)
-			return next
-		},
-		Wake: settle
+		Settled: ($, input) => $.evolve({pending: false, problem: input.problem}),
+		Wake: $ => $.run(Command.map(Settle.make({}), refused => Message.Refused({refused})))
 	}
 })
 

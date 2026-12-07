@@ -12,21 +12,7 @@ import {NO_SEPARATOR, singleRow} from './row-action.ts'
 import {nativeEdit} from './search-binding.ts'
 import type {RemoteImageEncoded, SwiftUIViewsEncoded} from './view-props.ts'
 
-import type {
-	RowOptions,
-	SFSymbol,
-	ToolbarActionOptions,
-	ToolbarMenuItemOptions,
-	ToolbarOptions
-} from '#src/shared/model.ts'
-
-export type FieldElement<M> = Native.ViewElement<
-	M,
-	never,
-	Record<string, unknown>,
-	string,
-	SwiftUIPropsEncoded<SwiftUIViewsEncoded['Field']>
->
+import type {RowOptions, ToolbarActionOptions, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
 
 export const GLASS = {$type: 'glassEffect', glass: {variant: 'regular'}, shape: 'capsule'}
 // Every host draws its controls in the label colour, white in the dark theme, never the app's hue: colour belongs to state and identity, whose marks set it themselves; a row seeds its hue for its swipe. A hierarchical tint falls back to the system's blue.
@@ -39,9 +25,6 @@ const ModifierConfig = Schema.StructWithRest(Schema.Struct({$type: Schema.String
 	Schema.Record(Schema.String, Schema.Unknown)
 ])
 
-type SearchEvent = typeof SearchEvent.Type
-const SearchEvent = Schema.Struct({searchable: Schema.Struct({text: Schema.String})})
-
 declare const expo: {
 	readonly __expo_app_identifier__?: string
 	readonly getViewConfig: (module: string, view: string) => unknown
@@ -53,7 +36,7 @@ class ExpoViewRegistrationError extends Schema.TaggedError<ExpoViewRegistrationE
 }) {}
 
 // Expo registers these descriptors in each app context. Mount the names it registered, without a React host.
-export function expoUi(version: string) {
+function expoUi(version: string) {
 	if (!Predicate.isObject(expo.modules.DeslopComponents)) {
 		throw ExpoViewRegistrationError.make({message: 'DeslopComponents did not register its SwiftUI modifiers'})
 	}
@@ -77,20 +60,9 @@ export function expoUi(version: string) {
 		`ViewManagerAdapter_DeslopComponents_RemoteImageView${suffix}`
 	)
 	const contentEvents: Native.ViewKind['events'] = {
-		topGlobalEvent: (node, payload: unknown, host) => {
-			if (Schema.is(SearchEvent)(payload)) {
-				nativeEdit(node, payload.searchable.text)
-				host.fire(node, 'searchInput', {value: payload.searchable.text})
-			}
-			if (Predicate.hasProperty(payload, 'refreshable')) host.fire(node, 'refresh', payload)
-			host.fire(node, 'globalEvent', payload)
-		}
+		topGlobalEvent: (node, payload: unknown, host) => host.fire(node, 'globalEvent', payload)
 	}
 	const textEvents: Native.ViewKind['events'] = {
-		topFocusChange: (node, payload: unknown, host) => {
-			if (!Predicate.hasProperty(payload, 'value')) return
-			host.fire(node, payload.value === true ? 'focus' : 'blur', payload)
-		},
 		topGlobalEvent: (node, payload: unknown, host) => host.fire(node, 'globalEvent', payload),
 		topTextChange: (node, payload: unknown, host) => {
 			if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) {
@@ -113,16 +85,11 @@ export function expoUi(version: string) {
 		}),
 		Column: view<SwiftUIViewsEncoded['Column']>('VStackView', {events: contentEvents}),
 		ContextMenu: view('ContextMenu'),
-		Data: view('DataListForEachView'),
 		Field: view<SwiftUIViewsEncoded['Field']>('TextFieldView', {events: textEvents}),
-		Form: view('FormView'),
-		Gauge: view<SwiftUIViewsEncoded['Gauge']>('GaugeView'),
 		Group: view('GroupView', {events: contentEvents}),
 		Host: <M>() => hostView<M>().prop('seedColor', CONTROL_TINT),
 		Image: image,
-		Item: view('DataListForEachItemView'),
 		Labeled: view<SwiftUIViewsEncoded['Labeled']>('LabeledContentView'),
-		Layer: view('OverlayView'),
 		// A list with `selection` reports the rows a tap or Back leaves selected.
 		List: view<SwiftUIViewsEncoded['List']>('ListView', {
 			events: {
@@ -139,13 +106,10 @@ export function expoUi(version: string) {
 		Picker: view<SwiftUIViewsEncoded['Picker']>('PickerView', {
 			events: {topSelectionChange: (node, payload, host) => host.fire(node, 'selectionChange', payload)}
 		}),
-		Pool: view('DataListForEachPoolView'),
-		Popover: view<SwiftUIViewsEncoded['Popover']>('PopoverView'),
 		Progress: view<SwiftUIViewsEncoded['Progress']>('ProgressView'),
 		RNHost: view<SwiftUIViewsEncoded['RNHost']>('RNHostView'),
 		Scroll: view('ScrollViewComponent', {events: contentEvents}),
 		Section: view<SwiftUIViewsEncoded['Section']>('SectionView'),
-		Secure: view<SwiftUIViewsEncoded['Secure']>('SecureFieldView', {events: textEvents}),
 		Sheet: view('BottomSheetView'),
 		Slot: view<SwiftUIViewsEncoded['Slot']>('SlotView'),
 		Spacer: view<SwiftUIViewsEncoded['Spacer']>('SpacerView'),
@@ -166,7 +130,6 @@ export function expoUi(version: string) {
 		}),
 		Toolbar: view('ToolbarView'),
 		Unavailable: view<SwiftUIViewsEncoded['Unavailable']>('ContentUnavailableView'),
-		Underlay: view('BackgroundView'),
 		sourceImage<M>(source: string, modifiers: readonly Modifier[]) {
 			if (Option.isNone(String.match(source, /^(?:data|file):/iu))) {
 				return remoteImage<M>().prop('url', source).prop('template', false).prop('modifiers', modifiers)
@@ -197,19 +160,6 @@ export function iconModifiers(label: string) {
 	]
 }
 
-// A menu's choice as the system draws it: every label in one column, the system's check beside the chosen one. Its part listens for `isOnChange`.
-export function choice<M>(
-	ui: ExpoUi,
-	item: {readonly checked: boolean; readonly id: string; readonly label: string; readonly symbol?: SFSymbol | undefined}
-) {
-	return ui
-		.Toggle<M>()
-		.key(item.id)
-		.prop('label', item.label)
-		.prop('systemImage', item.symbol)
-		.prop('isOn', item.checked)
-}
-
 export function command<M>(
 	ui: ExpoUi,
 	item: ToolbarMenuItemOptions & {
@@ -221,9 +171,14 @@ export function command<M>(
 ) {
 	if (item.checked !== undefined) {
 		return choose(
-			choice<M>(ui, {...item, checked: item.checked, symbol: item.nativeSymbol ?? item.symbol}).prop('modifiers', [
-				{$type: 'disabled', disabled: item.disabled === true}
-			]),
+			// A menu's choice as the system draws it: every label in one column, the system's check beside the chosen one.
+			ui
+				.Toggle<M>()
+				.key(item.id)
+				.prop('label', item.label)
+				.prop('systemImage', item.nativeSymbol ?? item.symbol)
+				.prop('isOn', item.checked)
+				.prop('modifiers', [{$type: 'disabled', disabled: item.disabled === true}]),
 			'isOnChange',
 			() => (item.disabled === true ? Option.none() : Option.some(item.id))
 		)
@@ -322,9 +277,6 @@ export function contextMenu<M, R>(
 	)
 }
 
-// A row of a list that keeps its place: the list reads and puts back its place through its rows' cells.
-export const KEPT_ROW = {$type: 'keptRow'}
-
 export function systemRow<M, R>(
 	h: Native.H<M>,
 	ui: ExpoUi,
@@ -347,12 +299,8 @@ export function systemRow<M, R>(
 	const swipe = Option.filter(Option.fromUndefinedOr(actions?.swipe), item => item.disabled !== true)
 	const decorated = ui
 		.Swipe<M>()
-		// In a list, rows keep the system's separators, as in Settings; the id is the list's place when the row is at its top.
-		.prop('modifiers', [
-			{$type: 'tag', tag: options.item.id},
-			KEPT_ROW,
-			...(place.inList ? Array.empty() : [NO_SEPARATOR])
-		])
+		// In a list, rows keep the system's separators, as in Settings.
+		.prop('modifiers', [{$type: 'tag', tag: options.item.id}, ...(place.inList ? Array.empty() : [NO_SEPARATOR])])
 		.children(
 			Option.match(Option.fromUndefinedOr(actions), {
 				onNone: () => content,

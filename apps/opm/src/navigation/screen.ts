@@ -4,7 +4,7 @@ import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
-import {chooseToolbar} from '@deslop/components/model'
+import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import type {ToolbarActionOptions} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
@@ -15,11 +15,12 @@ import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {OpmReads, watchManifest} from '#reads'
 
-import {ChapterKey, keyOf} from '#chapters/contract.ts'
+import type {ChapterKey} from '#chapters/contract.ts'
+import {keyOf} from '#chapters/contract.ts'
 import {chaptersFields, chaptersMessages, emptyPositions, nextTargetOf} from '#chapters/screen.ts'
 import {SeriesResumes, bookOf} from '#chapters/shared.ts'
 import {NativeArt, PageLocation, downloadPage, nativeFile, pageAspect} from '#downloads/screen.ts'
-import {OpmRoute, libraryOf, listedOf, placeOf, targetOf} from '#library/screen.ts'
+import {OpmRoute, Range, libraryOf, listedOf, placeOf, releasesOver, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chaptersScreen, inChapterOf, readingWindow} from '#reader/screen.ts'
 
@@ -35,11 +36,9 @@ export const Model = Schema.Struct({
 	generation: Schema.Natural,
 	hasListBehind: Schema.Boolean,
 	height: Schema.Finite,
-	innerReader: Schema.Boolean,
-	interactiveChapter: Schema.OptionFromOptionalKey(ChapterKey),
-	listHidden: Schema.Boolean,
 	...NativeArt.fields,
 	offline: Schema.OptionFromUndefinedOr(Schema.Boolean),
+	range: Range,
 	readerSize: Layout.fields.layout,
 	resumes: SeriesResumes,
 	route: OpmRoute,
@@ -64,15 +63,16 @@ export const Message = UiSchema.TaggedEnum({
 	},
 	Layout: {height: Schema.Finite, width: Schema.Finite},
 	PageFile: {...PageLocation, network: Schema.Boolean, uri: Schema.OptionFromUndefinedOr(Schema.String)},
-	ReaderLayout: {innerReader: Schema.Boolean, size: Layout.fields.layout, spread: Schema.Boolean},
+	ReaderLayout: {size: Layout.fields.layout, spread: Schema.Boolean},
 	Route: {route: OpmRoute},
 	Select: {id: Schema.String}
 })
 
 export type Message = typeof Message.Type
 
-type CoverRange = typeof CoverRange.Type
-const CoverRange = Schema.Struct({first: Schema.Int, last: Schema.Int, revision: Schema.Int})
+// What a series' Back chooses: the home again.
+export const LEAVE_SERIES = 'leave-series'
+
 type Dimensions = typeof Dimensions.Type
 // What a native picture reports once it loads: the size of its source.
 const Dimensions = Schema.Struct({source: Schema.Struct({height: Schema.Finite, width: Schema.Finite})})
@@ -152,6 +152,8 @@ export function chapterSubscriptions(model: Model) {
 		),
 		Subscription.make('push-registration', registerChapters),
 		target !== undefined &&
+			// A manifest still on its way is not an unknown chapter.
+			!AsyncResult.isInitial(model.manifest) &&
 			Option.exists(model.reader, reader => Option.isNone(reader.page) && !reader.expired) &&
 			Subscription.make('unknown-chapter', keyOf(target), () =>
 				Stream.fromEffect(Effect.as(Effect.sleep('10 seconds'), Message.Expired({chapter: target})))
@@ -164,6 +166,8 @@ function filed<Page extends {index: number; src: string}>(model: Model, page: Pa
 	const file = nativeFile(model, page.index, page.src)
 	return {
 		...page,
+		// The page's download failed and asks again by itself.
+		downloadFailed: Option.exists(file, found => Option.isNone(found.uri)),
 		file: Option.flatMap(file, found => found.uri),
 		nativeLoaded: HashSet.has(model.nativeLoaded, page.index),
 		network: Option.exists(file, found => found.network) || Option.isSome(model.offline)
@@ -204,19 +208,19 @@ export function chapterParts(
 	)
 	return {
 		...chapters,
+		// The chapter a native list's selection opens.
+		chapterChosen: p.part(chooseRow<Message>({open: id => Option.some(Message.Select({id}))})),
 		choose: p.part(chooseToolbar<Message>(Message.Chosen)),
 		coverFailed: p.part((el, event: string, id: ChapterKey, src: string) =>
 			el.on(event, Message.CoverFailed({id, src}))
 		),
-		coverRange: p.part((el, id: string, rows: readonly (readonly ChapterKey[])[]) =>
-			el.on('windowChange', payload => {
-				if (!Schema.is(CoverRange)(payload) || payload.first < 0) return undefined
-				return Message.CoversVisible({
-					id,
-					visible: pipe(rows, Array.drop(payload.first), Array.take(payload.last - payload.first + 1), Array.flatten)
-				})
-			})
-		),
+		// The series a native list's selection opens, or the way back from one.
+		directory: {
+			chosen: p.part(
+				chooseRow<Message>({back: Message.Chosen({id: LEAVE_SERIES}), open: id => Option.some(Message.Chosen({id}))})
+			),
+			selection: Option.filter(libraryOf(model.route).search.series, () => target === undefined)
+		},
 		failed,
 		// The art URLs that failed, for the index's covers and the reader's pages alike.
 		failedArt: model.failed,
@@ -239,24 +243,23 @@ export function chapterParts(
 				),
 				Option.getOrUndefined
 			),
-		// The reader fills the open Duo, where the rail carries the series.
-		innerReader: model.innerReader,
-		interactiveChapter: target !== undefined && Option.contains(model.interactiveChapter, keyOf(target)),
 		listed: listedOf(model.route),
 		native: model.native,
 		// The chapters on screen are the copy saved on this device, as the account cannot be reached.
 		offline: Option.isSome(model.offline),
+		range: model.range,
 		readerGeneration: model.generation,
-		readerLayout: p.part((el, inner: boolean) =>
-			el.on('layout', payload => {
+		readerLayout: p.part((el, event: string) =>
+			el.on(event, payload => {
 				if (!Schema.is(Layout)(payload)) return undefined
-				return Message.ReaderLayout({innerReader: inner, size: payload.layout, spread: inner && bookOf(model)})
+				return Message.ReaderLayout({size: payload.layout, spread: bookOf(payload.layout)})
 			})
 		),
 		readerSize: model.readerSize,
 		reading,
 		reads,
 		readyChapter: readyChapter(model),
+		releases: releasesOver(model.library, p.props.now, model.range),
 		renderer: model.renderer,
 		resize: p.part((el, event: string) =>
 			el.on(event, payload =>
@@ -345,7 +348,7 @@ export function toolbarOf(screen: {
 
 // The page measures its own size, which decides how many panes it draws.
 export function readerSized(size: {readonly height: number; readonly width: number}) {
-	return Message.ReaderLayout({innerReader: false, size, spread: false})
+	return Message.ReaderLayout({size, spread: false})
 }
 
 // The pager of the web page rests on the turn that starts at this page.

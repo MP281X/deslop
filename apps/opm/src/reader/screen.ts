@@ -280,12 +280,13 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 		}
 	})
 	const progress = AsyncResult.value(model.progress)
-	const chapters = libraryRows(model.library, series, now, {
+	const saved = {
 		canMark: options.viewer && AsyncResult.isSuccess(model.progress),
-		current: (wide || model.native) && !model.listHidden ? current : Option.none(),
+		current: wide ? current : Option.none(),
 		places: model.places,
 		positions: Option.getOrUndefined(progress)?.positions ?? emptyPositions
-	})
+	}
+	const chapters = libraryRows(model.library, series, now, saved)
 	const turn = reading?.turn ?? -1
 	// The chapter after the last one in the strip, while its pages have not come into it.
 	const edge = Option.getOrUndefined(
@@ -301,7 +302,6 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 		bars: Option.exists(model.reader, reader => reader.bars),
 		chapters: {empty: Array.isReadonlyArrayEmpty(chapters), rows: chapters},
 		edge,
-		listHidden: model.listHidden,
 		listWidth: Number.clamp(model.width / 4, {maximum: 318, minimum: 192}),
 		loadCovers: covers.loading,
 		reader: Option.getOrUndefined(
@@ -335,8 +335,13 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 			title: SERIES_NAMES[choice]
 		})),
 		settledCovers: covers.settled,
-		// Every chapter of the series: the home of covers.
+		// Every chapter of the series.
 		shelf: chapters,
+		// Every series' chapters, for the home's counts of what is new.
+		shelves: {
+			manga: libraryRows(model.library, 'manga', now, saved),
+			webcomic: libraryRows(model.library, 'webcomic', now, saved)
+		},
 		stale: AsyncResult.isFailure(model.catalogue),
 		// Each turn of the strip is a slot of the pager; only the turns near the one shown hold their pages.
 		turns: Array.map(reading?.turns ?? [], (indexes, at) => ({

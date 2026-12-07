@@ -25,6 +25,7 @@ export function operationHeading(active: Option.Option<ActiveOperation>) {
 		app: found.app.name,
 		failures: found.operation.failures,
 		failuresLabel: `${compactCountFormat.format(found.operation.failures)} failed`,
+		key: {app: found.app.name, name: found.operation.name, runtime: found.operation.runtime},
 		name: found.operation.name,
 		runsLabel: `${compactCountFormat.format(found.operation.count)} runs`,
 		side: SIDES[found.operation.runtime]

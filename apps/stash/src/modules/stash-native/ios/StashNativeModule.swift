@@ -21,15 +21,6 @@ public final class StashNativeModule: Module {
       try await pending.settle()
     }
 
-    AsyncFunction("retryShare") { [pending] (id: String) in
-      try await pending.retry(id)
-    }
-
-    AsyncFunction("image") { (path: String) in
-      let image = try await StashPhotos.image(at: path)
-      return ["data": image.data, "type": image.type]
-    }
-
     AsyncFunction("saveImage") { (id: String, data: String) in
       try await StashPhotos.save(id: id, encoded: data)
     }
@@ -88,18 +79,6 @@ public final class StashNativeModule: Module {
 
 private enum StashPhotos {
   static let maxBytes = 20_000_000
-  private static let types: Set<String> = ["image/gif", "image/jpeg", "image/png", "image/webp"]
-  static func image(at path: String) async throws -> (data: String, type: String) {
-    guard let route = imageRoute(path) else { throw URLError(.badURL) }
-    let request = try StashServer(app: .main).request(route, method: "GET")
-    let (data, response) = try await StashServer.foreground.data(for: request)
-    let answer = try successful(data, response: response)
-    guard let type = answer.mimeType?.lowercased(), types.contains(type) else {
-      throw URLError(.cannotDecodeContentData)
-    }
-    return (data.base64EncodedString(), type)
-  }
-
   static func save(id: String, encoded: String) async throws -> Bool {
     guard UUID(uuidString: id) != nil else { throw URLError(.badURL) }
     guard encoded.utf8.count <= ((maxBytes + 2) / 3) * 4 else {
@@ -114,25 +93,6 @@ private enum StashPhotos {
     let request = try StashServer(app: .main).request("api/files/\(id)", method: "POST", type: "image/jpeg")
     let (data, response) = try await StashServer.foreground.upload(for: request, from: bytes)
     return try successful(data, response: response).statusCode == 201
-  }
-
-  // Rebuild the wire path from validated pieces; the web view cannot supply an origin, query or a different route.
-  private static func imageRoute(_ path: String) -> String? {
-    let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-    guard parts.count == 5 || parts.count == 6, parts[0].isEmpty, parts[1] == "api",
-      UUID(uuidString: String(parts[3])) != nil
-    else { return nil }
-    if parts.count == 5, parts[2] == "images", parts[4] == "original" || isRevision(parts[4]) {
-      return "api/images/\(parts[3])/\(parts[4])"
-    }
-    if parts.count == 6, parts[2] == "notes", parts[4] == "pictures", let index = Int(parts[5]), index >= 0 {
-      return "api/notes/\(parts[3])/pictures/\(index)"
-    }
-    return nil
-  }
-
-  private static func isRevision(_ value: Substring) -> Bool {
-    value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
   }
 
   private static func successful(_ data: Data, response: URLResponse) throws -> HTTPURLResponse {
@@ -153,8 +113,8 @@ private enum StashPhotos {
 private actor PendingShares {
   private var settling = false
 
-  // No answer means iOS may still be sending. Accepted shares are let go; a refusal stays, with why, for Retry, and any
-  // other failure is sent again and stays for Retry while it still fails.
+  // No answer means iOS may still be sending. Accepted shares and final refusals are let go; any other failure is sent
+  // again, and is listed as waiting while it still fails.
   func settle() async throws -> [[String: String]] {
     guard !settling else { return [] }
     settling = true
@@ -182,34 +142,13 @@ private actor PendingShares {
           continue
         }
       }
-      if answer.accepted {
+      if answer.accepted || answer.final {
         Self.remove(body)
       } else {
         refused.append(Self.waiting(body, message: answer.reason))
       }
     }
     return refused
-  }
-
-  // Sends a refused share again; a second refusal keeps it and says why.
-  func retry(_ id: String) async throws {
-    let store = try ShareStore(app: .main)
-    guard UUID(uuidString: id) != nil,
-      let body = ["json", "jpg"].map({ store.folder.appendingPathComponent("\(id).\($0)") })
-        .first(where: { FileManager.default.fileExists(atPath: $0.path) }),
-      let route = Self.route(for: body)
-    else { return }
-    let answer: ShareAnswer
-    do {
-      answer = try await Self.send(body, route: route, store: store)
-    } catch {
-      throw NSError(domain: "Stash", code: 0, userInfo: [NSLocalizedDescriptionKey: ShareAnswer.unreachable])
-    }
-    if answer.accepted {
-      Self.remove(body)
-      return
-    }
-    throw NSError(domain: "Stash", code: answer.status, userInfo: [NSLocalizedDescriptionKey: answer.reason])
   }
 
   private static func send(_ body: URL, route: (path: String, type: String), store: ShareStore) async throws

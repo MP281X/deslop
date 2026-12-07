@@ -5,6 +5,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, Context, Effect, FileSystem, Function, Layer, Number, Option, Ref, Stream, String, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
+import {TestClock} from 'effect/testing'
 
 import {UserId} from '@deslop/runtime/shared/auth'
 
@@ -89,6 +90,13 @@ const start = Effect.fnUntraced(function* (failing: Ref.Ref<number>, tag: Ref.Re
 		notes,
 		reader: Context.get(context, Reader),
 		reads,
+		// The note once a worker has read it whole, looked at again after each commit.
+		ready: listing.events.pipe(
+			Stream.mapEffect(() => notes.get(FIRST)),
+			Stream.filter(note => note.status === 'ready'),
+			Stream.runHead,
+			Effect.flatMap(Effect.fromOption)
+		),
 		// The note once no worker is reading it, looked at again after each commit.
 		settled: listing.events.pipe(
 			Stream.mapEffect(() => notes.get(FIRST)),
@@ -126,6 +134,17 @@ it.layer(NodeServices.layer)(test => {
 			assert.deepStrictEqual([failed.status, failed.issue], ['failed', Option.some(GONE.message)])
 			yield* server.notes.retry(USER, FIRST)
 			assert.strictEqual((yield* server.settled).status, 'ready')
+		})
+	)
+
+	test.effect(
+		'asks a failed note again by itself ten minutes after it failed',
+		Effect.fnUntraced(function* () {
+			const server = yield* start(yield* Ref.make(1), yield* Ref.make('interface'))
+			yield* server.notes.capture(USER, {id: FIRST, text: POST})
+			assert.strictEqual((yield* server.settled).status, 'failed')
+			yield* TestClock.adjust('11 minutes')
+			assert.strictEqual((yield* server.ready).status, 'ready')
 		})
 	)
 
