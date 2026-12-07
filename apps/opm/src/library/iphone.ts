@@ -361,7 +361,7 @@ export function ChapterRows(h: Native.H<never>, screen: OpmScreen, scheme: Schem
 					actions:
 						chapter.mark === undefined
 							? undefined
-							: {choose: screen.choose, items: Array.fromNullishOr(chapter.mark), swipe: chapter.mark.id},
+							: {choose: screen.choose, items: Array.fromNullishOr(chapter.mark), swipe: chapter.mark},
 					active: chapter.active,
 					item: {
 						id: chapter.data.id,

@@ -48,12 +48,7 @@ export function flightRow(
 			Option.match({
 				onNone: () => ({}),
 				onSome: target => ({
-					actions: {
-						choose: screen.requestDelete,
-						items: [deleteItem(target, {disabled: screen.pending})],
-						label: title,
-						swipe: target
-					}
+					actions: {choose: screen.requestDelete, items: [deleteItem(target, {disabled: screen.pending})], label: title}
 				})
 			})
 		),

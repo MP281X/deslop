@@ -51,11 +51,12 @@ export function flightRow(
 			Option.match({
 				onNone: () => ({}),
 				onSome: target => ({
+					// Delete lives only under the swipe, as in Apple's lists.
 					actions: {
 						choose: screen.requestDelete,
-						items: [deleteItem(target, {disabled: screen.pending})],
+						items: [],
 						label: title,
-						swipe: target
+						swipe: deleteItem(target, {disabled: screen.pending})
 					}
 				})
 			})

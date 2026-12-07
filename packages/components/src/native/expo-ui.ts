@@ -320,7 +320,6 @@ export function hosted<M, R>(h: Native.H<M>, ui: ExpoUi, child: Native.NoTextInp
 			])
 			.children(Array.filter(element.children, node => !Predicate.isTagged(node, 'Text')))
 	}
-
 	return ui
 		.RNHost<M>()
 		.prop('matchContentsVertical', true)
@@ -336,6 +335,7 @@ export function contextMenu<M, R>(
 	choose: ToolbarOptions['choose'],
 	preview: Option.Option<string>
 ) {
+	if (Array.isReadonlyArrayEmpty(items)) return content
 	return ui.ContextMenu<M>().children(
 		ui.Slot<M>().prop('name', 'trigger').children(content),
 		...Option.toArray(
@@ -383,7 +383,7 @@ export function systemRow<M, R>(
 		onSome: select => select(row, 'globalEvent', options.item.id)
 	}).children(label)
 	const actions = options.actions
-	const swipe = Array.findFirst(actions?.items ?? [], item => item.id === actions?.swipe && item.disabled !== true)
+	const swipe = Option.filter(Option.fromUndefinedOr(actions?.swipe), item => item.disabled !== true)
 	const decorated = ui
 		.Swipe<M>()
 		// In a list, rows keep the system's separators, as in Settings; the id is the list's place when the row is at its top.

@@ -6,7 +6,7 @@ import type {View} from 'effect/ui'
 
 import {destructiveConfirmation} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
-import type {PaneLeaf} from '@deslop/components/model'
+import type {PaneLeaf, ToolbarMenuItemOptions} from '@deslop/components/model'
 import {nativeComponents} from '@deslop/components/native/components'
 import {systemRow} from '@deslop/components/native/expo-ui'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
@@ -110,16 +110,21 @@ export function SessionTile(
 
 // A session leads with its browser and device; swiping it or holding it offers to end it, and the one under way shows progress until it is gone.
 export function SessionRow(drawing: Drawing, ui: PhoneUi, screen: ListedScreen, row: AuthRow, session: SessionLabel) {
-	const id = `end:${row.item.id}`
+	const end: ToolbarMenuItemOptions = {
+		destructive: true,
+		id: `end:${row.item.id}`,
+		label: 'End session',
+		symbol: 'xmark'
+	}
 	return ui.row(drawing.h, {
 		actions:
 			row.current || row.pending
 				? undefined
 				: {
 						choose: screen.chooseSession,
-						items: [{destructive: true, id, label: 'End session', symbol: 'xmark'}],
+						items: [end],
 						label: sessionDescription(session, {current: row.current}),
-						swipe: id
+						swipe: end
 					},
 		active: false,
 		cover: SessionTile(

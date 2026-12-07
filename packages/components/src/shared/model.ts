@@ -55,13 +55,13 @@ export type FactsOptions = {
 	values: readonly Figure[]
 }
 
-// What a row offers besides opening: on the web a menu at a right click, on the iPhone the `swipe` item's button under a swipe.
+// What a row offers besides opening: its menu at a right click on the web or a hold on the iPhone, and on the iPhone the `swipe` item's button under a swipe.
 export type RowActionOptions = {
 	choose: ToolbarOptions['choose']
 	items: readonly ToolbarMenuItemOptions[]
 	label?: string | undefined
-	// The ID of an item with a symbol or a destructive item; the web does nothing with it.
-	swipe?: string | undefined
+	// An item with a symbol or a destructive item; the web does nothing with it.
+	swipe?: ToolbarMenuItemOptions | undefined
 }
 
 // A row that shows its contents beneath it, closed and open, on both hosts.
