@@ -19,7 +19,6 @@ import {linksOf, operationHeading} from '#directory/screen.ts'
 import {
 	logSearch,
 	appChoices,
-	controls,
 	directorySource,
 	operationId,
 	operationRows,
@@ -139,7 +138,6 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 			const timeline = AsyncResult.value(read)
 			const diagnostics = diagnosticReads(timeline, selected.pickedSpan, model.diagnostics)
 			const source = Option.orElse(selected.source, () => model.route.search.source)
-			const actions = controls(rangeOf(model.route.search))
 			const backActions: readonly ToolbarActionOptions[] =
 				options.iphone && (depth ?? 0) > 1
 					? [{id: 'back', label: 'Back', symbol: 'chevron.left'} satisfies ToolbarActionOptions]
@@ -154,7 +152,6 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 				overviewState,
 				state => state === 'failed' && !home && Option.isNone(model.route.search.trace) && Option.isNone(timeline)
 			)
-			const placeActionsInDetail = opened && Option.isNone(failure)
 			return {
 				activeTrace: Option.getOrUndefined(trace),
 				activity: Option.getOrUndefined(AsyncResult.value(model.activity)),
@@ -185,10 +182,7 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 						Option.filter(TraceRead.isAnyOf(['Present'])),
 						Option.map(() => COPY_MENU),
 						Option.toArray
-					),
-					...(placeActionsInDetail
-						? Array.map(actions, action => ({...action, repeatsList: !options.iphone}))
-						: Array.empty())
+					)
 				],
 				diagnosticFailure: Option.contains(traceReads.diagnosticState, 'failed'),
 				directorySource: directory,
@@ -255,10 +249,7 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 					Option.match({onNone: () => model.savedSignOut || undefined, onSome: viewer => viewer.name})
 				),
 				source: Option.getOrUndefined(source),
-				toolbar: {
-					actions: options.iphone && placeActionsInDetail ? Array.empty() : actions,
-					choose: p.part(chooseToolbar<Message>(Message.Action))
-				},
+				toolbar: {actions: [], choose: p.part(chooseToolbar<Message>(Message.Action))},
 				// The operations' Retry reaches the trace as well.
 				traceOutOfDate: traceOutOfDateOf(model, overviewState, traceReads),
 				watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))

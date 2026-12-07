@@ -1,13 +1,14 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Option, Predicate, Schema, pipe} from 'effect'
+import {Array, Option, Predicate, pipe} from 'effect'
 
-import type {PaneRead, ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
+import type {PaneRead, ToolbarOptions} from '@deslop/components/model'
 import {ListDetail} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {systemRow} from '@deslop/components/native/expo-ui'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {ListFilter} from '@deslop/components/native/list-filter'
+import {rangePicker} from '@deslop/components/native/navigation'
 import {systemText} from '@deslop/components/native/recycled'
 import {pulling} from '@deslop/components/native/refresh'
 import {Row} from '@deslop/components/native/swipe'
@@ -80,32 +81,6 @@ export function IPhoneWorkspace(
 		},
 		machineHistory: (host, options) => MachineChart(host, options, scheme),
 		processHistory: (host, options) => NativeProcessHistory(host, options, scheme, system),
-		rangeControl: () =>
-			screen
-				.chooseNative(
-					system
-						.Picker<never>()
-						.prop('label', 'Range')
-						.prop('selection', screen.range)
-						.prop('modifiers', [{$type: 'pickerStyle', style: 'segmented'}]),
-					'selectionChange',
-					event => {
-						if (Predicate.hasProperty(event, 'selection') && Schema.is(TimeFrame)(event.selection)) {
-							return Option.some(event.selection)
-						}
-						return Option.none()
-					}
-				)
-				.children(
-					system
-						.Slot<never>()
-						.prop('name', 'content')
-						.children(
-							Array.map(TimeFrame.literals, range =>
-								systemText<never>(system, range, 'body').prop('modifiers', [{$type: 'tag', tag: range}])
-							)
-						)
-				),
 		row: (host, row) => {
 			if (row.actions === undefined) return components.row(host, row)
 			return systemRow(
@@ -149,15 +124,7 @@ export function IPhoneWorkspace(
 		}),
 		onSome: app => appHeading(app, cover(system, scheme, app.item))
 	})
-	const detailRanges = phone.machineSelected
-		? Array.map(TimeFrame.literals, frame => ({
-				id: frame,
-				label: frame,
-				nativeText: frame,
-				selected: frame === phone.range
-			}))
-		: Array.empty<ToolbarActionOptions>()
-	const toolbar = {actions: [...detailRanges, ...phone.actions], choose: phone.choose}
+	const toolbar = {actions: phone.actions, choose: phone.choose}
 	const read = listRead(phone)
 	// The machine's own history already titles its page.
 	const detailHeading =
@@ -166,7 +133,7 @@ export function IPhoneWorkspace(
 			: heading
 	const unread = Option.isNone(phone.selection.id)
 		? undefined
-		: {heading, state: read, toolbar: {...toolbar, actions: detailRanges}}
+		: {heading, state: read, toolbar: {actions: [], choose: phone.choose}}
 
 	return workspace(
 		h,
@@ -178,7 +145,18 @@ export function IPhoneWorkspace(
 					? unread
 					: {
 							content: Option.match(Option.fromUndefinedOr(phone.detail), {
-								onNone: () => overview(h, phone, drawing),
+								// The range under the title, then the machine's page.
+								onNone: () =>
+									Option.getOrUndefined(
+										Option.map(Option.fromUndefinedOr(overview(h, phone, drawing)), rows => [
+											rangePicker<never>(system, {
+												choose: phone.choose,
+												ranges: TimeFrame.literals,
+												selected: phone.range
+											}),
+											...rows
+										])
+									),
 								onSome: app => appRows(h, phone, app, drawing, item => cover(system, scheme, item))
 							}),
 							heading: detailHeading,

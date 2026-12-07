@@ -106,10 +106,7 @@ function overviewCharts(
 	}
 	return [
 		...Option.toArray(Option.fromUndefinedOr(workerTiles(host, screen, ui))),
-		...Array.flatMap(workloadCharts(host, screen, ui), (chart, index) => {
-			if (index !== 0) return [chart]
-			return [chart, ui.rangeControl(host)]
-		}),
+		...workloadCharts(host, screen, ui),
 		...(screen.historyLoading || Option.isNone(machine.usage)
 			? []
 			: [historyChart(host, screen, ui, machine.diskReadings, [], 'Disk')])
