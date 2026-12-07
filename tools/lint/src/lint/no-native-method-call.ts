@@ -62,8 +62,8 @@ function chainRoot(node: ESTree.Expression): ESTree.Expression {
 }
 
 // `yield* Groups` or `yield* FileSystem.FileSystem` binds an Effect service, whose methods are its own; a service is a class, so its name is capitalized.
-function isYieldedService(node?: ESTree.Node | null) {
-	if (node?.type !== 'YieldExpression' || !node.delegate || Predicate.isNullish(node.argument)) return false
+function isYieldedService(node: ESTree.Node) {
+	if (node.type !== 'YieldExpression' || !node.delegate || Predicate.isNullish(node.argument)) return false
 	if (node.argument.type === 'Identifier') return matches(/^[A-Z]/u)(node.argument.name)
 	return (
 		node.argument.type === 'MemberExpression' &&
@@ -158,7 +158,7 @@ function ownsMethod(input: {context: Context; method: string; receiver: ESTree.E
 			onSome: variable =>
 				Array.some(variable.defs, definition => {
 					if (definition.node.type === 'VariableDeclarator') {
-						return !throughCall && isYieldedService(definition.node.init)
+						return !throughCall && Option.exists(Option.fromNullishOr(definition.node.init), isYieldedService)
 					}
 					if (definition.type !== 'ImportBinding' || definition.parent?.type !== 'ImportDeclaration') return false
 					return (

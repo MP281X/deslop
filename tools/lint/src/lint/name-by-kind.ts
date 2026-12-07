@@ -1,7 +1,7 @@
 import {Array, Function, HashSet, MutableList, Option, Predicate, Record, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
-import type {Context, ESTree, Fixer, Variable} from 'vite-plus/lint/plugins'
+import type {Context, ESTree, FixFn, Fixer, Variable} from 'vite-plus/lint/plugins'
 
 import {childNodes, matches, memberName, variableFromScope} from '#lib/ast.ts'
 import {discardedBindingName} from '#lib/binding-inline.ts'
@@ -11,12 +11,12 @@ import {isBooleanName, nonBoolean, returnsNonBoolean} from '#lib/non-boolean.ts'
 import {isSchemaDefinition} from '#lib/schema.ts'
 import {publicServiceName, spanNames} from '#lint/service-method-span.ts'
 
-type NameFinding = {fix?: Parameters<Context['report']>[0]['fix']; form: string; node: ESTree.Node}
+type NameFinding = {fix: Option.Option<FixFn>; form: string; node: ESTree.Node}
 
 type NamingRow = {check: (context: Context, node: ESTree.Node) => NameFinding[]; selector: string}
 
-function finding(node: ESTree.Node, form: string, fix?: NameFinding['fix']) {
-	return [{fix, form, node}]
+function finding(node: ESTree.Node, form: string, options: {fix?: FixFn} = {}) {
+	return [{fix: Option.fromUndefinedOr(options.fix), form, node}]
 }
 
 function booleanName(context: Context, node: ESTree.Node) {
@@ -85,19 +85,21 @@ function constantName(context: Context, program: ESTree.Node) {
 						[match.found.id, ...Array.map(match.variable.references, reference => reference.identifier)],
 						node => Option.isSome(variableFromScope({name, scope: context.sourceCode.getScope(node)}))
 					)
-					return finding(match.found.node, `the module constant ${name} directly under the imports`, fixer => {
-						if (correctName || taken) return []
-						return [
-							fixer.replaceTextRange(
-								[match.found.id.range[0], match.found.id.range[0] + match.found.id.name.length],
-								name
-							),
-							...pipe(
-								match.variable.references,
-								Array.filter(reference => reference.identifier !== match.found.id),
-								Array.map(reference => renamed(fixer, name, reference))
-							)
-						]
+					return finding(match.found.node, `the module constant ${name} directly under the imports`, {
+						fix: fixer => {
+							if (correctName || taken) return []
+							return [
+								fixer.replaceTextRange(
+									[match.found.id.range[0], match.found.id.range[0] + match.found.id.name.length],
+									name
+								),
+								...pipe(
+									match.variable.references,
+									Array.filter(reference => reference.identifier !== match.found.id),
+									Array.map(reference => renamed(fixer, name, reference))
+								)
+							]
+						}
 					})
 				}
 			})
@@ -138,9 +140,11 @@ function spanName(context: Context, program: ESTree.Node) {
 			) {
 				return []
 			}
-			return finding(span.literal, `the public service span '${span.name}'`, fixer => {
-				if (span.literal.range[0] < span.value.range[0] || span.literal.range[1] > span.value.range[1]) return []
-				return fixer.replaceText(span.literal, `'${span.name}'`)
+			return finding(span.literal, `the public service span '${span.name}'`, {
+				fix: fixer => {
+					if (span.literal.range[0] < span.value.range[0] || span.literal.range[1] > span.value.range[1]) return []
+					return fixer.replaceText(span.literal, `'${span.name}'`)
+				}
 			})
 		}),
 		Array.appendAll(
@@ -287,8 +291,8 @@ export const nameByKind = defineRule({
 						)
 						context.report({
 							fix: fixer => {
-								if (group.length !== 1 || first.fix === undefined) return []
-								return first.fix(fixer)
+								if (group.length !== 1) return []
+								return Option.match(first.fix, {onNone: () => [], onSome: fix => fix(fixer)})
 							},
 							message: `Name this value as ${forms}.`,
 							node: first.node

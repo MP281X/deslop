@@ -224,7 +224,7 @@ export const noPassThroughName = defineRule({
 				if (
 					node.id.type === 'Identifier' &&
 					node.init?.type === 'CallExpression' &&
-					!isExport(node.parent.parent) &&
+					!Option.exists(Option.fromNullishOr(node.parent.parent), isExport) &&
 					(importedMember({context, importedName: 'Effect', node: node.init.callee, propertyName: 'fnUntraced'}) ||
 						(node.init.callee.type === 'CallExpression' &&
 							importedMember({context, importedName: 'Effect', node: node.init.callee.callee, propertyName: 'fn'})))

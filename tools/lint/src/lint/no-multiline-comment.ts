@@ -1,12 +1,12 @@
-import {Array, String, pipe} from 'effect'
+import {Array, Option, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {ESTree} from 'vite-plus/lint/plugins'
 
 import {matches} from '#lib/ast.ts'
 
-function adjacentLines(first?: ESTree.Comment, second?: ESTree.Comment) {
-	return first?.type === 'Line' && second?.type === 'Line' && second.loc.start.line === first.loc.end.line + 1
+function adjacentLines(first: ESTree.Comment, second: ESTree.Comment) {
+	return first.type === 'Line' && second.type === 'Line' && second.loc.start.line === first.loc.end.line + 1
 }
 
 export const noMultilineComment = defineRule({
@@ -23,7 +23,16 @@ export const noMultilineComment = defineRule({
 				comments,
 				Array.filter(
 					(comment, index) =>
-						(adjacentLines(comment, comments[index + 1]) && !adjacentLines(comments[index - 1], comment)) ||
+						(pipe(
+							comments,
+							Array.get(index + 1),
+							Option.exists(next => adjacentLines(comment, next))
+						) &&
+							!pipe(
+								comments,
+								Array.get(index - 1),
+								Option.exists(previous => adjacentLines(previous, comment))
+							)) ||
 						(comment.type === 'Block' && String.includes(String.trim(comment.value), '\n'))
 				),
 				Array.forEach(comment =>
