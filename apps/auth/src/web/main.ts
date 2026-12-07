@@ -24,7 +24,9 @@ const App = AuthShell(Html.vocabulary, (h, screen) =>
 const layerActions = Layer.mergeAll(
 	StartSignIn.toLayer(args =>
 		Effect.asVoid(
-			leaveForSignIn(() => location.assign(`/sign-in?${new URLSearchParams({next: args.next ?? location.origin})}`))
+			leaveForSignIn(() =>
+				location.assign(`/sign-in?${new URLSearchParams({next: Option.getOrElse(args.next, () => location.origin)})}`)
+			)
 		)
 	),
 	ReturnTo.toLayer(request =>

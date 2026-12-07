@@ -15,13 +15,16 @@ const permitted: AccountRead = AsyncResult.success(Option.some(viewer))
 it('keeps the signed-in account on an outage but returns to sign-in on refusal', () => {
 	const previousSuccess = Option.some(permitted)
 	const outage = AsyncResult.failure(
-		Cause.fail(AuthError.make({error: 'temporarily_unavailable', message: 'Unavailable'})),
+		Cause.fail(
+			AuthError.make({cause: Option.none(), error: Option.some('temporarily_unavailable'), message: 'Unavailable'})
+		),
 		{previousSuccess}
 	)
-	const refusal = AsyncResult.failure(Cause.fail(AuthError.make({error: 'access_denied', message: 'Refused'})), {
-		previousSuccess
-	})
-	assert.deepStrictEqual(signed(outage), viewer)
-	assert.isUndefined(signed(refusal))
-	assert.strictEqual(accessState(refusal), 'sign-in')
+	const refusal = AsyncResult.failure(
+		Cause.fail(AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message: 'Refused'})),
+		{previousSuccess}
+	)
+	assert.deepStrictEqual(signed(outage), Option.some(viewer))
+	assert.isTrue(Option.isNone(signed(refusal)))
+	assert.strictEqual(accessState(refusal, Option.none()), 'sign-in')
 })

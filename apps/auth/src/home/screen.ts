@@ -43,7 +43,7 @@ export type BoardRow = {
 	readonly current: boolean
 	readonly device: string
 	readonly id: string
-	readonly seen?: string
+	readonly seen: Option.Option<string>
 }
 
 export type Board = {
@@ -168,9 +168,10 @@ export function ticksOf(board: Board, range: TimeFrame) {
 }
 
 // The requests of a range as slots, newest last, and what each session and device sent in them; none until a signed-in person's sessions are read.
-function boardOf(model: Model, now: DateTime.Utc, viewer?: SignedAccount) {
-	const sessions = Option.getOrUndefined(readValue(model.sessions))
-	if (!isBoard(model.route) || sessions === undefined || viewer === undefined) return undefined
+function boardOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAccount>) {
+	const read = readValue(model.sessions)
+	if (!isBoard(model.route) || Option.isNone(viewer) || Option.isNone(read)) return Option.none<Board>()
+	const sessions = Option.getOrElse(read, Array.empty)
 	const range = rangeOf(model.route)
 	const requests = Option.getOrElse(readValue(model.requests), Array.empty)
 	const slots = SLOTS[range]
@@ -190,14 +191,11 @@ function boardOf(model: Model, now: DateTime.Utc, viewer?: SignedAccount) {
 			current: session.current,
 			device,
 			id: session.id,
-			...Option.match(session.lastActivityAt, {
-				onNone: Function.constant({}),
-				onSome: at => ({seen: activityOf(at, now)})
-			})
+			seen: Option.map(session.lastActivityAt, at => activityOf(at, now))
 		} satisfies BoardRow
 	})
 	const moments = Array.makeBy(slots, index => sum(Array.map(rows, row => row.counts[index] ?? NONE)))
-	return {
+	return Option.some({
 		devices: pipe(
 			rows,
 			Array.groupBy(row => row.device),
@@ -224,40 +222,34 @@ function boardOf(model: Model, now: DateTime.Utc, viewer?: SignedAccount) {
 		),
 		rows,
 		slots
-	} satisfies Board
+	} satisfies Board)
 }
 
 // What the home draws: the board of a signed-in person's sessions and what they asked for, or why there is none yet.
-export function homeOf(model: Model, now: DateTime.Utc, viewer?: SignedAccount) {
+export function homeOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAccount>) {
 	const range = rangeOf(model.route)
-	const sessions = Option.getOrUndefined(readValue(model.sessions))
-	const requests = Option.getOrUndefined(readValue(model.requests))
+	const sessions = readValue(model.sessions)
+	const requests = readValue(model.requests)
 	return {
 		board: boardOf(model, now, viewer),
-		empty: requests !== undefined && Array.isReadonlyArrayEmpty(requests),
+		empty: Option.exists(requests, Array.isReadonlyArrayEmpty),
 		loading: AsyncResult.isInitial(model.sessions) || AsyncResult.isInitial(model.requests),
 		notices: [...problem(model.sessions, 'sessions'), ...problem(model.requests, 'requests')],
 		// Whose home it is: their picture, name, and what they are and how many sessions they have.
-		profile: Option.getOrUndefined(
-			Option.map(Option.fromUndefinedOr(viewer), found => {
-				const person = personRow(found)
-				const avatar = Option.liftPredicate(person.mark, Mark.isAnyOf(['Avatar']))
-				const count = sessions?.length ?? 0
-				return {
-					initial: Option.match(avatar, {onNone: Function.constant(''), onSome: mark => mark.initial}),
-					line: `${found.role === 'Admin' ? 'admin' : 'member'} · ${count} ${count === 1 ? 'session' : 'sessions'}`,
-					name: person.item.title,
-					...pipe(
-						avatar,
-						Option.flatMapNullishOr(mark => mark.url),
-						Option.match({onNone: Function.constant({}), onSome: url => ({url})})
-					)
-				}
-			})
-		),
+		profile: Option.map(viewer, found => {
+			const person = personRow(found, Option.none())
+			const avatar = Option.liftPredicate(person.mark, Mark.isAnyOf(['Avatar']))
+			const count = Option.match(sessions, {onNone: Function.constant(0), onSome: listed => listed.length})
+			return {
+				initial: Option.match(avatar, {onNone: Function.constant(''), onSome: mark => mark.initial}),
+				line: `${found.role === 'Admin' ? 'admin' : 'member'} · ${count} ${count === 1 ? 'session' : 'sessions'}`,
+				name: person.item.title,
+				url: Option.flatMap(avatar, mark => mark.url)
+			}
+		}),
 		range,
 		// Whether the requests have arrived: until they have, a count of them is unknown, not none.
-		requested: requests !== undefined,
+		requested: Option.isSome(requests),
 		shown: isBoard(model.route)
 	}
 }
