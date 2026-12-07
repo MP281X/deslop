@@ -35,7 +35,6 @@ export type SheetCommon = {
 export type PhoneUi = Components<PhoneHost, PhoneLeaf, View.Content<never>> & {
 	machineHistory: (host: PhoneHost, options: MachineHistoryOptions) => PhoneLeaf
 	processHistory: (host: PhoneHost, options: ProcessHistoryOptions) => PhoneLeaf
-	rangeControl: (host: PhoneHost) => PhoneLeaf
 	site: (host: PhoneHost, site: SiteRow, open: (url: string) => Press) => PhoneLeaf
 }
 

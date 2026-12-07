@@ -9,7 +9,7 @@ import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {compactCountFormat, durationOf} from '@deslop/runtime/shared/format'
 import {Account} from '@deslop/runtime/shared/schema'
-import {timeFrameMenu, TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
+import {TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import type {Search} from '#reads'
 import {ScopeRoute, levelOf, openingApp, rangeOf, ListOverview, ScopeReadFailure} from '#reads'
@@ -240,13 +240,6 @@ export function appChoices(knownSources: readonly AppName[], source: Option.Opti
 		[...knownSources, ...Option.toArray(Option.filter(source, name => !Array.contains(knownSources, name)))],
 		name => ({active: Option.contains(source, name), id: `app:${name}`, name})
 	)
-}
-
-// The bar's range menu.
-export function controls(range: TimeFrame) {
-	return [
-		{id: 'ranges', label: `Range: ${range}`, menu: timeFrameMenu(range, frame => `range:${frame}`), symbol: 'clock'}
-	] satisfies readonly ToolbarActionOptions[]
 }
 
 export const COPY_MENU = {

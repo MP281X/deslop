@@ -78,39 +78,34 @@ const Screen = Component.define({
 	}),
 	parts: (p, model) => {
 		const screen = screenOf(model, p.props.now)
-		// `native` marks a choice made on the iPhone's own control, which moves the history by hand.
-		function chosen(value: unknown, id: Parameters<ToolbarOptions['choose']>[2], options: {readonly native: boolean}) {
-			const action = Option.getOrUndefined(id(value))
-			if (action === undefined) return undefined
-			if (Schema.is(TimeFrame)(action)) return Message.Range({native: options.native, range: action})
-			if (action === 'close') return Message.ClosedDialog()
-			if (action === 'services') return Message.Services()
-			if (action === 'tailnet' || action === 'public') return Message.ExposureKind({kind: action})
-			const target = splitAction(action)
-
-			const row = Option.getOrUndefined(Array.findFirst(screen.rows, candidate => candidate.item.id === target.id))
-			if (row === undefined) return undefined
-
-			const request = Option.getOrUndefined(reachRequest(target.action, row, freePorts(screen.rows)))
-			if (request !== undefined) return Message.OpenedExposure(request)
-			const app = Option.getOrUndefined(ownerOf(row.item))
-			if (app === undefined) return undefined
-			if (target.action === 'logs') return Message.OpenedLogs({id: app, name: workloadName(row.item)})
-			if (target.action === 'restart') {
-				return Message.Operation({
-					operation: Operation.cases.Restart.make({id: app}),
-					requested: {id: row.item.id, text: 'Restart requested'}
-				})
-			}
-			return undefined
-		}
 		return {
 			...screen,
 			choose: p.part((el, event: string, id: Parameters<ToolbarOptions['choose']>[2]) =>
-				el.on(event, value => chosen(value, id, {native: false}))
-			),
-			chooseNative: p.part((el, event: string, id: Parameters<ToolbarOptions['choose']>[2]) =>
-				el.on(event, value => chosen(value, id, {native: true}))
+				el.on(event, value => {
+					const action = Option.getOrUndefined(id(value))
+					if (action === undefined) return undefined
+					if (Schema.is(TimeFrame)(action)) return Message.Range({range: action})
+					if (action === 'close') return Message.ClosedDialog()
+					if (action === 'services') return Message.Services()
+					if (action === 'tailnet' || action === 'public') return Message.ExposureKind({kind: action})
+					const target = splitAction(action)
+
+					const row = Option.getOrUndefined(Array.findFirst(screen.rows, candidate => candidate.item.id === target.id))
+					if (row === undefined) return undefined
+
+					const request = Option.getOrUndefined(reachRequest(target.action, row, freePorts(screen.rows)))
+					if (request !== undefined) return Message.OpenedExposure(request)
+					const app = Option.getOrUndefined(ownerOf(row.item))
+					if (app === undefined) return undefined
+					if (target.action === 'logs') return Message.OpenedLogs({id: app, name: workloadName(row.item)})
+					if (target.action === 'restart') {
+						return Message.Operation({
+							operation: Operation.cases.Restart.make({id: app}),
+							requested: {id: row.item.id, text: 'Restart requested'}
+						})
+					}
+					return undefined
+				})
 			),
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			// Picks a process in the service's tree for the charts; picked again, the charts return to the whole service.
@@ -305,7 +300,8 @@ const Screen = Component.define({
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route) || Option.contains($.model.route.search.range, message.range)) {
 				return $.model
 			}
-			return $.evolve({...(message.native && {interactiveHistory: true})}).run(
+			// A range chosen by hand shows its skeleton while the new range reads.
+			return $.evolve({interactiveHistory: true}).run(
 				Command.asNoop(
 					Router.patchSearch(
 						DeployRoute,

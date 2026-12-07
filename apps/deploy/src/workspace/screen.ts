@@ -82,7 +82,7 @@ export const Message = UiSchema.TaggedEnum({
 	OperationDone: {requested: Schema.Option(Requested)},
 	OperationFailed: {error: Schema.String},
 	Process: {track: Schema.String},
-	Range: {native: Schema.Boolean, range: TimeFrame},
+	Range: {range: TimeFrame},
 	Route: {motion: Schema.OptionFromUndefinedOr(SelectionMotion), route: DeployRoute},
 	Select: {...inventoryMessages.Select, native: Schema.Boolean},
 	Services: {}

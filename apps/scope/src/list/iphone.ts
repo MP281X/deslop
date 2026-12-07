@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Option, Order, String, pipe} from 'effect'
+import {Array, Option, Order, Schema, String, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -10,9 +10,11 @@ import {nativeComponents} from '@deslop/components/native/components'
 import type {DuoDisplayParts} from '@deslop/components/native/duo'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {neutralTint} from '@deslop/components/native/expo-ui'
+import {rangePicker} from '@deslop/components/native/navigation'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
 
@@ -89,8 +91,6 @@ function surfaceOf(source: ScopeScreen, filter: BrowserParts, pose: DuoDisplayPa
 
 // The screen as the Duo shows it: with a run list the sidebar is the screen of an operation, the waterfall only a page beyond it.
 function screenOf(source: ScopeScreen, surface: Surface, options: {readonly runs: boolean}) {
-	const ranges = Array.filter(source.detailToolbar, action => action.id === 'ranges')
-
 	const traceId =
 		surface.pose.display === 'cover' && source.depth === 1
 			? Option.none()
@@ -98,14 +98,7 @@ function screenOf(source: ScopeScreen, surface: Surface, options: {readonly runs
 	return {
 		...source,
 		defaultId: options.runs ? source.activeTrace : source.defaultId,
-		detailToolbar: surface.flat
-			? Array.filter(source.detailToolbar, action => action.id !== 'ranges')
-			: Array.map(source.detailToolbar, action => {
-					if (action.id === 'ranges') return {...action, repeatsList: true}
-					return action
-				}),
-		selection: {...source.selection, id: options.runs ? traceId : source.selection.id},
-		toolbar: {...source.toolbar, actions: [...source.toolbar.actions, ...ranges]}
+		selection: {...source.selection, id: options.runs ? traceId : source.selection.id}
 	}
 }
 
@@ -226,9 +219,29 @@ export function NativeWorkspace(
 					state: listState(screen),
 					title: runs ? '' : 'Scope',
 					toolbar: screen.toolbar,
-					top: runs
-						? Option.getOrUndefined(Option.map(screen.operationHeading, heading => runsHeading(surface, heading)))
-						: directoryTop(surface, screen)
+					// The range under the title, then the operation's heading or the directory's controls.
+					top: system
+						.Column<never>()
+						.key('top')
+						.prop('alignment', 'leading')
+						.prop('spacing', 12)
+						.children(
+							rangePicker<never>(system, {
+								choose: (el, event, idOf) =>
+									screen.toolbar.choose(el, event, payload =>
+										pipe(
+											idOf(payload),
+											Option.filter(Schema.is(TimeFrame)),
+											Option.map(id => `range:${id}`)
+										)
+									),
+								ranges: TimeFrame.literals,
+								selected: screen.range
+							}),
+							runs
+								? Option.getOrUndefined(Option.map(screen.operationHeading, heading => runsHeading(surface, heading)))
+								: directoryTop(surface, screen)
+						)
 				},
 				search: runs ? undefined : filter,
 				selection: screen.selection,

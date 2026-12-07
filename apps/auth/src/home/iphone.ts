@@ -7,26 +7,15 @@ import {Dimensions} from 'react-native'
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {placedToolbar, signOutOf, withProfile} from '@deslop/components/native/navigation'
-import {RANGE_GLYPHS, Rail} from '@deslop/components/native/rail'
+import {placedToolbar, rangePicker, signOutOf, withProfile} from '@deslop/components/native/navigation'
+import {Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
 import type {Scheme} from '@deslop/components/styles'
 import {systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
-import {TIME_FRAME_LABELS} from '@deslop/runtime/shared/time'
+import {TIME_FRAME_LABELS, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {
-	DENIED_COLOR,
-	RANGES,
-	barsOf,
-	bucketOf,
-	indexOf,
-	momentAt,
-	momentLabel,
-	shareOf,
-	ticksOf,
-	totalOf
-} from './screen.ts'
+import {DENIED_COLOR, barsOf, bucketOf, indexOf, momentAt, momentLabel, shareOf, ticksOf, totalOf} from './screen.ts'
 import type {Board, HomeScreen} from './screen.ts'
 
 import {marks} from '#identity/shared.ts'
@@ -111,11 +100,6 @@ function BoardScreen(
 	function figure(text: string) {
 		return home.requested ? text : '—'
 	}
-	const rail = pipe(
-		RANGES,
-		Array.findFirstIndex(stop => stop === home.range),
-		Option.getOrElse(Function.constant(0))
-	)
 	return BoardState(h, {
 		key: home.range,
 		props: {first: board.first, span: Option.none()},
@@ -232,9 +216,7 @@ function BoardScreen(
 										{
 											choose: options.screen.toolbar.choose,
 											icon: {id: 'list', label: 'People and sessions', source: marks.auth},
-											rings: [{fill: shareOf(moment), symbol: 'hand.raised'}],
-											selected: rail,
-											stops: Array.map(RANGES, range => ({glyph: RANGE_GLYPHS[range], label: range}))
+											rings: [{fill: shareOf(moment), symbol: 'hand.raised'}]
 										},
 										state.measure(
 											system
@@ -258,6 +240,11 @@ function BoardScreen(
 																	.prop('spacing', 14)
 																	.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
 																	.children(
+																		rangePicker<never>(system, {
+																			choose: options.screen.toolbar.choose,
+																			ranges: TimeFrame.literals,
+																			selected: home.range
+																		}),
 																		person,
 																		requests,
 																		!home.requested && system.Progress<never>().key('requests-loading'),
