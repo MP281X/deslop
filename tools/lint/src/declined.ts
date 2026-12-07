@@ -76,7 +76,6 @@ const DECLINED = [
 		rules: [
 			'eslint/no-nested-ternary',
 			'eslint/no-ternary',
-			'eslint/no-unneeded-ternary',
 			'unicorn/no-nested-ternary',
 			'unicorn/prefer-logical-operator-over-ternary',
 			'unicorn/prefer-ternary'

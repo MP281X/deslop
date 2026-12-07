@@ -230,6 +230,7 @@ export const lint: OxlintConfig & {
 		'eslint/no-throw-literal': 'error',
 		'eslint/no-unexpected-multiline': 'error',
 		'eslint/no-unmodified-loop-condition': ['error', {checkConditionalExpressions: true}],
+		'eslint/no-unneeded-ternary': 'error',
 		'eslint/no-unreachable-loop': 'error',
 		'eslint/no-unsafe-finally': 'error',
 		'eslint/no-unsafe-negation': ['error', {enforceForOrderingRelations: true}],
