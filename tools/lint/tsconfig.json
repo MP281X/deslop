@@ -29,6 +29,7 @@
 		"plugins": [
 			{
 				"name": "@effect/language-service",
+				// @effect/ui-native stays off: its kit barrel reaches react-native, which a shared screen's web build cannot parse.
 				"barrelImportPackages": [
 					"@bacons/apple-targets",
 					"@deslop/build",
@@ -37,7 +38,6 @@
 					"@effect/ai-anthropic",
 					"@effect/platform-node",
 					"@effect/sql-sqlite-node",
-					"@effect/ui-native",
 					"@effect/vitest",
 					"@expo/ui",
 					"@modelcontextprotocol/client",
