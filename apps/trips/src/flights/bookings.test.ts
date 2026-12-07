@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Function, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Option, Schema, String, Struct} from 'effect'
 
 import {instantOf, mergeBooking} from './bookings.ts'
 import type {FlightList, ReservationStatus, Traveller} from './contract.ts'
