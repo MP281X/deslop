@@ -4472,9 +4472,70 @@ export type Unknown = 'ready' | unknown`
 					pipe(
 						result.stdout.diagnostics,
 						Array.filter(diagnostic => diagnostic.code === '@deslop/lint(no-wall-clock)'),
-						Array.every(diagnostic => String.includes(diagnostic.message, 'Clock.currentTimeMillis'))
+						Array.every(diagnostic => String.includes(diagnostic.message, 'DateTime.now'))
 					)
 				)
+			})
+		)
+
+		testApi.effect(
+			'time-as-datetime reports epoch reads, Date members, millisecond delays and instant fields held as numbers',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource({
+					'time.ts': Array.join(
+						[
+							"import {Clock, DateTime, Duration, Effect, Schedule, Schema, Stream} from 'effect'",
+							'export const read = Clock.currentTimeMillis // reported',
+							'export const unsafe = Effect.map(Clock.Clock, clock => clock.currentTimeMillisUnsafe()) // reported',
+							'export const now = DateTime.now',
+							'export const spanTime = Clock.currentTimeNanos',
+							"export const parsed = Date.parse('2026-01-01T00:00:00Z') // reported",
+							'export const utc = Date.UTC(2026, 0, 1) // reported',
+							'export const fixed = DateTime.makeUnsafe(0)',
+							'export const slept = Effect.sleep(5000) // reported',
+							'export const scaled = Effect.sleep(5 * 1000) // reported',
+							'const WAIT = 500',
+							'export const delayed = Effect.delay(Effect.void, WAIT) // reported',
+							"export const spelled = Effect.sleep('5 seconds')",
+							'export const built = Effect.timeout(Effect.void, Duration.seconds(5))',
+							'export const backoff = Schedule.exponential(10, 2) // reported',
+							"export const factor = Schedule.exponential('10 millis', 2)",
+							'export const recurs = Schedule.recurs(3)',
+							'export const throttled = Stream.throttle(Stream.make(1), {cost: () => 1, duration: 50, units: 1}) // reported',
+							"export const paced = Stream.throttle(Stream.make(1), {cost: () => 1, duration: '50 millis', units: 1})",
+							'export const Row = Schema.Struct({createdAt: Schema.Int, count: Schema.Int}) // reported',
+							'export const Read = Schema.Struct({readAt: Schema.NullOr(Schema.Int)}) // reported',
+							'export const Since = Schema.Struct({since: Schema.Finite}) // reported',
+							'export const Kept = Schema.Struct({createdAt: Schema.DateTimeUtcFromMillis, format: Schema.Int})'
+						],
+						'\n'
+					)
+				})
+				const lines = reportedLines(result, 'time-as-datetime')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+			})
+		)
+
+		testApi.effect(
+			'time-as-datetime reports a TestClock advanced by milliseconds',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource({
+					'time.test.ts': Array.join(
+						[
+							"import {it} from '@effect/vitest'",
+							'',
+							"import {Duration} from 'effect'",
+							'',
+							"import {TestClock} from 'effect/testing'",
+							'',
+							"it.effect('advances by milliseconds', () => TestClock.adjust(1000)) // reported",
+							"it.effect('advances by a duration', () => TestClock.adjust(Duration.seconds(1)))"
+						],
+						'\n'
+					)
+				})
+				const lines = reportedLines(result, 'time-as-datetime')
+				assert.deepStrictEqual(lines.reported, lines.marked)
 			})
 		)
 

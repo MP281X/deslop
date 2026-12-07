@@ -1,7 +1,7 @@
 import {
 	Array,
 	Cause,
-	Clock,
+	DateTime,
 	Effect,
 	Equal,
 	Function,
@@ -122,7 +122,7 @@ export function deviceSnapshots(host: SnapshotHost) {
 				save: Effect.fnUntraced(function* (account: Account, value: A) {
 					if (Option.isSome(yield* signedOut)) return
 					const epoch = yield* Effect.map(storage.read('epoch'), Option.getOrUndefined)
-					const stamp = epoch ?? `${yield* Clock.currentTimeMillis}:${yield* Random.next}`
+					const stamp = epoch ?? `${DateTime.formatIso(yield* DateTime.now)}:${yield* Random.next}`
 					const text = yield* Schema.encodeEffect(Text)({
 						key: {
 							app: host.app,

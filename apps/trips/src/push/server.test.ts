@@ -3,9 +3,9 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
-	Clock,
 	DateTime,
 	Deferred,
+	Duration,
 	Effect,
 	Fiber,
 	FileSystem,
@@ -97,11 +97,13 @@ it.layer(NodeServices.layer)(test => {
 			const other = Redacted.value(SECOND.token)
 			const unavailable = ApnsAnswer.cases.Retry.make({...HEADER, status: 503})
 			const sent = MutableRef.make(Array.empty<readonly [ApnsToken, string]>())
-			const started = yield* Clock.currentTimeMillis
+			const started = yield* DateTime.now
 			const standIn = apple(
 				Effect.fnUntraced(function* (token, payload) {
-					const elapsed = (yield* Clock.currentTimeMillis) - started
-					if (elapsed > 0 && elapsed < 900_000) return unavailable
+					const elapsed = DateTime.distance(started, yield* DateTime.now)
+					if (Duration.isGreaterThan(elapsed, Duration.zero) && Duration.isLessThan(elapsed, Duration.minutes(15))) {
+						return unavailable
+					}
 					const alert = payload.aps['alert']
 					if (!Schema.is(Schema.Struct({title: Schema.String}))(alert)) {
 						return yield* ApnsError.make({cause: Option.none(), message: 'Expected a titled alert'})

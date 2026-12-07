@@ -7,16 +7,16 @@ import {Note, NoteChangeResult, visibleStatus} from './contract.ts'
 import type {Capture, CaptureLocation, FileType, NoteChange} from './contract.ts'
 import {captureTarget, sourceOf} from './shared.ts'
 
-const earlier = Order.isLessThan(Order.Tuple([Order.Number, Order.String]))
+const earlier = Order.isLessThan(Order.Tuple([DateTime.Order, Order.String]))
 
-export function captureLocation(capture: Capture, receivedAt: number) {
+export function captureLocation(capture: Capture, receivedAt: DateTime.Utc) {
 	const url = captureTarget(capture.text)
 	if (url === undefined) return undefined
 	return {order: [receivedAt, capture.id], url} satisfies CaptureLocation
 }
 
 function locationOrder(note: Note) {
-	return Option.getOrElse(note.openUrlOrder, () => [DateTime.toEpochMillis(note.createdAt), note.id] as const)
+	return Option.getOrElse(note.openUrlOrder, () => [note.createdAt, note.id] as const)
 }
 
 export function savedLocation(note: Note) {

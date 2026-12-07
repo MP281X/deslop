@@ -20,6 +20,6 @@ export function persistentStops(snapshot: Snapshot) {
 			Option.getOrUndefined
 		)
 		if (at === undefined || pipe(at, DateTime.add({minutes: 5}), DateTime.isGreaterThan(snapshot.time))) return []
-		return [{id: item.id, name: workloadName(item), stoppedAt: DateTime.toEpochMillis(at)}]
+		return [{id: item.id, name: workloadName(item), stoppedAt: at}]
 	})
 }

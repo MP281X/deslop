@@ -326,10 +326,10 @@ export function remaining(used: number) { return limit - used }
 export function isFull(used: number) { return used >= limit }`
 					},
 					{
-						'sample.ts': `import {Clock, Context, Effect} from 'effect'
+						'sample.ts': `import {Context, DateTime, Effect} from 'effect'
 export class Notes extends Context.Service<Notes>()('name-by-kind/fixes-1/sample/Notes', {make: Effect.gen(function* () {
 yield* Effect.logDebug('start')
-return {read: Effect.fn('Other.read')(function* () { yield* Effect.logDebug('read'); return yield* Clock.currentTimeMillis })}
+return {read: Effect.fn('Other.read')(function* () { yield* Effect.logDebug('read'); return yield* DateTime.now })}
 })}) {}`
 					}
 				]

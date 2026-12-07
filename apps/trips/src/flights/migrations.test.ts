@@ -1,7 +1,7 @@
 import {NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, FileSystem, Layer, Record, String} from 'effect'
+import {Array, DateTime, Effect, FileSystem, Layer, Record, String} from 'effect'
 
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- a migration's test reads the rows it rewrote.
 import {Migrator, SqlClient} from 'effect/sql'
@@ -15,7 +15,7 @@ const JOINED = '22222222-0d0a-4a5e-9d8f-5b2a1c3d4e5f'
 const OTHER = '33333333-0d0a-4a5e-9d8f-5b2a1c3d4e5f'
 const NEXT_DAY = '44444444-0d0a-4a5e-9d8f-5b2a1c3d4e5f'
 const BUNDLE = 'xyz.mp281x.trips'
-const DEPARTS = Date.parse('2026-11-23T15:30:00Z')
+const DEPARTS = DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-23T15:30:00Z'))
 
 const store = Layer.provide(
 	Layer.unwrap(

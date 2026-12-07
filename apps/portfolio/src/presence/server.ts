@@ -1,6 +1,5 @@
 import {
 	Array,
-	Clock,
 	Context,
 	DateTime,
 	Duration,
@@ -27,7 +26,7 @@ import {Color, PresenceError, Visitor, VisitorId} from '#presence/contract.ts'
 import type {GuestKey, JoinVisitor, MoveVisitor, Scene, Visitors} from '#presence/contract.ts'
 
 // The least time between two of a socket's moves: a cursor moves 20 times a second.
-const MOVE_SPACING = 50
+const MOVE_SPACING = Duration.millis(50)
 
 const SERVER_BOTS = [
 	{
@@ -68,7 +67,7 @@ export class Presence extends Context.Service<
 			const start = yield* DateTime.now
 			const random = yield* SecureRandom.SecureRandom
 			// At most 128 visitors and 256 joined sockets; each socket owns one cursor identity and its own move budget.
-			const connections = MutableHashMap.empty<number, {id: VisitorId; last: number}>()
+			const connections = MutableHashMap.empty<number, {id: VisitorId; last: Option.Option<DateTime.Utc>}>()
 			// One cursor per guest key; a visitor remains until its last tab closes.
 			const room = yield* SubscriptionRef.make<{
 				bots: Visitors
@@ -124,11 +123,11 @@ export class Presence extends Context.Service<
 			const admit = Effect.fnUntraced(function* (connection: number) {
 				const joined = Option.getOrUndefined(MutableHashMap.get(connections, connection))
 				if (joined === undefined) return yield* PresenceError.make({message: 'Join the room first'})
-				const now = yield* Clock.currentTimeMillis
-				if (now - joined.last < MOVE_SPACING) {
+				const now = yield* DateTime.now
+				if (Option.exists(joined.last, last => pipe(last, DateTime.distance(now), Duration.isLessThan(MOVE_SPACING)))) {
 					return yield* PresenceError.make({message: 'Cursor changes are arriving too fast'})
 				}
-				joined.last = now
+				joined.last = Option.some(now)
 				return joined.id
 			})
 
@@ -155,7 +154,7 @@ export class Presence extends Context.Service<
 												return [Option.none(), scene]
 											}
 											const id = Option.match(guest, {onNone: () => fresh, onSome: present => present.id})
-											MutableHashMap.set(connections, connection, {id, last: -Infinity})
+											MutableHashMap.set(connections, connection, {id, last: Option.none()})
 											return [
 												Option.some(id),
 												{

@@ -3,7 +3,6 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
-	Clock,
 	Context,
 	DateTime,
 	Duration,
@@ -35,7 +34,7 @@ it.layer(NodeServices.layer)(test => {
 			// The first app reading is in the bucket before the timeouts.
 			yield* TestClock.setTime(9000)
 			const slow = yield* Ref.make(false)
-			const second = Effect.map(Clock.currentTimeMillis, time => Math.floor(time / 1000))
+			const second = Effect.map(DateTime.now, DateTime.toEpochSeconds)
 			const contents: Record<string, Effect.Effect<string>> = {
 				'/proc/loadavg': Effect.succeed('1 2 3'),
 				'/proc/meminfo': Effect.succeed('MemTotal: 4096 kB\nMemAvailable: 1024 kB'),

@@ -4,6 +4,7 @@ import {
 	Array,
 	ConfigProvider,
 	Context,
+	Duration,
 	Effect,
 	Fiber,
 	Layer,
@@ -70,7 +71,7 @@ it.layer(signing)(test =>
 				ConfigProvider.fromUnknown({APNS_KEY: Redacted.value(pem), APNS_KEY_ID: 'KEY', APNS_TEAM_ID: 'TEAM'})
 			)
 			const alert = String.repeat('é', 2038)
-			yield* TestClock.adjust(1234)
+			yield* TestClock.adjust(Duration.millis(1234))
 			const apns = Context.get(
 				yield* Layer.build(Layer.provide(Apns.layer, [Layer.succeed(HttpClient.HttpClient, stub), config])),
 				Apns
@@ -98,7 +99,7 @@ it.effect(
 			Apns.readReply,
 			Effect.forkChild
 		)
-		yield* TestClock.adjust(0)
+		yield* TestClock.adjust(Duration.zero)
 		assert.isDefined(exchange.pollUnsafe())
 		assert.deepStrictEqual(yield* Fiber.join(exchange), {
 			channel: Option.some('channel'),

@@ -331,10 +331,10 @@ export const serviceMethodSpan = defineRule({
 			examples: {
 				accepted: [
 					{
-						'sample.ts': `import {Clock, Context, Effect} from 'effect'
+						'sample.ts': `import {Context, DateTime, Effect} from 'effect'
 export class Notes extends Context.Service<Notes>()('service-method-span/accepted-0/sample/Notes', {make: Effect.gen(function* () {
 yield* Effect.logDebug('start')
-return {read: Effect.fn('Notes.read')(function* () { yield* Effect.logDebug('read'); return yield* Clock.currentTimeMillis })}
+return {read: Effect.fn('Notes.read')(function* () { yield* Effect.logDebug('read'); return yield* DateTime.now })}
 })}) {}`
 					},
 					{
@@ -345,10 +345,10 @@ export const load = Effect.fn('Sample.load')(function* (id: string) { return yie
 				],
 				fixes: [
 					{
-						'sample.ts': `import {Clock, Context, Effect} from 'effect'
+						'sample.ts': `import {Context, DateTime, Effect} from 'effect'
 export class Notes extends Context.Service<Notes>()('service-method-span/fixes-0/sample/Notes', {make: Effect.gen(function* () {
 yield* Effect.logDebug('start')
-return {read: Effect.fnUntraced(function* () { yield* Effect.logDebug('read'); return yield* Clock.currentTimeMillis })}
+return {read: Effect.fnUntraced(function* () { yield* Effect.logDebug('read'); return yield* DateTime.now })}
 })}) {}`
 					},
 					{

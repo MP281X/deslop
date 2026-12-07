@@ -18,7 +18,7 @@ export type NoteId = typeof NoteId.Type
 export const NoteId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('NoteId'))
 
 type CaptureOrder = typeof CaptureOrder.Type
-const CaptureOrder = Schema.Tuple([Schema.Int, NoteId])
+const CaptureOrder = Schema.Tuple([Schema.DateTimeUtcFromMillis, NoteId])
 export type CaptureLocation = typeof CaptureLocation.Type
 const CaptureLocation = Schema.Struct({order: CaptureOrder, url: Schema.String})
 
@@ -172,11 +172,11 @@ export const NoteChangeResult = Schema.TaggedUnion({
 // A tag and what belongs under it, so the AI reuses tags by meaning; the definition is the first one the tag was given.
 export class Tag extends Model.Class<Tag>('Tag')({
 	// When the tag was made, which its grace before folding counts from.
-	createdAt: Schema.Int,
+	createdAt: Schema.DateTimeUtcFromMillis,
 	definition: Model.FieldOption(TagDefinition.fields.definition),
 	name: TagName,
 	// The read time of the newest note its page has taken.
-	writtenAt: Model.FieldOption(Schema.Int)
+	writtenAt: Model.FieldOption(Schema.DateTimeUtcFromMillis)
 }) {
 	static readonly table = 'tags'
 }
@@ -275,7 +275,7 @@ export class RuleChange extends Model.Class<RuleChange>('RuleChange')({
 
 // Every revision of a tag's page stays.
 export class PageRevision extends Model.Class<PageRevision>('PageRevision')({
-	createdAt: Schema.Int,
+	createdAt: Schema.DateTimeUtcFromMillis,
 	revision: Schema.Int,
 	rules: Schema.fromJsonString(Schema.Array(Rule)),
 	tag: TagName

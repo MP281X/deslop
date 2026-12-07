@@ -85,7 +85,7 @@ it.layer(layer)(test =>
 			const sessions = yield* Sessions
 			const user = UserId.make('github:4')
 			const first = yield* sessions.create(user, Option.none(), 'Firefox')
-			yield* TestClock.adjust(1)
+			yield* TestClock.adjust(Duration.millis(1))
 			const second = yield* sessions.create(user, Option.none(), 'Safari')
 			const a = yield* Queue.unbounded<readonly ListedSession[]>()
 			const b = yield* Queue.unbounded<readonly ListedSession[]>()
@@ -138,7 +138,7 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(order(yield* Queue.take(b)), [['Firefox', false]])
 			yield* TestClock.setTime(DateTime.toEpochMillis(active.expiresAt) - 1)
 			assert.lengthOf(yield* sessions.list(user), 1)
-			yield* TestClock.adjust(1)
+			yield* TestClock.adjust(Duration.millis(1))
 			assert.isTrue(Option.isNone(yield* sessions.current(first, 'use')))
 			assert.deepStrictEqual(yield* Queue.take(a), [])
 			assert.deepStrictEqual(yield* Queue.take(b), [])

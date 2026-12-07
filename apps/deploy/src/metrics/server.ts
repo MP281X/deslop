@@ -171,18 +171,21 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			Effect.tapError(cause => report('save', Option.some(cause.message))),
 			Effect.ignore({log: 'Error', message: 'Resource history could not be saved'})
 		)
-		// The wall clock's offset from the monotonic one, and since when it has held: history is pruned only by a wall clock that has kept time for ten minutes, so a clock stepped ahead and then corrected deletes nothing.
-		const offset = Effect.gen(function* () {
-			const monotonic = Duration.toMillis(Duration.nanos(yield* Clock.monotonicTimeNanos))
-			return {monotonic, offset: (yield* Clock.currentTimeMillis) - monotonic}
+		// The wall clock read beside the monotonic one, and since when the two have kept pace: history is pruned only by a wall clock that has kept time for ten minutes, so a clock stepped ahead and then corrected deletes nothing.
+		const reading = Effect.gen(function* () {
+			return {monotonic: Duration.nanos(yield* Clock.monotonicTimeNanos), wall: yield* DateTime.now}
 		})
-		const steady = yield* Ref.make(yield* offset)
+		const steady = yield* Ref.make(yield* reading)
 		const prune = Effect.gen(function* () {
-			const current = yield* offset
-			const since = yield* Ref.updateAndGet(steady, last =>
-				Math.abs(current.offset - last.offset) > 60_000 ? current : {...last, offset: current.offset}
-			)
-			if (current.monotonic - since.monotonic < Duration.toMillis(Duration.minutes(10))) {
+			const current = yield* reading
+			const since = yield* Ref.updateAndGet(steady, last => {
+				// The wall time the last reading would show had both clocks kept pace since; a drift past a minute starts over.
+				const held = DateTime.subtractDuration(current.wall, Duration.subtract(current.monotonic, last.monotonic))
+				return pipe(last.wall, DateTime.distance(held), Duration.abs, Duration.isGreaterThan(Duration.minutes(1)))
+					? current
+					: {...last, wall: held}
+			})
+			if (pipe(current.monotonic, Duration.subtract(since.monotonic), Duration.isLessThan(Duration.minutes(10)))) {
 				return yield* Effect.logDebug('The wall clock moved recently; history is kept until it holds')
 			}
 			const now = yield* DateTime.now

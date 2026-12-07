@@ -1,8 +1,8 @@
 import type {Stream} from 'effect'
 import {
 	Array,
-	Clock,
 	Context,
+	DateTime,
 	Effect,
 	Fiber,
 	FileSystem,
@@ -142,7 +142,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 
 		return {
 			capture: Effect.fn('Notes.capture')(function* (userId: UserId, input: Capture) {
-				const receivedAt = yield* Clock.currentTimeMillis
+				const receivedAt = yield* DateTime.now
 				const text = String.trim(input.text)
 				if (String.isEmpty(text)) {
 					return yield* NotesError.make({message: 'Paste a link or write a note.', reason: 'Invalid'})

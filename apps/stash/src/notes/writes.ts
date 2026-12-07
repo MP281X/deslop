@@ -1,5 +1,5 @@
-import type {Cause, PlatformError, SchemaIssue} from 'effect'
-import {Array, DateTime, Duration, Effect, Match, Option, Schedule, Schema, Struct, pipe} from 'effect'
+import type {Cause, PlatformError, SchemaIssue, DateTime} from 'effect'
+import {Array, Duration, Effect, Match, Option, Schedule, Schema, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import type {SqlClient} from 'effect/sql'
@@ -115,7 +115,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 	})
 	// A tag keeps the definition it was first given; one first used without a definition takes the next it is given. A new tag is born now, which its grace before folding counts from.
 	const defineTags = SqlSchema.void({
-		Request: Schema.Struct({createdAt: Schema.Int, tags: Schema.NonEmptyArray(NamedTag)}),
+		Request: Schema.Struct({createdAt: Schema.DateTimeUtcFromMillis, tags: Schema.NonEmptyArray(NamedTag)}),
 		execute: request => sql`
 				INSERT INTO ${sql(Tag.table)} ${sql.insert(Array.map(request.tags, tag => ({...tag, createdAt: request.createdAt})))}
 				ON CONFLICT (name) DO UPDATE SET definition = coalesce(definition, excluded.definition)
@@ -232,7 +232,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 			onEmpty: () => Effect.void,
 			onNonEmpty: tags =>
 				Effect.andThen(
-					defineTags({createdAt: DateTime.toEpochMillis(input.readAt), tags}),
+					defineTags({createdAt: input.readAt, tags}),
 					insertNoteTags(Array.map(tags, (entry, position) => ({noteId: id, position, tag: entry.name})))
 				)
 		})

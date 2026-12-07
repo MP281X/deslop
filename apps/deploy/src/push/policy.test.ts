@@ -30,7 +30,7 @@ function observed(time: number, item: InventoryItem, options: {readonly stale: b
 it('opens an unexpectedly stopped service after five minutes, not a recently failed or recovered one', () => {
 	assert.deepStrictEqual(observed(299_999, service, {stale: false}), [])
 	assert.deepStrictEqual(observed(300_000, service, {stale: false}), [
-		{id: service.id, name: 'deploy-caddy', stoppedAt: 0}
+		{id: service.id, name: 'deploy-caddy', stoppedAt: DateTime.makeUnsafe(0)}
 	])
 	assert.deepStrictEqual(observed(300_000, {...service, running: true}, {stale: false}), [])
 	assert.deepStrictEqual(
