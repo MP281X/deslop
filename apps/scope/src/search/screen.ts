@@ -10,6 +10,9 @@ import {ScopeReads, ScopeReadFailure} from '#reads'
 
 import {AppName, SourceLog} from '#telemetry/contract.ts'
 
+type ModeChoice = typeof ModeChoice.Type
+const ModeChoice = Schema.Struct({value: Schema.Literals(['operations', 'logs'])})
+
 const LogRead = AsyncResult.Schema({error: ScopeReadFailure, success: Schema.Array(SourceLog)})
 const Message = UiSchema.TaggedEnum({
 	Changed: {value: Schema.String},
@@ -33,6 +36,13 @@ export const SourceBrowser = Component.define({
 	init: () => ({inspected: Option.none(), logs: false, result: AsyncResult.initial(), value: ''}),
 	parts: (p, model) => ({
 		changeMode: p.part((el, event: string, logs: boolean) => el.on(event, Message.Mode({logs}))),
+		// The search's scope chosen under the iPhone's field: `operations` or `logs`.
+		chooseMode: p.part((el, event: string) =>
+			el.on(event, payload => {
+				if (Schema.is(ModeChoice)(payload)) return Message.Mode({logs: payload.value === 'logs'})
+				return undefined
+			})
+		),
 		clear: p.part((el, event: string) => el.on(event, Message.Changed({value: ''}))),
 		failed: AsyncResult.isFailure(model.result),
 		input: p.part((el, event: string) =>
@@ -70,7 +80,8 @@ export const SourceBrowser = Component.define({
 	update: {
 		Changed: ($, input) => $.evolve({result: AsyncResult.initial(), value: input.value}),
 		Inspect: ($, input) => $.evolve({inspected: input.item}),
-		Mode: ($, input) => $.evolve({logs: input.logs, result: AsyncResult.initial(), value: ''}),
+		// The text stays across a change of mode, as Mail keeps it across mailboxes.
+		Mode: ($, input) => $.evolve({logs: input.logs, result: AsyncResult.initial()}),
 		Read: ($, input) => {
 			if (!$.model.logs || String.trim($.model.value) !== input.text) return $.model
 			return $.evolve({result: input.result})

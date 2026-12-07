@@ -25,6 +25,11 @@ const ModifierConfig = Schema.StructWithRest(Schema.Struct({$type: Schema.String
 	Schema.Record(Schema.String, Schema.Unknown)
 ])
 
+type SearchEdit = typeof SearchEdit.Type
+const SearchEdit = Schema.Struct({searchable: Schema.Struct({text: Schema.String})})
+type ScopeChoice = typeof ScopeChoice.Type
+const ScopeChoice = Schema.Struct({searchScope: Schema.Struct({scope: Schema.String})})
+
 declare const expo: {
 	readonly __expo_app_identifier__?: string
 	readonly getViewConfig: (module: string, view: string) => unknown
@@ -97,10 +102,19 @@ function expoUi(version: string) {
 		Host: <M>() => hostView<M>().prop('seedColor', CONTROL_TINT),
 		Image: image,
 		Labeled: view<SwiftUIViewsEncoded['Labeled']>('LabeledContentView'),
-		// A list with `selection` reports the rows a tap or Back leaves selected.
+		// A list with `selection` reports the rows a tap or Back leaves selected; a searchable one, each edit of its field and the scope chosen under it.
 		List: view<SwiftUIViewsEncoded['List']>('ListView', {
 			events: {
-				...contentEvents,
+				topGlobalEvent: (node, payload: unknown, host) => {
+					if (Schema.is(SearchEdit)(payload)) {
+						nativeEdit(node, payload.searchable.text)
+						host.fire(node, 'searchText', {value: payload.searchable.text})
+					} else if (Schema.is(ScopeChoice)(payload)) {
+						host.fire(node, 'searchScope', {value: payload.searchScope.scope})
+					} else {
+						host.fire(node, 'globalEvent', payload)
+					}
+				},
 				topSelectionChange: (node, payload, host) => host.fire(node, 'selectionChange', payload)
 			}
 		}),

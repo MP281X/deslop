@@ -120,7 +120,7 @@ const Screen = Component.define({
 			clearSearch: p.part((el, event: string) => el.on(event, Message.ClearSearch())),
 			// The tag the detail shows, the chosen one or the newest, with its rules over the range.
 			detail: Option.map(shown, found => ({
-				...ruleSections(AsyncResult.value(model.page), valueOf(model.feed), found, range, p.props.now),
+				...ruleSections(AsyncResult.value(model.page), valueOf(model.feed), notes, found, range, p.props.now),
 				tag: found
 			})),
 			failed,

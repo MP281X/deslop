@@ -1,4 +1,6 @@
-import {Array, Function, Option} from 'effect'
+import {Array, Function, Option, String} from 'effect'
+
+import {listRowBackground} from '@expo/ui/swift-ui/modifiers'
 
 import type {SFSymbol} from '@deslop/components/model'
 import {system} from '@deslop/components/native/grouped'
@@ -14,6 +16,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import type {StashScreen} from '#app'
 
 import {chartOf, organizingOf, tagRowId, tagRows} from '#home/screen.ts'
+import {noteLink} from '#rules/iphone.ts'
 
 function mark(scheme: Scheme, symbol: SFSymbol, tint: string) {
 	return LogoTile<never>(system, {scheme, symbol, tint})
@@ -74,30 +77,58 @@ export function saved(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
 			)
 			return list<never>(system, {
 				key: 'home',
-				rows: [
-					Array.isReadonlyArrayNonEmpty(answer) && section<never>(system, 'answer', '', answer),
-					rangeRow<never>(system, {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: range}),
-					chartCell<never>(system, {
-						chart: {
-							down: [],
-							empty: 'Nothing saved',
-							readouts: chart.readouts,
-							slots: chart.slots,
-							span: range,
-							ticks: chart.ticks,
-							up: chart.up
-						},
-						pick: state.pick,
-						total: Option.some({
-							unit: 'saved',
-							value: compactCountFormat.format(
-								Option.match(slot, {onNone: () => chart.saved, onSome: at => chart.totals[at] ?? 0})
-							)
-						})
-					}),
-					(Array.isReadonlyArrayNonEmpty(reading) || Array.isReadonlyArrayNonEmpty(tags)) &&
-						section<never>(system, 'tags', '', [...reading, ...tags])
-				],
+				// A search lists the tags it names, then the notes it finds, in place of the home; the list stays, so its field keeps the keyboard.
+				rows: Option.match(screen.home.results, {
+					onNone: () => [
+						Array.isReadonlyArrayNonEmpty(answer) && section<never>(system, 'answer', '', answer),
+						rangeRow<never>(system, {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: range}),
+						chartCell<never>(system, {
+							chart: {
+								down: [],
+								empty: 'Nothing saved',
+								readouts: chart.readouts,
+								slots: chart.slots,
+								span: range,
+								ticks: chart.ticks,
+								up: chart.up
+							},
+							pick: state.pick,
+							total: Option.some({
+								unit: 'saved',
+								value: compactCountFormat.format(
+									Option.match(slot, {onNone: () => chart.saved, onSome: at => chart.totals[at] ?? 0})
+								)
+							})
+						}),
+						(Array.isReadonlyArrayNonEmpty(reading) || Array.isReadonlyArrayNonEmpty(tags)) &&
+							section<never>(system, 'tags', '', [...reading, ...tags])
+					],
+					onSome: found => {
+						const named = Array.map(found.tags, match =>
+							row<never>(system, {
+								id: tagRowId(match.tag),
+								mark: mark(scheme, 'number', quiet),
+								name: match.tag,
+								value: match.line
+							})
+						)
+						const notes = Array.map(found.rows, note => noteLink(screen, scheme, note, `note:${note.id}`))
+						return [
+							Array.isReadonlyArrayNonEmpty(named) && section<never>(system, 'named', 'Tags', named),
+							Array.isReadonlyArrayNonEmpty(notes) && section<never>(system, 'notes', 'Notes', notes),
+							!found.loading &&
+								Array.isReadonlyArrayEmpty(named) &&
+								Array.isReadonlyArrayEmpty(notes) &&
+								system
+									.Unavailable<never>()
+									.key('none')
+									.prop('title', `No Results for “${String.trim(screen.searchText)}”`)
+									.prop('systemImage', 'magnifyingglass')
+									.prop('modifiers', [listRowBackground('#00000000')])
+						]
+					}
+				}),
+				search: {host: h, input: screen.searchInput, prompt: 'Search Notes', query: screen.searchText},
 				selection: {id: screen.selection.id, select: screen.chosen}
 			})
 		}

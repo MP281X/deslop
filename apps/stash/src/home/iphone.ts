@@ -22,7 +22,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 				.style(NATIVE_STYLES[scheme].frame)
 				.children(
 					splitPane<never>(h, system, {
-						detail: detail(screen),
+						detail: detail(screen, scheme),
 						list: {
 							content: () => saved(h, screen, scheme),
 							read: screen.notesRead,

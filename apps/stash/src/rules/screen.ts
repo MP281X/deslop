@@ -71,10 +71,11 @@ function distinct(changes: readonly (typeof RuleChange.json.Type)[]) {
 	)
 }
 
-// A tag's rules for its detail: those a page revision added over the range, those it rewrote, then the rest of its page, newest change first.
+// A tag's rules for its detail: those a page revision added over the range, those it rewrote, then the rest of its page, newest change first. Each rule keeps the notes it cites that Stash still has, and the detail ends with the tag's notes, newest first.
 export function ruleSections(
 	page: Option.Option<Page>,
 	changes: readonly (typeof RuleChange.json.Type)[],
+	notes: readonly NoteItem[],
 	tag: TagName,
 	range: TimeFrame,
 	now: DateTime.Utc
@@ -86,13 +87,33 @@ export function ruleSections(
 			change.tag === tag && change.kind !== 'removed' && DateTime.isGreaterThanOrEqualTo(change.createdAt, since)
 	)
 	const marked = HashSet.fromIterable(Array.map(recent, change => lineOf(change).key))
+	const rules = Option.match(page, {onNone: Array.empty<Page['rules'][number]>, onSome: found => found.rules})
+	const byId = Record.fromIterableBy(notes, note => note.id)
+	const citations = Record.fromIterableWith(rules, rule => [lineOf(rule).key, rule.notes] as const)
+	function cited(line: ReturnType<typeof lineOf>) {
+		return {
+			...line,
+			cited: pipe(
+				Record.get(citations, line.key),
+				Option.getOrElse(Array.empty<NoteItem['id']>),
+				Array.filterMap(id => pipe(byId, Record.get(id), Result.fromOption(Function.constVoid))),
+				Array.map(note => noteRow(note, now))
+			)
+		}
+	}
 	return {
-		added: distinct(Array.filter(recent, change => change.kind === 'added')),
-		changed: distinct(Array.filter(recent, change => change.kind === 'changed')),
+		added: Array.map(distinct(Array.filter(recent, change => change.kind === 'added')), cited),
+		changed: Array.map(distinct(Array.filter(recent, change => change.kind === 'changed')), cited),
+		notes: pipe(
+			notes,
+			Array.filter(note => Array.contains(note.tags, tag)),
+			Array.map(note => noteRow(note, now))
+		),
 		rest: pipe(
-			Option.match(page, {onNone: Array.empty<Page['rules'][number]>, onSome: found => found.rules}),
+			rules,
 			Array.map(lineOf),
-			Array.filter(line => !HashSet.has(marked, line.key))
+			Array.filter(line => !HashSet.has(marked, line.key)),
+			Array.map(cited)
 		)
 	}
 }

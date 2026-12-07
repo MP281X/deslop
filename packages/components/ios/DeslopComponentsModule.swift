@@ -23,6 +23,9 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("listColumn") { params, appContext, _ in
         try ListColumn(from: params, appContext: appContext)
       }
+      ViewModifierRegistry.register("searchScopes") { params, appContext, eventDispatcher in
+        try SearchScopes(from: params, appContext: appContext, eventDispatcher: eventDispatcher)
+      }
       ViewModifierRegistry.register("keyboardDismiss") { params, appContext, _ in
         try KeyboardDismiss(from: params, appContext: appContext)
       }

@@ -23,6 +23,8 @@ import type {Modifier, SwiftUIPropsEncoded} from './host.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
 import {rangePicker, signOutOf, withProfile, withoutAccount} from './navigation.ts'
+import {searchable} from './search-binding.ts'
+import type {SearchOptions} from './search-binding.ts'
 import {packageView} from './swift-view.ts'
 import {toolbarControl} from './toolbar-control.ts'
 import type {SwiftUIViewsEncoded} from './view-props.ts'
@@ -130,6 +132,18 @@ export function rowAction<M>(
 				tint(options.hue),
 				{$type: 'fixedSize', horizontal: true}
 			])
+	)
+}
+
+// A row that opens something outside the list, such as a note's post: the whole row is the system's button, its name in the label colour.
+export function linkRow<M>(ui: ExpoUi, options: Parameters<typeof row<M>>[1], open: (el: ButtonElement<M>) => Leaf<M>) {
+	return open(
+		ui
+			.Button<M>()
+			.key(options.id)
+			.prop('modifiers', [foregroundStyle({style: 'primary', type: 'hierarchical'})])
+			// The row opens, never selects: it carries no selection tag.
+			.children(row(ui, options).prop('modifiers', [{$type: 'contentShape', shape: 'rectangle'}]))
 	)
 }
 
@@ -307,6 +321,7 @@ export function list<M>(
 	options: {
 		readonly key: string
 		readonly rows: Content<M>
+		readonly search?: SearchOptions<M> | undefined
 		readonly selection?: {readonly id: Option.Option<string>; readonly select: Press} | undefined
 	}
 ) {
@@ -314,10 +329,14 @@ export function list<M>(
 		.List<M>()
 		.key(options.key)
 		.prop('modifiers', [listStyle('insetGrouped')])
-	return Option.match(Option.fromUndefinedOr(options.selection), {
+	const selected = Option.match(Option.fromUndefinedOr(options.selection), {
 		onNone: () => base,
 		onSome: selection => selection.select(base.prop('selection', Option.toArray(selection.id)), 'selectionChange')
-	}).children(options.rows)
+	})
+	return Option.match(Option.fromUndefinedOr(options.search), {
+		onNone: () => selected.children(options.rows),
+		onSome: search => searchable(selected, search, options.rows)
+	})
 }
 
 // The system's split in Swift, its first child the list and its second the detail.
