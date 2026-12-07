@@ -40,7 +40,7 @@ import {
 	TravelTime,
 	bareUrlMessage
 } from './contract.ts'
-import type {BoardEvent, ExtractedFlight, ExtractedFlights, FlightsError, ImportChannel} from './contract.ts'
+import type {BoardEvent, ExtractedFlight, ExtractedFlights, ImportChannel} from './contract.ts'
 import {Extractor} from './extractor.ts'
 import {BookingSource} from './import.ts'
 import {passBooking} from './pkpass.ts'
