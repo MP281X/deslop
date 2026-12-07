@@ -30,18 +30,18 @@ const AdmissionTarget = Schema.Struct({id: UserId, source: AdmissionSource})
 export type Admission = typeof Admission.Type
 const Admission = Schema.Struct({
 	...AdmissionTarget.fields,
-	error: Schema.optionalKey(Schema.String),
+	error: Schema.OptionFromOptionalKey(Schema.String),
 	pending: Schema.Boolean
 })
 
 // The people an admin sees, the answer to a request for access and the person they are asked to confirm denying, with the messages that fill them.
 export const peopleFields = {
-	admission: Schema.optional(Admission),
-	denying: Schema.optional(AdmissionTarget),
+	admission: Schema.OptionFromOptional(Admission),
+	denying: Schema.OptionFromOptional(AdmissionTarget),
 	people: PeopleRead
 }
 export const peopleMessages = {
-	Admission: {error: Schema.optionalKey(Schema.String), id: UserId, viewer: UserId},
+	Admission: {error: Schema.OptionFromOptionalKey(Schema.String), id: UserId, viewer: UserId},
 	CancelDeny: {},
 	Choose: {id: Schema.String, source: AdmissionSource},
 	ConfirmDeny: {},
@@ -51,7 +51,7 @@ export const peopleMessages = {
 
 export type Mark = typeof Mark.Type
 export const Mark = Schema.TaggedUnion({
-	Avatar: {initial: Schema.String, url: Schema.optional(Schema.String)},
+	Avatar: {initial: Schema.String, url: Schema.OptionFromOptional(Schema.String)},
 	Device: {device: Schema.Literals(['phone', 'computer'])},
 	Glyph: {symbol: Schema.Literals(['clock'] satisfies readonly SymbolName[])}
 })

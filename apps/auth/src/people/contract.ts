@@ -29,7 +29,7 @@ export type AdmitParams = typeof AdmitParams.Type
 export const AdmitParams = Schema.Struct({allow: Schema.Boolean, id: UserId})
 
 export class PeopleReadError extends Schema.TaggedError<PeopleReadError>()('PeopleReadError', {
-	cause: Schema.optional(Schema.Defect()),
+	cause: Schema.OptionFromOptional(Schema.Defect()),
 	message: Schema.String
 }) {}
 

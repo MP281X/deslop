@@ -17,11 +17,15 @@ export type RowData = typeof RowData.Type
 const RowData = Schema.Struct({
 	id: Schema.String,
 	line: Schema.String,
-	overline: Schema.optional(Schema.Struct({text: Schema.String, time: Schema.optional(Schema.String)})),
-	problem: Schema.optional(Schema.Struct({reason: Schema.String, status: Schema.Literals(['error', 'warning'])})),
-	summary: Schema.optional(Schema.String),
+	overline: Schema.OptionFromOptional(
+		Schema.Struct({text: Schema.String, time: Schema.OptionFromOptional(Schema.String)})
+	),
+	problem: Schema.OptionFromOptional(
+		Schema.Struct({reason: Schema.String, status: Schema.Literals(['error', 'warning'])})
+	),
+	summary: Schema.OptionFromOptional(Schema.String),
 	title: Schema.String,
-	trailing: Schema.optional(Schema.String)
+	trailing: Schema.OptionFromOptional(Schema.String)
 })
 
 const RowMessage = UiSchema.TaggedEnum({
@@ -30,7 +34,7 @@ const RowMessage = UiSchema.TaggedEnum({
 	ClosedSwipe: {},
 	Dragged: {width: Schema.Finite, x: Schema.Finite},
 	Measured: {width: Schema.Finite},
-	OpenedMenu: {x: Schema.UndefinedOr(Schema.Finite), y: Schema.UndefinedOr(Schema.Finite)},
+	OpenedMenu: {x: Schema.OptionFromUndefinedOr(Schema.Finite), y: Schema.OptionFromUndefinedOr(Schema.Finite)},
 	SettledSwipe: {}
 })
 
@@ -39,8 +43,8 @@ type RowState = typeof RowState.Type
 const RowState = Schema.Struct({
 	crossed: Schema.Boolean,
 	generation: Schema.Finite,
-	menuX: Schema.UndefinedOr(Schema.Finite),
-	menuY: Schema.UndefinedOr(Schema.Finite),
+	menuX: Schema.OptionFromUndefinedOr(Schema.Finite),
+	menuY: Schema.OptionFromUndefinedOr(Schema.Finite),
 	open: Schema.Boolean,
 	width: Schema.Finite
 })

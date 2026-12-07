@@ -129,7 +129,7 @@ function markVisibleRow(pane: HTMLElement, id: string) {
 // Back measures the row inside the browser's update, once the hidden list is visible again.
 export const WatchSelectionMotion = Mount.makeStream(
 	'WatchDesignSelectionMotion',
-	{args: {id: Schema.UndefinedOr(Schema.String)}, beforeCommit: true},
+	{args: {id: Schema.OptionFromUndefinedOr(Schema.String)}, beforeCommit: true},
 	(pane: HTMLElement, initial, changes) =>
 		Stream.scoped(
 			Stream.unwrap(

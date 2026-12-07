@@ -78,10 +78,9 @@ export const observation = Effect.fn('Observation.observation')(<E>(
 				if (!state.finalUsage) {
 					state.current = {...state.current, costSource: 'unknown'}
 				}
-				yield* Option.match(state.current.spendSource, {
-					onNone: () => Effect.void,
-					onSome: spendSource => save(state.current, spendSource, state.finalUsage)
-				})
+				if (Option.isSome(state.current.spendSource)) {
+					yield* save(state.current, state.current.spendSource.value, state.finalUsage)
+				}
 			}),
 			error => Effect.logWarning('AI usage could not be saved', error)
 		),

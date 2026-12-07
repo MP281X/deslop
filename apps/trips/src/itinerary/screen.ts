@@ -261,7 +261,7 @@ export type TravelQuestion = typeof TravelQuestion.Type
 // The airport or station whose time to it is asked, by its code and as named, and the time saved for it, if any.
 export const TravelQuestion = Schema.Struct({
 	airport: PlaceCode,
-	minutes: Schema.UndefinedOr(TravelMinutes),
+	minutes: Schema.OptionFromUndefinedOr(TravelMinutes),
 	place: Schema.String,
 	train: Schema.Boolean
 })

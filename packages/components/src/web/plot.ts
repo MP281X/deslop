@@ -75,13 +75,13 @@ const WatchPoint = Mount.makeStream('WatchDesignChartPoint', {}, (node: unknown)
 )
 
 const PlotMessage = UiSchema.TaggedEnum({
-	Point: {at: Schema.optional(Schema.Finite), pointer: Schema.Boolean},
+	Point: {at: Schema.OptionFromOptional(Schema.Finite), pointer: Schema.Boolean},
 	Resized: {height: Schema.Finite, width: Schema.Finite}
 })
 
 export const Plot = Component.define({
 	message: PlotMessage,
-	model: Schema.Struct({at: Schema.optional(Schema.Finite), height: Schema.Finite, pointer: Schema.Boolean}),
+	model: Schema.Struct({at: Schema.OptionFromOptional(Schema.Finite), height: Schema.Finite, pointer: Schema.Boolean}),
 	name: 'DesignPlot'
 }).make({
 	init: () => ({height: 0, pointer: false}),

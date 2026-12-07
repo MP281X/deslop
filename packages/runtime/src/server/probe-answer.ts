@@ -178,7 +178,7 @@ function okJson<S extends Schema.Top>(body: S) {
 const Icon = replyWith(200, Schema.String.check(Schema.isPattern(/^<svg\b[^>]*>.+<\/svg>\s*$/su)))
 const Manifest = okJson(
 	Schema.Struct({
-		background_color: Schema.optionalKey(Schema.NonEmptyString),
+		background_color: Schema.OptionFromOptionalKey(Schema.NonEmptyString),
 		display: Schema.Literal('standalone'),
 		icons: Schema.NonEmptyArray(
 			Schema.Struct({purpose: Schema.NonEmptyString, src: Schema.NonEmptyString, type: Schema.NonEmptyString})
@@ -188,7 +188,7 @@ const Manifest = okJson(
 		scope: Schema.NonEmptyString,
 		short_name: Schema.NonEmptyString,
 		start_url: Schema.NonEmptyString,
-		theme_color: Schema.optionalKey(Schema.NonEmptyString)
+		theme_color: Schema.OptionFromOptionalKey(Schema.NonEmptyString)
 	})
 )
 const ClientMetadata = okJson(
@@ -277,7 +277,7 @@ export const MCP_REQUEST_ID = 1
 function mcpResult<S extends Schema.Top>(result: S) {
 	return Schema.fromJsonString(
 		Schema.Struct({
-			error: Schema.optionalKey(Schema.Never),
+			error: Schema.OptionFromOptionalKey(Schema.Never),
 			id: Schema.Literal(MCP_REQUEST_ID),
 			jsonrpc: Schema.Literal('2.0'),
 			result

@@ -13,7 +13,7 @@ import {AppName, SourceLog} from '#telemetry/contract.ts'
 const LogRead = AsyncResult.Schema({error: ScopeReadFailure, success: Schema.Array(SourceLog)})
 const Message = UiSchema.TaggedEnum({
 	Changed: {value: Schema.String},
-	Inspect: {item: Schema.UndefinedOr(SourceLog)},
+	Inspect: {item: Schema.OptionFromUndefinedOr(SourceLog)},
 	Mode: {logs: Schema.Boolean},
 	Read: {result: LogRead, text: Schema.String}
 })
@@ -21,13 +21,13 @@ const Message = UiSchema.TaggedEnum({
 export const SourceBrowser = Component.define({
 	message: Message,
 	model: Schema.Struct({
-		inspected: Schema.UndefinedOr(SourceLog),
+		inspected: Schema.OptionFromUndefinedOr(SourceLog),
 		logs: Schema.Boolean,
 		result: LogRead,
 		value: Schema.String
 	}),
 	name: 'ScopeSourceBrowser',
-	props: Schema.Struct({app: Schema.UndefinedOr(AppName), range: TimeFrame}),
+	props: Schema.Struct({app: Schema.OptionFromUndefinedOr(AppName), range: TimeFrame}),
 	restore: false
 }).make({
 	init: () => ({inspected: undefined, logs: false, result: AsyncResult.initial(), value: ''}),

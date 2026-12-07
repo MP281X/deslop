@@ -16,16 +16,16 @@ const NativeManifest = Schema.fromJsonString(
 	Schema.Struct({
 		config: Schema.Struct({
 			iphone: Schema.Struct({
-				auth: Schema.optional(Schema.Boolean),
-				icon: Schema.optional(Schema.String),
-				inlineModule: Schema.optional(Schema.Boolean),
+				auth: Schema.OptionFromOptional(Schema.Boolean),
+				icon: Schema.OptionFromOptional(Schema.String),
+				inlineModule: Schema.OptionFromOptional(Schema.Boolean),
 				ios: Schema.Record(Schema.String, Schema.Unknown),
 				name: Schema.String,
-				plugins: Schema.optional(Schema.Array(Schema.String)),
-				serverPlist: Schema.optional(Schema.Boolean),
-				shareIcon: Schema.optional(Schema.String),
-				sharedSwift: Schema.optional(Schema.Record(Schema.String, Schema.Array(Schema.String))),
-				style: Schema.optional(Schema.Literal('dark'))
+				plugins: Schema.OptionFromOptional(Schema.Array(Schema.String)),
+				serverPlist: Schema.OptionFromOptional(Schema.Boolean),
+				shareIcon: Schema.OptionFromOptional(Schema.String),
+				sharedSwift: Schema.OptionFromOptional(Schema.Record(Schema.String, Schema.Array(Schema.String))),
+				style: Schema.OptionFromOptional(Schema.Literal('dark'))
 			})
 		}),
 		name: Schema.String

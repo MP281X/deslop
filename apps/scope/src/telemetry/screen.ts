@@ -47,13 +47,13 @@ export type DiagnosticState = typeof DiagnosticState.Type
 const DiagnosticState = Schema.Struct({
 	history: Schema.Array(LogCursor),
 	scope: Schema.String,
-	value: Schema.optionalKey(Schema.Struct({key: Schema.String, result: DiagnosticResult}))
+	value: Schema.OptionFromOptionalKey(Schema.Struct({key: Schema.String, result: DiagnosticResult}))
 })
 
 type DiagnosticStates = typeof DiagnosticStates.Type
 export const DiagnosticStates = Schema.Struct({
-	span: Schema.optionalKey(DiagnosticState),
-	trace: Schema.optionalKey(DiagnosticState)
+	span: Schema.OptionFromOptionalKey(DiagnosticState),
+	trace: Schema.OptionFromOptionalKey(DiagnosticState)
 })
 
 type DiagnosticUpdate = typeof DiagnosticUpdate.Type

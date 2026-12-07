@@ -21,8 +21,12 @@ const ItemsRead = AsyncResult.Schema({
 export type ItemsRead = typeof ItemsRead.Type
 
 export type Draft = typeof Draft.Type
-const Draft = Schema.Struct({pending: Schema.Boolean, problem: Schema.UndefinedOr(Schema.String), title: Schema.String})
-export const itemsFields = {draft: Schema.UndefinedOr(Draft), items: ItemsRead}
+const Draft = Schema.Struct({
+	pending: Schema.Boolean,
+	problem: Schema.OptionFromUndefinedOr(Schema.String),
+	title: Schema.String
+})
+export const itemsFields = {draft: Schema.OptionFromUndefinedOr(Draft), items: ItemsRead}
 export const itemsMessages = {
 	Add: {},
 	AddFailed: {problem: Schema.String},

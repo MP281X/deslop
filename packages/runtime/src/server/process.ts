@@ -25,8 +25,8 @@ import {packageMetadata, packageRoot} from '#server/package.ts'
 import {dataDirectory} from '#server/store.ts'
 
 export class AppError extends Schema.TaggedError<AppError>()('AppError', {
-	cause: Schema.optional(Schema.Defect()),
-	exitCode: Schema.optional(Schema.Int),
+	cause: Schema.OptionFromOptional(Schema.Defect()),
+	exitCode: Schema.OptionFromOptional(Schema.Int),
 	message: Schema.String
 }) {}
 

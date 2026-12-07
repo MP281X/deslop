@@ -59,7 +59,7 @@ const RouteSpan = pipe(
 )
 
 const fields = {
-	all: Schema.optionalKey(Schema.Literal('1')),
+	all: Schema.OptionFromOptionalKey(Schema.Literal('1')),
 	operation: Schema.OptionFromOptionalKey(Schema.String),
 	pane: Schema.OptionFromOptionalKey(Schema.Literals(['Operations', 'Traces', 'Trace', 'Span'])),
 	range: Schema.OptionFromOptionalKey(TimeFrame),

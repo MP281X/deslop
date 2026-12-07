@@ -33,9 +33,9 @@ import {CaptureOffer, Clipboard} from '#notes/shared.ts'
 export type StashRoute = typeof StashRoute.Type
 export const StashRoute = Route.union({
 	// Each day's new rules over a range, under the chart of what was saved.
-	Home: Route.make('/', {search: {range: Schema.optional(TimeFrame)}}),
+	Home: Route.make('/', {search: {range: Schema.OptionFromOptional(TimeFrame)}}),
 	NotFound: Route.make('/*'),
-	Tag: Route.make('/tags/:tag', {params: {tag: TagName}, search: {range: Schema.optional(TimeFrame)}})
+	Tag: Route.make('/tags/:tag', {params: {tag: TagName}, search: {range: Schema.OptionFromOptional(TimeFrame)}})
 })
 
 export function rangeOf(route: StashRoute): TimeFrame {
@@ -160,7 +160,7 @@ function problemText(cause: Cause.Cause<unknown>) {
 // Runs what the person asked, and answers with what went wrong, if anything.
 export class Run extends Command.Service<Run>()('Stash/Run', {
 	args: {action: Action},
-	success: Schema.UndefinedOr(Schema.String)
+	success: Schema.OptionFromUndefinedOr(Schema.String)
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
@@ -189,8 +189,11 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 
 // Reads a paste or a drop before sending anything, so Retry can send it again.
 export class ReadPaste extends Command.Service<ReadPaste>()('Stash/ReadPaste', {
-	args: {offer: Schema.optional(CaptureOffer)},
-	success: Schema.Struct({input: Schema.optional(Clipboard), problem: Schema.optional(Schema.String)})
+	args: {offer: Schema.OptionFromOptional(CaptureOffer)},
+	success: Schema.Struct({
+		input: Schema.OptionFromOptional(Clipboard),
+		problem: Schema.OptionFromOptional(Schema.String)
+	})
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(

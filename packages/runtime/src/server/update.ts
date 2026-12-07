@@ -147,10 +147,9 @@ const releaseExists = Effect.fnUntraced(function* (release: string) {
 })
 
 const describeRelease = Effect.fnUntraced(function* (name: string, release: string) {
-	return Option.match(yield* Effect.option(versionIn(release)), {
-		onNone: () => `${name} at ${release}`,
-		onSome: version => `${name} ${version}`
-	})
+	const version = yield* Effect.option(versionIn(release))
+	if (Option.isNone(version)) return `${name} at ${release}`
+	return `${name} ${version.value}`
 })
 
 // Starts the release and proves it answers; one that does not is replaced by the recorded one, proven the same way.

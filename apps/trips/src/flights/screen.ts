@@ -26,9 +26,9 @@ export const TicketSelection = Schema.instanceOf(PickedBooking)
 
 export type BookingDraft = typeof BookingDraft.Type
 export const BookingDraft = Schema.Struct({
-	error: Schema.UndefinedOr(Schema.String),
+	error: Schema.OptionFromUndefinedOr(Schema.String),
 	open: Schema.Boolean,
-	selection: Schema.UndefinedOr(TicketSelection),
+	selection: Schema.OptionFromUndefinedOr(TicketSelection),
 	state: Schema.Literals(['ready', 'importing', 'refused', 'retry']),
 	text: Schema.String
 })
@@ -45,7 +45,7 @@ export const emptyBooking = {error: undefined, open: false, selection: undefined
 
 export type ImportIntent = typeof ImportIntent.Type
 export const ImportIntent = Schema.TaggedUnion({
-	File: {selection: Schema.UndefinedOr(TicketSelection)},
+	File: {selection: Schema.OptionFromUndefinedOr(TicketSelection)},
 	Text: {text: Schema.String}
 })
 
@@ -55,8 +55,8 @@ export function bookingFile(selection?: TicketSelection) {
 
 export type BookingCapture = typeof BookingCapture.Type
 export const BookingCapture = Schema.Struct({
-	dropped: Schema.optional(Schema.Boolean),
-	input: Schema.optional(ImportIntent)
+	dropped: Schema.OptionFromOptional(Schema.Boolean),
+	input: Schema.OptionFromOptional(ImportIntent)
 })
 
 export function bookingPastes(

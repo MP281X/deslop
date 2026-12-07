@@ -58,7 +58,7 @@ export function writeProblem(cause: WriteCause) {
 // Neither a failure nor a save when the person left the picker alone.
 type Written = typeof Written.Type
 
-const Written = Schema.Struct({error: Schema.UndefinedOr(WriteCause), saved: Schema.Boolean})
+const Written = Schema.Struct({error: Schema.OptionFromUndefinedOr(WriteCause), saved: Schema.Boolean})
 
 // Runs what the person asked: one at a time, and only while someone is signed in.
 export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Action}, success: Written}) {
@@ -94,7 +94,7 @@ export type ImportOutcome = typeof ImportOutcome.Type
 export const ImportOutcome = Schema.TaggedUnion({
 	Accepted: {booking: BookingImport},
 	Cancelled: {},
-	Failed: {error: WriteCause, selection: Schema.UndefinedOr(TicketSelection)}
+	Failed: {error: WriteCause, selection: Schema.OptionFromUndefinedOr(TicketSelection)}
 })
 
 export class ImportBooking extends Command.Service<ImportBooking>()('Trips/ImportBooking', {

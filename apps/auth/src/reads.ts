@@ -31,11 +31,11 @@ export type AuthRoute = typeof AuthRoute.Type
 export const AuthRoute = Route.union({
 	Home: Route.make('/', {
 		search: {
-			error: Schema.optional(Schema.String),
-			next: Schema.optional(Schema.String),
-			pane: Schema.optional(Schema.Literals(['list', 'detail'])),
-			person: Schema.optional(UserId),
-			range: Schema.optional(TimeFrame)
+			error: Schema.OptionFromOptional(Schema.String),
+			next: Schema.OptionFromOptional(Schema.String),
+			pane: Schema.OptionFromOptional(Schema.Literals(['list', 'detail'])),
+			person: Schema.OptionFromOptional(UserId),
+			range: Schema.OptionFromOptional(TimeFrame)
 		}
 	}),
 	NotFound: Route.make('/*')
@@ -204,7 +204,7 @@ export class EndSession extends Command.Service<EndSession>()('Auth/EndSession',
 
 // Auth's own sign-in: the page leaves for GitHub and the app opens the shell's browser sheet.
 export class StartSignIn extends Command.Service<StartSignIn>()('Auth/StartSignIn', {
-	args: {next: Schema.optional(Schema.String)},
+	args: {next: Schema.OptionFromOptional(Schema.String)},
 	error: AuthError
 }) {}
 

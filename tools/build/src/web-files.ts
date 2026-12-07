@@ -40,21 +40,23 @@ const PROFILE_HEAD = [
 
 type Web = typeof Web.Type
 const Web = Schema.Struct({
-	document: Schema.optional(Schema.Literal('profile')),
-	heap: Schema.optional(Schema.Int),
+	document: Schema.OptionFromOptional(Schema.Literal('profile')),
+	heap: Schema.OptionFromOptional(Schema.Int),
 	icon: Schema.String,
-	preload: Schema.optional(Schema.Array(Schema.Literals(['account', 'runtime']))),
-	startup: Schema.optional(
+	preload: Schema.OptionFromOptional(Schema.Array(Schema.Literals(['account', 'runtime']))),
+	startup: Schema.OptionFromOptional(
 		Schema.Struct({
-			busy: Schema.optional(Schema.Literal(true)),
-			detail: Schema.optional(Schema.Literals(['app', 'chapter', 'flight', 'note', 'person', 'trace'])),
+			busy: Schema.OptionFromOptional(Schema.Literal(true)),
+			detail: Schema.OptionFromOptional(Schema.Literals(['app', 'chapter', 'flight', 'note', 'person', 'trace'])),
 			label: Schema.String
 		})
 	),
-	styles: Schema.optional(Schema.Array(Schema.Literals(['article', 'boarding-pass', 'book-reader', 'waterfall']))),
+	styles: Schema.OptionFromOptional(
+		Schema.Array(Schema.Literals(['article', 'boarding-pass', 'book-reader', 'waterfall']))
+	),
 	title: Schema.String,
-	tools: Schema.optional(Schema.Array(Schema.String)),
-	viewport: Schema.optional(Schema.Literal('stash'))
+	tools: Schema.OptionFromOptional(Schema.Array(Schema.String)),
+	viewport: Schema.OptionFromOptional(Schema.Literal('stash'))
 })
 
 type Manifest = typeof Manifest.Type

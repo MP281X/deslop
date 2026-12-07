@@ -122,7 +122,7 @@ function scrollFrame(box: HTMLElement) {
 // A taller frame can temporarily clamp the scroll. Keep the requested offset until the user moves it.
 export const KeepPaneScroll = Mount.makeStream(
 	'KeepDesignPaneScroll',
-	{args: {item: Schema.optional(Schema.String)}},
+	{args: {item: Schema.OptionFromOptional(Schema.String)}},
 	(box: HTMLElement) =>
 		watch<never>(() => {
 			const offset = MutableRef.make(box.scrollTop)
@@ -178,7 +178,7 @@ export const KeepPaneScroll = Mount.makeStream(
 // A hidden row cannot hold DOM focus. Use Back until the row is visible again.
 const KeepPaneFocus = Mount.makeStream(
 	'KeepDesignPaneFocus',
-	{args: {item: Schema.UndefinedOr(Schema.String), wide: Schema.Boolean}},
+	{args: {item: Schema.OptionFromUndefinedOr(Schema.String), wide: Schema.Boolean}},
 	(node: HTMLElement, initial, changes) => {
 		const previous = MutableRef.make(initial)
 		const origin = MutableRef.make<HTMLElement | Absent>(undefined)

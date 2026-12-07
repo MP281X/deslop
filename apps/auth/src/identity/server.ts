@@ -130,14 +130,12 @@ export class Identity extends Context.Service<
 				)
 				// What a session asks the apps for is counted, allowed or refused; a subscription the runtime opens again is not a request.
 				if (request.purpose === 'use') {
-					yield* Option.match(session, {
-						onNone: () => Effect.void,
-						onSome: found =>
-							Effect.ignore(sessions.count(found.id, Result.isSuccess(outcome)), {
-								log: 'Warn',
-								message: 'A request could not be counted'
-							})
-					})
+					if (Option.isSome(session)) {
+						yield* Effect.ignore(sessions.count(session.value.id, Result.isSuccess(outcome)), {
+							log: 'Warn',
+							message: 'A request could not be counted'
+						})
+					}
 				}
 				return {
 					...(yield* Effect.fromResult(outcome)),

@@ -54,10 +54,10 @@ export function sessionDescription(session: SessionLabel, options: {readonly cur
 // The browser sessions of whoever is signed in, the one they are asked to end, with the messages that fill them.
 export const sessionsFields = {
 	// The session whose end was confirmed, until a read no longer lists it.
-	ended: Schema.optional(Schema.String),
-	ending: Schema.optional(Ending),
+	ended: Schema.OptionFromOptional(Schema.String),
+	ending: Schema.OptionFromOptional(Ending),
 	requests: RequestsRead,
-	sessionError: Schema.optional(Schema.String),
+	sessionError: Schema.OptionFromOptional(Schema.String),
 	sessions: SessionsRead
 }
 export const sessionsMessages = {

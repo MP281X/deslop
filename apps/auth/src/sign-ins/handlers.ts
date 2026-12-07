@@ -97,15 +97,13 @@ export const signInsHttp = HttpRouter.use(
 			authResponse(
 				Effect.gen(function* () {
 					const request = yield* HttpServerRequest.HttpServerRequest
-					return Option.match(yield* signIns.wait(new URL(request.url, canonical).searchParams, request.headers), {
-						onNone: () => waitingPage({unavailable: false}),
-						onSome: finished =>
-							HttpServerResponse.expireCookieUnsafe(
-								HttpServerResponse.redirect(finished.target),
-								loginCookie(finished.state),
-								COOKIE
-							)
-					})
+					const finished = yield* signIns.wait(new URL(request.url, canonical).searchParams, request.headers)
+					if (Option.isNone(finished)) return waitingPage({unavailable: false})
+					return HttpServerResponse.expireCookieUnsafe(
+						HttpServerResponse.redirect(finished.value.target),
+						loginCookie(finished.value.state),
+						COOKIE
+					)
 				}).pipe(
 					Effect.catchIf(
 						error => error.error === 'temporarily_unavailable',
