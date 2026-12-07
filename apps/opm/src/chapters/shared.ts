@@ -57,11 +57,13 @@ export function turnPage(
 				...Option.toArray(
 					Option.map(before, item => ({
 						base: item.base,
+						mark: Option.none(),
 						position: {done: true, number: item.number, page: item.pages.length - 1, series: item.series}
 					}))
 				),
 				{
 					base: chapter.base,
+					mark: Option.none(),
 					position: {done: HashSet.has(finished, chapter.number), number: chapter.number, page, series: chapter.series}
 				}
 			]
@@ -87,8 +89,7 @@ export function turnsOf(chapters: ChapterList, options: {readonly spread: boolea
 	return Array.flatten(groups)
 }
 
-export function savedPage(chapter?: ChapterList[number]) {
-	if (chapter === undefined) return 0
+export function savedPage(chapter: ChapterList[number]) {
 	return pipe(
 		chapter.reading,
 		Option.map(position => position.page),
@@ -102,26 +103,26 @@ export const Progress = Schema.Struct({...ProgressVersion.fields, positions: Sch
 
 export type SeriesResumes = typeof SeriesResumes.Type
 export const SeriesResumes = Schema.Struct({
-	manga: Schema.optionalKey(ChapterNumber),
-	webcomic: Schema.optionalKey(ChapterNumber)
+	manga: Schema.OptionFromOptionalKey(ChapterNumber),
+	webcomic: Schema.OptionFromOptionalKey(ChapterNumber)
 })
 
 export type SavedChapters = typeof SavedChapters.Type
 export const SavedChapters = Schema.Struct({
-	catalogue: Schema.optionalKey(Schema.Array(ChapterEntry)),
+	catalogue: Schema.OptionFromOptionalKey(Schema.Array(ChapterEntry)),
 	manifests: Schema.Array(Manifest),
-	progress: Schema.optionalKey(Schema.toCodecJson(Progress)),
-	resume: Schema.optionalKey(ChapterIdentity),
-	seriesResumes: Schema.optionalKey(SeriesResumes)
+	progress: Schema.OptionFromOptionalKey(Schema.toCodecJson(Progress)),
+	resume: Schema.OptionFromOptionalKey(ChapterIdentity),
+	seriesResumes: Schema.OptionFromOptionalKey(SeriesResumes)
 })
 
 type Place = typeof Place.Type
 const Place = Schema.Struct({
 	...ReadingTurn.fields,
-	problem: Schema.optionalKey(Schema.String),
+	problem: Schema.OptionFromOptionalKey(Schema.String),
 	readerVisit: Schema.Natural,
 	sequence: Schema.Natural,
-	stale: Schema.optionalKey(Schema.Boolean)
+	stale: Schema.OptionFromOptionalKey(Schema.Boolean)
 })
 
 export type Places = typeof Places.Type
@@ -139,15 +140,19 @@ export function progressWith(previous: Progress, event: ProgressEvent): Progress
 
 // Even when a write's answer is lost, a newer commit to its chapter supersedes the pending turn.
 
-export function pendingPlaces(places: Places, progress?: Progress) {
+export function pendingPlaces(places: Places, progress: Option.Option<Progress>) {
 	return HashMap.filter(places, place => {
-		if (place.stale === true || progress === undefined) return true
-		if (progress.epoch !== place.base.epoch) return false
-		return !pipe(
-			progress.positions,
-			HashMap.get(keyOf(place.position)),
-			Option.exists(point => point.version > place.base.version || Equal.equals(point.position, place.position))
-		)
+		if (Option.contains(place.stale, true)) return true
+		return Option.match(progress, {
+			onNone: Function.constant(true),
+			onSome: saved =>
+				saved.epoch === place.base.epoch &&
+				!pipe(
+					saved.positions,
+					HashMap.get(keyOf(place.position)),
+					Option.exists(point => point.version > place.base.version || Equal.equals(point.position, place.position))
+				)
+		})
 	})
 }
 
@@ -161,15 +166,14 @@ export function amendPlace(
 	return HashMap.modifyAt(places, key, current =>
 		Option.flatMap(current, place => {
 			if (place.sequence !== sequence) return current
-			if (place.mark === true) return Option.none()
-			return Option.some({...place, problem, stale: options.stale})
+			if (Option.contains(place.mark, true)) return Option.none()
+			return Option.some({...place, problem: Option.some(problem), stale: Option.some(options.stale)})
 		})
 	)
 }
 
 // A committed reset updates the witness for the next turn, not the page already on screen.
-export function readerAfterReset<Reader extends ReaderState>(reader: Reader, places: Places, progress?: Progress) {
-	if (progress === undefined) return reader
+function resetWith<Reader extends ReaderState>(reader: Reader, places: Places, progress: Progress) {
 	const [result, strip] = Array.mapAccum(
 		reader.strip,
 		{changed: false, finished: reader.finished},
@@ -183,7 +187,7 @@ export function readerAfterReset<Reader extends ReaderState>(reader: Reader, pla
 				pipe(
 					places,
 					HashMap.get(key),
-					Option.exists(place => place.stale !== true && place.position.done)
+					Option.exists(place => !Option.contains(place.stale, true) && place.position.done)
 				)
 			) {
 				return [state, chapter]
@@ -198,34 +202,58 @@ export function readerAfterReset<Reader extends ReaderState>(reader: Reader, pla
 	return {...reader, finished: result.finished, strip}
 }
 
+export function readerAfterReset<Reader extends ReaderState>(
+	reader: Reader,
+	places: Places,
+	latest: Option.Option<Progress>
+) {
+	return Option.match(latest, {
+		onNone: Function.constant(reader),
+		onSome: progress => resetWith(reader, places, progress)
+	})
+}
+
 // A fresh gesture sees the latest saved place. Its witness then stays fixed while art loads and the write waits.
-export function basedTurn(turn: ReadingTurn, progress?: Progress): ReadingTurn {
-	if (progress === undefined) return turn
+function basedOn(turn: ReadingTurn, progress: Progress) {
 	const point = Option.getOrUndefined(HashMap.get(progress.positions, keyOf(turn.position)))
 	const version = point?.version ?? 0
 	if (progress.epoch === turn.base.epoch && version <= turn.base.version) return turn
 	return {
 		base: {epoch: progress.epoch, version},
+		mark: Option.none(),
 		position: {...turn.position, done: turn.position.done || point?.position.done === true}
 	}
 }
 
+export function basedTurn(turn: ReadingTurn, latest: Option.Option<Progress>): ReadingTurn {
+	return Option.match(latest, {onNone: Function.constant(turn), onSome: progress => basedOn(turn, progress)})
+}
+
 // A late manifest can carry older progress, but nothing can move art that is already open.
-export function openedPlace(chapter: ReadingChapter, places: Places, progress?: Progress) {
+export function openedPlace(chapter: ReadingChapter, places: Places, progress: Option.Option<Progress>) {
 	const key = keyOf(chapter)
 	const epoch = chapter.base.epoch
-	const canonical = Option.getOrUndefined(HashMap.get(progress?.positions ?? HashMap.empty(), key))
-	const shown =
-		progress?.epoch === epoch && canonical !== undefined && canonical.version > chapter.base.version
-			? {...chapter, base: {epoch, version: canonical.version}, reading: Option.some(canonical.position)}
-			: chapter
+	const shown = pipe(
+		progress,
+		Option.filter(saved => saved.epoch === epoch),
+		Option.flatMap(saved => HashMap.get(saved.positions, key)),
+		Option.filter(canonical => canonical.version > chapter.base.version),
+		Option.match({
+			onNone: Function.constant(chapter),
+			onSome: canonical => ({
+				...chapter,
+				base: {epoch, version: canonical.version},
+				reading: Option.some(canonical.position)
+			})
+		})
+	)
 
 	return pipe(
 		HashMap.get(places, key),
 		Option.filter(
 			place =>
-				place.mark !== true &&
-				place.stale !== true &&
+				!Option.contains(place.mark, true) &&
+				!Option.contains(place.stale, true) &&
 				place.base.epoch === epoch &&
 				place.base.version >= shown.base.version
 		),

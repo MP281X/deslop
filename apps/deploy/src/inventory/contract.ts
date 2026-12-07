@@ -2,7 +2,7 @@ import {Effect, Function, Option, Schema, SchemaGetter, String, pipe} from 'effe
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
-import {AuthError, RpcAdmin} from '@deslop/runtime/shared/auth'
+import {AuthError, RpcAdmin, RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {DeployError} from '#machine/contract.ts'
@@ -193,7 +193,7 @@ export const InventoryRpcs = RpcGroup.make(
 	Rpc.make('inventory.restart', {error: Schema.Union([AuthError, DeployError]), payload: AppRequest}).middleware(
 		RpcAdmin
 	)
-)
+).middleware(RpcMember)
 
 export type JobName = typeof JobName.Type
 export const JobName = Schema.brand('DeployJobName')(Schema.String)
@@ -284,7 +284,7 @@ export type Timer = typeof Timer.Type
 export const Timer = Schema.Struct({
 	activates: Schema.OptionFromNullOr(UnitId),
 	// systemd reports epoch microseconds, or a sentinel when it has no next start.
-	next: Schema.optional(Schema.Unknown)
+	next: Schema.OptionFromOptional(Schema.Unknown)
 })
 
 export const APP_LIFECYCLE_MESSAGES = [
@@ -299,6 +299,6 @@ export const AppLifecycleEvent = Schema.fromJsonString(
 		__REALTIME_TIMESTAMP: Schema.FiniteFromString,
 		_BOOT_ID: Schema.NonEmptyString,
 		MESSAGE_ID: Schema.Literals(APP_LIFECYCLE_MESSAGES),
-		USER_INVOCATION_ID: Schema.optional(Schema.String)
+		USER_INVOCATION_ID: Schema.OptionFromOptional(Schema.String)
 	})
 )

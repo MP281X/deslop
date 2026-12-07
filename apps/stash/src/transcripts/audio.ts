@@ -1,4 +1,4 @@
-import type {FileSystem, Path, Semaphore} from 'effect'
+import type {Context, FileSystem, Path, Semaphore} from 'effect'
 import {
 	Array,
 	ByteSize,
@@ -15,11 +15,11 @@ import {
 } from 'effect'
 
 import {Base64} from 'effect/encoding'
-import type {HttpClient} from 'effect/http'
-import {HttpClientRequest, HttpClientResponse} from 'effect/http'
+import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 
 import type {AiGateway} from '@deslop/runtime/server/ai'
 import type {UserId} from '@deslop/runtime/shared/auth'
+import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import {filterSpeech, recoverSpeech} from './speech.ts'
 import type {TranscriptionProgress} from './speech.ts'
@@ -45,7 +45,7 @@ const transcriptOf = Effect.fnUntraced(function* (
 		Option.map(value =>
 			pipe(
 				value.parts,
-				Array.filter(part => part.thought !== true),
+				Array.filter(part => !Option.contains(part.thought, true)),
 				Array.map(part => part.text),
 				Array.join('')
 			)
@@ -54,11 +54,13 @@ const transcriptOf = Effect.fnUntraced(function* (
 		Option.match({
 			onNone: () =>
 				MediaError.make({
+					cause: Option.none(),
 					message: `Audio chunk has no usable answer (${pipe(
 						candidate,
 						Option.flatMap(value => value.finishReason),
 						Option.getOrElse(Function.constant('missing or blocked'))
-					)})`
+					)})`,
+					reason: Option.none()
 				}),
 			onSome: Effect.succeed
 		})
@@ -66,23 +68,30 @@ const transcriptOf = Effect.fnUntraced(function* (
 	return yield* filterSpeech(answer, duration, index)
 })
 
-// Gateway's refusal carries its instruction, such as to save a key, which the person needs to see.
-function refused(response: HttpClientResponse.HttpClientResponse) {
-	return response.text.pipe(
-		Effect.flatMap(Schema.decodeEffect(Refusal)),
-		Effect.map(refusal => refusal.error.message),
-		Effect.result,
-		Effect.flatMap(instruction =>
-			Effect.fail(
-				MediaError.make({
-					cause: instruction,
-					message: Result.getOrElse(instruction, Function.constant('Gateway refused the transcription.')),
-					reason: 'Refused'
-				})
-			)
+// What OpenCode Zen answered: a transcript, or Gateway's refusal, which ends the remaining chunks too, since they would only be refused.
+const transcriptionAnswer = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
+	if (response.status >= 200 && response.status < 300) {
+		return yield* HttpClientResponse.schemaBodyJson(TranscriptionResponse)(response)
+	}
+	// Gateway's refusal carries its instruction, such as to save a key, which the person needs to see.
+	if (response.status === 401 || response.status === 402) {
+		const instruction = yield* response.text.pipe(
+			Effect.flatMap(Schema.decodeEffect(Refusal)),
+			Effect.map(refusal => refusal.error.message),
+			Effect.result
 		)
-	)
-}
+		return yield* MediaError.make({
+			cause: Option.some(instruction),
+			message: Result.getOrElse(instruction, Function.constant('Gateway refused the transcription.')),
+			reason: Option.some('Refused')
+		})
+	}
+	return yield* MediaError.make({
+		cause: Option.some(Redacted.make(response)),
+		message: `OpenCode Zen answered with status ${response.status}.`,
+		reason: Option.none()
+	})
+})
 
 // What a video says: its creator's captions, else the audio the AI listens to, within a note's media budget.
 export function audioReader(
@@ -90,7 +99,7 @@ export function audioReader(
 	path: Path.Path,
 	tools: Media['Service'],
 	gateway: AiGateway['Service'],
-	http: HttpClient.HttpClient,
+	http: Context.Context<HttpClient.HttpClient>,
 	transcription: Semaphore.Semaphore
 ) {
 	return Effect.fnUntraced(function* (
@@ -127,8 +136,9 @@ export function audioReader(
 			Effect.all({authorize: gateway.authorize(userId), url: gateway.apiUrl}, {concurrency: 'unbounded'}),
 			cause =>
 				MediaError.make({
-					cause: Redacted.make(cause),
-					message: 'Transcription could not be authorized. Check the AI Gateway account.'
+					cause: Option.some(Redacted.make(cause)),
+					message: 'Transcription could not be authorized. Check the AI Gateway account.',
+					reason: Option.none()
 				})
 		)
 		const work = yield* tools.workspace(budget, 'deslop-speech-')
@@ -173,7 +183,11 @@ export function audioReader(
 			{output: ByteSize.mebibytes(4), stdin: Option.none()}
 		)
 		if (extracted.exitCode !== 0) {
-			return yield* MediaError.make({message: `ffmpeg cannot decode the audio: ${extracted.stderr}`})
+			return yield* MediaError.make({
+				cause: Option.none(),
+				message: `ffmpeg cannot decode the audio: ${extracted.stderr}`,
+				reason: Option.none()
+			})
 		}
 		yield* transcription.takeScoped(1)
 
@@ -194,7 +208,11 @@ export function audioReader(
 			Duration.toSeconds(limit),
 			Effect.fnUntraced(function* (file, duration, index) {
 				const audio = yield* Effect.mapError(fs.readFile(path.join(work, file)), cause =>
-					MediaError.make({cause: Redacted.make(cause), message: 'The audio chunk could not be read.'})
+					MediaError.make({
+						cause: Option.some(Redacted.make(cause)),
+						message: 'The audio chunk could not be read.',
+						reason: Option.none()
+					})
 				)
 				return yield* pipe(
 					HttpClientRequest.post(`${speech.url}/google/v1beta/models/gemini-3.5-flash-lite:generateContent`),
@@ -217,32 +235,22 @@ export function audioReader(
 							responseMimeType: 'application/json'
 						}
 					}),
-					Effect.flatMap(speech.authorize(http).execute),
-					Effect.flatMap(
-						HttpClientResponse.matchStatus({
-							'2xx': HttpClientResponse.schemaBodyJson(TranscriptionResponse),
-							// Gateway refuses before any provider work, so the remaining chunks would only be refused too.
-							401: refused,
-							402: refused,
-							orElse: response =>
-								Effect.fail(
-									MediaError.make({
-										cause: Redacted.make(response),
-										message: `OpenCode Zen answered with status ${response.status}.`
-									})
-								)
-						})
-					),
-					Effect.timeout('1 minute'),
+					Effect.flatMap(request => fetchDecoded(request, transcriptionAnswer, '1 minute')),
+					Effect.updateService(HttpClient.HttpClient, speech.authorize),
+					Effect.provideContext(http),
 					Effect.mapError(cause => {
 						if (Schema.is(MediaError)(cause)) return cause
-						return MediaError.make({cause: Redacted.make(cause), message: 'OpenCode Zen transcription failed.'})
+						return MediaError.make({
+							cause: Option.some(Redacted.make(cause)),
+							message: 'OpenCode Zen transcription failed.',
+							reason: Option.none()
+						})
 					}),
 					Effect.flatMap(response => transcriptOf(response, duration, index)),
 					Effect.withSpan('Media.transcribeAudio')
 				)
 			}),
-			input.progress
+			Option.fromUndefinedOr(input.progress)
 		)
 	}, Effect.scoped)
 }

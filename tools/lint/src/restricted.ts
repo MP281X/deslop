@@ -39,7 +39,11 @@ export const RESTRICTED_PROPERTIES = [
 	),
 	{message: RUN_MESSAGE, object: 'ManagedRuntime', property: 'make'},
 	{message: 'Use Number.max.', object: 'Math', property: 'max'},
-	{message: 'Use Option.getOrUndefined; undefined marks an absent value.', object: 'Option', property: 'getOrNull'},
+	{
+		message: 'Keep the Option; Schema.OptionFromOptionalKey encodes it for the wire.',
+		object: 'Option',
+		property: 'getOrNull'
+	},
 	{message: 'Use Number.min.', object: 'Math', property: 'min'},
 	{message: 'Use Number.round.', object: 'Math', property: 'round'},
 	{message: 'Use Schema.Struct.', object: 'Schema', property: 'Class'},
@@ -121,10 +125,7 @@ export const restrictedGlobals = {
 	]
 }
 
-export const restrictedImports: {
-	paths: {importNames?: string[]; message: string; name: string}[]
-	patterns: {group: string[]; message: string}[]
-} = {
+export const restrictedImports = {
 	paths: [{importNames: RUNNERS, message: RUN_MESSAGE, name: 'effect/Effect'}],
 	patterns: [
 		{group: ['@*/*/src', '@*/*/src/**'], message: 'Use public package exports.'},
@@ -189,5 +190,18 @@ export const restrictedSyntax = [
 		message:
 			'An arbitrary variant writes a selector or condition by hand, and `*:` styles children from outside them; put the class on the element itself, choose its primitive variant, or name the condition once with @custom-variant.',
 		selector: classLiterals('(^|[\\s:])(\\[[^\\s]*\\]|\\*{1,2}):')
+	},
+	{
+		message:
+			'Decode a token, secret or password with Schema.RedactedFromValue, so it never prints in a log, a span or an error.',
+		selector:
+			'Property[key.name=/(?:token|secret|password)$/i][value.type="MemberExpression"][value.object.name="Schema"][value.property.name=/String$/]'
+	},
+	{
+		// Providing a client, as a stand-in or a shell does, is not fetching with it.
+		message:
+			'Fetch with fetchDecoded from @deslop/runtime/shared/fetch: one deadline covers the request, its status and its body, and only the decoded value leaves it.',
+		selector:
+			'MemberExpression[object.name="HttpClient"][property.name="HttpClient"]:not(CallExpression[callee.property.name=/^(?:effect|get|mock|provideService|provideServiceEffect|succeed|updateService)$/] > *), MemberExpression[object.name="HttpClient"][property.name=/^(?:get|post|put|patch|del|head|options|execute)$/]'
 	}
 ]

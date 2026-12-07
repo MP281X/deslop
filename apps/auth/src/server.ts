@@ -5,7 +5,7 @@ import {Effect, Layer, Schema} from 'effect'
 import {McpServer} from 'effect/ai'
 import {HttpServerResponse} from 'effect/http'
 
-import {Auth, identifyRequestOf} from '@deslop/runtime/server/auth'
+import {Auth} from '@deslop/runtime/server/auth'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
 
@@ -37,7 +37,7 @@ runApp({
 		Layer.effectContext(
 			Effect.map(Identity, identity =>
 				Auth.makeContext((headers, purpose) =>
-					Effect.withSpan(identity.resolve(identifyRequestOf(headers, purpose)), 'Identity.account')
+					Effect.withSpan(identity.caller(headers, purpose, 'members'), 'Identity.account')
 				)
 			)
 		),
@@ -45,7 +45,9 @@ runApp({
 	),
 	icon,
 	// Access requests cannot be approved through a framing site.
-	middleware: app => Effect.map(app, HttpServerResponse.setHeader('content-security-policy', "frame-ancestors 'none'")),
+	middleware: Effect.succeed(app =>
+		Effect.map(app, HttpServerResponse.setHeader('content-security-policy', "frame-ancestors 'none'"))
+	),
 	routes: Layer.provide(
 		Layer.mergeAll(
 			identityHttp,
@@ -53,7 +55,6 @@ runApp({
 			signInsHttp,
 			layerRpc({group: RpcContracts, handlers: Layer.mergeAll(identityHandlers, peopleHandlers, sessionsHandlers)}),
 			layerMcp({
-				contracts: peopleTools,
 				instructions: 'Manage people as an admin.',
 				registrations: Layer.provide(McpServer.toolkit(peopleTools), peopleToolHandlers)
 			})

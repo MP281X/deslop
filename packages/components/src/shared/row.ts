@@ -1,4 +1,4 @@
-import {Array, Number, Predicate, Schema} from 'effect'
+import {Array, Number, Option, Predicate, Schema} from 'effect'
 
 import {Component, UiSchema} from 'effect/ui'
 
@@ -17,11 +17,15 @@ export type RowData = typeof RowData.Type
 const RowData = Schema.Struct({
 	id: Schema.String,
 	line: Schema.String,
-	overline: Schema.optional(Schema.Struct({text: Schema.String, time: Schema.optional(Schema.String)})),
-	problem: Schema.optional(Schema.Struct({reason: Schema.String, status: Schema.Literals(['error', 'warning'])})),
-	summary: Schema.optional(Schema.String),
+	overline: Schema.OptionFromOptional(
+		Schema.Struct({text: Schema.String, time: Schema.OptionFromOptional(Schema.String)})
+	),
+	problem: Schema.OptionFromOptional(
+		Schema.Struct({reason: Schema.String, status: Schema.Literals(['error', 'warning'])})
+	),
+	summary: Schema.OptionFromOptional(Schema.String),
 	title: Schema.String,
-	trailing: Schema.optional(Schema.String)
+	trailing: Schema.OptionFromOptional(Schema.String)
 })
 
 const RowMessage = UiSchema.TaggedEnum({
@@ -30,7 +34,7 @@ const RowMessage = UiSchema.TaggedEnum({
 	ClosedSwipe: {},
 	Dragged: {width: Schema.Finite, x: Schema.Finite},
 	Measured: {width: Schema.Finite},
-	OpenedMenu: {x: Schema.UndefinedOr(Schema.Finite), y: Schema.UndefinedOr(Schema.Finite)},
+	OpenedMenu: {x: Schema.OptionFromUndefinedOr(Schema.Finite), y: Schema.OptionFromUndefinedOr(Schema.Finite)},
 	SettledSwipe: {}
 })
 
@@ -39,17 +43,15 @@ type RowState = typeof RowState.Type
 const RowState = Schema.Struct({
 	crossed: Schema.Boolean,
 	generation: Schema.Finite,
-	menuX: Schema.UndefinedOr(Schema.Finite),
-	menuY: Schema.UndefinedOr(Schema.Finite),
+	menuX: Schema.OptionFromUndefinedOr(Schema.Finite),
+	menuY: Schema.OptionFromUndefinedOr(Schema.Finite),
 	open: Schema.Boolean,
 	width: Schema.Finite
 })
 
 function finite(value: unknown, key: string) {
-	if (!Predicate.hasProperty(value, key)) return undefined
-	const found = value[key]
-	if (Predicate.isNumber(found)) return found
-	return undefined
+	if (!Predicate.hasProperty(value, key)) return Option.none<number>()
+	return Option.liftPredicate(value[key], Predicate.isNumber)
 }
 
 // The keys that open a context menu from the keyboard.
@@ -59,7 +61,7 @@ export const RowModel = Component.define({
 	name: 'DesignRow',
 	props: RowData
 }).make({
-	init: () => ({crossed: false, generation: 0, menuX: undefined, menuY: undefined, open: false, width: 0}),
+	init: () => ({crossed: false, generation: 0, menuX: Option.none(), menuY: Option.none(), open: false, width: 0}),
 	parts: (p, model) => ({
 		// The iPhone's swipe: a new drag starts unmarked.
 		beginDrag: p.part((el, event: string) => el.on(event, () => RowMessage.BeganDrag())),
@@ -73,7 +75,7 @@ export const RowModel = Component.define({
 					Predicate.hasProperty(value, 'key') &&
 					(value.key === 'ContextMenu' ||
 						(value.key === 'F10' && Predicate.hasProperty(value, 'shift') && value.shift === true))
-						? RowMessage.OpenedMenu({x: undefined, y: undefined})
+						? RowMessage.OpenedMenu({x: Option.none(), y: Option.none()})
 						: undefined,
 				{preventDefault: true}
 			)
@@ -86,32 +88,31 @@ export const RowModel = Component.define({
 		),
 		// The iPhone's swipe, as the scroll view moves: the row's width and the drag's offset.
 		drag: p.part((el, event: string) =>
-			el.on(event, value => {
-				const x = finite(value, 'x')
-				const width = finite(value, 'width')
-				if (x === undefined || width === undefined) return undefined
-				return RowMessage.Dragged({width, x})
-			})
+			el.on(event, value =>
+				Option.getOrUndefined(
+					Option.map(Option.all({width: finite(value, 'width'), x: finite(value, 'x')}), RowMessage.Dragged)
+				)
+			)
 		),
 		generation: model.generation,
-		line: p.props.problem?.reason ?? p.props.line,
+		line: Option.match(p.props.problem, {onNone: () => p.props.line, onSome: problem => problem.reason}),
 		// The iPhone's swipe: the row's width, and the point a drag was let go.
 		measure: p.part((el, event: string) =>
 			el.on(event, value => {
 				if (!Predicate.hasProperty(value, 'layout')) return undefined
-				const width = finite(value.layout, 'width')
-				if (width === undefined) return undefined
-				return RowMessage.Measured({width})
+				return Option.getOrUndefined(Option.map(finite(value.layout, 'width'), width => RowMessage.Measured({width})))
 			})
 		),
 		menuOpen: model.open,
 		menuX: model.menuX,
 		menuY: model.menuY,
-		openMenu: p.part((el, event: string) => el.on(event, () => RowMessage.OpenedMenu({x: undefined, y: undefined}))),
+		openMenu: p.part((el, event: string) =>
+			el.on(event, () => RowMessage.OpenedMenu({x: Option.none(), y: Option.none()}))
+		),
 		overline: p.props.overline,
 		// The iPhone's swipe, once the scroll view stops moving, however it was let go.
 		settle: p.part((el, event: string) => el.on(event, () => RowMessage.SettledSwipe())),
-		status: p.props.problem?.status,
+		status: Option.map(p.props.problem, problem => problem.status),
 		summary: p.props.summary,
 		title: p.props.title,
 		toggleMenu: p.part((el, event: string) =>
@@ -125,7 +126,7 @@ export const RowModel = Component.define({
 	}),
 	update: {
 		BeganDrag: $ => $.evolve({crossed: false}),
-		ClosedMenu: $ => $.evolve({menuX: undefined, menuY: undefined, open: false}),
+		ClosedMenu: $ => $.evolve({menuX: Option.none(), menuY: Option.none(), open: false}),
 		ClosedSwipe: $ => $.evolve({generation: count => count + 1}),
 		Dragged: ($, message) => {
 			if (message.x <= message.width / 2) return $.model

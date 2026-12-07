@@ -1,4 +1,4 @@
-import {Array, Option, String, pipe} from 'effect'
+import {Array, Function, Option, String, pipe} from 'effect'
 
 import type {DeployScreen} from '#app'
 
@@ -15,7 +15,12 @@ export function appHeading(app: NonNullable<DeployScreen['detail']>, tile: Phone
 	return {
 		leading: tile,
 		subtitle: pipe(
-			[String.capitalize(app.state), app.lastRestart ?? '', app.subtitle, app.request ?? ''],
+			[
+				String.capitalize(app.state),
+				app.lastRestart ?? '',
+				app.subtitle,
+				Option.getOrElse(app.request, Function.constant(''))
+			],
 			Array.filter(String.isNonEmpty),
 			Array.join(' · '),
 			Option.liftPredicate(String.isNonEmpty),
@@ -29,12 +34,12 @@ export function appHeading(app: NonNullable<DeployScreen['detail']>, tile: Phone
 function appChart(host: PhoneHost, screen: DeployScreen, app: NonNullable<DeployScreen['detail']>, ui: PhoneUi) {
 	if (!app.charted) return []
 	if (screen.appLoading) return [ui.skeleton(host)]
-	if (screen.appFailed) return [ui.notice(host, 'Couldn’t load process history')]
+	if (screen.appFailed) return [ui.notice(host, 'Couldn’t load process history', Option.none())]
 	return [
 		ui.processHistory(host, {
 			app: app.item.id,
 			focus: app.focus?.track,
-			...(app.processHistory !== undefined && {history: app.processHistory}),
+			history: Option.getOrUndefined(app.processHistory),
 			now: screen.now,
 			range: screen.range,
 			rows: Array.dedupeWith(app.processes, (left, right) => left.track === right.track),
@@ -59,7 +64,15 @@ export function appRows(
 				Option.map(tracesSite(app, screen.range), site =>
 					ui.row(host, {
 						active: false,
-						item: {id: 'scope', line: '', title: 'Scope'},
+						item: {
+							id: 'scope',
+							line: '',
+							overline: Option.none(),
+							problem: Option.none(),
+							summary: Option.none(),
+							title: 'Scope',
+							trailing: Option.none()
+						},
 						trailing: ui.site(
 							host,
 							site,
@@ -73,21 +86,37 @@ export function appRows(
 					...(app.scheduled
 						? []
 						: [
-								{label: 'Memory', value: app.memory},
-								{label: 'CPU', value: app.cpu}
+								{label: 'Memory', line: Option.none(), value: app.memory},
+								{label: 'CPU', line: Option.none(), value: app.cpu}
 							]),
 					...app.facts
 				] satisfies readonly Fact[],
 				(entry: Fact) =>
 					ui.row(host, {
 						active: false,
-						item: {id: entry.label, line: entry.line ?? '', title: entry.label, trailing: entry.value}
+						item: {
+							id: entry.label,
+							line: Option.getOrElse(entry.line, Function.constant('')),
+							overline: Option.none(),
+							problem: Option.none(),
+							summary: Option.none(),
+							title: entry.label,
+							trailing: Option.some(entry.value)
+						}
 					})
 			),
 			...Array.map(app.exposures, site =>
 				ui.row(host, {
 					active: false,
-					item: {id: site.id, line: '', title: 'Site'},
+					item: {
+						id: site.id,
+						line: '',
+						overline: Option.none(),
+						problem: Option.none(),
+						summary: Option.none(),
+						title: 'Site',
+						trailing: Option.none()
+					},
 					trailing: ui.site(host, site, url => (element, event) => screen.openUrl(element, event, url))
 				})
 			)

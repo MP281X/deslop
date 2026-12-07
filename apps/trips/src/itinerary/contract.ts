@@ -6,7 +6,7 @@ import {Board, Flight, FlightId, Traveller} from '#flights/contract.ts'
 import type {FlightList} from '#flights/contract.ts'
 import {cancelledOf} from '#flights/shared.ts'
 
-const search = {pane: Schema.optionalKey(Schema.Literals(['list', 'detail']))}
+const search = {pane: Schema.OptionFromOptionalKey(Schema.Literals(['list', 'detail']))}
 export type TripsRoute = typeof TripsRoute.Type
 export const TripsRoute = Route.union({
 	Day: Route.make('/day/:id', {params: {id: FlightId}, search}),
@@ -15,20 +15,20 @@ export const TripsRoute = Route.union({
 	NotFound: Route.make('/*')
 })
 
-export const home = TripsRoute.Home({search: {}})
+export const home = TripsRoute.Home({search: {pane: Option.none()}})
 
 export function flightRoute(id: FlightId) {
-	return TripsRoute.Flight({params: {id}, search: {}})
+	return TripsRoute.Flight({params: {id}, search: {pane: Option.none()}})
 }
 
 // The flight a route opens, and whether it is the day the Live Activity links to.
 export function targetOf(route: TripsRoute) {
-	if (!TripsRoute.isAnyOf(['Day', 'Flight'])(route)) return undefined
-	return {day: TripsRoute.isAnyOf(['Day'])(route), id: route.params.id}
+	if (!TripsRoute.isAnyOf(['Day', 'Flight'])(route)) return Option.none()
+	return Option.some({day: TripsRoute.isAnyOf(['Day'])(route), id: route.params.id})
 }
 
 export function isOpen(route: TripsRoute) {
-	return targetOf(route) !== undefined
+	return Option.isSome(targetOf(route))
 }
 
 // A flight opens as a new page from the list, and in place of the flight it replaces.
@@ -42,8 +42,11 @@ export function hasFlight(flights: FlightList, id: FlightId) {
 }
 
 // An invalid deep link is still missing; only a flight that actually disappeared sends its reader back.
-export function flightDisappeared(after: FlightList, before?: FlightList, id?: FlightId) {
-	return id !== undefined && before !== undefined && hasFlight(before, id) && !hasFlight(after, id)
+export function flightDisappeared(after: FlightList, before: Option.Option<FlightList>, id: Option.Option<FlightId>) {
+	return Option.exists(
+		Option.all({before, id}),
+		found => hasFlight(found.before, found.id) && !hasFlight(after, found.id)
+	)
 }
 
 // Only the operating flight and its travel time are kept, never the passengers, bookings or boarding passes.

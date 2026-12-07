@@ -6,6 +6,7 @@ import {
 	Function,
 	MutableRef,
 	Option,
+	Predicate,
 	References,
 	Schedule,
 	Schema,
@@ -19,7 +20,7 @@ import type {Atom, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import type {Rpc, RpcClient, RpcSchema} from 'effect/rpc'
 
-import {AuthError, isDenied, needsSignIn} from '#shared/auth.ts'
+import {AuthError, isDenied} from '#shared/auth.ts'
 import {ReadMethod} from '#shared/rpc.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 
@@ -35,7 +36,10 @@ export function isDeniedCause(cause: Cause.Cause<unknown>) {
 export function needsSignInCause(cause: Cause.Cause<unknown>) {
 	return Array.some(
 		cause.reasons,
-		reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && needsSignIn(reason.error)
+		reason =>
+			Cause.isFailReason(reason) &&
+			Schema.is(AuthError)(reason.error) &&
+			Predicate.isTagged(reason.error.reason, 'SignIn')
 	)
 }
 
@@ -140,16 +144,20 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 // Whether a failure clears up on its own: a dropped or unanswered transport, or an authorization outage; never a refusal, a domain failure or a frame the client cannot read.
 // oxlint-disable-next-line @deslop/lint/no-unknown-parameter -- every read and stream fails with its own union; this narrows each to AuthError or RpcClientError before reading it.
 export function isDropped(error: unknown) {
-	if (Schema.is(AuthError)(error)) return error.error === 'temporarily_unavailable'
+	if (Schema.is(AuthError)(error)) return Predicate.isTagged(error.reason, 'Unavailable')
 	return Schema.is(RpcClientError.RpcClientError)(error) && !Schema.is(RpcClientError.RpcClientDefect)(error.reason)
 }
 
 // Whether a failure holds the origin not answering at all: an HTTP request that never connected or never got its answer, not an answer of its own, however bad, nor a socket that failed to open.
 export function isOutOfReach(error: AuthError) {
 	return (
-		error.error === 'temporarily_unavailable' &&
-		(Cause.isTimeoutError(error.cause) ||
-			(HttpClientError.isHttpClientError(error.cause) && error.cause.reason instanceof HttpClientError.TransportError))
+		Predicate.isTagged(error.reason, 'Unavailable') &&
+		Option.exists(
+			error.cause,
+			cause =>
+				Cause.isTimeoutError(cause) ||
+				(HttpClientError.isHttpClientError(cause) && cause.reason instanceof HttpClientError.TransportError)
+		)
 	)
 }
 
@@ -172,7 +180,7 @@ export function liveAtom<
 	client: AtomRpc.AtomRpcClient<Self, Id, Rpcs>,
 	tag: Tag,
 	...rest: [void] extends [Rpc.PayloadConstructor<Rpc.ExtractTag<Rpcs, Tag>>]
-		? [payload?: Rpc.PayloadConstructor<Rpc.ExtractTag<Rpcs, Tag>>]
+		? []
 		: [payload: Rpc.PayloadConstructor<Rpc.ExtractTag<Rpcs, Tag>>]
 ): Atom.Atom<
 	AsyncResult.AsyncResult<Stream.Success<NoInfer<Answer>>, Stream.Error<NoInfer<Answer>> | Cause.NoSuchElementError>
@@ -184,9 +192,9 @@ export function liveAtom<Self, Id extends string>(
 		Rpc.Rpc<string, Schema.Codec<unknown>, RpcSchema.Stream<Schema.Codec<unknown>, Schema.Codec<unknown>>>
 	>,
 	tag: string,
-	payload?: unknown
+	...rest: readonly unknown[]
 ) {
 	return client.runtime.atom(get =>
-		keepValueThroughOutages(get, Stream.unwrap(Effect.map(client, call => call(tag, payload))), reconnectOnDrop)
+		keepValueThroughOutages(get, Stream.unwrap(Effect.map(client, call => call(tag, rest[0]))), reconnectOnDrop)
 	)
 }

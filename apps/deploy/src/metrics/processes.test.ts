@@ -82,7 +82,7 @@ it.effect(
 		const changes = yield* PubSub.unbounded<ProcessUpdate>()
 
 		const frame = yield* (yield* makeAppHistories(
-			() => Effect.fail(DeployError.make({message: 'Samples offline'})),
+			() => Effect.fail(DeployError.make({cause: Option.none(), message: 'Samples offline'})),
 			changes,
 			() => Stream.succeed(Result.succeed([DateTime.makeUnsafe(3000)]))
 		))({id: APP}).pipe(

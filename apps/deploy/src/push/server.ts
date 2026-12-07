@@ -1,13 +1,16 @@
-import {Array, Config, Context, DateTime, Effect, Layer, Option, Redacted, Schedule, Schema} from 'effect'
+import {Array, Context, DateTime, Effect, Layer, Option, Redacted, Schedule, Schema} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
-import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
+import {HttpClientRequest} from 'effect/http'
+import type {HttpClient} from 'effect/http'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {Apns, layerApnsClient} from '@deslop/runtime/server/apns'
+import {Origins} from '@deslop/runtime/server/origins'
 import {dataDirectory} from '@deslop/runtime/server/store'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
+import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 
 import {AlertDevice} from './contract.ts'
 import {migrations} from './migrations.ts'
@@ -24,8 +27,8 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 		const sql = yield* SqlClient.SqlClient
 		const machine = yield* Machine
 		const apns = yield* Apns
-		const http = yield* HttpClient.HttpClient
-		const issuer = yield* Config.option(Config.String('AUTH_URL'))
+		const http = yield* Effect.context<HttpClient.HttpClient>()
+		const issuer = Option.map((yield* Origins).domain, domain => domain.auth)
 		const digest = yield* Digest.Digest
 		const targets = SqlSchema.findAll({
 			Request: Schema.Struct({item: Schema.String, stoppedAt: Schema.DateTimeUtcFromMillis}),
@@ -39,12 +42,15 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 				sql`INSERT INTO alert_devices ${sql.insert(row)} ON CONFLICT(token) DO UPDATE SET sessionId = excluded.sessionId`
 		})
 		const active = Effect.fnUntraced(function* (id: string) {
-			const url = new URL('/api/sessions/active', yield* Effect.fromOption(issuer))
-			const response = yield* HttpClientResponse.filterStatusOk(
-				yield* http.execute(yield* HttpClientRequest.bodyJson(HttpClientRequest.post(url), [id]))
+			const request = yield* HttpClientRequest.bodyJson(
+				HttpClientRequest.post(new URL('/api/sessions/active', yield* Effect.fromOption(issuer))),
+				[id]
 			)
-			return Array.contains(yield* HttpClientResponse.schemaBodyJson(Schema.Array(Schema.String))(response), id)
-		}, Effect.timeout('10 seconds'))
+			return Array.contains(
+				yield* Effect.provideContext(fetchDecoded(request, okJson(Schema.Array(Schema.String)), '10 seconds'), http),
+				id
+			)
+		})
 		const deliver = Effect.fnUntraced(function* (device: Registered, stop: ReturnType<typeof persistentStops>[number]) {
 			const token = Redacted.value(device.token)
 			const session = Option.getOrUndefined(device.sessionId)
@@ -62,7 +68,8 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 					},
 					body: {item: stop.id}
 				},
-				10
+				10,
+				Option.none()
 			)
 			if (ApnsAnswer.isAnyOf(['Accepted'])(answer)) {
 				yield* sql`INSERT INTO service_alerts (token, item, stoppedAt) VALUES (${token}, ${stop.id}, ${DateTime.toEpochMillis(stop.stoppedAt)})
@@ -95,11 +102,13 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 					})
 					const id = Option.getOrUndefined(sessionId)
 					if (id !== undefined && !(yield* active(id))) {
-						return yield* DeployError.make({message: 'Sign in again to register this device.'})
+						return yield* DeployError.make({cause: Option.none(), message: 'Sign in again to register this device.'})
 					}
 					yield* save({...device, sessionId})
 				},
-				Effect.mapError(cause => DeployError.make({cause, message: 'Service alerts could not be updated'}))
+				Effect.mapError(cause =>
+					DeployError.make({cause: Option.some(cause), message: 'Service alerts could not be updated'})
+				)
 			)
 		}
 	})

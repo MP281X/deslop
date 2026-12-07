@@ -4,7 +4,7 @@ import {Url} from 'effect/http'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {AuthError, RpcAdmin, RpcAuth} from '@deslop/runtime/shared/auth'
+import {AuthError, RpcAdmin, RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {UsageRange} from '#usage/contract.ts'
@@ -117,7 +117,7 @@ export const ConnectionsRpcs = RpcGroup.make(
 	Rpc.make('connections.watch', {error: AuthError, stream: true, success: Schema.Array(WatchedConnection)})
 )
 	.middleware(RpcAdmin)
-	.middleware(RpcAuth)
+	.middleware(RpcMember)
 
 export class UpstreamError extends Schema.TaggedError<UpstreamError>()('UpstreamError', {cause: Schema.Defect()}) {}
 

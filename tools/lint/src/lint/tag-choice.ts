@@ -127,7 +127,7 @@ export function describe(state: Loaded) { return Match.valueTags(state, {Failed:
 export type Loaded = typeof Loaded.Type
 export const Loaded = Schema.TaggedUnion({Failed: {reason: Schema.String}, Ready: {value: Schema.Finite}})
 export function ready(state: Loaded) { return state._tag === 'Ready' && state.value > 0 }
-export function failed(state?: Loaded) { return state?._tag !== 'Ready' }`
+export function failed(options: {state?: Loaded}) { return options.state?._tag !== 'Ready' }`
 					}
 				]
 			}

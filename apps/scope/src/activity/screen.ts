@@ -311,6 +311,7 @@ export function quiet(board: Board) {
 // The URL of the home, which shows what the apps did: no app, operation or trace chosen.
 export function homeSearch(search: Search) {
 	return {
+		all: Option.none(),
 		operation: Option.none(),
 		pane: Option.none(),
 		range: search.range,
@@ -323,13 +324,12 @@ export function homeSearch(search: Search) {
 
 // The URL of the full list of operations, quiet ones included, which the home's icon opens: of every app, or of the one the URL names.
 export function listSearch(search: Search): Search {
+	const source = directorySource(search)
 	return {
 		...homeSearch(search),
-		...Option.match(directorySource(search), {
-			onNone: () => ({all: '1' as const}),
-			onSome: source => ({source: Option.some(source)})
-		}),
-		pane: Option.some('Operations' as const)
+		all: Option.isNone(source) ? Option.some('1' as const) : Option.none(),
+		pane: Option.some('Operations' as const),
+		source
 	}
 }
 

@@ -9,7 +9,6 @@ import {LIST_PANE, listPane} from './list-pane.ts'
 import {paneDivider} from './pane-split.ts'
 import {AnnounceLoading, frame, sidebarToggle} from './pane.ts'
 import {Search} from './search.ts'
-import {optionalChild} from './style.ts'
 import {Tabs, tabPanel} from './tabs.ts'
 import {Sheet} from './toolbar.ts'
 import {backButton, canResize, dock, listOffscreen, showsRail, workspaceOf} from './workspace.ts'
@@ -23,7 +22,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 		props: workspace.detailLayout.props,
 		view: parts => {
 			const footerInDetail = options.keepListFooterVisible === true && listOffscreen(workspace, parts)
-			const footer = optionalChild(options.listFooter, content =>
+			const footer = Option.map(Option.fromUndefinedOr(options.listFooter), content =>
 				h.div
 					.key('list-footer')
 					.class('design-list-footer')
@@ -54,13 +53,13 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 				.children(
 					dock(h, workspace, parts, {bar: true}),
 					options.header?.({
-						search: optionalChild(options.search, value => Search(h, value)),
+						search: options.search === undefined ? undefined : Search(h, options.search),
 						// A detail that fills the screen is left by Back, else the list's pane is shown or hidden.
 						toggle:
 							workspace.detailLayout.opened && backInDetail ? backButton(h, workspace, {glyph: true}) : headerToggle,
 						toolbar: workspace.shelf.toolbar
 					}),
-					optionalChild(options.tabs, value => Tabs(h, value)),
+					options.tabs !== undefined && Tabs(h, options.tabs),
 					h.div
 						.attr('aria-hidden', 'true')
 						.style({overflow: 'hidden', position: 'relative'})
@@ -70,21 +69,23 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 						hasRegion: options.region !== undefined,
 						item: workspace.detailLayout.props.id
 					})
-						.attrs(tabPanel(options.tabs))
+						.attrs(tabPanel(Option.fromUndefinedOr(options.tabs)))
 						.children(
 							list,
-							optionalChild(workspace.split, bounds =>
-								paneDivider(h, parts, bounds, {
-									active: canResize(workspace, parts),
-									controls: LIST_PANE,
-									label: bounds.label,
-									pane: 'list'
-								})
+							Option.getOrUndefined(
+								Option.map(workspace.split, bounds =>
+									paneDivider(h, parts, bounds, {
+										active: canResize(workspace, parts),
+										controls: LIST_PANE,
+										label: bounds.label,
+										pane: 'list'
+									})
+								)
 							),
 							detailPane,
-							optionalChild(options.region, region => parts.seam !== undefined && secondaryRegion(h, region))
+							options.region !== undefined && Option.isSome(parts.seam) && secondaryRegion(h, options.region)
 						),
-					optionalChild(options.sheet, value => Sheet<M, R>(h, value)),
+					options.sheet !== undefined && Sheet<M, R>(h, options.sheet),
 					h.span
 						.attr('role', 'status')
 						.style({clipPath: 'inset(50%)', height: '1px', overflow: 'hidden', position: 'absolute', width: '1px'})

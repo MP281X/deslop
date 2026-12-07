@@ -21,30 +21,26 @@ export function retirement(sql: SqlClient.SqlClient) {
 	const follow = Effect.fnUntraced(function* (
 		id: NoteId
 	): Effect.fn.Return<Option.Option<NoteId>, SqlError.SqlError | Schema.SchemaError> {
-		return yield* Option.match(yield* current(id), {
-			onNone: () =>
-				Effect.flatMap(
-					retired(id),
-					Option.match({
-						onNone: () => Effect.succeedNone,
-						onSome: row => Option.match(row.mergedInto, {onNone: () => Effect.succeedNone, onSome: follow})
-					})
-				),
-			onSome: found => Effect.succeedSome(found.id)
-		})
+		const found = yield* current(id)
+		if (Option.isNone(found)) {
+			return yield* Effect.flatMap(
+				retired(id),
+				Option.match({
+					onNone: () => Effect.succeedNone,
+					onSome: row => Option.match(row.mergedInto, {onNone: () => Effect.succeedNone, onSome: follow})
+				})
+			)
+		}
+		return yield* Effect.succeedSome(found.value.id)
 	})
 
 	return {
 		destination: Effect.fnUntraced(function* (id: NoteId) {
-			return yield* Option.match(yield* retired(id), {
-				onNone: () => Effect.succeed<NoteDestination>(NoteDestination.cases.Missing.make({})),
-				onSome: Effect.fnUntraced(function* (row) {
-					return Option.match(Option.flatten(yield* Effect.transposeOption(Option.map(row.mergedInto, follow))), {
-						onNone: () => NoteDestination.cases.Removed.make({}),
-						onSome: into => NoteDestination.cases.Joined.make({into})
-					})
-				})
-			})
+			const row = yield* retired(id)
+			if (Option.isNone(row)) return NoteDestination.cases.Missing.make({})
+			const into = Option.flatten(yield* Effect.transposeOption(Option.map(row.value.mergedInto, follow)))
+			if (Option.isNone(into)) return NoteDestination.cases.Removed.make({})
+			return NoteDestination.cases.Joined.make({into: into.value})
 		}),
 		retired
 	}

@@ -52,11 +52,8 @@ function stable(context: Context, node: ESTree.Node) {
 function eager(context: Context, child: ESTree.Node, end: ESTree.Node, options: {readonly inert: boolean}): boolean {
 	if (child === end) return true
 	if (child.parent === null) return false
-	function before(items: readonly (ESTree.Node | null)[]) {
-		return (
-			options.inert ||
-			Array.every(items, item => item === null || item.range[0] >= child.range[0] || stable(context, item))
-		)
+	function before(items: readonly ESTree.Node[]) {
+		return options.inert || Array.every(items, item => item.range[0] >= child.range[0] || stable(context, item))
 	}
 	return (
 		pipe(
@@ -81,7 +78,7 @@ function eager(context: Context, child: ESTree.Node, end: ESTree.Node, options: 
 			),
 			Match.when({type: 'SequenceExpression'}, p => before(p.expressions)),
 			Match.when({type: 'TemplateLiteral'}, p => p.expressions[0] === child || options.inert),
-			Match.when({type: 'ArrayExpression'}, p => before(p.elements)),
+			Match.when({type: 'ArrayExpression'}, p => before(Array.filter(p.elements, Predicate.isNotNull))),
 			Match.when({type: 'LogicalExpression'}, p => p.left === child),
 			Match.when({type: Match.is('ConditionalExpression', 'IfStatement')}, p => p.test === child),
 			Match.when({type: 'VariableDeclaration'}, p => p.declarations[0] === child),

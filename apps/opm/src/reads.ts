@@ -10,7 +10,8 @@ import {
 	Predicate,
 	Redacted,
 	Schema,
-	Stream
+	Stream,
+	pipe
 } from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
@@ -22,7 +23,7 @@ import {isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '@deslop/r
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {observeRead} from '@deslop/runtime/client/shell'
 import type {ApnsToken} from '@deslop/runtime/shared/apns'
-import {AuthError, isDenied} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason, isDenied} from '@deslop/runtime/shared/auth'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
@@ -39,8 +40,8 @@ import {
 } from '#chapters/contract.ts'
 import type {ChapterKey} from '#chapters/contract.ts'
 import {Progress, pendingPlaces, progressWith} from '#chapters/shared.ts'
-import type {Places} from '#chapters/shared.ts'
-import {chapterSnapshot} from '#offline/screen.ts'
+import type {Places, SavedChapters} from '#chapters/shared.ts'
+import {NOTHING_SAVED, chapterSnapshot} from '#offline/screen.ts'
 import {progressWrites} from '#progress/screen.ts'
 import type {ChapterBundle} from '#push/contract.ts'
 
@@ -55,6 +56,26 @@ export const CatalogueRead = AsyncResult.Schema({error: ReadError, success: Sche
 export const ManifestRead = AsyncResult.Schema({error: ReadError, success: Manifest})
 export const ProgressRead = AsyncResult.Schema({error: ReadError, success: Progress})
 const reduceChapters = listReducer<ChapterEntry, ChapterKey>(Order.flip(byChapterNumber), keyOf)
+
+// The saved copy of a chapter's manifest, at the place the saved progress holds for it.
+function savedManifest(saved: SavedChapters, key: ChapterKey) {
+	for (const manifest of saved.manifests) {
+		if (manifest.key === key) {
+			if (!Manifest.isAnyOf(['Selected'])(manifest)) return Option.some(manifest)
+			return Option.some(
+				pipe(
+					saved.progress,
+					Option.flatMap(progress => HashMap.get(progress.positions, key)),
+					Option.match({
+						onNone: () => manifest,
+						onSome: found => ({...manifest, chapter: {...manifest.chapter, reading: Option.some(found.position)}})
+					})
+				)
+			)
+		}
+	}
+	return Option.none()
+}
 
 const makeReads = Effect.fnUntraced(function* () {
 	const snapshot = yield* chapterSnapshot
@@ -95,7 +116,7 @@ const makeReads = Effect.fnUntraced(function* () {
 						if (generation !== get.once(snapshot.shell.credentials) || !isDeniedCause(cause)) return Effect.void
 						get.set(placesAtom, HashMap.empty())
 						get.set(snapshot.refusedAtom, Option.some(generation))
-						MutableRef.set(snapshot.remembered, {generation, value: {manifests: []}})
+						MutableRef.set(snapshot.remembered, {generation, value: NOTHING_SAVED})
 						return snapshot.shell.refuseSnapshot(generation)
 					})
 				),
@@ -122,28 +143,18 @@ const makeReads = Effect.fnUntraced(function* () {
 			Atom.setIdleTTL(
 				liveRead(updates, (generation, manifest) => {
 					if (snapshot.device === undefined) return Effect.void
-					return snapshot.remember(generation, {}, manifest)
+					return snapshot.remember(generation, {revision: manifest})
 				}),
 				0
 			),
-			saved => {
-				for (const manifest of saved.manifests) {
-					if (manifest.key === key) {
-						if (!Manifest.isAnyOf(['Selected'])(manifest) || saved.progress === undefined) return manifest
-						const point = Option.getOrUndefined(HashMap.get(saved.progress.positions, key))
-						if (point === undefined) return manifest
-						return {...manifest, chapter: {...manifest.chapter, reading: Option.some(point.position)}}
-					}
-				}
-				return undefined
-			}
+			saved => savedManifest(saved, key)
 		)
 	})
 	const chaptersViewAtom = snapshot.withCopy(chaptersAtom, saved => saved.catalogue)
 	const progressView = snapshot.withCopy(progressAtom, saved => saved.progress)
 	const progressViewAtom = Atom.make(get => {
 		const progress = get(progressView)
-		return {places: pendingPlaces(get(placesAtom), Option.getOrUndefined(AsyncResult.value(progress))), progress}
+		return {places: pendingPlaces(get(placesAtom), AsyncResult.value(progress)), progress}
 	})
 
 	const writesAtom = progressWrites(
@@ -178,7 +189,11 @@ const makeReads = Effect.fnUntraced(function* () {
 			const registry = yield* AtomRegistry.AtomRegistry
 			const context = yield* AtomRegistry.getResult(registry, Client.runtime)
 			if (!isSignedIn(registry, generation)) {
-				return yield* AuthError.make({error: 'access_denied', message: 'The account changed'})
+				return yield* AuthError.make({
+					cause: Option.none(),
+					message: 'The account changed',
+					reason: AuthReason.cases.Refused.make({})
+				})
 			}
 			yield* Client.pipe(
 				Effect.flatMap(call => call('push.register', {bundle, kind: 'start', token: Redacted.make(token)})),
@@ -238,7 +253,7 @@ export class Save extends Command.Service<Save>()('Opm/Save', {
 	args: {
 		generation: Schema.Natural,
 		readerVisit: Schema.Natural,
-		resume: Schema.optionalKey(ChapterIdentity),
+		resume: Schema.OptionFromOptionalKey(ChapterIdentity),
 		updates: Schema.Array(ReadingTurn)
 	}
 }) {
@@ -290,16 +305,9 @@ export class RetryCatalogue extends Command.Service<RetryCatalogue>()('Opm/Retry
 export function saveProgress(
 	model: {generation: number; readerVisit: number},
 	updates: readonly ReadingTurn[],
-	resume?: ChapterIdentity
+	resume: Option.Option<ChapterIdentity>
 ) {
-	return Command.asNoop(
-		Save.make({
-			generation: model.generation,
-			readerVisit: model.readerVisit,
-			...(resume !== undefined && {resume}),
-			updates
-		})
-	)
+	return Command.asNoop(Save.make({generation: model.generation, readerVisit: model.readerVisit, resume, updates}))
 }
 
 // OPM's own part of what a host mounts on: its reads, and the commands that run on them.

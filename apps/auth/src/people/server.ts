@@ -19,8 +19,8 @@ import {
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {localAuth} from '@deslop/runtime/server/auth'
-import {AuthError, GitHubId, GitHubIdFromString, UserId, asAuthError} from '@deslop/runtime/shared/auth'
+import {Origins} from '@deslop/runtime/server/origins'
+import {asAuthError, AuthError, AuthReason, GitHubId, GitHubIdFromString, UserId} from '@deslop/runtime/shared/auth'
 import type {Admin} from '@deslop/runtime/shared/auth'
 
 import type {MemberStatus, AdmitParams, Role} from './contract.ts'
@@ -35,7 +35,7 @@ const ROLE_ORDER = {Admin: 1, Member: 2, Waiting: 0} satisfies Record<Role, numb
 // GitHub ids from GITHUB_ADMINS; a local install with none named treats the developer as the admin.
 export const adminIds = Effect.gen(function* () {
 	const listed = Config.Array(GitHubIdFromString, 'GITHUB_ADMINS')
-	if (yield* localAuth) return yield* Config.withDefault(listed, [GitHubId.make(0)])
+	if (Option.isNone((yield* Origins).domain)) return yield* Config.withDefault(listed, [GitHubId.make(0)])
 	return yield* listed
 })
 
@@ -65,7 +65,12 @@ export const authorizeMember = Effect.fn('People.authorizeMember')(function* (
 		row,
 		Option.filter(member => isLetIn(member, entry)),
 		Option.match({
-			onNone: () => AuthError.make({error: 'access_denied', message: 'An admin has not allowed this account yet'}),
+			onNone: () =>
+				AuthError.make({
+					cause: Option.none(),
+					message: 'An admin has not allowed this account yet',
+					reason: AuthReason.cases.Refused.make({})
+				}),
 			onSome: member => Effect.succeed({admin: false, id: member.id, name: member.name})
 		})
 	)
@@ -202,14 +207,18 @@ export class People extends Context.Service<
 							})
 						)
 					},
-					Effect.mapError(cause => PeopleReadError.make({cause, message: 'Cannot read people'}))
+					Effect.mapError(cause => PeopleReadError.make({cause: Option.some(cause), message: 'Cannot read people'}))
 				)
 				return People.of({
 					admit: Effect.fn('People.admit')(
 						function* (params) {
 							const row = yield* existing(params.id)
 							if (!Option.contains(row.status, 'Waiting') || isAdmin(admins, row.id)) {
-								return yield* AuthError.make({message: 'This account is not asking for access'})
+								return yield* AuthError.make({
+									cause: Option.none(),
+									message: 'This account is not asking for access',
+									reason: AuthReason.cases.Failed.make({})
+								})
 							}
 							if (params.allow) {
 								yield* sql`UPDATE ${table} SET status = 'Allowed', requestedAt = NULL, since = ${DateTime.toEpochMillis(yield* DateTime.now)} WHERE id = ${params.id}`
@@ -287,7 +296,11 @@ export class People extends Context.Service<
 					remove: Effect.fn('People.remove')(
 						function* (id) {
 							if (isAdmin(admins, id)) {
-								return yield* AuthError.make({error: 'access_denied', message: 'Admins cannot be removed'})
+								return yield* AuthError.make({
+									cause: Option.none(),
+									message: 'Admins cannot be removed',
+									reason: AuthReason.cases.Refused.make({})
+								})
 							}
 							const row = yield* existing(id)
 							yield* removeRow(id)

@@ -17,7 +17,7 @@ const GAPPED = [
 	['part-1.flac', 120, 240],
 	['part-2.flac', 240, 290]
 ] as const
-const REFUSAL = MediaError.make({message: 'Save a key.', reason: 'Refused'})
+const REFUSAL = MediaError.make({cause: Option.none(), message: 'Save a key.', reason: Option.some('Refused')})
 
 function speech(text: string) {
 	return {kind: 'speech' as const, segments: [{start: Duration.seconds(2), text}]}
@@ -42,7 +42,9 @@ const read = Effect.fnUntraced(function* (
 	chunks: Parameters<typeof recoverSpeech>[0] = NORMAL
 ) {
 	const service = yield* Speech
-	return yield* Effect.result(recoverSpeech(chunks, 290, (_file, _duration, index) => service.read(answers, index)))
+	return yield* Effect.result(
+		recoverSpeech(chunks, 290, (_file, _duration, index) => service.read(answers, index), Option.none())
+	)
 })
 
 it.layer(Speech.layer)(test => {
@@ -62,7 +64,9 @@ it.layer(Speech.layer)(test => {
 		Effect.map(
 			read([
 				Result.succeed(speech('Recovered words.')),
-				Result.fail(MediaError.make({message: 'The audio chunk could not be read.'})),
+				Result.fail(
+					MediaError.make({cause: Option.none(), message: 'The audio chunk could not be read.', reason: Option.none()})
+				),
 				Result.succeed(speech('Final words.'))
 			]),
 			answer =>

@@ -2,10 +2,12 @@ import {Config, Context, Effect, Layer, Option, Redacted, pipe} from 'effect'
 
 import {Digest, SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
-import {HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse, UrlParams} from 'effect/http'
+import {HttpClientError, HttpClientRequest, UrlParams} from 'effect/http'
+import type {HttpClient} from 'effect/http'
 
-import {localAuth} from '@deslop/runtime/server/auth'
-import {AuthError, DEVELOPER, GitHubId, asAuthError} from '@deslop/runtime/shared/auth'
+import {Origins} from '@deslop/runtime/server/origins'
+import {asAuthError, AuthError, AuthReason, DEVELOPER, GitHubId} from '@deslop/runtime/shared/auth'
+import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 
 import {GitHubClientId, GitHubOAuthState, GitHubToken, GitHubUser} from './contract.ts'
 import type {PendingSignIn, SignInParams, WaitingSignIn} from './contract.ts'
@@ -16,7 +18,9 @@ const HEADERS = {accept: 'application/vnd.github+json', 'user-agent': '@deslop/a
 const DEVELOPER_PROFILE = GitHubUser.make({id: GitHubId.make(0), login: DEVELOPER.name, name: Option.none()})
 
 function unavailable(message: string) {
-	return Effect.mapError(cause => AuthError.make({cause, error: 'temporarily_unavailable', message}))
+	return Effect.mapError(cause =>
+		AuthError.make({cause: Option.some(cause), message, reason: AuthReason.cases.Unavailable.make({})})
+	)
 }
 
 // A sign-in's pending step travels sealed in the browser's own login cookie for ten minutes, so no sign-in can push out another; an Auth restart drops the key and cancels it.
@@ -36,7 +40,8 @@ export class GitHub extends Context.Service<
 	static readonly layer = Layer.effect(
 		GitHub,
 		Effect.gen(function* () {
-			const CALLBACK = new URL('/auth/github/callback', yield* Config.String('APP_URL')).href
+			const origins = yield* Origins
+			const CALLBACK = new URL('/auth/github/callback', origins.app).href
 			const sealing = yield* pendingSignIns
 			const waiting = {openWaiting: sealing.openWaiting, sealWaiting: sealing.sealWaiting}
 
@@ -47,7 +52,7 @@ export class GitHub extends Context.Service<
 				return {sealed: yield* sealing.seal(state, flow, verifier), state, verifier}
 			})
 			// Without an issuer there is no GitHub app: the GitHub step returns at once as the developer, an admin there.
-			if (yield* localAuth) {
+			if (Option.isNone(origins.domain)) {
 				return GitHub.of({
 					...waiting,
 					finish: () => Effect.withSpan(Effect.succeed(DEVELOPER_PROFILE), 'GitHub.finish'),
@@ -63,33 +68,37 @@ export class GitHub extends Context.Service<
 					}, asAuthError('Cannot start GitHub sign-in'))
 				})
 			}
-			const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
+			const client = yield* Effect.context<HttpClient.HttpClient>()
 			const digest = yield* Digest.Digest
 			const provider = yield* Config.all({
 				clientId: Config.schema(GitHubClientId, 'GITHUB_CLIENT_ID'),
 				secret: Config.Redacted('GITHUB_CLIENT_SECRET')
 			})
 			const user = Effect.fnUntraced(function* (request: HttpClientRequest.HttpClientRequest) {
-				return yield* client
-					.execute(HttpClientRequest.setHeaders(request, HEADERS))
-					.pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(GitHubUser)), Effect.timeout('10 seconds'))
+				return yield* Effect.provideContext(
+					fetchDecoded(HttpClientRequest.setHeaders(request, HEADERS), okJson(GitHubUser), '10 seconds'),
+					client
+				)
 			})
 			return GitHub.of({
 				...waiting,
 				finish: Effect.fn('GitHub.finish')(function* (code: string, pending: PendingSignIn) {
-					const token = yield* pipe(
-						HttpClientRequest.post('https://github.com/login/oauth/access_token'),
-						HttpClientRequest.acceptJson,
-						HttpClientRequest.bodyUrlParams({
-							client_id: provider.clientId,
-							client_secret: Redacted.value(provider.secret),
-							code,
-							code_verifier: pending.verifier,
-							redirect_uri: CALLBACK
-						}),
-						client.execute,
-						Effect.flatMap(HttpClientResponse.schemaBodyJson(GitHubToken)),
-						Effect.timeout('10 seconds'),
+					const token = yield* fetchDecoded(
+						pipe(
+							HttpClientRequest.post('https://github.com/login/oauth/access_token'),
+							HttpClientRequest.acceptJson,
+							HttpClientRequest.bodyUrlParams({
+								client_id: provider.clientId,
+								client_secret: Redacted.value(provider.secret),
+								code,
+								code_verifier: pending.verifier,
+								redirect_uri: CALLBACK
+							})
+						),
+						okJson(GitHubToken),
+						'10 seconds'
+					).pipe(
+						Effect.provideContext(client),
 						unavailable('GitHub could not finish the sign-in'),
 						Effect.flatMap(accessTokenOf)
 					)
@@ -104,8 +113,16 @@ export class GitHub extends Context.Service<
 						user(HttpClientRequest.get(`https://api.github.com/users/${encodeURIComponent(login)}`)),
 						cause =>
 							HttpClientError.isHttpClientError(cause) && cause.response?.status === 404
-								? AuthError.make({cause, message: 'GitHub no longer knows this login'})
-								: AuthError.make({cause, error: 'temporarily_unavailable', message: 'GitHub could not be reached'})
+								? AuthError.make({
+										cause: Option.some(cause),
+										message: 'GitHub no longer knows this login',
+										reason: AuthReason.cases.Failed.make({})
+									})
+								: AuthError.make({
+										cause: Option.some(cause),
+										message: 'GitHub could not be reached',
+										reason: AuthReason.cases.Unavailable.make({})
+									})
 					)
 				}),
 				resume: sealing.open,

@@ -1,4 +1,4 @@
-import {Array, Equal, HashMap, HashSet, Number, Option, Schema} from 'effect'
+import {Array, Equal, Function, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -26,7 +26,7 @@ const ReadingState = Schema.Struct({
 	// The pages of the last turn that was drawn whole, kept on screen where a turn's pages have not decoded yet.
 	held: Schema.Array(Schema.Natural),
 	inView: Schema.Option(ChapterNumber),
-	page: Schema.UndefinedOr(Schema.Natural),
+	page: Schema.OptionFromUndefinedOr(Schema.Natural),
 	pending: Schema.Array(ReadingTurn),
 	// How often the pager was told to come back to the turn shown: a reflow or a rest that was no turn.
 	placed: Schema.Natural,
@@ -35,7 +35,7 @@ const ReadingState = Schema.Struct({
 
 export const chaptersFields = {
 	catalogue: CatalogueRead,
-	coverWindow: Schema.UndefinedOr(Schema.Struct({id: Schema.String, visible: Schema.Array(ChapterKey)})),
+	coverWindow: Schema.OptionFromUndefinedOr(Schema.Struct({id: Schema.String, visible: Schema.Array(ChapterKey)})),
 	covers: Schema.HashMap(ChapterKey, Schema.String),
 	failed: Schema.HashSet(Schema.String),
 	library: Library,
@@ -44,7 +44,7 @@ export const chaptersFields = {
 	nextManifest: ManifestRead,
 	places: Places,
 	progress: ProgressRead,
-	reader: Schema.UndefinedOr(ReadingState),
+	reader: Schema.OptionFromUndefinedOr(ReadingState),
 	readerVisit: Schema.Natural,
 	shapes: Schema.HashMap(Schema.String, Schema.Finite),
 	spread: Schema.Boolean,
@@ -84,14 +84,16 @@ export function markedChapter<Model extends ChaptersModel>(model: Model, id: str
 	const turn = markTurn(model.library, model.places, progress, id)
 	if (turn === undefined) return undefined
 	const key = keyOf(turn.position)
-	if (model.reader === undefined) return {model, turn}
-	return {
-		model: {
-			...model,
-			reader: {...model.reader, pending: Array.filter(model.reader.pending, save => keyOf(save.position) !== key)}
-		},
-		turn
-	}
+	return Option.match(model.reader, {
+		onNone: () => ({model, turn}),
+		onSome: reader => ({
+			model: {
+				...model,
+				reader: Option.some({...reader, pending: Array.filter(reader.pending, save => keyOf(save.position) !== key)})
+			},
+			turn
+		})
+	})
 }
 
 const initialReader = ReadingState.make({
@@ -101,20 +103,23 @@ const initialReader = ReadingState.make({
 	finished: HashSet.empty(),
 	held: [],
 	inView: Option.none(),
-	page: undefined,
+	page: Option.none(),
 	pending: [],
 	placed: 0,
 	strip: []
 })
 
 export function nextTargetOf(model: ChaptersModel) {
-	if (model.reader === undefined) return undefined
-	const last = Array.last(model.reader.strip)
-	const current = Option.orElse(model.reader.inView, () =>
-		Option.map(Option.fromUndefinedOr(targetOf(model.route)), chapter => chapter.number)
+	return Option.getOrUndefined(
+		Option.flatMap(model.reader, reader => {
+			const last = Array.last(reader.strip)
+			const current = Option.orElse(reader.inView, () =>
+				Option.map(Option.fromUndefinedOr(targetOf(model.route)), chapter => chapter.number)
+			)
+			if (!Option.exists(last, chapter => Option.contains(current, chapter.number))) return Option.none()
+			return Option.flatMap(last, chapter => HashMap.get(model.library.adjacent, keyOf(chapter)))
+		})
 	)
-	if (!Option.exists(last, chapter => Option.contains(current, chapter.number))) return undefined
-	return Option.getOrUndefined(Option.flatMap(last, chapter => HashMap.get(model.library.adjacent, keyOf(chapter))))
 }
 
 function selected(read: ChaptersModel['manifest'], key: ChapterKey) {
@@ -126,30 +131,31 @@ function selected(read: ChaptersModel['manifest'], key: ChapterKey) {
 // A late revision never replaces art already in the strip. Only its end can grow.
 export function opened<Model extends ChaptersModel>(model: Model) {
 	const target = targetOf(model.route)
-	if (target === undefined || model.reader === undefined) return model
-	const reader: ReadingState = model.reader
-	if (reader.page !== undefined) {
-		const next = nextTargetOf(model)
-		if (next === undefined) return model
-		return Option.match(selected(model.nextManifest, keyOf(next)), {
-			onNone: () => model,
-			onSome: chapter => ({
-				...model,
-				reader: {
-					...reader,
-					strip: [
-						...reader.strip,
-						openedPlace(chapter, model.places, Option.getOrUndefined(AsyncResult.value(model.progress)))
-					]
+	if (target === undefined) return model
+	return Option.match(model.reader, {
+		onNone: () => model,
+		onSome: reader => {
+			if (Option.isSome(reader.page)) {
+				const next = nextTargetOf(model)
+				if (next === undefined) return model
+				return Option.match(selected(model.nextManifest, keyOf(next)), {
+					onNone: () => model,
+					onSome: chapter => ({
+						...model,
+						reader: Option.some({
+							...reader,
+							strip: [...reader.strip, openedPlace(chapter, model.places, AsyncResult.value(model.progress))]
+						})
+					})
+				})
+			}
+			return Option.match(selected(model.manifest, keyOf(target)), {
+				onNone: () => model,
+				onSome: chapter => {
+					const shown = openedPlace(chapter, model.places, AsyncResult.value(model.progress))
+					return {...model, reader: Option.some({...reader, page: Option.some(savedPage(shown)), strip: [shown]})}
 				}
 			})
-		})
-	}
-	return Option.match(selected(model.manifest, keyOf(target)), {
-		onNone: () => model,
-		onSome: chapter => {
-			const shown = openedPlace(chapter, model.places, Option.getOrUndefined(AsyncResult.value(model.progress)))
-			return {...model, reader: {...reader, page: savedPage(shown), strip: [shown]}}
 		}
 	})
 }
@@ -159,7 +165,7 @@ export function isChapter(route: OpmRoute) {
 }
 
 export function readerFor(route: OpmRoute) {
-	return isChapter(route) ? initialReader : undefined
+	return isChapter(route) ? Option.some(initialReader) : Option.none()
 }
 
 export function forgetChapters<Model extends ChaptersModel>(model: Model): Model {
@@ -168,7 +174,7 @@ export function forgetChapters<Model extends ChaptersModel>(model: Model): Model
 		covers: HashMap.empty(),
 		failed: HashSet.empty(),
 		loaded: HashSet.empty(),
-		reader: model.reader === undefined ? undefined : initialReader,
+		reader: Option.map(model.reader, Function.constant(initialReader)),
 		shapes: HashMap.empty(),
 		widePages: HashSet.empty()
 	}
@@ -200,33 +206,42 @@ export function revisedArt(before: ChaptersModel['manifest'], after: ChaptersMod
 }
 
 export function refreshArt<Model extends ChaptersModel>(model: Model) {
-	const first = model.reader?.strip[0]
-	if (model.reader?.page === undefined || first === undefined) return model
-	const key = keyOf(first)
-	const chapter = Option.getOrUndefined(selected(model.manifest, key))
-	const reset = {
-		...model,
-		failed: HashSet.empty(),
-		loaded: HashSet.empty(),
-		shapes: HashMap.empty(),
-		widePages: HashSet.empty()
-	}
-	if (chapter === undefined) return {...reset, reader: {...initialReader, bars: model.reader.bars}}
-	// Preserve the page within its chapter, even when the chapter before it changed length.
-	const page =
-		model.reader.page < first.pages.length
-			? Number.min(model.reader.page, chapter.pages.length - 1)
-			: model.reader.page + chapter.pages.length - first.pages.length
-	return {
-		...reset,
-		reader: {
-			...model.reader,
-			held: [],
-			page,
-			pending: Array.filter(model.reader.pending, turn => keyOf(turn.position) !== key),
-			strip: [chapter, ...Array.drop(model.reader.strip, 1)]
-		}
-	}
+	return pipe(
+		model.reader,
+		Option.flatMap(reader =>
+			Option.map(Option.all({first: Array.head(reader.strip), page: reader.page}), found => ({...found, reader}))
+		),
+		Option.match({
+			onNone: () => model,
+			onSome: found => {
+				const key = keyOf(found.first)
+				const chapter = Option.getOrUndefined(selected(model.manifest, key))
+				const reset = {
+					...model,
+					failed: HashSet.empty(),
+					loaded: HashSet.empty(),
+					shapes: HashMap.empty(),
+					widePages: HashSet.empty()
+				}
+				if (chapter === undefined) return {...reset, reader: Option.some({...initialReader, bars: found.reader.bars})}
+				// Preserve the page within its chapter, even when the chapter before it changed length.
+				const page =
+					found.page < found.first.pages.length
+						? Number.min(found.page, chapter.pages.length - 1)
+						: found.page + chapter.pages.length - found.first.pages.length
+				return {
+					...reset,
+					reader: Option.some({
+						...found.reader,
+						held: [],
+						page: Option.some(page),
+						pending: Array.filter(found.reader.pending, turn => keyOf(turn.position) !== key),
+						strip: [chapter, ...Array.drop(found.reader.strip, 1)]
+					})
+				}
+			}
+		})
+	)
 }
 
 export function manifested<Model extends ChaptersModel>(

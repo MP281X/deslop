@@ -54,43 +54,53 @@ export function keyDetail(
 	screen: GatewayScreen,
 	pane: {readonly provider: AiProvider}
 ) {
-	const row = Array.findFirst(screen.keys.rows ?? [], item => item.provider === pane.provider)
+	const row = pipe(
+		screen.keys.rows,
+		Option.getOrElse(Array.empty<KeyRow>),
+		Array.findFirst(item => item.provider === pane.provider)
+	)
 	const heading = ui.headline(host, {
 		...(Option.exists(row, found => found.refused) && {dot: 'error' as const}),
 		lead: tile(host, ui, pane.provider),
 		line: Option.getOrUndefined(
-			Option.map(row, found => (found.refused ? (found.item.problem?.reason ?? found.masked) : found.masked))
+			Option.map(row, found =>
+				found.refused
+					? Option.match(found.item.problem, {onNone: () => found.masked, onSome: problem => problem.reason})
+					: found.masked
+			)
 		),
 		title: PROVIDERS[pane.provider].name
 	})
 	if (screen.directory.key.loading) return [heading, ui.message(host, 'Loading key usage…', [])]
 	const notices = pipe(
-		Option.fromUndefinedOr(screen.directory.key.problem),
+		screen.directory.key.problem,
 		Option.map(text =>
-			ui.notice(host, text, Option.getOrUndefined(Option.liftPredicate(screen.retry, () => screen.directory.key.retry)))
+			ui.notice(
+				host,
+				text,
+				Option.liftPredicate(screen.retry, () => screen.directory.key.retry)
+			)
 		),
 		Option.toArray
 	)
-	if (screen.directory.key.report === undefined) return [heading, ...notices]
-	if (Option.isNone(screen.directory.key.report.key)) {
-		return [heading, ...notices, ui.paragraph(host, 'No key saved. Paste one below.')]
-	}
-	if (!screen.directory.key.report.hasCalls) {
-		return [heading, ...notices, ui.paragraph(host, 'No calls for this key in this range.')]
-	}
-	const id = `key:${pane.provider}`
-	return [
-		heading,
-		ui.view(host, {key: id, style: GRAPHS}, [
-			...notices,
-			ui.history(host, {
-				...screen.directory.key.report.tokens,
-				pointKey: `${id}:${screen.directory.key.report.tokens.pointKey}`
-			}),
-			ui.history(host, {
-				...screen.directory.key.report.cost,
-				pointKey: `${id}:${screen.directory.key.report.cost.pointKey}`
-			})
-		])
-	]
+	return Option.match(screen.directory.key.report, {
+		onNone: () => [heading, ...notices],
+		onSome: report => {
+			if (Option.isNone(report.key)) {
+				return [heading, ...notices, ui.paragraph(host, 'No key saved. Paste one below.', false)]
+			}
+			if (!report.hasCalls) {
+				return [heading, ...notices, ui.paragraph(host, 'No calls for this key in this range.', false)]
+			}
+			const id = `key:${pane.provider}`
+			return [
+				heading,
+				ui.view(host, {key: id, style: GRAPHS}, [
+					...notices,
+					ui.history(host, {...report.tokens, pointKey: `${id}:${report.tokens.pointKey}`}),
+					ui.history(host, {...report.cost, pointKey: `${id}:${report.cost.pointKey}`})
+				])
+			]
+		}
+	})
 }

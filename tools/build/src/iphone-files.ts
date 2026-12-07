@@ -1,4 +1,4 @@
-import {Array, Effect, FileSystem, Path, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Function, Option, Path, Schema, String, pipe} from 'effect'
 
 const TARGETS = '.expo/targets'
 const TARGET_SOURCES = 'src/targets'
@@ -16,16 +16,16 @@ const NativeManifest = Schema.fromJsonString(
 	Schema.Struct({
 		config: Schema.Struct({
 			iphone: Schema.Struct({
-				auth: Schema.optional(Schema.Boolean),
-				icon: Schema.optional(Schema.String),
-				inlineModule: Schema.optional(Schema.Boolean),
+				auth: Schema.OptionFromOptional(Schema.Boolean),
+				icon: Schema.OptionFromOptional(Schema.String),
+				inlineModule: Schema.OptionFromOptional(Schema.Boolean),
 				ios: Schema.Record(Schema.String, Schema.Unknown),
 				name: Schema.String,
-				plugins: Schema.optional(Schema.Array(Schema.String)),
-				serverPlist: Schema.optional(Schema.Boolean),
-				shareIcon: Schema.optional(Schema.String),
-				sharedSwift: Schema.optional(Schema.Record(Schema.String, Schema.Array(Schema.String))),
-				style: Schema.optional(Schema.Literal('dark'))
+				plugins: Schema.OptionFromOptional(Schema.Array(Schema.String)),
+				serverPlist: Schema.OptionFromOptional(Schema.Boolean),
+				shareIcon: Schema.OptionFromOptional(Schema.String),
+				sharedSwift: Schema.OptionFromOptional(Schema.Record(Schema.String, Schema.Array(Schema.String))),
+				style: Schema.OptionFromOptional(Schema.Literal('dark'))
 			})
 		}),
 		name: Schema.String
@@ -50,16 +50,16 @@ const variant: { ios?: NonNullable<ExpoConfig['ios']>; infoPlist?: Record<string
 const ios = ${encode(options.ios)}
 
 export default {
-	${options.inlineModule === true ? `experiments: { inlineModules: { watchedDirectories: ['${module}/ios'] } },` : ''}
-	${options.icon === undefined ? '' : `icon: ${encode(options.icon ?? '')},`}
+	${Option.contains(options.inlineModule, true) ? `experiments: { inlineModules: { watchedDirectories: ['${module}/ios'] } },` : ''}
+	${Option.match(options.icon, {onNone: Function.constant(''), onSome: icon => `icon: ${encode(icon)},`})}
 	ios: {
-		${options.auth === true ? 'associatedDomains: [`webcredentials:${new URL(origins.authOrigin).hostname}`],' : ''}
+		${Option.contains(options.auth, true) ? 'associatedDomains: [`webcredentials:${new URL(origins.authOrigin).hostname}`],' : ''}
 		...ios,
 		...variant.ios,
 		infoPlist: {
 			ITSAppUsesNonExemptEncryption: false,
 			...${encode(options.ios['infoPlist'] ?? {})},
-			${options.serverPlist === true ? 'DeslopServer: origins.appOrigin,' : ''}
+			${Option.contains(options.serverPlist, true) ? 'DeslopServer: origins.appOrigin,' : ''}
 			...variant.infoPlist
 		}
 	},
@@ -67,9 +67,9 @@ export default {
 	orientation: 'default',
 	platforms: ['ios'],
 	${
-		options.plugins !== undefined || present.targets || present.variant
+		Option.isSome(options.plugins) || present.targets || present.variant
 			? `plugins: [
-		...${encode(options.plugins ?? [])},
+		...${encode(Option.getOrElse(options.plugins, Array.empty))},
 		...(variant.plugins ?? []),
 		${targetsPlugin}
 	],`
@@ -79,20 +79,20 @@ export default {
 	scheme: variant.scheme ?? origins.scheme,
 	slug: ${encode(slug)},
 	updates: { checkAutomatically: 'ON_LOAD', fallbackToCacheTimeout: 3000, url: new URL(IPHONE_UPDATE_PATH, origins.appOrigin).href },
-	userInterfaceStyle: '${options.style ?? 'automatic'}'
+	userInterfaceStyle: '${Option.getOrElse(options.style, Function.constant('automatic'))}'
 } satisfies ExpoConfig
 `
 }
 
-function iphoneFingerprint(native: readonly string[], tools: string, shareIcon?: string) {
+function iphoneFingerprint(native: readonly string[], tools: string, shareIcon: Option.Option<string>) {
 	// Both ios/ and the target projection are generated, even in a source archive without the root Git ignore.
 	const extraSources = [
 		...Array.map(native, filePath => ({filePath, reasons: ['nativeSource'], type: 'dir'})),
 		{filePath: tools, reasons: ['nativeGenerator'], type: 'file'},
 		...pipe(
-			[shareIcon],
-			Array.filter(Predicate.isNotUndefined),
-			Array.map(filePath => ({filePath, reasons: ['nativeTargetIcon'], type: 'file'}))
+			shareIcon,
+			Option.map(filePath => ({filePath, reasons: ['nativeTargetIcon'], type: 'file'})),
+			Option.toArray
 		)
 	]
 	return `const options = ${encode({extraSources, ignorePaths: [`${TARGETS}/**`, 'ios/**']})}\nexport {options as 'module.exports'}\n`
@@ -101,7 +101,7 @@ function iphoneFingerprint(native: readonly string[], tools: string, shareIcon?:
 const projectTargets = Effect.fnUntraced(function* (
 	targets: readonly string[],
 	module: string,
-	sharedSwift: NonNullable<NativeOptions['sharedSwift']>
+	sharedSwift: Option.Option.Value<NativeOptions['sharedSwift']>
 ) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
@@ -130,7 +130,11 @@ export const configureIPhone = Effect.gen(function* () {
 	const targets = yield* Array.contains(nativeSources, TARGET_SOURCES)
 		? fs.readDirectory(TARGET_SOURCES)
 		: Effect.succeed([])
-	yield* projectTargets(targets, module, manifest.config.iphone.sharedSwift ?? {})
+	yield* projectTargets(
+		targets,
+		module,
+		Option.getOrElse(manifest.config.iphone.sharedSwift, () => ({}))
+	)
 	yield* fs.writeFileString(
 		'app.config.ts',
 		expoConfig(slug, manifest.config.iphone, module, {

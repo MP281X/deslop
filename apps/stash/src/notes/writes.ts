@@ -1,5 +1,5 @@
 import type {Cause, PlatformError, SchemaIssue, DateTime} from 'effect'
-import {Array, Duration, Effect, Match, Option, Predicate, Schedule, Schema, Struct, pipe} from 'effect'
+import {Array, Duration, Effect, Function, Match, Option, Predicate, Schedule, Schema, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import type {SqlClient} from 'effect/sql'
@@ -40,7 +40,11 @@ export function asStorageNotesError(
 ) {
 	// A NotesError already says what happened, such as a deleted note's retired id.
 	if (Schema.is(NotesError)(cause)) return cause
-	return NotesError.make({cause, message: 'The notes or their files could not be read or written.'})
+	return NotesError.make({
+		cause: Option.some(cause),
+		message: 'The notes or their files could not be read or written.',
+		reason: Option.none()
+	})
 }
 
 export const asNotesError = Effect.mapError(asStorageNotesError)
@@ -51,7 +55,9 @@ function detailKeys(id: NoteId) {
 
 // SQLite waits its busy timeout for the write lock before it reports the database locked, so a retryable SQL error, wrapped or not, is a database still busy; any other storage failure is not helped by waiting.
 function busy(error: NotesError | SqlError.SqlError | Schema.SchemaError) {
-	const cause = Predicate.isTagged(error, 'NotesError') ? error.cause : error
+	const cause = Predicate.isTagged(error, 'NotesError')
+		? Option.getOrElse(error.cause, Function.constant(error))
+		: error
 	return SqlError.isSqlError(cause) && cause.isRetryable
 }
 
@@ -202,7 +208,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		saved: Note,
 		capture: Capture,
 		requester: UserId,
-		location?: CaptureLocation
+		location: Option.Option<CaptureLocation>
 	) {
 		if (saved.id === capture.id) return false
 		const changed = yield* storeChange(saved, NoteChange.cases.share.make({capture, location}))
@@ -227,7 +233,8 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		}
 	) {
 		const note = Option.getOrUndefined(yield* findNote(id))
-		if (note === undefined) return false
+		// A read a stop ended between its last answer and its save leaves the stopped note as it is.
+		if (note === undefined || note.status === 'failed') return false
 		const found = reconcileOrganization(input.organization, Array.map(yield* listTagEntries(), Struct.get('name')))
 		yield* deleteNoteTags(id)
 		yield* Array.match(found.tags, {

@@ -1,4 +1,18 @@
-import {Array, Cause, Context, Effect, Layer, Option, Redacted, Schema, Stream, String, pipe} from 'effect'
+import {
+	Array,
+	Cause,
+	Context,
+	Effect,
+	Function,
+	Layer,
+	Option,
+	Redacted,
+	Schema,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -36,11 +50,11 @@ export const Operation = Schema.TaggedUnion({Expose: {input: ReachInput}, Restar
 export const DeployRoute = Route.union({
 	Home: Route.make('/', {
 		search: {
-			app: Schema.optional(ItemId),
+			app: Schema.OptionFromOptional(ItemId),
 			// The service a job was opened from: Back returns to it.
-			from: Schema.optional(ItemId),
-			pane: Schema.optional(Schema.Literals(['apps', 'process'])),
-			range: Schema.optional(TimeFrame)
+			from: Schema.OptionFromOptional(ItemId),
+			pane: Schema.OptionFromOptional(Schema.Literals(['apps', 'process'])),
+			range: Schema.OptionFromOptional(TimeFrame)
 		}
 	}),
 	NotFound: Route.make('/*')
@@ -49,25 +63,33 @@ export const DeployRoute = Route.union({
 export type DeployRoute = typeof DeployRoute.Type
 
 export function isDetail(route: DeployRoute) {
-	return DeployRoute.isAnyOf(['Home'])(route) && route.search.app !== undefined && route.search.pane !== 'apps'
+	return (
+		DeployRoute.isAnyOf(['Home'])(route) &&
+		Option.isSome(route.search.app) &&
+		!Option.contains(route.search.pane, 'apps')
+	)
 }
 
 export function appOf(route: DeployRoute) {
 	if (DeployRoute.isAnyOf(['Home'])(route)) return route.search.app
-	return undefined
+	return Option.none<ItemId>()
 }
 
 export function selectedRange(route: DeployRoute) {
 	if (DeployRoute.isAnyOf(['Home'])(route)) return route.search.range
-	return undefined
+	return Option.none<TimeFrame>()
 }
 
 export function rangeOf(route: DeployRoute): TimeFrame {
-	return selectedRange(route) ?? '24h'
+	return Option.getOrElse(selectedRange(route), Function.constant('24h' as const))
 }
 
 type SavedDeploy = typeof SavedDeploy.Type
-const SavedDeploy = Schema.Struct({inventory: Snapshot, machine: Schema.optionalKey(MachineHistory), range: TimeFrame})
+const SavedDeploy = Schema.Struct({
+	inventory: Snapshot,
+	machine: Schema.OptionFromOptionalKey(MachineHistory),
+	range: TimeFrame
+})
 
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
@@ -98,22 +120,22 @@ const makeReads = Effect.fnUntraced(function* () {
 		)
 	)
 	const saved = yield* deviceView(shell, SavedDeploy, DeployRoute, (read, route) => {
-		if (!DeployRoute.isAnyOf(['Home'])(route)) return undefined
+		if (!DeployRoute.isAnyOf(['Home'])(route)) return Option.none()
 		const range = rangeOf(route)
-		const inventory = read(inventoryAtom)
-		const machine = read(metricsAtoms(range))
-		if (inventory === undefined) return undefined
-		return {
-			inventory: {
-				...inventory,
-				items: Array.map(inventory.items, item => ({...item, failure: Option.none(), processes: Option.none()})),
-				sources: Array.map(inventory.sources, source => ({error: Option.none(), name: source.name}))
-			},
-			...(machine !== undefined && {
-				machine: {...machine, error: Option.none(), samples: Array.takeRight(machine.samples, 1), stale: true}
-			}),
-			range
-		}
+		const inventory = Option.map(
+			read(inventoryAtom),
+			Struct.evolve({
+				items: Array.map(item => ({...item, failure: Option.none(), processes: Option.none()})),
+				sources: Array.map(source => ({error: Option.none(), name: source.name}))
+			})
+		)
+		const machine = Option.map(read(metricsAtoms(range)), history => ({
+			...history,
+			error: Option.none(),
+			samples: Array.takeRight(history.samples, 1),
+			stale: true
+		}))
+		return Option.map(inventory, found => ({inventory: found, machine, range}))
 	})
 	const signedInAtom = Atom.readable(get =>
 		Option.liftPredicate(get(shell.credentials), () => !get(shell.blocked) && AsyncResult.isSuccess(get(shell.account)))
@@ -121,13 +143,10 @@ const makeReads = Effect.fnUntraced(function* () {
 	return {
 		account: shell.account,
 		app: appAtoms,
-		inventory: saved.read(inventoryAtom, copy => copy.inventory),
+		inventory: saved.read(inventoryAtom, copy => Option.some(copy.inventory)),
 		logs: logsAtoms,
 		metrics: Atom.family((range: TimeFrame) =>
-			saved.read(metricsAtoms(range), copy => {
-				if (copy.range !== range) return undefined
-				return copy.machine
-			})
+			saved.read(metricsAtoms(range), copy => (copy.range === range ? copy.machine : Option.none()))
 		),
 		operation: operationAtom,
 		registerToken: Effect.fnUntraced(function* (token: ApnsToken, generation: number) {

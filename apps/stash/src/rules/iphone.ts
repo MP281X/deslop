@@ -18,10 +18,15 @@ export function TagDetail(
 	h: PhoneHost,
 	screen: StashScreen,
 	scheme: Scheme,
-	detail: NonNullable<StashScreen['detail']>
+	detail: Option.Option.Value<StashScreen['detail']>
 ) {
 	if (detail.failed) {
-		return unavailable(system, 'Couldn’t load rules', 'Retry', screen.retry, 'exclamationmark.triangle')
+		return unavailable(
+			system,
+			'Couldn’t load rules',
+			Option.some({label: 'Retry', press: screen.retry}),
+			'exclamationmark.triangle'
+		)
 	}
 	if (!detail.written) return loading(system)
 	// Where the rule a row of the feed opened the page at stands: its heading's section, and its row among the rules and the notes listed under them.
@@ -34,8 +39,7 @@ export function TagDetail(
 					{focused: rule.focused, item, section: place}
 				])[1]
 		),
-		Array.findFirst(row => row.focused),
-		Option.getOrUndefined
+		Array.findFirst(row => row.focused)
 	)
 	return page(
 		`tag:${detail.tag}`,
@@ -61,7 +65,15 @@ export function TagDetail(
 								),
 							{
 								active: false,
-								item: {id: rule.key, line: '', title: rule.rule},
+								item: {
+									id: rule.key,
+									line: '',
+									overline: Option.none(),
+									problem: Option.none(),
+									summary: Option.none(),
+									title: rule.rule,
+									trailing: Option.none()
+								},
 								...Option.match(rule.post, {
 									onNone: () => (rule.cited.length > 1 ? {select: screen.cite} : {}),
 									onSome: post =>

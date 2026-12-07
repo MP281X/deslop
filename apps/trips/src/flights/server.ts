@@ -23,12 +23,13 @@ import {
 } from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
-import {HttpClient, HttpClientResponse} from 'effect/http'
+import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 
 import type {UserId} from '@deslop/runtime/shared/auth'
+import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import {boardEvents} from './board.ts'
 import {mergeBooking} from './bookings.ts'
@@ -65,10 +66,16 @@ export class Places extends Context.Service<
 		Effect.gen(function* () {
 			// Only a save reads the dataset, and a save already needs the network, so it is fetched again rather than stored: once per start, then monthly.
 			const index = yield* Effect.cachedWithTTL(
-				(yield* HttpClient.HttpClient).get('https://raw.githubusercontent.com/mwgg/Airports/master/airports.json').pipe(
-					Effect.flatMap(HttpClientResponse.filterStatusOk),
-					Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Record(Schema.String, Schema.Unknown))),
-					Effect.timeout('60 seconds'),
+				fetchDecoded(
+					HttpClientRequest.get('https://raw.githubusercontent.com/mwgg/Airports/master/airports.json'),
+					response =>
+						Effect.flatMap(
+							HttpClientResponse.filterStatusOk(response),
+							HttpClientResponse.schemaBodyJson(Schema.Record(Schema.String, Schema.Unknown))
+						),
+					'60 seconds'
+				).pipe(
+					Effect.provideContext(yield* Effect.context<HttpClient.HttpClient>()),
 					Effect.retry({
 						schedule: Schedule.exponential('2 seconds'),
 						times: 2,
@@ -95,11 +102,11 @@ export class Places extends Context.Service<
 				airport: Effect.fn('Places.airport')(function* (code) {
 					const airport = yield* pipe(
 						yield* Effect.mapError(index, cause =>
-							FlightsError.make({cause, message: 'The airport list could not be read.'})
+							FlightsError.make({cause: Option.some(cause), message: 'The airport list could not be read.'})
 						),
 						Record.get(PlaceCode.make(String.toUpperCase(String.trim(code)))),
 						Effect.fromOption,
-						Effect.mapError(() => FlightsError.make({message: `Unknown airport code ${code}.`}))
+						Effect.mapError(() => FlightsError.make({cause: Option.none(), message: `Unknown airport code ${code}.`}))
 					)
 					return {
 						city: Option.some(airport.city),
@@ -122,7 +129,7 @@ declare module 'effect/reactivity/Reactivity' {
 }
 
 function asStorageFlightsError(cause: SqlError.SqlError | Schema.SchemaError) {
-	return FlightsError.make({cause, message: 'The trips storage failed.'})
+	return FlightsError.make({cause: Option.some(cause), message: 'The trips storage failed.'})
 }
 
 const asFlightsError = Effect.mapError(asStorageFlightsError)
@@ -261,7 +268,9 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 						return true
 					}),
 					sql.withTransaction,
-					Effect.mapError(cause => FlightsError.make({cause, message: 'The flight was not deleted.'}))
+					Effect.mapError(cause =>
+						FlightsError.make({cause: Option.some(cause), message: 'The flight was not deleted.'})
+					)
 				)
 			}),
 			// A status check owns only the live fields. Save it onto the current ticket unless the flight or report changed.
@@ -299,13 +308,15 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 						duration: channel === 'share' ? '210 seconds' : '45 seconds',
 						orElse: () =>
 							ImportError.make({
+								cause: Option.none(),
+								issues: Option.none(),
 								message: 'Reading the booking took too long. No segments were saved.',
 								reason: 'preparation-timeout'
 							})
 					})
 				)
 				return yield* Effect.mapError(sql.withTransaction(merge(incoming)), cause =>
-					FlightsError.make({cause: Redacted.make(cause), message: 'The booking could not be saved.'})
+					FlightsError.make({cause: Option.some(Redacted.make(cause)), message: 'The booking could not be saved.'})
 				)
 			}),
 			setTravel: Effect.fn('Flights.setTravel')(function* (row: TravelTime) {
@@ -317,7 +328,9 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 						return Option.isSome(saved)
 					}),
 					sql.withTransaction,
-					Effect.mapError(cause => FlightsError.make({cause, message: 'The travel time was not saved.'}))
+					Effect.mapError(cause =>
+						FlightsError.make({cause: Option.some(cause), message: 'The travel time was not saved.'})
+					)
 				)
 			}),
 			watch: Function.identity<Stream.Stream<Board, FlightsError>>(watch)

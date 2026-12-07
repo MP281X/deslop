@@ -1,4 +1,4 @@
-import {Array, Effect, FileSystem, Option, Path, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Function, Option, Schema, String, pipe} from 'effect'
 
 const ICON_LINKS = [
 	'<link rel="icon" href="/src/web/icon.svg" />',
@@ -40,28 +40,31 @@ const PROFILE_HEAD = [
 
 type Web = typeof Web.Type
 const Web = Schema.Struct({
-	document: Schema.optional(Schema.Literal('profile')),
-	heap: Schema.optional(Schema.Int),
+	document: Schema.OptionFromOptional(Schema.Literal('profile')),
+	heap: Schema.OptionFromOptional(Schema.Int),
 	icon: Schema.String,
-	preload: Schema.optional(Schema.Array(Schema.Literals(['account', 'runtime']))),
-	startup: Schema.optional(
+	preload: Schema.OptionFromOptional(Schema.Array(Schema.Literals(['account', 'runtime']))),
+	startup: Schema.OptionFromOptional(
 		Schema.Struct({
-			busy: Schema.optional(Schema.Literal(true)),
-			detail: Schema.optional(Schema.Literals(['app', 'chapter', 'flight', 'note', 'person', 'trace'])),
+			busy: Schema.OptionFromOptional(Schema.Literal(true)),
+			detail: Schema.OptionFromOptional(Schema.Literals(['app', 'chapter', 'flight', 'note', 'person', 'trace'])),
 			label: Schema.String
 		})
 	),
-	styles: Schema.optional(Schema.Array(Schema.Literals(['article', 'boarding-pass', 'book-reader', 'waterfall']))),
+	styles: Schema.OptionFromOptional(
+		Schema.Array(Schema.Literals(['article', 'boarding-pass', 'book-reader', 'waterfall']))
+	),
 	title: Schema.String,
-	tools: Schema.optional(Schema.Array(Schema.String)),
-	viewport: Schema.optional(Schema.Literal('stash'))
+	tools: Schema.OptionFromOptional(Schema.Array(Schema.String)),
+	viewport: Schema.OptionFromOptional(Schema.Literal('stash'))
 })
 
-type Manifest = typeof Manifest.Type
-const Manifest = Schema.fromJsonString(Schema.Struct({config: Schema.Struct({web: Web})}))
+export type WebManifest = typeof WebManifest.Type
+export const WebManifest = Schema.Struct({config: Schema.Struct({web: Web})})
 const webOptions = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
-	return (yield* Schema.decodeEffect(Manifest)(yield* fs.readFileString('package.json'))).config.web
+	return (yield* Schema.decodeEffect(Schema.fromJsonString(WebManifest))(yield* fs.readFileString('package.json')))
+		.config.web
 })
 
 function escaped(value: string) {
@@ -69,30 +72,32 @@ function escaped(value: string) {
 }
 
 function houseHead(web: Web) {
-	const viewport =
-		web.viewport === 'stash'
-			? 'width=device-width, initial-scale=1, viewport-fit=cover'
-			: 'width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content'
+	const viewport = Option.contains(web.viewport, 'stash')
+		? 'width=device-width, initial-scale=1, viewport-fit=cover'
+		: 'width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content'
 	return [
 		'<meta charset="UTF-8" />',
 		`<meta name="viewport" content="${viewport}" />`,
 		...ICON_LINKS,
-		...Array.map(web.preload ?? [], name => `<link rel="preload" href="/api/${name}" as="fetch" crossorigin />`),
+		...pipe(
+			web.preload,
+			Option.getOrElse(Array.empty),
+			Array.map(name => `<link rel="preload" href="/api/${name}" as="fetch" crossorigin />`)
+		),
 		...Array.map(
-			['startup', ...(web.styles ?? [])],
+			['startup', ...Option.getOrElse(web.styles, Array.empty)],
 			name => `<link rel="stylesheet" href="../../packages/components/src/web/${name}.css" />`
 		),
 		`<title>${escaped(web.title)}</title>`
 	]
 }
 
-function startupMarkup(startup: Web['startup']) {
-	if (startup === undefined) return ''
-	const busy = startup.busy === true ? ' aria-busy="true"' : ''
+function startupMarkup(startup: Option.Option.Value<Web['startup']>) {
+	const busy = Option.contains(startup.busy, true) ? ' aria-busy="true"' : ''
 	const list = `
 		<div class="design-startup" role="status" aria-label="${escaped(startup.label)}"${busy}>
 			<div class="design-start-list" aria-hidden="true"></div>`
-	const detail = Option.match(Option.fromUndefinedOr(startup.detail), {
+	const detail = Option.match(startup.detail, {
 		onNone: () => ({markup: '', route: ''}),
 		onSome: mode => ({
 			markup: `
@@ -116,13 +121,12 @@ function startupMarkup(startup: Web['startup']) {
 }
 
 function frameOf(web: Web) {
-	if (web.document === 'profile') {
+	if (Option.contains(web.document, 'profile')) {
 		return {head: PROFILE_HEAD, html: '<html lang="en">', root: '<div id="root" class="portfolio-shell"></div>'}
 	}
-	const html =
-		web.startup === undefined
-			? '<html data-design="house" lang="en">'
-			: '<html data-design="house" data-design-first-load="waiting" lang="en">'
+	const html = Option.isNone(web.startup)
+		? '<html data-design="house" lang="en">'
+		: '<html data-design="house" data-design-first-load="waiting" lang="en">'
 	return {head: houseHead(web), html, root: '<div id="root"></div>'}
 }
 
@@ -134,27 +138,29 @@ ${frame.html}
 		${Array.join(frame.head, '\n\t\t')}
 	</head>
 	<body>
-		${frame.root}${startupMarkup(web.startup)}
+		${frame.root}${Option.match(web.startup, {onNone: Function.constant(''), onSome: startupMarkup})}
 		<script type="module" src="/src/web/main.ts"></script>
 	</body>
 </html>
 `
 }
 
-function viteSource(web: Web) {
-	const heap = web.heap ?? 512
-	if (web.document !== 'profile') {
+// The config holds nothing read from the manifest: `appBuild` reads it whole at load, so a later change to either never leaves a written config stale.
+export function viteSource(document: Option.Option<'profile'>) {
+	if (!Option.contains(document, 'profile')) {
 		return `import {appBuild} from '@deslop/build/vite'
 
-export default appBuild(${heap})
+import manifest from './package.json' with {type: 'json'}
+
+export default appBuild(manifest)
 `
 	}
 	return `import {appBuild} from '@deslop/build/vite'
 
+import manifest from './package.json' with {type: 'json'}
 import {profilePlugins} from './src/profile/document.ts'
 
-const base = appBuild(${heap})
-export default {...base, plugins: [...base.plugins, ...profilePlugins]}
+export default appBuild(manifest, profilePlugins)
 `
 }
 
@@ -163,26 +169,15 @@ export const configureWeb = Effect.gen(function* () {
 	const web = yield* webOptions
 	yield* fs.makeDirectory('public', {recursive: true})
 	yield* fs.copyFile(web.icon, 'public/apple-touch-icon.png')
-	if (web.document === 'profile') {
+	if (Option.contains(web.document, 'profile')) {
 		yield* fs.copyFile('src/profile/phosphor-license.txt', 'public/phosphor-license.txt')
 	}
-	yield* fs.writeFileString('vite.config.ts', viteSource(web))
+	yield* fs.writeFileString('vite.config.ts', viteSource(web.document))
 	yield* fs.writeFileString('index.html', documentSource(web))
 	yield* fs.writeFileString(
 		'tsconfig.json',
-		web.document === 'profile'
+		Option.contains(web.document, 'profile')
 			? '{"extends": "@deslop/lint/tsconfig.json"}\n'
 			: '{\n\t"extends": "@deslop/lint/tsconfig.json",\n\t"include": ["**/*", "../../packages/runtime/src/iphone/react-native.d.ts"]\n}\n'
 	)
-})
-
-export const publishTools = Effect.gen(function* () {
-	const fs = yield* FileSystem.FileSystem
-	const path = yield* Path.Path
-	const web = yield* webOptions
-	if (web.tools === undefined) return
-	yield* fs.makeDirectory('bin', {recursive: true})
-	for (const source of web.tools) {
-		yield* fs.copyFile(source, path.join('bin', path.basename(source)))
-	}
 })

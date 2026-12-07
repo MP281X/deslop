@@ -73,7 +73,7 @@ export function retryBoard<A>(watch: Stream.Stream<A, FlightsError>) {
 	return Stream.retry(watch, $ =>
 		$(Schedule.recurs(2)).pipe(
 			Schedule.addDelay(Function.constant(Effect.succeed('5 seconds'))),
-			Schedule.while(metadata => SqlError.isSqlError(metadata.input.cause))
+			Schedule.while(metadata => Option.exists(metadata.input.cause, SqlError.isSqlError))
 		)
 	)
 }

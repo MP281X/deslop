@@ -1,13 +1,16 @@
 import {Array, Effect, Function, Layer, Option, Predicate, Record, Schema, Stream, pipe} from 'effect'
+import type {Types} from 'effect'
 
 import {Command, Router} from 'effect/ui'
 import type {View, Component} from 'effect/ui'
 
-import type {Absent} from '@deslop/components/model'
 import {RouteIntent, routeDecision, trackHistory} from '@deslop/components/navigation'
 import {WorkspaceFrame} from '@deslop/components/panes'
 
 export type RouteValue = {readonly _tag: string}
+
+// The decoded search a patch names part of: every key of the routes' searches, typed as each route decodes it.
+export type SearchOf<Route> = Types.UnionToIntersection<Route extends {readonly search: infer Search} ? Search : never>
 
 class NavigateWorkspace extends Command.Service<NavigateWorkspace>()('NavigateWorkspace', {
 	args: {from: Schema.String, intent: RouteIntent, to: Schema.String}
@@ -19,7 +22,7 @@ export function workspaceNavigation<Route extends RouteValue & {readonly search:
 		readonly print: (route: Route) => string
 		readonly printPath: (route: Route) => string
 	},
-	depth: (route: Route) => number | Absent,
+	depth: (route: Route) => Option.Option<number>,
 	parent: (previous: Route, target: Route) => boolean
 ) {
 	return {
@@ -68,10 +71,10 @@ export function workspaceNavigation<Route extends RouteValue & {readonly search:
 }
 
 // Back from an item: to the home route from any other, to the page before when the list is behind the item, else to the list.
-export function goBack(
-	model: {readonly hasListBehind: boolean; readonly route: RouteValue},
+export function goBack<Route extends RouteValue>(
+	model: {readonly hasListBehind: boolean; readonly route: Route},
 	home: RouteValue,
-	list: Readonly<Record<string, unknown>>
+	list: Partial<SearchOf<Route>>
 ) {
 	if (!Predicate.isTagged(model.route, home._tag)) return Command.asNoop(Router.Replace.make({route: home}))
 	if (model.hasListBehind) return Command.asNoop(Router.Back.make({}))
@@ -82,7 +85,7 @@ export function goBack(
 export function openItem<Route extends RouteValue>(
 	route: Route,
 	isOpen: (route: Route) => boolean,
-	patch: Readonly<Record<string, unknown>>
+	patch: Partial<SearchOf<Route>>
 ) {
 	return Command.asNoop(
 		Router.PatchSearch.make({
@@ -95,7 +98,7 @@ export function openItem<Route extends RouteValue>(
 }
 
 // The detail slides in as an item opens and out as it closes.
-export function slide<Route extends RouteValue, Step extends {viewTransition: (types?: readonly string[]) => Step}>(
+export function slide<Route extends RouteValue, Step extends {viewTransition: (types: readonly string[]) => Step}>(
 	step: Step,
 	isOpen: (route: Route) => boolean,
 	from: Route,
@@ -119,14 +122,14 @@ export function selection<Msg, Props, V extends View.Elements>(
 	p: Component.PartsHelper<Msg, Props, V>,
 	input: {
 		readonly back: Msg
-		readonly id: string | Absent
+		readonly id: Option.Option<string>
 		readonly open: boolean
 		readonly select: (id: string) => Msg
 	}
 ) {
 	return {
 		back: p.part((el, event: string) => el.on(event, input.back)),
-		id: input.open ? input.id : undefined,
+		id: Option.filter(input.id, () => input.open),
 		select: p.part((el, event: string, id: string) => el.on(event, input.select(id)))
 	}
 }

@@ -62,7 +62,7 @@ function fold(node: ProcessNode): ProcessNode {
 }
 
 // The summary folds a child with its parent's label; the live tree keeps their actual parentage.
-export function processTree(rows: readonly Process[], options?: {readonly live: boolean}) {
+export function processTree(rows: readonly Process[], options: {readonly live: boolean}) {
 	const pids = MutableHashSet.fromIterable(Array.map(rows, row => row.pid))
 	const children = Array.groupBy(rows, row => String.String(row.parent))
 	const visited = MutableHashSet.empty<ProcessId>()
@@ -82,7 +82,7 @@ export function processTree(rows: readonly Process[], options?: {readonly live: 
 			pid: row.pid,
 			small: false
 		}
-		if (options?.live === true) return {...self, children: below}
+		if (options.live) return {...self, children: below}
 		return {...self, ...usage([self, ...below]), children: below}
 	}
 	const roots = pipe(
@@ -91,17 +91,16 @@ export function processTree(rows: readonly Process[], options?: {readonly live: 
 		Array.match({onEmpty: () => Array.take(rows, 1), onNonEmpty: Function.identity}),
 		Array.map(build)
 	)
-	const trees =
-		options?.live === true
-			? [
-					...roots,
-					...Array.flatMap(rows, row => {
-						if (MutableHashSet.has(visited, row.pid)) return []
-						return [build(row)]
-					})
-				]
-			: Array.map(roots, fold)
-	const appMemory = options?.live === true ? Number.sumAll(Array.map(rows, row => row.memory)) : usage(trees).memory
+	const trees = options.live
+		? [
+				...roots,
+				...Array.flatMap(rows, row => {
+					if (MutableHashSet.has(visited, row.pid)) return []
+					return [build(row)]
+				})
+			]
+		: Array.map(roots, fold)
+	const appMemory = options.live ? Number.sumAll(Array.map(rows, row => row.memory)) : usage(trees).memory
 	function place(node: ProcessNode): ProcessNode {
 		return {...node, children: settle(Array.map(node.children, place), appMemory)}
 	}

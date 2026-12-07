@@ -1,6 +1,6 @@
 import {Effect, Layer, Option, Predicate} from 'effect'
 
-import {FetchHttpClient, HttpClient} from 'effect/http'
+import {FetchHttpClient, Headers, HttpClientRequest} from 'effect/http'
 import {Atom} from 'effect/reactivity'
 import {Socket} from 'effect/socket'
 
@@ -13,20 +13,23 @@ import type {SignOutOutcome} from '#client/sign-out.ts'
 import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {signInUrl} from '#shared/auth.ts'
+import {fetchDecoded} from '#shared/fetch.ts'
 import {RPC_PATH, SIGN_OUT_PATH} from '#shared/schema.ts'
 
 // Without an issuer the account is the developer, who cannot sign out.
-export const readPageAccount = readAccount('')
+export const readPageAccount = readAccount('', Headers.empty)
 
-export const endPageSession = HttpClient.post(SIGN_OUT_PATH, {headers: {accept: 'application/json'}}).pipe(
+export const endPageSession = fetchDecoded(
+	HttpClientRequest.post(SIGN_OUT_PATH, {headers: {accept: 'application/json'}}),
+	response => Effect.succeed(response.status === 204),
+	'10 seconds'
+).pipe(
 	Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'same-origin', redirect: 'error'}),
-	Effect.timeout('10 seconds'),
 	Effect.interruptible,
-	Effect.map(response => response.status === 204),
 	Effect.catch(error => Effect.as(Effect.logWarning('Auth did not confirm sign-out', error), false)),
 	Effect.map(confirmed => {
-		if (confirmed) return {local: 'ended', remote: 'confirmed'} satisfies SignOutOutcome
-		return {local: 'unconfirmed', remote: 'unconfirmed'} satisfies SignOutOutcome
+		if (confirmed) return {cleanup: Option.none(), local: 'ended', remote: 'confirmed'} satisfies SignOutOutcome
+		return {cleanup: Option.none(), local: 'unconfirmed', remote: 'unconfirmed'} satisfies SignOutOutcome
 	})
 )
 
@@ -84,7 +87,7 @@ export function pageSnapshots(name: string) {
 		write: (entry, text) =>
 			Effect.try({catch: cause => SnapshotError.make({cause}), try: () => localStorage.setItem(key(entry), text)})
 	} satisfies SnapshotStorage
-	return {app: name, origin: location.origin, storage}
+	return {app: name, hasSession: Option.none(), origin: location.origin, storage}
 }
 
 export const enableOfflineShell = Effect.fn('Client.enableOfflineShell')(function* (routes: readonly string[]) {

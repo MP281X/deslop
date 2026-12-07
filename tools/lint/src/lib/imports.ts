@@ -160,19 +160,17 @@ export function droppedEffectImports(input: {context: Context; dropped: ESTree.N
 	})
 }
 
-export function importedMember(input: {
+export type ImportedMemberOptions = {
 	context: Context
 	importedName: string
 	node: ESTree.Expression
 	propertyName?: string
 	source?: string
-}): input is {
-	context: Context
-	importedName: string
-	node: ESTree.MemberExpression
-	propertyName?: string
-	source?: string
-} {
+}
+
+export function importedMember(
+	input: ImportedMemberOptions
+): input is ImportedMemberOptions & {node: ESTree.MemberExpression} {
 	return (
 		input.node.type === 'MemberExpression' &&
 		input.node.object.type === 'Identifier' &&

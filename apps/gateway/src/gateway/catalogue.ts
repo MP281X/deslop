@@ -21,7 +21,7 @@ import {Base64Url} from 'effect/encoding'
 import {Headers, HttpServerRequest} from 'effect/http'
 
 import {Auth} from '@deslop/runtime/server/auth'
-import {AuthError, ON_BEHALF_HEADER} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason, ON_BEHALF_HEADER} from '@deslop/runtime/shared/auth'
 
 import {RemoteTool, RemoteTools, ToolArguments} from './contract.ts'
 import {compact, prunedTools} from './descriptors.ts'
@@ -140,7 +140,11 @@ export const makeCatalogue = Effect.gen(function* () {
 		}
 		const current = yield* connections.target(server.id)
 		if (current.generation !== server.generation || current.status !== 'Connected') {
-			return yield* AuthError.make({message: `${server.name} is not connected; connect it on ${url}`})
+			return yield* AuthError.make({
+				cause: Option.none(),
+				message: `${server.name} is not connected; connect it on ${url}`,
+				reason: AuthReason.cases.Failed.make({})
+			})
 		}
 		return {
 			headers: yield* current.mode === 'deslop'
@@ -233,8 +237,9 @@ export const makeCatalogue = Effect.gen(function* () {
 			const latest = yield* connections.target(server.id)
 			if (latest.generation !== server.generation || latest.status === 'Not connected') {
 				return yield* AuthError.make({
-					error: 'temporarily_unavailable',
-					message: `${server.name} changed while its tools were read`
+					cause: Option.none(),
+					message: `${server.name} changed while its tools were read`,
+					reason: AuthReason.cases.Unavailable.make({})
 				})
 			}
 			const reference = Struct.pick(server, ['id', 'generation', 'name', 'mode', 'url'])

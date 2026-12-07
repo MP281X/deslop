@@ -1,11 +1,11 @@
-import {Array, DateTime, Layer, Option, Order, Schema, Stream, String, pipe} from 'effect'
+import {Array, DateTime, Equal, Layer, Option, Order, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 import type {View} from 'effect/ui'
 
 import {chooseToolbar} from '@deslop/components/model'
-import type {ToolbarAction} from '@deslop/components/model'
+import type {ToolbarActionOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -52,34 +52,34 @@ const isTag = StashRoute.isAnyOf(['Tag'])
 
 // The tag whose page the detail pane shows: the one chosen, else the one the feed changed last, else the newest note's, so the open Duo's second screen is never empty.
 function shownTag(model: Model) {
-	return (
-		tagOf(model.route) ??
+	return Option.orElse(tagOf(model.route), () =>
 		Array.match(valueOf(model.feed), {
 			onEmpty: () =>
 				pipe(
 					valueOf(model.notes),
 					Array.findFirst(note => Array.isReadonlyArrayNonEmpty(note.tags)),
-					Option.flatMap(note => Array.head(note.tags)),
-					Option.getOrUndefined
+					Option.flatMap(note => Array.head(note.tags))
 				),
 			onNonEmpty: changes =>
-				Array.max(
-					changes,
-					Order.mapInput(DateTime.Order, change => change.createdAt)
-				).tag
+				Option.some(
+					Array.max(
+						changes,
+						Order.mapInput(DateTime.Order, change => change.createdAt)
+					).tag
+				)
 		})
 	)
 }
 
 // A different tag's page starts unread, with no citation open.
 function showing(model: Model, next: Model) {
-	if (shownTag(next) === shownTag(model)) return next
-	return {...next, citing: undefined, page: AsyncResult.initial()} satisfies Model
+	if (Equal.equals(shownTag(next), shownTag(model))) return next
+	return {...next, citing: Option.none<string>(), page: AsyncResult.initial()} satisfies Model
 }
 
 function start($: Step, action: Action) {
 	if ($.model.pending) return $.model
-	return $.evolve({pending: true, problem: undefined}).run(
+	return $.evolve({pending: true, problem: Option.none()}).run(
 		Command.map(Run.make({action}), problem => Message.Settled({action, problem}))
 	)
 }
@@ -105,20 +105,19 @@ const Screen = Component.define({
 		const loading = AsyncResult.isInitial(model.notes)
 		// A read the page stands on that failed with nothing to show: the notes, and the feed on the home or the rules on a tag's page.
 		const failed = Option.contains(
-			readState([model.notes, ...(tag === undefined ? [model.feed] : [model.page])]),
+			readState([model.notes, ...(Option.isNone(tag) ? [model.feed] : [model.page])]),
 			'failed'
 		)
 		return {
+			actionProblem: model.problem,
 			// A rule's citation lists the notes it cites, or hides them again.
 			cite: p.part((el, event: string, key: string) => el.on(event, Message.Cite({key}))),
 			clearSearch: p.part((el, event: string) => el.on(event, Message.ClearSearch())),
 			// The page the detail pane shows, the chosen tag's or the newest, and whether its reads failed with nothing to show.
-			detail: Option.getOrUndefined(
-				Option.map(Option.fromUndefinedOr(shown), found => ({
-					...tagPage(AsyncResult.value(model.page), notes, found, p.props.now, model.citing, model.focus),
-					failed: Option.contains(readState([model.notes, model.page]), 'failed')
-				}))
-			),
+			detail: Option.map(shown, found => ({
+				...tagPage(AsyncResult.value(model.page), notes, found, p.props.now, model.citing, model.focus),
+				failed: Option.contains(readState([model.notes, model.page]), 'failed')
+			})),
 			failed,
 			home: {
 				failed: Array.map(failedOf(notes), note => noteRow(note, p.props.now)),
@@ -132,13 +131,13 @@ const Screen = Component.define({
 				reading: readingCount(notes),
 				refused: model.refused,
 				results: String.isEmpty(query)
-					? undefined
-					: {
+					? Option.none()
+					: Option.some({
 							failed: Option.contains(readState([model.search.result]), 'failed'),
 							loading: AsyncResult.isInitial(model.search.result),
 							rows: Array.map(valueOf(model.search.result), note => noteRow(note, p.props.now)),
 							tags: tagMatches(notes, query)
-						}
+						})
 			},
 			now: p.props.now,
 			// A note opens its original post.
@@ -154,12 +153,12 @@ const Screen = Component.define({
 				)
 			),
 			// A tag opens its page, at the rule `focus` when a row of the feed names one.
-			openTag: p.part((el, event: string, id: string, focus?: {readonly heading: string; readonly rule: string}) =>
-				el.on(event, Message.Open({focus, id}))
+			openTag: p.part(
+				(el, event: string, id: string, focus: Option.Option<{readonly heading: string; readonly rule: string}>) =>
+					el.on(event, Message.Open({focus, id}))
 			),
 			paste: p.part((el, event: string) => el.on(event, Message.Paste())),
 			pending: model.pending,
-			problem: model.problem,
 			// A refusal or outage on the account or the notes is what the shell judges; a route that is not one comes first.
 			reads: notFound ? Array.empty() : [model.account, model.notes],
 			retryNote: p.part((el, event: string, id: NoteId) =>
@@ -182,17 +181,17 @@ const Screen = Component.define({
 				back: Message.Back(),
 				id: tag,
 				open: isTag(model.route),
-				select: id => Message.Open({id})
+				select: id => Message.Open({focus: Option.none(), id})
 			}),
 			stale:
 				isSavedRead(model.notes) || (AsyncResult.isFailure(model.notes) && Option.isNone(blockingFailure(model.notes))),
-			tag: Option.getOrUndefined(
-				Option.map(Option.fromUndefinedOr(tag), found =>
-					tagPage(AsyncResult.value(model.page), notes, found, p.props.now, model.citing, model.focus)
-				)
+			tag: Option.map(tag, found =>
+				tagPage(AsyncResult.value(model.page), notes, found, p.props.now, model.citing, model.focus)
 			),
 			toolbar: {
-				actions: [{disabled: model.pending, id: 'sign-out', label: 'Sign out'}] satisfies readonly ToolbarAction[],
+				actions: [
+					{disabled: model.pending, id: 'sign-out', label: 'Sign out'}
+				] satisfies readonly ToolbarActionOptions[],
 				choose: p.part(chooseToolbar<Message>(Message.Choose))
 			}
 		}
@@ -227,14 +226,19 @@ const Screen = Component.define({
 						result => Message.Feed({result})
 					)
 				),
-			admitted &&
-				tag !== undefined &&
-				Subscription.make('page', tag, found =>
-					observeRead(
-						StashReads.useSync(reads => reads.page(found)),
-						result => Message.Page({result, tag: found})
+			...pipe(
+				tag,
+				Option.filter(() => admitted),
+				Option.map(shown =>
+					Subscription.make('page', shown, found =>
+						observeRead(
+							StashReads.useSync(reads => reads.page(found)),
+							result => Message.Page({result, tag: found})
+						)
 					)
 				),
+				Option.toArray
+			),
 			admitted &&
 				String.isNonEmpty(query) &&
 				Subscription.make('search', $.model.search.revision, revision =>
@@ -269,34 +273,41 @@ const Screen = Component.define({
 			if (!Schema.is(TimeFrame)(input.id)) return $.model
 			return $.run(
 				Command.asNoop(
-					Router.PatchSearch.make({history: 'replace', patch: {range: input.id}, route: $.model.route, scroll: false})
+					Router.PatchSearch.make({
+						history: 'replace',
+						patch: {range: Option.some(input.id)},
+						route: $.model.route,
+						scroll: false
+					})
 				)
 			)
 		},
-		Cite: ($, input) => $.evolve({citing: $.model.citing === input.key ? undefined : input.key}),
+		Cite: ($, input) =>
+			$.evolve({citing: Option.contains($.model.citing, input.key) ? Option.none() : Option.some(input.key)}),
 		ClearSearch: $ => $.set(changeSearch($.model, '')),
 		ClipboardAccepted: ($, input) =>
 			start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: input.input})),
-		Dropped: ($, input) => $.run(Command.map(ReadPaste.make({offer: input.offer}), Message.Pasted)),
+		Dropped: ($, input) => $.run(Command.map(ReadPaste.make({offer: Option.some(input.offer)}), Message.Pasted)),
 		Feed: ($, input) => $.set(showing($.model, {...$.model, feed: input.result})),
 		Notes: ($, input) => $.set(showing($.model, {...$.model, notes: input.result})),
 		Open: ($, input) => {
 			if (!Schema.is(TagName)(input.id)) return $.model
-			if (tagOf($.model.route) === input.id) return $.evolve({focus: input.focus})
-			const route = StashRoute.Tag({params: {tag: input.id}, search: {range: rangeOf($.model.route)}})
+			if (Option.contains(tagOf($.model.route), input.id)) return $.evolve({focus: input.focus})
+			const route = StashRoute.Tag({params: {tag: input.id}, search: {range: Option.some(rangeOf($.model.route))}})
 			return $.evolve({focus: input.focus, hasListBehind: $.model.hasListBehind || !isTag($.model.route)}).run(
 				Command.asNoop(isTag($.model.route) ? Router.replace(StashRoute, route) : Router.push(StashRoute, route))
 			)
 		},
 		Page: ($, input) => {
-			if (shownTag($.model) !== input.tag) return $.model
+			if (!Option.contains(shownTag($.model), input.tag)) return $.model
 			return $.evolve({page: input.result})
 		},
-		Paste: $ => $.run(Command.map(ReadPaste.make({}), Message.Pasted)),
-		Pasted: ($, input) => {
-			if (input.input === undefined) return $.evolve({problem: input.problem})
-			return start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: input.input}))
-		},
+		Paste: $ => $.run(Command.map(ReadPaste.make({offer: Option.none()}), Message.Pasted)),
+		Pasted: ($, input) =>
+			Option.match(input.input, {
+				onNone: () => $.evolve({problem: input.problem}),
+				onSome: pasted => start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: pasted}))
+			}),
 		Refused: ($, input) => $.evolve({refused: input.refused}),
 		Route: ($, input) => {
 			const next = $.set(showing($.model, {...$.model, route: input.route}))
@@ -339,10 +350,10 @@ export function StashApp<V extends View.Elements, R>(
 			toolbar: {
 				...screen.toolbar,
 				choose: (el, event, idOf) =>
-					screen.accountSignOut.press(
+					screen.accountSignOut.pressWhen(
 						screen.toolbar.choose(el, event, idOf),
 						event,
-						payload => !screen.pending && idOf(payload) === 'sign-out'
+						payload => !screen.pending && Option.contains(idOf(payload), 'sign-out')
 					)
 			}
 		})

@@ -8,7 +8,6 @@ import {focusedIndex} from './focus.ts'
 import {watch} from './layout.ts'
 import type {TabsOptions} from './workspace.ts'
 
-import type {Absent} from '#src/shared/model.ts'
 import {colors} from '#src/shared/styles.ts'
 
 function tabId(tabs: TabsOptions, index: number) {
@@ -19,13 +18,15 @@ function activeTab(tabs: TabsOptions) {
 	return Array.findFirstIndex(tabs.items, item => item.active)
 }
 
-export function tabPanel(tabs: TabsOptions | Absent) {
-	if (tabs === undefined) return {}
-	return {
-		'aria-labelledby': Option.getOrUndefined(Option.map(activeTab(tabs), index => tabId(tabs, index))),
-		id: tabs.id,
-		role: 'tabpanel' as const
-	}
+export function tabPanel(tabs: Option.Option<TabsOptions>) {
+	return Option.match(tabs, {
+		onNone: () => ({}),
+		onSome: found => ({
+			'aria-labelledby': Option.getOrUndefined(Option.map(activeTab(found), index => tabId(found, index))),
+			id: found.id,
+			role: 'tabpanel' as const
+		})
+	})
 }
 
 function revealTab(strip: HTMLElement, tab: HTMLElement) {

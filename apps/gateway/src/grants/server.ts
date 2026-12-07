@@ -16,11 +16,11 @@ import {
 } from 'effect'
 
 import {validateAuthorizationResponseIssuer} from '@modelcontextprotocol/client'
-import {FetchHttpClient, HttpClient} from 'effect/http'
+import {FetchHttpClient} from 'effect/http'
+import type {HttpClient} from 'effect/http'
 
-import {requireAdmin} from '@deslop/runtime/server/auth'
-import type {Admin, User, UserId} from '@deslop/runtime/shared/auth'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import type {Admin, UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import type {Callback, ConnectParams, ConnectionOAuthState, OAuthCode, ServerMetadata} from './contract.ts'
 import {OAuthClient} from './contract.ts'
@@ -44,13 +44,6 @@ type Pending = CallbackFlow &
 
 type Commit = (publish: Effect.Effect<void, AuthError>) => Effect.Effect<boolean, AuthError>
 type Discover = (target: ServerIdentity, commit: Commit) => Effect.Effect<boolean, AuthError>
-
-export const authorizeConnect = Effect.fn('Grants.authorizeConnect')(function* <E, R>(
-	identify: Effect.Effect<User, AuthError>,
-	read: Effect.Effect<ConnectParams, E, R>
-) {
-	return {admin: yield* requireAdmin(yield* identify, 'Only an admin can manage MCP servers'), params: yield* read}
-})
 
 export class Grants extends Context.Service<
 	Grants,
@@ -133,10 +126,19 @@ export class Grants extends Context.Service<
 				Registered: () => Option.contains(route, flow.id)
 			})
 		) {
-			return yield* AuthError.make({message: 'The answer came from another authorization server'})
+			return yield* AuthError.make({
+				cause: Option.none(),
+				message: 'The answer came from another authorization server',
+				reason: AuthReason.cases.Failed.make({})
+			})
 		}
 		yield* Effect.try({
-			catch: cause => AuthError.make({cause, message: 'The answer came from another authorization server'}),
+			catch: cause =>
+				AuthError.make({
+					cause: Option.some(cause),
+					message: 'The answer came from another authorization server',
+					reason: AuthReason.cases.Failed.make({})
+				}),
 			try: () =>
 				validateAuthorizationResponseIssuer({
 					expectedIssuer: flow.metadata.issuer,
@@ -152,7 +154,12 @@ export class Grants extends Context.Service<
 				params.code,
 				Option.filter(() => Option.isNone(params.error)),
 				Option.match({
-					onNone: () => AuthError.make({message: 'The provider declined the connection'}),
+					onNone: () =>
+						AuthError.make({
+							cause: Option.none(),
+							message: 'The provider declined the connection',
+							reason: AuthReason.cases.Failed.make({})
+						}),
 					onSome: Effect.succeed
 				})
 			)
@@ -169,9 +176,13 @@ export class Grants extends Context.Service<
 		}
 		const tokens = yield* makeTokens
 		const fetch = yield* FetchHttpClient.Fetch
-		const http = HttpClient.withScope(HttpClient.filterStatusOk(yield* HttpClient.HttpClient))
+		const http = yield* Effect.context<HttpClient.HttpClient>()
 		const browser = yield* makeFlow
-		const expired = AuthError.make({message: 'The connection expired; connect it again'})
+		const expired = AuthError.make({
+			cause: Option.none(),
+			message: 'The connection expired; connect it again',
+			reason: AuthReason.cases.Failed.make({})
+		})
 		const pending = yield* Cache.make<ConnectionOAuthState, Pending, AuthError>({
 			capacity: 64,
 			lookup: () => Effect.fail(expired),
@@ -224,7 +235,7 @@ export class Grants extends Context.Service<
 		return Grants.of({
 			begin: Effect.fn('Grants.begin')(
 				function* (params: ConnectParams, user: Admin, discover: Discover) {
-					const back = {id: params.id, native: params.native === '1', period: params.period}
+					const back = {id: params.id, native: Option.contains(params.native, '1'), period: params.period}
 					const signed = yield* signIns.start(params.id, browser.seal({...back, userId: user.id}))
 					const connection = Option.getOrUndefined(yield* Effect.option(connections.get(params.id)))
 					if (connection === undefined) return {flow: Option.none(), url: destination(back, 'failed')}
@@ -238,7 +249,10 @@ export class Grants extends Context.Service<
 					const started = yield* Effect.gen(function* () {
 						const metadata = yield* currentMetadata(fetch, oauth.issuer)
 						// Each connection registers anew and keeps its grant until the new client has tokens.
-						const client = yield* registration(metadata, http, clientInfo, `${callback}/${params.id}`)
+						const client = yield* Effect.provideContext(
+							registration(metadata, clientInfo, `${callback}/${params.id}`),
+							http
+						)
 						const authorization = yield* startFlow(metadata, {
 							clientId: clientIdOf(client),
 							redirectUrl: Match.valueTags(client, {

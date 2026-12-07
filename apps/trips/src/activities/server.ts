@@ -20,6 +20,7 @@ import {SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 
 import {Apns} from '@deslop/runtime/server/apns'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
+import type {Delivered} from '@deslop/runtime/shared/apns'
 
 import {Activity, ActivityProps, ActivityPropsJson, ChannelId, ShowAction} from './contract.ts'
 import type {Leg} from './contract.ts'
@@ -198,7 +199,10 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		const launch = Effect.fnUntraced(function* (target: Device, showing: Showing) {
 			if (yield* starts.isHeld(target)) return
 			if (Option.isSome(yield* asPushReadError(channels.findUnstarted(target.bundle)))) {
-				return yield* PushError.make({message: 'Apple has not confirmed deleting the channel of an earlier start.'})
+				return yield* PushError.make({
+					cause: Option.none(),
+					message: 'Apple has not confirmed deleting the channel of an earlier start.'
+				})
 			}
 			const body = {
 				aps: {
@@ -247,6 +251,14 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			const props = {'content-state': {name: ACTIVITY_NAME, props: next}, event: 'update', ...told}
 			const payload = yield* asPushSaveError(fingerprint(props))
 			if (Option.contains(activity.abandonedUpdate, payload)) return
+			// What the phones riding this update are told, recorded only once Apple accepts it.
+			const receipts = Array.cartesianWith(riding, activityPhones(devices, activity), (item, device) => ({
+				category: item.alert.category,
+				flightId: item.flightId,
+				sentAt: showing.now,
+				token: device.token,
+				value: item.alert.value
+			}))
 			const answer = yield* Effect.tapError(
 				apns.broadcast(
 					activity.bundle,
@@ -259,23 +271,15 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				),
 				() => channels.retries.defer(key)
 			)
-			const phones = activityPhones(devices, activity)
-			const deliver = push.record(
-				Array.cartesianWith(riding, phones, (item, device) => ({
-					category: item.alert.category,
-					flightId: item.flightId,
-					sentAt: showing.now,
-					token: device.token,
-					value: Option.fromUndefinedOr(item.alert.value)
-				}))
-			)
 			yield* ApnsAnswer.match(answer, {
-				Accepted: () =>
-					confirmUpdate({channel: activity.channel, props: showing.props}).pipe(
-						Effect.flatMap(Option.match({onNone: () => Effect.void, onSome: () => deliver})),
-						sql.withTransaction,
-						asPushSaveError
-					),
+				Accepted: Effect.fnUntraced(
+					function* (proof: Delivered) {
+						if (Option.isNone(yield* confirmUpdate({channel: activity.channel, props: showing.props}))) return
+						yield* push.record(receipts, proof)
+					},
+					sql.withTransaction,
+					asPushSaveError
+				),
 				ChannelGone: () => forget(activity),
 				DeadToken: () => finish(activity, showing.now),
 				Refused: () => channels.retries.defer(key),
@@ -385,10 +389,8 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					}),
 					{concurrency: 1}
 				)
-				yield* Option.match(
-					Array.head([...Array.getFailures(Array.map(ended, end => end.result)), ...Array.getFailures(outcomes)]),
-					{onNone: () => Effect.void, onSome: Effect.fail}
-				)
+				const failure = pipe([...Array.map(ended, end => end.result), ...outcomes], Array.getFailures, Array.head)
+				if (Option.isSome(failure)) return yield* failure.value
 			})
 		}
 	})

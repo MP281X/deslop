@@ -1,9 +1,11 @@
-import {Array, Config, Effect, Option, pipe} from 'effect'
+import {Array, Effect, Option, pipe} from 'effect'
 
-import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
+import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {palettes, styles} from '@deslop/components/styles'
-import {localAuth} from '@deslop/runtime/server/auth'
+import {route} from '@deslop/runtime/server/auth'
+import {layerHttp} from '@deslop/runtime/server/http'
+import {Origins} from '@deslop/runtime/server/origins'
 import {SESSION_COOKIE} from '@deslop/runtime/shared/auth'
 
 import {SignIns, loginCookie} from './server.ts'
@@ -35,102 +37,99 @@ const association = {
 	}
 }
 
-export const signInsHttp = HttpRouter.use(
-	Effect.fnUntraced(function* (router) {
+export const signInsHttp = layerHttp(
+	Effect.gen(function* () {
 		const signIns = yield* SignIns
-		const canonical = yield* Config.String('APP_URL')
+		const origins = yield* Origins
 		const sessionCookie = {
 			...COOKIE,
-			...((yield* localAuth) ? {} : {domain: parentDomain(canonical)}),
+			...(Option.isNone(origins.domain) ? {} : {domain: parentDomain(origins.app.origin)}),
 			maxAge: '365 days' as const
 		}
-		yield* router.add(
-			'GET',
-			'/.well-known/apple-app-site-association',
-			Effect.succeed(HttpServerResponse.jsonUnsafe(association))
-		)
-		yield* router.add(
-			'GET',
-			'/sign-in',
-			authResponse(
-				Effect.gen(function* () {
-					const started = yield* signIns.start(
-						new URL((yield* HttpServerRequest.HttpServerRequest).url, canonical).searchParams
-					)
-					return HttpServerResponse.setCookieUnsafe(
-						HttpServerResponse.redirect(started.url),
-						loginCookie(started.state),
-						started.sealed,
-						{...COOKIE, maxAge: '10 minutes'}
-					)
-				})
-			)
-		)
-		yield* router.add(
-			'GET',
-			'/auth/github/callback',
-			authResponse(
-				Effect.gen(function* () {
-					const request = yield* HttpServerRequest.HttpServerRequest
-					const result = yield* signIns.finish(new URL(request.url, canonical).searchParams, request.headers)
-					const response = HttpServerResponse.redirect(result.target)
-					if (result.waiting !== undefined) {
-						return HttpServerResponse.setCookieUnsafe(response, loginCookie(result.state), result.waiting, {
-							...COOKIE,
-							maxAge: '10 minutes'
-						})
-					}
-					return pipe(
-						result.session,
-						Option.match({
-							onNone: () => response,
-							onSome: secret => HttpServerResponse.setCookieUnsafe(response, SESSION_COOKIE, secret, sessionCookie)
-						}),
-						HttpServerResponse.expireCookieUnsafe(loginCookie(result.state), COOKIE)
-					)
-				})
-			)
-		)
-		yield* router.add(
-			'GET',
-			'/auth/github/wait',
-			authResponse(
-				Effect.gen(function* () {
-					const request = yield* HttpServerRequest.HttpServerRequest
-					return Option.match(yield* signIns.wait(new URL(request.url, canonical).searchParams, request.headers), {
-						onNone: () => waitingPage({unavailable: false}),
-						onSome: finished =>
-							HttpServerResponse.expireCookieUnsafe(
-								HttpServerResponse.redirect(finished.target),
-								loginCookie(finished.state),
-								COOKIE
-							)
+		return [
+			route.public(
+				'GET',
+				'/.well-known/apple-app-site-association',
+				Effect.succeed(HttpServerResponse.jsonUnsafe(association))
+			),
+			route.public(
+				'GET',
+				'/sign-in',
+				authResponse(
+					Effect.gen(function* () {
+						const started = yield* signIns.start(
+							new URL((yield* HttpServerRequest.HttpServerRequest).url, origins.app.origin).searchParams
+						)
+						return HttpServerResponse.setCookieUnsafe(
+							HttpServerResponse.redirect(started.url),
+							loginCookie(started.state),
+							started.sealed,
+							{...COOKIE, maxAge: '10 minutes'}
+						)
 					})
-				}).pipe(
-					Effect.catchIf(
-						error => error.error === 'temporarily_unavailable',
-						() => Effect.succeed(waitingPage({unavailable: true}))
-					),
-					Effect.map(HttpServerResponse.setHeader('referrer-policy', 'no-referrer'))
+				)
+			),
+			route.public(
+				'GET',
+				'/auth/github/callback',
+				authResponse(
+					Effect.gen(function* () {
+						const request = yield* HttpServerRequest.HttpServerRequest
+						const result = yield* signIns.finish(new URL(request.url, origins.app.origin).searchParams, request.headers)
+						const response = HttpServerResponse.redirect(result.target)
+						if (Option.isSome(result.waiting)) {
+							return HttpServerResponse.setCookieUnsafe(response, loginCookie(result.state), result.waiting.value, {
+								...COOKIE,
+								maxAge: '10 minutes'
+							})
+						}
+						return pipe(
+							result.session,
+							Option.match({
+								onNone: () => response,
+								onSome: secret => HttpServerResponse.setCookieUnsafe(response, SESSION_COOKIE, secret, sessionCookie)
+							}),
+							HttpServerResponse.expireCookieUnsafe(loginCookie(result.state), COOKIE)
+						)
+					})
+				)
+			),
+			route.public(
+				'GET',
+				'/auth/github/wait',
+				authResponse(
+					Effect.gen(function* () {
+						const request = yield* HttpServerRequest.HttpServerRequest
+						const finished = yield* signIns.wait(new URL(request.url, origins.app.origin).searchParams, request.headers)
+						if (Option.isNone(finished)) return waitingPage({unavailable: false})
+						return HttpServerResponse.expireCookieUnsafe(
+							HttpServerResponse.redirect(finished.value.target),
+							loginCookie(finished.value.state),
+							COOKIE
+						)
+					}).pipe(
+						Effect.catchReason('AuthError', 'Unavailable', () => Effect.succeed(waitingPage({unavailable: true}))),
+						Effect.map(HttpServerResponse.setHeader('referrer-policy', 'no-referrer'))
+					)
+				)
+			),
+			route.public(
+				'POST',
+				'/sign-out',
+				authResponse(
+					Effect.gen(function* () {
+						const request = yield* HttpServerRequest.HttpServerRequest
+						return HttpServerResponse.expireCookieUnsafe(
+							HttpServerResponse.redirect(
+								yield* signIns.signOut(new URL(request.url, origins.app.origin).searchParams, request.headers),
+								{status: 303}
+							),
+							SESSION_COOKIE,
+							sessionCookie
+						)
+					})
 				)
 			)
-		)
-		yield* router.add(
-			'POST',
-			'/sign-out',
-			authResponse(
-				Effect.gen(function* () {
-					const request = yield* HttpServerRequest.HttpServerRequest
-					return HttpServerResponse.expireCookieUnsafe(
-						HttpServerResponse.redirect(
-							yield* signIns.signOut(new URL(request.url, canonical).searchParams, request.headers),
-							{status: 303}
-						),
-						SESSION_COOKIE,
-						sessionCookie
-					)
-				})
-			)
-		)
+		]
 	})
 )

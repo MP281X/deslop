@@ -34,7 +34,7 @@ export const serviceNotifications = Subscription.make(
 					),
 					Stream.drain
 				),
-				Stream.map(phone.taps, id => Message.Select({id}))
+				Stream.map(phone.taps, id => Message.Select({id, native: false}))
 			)
 		})
 	)

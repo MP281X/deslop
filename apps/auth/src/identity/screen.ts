@@ -5,7 +5,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import type {Absent, Press, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
+import type {Press, ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import type {UserId} from '@deslop/runtime/shared/auth'
@@ -15,21 +15,31 @@ import type {AuthScreen, ShellScreen} from '#app'
 import {Admit, AuthReadFailure, AuthRoute, ReturnTo, isHome, readValue} from '#reads'
 
 import {SignedAccount} from '#identity/contract.ts'
-import {group, notice, peopleFields, peopleMessages, personDetail, personRow} from '#people/screen.ts'
-import type {Notice, RetryTarget} from '#people/screen.ts'
+import {
+	admissionOf,
+	denialOf,
+	group,
+	isPending,
+	notice,
+	peopleFields,
+	peopleMessages,
+	personDetail,
+	personRow
+} from '#people/screen.ts'
+import type {Found, Notice, RetryTarget} from '#people/screen.ts'
 import {sessionEntries, sessionsFields, sessionsMessages} from '#sessions/screen.ts'
 
 const SIGN_OUT_ACTION = {
 	id: 'sign-out',
 	label: 'Sign out',
 	symbol: 'rectangle.portrait.and.arrow.right'
-} satisfies ToolbarAction
+} satisfies ToolbarActionOptions
 
 const AccountRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Option(SignedAccount)})
 export type AccountRead = typeof AccountRead.Type
 
 // The signed-in account and Auth’s own sign-in, with the messages that fill them.
-const identityFields = {account: AccountRead, signInError: Schema.optional(Schema.String)}
+const identityFields = {account: AccountRead, signInError: Schema.OptionFromOptional(Schema.String)}
 const identityMessages = {Account: {result: AccountRead}, SignIn: {}, SignInFailed: {error: AuthError}}
 
 export type Model = typeof Model.Type
@@ -56,52 +66,94 @@ export type ListedScreen = DirectoryScreen | Extract<AuthScreen, {kind: 'session
 export type AccessScreen = Extract<AuthScreen, {kind: 'access'}>
 
 export function signed(result: AccountRead) {
-	return pipe(readValue(result), Option.flatten, Option.getOrUndefined)
+	return Option.flatten(readValue(result))
 }
 
 // Once someone is in, the app that sent them to sign in gets them back.
 export function returnAfter(route: AuthRoute, result: AccountRead) {
-	const next = signed(result)
-	if (
-		isSavedRead(result) ||
-		!isHome(route) ||
-		route.search.next === undefined ||
-		next === undefined ||
-		next.role === 'Waiting'
-	) {
+	if (isSavedRead(result) || !isHome(route) || !Option.exists(signed(result), account => account.role !== 'Waiting')) {
 		return []
 	}
-	return [Command.asNoop(ReturnTo.make({next: route.search.next}))]
+	return Array.map(Option.toArray(route.search.next), next => Command.asNoop(ReturnTo.make({next})))
 }
 
 // A person who is still themselves, and in, keeps what was read for their sessions.
-export function sameSessionOwner(previous?: SignedAccount, next?: SignedAccount) {
-	return (
-		previous !== undefined &&
-		next !== undefined &&
-		previous.id === next.id &&
-		previous.role !== 'Waiting' &&
-		next.role !== 'Waiting'
+export function sameSessionOwner(previous: Option.Option<SignedAccount>, next: Option.Option<SignedAccount>) {
+	return Option.exists(
+		Option.all({after: next, before: previous}),
+		found => found.before.id === found.after.id && found.before.role !== 'Waiting' && found.after.role !== 'Waiting'
 	)
+}
+
+// The same person in the same role, so nothing read for them is stale.
+export function sameAccount(previous: Option.Option<SignedAccount>, next: Option.Option<SignedAccount>) {
+	return Option.makeEquivalence(
+		(left: SignedAccount, right: SignedAccount) => left.id === right.id && left.role === right.role
+	)(previous, next)
+}
+
+// Whoever is signed in is still this person.
+export function isViewer(account: AccountRead, viewer: UserId) {
+	return Option.exists(signed(account), found => found.id === viewer)
+}
+
+// Whoever is signed in and in: a member or an admin.
+export function memberOf(account: AccountRead) {
+	return Option.filter(signed(account), found => found.role !== 'Waiting')
+}
+
+export function adminOf(account: AccountRead) {
+	return Option.filter(signed(account), found => found.role === 'Admin')
+}
+
+// Whoever is signed in is still this person, and in.
+export function isMember(account: AccountRead, viewer: UserId) {
+	return Option.exists(memberOf(account), found => found.id === viewer)
+}
+
+// The answer a choice gives an admin to send, while no other is on its way and the person still waits.
+export function answerOf(model: Model, id: string) {
+	return Option.all({
+		admin: adminOf(model.account),
+		answer: Option.filter(
+			admissionOf(id),
+			answer =>
+				!isPending(model.admission) &&
+				Option.exists(readValue(model.people), rows =>
+					Array.some(rows, person => person.id === answer.id && person.role === 'Waiting')
+				)
+		)
+	})
+}
+
+// The denial an admin confirms, while no other answer is on its way and the person still waits.
+export function denialToConfirm(model: Model) {
+	return Option.all({
+		admin: adminOf(model.account),
+		target: Option.filter(
+			model.denying,
+			() => !isPending(model.admission) && Option.isSome(denialOf(model.people, model.denying))
+		)
+	})
 }
 
 export function admit(viewer: UserId, answer: {allow: boolean; id: UserId}) {
 	return pipe(
 		Admit.make(answer),
 		Command.match({
-			onFailure: error => Message.Admission({error: error.message, id: answer.id, viewer}),
-			onSuccess: () => Message.Admission({id: answer.id, viewer})
+			onFailure: error => Message.Admission({error: Option.some(error.message), id: answer.id, viewer}),
+			onSuccess: () => Message.Admission({error: Option.none(), id: answer.id, viewer})
 		})
 	)
 }
 
-export function showSignOut(viewer?: SignedAccount) {
-	if (viewer?.signOut !== true) return []
+export function showSignOut(viewer: Option.Option<SignedAccount>) {
+	if (!Option.exists(viewer, found => found.signOut)) return []
 	return [SIGN_OUT_ACTION]
 }
 
-export function accessState(account: AccountRead, viewer?: SignedAccount) {
-	if (viewer?.role === 'Waiting') return 'waiting'
+export function accessState(account: AccountRead, viewer: Option.Option<SignedAccount>) {
+	if (Option.exists(viewer, found => found.role === 'Waiting')) return 'waiting'
 	// Auth shows its own sign-in for a refused account, rather than a shell gate.
 	if (AsyncResult.isFailure(account) && isDeniedCause(account.cause)) return 'sign-in'
 	if (Option.exists(readValue(account), Option.isNone)) return 'sign-in'
@@ -112,7 +164,7 @@ export function withSignOut(screen: ShellScreen, options: {readonly retryUnconfi
 	if (screen.kind === 'not-found') return screen
 	const signOut = screen.accountSignOut
 	const baseToolbar = screen.toolbar
-	function actions(items: readonly ToolbarAction[]) {
+	function actions(items: readonly ToolbarActionOptions[]) {
 		return Array.map(items, item => {
 			if (item.id === 'sign-out') return {...item, disabled: signOut.pending}
 			return item
@@ -120,14 +172,10 @@ export function withSignOut(screen: ShellScreen, options: {readonly retryUnconfi
 	}
 	const runs = {
 		choose: (el, event, identify) =>
-			signOut.press(
-				baseToolbar.choose(el, event, payload => {
-					const id = identify(payload)
-					if (id === 'sign-out') return undefined
-					return id
-				}),
+			signOut.pressWhen(
+				baseToolbar.choose(el, event, payload => Option.filter(identify(payload), id => id !== 'sign-out')),
 				event,
-				payload => identify(payload) === 'sign-out'
+				payload => Option.contains(identify(payload), 'sign-out')
 			),
 		reload: (el, event, target) => {
 			if (target === 'sign-out') return signOut.press(el, event)
@@ -135,11 +183,14 @@ export function withSignOut(screen: ShellScreen, options: {readonly retryUnconfi
 		}
 	} satisfies {choose: ToolbarOptions['choose']; reload: View.Part<string, [event: string, target: RetryTarget]>}
 	const toolbar = {actions: actions(baseToolbar.actions), choose: runs.choose}
-	const notices = Option.toArray(
-		// Auth draws its own access screen. With no other shell reads or missing route, a shell gate is a sign-out notice.
-		Option.map(Option.fromUndefinedOr(signOut.problem ?? screen.problem?.text), text =>
-			notice(text, options.retryUnconfirmedSignOut ? 'sign-out' : undefined)
-		)
+	// Auth draws its own access screen. With no other shell reads or missing route, a shell gate is a sign-out notice.
+	const notices = pipe(
+		signOut.problem,
+		Option.orElse(() => Option.map(screen.problem, problem => problem.text)),
+		Option.map(text =>
+			notice(text, options.retryUnconfirmedSignOut ? Option.some('sign-out' as const) : Option.none())
+		),
+		Option.toArray
 	)
 	if (screen.kind === 'access') {
 		const accessToolbar =
@@ -158,9 +209,7 @@ export function withSignOut(screen: ShellScreen, options: {readonly retryUnconfi
 	}
 	return {
 		...screen,
-		detail: Option.getOrUndefined(
-			Option.map(Option.fromUndefinedOr(screen.detail), detail => ({...detail, notes: [...notices, ...detail.notes]}))
-		),
+		detail: Option.map(screen.detail, detail => ({...detail, notes: [...notices, ...detail.notes]})),
 		detailToolbar: actions(screen.detailToolbar),
 		reload: runs.reload,
 		toolbar
@@ -170,12 +219,12 @@ export function withSignOut(screen: ShellScreen, options: {readonly retryUnconfi
 export function selectedDetail(
 	model: Model,
 	viewer: SignedAccount,
-	selected: UserId | Absent,
+	selected: Option.Option<UserId>,
 	account: readonly Notice[],
 	now: DateTime.Utc
-) {
+): Found {
 	return pipe(
-		Option.fromUndefinedOr(selected),
+		selected,
 		Option.filter(id => id !== viewer.id && viewer.role === 'Admin'),
 		Option.match({
 			onNone: () => ({
@@ -185,13 +234,8 @@ export function selectedDetail(
 					groups: isSavedRead(model.account)
 						? Array.empty()
 						: [group('Sessions', sessionEntries(model.sessions, now, model.ended))],
-					notes: [
-						...account,
-						...Array.fromOption(
-							Option.map(Option.fromUndefinedOr(model.sessionError), text => ({kind: 'notice' as const, text}))
-						)
-					],
-					person: personRow(viewer)
+					notes: [...account, ...Array.fromOption(Option.map(model.sessionError, text => notice(text)))],
+					person: Option.some(personRow(viewer, Option.none()))
 				}
 			}),
 			onSome: id =>
@@ -205,25 +249,36 @@ export function selectedDetail(
 	)
 }
 
+// What the access screen hands the shell's problem screen.
+type AccessProblemOptions = {
+	retry?: Press
+	signIn?: {press: Press; running: boolean}
+	signOutProblem?: string
+	text: string
+}
+
 // What the screen for someone not in yet says and offers, the same on both hosts: sign in, wait for an admin, or read why they were refused.
 export function accessProblem(screen: AccessScreen) {
-	const [first, second] = screen.entries
+	const texts = Array.map(screen.entries, entry => entry.text)
 	const stopped = screen.state === 'refused'
-	const unwaiting = stopped ? (first?.text ?? 'Access denied') : 'Sign in with GitHub'
+	const unwaiting = stopped
+		? pipe(texts, Array.get(0), Option.getOrElse(Function.constant('Access denied')))
+		: 'Sign in with GitHub'
 	return {
 		text: screen.state === 'waiting' ? 'Waiting for an admin' : unwaiting,
 		...pipe(
 			screen.entries,
-			Array.findFirst(entry => entry.retry !== undefined),
+			Array.findFirst(entry => entry.retry),
 			Option.match({
 				onNone: Function.constant({}),
-				onSome: entry => ({retry: (el, event) => screen.reload(el, event, entry.retry ?? 'account')})
+				onSome: target => ({retry: (el, event) => screen.reload(el, event, target)})
 			})
 		),
 		...(screen.state === 'sign-in' && {signIn: {press: screen.signIn, running: screen.startingSignIn}}),
-		...Option.match(Option.fromUndefinedOr(screen.error ?? (stopped ? second?.text : first?.text)), {
-			onNone: Function.constant({}),
-			onSome: signOutProblem => ({signOutProblem})
-		})
-	} satisfies {retry?: Press; signIn?: {press: Press; running: boolean}; signOutProblem?: string; text: string}
+		...pipe(
+			screen.error,
+			Option.orElse(() => Array.get(texts, stopped ? 1 : 0)),
+			Option.match({onNone: Function.constant({}), onSome: signOutProblem => ({signOutProblem})})
+		)
+	} satisfies AccessProblemOptions
 }

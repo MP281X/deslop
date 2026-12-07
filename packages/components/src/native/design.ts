@@ -3,13 +3,13 @@ import 'react-native/Libraries/Core/setUpTimers'
 
 import type {Native} from '@effect/ui-native'
 
-import {Array, Option, pipe} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 
 import {DetailScroll} from './detail-scroll.ts'
 import {DuoBoard, DuoDisplay, Hinge} from './duo.ts'
-import {defaultSystem, glassUpdate, hosted, isSwiftUI, systemConfirmation} from './expo-ui.ts'
+import {defaultSystem, hosted, isSwiftUI, systemConfirmation} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
 import {placedToolbar, signOutOf, systemSheet, withProfile, withoutAccount} from './navigation.ts'
 import {noteSplit} from './note-split.ts'
@@ -19,18 +19,10 @@ import {systemText} from './recycled.ts'
 import {refreshing} from './refresh.ts'
 import type {PullRefresh} from './refresh.ts'
 import {NativeField} from './search-binding.ts'
-import {UpdateModel} from './update.ts'
+import {UpdateModel, glassUpdate} from './update.ts'
 
 import {detailState, paneChildren, readChildren, splitToolbar} from '#src/shared/model.ts'
-import type {
-	Absent,
-	LayoutOptions,
-	ListOptions,
-	PaneLeaf,
-	SheetOptions,
-	Stale,
-	ToolbarOptions
-} from '#src/shared/model.ts'
+import type {LayoutOptions, ListOptions, PaneLeaf, SheetOptions, Stale, ToolbarOptions} from '#src/shared/model.ts'
 import {ListModel} from '#src/shared/panes.ts'
 import type {SearchableListOptions} from '#src/shared/search.ts'
 import type {Scheme} from '#src/shared/styles.ts'
@@ -39,25 +31,32 @@ import type {Scheme} from '#src/shared/styles.ts'
 export function overlay<M, R>(
 	h: Native.H<M>,
 	ui: ExpoUi,
-	sheet?: SheetOptions<Native.NoTextInput<M, R>>,
-	accent?: string
+	options: {readonly accent?: string | undefined; readonly sheet?: SheetOptions<Native.NoTextInput<M, R>> | undefined}
 ) {
+	const sheet = Option.fromUndefinedOr(options.sheet)
 	return h.view.style({height: 1, left: 0, position: 'absolute', top: 0, width: 1}).children(
 		systemConfirmation(ui, sheet),
-		sheet !== undefined &&
-			sheet.open &&
-			sheet.confirmation === undefined &&
-			ui
-				.Host<M>()
-				.prop('seedColor', accent)
-				.style({height: 1, width: 1})
-				.children(
-					systemSheet(
-						ui,
-						sheet,
-						Array.map([...paneChildren(sheet.body), ...paneChildren(sheet.actions)], child => hosted(h, ui, child))
+		pipe(
+			sheet,
+			Option.filter(open => open.open && open.confirmation === undefined),
+			Option.map(open =>
+				ui
+					.Host<M>()
+					.prop('seedColor', options.accent)
+					.style({height: 1, width: 1})
+					.children(
+						systemSheet(
+							ui,
+							open,
+							Array.map(
+								[...paneChildren(Option.some(open.body)), ...paneChildren(Option.fromUndefinedOr(open.actions))],
+								child => hosted(h, ui, child)
+							)
+						)
 					)
-				)
+			),
+			Option.getOrUndefined
+		)
 	)
 }
 
@@ -74,15 +73,18 @@ export function updateBar<M>(h: Native.H<M>, ui: ExpoUi) {
 
 export function Layout<M, R>(
 	h: Native.H<M>,
-	options: LayoutOptions<Native.NoTextInput<M, R>> & {content: Native.NoTextInput<M, R>; portfolio?: boolean},
-	scheme: Scheme,
-	accent?: string
+	options: LayoutOptions<Native.NoTextInput<M, R>> & {
+		accent?: string | undefined
+		content: Native.NoTextInput<M, R>
+		portfolio?: boolean
+	},
+	scheme: Scheme
 ) {
 	const ui = defaultSystem(expoUiPackage)
 	return h.view.style({flex: 1}).children(
 		ui
 			.Host<M>()
-			.prop('seedColor', accent)
+			.prop('seedColor', options.accent)
 			.style({flex: 1})
 			.prop('colorScheme', options.portfolio === true ? 'dark' : scheme)
 			.children(
@@ -93,30 +95,31 @@ export function Layout<M, R>(
 						isSwiftUI(options.content)
 							? hosted(h, ui, options.content)
 							: ui.RNHost<M>().children(h.view.style({flex: 1}).prop('collapsable', false).children(options.content)),
-						{toolbar: options.toolbar}
+						{toolbar: Option.fromUndefinedOr(options.toolbar)}
 					)
 				)
 			),
-		overlay(h, ui, options.sheet, accent),
+		overlay(h, ui, {accent: options.accent, sheet: options.sheet}),
 		updateBar(h, ui)
 	)
+}
+
+export type DuoListContentOptions<M, R> = {
+	rows?: ListOptions<Native.NoTextInput<M, R>>['list']['rows']
+	top?: ListOptions<Native.NoTextInput<M, R>>['list']['top']
 }
 
 export function ListDetail<M, R>(
 	h: Native.H<M>,
 	options: SearchableListOptions<Native.NoTextInput<M, R>>,
 	scheme: Scheme,
-	source?: ExpoUi,
-	settings?: {
+	settings: {
 		accent?: string
 		avoidHinge?: boolean
 		duo?: boolean
 		duoArtwork?: string
 		duoDetailContent?: NonNullable<ListOptions<Native.NoTextInput<M, R>>['detail']>['content']
-		duoListContent?: {
-			rows?: ListOptions<Native.NoTextInput<M, R>>['list']['rows']
-			top?: ListOptions<Native.NoTextInput<M, R>>['list']['top']
-		}
+		duoListContent?: DuoListContentOptions<M, R>
 		duoListEmpty?: Native.NoTextInput<M, R>
 		duoListFooter?: Native.NoTextInput<M, R>
 		duoMenu?: string
@@ -127,12 +130,14 @@ export function ListDetail<M, R>(
 		hideInitialPlaceholder?: boolean
 		refresh?: {detail: PullRefresh; list: PullRefresh}
 		rememberDetailScroll?: boolean
-		reveal?: {key: string; y: number} | Absent
+		reveal?: {key: string; y: number} | undefined
 		scrollRows?: boolean
 		sheetKeyboardInsets?: boolean
+		// The app's own system, whose rows arrive already hosted.
+		source?: ExpoUi | undefined
 	}
 ) {
-	const ui = source ?? defaultSystem(expoUiPackage)
+	const ui = settings.source ?? defaultSystem(expoUiPackage)
 	const selection = options.selection
 	const props = detailState(options).props
 	const search = options.search ?? options.list.search
@@ -148,7 +153,7 @@ export function ListDetail<M, R>(
 						NativeField(h, {
 							key: 'query',
 							view: field => {
-								const raw = source !== undefined && settings?.scrollRows !== true
+								const raw = settings.source !== undefined && settings.scrollRows !== true
 								const panel = options.detail
 								const read = {
 									notice: (stale: Stale) =>
@@ -162,29 +167,32 @@ export function ListDetail<M, R>(
 													.prop('name', 'actions')
 													.children(stale.retry(ui.Button<M>().prop('label', 'Retry'), 'buttonPress'))
 											),
-									skeleton: () => settings?.hideInitialPlaceholder !== true && ui.Progress<M>()
+									skeleton: () => settings.hideInitialPlaceholder !== true && ui.Progress<M>()
 								}
 								function sidebar(pane: {openDirectory: boolean}) {
 									if (
 										pane.openDirectory &&
 										options.list.state.state === 'ready' &&
-										settings?.duoListEmpty !== undefined
+										settings.duoListEmpty !== undefined
 									) {
 										return settings.duoListEmpty
 									}
-									const drawing = pane.openDirectory ? (settings?.duoListContent ?? options.list) : options.list
-									const footer = pane.openDirectory ? settings?.duoListFooter : undefined
+									const drawing = pane.openDirectory ? (settings.duoListContent ?? options.list) : options.list
+									const footer = pane.openDirectory ? settings.duoListFooter : undefined
 									const content = readChildren<PaneLeaf<Native.NoTextInput<M, R>>>(
 										options.list.state,
-										() => {
-											const children = drawing.rows?.(frame.activeId, frame.wide, frame.listRoomy)
-											if (children === undefined) return undefined
-											return Array.map(paneChildren(children), child => (raw ? child : hosted(h, ui, child)))
-										},
+										() =>
+											Option.map(Option.fromUndefinedOr(drawing.rows), rows =>
+												Array.map(paneChildren(Option.some(rows(frame.activeId, frame.wide, frame.listRoomy))), child =>
+													raw ? child : hosted(h, ui, child)
+												)
+											),
 										read,
-										Array.map(paneChildren(options.list.empty), child => hosted(h, ui, child))
+										Option.some(
+											Array.map(paneChildren(Option.fromUndefinedOr(options.list.empty)), child => hosted(h, ui, child))
+										)
 									)
-									return refreshing(h, settings?.refresh?.list, bind => {
+									return refreshing(h, Option.fromUndefinedOr(settings.refresh?.list), bind => {
 										const title = pane.openDirectory
 											? Array.empty()
 											: [{$type: 'navigationTitle', title: options.list.title}]
@@ -194,10 +202,10 @@ export function ListDetail<M, R>(
 												: field.modifiers(options.list.title, prompt, pane.openDirectory, search.value)
 										const list = ui
 											.List<M>()
-											.prop('selection', Array.fromOption(Option.fromUndefinedOr(frame.activeId ?? selection.id)))
+											.prop('selection', Array.fromOption(Option.orElse(frame.activeId, () => selection.id)))
 											.prop('modifiers', [
 												...(footer === undefined ? modifiers : Array.empty()),
-												...(bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
+												...(Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
 											])
 										const base =
 											footer === undefined ? list : ui.Column<M>().prop('spacing', 0).prop('modifiers', modifiers)
@@ -206,10 +214,7 @@ export function ListDetail<M, R>(
 											onSome: input => field.bind(input(base, 'searchInput'), search?.value ?? '')
 										})
 										function listRows(target: typeof base) {
-											return Option.match(Option.fromUndefinedOr(bind), {
-												onNone: () => target,
-												onSome: part => part(target)
-											}).children(
+											return Option.match(bind, {onNone: () => target, onSome: part => part(target)}).children(
 												options.list.leading !== undefined && hosted(h, ui, options.list.leading),
 												drawing.top !== undefined && hosted(h, ui, drawing.top),
 												content,
@@ -221,13 +226,13 @@ export function ListDetail<M, R>(
 									})
 								}
 
-								const listOnly = !props.hasDetail && props.id === undefined
-								if (listOnly && settings?.duoArtwork === undefined) {
+								const listOnly = !props.hasDetail && Option.isNone(props.id)
+								if (listOnly && settings.duoArtwork === undefined) {
 									function board(profile: Native.NoTextInput<M, R>) {
 										return ui
 											.Host<M>()
 											.prop('colorScheme', scheme)
-											.prop('seedColor', settings?.accent)
+											.prop('seedColor', settings.accent)
 											.style({flex: 1})
 											.children(
 												ui
@@ -235,17 +240,17 @@ export function ListDetail<M, R>(
 													.children(
 														placedToolbar(
 															ui,
-															Option.match(Option.fromUndefinedOr(settings?.duoRail), {
+															Option.match(Option.fromUndefinedOr(settings.duoRail), {
 																onNone: () => sidebar({openDirectory: false}),
 																onSome: rail => Rail<M, R>(ui, rail, sidebar({openDirectory: false}))
 															}),
-															{profile, toolbar: withoutAccount(options.list.toolbar)}
+															{profile, toolbar: withoutAccount(Option.fromUndefinedOr(options.list.toolbar))}
 														)
 													)
 											)
 									}
-									return withProfile<M, R>(h, ui, signOutOf(options.list.toolbar), profile => {
-										if (settings?.avoidHinge !== true) return board(profile)
+									return withProfile<M, R>(h, ui, signOutOf(Option.fromUndefinedOr(options.list.toolbar)), profile => {
+										if (settings.avoidHinge !== true) return board(profile)
 										return DuoDisplay(h, {
 											key: 'board',
 											view: duo =>
@@ -254,15 +259,15 @@ export function ListDetail<M, R>(
 									})
 								}
 								const wholeListEmpty = pipe(
-									Option.fromUndefinedOr(settings?.duoWholeListEmpty),
+									Option.fromUndefinedOr(settings.duoWholeListEmpty),
 									Option.filter(
 										() =>
 											listOnly &&
-											props.defaultId === undefined &&
+											Option.isNone(props.defaultId) &&
 											search === undefined &&
 											options.list.state.state === 'ready' &&
 											options.list.rows === undefined &&
-											settings?.duoListContent?.rows === undefined
+											settings.duoListContent?.rows === undefined
 									),
 									Option.map(child => hosted(h, ui, child)),
 									Option.getOrUndefined
@@ -273,58 +278,68 @@ export function ListDetail<M, R>(
 									selection,
 									sidebar,
 									pane => {
-										const content = pane.openDirectory ? (settings?.duoDetailContent ?? panel?.content) : panel?.content
-										const children = Array.map(paneChildren(content), child => hosted(h, ui, child))
-										return refreshing(h, settings?.refresh?.detail, bind => {
-											const id = props.id ?? props.defaultId ?? 'detail'
+										const content = pane.openDirectory ? (settings.duoDetailContent ?? panel?.content) : panel?.content
+										const children = Array.map(paneChildren(Option.fromUndefinedOr(content)), child =>
+											hosted(h, ui, child)
+										)
+										return refreshing(h, Option.fromUndefinedOr(settings.refresh?.detail), bind => {
+											const id = pipe(
+												props.id,
+												Option.orElse(() => props.defaultId),
+												Option.getOrElse(Function.constant('detail'))
+											)
 											const scroll = ui
 												.Scroll<M>()
-												.key(settings?.reveal?.key ?? id)
+												.key(settings.reveal?.key ?? id)
 												.prop('modifiers', [
-													...Option.match(Option.fromUndefinedOr(settings?.reveal), {
+													...Option.match(Option.fromUndefinedOr(settings.reveal), {
 														onNone: () =>
-															settings?.rememberDetailScroll === true ? memory.modifiers(id) : Array.empty(),
+															settings.rememberDetailScroll === true ? memory.modifiers(id) : Array.empty(),
 														onSome: target => [{$type: 'readingOffset', y: target.y}]
 													}),
-													...(bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
+													...(Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
 												])
-											const base = settings?.rememberDetailScroll === true ? memory.watch(scroll, id) : scroll
+											const base = settings.rememberDetailScroll === true ? memory.watch(scroll, id, false) : scroll
 											const column = ui
 												.Column<M>()
 												.prop('alignment', 'leading')
 												.prop('spacing', 12)
 												.prop('modifiers', [{$type: 'padding', all: 16}])
-											return Option.match(Option.fromUndefinedOr(bind), {
-												onNone: () => base,
-												onSome: part => part(base)
-											}).children(
+											return Option.match(bind, {onNone: () => base, onSome: part => part(base)}).children(
 												column.children(
 													panel?.heading?.leading !== undefined && hosted(h, ui, panel.heading.leading),
 													panel?.heading !== undefined && systemText<M>(ui, panel.heading.title, 'title'),
 													panel?.heading?.subtitle !== undefined &&
 														systemText<M>(ui, panel.heading.subtitle, 'subheadline'),
 													panel !== undefined &&
-														readChildren<PaneLeaf<Native.NoTextInput<M, R>>>(panel.state, () => children, read)
+														readChildren<PaneLeaf<Native.NoTextInput<M, R>>>(
+															panel.state,
+															() => Option.some(children),
+															read,
+															Option.none()
+														)
 												)
 											)
 										})
 									},
 									{
-										accent: settings?.accent,
-										chooser: settings?.duoMenu,
-										detail: splitToolbar(undefined, panel?.toolbar, {hidden: !frame.showSidebar}),
+										accent: settings.accent,
+										chooser: settings.duoMenu,
+										detail: Option.getOrUndefined(
+											splitToolbar(Option.none(), Option.fromUndefinedOr(panel?.toolbar), {hidden: !frame.showSidebar})
+										),
 										detailTitle: panel?.heading?.title,
-										duoArtwork: settings?.duoArtwork,
-										duoToolbar: settings?.duoToolbar,
+										duoArtwork: settings.duoArtwork,
+										duoToolbar: settings.duoToolbar,
 										list: options.list.toolbar,
 										listOnly,
-										rail: settings?.duoRail,
+										rail: settings.duoRail,
 										wholeListEmpty
 									}
 								)
 							}
 						}),
-						overlay(h, ui, options.sheet, settings?.accent),
+						overlay(h, ui, {accent: settings.accent, sheet: options.sheet}),
 						updateBar(h, ui)
 					)
 			})

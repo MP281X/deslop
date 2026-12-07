@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Function, Layer, Option, Schema, Stream, SubscriptionRef, pipe} from 'effect'
+import {Array, DateTime, Effect, Equal, Function, Layer, Option, Schema, Stream, SubscriptionRef, pipe} from 'effect'
 import type {Duration} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
@@ -17,16 +17,16 @@ import {DateTimeUtcFromFiniteMillis} from '#shared/time.ts'
 type SessionView = typeof SessionView.Type
 const SessionView = Schema.Struct({
 	generation: Schema.Int,
-	problem: Schema.UndefinedOr(Schema.String),
+	problem: Schema.OptionFromUndefinedOr(Schema.String),
 	saved: Schema.Boolean,
-	signOutGate: Schema.UndefinedOr(Schema.String),
+	signOutGate: Schema.OptionFromUndefinedOr(Schema.String),
 	signingOut: Schema.Boolean
 })
 const initialSession: SessionView = {
 	generation: 0,
-	problem: undefined,
+	problem: Option.none(),
 	saved: false,
-	signOutGate: undefined,
+	signOutGate: Option.none(),
 	signingOut: false
 }
 
@@ -42,8 +42,8 @@ const ShellMessage = UiSchema.TaggedEnum({
 	SignOut: {}
 })
 
-export function signOutMessage<Payload>(payload: Payload, matches?: (payload: Payload) => boolean) {
-	if (matches !== undefined && !matches(payload)) return undefined
+export function signOutMessage<Payload>(payload: Payload, matches: (payload: Payload) => boolean) {
+	if (!matches(payload)) return undefined
 	return ShellMessage.SignOut()
 }
 
@@ -82,7 +82,9 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 			accountSignOut: {
 				canEndRefusedSession: model.session.saved,
 				pending: model.session.signingOut,
-				press: p.part((el, event: string, matches?: (payload: unknown) => boolean) =>
+				press: p.part((el, event: string) => el.on(event, ShellMessage.SignOut())),
+				// A shared control, such as a toolbar menu, signs out only for the payload `matches` accepts.
+				pressWhen: p.part((el, event: string, matches: (payload: unknown) => boolean) =>
 					el.on(event, payload => signOutMessage(payload, matches))
 				),
 				problem: model.session.problem
@@ -91,22 +93,23 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 			hideInitialPlaceholder: !model.firstReadElapsed && model.session.generation === 0,
 			now: model.now,
 			// The problem that replaces the screen: a sign-in the server asks for, or an account it refuses. `signInFailed` is whether the last sign-in failed, its reason then the text.
-			problem: (reads: readonly AsyncResult.AsyncResult<unknown, unknown>[]) => {
-				if (model.session.signOutGate !== undefined) {
-					return {signIn: true, signInFailed: true, text: model.session.signOutGate}
-				}
-				if (Array.some(reads, read => AsyncResult.isFailure(read) && needsSignInCause(read.cause))) {
-					return {
-						signIn: true,
-						signInFailed: Option.isSome(model.authError),
-						text: Option.getOrElse(model.authError, Function.constant(`Sign in to ${options.name}`))
-					}
-				}
-				if (Array.some(reads, read => AsyncResult.isFailure(read) && isDeniedCause(read.cause))) {
-					return {signIn: false, signInFailed: false, text: 'Access denied'}
-				}
-				return undefined
-			},
+			problem: (reads: readonly AsyncResult.AsyncResult<unknown, unknown>[]) =>
+				Option.match(model.session.signOutGate, {
+					onNone: () => {
+						if (Array.some(reads, read => AsyncResult.isFailure(read) && needsSignInCause(read.cause))) {
+							return Option.some({
+								signIn: true,
+								signInFailed: Option.isSome(model.authError),
+								text: Option.getOrElse(model.authError, Function.constant(`Sign in to ${options.name}`))
+							})
+						}
+						if (Array.some(reads, read => AsyncResult.isFailure(read) && isDeniedCause(read.cause))) {
+							return Option.some({signIn: false, signInFailed: false, text: 'Access denied'})
+						}
+						return Option.none()
+					},
+					onSome: text => Option.some({signIn: true, signInFailed: true, text})
+				}),
 			pull: p.part((el, event: string) => el.on(event, ShellMessage.Pull())),
 			pulling: p.isRunning(Pull),
 			retry: p.part((el, event: string) => el.on(event, ShellMessage.Retry())),
@@ -174,7 +177,7 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 				const step = $.evolve({session: message.session})
 				if (
 					$.model.session.generation === message.session.generation &&
-					$.model.session.signOutGate === message.session.signOutGate
+					Equal.equals($.model.session.signOutGate, message.session.signOutGate)
 				) {
 					return step
 				}
@@ -206,10 +209,11 @@ export type ScreenParts = {
 
 // The shell's refusals and sign-in come first, then a route the screen does not answer.
 function problemOf(screen: ScreenParts, shell: Component.Headless.Parts<ReturnType<typeof appShell>>, missing: string) {
-	const refusal = shell.problem(screen.reads)
-	if (refusal !== undefined) return {...refusal, back: false}
-	if (screen.routeMissing) return {back: true, signIn: false, signInFailed: false, text: missing}
-	return undefined
+	return Option.match(shell.problem(screen.reads), {
+		onNone: () =>
+			Option.liftPredicate({back: true, signIn: false, signInFailed: false, text: missing}, () => screen.routeMissing),
+		onSome: refusal => Option.some({...refusal, back: false})
+	})
 }
 
 // What an app's views draw from: its screen, the shell's parts, and the one problem that replaces the screen.

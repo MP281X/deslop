@@ -16,7 +16,9 @@ import {schemeOf} from '#push/shared.ts'
 const ACTIVITY_SERIES = {manga: 'One Punch Man', webcomic: 'OPM Webcomic'}
 
 function asPushError(message: string) {
-	return Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) => PushError.make({cause, message}))
+	return Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
+		PushError.make({cause: Option.some(cause), message})
+	)
 }
 
 export class Push extends Context.Service<Push>()('@deslop/opm/activities/server/Push', {
@@ -73,7 +75,7 @@ export class Push extends Context.Service<Push>()('@deslop/opm/activities/server
 								const payload = {
 									aps: {
 										alert: {
-											body: chapter.title || pageCount,
+											body: chapter.title === '' ? pageCount : chapter.title,
 											sound: 'default',
 											title: `${name} · Chapter ${chapter.number}`
 										},
@@ -87,7 +89,7 @@ export class Push extends Context.Service<Push>()('@deslop/opm/activities/server
 								if (Option.isSome(tooLargeAnswer(apnsSize(payload)))) payload.aps.alert.body = pageCount
 
 								const answer = yield* Option.match(tooLargeAnswer(apnsSize(payload)), {
-									onNone: () => apns.sendToDevice(device, 'liveactivity', payload, 10, keyOf(chapter)),
+									onNone: () => apns.sendToDevice(device, 'liveactivity', payload, 10, Option.some(keyOf(chapter))),
 									onSome: Effect.succeed
 								})
 								// A retry for one device must not start the same activity on the others again.

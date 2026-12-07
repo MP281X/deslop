@@ -1,12 +1,12 @@
 import type {Cause} from 'effect'
-import {Array, Effect, MutableRef, Number, Option, Queue, Schema, Stream, String, pipe} from 'effect'
+import {Array, Effect, Equal, MutableRef, Number, Option, Queue, Schema, Stream, String, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {paneChildren} from '#src/shared/model.ts'
-import type {Absent, ListOptions, PaneContent, PaneLeaf} from '#src/shared/model.ts'
+import type {ListOptions, PaneContent, PaneLeaf} from '#src/shared/model.ts'
 import {WorkspaceFrame, resized} from '#src/shared/panes.ts'
 import type {ListParts} from '#src/shared/panes.ts'
 
@@ -23,7 +23,7 @@ export const WatchLayout = Mount.makeStream('WatchDesignLayout', {args: {}}, (no
 		if (!(node instanceof HTMLElement)) throw new TypeError('The design layout mount needs an HTML element')
 		const observer = new ResizeObserver(() => {
 			const bounds = node.getBoundingClientRect()
-			Queue.offerUnsafe(out, resized({height: bounds.height, width: bounds.width}))
+			Queue.offerUnsafe(out, resized({height: bounds.height, web: Option.none(), width: bounds.width}))
 		})
 		observer.observe(node)
 		return () => observer.disconnect()
@@ -44,14 +44,14 @@ export const WatchWorkspace = Mount.makeStream('WatchDesignWorkspace', {args: {}
 					const bounds = node.getBoundingClientRect()
 					const size = {height: bounds.height, width: bounds.width}
 					if (!enabled) {
-						Queue.offerUnsafe(out, resized(size))
+						Queue.offerUnsafe(out, resized({...size, web: Option.none()}))
 						return
 					}
 
 					const rowsAxis = rows.matches ? ('rows' as const) : undefined
 					const axis = columns.matches ? ('columns' as const) : rowsAxis
 					if (axis === undefined) {
-						Queue.offerUnsafe(out, resized({...size, web: {}}))
+						Queue.offerUnsafe(out, resized({...size, web: Option.some({seam: Option.none()})}))
 						return
 					}
 					const style = getComputedStyle(node)
@@ -60,22 +60,12 @@ export const WatchWorkspace = Mount.makeStream('WatchDesignWorkspace', {args: {}
 					}
 					const end = Option.getOrUndefined(pixels('--design-segment-end'))
 					const start = Option.getOrUndefined(pixels('--design-segment-start'))
-					Queue.offerUnsafe(
-						out,
-						resized({
-							...size,
-							web: {
-								...(start !== undefined &&
-									end !== undefined && {
-										seam: {
-											axis,
-											gap: Number.max(0, start - end),
-											lead: Number.max(0, end - (columns.matches ? bounds.left : bounds.top))
-										}
-									})
-							}
-						})
-					)
+					const edge = columns.matches ? bounds.left : bounds.top
+					const seam =
+						start !== undefined && end !== undefined
+							? Option.some({axis, gap: Number.max(0, start - end), lead: Number.max(0, end - edge)})
+							: Option.none()
+					Queue.offerUnsafe(out, resized({...size, web: Option.some({seam})}))
 				}
 				const observer = new ResizeObserver(measure)
 				observer.observe(node)
@@ -101,18 +91,21 @@ export function secondaryRegion<M, R>(h: Html.H<M>, content: PaneContent<PaneLea
 	return h.section
 		.class('design-dock-pane design-region')
 		.children(
-			h.div.class('design-pane-scroll').children(h.div.class('design-detail-body').children(paneChildren(content)))
+			h.div
+				.class('design-pane-scroll')
+				.children(h.div.class('design-detail-body').children(paneChildren(Option.some(content))))
 		)
 }
 
 export function primaryRows<C>(parts: ListParts, options: ListOptions<C>) {
-	const rows = options.list.rows?.(
-		parts.activeId,
-		parts.wide && (options.region === undefined || parts.seam === undefined),
-		parts.listRoomy
+	const rows = Option.map(Option.fromUndefinedOr(options.list.rows), draw =>
+		draw(parts.activeId, parts.wide && (options.region === undefined || Option.isNone(parts.seam)), parts.listRoomy)
 	)
-	if (options.region === undefined || parts.seam !== undefined) return rows
-	return [...paneChildren(rows ?? options.list.empty), ...paneChildren(options.region)]
+	if (options.region === undefined || Option.isSome(parts.seam)) return rows
+	return Option.some([
+		...paneChildren(Option.orElse(rows, () => Option.fromUndefinedOr(options.list.empty))),
+		...paneChildren(Option.some(options.region))
+	])
 }
 
 function scrollFrame(box: HTMLElement) {
@@ -122,7 +115,7 @@ function scrollFrame(box: HTMLElement) {
 // A taller frame can temporarily clamp the scroll. Keep the requested offset until the user moves it.
 export const KeepPaneScroll = Mount.makeStream(
 	'KeepDesignPaneScroll',
-	{args: {item: Schema.optional(Schema.String)}},
+	{args: {item: Schema.OptionFromOptional(Schema.String)}},
 	(box: HTMLElement) =>
 		watch<never>(() => {
 			const offset = MutableRef.make(box.scrollTop)
@@ -178,19 +171,19 @@ export const KeepPaneScroll = Mount.makeStream(
 // A hidden row cannot hold DOM focus. Use Back until the row is visible again.
 const KeepPaneFocus = Mount.makeStream(
 	'KeepDesignPaneFocus',
-	{args: {item: Schema.UndefinedOr(Schema.String), wide: Schema.Boolean}},
+	{args: {item: Schema.OptionFromUndefinedOr(Schema.String), wide: Schema.Boolean}},
 	(node: HTMLElement, initial, changes) => {
 		const previous = MutableRef.make(initial)
-		const origin = MutableRef.make<HTMLElement | Absent>(undefined)
-		const opener = MutableRef.make<HTMLElement | Absent>(undefined)
+		const origin = MutableRef.make(Option.none<HTMLElement>())
+		const opener = MutableRef.make(Option.none<HTMLElement>())
 		return Stream.merge(
 			// The row last pressed opened the detail, even where a press leaves focus on the page.
 			Stream.drain(
 				Stream.tap(Stream.fromEventListener<Event>(node, 'click', {capture: true}), event =>
 					Effect.sync(() => {
 						if (!(event.target instanceof Element)) return
-						const row = event.target.closest<HTMLElement>('.design-list-pane .design-row') ?? undefined
-						if (row !== undefined) MutableRef.set(opener, row)
+						const row = event.target.closest<HTMLElement>('.design-list-pane .design-row')
+						if (row !== null) MutableRef.set(opener, Option.some(row))
 					})
 				)
 			),
@@ -199,9 +192,9 @@ const KeepPaneFocus = Mount.makeStream(
 					Stream.map(next => ({next, prior: MutableRef.getAndSet(previous, next)})),
 					Stream.tap(change =>
 						Effect.sync(() => {
-							if (change.prior.item === undefined || change.next.item !== undefined) return
+							if (Option.isNone(change.prior.item) || Option.isSome(change.next.item)) return
 							// Going back removes the button that held focus: the row that opened the detail takes it.
-							const row = MutableRef.getAndSet(opener, undefined)
+							const row = Option.getOrUndefined(MutableRef.getAndSet(opener, Option.none()))
 							if (row?.isConnected === true && node.ownerDocument.activeElement === node.ownerDocument.body) {
 								row.focus({preventScroll: true})
 							}
@@ -209,26 +202,28 @@ const KeepPaneFocus = Mount.makeStream(
 					),
 					Stream.tap(change =>
 						Effect.sync(() => {
-							if (change.prior.item !== change.next.item) MutableRef.set(origin, undefined)
-							if (
-								change.prior.item !== change.next.item ||
-								change.next.item === undefined ||
-								change.prior.wide === change.next.wide
-							) {
+							const moved = !Equal.equals(change.prior.item, change.next.item)
+							if (moved) MutableRef.set(origin, Option.none())
+							if (moved || Option.isNone(change.next.item) || change.prior.wide === change.next.wide) {
 								return
 							}
-							const active: Element | null = node.ownerDocument.activeElement
 							const back = node.querySelector<HTMLElement>('.design-detail .design-back')
 							if (change.next.wide) {
-								const row = MutableRef.getAndSet(origin, undefined)
-								if (active === back && row?.matches('[aria-current="true"], [data-design-rail] *') === true) row.focus()
+								const row = Option.getOrUndefined(MutableRef.getAndSet(origin, Option.none()))
+								if (
+									node.ownerDocument.activeElement === back &&
+									row?.matches('[aria-current="true"], [data-design-rail] *') === true
+								) {
+									row.focus()
+								}
 							} else if (
-								active instanceof HTMLElement &&
-								active.closest('.design-list-pane')?.parentElement === node &&
-								(active.dataset['motionKey'] === change.next.item || active.closest('[data-design-rail]') !== null) &&
+								node.ownerDocument.activeElement instanceof HTMLElement &&
+								node.ownerDocument.activeElement.closest('.design-list-pane')?.parentElement === node &&
+								(Option.getOrUndefined(change.next.item) === node.ownerDocument.activeElement.dataset['motionKey'] ||
+									node.ownerDocument.activeElement.closest('[data-design-rail]') !== null) &&
 								back !== null
 							) {
-								MutableRef.set(origin, active)
+								MutableRef.set(origin, Option.some(node.ownerDocument.activeElement))
 								back.focus({preventScroll: true})
 							}
 						})
@@ -242,25 +237,25 @@ const KeepPaneFocus = Mount.makeStream(
 export function paneGrid<M>(
 	h: Html.H<M>,
 	parts: ListParts,
-	options: {fullWidth: boolean; hasRegion: boolean; item?: string | Absent}
+	options: {fullWidth: boolean; hasRegion: boolean; item: Option.Option<string>}
 ) {
 	return h.div
 		.class(
 			'design-panes',
 			parts.bounded && !options.hasRegion && 'design-bounded',
-			(parts.showSidebar || (options.hasRegion && parts.seam !== undefined)) && 'design-split'
+			(parts.showSidebar || (options.hasRegion && Option.isSome(parts.seam))) && 'design-split'
 		)
 		.onMount(KeepPaneFocus({item: options.item, wide: parts.wide}))
-		.attr('data-seam', parts.seam?.axis)
+		.attr('data-seam', Option.getOrUndefined(Option.map(parts.seam, seam => seam.axis)))
 		.style(
-			Option.match(Option.fromUndefinedOr(parts.seam), {
+			Option.match(parts.seam, {
 				onNone: () => ({maxInlineSize: options.fullWidth && 'none'}),
 				onSome: seam => ({'--design-tracks': `${seam.lead}px ${seam.gap}px minmax(0, 1fr)`})
 			})
 		)
 }
 
-export function paneScroll<M>(h: Html.H<M>, options: {item?: string | Absent; retain: boolean}) {
+export function paneScroll<M>(h: Html.H<M>, options: {item: Option.Option<string>; retain: boolean}) {
 	const scroll = h.div.key('scroll').class('design-pane-scroll')
 	if (options.retain) return scroll.onMount(KeepPaneScroll({item: options.item}))
 	return scroll

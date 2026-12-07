@@ -12,6 +12,7 @@ import {
 	FileSystem,
 	Function,
 	Layer,
+	Option,
 	Path,
 	Schema,
 	Stream,
@@ -25,8 +26,8 @@ import {packageMetadata, packageRoot} from '#server/package.ts'
 import {dataDirectory} from '#server/store.ts'
 
 export class AppError extends Schema.TaggedError<AppError>()('AppError', {
-	cause: Schema.optional(Schema.Defect()),
-	exitCode: Schema.optional(Schema.Int),
+	cause: Schema.OptionFromOptional(Schema.Defect()),
+	exitCode: Schema.OptionFromOptional(Schema.Int),
 	message: Schema.String
 }) {}
 
@@ -34,14 +35,20 @@ export class AppError extends Schema.TaggedError<AppError>()('AppError', {
 export const executeProcess = Effect.fn('Process.execute')(function* (
 	command: string,
 	args: string[],
-	options?: {readonly timeout?: Duration.Input}
+	options: {readonly timeout?: Duration.Input} = {}
 ) {
 	yield* Effect.annotateCurrentSpan({command, 'command.arguments': args.length})
 	const process = yield* ChildProcess.make(command, args, {stderr: 'pipe', stdout: 'pipe'})
 	function text(stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, name: string) {
 		return stream.pipe(
 			Stream.limitBytes<PlatformError.PlatformError | AppError, never>(ByteSize.mebibytes(4), () =>
-				Stream.fail(AppError.make({message: `${command} wrote more than 4 MiB of ${name}`}))
+				Stream.fail(
+					AppError.make({
+						cause: Option.none(),
+						exitCode: Option.none(),
+						message: `${command} wrote more than 4 MiB of ${name}`
+					})
+				)
 			),
 			Stream.decodeText,
 			Stream.mkString
@@ -52,10 +59,14 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 			{code: process.exitCode, stderr: text(process.stderr, 'stderr'), stdout: text(process.stdout, 'stdout')},
 			{concurrency: 'unbounded'}
 		),
-		options?.timeout ?? '30 seconds'
+		options.timeout ?? '30 seconds'
 	)
 	if (result.code !== 0) {
-		return yield* AppError.make({exitCode: result.code, message: `${command} failed: ${result.stderr}`})
+		return yield* AppError.make({
+			cause: Option.none(),
+			exitCode: Option.some(result.code),
+			message: `${command} failed: ${result.stderr}`
+		})
 	}
 	return result.stdout
 }, Effect.scoped)

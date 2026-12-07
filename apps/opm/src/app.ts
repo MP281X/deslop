@@ -1,4 +1,4 @@
-import {Array, Equal, HashMap, HashSet, Option, Schema, pipe} from 'effect'
+import {Array, Equal, Function, HashMap, HashSet, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router} from 'effect/ui'
@@ -30,7 +30,7 @@ import {bookOf} from '#chapters/shared.ts'
 import {DecodedPage, nativeFile, newRenderer} from '#downloads/screen.ts'
 import {OpmRoute, libraryOf, listedOf, seriesOf, targetOf, coverOf, emptyLibrary} from '#library/screen.ts'
 import {Model, Message, readyChapter, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
-import {denied} from '#offline/screen.ts'
+import {NO_RESUMES, denied} from '#offline/screen.ts'
 import {imageOf, mountedPage, moved, replaced, rested, visibleSaves} from '#reader/screen.ts'
 
 const SCROLL = {scroll: false} as const
@@ -39,7 +39,8 @@ type Step = Component.Step<Model, Message, never, RepairChapter | RetryCatalogue
 // A cover's load settles only while its row is visible and still shows that source.
 function coverShown(model: Model, cover: {readonly id: ChapterKey; readonly src: string}) {
 	return (
-		Array.contains(model.coverWindow?.visible ?? [], cover.id) && Option.contains(coverOf(model, cover.id), cover.src)
+		Option.exists(model.coverWindow, window => Array.contains(window.visible, cover.id)) &&
+		Option.contains(coverOf(model, cover.id), cover.src)
 	)
 }
 
@@ -47,16 +48,16 @@ const HOME = OpmRoute.Library({params: {}, search: {}})
 
 // The home is the top level, the list of every chapter and a chapter below it.
 function routeDepth(route: OpmRoute) {
-	if (!OpmRoute.isAnyOf(['Library'])(route)) return undefined
-	if (route.search.pane === undefined && route.search.chapter === undefined) return 0
-	return 1
+	if (!OpmRoute.isAnyOf(['Library'])(route)) return Option.none()
+	if (Option.isNone(route.search.pane) && Option.isNone(route.search.chapter)) return Option.some(0)
+	return Option.some(1)
 }
 
 // Returning from the list or a chapter to the home goes back in history when the home is the page before it.
 const navigation = workspaceNavigation(
 	OpmRoute,
 	routeDepth,
-	(previous, target) => routeDepth(previous) === 0 && seriesOf(previous) === seriesOf(target)
+	(previous, target) => Option.contains(routeDepth(previous), 0) && seriesOf(previous) === seriesOf(target)
 )
 
 // Back closes the chapter, then the list of every chapter.
@@ -65,7 +66,7 @@ function closeChapter($: Step) {
 		goBack(
 			{...$.model, hasListBehind: !$.model.native && $.model.hasListBehind},
 			HOME,
-			$.model.reader === undefined ? {chapter: undefined, pane: undefined} : {chapter: undefined}
+			Option.isNone($.model.reader) ? {chapter: Option.none(), pane: Option.none()} : {chapter: Option.none()}
 		)
 	)
 }
@@ -77,10 +78,15 @@ function recordPage($: Step, model: Model) {
 		nativeFiles: HashMap.filter(turn.model.nativeFiles, (file, index) => mountedPage(turn.model, index, file.src)),
 		nativeLoaded: HashSet.intersection(turn.model.nativeLoaded, turn.model.loaded)
 	})
-	const resume = turn.ready ? readyChapter(next.model) : undefined
-	if (resume === undefined && Array.isReadonlyArrayEmpty(turn.updates)) return next
+	const resume = turn.ready ? readyChapter(next.model) : Option.none()
+	if (Option.isNone(resume) && Array.isReadonlyArrayEmpty(turn.updates)) return next
 	return next
-		.evolve({resumes: {...model.resumes, ...(resume !== undefined && {[resume.series]: resume.number})}})
+		.evolve({
+			resumes: Option.match(resume, {
+				onNone: () => model.resumes,
+				onSome: chapter => ({...model.resumes, [chapter.series]: Option.some(chapter.number)})
+			})
+		})
 		.run(saveProgress(model, turn.updates, resume))
 }
 
@@ -100,13 +106,14 @@ const Screen = Component.define({
 	init: $ => ({
 		account: AsyncResult.initial(),
 		catalogue: AsyncResult.initial(),
-		coverWindow: undefined,
+		coverWindow: Option.none(),
 		covers: HashMap.empty(),
 		failed: HashSet.empty(),
 		generation: 0,
 		hasListBehind: false,
 		height: 0,
 		innerReader: false,
+		interactiveChapter: Option.none(),
 		library: emptyLibrary,
 		listHidden: false,
 		loaded: HashSet.empty(),
@@ -115,14 +122,14 @@ const Screen = Component.define({
 		nativeFiles: HashMap.empty(),
 		nativeLoaded: HashSet.empty(),
 		nextManifest: AsyncResult.initial(),
-		offline: undefined,
+		offline: Option.none(),
 		places: HashMap.empty(),
 		progress: AsyncResult.initial(),
 		reader: readerFor($.props.route),
 		readerSize: {height: 0, width: 0},
 		readerVisit: 0,
 		renderer: 0,
-		resumes: {},
+		resumes: NO_RESUMES,
 		route: $.props.route,
 		shapes: HashMap.empty(),
 		spread: false,
@@ -139,9 +146,15 @@ const Screen = Component.define({
 				generation: next.generation,
 				native: next.native,
 				offline: next.offline,
-				resumes: next.generation === $.model.generation ? {...next.resumes, ...$.model.resumes} : next.resumes
+				resumes:
+					next.generation === $.model.generation
+						? {
+								manga: Option.orElse($.model.resumes.manga, () => next.resumes.manga),
+								webcomic: Option.orElse($.model.resumes.webcomic, () => next.resumes.webcomic)
+							}
+						: next.resumes
 			}
-			if (denied(next.result)) return $.set(newRenderer(forgetChapters({...model, resumes: {}})))
+			if (denied(next.result)) return $.set(newRenderer(forgetChapters({...model, resumes: NO_RESUMES})))
 			return $.set(model)
 		},
 		Back: closeChapter,
@@ -156,17 +169,19 @@ const Screen = Component.define({
 		},
 		Chosen: ($, next) => {
 			const mark = markedChapter($.model, next.id)
-			if (mark !== undefined) return $.set(mark.model).run(saveProgress($.model, [mark.turn]))
+			if (mark !== undefined) return $.set(mark.model).run(saveProgress($.model, [mark.turn], Option.none()))
 			if (Schema.is(Series)(next.id)) {
 				const route = libraryOf($.model.route)
 				if (next.id === seriesOf(route)) return $.model
-				const chapter = $.model.native || isWide($.model) ? $.model.resumes[next.id] : undefined
-				return $.run(Command.asNoop(Router.patchSearch(OpmRoute, route, {chapter, series: next.id}, SCROLL)))
+				const chapter = $.model.native || isWide($.model) ? $.model.resumes[next.id] : Option.none()
+				return $.run(
+					Command.asNoop(Router.patchSearch(OpmRoute, route, {chapter, series: Option.some(next.id)}, SCROLL))
+				)
 			}
 			if (next.id === 'back') return closeChapter($)
 			// The logo or icon opens the list of every chapter from the home, and from there or from a chapter goes home.
 			if (next.id === 'chapters') {
-				if (listedOf($.model.route) || $.model.reader !== undefined) {
+				if (listedOf($.model.route) || Option.isSome($.model.reader)) {
 					return $.run(
 						navigation.issue(
 							'back',
@@ -175,7 +190,7 @@ const Screen = Component.define({
 						)
 					)
 				}
-				return $.run(openItem($.model.route, isChapter, {pane: 'chapters'}))
+				return $.run(openItem($.model.route, isChapter, {pane: Option.some('chapters')}))
 			}
 			if (next.id === 'next-page') return movePage($, 1)
 			if (next.id === 'previous-page') return movePage($, -1)
@@ -199,41 +214,44 @@ const Screen = Component.define({
 		},
 		CoversVisible: ($, next) => {
 			const coverWindow = {id: next.id, visible: next.visible}
-			if (Equal.equals($.model.coverWindow, coverWindow)) return $.model
+			if (Equal.equals($.model.coverWindow, Option.some(coverWindow))) return $.model
 			return $.evolve({
-				coverWindow,
+				coverWindow: Option.some(coverWindow),
 				covers: HashMap.filter($.model.covers, (_src, id) => Array.contains(next.visible, id))
 			})
 		},
 		Expired: ($, next) => {
 			const target = targetOf($.model.route)
-			if ($.model.reader === undefined || target === undefined || keyOf(next.chapter) !== keyOf(target)) {
-				return $.model
-			}
-			return $.evolve({reader: {...$.model.reader, expired: true}})
+			const reader = Option.getOrUndefined($.model.reader)
+			if (reader === undefined || target === undefined || keyOf(next.chapter) !== keyOf(target)) return $.model
+			return $.evolve({reader: Option.some({...reader, expired: true})})
 		},
 		Image: ($, message) => {
+			const file = Option.flatMap(nativeFile($.model, message.index, message.src), found => found.uri)
 			if (
-				message.renderer !== undefined &&
-				(message.renderer !== $.model.renderer || message.uri !== nativeFile($.model, message.index, message.src)?.uri)
+				Option.exists(message.renderer, renderer => renderer !== $.model.renderer || !Equal.equals(message.uri, file))
 			) {
 				return $.model
 			}
 			const model = imageOf($.model, message)
 			if (model === $.model) return $.model
-			if (message.uri === undefined) return recordPage($, model)
-			const success = message.aspect > 0
-			const update = success
-				? {...model, nativeLoaded: HashSet.add(model.nativeLoaded, message.index)}
-				: {...model, nativeFiles: HashMap.remove(model.nativeFiles, message.index)}
-			return recordPage($.run(DecodedPage.make({success, uri: message.uri})), update)
+			return Option.match(message.uri, {
+				onNone: () => recordPage($, model),
+				onSome: uri => {
+					const success = message.aspect > 0
+					const update = success
+						? {...model, nativeLoaded: HashSet.add(model.nativeLoaded, message.index)}
+						: {...model, nativeFiles: HashMap.remove(model.nativeFiles, message.index)}
+					return recordPage($.run(DecodedPage.make({success, uri})), update)
+				}
+			})
 		},
 		Layout: ($, message) => {
 			if (message.width === $.model.width && message.height === $.model.height) return $.model
 			const wide = isWide($.model) !== isWide(message)
 			const laidOut = {
 				...$.model,
-				...(wide && !$.model.native && {coverWindow: undefined, covers: HashMap.empty()}),
+				...(wide && !$.model.native && {coverWindow: Option.none(), covers: HashMap.empty()}),
 				height: message.height,
 				spread: $.model.innerReader && bookOf(message),
 				width: message.width
@@ -251,7 +269,8 @@ const Screen = Component.define({
 				return $.set(newRenderer(refreshArt(model)))
 			}
 			// A pager waiting at the edge goes on into the chapter once its pages come.
-			if (model.reader?.edge === true && model.reader.strip.length > ($.model.reader?.strip.length ?? 0)) {
+			const before = Option.match($.model.reader, {onNone: Function.constant(0), onSome: reader => reader.strip.length})
+			if (Option.exists(model.reader, reader => reader.edge && reader.strip.length > before)) {
 				return recordPage($, moved(model, 1))
 			}
 			return $.set(model)
@@ -259,7 +278,7 @@ const Screen = Component.define({
 		PageFile: ($, next) => {
 			if (next.renderer !== $.model.renderer || !mountedPage($.model, next.index, next.src)) return $.model
 			const model = {...$.model, nativeFiles: HashMap.set($.model.nativeFiles, next.index, next)}
-			if (next.uri === undefined) return recordPage($, imageOf(model, {...next, aspect: 0}))
+			if (Option.isNone(next.uri)) return recordPage($, imageOf(model, {...next, aspect: 0}))
 			return $.set(model)
 		},
 		Progress: ($, next) => {
@@ -290,10 +309,13 @@ const Screen = Component.define({
 			const target = targetOf(next.route)
 			const changedSeries = seriesOf($.model.route) !== seriesOf(next.route)
 			if (previous?.number === target?.number && previous?.series === target?.series) {
-				return $.evolve({...(changedSeries && {coverWindow: undefined, covers: HashMap.empty()}), route: next.route})
+				return $.evolve({
+					...(changedSeries && {coverWindow: Option.none(), covers: HashMap.empty()}),
+					route: next.route
+				})
 			}
 			const result = $.evolve({
-				...(changedSeries && {coverWindow: undefined, covers: HashMap.empty()}),
+				...(changedSeries && {coverWindow: Option.none(), covers: HashMap.empty()}),
 				hasListBehind: target !== undefined && !changedSeries && (previous === undefined || $.model.hasListBehind),
 				listHidden: false,
 				loaded: HashSet.empty(),
@@ -317,18 +339,22 @@ const Screen = Component.define({
 				Option.match({
 					onNone: () => $.model,
 					onSome: chapter =>
-						$.evolve({...($.model.native && {interactiveChapter: keyOf(chapter)})}).run(
-							openItem($.model.route, isChapter, {chapter: chapter.number, series: chapter.series})
+						$.evolve({...($.model.native && {interactiveChapter: Option.some(keyOf(chapter))})}).run(
+							openItem($.model.route, isChapter, {
+								chapter: Option.some(chapter.number),
+								series: Option.some(chapter.series)
+							})
 						)
 				})
 			)
 		},
 		// A tap shows or hides the bars, and the list beside the page.
 		Tapped: $ => {
-			if ($.model.reader === undefined) return $.model
+			const reader = Option.getOrUndefined($.model.reader)
+			if (reader === undefined) return $.model
 			return $.evolve({
 				...($.model.innerReader && {listHidden: !$.model.listHidden}),
-				reader: {...$.model.reader, bars: !$.model.reader.bars}
+				reader: Option.some({...reader, bars: !reader.bars})
 			})
 		},
 		Turned: ($, next) => {
@@ -359,7 +385,9 @@ export function OpmApp<V extends View.Elements, R>(
 			...screen,
 			busy: screen.accountSignOut.pending,
 			choose: (el, event, idOf) =>
-				screen.accountSignOut.press(screen.choose(el, event, idOf), event, payload => idOf(payload) === 'sign-out')
+				screen.accountSignOut.pressWhen(screen.choose(el, event, idOf), event, payload =>
+					Option.contains(idOf(payload), 'sign-out')
+				)
 		})
 	)
 }

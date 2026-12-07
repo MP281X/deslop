@@ -2,7 +2,7 @@ import {Match, Array, DateTime, Function, Number, Option, Order, Record, Result,
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {Absent, ToolbarAction} from '@deslop/components/model'
+import type {ToolbarActionOptions} from '@deslop/components/model'
 import {ageOf, inZone} from '@deslop/runtime/shared/format'
 
 import {DeployReadFailure} from '#reads'
@@ -65,16 +65,16 @@ export function reasonOf(item: InventoryItem) {
 	return Option.match(item.failure, {onNone: () => item.detail, onSome: stop => stop.reason})
 }
 
-export function statusLine(row: Row, now: DateTime.Utc, restart?: string) {
+export function statusLine(row: Row, now: DateTime.Utc, restart: Option.Option<string>) {
 	if (row.item.health !== 'quiet') {
 		return pipe(
 			row.item.failure,
 			Option.flatMap(stop => stop.at),
-			Option.match({onNone: () => reasonOf(row.item), onSome: at => `${reasonOf(row.item)} · ${ageOf(at, now)}`})
+			Option.match({onNone: () => reasonOf(row.item), onSome: at => `${reasonOf(row.item)} · ${ageOf(at, now)}`}),
+			Option.some
 		)
 	}
-	if (restart !== undefined) return restart
-	return undefined
+	return restart
 }
 
 export function addressOf(row: Row) {
@@ -88,25 +88,28 @@ export function addressOf(row: Row) {
 		Array.findFirst(item => Option.isSome(item.port)),
 		Option.flatMap(item => item.port)
 	)
-	return Option.getOrUndefined(
-		pipe(
-			url,
-			Option.map(host),
-			Option.orElse(() => Option.map(port, value => `:${value}`))
-		)
+	return pipe(
+		url,
+		Option.map(host),
+		Option.orElse(() => Option.map(port, value => `:${value}`))
 	)
 }
 
 export const SECTIONS = ['Services', 'Apps', 'Previews', 'Containers', 'Jobs'] as const
 
 // The list section a row belongs to: its job, container, preview or app, else a service.
-export function listItem(row: Row, now: DateTime.Utc, restart?: string, history?: MachineHistory, latest?: Sample) {
+export function listItem(
+	row: Row,
+	now: DateTime.Utc,
+	restart: Option.Option<string>,
+	history: Option.Option<MachineHistory>,
+	latest: Option.Option<Sample>
+) {
 	const job = Option.contains(row.item.scheduled, true)
 	const charted = !job && (row.item.kind === 'service' || row.item.kind === 'container')
 	const figures = appFigures(row.item, latest)
-	const reason = statusLine(row, now, restart)
-	const status = row.item.health === 'warning' && restart === undefined ? ('warning' as const) : ('error' as const)
-	const address = addressOf(row) ?? ''
+	const status = row.item.health === 'warning' && Option.isNone(restart) ? ('warning' as const) : ('error' as const)
+	const address = Option.getOrElse(addressOf(row), Function.constant(''))
 	const line =
 		row.item.kind === 'container'
 			? pipe([address, 'Container'], Array.filter(String.isNonEmpty), Array.join(' · '))
@@ -117,7 +120,8 @@ export function listItem(row: Row, now: DateTime.Utc, restart?: string, history?
 		item: row.item,
 		job,
 		line: job ? jobLine : line,
-		...(reason !== undefined && {problem: {reason, status}}),
+		overline: Option.none(),
+		problem: Option.map(statusLine(row, now, restart), reason => ({reason, status})),
 		readings: charted ? appReadings(row.item, history) : [],
 		section: pipe(
 			Match.value(row.item),
@@ -127,15 +131,18 @@ export function listItem(row: Row, now: DateTime.Utc, restart?: string, history?
 			Match.when({name: String.startsWith('deslop-')}, Function.constant('Apps')),
 			Match.orElse(Function.constant('Services'))
 		),
+		summary: Option.none(),
 		title: workloadName(row.item),
-		trailing: job
-			? shown(row.item.next, at => inZone(at, 'minute'))
-			: `${shown(figures.memory, memoryOf)}\n${shown(figures.cpu, cpuPercentOf)}`
+		trailing: Option.some(
+			job
+				? shown(row.item.next, at => inZone(at, 'minute'))
+				: `${shown(figures.memory, memoryOf)}\n${shown(figures.cpu, cpuPercentOf)}`
+		)
 	}
 }
 
-export function ownerOf(item?: InventoryItem) {
-	if (item?.kind !== 'service' || !Option.contains(item.owned, true)) return Option.none()
+export function ownerOf(item: InventoryItem) {
+	if (item.kind !== 'service' || !Option.contains(item.owned, true)) return Option.none()
 	return Option.some(itemOwner(item))
 }
 
@@ -171,7 +178,7 @@ export function absenceConfirmed(inventory: InventoryRead, id: ItemId) {
 export function failureSheet(
 	dialog: {readonly _tag: 'Failure'} & Schema.Struct.Type<typeof inventoryDialogs.Failure>,
 	state: {readonly pending: boolean},
-	toolbar: readonly ToolbarAction[]
+	toolbar: readonly ToolbarActionOptions[]
 ) {
 	return {...dialog, label: 'Couldn’t complete the action', pending: state.pending, toolbar}
 }
@@ -179,7 +186,7 @@ export function failureSheet(
 export function logsSheet(
 	dialog: {readonly _tag: 'Logs'} & Schema.Struct.Type<typeof inventoryDialogs.Logs>,
 	state: {readonly pending: boolean},
-	toolbar: readonly ToolbarAction[]
+	toolbar: readonly ToolbarActionOptions[]
 ) {
 	// The reading, an empty one and a failed one each have their own state, so a view draws them apart from the log itself.
 	const read = Option.match(dialog.result, {
@@ -221,11 +228,12 @@ const brands = [
 ]
 
 // A workload's logo: our own app's icon, else the brand of the program it runs. A white `pale` mark needs a dark backing.
-export function markOf(name: string, item?: InventoryItem) {
+export function markOf(name: string, item: Option.Option<InventoryItem>) {
 	const app = appMarks[Array.headNonEmpty(String.split(name, /[ -]/u))]
 	if (app !== undefined) return {pale: false, pixel: true, source: app}
 	const process = pipe(
-		item?.processes ?? Option.none(),
+		item,
+		Option.flatMap(found => found.processes),
 		Option.getOrElse(Array.empty<Process>),
 		Array.match({
 			onEmpty: Function.constant(''),
@@ -255,7 +263,7 @@ export function symbolOf(name: string) {
 export function filteredInventory<
 	S extends {
 		readonly list: readonly {readonly item: {readonly name: string}; readonly line: string; readonly title: string}[]
-		readonly machine?: {readonly name: string} | Absent
+		readonly machine: Option.Option<{readonly name: string}>
 	}
 >(screen: S, filter: {matches: (text: string) => boolean; value: string}) {
 	return {
@@ -263,9 +271,7 @@ export function filteredInventory<
 		list: Array.filter<S['list'][number]>(screen.list, app =>
 			filter.matches(`${app.item.name} ${app.title} ${app.line}`)
 		),
-		machine: Option.getOrUndefined(
-			Option.filter(Option.fromUndefinedOr(screen.machine), machine => filter.matches(machine.name))
-		),
+		machine: Option.filter(screen.machine, machine => filter.matches(machine.name)),
 		searching: String.isNonEmpty(String.trim(filter.value))
 	}
 }

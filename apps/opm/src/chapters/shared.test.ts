@@ -53,7 +53,7 @@ it.effect(
 		const identity = {number: ChapterNumber.make(240), series: 'manga'} as const
 		const key = keyOf(identity)
 		const copy = SavedChapters.make({
-			catalogue: [],
+			catalogue: Option.some([]),
 			manifests: [
 				Manifest.cases.Selected.make({
 					chapter: {
@@ -66,12 +66,13 @@ it.effect(
 					revision: Option.none()
 				})
 			],
-			progress: {
+			progress: Option.some({
 				epoch: 'server',
 				positions: HashMap.make([key, {position: {...identity, done: true, page: 1}, version: 1}]),
 				version: 1
-			},
-			resume: identity
+			}),
+			resume: Option.some(identity),
+			seriesResumes: Option.none()
 		})
 		const Json = Schema.fromJsonString(SavedChapters)
 		assert.deepStrictEqual(yield* Effect.flatMap(Schema.encodeEffect(Json)(copy), Schema.decodeEffect(Json)), copy)
@@ -84,13 +85,21 @@ it('saves the first page of an interior spread and the last page of a chapter-en
 	const middle = Option.getOrThrow(turnPage({...OPENED, strip: following}, {opened, pages: [1, 2]}))
 	assert.strictEqual(middle.index, 1)
 	assert.deepStrictEqual(middle.saves, [
-		{base: {epoch: 'server', version: 0}, position: {done: false, number: opened, page: 1, series: 'manga'}}
+		{
+			base: {epoch: 'server', version: 0},
+			mark: Option.none(),
+			position: {done: false, number: opened, page: 1, series: 'manga'}
+		}
 	])
 
 	const end = Option.getOrThrow(turnPage(middle.next, {opened, pages: [3, 4]}))
 	assert.strictEqual(end.index, 4)
 	assert.deepStrictEqual(end.saves, [
-		{base: {epoch: 'server', version: 0}, position: {done: true, number: opened, page: 4, series: 'manga'}}
+		{
+			base: {epoch: 'server', version: 0},
+			mark: Option.none(),
+			position: {done: true, number: opened, page: 4, series: 'manga'}
+		}
 	])
 	assert.deepStrictEqual(end.next.strip, following)
 })
@@ -104,6 +113,8 @@ function rowFor(chapter: ReadingChapter, page: number) {
 			chapter.series,
 			DateTime.makeUnsafe(0),
 			{
+				canMark: false,
+				current: Option.none(),
 				places: HashMap.empty(),
 				positions: HashMap.make([
 					keyOf(chapter),
@@ -152,23 +163,37 @@ it('keeps unsaved intent until a newer commit to the same chapter, including aft
 		{epoch: '', positions: HashMap.empty(), version: 0},
 		{...base, reset: true, upserted: [{position: saved, version: 0}]}
 	)
-	const places = HashMap.make([key, {base, position: next, readerVisit: 0, sequence: 2}])
+	const places = HashMap.make([
+		key,
+		{
+			base,
+			mark: Option.none(),
+			position: next,
+			problem: Option.none(),
+			readerVisit: 0,
+			sequence: 2,
+			stale: Option.none()
+		}
+	])
 	assert.strictEqual(amendPlace(places, key, 1, 'Superseded', {stale: false}), places)
-	assert.strictEqual(HashMap.size(pendingPlaces(amendPlace(places, key, 2, 'Write refused', {stale: false}), first)), 1)
+	assert.strictEqual(
+		HashMap.size(pendingPlaces(amendPlace(places, key, 2, 'Write refused', {stale: false}), Option.some(first))),
+		1
+	)
 	const changed = progressWith(first, {
 		epoch: 'server',
 		reset: false,
 		upserted: [{position: {...saved, number: ChapterNumber.make(254)}, version: 1}],
 		version: 1
 	})
-	assert.strictEqual(HashMap.size(pendingPlaces(places, changed)), 1)
+	assert.strictEqual(HashMap.size(pendingPlaces(places, Option.some(changed))), 1)
 	const current = progressWith(first, {
 		epoch: 'server',
 		reset: true,
 		upserted: [{position: {...saved, page: 2}, version: 2}],
 		version: 2
 	})
-	assert.isTrue(HashMap.isEmpty(pendingPlaces(places, current)))
+	assert.isTrue(HashMap.isEmpty(pendingPlaces(places, Option.some(current))))
 })
 
 it('reports a rejected turn without using it as saved progress', () => {
@@ -179,16 +204,30 @@ it('reports a rejected turn without using it as saved progress', () => {
 
 	const rejected = pendingPlaces(
 		amendPlace(
-			HashMap.make([key, {base: chapter.base, position: {...position, page: 1}, readerVisit: 0, sequence: 2}]),
+			HashMap.make([
+				key,
+				{
+					base: chapter.base,
+					mark: Option.none(),
+					position: {...position, page: 1},
+					problem: Option.none(),
+					readerVisit: 0,
+					sequence: 2,
+					stale: Option.none()
+				}
+			]),
 			key,
 			2,
 			'The saved position changed.',
 			{stale: true}
 		),
-		progress
+		Option.some(progress)
 	)
-	assert.strictEqual(Option.getOrThrow(HashMap.get(rejected, key)).problem, 'The saved position changed.')
-	assert.strictEqual(savedPage(openedPlace(chapter, rejected, progress)), 2)
+	assert.deepStrictEqual(
+		Option.getOrThrow(HashMap.get(rejected, key)).problem,
+		Option.some('The saved position changed.')
+	)
+	assert.strictEqual(savedPage(openedPlace(chapter, rejected, Option.some(progress))), 2)
 })
 
 it('rolls back a rejected optimistic mark without using it to open the reader', () => {
@@ -199,9 +238,17 @@ it('rolls back a rejected optimistic mark without using it to open the reader', 
 	const progress = {...base, positions: HashMap.make([key, {position, version: base.version}])}
 	const places = HashMap.make([
 		key,
-		{base, mark: true as const, position: {...position, done: false, page: 0}, readerVisit: 0, sequence: 2}
+		{
+			base,
+			mark: Option.some<true>(true),
+			position: {...position, done: false, page: 0},
+			problem: Option.none(),
+			readerVisit: 0,
+			sequence: 2,
+			stale: Option.none()
+		}
 	])
-	assert.strictEqual(savedPage(openedPlace(chapter, places, progress)), 7)
+	assert.strictEqual(savedPage(openedPlace(chapter, places, Option.some(progress))), 7)
 	assert.strictEqual(amendPlace(places, key, 1, 'Superseded', {stale: false}), places)
 	assert.isTrue(HashMap.isEmpty(amendPlace(places, key, 2, 'Refused', {stale: false})))
 	assert.isTrue(HashMap.isEmpty(amendPlace(places, key, 2, 'Conflict', {stale: true})))

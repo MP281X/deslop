@@ -36,7 +36,8 @@ const SPLIT = `A tag holds too many saved posts. Split it into two tags that eac
 const FOLD = `A tag holds too few saved posts to keep its own page. Answer the tag in use, other than this one, whose definition is nearest to what its posts are about.`
 
 // What one note's reading spent, in tokens, so its cost can be told.
-export type Spent = {readonly input: number; readonly output: number}
+export type Spent = typeof Spent.Type
+export const Spent = Schema.Struct({input: Schema.Int, output: Schema.Int})
 
 export const nothingSpent: Spent = {input: 0, output: 0}
 
@@ -83,7 +84,7 @@ const Lessons = Schema.fromJsonString(
 function failure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutError | NotesError | Schema.SchemaError) {
 	if (Predicate.isTagged(cause, 'NotesError')) return cause
 	return NotesError.make({
-		cause: Redacted.make(cause),
+		cause: Option.some(Redacted.make(cause)),
 		message: Option.getOrElse(
 			Predicate.isTagged(cause, 'SchemaError') ||
 				(Predicate.isTagged(cause, 'AiError') && Predicate.isTagged(cause.reason, 'InternalProviderError'))
@@ -91,7 +92,7 @@ function failure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutErro
 				: aiFailure(cause),
 			Function.constant('Stash could not organize this note.')
 		),
-		reason: 'Model'
+		reason: Option.some('Model')
 	})
 }
 
@@ -114,7 +115,7 @@ export class Organizer extends Context.Service<
 		) => Effect.Effect<{chosen: readonly Linked[]; spent: Spent}, NotesError>
 		readonly fold: (
 			userId: UserId,
-			input: {tag: TagEntry; tags: readonly TagEntry[]; titles: readonly string[]}
+			input: {others: Array.NonEmptyReadonlyArray<TagEntry>; tag: TagEntry; titles: readonly string[]}
 		) => Effect.Effect<string, NotesError>
 		readonly organize: (
 			userId: UserId,
@@ -211,11 +212,10 @@ export class Organizer extends Context.Service<
 					}
 				}),
 				fold: Effect.fn('Organizer.fold')(function* (userId, input) {
-					const others = Array.filter(input.tags, tag => tag.name !== input.tag.name)
 					const answer = yield* ask(userId, {
 						content: [
 							{
-								text: `Tag: ${input.tag.name}: ${Option.getOrElse(input.tag.definition, Function.constant(''))}\nIts posts:\n${Array.join(input.titles, '\n')}\n\nTags in use:\n${tagsInUse(others)}`,
+								text: `Tag: ${input.tag.name}: ${Option.getOrElse(input.tag.definition, Function.constant(''))}\nIts posts:\n${Array.join(input.titles, '\n')}\n\nTags in use:\n${tagsInUse(input.others)}`,
 								type: 'text'
 							}
 						],
@@ -223,8 +223,12 @@ export class Organizer extends Context.Service<
 						maxTokens: 500,
 						schema: Nearest
 					})
-					if (!Array.some(others, tag => tag.name === answer.value.tag)) {
-						return yield* NotesError.make({message: 'The organizer named no tag in use.', reason: 'Model'})
+					if (!Array.some(input.others, tag => tag.name === answer.value.tag)) {
+						return yield* NotesError.make({
+							cause: Option.none(),
+							message: 'The organizer named no tag in use.',
+							reason: Option.some('Model')
+						})
 					}
 					return answer.value.tag
 				}),
@@ -252,7 +256,12 @@ export class Organizer extends Context.Service<
 				page: Effect.fn('Organizer.page')(function* (userId, input) {
 					const page = yield* Effect.mapError(
 						Schema.encodeEffect(Lessons)({lessons: input.lessons, rules: input.rules}),
-						cause => NotesError.make({cause, message: 'The page could not be read.'})
+						cause =>
+							NotesError.make({
+								cause: Option.some(cause),
+								message: 'The page could not be read.',
+								reason: Option.none()
+							})
 					)
 					const answer = yield* ask(userId, {
 						content: [

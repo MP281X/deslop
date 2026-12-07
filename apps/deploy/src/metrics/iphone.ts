@@ -1,12 +1,12 @@
 import type {Native} from '@effect/ui-native'
 
-import {Match, Array, Function, Number, pipe} from 'effect'
+import {Array, Function, Match, Number, Option, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {PERCENT} from '@deslop/components/chart'
-import type {Reading} from '@deslop/components/chart'
+import type {ReadingOptions} from '@deslop/components/chart'
 import {sectionRows} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
 import type {PaneLeaf, Press, SheetOptions} from '@deslop/components/model'
@@ -15,7 +15,6 @@ import {TIME_FRAME_LABELS} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
-import type {AppId} from '#inventory/contract.ts'
 import type {MachineHistoryOptions} from '#machine/screen.ts'
 import {RULERS, WorkloadMetric, summary, workloadSeries} from '#metrics/screen.ts'
 import {bandName} from '#metrics/shared.ts'
@@ -47,7 +46,7 @@ export function historyChart(
 	host: PhoneHost,
 	screen: DeployScreen,
 	ui: PhoneUi,
-	readings: readonly Reading[],
+	readings: readonly ReadingOptions[],
 	restarts: readonly DateTime.Utc[],
 	metric = 'CPU'
 ) {
@@ -59,7 +58,7 @@ export function historyChart(
 		empty: disk ? `No disk readings in the ${label}` : `No CPU readings in the ${label}`,
 		...(disk && {max: PERCENT}),
 		now: screen.now,
-		pointKey: `${screen.id}:${screen.range}:${metric}`,
+		pointKey: `${Option.getOrElse(screen.id, Function.constant(''))}:${screen.range}:${metric}`,
 		pointLabel: metric,
 		readings,
 		restarts,
@@ -70,49 +69,49 @@ export function historyChart(
 	})
 }
 
-export function workloadCharts(host: PhoneHost, screen: DeployScreen, ui: PhoneUi, selected?: AppId) {
+export function workloadCharts(host: PhoneHost, screen: DeployScreen, ui: PhoneUi) {
 	if (screen.historyLoading) return [ui.skeleton(host)]
-	const machine = screen.machine
-	if (machine?.usage === undefined) return []
-	const usage = machine.usage
-	return Array.map(WorkloadMetric.literals, metric => {
-		const series = workloadSeries(usage, metric, selected)
+	return pipe(
+		screen.machine,
+		Option.flatMap(machine => Option.map(machine.usage, usage => ({names: machine.workloadNames, usage}))),
+		Option.match({
+			onNone: Array.empty,
+			onSome: found =>
+				Array.map(WorkloadMetric.literals, metric => {
+					const series = workloadSeries(found.usage, metric, Option.none())
 
-		const title = `Machine ${metric === 'cpu' ? 'CPU' : 'Memory'} · ${TIME_FRAME_LABELS[screen.range]}`
-		const focused = selected !== undefined && Array.contains(series.bands, selected)
-		return ui.stacked(host, {
-			bins: series.bins,
-			label: title,
-			pointKey: `${screen.id}:${screen.range}:stacked:${metric}`,
-			series: Array.map(series.bands, (id, index) => {
-				const opacity = id === 'system' ? 0.4 : 0.85 - (index * 0.55) / Number.max(1, series.bands.length - 2)
-				const picked = id === selected ? 1 : opacity * 0.4
-				return {
-					color: pipe(
-						Match.value(id),
-						Match.when('system', Function.constant(colors.outline)),
-						Match.when('other', Function.constant(colors.quiet)),
-						Match.orElse(Function.constant(colors.accent.deploy))
-					),
-					focus: id === selected,
-					id,
-					label: bandName(id, machine.workloadNames),
-					opacity: focused ? picked : opacity
-				}
-			}),
-			summary: '0–100%',
-			title,
-			window: {
-				duration: screen.duration,
-				empty: metric === 'cpu' ? 'Per-app CPU unavailable' : 'No complete memory readings',
-				now: screen.now,
-				ruler: RULERS[screen.range]
-			}
+					const title = `Machine ${metric === 'cpu' ? 'CPU' : 'Memory'} · ${TIME_FRAME_LABELS[screen.range]}`
+					return ui.stacked(host, {
+						bins: series.bins,
+						label: title,
+						pointKey: `${Option.getOrElse(screen.id, Function.constant(''))}:${screen.range}:stacked:${metric}`,
+						series: Array.map(series.bands, (id, index) => ({
+							color: pipe(
+								Match.value(id),
+								Match.when('system', Function.constant(colors.outline)),
+								Match.when('other', Function.constant(colors.quiet)),
+								Match.orElse(Function.constant(colors.accent.deploy))
+							),
+							focus: false,
+							id,
+							label: bandName(id, found.names),
+							opacity: id === 'system' ? 0.4 : 0.85 - (index * 0.55) / Number.max(1, series.bands.length - 2)
+						})),
+						summary: '0–100%',
+						title,
+						window: {
+							duration: screen.duration,
+							empty: metric === 'cpu' ? 'Per-app CPU unavailable' : 'No complete memory readings',
+							now: screen.now,
+							ruler: RULERS[screen.range]
+						}
+					})
+				})
 		})
-	})
+	)
 }
 
 export function historyNotices(host: PhoneHost, screen: DeployScreen, ui: PhoneUi) {
 	if (screen.historyStatus === undefined || screen.historyStatus.retry) return []
-	return [ui.notice(host, screen.historyStatus.text)]
+	return [ui.notice(host, screen.historyStatus.text, Option.none())]
 }

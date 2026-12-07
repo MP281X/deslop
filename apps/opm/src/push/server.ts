@@ -1,4 +1,4 @@
-import {Effect} from 'effect'
+import {Effect, Option} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -15,7 +15,7 @@ export const makePushRegistration = Effect.gen(function* () {
 	})
 	return Effect.fn('Push.register')(function* (device: typeof Device.insert.Type) {
 		yield* Effect.mapError(saveDevice(device), cause =>
-			PushError.make({cause, message: 'The push state could not be saved.'})
+			PushError.make({cause: Option.some(cause), message: 'The push state could not be saved.'})
 		)
 	})
 })

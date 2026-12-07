@@ -1,10 +1,10 @@
-import {Brand, Cache, Config, Context, Effect, Exit, Function, Layer, Option, Result, Schema, pipe} from 'effect'
+import {Brand, Cache, Context, Effect, Exit, Function, Layer, Option, Result, Schema, pipe} from 'effect'
 import type {Tracer} from 'effect'
 
+import type {HttpClient} from 'effect/http'
 import {
 	Cookies,
 	Headers,
-	HttpClient,
 	HttpClientRequest,
 	HttpClientResponse,
 	HttpMiddleware,
@@ -15,35 +15,38 @@ import {
 import {NetAddress} from 'effect/net'
 import {RpcSchema} from 'effect/rpc'
 
+import {Origins} from '#server/origins.ts'
 import {
+	asAuthError,
 	AuthError,
+	AuthReason,
 	CLIENT_HEADER,
-	CurrentUser,
 	CurrentAdmin,
+	CurrentUser,
 	DEVELOPER,
+	failureOptions,
 	IDENTIFY_PATH,
 	IdentifyRequest,
 	ON_BEHALF_HEADER,
-	RpcAuth,
-	RpcAdmin,
-	SESSION_COOKIE,
-	UserId,
-	asAuthError,
-	failureOptions,
 	outageUnlessRefused,
-	recheckUser
+	recheckUser,
+	RpcAdmin,
+	RpcMember,
+	RpcPublic,
+	SESSION_COOKIE,
+	UserId
 } from '#shared/auth.ts'
 import type {Admin, IdentifyPurpose, User} from '#shared/auth.ts'
+import {fetchDecoded} from '#shared/fetch.ts'
 import {Account} from '#shared/schema.ts'
 
-// Without a domain there is no sign-in: every request is this trusted developer.
-export const localAuth = Config.map(Config.option(Config.String('AUTH_URL')), Option.isNone)
+const ADMIN_ONLY = 'Only an admin may perform this action'
 
 const admin = Brand.nominal<Admin>()
 
 export const requireAdmin = Effect.fn('Auth.requireAdmin')(function* (user: User, message: string) {
 	if (user.admin) return admin(user)
-	return yield* AuthError.make({error: 'access_denied', message})
+	return yield* AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.Refused.make({})})
 })
 
 // What a request carries for Auth: the address the runtime derived, the shared browser cookie and an app's on-behalf claim.
@@ -93,7 +96,7 @@ export class Auth extends Context.Service<
 		identify: (headers: Headers.Headers, purpose: IdentifyPurpose) => Effect.Effect<Account, AuthError>,
 		refresh = identify
 	) => {
-		function user(headers: Headers.Headers, purpose: IdentifyPurpose, options?: Tracer.SpanOptionsNoTrace) {
+		function user(headers: Headers.Headers, purpose: IdentifyPurpose, options: Tracer.SpanOptionsNoTrace = {}) {
 			return Effect.suspend(() => identify(headers, purpose)).pipe(
 				Effect.map(found => ({admin: found.admin, id: found.id, name: found.name})),
 				Effect.withSpan('Auth.user', options)
@@ -109,8 +112,8 @@ export class Auth extends Context.Service<
 				})
 			),
 			Context.add(
-				RpcAuth,
-				RpcAuth.of((effect, request) =>
+				RpcMember,
+				RpcMember.of((effect, request) =>
 					Effect.flatMap(user(request.headers, purposeOf(request.rpc.successSchema)), found =>
 						effect.pipe(
 							Effect.provideService(CurrentUser, found),
@@ -121,57 +124,59 @@ export class Auth extends Context.Service<
 			),
 			Context.add(
 				RpcAdmin,
-				RpcAdmin.of((effect, request) =>
+				RpcAdmin.of(effect =>
 					Effect.gen(function* () {
-						const caller = yield* Option.match(yield* Effect.serviceOption(CurrentUser), {
-							onNone: () => user(request.headers, purposeOf(request.rpc.successSchema)),
-							onSome: Effect.succeed
-						})
 						return yield* Effect.provideService(
 							effect,
 							CurrentAdmin,
-							yield* requireAdmin(caller, 'Only an admin may perform this action')
+							yield* requireAdmin(yield* CurrentUser, ADMIN_ONLY)
 						)
 					})
 				)
-			)
+			),
+			Context.add(RpcPublic, RpcPublic.of(Function.identity))
 		)
 	}
 
 	// Auth names every caller. Verification may reuse an answer; each use of a browser session is recorded.
 	static readonly layer = Layer.unwrap(
 		Effect.gen(function* () {
-			if (yield* localAuth) {
+			const domain = (yield* Origins).domain
+			// Without a domain there is no sign-in: every request is this trusted developer.
+			if (Option.isNone(domain)) {
 				return Layer.succeedContext(
 					Auth.makeContext(() => Effect.withSpan(Effect.succeed({...DEVELOPER, signOut: false}), 'Auth.account'))
 				)
 			}
+			const issuer = domain.value.auth
 			return Layer.effectContext(
 				Effect.gen(function* () {
-					const issuer = yield* Config.String('AUTH_URL')
-					const client = yield* HttpClient.HttpClient
-					const identify = Effect.fnUntraced(
-						function* (body: string) {
-							const response = yield* pipe(
-								HttpClientRequest.post(new URL(IDENTIFY_PATH, issuer).href),
-								HttpClientRequest.bodyText(body, 'application/json'),
-								client.execute
-							)
-							if (response.status === 401 || response.status === 403) {
-								const message = Option.getOrElse(
-									yield* Effect.option(response.text),
-									Function.constant('Sign in first')
-								)
-								if (response.status === 403) return yield* AuthError.make({error: 'access_denied', message})
-								return yield* AuthError.make({message})
+					const client = yield* Effect.context<HttpClient.HttpClient>()
+					const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
+						if (response.status === 401 || response.status === 403) {
+							const message = Option.getOrElse(yield* Effect.option(response.text), Function.constant('Sign in first'))
+							if (response.status === 403) {
+								return yield* AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.Refused.make({})})
 							}
-							return yield* HttpClientResponse.schemaBodyJson(Account)(
-								yield* HttpClientResponse.filterStatusOk(response)
-							)
-						},
-						// Only Auth's 401 or 403 refuses a caller.
-						outageUnlessRefused('The authorization service is temporarily unavailable')
-					)
+							return yield* AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.SignIn.make({})})
+						}
+						return yield* HttpClientResponse.schemaBodyJson(Account)(yield* HttpClientResponse.filterStatusOk(response))
+					})
+					function identify(body: string) {
+						return fetchDecoded(
+							HttpClientRequest.bodyText(
+								HttpClientRequest.post(new URL(IDENTIFY_PATH, issuer).href),
+								body,
+								'application/json'
+							),
+							read,
+							'10 seconds'
+						).pipe(
+							Effect.provideContext(client),
+							// Only Auth's 401 or 403 refuses a caller.
+							outageUnlessRefused('The authorization service is temporarily unavailable')
+						)
+					}
 					// A refusal is asked again at once, so a sign-in shows on the next request.
 					const answers = yield* Cache.makeWith(identify, {
 						capacity: 1024,
@@ -193,16 +198,106 @@ export class Auth extends Context.Service<
 	)
 }
 
-export const HttpAuth = HttpRouter.middleware<{provides: CurrentUser}>()(
-	Effect.gen(function* () {
-		const auth = yield* Auth
-		return app =>
-			Effect.gen(function* () {
-				const user = yield* Effect.result(auth.user((yield* HttpServerRequest.HttpServerRequest).headers))
-				if (Result.isFailure(user)) {
-					return HttpServerResponse.text(user.failure.message, failureOptions(user.failure, 401))
-				}
-				return yield* Effect.provideService(app, CurrentUser, user.success)
-			})
+// How a refused or unverifiable caller is answered: plain text with Auth's status unless the route speaks another protocol.
+export type Refusal = (error: AuthError) => HttpServerResponse.HttpServerResponse
+
+export function refusedText(error: AuthError) {
+	return HttpServerResponse.text(error.message, failureOptions(error))
+}
+
+// The one gate every member and admin surface shares: Auth names the caller before the handler runs, and a refusal or an outage answers instead.
+export const gate = Effect.fn('Auth.gate')(function* <E, R>(
+	auth: Auth['Service'],
+	headers: Headers.Headers,
+	refused: Refusal,
+	handler: (user: User) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+) {
+	const user = yield* Effect.result(auth.user(headers))
+	if (Result.isFailure(user)) return refused(user.failure)
+	return yield* handler(user.success)
+})
+
+// Behind the member gate, a handler only an admin reaches; a member is refused as Auth refuses.
+export function asAdmin<E, R>(handler: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>, refused: Refusal) {
+	return Effect.fnUntraced(function* (user: User) {
+		const found = yield* Effect.result(requireAdmin(user, ADMIN_ONLY))
+		if (Result.isFailure(found)) return refused(found.failure)
+		return yield* handler.pipe(
+			Effect.provideService(CurrentUser, user),
+			Effect.provideService(CurrentAdmin, found.success)
+		)
 	})
+}
+
+export const HttpAuth = HttpRouter.middleware<{provides: CurrentUser}>()(
+	Effect.map(
+		Auth,
+		auth => app =>
+			Effect.flatMap(HttpServerRequest.HttpServerRequest, request =>
+				gate(auth, request.headers, refusedText, user => Effect.provideService(app, CurrentUser, user))
+			)
+	)
 )
+
+// Who may call a route: anyone, a member Auth names, or an admin among them.
+export type Access = typeof Access.Type
+const Access = Schema.Literals(['admin', 'member', 'public'])
+
+// The methods the apps serve; a route on any other is a new line here.
+export type Method = typeof Method.Type
+const Method = Schema.Literals(['*', 'GET', 'OPTIONS', 'POST'])
+
+const Declared = Symbol('@deslop/runtime/server/auth/Declared')
+
+// A route whose access is written on its own line; `layerHttp` takes no other kind.
+export type AccessRoute<E, R> = HttpRouter.Route<E, R> & {readonly [Declared]: Access}
+
+function declared<E, R>(
+	access: Access,
+	method: Method,
+	path: HttpRouter.PathInput,
+	handler: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+) {
+	return {...HttpRouter.route(method, path, handler), [Declared]: access}
+}
+
+function gated<E, R>(
+	refused: Refusal,
+	handler: (user: User) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+) {
+	return Effect.gen(function* () {
+		return yield* gate(yield* Auth, (yield* HttpServerRequest.HttpServerRequest).headers, refused, handler)
+	})
+}
+
+// A public handler cannot read `CurrentUser`, and a member one cannot read `CurrentAdmin`: nothing provides them, so the app does not compile.
+export const route = {
+	admin<E, R>(
+		method: Method,
+		path: HttpRouter.PathInput,
+		handler: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+	) {
+		return declared('admin', method, path, gated(refusedText, asAdmin(handler, refusedText)))
+	},
+	// `refused` answers in the route's own protocol, as the AI SDKs read JSON.
+	member<E, R>(
+		method: Method,
+		path: HttpRouter.PathInput,
+		handler: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+		options: {readonly refused?: Refusal} = {}
+	) {
+		return declared(
+			'member',
+			method,
+			path,
+			gated(options.refused ?? refusedText, user => Effect.provideService(handler, CurrentUser, user))
+		)
+	},
+	public<E, R>(
+		method: Method,
+		path: HttpRouter.PathInput,
+		handler: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+	) {
+		return declared('public', method, path, handler)
+	}
+}

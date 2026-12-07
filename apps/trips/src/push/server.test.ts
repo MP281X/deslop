@@ -23,6 +23,7 @@ import {
 import {TestClock} from 'effect/testing'
 
 import {Apns} from '@deslop/runtime/server/apns'
+import {Origins} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {ApnsAnswer, ApnsError, ApnsToken} from '@deslop/runtime/shared/apns'
 
@@ -32,7 +33,12 @@ import {Push} from './server.ts'
 
 import {FlightId} from '#flights/contract.ts'
 
-const ALERT = {body: 'Gate B12', category: 'boarding', title: 'BA 553 boards at 10:00'} satisfies Alert
+const ALERT = {
+	body: 'Gate B12',
+	category: 'boarding',
+	title: 'BA 553 boards at 10:00',
+	value: Option.none()
+} satisfies Alert
 const ID = FlightId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d')
 
 function phone(id: string) {
@@ -89,7 +95,12 @@ function announce(push: Push['Service'], alert: Alert = ALERT) {
 
 const scratchDirectory = Effect.flatMap(FileSystem.FileSystem, fs => fs.makeTempDirectoryScoped())
 
-it.layer(NodeServices.layer)(test => {
+it.layer(
+	Layer.merge(
+		NodeServices.layer,
+		Layer.succeed(Origins, Origins.of({app: new URL('https://trips.example.test'), domain: Option.none()}))
+	)
+)(test => {
 	test.effect(
 		'sends the current gate on the first 30-second round after the shared 503 hold',
 		Effect.fnUntraced(function* () {
@@ -113,8 +124,8 @@ it.layer(NodeServices.layer)(test => {
 					return ACCEPTED
 				})
 			)
-			const old = {body: '', category: 'gate', title: 'A1', value: 'A1'} satisfies Alert
-			const latest = {...old, title: 'B2', value: 'B2'}
+			const old = {body: '', category: 'gate', title: 'A1', value: Option.some('A1')} satisfies Alert
+			const latest = {...old, title: 'B2', value: Option.some('B2')}
 			yield* onDisk(
 				yield* scratchDirectory,
 				standIn.layer,

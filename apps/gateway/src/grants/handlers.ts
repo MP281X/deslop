@@ -1,13 +1,14 @@
-import {Effect, Option, Predicate, Result, Schema} from 'effect'
+import {Effect, Option, Predicate, Schema} from 'effect'
 
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {Auth, requireAdmin} from '@deslop/runtime/server/auth'
-import {AuthError, failureOptions} from '@deslop/runtime/shared/auth'
+import {route} from '@deslop/runtime/server/auth'
+import {layerHttp} from '@deslop/runtime/server/http'
+import {AuthError, CurrentAdmin, failureOptions} from '@deslop/runtime/shared/auth'
 
 import {Callback, ConnectParams, ServerParams} from './contract.ts'
 import {flowLifetime} from './flow.ts'
-import {Grants, authorizeConnect} from './server.ts'
+import {Grants} from './server.ts'
 
 import type {ServerId} from '#connections/contract.ts'
 import {failureMessage} from '#connections/contract.ts'
@@ -30,11 +31,8 @@ function returning<E extends ConnectionFailure, R>(step: Effect.Effect<HttpServe
 			if (Predicate.isTagged(error, 'SchemaError')) {
 				return Effect.succeed(HttpServerResponse.text('This sign-in address is not valid', {status: 400}))
 			}
-			if (
-				Schema.is(AuthError)(error) &&
-				(error.error === 'temporarily_unavailable' || error.error === 'access_denied')
-			) {
-				return Effect.succeed(HttpServerResponse.text(error.message, failureOptions(error, 500)))
+			if (Schema.is(AuthError)(error) && !Predicate.isTagged(error.reason, 'Failed')) {
+				return Effect.succeed(HttpServerResponse.text(error.message, failureOptions(error)))
 			}
 			return Effect.succeed(HttpServerResponse.redirect('/'))
 		}),
@@ -42,72 +40,62 @@ function returning<E extends ConnectionFailure, R>(step: Effect.Effect<HttpServe
 	)
 }
 
-export const grantsHttp = HttpRouter.use(
-	Effect.fnUntraced(function* (router: HttpRouter.HttpRouter) {
-		const auth = yield* Auth
+// The client document is public, as providers fetch it; connecting a server is an admin's.
+export const grantsHttp = layerHttp(
+	Effect.gen(function* () {
 		const grants = yield* Grants
 		const gateway = yield* Gateway
-		yield* router.add('GET', '/oauth/client.json', HttpServerResponse.jsonUnsafe(clientMetadata(yield* gatewayUrl)))
-		yield* router.add(
-			'GET',
-			'/oauth/connect',
-			returning(
-				Effect.gen(function* () {
-					const request = yield* HttpServerRequest.HttpServerRequest
-					const allowed = yield* Effect.result(
-						authorizeConnect(auth.user(request.headers), HttpServerRequest.schemaSearchParams(ConnectParams))
-					)
-					if (Result.isFailure(allowed)) {
-						if (Schema.is(AuthError)(allowed.failure)) {
-							return HttpServerResponse.text(allowed.failure.message, failureOptions(allowed.failure, 401))
-						}
-						return yield* allowed.failure
-					}
-					const started = yield* grants.begin(allowed.success.params, allowed.success.admin, (target, commit) =>
-						gateway.connected(target, request.headers, commit)
-					)
-					return Option.match(started.flow, {
-						onNone: () => HttpServerResponse.redirect(started.url),
-						onSome: flow =>
-							HttpServerResponse.setCookieUnsafe(
-								HttpServerResponse.redirect(started.url),
-								`__Host-mcp-${flow.state}`,
-								flow.cookie,
-								{...COOKIE, maxAge: flowLifetime}
-							)
-					})
-				})
-			)
-		)
 		// A provider the gateway registered with answers at its server's own callback; one using the metadata document at the shared one.
-		const callback = Effect.fnUntraced(function* (route: Option.Option<ServerId>) {
+		const callback = Effect.fnUntraced(function* (server: Option.Option<ServerId>) {
 			const request = yield* HttpServerRequest.HttpServerRequest
-			const named = yield* Effect.result(auth.user(request.headers))
-			if (Result.isFailure(named)) {
-				return HttpServerResponse.text(named.failure.message, failureOptions(named.failure, 401))
-			}
-			const user = yield* requireAdmin(named.success, 'Only an admin can manage MCP servers')
 			const params = yield* HttpServerRequest.schemaSearchParams(Callback)
-
 			return HttpServerResponse.expireCookieUnsafe(
 				HttpServerResponse.redirect(
 					yield* grants.complete(
 						params,
-						route,
-						user,
+						server,
+						yield* CurrentAdmin,
 						request.cookies[`__Host-mcp-${params.state}`] ?? '',
-						(target, commit) => gateway.connected(target, request.headers, commit)
+						(target, commit) => gateway.connected(target, request.headers, Option.some(commit))
 					)
 				),
 				`__Host-mcp-${params.state}`,
 				COOKIE
 			)
 		})
-		yield* router.add('GET', '/oauth/callback', returning(callback(Option.none())))
-		yield* router.add(
-			'GET',
-			'/oauth/callback/:id',
-			returning(Effect.flatMap(HttpRouter.schemaParams(ServerParams), params => callback(Option.some(params.id))))
-		)
+		return [
+			route.public(
+				'GET',
+				'/oauth/client.json',
+				Effect.succeed(HttpServerResponse.jsonUnsafe(clientMetadata(yield* gatewayUrl)))
+			),
+			route.admin(
+				'GET',
+				'/oauth/connect',
+				returning(
+					Effect.gen(function* () {
+						const request = yield* HttpServerRequest.HttpServerRequest
+						const started = yield* grants.begin(
+							yield* HttpServerRequest.schemaSearchParams(ConnectParams),
+							yield* CurrentAdmin,
+							(target, commit) => gateway.connected(target, request.headers, Option.some(commit))
+						)
+						if (Option.isNone(started.flow)) return HttpServerResponse.redirect(started.url)
+						return HttpServerResponse.setCookieUnsafe(
+							HttpServerResponse.redirect(started.url),
+							`__Host-mcp-${started.flow.value.state}`,
+							started.flow.value.cookie,
+							{...COOKIE, maxAge: flowLifetime}
+						)
+					})
+				)
+			),
+			route.admin('GET', '/oauth/callback', returning(callback(Option.none()))),
+			route.admin(
+				'GET',
+				'/oauth/callback/:id',
+				returning(Effect.flatMap(HttpRouter.schemaParams(ServerParams), params => callback(Option.some(params.id))))
+			)
+		]
 	})
 )

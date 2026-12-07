@@ -47,13 +47,13 @@ export type DiagnosticState = typeof DiagnosticState.Type
 const DiagnosticState = Schema.Struct({
 	history: Schema.Array(LogCursor),
 	scope: Schema.String,
-	value: Schema.optionalKey(Schema.Struct({key: Schema.String, result: DiagnosticResult}))
+	value: Schema.OptionFromOptionalKey(Schema.Struct({key: Schema.String, result: DiagnosticResult}))
 })
 
 type DiagnosticStates = typeof DiagnosticStates.Type
 export const DiagnosticStates = Schema.Struct({
-	span: Schema.optionalKey(DiagnosticState),
-	trace: Schema.optionalKey(DiagnosticState)
+	span: Schema.OptionFromOptionalKey(DiagnosticState),
+	trace: Schema.OptionFromOptionalKey(DiagnosticState)
 })
 
 type DiagnosticUpdate = typeof DiagnosticUpdate.Type
@@ -62,21 +62,28 @@ export const DiagnosticUpdate = Schema.Struct({key: Schema.String, result: Diagn
 export type LogDirection = typeof LogDirection.Type
 export const LogDirection = Schema.Literals(['next', 'previous'])
 
-export type DiagnosticSelection = {span?: ReturnType<typeof diagnosticOf>; trace?: ReturnType<typeof diagnosticOf>}
+export type DiagnosticSelection = {
+	span: Option.Option<ReturnType<typeof diagnosticOf>>
+	trace: Option.Option<ReturnType<typeof diagnosticOf>>
+}
 
-function diagnosticOf(id: TraceId, span: Option.Option<SpanLocator>, state?: DiagnosticState) {
+function diagnosticOf(id: TraceId, span: Option.Option<SpanLocator>, state: Option.Option<DiagnosticState>) {
 	const scope = Option.match(span, {onNone: () => id, onSome: locator => `${id}:${spanKey(locator)}`})
-	const current = state?.scope === scope ? state : undefined
-	const history = current?.history ?? []
+	const current = Option.filter(state, saved => saved.scope === scope)
+	const history = Option.match(current, {onNone: () => [], onSome: saved => saved.history})
 	const key = encodeDiagnostic({after: Array.last(history), id, span})
-	const result = current?.value?.key === key ? current.value.result : AsyncResult.initial()
+	const value = Option.flatMap(current, saved => saved.value)
+	const result = pipe(
+		value,
+		Option.filter(read => read.key === key),
+		Option.match({onNone: () => AsyncResult.initial(), onSome: read => read.result})
+	)
 	const present = Option.filter(AsyncResult.value(result), DiagnosticRead.isAnyOf(['Present']))
 
 	return {
 		attributes: pipe(
-			current?.value,
-			Option.fromUndefinedOr,
-			Option.flatMap(value => AsyncResult.value(value.result)),
+			value,
+			Option.flatMap(read => AsyncResult.value(read.result)),
 			Option.filter(DiagnosticRead.isAnyOf(['Present'])),
 			Option.flatMap(page => page.attributes)
 		),
@@ -86,17 +93,26 @@ function diagnosticOf(id: TraceId, span: Option.Option<SpanLocator>, state?: Dia
 		present,
 		result,
 		scope,
-		value: current?.value
+		value
 	}
 }
 
-export function changePage(page: ReturnType<typeof diagnosticOf>, direction: LogDirection): DiagnosticState {
-	const history =
-		direction === 'previous'
-			? Array.take(page.history, page.history.length - 1)
-			: [...page.history, ...Option.toArray(page.next)]
-	if (page.value === undefined) return {history, scope: page.scope}
-	return {history, scope: page.scope, value: page.value}
+export function changePage(
+	diagnostics: DiagnosticStates,
+	reads: DiagnosticSelection,
+	request: {readonly direction: LogDirection; readonly scope: LogScope}
+) {
+	return Option.map(reads[request.scope], page => ({
+		...diagnostics,
+		[request.scope]: Option.some({
+			history:
+				request.direction === 'previous'
+					? Array.take(page.history, page.history.length - 1)
+					: [...page.history, ...Option.toArray(page.next)],
+			scope: page.scope,
+			value: page.value
+		} satisfies DiagnosticState)
+	}))
 }
 
 // A deliberate locator never borrows a different span's diagnostic.
@@ -123,14 +139,14 @@ export function diagnosticReads(
 		timeline,
 		Option.filter(TraceRead.isAnyOf(['Present'])),
 		Option.match({
-			onNone: Function.constant<DiagnosticSelection>({}),
-			onSome: result => ({
-				...Option.match(spanOf(result.trace, pickedSpan), {
-					onNone: () => ({}),
-					onSome: locator => ({span: diagnosticOf(result.trace.id, Option.some(locator), diagnostics.span)})
-				}),
-				trace: diagnosticOf(result.trace.id, Option.none(), diagnostics.trace)
-			})
+			onNone: Function.constant<DiagnosticSelection>({span: Option.none(), trace: Option.none()}),
+			onSome: result =>
+				({
+					span: Option.map(spanOf(result.trace, pickedSpan), locator =>
+						diagnosticOf(result.trace.id, Option.some(locator), diagnostics.span)
+					),
+					trace: Option.some(diagnosticOf(result.trace.id, Option.none(), diagnostics.trace))
+				}) satisfies DiagnosticSelection
 		})
 	)
 }
@@ -140,9 +156,7 @@ export function traceReadState(
 	diagnostics: DiagnosticSelection
 ) {
 	const reads = Array.getSomes(
-		Array.map([diagnostics.span, diagnostics.trace], item =>
-			Option.map(Option.fromUndefinedOr(item), value => value.result)
-		)
+		Array.map([diagnostics.span, diagnostics.trace], item => Option.map(item, value => value.result))
 	)
 	return {
 		diagnosticState: readState(reads),
@@ -153,10 +167,13 @@ export function traceReadState(
 	}
 }
 
-function diagnosticSubscription<M>(receive: (update: DiagnosticUpdate) => M, scope: LogScope, key?: string) {
-	return (
-		key !== undefined &&
-		Subscription.make(`Scope/Diagnostic/${scope}`, key, current =>
+function diagnosticSubscription<M>(
+	receive: (update: DiagnosticUpdate) => M,
+	scope: LogScope,
+	page: Option.Option<ReturnType<typeof diagnosticOf>>
+) {
+	return Option.map(page, value =>
+		Subscription.make(`Scope/Diagnostic/${scope}`, value.key, current =>
 			observeRead(
 				ScopeReads.useSync(reads => reads.diagnostic(current)),
 				result => receive({key: current, result, scope})
@@ -166,30 +183,31 @@ function diagnosticSubscription<M>(receive: (update: DiagnosticUpdate) => M, sco
 }
 
 export function diagnosticSubscriptions<M>(reads: DiagnosticSelection, receive: (update: DiagnosticUpdate) => M) {
-	return [
-		diagnosticSubscription(receive, 'span', reads.span?.key),
-		diagnosticSubscription(receive, 'trace', reads.trace?.key)
-	]
+	return Array.getSomes([
+		diagnosticSubscription(receive, 'span', reads.span),
+		diagnosticSubscription(receive, 'trace', reads.trace)
+	])
 }
 
 export function recordDiagnostic(diagnostics: DiagnosticStates, reads: DiagnosticSelection, update: DiagnosticUpdate) {
-	const page = reads[update.scope]
-	if (page === undefined || page.key !== update.key) return undefined
-	return {
-		...diagnostics,
-		[update.scope]: {
-			history: page.history,
-			scope: page.scope,
-			value: {key: page.key, result: update.result}
-		} satisfies DiagnosticState
-	}
+	return pipe(
+		reads[update.scope],
+		Option.filter(page => page.key === update.key),
+		Option.map(page => ({
+			...diagnostics,
+			[update.scope]: Option.some({
+				history: page.history,
+				scope: page.scope,
+				value: Option.some({key: page.key, result: update.result})
+			} satisfies DiagnosticState)
+		}))
+	)
 }
 
-export function logRows(page?: ReturnType<typeof diagnosticOf>) {
+export function logRows(page: Option.Option<ReturnType<typeof diagnosticOf>>) {
 	return {
 		entries: pipe(
 			page,
-			Option.fromUndefinedOr,
 			Option.flatMap(value => value.present),
 			Option.match({
 				onNone: Array.empty,
@@ -203,9 +221,9 @@ export function logRows(page?: ReturnType<typeof diagnosticOf>) {
 			})
 		),
 		// A page is on its way: the first one, or one a click asked for.
-		loading: page !== undefined && AsyncResult.isInitial(page.result),
-		next: page !== undefined && Option.isSome(page.next),
-		previous: page !== undefined && Array.isReadonlyArrayNonEmpty(page.history)
+		loading: Option.exists(page, value => AsyncResult.isInitial(value.result)),
+		next: Option.exists(page, value => Option.isSome(value.next)),
+		previous: Option.exists(page, value => Array.isReadonlyArrayNonEmpty(value.history))
 	}
 }
 
@@ -300,8 +318,11 @@ export function spanDetail(span: TraceSpan, values: Attributes) {
 		row: {
 			id: 'span',
 			line: `${appName(span.service)} · at ${durationOf(span.offsetMs)}`,
+			overline: Option.none(),
+			problem: Option.none(),
+			summary: Option.none(),
 			title: span.name,
-			trailing: durationOf(span.durationMs)
+			trailing: Option.some(durationOf(span.durationMs))
 		} satisfies RowData
 	}
 }

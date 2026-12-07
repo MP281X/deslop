@@ -1,6 +1,6 @@
 import {Effect, Option, String} from 'effect'
 
-import {publicAddress} from '#notes/content.ts'
+import {publicUrl} from '#notes/content.ts'
 import {NotesError} from '#notes/contract.ts'
 
 // The renderer runs outside Stash. Do not send parameters, private areas, or opaque share keys to it.
@@ -25,12 +25,12 @@ function plain(url: URL) {
 	)
 }
 
-function privateLink(cause?: NotesError) {
+function privateLink(cause: Option.Option<NotesError>) {
 	return NotesError.make({
 		cause,
 		message:
 			'This link could not be read directly. Stash did not send it to the external article reader because it may be private.',
-		reason: 'ReaderPrivate'
+		reason: Option.some('ReaderPrivate')
 	})
 }
 
@@ -39,7 +39,7 @@ export const readPublicArticle = Effect.fn('Reader.readPublicArticle')(function*
 	target: URL,
 	read: (url: URL) => Effect.Effect<A, E, R>
 ) {
-	if (!plain(captured) || !plain(target)) return yield* privateLink()
-	yield* Effect.mapError(publicAddress(target), privateLink)
+	if (!plain(captured) || !plain(target)) return yield* privateLink(Option.none())
+	yield* Effect.mapError(publicUrl(target), error => privateLink(Option.some(error)))
 	return yield* read(new URL(`https://r.jina.ai/${target.href}`))
 })

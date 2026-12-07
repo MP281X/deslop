@@ -33,7 +33,7 @@ import {layerUpdates} from '#iphone/updates.ts'
 import {Account} from '#shared/schema.ts'
 
 class OpenUrlError extends Schema.TaggedError<OpenUrlError>()('OpenUrlError', {
-	cause: Schema.optional(Schema.Defect()),
+	cause: Schema.OptionFromOptional(Schema.Defect()),
 	message: Schema.String
 }) {}
 
@@ -88,49 +88,49 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 		openAuthSessionAsync,
 		WebSocket
 	)
-	const offline = Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(options.offline), kept => ({
-			clear: kept.clear,
-			read: kept.read.pipe(
-				Effect.map(Option.flatMap(Schema.decodeOption(AccountText))),
-				Effect.flatMap(found =>
-					Option.match(found, {
-						onNone: () => Effect.succeedNone,
-						onSome: account => {
-							if (!account.signOut) return Effect.succeed(found)
-							return Effect.map(Effect.option(session.hasSession), checked => {
-								if (Option.contains(checked, true)) return found
-								return Option.none()
-							})
-						}
-					})
-				)
-			),
-			save: Effect.fnUntraced(function* (account: Account) {
-				yield* Schema.encodeEffect(AccountText)(account).pipe(
-					Effect.flatMap(kept.write),
-					Effect.ignore({log: 'Warn', message: 'The offline account could not be saved'})
-				)
-			}),
-			wipe: Effect.map(kept.wipe, wiped => Option.liftPredicate(kept.failure, () => !wiped))
-		}))
-	)
+	const offline = Option.map(Option.fromUndefinedOr(options.offline), kept => ({
+		clear: kept.clear,
+		read: kept.read.pipe(
+			Effect.map(Option.flatMap(Schema.decodeOption(AccountText))),
+			Effect.flatMap(found =>
+				Option.match(found, {
+					onNone: () => Effect.succeedNone,
+					onSome: account => {
+						if (!account.signOut) return Effect.succeed(found)
+						return Effect.map(Effect.option(session.hasSession), checked => {
+							if (Option.contains(checked, true)) return found
+							return Option.none()
+						})
+					}
+				})
+			)
+		),
+		save: Effect.fnUntraced(function* (account: Account) {
+			yield* Schema.encodeEffect(AccountText)(account).pipe(
+				Effect.flatMap(kept.write),
+				Effect.ignore({log: 'Warn', message: 'The offline account could not be saved'})
+			)
+		}),
+		wipe: Effect.map(kept.wipe, wiped => Option.liftPredicate(kept.failure, () => !wiped))
+	}))
 	const shell = layerShell(
 		layerSocketProtocol(session.layerIPhoneSocket),
 		{
 			acceptSignIn: session.acceptSignIn,
 			endSession: session.signOut(fetch),
-			hasSession: session.hasSession,
-			...Option.match(Option.fromUndefinedOr(offline), {onNone: () => ({}), onSome: kept => ({offline: kept})}),
+			hasSession: Option.some(session.hasSession),
+			leavesForSignIn: false,
+			offline,
 			read: session.readIPhoneAccount(fetch),
-			...(snapshots !== undefined && {
-				snapshot: {
-					app: options.name,
-					hasSession: Effect.map(Effect.option(session.hasSession), present => Option.contains(present, true)),
-					origin: `${origins.appOrigin}\n${origins.authOrigin}`,
-					storage: snapshots
-				}
-			})
+			recordFirstValue: Option.none(),
+			snapshot: Option.map(Option.fromUndefinedOr(snapshots), storage => ({
+				app: options.name,
+				hasSession: Option.some(
+					Effect.map(Effect.option(session.hasSession), present => Option.contains(present, true))
+				),
+				origin: `${origins.appOrigin}\n${origins.authOrigin}`,
+				storage
+			}))
 		},
 		'manual'
 	)
@@ -159,7 +159,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 		OpenUrl.toLayer(request =>
 			Effect.ignore(
 				Effect.tryPromise({
-					catch: cause => OpenUrlError.make({cause, message: 'Could not open the URL'}),
+					catch: cause => OpenUrlError.make({cause: Option.some(cause), message: 'Could not open the URL'}),
 					try: () => Linking.openURL(request.url)
 				}),
 				{log: 'Warn', message: 'Could not open the URL'}

@@ -4,7 +4,6 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {bars, timeFormat} from '@deslop/components/board'
 import {ruler} from '@deslop/components/chart'
-import type {Absent} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {compactCountFormat, countFormat, usdOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -23,19 +22,21 @@ const OWN_COLOR = 1
 const PROVIDERS: readonly AiProvider[] = ['openai', 'anthropic', 'opencode']
 const NONE: KeyUse = {cost: 0, costUncertain: false, tokens: 0, tokensUncertain: false}
 
-function unavailable(problem: string, options: {readonly retry: boolean}) {
-	return {loading: false, problem, retry: options.retry, value: undefined}
+function unavailable<A>(problem: string, options: {readonly retry: boolean}) {
+	return {loading: false, problem: Option.some(problem), retry: options.retry, value: Option.none<A>()}
 }
 
 // Each read holds only its own previous value through an outage. A refusal clears even that value.
 export function readPane<A>(read: AsyncResult.AsyncResult<A, unknown>, label: string) {
 	const failure = blockingFailure(read)
-	if (Option.exists(failure, needsSignInCause)) return unavailable('Signing in…', {retry: false})
-	if (Option.exists(failure, isDeniedCause)) return unavailable(`Access denied · ${label}`, {retry: false})
-	if (Option.isSome(failure)) return unavailable(`Couldn’t load ${label}`, {retry: true})
-	const value = Option.getOrUndefined(AsyncResult.value(read))
-	if (AsyncResult.isFailure(read)) return {loading: false, problem: `Couldn’t refresh ${label}`, retry: true, value}
-	return {loading: value === undefined, problem: undefined, retry: false, value}
+	if (Option.exists(failure, needsSignInCause)) return unavailable<A>('Signing in…', {retry: false})
+	if (Option.exists(failure, isDeniedCause)) return unavailable<A>(`Access denied · ${label}`, {retry: false})
+	if (Option.isSome(failure)) return unavailable<A>(`Couldn’t load ${label}`, {retry: true})
+	const value = AsyncResult.value(read)
+	if (AsyncResult.isFailure(read)) {
+		return {loading: false, problem: Option.some(`Couldn’t refresh ${label}`), retry: true, value}
+	}
+	return {loading: Option.isNone(value), problem: Option.none<string>(), retry: false, value}
 }
 
 // Use the shared skeleton only while neither directory can show a row or a notice.
@@ -47,16 +48,16 @@ export function listWaits(
 		(first.loading || second.loading) &&
 		!Array.some(
 			[first, second],
-			group => group.problem !== undefined || Array.isReadonlyArrayNonEmpty(group.value ?? [])
+			group => Option.isSome(group.problem) || Option.exists(group.value, Array.isReadonlyArrayNonEmpty)
 		)
 	)
 }
 
 // The entries someone has to act on: a refused key or a connection that is expired or failing.
-export function attentionOf<Entry extends {readonly row: {readonly item: {readonly problem?: unknown}}}>(
+export function attentionOf<Entry extends {readonly row: {readonly item: {readonly problem: Option.Option<unknown>}}}>(
 	items: readonly Entry[]
 ) {
-	return Array.filter(items, item => item.row.item.problem !== undefined)
+	return Array.filter(items, item => Option.isSome(item.row.item.problem))
 }
 
 function startOf(range: UsageRange, index: number) {
@@ -135,94 +136,120 @@ function callsIn(moment: Moment) {
 	return Number.sumAll(Record.values(moment.calls))
 }
 
+// One slot's readings: the AI buckets and server calls grouped under its index.
+function momentAt(
+	series: Readonly<Record<string, readonly AiUsageBucket[]>>,
+	calls: Readonly<Record<string, readonly {readonly calls: number; readonly id: ServerId}[]>>,
+	at: number
+) {
+	const found: readonly AiUsageBucket[] = series[`${at}`] ?? []
+	return {
+		calls: pipe(
+			calls[`${at}`] ?? [],
+			Array.groupBy(entry => entry.id),
+			Record.map(entries => Number.sumAll(Array.map(entries, entry => entry.calls)))
+		),
+		earlier: Number.sumAll(
+			pipe(
+				found,
+				Array.filter(row => Option.isNone(row.provider)),
+				Array.map(row => Option.getOrElse(row.tokens, Function.constant(0)))
+			)
+		),
+		keys: pipe(
+			Array.getSomes(Array.map(found, row => Option.map(row.provider, provider => ({provider, row})))),
+			Array.groupBy(entry => String.String(entry.provider)),
+			Record.map(entries => ({
+				cost: Number.sumAll(Array.map(entries, entry => entry.row.costUsd)),
+				costUncertain: Array.some(entries, entry => uncertainCost(entry.row)),
+				tokens: Number.sumAll(Array.map(entries, entry => Option.getOrElse(entry.row.tokens, Function.constant(0)))),
+				tokensUncertain: Array.some(entries, entry => entry.row.unknownTokenRows > 0)
+			}))
+		)
+	} satisfies Moment
+}
+
 // The slots of the range's windows, and which keys and servers they hold.
 export function boardOf(
 	range: TimeFrame,
 	reads: {
-		readonly ai: AiUsageWindow | Absent
-		readonly keys: readonly AiKeyItem[] | Absent
-		readonly mcp: McpUsageWindow | Absent
-		readonly servers: readonly WatchedConnection[] | Absent
+		readonly ai: Option.Option<AiUsageWindow>
+		readonly keys: Option.Option<readonly AiKeyItem[]>
+		readonly mcp: Option.Option<McpUsageWindow>
+		readonly servers: Option.Option<readonly WatchedConnection[]>
 	}
 ) {
-	const window = reads.ai?.range ?? reads.mcp?.range
-	if (window === undefined) return undefined
-	const slotMillis = Duration.toMillis(window.size) * MERGED[range]
-	const end = DateTime.toEpochMillis(window.to)
-	// Slots are calendar boundaries, so the first and last may hold only part of the range: every call in it lands in a slot.
-	const first = Math.floor(DateTime.toEpochMillis(window.from) / slotMillis)
-	const length = Math.floor((end - 1) / slotMillis) - first + 1
-	function index(at: DateTime.Utc) {
-		return Math.floor(DateTime.toEpochMillis(at) / slotMillis) - first
-	}
-	const report: readonly McpUsageServer[] = reads.mcp?.report ?? []
-	const series = Array.groupBy<AiUsageBucket, string>(reads.ai?.report.series ?? [], bucket => `${index(bucket.at)}`)
-	const calls = pipe(
-		report,
-		Array.flatMap(server =>
-			Array.map(server.series, bucket => ({calls: bucket.calls, id: server.id, index: index(bucket.at)}))
-		),
-		Array.groupBy(entry => `${entry.index}`)
-	)
-	const moments = Array.makeBy(length, at => {
-		const found: readonly AiUsageBucket[] = series[`${at}`] ?? []
-		return {
-			calls: pipe(
-				calls[`${at}`] ?? Array.empty<{readonly calls: number; readonly id: ServerId}>(),
-				Array.groupBy(entry => entry.id),
-				Record.map(entries => Number.sumAll(Array.map(entries, entry => entry.calls)))
-			),
-			earlier: Number.sumAll(
-				pipe(
-					found,
-					Array.filter(row => Option.isNone(row.provider)),
-					Array.map(row => Option.getOrElse(row.tokens, Function.constant(0)))
-				)
-			),
-			keys: pipe(
-				Array.getSomes(Array.map(found, row => Option.map(row.provider, provider => ({provider, row})))),
-				Array.groupBy(entry => String.String(entry.provider)),
-				Record.map(entries => ({
-					cost: Number.sumAll(Array.map(entries, entry => entry.row.costUsd)),
-					costUncertain: Array.some(entries, entry => uncertainCost(entry.row)),
-					tokens: Number.sumAll(Array.map(entries, entry => Option.getOrElse(entry.row.tokens, Function.constant(0)))),
-					tokensUncertain: Array.some(entries, entry => entry.row.unknownTokenRows > 0)
-				}))
+	return pipe(
+		reads.ai,
+		Option.map(ai => ai.range),
+		Option.orElse(() => Option.map(reads.mcp, mcp => mcp.range)),
+		Option.map(window => {
+			const slotMillis = Duration.toMillis(window.size) * MERGED[range]
+			const end = DateTime.toEpochMillis(window.to)
+			// Slots are calendar boundaries, so the first and last may hold only part of the range: every call in it lands in a slot.
+			const first = Math.floor(DateTime.toEpochMillis(window.from) / slotMillis)
+			const length = Math.floor((end - 1) / slotMillis) - first + 1
+			function index(at: DateTime.Utc) {
+				return Math.floor(DateTime.toEpochMillis(at) / slotMillis) - first
+			}
+			const report: readonly McpUsageServer[] = Option.match(reads.mcp, {
+				onNone: Array.empty,
+				onSome: mcp => mcp.report
+			})
+			const series = pipe(
+				reads.ai,
+				Option.match({onNone: Array.empty<AiUsageBucket>, onSome: ai => ai.report.series}),
+				Array.groupBy(bucket => `${index(bucket.at)}`)
 			)
-		} satisfies Moment
-	})
-	const named = Record.fromIterableWith(reads.keys ?? [], key => [key.provider, true])
-	const seen = pipe(
-		moments,
-		Array.flatMap(moment => Record.keys(moment.keys)),
-		Record.fromIterableWith(provider => [provider, true])
+			const calls = pipe(
+				report,
+				Array.flatMap(server =>
+					Array.map(server.series, bucket => ({calls: bucket.calls, id: server.id, index: index(bucket.at)}))
+				),
+				Array.groupBy(entry => `${entry.index}`)
+			)
+			const moments = Array.makeBy(length, at => momentAt(series, calls, at))
+			const named = pipe(
+				reads.keys,
+				Option.getOrElse(Array.empty<AiKeyItem>),
+				Record.fromIterableWith(key => [key.provider, true])
+			)
+			const seen = pipe(
+				moments,
+				Array.flatMap(moment => Record.keys(moment.keys)),
+				Record.fromIterableWith(provider => [provider, true])
+			)
+			const tokens = Array.reduce(moments, 0, (peak, moment) => Number.max(peak, tokensIn(moment)))
+			const peakCalls = Array.reduce(moments, 0, (peak, moment) => Number.max(peak, callsIn(moment)))
+			return {
+				calls: peakCalls,
+				end,
+				first,
+				keys: Array.filter(PROVIDERS, provider => Record.has(named, provider) || Record.has(seen, provider)),
+				length,
+				moments,
+				peak: pipe(
+					moments,
+					Array.map((moment, at) => ({
+						at,
+						score: (tokens > 0 ? tokensIn(moment) / tokens : 0) + (peakCalls > 0 ? callsIn(moment) / peakCalls : 0)
+					})),
+					Array.reduce({at: length - 1, score: 0}, (best, next) => (next.score > best.score ? next : best)),
+					found => found.at
+				),
+				servers: pipe(
+					Option.match(reads.servers, {
+						onNone: () => Array.map(report, server => server.id),
+						onSome: servers => Array.map(servers, server => server.id)
+					}),
+					Array.dedupe,
+					Array.sort(Order.String)
+				),
+				slotMillis,
+				tokens
+			} satisfies Board
+		})
 	)
-	const tokens = Array.reduce(moments, 0, (peak, moment) => Number.max(peak, tokensIn(moment)))
-	const peakCalls = Array.reduce(moments, 0, (peak, moment) => Number.max(peak, callsIn(moment)))
-	return {
-		calls: peakCalls,
-		end,
-		first,
-		keys: Array.filter(PROVIDERS, provider => Record.has(named, provider) || Record.has(seen, provider)),
-		length,
-		moments,
-		peak: pipe(
-			moments,
-			Array.map((moment, at) => ({
-				at,
-				score: (tokens > 0 ? tokensIn(moment) / tokens : 0) + (peakCalls > 0 ? callsIn(moment) / peakCalls : 0)
-			})),
-			Array.reduce({at: length - 1, score: 0}, (best, next) => (next.score > best.score ? next : best)),
-			found => found.at
-		),
-		servers: pipe(
-			Array.map(reads.servers ?? report, server => server.id),
-			Array.dedupe,
-			Array.sort(Order.String)
-		),
-		slotMillis,
-		tokens
-	} satisfies Board
 }
 
 // The index of a slot number; a slot that has left the window has none.
@@ -358,7 +385,10 @@ export function failing(server: WatchedConnection) {
 }
 
 // The share of the servers that are failing, 0...1.
-export function failedFill(servers: readonly WatchedConnection[] | Absent) {
-	if (servers === undefined || Array.isReadonlyArrayEmpty(servers)) return 0
-	return Array.countBy(servers, failing) / servers.length
+export function failedFill(servers: Option.Option<readonly WatchedConnection[]>) {
+	return pipe(
+		servers,
+		Option.filter(Array.isReadonlyArrayNonEmpty),
+		Option.match({onNone: Function.constant(0), onSome: found => Array.countBy(found, failing) / found.length})
+	)
 }

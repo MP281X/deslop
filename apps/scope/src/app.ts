@@ -1,7 +1,8 @@
-import {Array, Option, Predicate, Schema} from 'effect'
+import {Array, Predicate, Schema} from 'effect'
 
 import type {Component, View} from 'effect/ui'
 
+import {signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -30,9 +31,7 @@ export function scopeApp(options: {readonly iphone: boolean}) {
 		view: (h: View.WithTags<never, unknown, V>, screen: ScopeScreen) => View.Content<never, R>
 	) {
 		return app(elements, (h, screen) => {
-			const toolbar = screen.toolbar
 			if (screen.signOutAccount === undefined) return view(h, screen)
-			const signOut = screen.accountSignOut
 			return view(h, {
 				...screen,
 				toolbar: {
@@ -45,7 +44,7 @@ export function scopeApp(options: {readonly iphone: boolean}) {
 									? [{disabled: true, id: 'account', label: `@${screen.signOutAccount}`}]
 									: Array.empty()),
 								{
-									disabled: signOut.pending,
+									disabled: screen.accountSignOut.pending,
 									id: 'sign-out',
 									label: 'Sign out',
 									symbol: 'rectangle.portrait.and.arrow.right'
@@ -53,16 +52,9 @@ export function scopeApp(options: {readonly iphone: boolean}) {
 							],
 							symbol: 'ellipsis'
 						},
-						...toolbar.actions
+						...screen.toolbar.actions
 					],
-					choose: (el, event, idOf) =>
-						signOut.press(
-							toolbar.choose(el, event, payload =>
-								Option.getOrUndefined(Option.liftPredicate(idOf(payload), id => id !== 'sign-out'))
-							),
-							event,
-							payload => idOf(payload) === 'sign-out'
-						)
+					choose: signOutChoice(screen.toolbar.choose, screen.accountSignOut.pressWhen)
 				} satisfies ToolbarOptions
 			})
 		})

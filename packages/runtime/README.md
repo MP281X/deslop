@@ -20,9 +20,9 @@ Every app installs with `npm install --global @deslop/<app>` and runs as `<app> 
 
 ## Authorization
 
-`server/auth.requireAdmin(user, message)` returns a branded `shared/auth.Admin`. Admin-only service methods take that value; admin RPC contracts declare `.middleware(RpcAdmin)` and their handlers read `CurrentAdmin`; MCP and HTTP handlers call `requireAdmin` before the service.
+An app serves only through `layerHttp`, `layerRpc` and `layerMcp`; the router is out of its reach, so every surface names who may call it or the app does not compile. A route is `route.public`, `route.member` or `route.admin`; an RPC group carries `RpcPublic` or `RpcMember`, with `RpcAdmin` on an RPC inside `RpcMember`; every MCP tool is a member's. `CurrentUser` and `CurrentAdmin` come only from those gates, so a public handler that reads the caller does not compile. `rg "route\.public|RpcPublic"` lists everything anonymous.
 
-Check a built app's authorization with `node apps/<app>/dist/server.js probe`: it calls every route, RPC and MCP tool anonymously and as a member, on scratch data. `publicAccess` in `src/server/probe.ts` names the exceptions and their admitted callers; each surface must refuse every caller it doesn't admit. An entry whose caller the probe's fabricated request can't satisfy says why; an `admin` entry names a scratch-safe operation the probe runs as admin. A pass doesn't prove Auth's identity resolution, other inputs to the same surface, stateful MCP revisions, side effects before a refusal, or external providers.
+`server/auth.requireAdmin(user, message)` returns a branded `shared/auth.Admin`. Admin-only service methods take that value; admin RPC and HTTP handlers read `CurrentAdmin`, and MCP handlers call `requireAdmin` before the service.
 
 ## APNs
 

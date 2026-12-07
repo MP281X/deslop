@@ -53,30 +53,30 @@ function madeFromZero(context: Context, reference: ESTree.IdentifierReference) {
 						node: definition.node.init.callee,
 						propertyName: 'make'
 					}) &&
-					definition.node.init.arguments.length === 1 &&
+					Predicate.isTupleOf(definition.node.init.arguments, 1) &&
 					isNumber(0, definition.node.init.arguments[0])
 			)
 	)
 }
 
 // What runs a node as its whole body: through its expression statement and a block holding only it.
-function holderOf(node: ESTree.Node): ESTree.Node | null {
+function holderOf(node: ESTree.Node): Option.Option<ESTree.Node> {
 	if (node.parent?.type === 'ExpressionStatement') return holderOf(node.parent)
 	if (node.parent?.type === 'BlockStatement' && node.parent.body.length === 1) return holderOf(node.parent)
-	return node.parent
+	return Option.fromNullishOr(node.parent)
 }
 
 // The call is the whole step of a `for…of` loop or of an `Array.forEach` or `forEach` callback.
 function isLoopStep(node: ESTree.CallExpression) {
-	const holder = holderOf(node)
-	if (holder?.type === 'ForOfStatement') return !holder.await
-	return (
-		Predicate.isNotNullish(holder) &&
-		isFunction(holder) &&
-		holder.parent?.type === 'CallExpression' &&
-		holder.parent.callee.type === 'MemberExpression' &&
-		Option.contains(memberName(holder.parent.callee), 'forEach')
-	)
+	return Option.exists(holderOf(node), holder => {
+		if (holder.type === 'ForOfStatement') return !holder.await
+		return (
+			isFunction(holder) &&
+			holder.parent?.type === 'CallExpression' &&
+			holder.parent.callee.type === 'MemberExpression' &&
+			Option.contains(memberName(holder.parent.callee), 'forEach')
+		)
+	})
 }
 
 // `MutableRef.update(total, count => count + amount)` as a loop's whole step, into a holder made from 0: a running total.
@@ -116,9 +116,9 @@ export function sum(context: Context, value: ESTree.Node) {
 	}
 	if (!Number.between(node.arguments.length, {maximum: 3, minimum: 2})) return []
 	// The seed and the callback close both forms: `Array.reduce(items, 0, add)` and the curried `Array.reduce(0, add)`.
-	const seed = node.arguments[node.arguments.length - 2]
+	const seed = Array.get(node.arguments, node.arguments.length - 2)
 	const callback = node.arguments[node.arguments.length - 1]
-	if (!isNumber(0, seed) || Predicate.isUndefined(callback)) return []
+	if (!Option.exists(seed, found => isNumber(0, found)) || Predicate.isUndefined(callback)) return []
 	return Option.match(summand(context, callback), {
 		onNone: () => [],
 		onSome: found => {
@@ -127,21 +127,22 @@ export function sum(context: Context, value: ESTree.Node) {
 			if (node.arguments.length === 2 || Predicate.isUndefined(items)) {
 				return operation('Number.sumAll of mapped amounts', 'adding them in a reduce from 0', node)
 			}
-			return operation('Number.sumAll of mapped amounts', 'adding them in a reduce from 0', node, fixer =>
-				pipe(
-					effectImport({context, fixer, name: 'Number', node}),
-					Option.map(imports =>
-						Array.append(
-							imports,
-							fixer.replaceText(
-								node,
-								`Number.sumAll(Array.map(${context.sourceCode.getText(items)}, ${found.item} => ${context.sourceCode.getText(found.amount)}))`
+			return operation('Number.sumAll of mapped amounts', 'adding them in a reduce from 0', node, {
+				fix: fixer =>
+					pipe(
+						effectImport({context, fixer, name: 'Number', node}),
+						Option.map(imports =>
+							Array.append(
+								imports,
+								fixer.replaceText(
+									node,
+									`Number.sumAll(Array.map(${context.sourceCode.getText(items)}, ${found.item} => ${context.sourceCode.getText(found.amount)}))`
+								)
 							)
-						)
-					),
-					Option.getOrElse(() => [])
-				)
-			)
+						),
+						Option.getOrElse(() => [])
+					)
+			})
 		}
 	})
 }
@@ -190,17 +191,19 @@ export function intermediate(context: Context, node: ESTree.Node) {
 		if (!first && !isEmptinessTest(composition.outer.name)) return []
 		const name = first ? 'findFirst' : 'some'
 		const negate = !first && !Array.contains(['isArrayNonEmpty', 'isReadonlyArrayNonEmpty'], composition.outer.name)
-		return operation(`Array.${name}`, 'filtering every item when one match is enough', composition.report, fixer => {
-			if (negate && !composition.nested) return []
-			return Option.match(composition.inner.call, {
-				onNone: () => [],
-				onSome: call => [
-					fixer.replaceTextRange(
-						[composition.start, composition.end],
-						`${negate ? '!' : ''}Array.${name}(${argumentsText(context, call)})`
-					)
-				]
-			})
+		return operation(`Array.${name}`, 'filtering every item when one match is enough', composition.report, {
+			fix: fixer => {
+				if (negate && !composition.nested) return []
+				return Option.match(composition.inner.call, {
+					onNone: () => [],
+					onSome: call => [
+						fixer.replaceTextRange(
+							[composition.start, composition.end],
+							`${negate ? '!' : ''}Array.${name}(${argumentsText(context, call)})`
+						)
+					]
+				})
+			}
 		})
 	})
 }

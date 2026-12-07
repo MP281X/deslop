@@ -1,12 +1,13 @@
 import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, ConfigProvider, DateTime, Duration, Effect, FileSystem, Function, Layer, Option} from 'effect'
+import {Array, DateTime, Duration, Effect, FileSystem, Function, Layer, Option} from 'effect'
 
 import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
 import {Auth, requireAdmin} from '@deslop/runtime/server/auth'
+import {Origins} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
 
@@ -51,7 +52,19 @@ const layer = Layer.mergeAll(Usage.layer, AiMetering.layer, Connections.layer).p
 	Layer.provide(layerUpstream),
 	Layer.provide(NodeCrypto.layer),
 	Layer.provide(NodeServices.layer),
-	Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({APP_URL: 'https://gateway.example.test'})))
+	Layer.provide(
+		Layer.succeed(
+			Origins,
+			Origins.of({
+				app: new URL('https://gateway.example.test'),
+				domain: Option.some({
+					auth: new URL('https://auth.example.test'),
+					gateway: new URL('https://gateway.example.test'),
+					traces: new URL('https://scope.example.test')
+				})
+			})
+		)
+	)
 )
 
 it.layer(layer)(test =>

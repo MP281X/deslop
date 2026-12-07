@@ -1,13 +1,14 @@
 import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, ConfigProvider, DateTime, Effect, FileSystem, Layer, MutableRef, Option, Result, Schema} from 'effect'
+import {Array, DateTime, Effect, FileSystem, Layer, MutableRef, Option, Result, Schema} from 'effect'
 
 import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
+import {Origins} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
-import {AuthError, GitHubId, SESSION_COOKIE, UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason, GitHubId, SESSION_COOKIE, UserId} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {SignIns, loginCookie} from './server.ts'
@@ -47,13 +48,27 @@ function layer(
 						Layer.mock(GitHub, {
 							finish: code => {
 								if (code === 'refused') {
-									return Effect.fail(AuthError.make({message: 'The sign-in expired; sign in again'}))
+									return Effect.fail(
+										AuthError.make({
+											cause: Option.none(),
+											message: 'The sign-in expired; sign in again',
+											reason: AuthReason.cases.Failed.make({})
+										})
+									)
 								}
 								return Effect.succeed({id: GitHubId.make(2), login: 'person', name: Option.none()})
 							},
 							openWaiting: pending.openWaiting,
 							resume: (state, sealed) => {
-								if (sealed !== state) return Effect.fail(AuthError.make({message: 'The sign-in expired'}))
+								if (sealed !== state) {
+									return Effect.fail(
+										AuthError.make({
+											cause: Option.none(),
+											message: 'The sign-in expired',
+											reason: AuthReason.cases.Failed.make({})
+										})
+									)
+								}
 								return Effect.map(DateTime.now, now => ({
 									app: Schema.decodeUnknownOption(AppSignIn)({app: state}),
 									expires: DateTime.add(now, {minutes: 10}),
@@ -85,10 +100,14 @@ function layer(
 		),
 		Layer.provide(
 			Layer.mock(Identity, {
-				resolve: request => {
-					MutableRef.update(purposes, Array.append(request.purpose))
+				session: (_secret, purpose) => {
+					MutableRef.update(purposes, Array.append(purpose))
 					const role = MutableRef.get(admission)
-					if (role === 'Denied') return Effect.fail(AuthError.make({error: 'access_denied', message: 'Not admitted'}))
+					if (role === 'Denied') {
+						return Effect.fail(
+							AuthError.make({cause: Option.none(), message: 'Not admitted', reason: AuthReason.cases.Refused.make({})})
+						)
+					}
 					return Effect.succeed({...member, admin: false, role, signOut: true})
 				}
 			})
@@ -102,8 +121,16 @@ function layer(
 		),
 		Layer.provide(NodeServices.layer),
 		Layer.provide(
-			ConfigProvider.layer(
-				ConfigProvider.fromUnknown({APP_URL: 'https://auth.example.test', AUTH_URL: 'https://auth.example.test'})
+			Layer.succeed(
+				Origins,
+				Origins.of({
+					app: new URL('https://auth.example.test'),
+					domain: Option.some({
+						auth: new URL('https://auth.example.test'),
+						gateway: new URL('https://gateway.example.test'),
+						traces: new URL('https://scope.example.test')
+					})
+				})
 			)
 		)
 	)
@@ -195,9 +222,9 @@ it.layer(layer(admission, forgotten, purposes))(test =>
 			assert.equal(ownAuth.target, 'https://auth.example.test/signed-in/auth?session=secret')
 			assert.equal(awaiting.target, '/auth/github/wait?app=stash&state=stash')
 			assert.isTrue(Option.isNone(awaiting.session))
-			assert.isDefined(awaiting.waiting)
+			const sealed = Option.getOrThrow(awaiting.waiting)
 			const headers = Headers.fromInput({
-				cookie: `${loginCookie('stash')}=${awaiting.waiting}; ${SESSION_COOKIE}=another-session`
+				cookie: `${loginCookie('stash')}=${sealed}; ${SESSION_COOKIE}=another-session`
 			})
 			const wait = signIns.wait(new URLSearchParams({app: 'stash', state: 'stash'}), headers)
 			assert.isTrue(Option.isNone(yield* wait))

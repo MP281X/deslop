@@ -61,12 +61,10 @@ function scaleText(system: ExpoUi, text: string, style: Modifier) {
 		])
 }
 
-// Requests over time across the person's sessions, and one row per session under it, beside the Duo rail.
-export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: HomeScreen; system: ExpoUi}) {
-	const home = options.screen.home
-	const board = home.board
+// What a read that failed says, each with its Retry.
+function noticeViews(options: {screen: HomeScreen; system: ExpoUi}) {
 	const system = options.system
-	const notices = Array.map(home.notices, notice =>
+	return Array.map(options.screen.home.notices, notice =>
 		system
 			.Column<never>()
 			.key(notice.text)
@@ -77,28 +75,19 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 					.Text<never>()
 					.prop('text', notice.text)
 					.prop('modifiers', [{$type: 'font', size: 13}, SECONDARY]),
-				Option.match(Option.fromUndefinedOr(notice.retry), {
+				Option.match(notice.retry, {
 					onNone: Function.constUndefined,
 					onSome: target => options.screen.reload(system.Button<never>().prop('label', 'Retry'), 'buttonPress', target)
 				})
 			)
 	)
-	if (board === undefined) {
-		return h.view.style({flex: 1}).children(
-			system
-				.Host<never>()
-				.prop('colorScheme', options.scheme)
-				.style({flex: 1})
-				.children(
-					home.loading && Array.isReadonlyArrayEmpty(notices)
-						? system.Progress<never>()
-						: system
-								.Column<never>()
-								.prop('modifiers', [{$type: 'padding', all: 16}])
-								.children(notices)
-				)
-		)
-	}
+}
+
+// The board itself once a signed-in person's sessions are read.
+function BoardScreen(h: Native.H<never>, options: {scheme: Scheme; screen: HomeScreen; system: ExpoUi}, board: Board) {
+	const home = options.screen.home
+	const system = options.system
+	const notices = noticeViews(options)
 	// A board's bars depend only on its readings and colours, so a tap redraws the figures and leaves the charts as they were.
 	const saved = drawings.get(board)
 	const chart =
@@ -109,7 +98,34 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 	const ticks = ticksOf(board, home.range)
 	const readouts = Array.makeBy(board.slots, index => momentLabel(board, home.range, index))
 	const bucket = bucketOf(home.range)
-	const profile = home.profile
+	const person = pipe(
+		home.profile,
+		Option.map(profile =>
+			system
+				.Stack<never>()
+				.key('person')
+				.prop('spacing', 10)
+				.prop('modifiers', [{$type: 'frame', height: PERSON}])
+				.children(
+					Portrait(system, options.scheme, profile, AVATAR),
+					system
+						.Column<never>()
+						.prop('alignment', 'leading')
+						.prop('spacing', 1)
+						.children(
+							system
+								.Text<never>()
+								.prop('text', profile.name)
+								.prop('modifiers', [{$type: 'font', size: 15, weight: 'bold'}, ONE_LINE]),
+							system
+								.Text<never>()
+								.prop('text', profile.line)
+								.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY, ONE_LINE])
+						)
+				)
+		),
+		Option.getOrUndefined
+	)
 	// Figures not read yet are held as a dash, never a zero.
 	function figure(text: string) {
 		return home.requested ? text : '—'
@@ -121,7 +137,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 	)
 	return BoardState(h, {
 		key: home.range,
-		props: {first: board.first},
+		props: {first: board.first, span: Option.none()},
 		view: state => {
 			const index = pipe(
 				Option.fromUndefinedOr(state.slot),
@@ -196,11 +212,16 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 												{$type: 'foregroundStyle', style: {color: textColor, type: 'color'}},
 												NUMERIC
 											]),
-										row.seen !== undefined &&
-											system
-												.Text<never>()
-												.prop('text', row.seen)
-												.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY])
+										pipe(
+											row.seen,
+											Option.map(seen =>
+												system
+													.Text<never>()
+													.prop('text', seen)
+													.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY])
+											),
+											Option.getOrUndefined
+										)
 									),
 								MirrorChart<never>(
 									{
@@ -215,7 +236,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 							)
 					)
 			})
-			return withProfile<never>(h, system, signOutOf(options.screen.toolbar), account =>
+			return withProfile<never>(h, system, signOutOf(Option.some(options.screen.toolbar)), account =>
 				h.view.style({flex: 1}).children(
 					system
 						.Host<never>()
@@ -243,62 +264,44 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 												])
 												.children(
 													// A pull reads the sessions and requests again; the spinner holds until the read answers.
-													refreshing(h, pulling(options.screen.pull, {busy: options.screen.pulling}).list, bind => {
-														const scroll = system
-															.Scroll<never>()
-															.prop('modifiers', bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
-														return (bind?.(scroll) ?? scroll).children(
-															system
-																.Column<never>()
-																.prop('spacing', 14)
-																.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
-																.children(
-																	profile !== undefined &&
-																		system
-																			.Stack<never>()
-																			.key('person')
-																			.prop('spacing', 10)
-																			.prop('modifiers', [{$type: 'frame', height: PERSON}])
-																			.children(
-																				Portrait(system, options.scheme, profile, AVATAR),
-																				system
-																					.Column<never>()
-																					.prop('alignment', 'leading')
-																					.prop('spacing', 1)
-																					.children(
-																						system
-																							.Text<never>()
-																							.prop('text', profile.name)
-																							.prop('modifiers', [{$type: 'font', size: 15, weight: 'bold'}, ONE_LINE]),
-																						system
-																							.Text<never>()
-																							.prop('text', profile.line)
-																							.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY, ONE_LINE])
-																					)
-																			),
-																	requests,
-																	!home.requested && system.Progress<never>().key('requests-loading'),
-																	home.empty &&
-																		system
-																			.Text<never>()
-																			.key('empty')
-																			.prop('text', `No requests in the ${TIME_FRAME_LABELS[home.range]}`)
-																			.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY]),
-																	notices,
-																	Array.isReadonlyArrayEmpty(board.rows) &&
-																		system
-																			.Text<never>()
-																			.key('no-sessions')
-																			.prop('text', 'No browser sessions')
-																			.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY]),
-																	rows
-																)
-														)
-													})
+													refreshing(
+														h,
+														Option.some(pulling(options.screen.pull, {busy: options.screen.pulling}).list),
+														bind => {
+															const scroll = system
+																.Scroll<never>()
+																.prop('modifiers', Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+															return Option.match(bind, {onNone: () => scroll, onSome: part => part(scroll)}).children(
+																system
+																	.Column<never>()
+																	.prop('spacing', 14)
+																	.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
+																	.children(
+																		person,
+																		requests,
+																		!home.requested && system.Progress<never>().key('requests-loading'),
+																		home.empty &&
+																			system
+																				.Text<never>()
+																				.key('empty')
+																				.prop('text', `No requests in the ${TIME_FRAME_LABELS[home.range]}`)
+																				.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY]),
+																		notices,
+																		Array.isReadonlyArrayEmpty(board.rows) &&
+																			system
+																				.Text<never>()
+																				.key('no-sessions')
+																				.prop('text', 'No browser sessions')
+																				.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY]),
+																		rows
+																	)
+															)
+														}
+													)
 												)
 										)
 									),
-									{profile: account}
+									{profile: account, toolbar: Option.none()}
 								)
 							)
 						),
@@ -306,5 +309,30 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 				)
 			)
 		}
+	})
+}
+
+// Requests over time across the person's sessions, and one row per session under it, beside the Duo rail.
+export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: HomeScreen; system: ExpoUi}) {
+	const home = options.screen.home
+	const system = options.system
+	const notices = noticeViews(options)
+	return Option.match(home.board, {
+		onNone: () =>
+			h.view.style({flex: 1}).children(
+				system
+					.Host<never>()
+					.prop('colorScheme', options.scheme)
+					.style({flex: 1})
+					.children(
+						home.loading && Array.isReadonlyArrayEmpty(notices)
+							? system.Progress<never>()
+							: system
+									.Column<never>()
+									.prop('modifiers', [{$type: 'padding', all: 16}])
+									.children(notices)
+					)
+			),
+		onSome: board => BoardScreen(h, options, board)
 	})
 }

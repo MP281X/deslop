@@ -7,6 +7,7 @@ import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {Apns} from '@deslop/runtime/server/apns'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
+import type {Delivered} from '@deslop/runtime/shared/apns'
 
 import {activityDelivery} from './activity-delivery.ts'
 import {AbandonedAlert, AlertDelivery, Device, PushError, RegisteredDevice, SentAlert} from './contract.ts'
@@ -29,7 +30,7 @@ export function asPushError(message: string) {
 				| FlightsError
 				| PushError
 				| Effect.Error<ReturnType<typeof Apns.Service.startActivity>>
-		) => PushError.make({cause, message})
+		) => PushError.make({cause: Option.some(cause), message})
 	)
 }
 
@@ -108,6 +109,13 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 			execute: row =>
 				sql`INSERT INTO ${sql(AlertDelivery.table)} ${sql.insert(row)} ON CONFLICT DO UPDATE SET sentAt = excluded.sentAt, disposition = excluded.disposition`
 		})
+		// Only Apple's acceptance records a receipt as accepted.
+		function recordAccepted(rows: readonly DeviceReceipt[], _proof: Delivered) {
+			return Effect.forEach(rows, row => recordDelivery({...row, disposition: 'accepted'}), {
+				concurrency: 1,
+				discard: true
+			})
+		}
 		const findAbandoned = SqlSchema.findOneOption({
 			Request: AbandonedAlert.insert,
 			Result: Schema.Struct({payload: Schema.String}),
@@ -169,12 +177,12 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 					body,
 					10,
 					// Replace a previous gate or boarding time the phone must end on.
-					perDevice(alert) ? `${row.flightId}-${row.category}` : undefined
+					perDevice(alert) ? Option.some(`${row.flightId}-${row.category}`) : Option.none()
 				),
 				() => retries.defer(key)
 			)
 			yield* ApnsAnswer.match(answer, {
-				Accepted: () => recordDelivery({...receipt, disposition: 'accepted'}),
+				Accepted: proof => recordAccepted([receipt], proof),
 				ChannelGone: () => retries.defer(key),
 				DeadToken: () => forget(device),
 				Refused: () => retries.defer(key),
@@ -214,7 +222,7 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 				if (Array.isReadonlyArrayEmpty(due)) return
 				const delivered = yield* asPushReadError(listDeliveries(flightId))
 				for (const alert of due) {
-					const row = {category: alert.category, flightId, sentAt: now, value: Option.fromUndefinedOr(alert.value)}
+					const row = {category: alert.category, flightId, sentAt: now, value: alert.value}
 					const pending = unannouncedDevices(yield* alertDevices, delivered, alert)
 					if (Array.isReadonlyArrayNonEmpty(pending) || !announced(sent, alert)) {
 						yield* Effect.forEach(
@@ -241,13 +249,7 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 			receipts: (id: FlightId) =>
 				asPushReadError(Effect.all({delivered: listDeliveries(id), sent: listSent(id)}, {concurrency: 1})),
 			// A change a Live Activity told as its own alert counts as delivered to its iPhone, so no notification repeats it there.
-			record: (rows: readonly DeviceReceipt[]) =>
-				asPushSaveError(
-					Effect.forEach(rows, row => recordDelivery({...row, disposition: 'accepted'}), {
-						concurrency: 1,
-						discard: true
-					})
-				),
+			record: (rows: readonly DeviceReceipt[], proof: Delivered) => asPushSaveError(recordAccepted(rows, proof)),
 			register: Effect.fn('Push.register')(function* (
 				device: typeof Device.insert.Type,
 				secret: Option.Option<string> = Option.none()

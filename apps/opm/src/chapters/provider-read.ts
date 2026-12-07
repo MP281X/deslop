@@ -1,7 +1,8 @@
-import {Cause, Effect, Exit, Function, Option, Schedule, Schema, pipe} from 'effect'
+import {Cause, Effect, Exit, Function, Option, Schedule, Schema} from 'effect'
 
-import type {HttpClientResponse} from 'effect/http'
-import {HttpClient, HttpClientError, HttpClientRequest} from 'effect/http'
+import {HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse} from 'effect/http'
+
+import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import type {Provider, ProviderStage} from './sources.ts'
 
@@ -16,24 +17,22 @@ export class ProviderReadError extends Schema.TaggedError<ProviderReadError>()('
 	url: Schema.String
 }) {}
 
+function pageRequest(url: string) {
+	return HttpClientRequest.get(url, {headers: {'user-agent': BROWSER}})
+}
+
 export const makeProviderRead = Effect.gen(function* () {
-	const client = pipe(
-		yield* HttpClient.HttpClient,
-		HttpClient.mapRequest(HttpClientRequest.setHeader('user-agent', BROWSER)),
-		HttpClient.filterStatusOk,
-		HttpClient.withScope
-	)
-	const probeClient = HttpClient.mapRequest(
-		yield* HttpClient.HttpClient,
-		HttpClientRequest.setHeader('user-agent', BROWSER)
-	)
-	// Closing each try releases its response body; rate limits and body timeouts use the same retry budget.
+	const http = yield* Effect.context<HttpClient.HttpClient>()
+	// Each try's deadline covers its body and releases it; rate limits and body timeouts use the same retry budget.
 	return {
 		// A saved first page is dead only when its host says the file is gone; any other answer, error or timeout keeps it.
 		probe: Effect.fnUntraced(function* (url: string) {
-			return yield* probeClient.get(url).pipe(
-				Effect.flatMap(response => Effect.as(response.text, response.status === 404 || response.status === 410)),
-				Effect.timeout('10 seconds'),
+			return yield* fetchDecoded(
+				pageRequest(url),
+				response => Effect.succeed(response.status === 404 || response.status === 410),
+				'10 seconds'
+			).pipe(
+				Effect.provideContext(http),
 				Effect.option,
 				Effect.map(Option.getOrElse(Function.constFalse)),
 				Effect.tap(dead => Effect.annotateCurrentSpan('outcome', dead ? 'dead' : 'alive')),
@@ -49,10 +48,12 @@ export const makeProviderRead = Effect.gen(function* () {
 			) => Effect.Effect<A, HttpClientError.HttpClientError | Schema.SchemaError>,
 			empty: (answer: A) => boolean
 		) {
-			return yield* client.get(url).pipe(
-				Effect.flatMap(decode),
-				Effect.scoped,
-				Effect.timeout('20 seconds'),
+			return yield* fetchDecoded(
+				pageRequest(url),
+				response => Effect.flatMap(HttpClientResponse.filterStatusOk(response), decode),
+				'20 seconds'
+			).pipe(
+				Effect.provideContext(http),
 				Effect.exit,
 				Effect.tap(exit => {
 					if (Exit.isFailure(exit)) return Effect.annotateCurrentSpan('outcome', 'failed')

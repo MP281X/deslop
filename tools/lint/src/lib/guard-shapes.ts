@@ -2,7 +2,7 @@ import {Array, Option, Predicate, Record, String, pipe} from 'effect'
 
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {isFunction, memberName, returnedExpression, variableOf} from '#lib/ast.ts'
+import {insideGenerator, isFunction, memberName, returnedExpression, variableOf} from '#lib/ast.ts'
 import {effectImport, importedMember} from '#lib/imports.ts'
 import {operation} from '#lib/operation.ts'
 import {sameText} from '#lib/string-shapes.ts'
@@ -92,9 +92,11 @@ export function optionRead(context: Context, node: ESTree.Node) {
 			return operation('Option.match, Option.map or Option.getOrElse', 'unwrapping after a guard', node)
 		}
 	}
+	// A generator returns early on None and reads `.value`, which option-early-return asks for.
 	if (
 		node.type === 'MemberExpression' &&
 		Option.contains(memberName(node), 'value') &&
+		!insideGenerator(node) &&
 		guardedOption(context, node, context.sourceCode.getText(node.object))
 	) {
 		return operation('Option.match, Option.map or Option.getOrElse', 'reading .value after a guard', node)
@@ -227,29 +229,31 @@ export function typeTest(context: Context, node: ESTree.Node) {
 		'the corresponding Predicate guard (isString, isNumber, isBoolean, isFunction, isObject or isUndefined)',
 		'typeof',
 		node,
-		fixer => {
-			if (
-				node.argument.type !== 'Identifier' ||
-				Option.exists(variableOf(context, node.argument), variable =>
-					Array.some(variable.defs, definition => ambient(definition.node))
-				) ||
-				node.parent.type !== 'BinaryExpression' ||
-				node.parent.left !== node ||
-				(node.parent.operator !== '===' && node.parent.operator !== '!==') ||
-				node.parent.right.type !== 'Literal' ||
-				!Predicate.isString(node.parent.right.value)
-			) {
-				return []
+		{
+			fix: fixer => {
+				if (
+					node.argument.type !== 'Identifier' ||
+					Option.exists(variableOf(context, node.argument), variable =>
+						Array.some(variable.defs, definition => ambient(definition.node))
+					) ||
+					node.parent.type !== 'BinaryExpression' ||
+					node.parent.left !== node ||
+					(node.parent.operator !== '===' && node.parent.operator !== '!==') ||
+					node.parent.right.type !== 'Literal' ||
+					!Predicate.isString(node.parent.right.value)
+				) {
+					return []
+				}
+				const guard = GUARDS[node.parent.right.value]
+				if (guard === undefined) return []
+				const negation = node.parent.operator === '!==' ? '!' : ''
+				const argument = node.argument.name
+				return Option.match(effectImport({context, fixer, name: 'Predicate', node}), {
+					onNone: () => [],
+					onSome: imports =>
+						Array.append(imports, fixer.replaceText(node.parent, `${negation}Predicate.${guard}(${argument})`))
+				})
 			}
-			const guard = GUARDS[node.parent.right.value]
-			if (guard === undefined) return []
-			const negation = node.parent.operator === '!==' ? '!' : ''
-			const argument = node.argument.name
-			return Option.match(effectImport({context, fixer, name: 'Predicate', node}), {
-				onNone: () => [],
-				onSome: imports =>
-					Array.append(imports, fixer.replaceText(node.parent, `${negation}Predicate.${guard}(${argument})`))
-			})
 		}
 	)
 }
@@ -302,28 +306,29 @@ export function nullish(context: Context, node: ESTree.Node) {
 	}
 	if (!Array.some(checks, first => Array.some(checks, second => doubled(first, second)))) return []
 	const guard = node.operator === '&&' ? 'isNotNullish' : 'isNullish'
-	return operation(`Predicate.${guard}`, 'testing null and undefined separately', node, fixer =>
-		pipe(
-			Array.zip(checks, Array.drop(checks, 1)),
-			Array.findFirst(pair => {
-				if (
-					pair[0].subject.type !== 'Identifier' ||
-					!doubled(pair[0], pair[1]) ||
-					context.sourceCode.getTokensBetween(pair[0].node, pair[1].node).length !== 1
-				) {
-					return Option.none()
-				}
-				return Option.map(effectImport({context, fixer, name: 'Predicate', node}), imports =>
-					Array.append(
-						imports,
-						fixer.replaceTextRange(
-							[pair[0].node.range[0], pair[1].node.range[1]],
-							`Predicate.${guard}(${context.sourceCode.getText(pair[0].subject)})`
+	return operation(`Predicate.${guard}`, 'testing null and undefined separately', node, {
+		fix: fixer =>
+			pipe(
+				Array.zip(checks, Array.drop(checks, 1)),
+				Array.findFirst(pair => {
+					if (
+						pair[0].subject.type !== 'Identifier' ||
+						!doubled(pair[0], pair[1]) ||
+						context.sourceCode.getTokensBetween(pair[0].node, pair[1].node).length !== 1
+					) {
+						return Option.none()
+					}
+					return Option.map(effectImport({context, fixer, name: 'Predicate', node}), imports =>
+						Array.append(
+							imports,
+							fixer.replaceTextRange(
+								[pair[0].node.range[0], pair[1].node.range[1]],
+								`Predicate.${guard}(${context.sourceCode.getText(pair[0].subject)})`
+							)
 						)
 					)
-				)
-			}),
-			Option.getOrElse(() => [])
-		)
-	)
+				}),
+				Option.getOrElse(() => [])
+			)
+	})
 }

@@ -6,37 +6,37 @@ import {Button} from 'effect/ui/kit'
 
 import {ControlButton, Menu, Segmented} from './controls.ts'
 import {actionLabel} from './status.ts'
-import {FONT, ICON_SIZE, Icon, optionalChild, webStyle} from './style.ts'
+import {FONT, ICON_SIZE, Icon, webStyle} from './style.ts'
 
 import {paneChildren} from '#src/shared/model.ts'
 import type {
-	Absent,
 	SheetOptions,
 	SymbolName,
-	ToolbarAction,
-	ToolbarMenuItem,
+	ToolbarActionOptions,
+	ToolbarMenuItemOptions,
 	ToolbarOptions
 } from '#src/shared/model.ts'
 import {colors, workbenchStyles} from '#src/shared/styles.ts'
 
-function toolbarRange(action: ToolbarAction) {
+function toolbarRange(action: ToolbarActionOptions) {
 	if (action.symbol === 'clock' && (action.id === 'range' || action.id === 'ranges')) return action.menu
 	return undefined
 }
 
 // An action reads as its glyph where it has one to show, as More where it opens the overflow menu, else as its label.
-function actionContent<M>(h: Html.H<M>, action: ToolbarAction, symbol: SymbolName | Absent) {
+function actionContent<M>(h: Html.H<M>, action: ToolbarActionOptions, symbol: Option.Option<SymbolName>) {
 	if (action.menu !== undefined && action.symbol === 'ellipsis') return 'More'
-	return optionalChild(symbol, name => Icon(h, name, ICON_SIZE)) ?? actionLabel(action.label)
+	return Option.match(symbol, {onNone: () => actionLabel(action.label), onSome: name => Icon(h, name, ICON_SIZE)})
 }
 
 export function toolbarView<M>(
 	h: Html.H<M>,
-	toolbar: ToolbarOptions | Absent,
+	shown: Option.Option<ToolbarOptions>,
 	scope: string,
 	label: string,
-	look: {icons?: boolean | Absent} = {}
+	look: {icons?: boolean | undefined} = {}
 ) {
+	const toolbar = Option.getOrUndefined(shown)
 	if (toolbar === undefined || Array.isReadonlyArrayEmpty(toolbar.actions)) return undefined
 	// A narrow screen folds a range and its neighbours into the toolbar's own popover menu.
 	const folds =
@@ -49,7 +49,7 @@ export function toolbarView<M>(
 		? Array.flatMap(toolbar.actions, action => {
 				const range = toolbarRange(action)
 				if (range !== undefined) return Array.map(range, item => ({...item, overflow: true as const}))
-				if (action.menu !== undefined) return Array.empty<ToolbarMenuItem>()
+				if (action.menu !== undefined) return Array.empty<ToolbarMenuItemOptions>()
 				return [
 					{
 						disabled: action.disabled,
@@ -60,7 +60,7 @@ export function toolbarView<M>(
 					}
 				]
 			})
-		: Array.empty<ToolbarMenuItem>()
+		: Array.empty<ToolbarMenuItemOptions>()
 	return h.div
 		.class('design-toolbar')
 		.attrs({'aria-label': label, role: 'group'})
@@ -99,24 +99,22 @@ export function toolbarView<M>(
 										)
 										.children(actionLabel(item.label)),
 									'click',
-									() => item.id
+									() => Option.some(item.id)
 								)
 							)
 						)
 				}
 				// The header draws every action as its glyph, a menu's too.
-				const symbol = Option.getOrUndefined(
-					Option.liftPredicate(
-						action.symbol,
-						() => look.icons === true && (action.menu === undefined || scope === 'header')
-					)
+				const symbol = Option.filter(
+					Option.fromUndefinedOr(action.symbol),
+					() => look.icons === true && (action.menu === undefined || scope === 'header')
 				)
 				if (action.href !== undefined && action.menu === undefined) {
 					return h.a
 						.key(action.id)
 						.class(
 							'design-control design-icon-control',
-							symbol !== undefined && 'design-toolbar-symbol',
+							Option.isSome(symbol) && 'design-toolbar-symbol',
 							folds && 'design-toolbar-folded'
 						)
 						.attrs({
@@ -129,18 +127,18 @@ export function toolbarView<M>(
 						.children(actionContent(h, action, symbol))
 				}
 				const button = Button(h, {props: {disabled: action.disabled}})
-					.class('design-control design-icon-control', symbol !== undefined && 'design-toolbar-symbol')
+					.class('design-control design-icon-control', Option.isSome(symbol) && 'design-toolbar-symbol')
 					.attrs({'aria-label': actionLabel(action.label), title: actionLabel(action.label)})
 					.children(actionContent(h, action, symbol))
 				if (action.menu === undefined) {
 					return toolbar.choose(button.class(folds && 'design-toolbar-folded').key(action.id), 'click', () =>
 						action.disabled === true || Array.countBy(toolbar.actions, other => other.id === action.id) !== 1
-							? undefined
-							: action.id
+							? Option.none()
+							: Option.some(action.id)
 					)
 				}
 				const id = `design-menu-${scope}-${encodeURIComponent(action.id)}`
-				const extra = folds && action.symbol !== 'ellipsis' ? Array.empty<ToolbarMenuItem>() : overflow
+				const extra = folds && action.symbol !== 'ellipsis' ? Array.empty<ToolbarMenuItemOptions>() : overflow
 				return h.div
 					.key(action.id)
 					.attr('data-action', action.id)
@@ -188,14 +186,19 @@ export function Sheet<M, R>(h: Html.H<M>, options: SheetOptions<View.Input<M, R>
 		.children(
 			h.header
 				.class('design-sheet-heading')
-				.children(h.h2.children(options.label), toolbarView(h, options.toolbar, 'sheet', 'Sheet actions')),
-			h.div.style({flex: '1', minHeight: '0', overflowY: 'auto'}).children(paneChildren(options.body)),
+				.children(
+					h.h2.children(options.label),
+					toolbarView(h, Option.fromUndefinedOr(options.toolbar), 'sheet', 'Sheet actions')
+				),
+			h.div.style({flex: '1', minHeight: '0', overflowY: 'auto'}).children(paneChildren(Option.some(options.body))),
 			options.actions !== undefined &&
-				h.div.style(webStyle(workbenchStyles.sheetActions)).children(paneChildren(options.actions))
+				h.div
+					.style(webStyle(workbenchStyles.sheetActions))
+					.children(paneChildren(Option.fromUndefinedOr(options.actions)))
 		)
 }
 
 // The actions as cells of the hard header.
 export function HeaderActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
-	return toolbarView(h, toolbar, 'header', 'Actions', {icons: true})
+	return toolbarView(h, Option.some(toolbar), 'header', 'Actions', {icons: true})
 }

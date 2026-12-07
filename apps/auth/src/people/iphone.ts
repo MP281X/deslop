@@ -3,7 +3,6 @@ import {Array, Number, Option, pipe} from 'effect'
 import type {View} from 'effect/ui'
 
 import {destructiveConfirmation, sectionRows} from '@deslop/components/components'
-import type {Absent} from '@deslop/components/model'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {systemText} from '@deslop/components/native/recycled'
 import type {Scheme} from '@deslop/components/styles'
@@ -25,7 +24,7 @@ const SESSIONS_HEADING = 'Browser sessions'
 export function Portrait(
 	system: ExpoUi,
 	scheme: Scheme,
-	person: {readonly initial: string; readonly url?: string | Absent},
+	person: {readonly initial: string; readonly url: Option.Option<string>},
 	size: number
 ) {
 	return system
@@ -36,7 +35,7 @@ export function Portrait(
 			{$type: 'clipShape', shape: 'circle'}
 		])
 		.children(
-			Option.match(Option.fromUndefinedOr(person.url), {
+			Option.match(person.url, {
 				onNone: () =>
 					system
 						.Text<never>()
@@ -50,7 +49,7 @@ export function Portrait(
 function Cover(drawing: Drawing, mark: Mark, size: number) {
 	return Mark.match(mark, {
 		Avatar: avatar => Portrait(drawing.system, drawing.scheme, avatar, size),
-		Device: () => Portrait(drawing.system, drawing.scheme, {initial: ''}, size),
+		Device: () => Portrait(drawing.system, drawing.scheme, {initial: '', url: Option.none()}, size),
 		Glyph: glyph =>
 			drawing.system
 				.Group<never>()
@@ -82,9 +81,15 @@ function Line(drawing: Drawing, ui: PhoneUi, screen: ListedScreen, entry: Exclud
 	if (entry.kind === 'empty') {
 		return ui.empty(drawing.h, {line: entry.text, mark: marks.auth})
 	}
-	const target = entry.retry
-	if (target === undefined) return ui.notice(drawing.h, entry.text)
-	return ui.notice(drawing.h, entry.text, (el, event) => screen.reload(el, event, target))
+	return Option.match(entry.retry, {
+		onNone: () => ui.notice(drawing.h, entry.text, Option.none()),
+		onSome: target =>
+			ui.notice(
+				drawing.h,
+				entry.text,
+				Option.some((el, event) => screen.reload(el, event, target))
+			)
+	})
 }
 
 // The people an admin lists, those waiting for approval first: rows open the person, swipe to turn a request away and hold to answer it.
@@ -95,18 +100,24 @@ export function PeopleRows(drawing: Drawing, screen: DirectoryScreen) {
 				if (entry.kind !== 'row') return Line(drawing, drawing.list, screen, entry)
 				const person = entry.row
 				return drawing.list.row(drawing.h, {
-					actions: Option.getOrUndefined(
-						Option.map(Option.fromUndefinedOr(person.answers), items => ({
+					actions: pipe(
+						person.answers,
+						Option.map(items => ({
 							choose: screen.chooseRow,
 							items,
 							label: person.item.title,
 							swipe: `deny:${person.item.id}`
-						}))
+						})),
+						Option.getOrUndefined
 					),
-					active: person.item.id === (screen.selection.id ?? screen.id),
+					active: pipe(
+						screen.selection.id,
+						Option.orElse(() => screen.id),
+						Option.contains(person.item.id)
+					),
 					cover: Cover(
 						drawing,
-						person.answers === undefined ? person.mark : Mark.cases.Glyph.make({symbol: 'clock'}),
+						Option.isNone(person.answers) ? person.mark : Mark.cases.Glyph.make({symbol: 'clock'}),
 						COVER
 					),
 					item: person.item,
@@ -130,7 +141,7 @@ export function PersonContent(drawing: Drawing, ui: PhoneUi, screen: ListedScree
 				group.title === 'Sessions' ? SESSIONS_HEADING : group.title,
 				Array.map(group.entries, entry => {
 					if (entry.kind !== 'row') return Line(drawing, ui, screen, entry)
-					return Option.match(Option.fromUndefinedOr(entry.row.session), {
+					return Option.match(entry.row.session, {
 						onNone: () => ui.skeleton(drawing.h),
 						onSome: session => SessionRow(drawing, ui, screen, entry.row, session)
 					})
@@ -145,28 +156,36 @@ export function PersonContent(drawing: Drawing, ui: PhoneUi, screen: ListedScree
 }
 
 // A member's own picture, name and line above their sessions.
-export function PersonHeadline(drawing: Drawing, person: AuthRow | Absent) {
-	if (person === undefined) return undefined
-	return drawing.ui.headline(drawing.h, {
-		lead: Leading(drawing, person.mark, 56),
-		line: person.item.line,
-		title: person.item.title
-	})
+export function PersonHeadline(drawing: Drawing, person: Option.Option<AuthRow>) {
+	return pipe(
+		person,
+		Option.map(found =>
+			drawing.ui.headline(drawing.h, {
+				lead: Leading(drawing, found.mark, 56),
+				line: found.item.line,
+				title: found.item.title
+			})
+		),
+		Option.getOrUndefined
+	)
 }
 
 // The question before a waiting person is turned away, as the system's own alert.
 export function DenySheet(drawing: Drawing, screen: DirectoryScreen) {
-	if (screen.deny?.prompt === undefined) return undefined
-	return destructiveConfirmation<PhoneHost, PhoneLeaf>(drawing.h, drawing.ui, {
-		action: 'Deny',
-		confirm: screen.deny.confirm,
-		dismiss: screen.deny.cancel,
-		label: screen.deny.prompt.label,
-		message: 'Their request for access is declined.',
-		open: true,
-		pending: false,
-		pendingLabel: 'Denying…'
-	})
+	return Option.flatMap(screen.deny, deny =>
+		Option.map(deny.prompt, prompt =>
+			destructiveConfirmation<PhoneHost, PhoneLeaf>(drawing.h, drawing.ui, {
+				action: 'Deny',
+				confirm: deny.confirm,
+				dismiss: deny.cancel,
+				label: prompt.label,
+				message: 'Their request for access is declined.',
+				open: true,
+				pending: false,
+				pendingLabel: 'Denying…'
+			})
+		)
+	)
 }
 
 // The first request waiting, as a row to open from the top of the list.

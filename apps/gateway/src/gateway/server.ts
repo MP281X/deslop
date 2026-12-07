@@ -22,7 +22,7 @@ import {
 
 import {Headers} from 'effect/http'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {makeCatalogue} from './catalogue.ts'
 
@@ -41,7 +41,7 @@ export class Gateway extends Context.Service<
 		readonly connected: (
 			target: ServerIdentity,
 			headers: Headers.Headers,
-			commit?: (publish: Effect.Effect<void, AuthError>) => Effect.Effect<boolean, AuthError>
+			commit: Option.Option<(publish: Effect.Effect<void, AuthError>) => Effect.Effect<boolean, AuthError>>
 		) => Effect.Effect<boolean, AuthError>
 		// A tools/list: runs or joins the first discovery, so a fresh process lists its stored connections' tools.
 		readonly first: (headers: Headers.Headers) => Effect.Effect<void>
@@ -52,8 +52,7 @@ export class Gateway extends Context.Service<
 		// Resolve a known name without requiring the caller to list tools first.
 		readonly resolve: (
 			name: string,
-			headers: Headers.Headers,
-			authorize: Effect.Effect<boolean>
+			headers: Headers.Headers
 		) => Effect.Effect<Option.Option<ConnectionAccess>, AuthError>
 	}
 >()('@deslop/gateway/gateway/server/Gateway') {
@@ -177,57 +176,45 @@ export class Gateway extends Context.Service<
 					{onlyIfMissing: true}
 				)
 			})
-			const resolveOwner = Effect.fnUntraced(function* (
-				name: string,
-				owner: ServerIdentity,
-				headers: Headers.Headers,
-				authorize: Effect.Effect<boolean>
-			) {
+			const resolveOwner = Effect.fnUntraced(function* (name: string, owner: ServerIdentity, headers: Headers.Headers) {
 				const current = yield* connections.target(owner.id).pipe(
 					Effect.asSome,
-					Effect.catchIf(
-						error => error.error === undefined,
-						() => Effect.succeedNone
-					)
+					// A removed server is no owner; an outage still fails the call.
+					Effect.catchReason('AuthError', 'Failed', () => Effect.succeedNone)
 				)
-				return yield* Option.match(current, {
-					onNone: () => Effect.succeedNone,
-					onSome: Effect.fnUntraced(function* (server) {
-						if (
-							server.generation === owner.generation &&
-							server.status === 'Connected' &&
-							HashSet.has(yield* Ref.get(catalogue.visible), name)
-						) {
-							return current
-						}
-						if (!(yield* authorize)) return Option.none()
-						if (server.status !== 'Connected') {
-							return yield* AuthError.make({message: `${server.name} is not connected; connect it on ${url}`})
-						}
-						// A replacement must publish its own descriptor for this name; never rediscover another prefix owner.
-						yield* readServer(server, headers)
-						return Option.none()
+				if (Option.isNone(current)) return Option.none()
+				if (
+					current.value.generation === owner.generation &&
+					current.value.status === 'Connected' &&
+					HashSet.has(yield* Ref.get(catalogue.visible), name)
+				) {
+					return current
+				}
+				if (current.value.status !== 'Connected') {
+					return yield* AuthError.make({
+						cause: Option.none(),
+						message: `${current.value.name} is not connected; connect it on ${url}`,
+						reason: AuthReason.cases.Failed.make({})
 					})
-				})
+				}
+				// A replacement must publish its own descriptor for this name; never rediscover another prefix owner.
+				yield* readServer(current.value, headers)
+				return Option.none()
 			})
 
-			const resolveUnknown = Effect.fnUntraced(function* (
-				name: string,
-				headers: Headers.Headers,
-				authorize: Effect.Effect<boolean>
-			) {
+			const resolveUnknown = Effect.fnUntraced(function* (name: string, headers: Headers.Headers) {
 				// An older id may hold an underscore, so every server whose id could begin the name is read, never just the first.
 				const candidates = Array.filter(yield* connections.definitions, server =>
 					String.startsWith(name, `${server.id}__`)
 				)
 				if (!Array.isArrayNonEmpty(candidates)) return
-				// Registered calls use MCP's own auth check; discovery needs a verified bearer before starting work.
-				if (!(yield* authorize)) return
 				// A saved descriptor is not evidence that the server is still authorized.
 				const connected = Array.filter(candidates, server => server.status === 'Connected')
 				if (!Array.isArrayNonEmpty(connected)) {
 					return yield* AuthError.make({
-						message: `${Array.headNonEmpty(candidates).name} is not connected; connect it on ${url}`
+						cause: Option.none(),
+						message: `${Array.headNonEmpty(candidates).name} is not connected; connect it on ${url}`,
+						reason: AuthReason.cases.Failed.make({})
 					})
 				}
 				yield* Effect.forEach(connected, server => readServer(server, headers), {
@@ -241,7 +228,11 @@ export class Gateway extends Context.Service<
 					const server = yield* connections.target(target.id)
 					if (server.generation !== target.generation) return false
 					if (server.status !== 'Connected') {
-						return yield* AuthError.make({message: `${server.name} is not connected; connect it on ${url}`})
+						return yield* AuthError.make({
+							cause: Option.none(),
+							message: `${server.name} is not connected; connect it on ${url}`,
+							reason: AuthReason.cases.Failed.make({})
+						})
 					}
 					// A new Connect attempt cannot join a read started under an older grant.
 					const readResult = yield* Effect.result(catalogue.readCatalogue(server, headers))
@@ -255,7 +246,7 @@ export class Gateway extends Context.Service<
 						Effect.mapError(connectionFailure(server.name)),
 						Semaphore.withPermit(publication.lock)
 					)
-					if (!(yield* (commit ?? Effect.as(true))(guarded))) {
+					if (!(yield* Option.match(commit, {onNone: () => Effect.as(guarded, true), onSome: run => run(guarded)}))) {
 						return false
 					}
 					if (Result.isFailure(readResult)) return yield* connectionFailure(server.name)(readResult.failure)
@@ -264,13 +255,13 @@ export class Gateway extends Context.Service<
 				first,
 				refresh,
 				removed: Effect.withSpan(catalogue.prune, 'Gateway.removed'),
-				resolve: Effect.fn('Gateway.resolve')(function* (name, headers, authorize) {
+				resolve: Effect.fn('Gateway.resolve')(function* (name, headers) {
 					return yield* pipe(
 						yield* Ref.get(catalogue.installed),
 						HashMap.get(name),
 						Option.match({
-							onNone: () => Effect.as(resolveUnknown(name, headers, authorize), Option.none()),
-							onSome: owner => resolveOwner(name, owner, headers, authorize)
+							onNone: () => Effect.as(resolveUnknown(name, headers), Option.none()),
+							onSome: owner => resolveOwner(name, owner, headers)
 						})
 					)
 				})

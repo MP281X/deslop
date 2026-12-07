@@ -7,7 +7,7 @@ import {McpClientError, McpSchema} from 'effect/ai'
 import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {Upstreams} from './server.ts'
 import type {Upstream} from './server.ts'
@@ -101,7 +101,9 @@ function httpError(status: number) {
 
 const refused = httpError(401)
 const expired = McpClientError.McpClientError.make({reason: McpClientError.ClosedError.make({sessionExpired: true})})
-const unavailable = UpstreamError.make({cause: AuthError.make({error: 'temporarily_unavailable', message: 'down'})})
+const unavailable = UpstreamError.make({
+	cause: AuthError.make({cause: Option.none(), message: 'down', reason: AuthReason.cases.Unavailable.make({})})
+})
 const unavailableReason = FailureReason.cases.Unavailable.make({})
 
 function standIn(attempt: Effect.Effect<McpSchema.CallToolResult, ClientError>) {
@@ -224,10 +226,8 @@ it.effect(
 				protocol =>
 					Effect.gen(function* () {
 						yield* Ref.update(revisions, Array.append(protocol.protocolVersion))
-						return yield* Option.match(status, {
-							onNone: () => Effect.succeed(protocol.protocolVersion),
-							onSome: httpError
-						})
+						if (Option.isNone(status)) return yield* Effect.succeed(protocol.protocolVersion)
+						return yield* httpError(status.value)
 					}),
 				Effect.gen(function* () {
 					yield* Ref.update(revisions, Array.append('legacy'))

@@ -2,7 +2,7 @@ import {Array, DateTime, Function, HashSet, MutableHashMap, Option, Record, Sche
 
 import type {View} from 'effect/ui'
 
-import type {Absent, Selection, SymbolName} from '@deslop/components/model'
+import type {Selection, SymbolName} from '@deslop/components/model'
 import type {RowData} from '@deslop/components/row'
 import {clockIn, isSameDay} from '@deslop/runtime/shared/format'
 
@@ -33,32 +33,35 @@ const rowDates = MutableHashMap.empty<string, Intl.DateTimeFormat>()
 export type FlightRow = ReturnType<typeof row>
 
 // A time that moved: what it was, struck through, and what it is now.
-export function movedOf(was: Option.Option<string>, current?: string) {
-	if (current === undefined) return undefined
-	return Option.getOrUndefined(Option.map(was, previous => ({current, was: previous})))
+export function movedOf(was: Option.Option<string>, current: Option.Option<string>) {
+	return Option.map(Option.all({current, was}), times => ({current: times.current, was: times.was}))
 }
 
-export function row(
-	id: string,
-	title: string,
-	muted: string,
-	value?: string,
-	options?: {
-		glyph?: SymbolName
-		moved?: {current: string; was: string} | Absent
-		muted?: boolean
-		problem?: RowData['problem']
-		short?: string
-		target?: FlightId
-	}
-) {
+export type RowOptions = {
+	readonly glyph?: SymbolName
+	readonly moved?: Option.Option<{current: string; was: string}>
+	readonly muted?: boolean
+	readonly problem?: RowData['problem']
+	readonly short?: string
+	readonly target?: FlightId
+}
+
+export function row(id: string, title: string, muted: string, value: Option.Option<string>, options: RowOptions = {}) {
 	return {
-		glyph: options?.glyph,
-		item: {id, line: muted, problem: options?.problem, title, trailing: value} satisfies RowData,
-		moved: options?.moved,
-		muted: options?.muted === true,
-		short: options?.short,
-		target: options?.target
+		glyph: Option.fromUndefinedOr(options.glyph),
+		item: {
+			id,
+			line: muted,
+			overline: Option.none(),
+			problem: options.problem ?? Option.none(),
+			summary: Option.none<string>(),
+			title,
+			trailing: value
+		} satisfies RowData,
+		moved: options.moved ?? Option.none(),
+		muted: options.muted === true,
+		short: Option.fromUndefinedOr(options.short),
+		target: Option.fromUndefinedOr(options.target)
 	}
 }
 
@@ -110,12 +113,12 @@ function bookedRow(flight: Flight, now: DateTime.Utc, options: {glyph: SymbolNam
 			Option.some(today ? 'Today' : dated),
 			Option.filter(times.value, () => options.past !== true && Option.isNone(times.was))
 		]),
-		leaves,
+		Option.some(leaves),
 		{
 			glyph: options.glyph,
-			moved: options.past === true ? undefined : movedOf(times.was, Option.getOrUndefined(times.value)),
+			moved: options.past === true ? Option.none() : movedOf(times.was, times.value),
 			muted: options.past === true,
-			problem: Option.getOrUndefined(troubleOf(flight, now)),
+			problem: troubleOf(flight, now),
 			short: shortRouteOf(flight),
 			target: flight.id
 		}
@@ -124,19 +127,21 @@ function bookedRow(flight: Flight, now: DateTime.Utc, options: {glyph: SymbolNam
 
 function directoryFlight(flight: Flight, now: DateTime.Utc, options: {readonly isPast: boolean}) {
 	const route = shortRouteOf(flight)
-	const problem = Option.getOrUndefined(troubleOf(flight, now))
-	const entry = row(flight.id, titleOf(flight), route, undefined, {
+	const problem = troubleOf(flight, now)
+	const entry = row(flight.id, titleOf(flight), route, Option.none(), {
 		muted: options.isPast,
-		problem: pipe(
-			Option.fromUndefinedOr(problem),
-			Option.map(issue => ({...issue, reason: route})),
-			Option.getOrUndefined
-		),
+		problem: Option.map(problem, issue => ({...issue, reason: route})),
 		target: flight.id
 	})
 	return {
 		...entry,
-		item: {...entry.item, summary: problem?.status !== 'error' && options.isPast ? dateOf(flight) : problem?.reason}
+		item: {
+			...entry.item,
+			summary:
+				!Option.exists(problem, issue => issue.status === 'error') && options.isPast
+					? Option.some(dateOf(flight))
+					: Option.map(problem, issue => issue.reason)
+		}
 	}
 }
 
@@ -179,25 +184,23 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 	const coming = Array.isReadonlyArrayNonEmpty(trips)
 	const past = pastOf(flights, now)
 	const first = Option.getOrUndefined(Option.flatMap(Array.head(trips), trip => Array.head(trip.rows)))
-	const next = Option.getOrUndefined(nextHero(flights, now, travel))
+	const next = nextHero(flights, now, travel)
 	// Whether a flight ends its day of flying, which is where it arrives.
 	const journeyEnds = coming
 		? HashSet.fromIterable(Array.map(flightIndex(flights).journeys, journey => Array.lastNonEmpty(journey).id))
 		: HashSet.empty<FlightId>()
 	return {
-		airport: Option.getOrUndefined(
-			pipe(
-				Array.head(trips),
-				Option.flatMap(trip => Array.head(trip.rows)),
-				Option.filter(found => dayAt(found.flight, flights, now, travel).toAirport),
-				Option.map(found =>
-					row(
-						'airport-by',
-						found.flight.mode === 'train' ? `At ${found.flight.from.name} by` : 'At the airport by',
-						found.flight.mode === 'train' ? 'A quarter of an hour before departure' : 'An hour before departure',
-						clockIn(airportByOf(found.flight), found.flight.from.timeZone),
-						{glyph: 'location'}
-					)
+		airport: pipe(
+			Array.head(trips),
+			Option.flatMap(trip => Array.head(trip.rows)),
+			Option.filter(found => dayAt(found.flight, flights, now, travel).toAirport),
+			Option.map(found =>
+				row(
+					'airport-by',
+					found.flight.mode === 'train' ? `At ${found.flight.from.name} by` : 'At the airport by',
+					found.flight.mode === 'train' ? 'A quarter of an hour before departure' : 'An hour before departure',
+					Option.some(clockIn(airportByOf(found.flight), found.flight.from.timeZone)),
+					{glyph: 'location'}
 				)
 			)
 		),
@@ -238,10 +241,9 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 					Option.map(found.feeder, from => {
 						const change = changeWords(from, found.flight)
 
-						const reason = Option.getOrUndefined(change.was)
-						return row(`${found.flight.id}-change`, change.label, '', undefined, {
+						return row(`${found.flight.id}-change`, change.label, '', Option.none(), {
 							glyph: 'clock',
-							problem: reason === undefined ? undefined : {reason, status: 'warning' as const}
+							problem: Option.all({reason: change.was, status: Option.some('warning' as const)})
 						})
 					})
 				),
@@ -261,7 +263,7 @@ export type TravelQuestion = typeof TravelQuestion.Type
 // The airport or station whose time to it is asked, by its code and as named, and the time saved for it, if any.
 export const TravelQuestion = Schema.Struct({
 	airport: PlaceCode,
-	minutes: Schema.UndefinedOr(TravelMinutes),
+	minutes: Schema.OptionFromUndefinedOr(TravelMinutes),
 	place: Schema.String,
 	train: Schema.Boolean
 })

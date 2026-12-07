@@ -6,17 +6,18 @@ import {ClipboardCheckError, ClipboardMetadata, inspectClipboard} from '#src/sha
 import type {ClipboardOffer, ClipboardRevision} from '#src/shared/clipboard.ts'
 
 export function clipboardRevision(
-	call: (classify: boolean, answered?: string) => PromiseLike<unknown>
+	call: (classify: boolean, ...answered: [] | [string]) => PromiseLike<unknown>
 ): ClipboardRevision {
 	return (classify, answered) =>
 		Effect.flatMap(
 			Effect.tryPromise({
-				catch: cause => ClipboardCheckError.make({cause, message: 'The clipboard could not be checked.'}),
-				try: () => call(classify, answered)
+				catch: cause =>
+					ClipboardCheckError.make({cause: Option.some(cause), message: 'The clipboard could not be checked.'}),
+				try: () => Option.match(answered, {onNone: () => call(classify), onSome: id => call(classify, id)})
 			}),
 			reply =>
 				Effect.mapError(Schema.decodeUnknownEffect(ClipboardMetadata)(reply), cause =>
-					ClipboardCheckError.make({cause, message: 'iOS did not return clipboard metadata.'})
+					ClipboardCheckError.make({cause: Option.some(cause), message: 'iOS did not return clipboard metadata.'})
 				)
 		)
 }

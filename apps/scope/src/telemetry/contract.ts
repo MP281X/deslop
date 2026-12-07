@@ -3,15 +3,15 @@ import {Option, Schema, SchemaGetter, String, Struct, pipe} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {RpcAuth} from '@deslop/runtime/shared/auth'
+import {RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 export class TelemetryError extends Schema.TaggedError<TelemetryError>()('TelemetryError', {
 	// Keep the diagnostic on the server; neither RPC nor MCP encodes it.
-	cause: Schema.decodeTo<Schema.optionalKey<Schema.Unknown>, Schema.optionalKey<Schema.Never>>(
-		Schema.optionalKey(Schema.Unknown),
+	cause: Schema.decodeTo<Schema.OptionFromOptionalKey<Schema.Unknown>, Schema.OptionFromOptionalKey<Schema.Never>>(
+		Schema.OptionFromOptionalKey(Schema.Unknown),
 		{decode: SchemaGetter.omit(), encode: SchemaGetter.omit()}
-	)(Schema.optionalKey(Schema.Never)),
+	)(Schema.OptionFromOptionalKey(Schema.Never)),
 	message: Schema.String
 }) {}
 
@@ -375,4 +375,4 @@ export const TelemetryRpcs = RpcGroup.make(
 		stream: true,
 		success: DiagnosticRead
 	})
-).middleware(RpcAuth)
+).middleware(RpcMember)

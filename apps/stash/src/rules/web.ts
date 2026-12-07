@@ -24,47 +24,55 @@ export function TagScreen(h: WebHost, screen: StashScreen, page: TagPage) {
 		],
 		home: false
 	})
-	const problem = shellProblem(h, components, screen, header)
-	if (problem !== undefined) return problem
-	if (screen.failed) return problemScreen(h, components, {header, retry: screen.retry, text: 'Couldn’t load rules'})
-	const unwritten = screen.home.loading ? 'Loading rules' : 'No rules yet'
-	return BoardPage(h, header, [
-		page.written ? undefined : BoardNote(h, 'unwritten', unwritten),
-		// A tag's rules are its content: each shows whole at every width, where a row's title would be cut.
-		h.div
-			.key('rules')
-			.class('design-stash-rules')
-			.children(
-				Array.flatMap(page.headings, heading =>
-					sectionRows<WebHost, WebLeaf, View.Content<never>>(
-						h,
-						components,
-						`heading:${heading.heading}`,
-						heading.heading,
-						Array.flatMap(heading.rules, rule => [
-							// A citation of one note opens its original post in a new tab; of several, it lists them under the rule.
-							components.row(h, {
-								active: false,
-								item: {id: rule.key, line: '', title: rule.rule, trailing: `[${rule.cited.length}]`},
-								...Option.match(rule.post, {
-									onNone: () => (rule.cited.length > 1 ? {select: screen.cite} : {}),
-									onSome: post =>
-										({href: post.link, select: (el, event) => screen.openNote(el, event, post.id)}) satisfies Partial<
-											RowOptions<never>
-										>
-								})
-							}),
-							...(rule.open ? noteRows(h, screen, rule.cited, 1) : Array.empty())
-						])
+	return Option.getOrElse(shellProblem(h, components, screen, Option.some(header)), () => {
+		if (screen.failed) return problemScreen(h, components, {header, retry: screen.retry, text: 'Couldn’t load rules'})
+		const unwritten = screen.home.loading ? 'Loading rules' : 'No rules yet'
+		return BoardPage(h, header, [
+			page.written ? undefined : BoardNote(h, 'unwritten', unwritten),
+			// A tag's rules are its content: each shows whole at every width, where a row's title would be cut.
+			h.div
+				.key('rules')
+				.class('design-stash-rules')
+				.children(
+					Array.flatMap(page.headings, heading =>
+						sectionRows<WebHost, WebLeaf, View.Content<never>>(
+							h,
+							components,
+							`heading:${heading.heading}`,
+							heading.heading,
+							Array.flatMap(heading.rules, rule => [
+								// A citation of one note opens its original post in a new tab; of several, it lists them under the rule.
+								components.row(h, {
+									active: false,
+									item: {
+										id: rule.key,
+										line: '',
+										overline: Option.none(),
+										problem: Option.none(),
+										summary: Option.none(),
+										title: rule.rule,
+										trailing: Option.some(`[${rule.cited.length}]`)
+									},
+									...Option.match(rule.post, {
+										onNone: () => (rule.cited.length > 1 ? {select: screen.cite} : {}),
+										onSome: post =>
+											({href: post.link, select: (el, event) => screen.openNote(el, event, post.id)}) satisfies Partial<
+												RowOptions<never>
+											>
+									})
+								}),
+								...(rule.open ? noteRows(h, screen, rule.cited, Option.some(1)) : Array.empty())
+							])
+						)
 					)
-				)
-			),
-		...sectionRows<WebHost, WebLeaf, View.Content<never>>(
-			h,
-			components,
-			'notes',
-			page.title,
-			noteRows(h, screen, page.notes)
-		)
-	])
+				),
+			...sectionRows<WebHost, WebLeaf, View.Content<never>>(
+				h,
+				components,
+				'notes',
+				page.title,
+				noteRows(h, screen, page.notes, Option.none())
+			)
+		])
+	})
 }

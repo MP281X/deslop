@@ -39,7 +39,7 @@ export const machineSampler = Effect.fn('MachineSampler.machineSampler')(functio
 	).pipe(
 		Effect.flatMap(text =>
 			Effect.try({
-				catch: cause => DeployError.make({cause, message: 'The disk sizes are unreadable.'}),
+				catch: cause => DeployError.make({cause: Option.some(cause), message: 'The disk sizes are unreadable.'}),
 				try: () => linuxDisks(text)
 			})
 		),
@@ -69,7 +69,8 @@ export const machineSampler = Effect.fn('MachineSampler.machineSampler')(functio
 			)
 			const current = yield* Effect.flatMap(
 				Effect.try({
-					catch: cause => DeployError.make({cause, message: 'The machine counters are unreadable.'}),
+					catch: cause =>
+						DeployError.make({cause: Option.some(cause), message: 'The machine counters are unreadable.'}),
 					try: () => counters(files.stat, files.uptime, time)
 				}),
 				Schema.decodeEffect(Schema.toType(Counters))
@@ -77,7 +78,10 @@ export const machineSampler = Effect.fn('MachineSampler.machineSampler')(functio
 			const shares = yield* apps.pipe(
 				Effect.timeoutOrElse({
 					duration: Duration.seconds(1),
-					orElse: () => Effect.fail(DeployError.make({message: 'Per-app metrics exceeded their sampling window.'}))
+					orElse: () =>
+						Effect.fail(
+							DeployError.make({cause: Option.none(), message: 'Per-app metrics exceeded their sampling window.'})
+						)
 				}),
 				Effect.flatMap(
 					Effect.fnUntraced(function* (usage) {
@@ -95,7 +99,7 @@ export const machineSampler = Effect.fn('MachineSampler.machineSampler')(functio
 				)
 			)
 			const value = yield* Effect.try({
-				catch: cause => DeployError.make({cause, message: 'The machine sample is unreadable.'}),
+				catch: cause => DeployError.make({cause: Option.some(cause), message: 'The machine sample is unreadable.'}),
 				try: () => sample(current, files.memory, disks, old, Option.some(files.load))
 			})
 			return {current, value: {...value, point: {...value.point, apps: shares, appsCoverage: coverageOf(shares)}}}

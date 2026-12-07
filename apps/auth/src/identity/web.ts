@@ -1,4 +1,4 @@
-import {Function, Option} from 'effect'
+import {Function, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -6,7 +6,7 @@ import type {ToolbarOptions} from '@deslop/components/model'
 import {problemScreen} from '@deslop/components/shell'
 import {HardHeader} from '@deslop/components/web/header'
 import {ListDetail} from '@deslop/components/web/list-detail'
-import type {HeaderCells} from '@deslop/components/web/workspace'
+import type {HeaderCellsOptions} from '@deslop/components/web/workspace'
 
 import type {AuthScreen} from '#app'
 
@@ -19,17 +19,20 @@ import {EndingSheet, ui} from '#sessions/web.ts'
 import type {WebHost, WebLeaf} from '#sessions/web.ts'
 
 // The one hard header of every screen but the home: Auth's mark, the way back to the home once someone is in, what the screen holds, and the account's menu with Sign out where it is allowed.
-function Header(h: WebHost, toolbar?: ToolbarOptions, cells?: HeaderCells<View.Input<never>>) {
+function Header(
+	h: WebHost,
+	options: {readonly cells?: HeaderCellsOptions<View.Input<never>>; readonly toolbar?: ToolbarOptions}
+) {
 	const mark = h.button.attr('type', 'button').attr('aria-label', 'Requests')
 	return HardHeader(h, {
 		figures: [],
-		leading: Option.match(Option.fromUndefinedOr(toolbar), {
+		leading: Option.match(Option.fromUndefinedOr(options.toolbar), {
 			onNone: () => mark.disabled(true),
-			onSome: options => options.choose(mark, 'click', Function.constant('requests'))
+			onSome: toolbar => toolbar.choose(mark, 'click', () => Option.some('requests'))
 		}).children(h.img.attrs({alt: '', 'data-pixel': '', src: marks.auth}), h.span.children('Auth')),
 		returnsHome: true,
-		...(cells !== undefined && {search: cells.search, toggle: cells.toggle}),
-		...(toolbar !== undefined && {toolbar})
+		...(options.cells !== undefined && {search: options.cells.search, toggle: options.cells.toggle}),
+		...(options.toolbar !== undefined && {toolbar: options.toolbar})
 	})
 }
 
@@ -37,7 +40,7 @@ export function Workspace(h: WebHost, screen: AuthScreen) {
 	if (screen.kind === 'not-found') {
 		return problemScreen<WebHost, WebLeaf, View.Content<never>>(h, ui, {
 			back: screen.back,
-			header: Header(h),
+			header: Header(h, {}),
 			text: 'Page not found'
 		})
 	}
@@ -45,24 +48,23 @@ export function Workspace(h: WebHost, screen: AuthScreen) {
 	if (screen.kind === 'access') {
 		return problemScreen<WebHost, WebLeaf, View.Content<never>>(h, ui, {
 			...accessProblem(screen),
-			header: Header(h, screen.toolbar)
+			header: Header(h, {toolbar: screen.toolbar})
 		})
 	}
 	if (screen.home.shown) return AuthHome(h, screen)
 	// A member's whole screen: their own browser sessions.
 	if (screen.kind === 'sessions') {
 		return ListDetail<never, never>(h, {
-			header: cells => Header(h, screen.toolbar, cells),
+			header: cells => Header(h, {cells, toolbar: screen.toolbar}),
 			list: {
 				rows: () => PersonContent(h, screen, screen.detail),
 				state: {state: 'ready'},
 				title: 'Auth',
 				toolbar: screen.toolbar,
-				...(screen.detail.person !== undefined && {
-					top: ui.headline(h, {
-						lead: Cover(h, screen.detail.person.mark, 56),
-						line: screen.detail.person.item.line,
-						title: screen.detail.person.item.title
+				...Option.match(screen.detail.person, {
+					onNone: () => ({}),
+					onSome: person => ({
+						top: ui.headline(h, {lead: Cover(h, person.mark, 56), line: person.item.line, title: person.item.title})
 					})
 				})
 			},
@@ -72,16 +74,18 @@ export function Workspace(h: WebHost, screen: AuthScreen) {
 	}
 	// An admin's is the people beside the person.
 	return ListDetail<never, never>(h, {
-		defaultId: screen.id,
-		detail: Option.getOrUndefined(
-			Option.map(Option.fromUndefinedOr(screen.detail), found => ({
+		defaultId: Option.getOrUndefined(screen.id),
+		detail: pipe(
+			screen.detail,
+			Option.map(found => ({
 				content: PersonContent(h, screen, found),
 				heading: PersonHeading(h, found.person),
 				state: {state: 'ready'} as const,
 				toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
-			}))
+			})),
+			Option.getOrUndefined
 		),
-		header: cells => Header(h, screen.toolbar, cells),
+		header: cells => Header(h, {cells, toolbar: screen.toolbar}),
 		list: {
 			rows: () => PeopleRows(h, screen),
 			state: screen.loading ? ({state: 'loading'} as const) : ({state: 'ready'} as const),
@@ -89,6 +93,6 @@ export function Workspace(h: WebHost, screen: AuthScreen) {
 			toolbar: screen.toolbar
 		},
 		selection: screen.selection,
-		sheet: screen.deny?.prompt === undefined ? EndingSheet(h, screen) : DenySheet(h, screen)
+		sheet: Option.match(DenySheet(h, screen), {onNone: () => EndingSheet(h, screen), onSome: Function.identity})
 	})
 }

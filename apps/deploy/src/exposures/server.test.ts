@@ -76,7 +76,9 @@ const worker = Effect.fnUntraced(function* () {
 	const unreadableRuntime = MutableRef.make(Option.none<number>())
 	const portOwnership = Effect.fnUntraced(function* () {
 		MutableRef.increment(ownershipReads)
-		if (MutableRef.get(ownershipUnavailable)) return yield* DeployError.make({message: 'Socket source is unreadable'})
+		if (MutableRef.get(ownershipUnavailable)) {
+			return yield* DeployError.make({cause: Option.none(), message: 'Socket source is unreadable'})
+		}
 		return {
 			containers: Option.toArray(
 				Option.map(MutableRef.get(container), (name: string) =>
@@ -125,13 +127,14 @@ const worker = Effect.fnUntraced(function* () {
 						asked,
 						Array.map(rows, row => row.name)
 					)
-					yield* Option.match(MutableRef.get(gate), {onNone: () => Effect.void, onSome: Deferred.await})
-					if (!MutableRef.get(caddyUp)) return yield* DeployError.make({message: 'Caddy is down'})
+					const held = MutableRef.get(gate)
+					if (Option.isSome(held)) yield* Deferred.await(held.value)
+					if (!MutableRef.get(caddyUp)) return yield* DeployError.make({cause: Option.none(), message: 'Caddy is down'})
 				}),
 				runtime: Effect.fnUntraced(function* (port: number) {
 					yield* Queue.offer(probed, port)
 					if (Option.contains(MutableRef.get(unreadableRuntime), port)) {
-						return yield* DeployError.make({message: 'Runtime probe is unreadable'})
+						return yield* DeployError.make({cause: Option.none(), message: 'Runtime probe is unreadable'})
 					}
 					return Record.get(MutableRef.get(runtime), `${port}`)
 				}),
@@ -148,13 +151,15 @@ const worker = Effect.fnUntraced(function* () {
 					}),
 				serveStatus: Effect.suspend(() =>
 					MutableRef.get(statusUnreadable)
-						? DeployError.make({message: 'Tailscale is down'})
+						? DeployError.make({cause: Option.none(), message: 'Tailscale is down'})
 						: Effect.succeed(MutableRef.get(serving))
 				),
 				tailnetName: Effect.succeedSome('web.ts.net'),
 				unserve: Effect.fnUntraced(function* (port: number) {
 					yield* Queue.offer(unserved, port)
-					if (MutableRef.get(unserveFails)) return yield* DeployError.make({message: 'Tailscale is down'})
+					if (MutableRef.get(unserveFails)) {
+						return yield* DeployError.make({cause: Option.none(), message: 'Tailscale is down'})
+					}
 					MutableRef.update(serving, status => ({
 						...status,
 						TCP: Option.map(status.TCP, Record.remove(`${port}`)),

@@ -155,7 +155,9 @@ export function coverPath(note: {readonly coverRevision: NoteItem['coverRevision
 // The link a copied text holds, with the scheme it may lack, or why none can be saved.
 export const copiedLink = Effect.fn('Notes.copiedLink')(function* (copy: string) {
 	const text = String.trim(copy)
-	if (String.isEmpty(text)) return yield* NotesError.make({message: 'Copy a link or image first.'})
+	if (String.isEmpty(text)) {
+		return yield* NotesError.make({cause: Option.none(), message: 'Copy a link or image first.', reason: Option.none()})
+	}
 	if (captureUrl(text) !== undefined) return text
 	if (
 		Option.isSome(String.match(text, /^[^\s/]+\.[^\s/]+(?:\/\S*)?$/u)) &&
@@ -163,12 +165,19 @@ export const copiedLink = Effect.fn('Notes.copiedLink')(function* (copy: string)
 	) {
 		return `https://${text}`
 	}
-	return yield* NotesError.make({message: 'The copied text holds no link.'})
+	return yield* NotesError.make({
+		cause: Option.none(),
+		message: 'The copied text holds no link.',
+		reason: Option.none()
+	})
 })
 
 export const atDevice = Effect.fn('Notes.atDevice')(function* <A>(message: string, call: () => PromiseLike<A>) {
 	// Effect passes a signal to thunks that take one; Expo native functions check the exact argument count.
-	return yield* Effect.tryPromise({catch: cause => NotesError.make({cause, message}), try: () => call()})
+	return yield* Effect.tryPromise({
+		catch: cause => NotesError.make({cause: Option.some(cause), message, reason: Option.none()}),
+		try: () => call()
+	})
 })
 
 export type Clipboard = typeof Clipboard.Type

@@ -48,10 +48,7 @@
 		"expo-updates": "latest",
 		"expo-web-browser": "latest",
 		"react": "latest",
-		"react-native": "latest",
-		"react-native-safe-area-context": "latest",
-		"react-native-screens": "latest",
-		"vite": "catalog:"
+		"react-native": "latest"
 	},
 	"config": {
 		"iphone": {

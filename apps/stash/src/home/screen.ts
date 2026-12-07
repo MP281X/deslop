@@ -61,14 +61,14 @@ const Focus = Schema.Struct({heading: Schema.String, rule: Schema.String})
 export type Model = typeof Model.Type
 export const Model = Schema.Struct({
 	account: AsyncResult.Schema({error: AuthError, success: Account}),
-	citing: Schema.UndefinedOr(Schema.String),
+	citing: Schema.OptionFromUndefinedOr(Schema.String),
 	feed: AsyncResult.Schema({error: ReadFailure, success: Schema.Array(RuleChange.json)}),
-	focus: Schema.UndefinedOr(Focus),
+	focus: Schema.OptionFromUndefinedOr(Focus),
 	hasListBehind: Schema.Boolean,
 	notes: ReadNotes,
 	page: AsyncResult.Schema({error: ReadFailure, success: Page}),
 	pending: Schema.Boolean,
-	problem: Schema.UndefinedOr(Schema.String),
+	problem: Schema.OptionFromUndefinedOr(Schema.String),
 	refused: Schema.Array(Refused),
 	route: StashRoute,
 	search: Schema.Struct({result: ReadNotes, revision: Schema.Int, text: Schema.String})
@@ -85,30 +85,30 @@ export const Message = UiSchema.TaggedEnum({
 	Dropped: {offer: CaptureOffer},
 	Feed: {result: Model.fields.feed},
 	Notes: {result: Model.fields.notes},
-	Open: {focus: Schema.optional(Focus), id: Schema.String},
+	Open: {focus: Schema.OptionFromOptional(Focus), id: Schema.String},
 	Page: {result: Model.fields.page, tag: Schema.String},
 	Paste: {},
-	Pasted: {input: Schema.optional(Clipboard), problem: Schema.optional(Schema.String)},
+	Pasted: {input: Schema.OptionFromOptional(Clipboard), problem: Schema.OptionFromOptional(Schema.String)},
 	Refused: {refused: Schema.Array(Refused)},
 	Route: {route: StashRoute},
 	Run: {action: Action},
 	Search: {result: Model.fields.notes, revision: Schema.Int},
 	SearchText: {text: Schema.String},
-	Settled: {action: Action, problem: Schema.UndefinedOr(Schema.String)},
+	Settled: {action: Action, problem: Schema.OptionFromUndefinedOr(Schema.String)},
 	Wake: {}
 })
 
 export function initialModel(route: StashRoute): Model {
 	return {
 		account: AsyncResult.initial(),
-		citing: undefined,
+		citing: Option.none(),
 		feed: AsyncResult.initial(),
-		focus: undefined,
+		focus: Option.none(),
 		hasListBehind: false,
 		notes: AsyncResult.initial(),
 		page: AsyncResult.initial(),
 		pending: false,
-		problem: undefined,
+		problem: Option.none(),
 		refused: [],
 		route,
 		search: {result: AsyncResult.initial(), revision: 0, text: ''}

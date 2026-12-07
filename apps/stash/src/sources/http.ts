@@ -3,14 +3,17 @@ import {NodeHttpClient} from '@effect/platform-node'
 import type {Duration} from 'effect'
 import {Array, ByteSize, Context, Effect, Function, Option, Random, Redacted, Schema, Stream, pipe} from 'effect'
 
-import {HttpClient} from 'effect/http'
+import {HttpClient, HttpClientRequest} from 'effect/http'
 import type {HttpClientResponse} from 'effect/http'
 import type {Dns} from 'effect/net'
 import {NetAddress} from 'effect/net'
 
+import {fetchDecoded} from '@deslop/runtime/shared/fetch'
+
 import {sourceSpanAttributes} from './telemetry.ts'
 
-import {publicAddress, sticky} from '#notes/content.ts'
+import {publicUrl, sticky} from '#notes/content.ts'
+import type {PublicUrl} from '#notes/content.ts'
 import {NotesError} from '#notes/contract.ts'
 
 const UNREACHABLE = 'The link could not be loaded.'
@@ -19,18 +22,27 @@ export const Exit = Context.Reference<Option.Option<Redacted.Redacted>>('@deslop
 	defaultValue: Option.none
 })
 
-export function timeLimit(duration: Duration.Input, message: string, reason?: NotesError['reason']) {
-	return Effect.timeoutOrElse({duration, orElse: () => Effect.fail(NotesError.make({message, reason}))})
+export function timeLimit(duration: Duration.Input, message: string, reason: NotesError['reason']) {
+	return Effect.timeoutOrElse({
+		duration,
+		orElse: () => Effect.fail(NotesError.make({cause: Option.none(), message, reason}))
+	})
 }
 
 function readText(bytes: number) {
 	return (response: HttpClientResponse.HttpClientResponse) =>
 		response.stream.pipe(
 			Stream.mapError(cause =>
-				NotesError.make({cause: Redacted.make(cause), message: 'The source could not be read.'})
+				NotesError.make({
+					cause: Option.some(Redacted.make(cause)),
+					message: 'The source could not be read.',
+					reason: Option.none()
+				})
 			),
 			Stream.limitBytes(ByteSize.bytes(bytes), () =>
-				Stream.fail(NotesError.make({message: 'The source is too large to read.'}))
+				Stream.fail(
+					NotesError.make({cause: Option.none(), message: 'The source is too large to read.', reason: Option.none()})
+				)
 			),
 			Stream.decodeText,
 			Stream.mkString
@@ -39,10 +51,16 @@ function readText(bytes: number) {
 
 export function imageBytes(response: HttpClientResponse.HttpClientResponse) {
 	return response.stream.pipe(
-		Stream.mapError(cause => NotesError.make({cause: Redacted.make(cause), message: 'The picture could not be read.'})),
+		Stream.mapError(cause =>
+			NotesError.make({
+				cause: Option.some(Redacted.make(cause)),
+				message: 'The picture could not be read.',
+				reason: Option.none()
+			})
+		),
 		// Pictures are kept at full size; only one larger than any photo is refused.
 		Stream.limitBytes(ByteSize.mebibytes(40), () =>
-			Stream.fail(NotesError.make({message: 'The picture is too large.'}))
+			Stream.fail(NotesError.make({cause: Option.none(), message: 'The picture is too large.', reason: Option.none()}))
 		),
 		Stream.mkUint8Array
 	)
@@ -52,20 +70,21 @@ export const api = readText(4 * 1024 * 1024)
 
 // Pinning the checked address stops a rebinding host from reaching the tailnet; the proxy resolves outside it.
 const readSource = Effect.fnUntraced(function* <A, E>(
-	url: URL,
+	target: PublicUrl,
 	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>
 ) {
-	const address = NetAddress.formatIp(yield* publicAddress(url))
+	const address = NetAddress.formatIp(target.address)
 	const session = `${yield* Random.nextIntBetween(10_000_000, 99_999_999)}`
 	const proxy = Option.map(yield* Exit, sticky(session))
-	return yield* HttpClient.get(url, {
-		headers: {
-			accept: 'text/html,application/json,image/*',
-			'accept-language': 'en-US,en;q=0.9',
-			'user-agent': 'Mozilla/5.0 (compatible; DeslopNotes/1.0)'
-		}
-	}).pipe(
-		Effect.flatMap(response =>
+	return yield* fetchDecoded(
+		HttpClientRequest.get(target.url, {
+			headers: {
+				accept: 'text/html,application/json,image/*',
+				'accept-language': 'en-US,en;q=0.9',
+				'user-agent': 'Mozilla/5.0 (compatible; DeslopNotes/1.0)'
+			}
+		}),
+		response =>
 			read(response).pipe(
 				Effect.when(Effect.succeed(response.status === 200)),
 				Effect.map(body => ({
@@ -74,8 +93,9 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 					status: response.status,
 					type: response.headers['content-type'] ?? ''
 				}))
-			)
-		),
+			),
+		'15 seconds'
+	).pipe(
 		// Each request owns an agent pinned to its checked address or its proxy.
 		Effect.provideServiceEffect(
 			HttpClient.HttpClient,
@@ -103,7 +123,11 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 				cause,
 				Option.liftPredicate(Schema.is(NotesError)),
 				Option.getOrElse(() =>
-					NotesError.make({cause: Redacted.make(cause), message: UNREACHABLE, reason: 'Unreachable'})
+					NotesError.make({
+						cause: Option.some(Redacted.make(cause)),
+						message: UNREACHABLE,
+						reason: Option.some('Unreachable')
+					})
 				)
 			)
 		)
@@ -111,12 +135,12 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 }, Effect.scoped)
 
 export function attempt<A, E>(
-	url: URL,
+	target: PublicUrl,
 	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>
 ) {
-	return readSource(url, read).pipe(
+	return readSource(target, read).pipe(
 		Effect.tap(found => Effect.annotateCurrentSpan('status', found.status)),
-		Effect.withSpan('Sources.fetch', {attributes: sourceSpanAttributes(url)})
+		Effect.withSpan('Sources.fetch', {attributes: sourceSpanAttributes(target.url)})
 	)
 }
 
@@ -128,28 +152,43 @@ export const follow = Effect.fn('Http.follow')(function* <A, E>(
 ): Effect.fn.Return<{body: A; type: string; url: URL}, NotesError, Dns.Dns> {
 	yield* visit(url)
 	const proxied = Option.isSome(yield* Exit)
-	const answer = yield* attempt(url, read).pipe(
+	const answer = yield* attempt(yield* publicUrl(url), read).pipe(
 		Effect.filterOrFail(
 			// A residential exit can be offline or flagged; each new try gets another exit address.
 			found => !proxied || !Array.contains([403, 429, 500, 502, 503], found.status),
-			() => NotesError.make({message: UNREACHABLE, reason: 'Unreachable'})
+			() => NotesError.make({cause: Option.none(), message: UNREACHABLE, reason: Option.some('Unreachable')})
 		),
-		timeLimit('15 seconds', UNREACHABLE, 'Unreachable'),
-		Effect.retry({times: proxied ? 2 : 0, while: error => error.reason === 'Unreachable'})
+		timeLimit('15 seconds', UNREACHABLE, Option.some('Unreachable')),
+		Effect.retry({times: proxied ? 2 : 0, while: error => Option.contains(error.reason, 'Unreachable')})
 	)
 	if (answer.status >= 300 && answer.status < 400 && answer.location !== undefined) {
-		if (hops === 5) return yield* NotesError.make({message: 'The link redirects too often.'})
+		if (hops === 5) {
+			return yield* NotesError.make({
+				cause: Option.none(),
+				message: 'The link redirects too often.',
+				reason: Option.none()
+			})
+		}
 		return yield* follow(new URL(answer.location, url), read, hops + 1, visit)
 	}
-	return yield* Option.match(answer.body, {
-		onNone: () => Effect.fail(NotesError.make({message: `The link answered with status ${answer.status}.`})),
-		onSome: body => Effect.succeed({body, type: answer.type, url})
-	})
+	if (Option.isNone(answer.body)) {
+		return yield* NotesError.make({
+			cause: Option.none(),
+			message: `The link answered with status ${answer.status}.`,
+			reason: Option.none()
+		})
+	}
+	return yield* Effect.succeed({body: answer.body.value, type: answer.type, url})
 })
 
 export const decode = Effect.fn('Http.decode')(function* <S extends Schema.Constraint>(schema: S, url: URL) {
 	return yield* Effect.mapError(
 		Schema.decodeEffect(Schema.fromJsonString(schema))((yield* follow(url, api, 0)).body),
-		cause => NotesError.make({cause, message: 'The source answered in an unknown format.'})
+		cause =>
+			NotesError.make({
+				cause: Option.some(cause),
+				message: 'The source answered in an unknown format.',
+				reason: Option.none()
+			})
 	)
 })

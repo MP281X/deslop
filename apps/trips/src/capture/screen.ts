@@ -14,17 +14,19 @@ import type {TicketSelection} from '#flights/screen.ts'
 
 export type ActivityModule = {
 	addListener: (event: 'activityToken', callback: (reply: unknown) => void) => {remove: () => void}
-	clipboardMetadata: (classify: boolean, answered?: string) => PromiseLike<unknown>
+	clipboardMetadata: (classify: boolean, ...answered: [] | [string]) => PromiseLike<unknown>
 	device: () => PromiseLike<unknown>
 }
 
 export const nativeCall = Effect.fn('Capture.nativeCall')(<A>(read: () => PromiseLike<A>, message: string) =>
-	Effect.tryPromise({catch: cause => FlightsError.make({cause, message}), try: read})
+	Effect.tryPromise({catch: cause => FlightsError.make({cause: Option.some(cause), message}), try: read})
 )
 
 export function decodeReply<S extends Schema.ConstraintDecoder<unknown>>(schema: S, message: string) {
 	return (reply: unknown) =>
-		Effect.mapError(Schema.decodeUnknownEffect(schema)(reply), cause => FlightsError.make({cause, message}))
+		Effect.mapError(Schema.decodeUnknownEffect(schema)(reply), cause =>
+			FlightsError.make({cause: Option.some(cause), message})
+		)
 }
 
 // The travel question and notification consent never present over each other.
@@ -32,7 +34,7 @@ export const modal = Semaphore.makeUnsafe(1)
 
 function readImage<A>(run: () => PromiseLike<A>) {
 	return Effect.tryPromise({
-		catch: cause => FlightsError.make({cause, message: 'The booking image could not be read.'}),
+		catch: cause => FlightsError.make({cause: Option.some(cause), message: 'The booking image could not be read.'}),
 		try: run
 	})
 }
@@ -76,7 +78,8 @@ const bookingJpeg = Effect.fnUntraced(function* (uri: string) {
 			file =>
 				Effect.ignore(
 					Effect.try({
-						catch: cause => FlightsError.make({cause, message: 'The temporary image could not be deleted.'}),
+						catch: cause =>
+							FlightsError.make({cause: Option.some(cause), message: 'The temporary image could not be deleted.'}),
 						try: () => file.delete()
 					}),
 					{log: 'Warn', message: 'Trips could not delete its temporary booking image'}
@@ -97,23 +100,23 @@ export const clipboard = clipboardOffers<TicketSource, FlightsError>({
 			if (image === null) return Option.none()
 			return Option.some(
 				yield* Effect.mapError(TicketSource.cases.image.makeEffect({image: yield* bookingJpeg(image.data)}), cause =>
-					FlightsError.make({cause, message: 'Choose an image up to 4 MB.'})
+					FlightsError.make({cause: Option.some(cause), message: 'Choose an image up to 4 MB.'})
 				)
 			)
 		}
 		const text = String.trim(yield* copiedText)
 		if (String.isEmpty(text)) return Option.none()
 		yield* Effect.mapError(rejectBookingLink(text), cause =>
-			FlightsError.make({cause, message: 'Copy booking text, not a link.'})
+			FlightsError.make({cause: Option.some(cause), message: 'Copy booking text, not a link.'})
 		)
 		return Option.some(
 			yield* Effect.mapError(TicketSource.cases.text.makeEffect({text}), cause =>
-				FlightsError.make({cause, message: 'Paste booking text, up to 60,000 characters.'})
+				FlightsError.make({cause: Option.some(cause), message: 'Paste booking text, up to 60,000 characters.'})
 			)
 		)
 	}),
-	revision: clipboardRevision((classify, answered) =>
-		requireNativeModule<ActivityModule>('TripsActivity').clipboardMetadata(classify, answered)
+	revision: clipboardRevision((classify, ...answered) =>
+		requireNativeModule<ActivityModule>('TripsActivity').clipboardMetadata(classify, ...answered)
 	)
 })
 
@@ -133,7 +136,8 @@ export const chooseTicket = Effect.gen(function* () {
 					imageError: 'The booking image could not be read.',
 					pdf: nativeCall(() => file.bytes(), 'The booking PDF could not be read.')
 				})
-			)
+			),
+			Option.none()
 		)
 	)
 })

@@ -1,4 +1,4 @@
-import {Array, Cause, Context, Effect, Layer, Option, Schedule, Schema, Stream, Struct} from 'effect'
+import {Array, Cause, Context, Effect, Function, Layer, Option, Schedule, Schema, Stream, Struct, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -16,6 +16,7 @@ import {RpcContracts} from '#contracts'
 
 import {SignedAccount} from '#identity/contract.ts'
 import {AdmitParams, PeopleReadError, Person} from '#people/contract.ts'
+import {SessionId} from '#sessions/contract.ts'
 
 type AuthReadFailure = typeof AuthReadFailure.Type
 export const AuthReadFailure = Schema.Union([
@@ -31,11 +32,11 @@ export type AuthRoute = typeof AuthRoute.Type
 export const AuthRoute = Route.union({
 	Home: Route.make('/', {
 		search: {
-			error: Schema.optional(Schema.String),
-			next: Schema.optional(Schema.String),
-			pane: Schema.optional(Schema.Literals(['list', 'detail'])),
-			person: Schema.optional(UserId),
-			range: Schema.optional(TimeFrame)
+			error: Schema.OptionFromOptional(Schema.String),
+			next: Schema.OptionFromOptional(Schema.String),
+			pane: Schema.OptionFromOptional(Schema.Literals(['list', 'detail'])),
+			person: Schema.OptionFromOptional(UserId),
+			range: Schema.OptionFromOptional(TimeFrame)
 		}
 	}),
 	NotFound: Route.make('/*')
@@ -45,52 +46,59 @@ export const isHome = AuthRoute.isAnyOf(['Home'])
 
 export function rangeOf(route: AuthRoute): TimeFrame {
 	if (!isHome(route)) return '24h'
-	return route.search.range ?? '24h'
+	return Option.getOrElse(route.search.range, Function.constant('24h'))
 }
 
 // The home draws requests over time; the people and sessions list is `pane=list`, and a person opens as a detail.
 export function isBoard(route: AuthRoute) {
-	return isHome(route) && route.search.pane === undefined && route.search.person === undefined
+	return isHome(route) && Option.isNone(route.search.pane) && Option.isNone(route.search.person)
 }
 
 // The home is one level, the people and sessions list and a person's page another.
 function routeDepth(route: AuthRoute) {
-	if (!isHome(route)) return undefined
-	if (isBoard(route)) return 0
-	return 1
+	if (!isHome(route)) return Option.none<number>()
+	if (isBoard(route)) return Option.some(0)
+	return Option.some(1)
 }
 
 // Returning from the list to the home goes back in history when the home is the page before it.
 export const navigation = workspaceNavigation(
 	AuthRoute,
 	routeDepth,
-	(previous, target) => routeDepth(previous) === 0 && rangeOf(previous) === rangeOf(target)
+	(previous, target) => Option.contains(routeDepth(previous), 0) && rangeOf(previous) === rangeOf(target)
 )
 
 // What choosing a home control does to the route: a range changes in place, `list` opens the people and sessions list over the home, and `requests` goes back to the home.
 export function homeStep(route: AuthRoute, id: string) {
 	if (Schema.is(TimeFrame)(id)) {
-		return Command.asNoop(Router.PatchSearch.make({history: 'replace', patch: {range: id}, route, scroll: false}))
+		return Command.asNoop(
+			Router.PatchSearch.make({history: 'replace', patch: {range: Option.some(id)}, route, scroll: false})
+		)
 	}
 	if (id === 'list') {
 		return Command.asNoop(
-			Router.PatchSearch.make({history: 'push', patch: {pane: 'list', person: undefined}, route, scroll: false})
+			Router.PatchSearch.make({
+				history: 'push',
+				patch: {pane: Option.some('list'), person: Option.none()},
+				route,
+				scroll: false
+			})
 		)
 	}
 	if (id === 'requests') {
 		// The home over the range on screen.
-		return navigation.issue('back', route, AuthRoute.Home({search: {range: rangeOf(route)}}))
+		return navigation.issue('back', route, AuthRoute.Home({search: {range: Option.some(rangeOf(route))}}))
 	}
 	return undefined
 }
 
 export function selectedOf(route: AuthRoute) {
-	if (!isHome(route) || route.search.pane === 'list') return undefined
+	if (!isHome(route) || Option.contains(route.search.pane, 'list')) return Option.none<UserId>()
 	return route.search.person
 }
 
 export function isDetail(route: AuthRoute) {
-	return isHome(route) && (route.search.pane === 'detail' || selectedOf(route) !== undefined)
+	return isHome(route) && (Option.contains(route.search.pane, 'detail') || Option.isSome(selectedOf(route)))
 }
 
 // What a read shows: nothing while it holds a refusal, or an outage with nothing kept.
@@ -129,17 +137,21 @@ const makeReads = Effect.fnUntraced(function* () {
 		SavedDirectory,
 		AuthRoute,
 		(read, route) => {
-			if (!isHome(route)) return undefined
-			const viewer = read(account)
-			if (viewer?.role !== 'Admin') return undefined
-			const rows = read(peopleAtoms(viewer.id))
-			if (rows === undefined) return undefined
-			return {people: Array.filter(rows, person => person.role !== 'Waiting'), viewer: Struct.omit(viewer, ['signOut'])}
+			if (!isHome(route)) return Option.none()
+			const viewer = Option.filter(read(account), found => found.role === 'Admin')
+			return Option.all({
+				people: pipe(
+					viewer,
+					Option.flatMap(found => read(peopleAtoms(found.id))),
+					Option.map(Array.filter(person => person.role !== 'Waiting'))
+				),
+				viewer: Option.map(viewer, Struct.omit(['signOut']))
+			})
 		},
 		{admin: true}
 	)
 	return {
-		account: saved.read(account, (copy, signOut) => ({...copy.viewer, signOut})),
+		account: saved.read(account, (copy, signOut) => Option.some({...copy.viewer, signOut})),
 		admit: Effect.fnUntraced(function* (registry: AtomRegistry.AtomRegistry, args: AdmitParams) {
 			// A write uses one client snapshot, so rebuilding the RPC runtime cannot send it again.
 			yield* Context.get(yield* AtomRegistry.getResult(registry, Client.runtime, {suspendOnWaiting: true}), Client)(
@@ -150,16 +162,13 @@ const makeReads = Effect.fnUntraced(function* () {
 		endSession: Effect.fnUntraced(function* (registry: AtomRegistry.AtomRegistry, id: string) {
 			yield* Context.get(yield* AtomRegistry.getResult(registry, Client.runtime, {suspendOnWaiting: true}), Client)(
 				'sessions.end',
-				{id}
+				{id: SessionId.make(id)}
 			)
 		}),
 		people: Atom.family((viewer: UserId) =>
 			saved.read(
 				peopleAtoms(viewer),
-				copy => {
-					if (copy.viewer.id !== viewer) return undefined
-					return copy.people
-				},
+				copy => (copy.viewer.id === viewer ? Option.some(copy.people) : Option.none()),
 				'afterAdmission'
 			)
 		),
@@ -204,7 +213,7 @@ export class EndSession extends Command.Service<EndSession>()('Auth/EndSession',
 
 // Auth's own sign-in: the page leaves for GitHub and the app opens the shell's browser sheet.
 export class StartSignIn extends Command.Service<StartSignIn>()('Auth/StartSignIn', {
-	args: {next: Schema.optional(Schema.String)},
+	args: {next: Schema.OptionFromOptional(Schema.String)},
 	error: AuthError
 }) {}
 

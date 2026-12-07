@@ -4,12 +4,12 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {ApnsToken, Device as ApnsDevice} from '@deslop/runtime/shared/apns'
-import {RpcAuth} from '@deslop/runtime/shared/auth'
+import {RpcMember} from '@deslop/runtime/shared/auth'
 
 import {FlightId} from '#flights/contract.ts'
 
 export class PushError extends Schema.TaggedError<PushError>()('PushError', {
-	cause: Schema.optional(Schema.Defect()),
+	cause: Schema.OptionFromOptional(Schema.Defect()),
 	message: Schema.String
 }) {}
 
@@ -70,4 +70,4 @@ export const PushRpcs = RpcGroup.make(
 		error: PushError,
 		payload: Device.insert.mapFields(fields => ({...fields, bundle: PushBundle}))
 	})
-).middleware(RpcAuth)
+).middleware(RpcMember)

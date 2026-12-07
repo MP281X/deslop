@@ -3,21 +3,19 @@ import {Context, Effect, Option, Predicate, Schema, Stream, SubscriptionRef} fro
 import {Component, Subscription, UiSchema} from 'effect/ui'
 import type {Mount} from 'effect/ui'
 
-import type {Absent} from '#src/shared/model.ts'
-
 export type WebFrame = typeof WebFrame.Type
 const WebFrame = Schema.Struct({
-	seam: Schema.optionalKey(
+	seam: Schema.OptionFromOptionalKey(
 		Schema.Struct({axis: Schema.Literals(['columns', 'rows']), gap: Schema.Finite, lead: Schema.Finite})
 	)
 })
-const sameWebFrame = Schema.toEquivalence(Schema.UndefinedOr(WebFrame))
+const sameWebFrame = Schema.toEquivalence(Schema.OptionFromUndefinedOr(WebFrame))
 export type PaneName = typeof PaneName.Type
 const PaneName = Schema.Literals(['list', 'rail', 'detail'])
 const LayoutMessage = UiSchema.TaggedEnum({
 	ListMeasured: {roomy: Schema.Boolean},
 	PaneMoved: {pane: PaneName, width: Schema.Finite},
-	Resized: {height: Schema.Finite, web: Schema.optionalKey(WebFrame), width: Schema.Finite},
+	Resized: {height: Schema.Finite, web: Schema.OptionFromOptionalKey(WebFrame), width: Schema.Finite},
 	ToggledList: {}
 })
 type LayoutMessage = typeof LayoutMessage.Type
@@ -28,9 +26,9 @@ const Layout = Schema.Struct({
 	focusToggle: Schema.Boolean,
 	height: Schema.Finite,
 	listHidden: Schema.Boolean,
-	listRoomy: Schema.optionalKey(Schema.Boolean),
-	paneWidths: Schema.Record(PaneName, Schema.optionalKey(Schema.Finite)),
-	web: Schema.optionalKey(WebFrame),
+	listRoomy: Schema.OptionFromOptionalKey(Schema.Boolean),
+	paneWidths: Schema.Record(PaneName, Schema.OptionFromOptionalKey(Schema.Finite)),
+	web: Schema.OptionFromOptionalKey(WebFrame),
 	width: Schema.Finite
 })
 
@@ -41,7 +39,7 @@ export function isWide(size: {height: number; width: number}) {
 function splitWidth(layout: Layout) {
 	if (layout.width < layout.height) return 270
 	if (layout.width < 1000) return 320
-	if (layout.web !== undefined) return 384
+	if (Option.isSome(layout.web)) return 384
 	return 380
 }
 
@@ -54,13 +52,13 @@ export class DetailPane extends Context.Service<DetailPane, SubscriptionRef.Subs
 ) {}
 
 export function paneState(
-	layout: {readonly height: number; readonly web?: WebFrame; readonly width: number},
-	props: {readonly hasDetail: boolean; readonly id: string | Absent}
+	layout: {readonly height: number; readonly web: Option.Option<WebFrame>; readonly width: number},
+	props: {readonly hasDetail: boolean; readonly id: Option.Option<string>}
 ) {
-	const wide = layout.web?.seam !== undefined || isWide(layout)
+	const wide = Option.isSome(Option.flatMap(layout.web, frame => frame.seam)) || isWide(layout)
 	// A wide screen keeps the detail's column only while the app has a detail to draw there, even an empty one.
 	const showSidebar = wide && props.hasDetail
-	return {detailVisible: showSidebar || (props.hasDetail && props.id !== undefined), showSidebar, wide}
+	return {detailVisible: showSidebar || (props.hasDetail && Option.isSome(props.id)), showSidebar, wide}
 }
 
 // Scope the signal to the split that can draw an implicit detail.
@@ -85,7 +83,7 @@ export const reportDetailPane = Stream.unwrap(
 // A narrow detail is explicit; its visibility must not authorize the default on Back.
 export function detailPaneReport(
 	layout: Parameters<typeof paneState>[0],
-	props: {readonly hasDetail: boolean; readonly id: string | Absent}
+	props: {readonly hasDetail: boolean; readonly id: Option.Option<string>}
 ) {
 	return paneState(layout, props).showSidebar && Subscription.make('detail-pane', reportDetailPane)
 }
@@ -95,22 +93,33 @@ export const ListModel = Component.define({
 	model: Layout,
 	name: 'DesignListDetail',
 	props: Schema.Struct({
-		defaultId: Schema.optional(Schema.String),
+		defaultId: Schema.OptionFromOptional(Schema.String),
 		hasDetail: Schema.Boolean,
-		id: Schema.UndefinedOr(Schema.String)
+		id: Schema.OptionFromUndefinedOr(Schema.String)
 	})
 }).make({
-	init: () => ({focusToggle: false, height: 0, listHidden: false, paneWidths: {}, width: 0}),
+	init: () => ({
+		focusToggle: false,
+		height: 0,
+		listHidden: false,
+		listRoomy: Option.none(),
+		paneWidths: {detail: Option.none(), list: Option.none(), rail: Option.none()},
+		web: Option.none(),
+		width: 0
+	}),
 	parts: (p, model) => {
 		const panes = paneState(model, p.props)
 		const listHidden = panes.showSidebar && model.listHidden
-		const seam = model.web?.seam
-		const sidebarWidth = seam?.axis === 'rows' ? model.width : (seam?.lead ?? splitWidth(model))
+		const seam = Option.flatMap(model.web, web => web.seam)
+		const sidebarWidth = Option.match(seam, {
+			onNone: () => splitWidth(model),
+			onSome: found => (found.axis === 'rows' ? model.width : found.lead)
+		})
 		const listWidth = panes.showSidebar ? sidebarWidth : model.width
 		return {
 			...panes,
-			activeId: panes.showSidebar && !listHidden ? (p.props.id ?? p.props.defaultId) : undefined,
-			bounded: model.web !== undefined,
+			activeId: panes.showSidebar && !listHidden ? Option.orElse(p.props.id, () => p.props.defaultId) : Option.none(),
+			bounded: Option.isSome(model.web),
 			focusToggle: model.focusToggle,
 			layout: p.part((el, event: string) =>
 				el.on(event, value => {
@@ -119,13 +128,13 @@ export const ListModel = Component.define({
 						return undefined
 					}
 					if (!Predicate.isNumber(value.layout.width) || !Predicate.isNumber(value.layout.height)) return undefined
-					return LayoutMessage.Resized({height: value.layout.height, width: value.layout.width})
+					return LayoutMessage.Resized({height: value.layout.height, web: Option.none(), width: value.layout.width})
 				})
 			),
 			listAction: listHidden ? 'Show list' : 'Hide list',
 			listHidden,
 			// Whether the list column itself has room for a trend beside a row's figures.
-			listRoomy: model.listRoomy ?? listWidth >= 360,
+			listRoomy: Option.getOrElse(model.listRoomy, () => listWidth >= 360),
 			paneWidths: model.paneWidths,
 			seam,
 			splitWidth: splitWidth(model),
@@ -137,19 +146,19 @@ export const ListModel = Component.define({
 	subscriptions: $ => [detailPaneReport($.model, $.props)],
 	update: {
 		ListMeasured: ($, message) => {
-			if ($.model.listRoomy === message.roomy) return $.model
-			return $.evolve({listRoomy: message.roomy})
+			if (Option.contains($.model.listRoomy, message.roomy)) return $.model
+			return $.evolve({listRoomy: Option.some(message.roomy)})
 		},
 		PaneMoved: ($, message) => {
-			if ($.model.paneWidths[message.pane] === message.width) return $.model
-			return $.evolve({paneWidths: {...$.model.paneWidths, [message.pane]: message.width}})
+			if (Option.contains($.model.paneWidths[message.pane], message.width)) return $.model
+			return $.evolve({paneWidths: {...$.model.paneWidths, [message.pane]: Option.some(message.width)}})
 		},
 		Resized: ($, size) => {
 			if (sameWebFrame($.model.web, size.web) && $.model.width === size.width && $.model.height === size.height) {
 				return $.model
 			}
 			const next = $.evolve({...size, focusToggle: false})
-			if (size.web !== undefined || isWide($.model) === isWide(size)) return next
+			if (Option.isSome(size.web) || isWide($.model) === isWide(size)) return next
 			return next.viewTransition(['design-layout'])
 		},
 		ToggledList: $ => $.evolve({focusToggle: true, listHidden: !$.model.listHidden}).viewTransition(['design-layout'])

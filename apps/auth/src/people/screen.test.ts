@@ -4,7 +4,7 @@ import {Cause, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {AuthError, UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason, UserId} from '@deslop/runtime/shared/auth'
 
 import {PeopleReadError, Person} from './contract.ts'
 import {notice, personDetail} from './screen.ts'
@@ -21,17 +21,27 @@ it('a failed directory refresh keeps the permitted person but an actual refusal 
 	})
 	const previousSuccess = Option.some(AsyncResult.success([person]))
 	const stale = personDetail(
-		AsyncResult.failure(Cause.fail(PeopleReadError.make({message: 'Cannot read people'})), {previousSuccess}),
+		AsyncResult.failure(Cause.fail(PeopleReadError.make({cause: Option.none(), message: 'Cannot read people'})), {
+			previousSuccess
+		}),
 		person.id,
-		{account: [], signOut: []}
+		{account: [], signOut: []},
+		Option.none()
 	)
-	assert.equal(stale.detail.person?.item.id, person.id)
-	assert.deepStrictEqual(stale.detail.notes, [notice('Couldn’t refresh people', 'people')])
+	assert.deepStrictEqual(
+		Option.map(stale.detail.person, found => found.item.id),
+		Option.some(person.id)
+	)
+	assert.deepStrictEqual(stale.detail.notes, [notice('Couldn’t refresh people', Option.some('people'))])
 	const refused = personDetail(
-		AsyncResult.failure(Cause.fail(AuthError.make({error: 'access_denied', message: 'Refused'})), {previousSuccess}),
+		AsyncResult.failure(
+			Cause.fail(AuthError.make({cause: Option.none(), message: 'Refused', reason: AuthReason.cases.Refused.make({})})),
+			{previousSuccess}
+		),
 		person.id,
-		{account: [], signOut: []}
+		{account: [], signOut: []},
+		Option.none()
 	)
-	assert.isUndefined(refused.detail.person)
+	assert.isTrue(Option.isNone(refused.detail.person))
 	assert.deepStrictEqual(refused.detail.notes, [notice('Access denied')])
 })

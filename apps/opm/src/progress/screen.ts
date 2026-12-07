@@ -1,4 +1,4 @@
-import {Array, Cause, Effect, Equal, Exit, HashMap, MutableRef, Option, Semaphore} from 'effect'
+import {Array, Cause, Effect, Equal, Exit, Function, HashMap, MutableRef, Option, Semaphore, pipe} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 
@@ -19,10 +19,11 @@ type Chain = {
 // A turn builds on the version this reader last saved over the one it opened, else on the one it opened; a new sign-in starts the chain again.
 function baseOf(chain: MutableRef.MutableRef<Chain>, generation: number, update: ReadingTurn) {
 	if (MutableRef.get(chain).generation !== generation) MutableRef.set(chain, {generation, versions: HashMap.empty()})
-	const point = Option.getOrUndefined(HashMap.get(MutableRef.get(chain).versions, keyOf(update.position)))
-	return point !== undefined && update.mark !== true && Equal.equals(point.opened, update.base)
-		? point.saved
-		: update.base
+	return pipe(
+		HashMap.get(MutableRef.get(chain).versions, keyOf(update.position)),
+		Option.filter(point => !Option.contains(update.mark, true) && Equal.equals(point.opened, update.base)),
+		Option.match({onNone: () => update.base, onSome: point => point.saved})
+	)
 }
 
 export function progressWrites<E extends {readonly message: string}, P>(
@@ -38,7 +39,12 @@ export function progressWrites<E extends {readonly message: string}, P>(
 	return Atom.keepAlive(
 		Atom.fn(
 			Effect.fnUntraced(function* (
-				request: {generation: number; readerVisit: number; resume?: ChapterIdentity; updates: readonly ReadingTurn[]},
+				request: {
+					generation: number
+					readerVisit: number
+					resume: Option.Option<ChapterIdentity>
+					updates: readonly ReadingTurn[]
+				},
 				get: Atom.FnContext
 			) {
 				function active() {
@@ -50,7 +56,7 @@ export function progressWrites<E extends {readonly message: string}, P>(
 				}
 				if (!active()) return
 
-				if (request.resume !== undefined) yield* snapshot.remember(request.generation, {resume: request.resume})
+				if (Option.isSome(request.resume)) yield* snapshot.remember(request.generation, {resume: request.resume.value})
 				if (Array.isReadonlyArrayEmpty(request.updates)) return
 				const order = MutableRef.incrementAndGet(sequence)
 				if (active()) {
@@ -58,12 +64,14 @@ export function progressWrites<E extends {readonly message: string}, P>(
 						placesAtom,
 						Array.reduce(
 							request.updates,
-							pendingPlaces(get(placesAtom), Option.getOrUndefined(AsyncResult.value(get(progressAtom)))),
+							pendingPlaces(get(placesAtom), AsyncResult.value(get(progressAtom))),
 							(pending, update) =>
 								HashMap.set(pending, keyOf(update.position), {
 									...update,
+									problem: Option.none(),
 									readerVisit: request.readerVisit,
-									sequence: order
+									sequence: order,
+									stale: Option.none()
 								})
 						)
 					)
@@ -86,8 +94,11 @@ export function progressWrites<E extends {readonly message: string}, P>(
 								return
 							}
 							if (Exit.isFailure(result)) {
-								const error = Option.getOrUndefined(Cause.findErrorOption(result.cause))
-								if (active()) amended(key, error?.message ?? 'The reading position could not be saved.', {stale: false})
+								const message = Option.match(Cause.findErrorOption(result.cause), {
+									onNone: Function.constant('The reading position could not be saved.'),
+									onSome: error => error.message
+								})
+								if (active()) amended(key, message, {stale: false})
 								return
 							}
 							if (!active()) return
@@ -96,10 +107,9 @@ export function progressWrites<E extends {readonly message: string}, P>(
 								return
 							}
 							const state = MutableRef.get(chain)
-							const versions =
-								update.mark === true
-									? HashMap.remove(state.versions, key)
-									: HashMap.set(state.versions, key, {opened: update.base, saved: result.value.base})
+							const versions = Option.contains(update.mark, true)
+								? HashMap.remove(state.versions, key)
+								: HashMap.set(state.versions, key, {opened: update.base, saved: result.value.base})
 							MutableRef.set(chain, {...state, versions})
 						}),
 						{concurrency: 1, discard: true}

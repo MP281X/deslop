@@ -1,13 +1,13 @@
-import {networkInterfaces} from 'node:os'
-
 import {Array, Context, Effect, Layer, Option, RcMap, Record, Result, Schema, Semaphore, Stream, String} from 'effect'
 
+import type {Headers} from 'effect/http'
 import {IpNetwork, NetAddress} from 'effect/net'
 import {SqlClient} from 'effect/sql'
 
-import {localAuth} from '@deslop/runtime/server/auth'
-import {AuthError, DEVELOPER, UserId, asAuthError} from '@deslop/runtime/shared/auth'
-import type {IdentifyRequest} from '@deslop/runtime/shared/auth'
+import {identifyRequestOf} from '@deslop/runtime/server/auth'
+import {Origins} from '@deslop/runtime/server/origins'
+import {asAuthError, AuthError, AuthReason, DEVELOPER, IdentifyRequest, UserId} from '@deslop/runtime/shared/auth'
+import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {GitHub} from '#github/server.ts'
 import type {SignedAccount} from '#identity/contract.ts'
@@ -15,14 +15,9 @@ import {People, adminIds, authorizeMember, roleOf} from '#people/server.ts'
 import type {Entry} from '#people/server.ts'
 import {Sessions} from '#sessions/server.ts'
 import type {Profile, TailnetUserId} from '#tailnet/contract.ts'
-import {Tailnet} from '#tailnet/server.ts'
+import {Tailnet, isMachine} from '#tailnet/server.ts'
+import type {Machine} from '#tailnet/server.ts'
 
-export function isMachine(address: string) {
-	return Array.some(
-		Record.values(networkInterfaces()),
-		entries => entries !== undefined && Array.some(entries, entry => entry.address === address)
-	)
-}
 // Whether a waiting browser resolves as the person it is, or only a member does.
 type Admittance = typeof Admittance.Type
 const Admittance = Schema.Literals(['members', 'waiting'])
@@ -31,14 +26,33 @@ const Admittance = Schema.Literals(['members', 'waiting'])
 const V4 = IpNetwork.fromStringUnsafe('100.64.0.0/10')
 const V6 = IpNetwork.fromStringUnsafe('fd7a:115c:a1e0::/48')
 
-function requireUntagged(count: number) {
-	if (count > 0) return Effect.fail(AuthError.make({message: 'Sign in first'}))
+function requireUntagged(tags: Option.Option<readonly string[]>) {
+	if (Option.exists(tags, Array.isReadonlyArrayNonEmpty)) {
+		return Effect.fail(
+			AuthError.make({cause: Option.none(), message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})})
+		)
+	}
 	return Effect.void
 }
 
 export class Identity extends Context.Service<
 	Identity,
-	{readonly resolve: (request: IdentifyRequest, admit?: Admittance) => Effect.Effect<SignedAccount, AuthError>}
+	{
+		// Auth's own caller, from the headers the runtime derived.
+		readonly caller: (
+			headers: Headers.Headers,
+			purpose: IdentifyPurpose,
+			admit: Admittance
+		) => Effect.Effect<SignedAccount, AuthError>
+		// The caller an app on this machine names: its address and on-behalf claim are believed only with that proof.
+		readonly resolve: (
+			machine: Machine,
+			request: IdentifyRequest,
+			admit: Admittance
+		) => Effect.Effect<SignedAccount, AuthError>
+		// A browser by its session alone.
+		readonly session: (secret: string, purpose: IdentifyPurpose) => Effect.Effect<SignedAccount, AuthError>
+	}
 >()('@deslop/auth/identity/server/Identity') {
 	static readonly layer = Layer.effect(
 		Identity,
@@ -46,7 +60,7 @@ export class Identity extends Context.Service<
 			const people = yield* People
 			const sessions = yield* Sessions
 			const github = yield* GitHub
-			const local = yield* localAuth
+			const local = Option.isNone((yield* Origins).domain)
 			const admins = yield* adminIds
 			const owners = yield* Tailnet
 			// A tailnet user's first sightings resolve one at a time, so requests that arrive together for it ask GitHub once and are all the account that was bound; another user's never wait for it.
@@ -60,33 +74,33 @@ export class Identity extends Context.Service<
 			const tailnet = Effect.fnUntraced(function* (profile: Profile) {
 				if (String.endsWith(profile.LoginName, '@github')) {
 					// GitHub is asked by login only the first time, so a login that later changes hands cannot become someone else.
-					return yield* Option.match(yield* people.bound(profile.ID), {
-						onNone: () =>
-							Effect.scoped(
-								Effect.flatMap(RcMap.get(sightings, profile.ID), lock =>
-									Semaphore.withPermit(
-										lock,
-										Effect.flatMap(
-											people.bound(profile.ID),
-											Option.match({onNone: () => sighted(profile), onSome: Effect.succeed})
-										)
+					const bound = yield* people.bound(profile.ID)
+					if (Option.isNone(bound)) {
+						return yield* Effect.scoped(
+							Effect.flatMap(RcMap.get(sightings, profile.ID), lock =>
+								Semaphore.withPermit(
+									lock,
+									Effect.flatMap(
+										people.bound(profile.ID),
+										Option.match({onNone: () => sighted(profile), onSome: Effect.succeed})
 									)
 								)
-							),
-						onSome: Effect.succeed
-					})
+							)
+						)
+					}
+					return bound.value
 				}
 				return yield* people.register(
-					{id: UserId.make(`tailnet:${profile.LoginName}`), name: profile.DisplayName || profile.LoginName},
+					{
+						id: UserId.make(`tailnet:${profile.LoginName}`),
+						name: String.isNonEmpty(profile.DisplayName) ? profile.DisplayName : profile.LoginName
+					},
 					Option.none(),
 					true
 				)
 			})
 
-			const resolve = Effect.fn('Identity.resolve')(function* (
-				request: IdentifyRequest,
-				admit: Admittance = 'members'
-			) {
+			const identify = Effect.fnUntraced(function* (request: IdentifyRequest, admit: Admittance) {
 				if (local) return {...DEVELOPER, fullName: Option.none(), role: 'Admin' as const, signOut: false}
 				const session = yield* Option.match(request.session, {
 					onNone: () => Effect.succeedNone,
@@ -95,22 +109,38 @@ export class Identity extends Context.Service<
 				const identified = yield* Option.match(session, {
 					onNone: Effect.fnUntraced(function* () {
 						const address = Option.getOrUndefined(request.address)
-						if (address === undefined) return yield* AuthError.make({message: 'Sign in first'})
+						if (address === undefined) {
+							return yield* AuthError.make({
+								cause: Option.none(),
+								message: 'Sign in first',
+								reason: AuthReason.cases.SignIn.make({})
+							})
+						}
 						if (isMachine(address)) {
 							const caller = Option.getOrUndefined(request.onBehalfOf)
 							if (caller !== undefined) return {id: caller, signOut: false}
 							const found = yield* owners.status
-							yield* requireUntagged(found.Self.Tags?.length ?? 0)
+							yield* requireUntagged(found.Self.Tags)
 							const user = Option.getOrUndefined(Record.get(found.User, found.Self.UserID))
-							if (user === undefined) return yield* AuthError.make({message: 'Sign in first'})
+							if (user === undefined) {
+								return yield* AuthError.make({
+									cause: Option.none(),
+									message: 'Sign in first',
+									reason: AuthReason.cases.SignIn.make({})
+								})
+							}
 							return {id: (yield* tailnet(user)).id, signOut: false}
 						}
 						const ip = Option.getOrUndefined(Result.getSuccess(NetAddress.ipFromString(address)))
 						if (ip === undefined || (!IpNetwork.contains(V4, ip) && !IpNetwork.contains(V6, ip))) {
-							return yield* AuthError.make({message: 'Sign in first'})
+							return yield* AuthError.make({
+								cause: Option.none(),
+								message: 'Sign in first',
+								reason: AuthReason.cases.SignIn.make({})
+							})
 						}
 						const found = yield* owners.whois(address)
-						yield* requireUntagged(found.Node.Tags?.length ?? 0)
+						yield* requireUntagged(found.Node.Tags)
 						return {id: (yield* tailnet(found.UserProfile)).id, signOut: false}
 					}),
 					onSome: row => Effect.succeed({id: row.userId, signOut: true})
@@ -130,14 +160,12 @@ export class Identity extends Context.Service<
 				)
 				// What a session asks the apps for is counted, allowed or refused; a subscription the runtime opens again is not a request.
 				if (request.purpose === 'use') {
-					yield* Option.match(session, {
-						onNone: () => Effect.void,
-						onSome: found =>
-							Effect.ignore(sessions.count(found.id, Result.isSuccess(outcome)), {
-								log: 'Warn',
-								message: 'A request could not be counted'
-							})
-					})
+					if (Option.isSome(session)) {
+						yield* Effect.ignore(sessions.count(session.value.id, Result.isSuccess(outcome)), {
+							log: 'Warn',
+							message: 'A request could not be counted'
+						})
+					}
 				}
 				return {
 					...(yield* Effect.fromResult(outcome)),
@@ -147,7 +175,25 @@ export class Identity extends Context.Service<
 					signOut: identified.signOut
 				}
 			}, asAuthError('Cannot identify the caller'))
-			return Identity.of({resolve})
+			return Identity.of({
+				caller: Effect.fn('Identity.caller')(function* (headers, purpose, admit) {
+					return yield* identify(identifyRequestOf(headers, purpose), admit)
+				}),
+				resolve: Effect.fn('Identity.resolve')(function* (_machine, request, admit) {
+					return yield* identify(request, admit)
+				}),
+				session: Effect.fn('Identity.session')(function* (secret, purpose) {
+					return yield* identify(
+						IdentifyRequest.make({
+							address: Option.none(),
+							onBehalfOf: Option.none(),
+							purpose,
+							session: Option.some(secret)
+						}),
+						'waiting'
+					)
+				})
+			})
 		})
 	)
 }
@@ -155,8 +201,8 @@ export class Identity extends Context.Service<
 export const watchIdentity = Effect.gen(function* () {
 	const identity = yield* Identity
 	const sql = yield* SqlClient.SqlClient
-	return (request: IdentifyRequest) =>
-		Stream.buffer(sql.reactive(['people', 'sessions'], identity.resolve(request, 'waiting')), {
+	return (headers: Headers.Headers) =>
+		Stream.buffer(sql.reactive(['people', 'sessions'], identity.caller(headers, 'verify', 'waiting')), {
 			capacity: 1,
 			strategy: 'sliding'
 		})

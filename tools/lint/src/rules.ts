@@ -1,3 +1,4 @@
+import {absenceIsOption} from '#lint/absence-is-option.ts'
 import {appLayout} from '#lint/app-layout.ts'
 import {appStyles} from '#lint/app-styles.ts'
 import {choicesAreSchemas} from '#lint/choices-are-schemas.ts'
@@ -24,10 +25,12 @@ import {noRenamedImport} from '#lint/no-renamed-import.ts'
 import {noRepeatedGuard} from '#lint/no-repeated-guard.ts'
 import {noRepeatedSearch} from '#lint/no-repeated-search.ts'
 import {noRestatingComment} from '#lint/no-restating-comment.ts'
+import {noRestrictedSyntax} from '#lint/no-restricted-syntax.ts'
 import {noStoredSchemaOperation} from '#lint/no-stored-schema-operation.ts'
 import {noUnknownParameter} from '#lint/no-unknown-parameter.ts'
 import {noUnvalidatedJsonDecode} from '#lint/no-unvalidated-json-decode.ts'
 import {noWallClock} from '#lint/no-wall-clock.ts'
+import {optionEarlyReturn} from '#lint/option-early-return.ts'
 import {pipeForm} from '#lint/pipe-form.ts'
 import {recoverNamedFailures} from '#lint/recover-named-failures.ts'
 import {retryPolicy} from '#lint/retry-policy.ts'
@@ -47,6 +50,7 @@ import {valueChoice} from '#lint/value-choice.ts'
 // Checks of Deslop's own choices, which only Deslop's conventions can serve.
 
 export const RULES = {
+	'absence-is-option': absenceIsOption,
 	'app-layout': appLayout,
 	'app-styles': appStyles,
 	'choices-are-schemas': choicesAreSchemas,
@@ -73,10 +77,12 @@ export const RULES = {
 	'no-repeated-guard': noRepeatedGuard,
 	'no-repeated-search': noRepeatedSearch,
 	'no-restating-comment': noRestatingComment,
+	'no-restricted-syntax': noRestrictedSyntax,
 	'no-stored-schema-operation': noStoredSchemaOperation,
 	'no-unknown-parameter': noUnknownParameter,
 	'no-unvalidated-json-decode': noUnvalidatedJsonDecode,
 	'no-wall-clock': noWallClock,
+	'option-early-return': optionEarlyReturn,
 	'pipe-form': pipeForm,
 	'recover-named-failures': recoverNamedFailures,
 	'retry-policy': retryPolicy,

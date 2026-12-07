@@ -3,14 +3,18 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Effect, FileSystem, Layer, Option, Queue, Stream} from 'effect'
 
+import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
 import {layerDataStore} from '@deslop/runtime/server/store'
-import {UserId} from '@deslop/runtime/shared/auth'
+import {CLIENT_HEADER, UserId} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ListedSession} from './contract.ts'
 import {Sessions} from './server.ts'
+
+import {machineCaller} from '#tailnet/server.ts'
+import type {Machine} from '#tailnet/server.ts'
 
 function daysAgo(days: number) {
 	return -Duration.toMillis(Duration.days(days))
@@ -50,10 +54,14 @@ it.layer(layer)(test =>
 			if (first === undefined || second === undefined) return assert.fail('Expected two sessions')
 			const ids = [first.id, second.id]
 			yield* sessions.remove(first.id, user)
+			const machine = yield* machineCaller(
+				Headers.fromInput({[CLIENT_HEADER]: '127.0.0.1'}),
+				'Only this machine may verify sessions'
+			)
 			yield* TestClock.adjust('29 days')
-			assert.deepStrictEqual(yield* sessions.active(ids), [second.id])
+			assert.deepStrictEqual(yield* sessions.active(machine, ids), [second.id])
 			yield* TestClock.adjust('1 day')
-			assert.deepStrictEqual(yield* sessions.active(ids), [])
+			assert.deepStrictEqual(yield* sessions.active(machine, ids), [])
 		})
 	)
 )
@@ -219,4 +227,17 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(yield* counts(sessions, user, '24h'), [[2, 1]])
 		})
 	)
+)
+
+// `true` only while the compiler refuses a Machine that machineCaller did not make; one it accepts, or one an upgrade turns `any`, stops this file compiling.
+type Forged = [Record<symbol, true>] extends [Machine] ? false : true
+
+it.effect(
+	'only an app on this machine gets the proof the machine-only answers take',
+	Effect.fnUntraced(function* () {
+		const outside = yield* Effect.flip(
+			machineCaller(Headers.fromInput({[CLIENT_HEADER]: '100.64.0.1'}), 'Only this machine may verify sessions')
+		)
+		assert.deepStrictEqual<[Forged, string]>([true, outside.reason._tag], [true, 'Refused'])
+	})
 )

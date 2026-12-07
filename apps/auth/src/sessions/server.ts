@@ -24,9 +24,11 @@ import {UserId, asAuthError} from '@deslop/runtime/shared/auth'
 import type {AuthError, IdentifyPurpose} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {CookieSession, ListedSession, RequestCount, SlotRequests} from './contract.ts'
+import {CookieSession, ListedSession, RequestCount, SessionId, SlotRequests} from './contract.ts'
 import {sessionsMigrations} from './migrations.ts'
 import {SLOTS, SLOT_MINUTES} from './shared.ts'
+
+import type {Machine} from '#tailnet/server.ts'
 
 const IDLE_DAYS = 30
 // Request counts older than the longest range are dropped.
@@ -61,7 +63,8 @@ function sessionRows(user: UserId) {
 export class Sessions extends Context.Service<
 	Sessions,
 	{
-		readonly active: (ids: readonly string[]) => Effect.Effect<readonly string[], AuthError>
+		// Which sessions are still live, answered only to an app on this machine.
+		readonly active: (machine: Machine, ids: readonly string[]) => Effect.Effect<readonly string[], AuthError>
 		// Counts one request a session sent: allowed, or denied when its person may not enter.
 		readonly count: (id: string, allowed: boolean) => Effect.Effect<void, AuthError>
 		readonly create: (user: UserId, address: Option.Option<string>, browser: string) => Effect.Effect<string, AuthError>
@@ -131,16 +134,16 @@ export class Sessions extends Context.Service<
 									AND (lastSeenAt <> ${now} OR (${use} AND (lastActivityAt IS NULL OR lastActivityAt < ${now})))
 								RETURNING *`
 						})()
-						return yield* Option.match(touched, {
-							// Matching a row already touched at this instant still verifies the caller.
-							onNone: () =>
-								SqlSchema.findOneOption({
-									Request: Schema.Void,
-									Result: CookieSession,
-									execute: () => sql`SELECT * FROM ${table} WHERE id = ${id} AND lastSeenAt > ${since}`
-								})(),
-							onSome: row => Effect.as(changed(row.userId, {identity: false}), touched)
-						})
+						// Matching a row already touched at this instant still verifies the caller.
+						if (Option.isNone(touched)) {
+							return yield* SqlSchema.findOneOption({
+								Request: Schema.Void,
+								Result: CookieSession,
+								execute: () => sql`SELECT * FROM ${table} WHERE id = ${id} AND lastSeenAt > ${since}`
+							})()
+						}
+						yield* changed(touched.value.userId, {identity: false})
+						return touched
 					},
 					sql.withTransaction,
 					asAuthError('Cannot read the session')
@@ -199,7 +202,7 @@ export class Sessions extends Context.Service<
 						)
 				})
 				return Sessions.of({
-					active: Effect.fn('Sessions.active')(function* (ids) {
+					active: Effect.fn('Sessions.active')(function* (_machine, ids) {
 						const since = cutoff(yield* DateTime.now)
 
 						return Array.map(
@@ -224,7 +227,7 @@ export class Sessions extends Context.Service<
 							address,
 							browser,
 							createdAt: now,
-							id: yield* hash(secret),
+							id: SessionId.make(yield* hash(secret)),
 							lastActivityAt: Option.some(now),
 							lastSeenAt: now,
 							userId: user
@@ -236,14 +239,12 @@ export class Sessions extends Context.Service<
 					forget: Effect.fn('Sessions.forget')(function* (secret) {
 						const id = yield* hash(secret)
 
-						yield* Option.match(
-							yield* SqlSchema.findOneOption({
-								Request: Schema.Void,
-								Result: Schema.Struct({userId: UserId}),
-								execute: () => sql`DELETE FROM ${table} WHERE id = ${id} RETURNING userId`
-							})(),
-							{onNone: () => Effect.void, onSome: row => changed(row.userId, {identity: true})}
-						)
+						const row = yield* SqlSchema.findOneOption({
+							Request: Schema.Void,
+							Result: Schema.Struct({userId: UserId}),
+							execute: () => sql`DELETE FROM ${table} WHERE id = ${id} RETURNING userId`
+						})()
+						if (Option.isSome(row)) yield* changed(row.value.userId, {identity: true})
 					}, asAuthError('Cannot sign out; no changes committed')),
 					forgetPerson: Effect.fn('Sessions.forgetPerson')(function* (user) {
 						yield* sql`DELETE FROM ${table} WHERE userId = ${user}`

@@ -1,4 +1,4 @@
-import {Array, Function, Option} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -14,7 +14,7 @@ import {backButton, backInBar, heading, listOffscreen, read, showsRail} from './
 import type {TabbedListOptions, Workspace} from './workspace.ts'
 
 import {paneChildren} from '#src/shared/model.ts'
-import type {Absent, PaneLeaf} from '#src/shared/model.ts'
+import type {PaneLeaf} from '#src/shared/model.ts'
 import type {ListParts} from '#src/shared/panes.ts'
 import {workbenchStyles} from '#src/shared/styles.ts'
 
@@ -25,28 +25,33 @@ function detailDock<M, R>(
 	parts: ListParts,
 	panel: NonNullable<TabbedListOptions<View.Input<M, R>>['detail']>
 ) {
-	const toolbarOptions = Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(panel.toolbar), toolbar => ({
-			...toolbar,
-			actions: Array.filter(
-				toolbar.actions,
-				action =>
-					!(
-						(workspace.persistentBar || parts.showSidebar) &&
-						action.repeatsList === true &&
-						Array.some(workspace.shelf.toolbar?.actions ?? [], item => item.id === action.id)
-					)
-			)
-		}))
-	)
-	const toolbarKey = Option.match(
-		Option.fromUndefinedOr(workspace.detailLayout.props.id ?? workspace.detailLayout.props.defaultId),
-		{onNone: Function.constant('detail'), onSome: id => `detail:${id}`}
+	const toolbarOptions = Option.map(Option.fromUndefinedOr(panel.toolbar), toolbar => ({
+		...toolbar,
+		actions: Array.filter(
+			toolbar.actions,
+			action =>
+				!(
+					(workspace.persistentBar || parts.showSidebar) &&
+					action.repeatsList === true &&
+					Array.some(workspace.shelf.toolbar?.actions ?? [], item => item.id === action.id)
+				)
+		)
+	}))
+	const toolbarKey = pipe(
+		workspace.detailLayout.props.id,
+		Option.orElse(() => workspace.detailLayout.props.defaultId),
+		Option.match({onNone: Function.constant('detail'), onSome: id => `detail:${id}`})
 	)
 	const detailToolbar = toolbarView(h, toolbarOptions, 'detail', 'Detail actions')?.key(toolbarKey)
 	const shelfAtDetail = parts.listHidden && !workspace.persistentBar && !workspace.hard
 	const listActions =
-		shelfAtDetail && toolbarView(h, workspace.shelf.toolbar, 'hidden-list', `${workspace.shelf.title} list actions`)
+		shelfAtDetail &&
+		toolbarView(
+			h,
+			Option.fromUndefinedOr(workspace.shelf.toolbar),
+			'hidden-list',
+			`${workspace.shelf.title} list actions`
+		)
 	return h.div
 		.key('dock')
 		.class('design-dock')
@@ -58,7 +63,7 @@ function detailDock<M, R>(
 						paneTitle(h, workspace.shelf, {list: true, stale: workspace.stale}),
 						sidebarToggle(h, parts, {glyph: false})
 					),
-			heading(h, workspace, parts, panel.heading, {bar: true}),
+			heading(h, workspace, parts, Option.fromUndefinedOr(panel.heading), {bar: true}),
 			workspace.options.detailBarStart,
 			listActions,
 			detailToolbar,
@@ -94,22 +99,23 @@ function detailBody<M, R>(
 	const contents = [
 		Array.isReadonlyArrayNonEmpty(keptRows) &&
 			h.div.class('design-list-body').children(workspace.shelf.top, ...keptRows),
-		heading(h, workspace, parts, panel.heading, {bar: false}),
+		heading(h, workspace, parts, Option.fromUndefinedOr(panel.heading), {bar: false}),
 		listOffscreen(workspace, parts) &&
 			workspace.shelf.state.state === 'stale' &&
-			Notice(h, workspace.shelf.state.text, workspace.shelf.state.retry),
+			Notice(h, workspace.shelf.state.text, Option.some(workspace.shelf.state.retry)),
 		...read(
 			h,
 			panel.state,
-			() => panel.content,
-			() => DetailSkeleton(h)
+			() => Option.fromUndefinedOr(panel.content),
+			() => DetailSkeleton(h),
+			Option.none()
 		),
 		workspace.options.detailFooter
 	]
-	const withFields = showsRail(parts, panel.rail)
+	const withFields = showsRail(parts, Option.fromUndefinedOr(panel.rail))
 	return paneScroll(h, {item: workspace.detailLayout.props.id, retain: parts.bounded}).children(
 		h.div
-			.key(workspace.detailLayout.props.id ?? 'board')
+			.key(Option.getOrElse(workspace.detailLayout.props.id, Function.constant('board')))
 			.class('design-detail-body')
 			.style(withFields ? {...webStyle(workbenchStyles.pane), maxWidth: 'none', padding: '0'} : {})
 			.children(
@@ -149,7 +155,7 @@ export function detailSection<M, R>(
 	workspace: Workspace<M, R>,
 	parts: ListParts,
 	panel: NonNullable<TabbedListOptions<View.Input<M, R>>['detail']>,
-	place: {backInDetail: boolean; footer: PaneLeaf<View.Input<M, R>> | Absent; footerInDetail: boolean}
+	place: {backInDetail: boolean; footer: Option.Option<PaneLeaf<View.Input<M, R>>>; footerInDetail: boolean}
 ) {
 	const bare = bareDetail(workspace, panel)
 	// The header holds Back wherever the detail fills the screen.
@@ -171,6 +177,6 @@ export function detailSection<M, R>(
 					),
 			detailBody(h, workspace, parts, panel),
 			detailDock(h, workspace, parts, panel),
-			place.footerInDetail && place.footer
+			place.footerInDetail && Option.getOrUndefined(place.footer)
 		)
 }

@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Option, String, pipe} from 'effect'
+import {Array, Function, Option, String, pipe} from 'effect'
 
 import type {Selection, SheetOptions, SFSymbol} from '@deslop/components/model'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
@@ -34,14 +34,16 @@ const TONES: Partial<Record<SourceLog['level'], Tone>> = {error: 'error', warn: 
 const SECONDARY = {$type: 'foregroundStyle', style: {hierarchical: 'secondary', type: 'hierarchical'}}
 
 // A figure column, or with a heading the header over the columns.
-function columns(system: ExpoUi, count: string, latency: string, heading?: string) {
-	const font = heading === undefined ? 'subheadline' : 'caption'
+function columns(system: ExpoUi, count: string, latency: string, heading: Option.Option<string>) {
+	const font = Option.isNone(heading) ? 'subheadline' : 'caption'
 	return system
 		.Stack<never>()
 		.prop('spacing', 8)
 		.children(
-			heading !== undefined && systemText<never>(system, heading, font),
-			heading !== undefined && system.Spacer<never>(),
+			...Option.match(heading, {
+				onNone: Array.empty,
+				onSome: text => [systemText<never>(system, text, font), system.Spacer<never>()]
+			}),
 			systemText<never>(system, count, font),
 			system
 				.Text<never>()
@@ -56,7 +58,7 @@ function columns(system: ExpoUi, count: string, latency: string, heading?: strin
 // The directory's controls above its rows: the app to read, in the system's menu of the apps, and what to search.
 export function directoryTop(surface: Surface, screen: ScopeScreen) {
 	const system: ExpoUi = surface.system
-	const name: string = screen.directorySource ?? 'All apps'
+	const name: string = Option.getOrElse(screen.directorySource, Function.constant('All apps'))
 	return system
 		.Stack<never>()
 		.key('directory-top')
@@ -76,7 +78,7 @@ export function directoryTop(surface: Surface, screen: ScopeScreen) {
 								.Stack<never>()
 								.prop('spacing', 10)
 								.children(
-									Option.match(Option.fromUndefinedOr(screen.directorySource), {
+									Option.match(screen.directorySource, {
 										onNone: () =>
 											LogoTile<never>(system, {
 												scheme: surface.scheme,
@@ -129,7 +131,7 @@ export function directoryTop(surface: Surface, screen: ScopeScreen) {
 
 export function directoryEmptyLine(screen: ScopeScreen) {
 	const range = TIME_FRAME_LABELS[screen.range]
-	return Option.match(Option.fromUndefinedOr(screen.directorySource), {
+	return Option.match(screen.directorySource, {
 		onNone: () => `No operations in the ${range}`,
 		onSome: name => `No traces for ${name} in the ${range}`
 	})
@@ -146,14 +148,14 @@ export function operationSection(
 ) {
 	const rows = Array.map(operations, row =>
 		ui.row(host, {
-			active: row.item.id === activeId,
+			active: Option.contains(activeId, row.item.id),
 			cover: appTile(surface.system, surface.scheme, row.key.app, surface.apps),
 			item: {
 				...row.item,
 				...(surface.flat ? {line: ''} : {}),
-				...problemDot(surface.flat ? '' : row.hint, {failed: row.failed})
+				problem: problemDot(surface.flat ? '' : row.hint, {failed: row.failed})
 			},
-			...(surface.flat ? {} : {trailing: columns(surface.system, row.count, row.latency)}),
+			...(surface.flat ? {} : {trailing: columns(surface.system, row.count, row.latency, Option.none())}),
 			select: screen.selection.select
 		})
 	)
@@ -167,7 +169,7 @@ export function operationSection(
 				.Slot<never>()
 				.prop('name', 'content')
 				.children(
-					Array.map([columns(surface.system, 'Failures / total', 'p50', 'Operations'), ...rows], row =>
+					Array.map([columns(surface.system, 'Failures / total', 'p50', Option.some('Operations')), ...rows], row =>
 						hosted(host, surface.system, row)
 					)
 				)
@@ -175,8 +177,7 @@ export function operationSection(
 }
 
 // The opened operation over its runs: its app's tile, its name and how it ran.
-export function runsHeading(surface: Surface, screen: ScopeScreen) {
-	if (screen.operationHeading === undefined) return undefined
+export function runsHeading(surface: Surface, heading: Option.Option.Value<ScopeScreen['operationHeading']>) {
 	const system: ExpoUi = surface.system
 	const palette = palettes[surface.scheme]
 	function figure(text: string, color: string) {
@@ -196,7 +197,7 @@ export function runsHeading(surface: Surface, screen: ScopeScreen) {
 		.prop('spacing', 10)
 		.prop('modifiers', [{$type: 'accessibilityElement', children: 'combine'}])
 		.children(
-			appTile(system, surface.scheme, screen.operationHeading.app, surface.apps),
+			appTile(system, surface.scheme, heading.app, surface.apps),
 			system
 				.Column<never>()
 				.prop('alignment', 'leading')
@@ -204,14 +205,14 @@ export function runsHeading(surface: Surface, screen: ScopeScreen) {
 				.children(
 					system
 						.Text<never>()
-						.prop('text', screen.operationHeading.name)
+						.prop('text', heading.name)
 						.prop('modifiers', [
 							{$type: 'font', textStyle: 'headline'},
 							{$type: 'lineLimit', limit: 2}
 						]),
 					system
 						.Text<never>()
-						.prop('text', `${screen.operationHeading.app} · ${screen.operationHeading.side}`)
+						.prop('text', `${heading.app} · ${heading.side}`)
 						.prop('modifiers', [{$type: 'font', textStyle: 'subheadline'}, SECONDARY, {$type: 'lineLimit', limit: 1}])
 				),
 			system.Spacer<never>(),
@@ -220,32 +221,28 @@ export function runsHeading(surface: Surface, screen: ScopeScreen) {
 				.prop('alignment', 'trailing')
 				.prop('spacing', 2)
 				.children(
-					figure(
-						screen.operationHeading.runsLabel,
-						appTextColor(surface.scheme, screen.operationHeading.app, surface.apps)
-					),
-					figure(
-						screen.operationHeading.failuresLabel,
-						screen.operationHeading.failures > 0 ? palette.error : palette.secondary
-					)
+					figure(heading.runsLabel, appTextColor(surface.scheme, heading.app, surface.apps)),
+					figure(heading.failuresLabel, heading.failures > 0 ? palette.error : palette.secondary)
 				)
 		)
 }
 
 // The opened operation's runs in the overview's order, the chosen one marked beside the trace.
 export function runsSection(host: Native.H<never>, ui: PhoneUi, screen: ScopeScreen, activeId: Selection['id']) {
-	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) return ui.notice(host, `No runs in the last ${screen.range}`)
+	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) {
+		return ui.notice(host, `No runs in the last ${screen.range}`, Option.none())
+	}
 	return Array.map(screen.runs, item =>
-		ui.row(host, {active: item.id === activeId, item, select: screen.selection.select})
+		ui.row(host, {active: Option.contains(activeId, item.id), item, select: screen.selection.select})
 	)
 }
 
 // What the log search found: a row for each entry, its severity first, which opens its trace or, with none, its context.
 export function logResults(host: Native.H<never>, ui: PhoneUi, surface: Surface, screen: ScopeScreen, query: string) {
-	if (query === '') return ui.notice(host, 'Search log text')
-	if (surface.filter.failed) return ui.notice(host, 'Couldn’t search logs', screen.retry)
+	if (query === '') return ui.notice(host, 'Search log text', Option.none())
+	if (surface.filter.failed) return ui.notice(host, 'Couldn’t search logs', Option.some(screen.retry))
 	if (surface.filter.loading) return ui.skeleton(host)
-	if (Array.isReadonlyArrayEmpty(surface.filter.rows)) return ui.notice(host, 'No matching logs')
+	if (Array.isReadonlyArrayEmpty(surface.filter.rows)) return ui.notice(host, 'No matching logs', Option.none())
 	return Array.map(surface.filter.rows, row =>
 		ui.row(host, {
 			active: false,
@@ -277,11 +274,15 @@ export function logResults(host: Native.H<never>, ui: PhoneUi, surface: Surface,
 					Array.filter(String.isNonEmpty),
 					Array.join(' · ')
 				),
-				title: row.message
+				overline: Option.none(),
+				problem: Option.none(),
+				summary: Option.none(),
+				title: row.message,
+				trailing: Option.none()
 			},
 			select: (el, event) =>
 				Option.match(row.trace, {
-					onNone: () => surface.filter.inspect(el, event, row),
+					onNone: () => surface.filter.inspect(el, event, Option.some(row)),
 					onSome: trace => screen.logTarget(el, event, trace, row.span)
 				})
 		})
@@ -297,7 +298,7 @@ export function logSheet(
 ): SheetOptions<PhoneLeaf> {
 	return {
 		body: [
-			ui.paragraph(host, item.message),
+			ui.paragraph(host, item.message, false),
 			...ui.facts(host, {
 				values: [
 					{label: 'Time', value: inZone(item.time, 'millisecond')},
@@ -307,12 +308,12 @@ export function logSheet(
 				]
 			})
 		],
-		dismiss: (el, event) => surface.filter.inspect(el, event),
+		dismiss: (el, event) => surface.filter.inspect(el, event, Option.none()),
 		label: item.operation,
 		open: true,
 		toolbar: {
 			actions: [{id: 'close', label: 'Close', symbol: 'xmark'}],
-			choose: (el, event) => surface.filter.inspect(el, event)
+			choose: (el, event) => surface.filter.inspect(el, event, Option.none())
 		}
 	}
 }

@@ -5,7 +5,7 @@ import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
 import {chooseToolbar} from '@deslop/components/model'
-import type {ToolbarAction} from '@deslop/components/model'
+import type {ToolbarActionOptions} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
 import {selection} from '@deslop/runtime/client/workspace'
@@ -21,7 +21,7 @@ import {SeriesResumes, bookOf} from '#chapters/shared.ts'
 import {NativeArt, PageLocation, downloadPage, nativeFile, pageAspect} from '#downloads/screen.ts'
 import {OpmRoute, libraryOf, listedOf, placeOf, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
-import {chaptersScreen, readingWindow} from '#reader/screen.ts'
+import {chaptersScreen, inChapterOf, readingWindow} from '#reader/screen.ts'
 
 type Layout = typeof Layout.Type
 const Layout = Schema.Struct({layout: Schema.Struct({height: Schema.Finite, width: Schema.Finite})})
@@ -36,10 +36,10 @@ export const Model = Schema.Struct({
 	hasListBehind: Schema.Boolean,
 	height: Schema.Finite,
 	innerReader: Schema.Boolean,
-	interactiveChapter: Schema.optionalKey(ChapterKey),
+	interactiveChapter: Schema.OptionFromOptionalKey(ChapterKey),
 	listHidden: Schema.Boolean,
 	...NativeArt.fields,
-	offline: Schema.UndefinedOr(Schema.Boolean),
+	offline: Schema.OptionFromUndefinedOr(Schema.Boolean),
 	readerSize: Layout.fields.layout,
 	resumes: SeriesResumes,
 	route: OpmRoute,
@@ -51,7 +51,7 @@ export const Message = UiSchema.TaggedEnum({
 	Account: {
 		generation: Schema.Natural,
 		native: Schema.Boolean,
-		offline: Schema.UndefinedOr(Schema.Boolean),
+		offline: Schema.OptionFromUndefinedOr(Schema.Boolean),
 		result: AccountRead,
 		resumes: SeriesResumes
 	},
@@ -59,11 +59,11 @@ export const Message = UiSchema.TaggedEnum({
 	Chosen: {id: Schema.String},
 	Image: {
 		...chaptersMessages.Image,
-		renderer: Schema.optionalKey(Schema.Natural),
-		uri: Schema.optionalKey(Schema.String)
+		renderer: Schema.OptionFromOptionalKey(Schema.Natural),
+		uri: Schema.OptionFromOptionalKey(Schema.String)
 	},
 	Layout: {height: Schema.Finite, width: Schema.Finite},
-	PageFile: {...PageLocation, network: Schema.Boolean, uri: Schema.UndefinedOr(Schema.String)},
+	PageFile: {...PageLocation, network: Schema.Boolean, uri: Schema.OptionFromUndefinedOr(Schema.String)},
 	ReaderLayout: {innerReader: Schema.Boolean, size: Layout.fields.layout, spread: Schema.Boolean},
 	Route: {route: OpmRoute},
 	Select: {id: Schema.String}
@@ -83,11 +83,18 @@ const PagerSelection = Schema.Struct({selection: Schema.String})
 
 export function readyChapter(model: Model) {
 	const target = targetOf(model.route)
-	const page = model.reader?.page
-	if (target === undefined || page === undefined) return undefined
-	if (!HashSet.has(model.loaded, page) || (model.native && !HashSet.has(model.nativeLoaded, page))) return undefined
+	const page = Option.getOrUndefined(Option.flatMap(model.reader, reader => reader.page))
+	if (target === undefined || page === undefined) return Option.none()
+	if (!HashSet.has(model.loaded, page) || (model.native && !HashSet.has(model.nativeLoaded, page))) return Option.none()
 	// Only a manifest can put a chapter in the strip. Its prefetched art is not ready until that chapter is current.
-	return {number: Option.getOrElse(model.reader?.inView ?? Option.none(), () => target.number), series: target.series}
+	return Option.some({
+		number: pipe(
+			model.reader,
+			Option.flatMap(reader => reader.inView),
+			Option.getOrElse(() => target.number)
+		),
+		series: target.series
+	})
 }
 
 export function chapterSubscriptions(model: Model) {
@@ -145,9 +152,7 @@ export function chapterSubscriptions(model: Model) {
 		),
 		Subscription.make('push-registration', registerChapters),
 		target !== undefined &&
-			model.reader !== undefined &&
-			model.reader.page === undefined &&
-			!model.reader.expired &&
+			Option.exists(model.reader, reader => Option.isNone(reader.page) && !reader.expired) &&
 			Subscription.make('unknown-chapter', keyOf(target), () =>
 				Stream.fromEffect(Effect.as(Effect.sleep('10 seconds'), Message.Expired({chapter: target})))
 			)
@@ -159,9 +164,9 @@ function filed<Page extends {index: number; src: string}>(model: Model, page: Pa
 	const file = nativeFile(model, page.index, page.src)
 	return {
 		...page,
-		file: file?.uri,
+		file: Option.flatMap(file, found => found.uri),
 		nativeLoaded: HashSet.has(model.nativeLoaded, page.index),
-		network: file?.network === true || model.offline !== undefined
+		network: Option.exists(file, found => found.network) || Option.isSome(model.offline)
 	}
 }
 
@@ -175,11 +180,11 @@ export function chapterParts(
 	const target = targetOf(model.route)
 	const reads = [model.account, model.catalogue, model.manifest, model.nextManifest, model.progress]
 	const failed =
-		(model.offline === undefined && Option.contains(readState([model.account]), 'failed')) ||
+		(Option.isNone(model.offline) && Option.contains(readState([model.account]), 'failed')) ||
 		(target === undefined && Option.contains(readState([model.catalogue]), 'failed'))
-	const chapters = chaptersScreen(model, p.props.now, {viewer: model.offline !== undefined || Option.isSome(viewer)})
+	const chapters = chaptersScreen(model, p.props.now, {viewer: Option.isSome(model.offline) || Option.isSome(viewer)})
 	// The chapter open or, at the home, the one the reader is in, for the ring and the header.
-	const inChapter = Option.getOrUndefined(model.reader?.inView ?? Option.none()) ?? target?.number
+	const inChapter = inChapterOf(model)
 	// The saved page is unknown until the progress read arrives, not the first.
 	const reading = Option.getOrUndefined(
 		Option.map(
@@ -187,10 +192,12 @@ export function chapterParts(
 				model.library,
 				chapters.series,
 				{
+					canMark: false,
+					current: Option.none(),
 					places: model.places,
 					positions: Option.getOrUndefined(AsyncResult.value(model.progress))?.positions ?? emptyPositions
 				},
-				inChapter ?? model.resumes[chapters.series]
+				Option.orElse(inChapter, () => model.resumes[chapters.series])
 			),
 			found => ({...found, page: AsyncResult.isSuccess(model.progress) ? found.page : undefined})
 		)
@@ -222,7 +229,11 @@ export function chapterParts(
 					OpmRoute.print(
 						OpmRoute.Library({
 							params: {},
-							search: {...libraryOf(model.route).search, chapter: chapter.number, series: chapter.series}
+							search: {
+								...libraryOf(model.route).search,
+								chapter: Option.some(chapter.number),
+								series: Option.some(chapter.series)
+							}
 						})
 					)
 				),
@@ -230,11 +241,11 @@ export function chapterParts(
 			),
 		// The reader fills the open Duo, where the rail carries the series.
 		innerReader: model.innerReader,
-		interactiveChapter: target !== undefined && keyOf(target) === model.interactiveChapter,
+		interactiveChapter: target !== undefined && Option.contains(model.interactiveChapter, keyOf(target)),
 		listed: listedOf(model.route),
 		native: model.native,
 		// The chapters on screen are the copy saved on this device, as the account cannot be reached.
-		offline: model.offline !== undefined,
+		offline: Option.isSome(model.offline),
 		readerGeneration: model.generation,
 		readerLayout: p.part((el, inner: boolean) =>
 			el.on('layout', payload => {
@@ -263,24 +274,32 @@ export function chapterParts(
 		routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
 		selection: selection(p, {
 			back: Message.Back(),
-			id: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(target), keyOf)),
+			id: Option.map(Option.fromUndefinedOr(target), keyOf),
 			open: target !== undefined,
 			select: id => Message.Select({id})
 		}),
 		settle: p.part((el, event: string, id: ChapterKey, src: string) => el.on(event, Message.CoverSettled({id, src}))),
 		shape: p.part((el, event: string, index: number, src: string, renderer: number, uri: string) =>
 			el.on(event, payload => {
-				if (event === 'error') return Message.Image({aspect: 0, index, renderer, src, uri})
+				if (event === 'error') {
+					return Message.Image({aspect: 0, index, renderer: Option.some(renderer), src, uri: Option.some(uri)})
+				}
 				return pipe(
 					Schema.decodeUnknownOption(Dimensions)(payload),
 					Option.map(size =>
-						Message.Image({aspect: pageAspect(size.source.width, size.source.height), index, renderer, src, uri})
+						Message.Image({
+							aspect: pageAspect(size.source.width, size.source.height),
+							index,
+							renderer: Option.some(renderer),
+							src,
+							uri: Option.some(uri)
+						})
 					),
 					Option.getOrUndefined
 				)
 			})
 		),
-		signOut: model.offline ?? Option.exists(viewer, account => account.signOut),
+		signOut: Option.getOrElse(model.offline, () => Option.exists(viewer, account => account.signOut)),
 		tapped: p.part((el, event: string) => el.on(event, Message.Tapped())),
 		turned: p.part((el, event: string) =>
 			el.on(event, payload =>
@@ -309,7 +328,7 @@ export function toolbarOf(screen: {
 	readonly listed: boolean
 	readonly reader: unknown
 	readonly signOut: boolean
-}): readonly ToolbarAction[] {
+}): readonly ToolbarActionOptions[] {
 	return Array.filter(
 		[
 			(screen.reader !== undefined || screen.listed) && {id: 'back', label: 'Back', symbol: 'chevron.left'},
@@ -319,7 +338,7 @@ export function toolbarOf(screen: {
 				label: 'Sign out',
 				symbol: 'rectangle.portrait.and.arrow.right'
 			}
-		] satisfies readonly (ToolbarAction | boolean)[],
+		] satisfies readonly (ToolbarActionOptions | boolean)[],
 		action => action !== false
 	)
 }
@@ -336,7 +355,7 @@ export function turned(page: number) {
 
 // A page's picture reports its shape once it loads, or none when it failed.
 export function imaged(index: number, src: string, aspect: number) {
-	return Message.Image({aspect, index, src})
+	return Message.Image({aspect, index, renderer: Option.none(), src, uri: Option.none()})
 }
 
 export function visibleCovers(id: string, visible: readonly ChapterKey[]) {

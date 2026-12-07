@@ -45,21 +45,24 @@ const pasted = atDevice('The clipboard could not be read.', StashNative.paste)
 // The phone reads the clipboard, opens posts in their apps, and hands over the saves the share extension queued.
 const layerDevice = Layer.succeed(Device, {
 	activation,
-	clipboard: clipboardOffers<Clipboard, NotesError>({
-		confirm: 'Save',
-		question: kind => (kind === 'image' ? 'Save copied photo?' : 'Save copied link?'),
-		read: kind =>
-			Effect.gen(function* () {
-				const copy = yield* pasted
-				if (kind === 'image') {
-					if (copy.image === undefined) return Option.none()
-					return Option.some(Clipboard.cases.Photo.make({jpeg: copy.image}))
-				}
-				if (copy.text === undefined || copy.text === '') return Option.none()
-				return Option.some(Clipboard.cases.Link.make({text: yield* copiedLink(copy.text)}))
-			}),
-		revision: clipboardRevision(StashNative.clipboardMetadata)
-	}),
+	clipboard: Option.some(
+		clipboardOffers<Clipboard, NotesError>({
+			confirm: 'Save',
+			question: kind => (kind === 'image' ? 'Save copied photo?' : 'Save copied link?'),
+			read: kind =>
+				Effect.gen(function* () {
+					const copy = yield* pasted
+					if (kind === 'image') {
+						if (copy.image === undefined) return Option.none()
+						return Option.some(Clipboard.cases.Photo.make({jpeg: copy.image}))
+					}
+					if (copy.text === undefined || copy.text === '') return Option.none()
+					return Option.some(Clipboard.cases.Link.make({text: yield* copiedLink(copy.text)}))
+				}),
+			revision: clipboardRevision(StashNative.clipboardMetadata)
+		})
+	),
+	drop: Option.none(),
 	openLink: Effect.fnUntraced(function* (url: string) {
 		yield* atDevice('The link could not be opened.', () => Linking.openURL(url))
 	}),

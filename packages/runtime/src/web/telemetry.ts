@@ -1,7 +1,8 @@
 import {Array, Clock, Context, Effect, Layer, Logger, MutableRef, Option, Tracer, pipe} from 'effect'
 
-import {HttpClient, HttpClientResponse} from 'effect/http'
+import {HttpClientRequest, HttpClientResponse} from 'effect/http'
 
+import {fetchDecoded} from '#shared/fetch.ts'
 import {RUNTIME_PATH, RuntimeConfig} from '#shared/schema.ts'
 import {FirstValueSink, emitFirstValue, layerOtlp, layerTelemetryRedaction} from '#shared/telemetry.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
@@ -18,10 +19,15 @@ export function layerWebTelemetry(applicationName: string) {
 				const exportLoggers = MutableRef.make<readonly Logger.Logger<unknown, unknown>[]>([])
 				const pending = MutableRef.make(Option.some<readonly FirstValue[]>([]))
 
-				yield* (yield* HttpClient.HttpClient).get(RUNTIME_PATH).pipe(
-					Effect.flatMap(HttpClientResponse.filterStatusOk),
-					Effect.flatMap(HttpClientResponse.schemaBodyJson(RuntimeConfig)),
-					Effect.timeout('3 seconds'),
+				yield* fetchDecoded(
+					HttpClientRequest.get(RUNTIME_PATH),
+					response =>
+						Effect.flatMap(
+							HttpClientResponse.filterStatusOk(response),
+							HttpClientResponse.schemaBodyJson(RuntimeConfig)
+						),
+					'3 seconds'
+				).pipe(
 					Effect.tapError(error => Effect.logWarning('Telemetry is off: the runtime config did not load', error)),
 					Effect.option,
 					Effect.flatMap(
@@ -31,7 +37,7 @@ export function layerWebTelemetry(applicationName: string) {
 							const url = Option.getOrUndefined(config.traces)
 							if (url === undefined) return
 							const exported = yield* Layer.buildWithScope(
-								layerOtlp(`${applicationName}-client`, url, 'web', config.version, started),
+								layerOtlp(`${applicationName}-client`, url, 'web', config.version, Option.some(started)),
 								scope
 							)
 							const tracer = Option.fromUndefinedOr(Context.getOrUndefined(exported, Tracer.Tracer))

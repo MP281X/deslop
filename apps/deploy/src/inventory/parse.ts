@@ -229,7 +229,7 @@ export function restartTimes(text: string, after: DateTime.Utc, now: DateTime.Ut
 			(state, entry) => {
 				const boots = HashSet.add(state.boots, entry._BOOT_ID)
 				if (entry.MESSAGE_ID === RESTART_SCHEDULED) return {...state, boots}
-				const id = entry.USER_INVOCATION_ID ?? ''
+				const id = Option.getOrElse(entry.USER_INVOCATION_ID, Function.constant(''))
 				if (id === '' || HashSet.has(state.invocations, id)) return state
 				const time = DateTime.makeUnsafe(Math.floor(entry.__REALTIME_TIMESTAMP / 1000))
 				if (

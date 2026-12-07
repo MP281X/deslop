@@ -7,7 +7,6 @@ import {
 	Layer,
 	Option,
 	Order,
-	Predicate,
 	Redacted,
 	Semaphore,
 	Stream,
@@ -23,7 +22,7 @@ import {isDeniedCause, isDropped, keepValueThroughOutages, reconnectOnDrop} from
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import type {ApnsToken} from '@deslop/runtime/shared/apns'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import type {Account} from '@deslop/runtime/shared/schema'
@@ -50,7 +49,7 @@ import type {Device} from '#push/contract.ts'
 import type {PushPhone} from '#push/screen.ts'
 import {registerPhone} from '#push/screen.ts'
 
-const EMPTY: ReadBoard = {flights: [], travel: []}
+const EMPTY: ReadBoard = {cut: Option.none(), flights: [], travel: []}
 
 // A flight a notification opens.
 export type Tap = {readonly route: TripsRoute}
@@ -60,10 +59,10 @@ export class Handset extends Context.Service<
 	Handset,
 	{
 		readonly activation: Stream.Stream<void>
-		readonly clipboard?: ClipboardOffers<TicketSource, FlightsError>
-		readonly committed?: Effect.Effect<void>
+		readonly clipboard: Option.Option<ClipboardOffers<TicketSource, FlightsError>>
+		readonly committed: Option.Option<Effect.Effect<void>>
 		readonly copiedText: Effect.Effect<string, FlightsError>
-		readonly drop?: (options: {available: boolean}) => Stream.Stream<ImportIntent>
+		readonly drop: Option.Option<(options: {available: boolean}) => Stream.Stream<ImportIntent>>
 		readonly notifications: Stream.Stream<Tap>
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
 		readonly paste: Stream.Stream<TicketSelection>
@@ -85,15 +84,12 @@ function changed(patch: {removed: readonly string[]; upserted: readonly unknown[
 
 // Only a cut not already on the board gets the acknowledged write; the live stream remains authoritative.
 export function applyBooking(board: ReadBoard, booking: BookingImport): ReadBoard {
-	if (
-		board.cut !== undefined &&
-		(board.cut.epoch !== booking.cut.epoch || board.cut.revision >= booking.cut.revision)
-	) {
+	if (Option.exists(board.cut, cut => cut.epoch !== booking.cut.epoch || cut.revision >= booking.cut.revision)) {
 		return board
 	}
 	const patch = {removed: booking.receipt.removed.ids, upserted: booking.upserted}
 	if (!changed(patch)) return board
-	return {...board, cut: booking.cut, flights: reduceFlights(board.flights, {...patch, reset: false})}
+	return {...board, cut: Option.some(booking.cut), flights: reduceFlights(board.flights, {...patch, reset: false})}
 }
 
 export function olderBoard(
@@ -101,9 +97,10 @@ export function olderBoard(
 	arriving: AsyncResult.AsyncResult<ReadBoard, FlightsReadFailure>
 ) {
 	if (!AsyncResult.isSuccess(arriving)) return false
-	const before = Option.getOrUndefined(AsyncResult.value(current))?.cut
-	const after: ReadBoard['cut'] = arriving.value.cut
-	return before !== undefined && after !== undefined && before.epoch === after.epoch && before.revision > after.revision
+	return Option.exists(
+		Option.all({after: arriving.value.cut, before: Option.flatMap(AsyncResult.value(current), board => board.cut)}),
+		cuts => cuts.before.epoch === cuts.after.epoch && cuts.before.revision > cuts.after.revision
+	)
 }
 
 export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/board/screen/TripsReads', {
@@ -117,9 +114,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			protocol: shell.protocol
 		}) {}
 
-		const ownerAtom = Atom.map(shell.account, result =>
-			Option.getOrUndefined(Option.map(AsyncResult.value(result), user => user.id))
-		)
+		const ownerAtom = Atom.map(shell.account, result => Option.map(AsyncResult.value(result), user => user.id))
 		const snapshot = shell.snapshot(SavedTrips)
 		const events = Client.pipe(
 			Effect.map(call => call('flights.events', undefined)),
@@ -128,7 +123,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				Function.constant(EMPTY),
 				(before: ReadBoard, event: BoardEvent) =>
 					({
-						cut: event.cut,
+						cut: Option.some(event.cut),
 						flights:
 							event.reset || changed(event.flights)
 								? reduceFlights(before.flights, {...event.flights, reset: event.reset})
@@ -143,7 +138,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 		)
 		const boardAtoms = Atom.family((account: Account['id']) =>
 			Client.runtime.atom(get => {
-				if (get(ownerAtom) !== account || get(shell.blocked)) return Stream.never
+				if (!Option.contains(get(ownerAtom), account) || get(shell.blocked)) return Stream.never
 				const generation = get(shell.credentials)
 
 				return keepValueThroughOutages(
@@ -166,9 +161,9 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 		const reopen = Effect.gen(function* () {
 			const registry = yield* AtomRegistry.AtomRegistry
 			const generation = registry.get(shell.credentials)
-			const copy = yield* Effect.map(snapshot.load, Option.getOrUndefined)
-			if (copy === undefined || registry.get(shell.credentials) !== generation) return undefined
-			return {board: restoreTrips(copy.value), signOut: copy.signOut}
+			const copy = yield* snapshot.load
+			if (Option.isNone(copy) || registry.get(shell.credentials) !== generation) return Option.none<LocalBoard>()
+			return Option.some({board: restoreTrips(copy.value.value), signOut: copy.value.signOut})
 		})
 
 		const signedInAtom = Atom.readable(get => {
@@ -188,7 +183,13 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			function active() {
 				return Option.contains(registry.get(signedInAtom), generation)
 			}
-			if (!active()) return yield* AuthError.make({error: 'access_denied', message: 'The account changed'})
+			if (!active()) {
+				return yield* AuthError.make({
+					cause: Option.none(),
+					message: 'The account changed',
+					reason: AuthReason.cases.Refused.make({})
+				})
+			}
 			yield* Effect.flatMap(Client, call => call('push.register', {...phone, kind, token: Redacted.make(token)})).pipe(
 				Effect.provideContext(context),
 				Effect.onError(cause => {
@@ -210,13 +211,13 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				)
 				const socketRecovered = Atom.toStream(ownerAtom).pipe(
 					Stream.changes,
-					Stream.switchMap(account => {
-						if (account === undefined) return Stream.empty
-						return Atom.toStream(boardAtoms(account)).pipe(
+					Stream.switchMap(account =>
+						Stream.fromIterable(Option.toArray(account)).pipe(
+							Stream.flatMap(id => Atom.toStream(boardAtoms(id))),
 							Stream.scan(
 								() => ({dropped: false, recovered: false}),
 								(previous, board) => {
-									if (AsyncResult.isSuccess(board) && Predicate.hasProperty(board.value, 'cut')) {
+									if (AsyncResult.isSuccess(board) && Option.isSome(board.value.cut)) {
 										return {dropped: false, recovered: previous.dropped}
 									}
 									const dropped =
@@ -227,7 +228,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 							Stream.filter(state => state.recovered),
 							Stream.as(undefined)
 						)
-					})
+					)
 				)
 				return registerPhone(
 					source,
@@ -252,8 +253,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			owner: ownerAtom,
 			reachable: shell.reachable,
 			refresh(registry: AtomRegistry.AtomRegistry) {
-				const account = registry.get(ownerAtom)
-				if (account !== undefined) registry.refresh(boardAtoms(account))
+				Option.map(registry.get(ownerAtom), account => registry.refresh(boardAtoms(account)))
 			},
 			register,
 			// The generation is the sign-in a copy is saved under; a copy never outlives it.
@@ -262,13 +262,12 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				Effect.map(generation =>
 					Atom.toStream(ownerAtom).pipe(
 						Stream.changes,
-						Stream.switchMap(account => {
-							if (account === undefined) return Stream.empty
-							return Atom.toStream(boardAtoms(account))
-						}),
+						Stream.switchMap(
+							Option.match({onNone: () => Stream.empty, onSome: account => Atom.toStream(boardAtoms(account))})
+						),
 						Stream.filter(AsyncResult.isSuccess),
 						Stream.tap(result => {
-							if (result.value.cut === undefined) return Effect.void
+							if (Option.isNone(result.value.cut)) return Effect.void
 							return snapshot.save(generation, savedTrips(result.value))
 						}),
 						Stream.drain
@@ -287,7 +286,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 					registry,
 					Effect.flatMap(Client, call => {
 						if (registry.get(shell.credentials) !== generation || registry.get(shell.blocked)) {
-							return Effect.fail(FlightsError.make({message: 'Sign in to save a booking.'}))
+							return Effect.fail(FlightsError.make({cause: Option.none(), message: 'Sign in to save a booking.'}))
 						}
 						return call('flights.save', ticket)
 					})
@@ -303,7 +302,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 	static readonly layer = Layer.effect(this, this.make)
 }
 
-export function reopenBoard<M>(show: (copy?: LocalBoard) => M) {
+export function reopenBoard<M>(show: (copy: Option.Option<LocalBoard>) => M) {
 	return Subscription.make(
 		'reopen',
 		Stream.fromEffect(
@@ -334,6 +333,14 @@ export function pasted<M>(options: {available: boolean; open: boolean}, show: (c
 
 export function bookingDrops(options: {available: boolean}) {
 	return Stream.unwrap(
-		Handset.useSync(device => Stream.map(device.drop?.(options) ?? Stream.empty, input => ({dropped: true, input})))
+		Handset.useSync(device =>
+			pipe(
+				device.drop,
+				Option.toArray,
+				Stream.fromIterable,
+				Stream.flatMap(drop => drop(options)),
+				Stream.map(input => ({dropped: true, input: Option.some(input)}))
+			)
+		)
 	)
 }

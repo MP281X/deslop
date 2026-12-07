@@ -1,18 +1,43 @@
-import {Cache, Context, Effect, Exit, Function, Layer, Schema, String} from 'effect'
+import {networkInterfaces} from 'node:os'
+
+import {Array, Cache, Context, Effect, Exit, Function, Layer, Option, Record, Schema, String} from 'effect'
+
+import type {Headers} from 'effect/http'
 
 import {AppError, executeProcess} from '@deslop/runtime/server/process'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason, CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 
 import {StatusJson, WhoisJson} from './contract.ts'
 import type {Status, Whois} from './contract.ts'
+
+export function isMachine(address: string) {
+	return Array.some(
+		Record.values(networkInterfaces()),
+		entries => entries !== undefined && Array.some(entries, entry => entry.address === address)
+	)
+}
+
+const Asked = Symbol('@deslop/auth/tailnet/server/Machine')
+
+// Proof that an app on this machine is asking. Only machineCaller makes one, so Auth's machine-only answers cannot be served to anyone else.
+export type Machine = {readonly [Asked]: true}
+
+export const machineCaller = Effect.fn('Tailnet.machineCaller')(function* (headers: Headers.Headers, message: string) {
+	if (isMachine(headers[CLIENT_HEADER] ?? '')) return {[Asked]: true} satisfies Machine
+	return yield* AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.Refused.make({})})
+})
 
 // Only Tailscale saying it knows no such peer refuses a caller; a stopped daemon or an unreadable answer is an outage.
 function unavailable(message: string) {
 	return Effect.mapError(cause => {
 		if (Schema.is(AppError)(cause) && String.includes(cause.message, 'peer not found')) {
-			return AuthError.make({cause, message: 'Sign in first'})
+			return AuthError.make({
+				cause: Option.some(cause),
+				message: 'Sign in first',
+				reason: AuthReason.cases.SignIn.make({})
+			})
 		}
-		return AuthError.make({cause, error: 'temporarily_unavailable', message})
+		return AuthError.make({cause: Option.some(cause), message, reason: AuthReason.cases.Unavailable.make({})})
 	})
 }
 

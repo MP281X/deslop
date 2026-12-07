@@ -86,7 +86,7 @@ type Content = Exclude<Native.NoTextInput<never>, readonly unknown[]>
 
 // The rail beside the content, which stays while the board loads or fails: the app's icon, a ring for the failures and the range.
 function Frame(h: Native.H<never>, options: Parameters<typeof ScopeBoard>[1], content: Content, ring: number) {
-	return withProfile<never>(h, options.system, signOutOf(options.screen.toolbar), profile =>
+	return withProfile<never>(h, options.system, signOutOf(Option.some(options.screen.toolbar)), profile =>
 		h.view.style({flex: 1}).children(
 			options.system
 				.Host<never>()
@@ -101,11 +101,9 @@ function Frame(h: Native.H<never>, options: Parameters<typeof ScopeBoard>[1], co
 								{
 									// The slider names a stop by its range; the toolbar's range choice carries it as `range:`.
 									choose: (el, event, idOf) =>
-										options.screen.toolbar.choose(el, event, payload => {
-											const id = idOf(payload)
-											if (Schema.is(TimeFrame)(id)) return `range:${id}`
-											return id
-										}),
+										options.screen.toolbar.choose(el, event, payload =>
+											Option.map(idOf(payload), id => (Schema.is(TimeFrame)(id) ? `range:${id}` : id))
+										),
 									icon: {id: 'operations', label: 'All operations', source: MARKS.scope},
 									rings: [{fill: ring, symbol: 'exclamationmark.triangle'}],
 									selected: pipe(
@@ -117,8 +115,11 @@ function Frame(h: Native.H<never>, options: Parameters<typeof ScopeBoard>[1], co
 								},
 								content
 							),
-							// The range is the rail's; only the account's menu stands in the bar.
-							{profile, toolbar: {...options.screen.toolbar, actions: []}}
+							{
+								profile,
+								// The range is the rail's; only the account's menu stands in the bar.
+								toolbar: Option.some({...options.screen.toolbar, actions: []})
+							}
 						)
 					)
 				),
@@ -177,7 +178,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 	const dim = unread ? [{$type: 'opacity', value: 0.4}] : Array.empty()
 	return BoardState(h, {
 		key: options.screen.activityRange,
-		props: {first: board.first},
+		props: {first: board.first, span: Option.none()},
 		view: state => {
 			const index = pipe(
 				Option.fromUndefinedOr(state.slot),
@@ -328,11 +329,11 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 						.prop('modifiers', [{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000}, {$type: 'onGeometryChange'}])
 						.children(
 							// A pull reads the activity again; the spinner holds until the read answers.
-							refreshing(h, pulling(options.screen.pull, {busy: options.screen.pulling}).list, bind => {
+							refreshing(h, Option.some(pulling(options.screen.pull, {busy: options.screen.pulling}).list), bind => {
 								const scroll = system
 									.Scroll<never>()
-									.prop('modifiers', bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
-								return (bind?.(scroll) ?? scroll).children(
+									.prop('modifiers', Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+								return Option.match(bind, {onNone: () => scroll, onSome: part => part(scroll)}).children(
 									system
 										.Column<never>()
 										.prop('spacing', 14)

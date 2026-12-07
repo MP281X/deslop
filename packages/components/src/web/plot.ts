@@ -1,4 +1,4 @@
-import {Array, Effect, Number, Option, Queue, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Equal, Number, Option, Queue, Schema, Stream, pipe} from 'effect'
 
 import {Component, Mount, UiSchema} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -75,16 +75,16 @@ const WatchPoint = Mount.makeStream('WatchDesignChartPoint', {}, (node: unknown)
 )
 
 const PlotMessage = UiSchema.TaggedEnum({
-	Point: {at: Schema.optional(Schema.Finite), pointer: Schema.Boolean},
+	Point: {at: Schema.OptionFromOptional(Schema.Finite), pointer: Schema.Boolean},
 	Resized: {height: Schema.Finite, width: Schema.Finite}
 })
 
 export const Plot = Component.define({
 	message: PlotMessage,
-	model: Schema.Struct({at: Schema.optional(Schema.Finite), height: Schema.Finite, pointer: Schema.Boolean}),
+	model: Schema.Struct({at: Schema.OptionFromOptional(Schema.Finite), height: Schema.Finite, pointer: Schema.Boolean}),
 	name: 'DesignPlot'
 }).make({
-	init: () => ({height: 0, pointer: false}),
+	init: () => ({at: Option.none(), height: 0, pointer: false}),
 	parts: (p, model) => ({
 		at: model.at,
 		height: model.height,
@@ -96,8 +96,7 @@ export const Plot = Component.define({
 						Schema.decodeUnknownOption(Schema.Struct({value: Schema.FiniteFromString}))(input),
 						Option.map(read => read.value),
 						Option.flatMap(index => Array.get(points, index)),
-						Option.map(point => point.at),
-						Option.getOrUndefined
+						Option.map(point => point.at)
 					),
 					pointer: false
 				})
@@ -108,16 +107,15 @@ export const Plot = Component.define({
 				Mount.map(WatchPoint({}), action => {
 					if (PlotAction.isAnyOf(['Cleared'])(action) && action.pointerOnly && !model.pointer) return Component.noop
 					const pointer = PlotAction.isAnyOf(['Positioned'])(action)
-					const at = pipe(
+					const at = Option.map(
 						PlotAction.match(action, {
 							Cleared: () => Option.none(),
 							Latest: () => Array.last(points),
 							Positioned: position => pointNear(points, position.left)
 						}),
-						Option.map(point => point.at),
-						Option.getOrUndefined
+						point => point.at
 					)
-					if (at === model.at && pointer === model.pointer) return Component.noop
+					if (Equal.equals(at, model.at) && pointer === model.pointer) return Component.noop
 					return PlotMessage.Point({at, pointer})
 				})
 			)

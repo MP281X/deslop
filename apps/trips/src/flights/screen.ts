@@ -2,7 +2,6 @@ import {Array, Cause, Effect, Fiber, Filter, Function, Option, Schema, Stream, S
 
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 
-import type {Absent} from '@deslop/components/model'
 import type {ClipboardOffers} from '@deslop/components/native/clipboard'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
@@ -14,10 +13,10 @@ import type {LocalBoard} from '#itinerary/contract.ts'
 // Hold the host's read of the picked original, not another stored copy.
 export class PickedBooking {
 	readonly read: Effect.Effect<TicketSource, FlightsError>
-	readonly generation?: number
-	constructor(read: Effect.Effect<TicketSource, FlightsError>, generation?: number) {
+	readonly generation: Option.Option<number>
+	constructor(read: Effect.Effect<TicketSource, FlightsError>, generation: Option.Option<number>) {
 		this.read = read
-		if (generation !== undefined) this.generation = generation
+		this.generation = generation
 	}
 }
 
@@ -26,9 +25,9 @@ export const TicketSelection = Schema.instanceOf(PickedBooking)
 
 export type BookingDraft = typeof BookingDraft.Type
 export const BookingDraft = Schema.Struct({
-	error: Schema.UndefinedOr(Schema.String),
+	error: Schema.OptionFromUndefinedOr(Schema.String),
 	open: Schema.Boolean,
-	selection: Schema.UndefinedOr(TicketSelection),
+	selection: Schema.OptionFromUndefinedOr(TicketSelection),
 	state: Schema.Literals(['ready', 'importing', 'refused', 'retry']),
 	text: Schema.String
 })
@@ -38,83 +37,101 @@ export function importing(paste: BookingDraft) {
 }
 
 export function hasDraft(draft: BookingDraft) {
-	return draft.selection !== undefined || String.isNonEmpty(String.trim(draft.text))
+	return Option.isSome(draft.selection) || String.isNonEmpty(String.trim(draft.text))
 }
 
-export const emptyBooking = {error: undefined, open: false, selection: undefined, state: 'ready', text: ''} as const
+export const emptyBooking = {
+	error: Option.none(),
+	open: false,
+	selection: Option.none(),
+	state: 'ready',
+	text: ''
+} satisfies BookingDraft
 
 export type ImportIntent = typeof ImportIntent.Type
 export const ImportIntent = Schema.TaggedUnion({
-	File: {selection: Schema.UndefinedOr(TicketSelection)},
+	File: {selection: Schema.OptionFromUndefinedOr(TicketSelection)},
 	Text: {text: Schema.String}
 })
 
-export function bookingFile(selection?: TicketSelection) {
+export function bookingFile(selection: Option.Option<TicketSelection>) {
 	return ImportIntent.cases.File.make({selection})
 }
 
 export type BookingCapture = typeof BookingCapture.Type
-export const BookingCapture = Schema.Struct({
-	dropped: Schema.optional(Schema.Boolean),
-	input: Schema.optional(ImportIntent)
-})
+export const BookingCapture = Schema.Struct({dropped: Schema.Boolean, input: Schema.OptionFromOptional(ImportIntent)})
+
+// A file the clipboard offered under one sign-in, which a later sign-in must not import.
+function clipboardFile(read: Effect.Effect<TicketSource, FlightsError>, generation: number) {
+	return bookingFile(Option.some(new PickedBooking(read, Option.some(generation))))
+}
 
 export function bookingPastes(
 	device: {
-		readonly clipboard?: ClipboardOffers<TicketSource, FlightsError>
+		readonly clipboard: Option.Option<ClipboardOffers<TicketSource, FlightsError>>
 		readonly paste: Stream.Stream<TicketSelection>
 	},
 	state: readonly [boolean, boolean]
 ) {
-	if (state[0]) return Stream.map(device.paste, picked => ({input: bookingFile(picked)}))
+	if (state[0]) {
+		return Stream.map(device.paste, picked => ({dropped: false, input: Option.some(bookingFile(Option.some(picked)))}))
+	}
 	if (!state[1]) return Stream.empty
-	const readClipboard = device.clipboard
-	if (readClipboard === undefined) return Stream.empty
-	return Stream.unwrap(
-		Effect.gen(function* () {
-			const shell = yield* Shell
-			const registry = yield* AtomRegistry.AtomRegistry
-			const signedInAtom = Atom.readable(get => {
-				if (get(shell.blocked) || !AsyncResult.isSuccess(get(shell.account))) return undefined
-				return get(shell.credentials)
-			})
-			return Atom.toStream(signedInAtom).pipe(
-				Stream.changes,
-				Stream.switchMap(generation => {
-					if (generation === undefined) return Stream.empty
-					return readClipboard(generation, () => registry.get(signedInAtom) === generation).pipe(
-						Stream.mapEffect(answer =>
-							Effect.match(answer, {
-								onFailure: error => Option.some(bookingFile(new PickedBooking(Effect.fail(error), generation))),
-								onSuccess: ticket => {
-									const value = Option.getOrUndefined(ticket)
-									if (value === undefined) return Option.none<ImportIntent>()
-									return Option.some(bookingFile(new PickedBooking(Effect.succeed(value), generation)))
-								}
+	return Option.match(device.clipboard, {
+		onNone: () => Stream.empty,
+		onSome: readClipboard =>
+			Stream.unwrap(
+				Effect.gen(function* () {
+					const shell = yield* Shell
+					const registry = yield* AtomRegistry.AtomRegistry
+					const signedInAtom = Atom.readable(get => {
+						if (get(shell.blocked) || !AsyncResult.isSuccess(get(shell.account))) return Option.none()
+						return Option.some(get(shell.credentials))
+					})
+					return Atom.toStream(signedInAtom).pipe(
+						Stream.changes,
+						Stream.switchMap(
+							Option.match({
+								onNone: () => Stream.empty,
+								onSome: generation =>
+									readClipboard(generation, () => Option.contains(registry.get(signedInAtom), generation)).pipe(
+										Stream.mapEffect(answer =>
+											Effect.match(answer, {
+												onFailure: error => Option.some(clipboardFile(Effect.fail(error), generation)),
+												onSuccess: Option.map(value => clipboardFile(Effect.succeed(value), generation))
+											})
+										),
+										Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
+										Stream.map(input => ({dropped: true, input: Option.some(input)}))
+									)
 							})
-						),
-						Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
-						Stream.map(input => ({dropped: true, input}))
+						)
 					)
 				})
 			)
-		})
-	)
+	})
 }
 
+// The draft a capture leaves, and the import it starts, if any.
+export type BookingStart = {readonly draft: BookingDraft; readonly intent: Option.Option<ImportIntent>}
+
 export function startBooking(paste: BookingDraft, request: BookingCapture) {
-	if ((!paste.open && request.dropped !== true) || (request.input === undefined && !hasDraft(paste))) return undefined
-	if (importing(paste)) {
-		if (request.input === undefined) return undefined
-		return {draft: {...paste, state: 'refused' as const}}
+	if ((!paste.open && !request.dropped) || (Option.isNone(request.input) && !hasDraft(paste))) {
+		return Option.none<BookingStart>()
 	}
-	const intent =
-		request.input ??
-		Option.match(Option.fromUndefinedOr(paste.selection), {
+	if (importing(paste)) {
+		return Option.as(request.input, {draft: {...paste, state: 'refused' as const}, intent: Option.none<ImportIntent>()})
+	}
+	const intent = Option.getOrElse(request.input, () =>
+		Option.match(paste.selection, {
 			onNone: () => ImportIntent.cases.Text.make({text: paste.text}),
-			onSome: bookingFile
+			onSome: selection => bookingFile(Option.some(selection))
 		})
-	return {draft: {...paste, error: undefined, open: true, state: 'importing' as const}, intent}
+	)
+	return Option.some<BookingStart>({
+		draft: {...paste, error: Option.none(), open: true, state: 'importing'},
+		intent: Option.some(intent)
+	})
 }
 
 function changes(count: number, label: string) {
@@ -142,8 +159,8 @@ export function importButton(options: {retry: boolean}, otherwise: string) {
 	return options.retry ? 'Retry import' : otherwise
 }
 
-export function staleCopy(board: AsyncResult.AsyncResult<ReadBoard, unknown>, copy?: LocalBoard) {
-	if (AsyncResult.isSuccess(board) || (AsyncResult.isFailure(board) && isDeniedCause(board.cause))) return undefined
+export function staleCopy(board: AsyncResult.AsyncResult<ReadBoard, unknown>, copy: Option.Option<LocalBoard>) {
+	if (AsyncResult.isSuccess(board) || (AsyncResult.isFailure(board) && isDeniedCause(board.cause))) return Option.none()
 	return copy
 }
 
@@ -151,17 +168,29 @@ export function staleCopy(board: AsyncResult.AsyncResult<ReadBoard, unknown>, co
 export function shownBoard(model: {
 	account: AsyncResult.AsyncResult<unknown, unknown>
 	board: AsyncResult.AsyncResult<ReadBoard, unknown>
-	copy?: LocalBoard | Absent
+	copy: Option.Option<LocalBoard>
 	reachable: boolean
 }) {
 	const accountFailure = blockingFailure(model.account)
-	const problem = Option.getOrUndefined(Option.orElse(accountFailure, () => blockingFailure(model.board)))
-	const live = Option.getOrUndefined(AsyncResult.value(model.board))
-	if (live === undefined && !model.reachable && model.copy !== undefined && !isDeniedCause(problem ?? Cause.empty)) {
-		return {accountFailure, local: true, problem: undefined, signOut: model.copy.signOut, snapshot: model.copy.board}
+	const problem = Option.orElse(accountFailure, () => blockingFailure(model.board))
+	const live = AsyncResult.value(model.board)
+	const local = Option.filter(
+		model.copy,
+		() => Option.isNone(live) && !model.reachable && !isDeniedCause(Option.getOrElse(problem, () => Cause.empty))
+	)
+	return {
+		accountFailure,
+		local: Option.isSome(local),
+		problem: Option.filter(problem, () => Option.isNone(local)),
+		signOut: Option.exists(local, copy => copy.signOut),
+		snapshot: pipe(
+			local,
+			Option.map(copy => copy.board),
+			Option.orElse(() => live)
+		)
 	}
-	return {accountFailure, local: false, problem, signOut: false, snapshot: live}
 }
+
 // Expo cannot cancel the JPEG save. Stop waiting on interruption, but let its bracket release the file once it arrives.
 export function finishBookingImage<A, E>(conversion: Effect.Effect<A, E>) {
 	return Effect.acquireUseRelease(Effect.forkDetach(conversion), Fiber.join, fiber =>

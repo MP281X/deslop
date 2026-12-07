@@ -6,7 +6,8 @@ import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotStorage} from '#client/snapshot.ts'
 
 export type Writer = {readonly close: () => void; readonly writeBytes: (bytes: Uint8Array) => PromiseLike<void>}
-export type StoredFile<F, D> = {
+// Expo's File, as its own declarations type it.
+export declare type StoredFile<F, D> = {
 	readonly base64: () => PromiseLike<string>
 	readonly copySync: (destination: F) => void
 	readonly create: (options?: {intermediates: boolean}) => void
@@ -60,7 +61,7 @@ function list<F, D>(dir: DirectoryTree<F, D>) {
 }
 
 function fileError(cause: unknown) {
-	return CompletedFileError.make({cause, network: false})
+	return CompletedFileError.make({cause: Option.some(cause), network: false})
 }
 
 function fileDisk<A>(use: () => A) {
@@ -90,7 +91,7 @@ const download = Effect.fnUntraced(function* <F extends StoredFile<F, D>, D>(
 	limit: number
 ) {
 	const response = yield* Effect.tryPromise({
-		catch: cause => CompletedFileError.make({cause, network: true}),
+		catch: cause => CompletedFileError.make({cause: Option.some(cause), network: true}),
 		try: signal =>
 			fetch(request.src, {
 				credentials: 'omit',
@@ -100,7 +101,7 @@ const download = Effect.fnUntraced(function* <F extends StoredFile<F, D>, D>(
 	})
 	const length = response.headers.get('content-length')
 	const expected = Option.flatMap(Option.fromNullOr(length), Schema.decodeOption(Schema.FiniteFromString))
-	const body: ReadableStream<Uint8Array> | null = response.body
+	const body = response.body
 	if (
 		response.status !== 200 ||
 		body === null ||
@@ -241,13 +242,14 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 		})
 	})
 
-	const revise = Effect.fnUntraced(function* (key: string, revision?: Revision) {
+	const revise = Effect.fnUntraced(function* (key: string, revised: Option.Option<Revision>) {
 		const dir = new host.Directory(files, encodeURIComponent(key))
-		if (revision === undefined) {
+		if (Option.isNone(revised)) {
 			MutableHashMap.remove(groups, key)
 			yield* fileDisk(() => erase(dir))
 			return
 		}
+		const revision = revised.value
 		yield* fileDisk(() => {
 			const marker = new host.File(dir, 'manifest')
 			if (!marker.exists || marker.textSync() !== revision.stamp) {

@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router} from 'effect/ui'
 import type {Mount} from 'effect/ui'
 
-import {chooseToolbar, type ToolbarAction} from '@deslop/components/model'
+import {chooseToolbar, type ToolbarActionOptions} from '@deslop/components/model'
 import type {RouteIntent} from '@deslop/components/navigation'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {OpenUrl, readState} from '@deslop/runtime/client/shell'
@@ -111,13 +111,17 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 			activity: AsyncResult.initial(),
 			activityRange: rangeOf($.props.route.search),
 			chartWidth: 0,
-			copyFeedback: undefined,
-			diagnostics: {},
+			copyFeedback: Option.none(),
+			diagnostics: {span: Option.none(), trace: Option.none()},
+			interactiveRange: false,
+			interactiveTrace: false,
 			knownSources: [],
 			opened: Option.none(),
 			overview: AsyncResult.initial(),
 			picking: false,
-			route: $.props.route
+			route: $.props.route,
+			savedSignOut: false,
+			trace: Option.none()
 		}),
 		parts: (p, model) => {
 			const selected = selectionFor(model)
@@ -136,9 +140,9 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 			const diagnostics = diagnosticReads(timeline, selected.pickedSpan, model.diagnostics)
 			const source = Option.orElse(selected.source, () => model.route.search.source)
 			const actions = controls(rangeOf(model.route.search))
-			const backActions: readonly ToolbarAction[] =
+			const backActions: readonly ToolbarActionOptions[] =
 				options.iphone && (depth ?? 0) > 1
-					? [{id: 'back', label: 'Back', symbol: 'chevron.left'} satisfies ToolbarAction]
+					? [{id: 'back', label: 'Back', symbol: 'chevron.left'} satisfies ToolbarActionOptions]
 					: Array.empty()
 			const overviewState = readState([model.overview])
 			const traceReads = traceReadState(read, diagnostics)
@@ -187,11 +191,11 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 						: Array.empty())
 				],
 				diagnosticFailure: Option.contains(traceReads.diagnosticState, 'failed'),
-				directorySource: Option.getOrUndefined(directory),
+				directorySource: directory,
 				failure,
 				inspecting: Option.isSome(selected.pickedSpan),
-				interactiveRange: model.interactiveRange === true,
-				interactiveTrace: model.interactiveTrace === true,
+				interactiveRange: model.interactiveRange,
+				interactiveTrace: model.interactiveTrace,
 				links: linksOf(model.route.search, selected.activeKey),
 				listed,
 				loading: AsyncResult.isInitial(model.overview),
@@ -227,7 +231,7 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 					back: p.part((el, event: string) =>
 						el.on(event, event === 'dismissed' ? Message.Action({id: 'dismissed'}) : Message.Back())
 					),
-					id: opened ? Option.getOrElse(active, Function.constant('trace')) : undefined,
+					id: opened ? Option.orElseSome(active, Function.constant('trace')) : Option.none(),
 					select: p.part((el, event: string, id: string) =>
 						el.on(event, () => {
 							if (String.startsWith(id, 'trace:')) {
@@ -248,7 +252,7 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 				signOutAccount: pipe(
 					AsyncResult.value(model.account),
 					Option.filter(viewer => viewer.signOut),
-					Option.match({onNone: () => model.savedSignOut === true || undefined, onSome: viewer => viewer.name})
+					Option.match({onNone: () => model.savedSignOut || undefined, onSome: viewer => viewer.name})
 				),
 				source: Option.getOrUndefined(source),
 				toolbar: {
@@ -273,8 +277,8 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 							onSome: read =>
 								$.run(
 									Command.match(CopyTrace.make({path: tracePath(read.trace.id)}), {
-										onFailure: () => Message.CopyFeedback({text: 'Couldn’t copy trace link'}),
-										onSuccess: () => Message.CopyFeedback({text: 'Trace link copied'})
+										onFailure: () => Message.CopyFeedback({text: Option.some('Couldn’t copy trace link')}),
+										onSuccess: () => Message.CopyFeedback({text: Option.some('Trace link copied')})
 									})
 								)
 						})
@@ -326,19 +330,19 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 			Back: $ => back($, {dismissed: false}),
 			CopyFeedback: ($, message) => {
 				const step = $.evolve({copyFeedback: message.text})
-				if (message.text === undefined) return step.model
+				if (Option.isNone(message.text)) return step.model
 				return step.run(ExpireCopyFeedback.make({}))
 			},
-			Diagnostic: ($, message) => {
-				const diagnostics = recordDiagnostic($.model.diagnostics, diagnosticsFor($.model), message)
-				if (diagnostics === undefined) return $.model
-				return $.evolve({diagnostics})
-			},
-			LogPage: ($, message) => {
-				const page = diagnosticsFor($.model)[message.scope]
-				if (page === undefined) return $.model
-				return $.evolve({diagnostics: {...$.model.diagnostics, [message.scope]: changePage(page, message.direction)}})
-			},
+			Diagnostic: ($, message) =>
+				Option.match(recordDiagnostic($.model.diagnostics, diagnosticsFor($.model), message), {
+					onNone: () => $.model,
+					onSome: diagnostics => $.evolve({diagnostics})
+				}),
+			LogPage: ($, message) =>
+				Option.match(changePage($.model.diagnostics, diagnosticsFor($.model), message), {
+					onNone: () => $.model,
+					onSome: diagnostics => $.evolve({diagnostics})
+				}),
 			LogTarget: ($, message) => navigate($, logSearch($.model.route.search, message), 'select'),
 			OpenLink: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
 			Operation: ($, message) =>
@@ -388,7 +392,7 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 			Trace: ($, message) => selectTrace($, message.id, Option.none()),
 			TraceRead: ($, message) => {
 				if (!Option.contains(pickedTraceOf($.model), message.id)) return $.model
-				return $.evolve({trace: {id: message.id, result: message.result}})
+				return $.evolve({trace: Option.some({id: message.id, result: message.result})})
 			}
 		}
 	})

@@ -61,21 +61,19 @@ export const reconcileCaddy = Effect.fn('Publication.reconcileCaddy')(function* 
 		)
 	}
 	// After a failed load Caddy still holds what it last loaded, so a held row's reason also says its withdrawal has not reached Caddy.
-	return Option.match(failure, {
-		onNone: () => Record.empty<ExposureName, string>(),
-		onSome: cause =>
-			Record.fromIterableWith(
-				rows,
-				entry =>
-					[
-						entry.row.name,
-						Option.match(entry.held, {
-							onNone: () => cause.message,
-							onSome: reason => `${reason}. Caddy has not loaded this yet: ${cause.message}`
-						})
-					] as const
-			)
-	})
+	if (Option.isNone(failure)) return Record.empty<ExposureName, string>()
+	const problem = failure.value.message
+	return Record.fromIterableWith(
+		rows,
+		entry =>
+			[
+				entry.row.name,
+				Option.match(entry.held, {
+					onNone: () => problem,
+					onSome: reason => `${reason}. Caddy has not loaded this yet: ${problem}`
+				})
+			] as const
+	)
 })
 
 // Tailscale Serve maps each tailnet row to publish and drops Deploy's own mapping of the rest; a mapping changed outside Deploy is left alone. The status is read right before each row's command and the CLI has no conditional removal, so a change landing during that one command can still be overwritten.
@@ -97,13 +95,17 @@ export const reconcileTailnet = Effect.fn('Publication.reconcileTailnet')(functi
 						const present = servesPort(current, entry.row.port)
 						if (entry.publish && present && !ownsMapping(current, entry.row)) {
 							return yield* DeployError.make({
+								cause: Option.none(),
 								message: 'This Tailscale mapping was changed outside Deploy, so Deploy leaves it alone'
 							})
 						}
 						if (entry.publish && !present) {
 							yield* proxies.serve(entry.row.port)
 							if (!ownsMapping(yield* proxies.serveStatus, entry.row)) {
-								return yield* DeployError.make({message: 'Tailscale configured a different hostname or target'})
+								return yield* DeployError.make({
+									cause: Option.none(),
+									message: 'Tailscale configured a different hostname or target'
+								})
 							}
 						}
 						if (!entry.publish && present && ownsMapping(current, entry.row)) yield* proxies.unserve(entry.row.port)

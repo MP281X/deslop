@@ -25,13 +25,13 @@ export function deviceHeaders(
 	bundle: string,
 	type: ApnsPushType,
 	priority: ApnsPriority,
-	collapseId?: string
+	collapseId: Option.Option<string>
 ): Record<string, string> {
 	return {
 		'apns-priority': `${priority}`,
 		'apns-push-type': type,
 		'apns-topic': type === 'liveactivity' ? `${bundle}.push-type.liveactivity` : bundle,
-		...Option.match(Option.fromUndefinedOr(collapseId), {onNone: () => ({}), onSome: id => ({'apns-collapse-id': id})})
+		...Option.match(collapseId, {onNone: () => ({}), onSome: id => ({'apns-collapse-id': id})})
 	}
 }
 
@@ -46,6 +46,9 @@ export const ApnsAnswer = Schema.TaggedUnion({
 	Retry: answerFields,
 	TooLarge: answerFields
 })
+
+// Apple's word that it took a push, the evidence a delivery is recorded on: a receipt written from a failure or a guess has none to pass.
+export type Delivered = typeof ApnsAnswer.cases.Accepted.Type
 
 export class ApnsError extends Schema.TaggedError<ApnsError>()('ApnsError', {
 	cause: Schema.OptionFromOptional(Schema.Defect()),

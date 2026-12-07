@@ -70,12 +70,14 @@ export function waterfallView(host: Html.H<never>, screen: ScopeScreen, ui: WebU
 		]
 	}
 	return [
-		...Option.toArray(Option.map(Option.fromUndefinedOr(screen.copyFeedback), text => ui.notice(host, text))),
+		...Option.toArray(Option.map(screen.copyFeedback, text => ui.notice(host, text, Option.none()))),
 		...(screen.diagnosticFailure && screen.outOfDate === undefined && screen.traceOutOfDate === undefined
-			? [ui.notice(host, 'Couldn’t load the diagnostic', screen.retry)]
+			? [ui.notice(host, 'Couldn’t load the diagnostic', Option.some(screen.retry))]
 			: Array.empty()),
 		...Option.toArray(
-			Option.map(Option.fromUndefinedOr(screen.traceOutOfDate), text => ui.notice(host, text, screen.retry))
+			Option.map(Option.fromUndefinedOr(screen.traceOutOfDate), text =>
+				ui.notice(host, text, Option.some(screen.retry))
+			)
 		),
 		host.div
 			.key('trace-headline')
@@ -87,7 +89,7 @@ export function waterfallView(host: Html.H<never>, screen: ScopeScreen, ui: WebU
 				Option.liftPredicate(chart => Array.isReadonlyArrayNonEmpty(chart.spans)),
 				Option.map(chart => spanChart(host, screen, chart))
 			),
-			() => ui.notice(host, 'No spans')
+			() => ui.notice(host, 'No spans', Option.none())
 		)
 	]
 }
@@ -147,7 +149,7 @@ export function fieldsView(host: Html.H<never>, screen: ScopeScreen, ui: WebUi) 
 					: Array.empty())
 			]
 		}),
-		...(detail.spanMissing ? [ui.notice(host, 'No kept span has this locator')] : Array.empty()),
+		...(detail.spanMissing ? [ui.notice(host, 'No kept span has this locator', Option.none())] : Array.empty()),
 		...logs(host, screen, ui, 'span', 'Logs', detail.spanLogs),
 		...logs(host, screen, ui, 'trace', 'Trace logs', detail.logs)
 	]

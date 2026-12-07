@@ -1,4 +1,4 @@
-import {Array, Match, Option, Predicate, pipe} from 'effect'
+import {Array, Function, Match, Option, Predicate, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -39,9 +39,9 @@ export type WebUi = Components<WebHost, WebLeaf, View.Content<never>> & {
 export const webSection = sectionRows<WebHost, WebLeaf, View.Content<never>>
 
 // A row's logo chip: our own app's icon, else the brand of the program it runs; a white mark gets a dark backing on a light chip.
-export function cover(host: WebHost, ui: WebUi, item: InventoryItem, size?: number) {
-	const mark = markOf(workloadName(item), item)
-	if (mark?.pixel === true) return ui.chip(host, {image: {pixel: true, source: mark.source}, size})
+export function cover(host: WebHost, ui: WebUi, item: InventoryItem, options: {readonly size?: number} = {}) {
+	const mark = markOf(workloadName(item), Option.some(item))
+	if (mark?.pixel === true) return ui.chip(host, {image: {pixel: true, source: mark.source}, size: options.size})
 	const source = Option.getOrUndefined(
 		Option.map(Option.fromUndefinedOr(mark), entry =>
 			entry.pale
@@ -57,7 +57,7 @@ export function cover(host: WebHost, ui: WebUi, item: InventoryItem, size?: numb
 			onNone: () => ({text: '›_'}),
 			onSome: image => ({image: {pixel: false, source: image}})
 		}),
-		size
+		size: options.size
 	})
 }
 
@@ -76,14 +76,14 @@ export function listRows(
 	function row(app: DeployScreen['list'][number]) {
 		return ui.row(host, {
 			actions: rowActions(screen, app),
-			active: app.id === active,
+			active: Option.contains(active, app.id),
 			cover: cover(host, ui, app.item),
 			href: screen.href(app.id),
 			item: app,
 			motionKey: app.id,
 			select: screen.selection.select,
 			status:
-				app.problem === undefined && app.item.running && !app.job
+				Option.isNone(app.problem) && app.item.running && !app.job
 					? {label: 'Running', presentation: 'led', tone: 'success'}
 					: undefined,
 			...(app.job
@@ -91,7 +91,7 @@ export function listRows(
 				: {
 						trailing: ui.metric(host, {
 							trend: {duration: screen.duration, now: screen.now, readings: app.readings},
-							value: app.trailing,
+							value: Option.getOrElse(app.trailing, Function.constant('')),
 							wide: layout.roomy
 						})
 					})
@@ -104,15 +104,23 @@ export function listRows(
 		Array.groupBy(app => app.section)
 	)
 	const rows = [
-		...Option.match(Option.fromUndefinedOr(screen.machine), {
+		...Option.match(screen.machine, {
 			onNone: Array.empty<WebLeaf>,
 			onSome: machine =>
 				webSection(host, ui, 'machine', '', [
 					ui.row(host, {
-						active: active === MACHINE,
+						active: Option.contains(active, MACHINE),
 						cover: ui.chip(host, {symbol: 'cpu'}),
 						href: screen.href(MACHINE),
-						item: {id: MACHINE, line: machine.memory, title: machine.name, trailing: machine.cpu},
+						item: {
+							id: MACHINE,
+							line: machine.memory,
+							overline: Option.none(),
+							problem: Option.none(),
+							summary: Option.none(),
+							title: machine.name,
+							trailing: Option.some(machine.cpu)
+						},
 						motionKey: MACHINE,
 						select: screen.selection.select,
 						trailing: ui.metric(host, {
@@ -127,8 +135,8 @@ export function listRows(
 		...Array.flatMap(SECTIONS, title => webSection(host, ui, title, title, Array.map(sections[title] ?? [], row)))
 	]
 	if (Array.isReadonlyArrayEmpty(screen.list)) {
-		if (screen.machine !== undefined) return rows
-		return [...rows, ui.notice(host, screen.searching === true ? 'No matches' : 'No apps')]
+		if (Option.isSome(screen.machine)) return rows
+		return [...rows, ui.notice(host, screen.searching === true ? 'No matches' : 'No apps', Option.none())]
 	}
 	return rows
 }
@@ -146,7 +154,7 @@ export function actionSheet(
 			Match.value(dialog.state),
 			Match.when('loading', () => host.progress.attr('aria-label', dialog.text)),
 			Match.when('failed', () => host.p.attr('role', 'alert').children(dialog.text)),
-			Match.when('empty', () => ui.notice(host, dialog.text)),
+			Match.when('empty', () => ui.notice(host, dialog.text, Option.none())),
 			Match.orElse(() => ui.logs(host, dialog.text))
 		)
 		return {...common, actions: ui.view(host, {}, []), body, height: 0.72}
@@ -155,6 +163,6 @@ export function actionSheet(
 		...common,
 		actions: ui.view(host, {}, []),
 		body: ui.paragraph(host, dialog.text, true),
-		height: ui.regularSheetHeight
+		height: Option.getOrUndefined(ui.regularSheetHeight)
 	}
 }

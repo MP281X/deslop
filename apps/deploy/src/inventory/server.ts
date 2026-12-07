@@ -20,7 +20,7 @@ import {
 	pipe
 } from 'effect'
 
-import {HttpClient} from 'effect/http'
+import type {HttpClient} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process'
 
 import type {Admin} from '@deslop/runtime/shared/auth'
@@ -65,13 +65,13 @@ export class Inventory extends Context.Service<
 		this,
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem
-			const http = yield* HttpClient.HttpClient
+			const http = yield* Effect.context<HttpClient.HttpClient>()
 			const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 			const command = commandRunner(spawner)
 			const processState = yield* Ref.make(Option.none<ReturnType<typeof processReadings>>())
 			const uid = userInfo().uid
 			const requireOwnedUnit = Effect.fnUntraced(function* (input: AppRequest) {
-				const denied = DeployError.make({message: `${input.id} is not an owned app`})
+				const denied = DeployError.make({cause: Option.none(), message: `${input.id} is not an owned app`})
 				const name = yield* pipe(
 					appUnit(input.id),
 					Effect.fromOption,
@@ -84,7 +84,9 @@ export class Inventory extends Context.Service<
 			// This machine's processes from /proc, each owned by its cgroup, and its systemd units, containers and listeners.
 			const processTable = processes(processOwner).pipe(
 				Effect.provideService(FileSystem.FileSystem, fs),
-				Effect.mapError(cause => DeployError.make({cause, message: 'The processes could not be read.'}))
+				Effect.mapError(cause =>
+					DeployError.make({cause: Option.some(cause), message: 'The processes could not be read.'})
+				)
 			)
 			const previousAppProcesses = yield* Ref.make(Option.none<ReturnType<typeof processReadings>>())
 			// The metrics sampler only labels managed apps' processes and doesn't refresh the inventory.
@@ -92,7 +94,9 @@ export class Inventory extends Context.Service<
 				const current = yield* processes(cgroup => ownedProcess(uid, cgroup)).pipe(
 					Effect.provideService(FileSystem.FileSystem, fs),
 					Effect.timeout(Duration.seconds(3)),
-					Effect.mapError(cause => DeployError.make({cause, message: 'The app processes could not be read.'}))
+					Effect.mapError(cause =>
+						DeployError.make({cause: Option.some(cause), message: 'The app processes could not be read.'})
+					)
 				)
 
 				return {
@@ -116,7 +120,7 @@ export class Inventory extends Context.Service<
 				{concurrency: 'unbounded'}
 			).pipe(
 				Effect.mapError(cause =>
-					DeployError.make({cause, message: 'Docker bindings or listening ports could not be read'})
+					DeployError.make({cause: Option.some(cause), message: 'Docker bindings or listening ports could not be read'})
 				),
 				Effect.withSpan('Inventory.portOwnership')
 			)
@@ -188,23 +192,20 @@ export class Inventory extends Context.Service<
 					yield* command('systemctl', ['--user', 'restart', '--no-block', '--', yield* requireOwnedUnit(input)])
 				}),
 				restarts: Effect.fn('Inventory.restarts')(function* (input, time) {
-					return yield* Option.match(appUnit(input.id), {
-						onNone: () => Effect.succeed(Array.empty<DateTime.Utc>()),
-						onSome: Effect.fnUntraced(function* (name) {
-							const text = yield* command('journalctl', [
-								'--quiet',
-								'--no-pager',
-								'--output=json',
-								'--output-fields=MESSAGE_ID,USER_INVOCATION_ID',
-								'--lines=512',
-								`USER_UNIT=${name}`,
-								`_UID=${uid}`,
-								'_SYSTEMD_USER_UNIT=init.scope',
-								...lifecycleFilters
-							])
-							return restartTimes(text, DateTime.subtractDuration(time, Duration.hours(1)), time)
-						})
-					})
+					const unit = appUnit(input.id)
+					if (Option.isNone(unit)) return Array.empty<DateTime.Utc>()
+					const text = yield* command('journalctl', [
+						'--quiet',
+						'--no-pager',
+						'--output=json',
+						'--output-fields=MESSAGE_ID,USER_INVOCATION_ID',
+						'--lines=512',
+						`USER_UNIT=${unit.value}`,
+						`_UID=${uid}`,
+						'_SYSTEMD_USER_UNIT=init.scope',
+						...lifecycleFilters
+					])
+					return restartTimes(text, DateTime.subtractDuration(time, Duration.hours(1)), time)
 				}),
 				snapshot: SubscriptionRef.get(snapshot)
 			}

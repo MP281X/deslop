@@ -14,7 +14,7 @@ import type {RailOptions} from './rail.ts'
 import {glassToolbar} from './toolbar-control.ts'
 
 import {splitToolbar} from '#src/shared/model.ts'
-import type {Absent, Selection, ToolbarOptions} from '#src/shared/model.ts'
+import type {Selection, ToolbarOptions} from '#src/shared/model.ts'
 
 export type Pane<M, R> = (options: {openDirectory: boolean}) => Native.NoTextInput<M, R>
 
@@ -25,40 +25,47 @@ export function noteSplit<M, R = never>(
 	list: Pane<M, R>,
 	detail: Native.NoTextInput<M, R> | Pane<M, NoInfer<R>>,
 	actions: {
-		accent?: string | Absent
-		chooser?: string | Absent
-		detail?: ToolbarOptions | Absent
+		accent?: string | undefined
+		chooser?: string | undefined
+		detail?: ToolbarOptions | undefined
 		// The selected item's name, in the detail's navigation bar.
-		detailTitle?: string | Absent
-		duoArtwork?: string | Absent
-		duoToolbar?: ToolbarOptions | Absent
-		list?: ToolbarOptions | Absent
+		detailTitle?: string | undefined
+		duoArtwork?: string | undefined
+		duoToolbar?: ToolbarOptions | undefined
+		list?: ToolbarOptions | undefined
 		listOnly?: boolean
 		// The app's rail, on the list's screen and, when the Duo is open, on the detail's, in place of the artwork.
-		rail?: RailOptions | Absent
+		rail?: RailOptions | undefined
 		showDetail?: boolean
-		wholeListEmpty?: Native.NoTextInput<M, NoInfer<R>> | Absent
+		wholeListEmpty?: Native.NoTextInput<M, NoInfer<R>> | undefined
 	} = {}
 ): View.Child<M, R> {
 	const split = selection.back(
 		system
 			.Split<M>()
-			.prop('preferredCompactColumn', selection.id === undefined && actions.showDetail !== true ? 'sidebar' : 'detail')
+			.prop('preferredCompactColumn', Option.isNone(selection.id) && actions.showDetail !== true ? 'sidebar' : 'detail')
 			.prop('onPreferredCompactColumnChange', true),
 		'back'
 	)
-	const signOut = signOutOf(actions.list) ?? signOutOf(actions.duoToolbar)
+	const signOut = Option.orElse(signOutOf(Option.fromUndefinedOr(actions.list)), () =>
+		signOutOf(Option.fromUndefinedOr(actions.duoToolbar))
+	)
 	const toolbars = {
-		detail: withoutAccount(actions.detail),
-		duo: withoutAccount(actions.duoToolbar),
-		list: withoutAccount(actions.list)
+		detail: withoutAccount(Option.fromUndefinedOr(actions.detail)),
+		duo: withoutAccount(Option.fromUndefinedOr(actions.duoToolbar)),
+		list: withoutAccount(Option.fromUndefinedOr(actions.list))
 	}
-	const listToolbar = actions.showDetail === true ? undefined : (toolbars.duo ?? toolbars.list)
+	const listToolbar = pipe(
+		toolbars.duo,
+		Option.orElse(() => toolbars.list),
+		Option.filter(() => actions.showDetail !== true)
+	)
 	// With a rail, the list's buttons yield to the icon and the slider in a short pose and fold into "More" first; the note's stay.
-	const frequent =
-		actions.showDetail === true || Predicate.isNotUndefined(actions.rail)
-			? (toolbars.detail?.actions ?? [])
-			: (listToolbar?.actions ?? [])
+	const frequent = pipe(
+		actions.showDetail === true || Predicate.isNotUndefined(actions.rail) ? toolbars.detail : listToolbar,
+		Option.map(toolbar => toolbar.actions),
+		Option.getOrElse(Array.empty<ToolbarOptions['actions'][number]>)
+	)
 	return withProfile<M, R>(h, system, signOut, profile =>
 		DuoDisplay(h, {
 			key: 'panes',
@@ -78,7 +85,7 @@ export function noteSplit<M, R = never>(
 				const chooser = Option.getOrUndefined(
 					Option.map(Option.fromUndefinedOr(actions.chooser), id => ({id, state: pose}))
 				)
-				const openList = railed ? undefined : listToolbar
+				const openList = railed ? Option.none() : listToolbar
 				const drawn = pipe(
 					Match.value(detail),
 					Match.when(
@@ -129,13 +136,18 @@ export function noteSplit<M, R = never>(
 					)
 					.children(
 						listBody,
-						railed &&
-							toolbars.list !== undefined &&
-							system
-								.Stack<M>()
-								.key('sidebar-foot')
-								.prop('modifiers', [padding({all: 12})])
-								.children(system.Spacer<M>(), glassToolbar<M>(system, toolbars.list, chooser))
+						pipe(
+							toolbars.list,
+							Option.filter(() => railed),
+							Option.map(toolbar =>
+								system
+									.Stack<M>()
+									.key('sidebar-foot')
+									.prop('modifiers', [padding({all: 12})])
+									.children(system.Spacer<M>(), glassToolbar<M>(system, toolbar, {menu: chooser}))
+							),
+							Option.getOrUndefined
+						)
 					)
 				const sidebar = open
 					? sidebarList

@@ -16,7 +16,7 @@ export function bookingSheet(h: PhoneHost, ui: PhoneUi, system: ExpoUi, screen: 
 		body: [
 			screen.pending &&
 				system.Progress<never>().key('adding').children(system.Text<never>().prop('text', 'Adding booking…')),
-			...Array.fromOption(Option.map(Option.fromUndefinedOr(screen.error), text => ui.notice(h, text))),
+			...Array.fromOption(Option.map(screen.error, text => ui.notice(h, text, Option.none()))),
 			screen.copy(
 				system
 					.Button<never>()
@@ -33,7 +33,8 @@ export function bookingSheet(h: PhoneHost, ui: PhoneUi, system: ExpoUi, screen: 
 					.prop('label', 'Choose an image or PDF')
 					.prop('systemImage', 'photo')
 					.prop('modifiers', [disabled]),
-				'buttonPress'
+				'buttonPress',
+				Option.none()
 			),
 			ui.caption(h, bookingInstructions)
 		],

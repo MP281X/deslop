@@ -2,7 +2,7 @@ import {Schema} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, RpcPublic} from '@deslop/runtime/shared/auth'
 
 import {Account} from '#people/contract.ts'
 
@@ -12,4 +12,4 @@ export const SignedAccount = Schema.Struct({...Account.fields, signOut: Schema.B
 // Whoever asks for their own account is not yet a person the people's guard admits, so this one answers on its own.
 export const IdentityRpcs = RpcGroup.make(
 	Rpc.make('people.account', {error: AuthError, stream: true, success: SignedAccount})
-)
+).middleware(RpcPublic)

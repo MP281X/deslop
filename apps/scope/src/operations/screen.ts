@@ -3,7 +3,7 @@ import {Array, Equal, Option, Schema, String, pipe, DateTime, Effect, Order} fro
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
 
-import type {ToolbarAction} from '@deslop/components/model'
+import type {ToolbarActionOptions} from '@deslop/components/model'
 import type {RowData} from '@deslop/components/row'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -25,14 +25,14 @@ const OperationKey = Schema.Struct({app: AppName, name: Operation.fields.name, r
 export type Selection = {operation: OperationKey; spanId: Search['span']; traceId: Search['trace']}
 
 export function directorySource(search: Search) {
-	if (search.all === '1') return Option.none<AppName>()
+	if (Option.isSome(search.all)) return Option.none<AppName>()
 	return search.source
 }
 
 // The URL a selection produces in the given pane; a pick keeps the pane it was made in and the page's time frame.
 export function select(search: Search, selection: Selection, pane: Option.Option.Value<Search['pane']>) {
 	return {
-		...(Option.isNone(directorySource(search)) ? {all: '1' as const} : {}),
+		all: Option.isNone(directorySource(search)) ? Option.some('1' as const) : Option.none(),
 		operation: Option.some(selection.operation.name),
 		pane: Option.some(pane),
 		range: search.range,
@@ -58,7 +58,7 @@ export function logSearch(search: Search, target: {span: Option.Option<SpanId>; 
 export function sourceSearch(search: Search, source: Option.Option<AppName>) {
 	if (Equal.equals(directorySource(search), source)) return search
 	return {
-		...Option.match(source, {onNone: () => ({all: '1' as const}), onSome: () => ({})}),
+		all: Option.isNone(source) ? Option.some('1' as const) : Option.none(),
 		operation: Option.none(),
 		pane: Option.some('Operations' as const),
 		range: search.range,
@@ -187,8 +187,8 @@ export function operationId(key: OperationKey) {
 }
 
 export function problemDot(reason: string, options: {readonly failed: boolean}) {
-	if (options.failed) return {problem: {reason, status: 'error' as const}}
-	return {}
+	if (options.failed) return Option.some({reason, status: 'error' as const})
+	return Option.none()
 }
 
 // One row per operation of the chosen app, with the id its selection carries and the failure a hover names.
@@ -221,7 +221,11 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 				item: {
 					id: operationId(key),
 					line: entry.operation.failures > 0 ? reason : side,
-					title: entry.operation.name
+					overline: Option.none(),
+					problem: Option.none(),
+					summary: Option.none(),
+					title: entry.operation.name,
+					trailing: Option.none()
 				} satisfies RowData,
 				key,
 				latency: durationOf(entry.operation.p50Ms)
@@ -242,7 +246,7 @@ export function appChoices(knownSources: readonly AppName[], source: Option.Opti
 export function controls(range: TimeFrame) {
 	return [
 		{id: 'ranges', label: `Range: ${range}`, menu: timeFrameMenu(range, frame => `range:${frame}`), symbol: 'clock'}
-	] satisfies readonly ToolbarAction[]
+	] satisfies readonly ToolbarActionOptions[]
 }
 
 export const COPY_MENU = {
@@ -250,7 +254,7 @@ export const COPY_MENU = {
 	label: 'Trace options',
 	menu: [{id: 'copy-trace', label: 'Copy trace link'}],
 	symbol: 'ellipsis'
-} satisfies ToolbarAction
+} satisfies ToolbarActionOptions
 
 export const OVERVIEW_NOTICE = {failed: 'Couldn’t load operations', stale: 'Couldn’t refresh operations'}
 export const ACTIVITY_NOTICE = {failed: 'Couldn’t load activity', stale: 'Couldn’t refresh activity'}
@@ -267,17 +271,17 @@ export const Model = Schema.Struct({
 	// The range the activity was read for, which stays on the board until the chosen range answers.
 	activityRange: TimeFrame,
 	chartWidth: Schema.Finite,
-	copyFeedback: Schema.UndefinedOr(Schema.String),
+	copyFeedback: Schema.OptionFromUndefinedOr(Schema.String),
 	diagnostics: DiagnosticStates,
-	interactiveRange: Schema.optionalKey(Schema.Literal(true)),
-	interactiveTrace: Schema.optionalKey(Schema.Literal(true)),
+	interactiveRange: Schema.Boolean,
+	interactiveTrace: Schema.Boolean,
 	knownSources: Schema.Array(AppName),
 	opened: Schema.Option(AppName),
 	overview: OverviewRead,
 	picking: Schema.Boolean,
 	route: ScopeRoute,
-	savedSignOut: Schema.optionalKey(Schema.Boolean),
-	trace: Schema.optionalKey(Schema.Struct({id: TraceId, result: TimelineResult}))
+	savedSignOut: Schema.Boolean,
+	trace: Schema.OptionFromOptionalKey(Schema.Struct({id: TraceId, result: TimelineResult}))
 })
 
 export type Message = typeof Message.Type
@@ -286,7 +290,7 @@ export const Message = UiSchema.TaggedEnum({
 	Action: {id: Schema.String},
 	Activity: {range: TimeFrame, result: ActivityRead},
 	Back: {},
-	CopyFeedback: {text: Schema.optionalKey(Schema.String)},
+	CopyFeedback: {text: Schema.OptionFromOptionalKey(Schema.String)},
 	Diagnostic: DiagnosticUpdate.fields,
 	LogPage: {direction: LogDirection, scope: LogScope},
 	LogTarget: {span: Schema.Option(SpanId), trace: TraceId},
@@ -302,7 +306,7 @@ export const Message = UiSchema.TaggedEnum({
 })
 
 export const ExpireCopyFeedback = Command.make('Scope/ExpireCopyFeedback', {args: {}}, () =>
-	Effect.as(Effect.sleep('3 seconds'), Message.CopyFeedback({}))
+	Effect.as(Effect.sleep('3 seconds'), Message.CopyFeedback({text: Option.none()}))
 )
 
 export function selectionFor(model: Model) {
@@ -316,8 +320,11 @@ export function pickedTraceOf(model: Model) {
 
 export function traceReadOf(model: Model) {
 	const id = pickedTraceOf(model)
-	if (model.trace !== undefined && Option.contains(id, model.trace.id)) return model.trace.result
-	return AsyncResult.initial()
+	return pipe(
+		model.trace,
+		Option.filter(trace => Option.contains(id, trace.id)),
+		Option.match({onNone: () => AsyncResult.initial(), onSome: trace => trace.result})
+	)
 }
 
 export function diagnosticsFor(model: Model) {
@@ -350,11 +357,11 @@ export function searchForRange(model: Model, range: TimeFrame, now: DateTime.Utc
 export function scopeNavigation(options: {readonly iphone: boolean}) {
 	return workspaceNavigation(
 		ScopeRoute,
-		route => routeDepth(route, options),
+		route => Option.fromUndefinedOr(routeDepth(route, options)),
 		(previous, target) =>
 			routeDepth(previous, options) === routeDepth(target, options) &&
 			rangeOf(previous.search) === rangeOf(target.search) &&
-			previous.search.all === target.search.all &&
+			Equal.equals(previous.search.all, target.search.all) &&
 			(Option.isNone(previous.search.source) || Equal.equals(previous.search.source, target.search.source)) &&
 			Equal.equals(previous.search.operation, target.search.operation) &&
 			Equal.equals(previous.search.side, target.search.side) &&

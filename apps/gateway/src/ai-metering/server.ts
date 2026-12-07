@@ -6,7 +6,7 @@ import type {SqlError} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import type {AiApp, AiModelId} from '@deslop/runtime/shared/ai'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -47,7 +47,7 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 		const listBuckets = SqlSchema.findAll({
 			Request: Schema.Struct({
 				...UsageRange.fields,
-				key: Schema.optionalKey(Schema.Struct(Struct.pick(AiKey.fields, ['keyId', 'provider']))),
+				key: Schema.OptionFromOptionalKey(Schema.Struct(Struct.pick(AiKey.fields, ['keyId', 'provider']))),
 				owner: AiCall.fields.owner
 			}),
 			Result: AiUsageBucket,
@@ -99,21 +99,21 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 			)
 		})
 		const asUsageError = Effect.mapError((cause: Schema.SchemaError | SqlError.SqlError) =>
-			AuthError.make({cause, error: 'temporarily_unavailable', message: 'AI usage storage failed'})
+			AuthError.make({
+				cause: Option.some(cause),
+				message: 'AI usage storage failed',
+				reason: AuthReason.cases.Unavailable.make({})
+			})
 		)
 		const report = Effect.fnUntraced(function* (owner: UserId, range: UsageRange) {
-			return {series: yield* listBuckets({...range, owner})}
+			return {series: yield* listBuckets({...range, key: Option.none(), owner})}
 		}, asUsageError)
 		const keyReport = Effect.fnUntraced(
 			function* (owner: UserId, provider: AiProvider, range: UsageRange) {
-				return yield* Option.match(yield* currentKey({owner, provider}), {
-					onNone: () => Effect.succeed({key: Option.none(), series: []}),
-					onSome: current =>
-						Effect.map(listBuckets({...range, key: {keyId: current.keyId, provider}, owner}), series => ({
-							key: Option.some(Struct.pick(current, ['last4', 'lastStatus', 'provider'])),
-							series
-						}))
-				})
+				const current = yield* currentKey({owner, provider})
+				if (Option.isNone(current)) return {key: Option.none(), series: []}
+				const series = yield* listBuckets({...range, key: Option.some({keyId: current.value.keyId, provider}), owner})
+				return {key: Option.some(Struct.pick(current.value, ['last4', 'lastStatus', 'provider'])), series}
 			},
 			sql.withTransaction,
 			asUsageError

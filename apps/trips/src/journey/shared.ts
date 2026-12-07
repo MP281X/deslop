@@ -96,12 +96,15 @@ type Span = {since: DateTime.Utc; until: DateTime.Utc}
 
 type StepAt = {flight: Flight; index: number; phase: FlightPhase; segment: Segment}
 
-function step(at: StepAt, since: DateTime.Utc, deadline: Option.Option<DateTime.Utc>, span?: Span) {
+function step(at: StepAt, since: DateTime.Utc, deadline: Option.Option<DateTime.Utc>, span: Option.Option<Span>) {
 	return {
 		...at,
 		deadline,
-		segmentSince: span?.since ?? since,
-		segmentUntil: span?.until ?? Option.getOrElse(deadline, () => since),
+		segmentSince: Option.match(span, {onNone: () => since, onSome: found => found.since}),
+		segmentUntil: Option.match(span, {
+			onNone: () => Option.getOrElse(deadline, () => since),
+			onSome: found => found.until
+		}),
 		since
 	} satisfies Omit<Step, 'gate'>
 }
@@ -142,13 +145,22 @@ export function stepOf(journey: Journey, now: DateTime.Utc, travel: readonly Tra
 	// A flight that will not fly, that flew or that is flying; none while it is still on the ground.
 	const flying = {since: takeoffOf(flight), until: arrivalOf(flight)}
 	if (cancelledOf(flight)) {
-		return {gate, ...step({flight, index, phase: 'cancelled', segment: 0}, flight.departs, Option.none())}
+		return {
+			gate,
+			...step({flight, index, phase: 'cancelled', segment: 0}, flight.departs, Option.none(), Option.none())
+		}
 	}
 	if (Option.exists(flight.live, live => live.state === 'diverted')) {
-		return {gate, ...step({flight, index, phase: 'diverted', segment: 3}, takeoffOf(flight), Option.none(), flying)}
+		return {
+			gate,
+			...step({flight, index, phase: 'diverted', segment: 3}, takeoffOf(flight), Option.none(), Option.some(flying))
+		}
 	}
 	if (arrived(flight, now)) {
-		return {gate, ...step({flight, index, phase: 'landed', segment: 3}, arrivalOf(flight), Option.none(), flying)}
+		return {
+			gate,
+			...step({flight, index, phase: 'landed', segment: 3}, arrivalOf(flight), Option.none(), Option.some(flying))
+		}
 	}
 	if (
 		// Off the ground: FlightAware saw it take off, or without its reports the clock passed the departure. Leaving the gate is not taking off.
@@ -161,7 +173,7 @@ export function stepOf(journey: Journey, now: DateTime.Utc, travel: readonly Tra
 				{flight, index, phase: 'airborne', segment: 3},
 				takeoffOf(flight),
 				Option.liftPredicate(flying.until, at => DateTime.isLessThan(now, at)),
-				flying
+				Option.some(flying)
 			)
 		}
 	}
@@ -170,16 +182,23 @@ export function stepOf(journey: Journey, now: DateTime.Utc, travel: readonly Tra
 	if (Option.exists(reported(flight, now), live => live.state === 'departed')) {
 		return {
 			gate,
-			...step({flight, index, phase: 'taxiing', segment: 2}, departureOf(flight), Option.none(), {
-				since: boardsAt(flight),
-				until: departureOf(flight)
-			})
+			...step(
+				{flight, index, phase: 'taxiing', segment: 2},
+				departureOf(flight),
+				Option.none(),
+				Option.some({since: boardsAt(flight), until: departureOf(flight)})
+			)
 		}
 	}
 	if (DateTime.isGreaterThanOrEqualTo(now, boardsAt(flight))) {
 		return {
 			gate,
-			...step({flight, index, phase: 'boarding', segment: 2}, boardsAt(flight), Option.some(departureOf(flight)))
+			...step(
+				{flight, index, phase: 'boarding', segment: 2},
+				boardsAt(flight),
+				Option.some(departureOf(flight)),
+				Option.none()
+			)
 		}
 	}
 	return pipe(
@@ -193,7 +212,10 @@ export function stepOf(journey: Journey, now: DateTime.Utc, travel: readonly Tra
 				const toAirport = {since: start, until: airportByOf(first)}
 				const leave = leaveByOf(first, travel)
 				if (Option.exists(leave, by => DateTime.isLessThan(now, by))) {
-					return {gate, ...step({flight: first, index: 0, phase: 'leave', segment: 0}, start, leave, toAirport)}
+					return {
+						gate,
+						...step({flight: first, index: 0, phase: 'leave', segment: 0}, start, leave, Option.some(toAirport))
+					}
 				}
 				if (DateTime.isLessThan(now, airportByOf(first))) {
 					return {
@@ -202,7 +224,7 @@ export function stepOf(journey: Journey, now: DateTime.Utc, travel: readonly Tra
 							{flight: first, index: 0, phase: 'airport', segment: 0},
 							Option.getOrElse(leave, () => start),
 							Option.some(airportByOf(first)),
-							toAirport
+							Option.some(toAirport)
 						)
 					}
 				}
@@ -211,13 +233,19 @@ export function stepOf(journey: Journey, now: DateTime.Utc, travel: readonly Tra
 					...step(
 						{flight: first, index: 0, phase: 'gate', segment: 1},
 						airportByOf(first),
-						Option.some(boardsAt(first))
+						Option.some(boardsAt(first)),
+						Option.none()
 					)
 				}
 			},
 			onSome: feeder => ({
 				gate,
-				...step({flight, index, phase: 'gate', segment: 1}, arrivalOf(feeder), Option.some(boardsAt(flight)))
+				...step(
+					{flight, index, phase: 'gate', segment: 1},
+					arrivalOf(feeder),
+					Option.some(boardsAt(flight)),
+					Option.none()
+				)
 			})
 		})
 	)
@@ -227,34 +255,31 @@ type TimeChoice = typeof TimeChoice.Type
 
 // The iPhone's picker names its choice `selection`, the page's select `value`.
 const TimeChoice = Schema.Struct({
-	selection: Schema.optionalKey(Schema.FiniteFromString),
-	value: Schema.optionalKey(Schema.FiniteFromString)
+	selection: Schema.OptionFromOptionalKey(Schema.FiniteFromString),
+	value: Schema.OptionFromOptionalKey(Schema.FiniteFromString)
 })
 
 // The minutes a picker or select reports, when they are a time to an airport.
 export function chosenMinutes(value: unknown) {
 	return pipe(
 		Schema.decodeUnknownOption(TimeChoice)(value),
-		Option.flatMap(choice => Option.fromUndefinedOr(choice.selection ?? choice.value)),
+		Option.flatMap(choice => Option.orElse(choice.selection, () => choice.value)),
 		Option.flatMap(Schema.decodeUnknownOption(TravelMinutes))
 	)
 }
 
 // How long the way to the airport or station takes, named as the sheet asks it ("Bergamo airport", "Milano Centrale"), the times to choose from and the links that lead there.
 export function airportTime(flight: Flight, travel: readonly TravelTime[]) {
-	return Option.getOrUndefined(
-		Option.map(flight.from.code, airport => {
-			const saved = Option.getOrUndefined(Option.map(travelTo(flight, travel), Duration.toMinutes))
-			const booked = Array.some(flight.travellers, isBooked)
-			const train = flight.mode === 'train'
-			return {
-				airport,
-				directions: booked ? directionsTo(flight.from) : undefined,
-				minutes: saved,
-				options: travelOptions(saved),
-				place: train ? flight.from.name : `${cityOf(flight.from)} airport`,
-				train
-			}
-		})
-	)
+	return Option.map(flight.from.code, airport => {
+		const saved = Option.map(travelTo(flight, travel), Duration.toMinutes)
+		const train = flight.mode === 'train'
+		return {
+			airport,
+			directions: Option.liftPredicate(directionsTo(flight.from), () => Array.some(flight.travellers, isBooked)),
+			minutes: saved,
+			options: travelOptions(saved),
+			place: train ? flight.from.name : `${cityOf(flight.from)} airport`,
+			train
+		}
+	})
 }

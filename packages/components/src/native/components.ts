@@ -74,7 +74,7 @@ export function nativeComponents<M>(appearance: {
 						{$type: 'disabled', disabled: options.disabled === true},
 						{$type: 'accessibilityLabel', label: options.description ?? options.label}
 					])
-				return keyed(mount(button), options.key)
+				return keyed(mount(button), Option.fromUndefinedOr(options.key))
 			},
 			caption: (_h, text) => mount(systemText<M>(system, text, 'caption')),
 			chip: (_h, color, options) => {
@@ -194,8 +194,8 @@ export function nativeComponents<M>(appearance: {
 					.Host<M>()
 					.style({height: options.size, width: options.size})
 					.children(system.sourceImage<M>(options.source, [{$type: 'aspectRatio', contentMode: 'fit'}])),
-			layout: (h, options) => Layout(h, options, scheme, accent),
-			listDetail: (h, options) => ListDetail(h, options, scheme, undefined, {accent}),
+			layout: (h, options) => Layout(h, {...options, accent}, scheme),
+			listDetail: (h, options) => ListDetail(h, options, scheme, {accent}),
 			logs: (_h, text) =>
 				mount(
 					systemText<M>(system, text, 'caption').prop('modifiers', [
@@ -238,7 +238,9 @@ export function nativeComponents<M>(appearance: {
 						.Column<M>()
 						.children(
 							systemText<M>(system, text, 'callout'),
-							retry?.(system.Button<M>().prop('label', 'Retry'), 'buttonPress')
+							...Option.toArray(
+								Option.map(retry, press => press(system.Button<M>().prop('label', 'Retry'), 'buttonPress'))
+							)
 						)
 				),
 			numberTile: (h, options) => {
@@ -265,7 +267,7 @@ export function nativeComponents<M>(appearance: {
 				)
 			},
 			paragraph: (_h, text) => mount(systemText<M>(system, text, 'body')),
-			regularSheetHeight: 0.58,
+			regularSheetHeight: Option.some(0.58),
 			row: (h, hue, row) =>
 				Row(
 					h,
@@ -273,18 +275,14 @@ export function nativeComponents<M>(appearance: {
 					{...row, chevron: row.chevron ?? (row.select !== undefined && 'right')},
 					hue,
 					scheme,
-					undefined,
-					Option.getOrUndefined(
-						Option.liftPredicate(
-							row.item.title,
-							() => appearance.hue === 'trips' || appearance.hue === 'stash' || appearance.hue === 'opm'
-						)
+					Option.none(),
+					Option.liftPredicate(
+						row.item.title,
+						() => appearance.hue === 'trips' || appearance.hue === 'stash' || appearance.hue === 'opm'
 					)
 				),
 			rowWithAction: (h, id, row, action) =>
-				mount(
-					system.Stack<M>().children(hosted(h, system, row), action !== undefined && hosted(h, system, action))
-				).key(id),
+				mount(system.Stack<M>().children(hosted(h, system, row), hosted(h, system, action))).key(id),
 			section: (h, title, content) =>
 				mount(
 					system

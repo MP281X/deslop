@@ -1,4 +1,4 @@
-import {Array, Predicate, String} from 'effect'
+import {Array, Option, Predicate, String} from 'effect'
 
 import type {SheetOptions} from '@deslop/components/model'
 
@@ -36,8 +36,10 @@ export function exposeSheetOptions(
 							.children(
 								screen
 									.choose(host.input, 'change', event => {
-										if (Predicate.hasProperty(event, 'value') && Predicate.isString(event.value)) return event.value
-										return undefined
+										if (Predicate.hasProperty(event, 'value') && Predicate.isString(event.value)) {
+											return Option.some(event.value)
+										}
+										return Option.none()
 									})
 									.attrs({name: 'reach', type: 'radio', value: kind})
 									.checked(dialog.kind === kind),
@@ -45,8 +47,8 @@ export function exposeSheetOptions(
 							)
 					)
 				),
-			ui.paragraph(host, dialog.text)
+			ui.paragraph(host, dialog.text, false)
 		]),
-		height: ui.regularSheetHeight
+		height: Option.getOrUndefined(ui.regularSheetHeight)
 	} satisfies SheetOptions<WebLeaf>
 }

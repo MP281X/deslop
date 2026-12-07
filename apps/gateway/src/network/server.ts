@@ -9,15 +9,18 @@ import type {Context} from 'effect'
 import {FetchHttpClient} from 'effect/http'
 import {NetAddress} from 'effect/net'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {isPublicAddress} from '@deslop/runtime/shared/net'
 
 import {boundedBody} from './body.ts'
 
 // SDK requests stop with discovery as well as with the request's own signal.
 export function discoveryFetch(fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>, signal: AbortSignal) {
-	return (target: RequestInfo | URL, init?: RequestInit) =>
-		fetch(target, {...init, signal: AbortSignal.any([signal, ...Option.toArray(Option.fromNullishOr(init?.signal))])})
+	return ((target, init) =>
+		fetch(target, {
+			...init,
+			signal: AbortSignal.any([signal, ...Option.toArray(Option.fromNullishOr(init?.signal))])
+		})) satisfies Context.Service.Shape<typeof FetchHttpClient.Fetch>
 }
 
 // Validate at socket lookup, not in a separate DNS preflight: a rebinding must never select a private address.
@@ -33,7 +36,16 @@ const transport = Effect.acquireRelease(
 								Array.isArrayEmpty(addresses) ||
 								!Array.every(addresses, entry => isPublicAddress(entry.address))
 							) {
-								callback(error ?? AuthError.make({message: 'MCP endpoints must resolve to public addresses'}), '', 4)
+								callback(
+									error ??
+										AuthError.make({
+											cause: Option.none(),
+											message: 'MCP endpoints must resolve to public addresses',
+											reason: AuthReason.cases.Failed.make({})
+										}),
+									'',
+									4
+								)
 								return
 							}
 							if (options.all === true) callback(error, addresses)
@@ -72,7 +84,11 @@ const layerPublicFetch = Layer.effect(
 						url.hash !== '' ||
 						(Result.isSuccess(NetAddress.ipFromString(hostname)) && !isPublicAddress(hostname))
 					) {
-						return yield* AuthError.make({message: 'MCP endpoints must use public HTTPS URLs'})
+						return yield* AuthError.make({
+							cause: Option.none(),
+							message: 'MCP endpoints must use public HTTPS URLs',
+							reason: AuthReason.cases.Failed.make({})
+						})
 					}
 
 					// The most one answer from an MCP server or its sign-in provider may carry is 8 MiB; past it the body errors, whichever client reads it. An AI provider's answer never passes here: AiProxy streams it on its own client, bounded by its wait for headers and its idle gap, not in size.

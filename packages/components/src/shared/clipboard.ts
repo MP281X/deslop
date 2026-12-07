@@ -1,5 +1,4 @@
-import {Effect, Schema} from 'effect'
-import type {Option} from 'effect'
+import {Effect, Option, Schema} from 'effect'
 
 export type ClipboardKind = typeof ClipboardKind.Type
 const ClipboardKind = Schema.Literals(['image', 'link', 'text'])
@@ -8,16 +7,16 @@ export type ClipboardMetadata = typeof ClipboardMetadata.Type
 export const ClipboardMetadata = Schema.Struct({
 	answered: Schema.Boolean,
 	id: Schema.String,
-	kind: Schema.optionalKey(ClipboardKind)
+	kind: Schema.OptionFromOptionalKey(ClipboardKind)
 })
 
 export type ClipboardRevision = (
 	classify: boolean,
-	answered?: string
+	answered: Option.Option<string>
 ) => Effect.Effect<ClipboardMetadata, ClipboardCheckError>
 
 export class ClipboardCheckError extends Schema.TaggedError<ClipboardCheckError>()('ClipboardCheckError', {
-	cause: Schema.optional(Schema.Unknown),
+	cause: Schema.OptionFromOptional(Schema.Unknown),
 	message: Schema.String
 }) {}
 
@@ -34,10 +33,10 @@ const readApprovedCopy = Effect.fnUntraced(function* <A, E>(
 	kind: ClipboardKind
 ) {
 	if (!active()) return {changed: false}
-	if ((yield* offer.revision(false)).id !== id) return {changed: true}
+	if ((yield* offer.revision(false, Option.none())).id !== id) return {changed: true}
 	if (!active()) return {changed: false}
 	const result = yield* Effect.result(Effect.uninterruptible(offer.read(kind)))
-	if ((yield* offer.revision(false, id)).id !== id) return {changed: true}
+	if ((yield* offer.revision(false, Option.some(id))).id !== id) return {changed: true}
 	if (!active()) return {changed: false}
 	return {changed: false, result: Effect.fromResult(result)}
 })
@@ -48,18 +47,18 @@ export const inspectClipboard = Effect.fn('Clipboard.inspectClipboard')(function
 	options: {accountChanged: boolean}
 ) {
 	if (!active()) return {changed: false}
-	const copy = yield* offer.revision(true)
+	const copy = yield* offer.revision(true, Option.none())
 	if (!active()) return {changed: false}
 	if (options.accountChanged) {
-		if (!copy.answered) yield* offer.revision(false, copy.id)
+		if (!copy.answered) yield* offer.revision(false, Option.some(copy.id))
 		return {changed: false}
 	}
 	if (copy.answered) return {changed: false}
 	// The alert's wording describes this revision; a newer copy needs its own approval.
-	if ((yield* offer.revision(false)).id !== copy.id) return {changed: true}
-	if (copy.kind === undefined || !active()) return {changed: false}
-	if (!(yield* offer.ask(copy.kind))) {
-		return {changed: (yield* offer.revision(false, copy.id)).id !== copy.id}
+	if ((yield* offer.revision(false, Option.none())).id !== copy.id) return {changed: true}
+	if (Option.isNone(copy.kind) || !active()) return {changed: false}
+	if (!(yield* offer.ask(copy.kind.value))) {
+		return {changed: (yield* offer.revision(false, Option.some(copy.id))).id !== copy.id}
 	}
-	return yield* readApprovedCopy(offer, active, copy.id, copy.kind)
+	return yield* readApprovedCopy(offer, active, copy.id, copy.kind.value)
 })

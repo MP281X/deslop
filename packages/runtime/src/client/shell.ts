@@ -26,7 +26,7 @@ import {refreshFailed} from '#client/atom.ts'
 import {blockingFailure, isDeniedCause, isDropped, needsSignInCause} from '#client/live-stream.ts'
 import type {layerSocketProtocol} from '#client/protocol.ts'
 import {signOutProblem} from '#client/sign-out.ts'
-import {AuthError} from '#shared/auth.ts'
+import {AuthError, AuthReason} from '#shared/auth.ts'
 
 // A retired socket cannot deliver a late reply or accept another request, even if its client is still held by a command.
 const retired = RpcClientError.RpcClientError.make({
@@ -182,13 +182,13 @@ export function layerShell(
 			Effect.map(
 				Shell,
 				shell => () =>
-					Effect.flatMap(shell.signOut, outcome => {
-						const problem = signOutProblem(outcome)
-						if (problem !== undefined) {
-							return AuthError.make({error: 'temporarily_unavailable', message: problem})
-						}
-						return Effect.succeed(true)
-					})
+					Effect.flatMap(shell.signOut, outcome =>
+						Option.match(signOutProblem(outcome), {
+							onNone: () => Effect.succeed(true),
+							onSome: problem =>
+								AuthError.make({cause: Option.none(), message: problem, reason: AuthReason.cases.Unavailable.make({})})
+						})
+					)
 			)
 		)
 	).pipe(
@@ -197,6 +197,7 @@ export function layerShell(
 				Shell,
 				Effect.gen(function* () {
 					const registry = yield* AtomRegistry.AtomRegistry
+					// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- hands the client to the host's reads, which fetch through fetchDecoded
 					const client = yield* HttpClient.HttpClient
 					const shell = makeShell(
 						protocol,

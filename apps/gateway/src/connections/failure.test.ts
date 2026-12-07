@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array} from 'effect'
+import {Array, Option} from 'effect'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {FailureReason, UpstreamError, UpstreamExchangeError} from './contract.ts'
 import {connectionFailure, describe} from './failure.ts'
@@ -19,7 +19,7 @@ it('reads a failure by its fixed reason, however deep its cause lies', () => {
 		FailureReason.cases.Refused.make({})
 	)
 	assert.deepStrictEqual(
-		describe(AuthError.make({error: 'temporarily_unavailable', message: 'down'})),
+		describe(AuthError.make({cause: Option.none(), message: 'down', reason: AuthReason.cases.Unavailable.make({})})),
 		FailureReason.cases.Unavailable.make({})
 	)
 	assert.deepStrictEqual(describe(UpstreamError.make({cause: {code: 'EOTHER'}})), FailureReason.cases.Unknown.make({}))
@@ -38,11 +38,8 @@ it('gives up on a cause chain deeper than it follows', () => {
 
 it('keeps an error code a failure carries and marks any other as unavailable', () => {
 	const kept = connectionFailure('Cannot connect this MCP')(
-		AuthError.make({error: 'access_denied', message: 'secret-token-in-body'})
+		AuthError.make({cause: Option.none(), message: 'secret-token-in-body', reason: AuthReason.cases.Refused.make({})})
 	)
-	assert.strictEqual(kept.error, 'access_denied')
-	assert.strictEqual(
-		connectionFailure('Cannot add')(UpstreamError.make({cause: 'boom'})).error,
-		'temporarily_unavailable'
-	)
+	assert.strictEqual(kept.reason._tag, 'Refused')
+	assert.strictEqual(connectionFailure('Cannot add')(UpstreamError.make({cause: 'boom'})).reason._tag, 'Unavailable')
 })

@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, Schema, String} from 'effect'
+import {Array, Function, Option, Predicate, Schema, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Component, Subscription, UiSchema} from 'effect/ui'
@@ -13,7 +13,7 @@ import {AppName, SourceLog} from '#telemetry/contract.ts'
 const LogRead = AsyncResult.Schema({error: ScopeReadFailure, success: Schema.Array(SourceLog)})
 const Message = UiSchema.TaggedEnum({
 	Changed: {value: Schema.String},
-	Inspect: {item: Schema.UndefinedOr(SourceLog)},
+	Inspect: {item: Schema.OptionFromUndefinedOr(SourceLog)},
 	Mode: {logs: Schema.Boolean},
 	Read: {result: LogRead, text: Schema.String}
 })
@@ -21,16 +21,16 @@ const Message = UiSchema.TaggedEnum({
 export const SourceBrowser = Component.define({
 	message: Message,
 	model: Schema.Struct({
-		inspected: Schema.UndefinedOr(SourceLog),
+		inspected: Schema.OptionFromUndefinedOr(SourceLog),
 		logs: Schema.Boolean,
 		result: LogRead,
 		value: Schema.String
 	}),
 	name: 'ScopeSourceBrowser',
-	props: Schema.Struct({app: Schema.UndefinedOr(AppName), range: TimeFrame}),
+	props: Schema.Struct({app: Schema.OptionFromUndefinedOr(AppName), range: TimeFrame}),
 	restore: false
 }).make({
-	init: () => ({inspected: undefined, logs: false, result: AsyncResult.initial(), value: ''}),
+	init: () => ({inspected: Option.none(), logs: false, result: AsyncResult.initial(), value: ''}),
 	parts: (p, model) => ({
 		changeMode: p.part((el, event: string, logs: boolean) => el.on(event, Message.Mode({logs}))),
 		clear: p.part((el, event: string) => el.on(event, Message.Changed({value: ''}))),
@@ -43,7 +43,7 @@ export const SourceBrowser = Component.define({
 				return undefined
 			})
 		),
-		inspect: p.part((el, event: string, item?: SourceLog) => el.on(event, Message.Inspect({item}))),
+		inspect: p.part((el, event: string, item: Option.Option<SourceLog>) => el.on(event, Message.Inspect({item}))),
 		inspected: model.inspected,
 		label: model.logs ? 'Search log text' : 'Search operations',
 		loading: AsyncResult.isInitial(model.result),
@@ -56,13 +56,14 @@ export const SourceBrowser = Component.define({
 		if (!$.model.logs || !String.isNonEmpty(text)) return []
 		return [
 			// A new app or time frame reads again, the text and the results kept until it answers.
-			Subscription.make('Scope/SearchLogs', `${$.props.range}:${$.props.app ?? ''}:${text}`, () =>
-				observeRead(
-					ScopeReads.useSync(reads =>
-						reads.sourceLogs({app: Option.fromUndefinedOr($.props.app), range: $.props.range, text})
-					),
-					result => Message.Read({result, text})
-				)
+			Subscription.make(
+				'Scope/SearchLogs',
+				`${$.props.range}:${Option.getOrElse($.props.app, Function.constant(''))}:${text}`,
+				() =>
+					observeRead(
+						ScopeReads.useSync(reads => reads.sourceLogs({app: $.props.app, range: $.props.range, text})),
+						result => Message.Read({result, text})
+					)
 			)
 		]
 	},

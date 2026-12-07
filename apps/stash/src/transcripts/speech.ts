@@ -40,7 +40,11 @@ export const filterSpeech = Effect.fn('Speech.filterSpeech')(function* (
 		})
 	)
 	if (Array.isReadonlyArrayEmpty(segments)) {
-		return yield* MediaError.make({message: 'Audio chunk did not contain usable speech'})
+		return yield* MediaError.make({
+			cause: Option.none(),
+			message: 'Audio chunk did not contain usable speech',
+			reason: Option.none()
+		})
 	}
 	return {kind: 'speech' as const, segments}
 })
@@ -50,10 +54,10 @@ export const recoverSpeech = Effect.fn('Speech.recoverSpeech')(function* <R>(
 	chunks: readonly (readonly [file: string, start: number, end: number])[],
 	limit: number,
 	read: (file: string, duration: Duration.Duration, index: number) => Effect.Effect<Transcript, MediaError, R>,
-	progress?: TranscriptionProgress
+	progress: Option.Option<TranscriptionProgress>
 ) {
 	const total = Option.match(Array.last(chunks), {onNone: () => limit, onSome: chunk => chunk[2]})
-	if (progress !== undefined) yield* progress(0, total)
+	if (Option.isSome(progress)) yield* progress.value(0, total)
 	const heard = MutableList.make<{start: Duration.Duration; transcript: Result.Result<Transcript, MediaError>}>()
 	yield* Effect.findFirst(
 		chunks,
@@ -61,13 +65,13 @@ export const recoverSpeech = Effect.fn('Speech.recoverSpeech')(function* <R>(
 			const transcript = yield* Effect.result(read(chunk[0], Duration.seconds(chunk[2] - chunk[1]), index))
 			MutableList.append(heard, {start: Duration.seconds(chunk[1]), transcript})
 			if (Result.isFailure(transcript)) {
-				if (transcript.failure.reason === 'Refused') return true
+				if (Option.contains(transcript.failure.reason, 'Refused')) return true
 				yield* Effect.logWarning('Audio chunk failed; keeping the other chunks', {
 					chunk: index + 1,
 					message: transcript.failure.message
 				})
 			}
-			if (progress !== undefined) yield* progress(chunk[2], total)
+			if (Option.isSome(progress)) yield* progress.value(chunk[2], total)
 			return false
 		})
 	)
@@ -97,7 +101,7 @@ export const recoverSpeech = Effect.fn('Speech.recoverSpeech')(function* <R>(
 		Array.map(segment => `[${clock(segment.start)}] ${String.trim(segment.text)}\n`),
 		Array.join('')
 	)
-	const refusal = Array.findFirst(failures, failure => failure.reason === 'Refused')
+	const refusal = Array.findFirst(failures, failure => Option.contains(failure.reason, 'Refused'))
 	if (String.isNonEmpty(text)) {
 		if (Option.isSome(refusal)) {
 			yield* Effect.logWarning('Transcription was refused; keeping the speech already recovered')
@@ -105,17 +109,15 @@ export const recoverSpeech = Effect.fn('Speech.recoverSpeech')(function* <R>(
 		return {complete: Array.isReadonlyArrayEmpty(failures), text: Option.some(text)}
 	}
 	if (Array.isReadonlyArrayEmpty(failures)) return {complete: true, text: Option.none<string>()}
-	return yield* Option.match(refusal, {
-		onNone: () =>
-			Effect.fail(
-				MediaError.make({
-					cause: Redacted.make(failures),
-					message:
-						failures.length === answers.length
-							? 'Every audio chunk failed or was refused; no transcript was recovered.'
-							: 'Audio chunks failed and no speech was recovered; silence could not be confirmed.'
-				})
-			),
-		onSome: Effect.fail
-	})
+	if (Option.isNone(refusal)) {
+		return yield* MediaError.make({
+			cause: Option.some(Redacted.make(failures)),
+			message:
+				failures.length === answers.length
+					? 'Every audio chunk failed or was refused; no transcript was recovered.'
+					: 'Audio chunks failed and no speech was recovered; silence could not be confirmed.',
+			reason: Option.none()
+		})
+	}
+	return yield* refusal.value
 })

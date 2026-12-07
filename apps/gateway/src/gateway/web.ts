@@ -1,9 +1,8 @@
-import {Array, Option, Predicate} from 'effect'
+import {Array, Option, Predicate, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import type {Absent} from '@deslop/components/model'
 import {shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {readLayouts, webComponents} from '@deslop/components/web/components'
@@ -30,10 +29,18 @@ function readNotice(
 	host: Html.H<never>,
 	ui: WebUi,
 	screen: GatewayScreen,
-	read: {problem: string | Absent; retry: boolean}
+	read: {problem: Option.Option<string>; retry: boolean}
 ) {
-	return Array.map(Option.toArray(Option.fromUndefinedOr(read.problem)), text =>
-		ui.notice(host, text, Option.getOrUndefined(Option.liftPredicate(screen.retry, () => read.retry)))
+	return pipe(
+		read.problem,
+		Option.map(text =>
+			ui.notice(
+				host,
+				text,
+				Option.liftPredicate(screen.retry, () => read.retry)
+			)
+		),
+		Option.toArray
 	)
 }
 
@@ -41,7 +48,8 @@ function readNotice(
 export function Directory(h: Html.H<never>, screen: GatewayScreen) {
 	const stale = Array.some(
 		[screen.servers, screen.keys, screen.directory.key],
-		read => read.value !== undefined && read.problem !== undefined
+		(read: {readonly problem: Option.Option<string>; readonly value: Option.Option<unknown>}) =>
+			Option.isSome(read.value) && Option.isSome(read.problem)
 	)
 	const base = webComponents<never>({hue: hues.gateway})
 	const ui = {
@@ -58,16 +66,15 @@ export function Directory(h: Html.H<never>, screen: GatewayScreen) {
 				stale
 			}),
 		logos,
-		mark: icon,
+		mark: Option.some(icon),
 		// One form: the field, its submit button and what is happening to it.
 		pasteField: (host, current) =>
 			current.directory
 				.submit(host.form, 'submit', (payload: unknown) => {
 					if (!Predicate.hasProperty(payload, 'fields') || !Predicate.hasProperty(payload.fields, 'entry')) {
-						return undefined
+						return Option.none<string>()
 					}
-					if (Predicate.isString(payload.fields.entry)) return payload.fields.entry
-					return undefined
+					return Option.liftPredicate(payload.fields.entry, Predicate.isString)
 				})
 				.attr('id', ADD)
 				.children(
@@ -78,8 +85,8 @@ export function Directory(h: Html.H<never>, screen: GatewayScreen) {
 								.key(current.fieldVersion)
 								.class('design-field')
 								.attrs({
-									'aria-describedby': current.fieldError === undefined ? undefined : 'gateway-add-error',
-									'aria-invalid': current.fieldError === undefined ? undefined : 'true',
+									'aria-describedby': Option.isNone(current.fieldError) ? undefined : 'gateway-add-error',
+									'aria-invalid': Option.isNone(current.fieldError) ? undefined : 'true',
 									'aria-label': ADD_LABEL,
 									autocapitalize: 'none',
 									autocomplete: 'off',
@@ -101,62 +108,72 @@ export function Directory(h: Html.H<never>, screen: GatewayScreen) {
 						}),
 						current.adding && host.progress.attr('aria-label', 'Saving…')
 					]),
-					current.fieldError !== undefined &&
-						host.p.id('gateway-add-error').attr('role', 'alert').children(current.fieldError)
+					...pipe(
+						current.fieldError,
+						Option.map(text => host.p.id('gateway-add-error').attr('role', 'alert').children(text)),
+						Option.toArray
+					)
 				)
 	} satisfies WebUi
-	const problem = shellProblem<Html.H<never>, WebLeaf, Out>(
-		h,
-		ui,
-		{...screen, selection: screen.directory.selection},
-		ProblemHeader(h, screen, icon)
+	return Option.getOrElse(
+		shellProblem<Html.H<never>, WebLeaf, Out>(
+			h,
+			ui,
+			{...screen, selection: screen.directory.selection},
+			Option.some(ProblemHeader(h, screen, icon))
+		),
+		() => {
+			if (screen.home.open) return ui.board(h, screen)
+			const directory = screen.directory
+			const entries = entriesOf({keys: screen.keys.rows, servers: screen.servers.rows}, directory.open)
+			const keys = attentionOf(entries.keys)
+			const servers = attentionOf(entries.servers)
+			return ui.listDetail(h, {
+				detail: {
+					content: Option.match(directory.pane, {
+						onNone: () => [ui.empty(h, {line: 'Select a key or server', mark: ''})],
+						onSome: pane =>
+							DirectoryPane.match(pane, {
+								Key: key => keyDetail(h, ui, screen, key),
+								Server: server => serverDetail(h, screen, ui, server.id)
+							})
+					}),
+					state: {state: 'ready'}
+				},
+				list: {
+					bottom: ui.view(h, {key: 'add-entry'}, [ui.pasteField(h, screen)]),
+					rows: () => [
+						...webSection(h, ui, 'attention', 'Needs attention', [
+							...Array.map(keys, item =>
+								keyRow(h, ui, item.row, {
+									active: Option.contains(directory.selection.id, item.entry.id),
+									href: directory.href(DirectoryPane.cases.Key.make({provider: item.row.provider})),
+									select: (el, event) => item.entry.press(el, event)
+								})
+							),
+							...Array.map(servers, item => serverRow(h, screen, ui, item.row, item.entry)),
+							...(Array.isReadonlyArrayEmpty(keys)
+								? Array.empty<WebLeaf>()
+								: [ui.paragraph(h, 'Paste a new key below to replace a refused one.', false)])
+						]),
+						...readNotice(h, ui, screen, screen.keys),
+						...readNotice(h, ui, screen, screen.servers)
+					],
+					state: {state: 'ready'},
+					title: 'Gateway',
+					toolbar: screen.toolbar(true),
+					top: ui.view(
+						h,
+						{key: 'directory-status'},
+						pipe(
+							screen.signOutProblem,
+							Option.map(text => ui.notice(h, text, Option.none())),
+							Option.toArray
+						)
+					)
+				},
+				selection: directory.selection
+			})
+		}
 	)
-	if (problem !== undefined) return problem
-	if (screen.home.open) return ui.board(h, screen)
-	const directory = screen.directory
-	const entries = entriesOf({keys: screen.keys.rows, servers: screen.servers.rows}, directory.open)
-	const keys = attentionOf(entries.keys)
-	const servers = attentionOf(entries.servers)
-	return ui.listDetail(h, {
-		detail: {
-			content: Option.match(Option.fromUndefinedOr(directory.pane), {
-				onNone: () => [ui.empty(h, {line: 'Select a key or server', mark: ''})],
-				onSome: pane =>
-					DirectoryPane.match(pane, {
-						Key: key => keyDetail(h, ui, screen, key),
-						Server: server => serverDetail(h, screen, ui, server.id)
-					})
-			}),
-			state: {state: 'ready'}
-		},
-		list: {
-			bottom: ui.view(h, {key: 'add-entry'}, [ui.pasteField(h, screen)]),
-			rows: () => [
-				...webSection(h, ui, 'attention', 'Needs attention', [
-					...Array.map(keys, item =>
-						keyRow(h, ui, item.row, {
-							active: directory.selection.id === item.entry.id,
-							href: directory.href(DirectoryPane.cases.Key.make({provider: item.row.provider})),
-							select: (el, event) => item.entry.press(el, event)
-						})
-					),
-					...Array.map(servers, item => serverRow(h, screen, ui, item.row, item.entry)),
-					...(Array.isReadonlyArrayEmpty(keys)
-						? Array.empty<WebLeaf>()
-						: [ui.paragraph(h, 'Paste a new key below to replace a refused one.')])
-				]),
-				...readNotice(h, ui, screen, screen.keys),
-				...readNotice(h, ui, screen, screen.servers)
-			],
-			state: {state: 'ready'},
-			title: 'Gateway',
-			toolbar: screen.toolbar(true),
-			top: ui.view(
-				h,
-				{key: 'directory-status'},
-				Array.map(Option.toArray(Option.fromUndefinedOr(screen.signOutProblem)), text => ui.notice(h, text))
-			)
-		},
-		selection: directory.selection
-	})
 }

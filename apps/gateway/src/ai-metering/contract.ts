@@ -4,7 +4,7 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {AiApp, AiModelId} from '@deslop/runtime/shared/ai'
-import {AuthError, RpcAuth, User} from '@deslop/runtime/shared/auth'
+import {AuthError, RpcMember, User} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AiKeyItem, AiProvider} from '#ai-proxy/contract.ts'
@@ -54,7 +54,7 @@ export const AiMeteringRpcs = RpcGroup.make(
 		success: AiKeyUsageWindow
 	}),
 	Rpc.make('ai-metering.usage', {error: AuthError, payload: TimeFrame, stream: true, success: AiUsageWindow})
-).middleware(RpcAuth)
+).middleware(RpcMember)
 
 // One person's call, attributed to the billed balance or provider key.
 export class AiCall extends Model.Class<AiCall>('AiCall')({
@@ -94,7 +94,10 @@ export const AiUsageEntry = Schema.Struct({
 })
 
 export type Billing = typeof Billing.Type
-export const Billing = Schema.Struct({billing_source: SpendSource, estimated: Schema.optional(Schema.Boolean)})
+export const Billing = Schema.Struct({
+	billing_source: SpendSource,
+	estimated: Schema.OptionFromOptional(Schema.Boolean)
+})
 export type InputTokenDetails = typeof InputTokenDetails.Type
 export const InputTokenDetails = Schema.Struct({
 	cache_write_tokens: Schema.OptionFromOptionalKey(Schema.Finite),

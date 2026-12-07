@@ -1,4 +1,4 @@
-import {Context, Effect, Layer, Schema} from 'effect'
+import {Context, Effect, Layer, Option, Schema} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
@@ -22,7 +22,7 @@ export class Items extends Context.Service<Items>()('@deslop/template-app/items/
 				Result: Item,
 				execute: () => sql`SELECT * FROM ${sql(Item.table)} ORDER BY title`
 			})(),
-			cause => ItemsError.make({cause, message: 'The items could not be read.'})
+			cause => ItemsError.make({cause: Option.some(cause), message: 'The items could not be read.'})
 		)
 		return {
 			create: Effect.fn('Items.create')(
@@ -31,7 +31,7 @@ export class Items extends Context.Service<Items>()('@deslop/template-app/items/
 				},
 				Reactivity.mutation(['items']),
 				sql.withTransaction,
-				Effect.mapError(cause => ItemsError.make({cause, message: 'The item could not be added.'}))
+				Effect.mapError(cause => ItemsError.make({cause: Option.some(cause), message: 'The item could not be added.'}))
 			),
 			// The items now, and again after each change to them.
 			watch: Reactivity.stream(items, ['items'])

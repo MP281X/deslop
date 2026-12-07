@@ -92,7 +92,10 @@ export function readUsage(text: string, entry: AiUsageEntry, provider: AiProvide
 		cacheWriteTokens,
 		costSource: Option.match(cost, {onNone: () => entry.costSource, onSome: Function.constant('provider' as const)}),
 		costUsd: Option.orElse(cost, () => entry.costUsd),
-		estimated: Option.match(billing, {onNone: () => entry.estimated, onSome: value => value.estimated === true}),
+		estimated: Option.match(billing, {
+			onNone: () => entry.estimated,
+			onSome: value => Option.contains(value.estimated, true)
+		}),
 		inputReported: entry.inputReported || Option.isSome(input),
 		inputTokens: Option.getOrElse(input, () => entry.inputTokens),
 		model: pipe(

@@ -1,20 +1,19 @@
-import {Config, Context, DateTime, Effect, Layer, Option, Record, Schema, pipe} from 'effect'
+import {Context, DateTime, Effect, Layer, Option, Record, Schema, pipe} from 'effect'
 
 import {Cookies} from 'effect/http'
 import type {Headers} from 'effect/http'
 import {SqlClient} from 'effect/sql'
 
-import {localAuth} from '@deslop/runtime/server/auth'
+import {Origins} from '@deslop/runtime/server/origins'
 import {
-	AuthError,
-	CLIENT_HEADER,
-	IdentifyRequest,
-	SESSION_COOKIE,
-	UserId,
 	asAuthError,
-	isDenied
+	AuthError,
+	AuthReason,
+	CLIENT_HEADER,
+	isDenied,
+	SESSION_COOKIE,
+	UserId
 } from '@deslop/runtime/shared/auth'
-import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {returnTarget} from './shared.ts'
 
@@ -25,13 +24,22 @@ import {People} from '#people/server.ts'
 import {Sessions} from '#sessions/server.ts'
 
 function invalid(cause: unknown) {
-	return AuthError.make({cause, error: 'access_denied', message: 'Invalid GitHub callback'})
+	return AuthError.make({
+		cause: Option.some(cause),
+		message: 'Invalid GitHub callback',
+		reason: AuthReason.cases.Refused.make({})
+	})
 }
 export function loginCookie(state: string) {
 	return `__Host-login-${state}`
 }
 
-type FinishedSignIn = {session: Option.Option<string>; state: GitHubOAuthState; target: string; waiting?: string}
+type FinishedSignIn = {
+	session: Option.Option<string>
+	state: GitHubOAuthState
+	target: string
+	waiting: Option.Option<string>
+}
 
 type WaitingQuery = typeof WaitingQuery.Type
 const WaitingQuery = Schema.Struct({...AppSignIn.fields, state: GitHubOAuthState})
@@ -62,27 +70,23 @@ export class SignIns extends Context.Service<
 			const sessions = yield* Sessions
 			const identity = yield* Identity
 			const sql = yield* SqlClient.SqlClient
-			const canonical = yield* Config.String('APP_URL')
-			const local = yield* localAuth
+			const origins = yield* Origins
+			const canonical = origins.app.origin
+			const local = Option.isNone(origins.domain)
 			function nativeCallback(app: AppSignIn['app'], answer: URLSearchParams) {
 				return new URL(`/signed-in/${app}?${answer}`, canonical).href
-			}
-			function accountFor(session: string, purpose: IdentifyPurpose) {
-				return identity.resolve(
-					IdentifyRequest.make({
-						address: Option.none(),
-						onBehalfOf: Option.none(),
-						purpose,
-						session: Option.some(session)
-					}),
-					'waiting'
-				)
 			}
 			function nextOf(query: URLSearchParams) {
 				return pipe(
 					returnTarget(query.get('next') ?? canonical, canonical, local ? 'local' : 'public'),
 					Effect.fromOption,
-					Effect.mapError(() => AuthError.make({error: 'access_denied', message: 'Invalid return URL'}))
+					Effect.mapError(() =>
+						AuthError.make({
+							cause: Option.none(),
+							message: 'Invalid return URL',
+							reason: AuthReason.cases.Refused.make({})
+						})
+					)
 				)
 			}
 			return SignIns.of({
@@ -95,7 +99,11 @@ export class SignIns extends Context.Service<
 					// Only a flow this browser started hears why GitHub ended it; a callback that matches none is refused above.
 					return yield* Effect.gen(function* () {
 						if (query.has('error')) {
-							return yield* AuthError.make({error: 'access_denied', message: 'GitHub sign-in was cancelled'})
+							return yield* AuthError.make({
+								cause: Option.none(),
+								message: 'GitHub sign-in was cancelled',
+								reason: AuthReason.cases.Refused.make({})
+							})
 						}
 						const params = yield* Effect.mapError(
 							Schema.decodeUnknownEffect(CallbackParams)(Record.fromEntries(query)),
@@ -111,7 +119,7 @@ export class SignIns extends Context.Service<
 									Option.fromNullishOr(headers[CLIENT_HEADER]),
 									headers['user-agent'] ?? 'Browser'
 								)
-								return {role: (yield* accountFor(secret, 'use')).role, secret}
+								return {role: (yield* identity.session(secret, 'use')).role, secret}
 							}, sql.withTransaction)
 						),
 						asAuthError('Cannot finish the sign-in'),
@@ -122,7 +130,8 @@ export class SignIns extends Context.Service<
 									return {
 										session: Option.some(signed.secret),
 										state,
-										target: signed.role === 'Waiting' ? `/?${new URLSearchParams({next: pending.next})}` : pending.next
+										target: signed.role === 'Waiting' ? `/?${new URLSearchParams({next: pending.next})}` : pending.next,
+										waiting: Option.none<string>()
 									}
 								}
 								// Auth can show its own live account while waiting. Other apps must not receive a session until admitted.
@@ -130,14 +139,17 @@ export class SignIns extends Context.Service<
 									return {
 										session: Option.none<string>(),
 										state,
-										target: nativeCallback(app, new URLSearchParams({session: signed.secret}))
+										target: nativeCallback(app, new URLSearchParams({session: signed.secret})),
+										waiting: Option.none<string>()
 									}
 								}
 								return {
 									session: Option.none<string>(),
 									state,
 									target: `/auth/github/wait?${new URLSearchParams({app, state})}`,
-									waiting: yield* github.sealWaiting(state, {app, expires: pending.expires, session: signed.secret})
+									waiting: Option.some(
+										yield* github.sealWaiting(state, {app, expires: pending.expires, session: signed.secret})
+									)
 								}
 							})
 						),
@@ -149,7 +161,8 @@ export class SignIns extends Context.Service<
 								target: Option.match(pending.app, {
 									onNone: () => `/?${new URLSearchParams({error: error.message, next: pending.next})}`,
 									onSome: app => nativeCallback(app.app, new URLSearchParams({error: error.message}))
-								})
+								}),
+								waiting: Option.none<string>()
 							})
 						)
 					)
@@ -157,13 +170,14 @@ export class SignIns extends Context.Service<
 				signOut: Effect.fn('SignIns.signOut')(function* (query, headers) {
 					if (headers['origin'] !== new URL(canonical).origin) {
 						return yield* AuthError.make({
-							error: 'access_denied',
-							message: 'Invalid sign-out origin; no changes committed'
+							cause: Option.none(),
+							message: 'Invalid sign-out origin; no changes committed',
+							reason: AuthReason.cases.Refused.make({})
 						})
 					}
 					const next = yield* nextOf(query)
-					const secret = Cookies.parseHeader(headers['cookie'] ?? '')[SESSION_COOKIE]
-					if (secret) yield* sessions.forget(secret)
+					const secret = Cookies.parseHeader(headers['cookie'] ?? '')[SESSION_COOKIE] ?? ''
+					if (secret !== '') yield* sessions.forget(secret)
 					return next
 				}),
 				start: Effect.fn('SignIns.start')(function* (query) {
@@ -171,7 +185,11 @@ export class SignIns extends Context.Service<
 						? Schema.decodeUnknownEffect(AppSignIn)(Record.fromEntries(query)).pipe(
 								Effect.asSome,
 								Effect.mapError(cause =>
-									AuthError.make({cause, error: 'access_denied', message: 'Invalid app sign-in'})
+									AuthError.make({
+										cause: Option.some(cause),
+										message: 'Invalid app sign-in',
+										reason: AuthReason.cases.Refused.make({})
+									})
 								)
 							)
 						: Effect.succeedNone
@@ -183,7 +201,12 @@ export class SignIns extends Context.Service<
 				wait: Effect.fn('SignIns.wait')(function* (query, headers) {
 					const flow = yield* Effect.mapError(
 						Schema.decodeUnknownEffect(WaitingQuery)(Record.fromEntries(query)),
-						cause => AuthError.make({cause, error: 'access_denied', message: 'Invalid waiting sign-in'})
+						cause =>
+							AuthError.make({
+								cause: Option.some(cause),
+								message: 'Invalid waiting sign-in',
+								reason: AuthReason.cases.Refused.make({})
+							})
 					)
 					function ended(error: string) {
 						return Option.some({state: flow.state, target: nativeCallback(flow.app, new URLSearchParams({error}))})
@@ -193,12 +216,16 @@ export class SignIns extends Context.Service<
 					)
 					if (pending === undefined) return ended('The sign-in expired; sign in again')
 					if (pending.app !== flow.app) {
-						return yield* AuthError.make({error: 'access_denied', message: 'Invalid waiting sign-in'})
+						return yield* AuthError.make({
+							cause: Option.none(),
+							message: 'Invalid waiting sign-in',
+							reason: AuthReason.cases.Refused.make({})
+						})
 					}
 					return yield* pipe(
 						sql.withTransaction(
 							Effect.gen(function* () {
-								const account = yield* accountFor(pending.session, 'verify')
+								const account = yield* identity.session(pending.session, 'verify')
 								if (!DateTime.isGreaterThan(pending.expires, yield* DateTime.now)) {
 									// A second request near the deadline cannot remove an approved session already sent to the app.
 									if (account.role === 'Waiting') yield* sessions.forget(pending.session)

@@ -1,4 +1,4 @@
-import {Schema} from 'effect'
+import {Option, Schema} from 'effect'
 
 import {Command, Component, Route, Router, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -26,7 +26,7 @@ export class OpenLink extends Command.Service<OpenLink>()('Portfolio/OpenLink', 
 }) {}
 
 export type PortfolioModel = typeof PortfolioModel.Type
-const PortfolioModel = Schema.Struct({route: PortfolioRoute, unopened: Schema.UndefinedOr(Schema.String)})
+const PortfolioModel = Schema.Struct({route: PortfolioRoute, unopened: Schema.OptionFromUndefinedOr(Schema.String)})
 
 export function PortfolioApp<V extends View.Elements, R>(
 	elements: View.Vocabulary<V>,
@@ -38,11 +38,11 @@ export function PortfolioApp<V extends View.Elements, R>(
 		name: 'Portfolio',
 		props: Schema.Struct({route: PortfolioRoute})
 	}).make({
-		init: $ => ({route: $.props.route, unopened: undefined}),
+		init: $ => ({route: $.props.route, unopened: Option.none()}),
 		subscriptions: $ => [Router.subscription(PortfolioRoute, $.model.route, route => Message.Routed({route}))],
 		update: {
-			DismissedLink: $ => $.evolve({unopened: undefined}),
-			LinkFailed: ($, message) => $.evolve({unopened: message.url}),
+			DismissedLink: $ => $.evolve({unopened: Option.none()}),
+			LinkFailed: ($, message) => $.evolve({unopened: Option.some(message.url)}),
 			OpenedLink: ($, message) =>
 				$.run(
 					Command.match(OpenLink.make({url: message.url}), {

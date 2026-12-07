@@ -9,7 +9,7 @@ import {Router} from 'effect/ui'
 import {WebBrowserResultType, openAuthSessionAsync} from 'expo-web-browser'
 
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import {GatewayApp} from '#app'
@@ -28,19 +28,35 @@ const layerActions = Open.toLayer(request => {
 	start.searchParams.set('native', '1')
 	return Effect.gen(function* () {
 		const result = yield* Effect.tryPromise({
-			catch: cause => AuthError.make({cause, message: 'Could not open the server’s authorization page'}),
+			catch: cause =>
+				AuthError.make({
+					cause: Option.some(cause),
+					message: 'Could not open the server’s authorization page',
+					reason: AuthReason.cases.Failed.make({})
+				}),
 			try: () => openAuthSessionAsync(start.href, `${origins.scheme}://`)
 		})
 		if (result.type === WebBrowserResultType.CANCEL || result.type === WebBrowserResultType.DISMISS) {
-			return {connection: request.id, outcome: 'cancelled', period: request.period} as const
+			return Option.some({connection: request.id, outcome: 'cancelled' as const, period: request.period})
 		}
-		if (result.type !== 'success') return yield* AuthError.make({message: 'Gateway could not confirm the connection'})
+		if (result.type !== 'success') {
+			return yield* AuthError.make({
+				cause: Option.none(),
+				message: 'Gateway could not confirm the connection',
+				reason: AuthReason.cases.Failed.make({})
+			})
+		}
 		return yield* pipe(
 			readNativeConnectReturn(result.url),
 			Option.filter(returned => returned.connection === request.id && returned.period === request.period),
 			Option.match({
-				onNone: () => AuthError.make({message: 'Gateway could not confirm the connection'}),
-				onSome: Effect.succeed
+				onNone: () =>
+					AuthError.make({
+						cause: Option.none(),
+						message: 'Gateway could not confirm the connection',
+						reason: AuthReason.cases.Failed.make({})
+					}),
+				onSome: Effect.succeedSome
 			})
 		)
 	})

@@ -1,11 +1,11 @@
-import {Array} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {deleteItem} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
-import type {Absent, PaneLeaf, PaneRead, RowOptions, Selection} from '@deslop/components/model'
+import type {PaneLeaf, PaneRead, RowOptions, Selection} from '@deslop/components/model'
 import {styles} from '@deslop/components/styles'
 
 import type {TripsScreen} from '#app'
@@ -26,36 +26,53 @@ export function flightRow(
 	host: WebHost,
 	ui: WebUi,
 	screen: TripsScreen,
-	row: FlightRow & {inbound?: string | Absent},
+	row: FlightRow,
 	options: {activeId?: string; canDelete?: boolean; connection?: boolean; wide: boolean}
 ) {
-	const title = options.wide ? (row.short ?? row.item.title) : row.item.title
+	const title = options.wide ? Option.getOrElse(row.short, () => row.item.title) : row.item.title
 	return ui.row(host, {
 		item: {...row.item, title},
-		...(row.moved !== undefined && {
-			trailing: ui.view(host, {style: {...ACROSS, gap: 6}}, [
-				ui.text(host, {...styles.line, textDecorationLine: 'line-through'}, row.moved.was),
-				ui.text(host, styles.line, row.moved.current)
-			])
+		...Option.match(row.moved, {
+			onNone: () => ({}),
+			onSome: moved => ({
+				trailing: ui.view(host, {style: {...ACROSS, gap: 6}}, [
+					ui.text(host, {...styles.line, textDecorationLine: 'line-through'}, moved.was),
+					ui.text(host, styles.line, moved.current)
+				])
+			})
 		}),
-		active: row.target !== undefined && row.target === options.activeId,
-		...(row.target !== undefined &&
-			options.canDelete === true && {
-				actions: {
-					choose: screen.requestDelete,
-					items: [deleteItem(row.target, {disabled: screen.pending})],
-					label: title,
-					swipe: row.target
-				}
-			}),
+		active: Option.exists(row.target, target => target === options.activeId),
+		...pipe(
+			row.target,
+			Option.filter(() => options.canDelete === true),
+			Option.match({
+				onNone: () => ({}),
+				onSome: target => ({
+					actions: {
+						choose: screen.requestDelete,
+						items: [deleteItem(target, {disabled: screen.pending})],
+						label: title,
+						swipe: target
+					}
+				})
+			})
+		),
 		muted: row.muted,
-		...(row.inbound !== undefined && {status: {label: row.inbound, presentation: 'led', tone: 'warning'}}),
-		...(row.glyph !== undefined && {
-			cover: ui.chip(host, {problem: row.item.problem?.status === 'error', symbol: row.glyph})
+		...Option.match(row.glyph, {
+			onNone: () => ({}),
+			onSome: glyph => ({
+				cover: ui.chip(host, {
+					problem: Option.exists(row.item.problem, problem => problem.status === 'error'),
+					symbol: glyph
+				})
+			})
 		}),
-		...(row.target !== undefined && {
-			href: TripsRoute.print(flightRoute(row.target)),
-			select: selectFlight(screen, row.target, {connection: options.connection === true})
+		...Option.match(row.target, {
+			onNone: () => ({}),
+			onSome: target => ({
+				href: TripsRoute.print(flightRoute(target)),
+				select: selectFlight(screen, target, {connection: options.connection === true})
+			})
 		})
 	} satisfies RowOptions<WebLeaf>)
 }
@@ -65,7 +82,7 @@ export function section(host: WebHost, ui: WebUi, title: string, rows: readonly 
 }
 
 export function travelNotice(host: WebHost, ui: WebUi, screen: TripsScreen) {
-	return screen.travelFailed ? [ui.notice(host, 'Couldn’t refresh travel times', screen.reload)] : []
+	return screen.travelFailed ? [ui.notice(host, 'Couldn’t refresh travel times', Option.some(screen.reload))] : []
 }
 
 // What the list shows: a section for each day, past flights last.
@@ -87,7 +104,7 @@ export function itineraryRows(
 					{},
 					Array.map(group.rows, row =>
 						flightRow(host, ui, screen, row, {
-							...(activeId !== undefined && {activeId}),
+							...Option.match(activeId, {onNone: () => ({}), onSome: id => ({activeId: id})}),
 							canDelete: !screen.local,
 							wide: options.wide
 						})
@@ -100,9 +117,7 @@ export function itineraryRows(
 
 // What the list says when it holds no flight: how to add one, or that the saved board has none.
 export function quietOf(host: WebHost, ui: WebUi, screen: TripsScreen) {
-	if (screen.itinerary === undefined || screen.itinerary.coming || !Array.isReadonlyArrayEmpty(screen.itinerary.past)) {
-		return undefined
-	}
+	if (!Option.exists(screen.itinerary, list => !list.coming && Array.isReadonlyArrayEmpty(list.past))) return undefined
 	if (screen.local) return ui.message(host, 'No flights in the saved board', [])
 	return ui.empty(host, {
 		line: 'Paste text or add an image or PDF.',

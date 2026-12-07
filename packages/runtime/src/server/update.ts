@@ -19,12 +19,13 @@ import {
 	pipe
 } from 'effect'
 
-import {HttpClient, HttpClientResponse} from 'effect/http'
+import {HttpClientRequest, HttpClientResponse} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
 import {SqlError} from 'effect/sql'
 
 import {AppError, executeProcess} from '#server/process.ts'
 import {restartService} from '#server/services.ts'
+import {fetchDecoded} from '#shared/fetch.ts'
 import {AppVersion, RUNTIME_PATH, RuntimeConfig} from '#shared/schema.ts'
 
 // The file the unit starts, inside a release.
@@ -48,7 +49,8 @@ export function withLifecycleLock(name: string) {
 			yield* Effect.acquireRelease(
 				Effect.mapError(sql`BEGIN IMMEDIATE`, cause =>
 					AppError.make({
-						cause,
+						cause: Option.some(cause),
+						exitCode: Option.none(),
 						message: Schema.is(SqlError.LockTimeoutError)(cause.reason)
 							? `Another install, update or uninstall of ${name} is running; try again when it ends`
 							: `The ${name} lifecycle lock could not be taken`
@@ -72,7 +74,13 @@ export function runtimeUrl(host: string, port: string) {
 	return pipe(
 		Option.liftThrowable(() => new URL(RUNTIME_PATH, `http://${authority}:${port}`).href)(),
 		Effect.fromOption,
-		Effect.mapError(() => AppError.make({message: `The service's host ${host} and port ${port} name no address`}))
+		Effect.mapError(() =>
+			AppError.make({
+				cause: Option.none(),
+				exitCode: Option.none(),
+				message: `The service's host ${host} and port ${port} name no address`
+			})
+		)
 	)
 }
 
@@ -81,7 +89,11 @@ export const updaterNpm = Effect.gen(function* () {
 	const path = yield* Path.Path
 	const npm = path.resolve(path.dirname(execPath), '../lib/node_modules/npm/bin/npm-cli.js')
 	if (!(yield* (yield* FileSystem.FileSystem).exists(npm))) {
-		return yield* AppError.make({message: `${execPath} does not include npm; install Node with Vite+`})
+		return yield* AppError.make({
+			cause: Option.none(),
+			exitCode: Option.none(),
+			message: `${execPath} does not include npm; install Node with Vite+`
+		})
 	}
 	return npm
 })
@@ -99,12 +111,16 @@ export const linkRelease = Effect.fn('Update.linkRelease')(function* (name: stri
 })
 
 const serving = Effect.fnUntraced(function* (url: string, name: string, version: AppVersion) {
-	return yield* HttpClient.get(url).pipe(
-		Effect.flatMap(HttpClientResponse.filterStatusOk),
-		Effect.flatMap(HttpClientResponse.schemaBodyJson(RuntimeConfig)),
+	return yield* fetchDecoded(
+		HttpClientRequest.get(url),
+		response =>
+			Effect.flatMap(HttpClientResponse.filterStatusOk(response), HttpClientResponse.schemaBodyJson(RuntimeConfig)),
+		'30 seconds'
+	).pipe(
 		Effect.filterOrFail(
 			release => release.name === name && release.version === version,
-			() => AppError.make({message: `${name} ${version} is not serving yet`})
+			() =>
+				AppError.make({cause: Option.none(), exitCode: Option.none(), message: `${name} ${version} is not serving yet`})
 		),
 		// A request is never cut short: a slow answer gets the whole window a restarted service gets, and only a refused or wrong one is asked for again.
 		Effect.retry({
@@ -147,10 +163,9 @@ const releaseExists = Effect.fnUntraced(function* (release: string) {
 })
 
 const describeRelease = Effect.fnUntraced(function* (name: string, release: string) {
-	return Option.match(yield* Effect.option(versionIn(release)), {
-		onNone: () => `${name} at ${release}`,
-		onSome: version => `${name} ${version}`
-	})
+	const version = yield* Effect.option(versionIn(release))
+	if (Option.isNone(version)) return `${name} at ${release}`
+	return `${name} ${version.value}`
 })
 
 // Starts the release and proves it answers; one that does not is replaced by the recorded one, proven the same way.
@@ -184,7 +199,8 @@ const promoteRelease = Effect.fnUntraced(function* (
 		})
 	)
 	return yield* AppError.make({
-		cause: promoted.cause,
+		cause: Option.some(promoted.cause),
+		exitCode: Option.none(),
 		message: `${yield* describeRelease(name, target)} did not start serving: ${Cause.pretty(promoted.cause)}. ${restored}`
 	})
 })
@@ -193,15 +209,15 @@ const promoteRelease = Effect.fnUntraced(function* (
 const releaseToRun = Effect.fnUntraced(function* (name: string, current: string, recorded: Option.Option<string>) {
 	if (yield* releaseExists(current)) return current
 	function missing(rest: string) {
-		return AppError.make({message: `The ${name} release at ${current} is missing or has no ${ENTRYPOINT}, and ${rest}`})
-	}
-	return yield* Option.match(recorded, {
-		onNone: () => missing('none is recorded as serving'),
-		onSome: Effect.fnUntraced(function* (release) {
-			if (yield* releaseExists(release)) return release
-			return yield* missing(`so is the one recorded as serving at ${release}`)
+		return AppError.make({
+			cause: Option.none(),
+			exitCode: Option.none(),
+			message: `The ${name} release at ${current} is missing or has no ${ENTRYPOINT}, and ${rest}`
 		})
-	})
+	}
+	if (Option.isNone(recorded)) return yield* missing('none is recorded as serving')
+	if (yield* releaseExists(recorded.value)) return recorded.value
+	return yield* missing(`so is the one recorded as serving at ${recorded.value}`)
 })
 
 // Never two processes: the service manager stops the old one before starting the new. Callers hold the lifecycle lock.
@@ -221,12 +237,15 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 	} else {
 		yield* linkRelease(name, 'serving', linked)
 	}
-	const latest = (yield* HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
-		.get(`https://registry.npmjs.org/@deslop%2f${name}/latest`)
-		.pipe(
-			Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Struct({version: AppVersion}))),
-			Effect.timeout('15 seconds')
-		)).version
+	const latest = (yield* fetchDecoded(
+		HttpClientRequest.get(`https://registry.npmjs.org/@deslop%2f${name}/latest`),
+		response =>
+			Effect.flatMap(
+				HttpClientResponse.filterStatusOk(response),
+				HttpClientResponse.schemaBodyJson(Schema.Struct({version: AppVersion}))
+			),
+		'15 seconds'
+	)).version
 	if (latest === running) {
 		return restarted ? `${name} ${running} was not serving; it is serving now\n` : `${name} ${running} is current\n`
 	}
@@ -263,7 +282,11 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 				)).version !== latest ||
 				!(yield* releaseExists(installed))
 			) {
-				return yield* AppError.make({message: `npm did not install ${name} ${latest}`})
+				return yield* AppError.make({
+					cause: Option.none(),
+					exitCode: Option.none(),
+					message: `npm did not install ${name} ${latest}`
+				})
 			}
 			yield* fs.remove(directory, {force: true, recursive: true})
 			yield* fs.rename(staging, directory)

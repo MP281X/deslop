@@ -26,6 +26,7 @@
 		"#notes/*": "./src/notes/*",
 		"#organizing/*": "./src/organizing/*",
 		"#rules/*": "./src/rules/*",
+		"#saved/*": "./src/saved/*",
 		"#reads": "./src/reads.ts",
 		"#sources/*": "./src/sources/*",
 		"#tags/*": "./src/tags/*",
@@ -38,7 +39,7 @@
 	"scripts": {
 		"build": "vp run build:server && vp run build:iphone",
 		"build:iphone": "deslop-iphone",
-		"build:server": "vp run configure:web && vp build && vp pack && deslop-web tools",
+		"build:server": "vp run configure:web && vp build && vp pack",
 		"configure:web": "deslop-web",
 		"iphone:prepare": "deslop-iphone prepare",
 		"preview": "vp run build:server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js",
@@ -61,10 +62,7 @@
 		"expo-updates": "latest",
 		"expo-web-browser": "latest",
 		"react": "latest",
-		"react-native": "latest",
-		"react-native-safe-area-context": "latest",
-		"react-native-screens": "latest",
-		"vite": "catalog:"
+		"react-native": "latest"
 	},
 	"config": {
 		"iphone": {

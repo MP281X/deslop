@@ -12,7 +12,7 @@ import {AuthRoute} from '#reads'
 import {bucketOf, figureOf, homeOf, indexOf, momentAt, shareOf, totalOf} from './screen.ts'
 
 import {SignedAccount} from '#identity/contract.ts'
-import {ListedSession, SlotRequests} from '#sessions/contract.ts'
+import {ListedSession, SessionId, SlotRequests} from '#sessions/contract.ts'
 
 const HOUR = 3_600_000
 const MINUTE = 60_000
@@ -24,7 +24,7 @@ function session(id: string, browser: string) {
 		browser,
 		current: false,
 		expiresAt: now,
-		id,
+		id: SessionId.make(id),
 		lastActivityAt: Option.none()
 	})
 }
@@ -54,11 +54,17 @@ function modelOf(
 ) {
 	return {
 		account: AsyncResult.success(Option.some(viewer)),
+		admission: Option.none(),
+		denying: Option.none(),
+		ended: Option.none(),
+		ending: Option.none(),
 		hasListBehind: false,
 		people: AsyncResult.initial(),
 		requests,
-		route: AuthRoute.Home({search: {range}}),
-		sessions: AsyncResult.success(sessions)
+		route: AuthRoute.Home({search: {range: Option.some(range)}}),
+		sessionError: Option.none(),
+		sessions: AsyncResult.success(sessions),
+		signInError: Option.none()
 	}
 }
 
@@ -69,9 +75,9 @@ function boardOf(
 	range: TimeFrame,
 	at: DateTime.Utc
 ) {
-	const board = homeOf(modelOf(sessions, AsyncResult.success(requests), range), at, viewer).board
-	assert.isDefined(board)
-	return board
+	return Option.getOrThrow(
+		homeOf(modelOf(sessions, AsyncResult.success(requests), range), at, Option.some(viewer)).board
+	)
 }
 
 const phone = session('phone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7) Safari/604.1')
@@ -165,8 +171,8 @@ it('names the newest moment busiest when nothing was requested, and finds the sl
 })
 
 it('keeps the request count unknown until the history has arrived', () => {
-	assert.isFalse(homeOf(modelOf([phone], AsyncResult.initial(), '24h'), now, viewer).requested)
-	assert.isTrue(homeOf(modelOf([phone], AsyncResult.success([]), '24h'), now, viewer).requested)
+	assert.isFalse(homeOf(modelOf([phone], AsyncResult.initial(), '24h'), now, Option.some(viewer)).requested)
+	assert.isTrue(homeOf(modelOf([phone], AsyncResult.success([]), '24h'), now, Option.some(viewer)).requested)
 })
 
 it('writes a count whole up to the millions and shortened beyond', () => {

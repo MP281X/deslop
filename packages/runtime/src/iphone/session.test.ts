@@ -1,12 +1,12 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Effect, Layer, Number, Ref, pipe} from 'effect'
+import {Array, Context, Effect, Layer, Number, Option, Ref, pipe} from 'effect'
 
 import {FetchHttpClient, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 
 import {signOutProblem} from '#client/sign-out.ts'
 import {iphoneSession} from '#iphone/session.ts'
-import {AuthError, SESSION_COOKIE} from '#shared/auth.ts'
+import {AuthError, AuthReason, SESSION_COOKIE} from '#shared/auth.ts'
 
 const ORIGINS = {appOrigin: 'https://app.example.test', authOrigin: 'https://auth.example.test', scheme: 'app'}
 const SECRET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ'
@@ -18,8 +18,14 @@ it.effect(
 		const session = iphoneSession(
 			ORIGINS,
 			{
-				clear: Effect.fail(AuthError.make({error: 'temporarily_unavailable', message: 'Keychain is locked'})),
-				read: pipe(reads, Ref.update(Number.increment), Effect.as(SECRET)),
+				clear: Effect.fail(
+					AuthError.make({
+						cause: Option.none(),
+						message: 'Keychain is locked',
+						reason: AuthReason.cases.Unavailable.make({})
+					})
+				),
+				read: pipe(reads, Ref.update(Number.increment), Effect.as(Option.some(SECRET))),
 				write: () => Effect.void
 			},
 			() => assert.fail('Sign-out must not start a sign-in'),
@@ -46,10 +52,12 @@ it.effect(
 			HttpClient.HttpClient,
 			Context.get(context, HttpClient.HttpClient)
 		)
-		assert.deepStrictEqual(ended, {local: 'sealed', remote: 'unconfirmed'})
-		assert.strictEqual(
+		assert.deepStrictEqual(ended, {cleanup: Option.none(), local: 'sealed', remote: 'unconfirmed'})
+		assert.deepStrictEqual(
 			signOutProblem(ended),
-			'This iPhone stopped using the session, but could not clear it from Keychain. Auth did not confirm ending the shared session.'
+			Option.some(
+				'This iPhone stopped using the session, but could not clear it from Keychain. Auth did not confirm ending the shared session.'
+			)
 		)
 		assert.isFalse(yield* session.hasSession)
 		assert.strictEqual(yield* Ref.get(reads), 2)

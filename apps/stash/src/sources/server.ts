@@ -11,8 +11,8 @@ import {imageBytes, Exit, timeLimit, page, api, attempt, follow, decode} from '.
 import {readPublicArticle} from './reader.ts'
 import {conversationExtraction, conversationPlan, tikTokExtraction} from './x.ts'
 
-import {sourceProxy} from '#media/server.ts'
-import {plainText} from '#notes/content.ts'
+import {sourceProxy} from '#media/deadline.ts'
+import {plainText, publicUrl} from '#notes/content.ts'
 import {Extraction, ImageType, NotesError} from '#notes/contract.ts'
 import type {Image} from '#notes/contract.ts'
 import {canonical, isYouTube, sourceOf} from '#notes/shared.ts'
@@ -42,9 +42,13 @@ function whole<A extends FxPost>(post: A) {
 
 const resolve = Effect.fnUntraced(function* (url: URL, hops: number): Effect.fn.Return<URL, NotesError, Dns.Dns> {
 	if (!Array.contains(['vm.tiktok.com', 'vt.tiktok.com', 't.co'], url.hostname)) return url
-	const answer = yield* attempt(url, () => Effect.void)
+	const answer = yield* attempt(yield* publicUrl(url), () => Effect.void)
 	if (answer.location === undefined || hops === 5) {
-		return yield* NotesError.make({message: 'The short link leads to no post.'})
+		return yield* NotesError.make({
+			cause: Option.none(),
+			message: 'The short link leads to no post.',
+			reason: Option.none()
+		})
 	}
 	return yield* resolve(new URL(answer.location, url), hops + 1)
 })
@@ -84,7 +88,12 @@ const tikTokPhotos = Effect.fnUntraced(function* (url: URL) {
 		Schema.decodeEffect(Schema.fromJsonString(TikTokPage))(
 			load(html.body)('#__UNIVERSAL_DATA_FOR_REHYDRATION__').text()
 		),
-		cause => NotesError.make({cause, message: 'The TikTok photo post is unreadable.', reason: 'UnreadablePhoto'})
+		cause =>
+			NotesError.make({
+				cause: Option.some(cause),
+				message: 'The TikTok photo post is unreadable.',
+				reason: Option.some('UnreadablePhoto')
+			})
 	)).__DEFAULT_SCOPE__['webapp.video-detail'].itemInfo.itemStruct
 	return tikTokExtraction(item, url)
 })
@@ -93,16 +102,20 @@ const tikTokPhotos = Effect.fnUntraced(function* (url: URL) {
 const retriedTikTokPhotos = Effect.fnUntraced(function* (url: URL) {
 	return yield* Effect.retry(tikTokPhotos(url), {
 		times: Option.isSome(yield* Exit) ? 2 : 0,
-		while: error => error.reason === 'UnreadablePhoto'
+		while: error => Option.contains(error.reason, 'UnreadablePhoto')
 	})
 })
 
 const reader = Effect.fnUntraced(function* (url: URL, captured: URL) {
 	const answer = yield* readPublicArticle(captured, url, target =>
-		timeLimit('30 seconds', 'The reader took too long.')(decode(Reader, target))
+		timeLimit('30 seconds', 'The reader took too long.', Option.none())(decode(Reader, target))
 	)
 	if (CHALLENGE.test(answer.data.content) || String.isEmpty(String.trim(answer.data.content))) {
-		return yield* NotesError.make({message: 'The site blocks automated reading.'})
+		return yield* NotesError.make({
+			cause: Option.none(),
+			message: 'The site blocks automated reading.',
+			reason: Option.none()
+		})
 	}
 	return Extraction.make({
 		author: Option.some(url.hostname),
@@ -119,7 +132,8 @@ const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
 	const loaded = yield* follow(url, page, 0, target => Ref.set(last, target)).pipe(
 		Effect.filterOrFail(
 			found => !CHALLENGE.test(found.body),
-			() => NotesError.make({message: 'The site answered with a bot check.'})
+			() =>
+				NotesError.make({cause: Option.none(), message: 'The site answered with a bot check.', reason: Option.none()})
 		),
 		Effect.result
 	)
@@ -127,7 +141,7 @@ const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
 	return yield* Result.match(loaded, {
 		onFailure: error =>
 			Effect.mapError(reader(target, captured), refused => {
-				if (refused.reason === 'ReaderPrivate') return refused
+				if (Option.contains(refused.reason, 'ReaderPrivate')) return refused
 				return error
 			}),
 		onSuccess: found => {
@@ -163,7 +177,9 @@ const xPlan = Effect.fnUntraced(function* (url: URL) {
 		String.match(url.pathname, /\/status\/(?<id>\d+)/u),
 		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['id'])),
 		Effect.fromOption,
-		Effect.mapError(() => NotesError.make({message: 'The link names no post.'}))
+		Effect.mapError(() =>
+			NotesError.make({cause: Option.none(), message: 'The link names no post.', reason: Option.none()})
+		)
 	)
 	const conversation = yield* fx(FxConversation, `conversation/${id}`)
 	const status = yield* whole(conversation.status)
@@ -190,7 +206,7 @@ const xThread = Effect.fnUntraced(function* (url: URL) {
 export class Sources extends Context.Service<
 	Sources,
 	{
-		readonly extract: (url: string, captured?: string) => Effect.Effect<Extraction, NotesError>
+		readonly extract: (url: string, captured: string) => Effect.Effect<Extraction, NotesError>
 		readonly image: (url: string) => Effect.Effect<Image, NotesError>
 		readonly resolve: (url: string) => Effect.Effect<string, NotesError>
 	}
@@ -205,7 +221,7 @@ export class Sources extends Context.Service<
 
 			return Sources.of({
 				extract: Effect.fn('Sources.extract')(
-					function* (link, captured = link) {
+					function* (link, captured) {
 						const url = yield* resolve(new URL(link), 0)
 						const source = sourceOf(url.href)
 						if (sourceOf(url.href) === 'TikTok' && String.includes(url.pathname, '/photo/')) {
@@ -232,14 +248,19 @@ export class Sources extends Context.Service<
 						}
 						return yield* readPage(target, chosen)
 					},
-					timeLimit('2 minutes', 'Reading the link took too long.'),
+					timeLimit('2 minutes', 'Reading the link took too long.', Option.none()),
 					through
 				),
 				image: Effect.fn('Sources.image')(
 					function* (link) {
 						const image = yield* follow(
 							yield* Effect.try({
-								catch: cause => NotesError.make({cause, message: 'The picture link is invalid.'}),
+								catch: cause =>
+									NotesError.make({
+										cause: Option.some(cause),
+										message: 'The picture link is invalid.',
+										reason: Option.none()
+									}),
 								try: () => new URL(link)
 							}),
 							imageBytes,
@@ -252,18 +273,24 @@ export class Sources extends Context.Service<
 							Option.map(String.trim),
 							Option.filter(Schema.is(ImageType)),
 							Effect.fromOption,
-							Effect.mapError(() => NotesError.make({message: 'The picture is not a JPEG, PNG, WebP or GIF image.'}))
+							Effect.mapError(() =>
+								NotesError.make({
+									cause: Option.none(),
+									message: 'The picture is not a JPEG, PNG, WebP or GIF image.',
+									reason: Option.none()
+								})
+							)
 						)
 						return {bytes: image.body, type}
 					},
-					timeLimit('1 minute', 'Loading the picture took too long.'),
+					timeLimit('1 minute', 'Loading the picture took too long.', Option.none()),
 					through
 				),
 				resolve: Effect.fn('Sources.resolve')(
 					function* (link) {
 						return canonical(yield* resolve(new URL(link), 0))
 					},
-					timeLimit('15 seconds', 'The short link took too long to answer.'),
+					timeLimit('15 seconds', 'The short link took too long to answer.', Option.none()),
 					through
 				)
 			})

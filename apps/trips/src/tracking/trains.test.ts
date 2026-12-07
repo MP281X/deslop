@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, Schema} from 'effect'
+import {Array, DateTime, Option, Schema, Struct} from 'effect'
 
 import {Italo, Run, italoTracking, trenitaliaTracking} from './trains.ts'
 
@@ -53,8 +53,8 @@ const NOW = DateTime.makeUnsafe(rome(3, 0))
 it('finds a booked leg at its booked minutes however the ticket spells its stations', () => {
 	const live = trenitaliaTracking(RUN, train('Trenitalia', 'Rogoredo', rome(5, 20), rome(6, 24)), 'key', NOW)
 	assert.deepStrictEqual(
-		Option.map(live, found => [found.departureGate, Array.map(found.stops, stop => stop.name)]),
-		Option.some([Option.some('8'), ['Reggio Emilia Av Mediopadana']])
+		Option.map(live, found => [found.departureGate, Option.map(found.stops, Array.map(Struct.get('name')))]),
+		Option.some([Option.some('8'), Option.some(['Reggio Emilia Av Mediopadana'])])
 	)
 })
 

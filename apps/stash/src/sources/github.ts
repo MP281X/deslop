@@ -4,6 +4,7 @@ import {GitHubComment, GitHubIssue, GitHubReadme, GitHubRepo} from './contract.t
 import {replaceMatches} from './document.ts'
 import {timeLimit, api, attempt, follow, decode} from './http.ts'
 
+import {publicUrl} from '#notes/content.ts'
 import {Extraction, NotesError} from '#notes/contract.ts'
 import {canonical} from '#notes/shared.ts'
 
@@ -12,7 +13,8 @@ const issue = Effect.fnUntraced(function* (url: URL, repository: string, number:
 	const comments = yield* Effect.catchTag(
 		timeLimit(
 			'30 seconds',
-			'GitHub comments took too long.'
+			'GitHub comments took too long.',
+			Option.none()
 		)(
 			decode(
 				Schema.Array(GitHubComment),
@@ -40,16 +42,26 @@ const issue = Effect.fnUntraced(function* (url: URL, repository: string, number:
 
 // A repository without a README answers 404; the note keeps the description and topics.
 const repositoryReadme = Effect.fnUntraced(function* (name: string) {
-	const readmeResponse = yield* attempt(new URL(`https://api.github.com/repos/${name}/readme`), api)
+	const readmeResponse = yield* attempt(yield* publicUrl(new URL(`https://api.github.com/repos/${name}/readme`)), api)
 	if (readmeResponse.status === 404) return Option.none<string>()
 	const body = yield* pipe(
 		readmeResponse.body,
 		Effect.fromOption,
-		Effect.mapError(() => NotesError.make({message: `The README answered with status ${readmeResponse.status}.`}))
+		Effect.mapError(() =>
+			NotesError.make({
+				cause: Option.none(),
+				message: `The README answered with status ${readmeResponse.status}.`,
+				reason: Option.none()
+			})
+		)
 	)
 
 	const source = (yield* Effect.mapError(Schema.decodeEffect(Schema.fromJsonString(GitHubReadme))(body), cause =>
-		NotesError.make({cause, message: 'The README metadata could not be read.'})
+		NotesError.make({
+			cause: Option.some(cause),
+			message: 'The README metadata could not be read.',
+			reason: Option.none()
+		})
 	)).download_url
 	// Its pictures and links name files beside it in the repository.
 	return Option.some(
@@ -70,7 +82,7 @@ const repository = Effect.fnUntraced(function* (url: URL, name: string) {
 	const found = yield* decode(GitHubRepo, new URL(`https://api.github.com/repos/${name}`))
 	const readme = yield* pipe(
 		repositoryReadme(name),
-		timeLimit('30 seconds', 'The GitHub README took too long.'),
+		timeLimit('30 seconds', 'The GitHub README took too long.', Option.none()),
 		Effect.catchTag('NotesError', () =>
 			Effect.as(Effect.logWarning('GitHub repository README could not be read'), Option.none<string>())
 		)
@@ -107,7 +119,14 @@ export const gitHub = Effect.fn('Github.gitHub')(function* (url: URL) {
 		Option.all([Array.get(path, 2), Array.get(path, 3)]),
 		Option.filter(parts => parts[0] === 'issues' || parts[0] === 'pull'),
 		Option.match({
-			onNone: () => Effect.fail(NotesError.make({message: 'The GitHub page is neither a repository nor an issue.'})),
+			onNone: () =>
+				Effect.fail(
+					NotesError.make({
+						cause: Option.none(),
+						message: 'The GitHub page is neither a repository nor an issue.',
+						reason: Option.none()
+					})
+				),
 			onSome: parts => issue(url, name, parts[1])
 		})
 	)

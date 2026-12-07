@@ -1,12 +1,13 @@
 import type {Context, Record} from 'effect'
 import {Array, Effect, Equal, Function, Layer, MutableHashSet, MutableRef, Option, Result, Schema, String} from 'effect'
 
-import {FetchHttpClient, Headers, HttpClient} from 'effect/http'
+import {FetchHttpClient, Headers, HttpClientRequest} from 'effect/http'
 import {Socket} from 'effect/socket'
 
 import {readAccount} from '#client/account.ts'
 import type {SignOutOutcome} from '#client/sign-out.ts'
-import {AuthError, SESSION_COOKIE, isSignOutConfirmed} from '#shared/auth.ts'
+import {AuthError, AuthReason, isSignOutConfirmed, SESSION_COOKIE} from '#shared/auth.ts'
+import {fetchDecoded} from '#shared/fetch.ts'
 import {RPC_PATH} from '#shared/schema.ts'
 
 type Session = typeof Session.Type
@@ -14,7 +15,7 @@ const Session = Schema.String.check(Schema.isPattern(/^[\w-]{43}$/u))
 
 export type IPhoneSessionStore = {
 	clear: Effect.Effect<void, AuthError>
-	read: Effect.Effect<string | null, AuthError>
+	read: Effect.Effect<Option.Option<string>, AuthError>
 	write: (secret: string) => Effect.Effect<void, AuthError>
 }
 
@@ -39,44 +40,66 @@ export type IPhoneWebSocket = new (
 ) => Socket.WebSocketLike
 
 function clearFailure(cause: unknown) {
-	return AuthError.make({cause, error: 'temporarily_unavailable', message: 'Could not clear the session'})
+	return AuthError.make({
+		cause: Option.some(cause),
+		message: 'Could not clear the session',
+		reason: AuthReason.cases.Unavailable.make({})
+	})
 }
 
-export type SecureSessionIdentity = {accessGroup?: string; keychainService?: string}
+// The Keychain keys of expo-secure-store's options.
+export declare type SecureSessionIdentity = {accessGroup?: string; keychainService?: string}
 export type SecureSessionOptions = SecureSessionIdentity & {keychainAccessible: number}
 
 function readFailure(cause: unknown) {
-	return AuthError.make({cause, error: 'temporarily_unavailable', message: 'Could not read the session'})
+	return AuthError.make({
+		cause: Option.some(cause),
+		message: 'Could not read the session',
+		reason: AuthReason.cases.Unavailable.make({})
+	})
 }
 
 function signInFailure(cause: unknown) {
-	return AuthError.make({cause, error: 'temporarily_unavailable', message: 'GitHub sign-in could not finish'})
+	return AuthError.make({
+		cause: Option.some(cause),
+		message: 'GitHub sign-in could not finish',
+		reason: AuthReason.cases.Unavailable.make({})
+	})
+}
+
+// expo-secure-store's functions, as its own declarations type them.
+export declare type SecureStore = {
+	deleteItemAsync: (key: string, options: SecureSessionOptions) => PromiseLike<void>
+	getItemAsync: (key: string, options: SecureSessionOptions) => PromiseLike<string | null>
+	setItemAsync: (key: string, secret: string, options: SecureSessionOptions) => PromiseLike<void>
 }
 
 export function secureSession(
-	store: {
-		deleteItemAsync: (key: string, options: SecureSessionOptions) => PromiseLike<void>
-		getItemAsync: (key: string, options: SecureSessionOptions) => PromiseLike<string | null>
-		setItemAsync: (key: string, secret: string, options: SecureSessionOptions) => PromiseLike<void>
-	},
+	store: SecureStore,
 	keychainAccessible: number,
 	key = 'auth.session',
-	identity?: SecureSessionIdentity
+	identity: SecureSessionIdentity = {}
 ) {
 	const options = {...identity, keychainAccessible}
 	return {
 		clear: Effect.tryPromise({catch: clearFailure, try: () => store.deleteItemAsync(key, options)}),
-		read: Effect.tryPromise({catch: readFailure, try: () => store.getItemAsync(key, options)}),
+		read: Effect.map(
+			Effect.tryPromise({catch: readFailure, try: () => store.getItemAsync(key, options)}),
+			Option.fromNullOr
+		),
 		write: Effect.fnUntraced(function* (secret: string) {
 			yield* Effect.tryPromise({catch: signInFailure, try: () => store.setItemAsync(key, secret, options)})
 		})
 	}
 }
 
-export function nativeSession(store: {readSession: () => string | null; writeSession: (secret?: string) => void}) {
+// The app's native module that holds the session, as Swift exposes it.
+export declare type NativeSessionStore = {readSession: () => string | null; writeSession: (secret?: string) => void}
+
+export function nativeSession(store: NativeSessionStore) {
 	return {
 		clear: Effect.try({catch: clearFailure, try: () => store.writeSession()}),
-		read: Effect.try({catch: readFailure, try: store.readSession}),
+		read: Effect.try({catch: readFailure, try: () => Option.fromNullOr(store.readSession())}),
 		write: Effect.fnUntraced(function* (secret: string) {
 			yield* Effect.try({catch: signInFailure, try: () => store.writeSession(secret)})
 		})
@@ -112,7 +135,7 @@ export function iphoneSession(
 		)
 	}
 
-	const storedSession = Effect.map(store.read, Schema.decodeUnknownOption(Session))
+	const storedSession = Effect.map(store.read, Option.flatMap(Schema.decodeUnknownOption(Session)))
 	const activeSession = Effect.gen(function* () {
 		if (MutableRef.get(sealed)) return Option.none<string>()
 		const before = MutableRef.get(revision)
@@ -138,7 +161,9 @@ export function iphoneSession(
 			Effect.acquireRelease(
 				Effect.mapBoth(sessionHeaders, {
 					onFailure: (cause: unknown) =>
-						Socket.SocketError.make({reason: Socket.SocketOpenError.make({cause, kind: 'Unknown'})}),
+						Socket.SocketError.make({
+							reason: Socket.SocketOpenError.make({cause: Option.some(cause), kind: 'Unknown'})
+						}),
 					onSuccess: headers => {
 						const socket = Equal.byReferenceUnsafe(new WebSocket(socketUrl, [], {headers}))
 						MutableHashSet.add(sockets, socket)
@@ -165,7 +190,13 @@ export function iphoneSession(
 			if (!String.startsWith(result.url, `${callback}?`)) return yield* signInFailure('Unexpected Auth callback')
 			const query = new URLSearchParams(String.slice(result.url, callback.length + 1))
 			const refusal = query.get('error')
-			if (refusal !== null) return yield* AuthError.make({message: refusal})
+			if (refusal !== null) {
+				return yield* AuthError.make({
+					cause: Option.none(),
+					message: refusal,
+					reason: AuthReason.cases.Refused.make({})
+				})
+			}
 			const secret = query.get('session')
 			if (!Schema.is(Session)(secret)) return yield* signInFailure('Auth did not return a session')
 			return Option.some(
@@ -201,27 +232,33 @@ export function iphoneSession(
 							onSuccess: Function.constant('ended' as const)
 						})
 					)
-					if (Result.isFailure(credential)) return {local, remote: 'unconfirmed'} satisfies SignOutOutcome
-					if (Option.isNone(credential.success)) return {local, remote: 'not_needed'} satisfies SignOutOutcome
+					if (Result.isFailure(credential)) {
+						return {cleanup: Option.none(), local, remote: 'unconfirmed'} satisfies SignOutOutcome
+					}
+					if (Option.isNone(credential.success)) {
+						return {cleanup: Option.none(), local, remote: 'not_needed'} satisfies SignOutOutcome
+					}
 					if (!String.startsWith(origins.authOrigin, 'https://')) {
-						return {local, remote: 'unconfirmed'} satisfies SignOutOutcome
+						return {cleanup: Option.none(), local, remote: 'unconfirmed'} satisfies SignOutOutcome
 					}
 
 					if (
-						yield* HttpClient.post(`${origins.authOrigin}/sign-out`, {
-							headers: Headers.set(headersFor(origins.authOrigin, credential.success), 'origin', origins.authOrigin)
-						}).pipe(
+						yield* fetchDecoded(
+							HttpClientRequest.post(`${origins.authOrigin}/sign-out`, {
+								headers: Headers.set(headersFor(origins.authOrigin, credential.success), 'origin', origins.authOrigin)
+							}),
+							response => Effect.succeed(isSignOutConfirmed(response.status)),
+							'10 seconds'
+						).pipe(
 							Effect.provideService(FetchHttpClient.Fetch, fetch),
 							Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'omit', redirect: 'manual'}),
-							Effect.timeout('10 seconds'),
 							Effect.interruptible,
-							Effect.map(response => isSignOutConfirmed(response.status)),
 							Effect.catch(error => Effect.as(Effect.logWarning('Auth did not confirm sign-out', error), false))
 						)
 					) {
-						return {local, remote: 'confirmed'} satisfies SignOutOutcome
+						return {cleanup: Option.none(), local, remote: 'confirmed'} satisfies SignOutOutcome
 					}
-					return {local, remote: 'unconfirmed'} satisfies SignOutOutcome
+					return {cleanup: Option.none(), local, remote: 'unconfirmed'} satisfies SignOutOutcome
 				})
 			)
 	}

@@ -23,7 +23,7 @@ function revealActiveApp(node: HTMLElement) {
 
 const RevealActiveApp = Mount.makeStream(
 	'RevealScopeApp',
-	{args: {count: Schema.Int, id: Schema.optional(Schema.String)}},
+	{args: {count: Schema.Int, id: Schema.OptionFromOptional(Schema.String)}},
 	(node: HTMLElement, _initial, changes) =>
 		Stream.drain(
 			Stream.concat(
@@ -72,30 +72,78 @@ export function appFilter(host: Html.H<never>, screen: ScopeScreen) {
 		)
 }
 
-// The opened operation over its runs, each a link to its trace.
-function runList(host: Html.H<never>, ui: WebUi, screen: ScopeScreen) {
-	if (screen.operationHeading === undefined) return undefined
-	return [
-		ui.headline(host, {
-			line: `${screen.operationHeading.app} · ${screen.operationHeading.side} · ${screen.operationHeading.runsLabel} · ${screen.operationHeading.failuresLabel}`,
-			title: screen.operationHeading.name
-		}),
-		ui.view(
-			host,
-			{key: 'runs'},
-			Array.map(screen.runs, item =>
-				ui.row(host, {
-					active: item.id === screen.activeTrace,
-					href: screen.links.run(item.id),
-					item,
-					select: screen.selection.select
-				})
-			)
+// The log results, or the operations that match.
+function matchingRows(
+	host: Html.H<never>,
+	ui: WebUi,
+	screen: ScopeScreen,
+	list: {
+		readonly empty: ReturnType<WebUi['empty']>
+		readonly filter: BrowserParts
+		readonly operations: ScopeScreen['operations']
+		readonly query: string
+	},
+	activeId: Selection['id']
+) {
+	if (list.filter.logs) {
+		if (list.query === '') return ui.notice(host, 'Search log text', Option.none())
+		if (list.filter.failed) return ui.notice(host, 'Couldn’t search logs', Option.some(screen.retry))
+		if (list.filter.loading) return ui.skeleton(host)
+		if (Array.isReadonlyArrayEmpty(list.filter.rows)) return ui.notice(host, 'No matching logs', Option.none())
+		return Array.map(list.filter.rows, row =>
+			ui.row(host, {
+				active: false,
+				href: Option.getOrUndefined(Option.map(row.trace, trace => screen.links.log(trace, row.span))),
+				item: {
+					id: `log:${row.id}`,
+					line: pipe(
+						[
+							inZone(row.time, 'millisecond'),
+							row.level,
+							Option.match(row.spanName, {onNone: () => row.operation, onSome: name => `${name} · ${row.operation}`})
+						],
+						Array.filter(String.isNonEmpty),
+						Array.join(' · ')
+					),
+					overline: Option.none(),
+					problem: Option.none(),
+					summary: Option.none(),
+					title: row.message,
+					trailing: Option.none()
+				},
+				select: (el, event) =>
+					Option.match(row.trace, {
+						onNone: () => list.filter.inspect(el, event, Option.some(row)),
+						onSome: trace => screen.logTarget(el, event, trace, row.span)
+					})
+			})
 		)
-	]
+	}
+	if (Array.isReadonlyArrayEmpty(list.operations)) return list.empty
+	// One row per operation, a link, the failure it names in its line.
+	return ui.view(
+		host,
+		{key: 'operations'},
+		Array.map(list.operations, row =>
+			ui.row(host, {
+				active: Option.contains(activeId, row.item.id),
+				cover: LogoTile(host, {
+					...Option.match(Option.fromUndefinedOr(sourceMark(row.key.app)), {
+						onNone: () => ({}),
+						onSome: source => ({source})
+					}),
+					symbol: 'terminal',
+					tint: appTint(screen, row.key.app)
+				}),
+				href: screen.links.operation(row.key),
+				item: {...row.item, problem: problemDot(row.hint, {failed: row.failed})},
+				select: screen.selection.select
+			})
+		)
+	)
 }
 
-// The rows of the list: an operation's runs, the log results, or the operations that match.
+// The rows of the list: the opened operation's runs, each a link to its trace, the log results, or the operations that match.
 export function listRows(
 	host: Html.H<never>,
 	ui: WebUi,
@@ -107,60 +155,28 @@ export function listRows(
 		readonly query: string
 	}
 ) {
-	return (activeId: Selection['id']) => {
-		const runs = screen.depth > 0 ? runList(host, ui, screen) : undefined
-		if (runs !== undefined) return runs
-		if (list.filter.logs) {
-			if (list.query === '') return ui.notice(host, 'Search log text')
-			if (list.filter.failed) return ui.notice(host, 'Couldn’t search logs', screen.retry)
-			if (list.filter.loading) return ui.skeleton(host)
-			if (Array.isReadonlyArrayEmpty(list.filter.rows)) return ui.notice(host, 'No matching logs')
-			return Array.map(list.filter.rows, row =>
-				ui.row(host, {
-					active: false,
-					href: Option.getOrUndefined(Option.map(row.trace, trace => screen.links.log(trace, row.span))),
-					item: {
-						id: `log:${row.id}`,
-						line: pipe(
-							[
-								inZone(row.time, 'millisecond'),
-								row.level,
-								Option.match(row.spanName, {onNone: () => row.operation, onSome: name => `${name} · ${row.operation}`})
-							],
-							Array.filter(String.isNonEmpty),
-							Array.join(' · ')
-						),
-						title: row.message
-					},
-					select: (el, event) =>
-						Option.match(row.trace, {
-							onNone: () => list.filter.inspect(el, event, row),
-							onSome: trace => screen.logTarget(el, event, trace, row.span)
+	return (activeId: Selection['id']) =>
+		pipe(
+			screen.operationHeading,
+			Option.filter(() => screen.depth > 0),
+			Option.map(heading => [
+				ui.headline(host, {
+					line: `${heading.app} · ${heading.side} · ${heading.runsLabel} · ${heading.failuresLabel}`,
+					title: heading.name
+				}),
+				ui.view(
+					host,
+					{key: 'runs'},
+					Array.map(screen.runs, item =>
+						ui.row(host, {
+							active: item.id === screen.activeTrace,
+							href: screen.links.run(item.id),
+							item,
+							select: screen.selection.select
 						})
-				})
-			)
-		}
-		if (Array.isReadonlyArrayEmpty(list.operations)) return list.empty
-		// One row per operation, a link, the failure it names in its line.
-		return ui.view(
-			host,
-			{key: 'operations'},
-			Array.map(list.operations, row =>
-				ui.row(host, {
-					active: row.item.id === activeId,
-					cover: LogoTile(host, {
-						...Option.match(Option.fromUndefinedOr(sourceMark(row.key.app)), {
-							onNone: () => ({}),
-							onSome: source => ({source})
-						}),
-						symbol: 'terminal',
-						tint: appTint(screen, row.key.app)
-					}),
-					href: screen.links.operation(row.key),
-					item: {...row.item, ...problemDot(row.hint, {failed: row.failed})},
-					select: screen.selection.select
-				})
-			)
+					)
+				)
+			]),
+			Option.getOrElse(() => matchingRows(host, ui, screen, list, activeId))
 		)
-	}
 }

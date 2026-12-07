@@ -1,4 +1,4 @@
-import {Cause, Context, Effect, Layer, Schema, Stream} from 'effect'
+import {Cause, Context, Effect, Layer, Option, Schema, Stream} from 'effect'
 
 import {AtomRegistry, AtomRpc} from 'effect/reactivity'
 import type {AsyncResult, Atom} from 'effect/reactivity'
@@ -59,7 +59,10 @@ export function readItems<A extends AsyncResult.AsyncResult<unknown, unknown>, M
 
 export const AppRoute = Route.union({
 	Home: Route.make('/', {
-		search: {item: Schema.optional(Schema.String), pane: Schema.optional(Schema.Literals(['items', 'item']))}
+		search: {
+			item: Schema.OptionFromOptional(Schema.String),
+			pane: Schema.OptionFromOptional(Schema.Literals(['items', 'item']))
+		}
 	}),
 	NotFound: Route.make('/*')
 })
@@ -67,10 +70,14 @@ export const AppRoute = Route.union({
 export type AppRoute = typeof AppRoute.Type
 
 export function isDetail(route: AppRoute) {
-	return AppRoute.isAnyOf(['Home'])(route) && route.search.item !== undefined && route.search.pane !== 'items'
+	return (
+		AppRoute.isAnyOf(['Home'])(route) &&
+		Option.isSome(route.search.item) &&
+		!Option.contains(route.search.pane, 'items')
+	)
 }
 
 export function itemOf(route: AppRoute) {
 	if (AppRoute.isAnyOf(['Home'])(route)) return route.search.item
-	return undefined
+	return Option.none<string>()
 }

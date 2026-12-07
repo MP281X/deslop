@@ -21,7 +21,7 @@ it('shows existing artwork only for exact executable names and no mark for an un
 			url: Option.none()
 		}),
 		now,
-		{
+		Option.some({
 			processError: Option.none(),
 			processes: Array.map(
 				[
@@ -37,7 +37,7 @@ it('shows existing artwork only for exact executable names and no mark for an un
 			restartError: Option.none(),
 			restarts: [],
 			time: now
-		}
+		})
 	)
 	assert.deepStrictEqual(
 		Array.map(rows, row => [row.label, row.mark]),
@@ -77,12 +77,15 @@ it('joins meters and process stacks on one hour without filling earlier process 
 		},
 		now
 	})
-	const selected = processReadout(plot)
+	const selected = processReadout(plot, Option.none())
 	assert.strictEqual(plot.end - plot.start, Duration.toMillis(Duration.hours(1)))
 	assert.deepStrictEqual(selected.values, ['25 MiB', '—'])
 	assert.strictEqual(selected.at, DateTime.toEpochMillis(at))
 	assert.strictEqual(meterValues(selected, 'fixture-worker', {cpu: 100, memory: 25 * 1024 ** 2}).cpu.text, '—')
-	const older = processReadout(plot, (DateTime.toEpochMillis(prior) - 500 - plot.start) / (plot.end - plot.start))
+	const older = processReadout(
+		plot,
+		Option.some((DateTime.toEpochMillis(prior) - 500 - plot.start) / (plot.end - plot.start))
+	)
 	assert.deepStrictEqual(older.values, ['—', '—'])
 	assert.isEmpty(plot.columns[1]?.spans ?? [])
 	assert.isAbove(stackGeometry(pipe(plot.columns, Array.head, Option.getOrThrow), plot)[0]?.left ?? 0, 98)
@@ -106,10 +109,10 @@ it('charts only the process picked in the tree, while every row keeps its own re
 		time: now
 	}
 	const whole = processPlot({history, now})
-	assert.deepStrictEqual(processReadout(whole).values, ['50 MiB', '50%'])
+	assert.deepStrictEqual(processReadout(whole, Option.none()).values, ['50 MiB', '50%'])
 	assert.strictEqual(whole.title, 'Process readings')
 	const picked = processPlot({focus: 'worker', history, now})
-	const read = processReadout(picked)
+	const read = processReadout(picked, Option.none())
 	assert.deepStrictEqual(read.values, ['10 MiB', '10%'])
 	assert.deepStrictEqual(picked.legend, ['worker'])
 	assert.strictEqual(picked.title, 'worker')
@@ -128,18 +131,27 @@ function hour(now: DateTime.Utc, processError: Option.Option<string>, restarts: 
 it('says what the last hour of a process holds, or why it holds nothing, and counts the restarts', () => {
 	const now = DateTime.makeUnsafe(900_000_000)
 	const healthy = hour(now, Option.none(), [])
-	assert.strictEqual(trendOf(now, healthy).label, 'History grouped by executable')
-	assert.strictEqual(trendOf(now, healthy, [reading(now, 5, Option.some(2))]).label, 'CPU history · Last hour')
-	assert.strictEqual(trendOf(now, healthy, [reading(now, 5, Option.none())]).label, 'No CPU readings in the last hour')
-	assert.strictEqual(trendOf(now, hour(now, Option.some('unreadable'), []), []).label, 'CPU history unavailable')
+	assert.strictEqual(trendOf(now, Option.some(healthy), Option.none()).label, 'History grouped by executable')
+	assert.strictEqual(
+		trendOf(now, Option.some(healthy), Option.some([reading(now, 5, Option.some(2))])).label,
+		'CPU history · Last hour'
+	)
+	assert.strictEqual(
+		trendOf(now, Option.some(healthy), Option.some([reading(now, 5, Option.none())])).label,
+		'No CPU readings in the last hour'
+	)
+	assert.strictEqual(
+		trendOf(now, Option.some(hour(now, Option.some('unreadable'), [])), Option.some([])).label,
+		'CPU history unavailable'
+	)
 	const restarted = hour(now, Option.none(), [
 		reading(now, 10, Option.none()).time,
 		reading(now, 20, Option.none()).time
 	])
 	assert.strictEqual(
-		trendOf(now, restarted, [reading(now, 5, Option.some(2))]).label,
+		trendOf(now, Option.some(restarted), Option.some([reading(now, 5, Option.some(2))])).label,
 		'CPU history · Last hour · 2 service restarts'
 	)
-	assert.strictEqual(trendOf(now, restarted).restarts.length, 0)
-	assert.strictEqual(trendOf(now, restarted, []).restarts.length, 2)
+	assert.strictEqual(trendOf(now, Option.some(restarted), Option.none()).restarts.length, 0)
+	assert.strictEqual(trendOf(now, Option.some(restarted), Option.some([])).restarts.length, 2)
 })

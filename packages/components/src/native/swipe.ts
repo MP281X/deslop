@@ -20,8 +20,8 @@ export function Row<M, R>(
 	options: RowOptions<Native.NoTextInput<M, R>>,
 	hue: string,
 	scheme: Scheme,
-	placement?: RowHost,
-	preview?: string
+	placement: Option.Option<RowHost>,
+	preview: Option.Option<string>
 ) {
 	const ui = defaultSystem(expoUiPackage)
 	const item = options.item
@@ -39,7 +39,7 @@ export function Row<M, R>(
 				.prop('spacing', 3)
 				.children(
 					Option.getOrUndefined(
-						Option.map(Option.fromUndefinedOr(item.overline), overline =>
+						Option.map(item.overline, overline =>
 							ui
 								.Stack<M>()
 								.children(
@@ -47,19 +47,22 @@ export function Row<M, R>(
 										ui.sourceImage<M>(options.logo, [{$type: 'frame', height: 14, width: 14}]),
 									systemText<M>(ui, overline.text, 'caption'),
 									ui.Spacer<M>(),
-									overline.time !== undefined && systemText<M>(ui, overline.time, 'caption')
+									Option.getOrUndefined(Option.map(overline.time, time => systemText<M>(ui, time, 'caption')))
 								)
 						)
 					),
 					ui.Stack<M>().children(
-						item.problem !== undefined &&
-							ui
-								.Image<M>()
-								.prop('systemName', 'circle.fill')
-								.prop('modifiers', [
-									{$type: 'font', size: 7},
-									{$type: 'foregroundStyle', style: {color: palette[item.problem.status], type: 'color'}}
-								]),
+						Option.getOrUndefined(
+							Option.map(item.problem, problem =>
+								ui
+									.Image<M>()
+									.prop('systemName', 'circle.fill')
+									.prop('modifiers', [
+										{$type: 'font', size: 7},
+										{$type: 'foregroundStyle', style: {color: palette[problem.status], type: 'color'}}
+									])
+							)
+						),
 						// A long name keeps to two lines; the detail shows it whole.
 						ui
 							.Text<M>()
@@ -69,25 +72,26 @@ export function Row<M, R>(
 								{$type: 'lineLimit', limit: 2}
 							])
 					),
-					(item.problem !== undefined || item.line !== '') &&
+					(Option.isSome(item.problem) || item.line !== '') &&
 						ui
 							.Text<M>()
-							.prop('text', item.problem?.reason ?? item.line)
+							.prop('text', Option.match(item.problem, {onNone: () => item.line, onSome: problem => problem.reason}))
 							.prop('modifiers', [
 								{$type: 'font', textStyle: 'subheadline', ...(options.mono === true ? {design: 'monospaced'} : {})},
 								...pipe(
 									options.lineTone,
 									Option.fromUndefinedOr,
-									Option.filter(() => item.problem === undefined),
+									Option.filter(() => Option.isNone(item.problem)),
 									Option.map(tone => ({$type: 'foregroundStyle', style: {color: palette[tone], type: 'color'}})),
 									Array.fromOption
 								)
 							]),
-					item.summary !== undefined && systemText<M>(ui, item.summary, 'body')
+					Option.getOrUndefined(Option.map(item.summary, summary => systemText<M>(ui, summary, 'body')))
 				),
 			ui.Spacer<M>(),
 			Option.match(Option.fromUndefinedOr(options.trailing), {
-				onNone: () => item.trailing !== undefined && systemText<M>(ui, item.trailing, 'subheadline'),
+				onNone: () =>
+					Option.getOrUndefined(Option.map(item.trailing, trailing => systemText<M>(ui, trailing, 'subheadline'))),
 				onSome: child => hosted(h, ui, child)
 			}),
 			(options.chevron === 'right' || options.chevron === 'down') &&
@@ -99,11 +103,11 @@ export function Row<M, R>(
 						{$type: 'foregroundStyle', style: {color: palette.quiet, type: 'color'}}
 					])
 		)
-	if (placement === 'list' || placement === 'menu') return label
+	if (Option.exists(placement, host => host === 'list' || host === 'menu')) return label
 	return systemRow(h, ui, label, options, {
 		accent: hue,
-		edge: placement === 'leading' ? 'leading' : 'trailing',
+		edge: Option.contains(placement, 'leading') ? 'leading' : 'trailing',
 		inList: false,
-		preview
+		preview: Option.getOrUndefined(preview)
 	})
 }

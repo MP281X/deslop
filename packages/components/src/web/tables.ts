@@ -5,20 +5,19 @@ import type {Html} from 'effect/ui/html'
 
 import {Segmented} from './controls.ts'
 
-import type {Absent, PaneLeaf, ToolbarMenuItem, ToolbarOptions} from '#src/shared/model.ts'
+import type {PaneLeaf, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
 
-export function ProcessTable<M>(
-	h: Html.H<M>,
-	rows: readonly {
-		cpu: string
-		depth?: number | Absent
-		id: string
-		line: string
-		memory: string
-		title: string
-		trend: PaneLeaf<View.Input<M>>
-	}[]
-) {
+export type ProcessRowOptions<M> = {
+	cpu: string
+	depth?: number | undefined
+	id: string
+	line: string
+	memory: string
+	title: string
+	trend: PaneLeaf<View.Input<M>>
+}
+
+export function ProcessTable<M>(h: Html.H<M>, rows: readonly ProcessRowOptions<M>[]) {
 	return h.table.class('design-process-table').children(
 		h.thead.children(
 			h.tr.children(
@@ -44,7 +43,7 @@ export function ProcessTable<M>(
 export function FactStrip<M>(
 	h: Html.H<M>,
 	facts: readonly {label: string; value: string}[],
-	reach: readonly ToolbarMenuItem[],
+	reach: readonly ToolbarMenuItemOptions[],
 	choose: ToolbarOptions['choose']
 ) {
 	return h.dl.class('design-fact-strip').children(

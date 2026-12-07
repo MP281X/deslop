@@ -1,6 +1,6 @@
 import {Array, DateTime, Equal, Function, HashMap, Option, String, pipe} from 'effect'
 
-import type {Absent, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
+import type {ToolbarActionOptions, ToolbarMenuItemOptions} from '@deslop/components/model'
 import {ageOf, inZone, durationOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -66,11 +66,11 @@ export function splitAction(id: string) {
 }
 
 export type RowMenu = {
-	readonly lead: readonly ToolbarAction[]
+	readonly lead: readonly ToolbarActionOptions[]
 	// What the detail's ⋯ holds: who can reach each port.
-	readonly rest: readonly ToolbarMenuItem[]
+	readonly rest: readonly ToolbarMenuItemOptions[]
 	// The detail's icon buttons: Restart, which only the detail offers, and Logs.
-	readonly restart: readonly ToolbarAction[]
+	readonly restart: readonly ToolbarActionOptions[]
 }
 
 // A row's own menu: everything the detail offers but Restart.
@@ -87,9 +87,11 @@ function targetsOf(ports: ReturnType<typeof endpointsOf>['ports']) {
 	return Array.getSomes(Array.map(ports, port => Option.map(port.target, target => ({label: port.label, target}))))
 }
 
-function reachActionName(kind: string, listener?: ItemId) {
-	if (listener === undefined) return `reach-${kind}`
-	return `reach-${kind}.${encodeURIComponent(listener)}`
+function reachActionName(kind: string, listener: Option.Option<ItemId>) {
+	return Option.match(listener, {
+		onNone: () => `reach-${kind}`,
+		onSome: id => `reach-${kind}.${encodeURIComponent(id)}`
+	})
 }
 
 // What a Reach item asks for: its kind and the listener it named, if that listener is still free and can be reached that way.
@@ -101,7 +103,8 @@ export function reachRequest(name: string, row: Row, free: HashMap.HashMap<ItemI
 			pipe(
 				targetsOf(endpointsOf(row, free).ports),
 				Array.findFirst(
-					port => name === reachActionName(kind, port.target.id) && Array.contains(reachKinds(port.target), kind)
+					port =>
+						name === reachActionName(kind, Option.some(port.target.id)) && Array.contains(reachKinds(port.target), kind)
 				),
 				Option.map(port => ({kind, port: port.target}))
 			)
@@ -129,8 +132,8 @@ export function rowMenu(
 		? Array.map(targets, port => ({label: Option.some(port.label), target: Option.some(port.target)}))
 		: [{label: Option.none<string>(), target: Option.fromUndefinedOr(targets[0]?.target)}]
 
-	const rest: readonly ToolbarMenuItem[] = Array.isReadonlyArrayEmpty(ports)
-		? Array.empty<ToolbarMenuItem>()
+	const rest: readonly ToolbarMenuItemOptions[] = Array.isReadonlyArrayEmpty(ports)
+		? Array.empty<ToolbarMenuItemOptions>()
 		: Array.flatMap(ReachInput.fields.kind.literals, kind =>
 				Array.flatMap(choices, choice => {
 					const checked = !several && Array.some(row.exposures, site => reachOf(site) === kind)
@@ -147,29 +150,32 @@ export function rowMenu(
 							checked,
 							disabled: state.pending || Option.isNone(choice.target),
 							id: actionId(
-								reachActionName(kind, Option.getOrUndefined(Option.map(choice.target, target => target.id))),
+								reachActionName(
+									kind,
+									Option.map(choice.target, target => target.id)
+								),
 								row.item.id
 							),
 							label: Array.join([`Reach: ${String.capitalize(kind)}`, ...Option.toArray(choice.label)], ' '),
 							symbol: 'link'
-						} satisfies ToolbarMenuItem
+						} satisfies ToolbarMenuItemOptions
 					]
 				})
 			)
-	const restart: readonly ToolbarAction[] = owned
+	const restart: readonly ToolbarActionOptions[] = owned
 		? [{disabled: state.pending, id: actionId('restart', row.item.id), label: 'Restart', symbol: 'arrow.clockwise'}]
-		: Array.empty<ToolbarAction>()
-	const lead: readonly ToolbarAction[] = owned
+		: Array.empty<ToolbarActionOptions>()
+	const lead: readonly ToolbarActionOptions[] = owned
 		? [{disabled: state.pending, id: actionId('logs', row.item.id), label: 'Logs', symbol: 'doc.text'}]
-		: Array.empty<ToolbarAction>()
+		: Array.empty<ToolbarActionOptions>()
 	if (!owned && Array.isReadonlyArrayEmpty(rest)) return Option.none<RowMenu>()
 	return Option.some({lead, rest, restart} satisfies RowMenu)
 }
 
 // The detail's toolbar: ⋯ for the rest, then the icon buttons.
-export function actionsOf(menu: Option.Option<RowMenu>): readonly ToolbarAction[] {
+export function actionsOf(menu: Option.Option<RowMenu>): readonly ToolbarActionOptions[] {
 	return Option.match(menu, {
-		onNone: Array.empty<ToolbarAction>,
+		onNone: Array.empty<ToolbarActionOptions>,
 		onSome: found =>
 			Array.isReadonlyArrayEmpty(found.rest)
 				? [...found.restart, ...found.lead]
@@ -191,26 +197,29 @@ function appFacts(
 	const scheduled = Option.contains(item.scheduled, true)
 	return [
 		...(Array.isReadonlyArrayNonEmpty(context.restarts)
-			? [{label: 'Restarts', value: restart ?? `${context.restarts.length} in 1 h`}]
+			? [{label: 'Restarts', line: Option.none(), value: restart ?? `${context.restarts.length} in 1 h`}]
 			: []),
 		...pipe(
 			Array.last(context.restarts),
 			Option.filter(() => item.running),
-			Option.map(at => ({label: 'Uptime', value: durationOf(DateTime.distance(at, context.now))})),
+			Option.map(at => ({label: 'Uptime', line: Option.none(), value: durationOf(DateTime.distance(at, context.now))})),
 			Option.toArray
 		),
-		...(scheduled ? [{label: 'Next run', value: shown(item.next, at => inZone(at, 'minute'))}] : []),
-		...(item.kind === 'service' ? [{label: 'Unit', value: item.name}] : []),
+		...(scheduled
+			? [{label: 'Next run', line: Option.none(), value: shown(item.next, at => inZone(at, 'minute'))}]
+			: []),
+		...(item.kind === 'service' ? [{label: 'Unit', line: Option.none(), value: item.name}] : []),
 		...Array.match(context.endpoints.ports, {
 			onEmpty: () =>
 				pipe(
 					item.port,
-					Option.map(port => ({label: 'Port', value: String.String(port)})),
+					Option.map(port => ({label: 'Port', line: Option.none(), value: String.String(port)})),
 					Option.toArray
 				),
 			onNonEmpty: ports => [
 				{
 					label: 'Port',
+					line: Option.none(),
 					value: pipe(
 						ports,
 						Array.map(port => port.label),
@@ -223,6 +232,7 @@ function appFacts(
 			? [
 					{
 						label: 'Exposure',
+						line: Option.none(),
 						value: pipe(
 							row.exposures,
 							Array.map(site => String.capitalize(reachOf(site))),
@@ -254,22 +264,26 @@ export function appDetail(
 		readonly free: HashMap.HashMap<ItemId, InventoryItem>
 		readonly menu: (row: Row) => Option.Option<RowMenu>
 		// The process picked in the tree, whose readings the charts show instead of the whole service's.
-		readonly process?: string | Absent
+		readonly process: Option.Option<string>
 	},
 	now: DateTime.Utc,
-	history?: MachineHistory,
-	app?: AppHour
+	history: Option.Option<MachineHistory>,
+	app: Option.Option<AppHour>
 ) {
 	const item = row.item
 	const scheduled = Option.contains(item.scheduled, true)
 	const charted = !scheduled && (item.kind === 'service' || item.kind === 'container')
 	const readings = appReadings(item, history)
-	const figures = appFigures(item, Option.getOrUndefined(Array.last(history?.samples ?? [])))
-	const restarts = app?.restarts ?? []
+	const figures = appFigures(
+		item,
+		Option.flatMap(history, found => Array.last(found.samples))
+	)
+	const restarts = Option.match(app, {onNone: Array.empty<DateTime.Utc>, onSome: found => found.restarts})
 
 	const state = item.kind === 'service' || item.kind === 'container' ? item.state : ''
 	const subtitle = pipe(
-		[statusLine(row, now) ?? '', addressOf(row) ?? ''],
+		[statusLine(row, now, Option.none()), addressOf(row)],
+		Array.getSomes,
 		Array.filter(String.isNonEmpty),
 		Array.join(' · ')
 	)
@@ -290,11 +304,16 @@ export function appDetail(
 		charted,
 		cpu: shown(figures.cpu, cpuPercentOf),
 		facts: appFacts(row, {endpoints, now, restarts}),
-		focus: Option.getOrUndefined(Array.findFirst(processes, process => process.track === context.process)),
+		focus: Option.getOrUndefined(
+			Array.findFirst(processes, process => Option.contains(context.process, process.track))
+		),
 		item,
-		jobs: Array.map(jobs, job => ({...listItem(job, now), menu: context.menu(job)})),
+		jobs: Array.map(jobs, job => ({
+			...listItem(job, now, Option.none(), Option.none(), Option.none()),
+			menu: context.menu(job)
+		})),
 		lastRestart: Option.getOrUndefined(
-			Option.map(Option.fromUndefinedOr(app), () =>
+			Option.map(app, () =>
 				Option.match(Array.last(restarts), {
 					onNone: Function.constant('No restart in the last hour'),
 					onSome: at => {
@@ -320,22 +339,22 @@ export function appDetail(
 
 // Home is 0, a service or the worker 1, and a job opened from a service 2.
 export function routeDepth(route: DeployRoute) {
-	if (!DeployRoute.isAnyOf(['Home'])(route)) return undefined
-	if (!isDetail(route)) return 0
-	if (route.search.from !== undefined) return 2
-	return 1
+	if (!DeployRoute.isAnyOf(['Home'])(route)) return Option.none<number>()
+	if (!isDetail(route)) return Option.some(0)
+	if (Option.isSome(route.search.from)) return Option.some(2)
+	return Option.some(1)
 }
 
 // Back from a job is the service it was opened from, from a service the list.
 export function listRoute(route: DeployRoute, state: {readonly missing: boolean}) {
 	if (!DeployRoute.isAnyOf(['Home'])(route)) return DeployRoute.Home({search: {}})
-	if (route.search.app === undefined || !isDetail(route) || state.missing) {
+	if (Option.isNone(route.search.app) || !isDetail(route) || state.missing) {
 		return DeployRoute.Home({search: {range: route.search.range}})
 	}
-	if (route.search.from !== undefined) {
-		return DeployRoute.Home({search: {app: route.search.from, pane: 'process', range: route.search.range}})
+	if (Option.isSome(route.search.from)) {
+		return DeployRoute.Home({search: {app: route.search.from, pane: Option.some('process'), range: route.search.range}})
 	}
-	return DeployRoute.Home({search: {app: route.search.app, pane: 'apps', range: route.search.range}})
+	return DeployRoute.Home({search: {app: route.search.app, pane: Option.some('apps'), range: route.search.range}})
 }
 
 // The link to an app's traces in Scope, over the range on screen.
@@ -355,16 +374,16 @@ export function selectRoute(route: Extract<DeployRoute, {_tag: 'Home'}>, id: Ite
 	const from = pipe(
 		Option.all([
 			Array.findFirst(rows, row => row.item.id === id),
-			Array.findFirst(rows, row => row.item.id === route.search.app)
+			Array.findFirst(rows, row => Option.contains(route.search.app, row.item.id))
 		]),
 		Option.filter(
 			found =>
 				Option.contains(found[0].item.scheduled, true) &&
 				found[0].item.name === String.replace(found[1].item.name, /\.service$/u, '-update.service')
 		),
-		Option.flatMap(() => Option.fromUndefinedOr(route.search.app))
+		Option.flatMap(() => route.search.app)
 	)
 	return DeployRoute.Home({
-		search: {app: id, from: Option.getOrUndefined(from), pane: 'process', range: route.search.range}
+		search: {app: Option.some(id), from, pane: Option.some('process'), range: route.search.range}
 	})
 }

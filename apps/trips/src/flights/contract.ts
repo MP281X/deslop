@@ -3,7 +3,7 @@ import {Duration, Effect, Schema, SchemaGetter, Option, String, pipe} from 'effe
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {RpcAuth} from '@deslop/runtime/shared/auth'
+import {RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 export type DurationFromMinutes = typeof DurationFromMinutes.Type
@@ -21,7 +21,7 @@ export type ProviderFlightId = typeof ProviderFlightId.Type
 export const ProviderFlightId = pipe(Schema.String, Schema.brand('ProviderFlightId'))
 
 export class FlightsError extends Schema.TaggedError<FlightsError>()('FlightsError', {
-	cause: Schema.optional(Schema.Defect()),
+	cause: Schema.OptionFromOptional(Schema.Defect()),
 	message: Schema.String
 }) {}
 
@@ -33,8 +33,8 @@ const SegmentIssue = Schema.Struct({
 })
 
 export class ImportError extends Schema.TaggedError<ImportError>()('ImportError', {
-	cause: Schema.optional(Schema.Defect()),
-	issues: Schema.optionalKey(Schema.Array(SegmentIssue)),
+	cause: Schema.OptionFromOptional(Schema.Defect()),
+	issues: Schema.OptionFromOptionalKey(Schema.Array(SegmentIssue)),
 	message: Schema.String,
 	reason: Schema.Literals(['bare-url', 'no-flight', 'code-only', 'invalid-segments', 'preparation-timeout'])
 }) {}
@@ -46,7 +46,12 @@ export const bareUrlMessage = 'Use booking text, an image or a PDF instead.'
 export const rejectBookingLink = Effect.fn('Flights.rejectBookingLink')(function* (text: string) {
 	// A link alone is not a ticket. Keep the text of a confirmation that includes one.
 	if (Option.isSome(String.match(String.trim(text), /^https?:\/\/[^\s]+$/iu))) {
-		return yield* ImportError.make({message: bareUrlMessage, reason: 'bare-url'})
+		return yield* ImportError.make({
+			cause: Option.none(),
+			issues: Option.none(),
+			message: bareUrlMessage,
+			reason: 'bare-url'
+		})
 	}
 })
 
@@ -69,15 +74,15 @@ export const readTicketFile = Effect.fn('Flights.readTicketFile')(function* (
 	}
 ) {
 	if (file.size === 0 || file.size > IMAGE_BYTES) {
-		return yield* FlightsError.make({message: 'Choose an image or PDF up to 4 MB.'})
+		return yield* FlightsError.make({cause: Option.none(), message: 'Choose an image or PDF up to 4 MB.'})
 	}
 	if (file.type === 'application/pdf') {
 		return yield* Effect.mapError(TicketSource.cases.pdf.makeEffect({pdf: yield* read.pdf}), cause =>
-			FlightsError.make({cause, message: 'The booking PDF could not be read.'})
+			FlightsError.make({cause: Option.some(cause), message: 'The booking PDF could not be read.'})
 		)
 	}
 	return yield* Effect.mapError(TicketSource.cases.image.makeEffect({image: yield* read.image}), cause =>
-		FlightsError.make({cause, message: read.imageError})
+		FlightsError.make({cause: Option.some(cause), message: read.imageError})
 	)
 })
 
@@ -129,7 +134,7 @@ export const FlightTracking = Schema.Struct({
 	providerId: Schema.OptionFromOptionalKey(ProviderFlightId),
 	state: TrackingState,
 	// A train's calls between its boarding and alighting stations, as the operator reports them.
-	stops: Schema.optionalKey(Schema.Array(Stop)),
+	stops: Schema.OptionFromOptionalKey(Schema.Array(Stop)),
 	takeoffActual: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis)
 })
 
@@ -202,7 +207,7 @@ export type BoardCut = typeof BoardCut.Type
 const BoardCut = Schema.Struct({epoch: Schema.String, revision: Schema.Int})
 
 export type ReadBoard = typeof ReadBoard.Type
-export const ReadBoard = Schema.Struct({...Board.fields, cut: Schema.optionalKey(BoardCut)})
+export const ReadBoard = Schema.Struct({...Board.fields, cut: Schema.OptionFromOptionalKey(BoardCut)})
 
 export type BoardEvent = typeof BoardEvent.Type
 const BoardEvent = Schema.Struct({
@@ -346,4 +351,4 @@ export const FlightsRpcs = RpcGroup.make(
 	Rpc.make('flights.remove', {error: FlightsError, payload: Schema.Struct({id: FlightId}), success: Schema.Boolean}),
 	// The trip from home to each airport, saved once per airport.
 	Rpc.make('travel.set', {error: FlightsError, payload: TravelTime, success: Schema.Boolean})
-).middleware(RpcAuth)
+).middleware(RpcMember)

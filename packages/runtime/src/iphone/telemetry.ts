@@ -17,10 +17,11 @@ import {
 	pipe
 } from 'effect'
 
-import {HttpClient, HttpClientResponse} from 'effect/http'
+import {HttpClientRequest, HttpClientResponse} from 'effect/http'
 import {Atom} from 'effect/reactivity'
 import {Renderer, Router} from 'effect/ui'
 
+import {fetchDecoded} from '#shared/fetch.ts'
 import {RUNTIME_PATH, RuntimeConfig} from '#shared/schema.ts'
 import {FirstValueSink, layerOtlp} from '#shared/telemetry.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
@@ -258,16 +259,19 @@ export function layerIPhoneTelemetry(options: {
 			const started = yield* Clock.currentTimeNanos
 			const record = yield* makeRecorder({app: options.app, device: options.device})
 
-			const connect = HttpClient.HttpClient.pipe(
-				Effect.flatMap(client => client.get(new URL(RUNTIME_PATH, options.appOrigin).href)),
-				Effect.flatMap(HttpClientResponse.filterStatusOk),
-				Effect.flatMap(HttpClientResponse.schemaBodyJson(RuntimeConfig)),
-				Effect.timeout('3 seconds'),
+			const connect = fetchDecoded(
+				HttpClientRequest.get(new URL(RUNTIME_PATH, options.appOrigin).href),
+				response =>
+					Effect.flatMap(HttpClientResponse.filterStatusOk(response), HttpClientResponse.schemaBodyJson(RuntimeConfig)),
+				'3 seconds'
+			).pipe(
 				Effect.flatMap(
 					Effect.fnUntraced(function* (config) {
 						const url = Option.getOrUndefined(config.traces)
 						if (url === undefined) return
-						yield* Layer.build(layerOtlp(`${options.app}-ios`, url, 'mobile', config.version, started)).pipe(
+						yield* Layer.build(
+							layerOtlp(`${options.app}-ios`, url, 'mobile', config.version, Option.some(started))
+						).pipe(
 							Effect.map(exported => Context.getOption(exported, Tracer.Tracer)),
 							Effect.map(Option.map(active => record.connect(active)))
 						)

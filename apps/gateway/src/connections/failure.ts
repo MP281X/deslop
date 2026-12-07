@@ -1,4 +1,4 @@
-import {Cause, Option, Predicate, Result, Schema} from 'effect'
+import {Cause, Match, Option, Predicate, Result, Schema} from 'effect'
 
 import {SdkHttpError, UnauthorizedError} from '@modelcontextprotocol/client'
 import {McpClientError} from 'effect/ai'
@@ -7,7 +7,7 @@ import {HttpClientError} from 'effect/http'
 import type {HttpBody} from 'effect/http'
 import type {SqlError} from 'effect/sql'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {FailureReason, UpstreamError, UpstreamExchangeError, failureMessage} from './contract.ts'
 import {statusOf} from './status.ts'
@@ -50,6 +50,19 @@ function thrownReason(cause: unknown, depth: number): Result.Result<FailureReaso
 	return Result.succeed(FailureReason.cases.Unknown.make({}))
 }
 
+// A failure that wraps no other: an Auth refusal or outage, or unknown.
+function describeOwn(failure: ConnectionFailure) {
+	if (Predicate.isTagged(failure, 'AuthError')) {
+		return Match.valueTags(failure.reason, {
+			Failed: () => FailureReason.cases.Unknown.make({}),
+			Refused: () => FailureReason.cases.Unauthorized.make({}),
+			SignIn: () => FailureReason.cases.Unauthorized.make({}),
+			Unavailable: () => FailureReason.cases.Unavailable.make({})
+		})
+	}
+	return FailureReason.cases.Unknown.make({})
+}
+
 // What a connection's failure was: its own reason, its status, or what its cause says; a chain deeper than eight is unknown.
 export function describe(failure: ConnectionFailure, depth = 0): FailureReason {
 	if (Predicate.isTagged(failure, 'UpstreamExchangeError')) return failure.reason
@@ -60,15 +73,10 @@ export function describe(failure: ConnectionFailure, depth = 0): FailureReason {
 			: Option.none()
 	)
 	if (status !== undefined) return FailureReason.cases.HttpStatus.make({code: status})
-	if (failure.cause !== undefined) {
-		return Result.getOrElse(thrownReason(failure.cause, depth + 1), found => describe(found, depth + 1))
-	}
-	if (Predicate.isTagged(failure, 'AuthError')) {
-		return failure.error === 'temporarily_unavailable'
-			? FailureReason.cases.Unavailable.make({})
-			: FailureReason.cases.Unauthorized.make({})
-	}
-	return FailureReason.cases.Unknown.make({})
+	return Option.match(Option.isOption(failure.cause) ? failure.cause : Option.fromUndefinedOr(failure.cause), {
+		onNone: () => describeOwn(failure),
+		onSome: inner => Result.getOrElse(thrownReason(inner, depth + 1), found => describe(found, depth + 1))
+	})
 }
 
 // Only fixed failure labels cross the boundary, including the serialized error's optional cause.
@@ -76,9 +84,8 @@ export function connectionFailure(prefix: string) {
 	return (cause: ConnectionFailure) => {
 		const message = `${prefix}: ${failureMessage(describe(cause))}`
 		if (Predicate.isTagged(cause, 'AuthError')) {
-			if (cause.error === undefined) return AuthError.make({message})
-			return AuthError.make({error: cause.error, message})
+			return AuthError.make({cause: Option.none(), message, reason: cause.reason})
 		}
-		return AuthError.make({error: 'temporarily_unavailable', message})
+		return AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.Unavailable.make({})})
 	}
 }

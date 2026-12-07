@@ -25,7 +25,7 @@ import {TestClock} from 'effect/testing'
 import {signOutMessage} from '#client/app-shell.ts'
 import {blockingFailure, isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '#client/live-stream.ts'
 import {Shell, layerShell, observeRead, readState} from '#client/shell.ts'
-import {AuthError, DEVELOPER} from '#shared/auth.ts'
+import {AuthError, AuthReason, DEVELOPER} from '#shared/auth.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 import type {Account} from '#shared/schema.ts'
 
@@ -37,7 +37,6 @@ it('routes only the matching toolbar payload to sign-out', () => {
 	assert.strictEqual(signOutMessage({id: 'sign-out'}, isSignOut)?._tag, 'SignOut')
 	assert.isUndefined(signOutMessage({id: 'retry'}, isSignOut))
 	assert.isUndefined(signOutMessage(undefined, isSignOut))
-	assert.isDefined(signOutMessage(undefined))
 })
 
 const Frames = Data.taggedEnum<RpcMessage.FromClientEncoded>()
@@ -58,8 +57,13 @@ function testHost(read: Effect.Effect<Account, AuthError>) {
 			transport,
 			{
 				acceptSignIn: Effect.succeedNone,
-				endSession: Effect.succeed({local: 'ended', remote: 'confirmed'} as const),
-				read
+				endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const),
+				hasSession: Option.none(),
+				leavesForSignIn: false,
+				offline: Option.none(),
+				read,
+				recordFirstValue: Option.none(),
+				snapshot: Option.none()
 			},
 			'automatic'
 		),
@@ -166,7 +170,18 @@ it.layer(host)(test => {
 			yield* (yield* mount(observeRead(shell.account, Function.identity))).until(AsyncResult.isSuccess)
 
 			yield* (yield* mount(
-				observeRead(Atom.make(Effect.fail(AuthError.make({message: 'The pane asks for sign-in'}))), Function.identity)
+				observeRead(
+					Atom.make(
+						Effect.fail(
+							AuthError.make({
+								cause: Option.none(),
+								message: 'The pane asks for sign-in',
+								reason: AuthReason.cases.SignIn.make({})
+							})
+						)
+					),
+					Function.identity
+				)
 			)).until(AsyncResult.isFailure)
 			assert.isTrue(registry.get(shell.signInRequested))
 		})
@@ -189,7 +204,10 @@ it.layer(host)(test => {
 			assert.isTrue(AsyncResult.isInitial(yield* pane.next))
 			yield* Queue.offer(first, 'permitted')
 			assert.strictEqual(Option.getOrThrow(AsyncResult.value(yield* pane.next)), 'permitted')
-			yield* Queue.fail(first, AuthError.make({error: 'access_denied', message: 'Not allowed'}))
+			yield* Queue.fail(
+				first,
+				AuthError.make({cause: Option.none(), message: 'Not allowed', reason: AuthReason.cases.Refused.make({})})
+			)
 			const refused = yield* pane.next
 			assert.isTrue(Option.isNone(AsyncResult.value(refused)))
 			assert.isTrue(isDeniedCause(Option.getOrThrow(blockingFailure(refused))))
@@ -203,7 +221,13 @@ it.layer(host)(test => {
 	)
 })
 
-it.layer(testHost(Effect.fail(AuthError.make({message: 'Sign in first'}))))(test => {
+it.layer(
+	testHost(
+		Effect.fail(
+			AuthError.make({cause: Option.none(), message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})})
+		)
+	)
+)(test => {
 	test.effect(
 		'the account asking for sign-in sends the shell to sign in',
 		Effect.fnUntraced(function* () {

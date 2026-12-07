@@ -3,7 +3,7 @@ import {Array, Effect, Option, Schema, Stream, Struct, pipe} from 'effect'
 import {Tool, Toolkit} from 'effect/ai'
 
 import {requireAdmin} from '@deslop/runtime/server/auth'
-import {AuthError, CurrentAdmin, CurrentUser} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason, CurrentAdmin, CurrentUser} from '@deslop/runtime/shared/auth'
 
 import {ConnectionsRpcs, ConnectionStatus, FailureReason, ServerId} from './contract.ts'
 import {Connections} from './server.ts'
@@ -58,11 +58,13 @@ export const connectionsToolHandlers = connectionsTools.toLayer(
 				const id = Option.getOrUndefined(input.server)
 				if (id !== undefined && !Array.some(all, server => server.id === id)) {
 					return yield* AuthError.make({
+						cause: Option.none(),
 						message: `Unknown server ${id}; valid servers: ${pipe(
 							all,
 							Array.map(server => server.id),
 							Array.join(', ')
-						)}. Nothing changed.`
+						)}. Nothing changed.`,
+						reason: AuthReason.cases.Failed.make({})
 					})
 				}
 
@@ -99,7 +101,7 @@ export const connectionsHandlers = ConnectionsRpcs.toLayer(
 				const added = yield* connections.add(input.url, yield* CurrentAdmin, options.headers)
 				// A new server's tools are read now, so its first list is not empty.
 				if (added.status === 'Connected') {
-					yield* Effect.ignore(gateway.connected(added, options.headers), {
+					yield* Effect.ignore(gateway.connected(added, options.headers, Option.none()), {
 						log: 'Warn',
 						message: 'Cannot publish MCP tools for the new connection'
 					})

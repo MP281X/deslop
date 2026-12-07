@@ -1,9 +1,11 @@
-import {Array, Hash, Option, Record, String, pipe} from 'effect'
+import {Array, Function, Hash, Option, Record, Schema, String, pipe} from 'effect'
 
-import type {UserConfig} from 'vite-plus'
+import type {PluginOption, UserConfig} from 'vite-plus'
 
 import {designVariables, palettes, Scheme} from '@deslop/components/styles'
 import {offlineWorker} from '@deslop/runtime/web/offline'
+
+import {WebManifest} from './web-files.ts'
 
 const HOUSE = 'html[data-design="house"]'
 function preference(scheme: Scheme) {
@@ -22,8 +24,9 @@ const FIRST_PAINT = `${HOUSE}{${tokens('light')};color-scheme:light dark;backgro
 ${HOUSE} body{margin:0}
 @media ${preference('dark')}{${HOUSE}{${tokens('dark')}}}`
 
-// The web client's build and the server pack that an app on the runtime's shell shares: the server starts at src/server.ts.
-export function appBuild(heapMiB: number) {
+// The web client's build and the server pack that an app on the runtime's shell shares: the server starts at src/server.ts, and the release tools it runs land in bin. It reads the app's manifest each time Vite loads the config, so a config written before a change here still builds.
+export function appBuild(manifest: unknown, plugins: readonly PluginOption[] = []) {
+	const web = Schema.decodeUnknownSync(WebManifest)(manifest).config.web
 	return {
 		build: {
 			chunkSizeWarningLimit: 750,
@@ -33,8 +36,13 @@ export function appBuild(heapMiB: number) {
 			target: 'esnext'
 		},
 		pack: {
-			banner: `#!/usr/bin/env -S node --max-old-space-size=${heapMiB} --report-on-fatalerror`,
+			banner: `#!/usr/bin/env -S node --max-old-space-size=${Option.getOrElse(web.heap, Function.constant(512))} --report-on-fatalerror`,
 			clean: false,
+			copy: pipe(
+				web.tools,
+				Option.getOrElse(Array.empty),
+				Array.map(from => ({from, to: 'bin'}))
+			),
 			deps: {alwaysBundle: [/./u], onlyBundle: false},
 			entry: ['src/server.ts'],
 			format: 'esm',
@@ -80,7 +88,8 @@ export function appBuild(heapMiB: number) {
 						}))
 					]
 				}
-			}
+			},
+			...plugins
 		]
 	} satisfies UserConfig
 }

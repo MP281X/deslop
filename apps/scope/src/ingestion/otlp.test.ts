@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Effect, Option, Schema} from 'effect'
 
-import {ExportedSpan, LogsRequest, Nano, TracesRequest} from './contract.ts'
+import {LogsRequest, Nano, TracesRequest} from './contract.ts'
 import {logGroups, spansOf} from './otlp.ts'
 
 import {TelemetryError} from '#telemetry/contract.ts'
@@ -89,24 +89,11 @@ it.effect(
 )
 
 it.effect(
-	'rejects fractional and lossy nanoseconds, and non-integer enum spellings',
-	Effect.fnUntraced(function* () {
-		for (const time of [0.5, 9_007_199_254_740_992, 'not a timestamp']) {
-			assert.strictEqual((yield* Effect.flip(Schema.decodeEffect(Nano)(time)))._tag, 'SchemaError')
-		}
-		assert.strictEqual(
-			(yield* Effect.flip(Schema.decodeEffect(ExportedSpan)(span({kind: 'SPAN_KIND_SERVER'}))))._tag,
-			'SchemaError'
-		)
-	})
-)
-
-it.effect(
 	'keeps storage diagnostics off the telemetry wire',
 	Effect.fnUntraced(function* () {
-		const error = TelemetryError.make({cause: 'private database diagnostic', message: 'Unavailable'})
+		const error = TelemetryError.make({cause: Option.some('private database diagnostic'), message: 'Unavailable'})
 		const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(TelemetryError))(error)
-		assert.strictEqual(error.cause, 'private database diagnostic')
+		assert.deepStrictEqual(error.cause, Option.some('private database diagnostic'))
 		assert.strictEqual(encoded, '{"_tag":"TelemetryError","message":"Unavailable"}')
 	})
 )

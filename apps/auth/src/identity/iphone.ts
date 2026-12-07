@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Option} from 'effect'
+import {Option, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import type {View} from 'effect/ui'
@@ -28,7 +28,7 @@ import type {Drawing, PhoneHost, PhoneLeaf, PhoneUi} from '#sessions/iphone.ts'
 const system = expoUi(expoUiPackage.version)
 
 // The screens that hold no list keep the app's chrome: the bottom bar with the account's menu, Sign out among it where it is allowed.
-function framed(drawing: Drawing, toolbar?: ToolbarOptions) {
+function framed(drawing: Drawing, toolbar: Option.Option<ToolbarOptions>) {
 	const accent = palettes[drawing.scheme].accent.auth
 	return {
 		...drawing.ui,
@@ -62,7 +62,7 @@ function framed(drawing: Drawing, toolbar?: ToolbarOptions) {
 export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme): View.Content<never> {
 	const drawing = drawingOf(h, scheme, system)
 	if (screen.kind === 'not-found') {
-		return problemScreen<PhoneHost, PhoneLeaf, View.Content<never>>(h, framed(drawing), {
+		return problemScreen<PhoneHost, PhoneLeaf, View.Content<never>>(h, framed(drawing, Option.none()), {
 			back: screen.back,
 			text: 'Page not found'
 		})
@@ -71,7 +71,7 @@ export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme
 	if (screen.kind === 'access') {
 		return problemScreen<PhoneHost, PhoneLeaf, View.Content<never>>(
 			h,
-			framed(drawing, screen.toolbar),
+			framed(drawing, Option.some(screen.toolbar)),
 			accessProblem(screen)
 		)
 	}
@@ -97,41 +97,43 @@ export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme
 					top: PersonHeadline(drawing, screen.detail.person)
 				},
 				selection: screen.selection,
-				sheet: EndingSheet(drawing, screen)
+				sheet: Option.getOrUndefined(EndingSheet(drawing, screen))
 			},
 			scheme,
-			system,
-			settings
+			{...settings, source: system}
 		)
 	}
 	// An admin's is the people beside the person.
-	const detail = Option.fromUndefinedOr(screen.detail)
-	const content = Option.getOrUndefined(
-		Option.map(detail, found =>
+	const content = pipe(
+		screen.detail,
+		Option.map(found =>
 			PersonContent(
 				drawing,
 				drawing.ui,
 				screen,
 				withoutColdPlaceholders(found, {cold: screen.hideInitialPlaceholder && screen.loading})
 			)
-		)
+		),
+		Option.getOrUndefined
 	)
 	const options = {
-		defaultId: Option.isNone(detail) ? screen.id : undefined,
-		detail: Option.match(detail, {
+		defaultId: Option.isNone(screen.detail) ? Option.getOrUndefined(screen.id) : undefined,
+		detail: Option.match(screen.detail, {
 			onNone: () => {
-				if (!screen.loading || screen.selection.id === undefined) return undefined
+				if (!screen.loading || Option.isNone(screen.selection.id)) return undefined
 				return {state: {state: 'loading'}} as const
 			},
 			onSome: found => ({
 				content,
 				// The iPhone titles a detail by its person.
-				heading: Option.getOrUndefined(
-					Option.map(Option.fromUndefinedOr(found.person), person => ({
+				heading: pipe(
+					found.person,
+					Option.map(person => ({
 						leading: Leading(drawing, person.mark, 40),
 						subtitle: person.item.line,
 						title: person.item.title
-					}))
+					})),
+					Option.getOrUndefined
 				),
 				state: {state: 'ready'} as const,
 				toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
@@ -145,13 +147,18 @@ export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme
 			top: Request(drawing, screen)
 		},
 		selection: screen.selection,
-		sheet: screen.deny?.prompt === undefined ? EndingSheet(drawing, screen) : DenySheet(drawing, screen)
+		sheet: pipe(
+			DenySheet(drawing, screen),
+			Option.orElse(() => EndingSheet(drawing, screen)),
+			Option.getOrUndefined
+		)
 	} as const
-	if (screen.id === undefined) return ListDetail<never, never>(h, options, scheme, system, settings)
-	return ListDetail<never, never>(h, options, scheme, system, {
+	if (Option.isNone(screen.id)) return ListDetail<never, never>(h, options, scheme, {...settings, source: system})
+	return ListDetail<never, never>(h, options, scheme, {
 		...settings,
 		duoArtwork: marks.auth,
 		duoListContent: {rows: options.list.rows},
-		...(content !== undefined && {duoDetailContent: content})
+		...(content !== undefined && {duoDetailContent: content}),
+		source: system
 	})
 }

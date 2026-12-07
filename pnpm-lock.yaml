@@ -278,15 +278,6 @@ importers:
       react-native:
         specifier: latest
         version: 0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
-      react-native-safe-area-context:
-        specifier: latest
-        version: 5.11.1(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      react-native-screens:
-        specifier: latest
-        version: 4.31.0(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      vite:
-        specifier: npm:@voidzero-dev/vite-plus-core@8.4.0
-        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(tsrs@7.1.0-beta.tsrs7)'
 
   apps/deploy:
     devDependencies:
@@ -335,15 +326,6 @@ importers:
       react-native:
         specifier: latest
         version: 0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
-      react-native-safe-area-context:
-        specifier: latest
-        version: 5.11.1(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      react-native-screens:
-        specifier: latest
-        version: 4.31.0(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      vite:
-        specifier: npm:@voidzero-dev/vite-plus-core@8.4.0
-        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(tsrs@7.1.0-beta.tsrs7)'
 
   apps/gateway:
     devDependencies:
@@ -392,15 +374,6 @@ importers:
       react-native:
         specifier: latest
         version: 0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
-      react-native-safe-area-context:
-        specifier: latest
-        version: 5.11.1(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      react-native-screens:
-        specifier: latest
-        version: 4.31.0(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      vite:
-        specifier: npm:@voidzero-dev/vite-plus-core@8.4.0
-        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(tsrs@7.1.0-beta.tsrs7)'
 
   apps/opm:
     devDependencies:
@@ -455,15 +428,6 @@ importers:
       react-native:
         specifier: latest
         version: 0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
-      react-native-safe-area-context:
-        specifier: latest
-        version: 5.11.1(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      react-native-screens:
-        specifier: latest
-        version: 4.31.0(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      vite:
-        specifier: npm:@voidzero-dev/vite-plus-core@8.4.0
-        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(tsrs@7.1.0-beta.tsrs7)'
 
   apps/portfolio:
     devDependencies:
@@ -509,18 +473,9 @@ importers:
       react-native:
         specifier: latest
         version: 0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
-      react-native-safe-area-context:
-        specifier: latest
-        version: 5.11.1(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      react-native-screens:
-        specifier: latest
-        version: 4.31.0(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       tailwindcss:
         specifier: latest
         version: 4.3.5
-      vite:
-        specifier: npm:@voidzero-dev/vite-plus-core@8.4.0
-        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(tsrs@7.1.0-beta.tsrs7)'
 
   apps/scope:
     devDependencies:
@@ -569,15 +524,6 @@ importers:
       react-native:
         specifier: latest
         version: 0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
-      react-native-safe-area-context:
-        specifier: latest
-        version: 5.11.1(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      react-native-screens:
-        specifier: latest
-        version: 4.31.0(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      vite:
-        specifier: npm:@voidzero-dev/vite-plus-core@8.4.0
-        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(tsrs@7.1.0-beta.tsrs7)'
 
   apps/stash:
     devDependencies:
@@ -632,15 +578,6 @@ importers:
       react-native:
         specifier: latest
         version: 0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
-      react-native-safe-area-context:
-        specifier: latest
-        version: 5.11.1(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      react-native-screens:
-        specifier: latest
-        version: 4.31.0(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      vite:
-        specifier: npm:@voidzero-dev/vite-plus-core@8.4.0
-        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(tsrs@7.1.0-beta.tsrs7)'
 
   apps/trips:
     devDependencies:
@@ -704,15 +641,6 @@ importers:
       react-native:
         specifier: latest
         version: 0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
-      react-native-safe-area-context:
-        specifier: latest
-        version: 5.11.1(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      react-native-screens:
-        specifier: latest
-        version: 4.31.0(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      vite:
-        specifier: npm:@voidzero-dev/vite-plus-core@8.4.0
-        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(tsrs@7.1.0-beta.tsrs7)'
 
   packages/components:
     dependencies:
@@ -734,12 +662,6 @@ importers:
       react-native:
         specifier: '>=0.88.0'
         version: 0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
-      react-native-safe-area-context:
-        specifier: '>=5.11.1'
-        version: 5.11.1(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      react-native-screens:
-        specifier: '>=4.30.1'
-        version: 4.31.0(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
 
   packages/runtime:
     dependencies:
@@ -816,9 +738,6 @@ importers:
       effect:
         specifier: latest
         version: 4.2.1
-      oxlint-plugin-eslint:
-        specifier: latest
-        version: 1.96.0
       vite-plus:
         specifier: ^1.9
         version: 1.9.0(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(terser@5.51.4)
@@ -3697,10 +3616,6 @@ packages:
       vite-plus:
         optional: true
 
-  oxlint-plugin-eslint@1.96.0:
-    resolution: {integrity: sha512-jonf/kI04NlzJdcV01WZmXlJG0kx4TkBDqOZbonv8hdf4J+ZrY9J19f4VcCqjnkvlbteuvZzNwwBL/Lx/3OOIg==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-
   oxlint@1.96.0:
     resolution: {integrity: sha512-jyiSvUjzM6GPHNbNQSk9ov63KDusn7FJaIX4LqxJYN/VnRrEgwMplyZaoAfmVclfzxCmVhaIXLixnRJ2IAa0Hw==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -3813,29 +3728,11 @@ packages:
   react-devtools-core@6.1.5:
     resolution: {integrity: sha512-ePrwPfxAnB+7hgnEr8vpKxL9cmnp7F322t8oqcPshbIQQhDKgFDW4tjhF2wjVbdXF9O/nyuy3sQWd9JGpiLPvA==}
 
-  react-freeze@1.0.4:
-    resolution: {integrity: sha512-r4F0Sec0BLxWicc7HEyo2x3/2icUTrRmDjaaRyzzn+7aDyFZliszMDOgLVwSnQnYENOlL1o569Ze2HZefk8clA==}
-    engines: {node: '>=10'}
-    peerDependencies:
-      react: '>=17.0.0'
-
   react-is@17.0.2:
     resolution: {integrity: sha512-w2GsyukL62IJnlaff/nRegPQR94C/XXamvMWmSHRJ4y7Ts/4ocGRmTHvOs8PSE6pB3dWOrD/nueuU5sduBsQ4w==}
 
   react-is@18.3.1:
     resolution: {integrity: sha512-/LLMVyas0ljjAtoYiPqYiL8VWXzUUdThrmU5+n20DZv+a+ClRoevUzw5JxU+Ieh5/c87ytoTBV9G1FiKfNJdmg==}
-
-  react-native-safe-area-context@5.11.1:
-    resolution: {integrity: sha512-yCltXXwhwp42vMqfhAsH5BWgAysbLNgwfn3PDwNpOn/CgwfM+eMWgScZIbHbMzJYNLi5bKJEOIUEG4RwKNiECA==}
-    peerDependencies:
-      react: '*'
-      react-native: '*'
-
-  react-native-screens@4.31.0:
-    resolution: {integrity: sha512-PbTiP2fN+KTgTOYNnM1f+z2vmK7N67upknSDXw/gIwYynbGX70Ghe/gdFsu6ABuEfbwTAg87Pue5fd7vpLPLBw==}
-    peerDependencies:
-      react: '*'
-      react-native: '*'
 
   react-native@0.88.1:
     resolution: {integrity: sha512-wajWcLZ93GCN7k4Uwh4CS4L2Ah8ohcvkOXnvIYmh4Yvuqho5j3APZ9qozK+nQrHWSgauq4h8D3HN5DKK84SrHA==}
@@ -4236,9 +4133,6 @@ packages:
 
   vlq@1.0.1:
     resolution: {integrity: sha512-gQpnTgkubC6hQgdIcRdYGDSDc+SaujOdyesZQMv6JlfQee/9Mp0Qhnys6WxDWvQnL5WZdT7o2Ul187aSt0Rq+w==}
-
-  warn-once@0.1.1:
-    resolution: {integrity: sha512-VkQZJbO8zVImzYFteBXvBOZEl1qL175WH8VmZcxF2fZAoudNhNDvHi+doCaAEdU2l2vtcIwa2zn0QK5+I1HQ3Q==}
 
   wcwidth@1.0.1:
     resolution: {integrity: sha512-XHPEwS0q6TaxcvG85+8EYkbiCux2XtWG2mkc47Ng2A77BQu9+DqIOJldST4HgPkuea7dvKSj5VgX3P1d4rW8Tg==}
@@ -7475,8 +7369,6 @@ snapshots:
       '@oxfmt/binding-win32-x64-msvc': 0.81.0
       vite-plus: 1.9.0(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(terser@5.51.4)
 
-  oxlint-plugin-eslint@1.96.0: {}
-
   oxlint@1.96.0(vite-plus@1.9.0(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(terser@5.51.4)):
     optionalDependencies:
       '@oxlint/binding-android-arm-eabi': 1.96.0
@@ -7596,25 +7488,9 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  react-freeze@1.0.4(react@19.3.1):
-    dependencies:
-      react: 19.3.1
-
   react-is@17.0.2: {}
 
   react-is@18.3.1: {}
-
-  react-native-safe-area-context@5.11.1(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1):
-    dependencies:
-      react: 19.3.1
-      react-native: 0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
-
-  react-native-screens@4.31.0(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1):
-    dependencies:
-      react: 19.3.1
-      react-freeze: 1.0.4(react@19.3.1)
-      react-native: 0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
-      warn-once: 0.1.1
 
   react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1):
     dependencies:
@@ -8028,8 +7904,6 @@ snapshots:
       - msw
 
   vlq@1.0.1: {}
-
-  warn-once@0.1.1: {}
 
   wcwidth@1.0.1:
     dependencies:

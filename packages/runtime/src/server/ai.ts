@@ -1,18 +1,19 @@
 import {AnthropicClient, AnthropicLanguageModel} from '@effect/ai-anthropic'
 
 import type {Cause} from 'effect'
-import {Config, Context, Effect, Layer, Option, Predicate, Schema, pipe} from 'effect'
+import {Context, Effect, Layer, Option, Predicate, Schema, pipe} from 'effect'
 
 import {AiError} from 'effect/ai'
 import {HttpClient, HttpClientRequest} from 'effect/http'
 
+import {Origins} from '#server/origins.ts'
 import {appName} from '#server/package.ts'
 import {AI_APP_HEADER, AiApp} from '#shared/ai.ts'
 import {ON_BEHALF_HEADER} from '#shared/auth.ts'
 import type {UserId} from '#shared/auth.ts'
 
 export class AiUnavailableError extends Schema.TaggedError<AiUnavailableError>()('AiUnavailableError', {
-	cause: Schema.optional(Schema.Defect()),
+	cause: Schema.OptionFromOptional(Schema.Defect()),
 	message: Schema.String
 }) {}
 
@@ -70,10 +71,11 @@ export class AiGateway extends Context.Service<
 		Effect.gen(function* () {
 			const app = Schema.decodeUnknownOption(AiApp)(yield* appName)
 			const apiUrl = pipe(
-				yield* Config.option(Config.String('GATEWAY_URL')),
+				(yield* Origins).domain,
 				Option.match({
-					onNone: () => Effect.fail(AiUnavailableError.make({message: 'Start the app with --domain'})),
-					onSome: url => Effect.succeed(`${url}/ai`)
+					onNone: () =>
+						Effect.fail(AiUnavailableError.make({cause: Option.none(), message: 'Start the app with --domain'})),
+					onSome: domain => Effect.succeed(new URL('/ai', domain.gateway).href)
 				}),
 				Effect.withSpan('AiGateway.apiUrl')
 			)

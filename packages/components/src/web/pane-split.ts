@@ -1,4 +1,4 @@
-import {MutableRef, Number, Option, Queue, Schema} from 'effect'
+import {MutableRef, Number, Option, Queue, Schema, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -6,7 +6,6 @@ import type {Html} from 'effect/ui/html'
 
 import {KeepPaneScroll, watch} from './layout.ts'
 
-import type {Absent} from '#src/shared/model.ts'
 import {paneMoved} from '#src/shared/panes.ts'
 import type {ListParts, PaneName} from '#src/shared/panes.ts'
 
@@ -15,9 +14,9 @@ const COLUMN = {flex: '1', minHeight: '0', minWidth: '0'} as const
 
 export type PaneSplit = {minimum: number; remainder: number}
 
-export function splitBasis(split: PaneSplit, initial: string, width: number | Absent) {
+export function splitBasis(split: PaneSplit, initial: string, width: Option.Option<number>) {
 	const limit = `calc(100% - ${split.remainder + DIVIDER}px)`
-	return `0 0 clamp(min(${split.minimum}px, ${limit}), ${Option.match(Option.fromUndefinedOr(width), {
+	return `0 0 clamp(min(${split.minimum}px, ${limit}), ${Option.match(width, {
 		onNone: () => initial,
 		onSome: size => `${size}px`
 	})}, ${limit})`
@@ -36,7 +35,7 @@ const ResizePane = Mount.makeStream(
 			const node = paneElement(element)
 			const frame = paneElement(node.parentElement)
 			const lead = paneElement(node.previousElementSibling)
-			const drag = MutableRef.make<{offset: number; pointer: number} | Absent>(undefined)
+			const drag = MutableRef.make(Option.none<{offset: number; pointer: number}>())
 			function maximum() {
 				return Number.max(0, frame.clientWidth - split.remainder - DIVIDER)
 			}
@@ -53,17 +52,22 @@ const ResizePane = Mount.makeStream(
 				event.preventDefault()
 				node.focus({preventScroll: true})
 				node.setPointerCapture(event.pointerId)
-				MutableRef.set(drag, {offset: event.clientX - lead.getBoundingClientRect().right, pointer: event.pointerId})
+				MutableRef.set(
+					drag,
+					Option.some({offset: event.clientX - lead.getBoundingClientRect().right, pointer: event.pointerId})
+				)
 			}
 			// A drag follows its pointer until the divider loses the pointer's capture.
 			function pointermove(event: PointerEvent) {
 				if (event.type === 'lostpointercapture') {
-					MutableRef.set(drag, undefined)
+					MutableRef.set(drag, Option.none())
 					return
 				}
-				const current = MutableRef.get(drag)
-				if (current?.pointer !== event.pointerId) return
-				move(event.clientX - current.offset - lead.getBoundingClientRect().left)
+				pipe(
+					MutableRef.get(drag),
+					Option.filter(current => current.pointer === event.pointerId),
+					Option.map(current => move(event.clientX - current.offset - lead.getBoundingClientRect().left))
+				)
 			}
 			function keydown(event: KeyboardEvent) {
 				const width = lead.getBoundingClientRect().width
@@ -153,7 +157,7 @@ export function panePair<M, R>(
 			.attr('aria-label', options.primaryLabel)
 			.attr('id', options.id)
 			.attr('role', options.active ? 'region' : undefined)
-			.onMount(KeepPaneScroll({}))
+			.onMount(KeepPaneScroll({item: Option.none()}))
 			.style({
 				...paired,
 				flex: options.active && splitBasis(options.split, options.initial, parts.paneWidths[options.pane])
@@ -169,7 +173,7 @@ export function panePair<M, R>(
 			.attr('aria-label', options.label)
 			.attr('data-design-rail', '')
 			.attr('hidden', options.visible ? undefined : '')
-			.onMount(KeepPaneScroll({}))
+			.onMount(KeepPaneScroll({item: Option.none()}))
 			.style(paired)
 			.children(options.rail)
 	)

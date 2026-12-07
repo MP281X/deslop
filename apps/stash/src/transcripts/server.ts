@@ -15,7 +15,7 @@ import {
 	pipe
 } from 'effect'
 
-import {HttpClient} from 'effect/http'
+import type {HttpClient} from 'effect/http'
 
 import {AiGateway} from '@deslop/runtime/server/ai'
 import type {UserId} from '@deslop/runtime/shared/auth'
@@ -25,8 +25,9 @@ import type {TranscriptionProgress} from './speech.ts'
 
 import {CreatorCaptions, MediaError} from '#media/contract.ts'
 import type {MediaBudget, MediaMetadata} from '#media/contract.ts'
+import {withinDeadline} from '#media/deadline.ts'
 import {captionTracks, captionTranscript, clock, isBlocked, mediaMarkdown} from '#media/media-text.ts'
-import {Media, withinDeadline} from '#media/server.ts'
+import {Media} from '#media/server.ts'
 
 export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/transcripts/server/Transcripts', {
 	make: Effect.gen(function* () {
@@ -38,13 +39,17 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			path,
 			tools,
 			yield* AiGateway,
-			yield* HttpClient.HttpClient,
+			yield* Effect.context<HttpClient.HttpClient>(),
 			yield* Semaphore.make(1)
 		)
 		// A caption file is read whole, so one larger than any real track is refused.
 		const readCaption = Effect.fnUntraced(function* (file: string) {
 			if (ByteSize.isGreaterThan((yield* fs.stat(file)).size, ByteSize.mebibytes(16))) {
-				return yield* MediaError.make({message: 'The caption file is too large to read.'})
+				return yield* MediaError.make({
+					cause: Option.none(),
+					message: 'The caption file is too large to read.',
+					reason: Option.none()
+				})
 			}
 			return yield* fs.readFileString(file)
 		})
@@ -92,7 +97,11 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			])
 			if (result.exitCode !== 0) {
 				if (isBlocked(result.stderr)) return {kind: 'blocked' as const}
-				return yield* MediaError.make({message: `yt-dlp cannot download captions: ${result.stderr}`})
+				return yield* MediaError.make({
+					cause: Option.none(),
+					message: `yt-dlp cannot download captions: ${result.stderr}`,
+					reason: Option.none()
+				})
 			}
 			for (const file of yield* fs.readDirectory(work)) {
 				const text = yield* trackTranscript(work, file, {authored: track.authored})
@@ -131,7 +140,11 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 				})
 			)
 			if (download.exitCode !== 0) {
-				return yield* MediaError.make({message: `yt-dlp cannot download the audio: ${download.stderr}`})
+				return yield* MediaError.make({
+					cause: Option.none(),
+					message: `yt-dlp cannot download the audio: ${download.stderr}`,
+					reason: Option.none()
+				})
 			}
 			return path.join(
 				work,
@@ -142,7 +155,9 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 							String.startsWith(file, 'audio.') && !String.endsWith(file, '.part') && !String.endsWith(file, '.ytdl')
 					),
 					Effect.fromOption,
-					Effect.mapError(cause => MediaError.make({cause, message: 'yt-dlp downloaded no audio'}))
+					Effect.mapError(cause =>
+						MediaError.make({cause: Option.some(cause), message: 'yt-dlp downloaded no audio', reason: Option.none()})
+					)
 				)
 			)
 		})

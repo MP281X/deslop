@@ -53,8 +53,8 @@ export function downloadPage(page: PageAddress & {index: number; renderer: numbe
 					return Stream.concat(
 						Stream.make(
 							yield* Effect.match(downloadPageFile(device, page), {
-								onFailure: error => ({...page, network: error.network, uri: undefined}),
-								onSuccess: uri => ({...page, network: false, uri})
+								onFailure: error => ({...page, network: error.network, uri: Option.none()}),
+								onSuccess: uri => ({...page, network: false, uri: Option.some(uri)})
 							})
 						),
 						Stream.never
@@ -86,7 +86,7 @@ export const NativeArt = Schema.Struct({
 	native: Schema.Boolean,
 	nativeFiles: Schema.HashMap(
 		Schema.Natural,
-		Schema.Struct({network: Schema.Boolean, src: Schema.String, uri: Schema.UndefinedOr(Schema.String)})
+		Schema.Struct({network: Schema.Boolean, src: Schema.String, uri: Schema.OptionFromUndefinedOr(Schema.String)})
 	),
 	nativeLoaded: Schema.HashSet(Schema.Natural),
 	renderer: Schema.Natural
@@ -98,9 +98,9 @@ export function newRenderer<Model extends NativeArt>(model: Model) {
 
 export function nativeFile(model: NativeArt, index: number, src: string) {
 	return pipe(
-		HashMap.get(model.nativeFiles, index),
-		Option.filter(file => file.src === src),
-		Option.getOrUndefined
+		model.nativeFiles,
+		HashMap.get(index),
+		Option.filter(file => file.src === src)
 	)
 }
 
@@ -140,13 +140,15 @@ export function layerPageFiles(
 		...actions,
 		decoded: (uri, options) => asPageFileError(files.decoded(uri, options)),
 		manifest: Effect.fnUntraced(function* (manifest) {
-			if (!Manifest.isAnyOf(['Selected'])(manifest)) return yield* asPageFileError(files.revise(manifest.key))
+			if (!Manifest.isAnyOf(['Selected'])(manifest)) {
+				return yield* asPageFileError(files.revise(manifest.key, Option.none()))
+			}
 			const stamp = yield* Effect.mapError(
 				Schema.encodeEffect(Marker)([Option.map(manifest.revision, DateTime.toEpochMillis), manifest.chapter.pages]),
 				cause => PageDeviceError.make({cause, network: false})
 			)
 			yield* asPageFileError(
-				files.revise(manifest.key, {accepts: (slot, src) => manifest.chapter.pages[slot] === src, stamp})
+				files.revise(manifest.key, Option.some({accepts: (slot, src) => manifest.chapter.pages[slot] === src, stamp}))
 			)
 		}),
 		stage: id => {

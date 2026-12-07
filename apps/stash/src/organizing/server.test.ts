@@ -10,6 +10,7 @@ import {UserId} from '@deslop/runtime/shared/auth'
 
 import {Reader} from './read.ts'
 import {layerOrganizing} from './server.ts'
+import {layerReads} from './workflow.ts'
 
 import {Listing} from '#listing/server.ts'
 import {Media} from '#media/server.ts'
@@ -26,7 +27,7 @@ const POST = 'https://example.com/article'
 const DOCS = 'https://example.com/docs'
 const FIRST = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
 const USER = UserId.make('github:1')
-const GONE = NotesError.make({message: 'The post is gone.', reason: 'Unreachable'})
+const GONE = NotesError.make({cause: Option.none(), message: 'The post is gone.', reason: Option.some('Unreachable')})
 
 function page(url: string, title: string, text: string) {
 	return Extraction.make({author: Option.none(), image: Option.none(), text, title, url, video: Option.none()})
@@ -38,6 +39,7 @@ const start = Effect.fnUntraced(function* (failing: Ref.Ref<number>, tag: Ref.Re
 	const budgets = yield* Ref.make(Array.empty<number>())
 	const context = yield* Layer.build(
 		layerOrganizing.pipe(
+			Layer.provide(layerReads),
 			Layer.provideMerge(Layer.mergeAll(Listing.layer, Reader.layer, Pages.layer)),
 			Layer.provideMerge(Notes.layer(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped())),
 			Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
@@ -136,11 +138,14 @@ it.layer(NodeServices.layer)(test => {
 			yield* server.notes.capture(USER, {id: FIRST, text: POST})
 			const first = yield* server.settled
 			yield* Ref.set(tag, 'growth')
-			yield* server.reader.readWhole(first)
+			yield* server.reader.readWhole(first, (_name, _success, effect) => effect)
 			assert.deepStrictEqual((yield* server.notes.picture(FIRST, 0)).bytes, new Uint8Array([7]))
 			assert.deepStrictEqual(Array.map(yield* server.notes.tagEntries(), Struct.get('name')), ['interface'])
 			yield* Ref.set(failing, 1)
-			assert.strictEqual((yield* Effect.flip(server.reader.readWhole(first))).message, GONE.message)
+			assert.strictEqual(
+				(yield* Effect.flip(server.reader.readWhole(first, (_name, _success, effect) => effect))).message,
+				GONE.message
+			)
 			const kept = yield* server.notes.get(FIRST)
 			assert.deepStrictEqual([kept.status, kept.document], ['ready', first.document])
 		})

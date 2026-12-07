@@ -28,7 +28,6 @@ runApp({
 			ingestionHttp,
 			layerRpc({group: RpcContracts, handlers: Layer.mergeAll(telemetryHandlers, activityHandlers)}),
 			layerMcp({
-				contracts: toolkit,
 				instructions:
 					'For an overview use list_operations; if you have a trace id, read_trace directly. search_traces finds individual requests and search_logs finds uncorrelated causes.',
 				registrations: Layer.provide(McpServer.toolkit(toolkit), Layer.merge(searchToolHandlers, ingestionToolHandlers))
