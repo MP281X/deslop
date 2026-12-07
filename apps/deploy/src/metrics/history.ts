@@ -39,11 +39,6 @@ export function expired(row: Sample, now: DateTime.Utc) {
 	)
 }
 
-// A range's slot width: every range draws 60 slots.
-export function resolution(range: Duration.Duration) {
-	return Duration.divideUnsafe(range, 60)
-}
-
 // Slot IDs are calendar boundaries, not offsets in a moving window.
 function slotAt(slot: Duration.Duration, time: DateTime.Utc) {
 	return Math.ceil(DateTime.toEpochMillis(time) / Duration.toMillis(slot))
@@ -212,7 +207,8 @@ export function updateHistory(
 	now: DateTime.Utc
 ) {
 	const window = chartWindow(range, now)
-	const slot = resolution(range)
+	// A range's slot width: every range draws 60 slots.
+	const slot = Duration.divideUnsafe(range, 60)
 	const start = {dirty: HashSet.empty<number>(), raw: previous.raw}
 	function index(next: typeof start, row: Sample, id: number) {
 		const old = Option.getOrUndefined(HashMap.get(next.raw, id))
@@ -274,6 +270,6 @@ export function historySamples(slots: HashMap.HashMap<number, Sample>) {
 
 // Tool and chart use the same projected buckets; absent slots are gaps, not zeros.
 export function alignedSamples(samples: HashMap.HashMap<number, Sample>, range: Duration.Duration, now: DateTime.Utc) {
-	const first = firstSlot(resolution(range), now)
+	const first = firstSlot(Duration.divideUnsafe(range, 60), now)
 	return Array.makeBy(60, index => HashMap.get(samples, first + index))
 }

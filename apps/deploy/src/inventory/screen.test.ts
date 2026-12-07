@@ -47,7 +47,7 @@ function row(...listeners: InventoryItem[]) {
 function reachChoice() {
 	const original = row(FIRST, SECOND)
 	return pipe(
-		rowMenu(true, false, original, freePorts([original])),
+		rowMenu({admin: true, pending: false}, original, freePorts([original])),
 		Option.getOrThrow,
 		menu => Array.findFirst(menu.rest, item => item.label === 'Reach: Tailnet :5173'),
 		Option.getOrThrow,
@@ -109,7 +109,7 @@ it('shows one port and reaches its proxyable HTTP socket', () => {
 		[':5173']
 	)
 	const action = pipe(
-		rowMenu(true, false, container, free),
+		rowMenu({admin: true, pending: false}, container, free),
 		Option.getOrThrow,
 		menu => Array.findFirst(menu.rest, item => String.startsWith(item.label, 'Reach: Tailnet')),
 		Option.getOrThrow,
@@ -123,7 +123,7 @@ it('shows one port and reaches its proxyable HTTP socket', () => {
 
 it('offers Restart only in the detail, never in a row’s own menu', () => {
 	const owned = {exposures: [], item: {...SERVICE, owned: Option.some(true)}, listeners: []}
-	const menu = rowMenu(true, false, owned, HashMap.empty())
+	const menu = rowMenu({admin: true, pending: false}, owned, HashMap.empty())
 	assert.isTrue(Array.some(actionsOf(menu), action => splitAction(action.id).action === 'restart'))
 	assert.isFalse(
 		Option.exists(menu, found => Array.some(menuItems(found), action => splitAction(action.id).action === 'restart'))
@@ -132,7 +132,7 @@ it('offers Restart only in the detail, never in a row’s own menu', () => {
 
 function reachLabels(port: InventoryItem) {
 	const original = row(port)
-	return Option.match(rowMenu(true, false, original, freePorts([original])), {
+	return Option.match(rowMenu({admin: true, pending: false}, original, freePorts([original])), {
 		onNone: Array.empty<string>,
 		onSome: menu => Array.map(menu.rest, item => item.label)
 	})

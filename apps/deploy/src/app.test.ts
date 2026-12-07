@@ -58,43 +58,51 @@ it('maps only owned app units to their exact Scope source at the selected range'
 
 it('folded list keeps the default target without asking for its process history', () => {
 	const result = inventory([first, second], {failed: false})
-	const folded = selectHistory(empty, home, result, false)
+	const folded = selectHistory(empty, home, result, {implicitDetailVisible: false})
 	assert.deepStrictEqual(folded.defaultApp, Option.some(first))
 	assert.isTrue(Option.isNone(folded.effectiveApp))
-	const wide = selectHistory(folded, home, result, true)
+	const wide = selectHistory(folded, home, result, {implicitDetailVisible: true})
 	assert.deepStrictEqual(wide.effectiveApp, Option.some(firstKey))
-	const foldedAgain = selectHistory(wide, home, result, false)
+	const foldedAgain = selectHistory(wide, home, result, {implicitDetailVisible: false})
 	assert.deepStrictEqual(foldedAgain.defaultApp, folded.defaultApp)
 	assert.isTrue(Option.isNone(foldedAgain.effectiveApp))
-	assert.deepStrictEqual(selectHistory(foldedAgain, home, result, true).effectiveApp, wide.effectiveApp)
+	assert.deepStrictEqual(
+		selectHistory(foldedAgain, home, result, {implicitDetailVisible: true}).effectiveApp,
+		wide.effectiveApp
+	)
 })
 
 it('returning from a folded detail never selects the implicit history', () => {
 	const result = inventory([first, second], {failed: false})
 	const visible = detailPaneReport({height: 678, width: 466}, {hasDetail: true, id: second}) !== false
-	const detail = selectHistory(empty, DeployRoute.Home({search: {app: second}}), result, visible)
+	const detail = selectHistory(empty, DeployRoute.Home({search: {app: second}}), result, {
+		implicitDetailVisible: visible
+	})
 	assert.deepStrictEqual(detail.effectiveApp, Option.some(secondKey))
 	// The route reaches Deploy before the layout receives its new props.
-	const back = selectHistory(detail, home, result, detail.implicitDetailVisible)
+	const back = selectHistory(detail, home, result, {implicitDetailVisible: detail.implicitDetailVisible})
 	assert.deepStrictEqual(back.defaultApp, Option.some(first))
 	assert.isTrue(Option.isNone(back.effectiveApp))
 })
 
 it('holds the linked target without reading it while its list is folded', () => {
 	const result = inventory([first, second], {failed: false})
-	const detail = selectHistory(empty, DeployRoute.Home({search: {app: second}}), result, false)
+	const detail = selectHistory(empty, DeployRoute.Home({search: {app: second}}), result, {implicitDetailVisible: false})
 	assert.deepStrictEqual(detail.effectiveApp, Option.some(secondKey))
 	const list = DeployRoute.Home({search: {app: second, pane: 'apps'}})
-	const back = selectHistory(detail, list, result, detail.implicitDetailVisible)
+	const back = selectHistory(detail, list, result, {implicitDetailVisible: detail.implicitDetailVisible})
 	assert.isTrue(Option.isNone(back.effectiveApp))
-	assert.isTrue(Option.isNone(selectHistory(empty, list, result, false).effectiveApp))
-	assert.deepStrictEqual(selectHistory(back, list, result, true).effectiveApp, Option.some(secondKey))
+	assert.isTrue(Option.isNone(selectHistory(empty, list, result, {implicitDetailVisible: false}).effectiveApp))
+	assert.deepStrictEqual(
+		selectHistory(back, list, result, {implicitDetailVisible: true}).effectiveApp,
+		Option.some(secondKey)
+	)
 })
 
 it('opens only the linked unit, keeps its history through a temporary failure, and never opens a replacement', () => {
 	const result = inventory([first, second], {failed: false})
 	const route = DeployRoute.Home({search: {app: second}})
-	const linked = selectHistory(empty, route, result, false)
+	const linked = selectHistory(empty, route, result, {implicitDetailVisible: false})
 	assert.deepStrictEqual(linked.effectiveApp, Option.some(secondKey))
 	const appHistory = AsyncResult.success({
 		processError: Option.none(),
@@ -107,22 +115,26 @@ it('opens only the linked unit, keeps its history through a temporary failure, a
 		{...linked, appHistory},
 		route,
 		AsyncResult.failure(Cause.fail(DeployError.make({message: 'Unavailable'})), {previousSuccess: Option.some(result)}),
-		true
+		{implicitDetailVisible: true}
 	)
 	assert.deepStrictEqual(outage.effectiveApp, linked.effectiveApp)
 	assert.strictEqual(outage.appHistory, appHistory)
-	assert.isTrue(Option.isNone(selectHistory(outage, route, inventory([first], {failed: false}), true).effectiveApp))
+	assert.isTrue(
+		Option.isNone(
+			selectHistory(outage, route, inventory([first], {failed: false}), {implicitDetailVisible: true}).effectiveApp
+		)
+	)
 })
 
 it('replaces an implicit target only after its source confirms absence', () => {
 	const degraded = selectHistory(
-		selectHistory(empty, home, inventory([first, second], {failed: false}), true),
+		selectHistory(empty, home, inventory([first, second], {failed: false}), {implicitDetailVisible: true}),
 		home,
 		inventory([second], {failed: true}),
-		true
+		{implicitDetailVisible: true}
 	)
 	assert.deepStrictEqual(degraded.defaultApp, Option.some(first))
-	const confirmed = selectHistory(degraded, home, inventory([second], {failed: false}), true)
+	const confirmed = selectHistory(degraded, home, inventory([second], {failed: false}), {implicitDetailVisible: true})
 	assert.deepStrictEqual(confirmed.defaultApp, Option.some(second))
 	assert.deepStrictEqual(confirmed.effectiveApp, Option.some(secondKey))
 })
@@ -185,10 +197,10 @@ it('a job opened from its service goes back to that service, a service back to t
 	const opened = selectRoute(service, job, rows)
 	assert.strictEqual(opened.search.from, first)
 	assert.strictEqual(routeDepth(opened), 2)
-	assert.strictEqual(listRoute(opened, false).search.app, first)
-	assert.strictEqual(listRoute(opened, false).search.pane, 'process')
-	assert.strictEqual(listRoute(opened, false).search.range, '1h')
+	assert.strictEqual(listRoute(opened, {missing: false}).search.app, first)
+	assert.strictEqual(listRoute(opened, {missing: false}).search.pane, 'process')
+	assert.strictEqual(listRoute(opened, {missing: false}).search.range, '1h')
 	assert.isUndefined(selectRoute(home, job, rows).search.from)
 	assert.strictEqual(routeDepth(selectRoute(service, MACHINE, rows)), 1)
-	assert.strictEqual(listRoute(service, false).search.pane, 'apps')
+	assert.strictEqual(listRoute(service, {missing: false}).search.pane, 'apps')
 })

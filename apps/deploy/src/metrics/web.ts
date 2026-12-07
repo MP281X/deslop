@@ -1,4 +1,4 @@
-import {Match, Array, Boolean, Function, Number, Option, pipe} from 'effect'
+import {Match, Array, Function, Number, Option, pipe} from 'effect'
 
 import {PERCENT} from '@deslop/components/chart'
 import {colors} from '@deslop/components/styles'
@@ -30,6 +30,7 @@ export function machineCharts(host: WebHost, screen: DeployScreen, ui: WebUi) {
 				pointKey: `${screen.id}:${screen.range}:stacked:${metric}`,
 				series: Array.map(series.bands, (id, index) => {
 					const opacity = id === 'system' ? 0.4 : 0.85 - (index * 0.55) / Number.max(1, series.bands.length - 2)
+					const picked = id === selected ? 1 : opacity * 0.4
 					return {
 						color: pipe(
 							Match.value(id),
@@ -40,10 +41,7 @@ export function machineCharts(host: WebHost, screen: DeployScreen, ui: WebUi) {
 						focus: id === selected,
 						id,
 						label: bandName(id, names),
-						opacity: Boolean.match(focused, {
-							onFalse: Function.constant(opacity),
-							onTrue: () => Boolean.match(id === selected, {onFalse: () => opacity * 0.4, onTrue: Function.constant(1)})
-						})
+						opacity: focused ? picked : opacity
 					}
 				}),
 				summary: '0–100%',

@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, Function, Number, Option, Schema, String, pipe} from 'effect'
+import {Array, Effect, Function, Number, Option, Schema, String, pipe} from 'effect'
 
 import {InventoryItem, ItemId} from './contract.ts'
 import type {Command} from './sources.ts'
@@ -17,6 +17,14 @@ const Container = Schema.Struct({
 	State: Schema.String,
 	Status: Schema.String
 })
+
+export function healthOf(row: {readonly State: string; readonly Status: string}) {
+	if (String.includes(row.Status, 'unhealthy') || Option.isSome(String.match(row.Status, /Exited \([1-9]/u))) {
+		return 'error' as const
+	}
+	if (row.State === 'restarting') return 'warning' as const
+	return 'quiet' as const
+}
 
 // One JSON container per line of `docker ps --format '{{json .}}'`.
 
@@ -69,17 +77,7 @@ export function dockerSource(command: Command) {
 						)
 					),
 					detail: row.Status,
-					health: Boolean.match(
-						String.includes(row.Status, 'unhealthy') || Option.isSome(String.match(row.Status, /Exited \([1-9]/u)),
-						{
-							onFalse: () =>
-								Boolean.match(row.State === 'restarting', {
-									onFalse: Function.constant('quiet' as const),
-									onTrue: Function.constant('warning' as const)
-								}),
-							onTrue: Function.constant('error' as const)
-						}
-					),
+					health: healthOf(row),
 					id: ItemId.make(`docker:${row.ID}`),
 					kind: 'container',
 					links: Option.some(

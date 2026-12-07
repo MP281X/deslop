@@ -64,10 +64,10 @@ it.effect(
 						? '[{"unit":"kept.service","active":"active","sub":"running","description":"Kept"},{"unit":"open.service","active":"active","sub":7,"description":"Open"}]'
 						: '[]'
 				),
-			true
+			'system'
 		)
 		assert.strictEqual((yield* Effect.flip(partial))._tag, 'SchemaError')
-		assert.strictEqual((yield* Effect.flip(units(() => Effect.succeed('not a listing'), true)))._tag, 'SchemaError')
+		assert.strictEqual((yield* Effect.flip(units(() => Effect.succeed('not a listing'), 'system')))._tag, 'SchemaError')
 	})
 )
 

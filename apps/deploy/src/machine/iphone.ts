@@ -121,10 +121,7 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 		return systemColor(options.scheme, colorIndex(id))
 	}
 	const saved = drawings.get(board)
-	const chart =
-		saved?.key === colorKey
-			? (saved?.value ?? barsOf(board, colorOf, remainderColor[options.scheme]))
-			: barsOf(board, colorOf, remainderColor[options.scheme])
+	const chart = saved?.key === colorKey ? saved.value : barsOf(board, colorOf, remainderColor[options.scheme])
 	drawings.set(board, {key: colorKey, value: chart})
 	const ticks = ticksOf(board, options.screen.historyRange)
 	const readouts = Array.makeBy(board.moments.length, index => momentLabel(board, options.screen.historyRange, index))

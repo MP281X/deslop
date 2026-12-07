@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Context,
 	Effect,
 	Function,
@@ -147,22 +146,18 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 					Effect.gen(function* () {
 						const rows = yield* owned
 						// Read after the rows, so a row saved just before this pass is judged on what listens once it was saved.
-						const sources = yield* pipe(
-							rows,
-							Array.some(row => row.state === 'active' && Option.isNone(reservedPort(row.port))),
-							Boolean.match({
-								onFalse: () => Effect.succeed({containers: [], listeners: []} satisfies PortSources),
-								onTrue: () => inventory.portOwnership
-							}),
-							Effect.result
+						const sources = yield* Effect.result(
+							Array.some(rows, row => row.state === 'active' && Option.isNone(reservedPort(row.port)))
+								? inventory.portOwnership
+								: Effect.succeed({containers: [], listeners: []} satisfies PortSources)
 						)
 						const decided = yield* Effect.forEach(
 							rows,
 							Effect.fnUntraced(function* (row) {
-								if (row.state === 'removing') return decision(row, Option.none())
+								if (row.state === 'removing') return decision(row, Option.none(), {unreadable: false})
 								// A reserved port is held before any lookup, since the lookup connects to it.
 								const reserved = reservedPort(row.port)
-								if (Option.isSome(reserved)) return decision(row, reserved)
+								if (Option.isSome(reserved)) return decision(row, reserved, {unreadable: false})
 								const owner = portEvidence(sources, row.port)
 								// Legacy rows record the first owner they find, even if publication is refused.
 								if (PortOwner.isAnyOf(['Found'])(owner) && Option.isNone(row.owner)) {
@@ -170,12 +165,12 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 								}
 								const ownershipHold = restoreRefusal(row, owner)
 								if (Option.isSome(ownershipHold)) {
-									return decision(row, ownershipHold, PortOwner.isAnyOf(['Unavailable'])(owner))
+									return decision(row, ownershipHold, {unreadable: PortOwner.isAnyOf(['Unavailable'])(owner)})
 								}
 								return Listener.match(yield* listener(owner, row.port), {
-									Absent: found => decision(row, restoreRefusal(row, found)),
-									Found: found => decision(row, refusal(row, found)),
-									Unavailable: found => decision(row, Option.some(found.reason), true)
+									Absent: found => decision(row, restoreRefusal(row, found), {unreadable: false}),
+									Found: found => decision(row, refusal(row, found), {unreadable: false}),
+									Unavailable: found => decision(row, Option.some(found.reason), {unreadable: true})
 								})
 							}),
 							{concurrency: 'unbounded'}

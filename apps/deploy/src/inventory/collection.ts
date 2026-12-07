@@ -35,8 +35,8 @@ export function inventorySources(
 	settled: Ref.Ref<Readonly<Record<string, InventoryItem[]>>>
 ) {
 	return [
-		collect('User services', units(command, false), settled),
-		collect('System services', units(command, true), settled),
+		collect('User services', units(command, 'user'), settled),
+		collect('System services', units(command, 'system'), settled),
 		collect('Docker', dockerSource(command), settled),
 		collect('Listening ports', listeners, settled),
 

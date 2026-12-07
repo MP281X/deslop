@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Equal, Function, HashMap, Option, String, pipe} from 'effect'
+import {Array, DateTime, Equal, Function, HashMap, Option, String, pipe} from 'effect'
 
 import type {Absent, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
 import {ageOf, clockOf, durationOf} from '@deslop/runtime/shared/format'
@@ -114,10 +114,13 @@ function reachOf(site: InventoryItem) {
 }
 
 // What an admin can do with an owned service: Restart, Logs and who can reach its port.
-export function rowMenu(admin: boolean, pending: boolean, row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
-	if (!admin || Option.contains(row.item.scheduled, true)) return Option.none<RowMenu>()
-	const item = row.item
-	const owned = Option.isSome(ownerOf(item))
+export function rowMenu(
+	state: {readonly admin: boolean; readonly pending: boolean},
+	row: Row,
+	free: HashMap.HashMap<ItemId, InventoryItem>
+) {
+	if (!state.admin || Option.contains(row.item.scheduled, true)) return Option.none<RowMenu>()
+	const owned = Option.isSome(ownerOf(row.item))
 	const ports = endpointsOf(row, free).ports
 
 	const targets = targetsOf(ports)
@@ -126,9 +129,9 @@ export function rowMenu(admin: boolean, pending: boolean, row: Row, free: HashMa
 		? Array.map(targets, port => ({label: Option.some(port.label), target: Option.some(port.target)}))
 		: [{label: Option.none<string>(), target: Option.fromUndefinedOr(targets[0]?.target)}]
 
-	const rest: readonly ToolbarMenuItem[] = Boolean.match(Array.isReadonlyArrayEmpty(ports), {
-		onFalse: () =>
-			Array.flatMap(ReachInput.fields.kind.literals, kind =>
+	const rest: readonly ToolbarMenuItem[] = Array.isReadonlyArrayEmpty(ports)
+		? Array.empty<ToolbarMenuItem>()
+		: Array.flatMap(ReachInput.fields.kind.literals, kind =>
 				Array.flatMap(choices, choice => {
 					const checked = !several && Array.some(row.exposures, site => reachOf(site) === kind)
 					// Public is offered only for a listener whose app has Auth.
@@ -142,7 +145,7 @@ export function rowMenu(admin: boolean, pending: boolean, row: Row, free: HashMa
 					return [
 						{
 							checked,
-							disabled: pending || Option.isNone(choice.target),
+							disabled: state.pending || Option.isNone(choice.target),
 							id: actionId(
 								reachActionName(kind, Option.getOrUndefined(Option.map(choice.target, target => target.id))),
 								row.item.id
@@ -152,14 +155,12 @@ export function rowMenu(admin: boolean, pending: boolean, row: Row, free: HashMa
 						} satisfies ToolbarMenuItem
 					]
 				})
-			),
-		onTrue: Array.empty<ToolbarMenuItem>
-	})
+			)
 	const restart: readonly ToolbarAction[] = owned
-		? [{disabled: pending, id: actionId('restart', item.id), label: 'Restart', symbol: 'arrow.clockwise'}]
+		? [{disabled: state.pending, id: actionId('restart', row.item.id), label: 'Restart', symbol: 'arrow.clockwise'}]
 		: Array.empty<ToolbarAction>()
 	const lead: readonly ToolbarAction[] = owned
-		? [{disabled: pending, id: actionId('logs', item.id), label: 'Logs', symbol: 'doc.text'}]
+		? [{disabled: state.pending, id: actionId('logs', row.item.id), label: 'Logs', symbol: 'doc.text'}]
 		: Array.empty<ToolbarAction>()
 	if (!owned && Array.isReadonlyArrayEmpty(rest)) return Option.none<RowMenu>()
 	return Option.some({lead, rest, restart} satisfies RowMenu)
@@ -176,59 +177,31 @@ export function actionsOf(menu: Option.Option<RowMenu>): readonly ToolbarAction[
 	})
 }
 
-// The app's detail pane: its figures, facts, endpoints, processes and jobs.
-export function appDetail(
+// The facts under an app's figures: restarts, uptime, next run, unit, ports and exposure.
+export function appFacts(
 	row: Row,
-	rows: readonly Row[],
 	context: {
-		readonly free: HashMap.HashMap<ItemId, InventoryItem>
-		readonly menu: (row: Row) => Option.Option<RowMenu>
-		// The process picked in the tree, whose readings the charts show instead of the whole service's.
-		readonly process?: string | Absent
-	},
-	now: DateTime.Utc,
-	history?: MachineHistory,
-	app?: AppHour
+		readonly endpoints: ReturnType<typeof endpointsOf>
+		readonly now: DateTime.Utc
+		readonly restarts: readonly DateTime.Utc[]
+	}
 ) {
 	const item = row.item
+	const restart = restartReason(context.restarts, context.now)
 	const scheduled = Option.contains(item.scheduled, true)
-	const charted = !scheduled && (item.kind === 'service' || item.kind === 'container')
-	const readings = appReadings(item, history)
-	const figures = appFigures(item, Option.getOrUndefined(Array.last(history?.samples ?? [])))
-	const restarts = app?.restarts ?? []
-	const restart = restartReason(restarts, now)
-
-	const state = item.kind === 'service' || item.kind === 'container' ? item.state : ''
-	const subtitle = pipe(
-		[statusLine(row, now) ?? '', addressOf(row) ?? ''],
-		Array.filter(String.isNonEmpty),
-		Array.join(' · ')
-	)
-	const jobs = Array.filter(
-		rows,
-		candidate =>
-			item.kind === 'service' &&
-			Option.contains(candidate.item.scheduled, true) &&
-			candidate.item.name === String.replace(item.name, /\.service$/u, '-update.service')
-	)
-	const endpoints = endpointsOf(row, context.free)
-	const processes = Array.map(charted ? processRows(item, now, app) : [], process => ({
-		...process,
-		trend: trendOf(now, app, process.readings)
-	}))
-	const facts = [
-		...(Array.isReadonlyArrayNonEmpty(restarts)
-			? [{label: 'Restarts', value: restart ?? `${restarts.length} in 1 h`}]
+	return [
+		...(Array.isReadonlyArrayNonEmpty(context.restarts)
+			? [{label: 'Restarts', value: restart ?? `${context.restarts.length} in 1 h`}]
 			: []),
 		...pipe(
-			Array.last(restarts),
+			Array.last(context.restarts),
 			Option.filter(() => item.running),
-			Option.map(at => ({label: 'Uptime', value: durationOf(DateTime.distance(at, now))})),
+			Option.map(at => ({label: 'Uptime', value: durationOf(DateTime.distance(at, context.now))})),
 			Option.toArray
 		),
 		...(scheduled ? [{label: 'Next run', value: shown(item.next, at => clockOf(at))}] : []),
 		...(item.kind === 'service' ? [{label: 'Unit', value: item.name}] : []),
-		...Array.match(endpoints.ports, {
+		...Array.match(context.endpoints.ports, {
 			onEmpty: () =>
 				pipe(
 					item.port,
@@ -260,11 +233,63 @@ export function appDetail(
 				]
 			: [])
 	]
+}
+
+// A warning stays a warning until a restart is recorded; an error or a restart marks the app.
+export function appStatus(
+	item: InventoryItem,
+	context: {readonly now: DateTime.Utc; readonly restarts: readonly DateTime.Utc[]}
+) {
+	const restart = restartReason(context.restarts, context.now)
+	if (item.health === 'warning' && restart === undefined) return 'warning' as const
+	if (item.health === 'error' || restart !== undefined) return 'error' as const
+	return undefined
+}
+
+// The app's detail pane: its figures, facts, endpoints, processes and jobs.
+export function appDetail(
+	row: Row,
+	rows: readonly Row[],
+	context: {
+		readonly free: HashMap.HashMap<ItemId, InventoryItem>
+		readonly menu: (row: Row) => Option.Option<RowMenu>
+		// The process picked in the tree, whose readings the charts show instead of the whole service's.
+		readonly process?: string | Absent
+	},
+	now: DateTime.Utc,
+	history?: MachineHistory,
+	app?: AppHour
+) {
+	const item = row.item
+	const scheduled = Option.contains(item.scheduled, true)
+	const charted = !scheduled && (item.kind === 'service' || item.kind === 'container')
+	const readings = appReadings(item, history)
+	const figures = appFigures(item, Option.getOrUndefined(Array.last(history?.samples ?? [])))
+	const restarts = app?.restarts ?? []
+
+	const state = item.kind === 'service' || item.kind === 'container' ? item.state : ''
+	const subtitle = pipe(
+		[statusLine(row, now) ?? '', addressOf(row) ?? ''],
+		Array.filter(String.isNonEmpty),
+		Array.join(' · ')
+	)
+	const jobs = Array.filter(
+		rows,
+		candidate =>
+			item.kind === 'service' &&
+			Option.contains(candidate.item.scheduled, true) &&
+			candidate.item.name === String.replace(item.name, /\.service$/u, '-update.service')
+	)
+	const endpoints = endpointsOf(row, context.free)
+	const processes = Array.map(charted ? processRows(item, now, app) : [], process => ({
+		...process,
+		trend: trendOf(now, app, process.readings)
+	}))
 	return {
 		...endpoints,
 		charted,
 		cpu: shown(figures.cpu, cpuPercentOf),
-		facts,
+		facts: appFacts(row, {endpoints, now, restarts}),
 		focus: Option.getOrUndefined(Array.findFirst(processes, process => process.track === context.process)),
 		item,
 		jobs: Array.map(jobs, job => ({...listItem(job, now), menu: context.menu(job)})),
@@ -288,14 +313,7 @@ export function appDetail(
 		restarts,
 		scheduled,
 		state,
-		status: Boolean.match(item.health === 'warning' && restart === undefined, {
-			onFalse: () =>
-				Boolean.match(item.health === 'error' || restart !== undefined, {
-					onFalse: Function.constUndefined,
-					onTrue: Function.constant('error' as const)
-				}),
-			onTrue: Function.constant('warning' as const)
-		}),
+		status: appStatus(item, {now, restarts}),
 		subtitle
 	}
 }
@@ -309,9 +327,9 @@ export function routeDepth(route: DeployRoute) {
 }
 
 // Back from a job is the service it was opened from, from a service the list.
-export function listRoute(route: DeployRoute, missing: boolean) {
+export function listRoute(route: DeployRoute, state: {readonly missing: boolean}) {
 	if (!DeployRoute.isAnyOf(['Home'])(route)) return DeployRoute.Home({search: {}})
-	if (route.search.app === undefined || !isDetail(route) || missing) {
+	if (route.search.app === undefined || !isDetail(route) || state.missing) {
 		return DeployRoute.Home({search: {range: route.search.range}})
 	}
 	if (route.search.from !== undefined) {

@@ -7,8 +7,8 @@ import type {ExposureName} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 import type {Proxies} from '#proxies/server.ts'
 
-export function decision(row: Exposure, held: Option.Option<string>, unreadable = false) {
-	return {held, publish: row.state === 'active' && Option.isNone(held), row, unreadable}
+export function decision(row: Exposure, held: Option.Option<string>, options: {readonly unreadable: boolean}) {
+	return {held, publish: row.state === 'active' && Option.isNone(held), row, unreadable: options.unreadable}
 }
 
 // Caddy loads the public rows to publish when they differ from what it last loaded, and again after any failed load; a removal's row goes only after a load that succeeded.

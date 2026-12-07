@@ -188,14 +188,19 @@ export type ProcessHistoryOptions = PlotOptions & {
 }
 
 // Each frame's named roles, and the rest summed when the others are shown too.
-function stacks(frames: readonly Frame[], roles: readonly string[], others: boolean, measure: Measure) {
+function stacks(
+	frames: readonly Frame[],
+	roles: readonly string[],
+	shown: {readonly others: boolean},
+	measure: Measure
+) {
 	const named = HashSet.fromIterable(roles)
 	return Array.flatMap(frames, frame => {
 		const values = Array.map(roles, role => pipe(frame.roles, Record.get(role), Option.flatMap(measure)))
 		const rest = pipe(
 			frame.roles,
 			Record.toEntries,
-			Array.filter(entry => others && !HashSet.has(named, entry[0])),
+			Array.filter(entry => shown.others && !HashSet.has(named, entry[0])),
 			Array.map(entry => measure(entry[1])),
 			Array.getSomes
 		)
@@ -255,8 +260,8 @@ export function processPlot(options: PlotOptions) {
 	})
 	const roles = Array.map(named, track => track.key)
 	const others = Option.isNone(focus)
-	const memory = stacks(frames, roles, others, usage => Option.some(usage.memory))
-	const cpu = stacks(frames, roles, others, usage => usage.cpu)
+	const memory = stacks(frames, roles, {others}, usage => Option.some(usage.memory))
+	const cpu = stacks(frames, roles, {others}, usage => usage.cpu)
 	return {
 		columns: [
 			{label: 'Memory', max: limits(memory), spans: memory, symbol: 'memorychip' as const},
@@ -286,7 +291,7 @@ export function processReadout(plot: ProcessPlot, fraction?: number) {
 	const at =
 		fraction === undefined
 			? pipe(plot.frames, Array.last, Option.match({onNone: () => plot.end, onSome: frame => frame.at}))
-			: plot.start + (plot.end - plot.start) * Number.clamp(fraction ?? 0, {maximum: 1, minimum: 0})
+			: plot.start + (plot.end - plot.start) * Number.clamp(fraction, {maximum: 1, minimum: 0})
 	const frame = Array.findFirst(plot.frames, row => row.from < at && at <= row.at)
 	// The charts' readings: the picked process's, else the whole service's.
 	const totals = pipe(

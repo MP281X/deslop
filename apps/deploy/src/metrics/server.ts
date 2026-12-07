@@ -13,6 +13,7 @@ import {
 	Layer,
 	Option,
 	Order,
+	Predicate,
 	PubSub,
 	RcMap,
 	Record,
@@ -31,21 +32,12 @@ import type {SqlError} from 'effect/sql'
 
 import {HistoryQuery, ProcessSample} from './contract.ts'
 import type {AppSample, Disk, HistoryMinutes, MachineHistory, MetricSource, Sample, Counters} from './contract.ts'
-import {
-	SERIES,
-	alignedSamples,
-	expired,
-	EMPTY_HISTORY,
-	historySamples,
-	resolution,
-	rollup,
-	updateHistory
-} from './history.ts'
+import {SERIES, alignedSamples, expired, EMPTY_HISTORY, historySamples, rollup, updateHistory} from './history.ts'
 import {watchJournal} from './journal.ts'
 import {machineSampler} from './machine-sampler.ts'
 import {migrations} from './migrations.ts'
 import {makeAppHistories} from './processes.ts'
-import type {ProcessUpdate, ReadProcesses} from './processes.ts'
+import type {ProcessUpdate} from './processes.ts'
 import {chartWindow, historyFrames, processTrackUsage, sameHistoryInfo} from './shared.ts'
 import type {HistorySnapshot} from './shared.ts'
 import {makeStore} from './storage.ts'
@@ -221,9 +213,6 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 
 		type Status = Omit<MachineHistory, 'samples'>
 		type Snapshot = HistorySnapshot<Sample, Status>
-		function literal(query: HistoryQuery) {
-			return asHistoryError(Schema.encodeEffect(HistoryQuery.fields.minutes)(query.minutes))
-		}
 		const projection = Effect.fnUntraced(function* (
 			minutes: HistoryMinutes,
 			previous: typeof EMPTY_HISTORY,
@@ -232,9 +221,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			yield* Effect.annotateCurrentSpan({minutes})
 			const range = Duration.minutes(minutes)
 			const step = SERIES[minutes]
-			function inSeries(row: Sample) {
-				return Duration.equals(row.step, step)
-			}
+			const inSeries = Predicate.mapInput(Duration.equals(step), (row: Sample) => row.step)
 			const observed = yield* writes.withPermits(1)(
 				Effect.gen(function* () {
 					const time = yield* DateTime.now
@@ -286,7 +273,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 								Stream.tick(
 									minutes === 60
 										? Duration.seconds(5)
-										: Duration.min(resolution(Duration.minutes(minutes)), Duration.seconds(30))
+										: pipe(Duration.minutes(minutes), Duration.divideUnsafe(60), Duration.min(Duration.seconds(30)))
 								),
 								() => EMPTY_HISTORY,
 								Effect.fnUntraced(function* (previous: typeof EMPTY_HISTORY) {
@@ -299,12 +286,13 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 					{capacity: 1, replay: 1, strategy: 'sliding'}
 				)
 		})
-		const readProcesses: ReadProcesses = Effect.fn('Metrics.processHistory')(input =>
-			asHistoryError(store.listProcessSamples(input))
-		)
 		return {
 			read: Effect.fn('Metrics.read')(function* (query: HistoryQuery) {
-				const current = yield* projection(yield* literal(query), EMPTY_HISTORY, Effect.succeed([]))
+				const current = yield* projection(
+					yield* asHistoryError(Schema.encodeEffect(HistoryQuery.fields.minutes)(query.minutes)),
+					EMPTY_HISTORY,
+					Effect.succeed([])
+				)
 				return {
 					...current.status,
 					samples: historySamples(current.rows),
@@ -313,10 +301,18 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			}),
 			watch: (query: HistoryQuery) =>
 				historyFrames(
-					Stream.unwrap(Effect.flatMap(literal(query), minutes => RcMap.get(histories, minutes))),
+					Stream.unwrap(
+						Effect.flatMap(asHistoryError(Schema.encodeEffect(HistoryQuery.fields.minutes)(query.minutes)), minutes =>
+							RcMap.get(histories, minutes)
+						)
+					),
 					sameHistoryInfo
 				),
-			watchApp: yield* makeAppHistories(readProcesses, processChanges, watchJournal(spawner, inventory.restarts))
+			watchApp: yield* makeAppHistories(
+				input => asHistoryError(store.listProcessSamples(input)),
+				processChanges,
+				watchJournal(spawner, inventory.restarts)
+			)
 		}
 	})
 }) {

@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option, Predicate, Schema, pipe} from 'effect'
+import {Array, Option, Predicate, Schema, pipe} from 'effect'
 
 import type {PaneRead, ToolbarAction, ToolbarOptions} from '@deslop/components/model'
 import {ListDetail} from '@deslop/components/native'
@@ -22,7 +22,6 @@ import type {DeployScreen} from '#app'
 import {appHeading, appRows} from '#app-detail/iphone.ts'
 import {exposeSheetOptions} from '#exposures/iphone.ts'
 import {artwork} from '#inventory/artwork.gen.ts'
-import type {InventoryItem} from '#inventory/contract.ts'
 import {actionSheet, cover, inventoryRows} from '#inventory/iphone.ts'
 import {filteredInventory} from '#inventory/screen.ts'
 import {MachineChart, overview, workerTiles} from '#machine-history/iphone.ts'
@@ -36,7 +35,7 @@ export function IPhoneWorkspace(
 	screen: DeployScreen,
 	scheme: Scheme,
 	system: ExpoUi,
-	fullyOpen: boolean
+	posture: {readonly fullyOpen: boolean}
 ) {
 	const components = nativeComponents<never>({hue: hues.deploy, scheme, system})
 	const drawing: PhoneUi = {
@@ -69,7 +68,7 @@ export function IPhoneWorkspace(
 							...(screen.listed && {
 								duoRail: {choose: screen.choose, icon: {id: 'services', label: 'Overview', source: artwork.deploy}}
 							}),
-							...((screen.machineSelected || (fullyOpen && screen.detail?.charted === true)) && {
+							...((screen.machineSelected || (posture.fullyOpen && screen.detail?.charted === true)) && {
 								duoArtwork: artwork.deploy
 							}),
 							hideInitialPlaceholder: screen.hideInitialPlaceholder,
@@ -137,15 +136,12 @@ export function IPhoneWorkspace(
 		skeleton: host => (!screen.hideInitialPlaceholder || screen.interactiveHistory) && components.skeleton(host)
 	}
 	const phone = {...screen, selection: {...screen.selection, select: screen.selectNative}}
-	function tile(item: InventoryItem) {
-		return cover(system, scheme, item)
-	}
 	const heading = Option.match(Option.fromUndefinedOr(phone.detail), {
 		onNone: () => ({
 			leading: LogoTile<never>(system, {scheme, symbol: 'cpu', tint: palettes[scheme].secondary}),
 			title: phone.machine?.name ?? (phone.machineSelected ? 'Machine' : 'App')
 		}),
-		onSome: app => appHeading(app, tile(app.item))
+		onSome: app => appHeading(app, cover(system, scheme, app.item))
 	})
 	const detailRanges = phone.machineSelected
 		? Array.map(TimeFrame.literals, frame => ({
@@ -157,33 +153,31 @@ export function IPhoneWorkspace(
 		: Array.empty<ToolbarAction>()
 	const toolbar = {actions: [...detailRanges, ...phone.actions], choose: phone.choose}
 	const read = listRead(phone)
+	// The machine's own history already titles its page.
+	const detailHeading = phone.machineSelected && phone.machine?.history !== undefined ? undefined : heading
+	const unread =
+		phone.selection.id === undefined ? undefined : {heading, state: read, toolbar: {...toolbar, actions: detailRanges}}
 
 	return workspace(h, drawing, phone, {
-		detail: Boolean.match(read.state === 'loading' || read.state === 'failed', {
-			onFalse: () => ({
-				content: Option.match(Option.fromUndefinedOr(phone.detail), {
-					onNone: () => overview(h, phone, drawing),
-					onSome: app => appRows(h, phone, app, drawing, tile)
-				}),
-				heading: Boolean.match(phone.machineSelected && phone.machine?.history !== undefined, {
-					onFalse: () => heading,
-					onTrue: Function.constUndefined
-				}),
-				state: pipe(
-					Option.fromUndefinedOr(phone.historyStatus),
-					Option.filter(status => status.retry),
-					Option.match({
-						onNone: () => ({state: 'ready'}) satisfies PaneRead,
-						onSome: status => ({retry: phone.retry, state: 'stale', text: status.text}) satisfies PaneRead
-					})
-				),
-				toolbar
-			}),
-			onTrue: () => {
-				if (phone.selection.id === undefined) return undefined
-				return {heading, state: read, toolbar: {...toolbar, actions: detailRanges}}
-			}
-		}),
+		detail:
+			read.state === 'loading' || read.state === 'failed'
+				? unread
+				: {
+						content: Option.match(Option.fromUndefinedOr(phone.detail), {
+							onNone: () => overview(h, phone, drawing),
+							onSome: app => appRows(h, phone, app, drawing, item => cover(system, scheme, item))
+						}),
+						heading: detailHeading,
+						state: pipe(
+							Option.fromUndefinedOr(phone.historyStatus),
+							Option.filter(status => status.retry),
+							Option.match({
+								onNone: () => ({state: 'ready'}) satisfies PaneRead,
+								onSome: status => ({retry: phone.retry, state: 'stale', text: status.text}) satisfies PaneRead
+							})
+						),
+						toolbar
+					},
 		list: {
 			leading: drawing.image(h, {pixel: true, size: 28, source: artwork.deploy}),
 			rows: Array.empty<PhoneLeaf>,

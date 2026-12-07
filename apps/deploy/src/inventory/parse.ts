@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	DateTime,
 	Filter,
 	Function,
@@ -16,7 +15,6 @@ import {
 } from 'effect'
 
 import {APP_LIFECYCLE_MESSAGES, AppId, AppLifecycleEvent, ProcessIdFromString, UnitId} from './contract.ts'
-import type {ServiceScope} from './contract.ts'
 import {CADDY_UNIT, ipv4Reachable} from './shared.ts'
 
 const APP_UNIT = /^deslop-[a-z0-9-]+\.service$/u
@@ -189,10 +187,9 @@ export function socketUnit(cgroup: string) {
 	return Option.map(
 		Iterable.findLast(String.matchAll(cgroup, /\/(?<unit>[^/]+\.service)(?=\/|\n|$)/gu), Function.constTrue),
 		match => ({
-			scope: Boolean.match(Option.isSome(String.match(cgroup, /\/user@[0-9]+\.service\/.*\.service(?:\/|\n|$)/u)), {
-				onFalse: Function.constant<ServiceScope>('system'),
-				onTrue: Function.constant<ServiceScope>('user')
-			}),
+			scope: Option.isSome(String.match(cgroup, /\/user@[0-9]+\.service\/.*\.service(?:\/|\n|$)/u))
+				? ('user' as const)
+				: ('system' as const),
 			unit: UnitId.make(match.groups?.['unit'] ?? '')
 		})
 	)

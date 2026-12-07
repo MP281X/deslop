@@ -149,7 +149,7 @@ export function selectHistory(
 	},
 	route: DeployRoute,
 	inventory: InventoryRead,
-	implicitDetailVisible: boolean
+	layout: {readonly implicitDetailVisible: boolean}
 ) {
 	const rows = rowsOf(inventory)
 	const defaultApp = pipe(
@@ -165,7 +165,7 @@ export function selectHistory(
 	)
 	const target = appOf(route) ?? Option.getOrUndefined(defaultApp)
 	const effectiveApp =
-		routeDepth(route) !== undefined && (implicitDetailVisible || isDetail(route))
+		routeDepth(route) !== undefined && (layout.implicitDetailVisible || isDetail(route))
 			? pipe(
 					rows,
 					Array.findFirst(row => row.item.id === target),
@@ -176,7 +176,7 @@ export function selectHistory(
 		appHistory: Equal.equals(current.effectiveApp, effectiveApp) ? current.appHistory : AsyncResult.initial(),
 		defaultApp,
 		effectiveApp,
-		implicitDetailVisible,
+		implicitDetailVisible: layout.implicitDetailVisible,
 		inventory
 	}
 }
@@ -224,7 +224,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		}
 	}
 	function menu(entry: Row) {
-		return rowMenu(model.admin && !isSavedRead(model.inventory), model.executing, entry, free)
+		return rowMenu({admin: model.admin && !isSavedRead(model.inventory), pending: model.executing}, entry, free)
 	}
 	const list = Array.map(rows, entry => ({
 		...annotate(listItem(entry, now, entry.item.id === row?.item.id ? restart : undefined, history, latest)),
@@ -253,15 +253,15 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 					...pipe(
 						dialog,
 						Option.liftPredicate(Dialog.isAnyOf(['Expose'])),
-						Option.map(expose => reachAction(expose, pending)),
+						Option.map(expose => reachAction(expose, {pending})),
 						Option.toArray
 					)
 				]
 				return {
 					...Dialog.match(dialog, {
-						Expose: expose => exposeSheet(model.inventory, expose, pending, actions),
-						Failure: failure => failureSheet(failure, pending, actions),
-						Logs: logs => logsSheet(logs, pending, actions)
+						Expose: expose => exposeSheet(model.inventory, expose, {pending}, actions),
+						Failure: failure => failureSheet(failure, {pending}, actions),
+						Logs: logs => logsSheet(logs, {pending}, actions)
 					}),
 					open: Option.isSome(model.dialog)
 				}

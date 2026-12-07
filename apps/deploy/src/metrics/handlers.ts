@@ -1,10 +1,9 @@
-import {Array, Effect, Number, Option, Order, Schema, Struct, pipe} from 'effect'
+import {Array, Duration, Effect, Number, Option, Order, Schema, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
 import {HistoryQuery, MetricsRpcs, ResourceHistory} from './contract.ts'
 import type {AppUsage, Sample} from './contract.ts'
-import {resolution} from './history.ts'
 import {Metrics} from './server.ts'
 import {bandName, chartWindow, roundedPercent} from './shared.ts'
 
@@ -143,7 +142,7 @@ export const metricsToolHandlers = metricsTools.toLayer(
 						memoryTotalGiB: gib(point.memoryTotal)
 					})),
 					stale: Option.liftPredicate(true as const, () => value.history.stale),
-					stepSeconds: resolution(input.minutes)
+					stepSeconds: Duration.divideUnsafe(input.minutes, 60)
 				}
 				return {
 					...history,

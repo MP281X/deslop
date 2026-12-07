@@ -1,4 +1,4 @@
-import {Array, Boolean, Option, String, pipe} from 'effect'
+import {Array, Option, String, pipe} from 'effect'
 
 import type {DeployScreen} from '#app'
 
@@ -25,6 +25,24 @@ export function appHeading(app: NonNullable<DeployScreen['detail']>, tile: Phone
 	}
 }
 
+// The last hour's memory, CPU and processes, the one chart in every pose: a skeleton while its read loads, a note when it fails.
+export function appChart(host: PhoneHost, screen: DeployScreen, app: NonNullable<DeployScreen['detail']>, ui: PhoneUi) {
+	if (!app.charted) return []
+	if (screen.appLoading) return [ui.skeleton(host)]
+	if (screen.appFailed) return [ui.notice(host, 'Couldn’t load process history')]
+	return [
+		ui.processHistory(host, {
+			app: app.item.id,
+			focus: app.focus?.track,
+			...(app.processHistory !== undefined && {history: app.processHistory}),
+			now: screen.now,
+			range: screen.range,
+			rows: Array.dedupeWith(app.processes, (left, right) => left.track === right.track),
+			select: screen.focusProcess
+		})
+	]
+}
+
 // An app's detail pane: its last hour, facts and sites, and jobs; a process picked in its tree is charted alone.
 export function appRows(
 	host: PhoneHost,
@@ -34,25 +52,7 @@ export function appRows(
 	tile: (item: InventoryItem) => PhoneLeaf
 ) {
 	return [
-		// The last hour's memory, CPU and processes, the one chart in every pose: a skeleton while its read loads, a note when it fails.
-		...Boolean.match(app.charted, {
-			onFalse: Array.empty<PhoneLeaf>,
-			onTrue: () => {
-				if (screen.appLoading) return [ui.skeleton(host)]
-				if (screen.appFailed) return [ui.notice(host, 'Couldn’t load process history')]
-				return [
-					ui.processHistory(host, {
-						app: app.item.id,
-						focus: app.focus?.track,
-						...(app.processHistory !== undefined && {history: app.processHistory}),
-						now: screen.now,
-						range: screen.range,
-						rows: Array.dedupeWith(app.processes, (left, right) => left.track === right.track),
-						select: screen.focusProcess
-					})
-				]
-			}
-		}),
+		...appChart(host, screen, app, ui),
 		...historyNotices(host, screen, ui),
 		...phoneSection(host, ui, 'details', 'Details', [
 			...Option.toArray(

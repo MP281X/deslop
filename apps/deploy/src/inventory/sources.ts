@@ -22,7 +22,7 @@ import {ChildProcessSpawner} from 'effect/process'
 import {executeProcess} from '@deslop/runtime/server/process'
 
 import {InventoryItem, ItemId, Process, ProcessIdFromString, Timer, UnitId} from './contract.ts'
-import type {AppId} from './contract.ts'
+import type {AppId, ServiceScope} from './contract.ts'
 import {executableLabel} from './labels.ts'
 import {statFields} from './listeners.ts'
 import {appUnitName, jobUnit, ownedUnits, unitFailures} from './parse.ts'
@@ -66,9 +66,8 @@ type TimerMicros = typeof TimerMicros.Type
 
 const TimerMicros = Schema.Finite.check(Schema.isBetween({maximum: 2 ** 53 - 1, minimum: 1}))
 
-export const units = Effect.fn('Sources.units')(function* (command: Command, system: boolean) {
-	const scope = system ? ('system' as const) : ('user' as const)
-	const scopeFlags = system ? Array.empty<string>() : ['--user']
+export const units = Effect.fn('Sources.units')(function* (command: Command, scope: ServiceScope) {
+	const scopeFlags = scope === 'system' ? Array.empty<string>() : ['--user']
 	// Each systemctl call costs a few hundred milliseconds, so the timers and units are read side by side.
 	const listed = yield* Effect.all(
 		{
@@ -127,7 +126,7 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sys
 	const names = pipe(
 		listed.rows,
 		Array.map(row => row.unit),
-		Array.filter(name => !system && appUnitName(name) && !HashMap.has(listed.scheduled, name))
+		Array.filter(name => scope === 'user' && appUnitName(name) && !HashMap.has(listed.scheduled, name))
 	)
 	const metadata = yield* Effect.all(
 		{

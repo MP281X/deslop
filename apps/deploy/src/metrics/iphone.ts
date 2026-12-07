@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Match, Array, Boolean, Function, Number, pipe} from 'effect'
+import {Match, Array, Function, Number, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import type {View} from 'effect/ui'
@@ -86,6 +86,7 @@ export function workloadCharts(host: PhoneHost, screen: DeployScreen, ui: PhoneU
 			pointKey: `${screen.id}:${screen.range}:stacked:${metric}`,
 			series: Array.map(series.bands, (id, index) => {
 				const opacity = id === 'system' ? 0.4 : 0.85 - (index * 0.55) / Number.max(1, series.bands.length - 2)
+				const picked = id === selected ? 1 : opacity * 0.4
 				return {
 					color: pipe(
 						Match.value(id),
@@ -96,10 +97,7 @@ export function workloadCharts(host: PhoneHost, screen: DeployScreen, ui: PhoneU
 					focus: id === selected,
 					id,
 					label: bandName(id, machine.workloadNames),
-					opacity: Boolean.match(focused, {
-						onFalse: Function.constant(opacity),
-						onTrue: () => Boolean.match(id === selected, {onFalse: () => opacity * 0.4, onTrue: Function.constant(1)})
-					})
+					opacity: focused ? picked : opacity
 				}
 			}),
 			summary: '0–100%',

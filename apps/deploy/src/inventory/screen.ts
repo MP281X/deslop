@@ -1,18 +1,4 @@
-import {
-	Match,
-	Array,
-	Boolean,
-	DateTime,
-	Function,
-	Number,
-	Option,
-	Order,
-	Record,
-	Result,
-	Schema,
-	String,
-	pipe
-} from 'effect'
+import {Match, Array, DateTime, Function, Number, Option, Order, Record, Result, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -125,17 +111,12 @@ export function listItem(row: Row, now: DateTime.Utc, restart?: string, history?
 		row.item.kind === 'container'
 			? pipe([address, 'Container'], Array.filter(String.isNonEmpty), Array.join(' · '))
 			: address
+	const jobLine = row.item.running ? 'Job · running' : 'Job · next run'
 	return {
 		id: row.item.id,
 		item: row.item,
 		job,
-		line: Boolean.match(job, {
-			onFalse: Function.constant(line),
-			onTrue: () => {
-				if (row.item.running) return 'Job · running'
-				return 'Job · next run'
-			}
-		}),
+		line: job ? jobLine : line,
 		...(reason !== undefined && {problem: {reason, status}}),
 		readings: charted ? appReadings(row.item, history) : [],
 		section: pipe(
@@ -189,15 +170,15 @@ export function absenceConfirmed(inventory: InventoryRead, id: ItemId) {
 
 export function failureSheet(
 	dialog: {readonly _tag: 'Failure'} & Schema.Struct.Type<typeof inventoryDialogs.Failure>,
-	pending: boolean,
+	state: {readonly pending: boolean},
 	toolbar: readonly ToolbarAction[]
 ) {
-	return {...dialog, label: 'Couldn’t complete the action', pending, toolbar}
+	return {...dialog, label: 'Couldn’t complete the action', pending: state.pending, toolbar}
 }
 
 export function logsSheet(
 	dialog: {readonly _tag: 'Logs'} & Schema.Struct.Type<typeof inventoryDialogs.Logs>,
-	pending: boolean,
+	state: {readonly pending: boolean},
 	toolbar: readonly ToolbarAction[]
 ) {
 	// The reading, an empty one and a failed one each have their own state, so a view draws them apart from the log itself.
@@ -212,7 +193,7 @@ export function logsSheet(
 						: {state: 'empty' as const, text: 'No logs'}
 			})
 	})
-	return {...dialog, label: `${dialog.name} logs`, pending, ...read, toolbar}
+	return {...dialog, label: `${dialog.name} logs`, pending: state.pending, ...read, toolbar}
 }
 
 const appMarks: Readonly<Record<string, string>> = {

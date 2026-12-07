@@ -70,7 +70,7 @@ export function listRows(
 	host: WebHost,
 	screen: DeployScreen & {readonly searching?: boolean},
 	active: Selection['id'],
-	roomy: boolean,
+	layout: {readonly roomy: boolean},
 	ui: WebUi
 ) {
 	function row(app: DeployScreen['list'][number]) {
@@ -92,7 +92,7 @@ export function listRows(
 						trailing: ui.metric(host, {
 							trend: {duration: screen.duration, now: screen.now, readings: app.readings},
 							value: app.trailing,
-							wide: roomy
+							wide: layout.roomy
 						})
 					})
 		})
@@ -118,7 +118,7 @@ export function listRows(
 						trailing: ui.metric(host, {
 							trend: {duration: screen.duration, now: screen.now, readings: machine.readings},
 							value: machine.cpu,
-							wide: roomy
+							wide: layout.roomy
 						})
 					})
 				])

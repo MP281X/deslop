@@ -1,7 +1,5 @@
-import type {FileSystem} from 'effect'
+import type {FileSystem, PlatformError} from 'effect'
 import {Array, Effect, Option, Predicate, Record, String, pipe} from 'effect'
-
-import type {PlatformError} from 'effect/PlatformError'
 
 import {CgroupPath} from './contract.ts'
 import {appCgroup, cgroupUsage} from './sampling.ts'
@@ -19,7 +17,7 @@ export function readAppCgroups(fs: FileSystem.FileSystem) {
 	function walk(
 		pending: readonly CgroupPath[],
 		found: readonly CgroupPath[]
-	): Effect.Effect<readonly CgroupPath[], PlatformError> {
+	): Effect.Effect<readonly CgroupPath[], PlatformError.PlatformError> {
 		if (Array.isReadonlyArrayEmpty(pending)) return Effect.succeed(found)
 		return pipe(
 			pending,

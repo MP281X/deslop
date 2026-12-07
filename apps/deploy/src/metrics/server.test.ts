@@ -18,7 +18,7 @@ import {
 	pipe
 } from 'effect'
 
-import {ChildProcessSpawner} from 'effect/process/ChildProcessSpawner'
+import {ChildProcessSpawner} from 'effect/process'
 import {TestClock} from 'effect/testing'
 
 import {layerDataStore} from '@deslop/runtime/server/store'
@@ -69,7 +69,7 @@ it.layer(NodeServices.layer)(test => {
 					Layer.provide([
 						files,
 						Layer.mock(Inventory, {appProcesses: Effect.map(DateTime.now, time => ({readings: [], time}))}),
-						Layer.mock(ChildProcessSpawner, {spawn: Function.constant(Effect.never)})
+						Layer.mock(ChildProcessSpawner.ChildProcessSpawner, {spawn: Function.constant(Effect.never)})
 					]),
 					Layer.provide(layerDataStore(folder)),
 					Layer.build

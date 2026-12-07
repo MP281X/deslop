@@ -44,7 +44,6 @@ export function appHeading(host: WebHost, ui: WebUi, app: NonNullable<DeployScre
 
 // An app's detail pane: its last hour, facts and sites, processes and jobs; a process picked in its tree is charted alone.
 export function appRows(host: WebHost, screen: DeployScreen, app: NonNullable<DeployScreen['detail']>, ui: WebUi) {
-	const now = screen.now
 	const processes = Array.map(app.processes, process => ({
 		cpu: process.cpu,
 		depth: process.depth,
@@ -52,7 +51,7 @@ export function appRows(host: WebHost, screen: DeployScreen, app: NonNullable<De
 		line: process.line,
 		memory: process.memory,
 		title: process.label,
-		trend: ui.sparkline(host, {marks: process.trend, now, readings: process.readings ?? []})
+		trend: ui.sparkline(host, {marks: process.trend, now: screen.now, readings: process.readings ?? []})
 	}))
 	const [primary, rest] = Array.partition(
 		[
@@ -88,7 +87,7 @@ export function appRows(host: WebHost, screen: DeployScreen, app: NonNullable<De
 						app: app.item.id,
 						focus: app.focus?.track,
 						...(app.processHistory !== undefined && {history: app.processHistory}),
-						now,
+						now: screen.now,
 						range: screen.range,
 						rows: Array.dedupeWith(app.processes, (left, right) => left.track === right.track),
 						select: screen.focusProcess

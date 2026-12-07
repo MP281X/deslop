@@ -83,7 +83,7 @@ export function DeployHeader<M>(
 	h: Html.H<M>,
 	screen: DeployScreen,
 	shown: readonly {label: string; value: string}[],
-	home: boolean,
+	page: {readonly home: boolean},
 	cells: {
 		readonly search?: View.Input<M>
 		readonly toggle?: View.Input<M>
@@ -91,7 +91,7 @@ export function DeployHeader<M>(
 	} = {}
 ) {
 	const logo = h.button.attr('type', 'button')
-	const toList = home || screen.selection.id !== undefined
+	const toList = page.home || screen.selection.id !== undefined
 	return HardHeader(h, {
 		figures: shown,
 		...cells,
@@ -124,8 +124,7 @@ export function DeployHome<M>(h: Html.H<M>, screen: DeployScreen) {
 	// A board's bars depend only on its readings and colours, so a tap redraws the figures and leaves the charts as they were.
 	const drawing = Option.map(Option.fromUndefinedOr(screen.machine?.history), history => {
 		const saved = boards.get(history)
-		const board =
-			saved?.range === screen.range ? (saved?.board ?? boardOf(history, screen.range)) : boardOf(history, screen.range)
+		const board = saved?.range === screen.range ? saved.board : boardOf(history, screen.range)
 		boards.set(history, {board, range: screen.range})
 		const labels = screen.machine?.workloadNames ?? {}
 		const known = colorOrder(labels, board)
@@ -160,7 +159,7 @@ export function DeployHome<M>(h: Html.H<M>, screen: DeployScreen) {
 				onNone: () =>
 					BoardPage(
 						h,
-						DeployHeader(h, screen, NONE, true),
+						DeployHeader(h, screen, NONE, {home: true}),
 						screen.loading || screen.historyLoading
 							? BoardNote(h, 'loading', 'Loading…')
 							: [
@@ -208,7 +207,7 @@ export function DeployHome<M>(h: Html.H<M>, screen: DeployScreen) {
 							)
 						}
 					]
-					return BoardPage(h, DeployHeader(h, screen, shown, true), [
+					return BoardPage(h, DeployHeader(h, screen, shown, {home: true}), [
 						...Status(h, screen),
 						BoardPanel(
 							h,

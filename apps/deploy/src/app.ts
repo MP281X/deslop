@@ -53,7 +53,7 @@ const Screen = Component.define({
 	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: DeployRoute}),
 	restore: (model, props) => ({
 		...model,
-		...selectHistory(model, props.route, model.inventory, false),
+		...selectHistory(model, props.route, model.inventory, {implicitDetailVisible: false}),
 		dialog: Option.none(),
 		executing: false,
 		held: heldOnRoute(model, props.route),
@@ -222,7 +222,11 @@ const Screen = Component.define({
 		},
 		Back: $ =>
 			$.run(
-				navigation.issue('back', $.model.route, listRoute($.model.route, missingApp($.model.route, $.model.inventory)))
+				navigation.issue(
+					'back',
+					$.model.route,
+					listRoute($.model.route, {missing: missingApp($.model.route, $.model.inventory)})
+				)
 			),
 		ClosedDialog: $ => {
 			const dialog = Option.getOrUndefined($.model.dialog)
@@ -246,9 +250,11 @@ const Screen = Component.define({
 				})
 			}),
 		ImplicitDetailVisibility: ($, message) =>
-			$.evolve(selectHistory($.model, $.model.route, $.model.inventory, message.visible)),
+			$.evolve(selectHistory($.model, $.model.route, $.model.inventory, {implicitDetailVisible: message.visible})),
 		Inventory: ($, message) =>
-			$.evolve(selectHistory($.model, $.model.route, message.result, $.model.implicitDetailVisible)),
+			$.evolve(
+				selectHistory($.model, $.model.route, message.result, {implicitDetailVisible: $.model.implicitDetailVisible})
+			),
 		Logs: ($, message) => {
 			const dialog = Option.getOrUndefined(openLogs($.model))
 			if (dialog?.id !== message.id) return $.model
@@ -298,7 +304,9 @@ const Screen = Component.define({
 		Route: ($, message) => {
 			const next = $.set({
 				...$.model,
-				...selectHistory($.model, message.route, $.model.inventory, $.model.implicitDetailVisible),
+				...selectHistory($.model, message.route, $.model.inventory, {
+					implicitDetailVisible: $.model.implicitDetailVisible
+				}),
 				dialog: Option.none(),
 				held: heldOnRoute($.model, message.route),
 				metrics: metricsOnRoute($.model, message.route),
@@ -322,7 +330,7 @@ const Screen = Component.define({
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
 			// The inventory opens over the home, so Back returns to the home as it was; asked again, it closes.
 			if ($.model.route.search.pane === 'apps') {
-				return $.run(navigation.issue('back', $.model.route, listRoute($.model.route, true)))
+				return $.run(navigation.issue('back', $.model.route, listRoute($.model.route, {missing: true})))
 			}
 			return $.run(
 				Command.asNoop(Router.patchSearch(DeployRoute, $.model.route, {pane: 'apps'}, {history: 'push', scroll: false}))

@@ -31,9 +31,9 @@ export function exposureInput(dialog: ExposeDialog) {
 }
 
 // The menu that picks who can reach the port.
-export function reachAction(dialog: ExposeDialog, pending: boolean) {
+export function reachAction(dialog: ExposeDialog, state: {readonly pending: boolean}) {
 	return {
-		disabled: pending,
+		disabled: state.pending,
 		id: 'reach',
 		label: 'Who can reach the port',
 		menu: Array.map(reachKinds(dialog.port), kind => ({
@@ -48,7 +48,7 @@ export function reachAction(dialog: ExposeDialog, pending: boolean) {
 export function exposeSheet(
 	inventory: InventoryRead,
 	dialog: ExposeDialog,
-	pending: boolean,
+	state: {readonly pending: boolean},
 	toolbar: readonly ToolbarAction[]
 ) {
 	const input = exposureInput(dialog)
@@ -63,10 +63,10 @@ export function exposeSheet(
 				)
 	return {
 		...dialog,
-		disabled: pending || Option.isNone(address) || !Schema.is(ReachInput)(input),
+		disabled: state.pending || Option.isNone(address) || !Schema.is(ReachInput)(input),
 		kinds: reachKinds(dialog.port),
 		label: `Expose ${Option.getOrElse(dialog.port.process, () => dialog.port.name)}`,
-		pending,
+		pending: state.pending,
 		subtitle: `Port ${input.port} · ${String.capitalize(dialog.kind)}`,
 		text: Option.getOrElse(address, Function.constant('No tailnet address')),
 		toolbar

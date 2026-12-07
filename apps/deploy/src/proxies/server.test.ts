@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Context, Effect, FileSystem, Function, Layer, Option, Path} from 'effect'
 
 import {FetchHttpClient, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
-import {ChildProcessSpawner} from 'effect/process/ChildProcessSpawner'
+import {ChildProcessSpawner} from 'effect/process'
 
 import {ToolPath} from '@deslop/runtime/server/process'
 
@@ -36,7 +36,9 @@ const probe = Effect.fnUntraced(function* (status: number, body: string, type: s
 							})
 						)
 					),
-					Layer.mock(ChildProcessSpawner, {spawn: Function.constant(Effect.die('No child expected'))}),
+					Layer.mock(ChildProcessSpawner.ChildProcessSpawner, {
+						spawn: Function.constant(Effect.die('No child expected'))
+					}),
 					Layer.succeed(
 						FileSystem.FileSystem,
 						FileSystem.makeNoop({makeDirectory: () => Effect.void, readDirectory: () => Effect.succeed([])})

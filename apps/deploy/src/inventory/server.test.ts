@@ -23,9 +23,7 @@ import {
 } from 'effect'
 
 import {HttpClient} from 'effect/http'
-import {isStandardCommand} from 'effect/process/ChildProcess'
-import {ChildProcessSpawner, ExitCode, ProcessId, make, makeHandle} from 'effect/process/ChildProcessSpawner'
-import type {ExitStatus} from 'effect/process/ChildProcessSpawner'
+import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 import {requireAdmin} from '@deslop/runtime/server/auth'
 import {UserId} from '@deslop/runtime/shared/auth'
@@ -48,7 +46,7 @@ const MALFORMED_LISTING = String.replace(LISTING, '"sub":"exited"', '"sub":7')
 const TIMERS = `[{"activates":"${JOB}","next":3000000},{"activates":48,"next":null},{"activates":"${JOB}","next":1000000},
 	{"activates":"${JOB}","next":18446744073709551615},{"activates":"${AUTH}","next":null}]`
 
-const Status = Data.taggedEnum<ExitStatus>()
+const Status = Data.taggedEnum<ChildProcessSpawner.ExitStatus>()
 
 const snapshot = {items: [], sources: [], time: DateTime.makeUnsafe(0)}
 const admin = requireAdmin({admin: true, id: UserId.make('github:1'), name: 'admin'}, 'Admin required')
@@ -78,9 +76,9 @@ const fixtureHost = Effect.fnUntraced(function* () {
 	const failed = yield* Ref.make(false)
 	const malformed = yield* Ref.make(false)
 	const closed = yield* Ref.make(0)
-	const spawner = make(
+	const spawner = ChildProcessSpawner.make(
 		Effect.fnUntraced(function* (command) {
-			if (!isStandardCommand(command)) return yield* Effect.die('Unexpected pipeline')
+			if (!ChildProcess.isStandardCommand(command)) return yield* Effect.die('Unexpected pipeline')
 			const args = Array.filter(command.args, Predicate.isString)
 			yield* Ref.update(commandLog, Array.append([command.command, ...args]))
 			const following = Array.contains(args, '--follow')
@@ -112,15 +110,15 @@ const fixtureHost = Effect.fnUntraced(function* () {
 				})
 			)
 			const output = Stream.encodeText(Stream.make(reply.stdout))
-			return makeHandle({
+			return ChildProcessSpawner.makeHandle({
 				all: Stream.empty,
-				exitCode: Effect.succeed(ExitCode(reply.code)),
-				exitStatus: Effect.succeed(Status.Exited({code: ExitCode(reply.code)})),
+				exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(reply.code)),
+				exitStatus: Effect.succeed(Status.Exited({code: ChildProcessSpawner.ExitCode(reply.code)})),
 				getInputFd: Function.constant(Sink.drain),
 				getOutputFd: Function.constant(Stream.empty),
 				isRunning: Effect.succeed(following),
 				kill: () => Effect.void,
-				pid: ProcessId(42),
+				pid: ChildProcessSpawner.ProcessId(42),
 				stderr: Stream.empty,
 				stdin: Sink.drain,
 				stdout: following ? Stream.concat(output, Stream.fromEffect(Effect.never)) : output,
@@ -138,7 +136,7 @@ const fixtureHost = Effect.fnUntraced(function* () {
 				Layer.provide(
 					Inventory.layer,
 					Layer.mergeAll(
-						Layer.succeed(ChildProcessSpawner, spawner),
+						Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
 						Layer.succeed(
 							HttpClient.HttpClient,
 							HttpClient.make(() => Effect.die('No socket probes expected'))
