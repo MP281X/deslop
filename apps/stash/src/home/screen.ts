@@ -101,14 +101,14 @@ export const Message = UiSchema.TaggedEnum({
 export function initialModel(route: StashRoute): Model {
 	return {
 		account: AsyncResult.initial(),
-		citing: undefined,
+		citing: Option.none(),
 		feed: AsyncResult.initial(),
-		focus: undefined,
+		focus: Option.none(),
 		hasListBehind: false,
 		notes: AsyncResult.initial(),
 		page: AsyncResult.initial(),
 		pending: false,
-		problem: undefined,
+		problem: Option.none(),
 		refused: [],
 		route,
 		search: {result: AsyncResult.initial(), revision: 0, text: ''}

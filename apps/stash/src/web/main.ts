@@ -22,19 +22,18 @@ import {TagScreen} from '#rules/web.ts'
 
 const IMAGE_READ_MESSAGE = 'The copied image could not be read.'
 
-const App = StashApp(Html.vocabulary, (h, screen) => {
-	if (screen.tag !== undefined) return TagScreen(h, screen, screen.tag)
-	return HomePage(h, screen)
-})
+const App = StashApp(Html.vocabulary, (h, screen) =>
+	Option.match(screen.tag, {onNone: () => HomePage(h, screen), onSome: page => TagScreen(h, screen, page)})
+)
 
-function imageReadError(cause?: unknown) {
-	return NotesError.make({cause: Option.some(cause), message: IMAGE_READ_MESSAGE, reason: Option.none()})
+function imageReadError(cause: Option.Option<unknown>) {
+	return NotesError.make({cause, message: IMAGE_READ_MESSAGE, reason: Option.none()})
 }
 
 const readImage = Effect.fnUntraced(function* (image: Blob) {
 	const jpeg = yield* encodeJpeg(image, {
 		alpha: false,
-		canvasError: imageReadError,
+		canvasError: () => imageReadError(Option.none()),
 		quality: 0.9,
 		readError: imageReadError
 	})
@@ -74,12 +73,15 @@ const paste = Effect.gen(function* () {
 
 const savePhoto = Effect.fnUntraced(
 	function* (id: NoteId, jpeg: string) {
-		const bytes = yield* Effect.mapError(Effect.fromResult(Base64.decode(jpeg)), imageReadError)
+		const bytes = yield* Effect.mapError(Effect.fromResult(Base64.decode(jpeg)), cause =>
+			imageReadError(Option.some(cause))
+		)
 		const response = yield* HttpClient.post(`/api/files/${id}`, {body: HttpBody.uint8Array(bytes, 'image/jpeg')})
 		if (response.status < 300) return
+		const text = yield* response.text
 		return yield* NotesError.make({
 			cause: Option.none(),
-			message: (yield* response.text) || 'The copied image could not be saved.',
+			message: String.isEmpty(text) ? 'The copied image could not be saved.' : text,
 			reason: Option.none()
 		})
 	},
@@ -99,11 +101,13 @@ const layerDevice = Layer.provide(
 		Device,
 		Effect.map(HttpClient.HttpClient, client => ({
 			activation: Stream.never,
-			drop: (available: boolean) =>
+			clipboard: Option.none(),
+			drop: Option.some((available: boolean) =>
 				Stream.map(dropTarget('Drop a link or image to save', colors.accent.stash, {available}), input => {
 					if (Predicate.isString(input)) return new CaptureInput(captureLink(input))
 					return new CaptureInput(readImage(input))
-				}),
+				})
+			),
 			openLink: (url: string) =>
 				Effect.sync(() => {
 					open(url, '_blank', 'noreferrer')

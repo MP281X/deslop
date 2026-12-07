@@ -40,17 +40,17 @@ export const StashRoute = Route.union({
 
 export function rangeOf(route: StashRoute): TimeFrame {
 	return StashRoute.match(route, {
-		Home: found => found.search.range ?? '7d',
+		Home: found => Option.getOrElse(found.search.range, Function.constant('7d' as const)),
 		NotFound: Function.constant('7d' as const),
-		Tag: found => found.search.range ?? '7d'
+		Tag: found => Option.getOrElse(found.search.range, Function.constant('7d' as const))
 	})
 }
 
 export function tagOf(route: StashRoute) {
 	return StashRoute.match(route, {
-		Home: Function.constUndefined,
-		NotFound: Function.constUndefined,
-		Tag: found => found.params.tag
+		Home: Function.constant(Option.none<TagName>()),
+		NotFound: Function.constant(Option.none<TagName>()),
+		Tag: found => Option.some(found.params.tag)
 	})
 }
 
@@ -75,11 +75,13 @@ const makeReads = Effect.fnUntraced(function* () {
 		protocol: shell.protocol
 	}) {}
 
-	function notesAtom(query?: string) {
-		const events = Effect.map(Client, call => {
-			if (query === undefined) return call('notes.events', undefined)
-			return call('notes.search', {query})
-		})
+	function notesAtom(query: Option.Option<string>) {
+		const events = Effect.map(Client, call =>
+			Option.match(query, {
+				onNone: () => call('notes.events', undefined),
+				onSome: found => call('notes.search', {query: found})
+			})
+		)
 		return Client.runtime.atom(get =>
 			keepValueThroughOutages(get, foldDeltas(Stream.unwrap(events), newestFirst), reconnectOnDrop)
 		)
@@ -101,14 +103,14 @@ const makeReads = Effect.fnUntraced(function* () {
 				Effect.flatMap(Client, call => call('notes.capture', {id, text}))
 			),
 		feed: liveAtom(Client, 'pages.feed'),
-		notes: notesAtom(),
+		notes: notesAtom(Option.none()),
 		page: Atom.family((tag: TagName) => liveAtom(Client, 'pages.page', {tag})),
 		retry: (registry: AtomRegistry.AtomRegistry, id: NoteId) =>
 			write(
 				registry,
 				Effect.flatMap(Client, call => call('notes.retry', {id}))
 			),
-		search: Atom.family((query: string) => notesAtom(query))
+		search: Atom.family((query: string) => notesAtom(Option.some(query)))
 	}
 })
 
@@ -123,8 +125,8 @@ export class Device extends Context.Service<
 	Device,
 	{
 		readonly activation: Stream.Stream<void>
-		readonly clipboard?: ClipboardOffers<Clipboard, NotesError>
-		readonly drop?: (available: boolean) => Stream.Stream<CaptureOffer>
+		readonly clipboard: Option.Option<ClipboardOffers<Clipboard, NotesError>>
+		readonly drop: Option.Option<(available: boolean) => Stream.Stream<CaptureOffer>>
 		readonly openLink: (url: string) => Effect.Effect<void, NotesError>
 		readonly paste: Effect.Effect<Clipboard, NotesError>
 		readonly retryShare: (id: string) => Effect.Effect<void, NotesError>
@@ -138,7 +140,11 @@ export class Device extends Context.Service<
 export const activated = Stream.unwrap(Effect.map(Device, device => device.activation))
 
 export function dropped(options: {available: boolean}) {
-	return Stream.unwrap(Effect.map(Device, device => device.drop?.(options.available) ?? Stream.empty))
+	return Stream.unwrap(
+		Effect.map(Device, device =>
+			Option.match(device.drop, {onNone: () => Stream.empty, onSome: drop => drop(options.available)})
+		)
+	)
 }
 
 export type Action = typeof Action.Type
@@ -186,10 +192,21 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 								reason: Option.none()
 							})
 					}),
-					Effect.matchCause({onFailure: problemText, onSuccess: Function.constUndefined})
+					Effect.matchCause({
+						onFailure: cause => Option.some(problemText(cause)),
+						onSuccess: Function.constant(Option.none<string>())
+					})
 				)
 		)
 	)
+}
+
+const pasted = {
+	onFailure: (cause: Cause.Cause<unknown>) => ({
+		input: Option.none<Clipboard>(),
+		problem: Option.some(problemText(cause))
+	}),
+	onSuccess: (input: Clipboard) => ({input: Option.some(input), problem: Option.none<string>()})
 }
 
 // Reads a paste or a drop before sending anything, so Retry can send it again.
@@ -204,9 +221,9 @@ export class ReadPaste extends Command.Service<ReadPaste>()('Stash/ReadPaste', {
 		Effect.map(
 			Device,
 			device => request =>
-				Effect.matchCause(request.offer?.read ?? device.paste, {
-					onFailure: cause => ({problem: problemText(cause)}),
-					onSuccess: input => ({input})
+				Option.match(request.offer, {
+					onNone: () => Effect.matchCause(device.paste, pasted),
+					onSome: offer => Effect.matchCause(offer.read, pasted)
 				})
 		)
 	)
@@ -236,19 +253,20 @@ export class Settle extends Command.Service<Settle>()('Stash/Settle', {args: {},
 
 export const clipboardCaptures = Stream.unwrap(
 	Effect.map(services, use =>
-		(
-			use.device.clipboard?.(0, () => Option.isSome(AsyncResult.value(use.registry.get(use.reads.account)))) ??
-			Stream.empty
-		).pipe(
-			Stream.mapEffect(answer => Effect.option(answer)),
-			Stream.flatMap(answer => Stream.fromIterable(Option.toArray(Option.flatten(answer))))
-		)
+		Option.match(use.device.clipboard, {
+			onNone: () => Stream.empty,
+			onSome: clipboard =>
+				clipboard(0, () => Option.isSome(AsyncResult.value(use.registry.get(use.reads.account)))).pipe(
+					Stream.mapEffect(answer => Effect.option(answer)),
+					Stream.flatMap(answer => Stream.fromIterable(Option.toArray(Option.flatten(answer))))
+				)
+		})
 	)
 )
 
 // Leaves a tag's page for the home, keeping the range on screen.
 export function homeOf(route: StashRoute) {
-	return Command.asNoop(Router.push(StashRoute, StashRoute.Home({search: {range: rangeOf(route)}})))
+	return Command.asNoop(Router.push(StashRoute, StashRoute.Home({search: {range: Option.some(rangeOf(route))}})))
 }
 
 export const layerStash = Layer.provideMerge(Layer.mergeAll(Run.layer, ReadPaste.layer, Settle.layer), StashReads.layer)
