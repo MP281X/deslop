@@ -2,19 +2,27 @@ import ExpoModulesCore
 import ExpoUI
 import SwiftUI
 
-final class PaneSplitProps: UIBaseViewProps {}
+final class PaneSplitProps: UIBaseViewProps {
+  // Whether the detail is drawn beside the list, so the screen reads what it shows before a tap.
+  var onBeside = EventDispatcher()
+}
 
 // A screen's one split, its first child the list and its second the detail. Folded, the system's split collapses to a stack: the list, the detail pushed over it. Open or half open, the system's arrangement gives the list and the detail a half each, on either side of the fold, where the split would hide the list behind a button.
 struct PaneSplitView: ExpoSwiftUI.View {
   @ObservedObject var props: PaneSplitProps
   @State private var unfolded = false
+  @Environment(\.horizontalSizeClass) private var sizeClass
 
   init(props: PaneSplitProps) {
     self.props = props
   }
 
   var body: some View {
-    arranged.modifier(UnfoldWatch(unfolded: $unfolded))
+    arranged
+      .modifier(UnfoldWatch(unfolded: $unfolded))
+      .onChange(of: unfolded || sizeClass == .regular, initial: true) { _, beside in
+        props.onBeside(["beside": beside])
+      }
   }
 
   @ViewBuilder

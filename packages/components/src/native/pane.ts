@@ -17,6 +17,7 @@ import {
 } from '@expo/ui/swift-ui/modifiers'
 import type {View} from 'effect/ui'
 
+import {Beside} from './beside.ts'
 import type {ExpoUi} from './expo-ui.ts'
 import type {Modifier, SwiftUIPropsEncoded} from './host.ts'
 import {MirrorChart} from './mirror.ts'
@@ -320,7 +321,9 @@ export function list<M>(
 }
 
 // The system's split in Swift, its first child the list and its second the detail.
-const split = packageView('PaneSplitView', {})
+const split = packageView('PaneSplitView', {
+	topBeside: (node, payload: unknown, host) => host.fire(node, 'beside', payload)
+})
 
 // One SwiftUI tree for the whole screen: the system's split view, the list beside its detail when there is room and the detail pushed over the list when there is not. The split owns its columns, scroll, search, rotation and the fold; the screen gives only what each column shows.
 export function splitPane<M>(
@@ -334,22 +337,26 @@ export function splitPane<M>(
 			avatar,
 			(found): found is Leaf<M> => Predicate.isNotNullish(found) && found !== false
 		)
-		return ui
-			.Host<M>()
-			.key('pane')
-			.style({flex: 1})
-			.children(
-				split<M>().children(
-					ui
-						.Group<M>()
-						.key('list')
-						.prop('modifiers', [{$type: 'navigationSplitViewColumnWidth', ideal: 320, max: 400, min: 280}])
-						.children(column(ui, options.list, {large: true, profile, retry: options.retry})),
-					ui
-						.Group<M>()
-						.key('detail')
-						.children(column(ui, options.detail, {large: false, profile: Option.none(), retry: options.retry}))
-				)
-			)
+		return Beside(h, {
+			key: 'beside',
+			view: beside =>
+				ui
+					.Host<M>()
+					.key('pane')
+					.style({flex: 1})
+					.children(
+						beside.arranged(split<M>()).children(
+							ui
+								.Group<M>()
+								.key('list')
+								.prop('modifiers', [{$type: 'navigationSplitViewColumnWidth', ideal: 320, max: 400, min: 280}])
+								.children(column(ui, options.list, {large: true, profile, retry: options.retry})),
+							ui
+								.Group<M>()
+								.key('detail')
+								.children(column(ui, options.detail, {large: false, profile: Option.none(), retry: options.retry}))
+						)
+					)
+		})
 	})
 }
