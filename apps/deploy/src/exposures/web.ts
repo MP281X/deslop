@@ -1,4 +1,4 @@
-import {Array, Predicate, String} from 'effect'
+import {Array, Option, Predicate, String} from 'effect'
 
 import type {SheetOptions} from '@deslop/components/model'
 
@@ -45,8 +45,8 @@ export function exposeSheetOptions(
 							)
 					)
 				),
-			ui.paragraph(host, dialog.text)
+			ui.paragraph(host, dialog.text, false)
 		]),
-		height: ui.regularSheetHeight
+		height: Option.getOrUndefined(ui.regularSheetHeight)
 	} satisfies SheetOptions<WebLeaf>
 }

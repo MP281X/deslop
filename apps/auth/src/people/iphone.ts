@@ -82,8 +82,12 @@ function Line(drawing: Drawing, ui: PhoneUi, screen: ListedScreen, entry: Exclud
 		return ui.empty(drawing.h, {line: entry.text, mark: marks.auth})
 	}
 	const target = entry.retry
-	if (target === undefined) return ui.notice(drawing.h, entry.text)
-	return ui.notice(drawing.h, entry.text, (el, event) => screen.reload(el, event, target))
+	if (target === undefined) return ui.notice(drawing.h, entry.text, Option.none())
+	return ui.notice(
+		drawing.h,
+		entry.text,
+		Option.some((el, event) => screen.reload(el, event, target))
+	)
 }
 
 // The people an admin lists, those waiting for approval first: rows open the person, swipe to turn a request away and hold to answer it.

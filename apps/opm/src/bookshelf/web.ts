@@ -78,81 +78,81 @@ export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 			.attr('aria-label', 'All chapters')
 			.children(h.img.attrs({alt: '', 'data-pixel': '', src: mark}), h.span.children('OPM'))
 	})
-	const problem = shellProblem(h, drawing, screen, header)
-	if (problem !== undefined) return problem
-	if (screen.failed) return problemScreen(h, drawing, {header, retry: screen.retry, text: 'Couldn’t load chapters'})
-	const home = screen.reader === undefined && !screen.listed
-	const listBeside = !home && (screen.wide || screen.reader === undefined)
-	const back = Option.filter(Option.fromUndefinedOr(screen.reader), () => !listBeside)
-	const logo = h.button.attr('type', 'button')
-	const rootLabel = home ? 'All chapters' : 'Home'
-	return screen
-		.watch(
-			h.div,
-			Mount.map(WatchLayout({}), size => Message.Layout(size))
-		)
-		.class('design-book-reader')
-		.children(
-			Layout(h, {
-				content: HardFrame(
-					h,
-					HardHeader(h, {
-						figures: [
-							{
-								label: 'Chapter',
-								value: pipe(
-									Option.fromUndefinedOr(screen.reading),
-									Option.map(place => `${place.number}`),
-									Option.getOrElse(Function.constant('—'))
-								)
-							},
-							{
-								label: 'Page',
-								value: pipe(
-									Option.fromUndefinedOr(screen.reading),
-									Option.flatMap(place =>
-										Option.map(Option.fromUndefinedOr(place.page), page => `${page}/${place.count}`)
-									),
-									Option.getOrElse(Function.constant('—'))
-								)
-							}
-						],
-						leading: (Option.isSome(back)
-							? screen.selection.back(logo, 'click')
-							: screen.choose(logo, 'click', () => Option.some('chapters'))
-						)
-							.attr('aria-label', Option.isSome(back) ? 'Chapters' : rootLabel)
-							.onMount(
-								BackFocus({
-									chapter: Option.match(back, {onNone: Function.constUndefined, onSome: () => screen.reader?.id})
-								})
+	return Option.getOrElse(shellProblem(h, drawing, screen, Option.some(header)), () => {
+		if (screen.failed) return problemScreen(h, drawing, {header, retry: screen.retry, text: 'Couldn’t load chapters'})
+		const home = screen.reader === undefined && !screen.listed
+		const listBeside = !home && (screen.wide || screen.reader === undefined)
+		const back = Option.filter(Option.fromUndefinedOr(screen.reader), () => !listBeside)
+		const logo = h.button.attr('type', 'button')
+		const rootLabel = home ? 'All chapters' : 'Home'
+		return screen
+			.watch(
+				h.div,
+				Mount.map(WatchLayout({}), size => Message.Layout(size))
+			)
+			.class('design-book-reader')
+			.children(
+				Layout(h, {
+					content: HardFrame(
+						h,
+						HardHeader(h, {
+							figures: [
+								{
+									label: 'Chapter',
+									value: pipe(
+										Option.fromUndefinedOr(screen.reading),
+										Option.map(place => `${place.number}`),
+										Option.getOrElse(Function.constant('—'))
+									)
+								},
+								{
+									label: 'Page',
+									value: pipe(
+										Option.fromUndefinedOr(screen.reading),
+										Option.flatMap(place =>
+											Option.map(Option.fromUndefinedOr(place.page), page => `${page}/${place.count}`)
+										),
+										Option.getOrElse(Function.constant('—'))
+									)
+								}
+							],
+							leading: (Option.isSome(back)
+								? screen.selection.back(logo, 'click')
+								: screen.choose(logo, 'click', () => Option.some('chapters'))
 							)
-							.children(h.img.attrs({alt: '', 'data-pixel': '', src: mark}), h.span.children('OPM')),
-						range: {
-							choose: screen.choose,
-							items: Array.map(screen.seriesChoices, choice => ({
-								checked: choice.checked,
-								id: choice.series,
-								label: choice.title,
-								source: GLYPHS[choice.series]
-							})),
-							label: 'Series'
-						},
-						toolbar: {
-							actions: screen.signOut
-								? Array.filter(toolbarOf(screen), action => action.id === 'sign-out')
-								: Array.empty(),
-							choose: screen.choose
-						}
-					}),
-					home
-						? h.div
-								.class('design-opm-home')
-								.attr('aria-label', 'Chapters')
-								.children(staleNotice(h, screen), Chapters(h, screen, screen.shelf, {home: true}))
-						: ReaderPanes(h, screen, {listBeside})
-				)
-			}),
-			accountNotice(h, drawing, screen.accountSignOut.problem)
-		)
+								.attr('aria-label', Option.isSome(back) ? 'Chapters' : rootLabel)
+								.onMount(
+									BackFocus({
+										chapter: Option.match(back, {onNone: Function.constUndefined, onSome: () => screen.reader?.id})
+									})
+								)
+								.children(h.img.attrs({alt: '', 'data-pixel': '', src: mark}), h.span.children('OPM')),
+							range: {
+								choose: screen.choose,
+								items: Array.map(screen.seriesChoices, choice => ({
+									checked: choice.checked,
+									id: choice.series,
+									label: choice.title,
+									source: GLYPHS[choice.series]
+								})),
+								label: 'Series'
+							},
+							toolbar: {
+								actions: screen.signOut
+									? Array.filter(toolbarOf(screen), action => action.id === 'sign-out')
+									: Array.empty(),
+								choose: screen.choose
+							}
+						}),
+						home
+							? h.div
+									.class('design-opm-home')
+									.attr('aria-label', 'Chapters')
+									.children(staleNotice(h, screen), Chapters(h, screen, screen.shelf, {home: true}))
+							: ReaderPanes(h, screen, {listBeside})
+					)
+				}),
+				...Option.toArray(accountNotice(h, drawing, screen.accountSignOut.problem))
+			)
+	})
 }

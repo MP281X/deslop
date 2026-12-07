@@ -300,7 +300,7 @@ export function machineRows(host: WebHost, screen: DeployScreen, ui: WebUi) {
 		...pipe(
 			Option.fromUndefinedOr(screen.historyStatus),
 			Option.filter(status => !status.retry),
-			Option.map(status => ui.notice(host, status.text)),
+			Option.map(status => ui.notice(host, status.text, Option.none())),
 			Option.toArray
 		),
 		...webSection(host, ui, 'details', 'Details', [

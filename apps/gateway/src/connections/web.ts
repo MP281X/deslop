@@ -61,7 +61,12 @@ export function serverDetail(host: Html.H<never>, screen: GatewayScreen, ui: Web
 							onNone: () =>
 								ui.button(host, {disabled: screen.busy, label, press: (el, event) => screen.connect(el, event, id)}),
 							// A failed connect says so in place, with Retry for the action.
-							onSome: text => ui.notice(host, text, (el, event) => screen.connect(el, event, id))
+							onSome: text =>
+								ui.notice(
+									host,
+									text,
+									Option.some((el, event) => screen.connect(el, event, id))
+								)
 						})
 					),
 					Option.toArray

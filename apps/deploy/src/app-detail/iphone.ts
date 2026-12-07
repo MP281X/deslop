@@ -29,7 +29,7 @@ export function appHeading(app: NonNullable<DeployScreen['detail']>, tile: Phone
 function appChart(host: PhoneHost, screen: DeployScreen, app: NonNullable<DeployScreen['detail']>, ui: PhoneUi) {
 	if (!app.charted) return []
 	if (screen.appLoading) return [ui.skeleton(host)]
-	if (screen.appFailed) return [ui.notice(host, 'Couldn’t load process history')]
+	if (screen.appFailed) return [ui.notice(host, 'Couldn’t load process history', Option.none())]
 	return [
 		ui.processHistory(host, {
 			app: app.item.id,

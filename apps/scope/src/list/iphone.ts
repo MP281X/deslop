@@ -114,7 +114,7 @@ function detailPane(host: Native.H<never>, screen: ReturnType<typeof screenOf>, 
 		rail: {
 			at: 2560,
 			content: fieldsView(screen, surface),
-			empty: screen.detail.state === 'loading' ? undefined : ui.notice(host, 'No span fields'),
+			empty: screen.detail.state === 'loading' ? undefined : ui.notice(host, 'No span fields', Option.none()),
 			label: 'Span fields',
 			primaryLabel: 'Waterfall'
 		},
@@ -190,42 +190,49 @@ export function NativeWorkspace(
 					neutralTint
 				])
 	} satisfies PhoneUi
-	const problem = shellProblem<Native.H<never>, PhoneLeaf, View.Content<never>>(host, ui, screen)
-	if (problem !== undefined) return problem
-	if (Option.isSome(screen.failure)) {
-		return problemScreen<Native.H<never>, PhoneLeaf, View.Content<never>>(host, ui, {
-			retry: screen.retry,
-			text: 'Couldn’t load operations'
-		})
-	}
-	if (source.selection.id === undefined && !source.listed) return ScopeBoard(host, {scheme, screen: source, system})
-	const query = String.toLowerCase(String.trim(filter.value))
-	const operations = Array.filter(screen.operations, row => String.includes(String.toLowerCase(row.item.title), query))
-	const quiet = quietOf(screen, filter)
-	const empty = ui.empty(host, {
-		line: quiet || query === '' ? directoryEmptyLine(screen) : 'No matching operations',
-		mark: MARKS.scope
-	})
-	const options: PhoneList = {
-		defaultId: screen.defaultId,
-		detail:
-			quiet || (filter.logs && source.selection.id === undefined) ? undefined : detailPane(host, screen, ui, surface),
-		list: {
-			empty,
-			leading: ui.image(host, {pixel: true, size: 22, source: MARKS.scope}),
-			rows: listRows(host, ui, surface, screen, {empty, operations, query, runs}),
-			state: listState(screen),
-			title: runs ? '' : 'Scope',
-			toolbar: screen.toolbar,
-			top: runs ? runsHeading(surface, screen) : directoryTop(surface, screen)
-		},
-		search: runs ? undefined : filter,
-		selection: screen.selection,
-		sheet: pipe(
-			Option.fromUndefinedOr(filter.inspected),
-			Option.map(item => logSheet(host, ui, surface, item)),
-			Option.getOrUndefined
-		)
-	}
-	return DuoList(host, screen, options, surface)
+	return Option.getOrElse(
+		shellProblem<Native.H<never>, PhoneLeaf, View.Content<never>>(host, ui, screen, Option.none()),
+		() => {
+			if (Option.isSome(screen.failure)) {
+				return problemScreen<Native.H<never>, PhoneLeaf, View.Content<never>>(host, ui, {
+					retry: screen.retry,
+					text: 'Couldn’t load operations'
+				})
+			}
+			if (source.selection.id === undefined && !source.listed) return ScopeBoard(host, {scheme, screen: source, system})
+			const query = String.toLowerCase(String.trim(filter.value))
+			const operations = Array.filter(screen.operations, row =>
+				String.includes(String.toLowerCase(row.item.title), query)
+			)
+			const quiet = quietOf(screen, filter)
+			const empty = ui.empty(host, {
+				line: quiet || query === '' ? directoryEmptyLine(screen) : 'No matching operations',
+				mark: MARKS.scope
+			})
+			const options: PhoneList = {
+				defaultId: screen.defaultId,
+				detail:
+					quiet || (filter.logs && source.selection.id === undefined)
+						? undefined
+						: detailPane(host, screen, ui, surface),
+				list: {
+					empty,
+					leading: ui.image(host, {pixel: true, size: 22, source: MARKS.scope}),
+					rows: listRows(host, ui, surface, screen, {empty, operations, query, runs}),
+					state: listState(screen),
+					title: runs ? '' : 'Scope',
+					toolbar: screen.toolbar,
+					top: runs ? runsHeading(surface, screen) : directoryTop(surface, screen)
+				},
+				search: runs ? undefined : filter,
+				selection: screen.selection,
+				sheet: pipe(
+					Option.fromUndefinedOr(filter.inspected),
+					Option.map(item => logSheet(host, ui, surface, item)),
+					Option.getOrUndefined
+				)
+			}
+			return DuoList(host, screen, options, surface)
+		}
+	)
 }

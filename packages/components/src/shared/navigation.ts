@@ -104,25 +104,27 @@ export function missingSelectionMotion() {
 	return 'design-selection-return' as const
 }
 
-function visibleAnchor(scroll: Element | null | undefined, anchor: Element | null | undefined) {
-	const box = anchor?.getBoundingClientRect()
-	const clip = scroll?.getBoundingClientRect()
-	return (
-		box !== undefined &&
-		clip !== undefined &&
-		box.width > 0 &&
-		box.height > 0 &&
-		box.top >= Number.max(0, clip.top) &&
-		box.bottom <= Number.min(innerHeight, clip.bottom) &&
-		box.left >= Number.max(0, clip.left) &&
-		box.right <= Number.min(innerWidth, clip.right)
-	)
+function visibleAnchor(scroll: Option.Option<Element>, anchor: Option.Option<Element>) {
+	return Option.exists(Option.all({anchor, scroll}), found => {
+		const box = found.anchor.getBoundingClientRect()
+		const clip = found.scroll.getBoundingClientRect()
+		return (
+			box.width > 0 &&
+			box.height > 0 &&
+			box.top >= Number.max(0, clip.top) &&
+			box.bottom <= Number.min(innerHeight, clip.bottom) &&
+			box.left >= Number.max(0, clip.left) &&
+			box.right <= Number.min(innerWidth, clip.right)
+		)
+	})
 }
 
 function markVisibleRow(pane: HTMLElement, id: string) {
 	const scroll = pane.querySelector('.design-pane-scroll')
 	const row = scroll?.querySelector(`[data-motion-key="${CSS.escape(id)}"]`)
-	if (visibleAnchor(scroll, row?.firstElementChild)) row?.setAttribute('data-motion-anchor', '')
+	if (visibleAnchor(Option.fromNullishOr(scroll), Option.fromNullishOr(row?.firstElementChild))) {
+		row?.setAttribute('data-motion-anchor', '')
+	}
 }
 
 // Back measures the row inside the browser's update, once the hidden list is visible again.
@@ -158,7 +160,8 @@ export const WatchSelectionMotion = Mount.makeStream(
 							onNone: () =>
 								Option.map(id, current => {
 									const detail = pane.parentElement?.querySelector('.design-detail .design-pane-scroll')
-									if (visibleAnchor(detail, detail?.querySelector('.design-pane-title > [aria-hidden]:first-child'))) {
+									const title = detail?.querySelector('.design-pane-title > [aria-hidden]:first-child')
+									if (visibleAnchor(Option.fromNullishOr(detail), Option.fromNullishOr(title))) {
 										pane.setAttribute('data-motion-return', current)
 									}
 									return 'design-selection-back' as const
@@ -166,7 +169,7 @@ export const WatchSelectionMotion = Mount.makeStream(
 							onSome: opened => {
 								pane.setAttribute('data-motion-opening', '')
 								markVisibleRow(pane, opened)
-								return Option.some(Option.isNone(id) ? 'design-selection-open' : 'design-selection-change')
+								return Option.some<SelectionMotion>(Option.isNone(id) ? 'design-selection-open' : 'design-selection-change')
 							}
 						})
 					}

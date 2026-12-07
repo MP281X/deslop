@@ -35,8 +35,12 @@ function Line(h: WebHost, screen: ListedScreen, entry: Exclude<Entry, {kind: 'ro
 		return ui.empty(h, {line: entry.text, mark: marks.auth})
 	}
 	const target = entry.retry
-	if (target === undefined) return ui.notice(h, entry.text)
-	return ui.notice(h, entry.text, (el, event) => screen.reload(el, event, target))
+	if (target === undefined) return ui.notice(h, entry.text, Option.none())
+	return ui.notice(
+		h,
+		entry.text,
+		Option.some((el, event) => screen.reload(el, event, target))
+	)
 }
 
 // The people an admin lists, those waiting for approval first. Each person opens as a link; those waiting answer in their row's menu.

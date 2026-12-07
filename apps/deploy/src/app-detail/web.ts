@@ -97,7 +97,7 @@ export function appRows(host: WebHost, screen: DeployScreen, app: NonNullable<De
 		...pipe(
 			Option.fromUndefinedOr(screen.historyStatus),
 			Option.filter(status => !status.retry),
-			Option.map(status => ui.notice(host, status.text)),
+			Option.map(status => ui.notice(host, status.text, Option.none())),
 			Option.toArray
 		),
 		FactStrip(

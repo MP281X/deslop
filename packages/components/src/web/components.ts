@@ -29,7 +29,7 @@ function Button<M>(h: Html.H<M>, options: ButtonOptions) {
 		})
 			.attr('aria-label', options.description)
 			.children(actionLabel(options.label)),
-		options.key
+		Option.fromUndefinedOr(options.key)
 	)
 }
 
@@ -304,7 +304,7 @@ export function webComponents<M>(appearance: {
 				}
 				return metric.class('design-metric').children(options.leading, trend, value)
 			},
-			notice: (host, text, retry) => Notice(host, text, Option.fromUndefinedOr(retry)),
+			notice: (host, text, retry) => Notice(host, text, retry),
 			numberTile: (h, options) => {
 				const line = numberTileLine(options)
 				return h.div
@@ -325,7 +325,8 @@ export function webComponents<M>(appearance: {
 						options.value !== undefined && options.progress !== undefined && Bar(h, options.progress)
 					)
 			},
-			paragraph: (h, text, alert) => h.p.attr('role', alert === true ? 'alert' : undefined).children(text),
+			paragraph: (h, text, alert) => h.p.attr('role', alert ? 'alert' : undefined).children(text),
+			regularSheetHeight: Option.none(),
 			row: (h, hue, row) => Row(h, row, hue, (host, status) => Status(host, status, appearance.hue)),
 			rowWithAction: (h, id, row, action) => h.div.key(id).class('design-row-action').children(row, action),
 			section: (h, title, content) =>

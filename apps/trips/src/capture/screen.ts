@@ -112,8 +112,8 @@ export const clipboard = clipboardOffers<TicketSource, FlightsError>({
 			)
 		)
 	}),
-	revision: clipboardRevision((classify, answered) =>
-		requireNativeModule<ActivityModule>('TripsActivity').clipboardMetadata(classify, answered)
+	revision: clipboardRevision((classify, ...answered) =>
+		requireNativeModule<ActivityModule>('TripsActivity').clipboardMetadata(classify, ...answered)
 	)
 })
 
