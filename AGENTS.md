@@ -3,7 +3,7 @@
 Personal apps with one user, who also develops them.
 
 - **No compatibility.** Any route, RPC, key or stored shape may break: delete aliases and redirects.
-- **Data.** Tables change only through a new numbered migration in their service, run on a copy of production with row counts compared. Data outside SQL is disposable.
+- **Data.** Tables a service defines change only through a new numbered migration in that service, run on a copy of production with row counts compared; a library's own tables, such as Effect cluster's, come from the library's migrations. Data outside SQL is disposable.
 - **Access.** Only Auth identifies callers, by tailnet device or GitHub sign-in. Apps have no sign-in of their own.
 - **Dependencies.** New ones are the user's pick. Stay on `latest` except the existing pins. No patches or forks.
 - **Proof.** Prove web views in the browser at these sizes: 3440×1440, 1920×1080, 1512×982 and the iPhone Duo folded (466×678), open (669×951), both rotated, and half-open; its Safari is 382 px wide folded. Prove iPhone views and native features (share extensions, push, Live Activities, the Dynamic Island, widgets) in the Duo Simulator, never the browser. A blocked proof, such as a missing tool or a failing signed build, is a fault to fix, not a "Not proven" line.
