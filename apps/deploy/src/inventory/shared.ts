@@ -59,7 +59,7 @@ export function important(item: InventoryItem) {
 		Option.contains(item.scope, 'user') &&
 		item.active &&
 		Option.isNone(
-			String.match(item.name, /^(?:dbus|dirmngr|gpg-|keyboxd|gcr-|gnome-|secret-service|ssh-agent|openvpn3-)/u)
+			String.match(item.name, /^(?:dbus|dirmngr|gpg-|keyboxd|gcr-|gnome-|secret-service|ssh-agent|openvpn3-|at-spi-)/u)
 		)
 	)
 }
