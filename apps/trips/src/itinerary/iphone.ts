@@ -6,7 +6,7 @@ import type {View} from 'effect/ui'
 
 import {deleteItem} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
-import type {Absent, PaneLeaf, RowOptions, Selection, SheetOptions} from '@deslop/components/model'
+import type {Absent, PaneLeaf, PaneRead, RowOptions, Selection, SheetOptions} from '@deslop/components/model'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {colors, styles} from '@deslop/components/styles'
 
@@ -15,6 +15,7 @@ import type {TripsScreen} from '#app'
 import {ACROSS, COLUMN, present} from './shared.ts'
 
 import {travelOptions} from '#flights/shared.ts'
+import {MARK} from '#home/screen.ts'
 import {selectFlight, travelCaption} from '#itinerary/screen.ts'
 import type {FlightRow, Itinerary, TravelQuestion} from '#itinerary/screen.ts'
 import {heroStatus} from '#pass/screen.ts'
@@ -55,7 +56,9 @@ export function flightRow(
 		...(row.glyph !== undefined && {
 			cover: ui.chip(host, {problem: row.item.problem?.status === 'error', symbol: row.glyph})
 		}),
-		...(row.target !== undefined && {select: selectFlight(screen, row.target, options.connection === true)})
+		...(row.target !== undefined && {
+			select: selectFlight(screen, row.target, {connection: options.connection === true})
+		})
 	} satisfies RowOptions<PhoneLeaf>)
 }
 
@@ -166,11 +169,34 @@ export function itineraryRows(
 					: travelNotice(host, ui, screen))
 			])
 		),
-		...(!list.coming
-			? [ui.view(host, {style: {paddingBlock: 12, paddingInline: 6}}, [ui.caption(host, 'No upcoming flights')])]
-			: []),
+		...(list.coming
+			? []
+			: [ui.view(host, {style: {paddingBlock: 12, paddingInline: 6}}, [ui.caption(host, 'No upcoming flights')])]),
 		...(Array.isReadonlyArrayNonEmpty(list.past)
 			? [ui.view(host, {key: 'past'}, [section(host, ui, 'Past', rows(list.past))])]
 			: [])
 	]
+}
+
+// What the list says when it holds no flight: how to add one, or that the saved board has none.
+export function quietOf(host: PhoneHost, ui: PhoneUi, screen: TripsScreen) {
+	if (screen.itinerary === undefined || screen.itinerary.coming || !Array.isReadonlyArrayEmpty(screen.itinerary.past)) {
+		return undefined
+	}
+	if (screen.local) return ui.message(host, 'No flights in the saved board', [])
+	return ui.empty(host, {
+		line: 'Paste text or add an image or PDF.',
+		mark: MARK,
+		press: screen.paste,
+		title: 'Add booking'
+	})
+}
+
+// A first read that failed keeps the list and its rail, with the error and Retry inside.
+export function listStateOf(screen: TripsScreen): PaneRead {
+	if (screen.loading) return {state: 'loading'}
+	if (screen.failure !== undefined) return {retry: screen.reload, state: 'failed', text: screen.failure}
+	if (screen.local) return {retry: screen.reload, state: 'stale', text: 'Last known board · Not current'}
+	if (screen.stale) return {retry: screen.reload, state: 'stale', text: 'Couldn’t refresh flights'}
+	return {state: 'ready'}
 }

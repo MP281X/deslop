@@ -26,15 +26,15 @@ export const When = Schema.Literals(['upcoming', 'past'])
 
 // A leg after the day on show: "RM → NA" at 08:05, "FR 9503 · 7 · 9A 9B" on 7 Dec.
 function laterOf(flight: Flight, now: DateTime.Utc, options: {readonly privateDetails: boolean}) {
-	const today = daysBetween(now, flight.from.timeZone, departureOf(flight), flight.from.timeZone) === 0
-	const day = today
-		? 'Today'
-		: DateTime.format(departureOf(flight), {
-				day: 'numeric',
-				locale: 'en-GB',
-				month: 'short',
-				timeZone: flight.from.timeZone
-			})
+	const day =
+		daysBetween(now, flight.from.timeZone, departureOf(flight), flight.from.timeZone) === 0
+			? 'Today'
+			: DateTime.format(departureOf(flight), {
+					day: 'numeric',
+					locale: 'en-GB',
+					month: 'short',
+					timeZone: flight.from.timeZone
+				})
 	return {
 		clock: clockIn(departureOf(flight), flight.from.timeZone),
 		date: cancelledOf(flight) ? 'Cancelled' : day,

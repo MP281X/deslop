@@ -202,8 +202,9 @@ export function nextBoardOf(flights: FlightList, now: DateTime.Utc) {
 		const train = flight.mode === 'train'
 		return [
 			// A train is boarded as it departs.
-			...(!train
-				? [
+			...(train
+				? []
+				: [
 						{
 							at: boardsAt(flight),
 							brief: pipe(line([terminal, seat, group]), String.capitalize, Option.liftPredicate(String.isNonEmpty)),
@@ -215,8 +216,7 @@ export function nextBoardOf(flights: FlightList, now: DateTime.Utc) {
 								movedFrom(booked, boardsAt(flight), flight.from.timeZone)
 							)
 						}
-					]
-				: []),
+					]),
 			{
 				at: departureOf(flight),
 				brief: Option.none<string>(),

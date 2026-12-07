@@ -36,7 +36,7 @@ function status(time: string, state: FlightTracking['state'], departure: string)
 		state
 	})
 	const flight = Flight.make({...BOOKED, live: Option.some(live)})
-	return boardingPass(flight, [flight], now, []).status
+	return boardingPass(flight, [flight], now, [], {privateDetails: true}).status
 }
 
 it('shows the phase and puts a departure delay beside it until landing', () => {

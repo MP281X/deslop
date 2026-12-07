@@ -27,7 +27,7 @@ function place(
 			{color: colors.ink, fontSize: 40, fontWeight: '700', lineHeight: 46, textAlign: side === END ? 'right' : 'left'},
 			at.code
 		),
-		...(under !== at.code ? [ui.text(host, styles.line, under)] : []),
+		...(under === at.code ? [] : [ui.text(host, styles.line, under)]),
 		ui.view(host, {style: {...ACROSS, alignItems: 'baseline', gap: 4}}, [
 			ui.text(host, styles.headline, time),
 			...present(day, text => ui.text(host, styles.title, text))
@@ -46,9 +46,7 @@ export function boardingPassView(host: PhoneHost, ui: PhoneUi, screen: TripsScre
 		),
 		ui.view(host, {style: {...ACROSS, alignItems: 'flex-start', gap: 12, justifyContent: 'space-between'}}, [
 			place(host, ui, pass, pass.from, START),
-			...(!pass.train
-				? [ui.view(host, {style: {paddingTop: 8}}, [ui.chip(host, {size: 28, symbol: 'airplane'})])]
-				: []),
+			...(pass.train ? [] : [ui.view(host, {style: {paddingTop: 8}}, [ui.chip(host, {size: 28, symbol: 'airplane'})])]),
 			place(host, ui, pass, pass.to, END)
 		]),
 		...ui.facts(host, {values: day.facts}),

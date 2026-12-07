@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Function, HashSet, MutableHashMap, Option, Record, Schema, pipe} from 'effect'
+import {Array, DateTime, Function, HashSet, MutableHashMap, Option, Record, Schema, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -66,22 +66,40 @@ export function row(
 export function selectFlight(
 	screen: {readonly connect: View.Part<string, [event: string, id: string]>; readonly selection: Selection},
 	id: FlightId,
-	connection: boolean
+	options: {connection: boolean}
 ): Selection['select'] {
-	if (connection) return (el, event) => screen.connect(el, event, id)
+	if (options.connection) return (el, event) => screen.connect(el, event, id)
 	return (el, event) => screen.selection.select(el, event, id)
 }
 
 // A flight as a row: its route and, muted, the flight, the date and the time; at the trailing edge how long until it leaves, for the next one, or how long it flies.
 function bookedRow(flight: Flight, now: DateTime.Utc, options: {glyph: SymbolName; past?: boolean; soon?: boolean}) {
 	const times = departureTimes(flight)
-	const zone = flight.from.timeZone
-
+	const key = `${flight.from.timeZone}/${options.past === true}`
 	const flies = spanLabel(DateTime.distance(departureOf(flight), arrivalOf(flight)))
 	const leaves =
 		options.soon === true && DateTime.isGreaterThan(departureOf(flight), now)
 			? inSpan(DateTime.distance(now, departureOf(flight)))
 			: flies
+	// The weekday goes with the date of a flight still to come.
+	const dated = pipe(
+		rowDates,
+		MutableHashMap.get(key),
+		Option.getOrElse(() => {
+			const format = new Intl.DateTimeFormat('en-GB', {
+				day: 'numeric',
+				month: 'short',
+				timeZone: flight.from.timeZone,
+				...(options.past !== true && {weekday: 'short'})
+			})
+			MutableHashMap.set(rowDates, key, format)
+			return format
+		}),
+		format => DateTime.formatIntl(departureOf(flight), format)
+	)
+	const today =
+		options.past !== true &&
+		isSameDay(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: flight.from.timeZone}), now)
 
 	return row(
 		flight.id,
@@ -89,34 +107,7 @@ function bookedRow(flight: Flight, now: DateTime.Utc, options: {glyph: SymbolNam
 		line([
 			Option.some(titleOf(flight)),
 			Option.filter(labelled('gate', gateAt(flight, now).current), () => options.past !== true),
-			Option.some(
-				Boolean.match(
-					options.past !== true && isSameDay(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: zone}), now),
-					{
-						onFalse: () => {
-							const at = departureOf(flight)
-							const past = options.past === true
-							const key = `${zone}/${past}`
-							return pipe(
-								rowDates,
-								MutableHashMap.get(key),
-								Option.getOrElse(() => {
-									const format = new Intl.DateTimeFormat('en-GB', {
-										day: 'numeric',
-										month: 'short',
-										timeZone: zone,
-										...(!past && {weekday: 'short'})
-									})
-									MutableHashMap.set(rowDates, key, format)
-									return format
-								}),
-								format => DateTime.formatIntl(at, format)
-							)
-						},
-						onTrue: Function.constant('Today')
-					}
-				)
-			),
+			Option.some(today ? 'Today' : dated),
 			Option.filter(times.value, () => options.past !== true && Option.isNone(times.was))
 		]),
 		leaves,
@@ -145,13 +136,7 @@ function directoryFlight(flight: Flight, now: DateTime.Utc, options: {readonly i
 	})
 	return {
 		...entry,
-		item: {
-			...entry.item,
-			summary: Boolean.match(problem?.status === 'error', {
-				onFalse: () => Boolean.match(options.isPast, {onFalse: () => problem?.reason, onTrue: () => dateOf(flight)}),
-				onTrue: () => problem?.reason
-			})
-		}
+		item: {...entry.item, summary: problem?.status !== 'error' && options.isPast ? dateOf(flight) : problem?.reason}
 	}
 }
 
@@ -256,7 +241,7 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 						const reason = Option.getOrUndefined(change.was)
 						return row(`${found.flight.id}-change`, change.label, '', undefined, {
 							glyph: 'clock',
-							problem: reason === undefined ? undefined : {reason: reason ?? '', status: 'warning' as const}
+							problem: reason === undefined ? undefined : {reason, status: 'warning' as const}
 						})
 					})
 				),

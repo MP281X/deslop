@@ -69,7 +69,7 @@ export function boardingPass(
 	flights: FlightList,
 	now: DateTime.Utc,
 	travel: readonly TravelTime[],
-	options: {readonly privateDetails: boolean} = {privateDetails: true}
+	options: {readonly privateDetails: boolean}
 ) {
 	const day = dayAt(flight, flights, now, travel)
 	const train = flight.mode === 'train'

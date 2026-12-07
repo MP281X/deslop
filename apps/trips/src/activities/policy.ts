@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Function, HashSet, Number, Option, Redacted, Result, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Redacted, Result, String, pipe} from 'effect'
 
 import {ShowAction} from '#activities/contract.ts'
 import type {Activity, ActivityProps, Leg} from '#activities/contract.ts'
@@ -14,14 +14,14 @@ import type {Alert} from '#push/policy.ts'
 const ACTIVITY_LIFETIME = Duration.hours(7.5)
 
 // What a running Live Activity tells as its own alert, in place of a notification.
-export const ACTIVITY_CATEGORIES = HashSet.make<AlertCategory[]>(
+export const ACTIVITY_CATEGORIES: readonly AlertCategory[] = [
 	'cancelled',
 	'diverted',
 	'gate',
 	'delay',
 	'boarding',
 	'connection'
-)
+]
 
 export type Span = {end: DateTime.Utc; start: DateTime.Utc}
 
@@ -93,7 +93,7 @@ export function ridingAlerts(
 	return Array.filter(
 		alerts,
 		alert =>
-			HashSet.has(ACTIVITY_CATEGORIES, alert.category) &&
+			Array.contains(ACTIVITY_CATEGORIES, alert.category) &&
 			(perDevice(alert) || !announced(sent, alert)) &&
 			Array.isReadonlyArrayNonEmpty(unannouncedDevices(phones, deliveries, alert))
 	)

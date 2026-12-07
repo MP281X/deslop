@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
@@ -60,21 +60,18 @@ function segment(
 	colors: {dot: string; line: string},
 	options: {readonly dot: boolean}
 ) {
-	const line = Boolean.match(kind === 'moving', {
-		onFalse: () =>
-			system
-				.Column<never>()
-				.prop('spacing', 2.5)
-				.prop('modifiers', [{$type: 'frame', width: 1.5}, STRETCH, {$type: 'clipShape', shape: 'rectangle'}])
-				.children(
-					...Boolean.match(kind === 'ground', {
-						onFalse: Array.empty,
-						onTrue: () =>
-							Array.makeBy(12, index => bar(system, colors.line, 1.5, {$type: 'frame', height: 2}).key(`${index}`))
-					})
-				),
-		onTrue: () => bar(system, colors.line, 2, STRETCH)
-	})
+	const dashes =
+		kind === 'ground'
+			? Array.makeBy(12, index => bar(system, colors.line, 1.5, {$type: 'frame', height: 2}).key(`${index}`))
+			: []
+	const line =
+		kind === 'moving'
+			? bar(system, colors.line, 2, STRETCH)
+			: system
+					.Column<never>()
+					.prop('spacing', 2.5)
+					.prop('modifiers', [{$type: 'frame', width: 1.5}, STRETCH, {$type: 'clipShape', shape: 'rectangle'}])
+					.children(...dashes)
 	if (!options.dot) return line
 	return system.Overlay<never>().children(
 		line,
@@ -99,15 +96,18 @@ function faded(options: {readonly done: boolean}) {
 	return {$type: 'opacity', value: options.done ? 0.4 : 1}
 }
 
-// What the iPhone opens on: the day as a list of its steps, the later legs below it, and the Duo's rail with the way to every leg, a ring that fills as the day's first departure nears and the range between upcoming and past.
-export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen: TripsScreen, components: PhoneUi) {
-	const home = screen.home
-	const upcoming = screen.when === 'upcoming'
-	const shown = upcoming ? (home?.later ?? []) : (home?.past ?? [])
-	const secondary = palettes[scheme].secondary
-	const ink = palettes[scheme].ink
-	const empty = Array.isReadonlyArrayEmpty(shown) && (!upcoming || home?.day === undefined)
-	const children = [
+// The board's rows: the notices, the day one step a row, the legs after it and the way to add a booking.
+export function boardRows(
+	h: PhoneHost,
+	system: ExpoUi,
+	components: PhoneUi,
+	screen: TripsScreen,
+	options: {scheme: Scheme; shown: Home['later']; upcoming: boolean}
+) {
+	const secondary = palettes[options.scheme].secondary
+	const ink = palettes[options.scheme].ink
+	const empty = Array.isReadonlyArrayEmpty(options.shown) && (!options.upcoming || screen.home?.day === undefined)
+	return [
 		...Array.map(
 			Option.toArray(
 				screen.local
@@ -119,7 +119,7 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 		// A first read that failed keeps the rail and says so here, with Retry.
 		screen.failure !== undefined &&
 			unavailable(system, screen.failure, 'Retry', screen.reload).key('failed').prop('modifiers', [NO_SEPARATOR]),
-		home === undefined &&
+		screen.home === undefined &&
 			screen.failure === undefined &&
 			system
 				.Progress<never>()
@@ -128,8 +128,8 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 				.children(text(system, 'Loading trips', [{$type: 'font', size: 13}, SECONDARY])),
 		// The day, one step a row on one line through them all: its time, its symbol on the line and what happens, the steps done faded and the next one bold, now a dot on the line.
 		...pipe(
-			home?.day ?? [],
-			Array.filter(() => upcoming),
+			screen.home?.day ?? [],
+			Array.filter(() => options.upcoming),
 			Array.map(row =>
 				screen.selection
 					.select(
@@ -187,17 +187,17 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 					)
 			)
 		),
-		home !== undefined &&
+		screen.home !== undefined &&
 			empty &&
 			unavailable(
 				system,
-				upcoming ? 'No upcoming trips' : 'No past trips',
+				options.upcoming ? 'No upcoming trips' : 'No past trips',
 				screen.local ? undefined : 'Add booking',
 				screen.local ? undefined : screen.paste
 			)
 				.key('empty')
 				.prop('modifiers', [NO_SEPARATOR]),
-		...Array.map(shown, row =>
+		...Array.map(options.shown, row =>
 			screen.selection
 				.select(button(system, row.id, `${row.route}, ${row.line}, ${row.date} ${row.clock}`), 'buttonPress', row.id)
 				.children(
@@ -205,9 +205,9 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 						.Stack<never>()
 						.prop('alignment', 'center')
 						.prop('spacing', 12)
-						.prop('modifiers', [HIT, {$type: 'opacity', value: upcoming ? 1 : 0.6}])
+						.prop('modifiers', [HIT, {$type: 'opacity', value: options.upcoming ? 1 : 0.6}])
 						.children(
-							LogoTile<never>(system, {scheme, symbol: row.symbol, tint: secondary}),
+							LogoTile<never>(system, {scheme: options.scheme, symbol: row.symbol, tint: secondary}),
 							system
 								.Column<never>()
 								.prop('alignment', 'leading')
@@ -231,7 +231,7 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 						)
 				)
 		),
-		home !== undefined &&
+		screen.home !== undefined &&
 			!empty &&
 			!screen.local &&
 			screen.paste(button(system, 'add', 'Add booking'), 'buttonPress').children(
@@ -241,7 +241,7 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 					.prop('spacing', 12)
 					.prop('modifiers', [{$type: 'frame', alignment: 'leading', maxWidth: 10_000}, HIT])
 					.children(
-						LogoTile<never>(system, {scheme, symbol: 'plus', tint: secondary}),
+						LogoTile<never>(system, {scheme: options.scheme, symbol: 'plus', tint: secondary}),
 						system
 							.Column<never>()
 							.prop('alignment', 'leading')
@@ -253,6 +253,13 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 					)
 			)
 	]
+}
+
+// What the iPhone opens on: the day as a list of its steps, the later legs below it, and the Duo's rail with the way to every leg, a ring that fills as the day's first departure nears and the range between upcoming and past.
+export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen: TripsScreen, components: PhoneUi) {
+	const upcoming = screen.when === 'upcoming'
+	const shown = upcoming ? (screen.home?.later ?? []) : (screen.home?.past ?? [])
+	const children = boardRows(h, system, components, screen, {scheme, shown, upcoming})
 	return h.view.style({flex: 1}).children(
 		system
 			.Host<never>()
@@ -265,7 +272,7 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 						{
 							choose: screen.toolbar.choose,
 							icon: {id: FLIGHTS, label: 'All flights', source: MARK},
-							rings: [{fill: home?.fill ?? 0, symbol: GLYPHS.upcoming}],
+							rings: [{fill: screen.home?.fill ?? 0, symbol: GLYPHS.upcoming}],
 							selected: pipe(
 								When.literals,
 								Array.findFirstIndex(when => when === screen.when),

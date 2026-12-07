@@ -49,7 +49,7 @@ export function TripsHeader(
 			.children(h.img.attrs({alt: '', src: MARK}), h.span.children('Trips')),
 		returnsHome: !options.home && screen.selection.id === undefined,
 		toolbar: screen.toolbar,
-		...(home
+		...(options.home
 			? {
 					range: {
 						choose: screen.toolbar.choose,

@@ -151,8 +151,10 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 					events,
 					Function.flow(
 						Stream.tapCause(
-							Function.flow(Function.identity<Cause.Cause<FlightsReadFailure>>, isDeniedCause, denied =>
-								denied ? shell.refuseSnapshot(generation) : Effect.void
+							Function.flow(
+								Function.identity<Cause.Cause<FlightsReadFailure>>,
+								Option.liftPredicate(isDeniedCause),
+								Option.match({onNone: () => Effect.void, onSome: Function.constant(shell.refuseSnapshot(generation))})
 							)
 						),
 						reconnectOnDrop

@@ -5,13 +5,14 @@ import type {Html} from 'effect/ui/html'
 
 import {deleteItem} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
-import type {Absent, PaneLeaf, RowOptions, Selection} from '@deslop/components/model'
+import type {Absent, PaneLeaf, PaneRead, RowOptions, Selection} from '@deslop/components/model'
 import {styles} from '@deslop/components/styles'
 
 import type {TripsScreen} from '#app'
 
 import {ACROSS} from './shared.ts'
 
+import {MARK} from '#home/screen.ts'
 import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
 import {selectFlight} from '#itinerary/screen.ts'
 import type {FlightRow, Itinerary} from '#itinerary/screen.ts'
@@ -54,7 +55,7 @@ export function flightRow(
 		}),
 		...(row.target !== undefined && {
 			href: TripsRoute.print(flightRoute(row.target)),
-			select: selectFlight(screen, row.target, options.connection === true)
+			select: selectFlight(screen, row.target, {connection: options.connection === true})
 		})
 	} satisfies RowOptions<WebLeaf>)
 }
@@ -95,4 +96,26 @@ export function itineraryRows(
 			)
 		])
 	)
+}
+
+// What the list says when it holds no flight: how to add one, or that the saved board has none.
+export function quietOf(host: WebHost, ui: WebUi, screen: TripsScreen) {
+	if (screen.itinerary === undefined || screen.itinerary.coming || !Array.isReadonlyArrayEmpty(screen.itinerary.past)) {
+		return undefined
+	}
+	if (screen.local) return ui.message(host, 'No flights in the saved board', [])
+	return ui.empty(host, {
+		line: 'Paste text or add an image or PDF.',
+		mark: MARK,
+		press: screen.paste,
+		title: 'Add booking'
+	})
+}
+
+// Whether the list is loading, reads from a saved board or from one that failed to refresh, or is current.
+export function listStateOf(screen: TripsScreen): PaneRead {
+	if (screen.loading) return {state: 'loading'}
+	if (screen.local) return {retry: screen.reload, state: 'stale', text: 'Last known board · Not current'}
+	if (screen.stale) return {retry: screen.reload, state: 'stale', text: 'Couldn’t refresh flights'}
+	return {state: 'ready'}
 }

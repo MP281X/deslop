@@ -1,9 +1,9 @@
-import {Array, Option} from 'effect'
+import {Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {destructiveConfirmation} from '@deslop/components/components'
-import type {ListOptions, PaneRead, Selection, SheetOptions} from '@deslop/components/model'
+import type {ListOptions, Selection, SheetOptions} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {ListDetail} from '@deslop/components/web'
@@ -18,32 +18,11 @@ import {bookingSheet} from '#capture/web.ts'
 import {MARK} from '#home/screen.ts'
 import {TripsHeader, TripsHome} from '#home/web.ts'
 import {COLUMN} from '#itinerary/shared.ts'
-import {itineraryRows} from '#itinerary/web.ts'
+import {itineraryRows, listStateOf, quietOf} from '#itinerary/web.ts'
 import type {WebHost, WebLeaf} from '#itinerary/web.ts'
 import {boardingPassView, timeSheet} from '#pass/web.ts'
 
 const ui = webComponents<never>({hue: hues.trips})
-
-// The empty board's words: where there is no flight to list, the way to add one.
-function quietOf(host: WebHost, screen: TripsScreen) {
-	if (screen.itinerary === undefined || screen.itinerary.coming || !Array.isReadonlyArrayEmpty(screen.itinerary.past)) {
-		return undefined
-	}
-	if (screen.local) return ui.message(host, 'No flights in the saved board', [])
-	return ui.empty(host, {
-		line: 'Paste text or add an image or PDF.',
-		mark: MARK,
-		press: screen.paste,
-		title: 'Add booking'
-	})
-}
-
-function listStateOf(screen: TripsScreen): PaneRead {
-	if (screen.loading) return {state: 'loading'}
-	if (screen.local) return {retry: screen.reload, state: 'stale', text: 'Last known board · Not current'}
-	if (screen.stale) return {retry: screen.reload, state: 'stale', text: 'Couldn’t refresh flights'}
-	return {state: 'ready'}
-}
 
 // The page: the home, or every flight beside the one open, under the same hard header.
 export function TripsPage(host: WebHost, screen: TripsScreen) {
@@ -87,7 +66,7 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 					}) satisfies SheetOptions<WebLeaf>
 			})
 	})
-	const quiet = quietOf(host, screen)
+	const quiet = quietOf(host, ui, screen)
 	const allFlights = ui.button(host, {label: 'All flights', press: screen.selection.back})
 	const detail: ListOptions<WebLeaf>['detail'] = Option.match(Option.fromUndefinedOr(screen.board), {
 		onNone: () => {

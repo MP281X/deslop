@@ -3,7 +3,6 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
-	Boolean,
 	DateTime,
 	Deferred,
 	Duration,
@@ -157,15 +156,14 @@ const running = Effect.fnUntraced(function* (update: ApnsAnswer) {
 		attempts,
 		created,
 		layer: Layer.mock(Apns, {
-			broadcast: (_bundle, _channel, aps) =>
-				Boolean.match(aps['event'] === 'update', {
-					onFalse: () => Effect.succeed(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})),
-					onTrue: Effect.fnUntraced(function* () {
-						MutableRef.incrementAndGet(attempts)
-						yield* Deferred.succeed(updated, undefined)
-						return MutableRef.get(answer)
-					})
-				}),
+			broadcast: (_bundle, _channel, aps) => {
+				if (aps['event'] !== 'update') return Effect.succeed(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
+				return Effect.gen(function* () {
+					MutableRef.incrementAndGet(attempts)
+					yield* Deferred.succeed(updated, undefined)
+					return MutableRef.get(answer)
+				})
+			},
 			createChannel: () => Effect.sync(() => `c${MutableRef.incrementAndGet(created)}`),
 			deleteChannel: Effect.fnUntraced(function* (_bundle: string, channel: string) {
 				yield* Queue.offer(asked, channel)

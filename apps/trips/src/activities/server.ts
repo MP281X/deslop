@@ -296,8 +296,13 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					journey,
 					Effect.fnUntraced(function* (flight) {
 						const candidates = alerts[flight.id] ?? []
-						if (!Array.some(candidates, alert => HashSet.has(ACTIVITY_CATEGORIES, alert.category)))
+						if (
+							Array.isReadonlyArrayEmpty(
+								pipe(candidates, Array.map(Struct.get('category')), Array.intersection(ACTIVITY_CATEGORIES))
+							)
+						) {
 							return {alerts: Array.empty<Alert>(), flight}
+						}
 						const receipts = yield* push.receipts(flight.id)
 						return {alerts: ridingAlerts(candidates, receipts.sent, receipts.delivered, devices, activity), flight}
 					}),
