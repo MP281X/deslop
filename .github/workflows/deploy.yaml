@@ -61,7 +61,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           builds=()
-          for app in auth deploy gateway opm portfolio scope stash trips; do
+          # Every folder under apps is an app with an iPhone build.
+          for app in $(cd apps && printf '%s\n' */ | tr -d /); do
             fingerprint=$(jq -er .runtimeVersion "apps/$app/dist/iphone/update.json")
             artifact="$app-testflight-$fingerprint"
             held=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$artifact" --jq '[.artifacts[] | select(.expired | not)] | length')
@@ -77,7 +78,8 @@ jobs:
       - name: Publish changed packages
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          for package in tools/lint apps/{auth,deploy,gateway,opm,portfolio,scope,stash,trips}; do
+          for package in tools/lint apps/*/; do
+            package=${package%/}
             cd "$GITHUB_WORKSPACE/$package"
             if [[ $package == apps/* ]]; then npm pkg delete dependencies devDependencies scripts main; fi
             pack=$(mktemp -d)
