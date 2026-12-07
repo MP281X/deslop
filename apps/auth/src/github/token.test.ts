@@ -1,11 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
-import {Effect} from 'effect'
+import {Effect, Redacted} from 'effect'
 
 import {accessTokenOf} from './token.ts'
 
 it.effect('an accepted code is the token', () =>
-	Effect.map(accessTokenOf({access_token: 'token'}), token => assert.equal(token, 'token'))
+	Effect.map(accessTokenOf({access_token: Redacted.make('token')}), token =>
+		assert.equal(Redacted.value(token), 'token')
+	)
 )
 
 it.effect.each([

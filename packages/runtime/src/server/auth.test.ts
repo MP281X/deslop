@@ -136,3 +136,14 @@ it('the compiler refuses a surface that does not name who may call it', () => {
 	] = [true, true, false, true, true]
 	assert.deepStrictEqual(refused, [true, true, false, true, true])
 })
+
+type Sends<Payload extends Schema.Top> = Rpc.Rpc<'canary.write', Payload, Schema.Void, Schema.Never, typeof RpcMember>
+
+it('the compiler refuses a payload that names its caller or an id without a brand', () => {
+	const refused: [
+		RefusedGroup<Sends<Schema.Struct<{readonly owner: Schema.String; readonly title: Schema.String}>>>,
+		RefusedGroup<Sends<Schema.Struct<{readonly noteId: Schema.String}>>>,
+		RefusedGroup<Sends<Schema.Struct<{readonly id: Schema.brand<Schema.String, 'NoteId'>}>>>
+	] = [true, true, false]
+	assert.deepStrictEqual(refused, [true, true, false])
+})

@@ -36,7 +36,7 @@ export const makeTokens = Effect.gen(function* () {
 	const endGrant = SqlSchema.findAll({
 		Request: Schema.Struct({
 			generation: ConnectionAddress.fields.generation,
-			refreshToken: Schema.String,
+			refreshToken: Schema.RedactedFromValue(Schema.NonEmptyString),
 			serverId: ConnectionGrant.fields.serverId
 		}),
 		Result: Schema.Struct({serverId: ConnectionGrant.fields.serverId}),
@@ -52,7 +52,7 @@ export const makeTokens = Effect.gen(function* () {
 	const asStorageAuthError = Effect.mapError(connectionFailure('MCP storage failed'))
 
 	const expireGrant = Effect.fnUntraced(
-		function* (connection: ConnectionAddress, refreshToken: string) {
+		function* (connection: ConnectionAddress, refreshToken: Redacted.Redacted<string>) {
 			if (
 				Array.isReadonlyArrayNonEmpty(
 					yield* endGrant({generation: connection.generation, refreshToken, serverId: connection.id})
@@ -94,7 +94,10 @@ export const makeTokens = Effect.gen(function* () {
 		const token = yield* Effect.provideContext(
 			fetchDecoded(
 				HttpClientRequest.bodyUrlParams(HttpClientRequest.post(issued.tokenEndpoint), {
-					...params,
+					// The refresh token leaves its Redacted only for the provider's form.
+					...(params.grant_type === 'refresh_token'
+						? {...params, refresh_token: Redacted.value(params.refresh_token)}
+						: params),
 					client_id: issued.clientId,
 					resource: connection.url
 				}),
@@ -111,7 +114,7 @@ export const makeTokens = Effect.gen(function* () {
 				Option.getOrElse(token.expires_in, () => Duration.hours(1))
 			),
 			// A refresh answer may leave the refresh token out, which keeps the one it spent.
-			refreshToken: Option.orElse(token.refresh_token, () => Option.map(spent, Redacted.make)),
+			refreshToken: Option.orElse(token.refresh_token, () => spent),
 			serverId: connection.id,
 			tokenEndpoint: issued.tokenEndpoint
 		}
@@ -163,10 +166,7 @@ export const makeTokens = Effect.gen(function* () {
 									reason: AuthReason.cases.Failed.make({})
 								})
 							}
-							const renewed = yield* exchange(connection, grant, {
-								grant_type: 'refresh_token',
-								refresh_token: Redacted.value(refresh)
-							})
+							const renewed = yield* exchange(connection, grant, {grant_type: 'refresh_token', refresh_token: refresh})
 							yield* connections.authorize(generation, renewed, {awaitingDiscovery: false})
 							return Redacted.value(renewed.accessToken)
 						}),

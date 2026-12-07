@@ -10,7 +10,7 @@ import {Identity} from './server.ts'
 import {GitHub} from '#github/server.ts'
 import {Member} from '#people/contract.ts'
 import {People} from '#people/server.ts'
-import {CookieSession} from '#sessions/contract.ts'
+import {CookieSession, SessionId} from '#sessions/contract.ts'
 import {Sessions} from '#sessions/server.ts'
 import {StatusJson, WhoisJson} from '#tailnet/contract.ts'
 import {Tailnet} from '#tailnet/server.ts'
@@ -87,7 +87,7 @@ function layer(
 							address: Option.none(),
 							browser: 'Safari',
 							createdAt: DateTime.makeUnsafe(1),
-							id: 'hash',
+							id: SessionId.make('hash'),
 							lastActivityAt: Option.none(),
 							lastSeenAt: DateTime.makeUnsafe(1),
 							userId: ID

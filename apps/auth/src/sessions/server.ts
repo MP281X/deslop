@@ -24,7 +24,7 @@ import {UserId, asAuthError} from '@deslop/runtime/shared/auth'
 import type {AuthError, IdentifyPurpose} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {CookieSession, ListedSession, RequestCount, SlotRequests} from './contract.ts'
+import {CookieSession, ListedSession, RequestCount, SessionId, SlotRequests} from './contract.ts'
 import {sessionsMigrations} from './migrations.ts'
 import {SLOTS, SLOT_MINUTES} from './shared.ts'
 
@@ -224,7 +224,7 @@ export class Sessions extends Context.Service<
 							address,
 							browser,
 							createdAt: now,
-							id: yield* hash(secret),
+							id: SessionId.make(yield* hash(secret)),
 							lastActivityAt: Option.some(now),
 							lastSeenAt: now,
 							userId: user

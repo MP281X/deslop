@@ -2450,6 +2450,37 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 		)
 
 		testApi.effect(
+			'decodes a token, secret or password only to Redacted',
+			Effect.fnUntraced(function* () {
+				const rejected = yield* lintSource(
+					{
+						'grant.ts': `import {Schema} from 'effect'
+export const Grant = Schema.Struct({access_token: Schema.NonEmptyString, clientSecret: Schema.String, scope: Schema.String})`
+					},
+					[],
+					{presetOnly: true}
+				)
+				assert.lengthOf(
+					Array.filter(
+						rejected.stdout.diagnostics,
+						diagnostic => diagnostic.code === '@deslop/lint(no-restricted-syntax)'
+					),
+					2
+				)
+				const accepted = yield* lintSource(
+					{
+						'grant.ts': `import {Schema} from 'effect'
+export type Grant = typeof Grant.Type
+export const Grant = Schema.Struct({access_token: Schema.RedactedFromValue(Schema.NonEmptyString), scope: Schema.String})`
+					},
+					[],
+					{presetOnly: true}
+				)
+				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
+			})
+		)
+
+		testApi.effect(
 			'fetches only through the one deadline that covers the body, while stand-ins still provide a client',
 			Effect.fnUntraced(function* () {
 				const rejected = yield* lintSource(

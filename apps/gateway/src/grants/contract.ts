@@ -110,7 +110,10 @@ export const TokenExchange = Schema.Union([
 		grant_type: Schema.Literal('authorization_code'),
 		redirect_uri: Schema.String
 	}),
-	Schema.Struct({grant_type: Schema.Literal('refresh_token'), refresh_token: Schema.String})
+	Schema.Struct({
+		grant_type: Schema.Literal('refresh_token'),
+		refresh_token: Schema.RedactedFromValue(Schema.NonEmptyString)
+	})
 ])
 
 // A provider that registers clients gets one per connection, with that server's own callback; otherwise it must name itself in its answers.

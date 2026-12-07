@@ -45,6 +45,7 @@ import {FRAME_HEADERS, failureOptions, isSignOutConfirmed, upgradeOnlyHeaders} f
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
 import {RpcStream, layerRpcStream} from '#shared/rpc.ts'
+import type {Unsafe} from '#shared/rpc.ts'
 import {
 	ACCOUNT_PATH,
 	Account,
@@ -319,7 +320,10 @@ type Undeclared<R> =
 export function layerRpc<Rpcs extends Rpc.Any, E, R>(options: {
 	disableTracing?: boolean
 	group: RpcGroup.RpcGroup<Rpcs> &
-		([Undeclared<Rpcs>] extends [never] ? unknown : {readonly 'declare RpcPublic or RpcMember on': Undeclared<Rpcs>})
+		([Undeclared<Rpcs>] extends [never] ? unknown : {readonly 'declare RpcPublic or RpcMember on': Undeclared<Rpcs>}) &
+		([Unsafe<Rpcs>] extends [never]
+			? unknown
+			: {readonly 'read the caller from CurrentUser and brand each id instead of a payload field in': Unsafe<Rpcs>})
 	handlers: Layer.Layer<Rpc.ToHandler<Rpcs>, E, R>
 }) {
 	return Layer.provide(

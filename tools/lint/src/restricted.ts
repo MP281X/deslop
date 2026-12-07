@@ -192,6 +192,12 @@ export const restrictedSyntax = [
 		selector: classLiterals('(^|[\\s:])(\\[[^\\s]*\\]|\\*{1,2}):')
 	},
 	{
+		message:
+			'Decode a token, secret or password with Schema.RedactedFromValue, so it never prints in a log, a span or an error.',
+		selector:
+			'Property[key.name=/(?:token|secret|password)$/i][value.type="MemberExpression"][value.object.name="Schema"][value.property.name=/String$/]'
+	},
+	{
 		// Providing a client, as a stand-in or a shell does, is not fetching with it.
 		message:
 			'Fetch with fetchDecoded from @deslop/runtime/shared/fetch: one deadline covers the request, its status and its body, and only the decoded value leaves it.',

@@ -1,6 +1,7 @@
-import {Context, Effect, Layer, Option} from 'effect'
+import {Context, Effect, Layer, Option, Schema} from 'effect'
 
 import {RpcMiddleware, RpcSchema} from 'effect/rpc'
+import type {Rpc} from 'effect/rpc'
 
 // One tag marks every subscription's spans on both ends, so Scope never reads a stream as a failed call.
 export class RpcStream extends RpcMiddleware.Service<RpcStream>()('@deslop/runtime/shared/rpc/RpcStream') {}
@@ -28,3 +29,31 @@ export const layerRpcStreamClient = RpcMiddleware.layerClient(RpcStream, options
 		return yield* options.next(options.request)
 	})
 )
+
+// A caller is named by Auth alone, never by a field it fills in.
+type CallerField = typeof CallerField.Type
+const CallerField = Schema.Literals([
+	'actingFor',
+	'address',
+	'authorization',
+	'cookie',
+	'origin',
+	'owner',
+	'ownerId',
+	'session',
+	'user',
+	'userId'
+])
+// A field whose type is a bare string or number.
+type Bare<V, K> = string extends V ? K : number extends V ? K : never
+// The fields of a payload record named as an id without a brand.
+type LooseId<P> = P extends object
+	? {[K in keyof P]: K extends 'id' ? Bare<P[K], K> : K extends `${string}Id` ? Bare<P[K], K> : never}[keyof P]
+	: never
+// The RPCs whose payload names its caller or an id without a brand; `layerRpc` refuses a group holding one.
+export type Unsafe<R> =
+	R extends Rpc.Rpc<infer Tag, infer Payload, infer _Success, infer _Error, infer _Middleware, infer _Requires>
+		? [Extract<keyof Payload['Type'], CallerField> | LooseId<Payload['Type']>] extends [never]
+			? never
+			: Tag
+		: never
