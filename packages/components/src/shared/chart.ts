@@ -44,7 +44,7 @@ function level(value: number, max: number) {
 }
 
 type PointSeries = {label: string; prefix: Option.Option<string>; readings: readonly ReadingOptions[]; unit: string}
-type PointSpan = {left: number; openEnd: boolean; right: number}
+export type PointSpan = {left: number; openEnd: boolean; right: number}
 export type SamplePoint = {
 	at: number
 	left: number

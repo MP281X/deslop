@@ -67,7 +67,7 @@ function signInFailure(cause: unknown) {
 }
 
 // expo-secure-store's functions, as its own declarations type them.
-declare type SecureStore = {
+export declare type SecureStore = {
 	deleteItemAsync: (key: string, options: SecureSessionOptions) => PromiseLike<void>
 	getItemAsync: (key: string, options: SecureSessionOptions) => PromiseLike<string | null>
 	setItemAsync: (key: string, secret: string, options: SecureSessionOptions) => PromiseLike<void>
@@ -93,7 +93,7 @@ export function secureSession(
 }
 
 // The app's native module that holds the session, as Swift exposes it.
-declare type NativeSessionStore = {readSession: () => string | null; writeSession: (secret?: string) => void}
+export declare type NativeSessionStore = {readSession: () => string | null; writeSession: (secret?: string) => void}
 
 export function nativeSession(store: NativeSessionStore) {
 	return {
