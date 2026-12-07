@@ -1,4 +1,4 @@
-import {Array, Context, Effect, Layer, Order, Queue, Schema, Struct, pipe} from 'effect'
+import {Array, Context, Effect, Layer, Option, Order, Queue, Schema, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
@@ -22,7 +22,7 @@ declare module 'effect/reactivity/Reactivity' {
 }
 
 function asStorageChaptersError(cause: SqlError.SqlError | Schema.SchemaError | PushError) {
-	return ChaptersError.make({cause, message: 'The chapter storage failed.'})
+	return ChaptersError.make({cause: Option.some(cause), message: 'The chapter storage failed.'})
 }
 
 export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/server/Chapters', {
@@ -125,7 +125,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 			}
 			// The archive and the indexes were still read; the round reports the outage.
 			if (round.readerOutage) {
-				return yield* ChaptersError.make({message: 'Neither chapter reader could be read.'})
+				return yield* ChaptersError.make({cause: Option.none(), message: 'Neither chapter reader could be read.'})
 			}
 		})
 

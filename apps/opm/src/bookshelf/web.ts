@@ -121,11 +121,7 @@ export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 								: screen.choose(logo, 'click', () => Option.some('chapters'))
 							)
 								.attr('aria-label', Option.isSome(back) ? 'Chapters' : rootLabel)
-								.onMount(
-									BackFocus({
-										chapter: Option.match(back, {onNone: Function.constUndefined, onSome: () => screen.reader?.id})
-									})
-								)
+								.onMount(BackFocus({chapter: Option.flatMap(back, () => Option.fromUndefinedOr(screen.reader?.id))}))
 								.children(h.img.attrs({alt: '', 'data-pixel': '', src: mark}), h.span.children('OPM')),
 							range: {
 								choose: screen.choose,
