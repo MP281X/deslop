@@ -59,21 +59,23 @@ export function progressWrites<E extends {readonly message: string}, P>(
 				function amended(key: ChapterKey, problem: string, options: {readonly stale: boolean}) {
 					get.set(placesAtom, amendPlace(get(placesAtom), key, order, problem, options))
 				}
+				// A turn builds on the version this reader last saved over the one it opened, else on the one it opened.
+				function baseOf(key: ChapterKey, update: ReadingTurn) {
+					if (MutableRef.get(chain).generation !== request.generation) {
+						MutableRef.set(chain, {generation: request.generation, versions: HashMap.empty()})
+					}
+					const point = Option.getOrUndefined(HashMap.get(MutableRef.get(chain).versions, key))
+					return point !== undefined && update.mark !== true && Equal.equals(point.opened, update.base)
+						? point.saved
+						: update.base
+				}
 				yield* writePermit.withPermit(
 					Effect.forEach(
 						request.updates,
 						Effect.fnUntraced(function* (update) {
 							if (!active()) return
 							const key = keyOf(update.position)
-							if (MutableRef.get(chain).generation !== request.generation) {
-								MutableRef.set(chain, {generation: request.generation, versions: HashMap.empty()})
-							}
-							const point = Option.getOrUndefined(HashMap.get(MutableRef.get(chain).versions, key))
-							const base =
-								point !== undefined && update.mark !== true && Equal.equals(point.opened, update.base)
-									? point.saved
-									: update.base
-							const result = yield* Effect.exit(write(get, {...update, base}))
+							const result = yield* Effect.exit(write(get, {...update, base: baseOf(key, update)}))
 							if (Exit.isFailure(result) && isDeniedCause(result.cause)) {
 								if (active()) get.set(placesAtom, HashMap.empty())
 								snapshot.shell.recheck()
