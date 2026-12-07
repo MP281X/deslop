@@ -1,4 +1,4 @@
-import {Array, Equal, Function, HashMap, HashSet, Option, Schema, pipe} from 'effect'
+import {Array, Equal, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router} from 'effect/ui'
@@ -28,8 +28,8 @@ import {
 import type {Direction} from '#chapters/screen.ts'
 import {bookOf} from '#chapters/shared.ts'
 import {DecodedPage, nativeFile, newRenderer} from '#downloads/screen.ts'
-import {OpmRoute, libraryOf, listedOf, seriesOf, targetOf, coverOf, emptyLibrary} from '#library/screen.ts'
-import {Model, Message, readyChapter, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
+import {OpmRoute, Range, libraryOf, listedOf, seriesOf, targetOf, coverOf, emptyLibrary} from '#library/screen.ts'
+import {LEAVE_SERIES, Model, Message, readyChapter, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
 import {NO_RESUMES, denied} from '#offline/screen.ts'
 import {imageOf, mountedPage, moved, replaced, rested, visibleSaves} from '#reader/screen.ts'
 
@@ -112,10 +112,7 @@ const Screen = Component.define({
 		generation: 0,
 		hasListBehind: false,
 		height: 0,
-		innerReader: false,
-		interactiveChapter: Option.none(),
 		library: emptyLibrary,
-		listHidden: false,
 		loaded: HashSet.empty(),
 		manifest: AsyncResult.initial(),
 		native: false,
@@ -125,6 +122,7 @@ const Screen = Component.define({
 		offline: Option.none(),
 		places: HashMap.empty(),
 		progress: AsyncResult.initial(),
+		range: '30d',
 		reader: readerFor($.props.route),
 		readerSize: {height: 0, width: 0},
 		readerVisit: 0,
@@ -170,10 +168,23 @@ const Screen = Component.define({
 		Chosen: ($, next) => {
 			const mark = markedChapter($.model, next.id)
 			if (mark !== undefined) return $.set(mark.model).run(saveProgress($.model, [mark.turn], Option.none()))
+			if (Schema.is(Range)(next.id)) return $.evolve({range: next.id})
+			if (next.id === LEAVE_SERIES) {
+				return $.run(
+					Command.asNoop(
+						Router.patchSearch(
+							OpmRoute,
+							libraryOf($.model.route),
+							{series: Option.none()},
+							{history: 'replace', ...SCROLL}
+						)
+					)
+				)
+			}
 			if (Schema.is(Series)(next.id)) {
 				const route = libraryOf($.model.route)
-				if (next.id === seriesOf(route)) return $.model
-				const chapter = $.model.native || isWide($.model) ? $.model.resumes[next.id] : Option.none()
+				if (Option.contains(route.search.series, next.id)) return $.model
+				const chapter = isWide($.model) ? $.model.resumes[next.id] : Option.none()
 				return $.run(
 					Command.asNoop(Router.patchSearch(OpmRoute, route, {chapter, series: Option.some(next.id)}, SCROLL))
 				)
@@ -248,12 +259,12 @@ const Screen = Component.define({
 		},
 		Layout: ($, message) => {
 			if (message.width === $.model.width && message.height === $.model.height) return $.model
-			const wide = isWide($.model) !== isWide(message)
+			// Only the web re-lays out for a wider window; the iPhone's covers ignore it.
+			const wide = !$.model.native && isWide($.model) !== isWide(message)
 			const laidOut = {
 				...$.model,
-				...(wide && !$.model.native && {coverWindow: Option.none(), covers: HashMap.empty()}),
+				...(wide && {coverWindow: Option.none(), covers: HashMap.empty()}),
 				height: message.height,
-				spread: $.model.innerReader && bookOf(message),
 				width: message.width
 			}
 			const next = recordPage($, wide ? newRenderer(laidOut) : laidOut)
@@ -268,18 +279,17 @@ const Screen = Component.define({
 			if ($.model.native && targetOf($.model.route) !== undefined && revisedArt($.model.manifest, model.manifest)) {
 				return $.set(newRenderer(refreshArt(model)))
 			}
-			// A pager waiting at the edge goes on into the chapter once its pages come.
-			const before = Option.match($.model.reader, {onNone: Function.constant(0), onSome: reader => reader.strip.length})
-			if (Option.exists(model.reader, reader => reader.edge && reader.strip.length > before)) {
-				return recordPage($, moved(model, 1))
+			// A pager waiting at the edge turns into the chapter's first page once its pages come.
+			const before = Option.match($.model.reader, {onNone: Array.empty, onSome: reader => reader.strip})
+			if (Option.exists(model.reader, reader => reader.edge && reader.strip.length > before.length)) {
+				return recordPage($, rested(model, Number.sumAll(Array.map(before, chapter => chapter.pages.length))))
 			}
 			return $.set(model)
 		},
 		PageFile: ($, next) => {
 			if (next.renderer !== $.model.renderer || !mountedPage($.model, next.index, next.src)) return $.model
-			const model = {...$.model, nativeFiles: HashMap.set($.model.nativeFiles, next.index, next)}
-			if (Option.isNone(next.uri)) return recordPage($, imageOf(model, {...next, aspect: 0}))
-			return $.set(model)
+			// A page that did not download stays in the window: its stream asks again by itself.
+			return $.set({...$.model, nativeFiles: HashMap.set($.model.nativeFiles, next.index, next)})
 		},
 		Progress: ($, next) => {
 			const model = {...$.model, places: next.places, progress: next.progress}
@@ -287,9 +297,9 @@ const Screen = Component.define({
 			return $.set(model)
 		},
 		ReaderLayout: ($, next) => {
-			const model = {...$.model, innerReader: next.innerReader, readerSize: next.size, spread: next.spread}
+			const model = {...$.model, readerSize: next.size, spread: next.spread}
 			if ($.model.spread !== next.spread) return recordPage($, replaced(model))
-			if ($.model.innerReader === next.innerReader && Equal.equals($.model.readerSize, next.size)) return $.model
+			if (Equal.equals($.model.readerSize, next.size)) return $.model
 			// The turns reflow with the pane, so the pager comes back to the turn shown.
 			return $.set(replaced(model))
 		},
@@ -299,11 +309,7 @@ const Screen = Component.define({
 			if (chapter === undefined) return $.model
 			return $.run(Command.asNoop(RetryManifest.make({chapter})))
 		},
-		// A page that failed to download is asked for again by a new renderer, which restarts every page's download.
-		RetryPage: ($, next) => {
-			const model = {...$.model, failed: HashSet.remove($.model.failed, next.src)}
-			return $.set($.model.native ? newRenderer(model) : model)
-		},
+		RetryPage: ($, next) => $.evolve({failed: HashSet.remove($.model.failed, next.src)}),
 		Route: ($, next) => {
 			const previous = targetOf($.model.route)
 			const target = targetOf(next.route)
@@ -317,7 +323,6 @@ const Screen = Component.define({
 			const result = $.evolve({
 				...(changedSeries && {coverWindow: Option.none(), covers: HashMap.empty()}),
 				hasListBehind: target !== undefined && !changedSeries && (previous === undefined || $.model.hasListBehind),
-				listHidden: false,
 				loaded: HashSet.empty(),
 				manifest: AsyncResult.initial(),
 				nativeFiles: HashMap.empty(),
@@ -339,7 +344,7 @@ const Screen = Component.define({
 				Option.match({
 					onNone: () => $.model,
 					onSome: chapter =>
-						$.evolve({...($.model.native && {interactiveChapter: Option.some(keyOf(chapter))})}).run(
+						$.run(
 							openItem($.model.route, isChapter, {
 								chapter: Option.some(chapter.number),
 								series: Option.some(chapter.series)
@@ -348,14 +353,11 @@ const Screen = Component.define({
 				})
 			)
 		},
-		// A tap shows or hides the bars, and the list beside the page.
+		// A tap shows or hides the bars.
 		Tapped: $ => {
 			const reader = Option.getOrUndefined($.model.reader)
 			if (reader === undefined) return $.model
-			return $.evolve({
-				...($.model.innerReader && {listHidden: !$.model.listHidden}),
-				reader: Option.some({...reader, bars: !reader.bars})
-			})
+			return $.evolve({reader: Option.some({...reader, bars: !reader.bars})})
 		},
 		Turned: ($, next) => {
 			const model = rested($.model, next.page)

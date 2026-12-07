@@ -71,7 +71,6 @@ export type ChaptersModel = typeof ChaptersModel.Type
 const ChaptersModel = Schema.Struct({
 	...chaptersFields,
 	height: Schema.Finite,
-	listHidden: Schema.Boolean,
 	native: Schema.Boolean,
 	route: OpmRoute,
 	width: Schema.Finite

@@ -49,7 +49,6 @@ function empty() {
 		failed: HashSet.empty(),
 		height: 951,
 		library: emptyLibrary,
-		listHidden: false,
 		loaded: HashSet.empty(),
 		manifest: AsyncResult.initial(),
 		native: false,
@@ -131,6 +130,17 @@ it('rests on the place of the next chapter past the last turn, and only back lea
 	assert.isTrue(Option.exists(moved(open(first), 1).reader, reader => !reader.edge))
 })
 
+it('turns from the place of the next chapter into its first page once its pages arrive', () => {
+	const first = manga(253, ['253/1', '253/2'])
+	const next = manga(254, ['254/1', '254/2'])
+	const edge = moved(moved(catalogued(open(first), AsyncResult.success(Array.map([next, first], entry))), 1), 1)
+	assert.isTrue(Option.exists(edge.reader, reader => reader.edge))
+	const arrived = manifested(edge, keyOf(next), answer(next))
+	const turned = rested(arrived, 2)
+	assert.isTrue(Option.exists(turned.reader, reader => !reader.edge))
+	assert.strictEqual(pageOf(turned), 2)
+})
+
 it('takes a rest more than one turn away, or on the next chapter from the middle of this one, for the pager losing its place', () => {
 	const first = manga(253, ['253/1', '253/2', '253/3', '253/4'])
 	const next = manga(254, ['254/1', '254/2'])
@@ -210,10 +220,11 @@ it('keeps the saved place until visible art loads, and disregards a late load af
 })
 
 it('does not save a closing spread until both visible pages have loaded', () => {
-	const one = imageOf(
-		moved({...open(manga(253, ['253/1', '253/2', '253/3'])), height: 669, listHidden: true, width: 951}, 1),
-		{aspect: 0.71, index: 2, src: '253/3'}
-	)
+	const one = imageOf(moved({...open(manga(253, ['253/1', '253/2', '253/3'])), height: 669, width: 951}, 1), {
+		aspect: 0.71,
+		index: 2,
+		src: '253/3'
+	})
 	assert.isEmpty(visibleSaves(one).updates)
 	assert.strictEqual(pageOf(one), 2)
 	assert.deepStrictEqual(visibleSaves(imageOf(one, {aspect: 0.71, index: 1, src: '253/2'})).updates, [

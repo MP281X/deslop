@@ -1,381 +1,169 @@
-import type {Native} from '@effect/ui-native'
+import {Array, Number, Option, Order, pipe} from 'effect'
 
-import {Array, HashSet, Number, Option, String, pipe} from 'effect'
-
-import {contextMenu, neutralTint, systemRow} from '@deslop/components/native/expo-ui'
+import {HEADROOM, bars} from '@deslop/components/board'
+import {command, contextMenu} from '@deslop/components/native/expo-ui'
+import {system} from '@deslop/components/native/grouped'
+import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
-import {unavailable} from '@deslop/components/native/navigation'
-import {recycled} from '@deslop/components/native/recycled'
-import {pulledList} from '@deslop/components/native/refresh'
-import {NO_SEPARATOR} from '@deslop/components/native/row-action'
-import type {Scheme} from '@deslop/components/styles'
+import type {MirrorOptions} from '@deslop/components/native/mirror'
+import {chartCell, list, rangeRow, row, section} from '@deslop/components/native/pane'
+import type {ColumnOptions, PaneRead} from '@deslop/components/native/pane'
+import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
-import {systemColor} from '@deslop/components/system-colors'
+import type {Scheme} from '@deslop/components/styles'
+import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
+import {compactCountFormat} from '@deslop/runtime/shared/format'
 
 import type {OpmScreen} from '#app'
 
+import {Range} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
-import {centered, system, image} from '#reader/iphone.ts'
+import {SERIES_NAMES, Series} from '#chapters/contract.ts'
 
-const GAP = 10
+// A glyph for each series when it has no cover: a book for the manga and a globe for the web.
+const GLYPHS = {manga: 'book.closed.fill', webcomic: 'globe'} as const
 
-// A cover is this much taller than wide; a cell never grows wider than that, so a wide pane shows whole covers.
-const COVER = 1.42
-
-// Apple's yellow among the system colours.
-const YELLOW = 10
-
-// What the rail's bar covers at the foot of the pane when it lies along it, not beside it.
-const BAR = 44
-
-const GLASS = {$type: 'glassEffect', glass: {variant: 'regular'}, shape: 'capsule'}
-
-const SECONDARY = {$type: 'foregroundStyle', style: {hierarchical: 'secondary', type: 'hierarchical'}}
-
-// What a cover shows while its art is on the way, or when it will not come.
-function coverState(screen: OpmScreen, chapter: ChapterRow) {
-	if (chapter.cover === undefined) return undefined
-	if (HashSet.has(screen.failedArt, chapter.cover)) {
-		return system
-			.Image<never>()
-			.prop('systemName', 'photo.badge.exclamationmark')
-			.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Cover unavailable'}, SECONDARY])
-	}
-	if (HashSet.has(screen.settledCovers, chapter.data.id)) return undefined
-	return system.Progress<never>().prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading cover'}])
-}
-
-// A copy of the chapters from before is a line above the list, with the way to read them again.
-export function StaleNotice(screen: OpmScreen) {
-	return system
-		.Stack<never>()
-		.key('stale')
-		.prop('spacing', 8)
-		.prop('modifiers', [NO_SEPARATOR])
-		.children(
-			system.Image<never>().prop('systemName', 'exclamationmark.triangle').prop('modifiers', [SECONDARY]),
-			system
-				.Text<never>()
-				.prop('text', 'Chapters may be out of date')
-				.prop('modifiers', [{$type: 'font', textStyle: 'footnote'}, {$type: 'lineLimit', limit: 1}, SECONDARY]),
-			system.Spacer<never>(),
-			screen.retryCatalogue(
-				system
-					.Button<never>()
-					.prop('label', 'Retry')
-					.prop('modifiers', [{$type: 'buttonStyle', style: 'borderless'}, neutralTint]),
-				'buttonPress'
-			)
-		)
-}
-
-// The home: every chapter's cover, two to a row and two rows to the pane, newest first, under a pull that reads the chapters again. Each has its number on a glass label, a dot while it is new and a line along its foot for how far in you are.
-export function HomeCovers(
-	h: Native.H<never>,
-	screen: OpmScreen,
-	scheme: Scheme,
-	options: {readonly barBelow: boolean}
-) {
-	if (screen.failed) {
-		return centered(
-			unavailable(
-				system,
-				'Couldn’t load chapters',
-				Option.some({label: 'Retry', press: screen.retry}),
-				'exclamationmark.triangle'
-			)
-		)
-	}
-	if (screen.waiting) {
-		return screen.stale || !screen.hideInitialPlaceholder ? centered(system.Progress<never>()) : system.Column<never>()
-	}
-	if (Array.isReadonlyArrayEmpty(screen.shelf)) return centered(unavailable(system, 'No chapters', Option.none()))
-	const yellow = systemColor(scheme, YELLOW)
-	const rows = Array.chunksOf(screen.shelf, 2)
-	const keys = Array.map(rows, row => Array.map(row, chapter => chapter.data.id))
-	const bar = options.barBelow ? BAR : 0
-	function cell(chapter: ChapterRow, height: number) {
-		const art = system.RNHost<never>().children(
-			h.view.style({backgroundColor: '#77777733', borderRadius: 8, flex: 1, overflow: 'hidden'}).children(
-				Option.getOrUndefined(
-					pipe(
-						Option.fromUndefinedOr(chapter.cover),
-						Option.filter(() => HashSet.has(screen.loadCovers, chapter.data.id)),
-						Option.map(src =>
-							screen
-								.settle(screen.settle(image(src), 'load', chapter.data.id, src), 'error', chapter.data.id, src)
-								.prop('resizeMode', 'cover')
-								.style({height: '100%', width: '100%'})
-						)
-					)
-				),
-				system
-					.Host<never>()
-					.key('state')
-					.style({bottom: 0, left: 0, position: 'absolute', right: 0, top: 0})
-					.prop('pointerEvents', 'none')
-					.children(coverState(screen, chapter)),
-				chapter.ratio > 0 &&
-					system
-						.Host<never>()
-						.key('reading')
-						.style({bottom: 0, height: 6, left: 0, position: 'absolute', right: 0})
-						.prop('pointerEvents', 'none')
-						.children(
-							system
-								.Progress<never>()
-								.prop('value', chapter.ratio)
-								.prop('modifiers', [
-									{$type: 'progressViewStyle', style: 'linear'},
-									{$type: 'tint', tint: {color: yellow, type: 'color'}},
-									{$type: 'accessibilityLabel', label: chapter.state}
-								])
-						)
-			)
-		)
-		const label = system
-			.Stack<never>()
-			.prop('spacing', 6)
-			.prop('modifiers', [
-				{$type: 'padding', horizontal: 8, vertical: 3},
-				GLASS,
-				{$type: 'padding', all: 8},
-				{$type: 'padding', bottom: 4}
-			])
-			.children(
-				system
-					.Text<never>()
-					.prop('text', chapter.number)
-					.prop('modifiers', [{$type: 'font', design: 'rounded', size: 20, weight: 'heavy'}]),
-				chapter.fresh &&
-					system
-						.Image<never>()
-						.prop('size', 8)
-						.prop('systemName', 'circle.fill')
-						.prop('modifiers', [
-							{$type: 'foregroundStyle', style: {color: yellow, type: 'color'}},
-							{$type: 'accessibilityLabel', label: 'New'}
-						])
-			)
-		const button = screen.selection
-			.select(
-				system
-					.Button<never>()
-					.key(chapter.data.id)
-					.prop('modifiers', [
-						{$type: 'buttonStyle', style: 'plain'},
-						{
-							$type: 'accessibilityLabel',
-							label: pipe(
-								[
-									chapter.data.title,
-									chapter.fresh ? 'new' : '',
-									chapter.progress !== undefined || chapter.muted ? chapter.state : ''
-								],
-								Array.filter(String.isNonEmpty),
-								Array.join(', ')
-							)
-						}
-					]),
-				'buttonPress',
-				chapter.data.id
-			)
-			.children(
-				system
-					.Layer<never>()
-					.prop('alignment', 'bottomLeading')
-					.prop('modifiers', [
-						{$type: 'frame', height},
-						{$type: 'frame', maxWidth: height / COVER}
+// The home: the series with something new first, the range and the chart of chapters over it, then the other series.
+export function home(h: PhoneHost, screen: OpmScreen, scheme: Scheme) {
+	const hue = palettes[scheme].accent.opm
+	const last = screen.releases.counts.length - 1
+	const middle = Math.floor(last / 2)
+	const peak = pipe(screen.releases.counts, Array.prepend(1), Array.max(Order.Number))
+	const shelves = pipe(
+		Series.literals,
+		Array.map(series => {
+			const chapters = screen.shelves[series]
+			return {
+				cover: Option.fromUndefinedOr(chapters[0]?.cover),
+				fresh: Array.countBy(chapters, chapter => chapter.fresh),
+				series,
+				total: chapters.length
+			}
+		}),
+		Array.filter(shelf => shelf.total > 0)
+	)
+	if (Array.isReadonlyArrayEmpty(shelves)) return system.Unavailable<never>().prop('title', 'No Chapters')
+	function seriesRow(shelf: {readonly cover: Option.Option<string>; readonly fresh: number; readonly series: Series}) {
+		return row<never>(system, {
+			color: shelf.fresh > 0 ? hue : undefined,
+			id: shelf.series,
+			mark: Option.match(shelf.cover, {
+				onNone: () => LogoTile<never>(system, {scheme, symbol: GLYPHS[shelf.series], tint: palettes[scheme].secondary}),
+				onSome: source =>
+					system.sourceImage<never>(source, [
+						{$type: 'frame', height: 42, width: 30},
+						{$type: 'cornerRadius', radius: 6}
 					])
-					.children(art, system.Slot<never>().prop('name', 'content').children(label))
-			)
-		if (chapter.mark === undefined) return button
-		return contextMenu(system, button, [chapter.mark], screen.choose, Option.some(chapter.data.title))
+			}),
+			name: SERIES_NAMES[shelf.series],
+			value: shelf.fresh > 0 ? compactCountFormat.format(shelf.fresh) : undefined
+		})
 	}
+	const needs = Array.filter(shelves, shelf => shelf.fresh > 0)
+	const calm = Array.filter(shelves, shelf => shelf.fresh === 0)
 	return BoardState(h, {
-		key: 'home',
-		props: {first: 0, span: Option.none()},
-		view: pane => {
-			const height = Number.max(120, (pane.height - GAP - bar) / 2)
-			return pane.measure(
-				system
-					.Column<never>()
-					.prop('modifiers', [{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000}, {$type: 'onGeometryChange'}])
-					.children(
-						pulledList(h, system, {
-							children: [
-								screen.stale && StaleNotice(screen),
-								recycled(
-									h,
-									system,
-									rows,
-									row => row[0].data.id,
-									row =>
-										system
-											.Stack<never>()
-											.prop('alignment', 'top')
-											.prop('spacing', GAP)
-											.prop('modifiers', [
-												{$type: 'frame', maxWidth: 10_000},
-												{$type: 'listRowSeparator', visibility: 'hidden'},
-												{$type: 'listRowInsets', bottom: GAP / 2, leading: 16, top: GAP / 2, trailing: 16}
-											])
-											.children(
-												cell(row[0], height),
-												pipe(
-													row,
-													Array.get(1),
-													Option.match({
-														onNone: () =>
-															system.Spacer<never>().prop('modifiers', [{$type: 'frame', maxWidth: height / COVER}]),
-														onSome: chapter => cell(chapter, height)
-													})
-												)
-											),
-									source => screen.coverRange(source, `${screen.series}:home`, keys)
-								)
-							],
-							key: 'home',
-							modifiers: [{$type: 'listStyle', style: 'plain'}],
-							press: screen.pull,
-							pulling: screen.pulling
-						})
-					)
+		key: 'board',
+		props: {first: screen.releases.first, span: Option.some(screen.range)},
+		view: state => {
+			// The day a finger is on, else the whole range: the total follows it.
+			const total = pipe(
+				Option.fromUndefinedOr(state.slot),
+				Option.map(slot => slot - screen.releases.first),
+				Option.flatMap(at => Array.get(screen.releases.counts, at)),
+				Option.getOrElse(() => Number.sumAll(screen.releases.counts))
 			)
+			return list<never>(system, {
+				key: 'home',
+				rows: [
+					Array.isReadonlyArrayNonEmpty(needs) && section<never>(system, 'answer', '', Array.map(needs, seriesRow)),
+					rangeRow<never>(system, {choose: screen.choose, ranges: Range.literals, selected: screen.range}),
+					chartCell<never>(system, {
+						chart: {
+							down: [],
+							readouts: screen.releases.labels,
+							slots: screen.releases.counts.length,
+							span: screen.range,
+							ticks: [
+								{label: Array.headNonEmpty(screen.releases.labels), x: 0},
+								...pipe(
+									Array.get(screen.releases.labels, middle),
+									Option.map(label => ({label, x: middle})),
+									Option.toArray
+								),
+								{label: 'now', x: last}
+							],
+							up: Array.flatMap(screen.releases.counts, (count, at) =>
+								bars(at, [{color: hue, value: count}], peak * HEADROOM, count / peak)
+							)
+						} satisfies MirrorOptions,
+						pick: state.pick,
+						total: Option.some({unit: 'chapters', value: compactCountFormat.format(total)})
+					}),
+					Array.isReadonlyArrayNonEmpty(calm) && section<never>(system, 'series', 'Series', Array.map(calm, seriesRow))
+				],
+				selection: {id: screen.directory.selection, select: screen.directory.chosen}
+			})
 		}
 	})
 }
 
-// The index of every chapter, a row each: its small cover, its number and day, and one column on the right for read or how far in you are.
-export function ChapterRows(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
-	if (screen.failed) {
-		return unavailable(
-			system,
-			'Couldn’t load chapters',
-			Option.some({label: 'Retry', press: screen.retry}),
-			'exclamationmark.triangle'
+// A chapter: its number, a dot while it is new, and how far in you are; a swipe or a long press marks it read or unread.
+function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow) {
+	const palette = palettes[scheme]
+	const quiet = chapter.muted ? palette.secondary : undefined
+	const labeled = row<never>(system, {
+		color: chapter.fresh ? palette.accent.opm : quiet,
+		id: chapter.data.id,
+		// Every row keeps the dot's place, so the numbers line up.
+		mark: system
+			.Image<never>()
+			.prop('size', 8)
+			.prop('systemName', 'circle.fill')
+			.prop('modifiers', [
+				{$type: 'foregroundStyle', style: {color: palette.accent.opm, type: 'color'}},
+				{$type: 'opacity', opacity: chapter.fresh ? 1 : 0},
+				{$type: 'accessibilityLabel', label: 'New'},
+				{$type: 'accessibilityHidden', hidden: !chapter.fresh}
+			]),
+		name: chapter.data.title,
+		value: chapter.progress?.text
+	})
+	if (chapter.mark === undefined) return labeled
+	return system
+		.Swipe<never>()
+		.key(chapter.data.id)
+		.prop('modifiers', [{$type: 'tag', tag: chapter.data.id}])
+		.children(
+			contextMenu(system, labeled, [chapter.mark], screen.choose, Option.none()),
+			system
+				.Slot<never>()
+				.prop('name', 'actions')
+				.prop('extraProps', {allowsFullSwipe: true, edge: 'trailing'})
+				.children(command<never>(system, chapter.mark, screen.choose, {swiped: true}))
 		)
-	}
-	if (screen.waiting) return (screen.stale || !screen.hideInitialPlaceholder) && system.Progress<never>()
-	if (screen.chapters.empty) return unavailable(system, 'No chapters', Option.none())
-	const keys = Array.map(screen.chapters.rows, chapter => [chapter.data.id])
-	return recycled(
-		h,
-		system,
-		screen.chapters.rows,
-		chapter => chapter.data.id,
-		chapter =>
-			systemRow(
-				h,
-				system,
-				system
-					.Stack<never>()
-					.prop('spacing', 10)
-					.prop('modifiers', [NO_SEPARATOR])
-					.children(
-						system
-							.Group<never>()
-							.prop('modifiers', [{$type: 'frame', height: 46, width: 32}])
-							.children(
-								system.RNHost<never>().children(
-									h.view.style({backgroundColor: '#77777733', borderRadius: 6, flex: 1, overflow: 'hidden'}).children(
-										Option.getOrUndefined(
-											pipe(
-												Option.fromUndefinedOr(chapter.cover),
-												Option.filter(() => HashSet.has(screen.loadCovers, chapter.data.id)),
-												Option.map(src =>
-													screen
-														.settle(
-															screen.settle(image(src), 'load', chapter.data.id, src),
-															'error',
-															chapter.data.id,
-															src
-														)
-														.prop('resizeMode', 'cover')
-														.style({height: '100%', width: '100%'})
-												)
-											)
-										),
-										system
-											.Host<never>()
-											.key('state')
-											.style({bottom: 0, left: 0, position: 'absolute', right: 0, top: 0})
-											.prop('pointerEvents', 'none')
-											.children(coverState(screen, chapter))
-									)
-								)
-							),
-						system
-							.Column<never>()
-							.prop('alignment', 'leading')
-							.prop('spacing', 2)
-							.prop('modifiers', [{$type: 'frame', alignment: 'leading', maxWidth: 10_000}])
-							.children(
-								system
-									.Text<never>()
-									.prop('text', chapter.data.title)
-									.prop('modifiers', [
-										{$type: 'font', textStyle: 'headline'},
-										{$type: 'lineLimit', limit: 1},
-										...(chapter.active
-											? [{$type: 'foregroundStyle', style: {color: palettes[scheme].accent.opm, type: 'color'}}]
-											: Array.empty())
-									]),
-								chapter.arc !== '' &&
-									system
-										.Text<never>()
-										.prop('text', chapter.arc)
-										.prop('modifiers', [
-											{$type: 'font', textStyle: 'caption'},
-											{$type: 'lineLimit', limit: 1},
-											SECONDARY
-										]),
-								system
-									.Text<never>()
-									.prop('text', pipe([chapter.date, chapter.state], Array.filter(String.isNonEmpty), Array.join(' · ')))
-									.prop('modifiers', [{$type: 'font', textStyle: 'caption'}, {$type: 'lineLimit', limit: 1}, SECONDARY])
-							),
-						system
-							.Stack<never>()
-							.prop('modifiers', [{$type: 'frame', alignment: 'trailing', width: 34}])
-							.children(
-								chapter.muted
-									? system
-											.Image<never>()
-											.prop('systemName', 'checkmark')
-											.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Read'}, SECONDARY])
-									: chapter.progress !== undefined &&
-											system
-												.Text<never>()
-												.prop('text', chapter.progress.text)
-												.prop('modifiers', [
-													{$type: 'font', textStyle: 'caption'},
-													{$type: 'lineLimit', limit: 1},
-													SECONDARY
-												])
+}
+
+// The series chosen, else the one the home leaves beside it: every chapter, newest first.
+export function detail(screen: OpmScreen, scheme: Scheme, read: PaneRead) {
+	return {
+		content: () =>
+			screen.chapters.empty
+				? system.Unavailable<never>().prop('title', 'No Chapters')
+				: list<never>(system, {
+						key: `chapters:${screen.series}`,
+						rows: [
+							section<never>(
+								system,
+								'chapters',
+								'',
+								Array.map(screen.chapters.rows, chapter => chapterRow(screen, scheme, chapter))
 							)
-					),
-				{
-					actions:
-						chapter.mark === undefined
-							? undefined
-							: {choose: screen.choose, items: Array.fromNullishOr(chapter.mark), swipe: chapter.mark},
-					active: chapter.active,
-					item: {
-						id: chapter.data.id,
-						line: chapter.date,
-						overline: Option.none(),
-						problem: Option.none(),
-						summary: Option.none(),
-						title: chapter.data.title,
-						trailing: Option.none()
-					},
-					select: screen.selection.select
-				},
-				{inList: true, preview: chapter.data.title}
-			),
-		source => screen.coverRange(source, `${screen.series}:library`, keys)
-	)
+						],
+						selection: {id: Option.none(), select: screen.chapterChosen}
+					}),
+		read,
+		subtitle: screen.offline ? SAVED_VIEW : undefined,
+		title: SERIES_NAMES[screen.series]
+	} satisfies ColumnOptions<never>
 }

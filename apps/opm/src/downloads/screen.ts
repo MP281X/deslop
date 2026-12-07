@@ -1,6 +1,7 @@
 import {
 	Array,
 	DateTime,
+	Duration,
 	Effect,
 	Function,
 	HashMap,
@@ -43,24 +44,45 @@ const downloadPageFile = Effect.fnUntraced(function* (device: PageDevice['Servic
 
 export const PageLocation = {index: Schema.Natural, renderer: Schema.Natural, src: Schema.String}
 
+// A page that did not come is asked for again after this long, twice as long each time up to the longest.
+const FIRST_RETRY = Duration.seconds(2)
+const LONGEST_RETRY = Duration.minutes(1)
+
+type Downloaded = PageAddress & {index: number; network: boolean; renderer: number; uri: Option.Option<string>}
+
+function downloaded(
+	device: PageDevice['Service'],
+	page: PageAddress & {index: number; renderer: number},
+	wait: Duration.Duration
+): Stream.Stream<Downloaded> {
+	return Stream.unwrap(
+		downloadPageFile(device, page).pipe(
+			Effect.match({
+				onFailure: error => ({...page, network: error.network, uri: Option.none<string>()}),
+				onSuccess: uri => ({...page, network: false, uri: Option.some(uri)})
+			}),
+			Effect.map(found =>
+				Option.isSome(found.uri)
+					? Stream.concat(Stream.make(found), Stream.never)
+					: Stream.concat(
+							Stream.make(found),
+							Stream.unwrap(
+								Effect.as(
+									Effect.sleep(wait),
+									downloaded(device, page, pipe(wait, Duration.times(2), Duration.min(LONGEST_RETRY)))
+								)
+							)
+						)
+			)
+		)
+	)
+}
+
 export function downloadPage(page: PageAddress & {index: number; renderer: number}) {
 	return Stream.unwrap(
-		Effect.flatMap(
+		Effect.map(
 			Effect.serviceOption(PageDevice),
-			Option.match({
-				onNone: () => Effect.succeed(Stream.empty),
-				onSome: Effect.fnUntraced(function* (device) {
-					return Stream.concat(
-						Stream.make(
-							yield* Effect.match(downloadPageFile(device, page), {
-								onFailure: error => ({...page, network: error.network, uri: Option.none()}),
-								onSuccess: uri => ({...page, network: false, uri: Option.some(uri)})
-							})
-						),
-						Stream.never
-					)
-				})
-			})
+			Option.match({onNone: () => Stream.empty, onSome: device => downloaded(device, page, FIRST_RETRY)})
 		)
 	)
 }

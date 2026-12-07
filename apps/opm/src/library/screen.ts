@@ -1,5 +1,4 @@
-import {Effect, Array, Equal, Function, HashMap, Number, Option, Order, Schema, String, pipe} from 'effect'
-import type {DateTime} from 'effect'
+import {Effect, Array, DateTime, Equal, Function, HashMap, Number, Option, Order, Schema, String, pipe} from 'effect'
 
 import {Route} from 'effect/ui'
 
@@ -9,6 +8,9 @@ import {dayOf, isSameDay} from '@deslop/runtime/shared/format'
 import {ChapterNumberFromString, Series, ChapterEntry, ChapterKey, keyOf} from '#chapters/contract.ts'
 import type {ChapterIdentity, ChapterNumber, Position, ReadingTurn} from '#chapters/contract.ts'
 import type {Progress, Places} from '#chapters/shared.ts'
+
+const DAY = 86_400_000
+const DAYS = {'7d': 7, '30d': 30} as const satisfies Record<Range, number>
 
 export type Library = typeof Library.Type
 export const Library = Schema.Struct({
@@ -276,4 +278,26 @@ export function chapterLink(linkScheme: string) {
 				OpmRoute.Library({params: {}, search: {chapter: Option.some(parts[4]), series: Option.some(parts[2])}})
 			)
 		}))
+}
+
+// The ranges of the home's chart, in days.
+export type Range = typeof Range.Type
+export const Range = Schema.Literals(['7d', '30d'])
+
+const dayLabel = new Intl.DateTimeFormat(undefined, {day: 'numeric', month: 'short', timeZone: 'UTC'})
+
+// How many chapters each day of the range brought, oldest first and today last, with the number of the first day.
+export function releasesOver(library: Library, now: DateTime.Utc, range: Range) {
+	const length = DAYS[range]
+	const first = Math.floor(DateTime.toEpochMillis(now) / DAY) - (length - 1)
+	const days = Array.getSomes(
+		Array.map(Array.fromIterable(HashMap.values(library.entries)), entry =>
+			Option.map(entry.postedAt, at => Math.floor(DateTime.toEpochMillis(at) / DAY) - first)
+		)
+	)
+	return {
+		counts: Array.makeBy(length, at => Array.countBy(days, day => day === at)),
+		first,
+		labels: Array.makeBy(length, at => dayLabel.format((first + at) * DAY))
+	}
 }
