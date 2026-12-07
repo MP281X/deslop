@@ -79,7 +79,13 @@ export function Stash(h: Html.H<never>, screen: StashScreen) {
 			const answer = [
 				...Option.toArray(
 					Option.map(screen.actionProblem, problem =>
-						row(h, {color: ERROR, id: 'problem', mark: LogoTile(h, {symbol: 'link', tint: ERROR}), name: problem})
+						row(h, {
+							color: ERROR,
+							id: 'problem',
+							mark: LogoTile(h, {symbol: 'link', tint: ERROR}),
+							name: problem,
+							wrap: true
+						})
 					)
 				),
 				...Array.map(screen.home.failed, note =>

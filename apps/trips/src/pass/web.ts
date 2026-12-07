@@ -58,7 +58,12 @@ function passList(h: Html.H<never>, screen: TripsScreen, pass: BoardingPass) {
 						h,
 						'status',
 						'',
-						row(h, {color: stateColor(Option.fromUndefinedOr(state.problem)), id: 'status', name: state.text})
+						row(h, {
+							color: stateColor(Option.fromUndefinedOr(state.problem)),
+							id: 'status',
+							name: state.text,
+							wrap: true
+						})
 					)
 				)
 			),

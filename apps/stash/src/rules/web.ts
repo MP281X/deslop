@@ -67,7 +67,8 @@ function rules(
 				row(h, {
 					id: `${place.key}:${line.key}`,
 					mark: LogoTile(h, {symbol: 'note.text', tint: 'var(--design-secondary)'}),
-					name: `${line.title}: ${line.rule}`
+					name: `${line.title}: ${line.rule}`,
+					wrap: true
 				}),
 				...noteRows(h, screen, `${place.key}:${line.key}`, line.cited)
 			])

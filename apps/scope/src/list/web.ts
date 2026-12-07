@@ -83,7 +83,8 @@ function logResults(h: Html.H<never>, screen: ScopeScreen, filter: BrowserParts)
 						}))
 					),
 					name: log.message,
-					value: inZone(log.time, 'second')
+					value: inZone(log.time, 'second'),
+					wrap: true
 				})
 			)
 		)

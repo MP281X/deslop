@@ -271,25 +271,53 @@
 	width: 14px;
 }
 
+/* The name fills the row and the value trails it; both shrink and ellipsise, the longer the more. */
 .split-name {
-	flex: 1;
+	flex: 1 1 auto;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.split-name[data-mono] {
+.split-value {
+	color: var(--design-secondary);
+	flex: 0 1 auto;
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+	min-width: 0;
+	overflow: hidden;
+	text-align: end;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.split-row[data-mono] :is(.split-name, .split-value) {
 	font-family: 'SF Mono', 'Geist Mono Variable', monospace;
 	font-size: 13px;
 }
 
-.split-value {
-	color: var(--design-secondary);
-	flex: none;
-	font-size: 13px;
-	font-variant-numeric: tabular-nums;
-	text-align: end;
+/* A sentence wraps whole: the name over its lines, or the value beside the name. */
+.split-row[data-wrap] {
+	align-items: flex-start;
+}
+
+.split-row[data-wrap] .split-row-label {
+	align-items: flex-start;
+	padding-block: 8px;
+}
+
+.split-row[data-wrap] :is(.split-name, .split-value) {
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.split-row[data-wrap] .split-name {
+	flex: 1 1 0;
+}
+
+.split-row[data-wrap] .split-value {
+	max-width: 60%;
 }
 
 .split-chart {

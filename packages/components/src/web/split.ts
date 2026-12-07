@@ -145,23 +145,35 @@ export function row<M>(
 			| {readonly href: string; readonly open: (link: ReturnType<typeof RowLink<M>>) => View.Input<M>}
 			| undefined
 		readonly mark?: View.Input<M>
+		// Code, such as a model's name or a log line, in the monospaced face.
 		readonly mono?: boolean | undefined
 		readonly name: string
 		readonly value?: string | undefined
+		// A sentence, such as a rule, a log line or an attribute's value beside its name, wraps whole instead of ellipsising.
+		readonly wrap?: boolean | undefined
 	}
 ) {
 	const name = h.span
 		.class('split-name')
-		.attr('data-mono', options.mono === true ? '' : undefined)
 		.style(options.color === undefined ? {} : {color: options.color})
-		.attr('title', options.name)
+		.attr('title', options.wrap === true ? undefined : options.name)
 		.children(options.name)
 	const value =
-		options.value !== undefined && options.value !== '' && h.span.class('split-value').children(options.value)
+		options.value !== undefined &&
+		options.value !== '' &&
+		h.span
+			.class('split-value')
+			.attr('title', options.wrap === true ? undefined : options.value)
+			.children(options.value)
 	return h.div
 		.key(options.id)
 		.class('split-row')
-		.attrs({'data-active': options.active, role: 'listitem'})
+		.attrs({
+			'data-active': options.active,
+			'data-mono': options.mono === true ? '' : undefined,
+			'data-wrap': options.wrap === true ? '' : undefined,
+			role: 'listitem'
+		})
 		.children(
 			Option.match(Option.fromUndefinedOr(options.link), {
 				onNone: () => h.span.class('split-row-label').children(options.mark, name, value),

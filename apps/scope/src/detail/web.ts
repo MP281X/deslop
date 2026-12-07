@@ -33,7 +33,14 @@ function logs(h: Html.H<never>, screen: ScopeScreen, scope: LogScope, title: str
 	return [
 		section(h, `logs:${scope}`, title, [
 			...Array.map(page.entries, log =>
-				row(h, {color: log.failed ? ERROR : undefined, id: log.id, mono: true, name: log.text, value: log.time})
+				row(h, {
+					color: log.failed ? ERROR : undefined,
+					id: log.id,
+					mono: true,
+					name: log.text,
+					value: log.time,
+					wrap: true
+				})
 			),
 			(page.previous || page.next) &&
 				row(h, {
@@ -85,10 +92,10 @@ function span(h: Html.H<never>, screen: ScopeScreen, ready: Ready) {
 						onNone: Array.empty,
 						onSome: error => [
 							row(h, {color: ERROR, id: 'failure', name: error.title}),
-							row(h, {color: ERROR, id: 'failure:message', mono: true, name: error.message})
+							row(h, {color: ERROR, id: 'failure:message', mono: true, name: error.message, wrap: true})
 						]
 					}),
-					// Each attribute by its value, which may be long, with its name at the end.
+					// Each attribute by its name, its value beside it, which may be long.
 					...Array.map(found.fields, field =>
 						row(h, {
 							action: Option.getOrUndefined(
@@ -98,8 +105,9 @@ function span(h: Html.H<never>, screen: ScopeScreen, ready: Ready) {
 							),
 							id: field.id,
 							mono: true,
-							name: field.value,
-							value: field.label
+							name: field.label,
+							value: field.value,
+							wrap: true
 						})
 					)
 				]
