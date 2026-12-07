@@ -34,7 +34,10 @@ export const CADDY_ADMIN_PORT = 20_219
 
 function asDeployError<A, E, R>(effect: Effect.Effect<A, E, R>) {
 	return Effect.mapError(effect, cause =>
-		DeployError.make({cause, message: 'Tailscale Serve could not be read or changed; check permissions and its status'})
+		DeployError.make({
+			cause: Option.some(cause),
+			message: 'Tailscale Serve could not be read or changed; check permissions and its status'
+		})
 	)
 }
 
@@ -44,7 +47,10 @@ export const readRuntime = Effect.fn('Proxies.readRuntime')(function* (http: Htt
 		Effect.flatMap(
 			Effect.fnUntraced(function* (response) {
 				if (response.status < 200 || (response.status >= 300 && response.status < 400) || response.status >= 500) {
-					return yield* DeployError.make({message: 'The local runtime probe did not get a definitive answer'})
+					return yield* DeployError.make({
+						cause: Option.none(),
+						message: 'The local runtime probe did not get a definitive answer'
+					})
 				}
 				if (response.status >= 400 || !String.includes(response.headers['content-type'] ?? '', 'json')) {
 					return Option.none<RuntimeConfig>()
@@ -55,7 +61,9 @@ export const readRuntime = Effect.fn('Proxies.readRuntime')(function* (http: Htt
 		Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
 		Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
 		Effect.timeout(Duration.seconds(2)),
-		Effect.mapError(cause => DeployError.make({cause, message: 'Could not verify what answers on the local port'}))
+		Effect.mapError(cause =>
+			DeployError.make({cause: Option.some(cause), message: 'Could not verify what answers on the local port'})
+		)
 	)
 })
 
@@ -172,7 +180,7 @@ export class Proxies extends Context.Service<
 						},
 						Effect.scoped,
 						Effect.mapError(cause =>
-							DeployError.make({cause, message: 'Caddy did not load the owned public exposures'})
+							DeployError.make({cause: Option.some(cause), message: 'Caddy did not load the owned public exposures'})
 						)
 					),
 					runtime: Effect.fn('Proxies.runtime')(port => readRuntime(http, port)),
@@ -196,7 +204,9 @@ export class Proxies extends Context.Service<
 							yield* written(rows)
 						},
 						Effect.scoped,
-						Effect.mapError(cause => DeployError.make({cause, message: 'Caddy refused this public exposure'}))
+						Effect.mapError(cause =>
+							DeployError.make({cause: Option.some(cause), message: 'Caddy refused this public exposure'})
+						)
 					)
 				})
 			})

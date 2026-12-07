@@ -47,10 +47,15 @@ export function watchJournal(
 								)
 							),
 							Stream.mapError(cause =>
-								DeployError.make({cause, message: 'The service journal could not be followed.'})
+								DeployError.make({cause: Option.some(cause), message: 'The service journal could not be followed.'})
 							),
 							Stream.concat(
-								Stream.fail(DeployError.make({message: 'The service journal stopped following lifecycle events.'}))
+								Stream.fail(
+									DeployError.make({
+										cause: Option.none(),
+										message: 'The service journal stopped following lifecycle events.'
+									})
+								)
 							),
 							Stream.mapEffect(() => Effect.flatMap(DateTime.now, time => read(input, time))),
 							Stream.map(Result.succeed)
