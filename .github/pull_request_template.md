@@ -4,13 +4,13 @@
 
 <details><summary>Decisions</summary>
 
-<!-- only what he would question: at most six lines, one each -->
+<!-- only what he would question, one line each -->
 
 </details>
 
 <details><summary>Evidence</summary>
 
-<!-- at most six finish lines, ticked, one short line each; under it its proof; a recording that reaches a screen sits under its card's caption above, never a screenshot -->
+<!-- each finish line, ticked, one short line; under it its proof; a recording that reaches a screen sits under its card's caption above, never a screenshot -->
 
 </details>
 
