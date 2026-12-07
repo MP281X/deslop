@@ -4,7 +4,7 @@ import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
-import type {Absent, ToolbarOptions} from '@deslop/components/model'
+import type {ToolbarOptions} from '@deslop/components/model'
 import {remainderColor, systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
 import {Notice} from '@deslop/components/web/controls'
@@ -72,7 +72,7 @@ export function accountToolbar(screen: DeployScreen) {
 					}
 				],
 				choose: (el, event, idOf) =>
-					signOut.press(screen.choose(el, event, idOf), event, payload => idOf(payload) === 'sign-out')
+					signOut.press(screen.choose(el, event, idOf), event, payload => Option.contains(idOf(payload), 'sign-out'))
 			} satisfies ToolbarOptions
 		}
 	})
@@ -87,7 +87,7 @@ export function DeployHeader<M>(
 	cells: {
 		readonly search?: View.Input<M>
 		readonly toggle?: View.Input<M>
-		readonly toolbar?: ToolbarOptions | Absent
+		readonly toolbar?: ToolbarOptions | undefined
 	} = {}
 ) {
 	const logo = h.button.attr('type', 'button')
@@ -113,9 +113,18 @@ export function DeployHeader<M>(
 // What the history says about itself, as the app said it before: a read to retry, or a source's problem.
 function Status<M>(h: Html.H<M>, screen: DeployScreen) {
 	return [
-		screen.listStatus !== undefined && Notice(h, screen.listStatus, screen.inventoryFailed ? screen.retry : undefined),
+		screen.listStatus !== undefined &&
+			Notice(
+				h,
+				screen.listStatus,
+				Option.liftPredicate(screen.retry, () => screen.inventoryFailed)
+			),
 		screen.historyStatus !== undefined &&
-			Notice(h, screen.historyStatus.text, screen.historyStatus.retry ? screen.retry : undefined)
+			Notice(
+				h,
+				screen.historyStatus.text,
+				Option.liftPredicate(screen.retry, () => screen.historyStatus.retry)
+			)
 	]
 }
 
@@ -266,7 +275,7 @@ export function DeployHome<M>(h: Html.H<M>, screen: DeployScreen) {
 										onNone: () => h.span.children(service.name),
 										onSome: item =>
 											screen.selection
-												.select(RowLink(h, screen.href(item.id)), ROW_OPEN, item.id)
+												.select(RowLink(h, Option.fromUndefinedOr(screen.href(item.id))), ROW_OPEN, item.id)
 												.attr('title', service.name)
 												.children(service.name)
 									}),

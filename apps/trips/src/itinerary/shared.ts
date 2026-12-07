@@ -1,7 +1,6 @@
 import type {Record} from 'effect'
 import {Array, DateTime, Duration, Function, HashSet, Number, Option, Schema, String, pipe} from 'effect'
 
-import type {Absent} from '@deslop/components/model'
 import {clockIn} from '@deslop/runtime/shared/format'
 
 import {flightWords} from '#activities/shared.ts'
@@ -279,6 +278,6 @@ export const END = {alignItems: 'flex-end', justifyContent: 'flex-end'} as const
 export const ACROSS = {alignItems: 'center', display: 'flex', flexDirection: 'row'} as const
 
 // What a value that may be absent draws, as one element or none.
-export function present<A, B>(value: A | Absent, draw: (found: A) => B) {
+export function present<A, B>(value: A | undefined, draw: (found: A) => B) {
 	return Option.toArray(Option.map(Option.fromUndefinedOr(value), draw))
 }

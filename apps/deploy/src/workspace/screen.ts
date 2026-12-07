@@ -3,7 +3,7 @@ import {Array, DateTime, Equal, Option, Predicate, String, pipe, Schema} from 'e
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
 
-import type {Absent, PaneRead, Press, ToolbarAction} from '@deslop/components/model'
+import type {PaneRead, Press, ToolbarActionOptions} from '@deslop/components/model'
 import {SelectionMotion} from '@deslop/components/navigation'
 import {readState} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -98,7 +98,7 @@ export function acknowledge(previous: readonly Acknowledgment[], requested: Requ
 // What the list says about its read: loading, stale or failed with the way to retry it.
 export function listRead(screen: {
 	readonly inventoryFailed: boolean
-	readonly listStatus: string | Absent
+	readonly listStatus: string | undefined
 	readonly loading: boolean
 	readonly retry: Press
 }) {
@@ -248,7 +248,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			Option.orElse(() => model.closed),
 			Option.map((dialog: Dialog) => {
 				const pending = model.executing && Dialog.isAnyOf(['Expose'])(dialog)
-				const actions: readonly ToolbarAction[] = [
+				const actions: readonly ToolbarActionOptions[] = [
 					{disabled: pending, id: 'close', label: 'Close', symbol: 'xmark'},
 					...pipe(
 						dialog,

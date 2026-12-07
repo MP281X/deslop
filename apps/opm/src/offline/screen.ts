@@ -3,7 +3,6 @@ import {Cause, Effect, Equal, Filter, MutableRef, Option, Semaphore, Stream, pip
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {Router} from 'effect/ui'
 
-import type {Absent} from '@deslop/components/model'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
@@ -141,7 +140,7 @@ export const chapterSnapshot = Effect.gen(function* () {
 			return rememberedSeries(stored.value)
 		},
 		shell,
-		withCopy<A, E>(live: Atom.Atom<AsyncResult.AsyncResult<A, E>>, select: (saved: SavedChapters) => A | Absent) {
+		withCopy<A, E>(live: Atom.Atom<AsyncResult.AsyncResult<A, E>>, select: (saved: SavedChapters) => A | undefined) {
 			return Atom.readable(
 				get => {
 					const result = get(live)

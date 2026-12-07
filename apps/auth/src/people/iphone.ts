@@ -3,7 +3,6 @@ import {Array, Number, Option, pipe} from 'effect'
 import type {View} from 'effect/ui'
 
 import {destructiveConfirmation, sectionRows} from '@deslop/components/components'
-import type {Absent} from '@deslop/components/model'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {systemText} from '@deslop/components/native/recycled'
 import type {Scheme} from '@deslop/components/styles'
@@ -25,7 +24,7 @@ const SESSIONS_HEADING = 'Browser sessions'
 export function Portrait(
 	system: ExpoUi,
 	scheme: Scheme,
-	person: {readonly initial: string; readonly url?: string | Absent},
+	person: {readonly initial: string; readonly url?: string | undefined},
 	size: number
 ) {
 	return system
@@ -145,7 +144,7 @@ export function PersonContent(drawing: Drawing, ui: PhoneUi, screen: ListedScree
 }
 
 // A member's own picture, name and line above their sessions.
-export function PersonHeadline(drawing: Drawing, person: AuthRow | Absent) {
+export function PersonHeadline(drawing: Drawing, person: AuthRow | undefined) {
 	if (person === undefined) return undefined
 	return drawing.ui.headline(drawing.h, {
 		lead: Leading(drawing, person.mark, 56),

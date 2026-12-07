@@ -35,11 +35,15 @@ import {heldOnRoute, metricsOnRoute} from '#metrics/screen.ts'
 import {serviceNotifications} from '#push/screen.ts'
 
 // A job returns to the service it opened from, anything else to the list.
-const navigation = workspaceNavigation(DeployRoute, routeDepth, (previous, target) => {
-	if (selectedRange(previous) !== selectedRange(target)) return false
-	if (!isDetail(target)) return routeDepth(previous) === 0
-	return routeDepth(previous) === 1 && appOf(previous) === appOf(target)
-})
+const navigation = workspaceNavigation(
+	DeployRoute,
+	route => Option.fromUndefinedOr(routeDepth(route)),
+	(previous, target) => {
+		if (selectedRange(previous) !== selectedRange(target)) return false
+		if (!isDetail(target)) return routeDepth(previous) === 0
+		return routeDepth(previous) === 1 && appOf(previous) === appOf(target)
+	}
+)
 
 const Screen = Component.define({
 	message: Message,
@@ -81,7 +85,7 @@ const Screen = Component.define({
 			...screen,
 			choose: p.part((el, event: string, id: Parameters<ToolbarOptions['choose']>[2], native?: true) =>
 				el.on(event, value => {
-					const action = id(value)
+					const action = Option.getOrUndefined(id(value))
 					if (action === undefined) return undefined
 					if (Schema.is(TimeFrame)(action)) return Message.Range({...(native && {native}), range: action})
 					if (action === 'close') return Message.ClosedDialog()
@@ -133,7 +137,10 @@ const Screen = Component.define({
 			if (!isDetail(route) || (isDetail($.model.route) && appOf(route) === appOf($.model.route))) {
 				return Message.Route({motion: undefined, route})
 			}
-			return Message.Route({motion: selectionMotion(appOf(route)), route})
+			return Message.Route({
+				motion: Option.getOrUndefined(selectionMotion(Option.flatten(Option.fromUndefinedOr(appOf(route))))),
+				route
+			})
 		}),
 		Subscription.make(
 			'detail-pane',

@@ -55,7 +55,7 @@ function routeDepth(route: OpmRoute) {
 // Returning from the list or a chapter to the home goes back in history when the home is the page before it.
 const navigation = workspaceNavigation(
 	OpmRoute,
-	routeDepth,
+	route => Option.fromUndefinedOr(routeDepth(route)),
 	(previous, target) => routeDepth(previous) === 0 && seriesOf(previous) === seriesOf(target)
 )
 
@@ -359,7 +359,9 @@ export function OpmApp<V extends View.Elements, R>(
 			...screen,
 			busy: screen.accountSignOut.pending,
 			choose: (el, event, idOf) =>
-				screen.accountSignOut.press(screen.choose(el, event, idOf), event, payload => idOf(payload) === 'sign-out')
+				screen.accountSignOut.press(screen.choose(el, event, idOf), event, payload =>
+					Option.contains(idOf(payload), 'sign-out')
+				)
 		})
 	)
 }

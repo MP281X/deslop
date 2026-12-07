@@ -3,7 +3,7 @@ import {Array, Function, Option, pipe} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import type {Absent, ToolbarOptions} from '@deslop/components/model'
+import type {ToolbarOptions} from '@deslop/components/model'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
 import {Notice} from '@deslop/components/web/controls'
 import {HardHeader} from '@deslop/components/web/header'
@@ -52,14 +52,14 @@ export function ScopeHeader<M>(
 		readonly filters?: View.Input<M>
 		readonly search?: View.Input<M>
 		readonly toggle?: View.Input<M>
-		readonly toolbar?: ToolbarOptions | Absent
+		readonly toolbar?: ToolbarOptions | undefined
 	} = {}
 ) {
 	return HardHeader(h, {
 		...cells,
 		figures,
 		leading: screen.toolbar
-			.choose(h.button.attr('type', 'button'), 'click', Function.constant('operations'))
+			.choose(h.button.attr('type', 'button'), 'click', () => Option.some('operations'))
 			.attr('aria-label', 'All operations')
 			.children(h.img.attrs({alt: '', src: MARKS.scope}), h.span.children('Scope')),
 		range: {
@@ -112,7 +112,7 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 			ScopeHeader(h, screen, NONE),
 			screen.activityLoading
 				? BoardNote(h, 'loading', 'Loading…')
-				: Notice(h, screen.activityStatus ?? 'No activity', screen.retry)
+				: Notice(h, screen.activityStatus ?? 'No activity', Option.some(screen.retry))
 		)
 	}
 	// A board's bars depend only on its readings, so a tap redraws the figures and leaves the charts as they were.
@@ -144,7 +144,7 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 					{label: 'Rate', value: figureText(figures.rate, {unread})}
 				]),
 				[
-					screen.activityStatus !== undefined && Notice(h, screen.activityStatus, screen.retry),
+					screen.activityStatus !== undefined && Notice(h, screen.activityStatus, Option.some(screen.retry)),
 					BoardPanel(
 						h,
 						'activity',
@@ -196,7 +196,11 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 								],
 								key: `${row.app}:${row.runtime}:${row.name}`,
 								name: screen
-									.openOperation(RowLink(h, screen.links.operation(operation)), ROW_OPEN, operation)
+									.openOperation(
+										RowLink(h, Option.fromUndefinedOr(screen.links.operation(operation))),
+										ROW_OPEN,
+										operation
+									)
 									.attr('title', `${row.name} · ${row.app}`)
 									.children(row.name),
 								tile: LogoTile(h, {

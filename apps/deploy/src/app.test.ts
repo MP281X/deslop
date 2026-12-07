@@ -74,7 +74,9 @@ it('folded list keeps the default target without asking for its process history'
 
 it('returning from a folded detail never selects the implicit history', () => {
 	const result = inventory([first, second], {failed: false})
-	const visible = detailPaneReport({height: 678, width: 466}, {hasDetail: true, id: second}) !== false
+	const visible =
+		detailPaneReport({height: 678, web: Option.none(), width: 466}, {hasDetail: true, id: Option.some(second)}) !==
+		false
 	const detail = selectHistory(empty, DeployRoute.Home({search: {app: second}}), result, {
 		implicitDetailVisible: visible
 	})

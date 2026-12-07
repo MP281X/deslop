@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router} from 'effect/ui'
 import type {Mount} from 'effect/ui'
 
-import {chooseToolbar, type ToolbarAction} from '@deslop/components/model'
+import {chooseToolbar, type ToolbarActionOptions} from '@deslop/components/model'
 import type {RouteIntent} from '@deslop/components/navigation'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {OpenUrl, readState} from '@deslop/runtime/client/shell'
@@ -136,9 +136,9 @@ export function screenFor(options: {readonly iphone: boolean}, navigation: Retur
 			const diagnostics = diagnosticReads(timeline, selected.pickedSpan, model.diagnostics)
 			const source = Option.orElse(selected.source, () => model.route.search.source)
 			const actions = controls(rangeOf(model.route.search))
-			const backActions: readonly ToolbarAction[] =
+			const backActions: readonly ToolbarActionOptions[] =
 				options.iphone && (depth ?? 0) > 1
-					? [{id: 'back', label: 'Back', symbol: 'chevron.left'} satisfies ToolbarAction]
+					? [{id: 'back', label: 'Back', symbol: 'chevron.left'} satisfies ToolbarActionOptions]
 					: Array.empty()
 			const overviewState = readState([model.overview])
 			const traceReads = traceReadState(read, diagnostics)

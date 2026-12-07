@@ -3,7 +3,7 @@ import {Array, Equal, Option, Schema, String, pipe, DateTime, Effect, Order} fro
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
 
-import type {ToolbarAction} from '@deslop/components/model'
+import type {ToolbarActionOptions} from '@deslop/components/model'
 import type {RowData} from '@deslop/components/row'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -242,7 +242,7 @@ export function appChoices(knownSources: readonly AppName[], source: Option.Opti
 export function controls(range: TimeFrame) {
 	return [
 		{id: 'ranges', label: `Range: ${range}`, menu: timeFrameMenu(range, frame => `range:${frame}`), symbol: 'clock'}
-	] satisfies readonly ToolbarAction[]
+	] satisfies readonly ToolbarActionOptions[]
 }
 
 export const COPY_MENU = {
@@ -250,7 +250,7 @@ export const COPY_MENU = {
 	label: 'Trace options',
 	menu: [{id: 'copy-trace', label: 'Copy trace link'}],
 	symbol: 'ellipsis'
-} satisfies ToolbarAction
+} satisfies ToolbarActionOptions
 
 export const OVERVIEW_NOTICE = {failed: 'Couldn’t load operations', stale: 'Couldn’t refresh operations'}
 export const ACTIVITY_NOTICE = {failed: 'Couldn’t load activity', stale: 'Couldn’t refresh activity'}
@@ -350,7 +350,7 @@ export function searchForRange(model: Model, range: TimeFrame, now: DateTime.Utc
 export function scopeNavigation(options: {readonly iphone: boolean}) {
 	return workspaceNavigation(
 		ScopeRoute,
-		route => routeDepth(route, options),
+		route => Option.fromUndefinedOr(routeDepth(route, options)),
 		(previous, target) =>
 			routeDepth(previous, options) === routeDepth(target, options) &&
 			rangeOf(previous.search) === rangeOf(target.search) &&

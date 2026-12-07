@@ -3,7 +3,6 @@ import {Array, Option, Predicate} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import type {Absent} from '@deslop/components/model'
 import {shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {readLayouts, webComponents} from '@deslop/components/web/components'
@@ -30,7 +29,7 @@ function readNotice(
 	host: Html.H<never>,
 	ui: WebUi,
 	screen: GatewayScreen,
-	read: {problem: string | Absent; retry: boolean}
+	read: {problem: string | undefined; retry: boolean}
 ) {
 	return Array.map(Option.toArray(Option.fromUndefinedOr(read.problem)), text =>
 		ui.notice(host, text, Option.getOrUndefined(Option.liftPredicate(screen.retry, () => read.retry)))
