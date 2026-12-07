@@ -1,4 +1,4 @@
-import {Effect, Schema} from 'effect'
+import {Effect, Option, Schema} from 'effect'
 
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
@@ -39,8 +39,13 @@ export const identityHttp = HttpRouter.use(
 					return yield* HttpServerResponse.schemaJson(Account)(
 						yield* identity.resolve(
 							yield* Effect.mapError(HttpServerRequest.schemaBodyJson(IdentifyRequest), cause =>
-								AuthError.make({cause, error: 'access_denied', message: 'Invalid identify request'})
-							)
+								AuthError.make({
+									cause: Option.some(cause),
+									error: Option.some('access_denied'),
+									message: 'Invalid identify request'
+								})
+							),
+							'members'
 						)
 					)
 				})

@@ -131,16 +131,16 @@ export class Sessions extends Context.Service<
 									AND (lastSeenAt <> ${now} OR (${use} AND (lastActivityAt IS NULL OR lastActivityAt < ${now})))
 								RETURNING *`
 						})()
-						return yield* Option.match(touched, {
-							// Matching a row already touched at this instant still verifies the caller.
-							onNone: () =>
-								SqlSchema.findOneOption({
-									Request: Schema.Void,
-									Result: CookieSession,
-									execute: () => sql`SELECT * FROM ${table} WHERE id = ${id} AND lastSeenAt > ${since}`
-								})(),
-							onSome: row => Effect.as(changed(row.userId, {identity: false}), touched)
-						})
+						// Matching a row already touched at this instant still verifies the caller.
+						if (Option.isNone(touched)) {
+							return yield* SqlSchema.findOneOption({
+								Request: Schema.Void,
+								Result: CookieSession,
+								execute: () => sql`SELECT * FROM ${table} WHERE id = ${id} AND lastSeenAt > ${since}`
+							})()
+						}
+						yield* changed(touched.value.userId, {identity: false})
+						return touched
 					},
 					sql.withTransaction,
 					asAuthError('Cannot read the session')
@@ -236,14 +236,12 @@ export class Sessions extends Context.Service<
 					forget: Effect.fn('Sessions.forget')(function* (secret) {
 						const id = yield* hash(secret)
 
-						yield* Option.match(
-							yield* SqlSchema.findOneOption({
-								Request: Schema.Void,
-								Result: Schema.Struct({userId: UserId}),
-								execute: () => sql`DELETE FROM ${table} WHERE id = ${id} RETURNING userId`
-							})(),
-							{onNone: () => Effect.void, onSome: row => changed(row.userId, {identity: true})}
-						)
+						const row = yield* SqlSchema.findOneOption({
+							Request: Schema.Void,
+							Result: Schema.Struct({userId: UserId}),
+							execute: () => sql`DELETE FROM ${table} WHERE id = ${id} RETURNING userId`
+						})()
+						if (Option.isSome(row)) yield* changed(row.value.userId, {identity: true})
 					}, asAuthError('Cannot sign out; no changes committed')),
 					forgetPerson: Effect.fn('Sessions.forgetPerson')(function* (user) {
 						yield* sql`DELETE FROM ${table} WHERE userId = ${user}`

@@ -31,14 +31,16 @@ const Admittance = Schema.Literals(['members', 'waiting'])
 const V4 = IpNetwork.fromStringUnsafe('100.64.0.0/10')
 const V6 = IpNetwork.fromStringUnsafe('fd7a:115c:a1e0::/48')
 
-function requireUntagged(count: number) {
-	if (count > 0) return Effect.fail(AuthError.make({message: 'Sign in first'}))
+function requireUntagged(tags: Option.Option<readonly string[]>) {
+	if (Option.exists(tags, Array.isReadonlyArrayNonEmpty)) {
+		return Effect.fail(AuthError.make({cause: Option.none(), error: Option.none(), message: 'Sign in first'}))
+	}
 	return Effect.void
 }
 
 export class Identity extends Context.Service<
 	Identity,
-	{readonly resolve: (request: IdentifyRequest, admit?: Admittance) => Effect.Effect<SignedAccount, AuthError>}
+	{readonly resolve: (request: IdentifyRequest, admit: Admittance) => Effect.Effect<SignedAccount, AuthError>}
 >()('@deslop/auth/identity/server/Identity') {
 	static readonly layer = Layer.effect(
 		Identity,
@@ -60,33 +62,33 @@ export class Identity extends Context.Service<
 			const tailnet = Effect.fnUntraced(function* (profile: Profile) {
 				if (String.endsWith(profile.LoginName, '@github')) {
 					// GitHub is asked by login only the first time, so a login that later changes hands cannot become someone else.
-					return yield* Option.match(yield* people.bound(profile.ID), {
-						onNone: () =>
-							Effect.scoped(
-								Effect.flatMap(RcMap.get(sightings, profile.ID), lock =>
-									Semaphore.withPermit(
-										lock,
-										Effect.flatMap(
-											people.bound(profile.ID),
-											Option.match({onNone: () => sighted(profile), onSome: Effect.succeed})
-										)
+					const bound = yield* people.bound(profile.ID)
+					if (Option.isNone(bound)) {
+						return yield* Effect.scoped(
+							Effect.flatMap(RcMap.get(sightings, profile.ID), lock =>
+								Semaphore.withPermit(
+									lock,
+									Effect.flatMap(
+										people.bound(profile.ID),
+										Option.match({onNone: () => sighted(profile), onSome: Effect.succeed})
 									)
 								)
-							),
-						onSome: Effect.succeed
-					})
+							)
+						)
+					}
+					return bound.value
 				}
 				return yield* people.register(
-					{id: UserId.make(`tailnet:${profile.LoginName}`), name: profile.DisplayName || profile.LoginName},
+					{
+						id: UserId.make(`tailnet:${profile.LoginName}`),
+						name: String.isNonEmpty(profile.DisplayName) ? profile.DisplayName : profile.LoginName
+					},
 					Option.none(),
 					true
 				)
 			})
 
-			const resolve = Effect.fn('Identity.resolve')(function* (
-				request: IdentifyRequest,
-				admit: Admittance = 'members'
-			) {
+			const resolve = Effect.fn('Identity.resolve')(function* (request: IdentifyRequest, admit: Admittance) {
 				if (local) return {...DEVELOPER, fullName: Option.none(), role: 'Admin' as const, signOut: false}
 				const session = yield* Option.match(request.session, {
 					onNone: () => Effect.succeedNone,
@@ -95,22 +97,26 @@ export class Identity extends Context.Service<
 				const identified = yield* Option.match(session, {
 					onNone: Effect.fnUntraced(function* () {
 						const address = Option.getOrUndefined(request.address)
-						if (address === undefined) return yield* AuthError.make({message: 'Sign in first'})
+						if (address === undefined) {
+							return yield* AuthError.make({cause: Option.none(), error: Option.none(), message: 'Sign in first'})
+						}
 						if (isMachine(address)) {
 							const caller = Option.getOrUndefined(request.onBehalfOf)
 							if (caller !== undefined) return {id: caller, signOut: false}
 							const found = yield* owners.status
-							yield* requireUntagged(found.Self.Tags?.length ?? 0)
+							yield* requireUntagged(found.Self.Tags)
 							const user = Option.getOrUndefined(Record.get(found.User, found.Self.UserID))
-							if (user === undefined) return yield* AuthError.make({message: 'Sign in first'})
+							if (user === undefined) {
+								return yield* AuthError.make({cause: Option.none(), error: Option.none(), message: 'Sign in first'})
+							}
 							return {id: (yield* tailnet(user)).id, signOut: false}
 						}
 						const ip = Option.getOrUndefined(Result.getSuccess(NetAddress.ipFromString(address)))
 						if (ip === undefined || (!IpNetwork.contains(V4, ip) && !IpNetwork.contains(V6, ip))) {
-							return yield* AuthError.make({message: 'Sign in first'})
+							return yield* AuthError.make({cause: Option.none(), error: Option.none(), message: 'Sign in first'})
 						}
 						const found = yield* owners.whois(address)
-						yield* requireUntagged(found.Node.Tags?.length ?? 0)
+						yield* requireUntagged(found.Node.Tags)
 						return {id: (yield* tailnet(found.UserProfile)).id, signOut: false}
 					}),
 					onSome: row => Effect.succeed({id: row.userId, signOut: true})

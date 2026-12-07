@@ -1,4 +1,4 @@
-import {Effect, Schema} from 'effect'
+import {Effect, Option, Schema} from 'effect'
 
 import {AuthError} from '@deslop/runtime/shared/auth'
 
@@ -9,13 +9,22 @@ import type {GitHubToken} from './contract.ts'
 export const accessTokenOf = Effect.fn('Token.accessTokenOf')(function* (token: GitHubToken) {
 	if (!Schema.is(GitHubRefusal)(token)) return token.access_token
 	if (token.error === 'bad_verification_code') {
-		return yield* AuthError.make({message: 'The sign-in expired; sign in again'})
+		return yield* AuthError.make({
+			cause: Option.none(),
+			error: Option.none(),
+			message: 'The sign-in expired; sign in again'
+		})
 	}
 	if (token.error === 'unverified_user_email') {
-		return yield* AuthError.make({error: 'access_denied', message: 'GitHub needs a verified email first'})
+		return yield* AuthError.make({
+			cause: Option.none(),
+			error: Option.some('access_denied'),
+			message: 'GitHub needs a verified email first'
+		})
 	}
 	return yield* AuthError.make({
-		error: 'temporarily_unavailable',
+		cause: Option.none(),
+		error: Option.some('temporarily_unavailable'),
 		message: `GitHub could not finish the sign-in: ${token.error}`
 	})
 })

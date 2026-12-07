@@ -74,8 +74,8 @@ export const signInsHttp = HttpRouter.use(
 					const request = yield* HttpServerRequest.HttpServerRequest
 					const result = yield* signIns.finish(new URL(request.url, canonical).searchParams, request.headers)
 					const response = HttpServerResponse.redirect(result.target)
-					if (result.waiting !== undefined) {
-						return HttpServerResponse.setCookieUnsafe(response, loginCookie(result.state), result.waiting, {
+					if (Option.isSome(result.waiting)) {
+						return HttpServerResponse.setCookieUnsafe(response, loginCookie(result.state), result.waiting.value, {
 							...COOKIE,
 							maxAge: '10 minutes'
 						})
@@ -106,7 +106,7 @@ export const signInsHttp = HttpRouter.use(
 					)
 				}).pipe(
 					Effect.catchIf(
-						error => error.error === 'temporarily_unavailable',
+						error => Option.contains(error.error, 'temporarily_unavailable'),
 						() => Effect.succeed(waitingPage({unavailable: true}))
 					),
 					Effect.map(HttpServerResponse.setHeader('referrer-policy', 'no-referrer'))

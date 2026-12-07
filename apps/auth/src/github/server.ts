@@ -16,7 +16,9 @@ const HEADERS = {accept: 'application/vnd.github+json', 'user-agent': '@deslop/a
 const DEVELOPER_PROFILE = GitHubUser.make({id: GitHubId.make(0), login: DEVELOPER.name, name: Option.none()})
 
 function unavailable(message: string) {
-	return Effect.mapError(cause => AuthError.make({cause, error: 'temporarily_unavailable', message}))
+	return Effect.mapError(cause =>
+		AuthError.make({cause: Option.some(cause), error: Option.some('temporarily_unavailable'), message})
+	)
 }
 
 // A sign-in's pending step travels sealed in the browser's own login cookie for ten minutes, so no sign-in can push out another; an Auth restart drops the key and cancels it.
@@ -104,8 +106,16 @@ export class GitHub extends Context.Service<
 						user(HttpClientRequest.get(`https://api.github.com/users/${encodeURIComponent(login)}`)),
 						cause =>
 							HttpClientError.isHttpClientError(cause) && cause.response?.status === 404
-								? AuthError.make({cause, message: 'GitHub no longer knows this login'})
-								: AuthError.make({cause, error: 'temporarily_unavailable', message: 'GitHub could not be reached'})
+								? AuthError.make({
+										cause: Option.some(cause),
+										error: Option.none(),
+										message: 'GitHub no longer knows this login'
+									})
+								: AuthError.make({
+										cause: Option.some(cause),
+										error: Option.some('temporarily_unavailable'),
+										message: 'GitHub could not be reached'
+									})
 					)
 				}),
 				resume: sealing.open,
