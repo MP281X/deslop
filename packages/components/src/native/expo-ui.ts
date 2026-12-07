@@ -55,9 +55,16 @@ function expoUi(version: string) {
 	}
 	const image = view<SwiftUIViewsEncoded['Image']>('ImageView')
 	const hostView = view<SwiftUIViewsEncoded['Host']>('HostView')
+	// A picture reports `load` with its size once it is ready to draw, or `error`.
 	const remoteImage = native<SwiftUIPropsEncoded<RemoteImageEncoded>>(
 		'swiftUI:RemoteImageView',
-		`ViewManagerAdapter_DeslopComponents_RemoteImageView${suffix}`
+		`ViewManagerAdapter_DeslopComponents_RemoteImageView${suffix}`,
+		{
+			events: {
+				topError: (node, payload: unknown, host) => host.fire(node, 'error', payload),
+				topLoad: (node, payload: unknown, host) => host.fire(node, 'load', payload)
+			}
+		}
 	)
 	const contentEvents: Native.ViewKind['events'] = {
 		topGlobalEvent: (node, payload: unknown, host) => host.fire(node, 'globalEvent', payload)
@@ -130,8 +137,9 @@ function expoUi(version: string) {
 		}),
 		Toolbar: view('ToolbarView'),
 		Unavailable: view<SwiftUIViewsEncoded['Unavailable']>('ContentUnavailableView'),
+		// A picture from the network or a file reports `load` and `error`; inline data is drawn at once.
 		sourceImage<M>(source: string, modifiers: readonly Modifier[]) {
-			if (Option.isNone(String.match(source, /^(?:data|file):/iu))) {
+			if (Option.isNone(String.match(source, /^data:/iu))) {
 				return remoteImage<M>().prop('url', source).prop('template', false).prop('modifiers', modifiers)
 			}
 			return image<M>()

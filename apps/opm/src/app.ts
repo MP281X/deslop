@@ -1,4 +1,4 @@
-import {Array, Equal, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
+import {Array, Equal, Function, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router} from 'effect/ui'
@@ -39,8 +39,11 @@ type Step = Component.Step<Model, Message, never, RepairChapter | RetryCatalogue
 // A cover's load settles only while its row is visible and still shows that source.
 function coverShown(model: Model, cover: {readonly id: ChapterKey; readonly src: string}) {
 	return (
-		Option.exists(model.coverWindow, window => Array.contains(window.visible, cover.id)) &&
-		Option.contains(coverOf(model, cover.id), cover.src)
+		// Only the web reports which rows are on screen; the iPhone draws only the covers it shows.
+		Option.match(model.coverWindow, {
+			onNone: Function.constTrue,
+			onSome: window => Array.contains(window.visible, cover.id)
+		}) && Option.contains(coverOf(model, cover.id), cover.src)
 	)
 }
 
