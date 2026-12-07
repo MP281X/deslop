@@ -1,10 +1,12 @@
 import {Array, Function, Option} from 'effect'
 
+import {frame, ignoreSafeArea} from '@expo/ui/swift-ui/modifiers'
+
 import {deleteItem} from '@deslop/components/components'
 import type {SFSymbol, ToolbarOptions} from '@deslop/components/model'
 import {system} from '@deslop/components/native/grouped'
 import {list, row, section} from '@deslop/components/native/pane'
-import type {ColumnOptions} from '@deslop/components/native/pane'
+import type {ColumnOptions} from '@deslop/components/native/split'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
@@ -135,7 +137,13 @@ function toolbarOf(screen: TripsScreen, id: string) {
 
 function unavailable(title: string, symbol: SFSymbol) {
 	return {
-		content: () => system.Unavailable<never>().prop('title', title).prop('systemImage', symbol),
+		// The same centred state as the list's, over the whole column, so both halves sit at one height.
+		content: () =>
+			system
+				.Unavailable<never>()
+				.prop('title', title)
+				.prop('systemImage', symbol)
+				.prop('modifiers', [frame({maxHeight: Infinity, maxWidth: Infinity}), ignoreSafeArea()]),
 		read: READY,
 		title: ''
 	} satisfies ColumnOptions<never>
