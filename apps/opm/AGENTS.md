@@ -10,7 +10,5 @@ Local settings go in this app’s untracked `.env`:
 
 ```dotenv
 APNS_KEY=
-EXPO_PUBLIC_APP_URL=https://opm.mp281x.xyz
-EXPO_PUBLIC_AUTH_URL=https://auth.mp281x.xyz
 # EXPO_PUBLIC_OPM_DEVELOPMENT=1
 ```
