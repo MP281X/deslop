@@ -1,4 +1,4 @@
-import {Function, Schema, Stream} from 'effect'
+import {Equal, Function, Option, Schema, Stream} from 'effect'
 
 import {Component, Subscription, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -80,7 +80,7 @@ export const BoardState = Component.define({
 	props: Schema.Struct({first: Schema.Finite, span: Schema.OptionFromOptionalKey(Schema.String)}),
 	restore: false
 }).make({
-	init: () => ({height: 0, scrub: undefined, slot: undefined, span: ''}),
+	init: () => ({height: 0, scrub: Option.none(), slot: Option.none(), span: ''}),
 	parts: (p, state) => ({
 		height: state.height,
 		measure: p.part(el =>
@@ -98,25 +98,28 @@ export const BoardState = Component.define({
 				})
 				.on('scrub', payload => {
 					if (!Schema.is(ScrubEvent)(payload)) return undefined
-					return BoardMessage.Scrubbed({slot: payload.scrub < 0 ? undefined : p.props.first + payload.scrub})
+					return BoardMessage.Scrubbed({
+						slot: payload.scrub < 0 ? Option.none() : Option.some(p.props.first + payload.scrub)
+					})
 				})
 		),
-		slot: state.scrub ?? state.slot
+		slot: Option.getOrUndefined(Option.orElse(state.scrub, () => state.slot))
 	}),
-	subscriptions: $ => [Subscription.make('span', $.props.span ?? '', span => Stream.make(BoardMessage.Shown({span})))],
+	subscriptions: $ => [Subscription.make('span', Option.getOrElse($.props.span, Function.constant('')), span => Stream.make(BoardMessage.Shown({span})))],
 	update: {
 		// A second tap on the moment chosen goes back to the busiest.
-		Moment: ($, message) => $.evolve({slot: $.model.slot === message.slot ? undefined : message.slot}),
+		Moment: ($, message) =>
+			$.evolve({slot: Option.contains($.model.slot, message.slot) ? Option.none() : Option.some(message.slot)}),
 		Scrubbed: ($, message) => {
-			if (message.slot === $.model.scrub) return $.model
-			return $.evolve({scrub: Function.constant(message.slot)})
+			if (Equal.equals(message.slot, $.model.scrub)) return $.model
+			return $.evolve({scrub: message.slot})
 		},
 		Shown: ($, message) => {
 			if (message.span === $.model.span) return $.model
 			return $.evolve({
-				scrub: Function.constUndefined,
-				slot: Function.constUndefined,
-				span: Function.constant(message.span)
+				scrub: Option.none(),
+				slot: Option.none(),
+				span: message.span
 			})
 		},
 		Sized: ($, message) => {

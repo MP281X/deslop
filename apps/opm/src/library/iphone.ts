@@ -187,7 +187,7 @@ export function HomeCovers(
 	}
 	return BoardState(h, {
 		key: 'home',
-		props: {first: 0},
+		props: {first: 0, span: Option.none()},
 		view: pane => {
 			const height = Number.max(120, (pane.height - GAP - bar) / 2)
 			return pane.measure(
