@@ -19,7 +19,7 @@ import type {Atom, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import type {Rpc, RpcClient, RpcSchema} from 'effect/rpc'
 
-import {AuthError, isDenied, needsSignIn} from '#shared/auth.ts'
+import {AuthError, isDenied} from '#shared/auth.ts'
 import {ReadMethod} from '#shared/rpc.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 
@@ -35,7 +35,7 @@ export function isDeniedCause(cause: Cause.Cause<unknown>) {
 export function needsSignInCause(cause: Cause.Cause<unknown>) {
 	return Array.some(
 		cause.reasons,
-		reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && needsSignIn(reason.error)
+		reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && Option.isNone(reason.error.error)
 	)
 }
 

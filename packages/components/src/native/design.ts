@@ -9,7 +9,7 @@ import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 
 import {DetailScroll} from './detail-scroll.ts'
 import {DuoBoard, DuoDisplay, Hinge} from './duo.ts'
-import {defaultSystem, glassUpdate, hosted, isSwiftUI, systemConfirmation} from './expo-ui.ts'
+import {defaultSystem, hosted, isSwiftUI, systemConfirmation} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
 import {placedToolbar, signOutOf, systemSheet, withProfile, withoutAccount} from './navigation.ts'
 import {noteSplit} from './note-split.ts'
@@ -19,7 +19,7 @@ import {systemText} from './recycled.ts'
 import {refreshing} from './refresh.ts'
 import type {PullRefresh} from './refresh.ts'
 import {NativeField} from './search-binding.ts'
-import {UpdateModel} from './update.ts'
+import {UpdateModel, glassUpdate} from './update.ts'
 
 import {detailState, paneChildren, readChildren, splitToolbar} from '#src/shared/model.ts'
 import type {LayoutOptions, ListOptions, PaneLeaf, SheetOptions, Stale, ToolbarOptions} from '#src/shared/model.ts'

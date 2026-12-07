@@ -3,7 +3,7 @@ import type {Native} from '@effect/ui-native'
 import {Function, Option} from 'effect'
 
 import {native} from './host.ts'
-import type {SwiftUIProps} from './host.ts'
+import type {SwiftUIPropsEncoded} from './host.ts'
 
 declare const expo: {readonly __expo_app_identifier__?: string}
 
@@ -13,7 +13,7 @@ export function packageView<Known extends object>(name: string, events: Native.V
 		onNone: Function.constant(''),
 		onSome: identifier => `_${identifier}`
 	})
-	return native<SwiftUIProps<Known>>(`swiftUI:${name}`, `ViewManagerAdapter_DeslopComponents_${name}${suffix}`, {
+	return native<SwiftUIPropsEncoded<Known>>(`swiftUI:${name}`, `ViewManagerAdapter_DeslopComponents_${name}${suffix}`, {
 		events
 	})
 }

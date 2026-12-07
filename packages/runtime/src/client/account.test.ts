@@ -22,7 +22,7 @@ import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
 import {signOutPresentation, signOutProblem} from '#client/sign-out.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
-import {AuthError, UserId, needsSignIn} from '#shared/auth.ts'
+import {AuthError, UserId} from '#shared/auth.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
 
 const github = {admin: true, id: UserId.make('github:1'), name: 'Owner', signOut: true}
@@ -398,7 +398,9 @@ it.effect(
 			})
 		)
 		assert.isTrue(
-			needsSignIn(yield* Effect.flip(AtomRegistry.getResult(disconnected.registry, disconnected.lifecycle.account)))
+			Option.isNone(
+				(yield* Effect.flip(AtomRegistry.getResult(disconnected.registry, disconnected.lifecycle.account))).error
+			)
 		)
 		assert.deepStrictEqual(
 			disconnected.registry.get(disconnected.lifecycle.outcome),
@@ -461,7 +463,7 @@ it.effect(
 
 		const reopened = yield* mount(Layer.succeed(Host, host))
 		assert.isTrue(
-			needsSignIn(yield* Effect.flip(AtomRegistry.getResult(reopened.registry, reopened.lifecycle.account)))
+			Option.isNone((yield* Effect.flip(AtomRegistry.getResult(reopened.registry, reopened.lifecycle.account))).error)
 		)
 		assert.isTrue(reopened.registry.get(reopened.lifecycle.blocked))
 		yield* Deferred.succeed(ended, undefined)

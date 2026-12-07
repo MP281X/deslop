@@ -20,22 +20,23 @@ import type {
 	ZStackProps
 } from '@expo/ui/swift-ui'
 
-import type {Absent} from '#src/shared/model.ts'
-
 export type FieldAxis = typeof FieldAxis.Type
 const FieldAxis = Schema.Literals(['horizontal', 'vertical'])
 
 // A field's text is the object id of the shared state that holds it.
-export type FieldProps = {
+export type FieldPropsEncoded = {
 	readonly autoFocus?: TextFieldProps['autoFocus']
 	readonly axis?: FieldAxis
 	readonly maxLength?: TextFieldProps['maxLength']
 	readonly placeholder?: TextFieldProps['placeholder']
-	readonly text?: number | Absent
+	readonly text?: number | undefined
 }
 
+// This package's own picture view: a remote URL, drawn as a template or in its own colours.
+export type RemoteImageEncoded = {readonly template?: boolean; readonly url?: string}
+
 // The props of each SwiftUI view Expo UI registers, by the names and types it hands to Swift, so `.prop` with another type does not compile.
-export type SwiftUIViews = {
+export type SwiftUIViewsEncoded = {
 	Alert: {readonly isPresented?: AlertProps['isPresented']; readonly title?: AlertProps['title']}
 	// SwiftUI's role is not the RN view's accessibility role, so the button takes it as `buttonRole`.
 	Button: {
@@ -44,11 +45,11 @@ export type SwiftUIViews = {
 		readonly systemImage?: ButtonProps['systemImage']
 	}
 	Column: {readonly alignment?: VStackProps['alignment']; readonly spacing?: VStackProps['spacing']}
-	Field: FieldProps
+	Field: FieldPropsEncoded
 	Gauge: {readonly max?: GaugeProps['max']; readonly min?: GaugeProps['min']; readonly value?: GaugeProps['value']}
 	// Expo UI's Host hands Swift its content's size split by axis.
 	Host: {
-		readonly colorScheme?: HostProps['colorScheme'] | Absent
+		readonly colorScheme?: HostProps['colorScheme'] | undefined
 		readonly ignoreSafeArea?: HostProps['ignoreSafeArea']
 		readonly layoutDirection?: HostProps['layoutDirection']
 		readonly matchContentsHorizontal?: boolean
@@ -84,7 +85,7 @@ export type SwiftUIViews = {
 		readonly matchContentsVertical?: boolean
 	}
 	Section: {readonly isExpanded?: SectionProps['isExpanded']; readonly title?: SectionProps['title']}
-	Secure: FieldProps
+	Secure: FieldPropsEncoded
 	// A slot names the part of its parent it fills; its extra props are the parent's settings for that part.
 	Slot: {readonly extraProps?: Readonly<Record<string, Schema.Json>>; readonly name: string}
 	Spacer: {readonly minLength?: SpacerProps['minLength']}

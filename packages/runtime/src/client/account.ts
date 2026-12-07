@@ -11,7 +11,7 @@ import {isOutOfReach} from '#client/live-stream.ts'
 import {ENDING} from '#client/sign-out.ts'
 import type {SignOutOutcome} from '#client/sign-out.ts'
 import type {SnapshotHost} from '#client/snapshot.ts'
-import {AuthError, isDenied, needsSignIn, outageUnlessRefused} from '#shared/auth.ts'
+import {AuthError, isDenied, outageUnlessRefused} from '#shared/auth.ts'
 import {ACCOUNT_PATH, Account} from '#shared/schema.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
@@ -91,7 +91,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		if (clear) yield* state.offline.clear
 		if (clearSnapshot) yield* state.clearCopy
 		const outcome = Option.getOrUndefined(registry.get(state.outcomeAtom))
-		if (needsSignIn(error) && registry.get(state.sealedAtom) && outcome !== undefined) {
+		if (Option.isNone(error.error) && registry.get(state.sealedAtom) && outcome !== undefined) {
 			yield* state.rememberSignOut(outcome, {sealed: false})
 		}
 		if (!state.isCurrent(expected)) return
@@ -99,7 +99,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			registry.set(state.offlineAllowedAtom, false)
 			registry.set(state.savedSessionAtom, options.saved)
 			registry.set(state.verifyingAtom, false)
-			if (needsSignIn(error)) registry.set(state.sealedAtom, false)
+			if (Option.isNone(error.error)) registry.set(state.sealedAtom, false)
 			registry.set(state.currentAtom, failed)
 		})
 	})
@@ -173,7 +173,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		if (state.isCurrent(expected)) {
 			registry.set(state.reachableAtom, !(Result.isFailure(answer) && isOutOfReach(answer.failure)))
 		}
-		const saved = yield* Result.isFailure(answer) && isDenied(answer.failure) && !needsSignIn(answer.failure)
+		const saved = yield* Result.isFailure(answer) && isDenied(answer.failure) && Option.isSome(answer.failure.error)
 			? state.refusedSession
 			: Effect.succeed(false)
 		yield* state.commits.withPermit(
