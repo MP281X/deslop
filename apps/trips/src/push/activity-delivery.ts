@@ -51,7 +51,9 @@ export const activityDelivery = Effect.fn('ActivityDelivery.activityDelivery')(f
 			yield* prune
 			return Option.isSome(yield* lookup)
 		},
-		Effect.mapError(() => ApnsError.make({message: 'Live Activity targets could not be read.'}))
+		Effect.mapError(cause =>
+			ApnsError.make({cause: Option.some(cause), message: 'Live Activity targets could not be read.'})
+		)
 	)
 
 	return Apns.of({

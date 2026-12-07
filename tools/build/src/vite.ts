@@ -1,6 +1,4 @@
-import {createHash} from 'node:crypto'
-
-import {Array, Option, Record, String, pipe} from 'effect'
+import {Array, Hash, Option, Record, String, pipe} from 'effect'
 
 import type {UserConfig} from 'vite-plus'
 
@@ -62,10 +60,7 @@ export function appBuild(heapMiB: number, tools: readonly string[] = []) {
 						)
 						this.emitFile({
 							fileName: 'offline.js',
-							source: offlineWorker(
-								createHash('sha256').update(index.source).update(Array.join(files, '\n')).digest('hex'),
-								['/index.html', ...files]
-							),
+							source: offlineWorker(`${Hash.array([index.source, ...files])}`, ['/index.html', ...files]),
 							type: 'asset'
 						})
 					},

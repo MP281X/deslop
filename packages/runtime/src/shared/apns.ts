@@ -47,7 +47,10 @@ export const ApnsAnswer = Schema.TaggedUnion({
 	TooLarge: answerFields
 })
 
-export class ApnsError extends Schema.TaggedError<ApnsError>()('ApnsError', {message: Schema.String}) {}
+export class ApnsError extends Schema.TaggedError<ApnsError>()('ApnsError', {
+	cause: Schema.OptionFromOptional(Schema.Defect()),
+	message: Schema.String
+}) {}
 
 // HttpClientRequest.bodyJson uses the same JSON and UTF-8 encoding to set Content-Length.
 export function apnsSize(payload: object) {

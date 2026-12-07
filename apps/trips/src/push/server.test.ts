@@ -109,7 +109,7 @@ it.layer(NodeServices.layer)(test => {
 					if (elapsed > 0 && elapsed < 900_000) return unavailable
 					const alert = payload.aps['alert']
 					if (!Schema.is(Schema.Struct({title: Schema.String}))(alert)) {
-						return yield* ApnsError.make({message: 'Expected a titled alert'})
+						return yield* ApnsError.make({cause: Option.none(), message: 'Expected a titled alert'})
 					}
 					MutableRef.update(sent, Array.append([token, alert.title] as const))
 					if (alert.title === 'A1') return unavailable
@@ -256,7 +256,7 @@ it.layer(NodeServices.layer)(test => {
 				folder,
 				apple(token => {
 					if (token === Redacted.value(FIRST.token)) return Effect.succeed(ACCEPTED)
-					return ApnsError.make({message: 'APNs did not answer'})
+					return ApnsError.make({cause: Option.none(), message: 'APNs did not answer'})
 				}).layer,
 				Effect.gen(function* () {
 					const push = yield* Push

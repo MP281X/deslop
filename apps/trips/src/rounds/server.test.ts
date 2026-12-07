@@ -132,7 +132,9 @@ const apple = Effect.fnUntraced(function* (
 			enabled: true,
 			startActivity: () =>
 				Effect.suspend(() => {
-					if (Option.contains(how, 'fails')) return ApnsError.make({message: 'APNs did not answer.'})
+					if (Option.contains(how, 'fails')) {
+						return ApnsError.make({cause: Option.none(), message: 'APNs did not answer.'})
+					}
 					if (Option.contains(how, 'hangs')) return Effect.andThen(Deferred.succeed(sent, undefined), Effect.never)
 					return Effect.succeed(ApnsAnswer.cases.Retry.make(ANSWER))
 				}),

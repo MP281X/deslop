@@ -1898,7 +1898,6 @@ export class Admit`
 							'const labels: {[Key in FlagKey]?: Key} = {}',
 							'type Profile = {nickname?: string}',
 							'const nickname: Profile["nickname"] = undefined',
-							'const noUser: User | null = null',
 							'const annotatedName: string = names[0] ?? ""',
 							'type Phase = typeof Phase.Type',
 							'const Phase = Schema.Literals(["idle", "ready"])',
@@ -1937,13 +1936,12 @@ export class Admit`
 							'declare function createRoute(options: {validateSearch: (value: unknown) => User}): void',
 							'createRoute({validateSearch: Schema.decodeUnknownSync(User)})',
 							'const added = Effect.fn("Ledger.added")(function* (value: number) { const ledger = yield* Ledger; return yield* ledger.add(value) })',
-							'export {added, Annotated, CallStep, hasWindow, route, stubs, CodeStep, Decoded, DefaultInput, Encoded, Formatter, Ledger, LinearIssue, Listed, Normalized, Step, circle, circles, constants, countdown, counter, counts, curried, annotate, annotateString, decoded, decodedMany, echo, encoded, ensured, flags, depth, identify, isCall, isUser, labels, layers, limits, loadName, loose, mappedOutcome, measure, missing, namespaced, nestedFailure, annotatedName, nickname, noUser, payload, odd, parseWith, ping, readSnapshot, singleName, snapshots, swap, thunks, Walker, transform, tuple, version, versionPatterns, withDefault}'
+							'export {added, Annotated, CallStep, hasWindow, route, stubs, CodeStep, Decoded, DefaultInput, Encoded, Formatter, Ledger, LinearIssue, Listed, Normalized, Step, circle, circles, constants, countdown, counter, counts, curried, annotate, annotateString, decoded, decodedMany, echo, encoded, ensured, flags, depth, identify, isCall, isUser, labels, layers, limits, loadName, loose, mappedOutcome, measure, missing, namespaced, nestedFailure, annotatedName, nickname, payload, odd, parseWith, ping, readSnapshot, singleName, snapshots, swap, thunks, Walker, transform, tuple, version, versionPatterns, withDefault}'
 						],
 						'\n'
 					)
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/lint(absence-is-option)',
 					'@deslop/lint(absence-is-option)',
 					'@deslop/lint(absence-is-option)'
 				])
@@ -2415,6 +2413,76 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					{presetOnly: true}
 				)
 				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
+			})
+		)
+
+		testApi.effect(
+			"bans null except where JSON and Node's callbacks require it",
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource({
+					'absence.ts': `import {Schema} from 'effect'
+declare const value: unknown
+declare const report: (value: unknown) => void
+export const missing = null // reported
+export const loose = value == null // reported
+export const parent = Object.setPrototypeOf({}, null) // reported
+export const passed = () => report(null) // reported
+export const returned = {read: () => { return null }} // reported
+export const strict = value === null
+export const bare = Object.create(null)
+export function lookup(callback: (error: Error | null, address: string) => void) { callback(null, '127.0.0.1') }
+export const json = Schema.fromJsonString(Schema.Unknown, {reviver: (_key: string, read: unknown) => { if (read === 1) return null; return read }})`
+				})
+				const lines = reportedLines(result, 'no-restricted-syntax')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+			})
+		)
+
+		testApi.effect(
+			"bans the Node modules Effect's node-builtin-import flags, except the server constructor NodeHttpServer takes",
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource(
+					{
+						'modules.ts': `import {createServer} from 'node:http'
+import {lookup} from 'node:dns'
+import {request} from 'http'
+import * as module0 from 'child_process'
+import * as module1 from 'node:child_process'
+import * as module2 from 'console'
+import * as module3 from 'node:console'
+import * as module4 from 'crypto'
+import * as module5 from 'node:crypto'
+import * as module6 from 'fs'
+import * as module7 from 'node:fs'
+import * as module8 from 'fs/promises'
+import * as module9 from 'node:fs/promises'
+import * as module10 from 'https'
+import * as module11 from 'node:https'
+import * as module12 from 'path'
+import * as module13 from 'node:path'
+import * as module14 from 'path/posix'
+import * as module15 from 'node:path/posix'
+import * as module16 from 'path/win32'
+import * as module17 from 'node:path/win32'
+import * as module18 from 'stream'
+import * as module19 from 'node:stream'
+import * as module20 from 'stream/promises'
+import * as module21 from 'node:stream/promises'
+import * as module22 from 'stream/web'
+import * as module23 from 'node:stream/web'
+import * as module24 from 'timers'
+import * as module25 from 'node:timers'
+import * as module26 from 'timers/promises'
+import * as module27 from 'node:timers/promises'
+export const used = [createServer, lookup, request, module0, module1, module2, module3, module4, module5, module6, module7, module8, module9, module10, module11, module12, module13, module14, module15, module16, module17, module18, module19, module20, module21, module22, module23, module24, module25, module26, module27]`
+					},
+					[],
+					{presetOnly: true}
+				)
+				assert.lengthOf(
+					Array.filter(result.stdout.diagnostics, diagnostic => diagnostic.code === 'eslint(no-restricted-imports)'),
+					29
+				)
 			})
 		)
 

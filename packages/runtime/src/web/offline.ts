@@ -3,21 +3,7 @@ import {Schema} from 'effect'
 type AssetList = typeof AssetList.Type
 const AssetList = Schema.fromJsonString(Schema.Array(Schema.String))
 
-// The service worker runs this as plain JavaScript, so a cache miss stays the Cache API's own `undefined`, carried in `A`.
-export async function keptAsset<A>(
-	current: string,
-	previous: () => PromiseLike<readonly string[]>,
-	match: (release: string) => PromiseLike<A>
-) {
-	const active = await match(current)
-	if (active !== undefined) return active
-	for (const release of await previous()) {
-		const found = await match(release)
-		if (found !== undefined) return found
-	}
-	return undefined
-}
-
+// The service worker runs this as plain JavaScript, without the Effect runtime.
 export function nextActivation(
 	current: string,
 	releases: readonly {readonly name: string; readonly sequence: number}[]
@@ -39,7 +25,6 @@ const version = prefix + '${version}'
 const activationMarker = '/.deslop-activation'
 const assets = new Set(${Schema.encodeSync(AssetList)(assets)})
 const routes = new URL(self.location.href).searchParams.getAll('route')
-const keptAsset = (${keptAsset.toString()})
 const nextActivation = (${nextActivation.toString()})
 const otherReleases = () => caches.keys().then(
 	keys => keys.filter(key => key.startsWith(prefix) && key !== version)
@@ -50,6 +35,16 @@ self.addEventListener('install', event => {
 		Array.from(assets, path => new Request(path, {cache: 'reload', credentials: 'omit', redirect: 'error'}))
 	)).then(() => self.skipWaiting()))
 })
+// A cache miss is the Cache API's own undefined; older releases are read only if the active one misses.
+async function keptAsset(path) {
+	const active = await cached(version, path)
+	if (active !== undefined) return active
+	for (const release of await otherReleases()) {
+		const found = await cached(release, path)
+		if (found !== undefined) return found
+	}
+	return undefined
+}
 async function activate() {
 	const names = [...await otherReleases(), version]
 	const activations = await Promise.all(names.map(async name => {
@@ -80,7 +75,7 @@ self.addEventListener('fetch', event => {
 		return
 	}
 	if (url.search !== '' || !url.pathname.startsWith('/assets/')) return
-	event.respondWith(keptAsset(version, otherReleases, release => cached(release, url.pathname)).then(
+	event.respondWith(keptAsset(url.pathname).then(
 		response => response || fetch(request)
 	))
 })

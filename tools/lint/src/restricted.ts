@@ -1,4 +1,21 @@
-import {Array, pipe} from 'effect'
+import {Array, Struct, pipe} from 'effect'
+
+// The Node modules Effect wraps, each named with or without its node: prefix, as Effect's node-builtin-import lists them; NodeHttpServer alone takes Node's own server constructor.
+const NODE_MODULES = [
+	{message: "Use ChildProcess from 'effect/process'.", modules: ['child_process']},
+	{message: "Use Console from 'effect'.", modules: ['console']},
+	{message: "Use the 'effect/crypto' services: SecureRandom, Digest, Signature.", modules: ['crypto']},
+	{message: "Use FileSystem from 'effect'.", modules: ['fs', 'fs/promises']},
+	{
+		allowImportNames: ['createServer'],
+		message: "Use HttpClient from 'effect/http'; import only createServer, which NodeHttpServer takes.",
+		modules: ['http']
+	},
+	{message: "Use HttpClient from 'effect/http'.", modules: ['https']},
+	{message: "Use Path from 'effect'.", modules: ['path', 'path/posix', 'path/win32']},
+	{message: "Use Stream from 'effect'.", modules: ['stream', 'stream/promises', 'stream/web']},
+	{message: 'Use Effect.sleep or Schedule.', modules: ['timers', 'timers/promises']}
+]
 
 const NUMBER_CHECK_MESSAGE =
 	'Model a missing number with Option and validate one with Schema.Finite; Number.parse reads one from text.'
@@ -126,7 +143,14 @@ export const restrictedGlobals = {
 }
 
 export const restrictedImports = {
-	paths: [{importNames: RUNNERS, message: RUN_MESSAGE, name: 'effect/Effect'}],
+	paths: [
+		{importNames: RUNNERS, message: RUN_MESSAGE, name: 'effect/Effect'},
+		...Array.flatMap(NODE_MODULES, restriction =>
+			Array.flatMap(restriction.modules, module =>
+				Array.map([module, `node:${module}`], name => ({...Struct.omit(restriction, ['modules']), name}))
+			)
+		)
+	],
 	patterns: [
 		{group: ['@*/*/src', '@*/*/src/**'], message: 'Use public package exports.'},
 		// A service folder's public face is its schema, service and lib/utils; its own files reach the rest with `./`.
@@ -145,6 +169,13 @@ export const restrictedImports = {
 }
 
 export const restrictedSyntax = [
+	{
+		// JSON and Node's error-first callbacks spell success and an overflowing number as null; nothing else of ours does.
+		message:
+			"Write absence as Option or undefined; null is only compared with === or !==, passed to Object.create, given as a Node callback's success in callback(null, …), or returned by a JSON reviver.",
+		selector:
+			'Literal[raw="null"]:not(BinaryExpression[operator=/^[!=]==$/] > Literal, CallExpression[callee.object.name="Object"][callee.property.name="create"] > Literal, CallExpression[callee.name="callback"] > Literal.arguments:first-child, Property[key.name="reviver"] > :function ReturnStatement > Literal.argument)'
+	},
 	{
 		message:
 			'Discriminate typed unions with isAnyOf or match; schema guards validate the entire value, including model identity.',

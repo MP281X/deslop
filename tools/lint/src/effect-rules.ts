@@ -89,7 +89,6 @@ export const effectRules = {
 	'effecttsgo/nested-effect-gen-yield': 'error',
 	'effecttsgo/new-promise': 'error',
 	'effecttsgo/new-schema-class': 'error',
-	'effecttsgo/node-builtin-import': 'error',
 	'effecttsgo/non-object-effect-service-type': 'error',
 	'effecttsgo/obsolete-match-import': 'error',
 	'effecttsgo/obsolete-schema-import': 'error',

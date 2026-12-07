@@ -327,7 +327,6 @@ export const lint: OxlintConfig & {
 		'unicorn/no-invalid-remove-event-listener': 'error',
 		'unicorn/no-negation-in-equality-check': 'error',
 		'unicorn/no-new-buffer': 'error',
-		'unicorn/no-null': 'error',
 		'unicorn/no-object-as-default-parameter': 'error',
 		'unicorn/no-process-exit': 'error',
 		'unicorn/no-static-only-class': 'error',

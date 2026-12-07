@@ -372,6 +372,11 @@ const DECLINED = [
 		rules: ['effecttsgo/prefer-namespace-import']
 	},
 	{
+		reason:
+			"A preset rule bans the same and accepts what Node and JSON require: no-restricted-imports lets NodeHttpServer take node:http's createServer, and no-restricted-syntax lets a Node callback succeed with null and a JSON reviver return it.",
+		rules: ['effecttsgo/node-builtin-import', 'unicorn/no-null']
+	},
+	{
 		reason: '@deslop/lint/sort-keys also sorts object types and fixes keys that carry comments or sit between spreads.',
 		rules: ['eslint/sort-keys']
 	},

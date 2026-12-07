@@ -63,11 +63,14 @@ function busy(error: unknown) {
 	return SqlError.isSqlError(cause) && cause.isRetryable
 }
 
-const patiently = Schedule.modifyDelay(Schedule.exponential('1 second'), step =>
-	Effect.succeed(Duration.min(step.duration, Duration.seconds(30)))
-)
+const patiently = Schedule.max([
+	Schedule.modifyDelay(Schedule.exponential('1 second'), step =>
+		Effect.succeed(Duration.min(step.duration, Duration.seconds(30)))
+	),
+	Schedule.during('1 hour')
+])
 
-// What a provider answered, or the end of a run, is tried again with a growing pause until the database takes it: dropping it would ask the provider, and charge, again. A stop or a removal interrupts the wait.
+// What a provider answered, or the end of a run, is tried again with a growing pause for an hour: dropping it would ask the provider, and charge, again, and a database still busy after an hour is stuck, not slow. A stop or a removal interrupts the wait.
 function untilStored<A, E, R>(write: Effect.Effect<A, E, R>) {
 	return Effect.retry(write, {schedule: patiently, while: busy})
 }
