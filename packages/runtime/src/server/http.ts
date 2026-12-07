@@ -100,7 +100,7 @@ export const layerTelemetry = Layer.unwrap(
 		const metadata = yield* packageMetadata
 		const url = yield* Config.option(Config.String('OTEL_URL'))
 		if (Option.isNone(url)) return Layer.empty
-		return layerOtlp(`${metadata.name}-server`, url.value, 'server', metadata.version)
+		return layerOtlp(`${metadata.name}-server`, url.value, 'server', metadata.version, Option.none())
 	})
 )
 

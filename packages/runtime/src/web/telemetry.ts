@@ -31,7 +31,7 @@ export function layerWebTelemetry(applicationName: string) {
 							const url = Option.getOrUndefined(config.traces)
 							if (url === undefined) return
 							const exported = yield* Layer.buildWithScope(
-								layerOtlp(`${applicationName}-client`, url, 'web', config.version, started),
+								layerOtlp(`${applicationName}-client`, url, 'web', config.version, Option.some(started)),
 								scope
 							)
 							const tracer = Option.fromUndefinedOr(Context.getOrUndefined(exported, Tracer.Tracer))

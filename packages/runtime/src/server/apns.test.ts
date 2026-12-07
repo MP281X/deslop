@@ -75,8 +75,14 @@ it.layer(signing)(test =>
 				yield* Layer.build(Layer.provide(Apns.layer, [Layer.succeed(HttpClient.HttpClient, stub), config])),
 				Apns
 			)
-			assert.strictEqual((yield* apns.sendToDevice(TARGET, 'alert', {aps: {alert}}, 10))._tag, 'Accepted')
-			assert.strictEqual((yield* apns.sendToDevice(TARGET, 'alert', {aps: {alert: `${alert}a`}}, 10))._tag, 'TooLarge')
+			assert.strictEqual(
+				(yield* apns.sendToDevice(TARGET, 'alert', {aps: {alert}}, 10, Option.none()))._tag,
+				'Accepted'
+			)
+			assert.strictEqual(
+				(yield* apns.sendToDevice(TARGET, 'alert', {aps: {alert: `${alert}a`}}, 10, Option.none()))._tag,
+				'TooLarge'
+			)
 			const sent = yield* Ref.get(outgoing)
 			assert.lengthOf(sent, 1)
 			assert.strictEqual(sent[0]?.bytes, 4096)
