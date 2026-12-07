@@ -46,6 +46,13 @@ export function LogoTile<M>(h: Html.H<M>, options: TileOptions) {
 									Match.when('airplane', () => [
 										'M8 1.5c.8 0 1.2.8 1.2 1.8V6l5.3 3.4v1.4L9.2 9.2v3l1.8 1.3v1.1L8 13.7 5 14.6v-1.1l1.8-1.3v-3L1.5 10.8V9.4L6.8 6V3.3C6.8 2.3 7.2 1.5 8 1.5z'
 									]),
+									Match.when('train.side.front.car', () => [
+										'M5 1.5h6A1.5 1.5 0 0 1 12.5 3v7.5A1.5 1.5 0 0 1 11 12H5a1.5 1.5 0 0 1-1.5-1.5V3A1.5 1.5 0 0 1 5 1.5z',
+										'M3.5 6.5h9',
+										'M6 9.25h.01 M10 9.25h.01',
+										'M6 12l-1.5 2.5 M10 12l1.5 2.5'
+									]),
+									Match.when('location', () => ['M14 2 2 7.25l5.75 1L8.75 14z']),
 									Match.when('plus', () => ['M8 3v10', 'M3 8h10']),
 									Match.when('globe', () => [
 										'M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z',
