@@ -1,3 +1,5 @@
+import type {Native} from '@effect/ui-native'
+
 import {Array, Option, pipe} from 'effect'
 
 import type {DuoDisplayParts} from './duo.ts'
@@ -91,5 +93,34 @@ export function glassToolbar<M>(ui: ExpoUi, toolbar: ToolbarOptions, options: {m
 			Array.map(toolbar.actions, action =>
 				toolbarControl<M>(ui, action, toolbar.choose, {menu: options.menu, neutral: true})
 			)
+		)
+}
+
+// A menu that picks one of its choices, each drawn with `choice`: the system checks the chosen one, and every label keeps the same column. Its face is the label and symbol, or the drawing given.
+export function choiceMenu<M>(
+	ui: ExpoUi,
+	options: {
+		readonly choices: readonly Native.NoTextInput<M>[]
+		readonly description?: string | undefined
+		readonly face?: Native.NoTextInput<M> | undefined
+		readonly key: string
+		readonly label: string
+		readonly symbol?: string | undefined
+	}
+) {
+	return ui
+		.Menu<M>()
+		.key(options.key)
+		.prop('label', options.label)
+		.prop('systemImage', options.face === undefined ? options.symbol : undefined)
+		.prop('modifiers', [
+			...(options.description === undefined
+				? Array.empty()
+				: [{$type: 'accessibilityLabel', label: options.description}]),
+			neutralTint
+		])
+		.children(
+			options.face !== undefined && ui.Slot<M>().prop('name', 'label').children(options.face),
+			...options.choices
 		)
 }

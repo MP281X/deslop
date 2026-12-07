@@ -16,6 +16,7 @@ import type {
 	SectionProps,
 	SpacerProps,
 	TextFieldProps,
+	ToggleProps,
 	VStackProps,
 	ZStackProps
 } from '@expo/ui/swift-ui'
@@ -97,6 +98,11 @@ export type SwiftUIViewsEncoded = {
 	}
 	Stack: {readonly alignment?: HStackProps['alignment']; readonly spacing?: HStackProps['spacing']}
 	Text: {readonly text?: string}
+	Toggle: {
+		readonly isOn?: ToggleProps['isOn']
+		readonly label?: ToggleProps['label']
+		readonly systemImage?: ToggleProps['systemImage']
+	}
 	Unavailable: {
 		readonly description?: ContentUnavailableViewProps['description']
 		readonly systemImage?: ContentUnavailableViewProps['systemImage']

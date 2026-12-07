@@ -9,7 +9,7 @@ import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 
 import {DetailScroll} from './detail-scroll.ts'
 import {DuoBoard, DuoDisplay, Hinge} from './duo.ts'
-import {defaultSystem, hosted, isSwiftUI, systemConfirmation} from './expo-ui.ts'
+import {GLASS, defaultSystem, hosted, isSwiftUI, systemConfirmation} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
 import {placedToolbar, signOutOf, systemSheet, unavailable, withProfile, withoutAccount} from './navigation.ts'
 import {noteSplit} from './note-split.ts'
@@ -19,7 +19,7 @@ import {systemText} from './recycled.ts'
 import {refreshing} from './refresh.ts'
 import type {PullRefresh} from './refresh.ts'
 import {NativeField} from './search-binding.ts'
-import {UpdateModel, glassUpdate} from './update.ts'
+import {UpdateModel} from './update.ts'
 
 import {detailState, paneChildren, readChildren, splitToolbar} from '#src/shared/model.ts'
 import type {LayoutOptions, ListOptions, PaneLeaf, SheetOptions, Stale, ToolbarOptions} from '#src/shared/model.ts'
@@ -67,7 +67,30 @@ export function updateBar<M>(h: Native.H<M>, ui: ExpoUi) {
 			h.view
 				.style({bottom: 12, left: 0, position: 'absolute', right: 0})
 				.prop('pointerEvents', 'box-none')
-				.children(update.ready && glassUpdate<M>(ui, update.restart))
+				.children(
+					update.ready &&
+						ui
+							.Host<M>()
+							.style({alignSelf: 'center'})
+							.prop('matchContentsHorizontal', true)
+							.prop('matchContentsVertical', true)
+							.children(
+								ui
+									.Stack<M>()
+									.prop('spacing', 16)
+									.prop('modifiers', [{$type: 'padding', bottom: 5, leading: 16, top: 5, trailing: 5}, GLASS])
+									.children(
+										ui.Text<M>().prop('text', 'New version ready'),
+										update.restart(
+											ui
+												.Button<M>()
+												.prop('label', 'Restart')
+												.prop('modifiers', [{$type: 'buttonStyle', style: 'bordered'}]),
+											'buttonPress'
+										)
+									)
+							)
+				)
 	})
 }
 

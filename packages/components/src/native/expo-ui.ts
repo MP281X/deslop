@@ -14,6 +14,7 @@ import type {RemoteImageEncoded, SwiftUIViewsEncoded} from './view-props.ts'
 
 import type {
 	RowOptions,
+	SFSymbol,
 	SheetOptions,
 	ToolbarActionOptions,
 	ToolbarMenuItemOptions,
@@ -152,6 +153,9 @@ export function expoUi(version: string) {
 		Tab: view('Tab'),
 		Tabs: view('TabView'),
 		Text: view<SwiftUIViewsEncoded['Text']>('TextView'),
+		Toggle: view<SwiftUIViewsEncoded['Toggle']>('ToggleView', {
+			events: {topIsOnChange: (node, payload, host) => host.fire(node, 'isOnChange', payload)}
+		}),
 		Toolbar: view('ToolbarView'),
 		Unavailable: view<SwiftUIViewsEncoded['Unavailable']>('ContentUnavailableView'),
 		Underlay: view('BackgroundView'),
@@ -229,6 +233,19 @@ export function iconModifiers(label: string) {
 	]
 }
 
+// A menu's choice as the system draws it: every label in one column, the system's check beside the chosen one. Its part listens for `isOnChange`.
+export function choice<M>(
+	ui: ExpoUi,
+	item: {readonly checked: boolean; readonly id: string; readonly label: string; readonly symbol?: SFSymbol | undefined}
+) {
+	return ui
+		.Toggle<M>()
+		.key(item.id)
+		.prop('label', item.label)
+		.prop('systemImage', item.symbol)
+		.prop('isOn', item.checked)
+}
+
 export function command<M>(
 	ui: ExpoUi,
 	item: ToolbarMenuItemOptions & {
@@ -238,12 +255,21 @@ export function command<M>(
 	choose: ToolbarOptions['choose'],
 	look: {icon?: boolean; neutral?: boolean; swiped?: boolean} = {}
 ) {
+	if (item.checked !== undefined) {
+		return choose(
+			choice<M>(ui, {...item, checked: item.checked, symbol: item.nativeSymbol ?? item.symbol}).prop('modifiers', [
+				{$type: 'disabled', disabled: item.disabled === true}
+			]),
+			'isOnChange',
+			() => (item.disabled === true ? Option.none() : Option.some(item.id))
+		)
+	}
 	return choose(
 		ui
 			.Button<M>()
 			.key(item.id)
 			.prop('label', item.label)
-			.prop('systemImage', item.checked === true ? 'checkmark' : (item.nativeSymbol ?? item.symbol))
+			.prop('systemImage', item.nativeSymbol ?? item.symbol)
 			// A destructive role in a swipe lets UIKit take the row out at once, before the confirmation, so the later removal finds one row fewer than the list holds: the swipe takes the red tint alone.
 			.prop('buttonRole', item.destructive === true && look.swiped !== true ? 'destructive' : undefined)
 			.prop('modifiers', [

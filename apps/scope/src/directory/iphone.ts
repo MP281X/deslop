@@ -4,9 +4,10 @@ import {Array, Function, Option, String, pipe} from 'effect'
 
 import type {Selection, SheetOptions, SFSymbol} from '@deslop/components/model'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
-import {hosted, neutralTint} from '@deslop/components/native/expo-ui'
+import {choice, hosted} from '@deslop/components/native/expo-ui'
 import {systemText} from '@deslop/components/native/recycled'
 import {LogoTile} from '@deslop/components/native/tile'
+import {choiceMenu} from '@deslop/components/native/toolbar-control'
 import {palettes} from '@deslop/components/styles'
 import type {Tone} from '@deslop/components/styles'
 import {inZone} from '@deslop/runtime/shared/format'
@@ -63,68 +64,58 @@ export function directoryTop(surface: Surface, screen: ScopeScreen) {
 		.key('directory-top')
 		.prop('spacing', 8)
 		.children(
-			system
-				.Menu<never>()
-				.key('apps')
-				.prop('label', name)
-				.prop('modifiers', [{$type: 'accessibilityLabel', label: `App: ${name}`}, neutralTint])
-				.children(
-					system
-						.Slot<never>()
-						.prop('name', 'label')
-						.children(
-							system
-								.Stack<never>()
-								.prop('spacing', 10)
-								.children(
-									Option.match(screen.directorySource, {
-										onNone: () =>
-											LogoTile<never>(system, {
-												scheme: surface.scheme,
-												symbol: 'square.grid.2x2',
-												tint: palettes[surface.scheme].ink
-											}),
-										onSome: app => appTile(system, surface.scheme, app, surface.apps)
-									}),
-									systemText<never>(system, name, 'headline'),
-									system
-										.Image<never>()
-										.prop('systemName', 'chevron.up.chevron.down')
-										.prop('modifiers', [{$type: 'font', textStyle: 'footnote', weight: 'semibold'}, SECONDARY])
-								)
-						),
-					Array.map(sourceFilters(screen), app =>
-						screen.pickApp(
-							system
-								.Button<never>()
-								.key(app.id)
-								.prop('label', app.id === 'all-apps' ? 'All apps' : app.name)
-								.prop('systemImage', app.active ? 'checkmark' : undefined),
-							'buttonPress',
-							app.id
-						)
+			choiceMenu<never>(system, {
+				choices: Array.map(sourceFilters(screen), app =>
+					screen.pickApp(
+						choice<never>(system, {
+							checked: app.active,
+							id: app.id,
+							label: app.id === 'all-apps' ? 'All apps' : app.name
+						}),
+						'isOnChange',
+						app.id
 					)
 				),
+				description: `App: ${name}`,
+				face: system
+					.Stack<never>()
+					.prop('spacing', 10)
+					.children(
+						Option.match(screen.directorySource, {
+							onNone: () =>
+								LogoTile<never>(system, {
+									scheme: surface.scheme,
+									symbol: 'square.grid.2x2',
+									tint: palettes[surface.scheme].ink
+								}),
+							onSome: app => appTile(system, surface.scheme, app, surface.apps)
+						}),
+						systemText<never>(system, name, 'headline'),
+						system
+							.Image<never>()
+							.prop('systemName', 'chevron.up.chevron.down')
+							.prop('modifiers', [{$type: 'font', textStyle: 'footnote', weight: 'semibold'}, SECONDARY])
+					),
+				key: 'apps',
+				label: name
+			}),
 			system.Spacer<never>(),
-			system
-				.Menu<never>()
-				.key('mode')
-				.prop('label', surface.filter.logs ? 'Logs' : 'Operations')
-				.prop('systemImage', surface.filter.logs ? 'text.alignleft' : 'list.bullet')
-				.prop('modifiers', [neutralTint])
-				.children(
-					Array.map([false, true], logs =>
-						surface.filter.changeMode(
-							system
-								.Button<never>()
-								.key(logs ? 'logs' : 'operations')
-								.prop('label', logs ? 'Logs' : 'Operations')
-								.prop('systemImage', logs === surface.filter.logs ? 'checkmark' : undefined),
-							'buttonPress',
-							logs
-						)
+			choiceMenu<never>(system, {
+				choices: Array.map([false, true], logs =>
+					surface.filter.changeMode(
+						choice<never>(system, {
+							checked: logs === surface.filter.logs,
+							id: logs ? 'logs' : 'operations',
+							label: logs ? 'Logs' : 'Operations'
+						}),
+						'isOnChange',
+						logs
 					)
-				)
+				),
+				key: 'mode',
+				label: surface.filter.logs ? 'Logs' : 'Operations',
+				symbol: surface.filter.logs ? 'text.alignleft' : 'list.bullet'
+			})
 		)
 }
 
