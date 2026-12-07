@@ -3,7 +3,7 @@ import {Array, Predicate, Record, Schema, String, pipe} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {ReadStatus} from '@deslop/components/web'
+import {ReadStatus} from '@deslop/components/web/status'
 
 import {ProfileScreen, SectionName, webIconPaths} from './screen.ts'
 

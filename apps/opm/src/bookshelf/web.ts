@@ -5,9 +5,11 @@ import type {Html} from 'effect/ui/html'
 
 import {accountNotice, problemScreen, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
-import {Layout, Notice, WatchLayout} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
+import {Notice} from '@deslop/components/web/controls'
 import {HardFrame, HardHeader} from '@deslop/components/web/header'
+import {WatchLayout} from '@deslop/components/web/layout'
+import {Layout} from '@deslop/components/web/pane'
 
 import type {OpmScreen} from '#app'
 
@@ -28,6 +30,44 @@ const drawing = webComponents<never>({hue: hues.opm})
 
 const mark = new URL('../web/icon.svg', import.meta.url).href
 
+// Chapters found before the last failed refresh may be out of date.
+function staleNotice(h: Html.H<never>, screen: OpmScreen) {
+	return screen.stale && Notice(h, 'Chapters may be out of date', screen.retryCatalogue)
+}
+
+// A skeleton while the chapters load, the empty state when there are none, else their list.
+function Chapters(h: Html.H<never>, screen: OpmScreen, rows: readonly ChapterRow[], options: {readonly home: boolean}) {
+	if (screen.waiting) return drawing.skeleton(h)
+	if (Array.isReadonlyArrayEmpty(rows)) return drawing.empty(h, {line: 'No chapters', mark})
+	return ChapterList(h, screen, rows, options)
+}
+
+// The open chapter, and the chapter list beside it when there is room or nothing is open; the notice sits in whichever pane leads.
+function ReaderPanes(h: Html.H<never>, screen: OpmScreen, options: {readonly listBeside: boolean}) {
+	const notice = staleNotice(h, screen)
+	return h.div.class('design-book-reader-panes').children(
+		screen.reader !== undefined &&
+			h.section
+				.class('design-book-reader-reader-pane')
+				.attr('aria-label', screen.reader.title)
+				.children(
+					!options.listBeside && notice,
+					screen.saveProblem !== undefined && Notice(h, screen.saveProblem),
+					WebReader(h, screen, screen.reader)
+				),
+		options.listBeside &&
+			h.section
+				.class('design-book-reader-list-pane', screen.reader === undefined && 'design-book-reader-list-alone')
+				.attr('aria-label', 'Chapters')
+				.style({'--list-width': `${screen.listWidth}px`})
+				.children(
+					h.div
+						.class('design-book-reader-list')
+						.children(notice, Chapters(h, screen, screen.chapters.rows, {home: false}))
+				)
+	)
+}
+
 // The page: the covers of every chapter, or the list of them beside the chapter being read, under the hard bar: the logo opens every chapter from the home and goes back from anywhere else, the figures say how far into the chapter you are, the glyphs switch the series.
 export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 	// A problem keeps the bar, with the logo that opens every chapter.
@@ -46,7 +86,6 @@ export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 	const back = Option.filter(Option.fromUndefinedOr(screen.reader), () => !listBeside)
 	const logo = h.button.attr('type', 'button')
 	const rootLabel = home ? 'All chapters' : 'Home'
-	const notice = screen.stale && Notice(h, 'Chapters may be out of date', screen.retryCatalogue)
 	return screen
 		.watch(
 			h.div,
@@ -110,46 +149,10 @@ export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 						? h.div
 								.class('design-opm-home')
 								.attr('aria-label', 'Chapters')
-								.children(notice, Chapters(h, screen, screen.shelf, {home: true}))
-						: ReaderPanes(h, screen, {listBeside, notice})
+								.children(staleNotice(h, screen), Chapters(h, screen, screen.shelf, {home: true}))
+						: ReaderPanes(h, screen, {listBeside})
 				)
 			}),
 			accountNotice(h, drawing, screen.accountSignOut.problem)
 		)
-}
-
-// The open chapter, and the chapter list beside it when there is room or nothing is open; the notice sits in whichever pane leads.
-function ReaderPanes(
-	h: Html.H<never>,
-	screen: OpmScreen,
-	options: {readonly listBeside: boolean; readonly notice: false | ReturnType<typeof Notice<never>>}
-) {
-	return h.div.class('design-book-reader-panes').children(
-		screen.reader !== undefined &&
-			h.section
-				.class('design-book-reader-reader-pane')
-				.attr('aria-label', screen.reader.title)
-				.children(
-					!options.listBeside && options.notice,
-					screen.saveProblem !== undefined && Notice(h, screen.saveProblem),
-					WebReader(h, screen, screen.reader)
-				),
-		options.listBeside &&
-			h.section
-				.class('design-book-reader-list-pane', screen.reader === undefined && 'design-book-reader-list-alone')
-				.attr('aria-label', 'Chapters')
-				.style({'--list-width': `${screen.listWidth}px`})
-				.children(
-					h.div
-						.class('design-book-reader-list')
-						.children(options.notice, Chapters(h, screen, screen.chapters.rows, {home: false}))
-				)
-	)
-}
-
-// A skeleton while the chapters load, the empty state when there are none, else their list.
-function Chapters(h: Html.H<never>, screen: OpmScreen, rows: readonly ChapterRow[], options: {readonly home: boolean}) {
-	if (screen.waiting) return drawing.skeleton(h)
-	if (Array.isReadonlyArrayEmpty(rows)) return drawing.empty(h, {line: 'No chapters', mark})
-	return ChapterList(h, screen, rows, options)
 }

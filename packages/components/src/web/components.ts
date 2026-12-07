@@ -5,33 +5,18 @@ import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {History, Sparkline, Stacked} from './chart.ts'
-import {
-	Card,
-	ControlButton,
-	DetailSkeleton,
-	Icon,
-	Layout,
-	ListDetail,
-	Notice,
-	Segmented,
-	workbenchStyles,
-	webStyle
-} from './design.ts'
+import {ControlButton, Notice} from './controls.ts'
 import {HardFrame} from './header.ts'
+import {ListDetail} from './list-detail.ts'
 import {Row} from './menu.ts'
+import {Card, DetailSkeleton, Layout} from './pane.ts'
 import {actionLabel} from './status.ts'
+import {Icon, webStyle} from './style.ts'
 
 import {chipImageSize, keyed, numberTileLine, withHue} from '#src/shared/components.ts'
 import type {Components, ImageOptions} from '#src/shared/components.ts'
-import type {
-	Absent,
-	ButtonOptions,
-	PaneLeaf,
-	StatusOptions,
-	ToolbarMenuItem,
-	ToolbarOptions
-} from '#src/shared/model.ts'
-import {colors} from '#src/shared/styles.ts'
+import type {ButtonOptions, PaneLeaf, StatusOptions} from '#src/shared/model.ts'
+import {colors, workbenchStyles} from '#src/shared/styles.ts'
 import type {Hue} from '#src/shared/styles.ts'
 
 function Button<M>(h: Html.H<M>, options: ButtonOptions) {
@@ -45,80 +30,6 @@ function Button<M>(h: Html.H<M>, options: ButtonOptions) {
 			.attr('aria-label', options.description)
 			.children(actionLabel(options.label)),
 		options.key
-	)
-}
-
-export function ProcessTable<M>(
-	h: Html.H<M>,
-	rows: readonly {
-		cpu: string
-		depth?: number | Absent
-		id: string
-		line: string
-		memory: string
-		title: string
-		trend: PaneLeaf<View.Input<M>>
-	}[]
-) {
-	return h.table.class('design-process-table').children(
-		h.thead.children(
-			h.tr.children(
-				Array.map(['Process', 'Memory', 'CPU', 'Trend'], label => h.th.key(label).attr('scope', 'col').children(label))
-			)
-		),
-		h.tbody.children(
-			Array.map(rows, row =>
-				h.tr.key(row.id).children(
-					h.th
-						.attr('scope', 'row')
-						.style({paddingInlineStart: `${8 + (row.depth ?? 0) * 8}px`})
-						.children(row.title, h.small.children(row.line)),
-					h.td.children(row.memory),
-					h.td.children(row.cpu),
-					h.td.children(row.trend)
-				)
-			)
-		)
-	)
-}
-
-export function FactStrip<M>(
-	h: Html.H<M>,
-	facts: readonly {label: string; value: string}[],
-	reach: readonly ToolbarMenuItem[],
-	choose: ToolbarOptions['choose']
-) {
-	return h.dl.class('design-fact-strip').children(
-		Array.map(facts, fact => h.div.key(fact.label).children(h.dt.children(fact.label), h.dd.children(fact.value))),
-		Array.isReadonlyArrayNonEmpty(reach) &&
-			h.div.children(h.dt.children('Reach'), h.dd.children(Segmented(h, 'Reach', reach, choose)))
-	)
-}
-
-export function MachineTable<M>(
-	h: Html.H<M>,
-	charts: readonly PaneLeaf<View.Input<M>>[],
-	figures: readonly {label: string; value: string}[],
-	range: string
-) {
-	return h.div.class('design-machine').children(
-		h.div
-			.class('design-machine-charts')
-			.children(
-				Array.map(figures, (figure, index) =>
-					h.section
-						.key(figure.label)
-						.children(h.header.children(h.b.children(figure.label), h.strong.children(figure.value)), charts[index])
-				)
-			),
-		h.div
-			.class('design-workload-columns')
-			.attr('aria-hidden', 'true')
-			.children(
-				Array.map(['Workload', 'Port or site', 'Memory', 'CPU', `CPU · ${range}`], title =>
-					h.span.key(title).children(title)
-				)
-			)
 	)
 }
 

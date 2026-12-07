@@ -1,5 +1,9 @@
 import {Array, Effect, MutableRef, Option, Queue, Stream, String, pipe} from 'effect'
 
+import {FONT} from './style.ts'
+
+import {colors} from '#src/shared/styles.ts'
+
 const URI = 'text/uri-list'
 const TEXT = 'text/plain'
 
@@ -19,7 +23,7 @@ function transfer(event: DragEvent) {
 }
 
 // Catch the browser's default navigation even over a sheet or a signed-out page.
-export function watchDrops(label: string, style: string, options: {available: boolean}) {
+export function dropTarget(label: string, accent: string, options: {available: boolean}) {
 	function over(event: DragEvent) {
 		const payload = transfer(event)
 		if (payload === undefined) return
@@ -32,7 +36,9 @@ export function watchDrops(label: string, style: string, options: {available: bo
 				const target = document.createElement('div')
 				target.popover = 'manual'
 				target.setAttribute('role', 'status')
-				target.style.cssText = style
+				target.style.cssText = `background-color:${colors.glass};border:2px dashed ${accent};border-radius:24px;
+			box-sizing:border-box;color:${colors.ink};font:600 17px/1.35 ${FONT};height:auto;
+			inset:12px;margin:0;padding:24px;place-items:center;pointer-events:none;text-align:center;width:auto`
 				target.textContent = label
 				document.body.append(target)
 				const depth = MutableRef.make(0)

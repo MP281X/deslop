@@ -4,8 +4,9 @@ import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 import {Button} from 'effect/ui/kit'
 
-import type {TabsOptions} from './design.ts'
-import {focusedIndex, watch} from './layout.ts'
+import {focusedIndex} from './focus.ts'
+import {watch} from './layout.ts'
+import type {TabsOptions} from './workspace.ts'
 
 import type {Absent} from '#src/shared/model.ts'
 import {colors} from '#src/shared/styles.ts'

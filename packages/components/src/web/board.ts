@@ -3,8 +3,8 @@ import './board.css'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {Sheet} from './design.ts'
-import {RestoreSheetFocus} from './layout.ts'
+import {RestoreSheetFocus} from './focus.ts'
+import {Sheet} from './toolbar.ts'
 
 import type {SheetOptions} from '#src/shared/model.ts'
 

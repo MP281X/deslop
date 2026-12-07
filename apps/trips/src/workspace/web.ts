@@ -6,9 +6,9 @@ import {destructiveConfirmation} from '@deslop/components/components'
 import type {ListOptions, Selection, SheetOptions} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
-import {ListDetail} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {HardFrame} from '@deslop/components/web/header'
+import {ListDetail} from '@deslop/components/web/list-detail'
 
 import type {TripsScreen} from '#app'
 

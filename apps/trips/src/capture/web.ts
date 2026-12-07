@@ -3,8 +3,9 @@ import {Array, Effect, Option, Predicate, Queue, Schema, Stream, pipe} from 'eff
 import {HtmlFiles} from 'effect/ui/html'
 
 import type {SheetOptions} from '@deslop/components/model'
-import {colors} from '@deslop/components/styles'
-import {dropTarget, webStyle, workbenchStyles} from '@deslop/components/web'
+import {colors, workbenchStyles} from '@deslop/components/styles'
+import {webStyle} from '@deslop/components/web'
+import {dropTarget} from '@deslop/components/web/drop'
 import {encodeJpeg} from '@deslop/runtime/web/image'
 
 import type {TripsScreen} from '#app'

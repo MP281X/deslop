@@ -6,7 +6,7 @@ import {Router} from 'effect/ui'
 import {BrowserHost, Html} from 'effect/ui/html'
 
 import {colors} from '@deslop/components/styles'
-import {dropTarget} from '@deslop/components/web'
+import {dropTarget} from '@deslop/components/web/drop'
 import {mountPage} from '@deslop/components/web/page'
 import {encodeJpeg} from '@deslop/runtime/web/image'
 import {layerWebShell} from '@deslop/runtime/web/shell'

@@ -1,3 +1,4 @@
+import './base.css'
 import './header.css'
 
 import {Array, Effect, Function, MutableRef, Number, Option, Result, String, pipe} from 'effect'
@@ -6,8 +7,10 @@ import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {HeaderActions, Icon, Menu, menuItems} from './design.ts'
-import {NavigateMenu} from './layout.ts'
+import {Menu, menuItems} from './controls.ts'
+import {NavigateMenu} from './focus.ts'
+import {Icon} from './style.ts'
+import {HeaderActions} from './toolbar.ts'
 
 import type {Absent, ToolbarMenuItem, ToolbarOptions} from '#src/shared/model.ts'
 

@@ -303,7 +303,7 @@ export const inventory = {kill: Function.constant(Effect.void), stop: () => Effe
 export {validateAuthorizationResponseIssuer}`,
 					'apps/opm/src/push/contract.ts': `import {Schema} from 'effect'
 export class ChapterPushError extends Schema.TaggedError<ChapterPushError>()('PushError', {message: Schema.String}) {}`,
-					'packages/components/src/web/design.ts': `import {page} from './page.ts'
+					'packages/components/src/web/style.ts': `import {page} from './page.ts'
 export {page}`
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [

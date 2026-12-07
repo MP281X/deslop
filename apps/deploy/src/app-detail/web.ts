@@ -1,6 +1,6 @@
 import {Array, Filter, Option, String, pipe} from 'effect'
 
-import {FactStrip, ProcessTable} from '@deslop/components/web/components'
+import {FactStrip, ProcessTable} from '@deslop/components/web/tables'
 
 import type {DeployScreen} from '#app'
 

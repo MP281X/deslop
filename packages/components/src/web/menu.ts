@@ -5,7 +5,8 @@ import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 import {Button} from 'effect/ui/kit'
 
-import {FIGURES, FONT, Icon, MONO, Menu, optionalChild, webStyle} from './design.ts'
+import {Menu} from './controls.ts'
+import {FIGURES, FONT, Icon, MONO, optionalChild, webStyle} from './style.ts'
 
 import {overlineLogoSize} from '#src/shared/components.ts'
 import type {RowOptions, StatusOptions} from '#src/shared/model.ts'

@@ -4,8 +4,9 @@ import type {View} from 'effect/ui'
 
 import {colors} from '@deslop/components/styles'
 import {systemTextColor} from '@deslop/components/system-colors'
-import {FIGURES, Notice} from '@deslop/components/web'
+import {FIGURES} from '@deslop/components/web'
 import {BoardCells, BoardNote, BoardPanel} from '@deslop/components/web/board'
+import {Notice} from '@deslop/components/web/controls'
 import {HardHeader} from '@deslop/components/web/header'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 

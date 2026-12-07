@@ -6,8 +6,9 @@ import type {PaneRead} from '@deslop/components/model'
 import {ListFilter} from '@deslop/components/native/list-filter'
 import {workspace} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
-import {ListDetail} from '@deslop/components/web'
-import {MachineTable, webComponents} from '@deslop/components/web/components'
+import {webComponents} from '@deslop/components/web/components'
+import {ListDetail} from '@deslop/components/web/list-detail'
+import {MachineTable} from '@deslop/components/web/tables'
 
 import type {DeployScreen} from '#app'
 

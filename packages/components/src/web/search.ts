@@ -1,5 +1,3 @@
-import './search.css'
-
 import {Function, String} from 'effect'
 
 import {Mount} from 'effect/ui'

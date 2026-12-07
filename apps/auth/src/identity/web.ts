@@ -4,9 +4,9 @@ import type {View} from 'effect/ui'
 
 import type {ToolbarOptions} from '@deslop/components/model'
 import {problemScreen} from '@deslop/components/shell'
-import {ListDetail} from '@deslop/components/web'
-import type {HeaderCells} from '@deslop/components/web'
 import {HardHeader} from '@deslop/components/web/header'
+import {ListDetail} from '@deslop/components/web/list-detail'
+import type {HeaderCells} from '@deslop/components/web/workspace'
 
 import type {AuthScreen} from '#app'
 

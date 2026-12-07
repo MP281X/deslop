@@ -3,7 +3,7 @@ import {Array, Effect, Exit, Filter, Function, Number, Option, Predicate, Schema
 import {Component, Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {WatchLayout} from '@deslop/components/web'
+import {WatchLayout} from '@deslop/components/web/layout'
 
 import type {OpmScreen} from '#app'
 

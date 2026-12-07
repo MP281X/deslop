@@ -6,8 +6,8 @@ import type {Html} from 'effect/ui/html'
 import type {Absent} from '@deslop/components/model'
 import {shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
-import {ListDetail} from '@deslop/components/web'
 import {readLayouts, webComponents} from '@deslop/components/web/components'
+import {ListDetail} from '@deslop/components/web/list-detail'
 
 import type {GatewayScreen} from '#app'
 
