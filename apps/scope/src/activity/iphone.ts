@@ -2,6 +2,7 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Number, Option, Schema, pipe} from 'effect'
 
+import {navigationBarTitleDisplayMode, navigationTitle} from '@expo/ui/swift-ui/modifiers'
 import {Dimensions} from 'react-native'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
@@ -87,7 +88,11 @@ function range(options: Parameters<typeof ScopeBoard>[1]) {
 	return rangePicker<never>(options.system, {
 		choose: (el, event, idOf) =>
 			options.screen.toolbar.choose(el, event, payload =>
-				Option.map(Option.filter(idOf(payload), Schema.is(TimeFrame)), id => `range:${id}`)
+				pipe(
+					idOf(payload),
+					Option.filter(Schema.is(TimeFrame)),
+					Option.map(id => `range:${id}`)
+				)
 			),
 		ranges: TimeFrame.literals,
 		selected: options.screen.range
@@ -149,6 +154,8 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 				.Column<never>()
 				.prop('spacing', 12)
 				.prop('modifiers', [
+					navigationTitle('Scope'),
+					navigationBarTitleDisplayMode('large'),
 					{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000},
 					{$type: 'padding', all: 16}
 				])
@@ -341,7 +348,11 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 								bind => {
 									const scroll = system
 										.Scroll<never>()
-										.prop('modifiers', Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+										.prop('modifiers', [
+											navigationTitle('Scope'),
+											navigationBarTitleDisplayMode('large'),
+											...(Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+										])
 									return Option.match(bind, {onNone: () => scroll, onSome: part => part(scroll)}).children(
 										system
 											.Column<never>()
@@ -354,10 +365,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 												total,
 												moment,
 												quiet(board) && !unread
-													? system
-															.Text<never>()
-															.prop('text', 'No runs')
-															.prop('modifiers', [SECONDARY])
+													? system.Text<never>().prop('text', 'No runs').prop('modifiers', [SECONDARY])
 													: sections
 											)
 									)

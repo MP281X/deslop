@@ -2,6 +2,7 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Function, Number, Option, pipe} from 'effect'
 
+import {navigationBarTitleDisplayMode, navigationTitle} from '@expo/ui/swift-ui/modifiers'
 import {Dimensions} from 'react-native'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
@@ -266,7 +267,11 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 															bind => {
 																const scroll = system
 																	.Scroll<never>()
-																	.prop('modifiers', Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+																	.prop('modifiers', [
+																		navigationTitle('Deploy'),
+																		navigationBarTitleDisplayMode('large'),
+																		...(Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+																	])
 																return Option.match(bind, {
 																	onNone: () => scroll,
 																	onSome: part => part(scroll)
