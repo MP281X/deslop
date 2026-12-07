@@ -116,7 +116,19 @@ export function entryRow(
 					),
 				options.chevron && chevron()
 			),
-		{active: false, item: {id: options.id, line: options.line, title: options.title}, select: options.select},
+		{
+			active: false,
+			item: {
+				id: options.id,
+				line: options.line,
+				overline: Option.none(),
+				problem: Option.none(),
+				summary: Option.none(),
+				title: options.title,
+				trailing: Option.none()
+			},
+			select: options.select
+		},
 		{inList: true}
 	)
 }
@@ -225,71 +237,81 @@ export function keyDetail(
 	scheme: Scheme,
 	pane: {readonly color: string; readonly provider: AiProvider}
 ) {
-	const row = Array.findFirst(screen.keys.rows ?? [], item => item.provider === pane.provider)
+	const row = pipe(
+		screen.keys.rows,
+		Option.getOrElse(Array.empty<KeyRow>),
+		Array.findFirst(item => item.provider === pane.provider)
+	)
 	const head = section(
 		'heading',
 		'',
 		heading(scheme, {
 			cover: keyTile(scheme, pane.provider),
 			line: Option.getOrUndefined(
-				Option.map(row, found => (found.refused ? (found.item.problem?.reason ?? found.masked) : found.masked))
+				Option.map(row, found =>
+					found.refused
+						? Option.match(found.item.problem, {onNone: () => found.masked, onSome: problem => problem.reason})
+						: found.masked
+				)
 			),
 			problem: Option.exists(row, found => found.refused)
 		})
 	)
-	if (screen.directory.key.report === undefined) {
-		if (screen.directory.key.problem !== undefined) {
-			if (screen.directory.key.retry) {
-				return unavailable(
-					system,
-					screen.directory.key.problem,
-					Option.some({label: 'Retry', press: screen.retry}),
-					'exclamationmark.triangle'
-				)
-			}
-			return unavailable(system, screen.directory.key.problem, Option.none(), 'exclamationmark.triangle')
-		}
-		return loading(system)
-	}
-	return page(
-		`key:${pane.provider}`,
-		[
-			head,
-			screen.directory.key.problem !== undefined && section('stale', '', titled(screen.directory.key.problem, '')),
-			Option.isNone(screen.directory.key.report.key) &&
-				section('empty', '', text('No key saved. Paste one below.', [SECONDARY]).key('empty')),
-			Option.isSome(screen.directory.key.report.key) &&
-				!screen.directory.key.report.hasCalls &&
-				section('empty', '', text('No calls for this key in this range.', [SECONDARY]).key('empty')),
-			Option.isSome(screen.directory.key.report.key) &&
-				screen.directory.key.report.hasCalls &&
-				section(
-					`tokens:${screen.directory.period}`,
-					`Tokens · ${screen.directory.key.report.tokens.summary}`,
-					history(h, {
-						color: pane.color,
-						format: value => compactCountFormat.format(value),
-						history: screen.directory.key.report.tokens,
-						key: `${pane.provider}:tokens:${screen.directory.period}`,
-						range: screen.directory.period
-					})
-				),
-			Option.isSome(screen.directory.key.report.key) &&
-				screen.directory.key.report.hasCalls &&
-				section(
-					`cost:${screen.directory.period}`,
-					`Cost · ${screen.directory.key.report.cost.summary}`,
-					history(h, {
-						color: pane.color,
-						format: usdOf,
-						history: screen.directory.key.report.cost,
-						key: `${pane.provider}:cost:${screen.directory.period}`,
-						range: screen.directory.period
-					})
-				)
-		],
-		Option.none()
-	)
+	return Option.match(screen.directory.key.report, {
+		onNone: () =>
+			Option.match(screen.directory.key.problem, {
+				onNone: () => loading(system),
+				onSome: problem =>
+					unavailable(
+						system,
+						problem,
+						Option.liftPredicate({label: 'Retry', press: screen.retry}, () => screen.directory.key.retry),
+						'exclamationmark.triangle'
+					)
+			}),
+		onSome: report =>
+			page(
+				`key:${pane.provider}`,
+				[
+					head,
+					...Option.toArray(
+						Option.map(screen.directory.key.problem, problem => section('stale', '', titled(problem, '')))
+					),
+					Option.isNone(report.key) &&
+						section('empty', '', text('No key saved. Paste one below.', [SECONDARY]).key('empty')),
+					Option.isSome(report.key) &&
+						!report.hasCalls &&
+						section('empty', '', text('No calls for this key in this range.', [SECONDARY]).key('empty')),
+					Option.isSome(report.key) &&
+						report.hasCalls &&
+						section(
+							`tokens:${screen.directory.period}`,
+							`Tokens · ${report.tokens.summary}`,
+							history(h, {
+								color: pane.color,
+								format: value => compactCountFormat.format(value),
+								history: report.tokens,
+								key: `${pane.provider}:tokens:${screen.directory.period}`,
+								range: screen.directory.period
+							})
+						),
+					Option.isSome(report.key) &&
+						report.hasCalls &&
+						section(
+							`cost:${screen.directory.period}`,
+							`Cost · ${report.cost.summary}`,
+							history(h, {
+								color: pane.color,
+								format: usdOf,
+								history: report.cost,
+								key: `${pane.provider}:cost:${screen.directory.period}`,
+								range: screen.directory.period
+							})
+						)
+				],
+				Option.none()
+			)
+	})
 }
 
 // A key's row: its logo, name, how it stands and, once read, what it spent and counted in the range.
@@ -310,9 +332,12 @@ export function keyRow(
 		chevron: options.chevron,
 		color: options.color,
 		id: options.id,
-		line: row.item.problem?.reason ?? `${row.masked} · ${options.more}`,
-		mono: row.item.problem === undefined,
-		problem: row.item.problem !== undefined,
+		line: Option.match(row.item.problem, {
+			onNone: () => `${row.masked} · ${options.more}`,
+			onSome: problem => problem.reason
+		}),
+		mono: Option.isNone(row.item.problem),
+		problem: Option.isSome(row.item.problem),
 		select: options.select,
 		tile: keyTile(scheme, row.provider),
 		title: row.item.title
