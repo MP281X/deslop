@@ -13,7 +13,7 @@ import type {RailOptions} from './rail.ts'
 import {toolbarControl} from './toolbar-control.ts'
 import type {RetainedMenu} from './toolbar-control.ts'
 
-import type {Absent, Press, SheetOptions, ToolbarOptions} from '#src/shared/model.ts'
+import type {Press, SheetOptions, ToolbarOptions} from '#src/shared/model.ts'
 
 const SIGN_OUT = 'sign-out'
 
@@ -53,7 +53,7 @@ export function loading<M = never>(system: ExpoUi) {
 export function withState<M, R>(
 	system: ExpoUi,
 	pane: Native.NoTextInput<M, R>,
-	state: Native.NoTextInput<M, R> | Absent
+	state: Native.NoTextInput<M, R> | undefined
 ) {
 	return system
 		.Layer<M>()
@@ -123,7 +123,7 @@ const ProfileModel = Component.define({
 })
 
 // Each app lists its Sign out, and the account it signed in as, among its toolbar's actions; the sidebar's profile menu takes them over.
-export function signOutOf(toolbar: ToolbarOptions | Absent) {
+export function signOutOf(toolbar: ToolbarOptions | undefined) {
 	if (toolbar === undefined) return undefined
 	return pipe(
 		toolbar.actions,
@@ -134,7 +134,7 @@ export function signOutOf(toolbar: ToolbarOptions | Absent) {
 	)
 }
 
-export function withoutAccount(toolbar: ToolbarOptions | Absent) {
+export function withoutAccount(toolbar: ToolbarOptions | undefined) {
 	if (toolbar === undefined) return undefined
 	return {
 		...toolbar,
@@ -215,11 +215,11 @@ export function placedToolbar<M, R = never>(
 	ui: ExpoUi,
 	content: Native.NoTextInput<M, R>,
 	options: {
-		readonly directory?: {artwork: string; frequent: ToolbarOptions['actions']; rail?: RailOptions | Absent} | Absent
-		readonly menu?: RetainedMenu | Absent
+		readonly directory?: {artwork: string; frequent: ToolbarOptions['actions']; rail?: RailOptions | undefined} | undefined
+		readonly menu?: RetainedMenu | undefined
 		readonly placement?: string
-		readonly profile?: Native.NoTextInput<M, R> | Absent
-		readonly toolbar?: ToolbarOptions | Absent
+		readonly profile?: Native.NoTextInput<M, R> | undefined
+		readonly toolbar?: ToolbarOptions | undefined
 	}
 ) {
 	const placement = options.placement ?? 'bottomBar'

@@ -89,7 +89,7 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 			const points = historyPoints(options)
 			const readout = pipe(
 				points,
-				Array.findFirst(point => point.at === measured.at),
+				Array.findFirst(point => Option.contains(measured.at, point.at)),
 				Option.map(point => pointReadout(point, chart.max)),
 				Option.getOrUndefined
 			)
@@ -118,7 +118,7 @@ export function History<M>(h: Html.H<M>, hue: string, options: HistoryOptions) {
 						})
 						.value(
 							pipe(
-								Array.findFirstIndex(samples, sample => sample.at === measured.at),
+								Array.findFirstIndex(samples, sample => Option.contains(measured.at, sample.at)),
 								Option.getOrElse(() => samples.length - 1),
 								String.String
 							)
@@ -218,7 +218,7 @@ export function Stacked<M>(h: Html.H<M>, options: StackedOptions) {
 	return Plot(h, {
 		key: options.pointKey,
 		view: cursor => {
-			const index = Array.findFirstIndex(chart.points, point => point.at === cursor.at)
+			const index = Array.findFirstIndex(chart.points, point => Option.contains(cursor.at, point.at))
 			const selected = pipe(
 				index,
 				Option.flatMap(i => Array.get(chart.points, i)),

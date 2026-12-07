@@ -1,7 +1,7 @@
 import {Option, pipe} from 'effect'
 
 import type {Components} from '#src/shared/components.ts'
-import type {Absent, ListOptions, Press, Selection} from '#src/shared/model.ts'
+import type {ListOptions, Press, Selection} from '#src/shared/model.ts'
 import {colors} from '#src/shared/styles.ts'
 
 // The screen in place of an app's content when the shell finds a refusal or a sign-in to make, a link that leads nowhere, or the app has a read to retry.
@@ -10,11 +10,11 @@ export function problemScreen<H, C, S>(
 	ui: Components<H, C, S>,
 	problem: {
 		readonly back?: Press
-		readonly header?: C | Absent
+		readonly header?: C | undefined
 		readonly retry?: Press
 		readonly signIn?: {readonly press: Press; readonly running: boolean}
-		readonly signOut?: {readonly pending: boolean; readonly press: Press} | Absent
-		readonly signOutProblem?: string | Absent
+		readonly signOut?: {readonly pending: boolean; readonly press: Press} | undefined
+		readonly signOutProblem?: string | undefined
 		readonly text: string
 	}
 ) {
@@ -61,12 +61,12 @@ export function shellProblem<H, C, S>(
 			readonly canEndRefusedSession: boolean
 			readonly pending: boolean
 			readonly press: Press
-			readonly problem: string | Absent
+			readonly problem: string | undefined
 		}
 		readonly authenticate: Press
 		// The app's own way out, when closing a selection would not leave the page it is on.
 		readonly back?: Press
-		readonly problem: {readonly back: boolean; readonly signIn: boolean; readonly text: string} | Absent
+		readonly problem: {readonly back: boolean; readonly signIn: boolean; readonly text: string} | undefined
 		readonly selection: Pick<Selection, 'back'>
 		readonly signingIn: boolean
 	},
@@ -87,7 +87,7 @@ export function shellProblem<H, C, S>(
 }
 
 // A sign-out the server did not confirm can leave an admitted account usable; keep the warning over the content.
-export function accountNotice<H, C, S>(host: H, ui: Components<H, C, S>, text: string | Absent) {
+export function accountNotice<H, C, S>(host: H, ui: Components<H, C, S>, text: string | undefined) {
 	if (text === undefined) return undefined
 	return ui.view(
 		host,
@@ -111,7 +111,7 @@ export function accountNotice<H, C, S>(host: H, ui: Components<H, C, S>, text: s
 export function workspace<H, C, S>(
 	host: H,
 	ui: Components<H, C, S>,
-	screen: Parameters<typeof shellProblem>[2] & {readonly id: string | Absent; readonly selection: Selection},
+	screen: Parameters<typeof shellProblem>[2] & {readonly id: string | undefined; readonly selection: Selection},
 	options: Pick<ListOptions<C>, 'list'> &
 		Pick<ListOptions<C>, 'detail'> &
 		Pick<ListOptions<C>, 'sheet'> &

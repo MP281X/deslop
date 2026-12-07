@@ -11,7 +11,7 @@ import {FONT, ICON_SIZE, Icon, webStyle} from './style.ts'
 import {Sheet, toolbarView} from './toolbar.ts'
 
 import {paneChildren} from '#src/shared/model.ts'
-import type {LayoutOptions, PaneRail, PaneTitle} from '#src/shared/model.ts'
+import type {LayoutOptions, PaneRailOptions, PaneTitleOptions} from '#src/shared/model.ts'
 import type {ListParts} from '#src/shared/panes.ts'
 import {colors, workbenchStyles} from '#src/shared/styles.ts'
 
@@ -28,7 +28,7 @@ export function sidebarToggle<M>(h: Html.H<M>, parts: ListParts, options: {reado
 
 export function paneTitle<M, R>(
 	h: Html.H<M>,
-	heading: PaneTitle<View.Input<M, R>>,
+	heading: PaneTitleOptions<View.Input<M, R>>,
 	options: {list: boolean; stale?: boolean}
 ) {
 	const title = h.h1.class(options.list ? 'design-workspace-title' : 'design-detail-title').children(heading.title)
@@ -73,7 +73,8 @@ export function Layout<M, R>(
 			h.div
 				.class('design-dock design-list-dock design-workspace-bar')
 				.children(paneTitle<M, R>(h, {title: options.title}, {list: true, stale: options.stale ?? false})),
-		options.toolbar !== undefined && (toolbarView(h, options.toolbar, 'screen', 'Actions') ?? h.div.attr('hidden', '')),
+		options.toolbar !== undefined &&
+			(toolbarView(h, Option.some(options.toolbar), 'screen', 'Actions') ?? h.div.attr('hidden', '')),
 		options.content,
 		options.sheet !== undefined && Sheet<M, R>(h, options.sheet)
 	)
@@ -165,6 +166,10 @@ export function DetailSkeleton<M>(h: Html.H<M>) {
 	)
 }
 
-export function railChildren<C>(rail: PaneRail<C>, options: {readonly active: boolean}) {
-	return paneChildren(rail.content ?? Option.getOrUndefined(Option.liftPredicate(rail.empty, () => options.active)))
+export function railChildren<C>(rail: PaneRailOptions<C>, options: {readonly active: boolean}) {
+	return paneChildren(
+		Option.orElse(Option.fromUndefinedOr(rail.content), () =>
+			Option.filter(Option.fromUndefinedOr(rail.empty), () => options.active)
+		)
+	)
 }

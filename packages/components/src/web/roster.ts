@@ -6,8 +6,6 @@ import {Option} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import type {Absent} from '#src/shared/model.ts'
-
 // A round picture, or the initial of whoever has none.
 export function RosterAvatar<M>(
 	h: Html.H<M>,
@@ -15,7 +13,7 @@ export function RosterAvatar<M>(
 		readonly content?: View.Input<M>
 		readonly initial: string
 		readonly size: number
-		readonly url?: string | Absent
+		readonly url?: string | undefined
 	}
 ) {
 	return h.span

@@ -1,4 +1,4 @@
-import {Array, Effect, Option, Predicate, String, pipe} from 'effect'
+import {Array, Effect, Option, String, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -6,7 +6,7 @@ import type {Html} from 'effect/ui/html'
 import {Button} from 'effect/ui/kit'
 
 import {Menu} from './controls.ts'
-import {FIGURES, FONT, Icon, MONO, optionalChild, webStyle} from './style.ts'
+import {FIGURES, FONT, Icon, MONO, webStyle} from './style.ts'
 
 import {overlineLogoSize} from '#src/shared/components.ts'
 import type {RowOptions, StatusOptions} from '#src/shared/model.ts'
@@ -37,8 +37,8 @@ const OpenRowLink = Mount.make('OpenDesignRowLink', {}, (link: HTMLElement) =>
 )
 
 // A link that opens its place through a select on a plain click.
-export function RowLink<M>(h: Html.H<M>, href?: string) {
-	return h.a.attr('href', href).onMount(OpenRowLink({}))
+export function RowLink<M>(h: Html.H<M>, href: Option.Option<string>) {
+	return h.a.attr('href', Option.getOrUndefined(href)).onMount(OpenRowLink({}))
 }
 
 // A selectable row with a chevron ends in it, pointing down where the row discloses in place.
@@ -59,7 +59,7 @@ export function Row<M, R>(
 		onSome: select =>
 			options.href === undefined
 				? select(Button(h), 'click', options.item.id)
-				: select(RowLink(h, options.href), ROW_OPEN, options.item.id)
+				: select(RowLink(h, Option.some(options.href)), ROW_OPEN, options.item.id)
 	})
 	const indent = options.depth !== undefined && {
 		paddingInlineStart: `${workbenchStyles.row.paddingInline + options.depth * ROW_DEPTH_STEP}px`
@@ -70,24 +70,29 @@ export function Row<M, R>(
 	}
 	const line = {...webStyle(workbenchStyles.line), fontFamily: options.mono === true ? MONO : undefined}
 	const description = pipe(
-		[options.item.overline?.text, options.item.summary],
-		Array.filter(Predicate.isNotUndefined),
+		[Option.map(options.item.overline, overline => overline.text), options.item.summary],
+		Array.getSomes,
 		Array.join(' · ')
 	)
-	const date = optionalChild(options.item.overline?.time, time => h.time.class('design-row-date').children(time))
-	const mark = optionalChild(options.status, value => {
-		if (value.tone === 'success' && value.presentation === 'led') return undefined
-		return status(h, value)
-	})
+	const date = pipe(
+		options.item.overline,
+		Option.flatMap(overline => overline.time),
+		Option.map(time => h.time.class('design-row-date').children(time)),
+		Option.getOrUndefined
+	)
+	const mark =
+		options.status !== undefined &&
+		!(options.status.tone === 'success' && options.status.presentation === 'led') &&
+		status(h, options.status)
 	const describe = description !== '' && h.span.class('design-row-text design-row-description').children(description)
 	const current = options.active ? 'true' : undefined
 	const interactive = options.select === undefined ? undefined : ''
 	const cursor = options.select !== undefined && 'pointer'
-	const dot = optionalChild(
+	const dot = pipe(
 		options.item.problem,
-		problem =>
-			options.status === undefined &&
-			h.span.style({...webStyle(workbenchStyles.dot), backgroundColor: colors[problem.status]})
+		Option.filter(() => options.status === undefined),
+		Option.map(problem => h.span.style({...webStyle(workbenchStyles.dot), backgroundColor: colors[problem.status]})),
+		Option.getOrUndefined
 	)
 	return RowModel(h, {
 		key: options.item.id,
@@ -101,7 +106,7 @@ export function Row<M, R>(
 				.attr('aria-current', current)
 				.attr('data-interactive', interactive)
 				.attr('data-menu-open', row.menuOpen ? '' : undefined)
-				.attr('data-menu-keyed', row.menuOpen && row.menuX === undefined ? '' : undefined)
+				.attr('data-menu-keyed', row.menuOpen && Option.isNone(row.menuX) ? '' : undefined)
 				.attr('data-motion-key', options.motionKey)
 				.class('design-row')
 				.style({
@@ -121,12 +126,11 @@ export function Row<M, R>(
 				})
 				.children(
 					options.cover,
-					optionalChild(options.logo, logo =>
+					options.logo !== undefined &&
 						h.img
 							.class('design-source-mark')
-							.attrs({alt: '', src: logo})
-							.style({height: `${overlineLogoSize}px`, width: `${overlineLogoSize}px`})
-					),
+							.attrs({alt: '', src: options.logo})
+							.style({height: `${overlineLogoSize}px`, width: `${overlineLogoSize}px`}),
 					// The hairline is clear beside a selected row.
 					h.span
 						.class('design-row-body')
@@ -149,18 +153,22 @@ export function Row<M, R>(
 											)
 											.style({
 												...line,
-												color: row.status === 'error' ? colors.error : colors[options.lineTone ?? 'secondary']
+												color: Option.contains(row.status, 'error')
+													? colors.error
+													: colors[options.lineTone ?? 'secondary']
 											})
 											.children(row.line),
 									mark,
 									describe
 								),
-							(options.trailing !== undefined || row.trailing !== undefined) &&
+							(options.trailing !== undefined || Option.isSome(row.trailing)) &&
 								h.span
 									.class('design-row-trailing')
 									.children(
 										options.trailing ??
-											h.span.style({...webStyle(workbenchStyles.figure), ...FIGURES}).children(row.trailing)
+											h.span
+												.style({...webStyle(workbenchStyles.figure), ...FIGURES})
+												.children(Option.getOrUndefined(row.trailing))
 									),
 							date,
 							rowChevron(h, options)
@@ -170,12 +178,14 @@ export function Row<M, R>(
 
 			const label = options.actions.label ?? row.title
 			return h.div.class('design-action-row').children(
-				row.menuX !== undefined &&
-					row.menuY !== undefined &&
-					h.span
-						.attr('aria-hidden', 'true')
-						.class('design-menu-point')
-						.style({left: `${row.menuX}px`, top: `${row.menuY}px`}),
+				Option.getOrUndefined(
+					Option.map(Option.all({x: row.menuX, y: row.menuY}), point =>
+						h.span
+							.attr('aria-hidden', 'true')
+							.class('design-menu-point')
+							.style({left: `${point.x}px`, top: `${point.y}px`})
+					)
+				),
 				drawn,
 				row
 					.contextKey(row.contextMenu(row.openMenu(Button(h), 'click'), 'contextmenu'), 'keydown')

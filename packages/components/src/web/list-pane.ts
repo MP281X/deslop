@@ -11,7 +11,7 @@ import {webStyle} from './style.ts'
 import {canResize, listOffscreen, read, search, showsRail} from './workspace.ts'
 import type {Workspace, dock} from './workspace.ts'
 
-import type {Absent, PaneLeaf} from '#src/shared/model.ts'
+import type {PaneLeaf} from '#src/shared/model.ts'
 import {WatchSelectionMotion} from '#src/shared/navigation.ts'
 import {listMeasured} from '#src/shared/panes.ts'
 import type {ListParts} from '#src/shared/panes.ts'
@@ -26,7 +26,7 @@ export function listPane<M, R>(
 	workspace: Workspace<M, R>,
 	parts: ListParts,
 	paneDock: ReturnType<typeof dock<M, R>>,
-	footer: PaneLeaf<View.Input<M, R>> | Absent,
+	footer: Option.Option<PaneLeaf<View.Input<M, R>>>,
 	place: {footerInDetail: boolean}
 ) {
 	const withRail = showsRail(parts, workspace.rail)
@@ -37,7 +37,8 @@ export function listPane<M, R>(
 				display: workspace.listEmpty && 'flex',
 				flex: workspace.listEmpty && '1',
 				flexDirection: 'column',
-				paddingBlockEnd: parts.wide && !withRail && workspace.rail?.content !== undefined && '0'
+				paddingBlockEnd:
+					parts.wide && !withRail && Option.exists(workspace.rail, rail => rail.content !== undefined) && '0'
 			})
 			.children(
 				search(h, workspace, parts, {bar: false}),
@@ -82,13 +83,13 @@ export function listPane<M, R>(
 									)
 								)
 						),
-					workspace.shelf.empty
+					Option.fromUndefinedOr(workspace.shelf.empty)
 				),
 				workspace.shelf.bottom
 			)
 	]
-	const scroll = paneScroll(h, {retain: parts.bounded}).children(
-		Option.match(Option.fromUndefinedOr(workspace.rail), {
+	const scroll = paneScroll(h, {item: Option.none(), retain: parts.bounded}).children(
+		Option.match(workspace.rail, {
 			onNone: () => contents,
 			onSome: side =>
 				panePair(h, parts, {
@@ -110,7 +111,7 @@ export function listPane<M, R>(
 	)
 	const initial = `var(--design-initial-list, ${parts.splitWidth + (withRail ? 328 : 0)}px)`
 	const basis = pipe(
-		Option.fromUndefinedOr(workspace.split),
+		workspace.split,
 		Option.filter(() => canResize(workspace, parts)),
 		Option.match({onNone: () => `0 0 ${initial}`, onSome: bounds => splitBasis(bounds, initial, parts.paneWidths.list)})
 	)
@@ -120,7 +121,7 @@ export function listPane<M, R>(
 		.attrs({
 			'aria-label': 'List',
 			hidden: listOffscreen(workspace, parts) ? '' : undefined,
-			id: Option.getOrUndefined(Option.liftPredicate(LIST_PANE, () => workspace.split !== undefined))
+			id: Option.getOrUndefined(Option.as(workspace.split, LIST_PANE))
 		})
 		.style({
 			...webStyle(workbenchStyles.pane),
@@ -129,7 +130,7 @@ export function listPane<M, R>(
 		})
 		.children(
 			workspace.options.resizeList !== undefined &&
-				workspace.rail === undefined &&
+				Option.isNone(workspace.rail) &&
 				parts.watch(
 					h.span
 						.key('measure')
@@ -140,6 +141,6 @@ export function listPane<M, R>(
 			...(parts.showSidebar || (parts.bounded && workspace.options.region === undefined)
 				? [paneDock, scroll]
 				: [scroll, paneDock]),
-			!place.footerInDetail && footer
+			!place.footerInDetail && Option.getOrUndefined(footer)
 		)
 }

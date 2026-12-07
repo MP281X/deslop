@@ -5,7 +5,7 @@ import {Array} from 'effect'
 import type {ExpoUi} from './expo-ui.ts'
 import {NativeField} from './search-binding.ts'
 
-import type {Absent, Keyboard, Press} from '#src/shared/model.ts'
+import type {Keyboard, Press} from '#src/shared/model.ts'
 
 const KEYBOARDS = {decimal: 'decimal-pad', url: 'url'} as const
 
@@ -18,10 +18,10 @@ export function formField<M>(
 		disabled?: boolean
 		// Where the screen hangs its own events on the field, such as its focus and its Go key.
 		events?: (field: Native.ViewElement<M>) => Native.ViewElement<M>
-		footer?: string | Absent
+		footer?: string | undefined
 		input: Press
 		key: string
-		keyboard?: Keyboard | Absent
+		keyboard?: Keyboard | undefined
 		// A field in a host of its own, beside the sheet's list, brings the keyboard's dismiss button itself.
 		keyboardDismiss?: boolean
 		label: string

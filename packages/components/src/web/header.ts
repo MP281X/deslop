@@ -12,7 +12,7 @@ import {NavigateMenu} from './focus.ts'
 import {Icon} from './style.ts'
 import {HeaderActions} from './toolbar.ts'
 
-import type {Absent, ToolbarMenuItem, ToolbarOptions} from '#src/shared/model.ts'
+import type {ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
 
 // Who is signed in and how to sign out: these toolbar items are the avatar's menu, not cells of their own.
 const ACCOUNT = ['account', 'sign-out']
@@ -109,7 +109,7 @@ const DropFigures = Mount.make('DropHardHeaderFigures', {}, (figures: HTMLElemen
 	)
 )
 
-export type RangeItem = ToolbarMenuItem & {readonly source?: string}
+export type RangeItem = ToolbarMenuItemOptions & {readonly source?: string}
 
 export type HeaderRange = {
 	readonly choose: ToolbarOptions['choose']
@@ -138,7 +138,7 @@ export function HardHeader<M>(
 		readonly returnsHome?: boolean
 		readonly search?: View.Input<M>
 		readonly toggle?: View.Input<M>
-		readonly toolbar?: ToolbarOptions | Absent
+		readonly toolbar?: ToolbarOptions | undefined
 	}
 ) {
 	const actions = options.toolbar?.actions ?? []
@@ -221,7 +221,7 @@ export function HardHeader<M>(
 									'click',
 									() => {
 										keepFocus(item.id)
-										return item.id
+										return Option.some(item.id)
 									}
 								)
 							)
