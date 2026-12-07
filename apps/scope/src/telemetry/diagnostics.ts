@@ -295,7 +295,7 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 							return yield* read(ids)
 						})
 					),
-					Stream.mapError(cause => TelemetryError.make({cause, message: UNAVAILABLE}))
+					Stream.mapError(cause => TelemetryError.make({cause: Option.some(cause), message: UNAVAILABLE}))
 				)
 			)
 		)
@@ -328,7 +328,7 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 						onNone: () => Effect.map(earliestLog(ids), row => row.at),
 						onSome: value => Effect.succeedSome(value)
 					}),
-					{onNone: () => TelemetryError.make({message: MISSING}), onSome: Effect.succeed}
+					{onNone: () => TelemetryError.make({cause: Option.none(), message: MISSING}), onSome: Effect.succeed}
 				),
 				durationMs: facts.durationMs,
 				failure: yield* failureOf(ids),
@@ -342,7 +342,9 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 			const entry = normalizeId(id)
 			const ids = yield* linkedIds(entry)
 			const result = yield* timelineOf(entry, ids)
-			if (TraceRead.isAnyOf(['Missing'])(result)) return yield* TelemetryError.make({message: MISSING})
+			if (TraceRead.isAnyOf(['Missing'])(result)) {
+				return yield* TelemetryError.make({cause: Option.none(), message: MISSING})
+			}
 			return {ids, tree: result.trace}
 		}),
 		watchDiagnostic: (query: DiagnosticQuery) =>
