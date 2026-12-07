@@ -1,5 +1,7 @@
 import type {Native} from '@effect/ui-native'
 
+import {Function, Option} from 'effect'
+
 import {updateBar} from '@deslop/components/native'
 import {documentSystem} from '@deslop/components/native/document'
 import {DuoDisplay} from '@deslop/components/native/duo'
@@ -134,7 +136,7 @@ export function NativePortfolio(h: Native.H<Message>, model: PortfolioModel, pri
 						.children(
 							documentSystem
 								.Alert<Message>()
-								.prop('isPresented', model.unopened !== undefined)
+								.prop('isPresented', Option.isSome(model.unopened))
 								.prop('title', 'Could not open the link')
 								.children(
 									documentSystem
@@ -150,7 +152,11 @@ export function NativePortfolio(h: Native.H<Message>, model: PortfolioModel, pri
 									documentSystem
 										.Slot<Message>()
 										.prop('name', 'message')
-										.children(documentSystem.Text<Message>().prop('text', model.unopened ?? ''))
+										.children(
+											documentSystem
+												.Text<Message>()
+												.prop('text', Option.getOrElse(model.unopened, Function.constant('')))
+										)
 								)
 						),
 					updateBar(h, documentSystem)

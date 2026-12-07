@@ -143,7 +143,7 @@ export class Presence extends Context.Service<
 									`v-${pipe(yield* random.uuidV4(), String.replace('-', ''), String.slice(0, 12))}`
 								)
 
-								const id = yield* Effect.acquireRelease(
+								const joined = yield* Effect.acquireRelease(
 									SubscriptionRef.modify(room, scene => {
 										const guest = Record.get(scene.guests, payload.key)
 										if (
@@ -180,15 +180,18 @@ export class Presence extends Context.Service<
 									}),
 									Option.match({
 										onNone: () => Effect.void,
-										onSome: id =>
+										onSome: leaving =>
 											SubscriptionRef.update(room, scene => {
 												MutableHashMap.remove(connections, connection)
 												const guest = Option.getOrUndefined(Record.get(scene.guests, payload.key))
 												if (guest === undefined) return scene
 												if (guest.tabs > 1) {
-													return {...scene, guests: {...scene.guests, [payload.key]: {id, tabs: guest.tabs - 1}}}
+													return {
+														...scene,
+														guests: {...scene.guests, [payload.key]: {id: leaving, tabs: guest.tabs - 1}}
+													}
 												}
-												const visitors = Array.filter(scene.visitors, Predicate.not(visitorWithId(id)))
+												const visitors = Array.filter(scene.visitors, Predicate.not(visitorWithId(leaving)))
 												return {
 													bots: Array.isReadonlyArrayEmpty(visitors) ? [] : scene.bots,
 													guests: Record.remove(scene.guests, payload.key),
@@ -197,15 +200,14 @@ export class Presence extends Context.Service<
 											})
 									})
 								)
-								if (Option.isNone(id)) {
-									return yield* Effect.fail(
-										PresenceError.make({message: 'Room capacity reached or connection already joined'})
-									)
+								if (Option.isNone(joined)) {
+									return yield* PresenceError.make({message: 'Room capacity reached or connection already joined'})
 								}
+								const own = joined.value
 								return yield* Effect.as(
-									Effect.annotateCurrentSpan('visitorId', id.value),
+									Effect.annotateCurrentSpan('visitorId', own),
 									SubscriptionRef.changes(published).pipe(
-										Stream.map(scene => ({...scene, own: id.value})),
+										Stream.map(scene => ({...scene, own})),
 										Stream.buffer({capacity: 1, strategy: 'sliding'})
 									)
 								)
