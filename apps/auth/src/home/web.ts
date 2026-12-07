@@ -25,6 +25,7 @@ import {
 	paneId,
 	readOf,
 	requestBars,
+	sessionLine,
 	sessionName,
 	shownPane,
 	spanOf,
@@ -139,6 +140,7 @@ function sessionRow(
 		color: sent.denied > 0 ? ERROR : undefined,
 		mark: SessionTile(h, session),
 		name: sessionName(session),
+		subtitle: sessionLine(session),
 		value: countFormat.format(totalOf(sent))
 	})
 }

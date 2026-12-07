@@ -7,7 +7,7 @@ import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
 import {chartCell, list, rangeRow, row, section} from '@deslop/components/native/pane'
-import type {ColumnOptions} from '@deslop/components/native/pane'
+import type {ColumnOptions} from '@deslop/components/native/split'
 import {READY} from '@deslop/components/panes'
 import type {Scheme} from '@deslop/components/styles'
 import {palettes} from '@deslop/components/styles'
@@ -23,6 +23,7 @@ import {
 	paneId,
 	readOf,
 	requestBars,
+	sessionLine,
 	sessionName,
 	shownPane,
 	spanOf,
@@ -66,6 +67,7 @@ function sessionRow(scheme: Scheme, session: BoardRow, span: readonly number[]) 
 		id: paneId(Pane.cases.Session.make({id: session.id})),
 		mark: SessionTile(scheme, session),
 		name: sessionName(session),
+		subtitle: sessionLine(session),
 		value: countFormat.format(totalOf(sent))
 	})
 }
@@ -102,11 +104,7 @@ export function home(h: PhoneHost, screen: ListedScreen, directory: Directory) {
 							'',
 							Array.map(waiting, person => personEntry(directory.scheme, person))
 						),
-					rangeRow<never>(system, {
-						choose: screen.toolbar.choose,
-						ranges: TimeFrame.literals,
-						selected: screen.home.range
-					}),
+					rangeRow(system, {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.home.range}),
 					...Option.toArray(
 						Option.map(span, found =>
 							chartCell<never>(system, {

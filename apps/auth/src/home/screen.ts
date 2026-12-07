@@ -47,6 +47,11 @@ export function sessionName(session: BoardRow) {
 	return `${session.browser} · ${session.device}`
 }
 
+// Under its name, where a session is from and when it last did anything, so two that look alike can be told apart.
+export function sessionLine(session: BoardRow) {
+	return `${session.address} · ${Option.getOrElse(session.seen, Function.constant('—'))}`
+}
+
 export type Board = {
 	readonly devices: readonly {readonly allowed: readonly number[]; readonly color: number; readonly name: string}[]
 	// The slot number of index 0: slots are calendar boundaries, so a moment keeps its number as the window slides.
