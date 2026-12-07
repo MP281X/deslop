@@ -16,7 +16,7 @@ import {glassToolbar} from './toolbar-control.ts'
 import {splitToolbar} from '#src/shared/model.ts'
 import type {Absent, Selection, ToolbarOptions} from '#src/shared/model.ts'
 
-type Pane<M, R> = (options: {openDirectory: boolean}) => Native.NoTextInput<M, R>
+export type Pane<M, R> = (options: {openDirectory: boolean}) => Native.NoTextInput<M, R>
 
 export function noteSplit<M, R = never>(
 	h: Native.H<M>,
