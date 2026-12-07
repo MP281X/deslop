@@ -2,8 +2,9 @@ import type {Native} from '@effect/ui-native'
 
 import {Array} from 'effect'
 
+import type {SFSymbol} from '@deslop/components/model'
 import {documentSystem} from '@deslop/components/native/document'
-import type {Modifier, RowAlignment, SFSymbol} from '@deslop/components/native/host'
+import type {Modifier, RowAlignment} from '@deslop/components/native/host'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {Message} from '#app'

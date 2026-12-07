@@ -1,6 +1,6 @@
 import {Array, DateTime, Duration, Function, HashSet, Number, Option, Schema, pipe} from 'effect'
 
-import type {SFSymbol} from '@deslop/components/native/host'
+import type {SFSymbol} from '@deslop/components/model'
 import {clockIn} from '@deslop/runtime/shared/format'
 
 import {boardOf, nextJourney, pastOf, upcomingOf} from '#connections/shared.ts'

@@ -1,8 +1,8 @@
 import {Option} from 'effect'
 
 import type {ExpoUi} from './expo-ui.ts'
-import type {SFSymbol} from './host.ts'
 
+import type {SFSymbol} from '#src/shared/model.ts'
 import type {Scheme} from '#src/shared/styles.ts'
 
 const SIZE = 30

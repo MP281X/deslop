@@ -1,8 +1,8 @@
 import {Array, Option, Schema, String} from 'effect'
 
+import type {ImageProps} from '@expo/ui/swift-ui'
 import type {View} from 'effect/ui'
 
-import type {SFSymbol} from '#src/native/host.ts'
 import type {RowData} from '#src/shared/row.ts'
 import type {Hue, Tone} from '#src/shared/styles.ts'
 
@@ -26,6 +26,9 @@ const StatusTone = Schema.Literals(['success', 'warning', 'error', 'info', 'iden
 export type StatusPresentation = typeof StatusPresentation.Type
 const StatusPresentation = Schema.Literals(['led', 'pill'])
 export type StatusOptions = {hue?: Hue | Absent; label: string; presentation: StatusPresentation; tone: StatusTone}
+
+// The name of a symbol SF Symbols ships, so a misspelt one does not compile.
+export type SFSymbol = NonNullable<ImageProps['systemName']>
 
 export type Figure = {label: string; value: string}
 

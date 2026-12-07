@@ -3,9 +3,8 @@ import type {Native} from '@effect/ui-native'
 import {Schema} from 'effect'
 
 import type {ExpoUi} from './expo-ui.ts'
-import type {SFSymbol} from './host.ts'
 
-import type {ToolbarOptions} from '#src/shared/model.ts'
+import type {SFSymbol, ToolbarOptions} from '#src/shared/model.ts'
 
 export type RailOptions = {
 	// The choice binding: the rail reports the id of the stop picked.

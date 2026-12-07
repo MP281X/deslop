@@ -1,7 +1,7 @@
 import {Array, Predicate, pipe} from 'effect'
 
+import type {SFSymbol} from '@deslop/components/model'
 import {documentSystem} from '@deslop/components/native/document'
-import type {SFSymbol} from '@deslop/components/native/host'
 
 import {Message} from '#app'
 

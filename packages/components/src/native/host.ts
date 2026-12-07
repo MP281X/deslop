@@ -2,7 +2,7 @@ import {Native} from '@effect/ui-native'
 
 import {Function, Schema} from 'effect'
 
-import type {CommonViewModifierProps, HStackProps, ImageProps} from '@expo/ui/swift-ui'
+import type {CommonViewModifierProps, HStackProps} from '@expo/ui/swift-ui'
 
 import type {Absent} from '#src/shared/model.ts'
 
@@ -13,8 +13,6 @@ export type PropValue = Schema.Json | Absent
 export type NativeProps<Known extends object> = Known & Readonly<Record<string, PropValue>>
 
 export type Modifier = NonNullable<CommonViewModifierProps['modifiers']>[number]
-// The name of a symbol SF Symbols ships, so a misspelt one does not compile.
-export type SFSymbol = NonNullable<ImageProps['systemName']>
 // Where a row's children line up across it.
 export type RowAlignment = HStackProps['alignment']
 
@@ -39,7 +37,7 @@ export function native<Props extends object>(
 	)
 }
 
-type ResizeMode = typeof ResizeMode.Type
+export type ResizeMode = typeof ResizeMode.Type
 const ResizeMode = Schema.Literals(['contain', 'cover'])
 
 export const NativeImage = native<

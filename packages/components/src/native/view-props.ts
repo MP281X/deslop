@@ -26,7 +26,7 @@ export type FieldAxis = typeof FieldAxis.Type
 const FieldAxis = Schema.Literals(['horizontal', 'vertical'])
 
 // A field's text is the object id of the shared state that holds it.
-type FieldProps = {
+export type FieldProps = {
 	readonly autoFocus?: TextFieldProps['autoFocus']
 	readonly axis?: FieldAxis
 	readonly maxLength?: TextFieldProps['maxLength']

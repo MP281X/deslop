@@ -8,13 +8,12 @@ import {Component, Subscription, UiSchema} from 'effect/ui'
 
 import {command, neutralTint} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
-import type {SFSymbol} from './host.ts'
 import {Rail} from './rail.ts'
 import type {RailOptions} from './rail.ts'
 import {toolbarControl} from './toolbar-control.ts'
 import type {RetainedMenu} from './toolbar-control.ts'
 
-import type {Absent, Press, SheetOptions, ToolbarOptions} from '#src/shared/model.ts'
+import type {Absent, Press, SFSymbol, SheetOptions, ToolbarOptions} from '#src/shared/model.ts'
 
 const SIGN_OUT = 'sign-out'
 
