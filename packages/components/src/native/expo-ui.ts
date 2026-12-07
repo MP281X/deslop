@@ -13,12 +13,11 @@ import {nativeEdit} from './search-binding.ts'
 import type {SwiftUIViews} from './view-props.ts'
 
 import type {
-	Absent,
 	Press,
 	RowOptions,
 	SheetOptions,
-	ToolbarAction,
-	ToolbarMenuItem,
+	ToolbarActionOptions,
+	ToolbarMenuItemOptions,
 	ToolbarOptions
 } from '#src/shared/model.ts'
 
@@ -218,7 +217,10 @@ export function iconModifiers(label: string) {
 
 export function command<M>(
 	ui: ExpoUi,
-	item: ToolbarMenuItem & {nativeSymbol?: ToolbarAction['nativeSymbol']; selected?: ToolbarAction['selected']},
+	item: ToolbarMenuItemOptions & {
+		nativeSymbol?: ToolbarActionOptions['nativeSymbol']
+		selected?: ToolbarActionOptions['selected']
+	},
 	choose: ToolbarOptions['choose'],
 	look: {icon?: boolean; neutral?: boolean; swiped?: boolean} = {}
 ) {
@@ -287,7 +289,7 @@ export function hosted<M, R>(h: Native.H<M>, ui: ExpoUi, child: Native.NoTextInp
 export function contextMenu<M, R>(
 	ui: ExpoUi,
 	content: Native.NoTextInput<M, R>,
-	items: readonly ToolbarMenuItem[],
+	items: readonly ToolbarMenuItemOptions[],
 	choose: ToolbarOptions['choose'],
 	title?: string
 ) {
@@ -321,7 +323,7 @@ export function systemRow<M, R>(
 	ui: ExpoUi,
 	label: Native.NoTextInput<M, R>,
 	options: RowOptions<Native.NoTextInput<M, R>>,
-	place: {accent?: string | Absent; edge?: string; inList: boolean; preview?: string | Absent}
+	place: {accent?: string | undefined; edge?: string; inList: boolean; preview?: string | undefined}
 ) {
 	const row = ui
 		.Stack<M>()

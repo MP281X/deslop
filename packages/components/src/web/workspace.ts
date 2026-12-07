@@ -8,11 +8,19 @@ import {Button} from 'effect/ui/kit'
 import {Notice} from './controls.ts'
 import {paneTitle, sidebarToggle} from './pane.ts'
 import {Search} from './search.ts'
-import {ICON_SIZE, Icon, optionalChild} from './style.ts'
+import {ICON_SIZE, Icon} from './style.ts'
 import {toolbarView} from './toolbar.ts'
 
 import {detailState, readChildren} from '#src/shared/model.ts'
-import type {Absent, ListOptions, PaneLeaf, PaneRail, PaneTitle, Selection, ToolbarOptions} from '#src/shared/model.ts'
+import type {
+	ListOptions,
+	PaneContent,
+	PaneLeaf,
+	PaneRailOptions,
+	PaneTitleOptions,
+	Selection,
+	ToolbarOptions
+} from '#src/shared/model.ts'
 import type {ListParts} from '#src/shared/panes.ts'
 import type {SearchableListOptions} from '#src/shared/search.ts'
 
@@ -29,7 +37,7 @@ export type TabbedListOptions<C> = SearchableListOptions<C> & {
 	detailBarStart?: PaneLeaf<C>
 	detailFooter?: PaneLeaf<C>
 	// The app's hard header, which holds the list's sidebar toggle (its back button once a detail fills the screen), search and actions as cells, so the list below holds only rows.
-	header?: (cells: HeaderCells<C>) => PaneLeaf<C>
+	header?: (cells: HeaderCellsOptions<C>) => PaneLeaf<C>
 	headingInBar?: boolean
 	// A hidden list keeps its top and rows above the detail, for a page whose overview lives in the list.
 	keepListBodyVisible?: boolean
@@ -37,11 +45,15 @@ export type TabbedListOptions<C> = SearchableListOptions<C> & {
 	listActionIcons?: boolean
 	listFooter?: PaneLeaf<C>
 	stale?: boolean
-	tabs?: TabsOptions | Absent
+	tabs?: TabsOptions | undefined
 	workspaceBar?: Schema.Union<[Schema.Boolean, Schema.Literal<'always'>]>['Type']
 }
 
-export type HeaderCells<C> = {search: C | Absent; toggle: C | Absent; toolbar: ToolbarOptions | Absent}
+export type HeaderCellsOptions<C> = {
+	search?: C | undefined
+	toggle?: C | undefined
+	toolbar?: ToolbarOptions | undefined
+}
 
 // What every part of a list and detail reads from its options: the hard header, the persistent bar, the list's resize bounds and whether anything shown is stale.
 export function workspaceOf<C>(options: TabbedListOptions<C>) {
@@ -53,32 +65,30 @@ export function workspaceOf<C>(options: TabbedListOptions<C>) {
 		listEmpty: options.list.state.state === 'ready' && options.list.rows === undefined,
 		options,
 		persistentBar,
-		rail: options.list.rail,
+		rail: Option.fromUndefinedOr(options.list.rail),
 		shelf: options.list,
-		split: Option.getOrUndefined(
-			Option.map(Option.fromUndefinedOr(options.resizeList), resize => ({
-				label: resize.label,
-				minimum: resize.minimum,
-				remainder: resize.detailMinimum
-			}))
-		),
+		split: Option.map(Option.fromUndefinedOr(options.resizeList), resize => ({
+			label: resize.label,
+			minimum: resize.minimum,
+			remainder: resize.detailMinimum
+		})),
 		stale: options.stale === true || options.list.state.state === 'stale' || options.detail?.state.state === 'stale'
 	}
 }
 
 export type Workspace<M, R> = ReturnType<typeof workspaceOf<View.Input<M, R>>>
 
-export function showsRail<C>(parts: ListParts, side: PaneRail<C> | Absent) {
-	return side !== undefined && parts.seam === undefined && parts.width >= side.at
+export function showsRail<C>(parts: ListParts, side: Option.Option<PaneRailOptions<C>>) {
+	return Option.exists(side, rail => Option.isNone(parts.seam) && parts.width >= rail.at)
 }
 
 export function canResize<M, R>(workspace: Workspace<M, R>, parts: ListParts) {
 	return (
-		workspace.split !== undefined &&
+		Option.isSome(workspace.split) &&
 		parts.showSidebar &&
 		!parts.listHidden &&
-		parts.seam === undefined &&
-		(workspace.rail === undefined || showsRail(parts, workspace.rail))
+		Option.isNone(parts.seam) &&
+		(Option.isNone(workspace.rail) || showsRail(parts, workspace.rail))
 	)
 }
 
@@ -89,11 +99,16 @@ export function listOffscreen<M, R>(workspace: Workspace<M, R>, parts: ListParts
 export function read<M, R>(
 	h: Html.H<M>,
 	state: ListOptions<View.Input<M, R>>['list']['state'],
-	content: () => ListOptions<View.Input<M, R>>['list']['empty'],
+	content: () => Option.Option<PaneContent<PaneLeaf<View.Input<M, R>>>>,
 	skeleton: () => PaneLeaf<View.Input<M, R>>,
-	empty?: ListOptions<View.Input<M, R>>['list']['empty']
+	empty: Option.Option<PaneContent<PaneLeaf<View.Input<M, R>>>>
 ) {
-	return readChildren(state, content, {notice: value => Notice(h, value.text, value.retry), skeleton}, empty)
+	return readChildren(
+		state,
+		content,
+		{notice: value => Notice(h, value.text, Option.some(value.retry)), skeleton},
+		empty
+	)
 }
 
 function fullBar<M, R>(workspace: Workspace<M, R>, parts: ListParts) {
@@ -102,7 +117,7 @@ function fullBar<M, R>(workspace: Workspace<M, R>, parts: ListParts) {
 		(workspace.options.workspaceBar === true &&
 			parts.showSidebar &&
 			!parts.listHidden &&
-			parts.seam === undefined &&
+			Option.isNone(parts.seam) &&
 			parts.width >= 1024)
 	)
 }
@@ -116,25 +131,25 @@ export function search<M, R>(h: Html.H<M>, workspace: Workspace<M, R>, parts: Li
 	) {
 		return undefined
 	}
-	return optionalChild(workspace.options.search, value => Search(h, value))
+	return workspace.options.search !== undefined && Search(h, workspace.options.search)
 }
 
 export function heading<M, R>(
 	h: Html.H<M>,
 	workspace: Workspace<M, R>,
 	parts: ListParts,
-	value: PaneTitle<View.Input<M, R>> | Absent,
+	value: Option.Option<PaneTitleOptions<View.Input<M, R>>>,
 	place: {bar: boolean}
 ) {
 	if (
 		(workspace.options.headingInBar === true &&
 			parts.showSidebar &&
-			parts.seam === undefined &&
+			Option.isNone(parts.seam) &&
 			parts.width >= 1024) !== place.bar
 	) {
 		return undefined
 	}
-	return optionalChild(value, title => paneTitle(h, title, {list: false}))
+	return Option.getOrUndefined(Option.map(value, title => paneTitle(h, title, {list: false})))
 }
 
 export function backInBar<M, R>(workspace: Workspace<M, R>, parts: ListParts) {
@@ -157,9 +172,13 @@ export function backButton<M, R>(h: Html.H<M>, workspace: Workspace<M, R>, look:
 
 export function dock<M, R>(h: Html.H<M>, workspace: Workspace<M, R>, parts: ListParts, place: {bar: boolean}) {
 	if (workspace.hard || fullBar(workspace, parts) !== place.bar) return undefined
-	const toolbar = toolbarView(h, workspace.shelf.toolbar, 'list', `${workspace.shelf.title} list actions`, {
-		icons: workspace.options.listActionIcons
-	})
+	const toolbar = toolbarView(
+		h,
+		Option.fromUndefinedOr(workspace.shelf.toolbar),
+		'list',
+		`${workspace.shelf.title} list actions`,
+		{icons: workspace.options.listActionIcons}
+	)
 	// A wide screen keeps the detail's column even with no detail to draw; the toggle can wait for one.
 	const toggle =
 		workspace.options.detail !== undefined &&

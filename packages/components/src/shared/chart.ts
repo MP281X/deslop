@@ -1,7 +1,6 @@
 import {Array, DateTime, Duration, Function, Number, Option, Order, Record, String, pipe} from 'effect'
 
 import type {HistoryOptions} from '#src/shared/components.ts'
-import type {Absent} from '#src/shared/model.ts'
 import {colors, styles} from '#src/shared/styles.ts'
 
 const STEPS = [1, 2, 2.5, 5, 10]
@@ -11,10 +10,10 @@ export const HOUR = Duration.hours(1)
 export const PERCENT = 100
 
 export type Reading = {
-	approximate?: boolean | Absent
+	approximate?: boolean | undefined
 	// A reading can name its recorded time separately from the end of its drawn interval.
-	at?: DateTime.Utc | Absent
-	bucket?: boolean | Absent
+	at?: DateTime.Utc | undefined
+	bucket?: boolean | undefined
 	from: DateTime.Utc
 	time: DateTime.Utc
 	value: Option.Option<number>
@@ -44,7 +43,7 @@ function level(value: number, max: number) {
 	return 100 - Number.clamp((value / max) * 100, {maximum: 100, minimum: 0})
 }
 
-type PointSeries = {label: string; prefix?: string | Absent; readings: readonly Reading[]; unit: string}
+type PointSeries = {label: string; prefix?: string | undefined; readings: readonly Reading[]; unit: string}
 export type SamplePoint = {
 	at: number
 	left: number
@@ -303,13 +302,13 @@ export function tracePaths(readings: readonly Reading[], now: DateTime.Utc, max:
 export const ruler = ['−60m', '−45m', '−30m', '−15m', 'now']
 
 export type HistoryChartOptions = {
-	duration?: Duration.Duration | Absent
-	max?: number | Absent
+	duration?: Duration.Duration | undefined
+	max?: number | undefined
 	now: DateTime.Utc
 	// The plot's height in pixels; labels near the end label are hidden by it.
 	plot: number
 	// Written before each value the chart labels, such as "$".
-	prefix?: string | Absent
+	prefix?: string | undefined
 	readings: readonly Reading[]
 	restarts: readonly DateTime.Utc[]
 	unit: string

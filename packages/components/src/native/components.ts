@@ -273,12 +273,10 @@ export function nativeComponents<M>(appearance: {
 					{...row, chevron: row.chevron ?? (row.select !== undefined && 'right')},
 					hue,
 					scheme,
-					undefined,
-					Option.getOrUndefined(
-						Option.liftPredicate(
-							row.item.title,
-							() => appearance.hue === 'trips' || appearance.hue === 'stash' || appearance.hue === 'opm'
-						)
+					Option.none(),
+					Option.liftPredicate(
+						row.item.title,
+						() => appearance.hue === 'trips' || appearance.hue === 'stash' || appearance.hue === 'opm'
 					)
 				),
 			rowWithAction: (h, id, row, action) =>

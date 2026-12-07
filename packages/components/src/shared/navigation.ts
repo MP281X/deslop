@@ -1,6 +1,7 @@
 import {
 	Array,
 	Effect,
+	Equal,
 	Function,
 	MutableRef,
 	Number,
@@ -13,8 +14,6 @@ import {
 } from 'effect'
 
 import {Mount, Router} from 'effect/ui'
-
-import type {Absent} from '#src/shared/model.ts'
 
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
 
@@ -78,7 +77,7 @@ export const SelectionMotion = Schema.Literals([
 ])
 
 // The Router acknowledges the move before the browser host takes its old snapshot.
-const selectionHosts = new WeakMap<Document, (target: string | Absent) => SelectionMotion | Absent>()
+const selectionHosts = new WeakMap<Document, (target: Option.Option<string>) => Option.Option<SelectionMotion>>()
 
 function supportsSelectionMotion(host: Document) {
 	return (
@@ -87,9 +86,9 @@ function supportsSelectionMotion(host: Document) {
 	)
 }
 
-export function selectionMotion(target: string | Absent) {
-	if (typeof document === 'undefined') return undefined
-	return selectionHosts.get(document)?.(target)
+export function selectionMotion(target: Option.Option<string>) {
+	if (typeof document === 'undefined') return Option.none<SelectionMotion>()
+	return Option.flatMap(Option.fromUndefinedOr(selectionHosts.get(document)), prepare => prepare(target))
 }
 
 // A missing selection replaces the workspace, so Back has no mounted row to prepare.
@@ -105,7 +104,7 @@ export function missingSelectionMotion() {
 	return 'design-selection-return' as const
 }
 
-function visibleAnchor(scroll: Element | null | Absent, anchor: Element | null | Absent) {
+function visibleAnchor(scroll: Element | null | undefined, anchor: Element | null | undefined) {
 	const box = anchor?.getBoundingClientRect()
 	const clip = scroll?.getBoundingClientRect()
 	return (
@@ -142,32 +141,34 @@ export const WatchSelectionMotion = Mount.makeStream(
 					function clearRow() {
 						pane.querySelector('[data-motion-anchor]')?.removeAttribute('data-motion-anchor')
 					}
-					function prepare(target: string | Absent) {
+					function prepare(target: Option.Option<string>) {
 						const id = MutableRef.get(committed)
 						if (MutableRef.get(pending) || Predicate.isNotNullish(host.activeViewTransition)) {
 							MutableRef.set(pending, false)
 							pane.removeAttribute('data-motion-return')
 							clearRow()
 							host.activeViewTransition?.skipTransition()
-							return undefined
+							return Option.none()
 						}
-						if (reduced.matches || target === id) return undefined
+						if (reduced.matches || Equal.equals(target, id)) return Option.none()
 						pane.removeAttribute('data-motion-opening')
 						clearRow()
 						MutableRef.set(pending, true)
-						if (target === undefined && id !== undefined) {
-							const detail = pane.parentElement?.querySelector('.design-detail .design-pane-scroll')
-							if (visibleAnchor(detail, detail?.querySelector('.design-pane-title > [aria-hidden]:first-child'))) {
-								pane.setAttribute('data-motion-return', id)
+						return Option.match(target, {
+							onNone: () =>
+								Option.map(id, current => {
+									const detail = pane.parentElement?.querySelector('.design-detail .design-pane-scroll')
+									if (visibleAnchor(detail, detail?.querySelector('.design-pane-title > [aria-hidden]:first-child'))) {
+										pane.setAttribute('data-motion-return', current)
+									}
+									return 'design-selection-back' as const
+								}),
+							onSome: opened => {
+								pane.setAttribute('data-motion-opening', '')
+								markVisibleRow(pane, opened)
+								return Option.some(Option.isNone(id) ? 'design-selection-open' : 'design-selection-change')
 							}
-							return 'design-selection-back' as const
-						}
-						if (target !== undefined) {
-							pane.setAttribute('data-motion-opening', '')
-							markVisibleRow(pane, target)
-							if (id === undefined) return 'design-selection-open' as const
-						}
-						return 'design-selection-change' as const
+						})
 					}
 					yield* Effect.acquireRelease(
 						Effect.sync(() => selectionHosts.set(host, prepare)),
@@ -189,7 +190,7 @@ export const WatchSelectionMotion = Mount.makeStream(
 							clearRow()
 							const returning = pane.getAttribute('data-motion-return')
 							pane.removeAttribute('data-motion-return')
-							if (next.id === undefined && returning !== null) markVisibleRow(pane, returning)
+							if (Option.isNone(next.id) && returning !== null) markVisibleRow(pane, returning)
 						})
 					)
 				})
@@ -204,20 +205,20 @@ export function routeDecision<Route>(
 	to: Route,
 	previous: Option.Option<Route>,
 	options: {
-		depth: (route: Route) => number | Absent
+		depth: (route: Route) => Option.Option<number>
 		equal: (left: Route, right: Route) => boolean
 		parent?: (previous: Route, target: Route) => boolean
 	}
 ) {
-	const current = options.depth(from)
 	const target = options.depth(to)
-	if (target === undefined || options.equal(from, to)) return undefined
+	if (Option.isNone(target) || options.equal(from, to)) return undefined
 	if (intent === 'back') {
 		if (Option.exists(previous, route => (options.parent ?? options.equal)(route, to))) return 'back'
 		return 'replace'
 	}
-	if (current === undefined) return undefined
-	if (intent === 'select' && target > current) return 'push'
+	const deeper = Option.zipWith(target, options.depth(from), (next, current) => next > current)
+	if (Option.isNone(deeper)) return undefined
+	if (intent === 'select' && Option.contains(deeper, true)) return 'push'
 	return 'replace'
 }
 

@@ -14,7 +14,7 @@ import type {RailOptions} from './rail.ts'
 import {glassToolbar} from './toolbar-control.ts'
 
 import {splitToolbar} from '#src/shared/model.ts'
-import type {Absent, Selection, ToolbarOptions} from '#src/shared/model.ts'
+import type {Selection, ToolbarOptions} from '#src/shared/model.ts'
 
 export type Pane<M, R> = (options: {openDirectory: boolean}) => Native.NoTextInput<M, R>
 
@@ -25,19 +25,19 @@ export function noteSplit<M, R = never>(
 	list: Pane<M, R>,
 	detail: Native.NoTextInput<M, R> | Pane<M, NoInfer<R>>,
 	actions: {
-		accent?: string | Absent
-		chooser?: string | Absent
-		detail?: ToolbarOptions | Absent
+		accent?: string | undefined
+		chooser?: string | undefined
+		detail?: ToolbarOptions | undefined
 		// The selected item's name, in the detail's navigation bar.
-		detailTitle?: string | Absent
-		duoArtwork?: string | Absent
-		duoToolbar?: ToolbarOptions | Absent
-		list?: ToolbarOptions | Absent
+		detailTitle?: string | undefined
+		duoArtwork?: string | undefined
+		duoToolbar?: ToolbarOptions | undefined
+		list?: ToolbarOptions | undefined
 		listOnly?: boolean
 		// The app's rail, on the list's screen and, when the Duo is open, on the detail's, in place of the artwork.
-		rail?: RailOptions | Absent
+		rail?: RailOptions | undefined
 		showDetail?: boolean
-		wholeListEmpty?: Native.NoTextInput<M, NoInfer<R>> | Absent
+		wholeListEmpty?: Native.NoTextInput<M, NoInfer<R>> | undefined
 	} = {}
 ): View.Child<M, R> {
 	const split = selection.back(
