@@ -377,8 +377,8 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 								Option.getOrUndefined
 							),
 							duoArtwork: ARTWORK,
-							// The account button at the top right; the range is in the list.
-							list: {actions: Array.filter(account.actions, action => action.id === 'options'), choose: account.choose}
+							// The account button at the top right.
+							list: account
 						}
 					),
 					...Option.toArray(accountNotice(h, ui, screen.signOutProblem)),

@@ -27,9 +27,8 @@ export type WebUi = Components<Html.H<never>, WebLeaf, View.Content<never>>
 const ui: WebUi = webComponents<never>({hue: hues.scope})
 
 // The web's list and detail side by side, or with no operation chosen and the list not asked for the home.
-export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: BrowserParts) {
-	const screen = {...source, detailToolbar: Array.filter(source.detailToolbar, action => action.id !== 'ranges')}
-	const header = ScopeHeader(host, source, scopeFigures(source))
+export function WebWorkspace(host: Html.H<never>, screen: ScopeScreen, filter: BrowserParts) {
+	const header = ScopeHeader(host, screen, scopeFigures(screen))
 	return Option.getOrElse(
 		shellProblem<Html.H<never>, WebLeaf, View.Content<never>>(host, ui, screen, Option.some(header)),
 		() => {
@@ -40,7 +39,7 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 					text: 'Couldn’t load operations'
 				})
 			}
-			if (Option.isNone(screen.selection.id) && !screen.listed) return ScopeHome(host, source)
+			if (Option.isNone(screen.selection.id) && !screen.listed) return ScopeHome(host, screen)
 			const query = String.toLowerCase(String.trim(filter.value))
 			const operations = Array.filter(screen.operations, row =>
 				String.includes(String.toLowerCase(row.item.title), query)
