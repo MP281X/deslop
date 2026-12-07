@@ -98,7 +98,7 @@ function layer(
 				status: Schema.decodeEffect(StatusJson)(
 					`{"Self": {"UserID": 9007199254740993}, "User": {"9007199254740992": ${OTHER}, "9007199254740993": ${OWNER}}}`
 				).pipe(
-					Effect.map(found => ({...found, Self: {...found.Self, Tags: tags}})),
+					Effect.map(found => ({...found, Self: {...found.Self, Tags: Option.some(tags)}})),
 					asAuthError('Cannot read the tailnet owner')
 				),
 				whois: Effect.fnUntraced(function* (address) {
@@ -109,7 +109,7 @@ function layer(
 							),
 							asAuthError('Cannot identify the tailnet caller')
 						)),
-						Node: {Tags: tags}
+						Node: {Tags: Option.some(tags)}
 					}
 				})
 			})
@@ -130,26 +130,27 @@ it.layer(layer([]))(test =>
 				session: Option.some('valid')
 			})
 			assert.deepStrictEqual(
-				[(yield* identity.resolve(request)).id, (yield* identity.resolve(request)).signOut],
+				[(yield* identity.resolve(request, 'members')).id, (yield* identity.resolve(request, 'members')).signOut],
 				[ID, true]
 			)
-			assert.equal((yield* identity.resolve({...request, session: Option.none()})).id, 'github:3')
+			assert.equal((yield* identity.resolve({...request, session: Option.none()}, 'members')).id, 'github:3')
 			assert.equal(
-				(yield* identity.resolve({...request, address: Option.some('127.0.0.1'), session: Option.none()})).id,
+				(yield* identity.resolve({...request, address: Option.some('127.0.0.1'), session: Option.none()}, 'members'))
+					.id,
 				'github:4'
 			)
 			assert.equal(
-				(yield* identity.resolve({
-					...request,
-					address: Option.some('127.0.0.1'),
-					onBehalfOf: Option.none(),
-					session: Option.none()
-				})).id,
+				(yield* identity.resolve(
+					{...request, address: Option.some('127.0.0.1'), onBehalfOf: Option.none(), session: Option.none()},
+					'members'
+				)).id,
 				'github:3'
 			)
 			assert.isTrue(
 				Result.isFailure(
-					yield* Effect.result(identity.resolve({...request, address: Option.some('8.8.8.8'), session: Option.none()}))
+					yield* Effect.result(
+						identity.resolve({...request, address: Option.some('8.8.8.8'), session: Option.none()}, 'members')
+					)
 				)
 			)
 		})
@@ -169,9 +170,9 @@ it.layer(layer([]))(test =>
 			})
 			assert.deepStrictEqual(
 				[
-					(yield* identity.resolve(request)).id,
-					(yield* identity.resolve({...request, address: Option.some('100.64.0.1')})).id,
-					(yield* identity.resolve({...request, address: Option.some('100.64.0.2')})).id
+					(yield* identity.resolve(request, 'members')).id,
+					(yield* identity.resolve({...request, address: Option.some('100.64.0.1')}, 'members')).id,
+					(yield* identity.resolve({...request, address: Option.some('100.64.0.2')}, 'members')).id
 				],
 				['github:3', 'github:3', 'tailnet:other@example.com']
 			)
@@ -194,7 +195,8 @@ it.layer(layer(['tag:server']))(test =>
 									onBehalfOf: Option.none(),
 									purpose: 'use',
 									session: Option.none()
-								})
+								}),
+								'members'
 							)
 						)
 					)
@@ -217,10 +219,10 @@ it.layer(layer([], {lookups: waitingLookups, status: Option.some('Waiting')}))(t
 				purpose: 'use',
 				session: Option.some('valid')
 			})
-			assert.isTrue(Result.isFailure(yield* Effect.result(identity.resolve(request))))
+			assert.isTrue(Result.isFailure(yield* Effect.result(identity.resolve(request, 'members'))))
 			assert.equal((yield* identity.resolve(request, 'waiting')).role, 'Waiting')
 			assert.deepStrictEqual(MutableRef.get(waitingLookups.counted), [false, true])
-			yield* Effect.result(identity.resolve({...request, purpose: 'verify'}))
+			yield* Effect.result(identity.resolve({...request, purpose: 'verify'}, 'members'))
 			assert.deepStrictEqual(MutableRef.get(waitingLookups.counted), [false, true])
 		})
 	)
@@ -237,17 +239,16 @@ it.layer(layer([], {status: Option.some('Waiting'), tailnet: true}))(test =>
 				purpose: 'use',
 				session: Option.none()
 			})
-			assert.equal((yield* identity.resolve(request)).role, 'Member')
+			assert.equal((yield* identity.resolve(request, 'members')).role, 'Member')
 			assert.equal(
-				(yield* identity.resolve({
-					...request,
-					address: Option.some('127.0.0.1'),
-					onBehalfOf: Option.some(UserId.make('github:4'))
-				})).role,
+				(yield* identity.resolve(
+					{...request, address: Option.some('127.0.0.1'), onBehalfOf: Option.some(UserId.make('github:4'))},
+					'members'
+				)).role,
 				'Member'
 			)
 			const browser = {...request, address: Option.none(), session: Option.some('valid')}
-			assert.isTrue(Result.isFailure(yield* Effect.result(identity.resolve(browser))))
+			assert.isTrue(Result.isFailure(yield* Effect.result(identity.resolve(browser, 'members'))))
 			assert.equal((yield* identity.resolve(browser, 'waiting')).role, 'Waiting')
 		})
 	)
@@ -266,12 +267,12 @@ it.layer(layer([], {lookups}))(test =>
 				purpose: 'use',
 				session: Option.none()
 			})
-			assert.equal((yield* identity.resolve(request)).id, 'github:3')
-			assert.equal((yield* identity.resolve(request)).id, 'github:3')
+			assert.equal((yield* identity.resolve(request, 'members')).id, 'github:3')
+			assert.equal((yield* identity.resolve(request, 'members')).id, 'github:3')
 			assert.equal(MutableRef.get(lookups.asked), 1)
 			// The login changed hands: the tailnet user is still the account it was bound to.
 			MutableRef.set(lookups.account, GitHubId.make(5))
-			assert.equal((yield* identity.resolve({...request, address: Option.some('127.0.0.1')})).id, 'github:3')
+			assert.equal((yield* identity.resolve({...request, address: Option.some('127.0.0.1')}, 'members')).id, 'github:3')
 			assert.equal(MutableRef.get(lookups.asked), 1)
 		})
 	)
