@@ -6,9 +6,10 @@ import {AppVersion} from '@deslop/runtime/shared/schema'
 import type {RuntimeConfig} from '@deslop/runtime/shared/schema'
 
 import {Exposure} from './contract.ts'
-import {Listener, ownedConflict, publicHost, refusal, restoreRefusal} from './policy.ts'
+import {Listener, ownedConflict, ownsMapping, publicHost, refusal, restoreRefusal} from './policy.ts'
 
 import {ExposureName} from '#inventory/contract.ts'
+import type {Serve} from '#proxies/contract.ts'
 
 function app(name: string, domain: Option.Option<string>) {
 	return Option.some({
@@ -120,4 +121,21 @@ it('saves an exposure only under a free name, on a hostname no public site or sa
 		),
 		[true, true, true, false]
 	)
+})
+
+it('owns a Tailscale Serve mapping only while its port holds just its own local proxy, without Funnel', () => {
+	const row = saved(Option.none())
+	const own = {'/': {Proxy: Option.some(`http://127.0.0.1:${row.port}`)}}
+	function serving(handlers: Record<string, {Proxy: Option.Option<string>}>) {
+		return {
+			AllowFunnel: Option.none(),
+			TCP: Option.none(),
+			Web: Option.some({[`${row.hostname}:${row.port}`]: {Handlers: handlers}})
+		} satisfies Serve
+	}
+	assert.isTrue(ownsMapping(serving(own), row))
+	assert.isFalse(ownsMapping(serving({'/': {Proxy: Option.some('http://127.0.0.1:9')}}), row))
+	assert.isFalse(ownsMapping(serving({...own, '/api': {Proxy: Option.some('http://127.0.0.1:9')}}), row))
+	assert.isFalse(ownsMapping({...serving(own), AllowFunnel: Option.some({[`${row.hostname}:${row.port}`]: true})}, row))
+	assert.isFalse(ownsMapping({AllowFunnel: Option.none(), TCP: Option.none(), Web: Option.none()}, row))
 })
