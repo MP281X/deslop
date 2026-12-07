@@ -123,7 +123,13 @@ export function expoUi(version: string) {
 		Item: view('DataListForEachItemView'),
 		Labeled: view<SwiftUIViewsEncoded['Labeled']>('LabeledContentView'),
 		Layer: view('OverlayView'),
-		List: view<SwiftUIViewsEncoded['List']>('ListView', {events: contentEvents}),
+		// A list with `selection` reports the rows a tap or Back leaves selected.
+		List: view<SwiftUIViewsEncoded['List']>('ListView', {
+			events: {
+				...contentEvents,
+				topSelectionChange: (node, payload, host) => host.fire(node, 'selectionChange', payload)
+			}
+		}),
 		Menu: view('MenuView'),
 		// The screen binds `path` to its own state and hears each step the stack takes, such as a swipe back.
 		Navigation: view('NavigationStackView', {

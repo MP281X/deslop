@@ -1,119 +1,41 @@
-import {Array, Option, pipe} from 'effect'
+import {Option} from 'effect'
 
-import {disabled} from '@expo/ui/swift-ui/modifiers'
-
-import {bordered, page, section, system, titled} from '@deslop/components/native/grouped'
-import type {PhoneHost} from '@deslop/components/native/grouped'
-import {loading, unavailable} from '@deslop/components/native/navigation'
+import {system} from '@deslop/components/native/grouped'
+import {list, row, section} from '@deslop/components/native/pane'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-
-import type {GatewayScreen} from '#app'
+import {countFormat} from '@deslop/runtime/shared/format'
 
 import type {ServerId} from './contract.ts'
 import type {ServerRow} from './screen.ts'
 
-import {entryRow, heading} from '#ai-proxy/iphone.ts'
-
-function serverTile(scheme: Scheme, row: ServerRow) {
-	const palette = palettes[scheme]
+// A server's logo, or a link symbol for one nobody has a logo for.
+export function serverTile(scheme: Scheme, server: ServerRow) {
 	return LogoTile<never>(system, {
-		...Option.getOrUndefined(row.mark),
+		...Option.getOrUndefined(server.mark),
 		scheme,
 		symbol: 'link',
-		tint: Option.isNone(row.item.problem) ? palette.secondary : palette.error
+		tint: palettes[scheme].secondary
 	})
 }
 
-// A server's row: its logo, name and state; the action that mends it is on the server's page.
-export function serverRow(
-	h: PhoneHost,
-	scheme: Scheme,
-	row: ServerRow,
-	options: {
-		readonly chevron: boolean
-		readonly id: string
-		// What follows the server's own line.
-		readonly more: string
-		readonly select: Parameters<typeof entryRow>[2]['select']
-	}
-) {
-	return entryRow(h, scheme, {
-		chevron: options.chevron,
-		id: options.id,
-		line: Option.match(row.item.problem, {
-			onNone: () => `${Option.getOrElse(row.item.summary, () => row.item.line)} · ${options.more}`,
-			onSome: problem => problem.reason
-		}),
-		problem: Option.isSome(row.item.problem),
-		select: options.select,
-		tile: serverTile(scheme, row),
-		title: row.item.title
+// A server's page under its chart: how many tools it offers.
+export function serverDetail(options: {
+	readonly chart: ReturnType<typeof section<never>>
+	readonly id: ServerId
+	readonly tools: number
+}) {
+	return list<never>(system, {
+		key: `server:${options.id}`,
+		rows: [
+			options.chart,
+			section<never>(
+				system,
+				'tools',
+				'',
+				row<never>(system, {id: 'tools', name: 'Tools', value: countFormat.format(options.tools)})
+			)
+		]
 	})
-}
-
-// A server's page: its name, how it is connected, its host and the action that mends it. Until the directory is read nothing claims the server is gone.
-export function serverDetail(screen: GatewayScreen, scheme: Scheme, id: ServerId) {
-	return pipe(
-		screen.servers.rows,
-		Option.getOrElse(Array.empty<ServerRow>),
-		Array.findFirst(item => item.id === id),
-		Option.match({
-			onNone: () => {
-				if (Option.isSome(screen.servers.rows)) {
-					return unavailable(system, 'No longer connected', Option.none(), 'link')
-				}
-				return Option.match(screen.servers.problem, {
-					onNone: () => loading(system),
-					onSome: problem =>
-						unavailable(
-							system,
-							problem,
-							Option.liftPredicate({label: 'Retry', press: screen.retry}, () => screen.servers.retry),
-							'exclamationmark.triangle'
-						)
-				})
-			},
-			onSome: (row: ServerRow) =>
-				page(
-					`server:${id}`,
-					[
-						section(
-							'heading',
-							'',
-							heading(scheme, {
-								cover: serverTile(scheme, row),
-								line: Array.join([row.state, row.detail], ' · '),
-								problem: Option.isSome(row.item.problem)
-							})
-						),
-						// A failed connect says so in place, with Retry for the action.
-						...Option.toArray(
-							Option.map(row.action, label =>
-								section(
-									'action',
-									'',
-									system
-										.Stack<never>()
-										.key('action')
-										.prop('spacing', 12)
-										.children(
-											...Option.toArray(Option.map(row.failure, failure => titled(failure, ''))),
-											system.Spacer<never>(),
-											// The action that mends the server, as the system's bordered button.
-											screen.connect(
-												bordered(Option.isNone(row.failure) ? label : 'Retry', [disabled(screen.busy)]),
-												'buttonPress',
-												id
-											)
-										)
-								)
-							)
-						)
-					],
-					Option.none()
-				)
-		})
-	)
 }

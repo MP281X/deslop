@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Function, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import type {ImageProps} from '@expo/ui/swift-ui'
 import type {View} from 'effect/ui'
@@ -349,4 +349,15 @@ export function readChildren<Leaf>(
 	if (state.state === 'failed') return [draw.failed(state)]
 	if (state.state === 'stale') return [draw.notice(state), ...paneChildren(content())]
 	return paneChildren(Option.orElse(content(), () => empty))
+}
+
+type ListSelection = typeof ListSelection.Type
+const ListSelection = Schema.Struct({selection: Schema.Array(Schema.Union([Schema.String, Schema.Finite]))})
+
+// The row a native list's selection names, `''` once Back or a second tap leaves none.
+export function listSelection(payload: unknown) {
+	if (!Schema.is(ListSelection)(payload)) return Option.none<string>()
+	return Option.some(
+		pipe(Array.head(payload.selection), Option.filter(Predicate.isString), Option.getOrElse(Function.constant('')))
+	)
 }

@@ -91,6 +91,16 @@ export function entriesOf<
 	}
 }
 
+// The pane a row id names, the inverse of `paneId`.
+export function paneFromId(id: string) {
+	const [kind, value] = String.split(id, ':')
+	if (kind === 'key' && Schema.is(AiProvider)(value)) {
+		return Option.some(DirectoryPane.cases.Key.make({provider: value}))
+	}
+	if (kind === 'server' && Schema.is(ServerId)(value)) return Option.some(DirectoryPane.cases.Server.make({id: value}))
+	return Option.none<DirectoryPane>()
+}
+
 export function paneOf(route: GatewayRoute) {
 	if (!GatewayRoute.isAnyOf(['Home'])(route)) return Option.none<DirectoryPane>()
 	return pipe(
