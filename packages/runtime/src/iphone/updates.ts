@@ -19,7 +19,7 @@ class UpdateError extends Schema.TaggedError<UpdateError>()('UpdateError', {
 
 const restart = Effect.ignore(
 	Effect.tryPromise({
-		catch: cause => UpdateError.make({cause, message: 'Could not restart into the new version'}),
+		catch: cause => UpdateError.make({cause: Option.some(cause), message: 'Could not restart into the new version'}),
 		try: () => reloadAsync()
 	}),
 	{log: 'Warn', message: 'Could not restart into the new version'}
@@ -27,13 +27,13 @@ const restart = Effect.ignore(
 
 // Downloads the newer version when the server has one; the state listener reports it once it is down.
 const fetchNewer = Effect.tryPromise({
-	catch: cause => UpdateError.make({cause, message: 'Could not check for a new version'}),
+	catch: cause => UpdateError.make({cause: Option.some(cause), message: 'Could not check for a new version'}),
 	try: () => checkForUpdateAsync()
 }).pipe(
 	Effect.flatMap(found => {
 		if (!found.isAvailable) return Effect.void
 		return Effect.tryPromise({
-			catch: cause => UpdateError.make({cause, message: 'Could not download the new version'}),
+			catch: cause => UpdateError.make({cause: Option.some(cause), message: 'Could not download the new version'}),
 			try: () => fetchUpdateAsync()
 		})
 	}),

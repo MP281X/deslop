@@ -43,7 +43,7 @@ const admin = Brand.nominal<Admin>()
 
 export const requireAdmin = Effect.fn('Auth.requireAdmin')(function* (user: User, message: string) {
 	if (user.admin) return admin(user)
-	return yield* AuthError.make({error: 'access_denied', message})
+	return yield* AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message})
 })
 
 // What a request carries for Auth: the address the runtime derived, the shared browser cookie and an app's on-behalf claim.
@@ -162,8 +162,10 @@ export class Auth extends Context.Service<
 									yield* Effect.option(response.text),
 									Function.constant('Sign in first')
 								)
-								if (response.status === 403) return yield* AuthError.make({error: 'access_denied', message})
-								return yield* AuthError.make({message})
+								if (response.status === 403) {
+									return yield* AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message})
+								}
+								return yield* AuthError.make({cause: Option.none(), error: Option.none(), message})
 							}
 							return yield* HttpClientResponse.schemaBodyJson(Account)(
 								yield* HttpClientResponse.filterStatusOk(response)

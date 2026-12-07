@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Effect, Fiber, Ref} from 'effect'
+import {Effect, Fiber, Option, Ref} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -35,8 +35,12 @@ it('keeps identity headers and the session cookie from the upgrade request and d
 })
 
 const named: Effect.Effect<User, AuthError> = Effect.succeed(DEVELOPER)
-const unavailable = Effect.fail(AuthError.make({error: 'temporarily_unavailable', message: 'Auth is down'}))
-const refused = Effect.fail(AuthError.make({error: 'access_denied', message: 'Not allowed'}))
+const unavailable = Effect.fail(
+	AuthError.make({cause: Option.none(), error: Option.some('temporarily_unavailable'), message: 'Auth is down'})
+)
+const refused = Effect.fail(
+	AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message: 'Not allowed'})
+)
 
 // A stream whose caller Auth answers as the test sets it.
 function openStream(answer: Ref.Ref<Effect.Effect<User, AuthError>>) {
@@ -66,7 +70,7 @@ it.effect(
 		yield* TestClock.adjust('14 minutes')
 		assert.isUndefined(stream.pollUnsafe())
 		yield* TestClock.adjust('2 minutes')
-		assert.strictEqual((yield* Effect.flip(Fiber.join(stream))).error, 'temporarily_unavailable')
+		assert.deepStrictEqual((yield* Effect.flip(Fiber.join(stream))).error, Option.some('temporarily_unavailable'))
 	})
 )
 
@@ -80,7 +84,7 @@ it.effect(
 		assert.isUndefined(stream.pollUnsafe())
 		yield* TestClock.adjust('1 second')
 		assert.isDefined(stream.pollUnsafe())
-		assert.strictEqual((yield* Effect.flip(Fiber.join(stream))).error, 'temporarily_unavailable')
+		assert.deepStrictEqual((yield* Effect.flip(Fiber.join(stream))).error, Option.some('temporarily_unavailable'))
 	})
 )
 
@@ -91,6 +95,6 @@ it.effect(
 		const stream = yield* openStream(answer)
 		yield* Ref.set(answer, refused)
 		yield* TestClock.adjust('5 minutes')
-		assert.strictEqual((yield* Effect.flip(Fiber.join(stream))).error, 'access_denied')
+		assert.deepStrictEqual((yield* Effect.flip(Fiber.join(stream))).error, Option.some('access_denied'))
 	})
 )

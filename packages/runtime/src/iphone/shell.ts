@@ -159,7 +159,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 		OpenUrl.toLayer(request =>
 			Effect.ignore(
 				Effect.tryPromise({
-					catch: cause => OpenUrlError.make({cause, message: 'Could not open the URL'}),
+					catch: cause => OpenUrlError.make({cause: Option.some(cause), message: 'Could not open the URL'}),
 					try: () => Linking.openURL(request.url)
 				}),
 				{log: 'Warn', message: 'Could not open the URL'}

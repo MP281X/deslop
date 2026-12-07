@@ -31,7 +31,7 @@ const loaded = Effect.fnUntraced(function* (target: string) {
 		Effect.as(true),
 		Effect.catchTag('AppError', error => {
 			// launchctl error 113: "Could not find specified service".
-			if (error.exitCode === 113) return Effect.succeed(false)
+			if (Option.contains(error.exitCode, 113)) return Effect.succeed(false)
 			return Effect.fail(error)
 		})
 	)
