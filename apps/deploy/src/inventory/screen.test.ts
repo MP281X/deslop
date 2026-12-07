@@ -105,7 +105,17 @@ it('shows one port and reaches its proxyable HTTP socket', () => {
 	const rows = [container]
 	const free = freePorts(rows)
 	assert.deepStrictEqual(
-		Array.map(appDetail(container, rows, {free, menu: Option.none}, DateTime.makeUnsafe(0)).ports, port => port.label),
+		Array.map(
+			appDetail(
+				container,
+				rows,
+				{free, menu: Option.none, process: Option.none()},
+				DateTime.makeUnsafe(0),
+				Option.none(),
+				Option.none()
+			).ports,
+			port => port.label
+		),
 		[':5173']
 	)
 	const action = pipe(

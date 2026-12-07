@@ -2,6 +2,8 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Option, Schema, pipe} from 'effect'
 
+import type {ReadingOptions} from '@deslop/components/chart'
+
 import type {AppHour, AppSample, MachineHistory} from './contract.ts'
 import {Sample} from './contract.ts'
 import {
@@ -46,9 +48,9 @@ const service = InventoryItem.make({
 	state: 'running',
 	url: Option.none()
 })
-function process(name: string, pid: number, parent: number, memory: number, cpu?: number) {
+function process(name: string, pid: number, parent: number, memory: number, cpu: Option.Option<number>) {
 	return Schema.decodeSync(Process)({
-		...(cpu !== undefined && {cpu}),
+		...Option.match(cpu, {onNone: () => ({}), onSome: value => ({cpu: value})}),
 		label: {detail: '', name},
 		memory: memory * MIB,
 		name,
@@ -78,21 +80,29 @@ function track(name: string, ...ago: number[]) {
 	}
 }
 
+function readingsOf(rows: readonly {readonly readings: Option.Option<readonly ReadingOptions[]>}[], index: number) {
+	return pipe(
+		Array.get(rows, index),
+		Option.flatMap(found => found.readings),
+		Option.getOrElse(Array.empty<ReadingOptions>)
+	)
+}
+
 it('keeps live siblings under their own parent without attributing executable history to one instance', () => {
 	const rows = processRows(
 		{
 			...service,
 			processes: Option.some([
-				process('supervisor', 71_001, 2, 45, 28),
-				process('worker', 71_002, 71_001, 30, 12),
-				process('queue', 71_003, 71_001, 20, 7),
-				process('node', 71_004, 71_002, 12, 4),
-				process('node', 71_005, 71_003, 15, 5),
-				process('orphan', 71_006, 99_999, 10)
+				process('supervisor', 71_001, 2, 45, Option.some(28)),
+				process('worker', 71_002, 71_001, 30, Option.some(12)),
+				process('queue', 71_003, 71_001, 20, Option.some(7)),
+				process('node', 71_004, 71_002, 12, Option.some(4)),
+				process('node', 71_005, 71_003, 15, Option.some(5)),
+				process('orphan', 71_006, 99_999, 10, Option.none())
 			])
 		},
 		now,
-		history([track('node', 100, 95)])
+		Option.some(history([track('node', 100, 95)]))
 	)
 	assert.deepStrictEqual(
 		Array.map(rows, row => [row.label, row.depth, row.cpu, row.memory]),
@@ -106,9 +116,9 @@ it('keeps live siblings under their own parent without attributing executable hi
 			['node', 0, '9%', '27 MiB']
 		]
 	)
-	assert.isUndefined(rows[2]?.readings)
-	assert.isUndefined(rows[4]?.readings)
-	assert.lengthOf(rows[6]?.readings ?? [], 2)
+	assert.deepStrictEqual(rows[2]?.readings, Option.none())
+	assert.deepStrictEqual(rows[4]?.readings, Option.none())
+	assert.lengthOf(readingsOf(rows, 6), 2)
 	assert.lengthOf(
 		pipe(
 			rows,
@@ -120,35 +130,36 @@ it('keeps live siblings under their own parent without attributing executable hi
 })
 
 it('keeps stopped roles unindented with their last readings and gaps, omitting older-only tracks', () => {
-	const rows = processRows(service, now, history([track('retired', 240, 235, 60), track('older', 3610)]))
+	const rows = processRows(service, now, Option.some(history([track('retired', 240, 235, 60), track('older', 3610)])))
 	assert.lengthOf(rows, 1)
 	const row = pipe(rows, Array.head, Option.getOrThrow)
 	assert.deepStrictEqual([row.label, row.depth, row.cpu, row.memory], ['retired', 0, '17%', '7 MiB'])
 	assert.match(row.line, /^Last measured at /u)
 	assert.deepStrictEqual(
-		Array.map(
-			row.readings ?? [],
-			reading => DateTime.toEpochMillis(reading.time) - DateTime.toEpochMillis(reading.from)
+		pipe(
+			row.readings,
+			Option.getOrElse(Array.empty<ReadingOptions>),
+			Array.map(reading => DateTime.toEpochMillis(reading.time) - DateTime.toEpochMillis(reading.from))
 		),
 		[5000, 5000, 5000]
 	)
-	assert.isEmpty(processRows(service, now))
+	assert.isEmpty(processRows(service, now, Option.none()))
 })
 
 it('keeps the all-instance history separate when only one worker is still live', () => {
 	const old = track('worker', 60)
 	const rows = processRows(
-		{...service, processes: Option.some([process('worker', 71_001, 2, 45, 10)])},
+		{...service, processes: Option.some([process('worker', 71_001, 2, 45, Option.some(10))])},
 		now,
-		history([{...old, samples: Array.map(old.samples, point => ({...point, cpu: Option.some(45)}))}])
+		Option.some(history([{...old, samples: Array.map(old.samples, point => ({...point, cpu: Option.some(45)}))}]))
 	)
 	assert.lengthOf(rows, 2)
 	assert.strictEqual(rows[0]?.cpu, '10%')
-	assert.isUndefined(rows[0]?.readings)
+	assert.deepStrictEqual(rows[0]?.readings, Option.none())
 	assert.strictEqual(rows[1]?.label, 'worker')
 	assert.strictEqual(rows[1]?.line, 'All instances over time')
 	assert.deepStrictEqual(
-		Array.map(rows[1]?.readings ?? [], reading => reading.value),
+		Array.map(readingsOf(rows, 1), reading => reading.value),
 		[Option.some(45)]
 	)
 })
@@ -162,7 +173,7 @@ function app(id: AppId, memory: number, cpu: number) {
 	return {cpu: Option.some(cpu), cpuCoverage: Option.some(second), id, memory} satisfies AppSample
 }
 
-function sample(at: number, apps: readonly AppSample[], change?: Partial<Sample>) {
+function sample(at: number, apps: readonly AppSample[], change: Partial<Sample> = {}) {
 	return Sample.make({
 		apps: Option.some(apps),
 		appsCoverage: second,
@@ -181,14 +192,15 @@ function sample(at: number, apps: readonly AppSample[], change?: Partial<Sample>
 }
 
 function machineHistory(samples: readonly Sample[]) {
-	return {
+	return Option.some({
 		disks: [],
 		error: Option.none(),
+		latestCpu: Option.none(),
 		load: [],
 		samples,
 		stale: false,
 		time: DateTime.makeUnsafe(10_000)
-	} satisfies MachineHistory
+	} satisfies MachineHistory)
 }
 
 it('keeps hours without readings blank even inside a single sparse rollup', () => {
@@ -223,13 +235,13 @@ it('keeps hours without readings blank even inside a single sparse rollup', () =
 		spans
 	)
 	const usage = workloadUsage(snapshot)
-	assert.isDefined(usage)
+	assert.isTrue(Option.isSome(usage))
 	assert.deepStrictEqual(
-		Array.map(workloadSeries(usage, 'cpu').bins, bin => bin.from),
+		Array.map(workloadSeries(Option.getOrThrow(usage), 'cpu', Option.none()).bins, bin => bin.from),
 		spans
 	)
 	assert.deepStrictEqual(
-		Array.map(workloadSeries(usage, 'memory').bins, bin => bin.from),
+		Array.map(workloadSeries(Option.getOrThrow(usage), 'memory', Option.none()).bins, bin => bin.from),
 		spans
 	)
 })
@@ -254,13 +266,13 @@ it('keeps large workloads named, combines small ones and measures the remainder 
 	const usage = workloadUsage(
 		machineHistory([sample(1000, [app(large, 180, 15), app(small, 30, 2), app(minor, 20, 1)])])
 	)
-	assert.isDefined(usage)
-	const cpu = workloadSeries(usage, 'cpu')
+	assert.isTrue(Option.isSome(usage))
+	const cpu = workloadSeries(Option.getOrThrow(usage), 'cpu', Option.none())
 	assert.deepStrictEqual(cpu.bands, [large, 'other', 'system'])
 	assert.deepStrictEqual(cpu.bins, [{at: 1000, from: 0, values: [15, 3, 22]}])
-	assert.deepStrictEqual(workloadSeries(usage, 'memory').bins[0]?.values, [18, 5, 27])
+	assert.deepStrictEqual(workloadSeries(Option.getOrThrow(usage), 'memory', Option.none()).bins[0]?.values, [18, 5, 27])
 
-	const focused = workloadSeries(usage, 'cpu', small)
+	const focused = workloadSeries(Option.getOrThrow(usage), 'cpu', Option.some(small))
 	assert.deepStrictEqual(focused.bands, [large, small, 'other', 'system'])
 	assert.deepStrictEqual(focused.bins[0]?.values, [15, 2, 1, 22])
 })
@@ -277,8 +289,8 @@ it('plots partial readings over the span they share, leaving unknown apps and in
 			sample(9000, [])
 		])
 	)
-	assert.isDefined(usage)
-	assert.deepStrictEqual(workloadSeries(usage, 'cpu').bins, [
+	assert.isTrue(Option.isSome(usage))
+	assert.deepStrictEqual(workloadSeries(Option.getOrThrow(usage), 'cpu', Option.none()).bins, [
 		{at: 1000, from: 0, values: [15, 25]},
 		{at: 3000, from: 2000, values: [15, 25]},
 		{at: 4000, from: 3000, values: [0, 40]},
@@ -286,7 +298,7 @@ it('plots partial readings over the span they share, leaving unknown apps and in
 		{at: 9000, from: 8000, values: [0, 40]}
 	])
 	assert.deepStrictEqual(
-		Array.map(workloadSeries(usage, 'memory').bins, bin => bin.at),
+		Array.map(workloadSeries(Option.getOrThrow(usage), 'memory', Option.none()).bins, bin => bin.at),
 		[1000, 3000, 4000, 5000, 6000, 9000]
 	)
 })
