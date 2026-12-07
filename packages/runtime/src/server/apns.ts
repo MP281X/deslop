@@ -149,8 +149,14 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 			}
 			return answer
 		})
-		const send = Effect.fnUntraced(function* (request: HttpClientRequest.HttpClientRequest, notification?: string) {
-			const key = notification ?? `${request.method} ${request.url} ${request.headers['apns-channel-id'] ?? ''}`
+		const send = Effect.fnUntraced(function* (
+			request: HttpClientRequest.HttpClientRequest,
+			notification: Option.Option<string>
+		) {
+			const key = Option.getOrElse(
+				notification,
+				() => `${request.method} ${request.url} ${request.headers['apns-channel-id'] ?? ''}`
+			)
 			const pending = Option.getOrUndefined(yield* deferred(key))
 			if (pending !== undefined) return pending
 			const tooLarge = Option.getOrUndefined(yield* oversized(request))
@@ -196,7 +202,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				HttpClientRequest.post(`${hostsOf(bundle).channels}/1/apps/${hostsOf(bundle).app}/channels`),
 				HttpClientRequest.bodyJson({'message-storage-policy': 1, 'push-type': 'LiveActivity'}),
 				asApnsError('The channel request could not be written.'),
-				Effect.flatMap(request => send(request))
+				Effect.flatMap(request => send(request, Option.none()))
 			)
 			return yield* pipe(answer.channel, Effect.fromOption, asApnsError(`APNs created no channel: ${answer.status}`))
 		}, withSignature)
@@ -206,7 +212,8 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				send(
 					HttpClientRequest.delete(`${hostsOf(bundle).channels}/1/apps/${hostsOf(bundle).app}/channels`, {
 						headers: {'apns-channel-id': channel}
-					})
+					}),
+					Option.none()
 				),
 			withSignature
 		)
@@ -215,7 +222,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 			type: ApnsPushType,
 			body: Payload,
 			priority: ApnsPriority,
-			collapseId?: string
+			collapseId: Option.Option<string>
 		) {
 			return pipe(
 				HttpClientRequest.bodyJson(
@@ -228,8 +235,10 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 			)
 		}
 		const sendToDevice = Effect.fn('Apns.sendToDevice')(
-			(target: Target, type: ApnsPushType, body: Payload, priority: ApnsPriority, collapseId?: string) =>
-				Effect.flatMap(deviceRequest(target, type, body, priority, collapseId), request => send(request)),
+			(target: Target, type: ApnsPushType, body: Payload, priority: ApnsPriority, collapseId: Option.Option<string>) =>
+				Effect.flatMap(deviceRequest(target, type, body, priority, collapseId), request =>
+					send(request, Option.none())
+				),
 			withSignature
 		)
 		// Attributes identify the booking, while the leg distinguishes its departure and arrival activities.
@@ -253,7 +262,8 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 						timestamp: body.aps['timestamp']
 					}
 				},
-				10
+				10,
+				Option.none()
 			)
 		}
 		return {
@@ -275,7 +285,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 					}),
 					HttpClientRequest.bodyJson({aps}),
 					asApnsError('The broadcast request could not be written.'),
-					Effect.flatMap(request => send(request))
+					Effect.flatMap(request => send(request, Option.none()))
 				)
 			}, withSignature),
 			createChannel,
@@ -289,7 +299,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				channel: string,
 				body: Payload
 			) {
-				return yield* send(yield* startRequest(target, body, channel), yield* startKey(target, leg, body))
+				return yield* send(yield* startRequest(target, body, channel), Option.some(yield* startKey(target, leg, body)))
 			}, withSignature),
 			// The answer a start gets without asking Apple, which is the retry it was given a moment ago, or too large, for which no channel is created.
 			startHeld: Effect.fn('Apns.startHeld')(function* (target: Target, leg: string, body: Payload) {

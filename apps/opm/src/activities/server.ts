@@ -87,7 +87,7 @@ export class Push extends Context.Service<Push>()('@deslop/opm/activities/server
 								if (Option.isSome(tooLargeAnswer(apnsSize(payload)))) payload.aps.alert.body = pageCount
 
 								const answer = yield* Option.match(tooLargeAnswer(apnsSize(payload)), {
-									onNone: () => apns.sendToDevice(device, 'liveactivity', payload, 10, keyOf(chapter)),
+									onNone: () => apns.sendToDevice(device, 'liveactivity', payload, 10, Option.some(keyOf(chapter))),
 									onSome: Effect.succeed
 								})
 								// A retry for one device must not start the same activity on the others again.

@@ -47,18 +47,20 @@ export const checkAnswer = Effect.fn('ProbeAnswer.checkAnswer')(function* <R>(
 	entry: Option.Option<Access>,
 	request: Effect.Effect<Answer, ProbeError, R>
 ) {
-	const fixture = Option.getOrUndefined(Option.map(entry, access => access.fixture))
-	if (fixture !== undefined && Fixture.isAnyOf(['Unsupported'])(fixture)) {
-		return yield* Console.log(`SKIP ${label}: unsupported fixture: ${fixture.reason}`)
+	const fixture = Option.flatMap(entry, access => access.fixture)
+	const unsupported = Option.filter(fixture, Fixture.isAnyOf(['Unsupported']))
+	if (Option.isSome(unsupported)) {
+		return yield* Console.log(`SKIP ${label}: unsupported fixture: ${unsupported.value.reason}`)
 	}
 	const answer = yield* request
-	if (fixture !== undefined) {
-		if (answer.kind !== 'auth rejection' || answer.observed !== fixture.observed) {
+	const refusal = Option.filter(fixture, Fixture.isAnyOf(['Refusal']))
+	if (Option.isSome(refusal)) {
+		if (answer.kind !== 'auth rejection' || answer.observed !== refusal.value.observed) {
 			return yield* fail(
-				`${label}: expected fixture refusal (${fixture.observed}), got ${answer.kind}: ${answer.observed}`
+				`${label}: expected fixture refusal (${refusal.value.observed}), got ${answer.kind}: ${answer.observed}`
 			)
 		}
-		return yield* Console.log(`REFUSED ${label}: fixture refusal: ${fixture.reason}`)
+		return yield* Console.log(`REFUSED ${label}: fixture refusal: ${refusal.value.reason}`)
 	}
 	const expected = Option.match(entry, {
 		onNone: Function.constant('auth rejection'),

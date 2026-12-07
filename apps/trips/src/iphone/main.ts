@@ -46,7 +46,9 @@ import {nativeWorkspace} from '#workspace/iphone.ts'
 const origins = iphoneOrigins('trips')
 
 if (new URL(origins.appOrigin).hostname === 'trips.mp281x.xyz') {
-	Atom.runtime.addGlobalLayer(layerOtlp('@deslop/trips-ios', 'https://scope.mp281x.xyz', 'mobile', '0.1.0'))
+	Atom.runtime.addGlobalLayer(
+		layerOtlp('@deslop/trips-ios', 'https://scope.mp281x.xyz', 'mobile', '0.1.0', Option.none())
+	)
 }
 
 function snapshotFile(name: string) {

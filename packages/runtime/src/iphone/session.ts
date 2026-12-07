@@ -14,7 +14,7 @@ const Session = Schema.String.check(Schema.isPattern(/^[\w-]{43}$/u))
 
 export type IPhoneSessionStore = {
 	clear: Effect.Effect<void, AuthError>
-	read: Effect.Effect<string | null, AuthError>
+	read: Effect.Effect<Option.Option<string>, AuthError>
 	write: (secret: string) => Effect.Effect<void, AuthError>
 }
 
@@ -46,7 +46,8 @@ function clearFailure(cause: unknown) {
 	})
 }
 
-export type SecureSessionIdentity = {accessGroup?: string; keychainService?: string}
+// The Keychain keys of expo-secure-store's options.
+export declare type SecureSessionIdentity = {accessGroup?: string; keychainService?: string}
 export type SecureSessionOptions = SecureSessionIdentity & {keychainAccessible: number}
 
 function readFailure(cause: unknown) {
@@ -65,30 +66,39 @@ function signInFailure(cause: unknown) {
 	})
 }
 
+// expo-secure-store's functions, as its own declarations type them.
+declare type SecureStore = {
+	deleteItemAsync: (key: string, options: SecureSessionOptions) => PromiseLike<void>
+	getItemAsync: (key: string, options: SecureSessionOptions) => PromiseLike<string | null>
+	setItemAsync: (key: string, secret: string, options: SecureSessionOptions) => PromiseLike<void>
+}
+
 export function secureSession(
-	store: {
-		deleteItemAsync: (key: string, options: SecureSessionOptions) => PromiseLike<void>
-		getItemAsync: (key: string, options: SecureSessionOptions) => PromiseLike<string | null>
-		setItemAsync: (key: string, secret: string, options: SecureSessionOptions) => PromiseLike<void>
-	},
+	store: SecureStore,
 	keychainAccessible: number,
 	key = 'auth.session',
-	identity?: SecureSessionIdentity
+	identity: SecureSessionIdentity = {}
 ) {
 	const options = {...identity, keychainAccessible}
 	return {
 		clear: Effect.tryPromise({catch: clearFailure, try: () => store.deleteItemAsync(key, options)}),
-		read: Effect.tryPromise({catch: readFailure, try: () => store.getItemAsync(key, options)}),
+		read: Effect.map(
+			Effect.tryPromise({catch: readFailure, try: () => store.getItemAsync(key, options)}),
+			Option.fromNullOr
+		),
 		write: Effect.fnUntraced(function* (secret: string) {
 			yield* Effect.tryPromise({catch: signInFailure, try: () => store.setItemAsync(key, secret, options)})
 		})
 	}
 }
 
-export function nativeSession(store: {readSession: () => string | null; writeSession: (secret?: string) => void}) {
+// The app's native module that holds the session, as Swift exposes it.
+declare type NativeSessionStore = {readSession: () => string | null; writeSession: (secret?: string) => void}
+
+export function nativeSession(store: NativeSessionStore) {
 	return {
 		clear: Effect.try({catch: clearFailure, try: () => store.writeSession()}),
-		read: Effect.try({catch: readFailure, try: store.readSession}),
+		read: Effect.try({catch: readFailure, try: () => Option.fromNullOr(store.readSession())}),
 		write: Effect.fnUntraced(function* (secret: string) {
 			yield* Effect.try({catch: signInFailure, try: () => store.writeSession(secret)})
 		})
@@ -124,7 +134,7 @@ export function iphoneSession(
 		)
 	}
 
-	const storedSession = Effect.map(store.read, Schema.decodeUnknownOption(Session))
+	const storedSession = Effect.map(store.read, Option.flatMap(Schema.decodeUnknownOption(Session)))
 	const activeSession = Effect.gen(function* () {
 		if (MutableRef.get(sealed)) return Option.none<string>()
 		const before = MutableRef.get(revision)

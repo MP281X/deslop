@@ -140,13 +140,15 @@ export function layerPageFiles(
 		...actions,
 		decoded: (uri, options) => asPageFileError(files.decoded(uri, options)),
 		manifest: Effect.fnUntraced(function* (manifest) {
-			if (!Manifest.isAnyOf(['Selected'])(manifest)) return yield* asPageFileError(files.revise(manifest.key))
+			if (!Manifest.isAnyOf(['Selected'])(manifest)) {
+				return yield* asPageFileError(files.revise(manifest.key, Option.none()))
+			}
 			const stamp = yield* Effect.mapError(
 				Schema.encodeEffect(Marker)([Option.map(manifest.revision, DateTime.toEpochMillis), manifest.chapter.pages]),
 				cause => PageDeviceError.make({cause, network: false})
 			)
 			yield* asPageFileError(
-				files.revise(manifest.key, {accepts: (slot, src) => manifest.chapter.pages[slot] === src, stamp})
+				files.revise(manifest.key, Option.some({accepts: (slot, src) => manifest.chapter.pages[slot] === src, stamp}))
 			)
 		}),
 		stage: id => {

@@ -128,7 +128,7 @@ const RequestErrorKind = Schema.Literals(['Error', 'GlobalError'])
 export type RequestRequiresKind = typeof RequestRequiresKind.Type
 const RequestRequiresKind = Schema.Literals(['Requires', 'GlobalRequires'])
 
-export type App<A, E> = {
+export type AppOptions<A, E> = {
 	readonly auth?: Layer.Layer<
 		Auth | RpcAuth | RpcAdmin,
 		E,
@@ -148,7 +148,7 @@ export type App<A, E> = {
 	readonly telemetry?: false
 }
 
-function server<A, E>(app: App<A, E>, listener = layerNodeHttpServer) {
+function server<A, E>(app: AppOptions<A, E>, listener = layerNodeHttpServer) {
 	const frames = app.maxFrameSize ?? ByteSize.mebibytes(1)
 	const routes = Layer.mergeAll(app.routes, layerRoutes, layerIcon(app.icon), layerWeb).pipe(
 		Layer.provide(layerProbeRouter),
@@ -177,7 +177,7 @@ function output(text: string) {
 	return Effect.flatMap(Stdio.Stdio, stdio => Stream.run(Stream.make(text), stdio.stdout()))
 }
 
-export function runApp<A, E>(app: App<A, E>) {
+export function runApp<A, E>(app: AppOptions<A, E>) {
 	const program = Effect.gen(function* () {
 		const metadata = yield* packageMetadata
 		const name = yield* appName
