@@ -116,11 +116,11 @@ export const layerAnswerDeadline = Layer.effect(
 										yield* Deferred.fail(expired.timedOut, error)
 										const receive = Option.getOrUndefined(MutableHashMap.get(receivers, clientId))
 										if (receive !== undefined) {
-											// oxlint-disable-next-line @deslop/coding-standards/choices-are-schemas -- An encoded protocol frame, which Effect builds as a plain object too.
+											// oxlint-disable-next-line @deslop/lint/choices-are-schemas -- An encoded protocol frame, which Effect builds as a plain object too.
 											yield* receive({_tag: 'ClientProtocolError', error, requestIds: [request.id]})
 										}
 										yield* Effect.ignore(
-											// oxlint-disable-next-line @deslop/coding-standards/choices-are-schemas -- An encoded protocol frame, which Effect builds as a plain object too.
+											// oxlint-disable-next-line @deslop/lint/choices-are-schemas -- An encoded protocol frame, which Effect builds as a plain object too.
 											protocol.send(clientId, {_tag: 'Interrupt', requestId: request.id}),
 											{log: 'Warn', message: 'The server was not told to stop an unanswered request'}
 										)

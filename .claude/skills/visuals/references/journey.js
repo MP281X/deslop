@@ -1,4 +1,4 @@
-// oxlint-disable-next-line @deslop/coding-standards/no-multiline-comment -- Agents read the step syntax from this header, which the visuals skill points to.
+// oxlint-disable-next-line @deslop/lint/no-multiline-comment -- Agents read the step syntax from this header, which the visuals skill points to.
 // Pass this file's text plus `play([...steps])` to preview_evaluate while the tab records. Steps:
 // - 'Name' or {click: 'Name'} clicks the visible element with that accessible name, or a CSS selector (containing #, ., [, : or >).
 // - {type, into} types into a field, which must keep the text; {press} presses a key.

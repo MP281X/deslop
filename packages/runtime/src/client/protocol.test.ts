@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Context, Data, Deferred, Effect, Fiber, Layer, Predicate, Queue, Schema, pipe} from 'effect'
 
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- The transport and its failures are supplied by the in-memory stand-in.
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- The transport and its failures are supplied by the in-memory stand-in.
 import {RpcClient, RpcClientError} from 'effect/rpc'
 import type {RpcMessage} from 'effect/rpc'
 import {Socket} from 'effect/socket'

@@ -16,7 +16,7 @@ import {
 	pipe
 } from 'effect'
 
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- The registry drives the lifecycle's account state, with no UI or transport.
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- The registry drives the lifecycle's account state, with no UI or transport.
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 
 import {accountLifecycle, signOutPresentation, signOutProblem} from '#client/account.ts'

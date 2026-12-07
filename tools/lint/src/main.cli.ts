@@ -188,7 +188,7 @@ const checkAgentText = Effect.gen(function* () {
 })
 
 const command = pipe(
-	Command.make('coding-standards'),
+	Command.make('deslop-lint'),
 	Command.withDescription('Lint tactics'),
 	Command.withSubcommands([
 		Command.make('app-styles', {}, checkAppStyles),

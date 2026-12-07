@@ -19,7 +19,7 @@ import {
 } from 'effect'
 import type {Tracer} from 'effect'
 
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- Seed a pre-ownership row in the scratch database.
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- Seed a pre-ownership row in the scratch database.
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 

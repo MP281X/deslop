@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Boolean, Deferred, Effect, Option, PubSub, Queue, Ref, Stream, String, pipe} from 'effect'
 
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- The stand-in returns a transport failure without opening a socket.
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- The stand-in returns a transport failure without opening a socket.
 import {RpcClientError} from 'effect/rpc'
 import {Socket} from 'effect/socket'
 import {TestClock} from 'effect/testing'

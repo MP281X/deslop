@@ -1,5 +1,5 @@
 {
-	"name": "@deslop/coding-standards",
+	"name": "@deslop/lint",
 	"version": "0.1.0",
 	"repository": {
 		"type": "git",
@@ -7,7 +7,7 @@
 		"directory": "tools/lint"
 	},
 	"bin": {
-		"coding-standards": "src/main.cli.ts"
+		"deslop-lint": "src/main.cli.ts"
 	},
 	"files": [
 		"dist",
@@ -23,7 +23,7 @@
 	},
 	"publishConfig": {
 		"bin": {
-			"coding-standards": "dist/main.cli.js"
+			"deslop-lint": "dist/main.cli.js"
 		},
 		"access": "public"
 	},
@@ -37,7 +37,7 @@
 		"oxlint-plugin-eslint": "latest"
 	},
 	"peerDependencies": {
-		"@effect/tsgo": ">=0.70",
-		"vite-plus": "^1.7"
+		"@effect/tsgo": ">=0.76",
+		"vite-plus": "^1.9"
 	}
 }

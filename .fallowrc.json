@@ -13,7 +13,7 @@
 		"packages/components/src/web/{article,boarding-pass,book-reader,key-list,startup,waterfall}.css"
 	],
 	"includeEntryExports": true,
-	"publicPackages": ["@deslop/coding-standards"],
+	"publicPackages": ["@deslop/lint"],
 	"failOnParseError": true,
 	"boundaries": {
 		"zones": [

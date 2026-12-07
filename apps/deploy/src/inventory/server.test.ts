@@ -23,7 +23,7 @@ import {
 	pipe
 } from 'effect'
 
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- A collector-only stand-in forbids actual requests.
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- A collector-only stand-in forbids actual requests.
 import {HttpClient} from 'effect/http'
 import {isStandardCommand} from 'effect/process/ChildProcess'
 import {ChildProcessSpawner, ExitCode, ProcessId, make, makeHandle} from 'effect/process/ChildProcessSpawner'

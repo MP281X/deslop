@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, Schema} from 'effect'
+import {Array, Function, Layer, Option, Predicate, Schema} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
@@ -141,5 +141,6 @@ export const ItemsApp = shellApp({
 	missing: 'Item not found',
 	name: 'template-app',
 	props: Schema.Struct({route: AppRoute}),
-	screen: Screen
+	screen: Screen,
+	workspace: Layer.empty
 })

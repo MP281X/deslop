@@ -73,7 +73,7 @@ const layerPublicFetch = Layer.effect(
 			}
 
 			// The most one answer from an MCP server or its sign-in provider may carry is 8 MiB; past it the body errors, whichever client reads it. An AI provider's answer never passes here: AiProxy streams it on its own client, bounded by its wait for headers and its idle gap, not in size.
-			// oxlint-disable-next-line @deslop/coding-standards/no-native-method-call -- fetch's own Promise is the value FetchHttpClient.Fetch must return.
+			// oxlint-disable-next-line @deslop/lint/no-native-method-call -- fetch's own Promise is the value FetchHttpClient.Fetch must return.
 			return fetch(input, {...options, ...routing}).then((response: Response) => {
 				if (response.body === null) return response
 				return new Response(boundedBody(response.body), {

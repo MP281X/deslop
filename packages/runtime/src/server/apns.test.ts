@@ -16,7 +16,7 @@ import {
 } from 'effect'
 
 import {SecureRandom, Signature} from 'effect/crypto'
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- Only the canned response is returned; the client never sends a request.
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- Only the canned response is returned; the client never sends a request.
 import {HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 import {Jwk, Jws} from 'effect/jose'
 import {TestClock} from 'effect/testing'

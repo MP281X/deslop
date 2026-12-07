@@ -233,7 +233,7 @@ export const lint: OxlintConfig & {
 		suspicious: 'off'
 	},
 	jsPlugins: [
-		{name: '@deslop/coding-standards', specifier: import.meta.url},
+		{name: '@deslop/lint', specifier: import.meta.url},
 		{name: 'eslint-js', specifier: import.meta.resolve('oxlint-plugin-eslint')},
 		{name: 'vite-plus', specifier: import.meta.resolve('vite-plus/oxlint-plugin')}
 	],
@@ -242,7 +242,7 @@ export const lint: OxlintConfig & {
 		{
 			files: ['**/apps/**', '**/packages/**'],
 			rules: {
-				'@deslop/coding-standards/no-pass-through-name': ['error', 'strict-bindings'],
+				'@deslop/lint/no-pass-through-name': ['error', 'strict-bindings'],
 				'eslint/max-nested-callbacks': ['error', 3]
 			}
 		},
@@ -345,7 +345,7 @@ export const lint: OxlintConfig & {
 	],
 	plugins: ['effecttsgo', 'eslint', 'typescript', 'oxc', 'import', 'node', 'unicorn', 'vitest'],
 	rules: {
-		...Record.mapEntries(RULES, (_, name) => [`@deslop/coding-standards/${name}`, 'error' as const]),
+		...Record.mapEntries(RULES, (_, name) => [`@deslop/lint/${name}`, 'error' as const]),
 
 		'eslint-js/no-restricted-syntax': [
 			'error',
@@ -840,7 +840,7 @@ export const lint: OxlintConfig & {
 	}
 }
 
-const plugin: Plugin = definePlugin({meta: {name: '@deslop/coding-standards'}, rules: RULES})
+const plugin: Plugin = definePlugin({meta: {name: '@deslop/lint'}, rules: RULES})
 
 // oxlint-disable-next-line import/no-default-export -- Vite+ loads a lint plugin from its module's default export.
 export default plugin

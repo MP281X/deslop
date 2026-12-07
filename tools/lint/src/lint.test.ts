@@ -165,7 +165,7 @@ function reportedLines(result: {sources: string[]; stdout: OxlintOutput}, rule: 
 		),
 		reported: pipe(
 			result.stdout.diagnostics,
-			Array.filter(diagnostic => diagnostic.code === `@deslop/coding-standards(${rule})`),
+			Array.filter(diagnostic => diagnostic.code === `@deslop/lint(${rule})`),
 			Array.map(diagnostic => diagnostic.labels[0]?.span.line ?? 0),
 			Array.dedupe,
 			Array.sort(Order.Number)
@@ -174,7 +174,7 @@ function reportedLines(result: {sources: string[]; stdout: OxlintOutput}, rule: 
 }
 
 function customCodes(output: OxlintOutput) {
-	const codes = HashSet.fromIterable(Array.map(Record.keys(plugin.rules), rule => `@deslop/coding-standards(${rule})`))
+	const codes = HashSet.fromIterable(Array.map(Record.keys(plugin.rules), rule => `@deslop/lint(${rule})`))
 	return pipe(
 		output.diagnostics,
 		Array.map(diagnostic => diagnostic.code),
@@ -199,7 +199,7 @@ describe('deslop Oxlint plugin', {concurrent: true}, () => {
 				assert.deepStrictEqual(
 					pipe(
 						result.stdout.diagnostics,
-						Array.filter(diagnostic => diagnostic.code === '@deslop/coding-standards(app-styles)'),
+						Array.filter(diagnostic => diagnostic.code === '@deslop/lint(app-styles)'),
 						Array.map(diagnostic => String.takeRight(diagnostic.filename ?? '', 'apps/scope/src/web/main.ts'.length))
 					),
 					['apps/scope/src/web/main.ts']
@@ -276,9 +276,9 @@ export class ChapterPushError extends Schema.TaggedError<ChapterPushError>()('Pu
 export {page}`
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(effect-call-form)',
-					'@deslop/coding-standards(name-by-kind)',
-					'@deslop/coding-standards(no-barrel-module)'
+					'@deslop/lint(effect-call-form)',
+					'@deslop/lint(name-by-kind)',
+					'@deslop/lint(no-barrel-module)'
 				])
 			})
 		)
@@ -294,10 +294,7 @@ export class TelemetryRpcs extends RpcGroup.make(Rpc.make('telemetry.watch')).mi
 					'apps/scope/src/telemetry/contract.ts': source
 				})
 				assert.strictEqual(rejected.exitCode, ChildProcessSpawner.ExitCode(1))
-				assert.deepStrictEqual(customCodes(rejected.stdout), [
-					'@deslop/coding-standards(feature-rpc)',
-					'@deslop/coding-standards(feature-rpc)'
-				])
+				assert.deepStrictEqual(customCodes(rejected.stdout), ['@deslop/lint(feature-rpc)', '@deslop/lint(feature-rpc)'])
 				const accepted = yield* lintSource({
 					'apps/scope/src/telemetry/contract.ts': pipe(
 						source,
@@ -320,8 +317,7 @@ export const PresenceRpcs = RpcGroup.make(Rpc.make('presence.move'))`
 					Array.filter(
 						rejected.stdout.diagnostics,
 						diagnostic =>
-							diagnostic.code === '@deslop/coding-standards(feature-rpc)' &&
-							String.includes(diagnostic.message, 'contract.ts')
+							diagnostic.code === '@deslop/lint(feature-rpc)' && String.includes(diagnostic.message, 'contract.ts')
 					),
 					2
 				)
@@ -365,7 +361,7 @@ import {AsyncResult} from 'effect/reactivity'
 export const InventoryRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Struct({name: Schema.String})})`
 				const rejected = yield* lintSource({'apps/deploy/src/inventory/screen.ts': source})
 				assert.strictEqual(rejected.exitCode, ChildProcessSpawner.ExitCode(1))
-				assert.deepStrictEqual(customCodes(rejected.stdout), ['@deslop/coding-standards(typed-rpc-read-failure)'])
+				assert.deepStrictEqual(customCodes(rejected.stdout), ['@deslop/lint(typed-rpc-read-failure)'])
 				const accepted = yield* lintSource({
 					'apps/deploy/src/inventory/screen.ts': pipe(
 						source,
@@ -395,7 +391,7 @@ export class Admit extends Command.Service<Admit>()('Auth/Admit', {args: {}, err
 }`
 				const rejected = yield* lintSource({'apps/auth/src/reads.ts': source, 'command.d.ts': command})
 				assert.strictEqual(rejected.exitCode, ChildProcessSpawner.ExitCode(1))
-				assert.deepStrictEqual(customCodes(rejected.stdout), ['@deslop/coding-standards(typed-command-failure)'])
+				assert.deepStrictEqual(customCodes(rejected.stdout), ['@deslop/lint(typed-command-failure)'])
 				const accepted = yield* lintSource({
 					'apps/auth/src/reads.ts': pipe(
 						source,
@@ -444,8 +440,8 @@ export class Admit`
 				}
 				const rejected = yield* lintSource(inputs, [], true)
 				assert.deepStrictEqual(customCodes(rejected.stdout), [
-					'@deslop/coding-standards(schema-type-pair)',
-					'@deslop/coding-standards(schema-type-pair)'
+					'@deslop/lint(schema-type-pair)',
+					'@deslop/lint(schema-type-pair)'
 				])
 				assert.deepStrictEqual(
 					Array.map(rejected.stdout.diagnostics, diagnostic => diagnostic.message),
@@ -526,13 +522,11 @@ export class Admit`
 								Array.filter(diagnostic => String.includes(diagnostic.filename ?? '', fixture)),
 								Array.map(diagnostic => diagnostic.code),
 								Array.filter(code =>
-									Option.isSome(
-										String.match(code, /^(?:@deslop\/coding-standards|effecttsgo)\(|^typescript\(TS\d+\)$/u)
-									)
+									Option.isSome(String.match(code, /^(?:@deslop\/lint|effecttsgo)\(|^typescript\(TS\d+\)$/u))
 								),
 								Array.dedupe
 							)
-							if (Array.join(codes, ', ') === `@deslop/coding-standards(${rule.name})`) return []
+							if (Array.join(codes, ', ') === `@deslop/lint(${rule.name})`) return []
 							return [`${rule.name} fix ${index} has other owners: ${Array.join(codes, ', ')}`]
 						})
 					),
@@ -588,7 +582,7 @@ export class Admit`
 					'predicatePipe: value => pipe(value, Effect.isEffect),',
 					'runnerPipe: value => pipe(value, Effect.runSync),',
 					'opaque: value => helper(value),',
-					'// oxlint-disable-next-line @deslop/coding-standards/service-method-span -- Cursor animation ticks must not create per-frame spans.',
+					'// oxlint-disable-next-line @deslop/lint/service-method-span -- Cursor animation ticks must not create per-frame spans.',
 					'tick: () => Effect.succeed(1)',
 					'}) })',
 					'}',
@@ -679,10 +673,7 @@ export class Admit`
 				)
 				assert.include(fixed.sources[0] ?? '', "Effect.fn('Other.read')")
 				assert.lengthOf(
-					Array.filter(
-						fixed.stdout.diagnostics,
-						diagnostic => diagnostic.code === '@deslop/coding-standards(name-by-kind)'
-					),
+					Array.filter(fixed.stdout.diagnostics, diagnostic => diagnostic.code === '@deslop/lint(name-by-kind)'),
 					1
 				)
 				assert.deepStrictEqual((yield* lintSource({[name]: fixed.sources[0] ?? ''}, ['--fix'])).sources, fixed.sources)
@@ -704,9 +695,9 @@ export class Admit`
 						"import {Context} from 'effect'\nexport class Tracker extends Context.Service<Tracker, {}>()('Tracker') {}"
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(service-schema-file)',
-					'@deslop/coding-standards(service-schema-file)',
-					'@deslop/coding-standards(service-schema-file)'
+					'@deslop/lint(service-schema-file)',
+					'@deslop/lint(service-schema-file)',
+					'@deslop/lint(service-schema-file)'
 				])
 			})
 		)
@@ -751,7 +742,7 @@ export class Admit`
 						Array.sort(String.Order)
 					)
 				}
-				assert.deepStrictEqual(reported('@deslop/coding-standards(app-layout)'), [
+				assert.deepStrictEqual(reported('@deslop/lint(app-layout)'), [
 					'apps/deploy/helpers.ts',
 					'apps/deploy/src/exposures/lib/format.ts',
 					'apps/deploy/src/exposures/utils.ts',
@@ -795,7 +786,7 @@ export class Admit`
 					)
 				})
 				assert.lengthOf(
-					Array.filter(customCodes(result.stdout), code => code === '@deslop/coding-standards(no-pass-through-name)'),
+					Array.filter(customCodes(result.stdout), code => code === '@deslop/lint(no-pass-through-name)'),
 					3
 				)
 			})
@@ -852,10 +843,7 @@ export class Admit`
 				assert.include(source, "String.normalize('NFC')('text')")
 				assert.include(source, 'Array.take(read())(readValues())')
 				assert.lengthOf(
-					Array.filter(
-						fixed.stdout.diagnostics,
-						diagnostic => diagnostic.code === '@deslop/coding-standards(effect-call-form)'
-					),
+					Array.filter(fixed.stdout.diagnostics, diagnostic => diagnostic.code === '@deslop/lint(effect-call-form)'),
 					3
 				)
 				assert.deepStrictEqual((yield* lintSource({'calls.ts': source}, ['--fix'])).sources, fixed.sources)
@@ -1044,7 +1032,7 @@ export class Admit`
 				assert.deepStrictEqual(
 					pipe(
 						result.stdout.diagnostics,
-						Array.filter(diagnostic => diagnostic.code === '@deslop/coding-standards(no-accumulating-copy)'),
+						Array.filter(diagnostic => diagnostic.code === '@deslop/lint(no-accumulating-copy)'),
 						Array.map(diagnostic => source[(diagnostic.labels[0]?.span.line ?? 0) - 1] ?? ''),
 						Array.sort(String.Order)
 					),
@@ -1172,70 +1160,70 @@ export class Admit`
 					customCodes(result.stdout),
 					Array.sort(
 						[
-							'@deslop/coding-standards(no-barrel-module)',
-							'@deslop/coding-standards(effect-call-form)',
-							'@deslop/coding-standards(effect-call-form)',
-							'@deslop/coding-standards(effect-call-form)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(effect-call-form)',
-							'@deslop/coding-standards(effect-call-form)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(name-by-kind)',
-							'@deslop/coding-standards(name-by-kind)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(no-multiline-comment)',
-							'@deslop/coding-standards(no-multiline-comment)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(no-redundant-annotation)',
-							'@deslop/coding-standards(no-redundant-annotation)',
-							'@deslop/coding-standards(no-redundant-annotation)',
-							'@deslop/coding-standards(no-redundant-annotation)',
-							'@deslop/coding-standards(no-property-alias)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-redundant-annotation)',
-							'@deslop/coding-standards(no-redundant-annotation)',
-							'@deslop/coding-standards(no-reinvented-schema)',
-							'@deslop/coding-standards(no-reinvented-schema)',
-							'@deslop/coding-standards(no-reinvented-schema)',
-							'@deslop/coding-standards(no-renamed-import)',
-							'@deslop/coding-standards(no-stored-schema-operation)',
-							'@deslop/coding-standards(no-stored-schema-operation)',
-							'@deslop/coding-standards(no-stored-schema-operation)',
-							'@deslop/coding-standards(no-stored-schema-operation)',
-							'@deslop/coding-standards(no-stored-schema-operation)',
-							'@deslop/coding-standards(no-stored-schema-operation)',
-							'@deslop/coding-standards(no-stored-schema-operation)',
-							'@deslop/coding-standards(no-stored-schema-operation)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-pass-through-name)',
-							'@deslop/coding-standards(no-unexplained-disable)',
-							'@deslop/coding-standards(no-unexplained-disable)',
-							'@deslop/coding-standards(no-unexplained-disable)',
-							'@deslop/coding-standards(no-unvalidated-json-decode)',
-							'@deslop/coding-standards(schema-type-pair)',
-							'@deslop/coding-standards(schema-type-pair)',
-							'@deslop/coding-standards(schema-type-pair)',
-							'@deslop/coding-standards(schema-type-pair)',
-							'@deslop/coding-standards(schema-type-pair)',
-							'@deslop/coding-standards(schema-type-pair)',
-							'@deslop/coding-standards(schema-type-pair)'
+							'@deslop/lint(no-barrel-module)',
+							'@deslop/lint(effect-call-form)',
+							'@deslop/lint(effect-call-form)',
+							'@deslop/lint(effect-call-form)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(library-operation)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(effect-call-form)',
+							'@deslop/lint(effect-call-form)',
+							'@deslop/lint(library-operation)',
+							'@deslop/lint(library-operation)',
+							'@deslop/lint(name-by-kind)',
+							'@deslop/lint(name-by-kind)',
+							'@deslop/lint(library-operation)',
+							'@deslop/lint(library-operation)',
+							'@deslop/lint(no-multiline-comment)',
+							'@deslop/lint(no-multiline-comment)',
+							'@deslop/lint(library-operation)',
+							'@deslop/lint(library-operation)',
+							'@deslop/lint(library-operation)',
+							'@deslop/lint(library-operation)',
+							'@deslop/lint(no-redundant-annotation)',
+							'@deslop/lint(no-redundant-annotation)',
+							'@deslop/lint(no-redundant-annotation)',
+							'@deslop/lint(no-redundant-annotation)',
+							'@deslop/lint(no-property-alias)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-redundant-annotation)',
+							'@deslop/lint(no-redundant-annotation)',
+							'@deslop/lint(no-reinvented-schema)',
+							'@deslop/lint(no-reinvented-schema)',
+							'@deslop/lint(no-reinvented-schema)',
+							'@deslop/lint(no-renamed-import)',
+							'@deslop/lint(no-stored-schema-operation)',
+							'@deslop/lint(no-stored-schema-operation)',
+							'@deslop/lint(no-stored-schema-operation)',
+							'@deslop/lint(no-stored-schema-operation)',
+							'@deslop/lint(no-stored-schema-operation)',
+							'@deslop/lint(no-stored-schema-operation)',
+							'@deslop/lint(no-stored-schema-operation)',
+							'@deslop/lint(no-stored-schema-operation)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-unexplained-disable)',
+							'@deslop/lint(no-unexplained-disable)',
+							'@deslop/lint(no-unexplained-disable)',
+							'@deslop/lint(no-unvalidated-json-decode)',
+							'@deslop/lint(schema-type-pair)',
+							'@deslop/lint(schema-type-pair)',
+							'@deslop/lint(schema-type-pair)',
+							'@deslop/lint(schema-type-pair)',
+							'@deslop/lint(schema-type-pair)',
+							'@deslop/lint(schema-type-pair)',
+							'@deslop/lint(schema-type-pair)'
 						],
 						String.Order
 					)
@@ -1303,17 +1291,17 @@ export class Admit`
 						"import {Schema} from 'effect'\ntype ValueOnly = typeof ValueOnly.Type\nexport const ValueOnly = Schema.String"
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(effect-call-form)',
-					'@deslop/coding-standards(effect-call-form)',
-					'@deslop/coding-standards(effect-call-form)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(test-assertions)',
-					'@deslop/coding-standards(test-assertions)',
-					'@deslop/coding-standards(test-assertions)'
+					'@deslop/lint(effect-call-form)',
+					'@deslop/lint(effect-call-form)',
+					'@deslop/lint(effect-call-form)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(test-assertions)',
+					'@deslop/lint(test-assertions)',
+					'@deslop/lint(test-assertions)'
 				])
 			})
 		)
@@ -1366,9 +1354,7 @@ export class Admit`
 				assert.deepStrictEqual(
 					pipe(
 						result.stdout.diagnostics,
-						Array.filter(diagnostic =>
-							Array.contains(['@deslop/coding-standards(library-operation)'], diagnostic.code)
-						),
+						Array.filter(diagnostic => Array.contains(['@deslop/lint(library-operation)'], diagnostic.code)),
 						Array.sort(
 							Order.mapInput(
 								Order.Number,
@@ -1378,19 +1364,19 @@ export class Admit`
 						Array.map(diagnostic => ({code: diagnostic.code, line: diagnostic.labels[0]?.span.line}))
 					),
 					[
-						{code: '@deslop/coding-standards(library-operation)', line: 5},
-						{code: '@deslop/coding-standards(library-operation)', line: 6},
-						{code: '@deslop/coding-standards(library-operation)', line: 7},
-						{code: '@deslop/coding-standards(library-operation)', line: 8},
-						{code: '@deslop/coding-standards(library-operation)', line: 9},
-						{code: '@deslop/coding-standards(library-operation)', line: 30},
-						{code: '@deslop/coding-standards(library-operation)', line: 31},
-						{code: '@deslop/coding-standards(library-operation)', line: 32},
-						{code: '@deslop/coding-standards(library-operation)', line: 33},
-						{code: '@deslop/coding-standards(library-operation)', line: 34},
-						{code: '@deslop/coding-standards(library-operation)', line: 35},
-						{code: '@deslop/coding-standards(library-operation)', line: 36},
-						{code: '@deslop/coding-standards(library-operation)', line: 37}
+						{code: '@deslop/lint(library-operation)', line: 5},
+						{code: '@deslop/lint(library-operation)', line: 6},
+						{code: '@deslop/lint(library-operation)', line: 7},
+						{code: '@deslop/lint(library-operation)', line: 8},
+						{code: '@deslop/lint(library-operation)', line: 9},
+						{code: '@deslop/lint(library-operation)', line: 30},
+						{code: '@deslop/lint(library-operation)', line: 31},
+						{code: '@deslop/lint(library-operation)', line: 32},
+						{code: '@deslop/lint(library-operation)', line: 33},
+						{code: '@deslop/lint(library-operation)', line: 34},
+						{code: '@deslop/lint(library-operation)', line: 35},
+						{code: '@deslop/lint(library-operation)', line: 36},
+						{code: '@deslop/lint(library-operation)', line: 37}
 					]
 				)
 				assert.deepStrictEqual(
@@ -1564,11 +1550,7 @@ export class Admit`
 				assert.deepStrictEqual(
 					customCodes(result.stdout),
 					Array.sort(
-						[
-							'@deslop/coding-standards(test-assertions)',
-							'@deslop/coding-standards(library-operation)',
-							'@deslop/coding-standards(library-operation)'
-						],
+						['@deslop/lint(test-assertions)', '@deslop/lint(library-operation)', '@deslop/lint(library-operation)'],
 						String.Order
 					)
 				)
@@ -1661,22 +1643,22 @@ export class Admit`
 					)
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(no-native-method-call)',
-					'@deslop/coding-standards(no-native-method-call)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-property-alias)',
-					'@deslop/coding-standards(no-property-alias)',
-					'@deslop/coding-standards(no-property-alias)',
-					'@deslop/coding-standards(no-property-alias)',
-					'@deslop/coding-standards(no-property-alias)',
-					'@deslop/coding-standards(no-property-alias)'
+					'@deslop/lint(no-native-method-call)',
+					'@deslop/lint(no-native-method-call)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-property-alias)',
+					'@deslop/lint(no-property-alias)',
+					'@deslop/lint(no-property-alias)',
+					'@deslop/lint(no-property-alias)',
+					'@deslop/lint(no-property-alias)',
+					'@deslop/lint(no-property-alias)'
 				])
 			})
 		)
@@ -1820,11 +1802,11 @@ export class Admit`
 				])
 				// Native rules keep reporting without the deleted migration fixes; retained custom fixes still converge.
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(library-operation)',
-					'@deslop/coding-standards(name-by-kind)',
-					'@deslop/coding-standards(name-by-kind)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(recover-named-failures)'
+					'@deslop/lint(library-operation)',
+					'@deslop/lint(name-by-kind)',
+					'@deslop/lint(name-by-kind)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(recover-named-failures)'
 				])
 			})
 		)
@@ -1860,8 +1842,8 @@ export class Admit`
 					)
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(effect-call-form)',
-					...Array.replicate('@deslop/coding-standards(recover-named-failures)', 6)
+					'@deslop/lint(effect-call-form)',
+					...Array.replicate('@deslop/lint(recover-named-failures)', 6)
 				])
 			})
 		)
@@ -1876,8 +1858,8 @@ export function doubledPrice(price: number) { const data = price * 2; return dat
 export function depositPrice(price: number) { return price - helper }`
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(name-by-kind)',
-					'@deslop/coding-standards(no-pass-through-name)'
+					'@deslop/lint(name-by-kind)',
+					'@deslop/lint(no-pass-through-name)'
 				])
 				assert.lengthOf(
 					Array.filter(
@@ -2024,7 +2006,7 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 				assert.deepStrictEqual(
 					pipe(
 						result.stdout.diagnostics,
-						Array.filter(diagnostic => diagnostic.code === '@deslop/coding-standards(no-destructured-parameter)'),
+						Array.filter(diagnostic => diagnostic.code === '@deslop/lint(no-destructured-parameter)'),
 						Array.map(diagnostic => diagnostic.labels[0]?.span.line)
 					),
 					[5, 6, 7, 8, 9]
@@ -2061,10 +2043,7 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					pipe(
 						result.stdout.diagnostics,
 						Array.filter(diagnostic =>
-							Array.contains(
-								['@deslop/coding-standards(no-renamed-import)', '@deslop/coding-standards(no-pass-through-name)'],
-								diagnostic.code
-							)
+							Array.contains(['@deslop/lint(no-renamed-import)', '@deslop/lint(no-pass-through-name)'], diagnostic.code)
 						),
 						Array.map(diagnostic => diagnostic.labels[0]?.span.line)
 					),
@@ -2091,9 +2070,9 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					)
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(no-destructured-parameter)',
-					'@deslop/coding-standards(no-destructured-parameter)',
-					'@deslop/coding-standards(no-destructured-parameter)'
+					'@deslop/lint(no-destructured-parameter)',
+					'@deslop/lint(no-destructured-parameter)',
+					'@deslop/lint(no-destructured-parameter)'
 				])
 			})
 		)
@@ -2418,14 +2397,14 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					['--fix']
 				)
 				assert.deepStrictEqual(customCodes(unfixable.stdout), [
-					'@deslop/coding-standards(library-operation)',
-					'@deslop/coding-standards(library-operation)',
-					'@deslop/coding-standards(library-operation)',
-					'@deslop/coding-standards(library-operation)',
-					'@deslop/coding-standards(library-operation)',
-					'@deslop/coding-standards(schema-type-pair)',
-					'@deslop/coding-standards(schema-type-pair)',
-					'@deslop/coding-standards(schema-type-pair)'
+					'@deslop/lint(library-operation)',
+					'@deslop/lint(library-operation)',
+					'@deslop/lint(library-operation)',
+					'@deslop/lint(library-operation)',
+					'@deslop/lint(library-operation)',
+					'@deslop/lint(schema-type-pair)',
+					'@deslop/lint(schema-type-pair)',
+					'@deslop/lint(schema-type-pair)'
 				])
 			})
 		)
@@ -2470,12 +2449,12 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					)
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(name-by-kind)',
-					'@deslop/coding-standards(name-by-kind)',
-					'@deslop/coding-standards(no-floating-derived-type)',
-					'@deslop/coding-standards(no-pass-through-name)',
-					'@deslop/coding-standards(no-property-alias)',
-					'@deslop/coding-standards(no-property-alias)'
+					'@deslop/lint(name-by-kind)',
+					'@deslop/lint(name-by-kind)',
+					'@deslop/lint(no-floating-derived-type)',
+					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(no-property-alias)',
+					'@deslop/lint(no-property-alias)'
 				])
 				const fixed = yield* lintSource(
 					{
@@ -2571,10 +2550,10 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					)
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
-					'@deslop/coding-standards(choices-are-schemas)',
-					'@deslop/coding-standards(choices-are-schemas)',
-					'@deslop/coding-standards(choices-are-schemas)',
-					'@deslop/coding-standards(choices-are-schemas)'
+					'@deslop/lint(choices-are-schemas)',
+					'@deslop/lint(choices-are-schemas)',
+					'@deslop/lint(choices-are-schemas)',
+					'@deslop/lint(choices-are-schemas)'
 				])
 			})
 		)
@@ -2609,10 +2588,7 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					reportedLines(result, 'choices-are-schemas').marked
 				)
 				assert.lengthOf(
-					Array.filter(
-						customCodes(result.stdout),
-						code => code === '@deslop/coding-standards(no-redundant-annotation)'
-					),
+					Array.filter(customCodes(result.stdout), code => code === '@deslop/lint(no-redundant-annotation)'),
 					1
 				)
 			})
@@ -2708,7 +2684,7 @@ export type Unknown = 'ready' | unknown`
 				assert.deepStrictEqual(
 					pipe(
 						invalid.stdout.diagnostics,
-						Array.filter(diagnostic => diagnostic.code === '@deslop/coding-standards(no-redundant-annotation)'),
+						Array.filter(diagnostic => diagnostic.code === '@deslop/lint(no-redundant-annotation)'),
 						Array.flatMap(diagnostic => Array.map(diagnostic.labels, label => invalidSource[label.span.line - 1]))
 					),
 					[
@@ -2775,9 +2751,7 @@ export type Unknown = 'ready' | unknown`
 				})
 				const rules = ['no-barrel-module', 'recover-named-failures']
 				assert.deepStrictEqual(
-					Array.filter(customCodes(result.stdout), code =>
-						Array.some(rules, rule => code === `@deslop/coding-standards(${rule})`)
-					),
+					Array.filter(customCodes(result.stdout), code => Array.some(rules, rule => code === `@deslop/lint(${rule})`)),
 					Array.map(
 						[
 							'no-barrel-module',
@@ -2785,7 +2759,7 @@ export type Unknown = 'ready' | unknown`
 							'no-barrel-module',
 							...Array.replicate('recover-named-failures', 10)
 						],
-						rule => `@deslop/coding-standards(${rule})`
+						rule => `@deslop/lint(${rule})`
 					)
 				)
 			})
@@ -2813,10 +2787,7 @@ export type Unknown = 'ready' | unknown`
 						result.stdout.diagnostics,
 						Array.filter(diagnostic =>
 							Array.contains(
-								[
-									'@deslop/coding-standards(recover-named-failures)',
-									'@deslop/coding-standards(no-error-message-control-flow)'
-								],
+								['@deslop/lint(recover-named-failures)', '@deslop/lint(no-error-message-control-flow)'],
 								diagnostic.code
 							)
 						),
@@ -2854,9 +2825,7 @@ export type Unknown = 'ready' | unknown`
 				assert.deepStrictEqual(
 					pipe(
 						result.stdout.diagnostics,
-						Array.filter(diagnostic =>
-							Array.contains(['@deslop/coding-standards(recover-named-failures)'], diagnostic.code)
-						),
+						Array.filter(diagnostic => Array.contains(['@deslop/lint(recover-named-failures)'], diagnostic.code)),
 						Array.map(
 							diagnostic =>
 								String.split(result.sources[0] ?? '', '\n')[(diagnostic.labels[0]?.span.line ?? 0) - 1] ?? ''
@@ -2931,7 +2900,7 @@ export type Unknown = 'ready' | unknown`
 						Array.filter(diagnostic =>
 							Array.some(
 								['recover-named-failures', 'no-unvalidated-json-decode'],
-								rule => diagnostic.code === `@deslop/coding-standards(${rule})`
+								rule => diagnostic.code === `@deslop/lint(${rule})`
 							)
 						),
 						Array.map(
@@ -3940,7 +3909,7 @@ export type Unknown = 'ready' | unknown`
 				assert.isTrue(
 					pipe(
 						result.stdout.diagnostics,
-						Array.filter(diagnostic => diagnostic.code === '@deslop/coding-standards(no-wall-clock)'),
+						Array.filter(diagnostic => diagnostic.code === '@deslop/lint(no-wall-clock)'),
 						Array.every(diagnostic => String.includes(diagnostic.message, 'Clock.currentTimeMillis'))
 					)
 				)
@@ -4159,10 +4128,7 @@ export type Unknown = 'ready' | unknown`
 					)
 				})
 				assert.strictEqual(
-					Array.countBy(
-						result.stdout.diagnostics,
-						diagnostic => diagnostic.code === '@deslop/coding-standards(test-boundaries)'
-					),
+					Array.countBy(result.stdout.diagnostics, diagnostic => diagnostic.code === '@deslop/lint(test-boundaries)'),
 					9
 				)
 			})
@@ -4190,16 +4156,13 @@ export type Unknown = 'ready' | unknown`
 					)
 				})
 				assert.strictEqual(
-					Array.countBy(
-						result.stdout.diagnostics,
-						diagnostic => diagnostic.code === '@deslop/coding-standards(test-assertions)'
-					),
+					Array.countBy(result.stdout.diagnostics, diagnostic => diagnostic.code === '@deslop/lint(test-assertions)'),
 					3
 				)
 				assert.strictEqual(
 					Array.countBy(
 						result.stdout.diagnostics,
-						diagnostic => diagnostic.code === '@deslop/coding-standards(test-synchronization)'
+						diagnostic => diagnostic.code === '@deslop/lint(test-synchronization)'
 					),
 					2
 				)
@@ -4259,7 +4222,7 @@ export type Unknown = 'ready' | unknown`
 				assert.deepStrictEqual(
 					pipe(
 						result.stdout.diagnostics,
-						Array.filter(diagnostic => diagnostic.code === '@deslop/coding-standards(service-schema-file)'),
+						Array.filter(diagnostic => diagnostic.code === '@deslop/lint(service-schema-file)'),
 						Array.map(diagnostic =>
 							pipe(
 								Array.findFirst(Record.keys(inputs), name => String.endsWith(diagnostic.filename ?? '', name)),
@@ -4312,7 +4275,7 @@ export type Unknown = 'ready' | unknown`
 				assert.deepStrictEqual(
 					pipe(
 						result.stdout.diagnostics,
-						Array.filter(diagnostic => diagnostic.code === '@deslop/coding-standards(no-native-method-call)'),
+						Array.filter(diagnostic => diagnostic.code === '@deslop/lint(no-native-method-call)'),
 						Array.map(diagnostic => diagnostic.labels[0]?.span.line)
 					),
 					// String, mapped array and record methods belong to the Effect compiler's preferEffectString, preferEffectArray and preferEffectRecord.

@@ -2,7 +2,7 @@
 
 The One Punch Man and webcomic reader.
 
-`vp run preview` builds and serves the web client and server. On a Mac, run `vp run iphone:prepare`, install the generated Xcode project's CocoaPods dependencies, and build its Release scheme. `vp run build:iphone` exports an update from the same generated project to match the installed app's fingerprint.
+`vp run preview` in the app builds and serves the web client and server. On a Mac, run `vp run iphone:prepare`, install the generated Xcode project's CocoaPods dependencies, and build its Release scheme. `vp run build:iphone` exports an update from the same generated project to match the installed app's fingerprint.
 
 Set `EXPO_PUBLIC_APP_URL` to OPM's HTTPS origin and `EXPO_PUBLIC_AUTH_URL` to Auth's HTTPS origin in `.env` if they differ from `https://opm.mp281x.xyz` and `https://auth.mp281x.xyz`. Keep those origins and the variant the same when preparing the app and exporting its update, so the export matches the installed build's fingerprint.
 

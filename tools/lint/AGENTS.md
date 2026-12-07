@@ -1,4 +1,4 @@
-# Coding standards
+# Lint
 
 - Each policy lives once, in the first tool that covers it: the compiler and Effect rules, then native lint rules, then a custom rule only for coverage or safe fixes they lack. Competing compiler rewrites stay off.
 - A custom rule accepts the intended forms; its accepted examples and fixes pass the whole preset, and repeated fixes reach a fixed point. Prove a replacement with the old rule's failing cases.

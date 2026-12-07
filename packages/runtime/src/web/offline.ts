@@ -8,7 +8,7 @@ const AssetList = Schema.fromJsonString(Schema.Array(Schema.String))
 // A returned HTTP response is authoritative; only a failed fetch can use the offline shell.
 // fallow-ignore-next-line unused-export -- The unit tests exercise the standalone navigation policy without a service worker.
 export function networkFirst<A>(network: PromiseLike<A>, offline: () => PromiseLike<A>) {
-	// oxlint-disable-next-line @deslop/coding-standards/no-native-method-call -- The generated service worker has no Effect runtime; this is its native fetch promise.
+	// oxlint-disable-next-line @deslop/lint/no-native-method-call -- The generated service worker has no Effect runtime; this is its native fetch promise.
 	return network.then(undefined, offline)
 }
 

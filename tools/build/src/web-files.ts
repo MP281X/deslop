@@ -180,9 +180,9 @@ export const configureWeb = Effect.gen(function* () {
 		'tsconfig.json',
 		Boolean.match(web.document === 'profile', {
 			onFalse: Function.constant(
-				'{\n\t"extends": "@deslop/coding-standards/tsconfig.json",\n\t"include": ["**/*", "../../packages/runtime/src/iphone/react-native.d.ts"]\n}\n'
+				'{\n\t"extends": "@deslop/lint/tsconfig.json",\n\t"include": ["**/*", "../../packages/runtime/src/iphone/react-native.d.ts"]\n}\n'
 			),
-			onTrue: Function.constant('{"extends": "@deslop/coding-standards/tsconfig.json"}\n')
+			onTrue: Function.constant('{"extends": "@deslop/lint/tsconfig.json"}\n')
 		})
 	)
 })

@@ -494,40 +494,44 @@ export function workspaceNavigation<Route extends RouteValue & {readonly search:
 	return {
 		issue: (intent: RouteIntent, from: Route, to: Route) =>
 			Command.asNoop(NavigateWorkspace.make({from: routes.print(from), intent, to: routes.print(to)})),
-		layer: NavigateWorkspace.toLayer(
-			Effect.gen(function* () {
-				const router = yield* Router.Router
-				const history = yield* trackHistory
-				return request =>
-					Stream.runForEachWhile(history, state =>
-						Option.match(Option.all({from: routes.parse(router.location().url), to: routes.parse(request.to)}), {
-							onNone: () => Effect.succeed(false),
-							onSome: route => {
-								if (routes.print(route.from) !== request.from) return Effect.succeed(false)
-								const decision = routeDecision(
-									request.intent,
-									route.from,
-									route.to,
-									pipe(state.entries, Array.get(state.index - 1), Option.flatMap(routes.parse)),
-									{depth, equal: (left, right) => routes.print(left) === routes.print(right), parent}
-								)
-								if (decision === undefined) return Effect.succeed(false)
-								if (decision === 'back') return Effect.as(router.back, false)
-								if (routes.printPath(route.from) !== routes.printPath(route.to)) {
-									return Effect.as(router.replace(route.to), false)
-								}
-								return Effect.as(
-									router.patchSearch(
+		// An app provides this around its root, which marks its page as a list-detail workspace too.
+		layer: Layer.merge(
+			NavigateWorkspace.toLayer(
+				Effect.gen(function* () {
+					const router = yield* Router.Router
+					const history = yield* trackHistory
+					return request =>
+						Stream.runForEachWhile(history, state =>
+							Option.match(Option.all({from: routes.parse(router.location().url), to: routes.parse(request.to)}), {
+								onNone: () => Effect.succeed(false),
+								onSome: route => {
+									if (routes.print(route.from) !== request.from) return Effect.succeed(false)
+									const decision = routeDecision(
+										request.intent,
 										route.from,
-										{...Record.map(route.from.search, Function.constUndefined), ...route.to.search},
-										{history: decision, scroll: false}
-									),
-									false
-								)
-							}
-						})
-					)
-			})
+										route.to,
+										pipe(state.entries, Array.get(state.index - 1), Option.flatMap(routes.parse)),
+										{depth, equal: (left, right) => routes.print(left) === routes.print(right), parent}
+									)
+									if (decision === undefined) return Effect.succeed(false)
+									if (decision === 'back') return Effect.as(router.back, false)
+									if (routes.printPath(route.from) !== routes.printPath(route.to)) {
+										return Effect.as(router.replace(route.to), false)
+									}
+									return Effect.as(
+										router.patchSearch(
+											route.from,
+											{...Record.map(route.from.search, Function.constUndefined), ...route.to.search},
+											{history: decision, scroll: false}
+										),
+										false
+									)
+								}
+							})
+						)
+				})
+			),
+			Layer.succeed(WorkspaceFrame, true)
 		)
 	}
 }
@@ -622,15 +626,16 @@ export type AppScreen<Parts extends ScreenParts> = Parts &
 export function shellApp<
 	Props extends {readonly route: {readonly _tag: string}},
 	Parts extends ScreenParts,
-	Needs
+	Needs,
+	Workspace
 >(options: {
 	readonly every: Duration.Input
 	readonly missing: string
 	readonly name: string
 	readonly props: Schema.Codec<Props, unknown>
 	readonly screen: Component.Headless<{readonly now: DateTime.Utc; readonly route: Props['route']}, never, Parts, Needs>
-	// fallow-ignore-next-line private-type-leak -- Apps supply the navigation layer made by workspaceNavigation, not its command.
-	readonly workspace?: Layer.Layer<NavigateWorkspace, never, Router.Router>
+	// The layer of workspaceNavigation for a list-detail workspace, else Layer.empty.
+	readonly workspace: Layer.Layer<Workspace, never, Router.Router>
 }) {
 	const AppShell = appShell(options)
 	return function App<V extends View.Elements, R>(
@@ -656,14 +661,7 @@ export function shellApp<
 							})
 					})
 			}),
-			Component.provide(Layer.effect(DetailPane, SubscriptionRef.make(false)), {local: true}),
-			Component.provide(
-				Option.match(Option.fromUndefinedOr(options.workspace), {
-					onNone: () => Layer.empty,
-					onSome: navigation => Layer.merge(navigation, Layer.succeed(WorkspaceFrame, true))
-				}),
-				{local: true}
-			)
+			Component.provide([Layer.effect(DetailPane, SubscriptionRef.make(false)), options.workspace], {local: true})
 		)
 	}
 }

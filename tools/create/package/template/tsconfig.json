@@ -1,1 +1,1 @@
-{"extends": "@deslop/coding-standards/tsconfig.json"}
+{"extends": "@deslop/lint/tsconfig.json"}

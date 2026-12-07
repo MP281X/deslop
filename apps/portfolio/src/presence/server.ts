@@ -225,7 +225,7 @@ export class Presence extends Context.Service<
 						'Presence.join',
 						{attributes: {'rpc.stream': true}}
 					),
-				// oxlint-disable-next-line @deslop/coding-standards/service-method-span -- Anyone may send 20 moves a second per socket, and a span each would flood Scope as RPC spans did before #255; the join's span records the visit.
+				// oxlint-disable-next-line @deslop/lint/service-method-span -- Anyone may send 20 moves a second per socket, and a span each would flood Scope as RPC spans did before #255; the join's span records the visit.
 				move: Effect.fnUntraced(function* (payload, connection) {
 					const id = yield* admit(connection)
 					yield* SubscriptionRef.updateSome(room, scene => {

@@ -150,7 +150,7 @@ export function iphoneSession(
 		Socket.fromWebSocket(
 			Effect.acquireRelease(
 				Effect.mapBoth(sessionHeaders, {
-					// oxlint-disable-next-line @deslop/coding-standards/recover-named-failures -- SocketError carries the original cause inside its typed reason.
+					// oxlint-disable-next-line @deslop/lint/recover-named-failures -- SocketError carries the original cause inside its typed reason.
 					onFailure: (cause: unknown) =>
 						Socket.SocketError.make({reason: Socket.SocketOpenError.make({cause, kind: 'Unknown'})}),
 					onSuccess: headers => {

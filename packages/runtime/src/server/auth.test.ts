@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {ConfigProvider, Context, Effect, Layer, Ref, pipe} from 'effect'
 
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- Only a canned identity answer is returned; the stand-in never sends a request.
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- Only a canned identity answer is returned; the stand-in never sends a request.
 import {Headers, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 import {TestClock} from 'effect/testing'
 

@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Context, Effect, Fiber, Layer, Ref} from 'effect'
 
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- Only the canned config value is consumed.
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- Only the canned config value is consumed.
 import {HttpClient, HttpClientResponse, HttpServerResponse, UrlParams} from 'effect/http'
 import type {HttpClientError, HttpClientRequest} from 'effect/http'
 import {TestClock} from 'effect/testing'

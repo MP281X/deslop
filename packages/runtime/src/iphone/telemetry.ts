@@ -116,7 +116,7 @@ function emit(tracer: Tracer.Tracer, app: string, simulator: boolean, report: Re
 }
 
 // The state of what the renderer's hooks note: they only record numbers, and spans are made once a visit closes.
-// oxlint-disable-next-line @deslop/coding-standards/no-pass-through-name -- Inlined into the layer, its hooks would nest past three callbacks.
+// oxlint-disable-next-line @deslop/lint/no-pass-through-name -- Inlined into the layer, its hooks would nest past three callbacks.
 function makeRecorder(options: {
 	readonly app: string
 	readonly clock: Clock.Clock

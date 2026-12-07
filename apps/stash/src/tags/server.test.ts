@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Effect, Layer, pipe} from 'effect'
 
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- The gateway stand-in fails before a provider client is built, so the fetch client only fills the layer's type.
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- The gateway stand-in fails before a provider client is built, so the fetch client only fills the layer's type.
 import {FetchHttpClient} from 'effect/http'
 
 import {AiGateway, AiUnavailableError} from '@deslop/runtime/server/ai'

@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Context, Effect, Layer, Ref, pipe} from 'effect'
 
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- The HTTP client is a memory stand-in and never sends requests.
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- The HTTP client is a memory stand-in and never sends requests.
 import {FetchHttpClient, HttpClient, HttpClientResponse} from 'effect/http'
 
 import {signOutProblem} from '#client/account.ts'
@@ -41,7 +41,7 @@ it.effect(
 				HttpClient.make(request => {
 					assert.strictEqual(request.headers['cookie'], `${SESSION_COOKIE}=${SECRET}`)
 					return Effect.succeed(
-						// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- Only the canned status is consumed.
+						// oxlint-disable-next-line @deslop/lint/test-boundaries -- Only the canned status is consumed.
 						HttpClientResponse.fromWeb(request, new Response(undefined, {status: 302}))
 					)
 				})

@@ -132,9 +132,9 @@ export type Routes<A, E> = Layer.Layer<
 	| HttpRouter.Request<RequestRequiresKind, Provided | HttpRouter.GlobalProvided>
 >
 
-// oxlint-disable-next-line @deslop/coding-standards/choices-are-schemas -- HttpRouter.Request kinds are type-only library markers; no runtime value is decoded or constructed.
+// oxlint-disable-next-line @deslop/lint/choices-are-schemas -- HttpRouter.Request kinds are type-only library markers; no runtime value is decoded or constructed.
 export type RequestErrorKind = 'Error' | 'GlobalError'
-// oxlint-disable-next-line @deslop/coding-standards/choices-are-schemas -- HttpRouter.Request kinds are type-only library markers; no runtime value is decoded or constructed.
+// oxlint-disable-next-line @deslop/lint/choices-are-schemas -- HttpRouter.Request kinds are type-only library markers; no runtime value is decoded or constructed.
 export type RequestRequiresKind = 'Requires' | 'GlobalRequires'
 
 export type App<A, E> = {

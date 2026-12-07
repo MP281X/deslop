@@ -1,6 +1,6 @@
 # Trips
 
-`vp run preview trips` from the repository root gives Trips a scratch server and web client. Without an Auth and Gateway domain, the local CLI opens the board as the developer but cannot extract a real ticket. In a scratch run, seed the saved legs or stand in for Gateway and the airport dataset; on the real deployment, test a ticket with an authorized Auth account and Gateway access.
+The T3 project's `preview` script with `APP=trips` gives Trips a scratch server and web client. Without an Auth and Gateway domain, the local CLI opens the board as the developer but cannot extract a real ticket. In a scratch run, seed the saved legs or stand in for Gateway and the airport dataset; on the real deployment, test a ticket with an authorized Auth account and Gateway access.
 
 `AEROAPI_KEY` enables FlightAware. Without it, Trips logs that tracking is off at startup and still shows saved bookings and travel times. To verify tracking without a paid request, stand in for FlightAware, save a booked leg inside the tracking window, and check that its gate reaches an already open pass. A new match needs both booked airport codes in the response. `APNS_KEY`, `APNS_KEY_ID` and `APNS_TEAM_ID` separately enable notifications and Live Activities.
 

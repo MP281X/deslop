@@ -1,9 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- In-memory tracer stands in for the exporter; no transport is exercised.
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- In-memory tracer stands in for the exporter; no transport is exercised.
 import {Array, Cause, DateTime, Effect, Fiber, MutableRef, Option, Predicate, Result, Schema, Tracer} from 'effect'
 
-// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- This memory-only client supplies provider answers and never makes a request.
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- This memory-only client supplies provider answers and never makes a request.
 import {HttpClient, HttpClientResponse} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
@@ -93,7 +93,7 @@ function release(number: number, date = 'Nov 20, 2026', link = PAGES) {
 }
 
 function response(body?: BodyInit, status = 200) {
-	// oxlint-disable-next-line @deslop/coding-standards/test-boundaries -- Canned body and status for the in-memory provider.
+	// oxlint-disable-next-line @deslop/lint/test-boundaries -- Canned body and status for the in-memory provider.
 	return new Response(body, {status})
 }
 

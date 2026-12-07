@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, Function, Option, Order, Schema, Stream, String, pipe} from 'effect'
+import {Array, Boolean, DateTime, Function, Layer, Option, Order, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -341,7 +341,8 @@ const app = shellApp({
 	missing: 'Page not found',
 	name: 'Stash',
 	props: Schema.Struct({route: StashRoute}),
-	screen: Screen
+	screen: Screen,
+	workspace: Layer.empty
 })
 
 // Sign out is the shell's: the toolbar's choice of it signs out rather than reaching the screen.

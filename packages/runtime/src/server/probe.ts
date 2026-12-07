@@ -116,7 +116,7 @@ export function recordRpcContracts<Rpcs extends Rpc.AnyWithProps>(group: RpcGrou
 				Ref.update(active.rpcs, saved =>
 					Array.appendAll(
 						saved,
-						// oxlint-disable-next-line @deslop/coding-standards/no-native-method-call -- RpcGroup publishes its definitions as a native ReadonlyMap.
+						// oxlint-disable-next-line @deslop/lint/no-native-method-call -- RpcGroup publishes its definitions as a native ReadonlyMap.
 						Array.map(Array.fromIterable(group.requests.entries()), entry => ({contract: entry[1], name: entry[0]}))
 					)
 				)
