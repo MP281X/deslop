@@ -3,7 +3,6 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {
 	Array,
-	Boolean,
 	Effect,
 	FileSystem,
 	HashSet,
@@ -104,7 +103,7 @@ const lintSource = Effect.fnUntraced(function* (
 					'--threads=1',
 					'--type-aware',
 					'--type-check',
-					...Boolean.match(presetOnly, {onFalse: () => [], onTrue: () => ['--config', config]}),
+					...(presetOnly ? ['--config', config] : []),
 					...flags
 				],
 				{cwd: root, stderr: 'pipe', stdout: 'pipe'}
@@ -1336,10 +1335,10 @@ export class Admit`
 					'@deslop/lint(no-pass-through-name)',
 					'@deslop/lint(no-pass-through-name)',
 					'@deslop/lint(no-pass-through-name)',
-					'@deslop/lint(no-pass-through-name)',
 					'@deslop/lint(test-assertions)',
 					'@deslop/lint(test-assertions)',
-					'@deslop/lint(test-assertions)'
+					'@deslop/lint(test-assertions)',
+					...Array.replicate('@deslop/lint(value-choice)', 11)
 				])
 			})
 		)
@@ -1840,7 +1839,8 @@ export class Admit`
 					'@deslop/lint(name-by-kind)',
 					'@deslop/lint(name-by-kind)',
 					'@deslop/lint(no-pass-through-name)',
-					'@deslop/lint(recover-named-failures)'
+					'@deslop/lint(recover-named-failures)',
+					'@deslop/lint(value-choice)'
 				])
 			})
 		)
@@ -2629,25 +2629,127 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 		)
 
 		testApi.effect(
-			'rejects hand-built tags and tag checks while accepting schema and library protocols',
+			'rejects hand-built tags while accepting schema constructors',
 			Effect.fnUntraced(function* () {
 				const result = yield* lintSource({
 					'tags.ts': `import {Match, Schema, pipe} from 'effect'
-import {Sse} from 'effect/encoding'
 export type State = typeof State.Type
 export const State = Schema.TaggedUnion({Ready: {value: Schema.String}, Failed: {message: Schema.String}})
 export const created = State.cases.Ready.make({value: 'yes'})
 export const raw = {_tag: 'Ready', value: 'yes'} // reported
 export const quoted = {'_tag': 'Ready', value: 'yes'} // reported
-export function ready(state: State) { return state._tag === 'Ready' } // reported
-export function failed(state: State) { return 'Ready' !== state['_tag'] } // reported
 export function known(state: State) { return State.isAnyOf(['Ready', 'Failed'])(state) }
 export function titleOf(state: State) { return State.match(state, {Ready: readyState => readyState.value, Failed: failedState => failedState.message}) }
-export function matched(state: State) { return pipe(Match.value(state), Match.when({_tag: 'Ready', value: 'yes'}, readyState => readyState.value), Match.orElse(failedState => failedState._tag)) } // reported
-export const parser = Sse.makeParser(event => { if (event._tag === 'Event') return event.data; return event.duration })`
+export function matched(state: State) { return pipe(Match.value(state), Match.when({_tag: 'Ready', value: 'yes'}, readyState => readyState.value), Match.orElse(failedState => failedState._tag)) } // reported`
 				})
 				const lines = reportedLines(result, 'choices-are-schemas')
 				assert.deepStrictEqual(lines.reported, lines.marked)
+			})
+		)
+
+		testApi.effect(
+			'chooses values with ternaries and rejects Boolean.match, nested choices and actions in a ternary',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource({
+					'choices.ts': `import {Boolean, Effect, Function} from 'effect'
+declare const flag: boolean
+declare const other: boolean
+declare let count: number
+export const label = flag ? 'Done' : 'Running'
+export const effect = flag ? Effect.void : Effect.logInfo('waiting')
+export const callbacks = flag ? (n: number) => n + 1 : (n: number) => n - 1
+export const inside = flag ? [1, 2].map(n => (n > 1 ? n : 0)) : []
+export const matched = Boolean.match(flag, {onFalse: () => 1, onTrue: () => 2}) // reported
+export const passed = Function.pipe(flag, Boolean.match) // reported
+export const direct = flag ? (other ? 1 : 2) : 3 // reported
+export const deep = flag ? [other ? 1 : 2] : [] // reported
+export const body = flag ? function named() { return 1 } : Function.constant(2) // reported
+export const assigned = flag ? (count = 1) : 2 // reported
+export const run = Effect.gen(function* () { return flag ? yield* Effect.succeed(1) : 2 }) // reported`
+				})
+				const lines = reportedLines(result, 'value-choice')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+			})
+		)
+
+		testApi.effect(
+			'fixes Boolean.match into a ternary and drops the imports only it read',
+			Effect.fnUntraced(function* () {
+				const fixed = yield* lintSource(
+					{
+						'choices.ts': `import {Array, Boolean, Effect, Function, Option, pipe} from 'effect'
+declare const flag: boolean
+declare const other: boolean
+declare const maybe: Option.Option<number>
+export const thunks = Boolean.match(flag, {onFalse: () => 'Running', onTrue: () => 'Done'})
+export const constants = Boolean.match(flag, {onFalse: Function.constFalse, onTrue: Function.constTrue})
+export const negated = Boolean.match(!flag, {onFalse: () => 'Done', onTrue: () => 'Running'})
+export const unequal = (count: number) => Boolean.match(count !== 0, {onFalse: Array.empty, onTrue: () => [count]})
+export const last = pipe(maybe, Option.map(n => n + 1), Option.isSome, Boolean.match({onFalse: () => 'none', onTrue: () => 'some'}))
+export const first = pipe(flag, Boolean.match({onFalse: () => 1, onTrue: () => 2}), n => n + 1)
+export const action = Boolean.match(flag, {onFalse: () => Effect.void, onTrue: () => Effect.logInfo('done')})
+export const typed = Boolean.match(flag, {onFalse: Array.empty<string>, onTrue: () => ['x']})
+export const outer = Boolean.match(flag, {onFalse: Array.empty, onTrue: () => Array.map([1], n => Boolean.match(other, {onFalse: () => n, onTrue: () => n + 1}))})
+export const kept = Boolean.match(flag, {onFalse: () => Boolean.match(other, {onFalse: () => maybe, onTrue: () => Option.none()}), onTrue: () => maybe})`
+					},
+					['--fix']
+				)
+				assert.isTrue(fixed.settled)
+				const lines = String.split(fixed.sources[0] ?? '', '\n')
+				for (const expected of [
+					"export const thunks = flag ? 'Done' : 'Running'",
+					'export const constants = flag',
+					"export const negated = flag ? 'Done' : 'Running'",
+					'export const unequal = (count: number) => (count === 0 ? Array.empty() : [count])',
+					'export const first = pipe(flag ? 2 : 1, n => n + 1)',
+					"export const action = flag ? Effect.logInfo('done') : Effect.void",
+					"export const typed = flag ? ['x'] : Array.empty<string>()"
+				]) {
+					assert.include(lines, expected)
+				}
+				assert.strictEqual(
+					Array.countBy(fixed.stdout.diagnostics, diagnostic => diagnostic.code === '@deslop/lint(value-choice)'),
+					2
+				)
+				assert.include(fixed.sources[0] ?? '', 'Boolean.match(other')
+				assert.include(fixed.sources[0] ?? '', 'Array.map([1], n => (other ? n + 1 : n))')
+				assert.include(fixed.sources[0] ?? '', "\t? 'some'\n\t: 'none'")
+				assert.include(lines, "import {Array, Boolean, Effect, Option, pipe} from 'effect'")
+				assert.deepStrictEqual(
+					(yield* lintSource({'choices.ts': fixed.sources[0] ?? ''}, ['--fix'])).sources,
+					fixed.sources
+				)
+			})
+		)
+
+		testApi.effect(
+			'tests one tag with Predicate.isTagged and rejects a chain of tag tests',
+			Effect.fnUntraced(function* () {
+				const source = `import {Schema} from 'effect'
+import {Sse} from 'effect/encoding'
+export type State = typeof State.Type
+export const State = Schema.TaggedUnion({Failed: {reason: Schema.String}, Idle: {}, Ready: {value: Schema.Number}})
+export function ready(state: State) { return state._tag === 'Ready' } // reported
+export function failed(state?: State) { return 'Ready' !== state?._tag } // reported
+export const parser = Sse.makeParser(event => { if (event._tag === 'Event') return event.data; return event.duration }) // reported
+export function described(state: State) {
+	if (state._tag === 'Failed') return state.reason // reported
+	if (state._tag === 'Ready') return 'ready' // reported
+	return 'idle'
+}
+export function nested(state: State) {
+	if (state._tag === 'Failed') { return state.reason } else if (state._tag === 'Ready') { return 'ready' } // reported
+	return 'idle'
+}`
+				const lines = reportedLines(yield* lintSource({'tags.ts': source}), 'tag-choice')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+				const fixed = yield* lintSource({'tags.ts': source}, ['--fix'])
+				assert.isTrue(fixed.settled)
+				assert.include(fixed.sources[0] ?? '', "return Predicate.isTagged(state, 'Ready')")
+				assert.include(fixed.sources[0] ?? '', "return !Predicate.isTagged(state, 'Ready')")
+				assert.include(fixed.sources[0] ?? '', "if (Predicate.isTagged(event, 'Event')) return event.data")
+				assert.include(fixed.sources[0] ?? '', "import {Predicate, Schema} from 'effect'")
+				assert.lengthOf(reportedLines(fixed, 'tag-choice').reported, 3)
 			})
 		)
 

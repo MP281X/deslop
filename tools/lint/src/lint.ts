@@ -36,11 +36,13 @@ import {retryPolicy} from '#lint/retry-policy.ts'
 import {schemaTypePair} from '#lint/schema-type-pair.ts'
 import {serviceMethodSpan} from '#lint/service-method-span.ts'
 import {serviceSchemaFile} from '#lint/service-schema-file.ts'
+import {tagChoice} from '#lint/tag-choice.ts'
 import {testAssertions} from '#lint/test-assertions.ts'
 import {testBoundaries} from '#lint/test-boundaries.ts'
 import {testRegistration} from '#lint/test-registration.ts'
 import {testSynchronization} from '#lint/test-synchronization.ts'
 import {typedCommandFailure, typedRpcReadFailure} from '#lint/typed-ui-failure.ts'
+import {valueChoice} from '#lint/value-choice.ts'
 
 const MAP_MESSAGE =
 	'Use HashMap, or MutableHashMap for local mutation; for identity keys, wrap objects the code owns in Equal.byReferenceUnsafe, which marks them reference-compared globally.'
@@ -163,12 +165,14 @@ const RULES = {
 	'schema-type-pair': schemaTypePair,
 	'service-method-span': serviceMethodSpan,
 	'service-schema-file': serviceSchemaFile,
+	'tag-choice': tagChoice,
 	'test-assertions': testAssertions,
 	'test-boundaries': testBoundaries,
 	'test-registration': testRegistration,
 	'test-synchronization': testSynchronization,
 	'typed-command-failure': typedCommandFailure,
-	'typed-rpc-read-failure': typedRpcReadFailure
+	'typed-rpc-read-failure': typedRpcReadFailure,
+	'value-choice': valueChoice
 }
 
 const restrictedGlobals = {
@@ -380,7 +384,11 @@ export const lint: OxlintConfig & {
 				selector:
 					'MemberExpression[object.name="Effect"][property.name="runFork"]:not(MemberExpression[object.name="Layer"][property.name="launch"] + MemberExpression)'
 			},
-			{message: 'Use Match.', selector: 'SwitchStatement'},
+			{
+				message: 'Decide a tagged union with an exhaustive Match.valueTags or Match.tagsExhaustive.',
+				selector: 'SwitchStatement[discriminant.property.name="_tag"]'
+			},
+			{message: 'Decide with Match.value.', selector: 'SwitchStatement:not([discriminant.property.name="_tag"])'},
 			{
 				message: 'Use a flat theme token such as bg-card or bg-muted.',
 				selector: classLiterals('(^|[ :])bg-(linear|radial|conic|gradient)(-|$| )|gradient\\(')
@@ -633,7 +641,6 @@ export const lint: OxlintConfig & {
 		],
 		'eslint/no-shadow-restricted-names': ['error', {reportGlobalThis: true}],
 		'eslint/no-sparse-arrays': 'error',
-		'eslint/no-ternary': 'error',
 		'eslint/no-throw-literal': 'error',
 		'eslint/no-unexpected-multiline': 'error',
 		'eslint/no-unmodified-loop-condition': ['error', {checkConditionalExpressions: true}],

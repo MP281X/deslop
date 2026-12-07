@@ -180,6 +180,41 @@ export function effectImport(input: {context: Context; fixer: Fixer; name: strin
 	return imports
 }
 
+// The 'effect' import lists without the names whose every read the fixes drop.
+export function droppedEffectImports(input: {context: Context; dropped: ESTree.Node[]; fixer: Fixer}) {
+	return Array.flatMap(input.context.sourceCode.ast.body, statement => {
+		if (statement.type !== 'ImportDeclaration' || statement.source.value !== 'effect') return []
+		const kept = Array.filter(
+			statement.specifiers,
+			specifier =>
+				!Array.every(input.context.sourceCode.getDeclaredVariables(specifier), variable =>
+					Array.every(variable.references, reference =>
+						Array.some(input.dropped, read => read === reference.identifier)
+					)
+				) ||
+				Array.every(input.context.sourceCode.getDeclaredVariables(specifier), variable =>
+					Array.isArrayEmpty(variable.references)
+				)
+		)
+		if (kept.length === statement.specifiers.length) return []
+		if (Array.isArrayEmpty(kept)) return [input.fixer.remove(statement)]
+		return pipe(
+			Option.all([Array.head(statement.specifiers), Array.last(statement.specifiers)]),
+			Option.map(edges =>
+				input.fixer.replaceTextRange(
+					[edges[0].range[0], edges[1].range[1]],
+					pipe(
+						kept,
+						Array.map(specifier => input.context.sourceCode.getText(specifier)),
+						Array.join(', ')
+					)
+				)
+			),
+			Option.toArray
+		)
+	})
+}
+
 export function typeWrapped(node: ESTree.Node) {
 	if (
 		node.type === 'TSAsExpression' ||

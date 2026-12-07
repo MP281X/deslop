@@ -491,10 +491,9 @@ function chain(context: LintContext, node: ESTree.Node): Option.Option<{subject:
 	return Option.map(chain(context, subject), inner => ({
 		steps: [
 			...inner.steps,
-			Boolean.match(Array.isArrayEmpty(args), {
-				onFalse: () => `${text(context, node.callee)}${typeArguments(context, node)}(${argumentsText(context, args)})`,
-				onTrue: () => `${text(context, node.callee)}${typeArguments(context, node)}`
-			})
+			Array.isArrayEmpty(args)
+				? `${text(context, node.callee)}${typeArguments(context, node)}`
+				: `${text(context, node.callee)}${typeArguments(context, node)}(${argumentsText(context, args)})`
 		],
 		subject: inner.subject
 	}))
@@ -691,12 +690,13 @@ function singleStepReplacement(context: LintContext, node: ESTree.CallExpression
 	if (isPipeCall(context, subject)) {
 		return Option.none<string>()
 	}
-	const plain = Option.getOrUndefined(plainForwarding(context, step))
-	if (plain !== undefined) {
-		return Boolean.match(isPipeCall(context, plain) || !inertCallee(context, plain.callee), {
-			onFalse: () => Option.some(forwardCall(context, plain, text(context, subject))),
-			onTrue: () => Option.none<string>()
-		})
+	const plain = plainForwarding(context, step)
+	if (Option.isSome(plain)) {
+		return pipe(
+			plain,
+			Option.filter(call => !isPipeCall(context, call) && inertCallee(context, call.callee)),
+			Option.map(call => forwardCall(context, call, text(context, subject)))
+		)
 	}
 	if (step.type === 'ArrowFunctionExpression') return Option.none<string>()
 	if (step.type === 'CallExpression') {
@@ -763,18 +763,14 @@ function singleStepFixes(context: LintContext, node: ESTree.CallExpression, fixe
 						if (plans[0]?.node !== node) return []
 						const specifier = variable.defs[0]?.node
 						if (specifier?.type !== 'ImportSpecifier' || specifier.parent.type !== 'ImportDeclaration') return []
-						const after = context.sourceCode.getTokenAfter(specifier)
+						const replacements = Array.map(plans, plan => fixer.replaceText(plan.node, plan.value))
+						if (specifier.parent.specifiers.length === 1) return [...replacements, fixer.remove(specifier.parent)]
 						const before = context.sourceCode.getTokenBefore(specifier)
-						return [
-							...Array.map(plans, plan => fixer.replaceText(plan.node, plan.value)),
-							Boolean.match(specifier.parent.specifiers.length === 1, {
-								onFalse: () => {
-									if (before?.value === ',') return fixer.removeRange([before.range[0], specifier.range[1]])
-									return fixer.removeRange([specifier.range[0], after?.range[1] ?? specifier.range[1]])
-								},
-								onTrue: () => fixer.remove(specifier.parent)
-							})
-						]
+						if (before?.value === ',') {
+							return [...replacements, fixer.removeRange([before.range[0], specifier.range[1]])]
+						}
+						const after = context.sourceCode.getTokenAfter(specifier)
+						return [...replacements, fixer.removeRange([specifier.range[0], after?.range[1] ?? specifier.range[1]])]
 					}
 				}
 			)
@@ -793,12 +789,9 @@ function normalizeSingleStep(context: LintContext, node: ESTree.CallExpression) 
 	) {
 		return
 	}
-	const unfixed = Boolean.match(Option.isSome(singleStepReplacement(context, node)), {
-		onFalse: Function.constant(
-			' A direct call reads the step before its subject and calls it on its object; check neither changes the result.'
-		),
-		onTrue: Function.constant('')
-	})
+	const unfixed = Option.isSome(singleStepReplacement(context, node))
+		? ''
+		: ' A direct call reads the step before its subject and calls it on its object; check neither changes the result.'
 	if (Option.isSome(plainForwarding(context, step))) {
 		context.report({
 			fix: fixer => singleStepFixes(context, node, fixer),

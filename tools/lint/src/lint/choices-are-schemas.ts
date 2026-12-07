@@ -121,21 +121,6 @@ function schemaCall(context: Context, node: ESTree.Expression): boolean {
 	)
 }
 
-// Sse's parser callback is a library-owned Event/Retry protocol, not a schema union.
-function sseCallback(context: Context, node: ESTree.Node): boolean {
-	if (node.parent === null) return false
-	if (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression') {
-		return (
-			node.parent.type === 'CallExpression' &&
-			node.parent.callee.type === 'MemberExpression' &&
-			node.parent.callee.object.type === 'Identifier' &&
-			Option.contains(memberName(node.parent.callee), 'makeParser') &&
-			isImportBinding({context, importedName: 'Sse', node: node.parent.callee.object, source: 'effect/encoding'})
-		)
-	}
-	return sseCallback(context, node.parent)
-}
-
 export const choicesAreSchemas = defineRule({
 	create: context => {
 		function report(node: ESTree.Node) {
@@ -147,22 +132,6 @@ export const choicesAreSchemas = defineRule({
 			})
 		}
 		return {
-			BinaryExpression: node => {
-				if (!Array.contains(['===', '!==', '==', '!='], node.operator)) return
-				if (
-					!Array.some(
-						[node.left, node.right],
-						operand => operand.type === 'MemberExpression' && Option.contains(memberName(operand), '_tag')
-					)
-				) {
-					return
-				}
-				if (sseCallback(context, node)) return
-				context.report({
-					message: 'Check typed tags with isAnyOf or match; use the owning Effect type predicate for library values.',
-					node
-				})
-			},
 			CallExpression: node => {
 				if (!importedMember({context, importedName: 'Match', node: node.callee, propertyName: 'when'})) return
 				const pattern = node.arguments[0]
@@ -236,12 +205,6 @@ export type Priority = typeof Priority.Type
 export const Priority = Schema.Literals([5, 10])
 export type Decision = typeof Decision.Type
 export const Decision = Schema.Literals([true, false, 'pending'])`
-					},
-					{
-						'sample.ts': `import {MutableList} from 'effect'
-import {Sse} from 'effect/encoding'
-export const messages = MutableList.make<string>()
-export const parser = Sse.makeParser(event => { if (event._tag === 'Event') MutableList.append(messages, event.data) })`
 					}
 				],
 				fixes: [

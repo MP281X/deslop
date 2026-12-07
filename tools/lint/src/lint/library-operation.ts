@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Number, Option, Predicate, Record, String, pipe} from 'effect'
+import {Array, Number, Option, Predicate, Record, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree, Fixer} from 'vite-plus/lint/plugins'
@@ -368,7 +368,7 @@ function intermediate(context: Context, node: ESTree.Node) {
 		if (composition.inner.name !== 'filter') return []
 		const first = composition.outer.name === 'head'
 		if (!first && !isEmptinessTest(composition.outer.name)) return []
-		const name = Boolean.match(first, {onFalse: Function.constant('some'), onTrue: Function.constant('findFirst')})
+		const name = first ? 'findFirst' : 'some'
 		const negate = !first && !Array.contains(['isArrayNonEmpty', 'isReadonlyArrayNonEmpty'], composition.outer.name)
 		return operation(`Array.${name}`, 'filtering every item when one match is enough', composition.report, fixer => {
 			if (negate && !composition.nested) return []
@@ -377,7 +377,7 @@ function intermediate(context: Context, node: ESTree.Node) {
 				onSome: call => [
 					fixer.replaceTextRange(
 						[composition.start, composition.end],
-						`${Boolean.match(negate, {onFalse: Function.constant(''), onTrue: Function.constant('!')})}Array.${name}(${argumentsText(context, call)})`
+						`${negate ? '!' : ''}Array.${name}(${argumentsText(context, call)})`
 					)
 				]
 			})
@@ -416,10 +416,7 @@ function collectionRead(context: Context, node: ESTree.Node) {
 
 function optionCheck(context: Context, test: ESTree.Node, text: string, some: boolean): boolean {
 	if (test.type === 'UnaryExpression' && test.operator === '!') return optionCheck(context, test.argument, text, !some)
-	const variant = Boolean.match(some, {
-		onFalse: () => ({name: 'isNone', operator: '||'}),
-		onTrue: () => ({name: 'isSome', operator: '&&'})
-	})
+	const variant = some ? {name: 'isSome', operator: '&&'} : {name: 'isNone', operator: '||'}
 	if (test.type === 'LogicalExpression' && test.operator === variant.operator) {
 		return optionCheck(context, test.left, text, some) || optionCheck(context, test.right, text, some)
 	}
@@ -641,10 +638,7 @@ function typeTest(context: Context, node: ESTree.Node) {
 			}
 			const guard = GUARDS[node.parent.right.value]
 			if (guard === undefined) return []
-			const negation = Boolean.match(node.parent.operator === '!==', {
-				onFalse: Function.constant(''),
-				onTrue: Function.constant('!')
-			})
+			const negation = node.parent.operator === '!==' ? '!' : ''
 			const argument = node.argument.name
 			return Option.match(effectImport({context, fixer, name: 'Predicate', node}), {
 				onNone: () => [],
@@ -684,16 +678,9 @@ function nullish(context: Context, node: ESTree.Node) {
 	) {
 		return []
 	}
-	const operator = Boolean.match(node.operator === '&&', {
-		onFalse: Function.constant('==='),
-		onTrue: Function.constant('!==')
-	})
+	const operator = node.operator === '&&' ? '!==' : '==='
 	const checks = Array.flatMap(logicalOperands(node, node.operator), operand => {
-		if (
-			operand.type === 'BinaryExpression' &&
-			operand.operator === operator &&
-			operand.left.type !== 'PrivateIdentifier'
-		) {
+		if (operand.type === 'BinaryExpression' && operand.operator === operator) {
 			return Option.toArray(
 				Option.map(nullishOperand(context, operand.right), missing => ({
 					node: operand,
@@ -708,10 +695,7 @@ function nullish(context: Context, node: ESTree.Node) {
 		return sameText(context, first.subject, second.subject) && first.nullish !== second.nullish
 	}
 	if (!Array.some(checks, first => Array.some(checks, second => doubled(first, second)))) return []
-	const guard = Boolean.match(node.operator === '&&', {
-		onFalse: Function.constant('isNullish'),
-		onTrue: Function.constant('isNotNullish')
-	})
+	const guard = node.operator === '&&' ? 'isNotNullish' : 'isNullish'
 	return operation(`Predicate.${guard}`, 'testing null and undefined separately', node, fixer =>
 		pipe(
 			Array.zip(checks, Array.drop(checks, 1)),

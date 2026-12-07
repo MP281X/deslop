@@ -1,4 +1,4 @@
-import {Array, Boolean, Record, String} from 'effect'
+import {Array, Record, String} from 'effect'
 
 import {defineConfig} from 'vite-plus'
 
@@ -230,10 +230,9 @@ export default defineConfig({
 		// The only limits: test-synchronization keeps tests, hooks and layers from raising their own.
 		hookTimeout: 60_000,
 		// A package run scans only its src, since the task cache tracks the listing Vitest reads and a build beside src would void it; a root run serves a test that never reads its app's package, which the runtime takes from the current directory.
-		...Boolean.match(process.cwd() !== import.meta.dirname, {
-			onFalse: () => ({include: ['{apps,packages,tools}/*/src/**/*.test.ts']}),
-			onTrue: () => ({dir: 'src', include: ['**/*.test.ts']})
-		}),
+		...(process.cwd() === import.meta.dirname
+			? {include: ['{apps,packages,tools}/*/src/**/*.test.ts']}
+			: {dir: 'src', include: ['**/*.test.ts']}),
 		// Only the lint rule suite runs concurrently; eight measured fastest without starving the rest.
 		maxConcurrency: 8,
 		passWithNoTests: true,

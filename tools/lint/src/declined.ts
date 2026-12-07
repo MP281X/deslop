@@ -36,7 +36,7 @@ const DECLINED = [
 	},
 	{
 		reason:
-			'Another enabled rule bans the syntax it tunes: let and var, labels, switch, ternaries, non-null and type assertions.',
+			'Another enabled rule bans the syntax it tunes: let and var, labels, switch, non-null and type assertions.',
 		rules: [
 			'eslint/block-scoped-var',
 			'eslint/default-case',
@@ -48,9 +48,7 @@ const DECLINED = [
 			'eslint/no-fallthrough',
 			'eslint/no-label-var',
 			'eslint/no-loop-func',
-			'eslint/no-nested-ternary',
 			'eslint/no-unassigned-vars',
-			'eslint/no-unneeded-ternary',
 			'eslint/no-unused-labels',
 			'eslint/no-useless-assignment',
 			'eslint/one-var',
@@ -68,12 +66,21 @@ const DECLINED = [
 			'typescript/non-nullable-type-assertion-style',
 			'typescript/prefer-as-const',
 			'typescript/switch-exhaustiveness-check',
-			'unicorn/no-nested-ternary',
 			'unicorn/no-useless-switch-case',
-			'unicorn/prefer-logical-operator-over-ternary',
 			'unicorn/switch-case-braces',
-			'unicorn/prefer-ternary',
 			'unicorn/switch-case-break-position'
+		]
+	},
+	{
+		reason:
+			'value-choice owns the ternary: one per value choice, never nested, never an action, and an if with return for actions.',
+		rules: [
+			'eslint/no-nested-ternary',
+			'eslint/no-ternary',
+			'eslint/no-unneeded-ternary',
+			'unicorn/no-nested-ternary',
+			'unicorn/prefer-logical-operator-over-ternary',
+			'unicorn/prefer-ternary'
 		]
 	},
 	{

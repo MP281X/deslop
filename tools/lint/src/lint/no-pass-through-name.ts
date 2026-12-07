@@ -404,34 +404,6 @@ function identityCallback(node: ESTree.ArrowFunctionExpression) {
 	)
 }
 
-function booleanBranch(input: {context: Context; node: ESTree.CallExpression}) {
-	const [condition, options] = input.node.arguments
-	return (
-		input.node.arguments.length === 2 &&
-		condition?.type !== 'SpreadElement' &&
-		importedMember({context: input.context, importedName: 'Boolean', node: input.node.callee, propertyName: 'match'}) &&
-		options?.type === 'ObjectExpression' &&
-		options.properties.length === 2 &&
-		Array.every(['onFalse', 'onTrue'], name =>
-			Array.some(
-				options.properties,
-				property =>
-					property.type === 'Property' &&
-					property.kind === 'init' &&
-					!property.computed &&
-					!property.method &&
-					!property.shorthand &&
-					property.key.type === 'Identifier' &&
-					property.key.name === name &&
-					property.value.type === 'ArrowFunctionExpression' &&
-					!property.value.async &&
-					Array.isArrayEmpty(property.value.params) &&
-					property.value.body.type !== 'BlockStatement'
-			)
-		)
-	)
-}
-
 function constantName(node: ESTree.Node) {
 	if (node.type === 'Identifier' && node.name === 'undefined') return 'constUndefined'
 	if (node.type === 'Literal' && node.value === null) return 'constNull'
@@ -772,23 +744,6 @@ export const noPassThroughName = defineRule({
 						checkBinding(context, node, executed)
 					}
 				}
-			},
-			ReturnStatement: node => {
-				if (node.parent.type !== 'BlockStatement' || node.argument?.type !== 'CallExpression') return
-				if (
-					(node.parent.parent.type !== 'FunctionDeclaration' &&
-						node.parent.parent.type !== 'FunctionExpression' &&
-						node.parent.parent.type !== 'ArrowFunctionExpression') ||
-					node.parent.parent.body !== node.parent ||
-					reportsIndirection({context, node: node.parent.parent}) ||
-					!booleanBranch({context, node: node.argument})
-				) {
-					return
-				}
-				context.report({
-					message: 'Return early: if (condition) return the onTrue value, then return the onFalse value.',
-					node
-				})
 			},
 			TSTypeAliasDeclaration: node => {
 				if (

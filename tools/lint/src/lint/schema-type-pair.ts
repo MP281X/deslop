@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, MutableList, Option, Predicate, pipe} from 'effect'
+import {Array, MutableList, Option, Predicate, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -163,13 +163,12 @@ function reportSchemaVariable(input: {
 					Array.head,
 					Option.getOrElse(() => input.statement)
 				).range[0]
-				const prefix = Boolean.match(schemaFile, {
-					onFalse: () => EXPORT_PREFIXES[input.statement.type] ?? '',
-					onTrue: Function.constant('export ')
-				})
 				// The file's other `typeof Name.Type` queries read the new alias in the same edit, which the compiler's unnecessaryTypeofType would otherwise ask for by hand.
 				return [
-					fixer.insertTextBeforeRange([start, start], `${prefix}type ${name} = typeof ${name}.Type\n`),
+					fixer.insertTextBeforeRange(
+						[start, start],
+						`${schemaFile ? 'export ' : (EXPORT_PREFIXES[input.statement.type] ?? '')}type ${name} = typeof ${name}.Type\n`
+					),
 					...pipe(
 						input.queries,
 						Array.filter(
