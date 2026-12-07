@@ -56,6 +56,9 @@ export function progressWrites<E extends {readonly message: string}, P>(
 						)
 					)
 				}
+				function amended(key: ChapterKey, problem: string, options: {readonly stale: boolean}) {
+					get.set(placesAtom, amendPlace(get(placesAtom), key, order, problem, options))
+				}
 				yield* writePermit.withPermit(
 					Effect.forEach(
 						request.updates,
@@ -68,39 +71,22 @@ export function progressWrites<E extends {readonly message: string}, P>(
 							const point = Option.getOrUndefined(HashMap.get(MutableRef.get(chain).versions, key))
 							const base =
 								point !== undefined && update.mark !== true && Equal.equals(point.opened, update.base)
-									? (point?.saved ?? update.base)
+									? point.saved
 									: update.base
 							const result = yield* Effect.exit(write(get, {...update, base}))
+							if (Exit.isFailure(result) && isDeniedCause(result.cause)) {
+								if (active()) get.set(placesAtom, HashMap.empty())
+								snapshot.shell.recheck()
+								return
+							}
 							if (Exit.isFailure(result)) {
-								if (isDeniedCause(result.cause)) {
-									if (active()) get.set(placesAtom, HashMap.empty())
-									snapshot.shell.recheck()
-								} else if (active()) {
-									const error = Option.getOrUndefined(Cause.findErrorOption(result.cause))
-									get.set(
-										placesAtom,
-										amendPlace(
-											get(placesAtom),
-											key,
-											order,
-											error?.message ?? 'The reading position could not be saved.'
-										)
-									)
-								}
+								const error = Option.getOrUndefined(Cause.findErrorOption(result.cause))
+								if (active()) amended(key, error?.message ?? 'The reading position could not be saved.', {stale: false})
 								return
 							}
 							if (!active()) return
 							if (ReadingWrite.isAnyOf(['Stale'])(result.value)) {
-								get.set(
-									placesAtom,
-									amendPlace(
-										get(placesAtom),
-										key,
-										order,
-										'The saved position changed before this turn could be saved.',
-										true
-									)
-								)
+								amended(key, 'The saved position changed before this turn could be saved.', {stale: true})
 								return
 							}
 							const state = MutableRef.get(chain)

@@ -89,8 +89,8 @@ export const chapterSources = Effect.fn('Providers.chapterSources')(function* (
 						Effect.map(found => ({pages: found, title: ''}))
 					)
 				: Effect.gen(function* () {
-						const api = `https://cubari.moe/read/api/${source?.['source']}/series/${source?.['slug']}/`
-						const number = source?.['chapter'] ?? '1'
+						const api = `https://cubari.moe/read/api/${source['source']}/series/${source['slug']}/`
+						const number = source['chapter'] ?? '1'
 						const answer = yield* Cache.get(cubari, api)
 						return {
 							pages: pagesOf(answer, number),

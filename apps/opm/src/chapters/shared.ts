@@ -1,5 +1,5 @@
 import type {Effect} from 'effect'
-import {Context, Array, Boolean, Equal, Function, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
+import {Context, Array, Equal, Function, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
 
 import {
 	ChapterEntry,
@@ -71,13 +71,13 @@ export function turnPage(
 }
 
 // A cover or a wide page stands alone. Every other turn pairs the right page with the following left page.
-export function turnsOf(chapters: ChapterList, spread: boolean, wide: HashSet.HashSet<string>) {
+export function turnsOf(chapters: ChapterList, options: {readonly spread: boolean}, wide: HashSet.HashSet<string>) {
 	const [, groups] = Array.mapAccum(chapters, 0, (offset, chapter) => {
 		const [, turns] = Array.mapAccum(chapter.pages, false, (paired, right, page) => {
 			const index = offset + page
 			if (paired) return [false, Array.empty<number>()]
 			const left = chapter.pages[page + 1]
-			if (spread && page > 0 && left !== undefined && !HashSet.has(wide, right) && !HashSet.has(wide, left)) {
+			if (options.spread && page > 0 && left !== undefined && !HashSet.has(wide, right) && !HashSet.has(wide, left)) {
 				return [true, [index, index + 1]]
 			}
 			return [false, [index]]
@@ -151,12 +151,18 @@ export function pendingPlaces(places: Places, progress?: Progress) {
 	})
 }
 
-export function amendPlace(places: Places, key: ChapterKey, sequence: number, problem: string, stale = false) {
+export function amendPlace(
+	places: Places,
+	key: ChapterKey,
+	sequence: number,
+	problem: string,
+	options: {readonly stale: boolean}
+) {
 	return HashMap.modifyAt(places, key, current =>
 		Option.flatMap(current, place => {
 			if (place.sequence !== sequence) return current
 			if (place.mark === true) return Option.none()
-			return Option.some({...place, problem, stale})
+			return Option.some({...place, problem, stale: options.stale})
 		})
 	)
 }
@@ -209,16 +215,10 @@ export function openedPlace(chapter: ReadingChapter, places: Places, progress?: 
 	const key = keyOf(chapter)
 	const epoch = chapter.base.epoch
 	const canonical = Option.getOrUndefined(HashMap.get(progress?.positions ?? HashMap.empty(), key))
-	const shown = Boolean.match(
-		progress?.epoch === epoch && canonical !== undefined && canonical.version > chapter.base.version,
-		{
-			onFalse: Function.constant(chapter),
-			onTrue: () => {
-				if (canonical === undefined) return chapter
-				return {...chapter, base: {epoch, version: canonical.version}, reading: Option.some(canonical.position)}
-			}
-		}
-	)
+	const shown =
+		progress?.epoch === epoch && canonical !== undefined && canonical.version > chapter.base.version
+			? {...chapter, base: {epoch, version: canonical.version}, reading: Option.some(canonical.position)}
+			: chapter
 
 	return pipe(
 		HashMap.get(places, key),

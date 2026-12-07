@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Array, Boolean, Filter, Function, HashMap, HashSet, Number, Option, String, pipe} from 'effect'
+import {Array, Filter, Function, HashMap, HashSet, Number, Option, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -12,47 +12,39 @@ import {emptyPositions, nextTargetOf, opened} from '#chapters/screen.ts'
 import {basedTurn, bookOf, readerAfterReset, turnPage, turnsOf} from '#chapters/shared.ts'
 import {seriesOf, targetOf, coverOf, libraryRows} from '#library/screen.ts'
 
+type ReadingPages = readonly {chapter: ChapterKey; count: number; page: number; src: string}[]
+
 const cachedStrips = new WeakMap<
 	readonly ReadingChapter[],
-	{
-		pages: readonly {chapter: ChapterKey; count: number; page: number; src: string}[]
-		spread: boolean
-		turns: ReturnType<typeof turnsOf>
-		wide: ChaptersModel['widePages']
-	}
+	{pages: ReadingPages; spread: boolean; turns: ReturnType<typeof turnsOf>; wide: ChaptersModel['widePages']}
 >()
 
-function chapterView(model: ChaptersModel) {
-	if (model.reader?.page === undefined) return undefined
-	const current = model.reader.page
-	const strip = model.reader.strip
-	const wide = model.widePages
-	const spread = model.native ? model.spread : bookOf(model)
-	const cached = cachedStrips.get(strip)
-	const found = Boolean.match(cached?.spread === spread && cached.wide === wide, {
-		onFalse: () => {
-			const entry = {
-				pages:
-					cached?.pages ??
-					Array.flatMap(strip, chapter =>
-						Array.map(chapter.pages, (src, page) => ({chapter: keyOf(chapter), count: chapter.pages.length, page, src}))
-					),
-				spread,
-				turns: turnsOf(strip, spread, wide),
-				wide
-			}
-			cachedStrips.set(strip, entry)
-			return entry
-		},
-		onTrue: () => cached
-	})
-	if (found === undefined) return undefined
+function viewOf(found: {pages: ReadingPages; turns: ReturnType<typeof turnsOf>}, current: number) {
 	const turn = pipe(
 		found.turns,
 		Array.findFirstIndex(pair => Array.contains(pair, current)),
 		Option.getOrElse(Function.constant(-1))
 	)
 	return {pages: found.pages, turn, turns: found.turns}
+}
+
+function chapterView(model: ChaptersModel) {
+	if (model.reader?.page === undefined) return undefined
+	const spread = model.native ? model.spread : bookOf(model)
+	const cached = cachedStrips.get(model.reader.strip)
+	if (cached?.spread === spread && cached.wide === model.widePages) return viewOf(cached, model.reader.page)
+	const entry = {
+		pages:
+			cached?.pages ??
+			Array.flatMap(model.reader.strip, chapter =>
+				Array.map(chapter.pages, (src, page) => ({chapter: keyOf(chapter), count: chapter.pages.length, page, src}))
+			),
+		spread,
+		turns: turnsOf(model.reader.strip, {spread}, model.widePages),
+		wide: model.widePages
+	}
+	cachedStrips.set(model.reader.strip, entry)
+	return viewOf(entry, model.reader.page)
 }
 
 function stripesOf(reading: NonNullable<ReturnType<typeof chapterView>>) {
@@ -192,10 +184,9 @@ export function visibleSaves<Model extends ChaptersModel>(model: Model) {
 	}
 }
 
-export function mountedPage(model: ChaptersModel, index: number, src: string, visible = false) {
+export function mountedPage(model: ChaptersModel, index: number, src: string) {
 	const reading = chapterView(model)
 	if (reading?.pages[index]?.src !== src) return false
-	if (visible) return Array.contains(reading.turns[reading.turn] ?? [], index)
 	return Array.contains(stripesOf(reading), index)
 }
 
@@ -224,32 +215,27 @@ function pagesOf(
 	options: {readonly visible: boolean}
 ) {
 	return Array.getSomes(
-		Array.map(indexes, (index, place) =>
-			Option.map(Option.fromUndefinedOr(reading?.pages[index]), page => ({
+		Array.map(indexes, (index, place) => {
+			const pairSide = place === 1 ? ('left' as const) : ('right' as const)
+			const side = indexes.length < 2 ? ('single' as const) : pairSide
+			return Option.map(Option.fromUndefinedOr(reading?.pages[index]), page => ({
 				...page,
 				aspect: pipe(model.shapes, HashMap.get(page.src), Option.getOrElse(Function.constant(0.71))),
 				failed: HashSet.has(model.failed, page.src),
 				index,
 				loaded: HashSet.has(model.loaded, index),
-				side: Boolean.match(indexes.length < 2, {
-					onFalse: () =>
-						Boolean.match(place === 1, {
-							onFalse: Function.constant('right' as const),
-							onTrue: Function.constant('left' as const)
-						}),
-					onTrue: Function.constant('single' as const)
-				}),
+				side,
 				visible: options.visible
 			}))
-		)
+		})
 	)
 }
 
-export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: boolean) {
+export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options: {readonly viewer: boolean}) {
 	const target = targetOf(model.route)
 	const series = seriesOf(model.route)
-	const waiting = !viewer || Option.isNone(AsyncResult.value(model.catalogue))
-	const reading = viewer ? chapterView(model) : undefined
+	const waiting = !options.viewer || Option.isNone(AsyncResult.value(model.catalogue))
+	const reading = options.viewer ? chapterView(model) : undefined
 	const current = Option.getOrUndefined(model.reader?.inView ?? Option.none()) ?? target?.number
 	const wide = isWide(model)
 
@@ -277,7 +263,7 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 	const progress = AsyncResult.value(model.progress)
 	const chapters = libraryRows(model.library, series, now, {
 		...((wide || model.native) && !model.listHidden && current !== undefined && {current}),
-		canMark: viewer && AsyncResult.isSuccess(model.progress),
+		canMark: options.viewer && AsyncResult.isSuccess(model.progress),
 		places: model.places,
 		positions: Option.getOrUndefined(progress)?.positions ?? emptyPositions
 	})
@@ -305,9 +291,10 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 				placed: model.reader?.placed ?? 0,
 				ready: turn >= 0,
 				// The place the pager rests on: the turn's first page, or the next chapter's.
-				selection: atEdge ? (edge?.key ?? '0') : `${reading?.turns[turn]?.[0] ?? 0}`,
+				selection: atEdge ? edge.key : `${reading?.turns[turn]?.[0] ?? 0}`,
 				title: `Chapter ${current ?? chapter.number}`,
-				waiting: turn < 0 && (!viewer || (!AsyncResult.isFailure(model.manifest) && model.reader?.expired === false))
+				waiting:
+					turn < 0 && (!options.viewer || (!AsyncResult.isFailure(model.manifest) && model.reader?.expired === false))
 			}))
 		),
 		saveProblem: Option.getOrUndefined(

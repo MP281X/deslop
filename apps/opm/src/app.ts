@@ -156,12 +156,11 @@ const Screen = Component.define({
 		Chosen: ($, next) => {
 			const mark = markedChapter($.model, next.id)
 			if (mark !== undefined) return $.set(mark.model).run(saveProgress($.model, [mark.turn]))
-			const series = next.id
-			if (Schema.is(Series)(series)) {
+			if (Schema.is(Series)(next.id)) {
 				const route = libraryOf($.model.route)
-				if (series === seriesOf(route)) return $.model
-				const chapter = $.model.native || isWide($.model) ? $.model.resumes[series] : undefined
-				return $.run(Command.asNoop(Router.patchSearch(OpmRoute, route, {chapter, series}, SCROLL)))
+				if (next.id === seriesOf(route)) return $.model
+				const chapter = $.model.native || isWide($.model) ? $.model.resumes[next.id] : undefined
+				return $.run(Command.asNoop(Router.patchSearch(OpmRoute, route, {chapter, series: next.id}, SCROLL)))
 			}
 			if (next.id === 'back') return closeChapter($)
 			// The logo or icon opens the list of every chapter from the home, and from there or from a chapter goes home.

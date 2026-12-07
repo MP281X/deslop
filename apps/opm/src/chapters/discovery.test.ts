@@ -23,12 +23,18 @@ const ARCHIVE_BODY = Schema.encodeSync(IndexBody)({
 	chapters: {'160': {groups: {English: ['https://example.com/archive.png']}, title: 'Chapter 160: Archive'}}
 })
 
-function releasePost(number: number, revised: boolean, at: string, link: string, series: Series = 'manga') {
+function releasePost(
+	number: number,
+	options: {readonly revised: boolean},
+	at: string,
+	link: string,
+	series: Series = 'manga'
+) {
 	return Post.make({
 		links: [link],
 		number: ChapterNumber.make(number),
 		postedAt: DateTime.makeUnsafe(at),
-		revised,
+		revised: options.revised,
 		series
 	})
 }
@@ -63,10 +69,10 @@ it('tries the first post of a new chapter and the newest revision of a known one
 		Array.map(
 			revisionCandidates(
 				[
-					releasePost(244, false, '2026-11-18T09:00:00Z', 'https://cubari.moe/read/imgchest/first/'),
-					releasePost(244, false, '2026-11-18T10:00:00Z', 'https://cubari.moe/read/imgchest/repost/'),
-					releasePost(243, true, '2026-11-18T09:01:00Z', 'https://cubari.moe/read/imgchest/older/'),
-					releasePost(243, true, '2026-11-18T09:02:00Z', 'https://cubari.moe/read/imgchest/newer/')
+					releasePost(244, {revised: false}, '2026-11-18T09:00:00Z', 'https://cubari.moe/read/imgchest/first/'),
+					releasePost(244, {revised: false}, '2026-11-18T10:00:00Z', 'https://cubari.moe/read/imgchest/repost/'),
+					releasePost(243, {revised: true}, '2026-11-18T09:01:00Z', 'https://cubari.moe/read/imgchest/older/'),
+					releasePost(243, {revised: true}, '2026-11-18T09:02:00Z', 'https://cubari.moe/read/imgchest/newer/')
 				],
 				[chapter('manga', 243, Option.some(DateTime.makeUnsafe('2026-11-01T00:00:00Z')))],
 				[]

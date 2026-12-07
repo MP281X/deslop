@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
@@ -51,7 +51,7 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 		screen.selection,
 		open =>
 			home
-				? HomeCovers(h, screen, scheme, open && screen.width < RAIL_BESIDE)
+				? HomeCovers(h, screen, scheme, {barBelow: open && screen.width < RAIL_BESIDE})
 				: pulledList(h, system, {
 						children: [screen.stale && StaleNotice(screen), ChapterRows(h, screen, scheme)],
 						key: 'directory',
@@ -62,6 +62,7 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 					}),
 		open => {
 			const chrome = open || !showing || screen.bars
+			const layout = open ? 'open' : 'folded'
 			return system
 				.Column<never>()
 				.key('reader')
@@ -73,17 +74,10 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 				])
 				.children(
 					screen.saveProblem !== undefined && systemText<never>(system, screen.saveProblem, 'footnote'),
-					Boolean.match(showing, {
-						onFalse: () => unavailable(system, 'Select a chapter'),
-						onTrue: () =>
-							system.RNHost<never>().children(
+					showing
+						? system.RNHost<never>().children(
 								screen
-									.readerLayout(
-										h.view.key(
-											Boolean.match(open, {onFalse: Function.constant('folded'), onTrue: Function.constant('open')})
-										),
-										open
-									)
+									.readerLayout(h.view.key(layout), open)
 									.onMount(ReaderReady({chapter: screen.readyChapter, generation: screen.readerGeneration}))
 									.style({flex: 1})
 									.children(
@@ -92,7 +86,7 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 										)
 									)
 							)
-					})
+						: unavailable(system, 'Select a chapter')
 				)
 		},
 		{
@@ -119,8 +113,7 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 			rail: {
 				choose: screen.choose,
 				icon: {id: 'chapters', label: home ? 'All chapters' : 'Home', source: MARK},
-				rings:
-					screen.reading?.page === undefined ? Array.empty() : [{fill: screen.reading?.fill ?? 0, symbol: 'book.fill'}],
+				rings: screen.reading?.page === undefined ? Array.empty() : [{fill: screen.reading.fill, symbol: 'book.fill'}],
 				selected: pipe(
 					Series.literals,
 					Array.findFirstIndex(series => series === screen.series),
@@ -128,7 +121,7 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 				),
 				stops: Array.map(Series.literals, series => ({glyph: GLYPHS[series], label: series}))
 			},
-			wholeListEmpty: home ? HomeCovers(h, screen, scheme, screen.width < RAIL_BESIDE) : undefined
+			wholeListEmpty: home ? HomeCovers(h, screen, scheme, {barBelow: screen.width < RAIL_BESIDE}) : undefined
 		}
 	)
 	return screen

@@ -234,8 +234,8 @@ export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullabl
 								.attrs({'data-opm-status': '', 'data-turn': screen.edge.key, role: 'status'})
 								.children(
 									screen.edge.failed
-										? [h.p.children(`Chapter ${screen.edge?.number} unavailable`), retry({next: true})]
-										: [h.progress.attr('aria-label', 'Loading chapter'), h.p.children(`Chapter ${screen.edge?.number}`)]
+										? [h.p.children(`Chapter ${screen.edge.number} unavailable`), retry({next: true})]
+										: [h.progress.attr('aria-label', 'Loading chapter'), h.p.children(`Chapter ${screen.edge.number}`)]
 								)
 					)
 		)

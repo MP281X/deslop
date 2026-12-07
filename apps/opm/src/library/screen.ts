@@ -1,4 +1,4 @@
-import {Effect, Array, Boolean, Function, HashMap, Number, Option, Order, Schema, String, pipe} from 'effect'
+import {Effect, Array, Function, HashMap, Number, Option, Order, Schema, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {Route} from 'effect/ui'
@@ -49,9 +49,7 @@ function rowOf(
 	entry: ChapterEntry,
 	now: DateTime.Utc,
 	reading: Option.Option<Position>,
-	active: boolean,
-	mark: boolean,
-	fresh: boolean
+	options: {readonly active: boolean; readonly fresh: boolean; readonly mark: boolean}
 ) {
 	const done = Option.exists(reading, position => position.done)
 	const pages = `${entry.pageCount} p`
@@ -68,8 +66,11 @@ function rowOf(
 		onNone: Function.constant(''),
 		onSome: at => (isSameDay(at, now) ? 'Today' : dayOf(at, now))
 	})
+	const toggle = done
+		? ({id: `unread:${keyOf(entry)}`, label: 'Unread', symbol: 'xmark'} satisfies ToolbarMenuItem)
+		: ({id: `read:${keyOf(entry)}`, label: 'Read', symbol: 'checkmark'} satisfies ToolbarMenuItem)
 	return {
-		active,
+		active: options.active,
 		arc: entry.title,
 		cover: Option.getOrUndefined(entry.cover),
 		data: {
@@ -81,15 +82,8 @@ function rowOf(
 		},
 		date,
 		// A chapter newer than any opened and not opened itself.
-		fresh,
-		mark: Boolean.match(mark, {
-			onFalse: Function.constUndefined,
-			onTrue: () => {
-				const key = keyOf(entry)
-				if (!done) return {id: `read:${key}`, label: 'Read', symbol: 'checkmark'} satisfies ToolbarMenuItem
-				return {id: `unread:${key}`, label: 'Unread', symbol: 'xmark'} satisfies ToolbarMenuItem
-			}
-		}),
+		fresh: options.fresh,
+		mark: options.mark ? toggle : undefined,
 		muted: done,
 		note: pipe([date, progress?.text ?? pages], Array.filter(String.isNonEmpty), Array.join(' · ')),
 		number: `${entry.number}`,
@@ -206,7 +200,7 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 		) {
 			if (Option.getOrUndefined(positionOf(chapter, previous)) === Option.getOrUndefined(progress)) return cached
 		}
-		return rowOf(chapter, now, progress, active, mark, fresh)
+		return rowOf(chapter, now, progress, {active, fresh, mark})
 	})
 	cachedRows.set(entries, {...saved, now, rows})
 	return rows

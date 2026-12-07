@@ -218,7 +218,7 @@ it('limits cover eligibility to visible chapters and starts the next cover when 
 		...model,
 		coverWindow: {id: 'manga:library', visible: pipe(chapters, Array.take(6), Array.map(keyOf))}
 	}
-	const visible = chaptersScreen(window, now, true)
+	const visible = chaptersScreen(window, now, {viewer: true})
 	assert.strictEqual(HashSet.size(visible.loadCovers), 4)
 	const first = keyOf(TARGET)
 	const fifth = keyOf({...TARGET, number: ChapterNumber.make(249)})
@@ -226,7 +226,7 @@ it('limits cover eligibility to visible chapters and starts the next cover when 
 	assert.isTrue(HashSet.has(visible.loadCovers, first))
 	assert.isFalse(HashSet.has(visible.loadCovers, fifth))
 	assert.isFalse(HashSet.has(visible.loadCovers, offscreen))
-	const advanced = chaptersScreen({...window, covers: HashMap.make([first, 'cover/0'])}, now, true)
+	const advanced = chaptersScreen({...window, covers: HashMap.make([first, 'cover/0'])}, now, {viewer: true})
 	assert.isTrue(HashSet.has(advanced.loadCovers, fifth))
 	assert.isFalse(HashSet.has(advanced.loadCovers, offscreen))
 	assert.strictEqual(visible.chapters.rows, advanced.chapters.rows)
@@ -253,7 +253,7 @@ it('opens at the newer saved place when a delayed manifest was sampled before th
 	assert.deepStrictEqual(opened.reader?.strip[0]?.base, {epoch: 'server', version: 2})
 	assert.strictEqual(
 		pipe(
-			chaptersScreen(opened, DateTime.makeUnsafe(0), true).turns,
+			chaptersScreen(opened, DateTime.makeUnsafe(0), {viewer: true}).turns,
 			Array.flatMap(turn => turn.pages),
 			Array.findFirst(page => page.visible),
 			Option.map(page => page.src),
@@ -278,7 +278,7 @@ it('bases the next turn on remote progress without rebasing a turn waiting for i
 		{base: {epoch: 'server', version: 0}, position: {...TARGET, done: false, page: 1}}
 	])
 	assert.strictEqual(
-		chaptersScreen({...model, progress}, DateTime.makeUnsafe(0), true).turns[0]?.pages[0]?.src,
+		chaptersScreen({...model, progress}, DateTime.makeUnsafe(0), {viewer: true}).turns[0]?.pages[0]?.src,
 		'253/1'
 	)
 	assert.deepStrictEqual(visibleSaves(imageOf(moved({...model, progress}, 1), ready)).updates, [
@@ -304,8 +304,8 @@ it('shows a rejected turn only in the reader visit that sent it', () => {
 		{base: chapter.base, position: {...TARGET, done: false, page: 1}, problem, readerVisit: 0, sequence: 1, stale: true}
 	])
 	const now = DateTime.makeUnsafe(0)
-	assert.strictEqual(chaptersScreen({...model, places}, now, true).saveProblem, problem)
-	assert.isUndefined(chaptersScreen({...model, places, readerVisit: 1}, now, true).saveProblem)
+	assert.strictEqual(chaptersScreen({...model, places}, now, {viewer: true}).saveProblem, problem)
+	assert.isUndefined(chaptersScreen({...model, places, readerVisit: 1}, now, {viewer: true}).saveProblem)
 })
 
 it('marks a chapter without moving the open art or saving a superseded turn when its image loads', () => {

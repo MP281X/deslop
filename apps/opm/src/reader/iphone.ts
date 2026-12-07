@@ -39,7 +39,12 @@ function placed(screen: OpmScreen, pages: Pages, side: Pages[number]['side']) {
 }
 
 // A hidden page still loads.
-function wrapped(h: Native.H<never>, key: string, place: ReturnType<typeof placed>, hidden = false) {
+function wrapped(
+	h: Native.H<never>,
+	key: string,
+	place: ReturnType<typeof placed>,
+	options: {readonly hidden: boolean}
+) {
 	return h.view
 		.key(key)
 		.style({
@@ -47,7 +52,7 @@ function wrapped(h: Native.H<never>, key: string, place: ReturnType<typeof place
 			bottom: 0,
 			justifyContent: 'center',
 			left: place?.left ?? 0,
-			opacity: hidden ? 0 : 1,
+			opacity: options.hidden ? 0 : 1,
 			position: 'absolute',
 			right: place === undefined ? 0 : undefined,
 			top: 0,
@@ -140,7 +145,9 @@ export function Reader(
 																	.children(
 																		// While any page of the turn decodes, the last spread drawn whole stays, and the new pages wait unseen behind it.
 																		Array.map(turn.held, page =>
-																			wrapped(h, `held:${page.index}`, placed(screen, turn.held, page.side))
+																			wrapped(h, `held:${page.index}`, placed(screen, turn.held, page.side), {
+																				hidden: false
+																			})
 																				.prop('accessibilityElementsHidden', true)
 																				.children(
 																					Option.match(Option.fromUndefinedOr(page.file), {
@@ -161,7 +168,7 @@ export function Reader(
 																				h,
 																				`${screen.renderer}:${page.index}:${page.src}`,
 																				place,
-																				Array.isReadonlyArrayNonEmpty(turn.held)
+																				{hidden: Array.isReadonlyArrayNonEmpty(turn.held)}
 																			).prop('accessibilityElementsHidden', !page.visible)
 																			if (page.failed) {
 																				return wrapper.children(
@@ -232,7 +239,7 @@ export function Reader(
 												.tapped(system.Group<never>().prop('modifiers', [{$type: 'onTapGesture'}]), 'globalEvent')
 												.children(
 													screen.edge.failed
-														? unavailable(system, `Chapter ${screen.edge?.number} unavailable`, 'Retry', (el, event) =>
+														? unavailable(system, `Chapter ${screen.edge.number} unavailable`, 'Retry', (el, event) =>
 																screen.retryChapter(el, event, true)
 															)
 														: system
@@ -240,7 +247,7 @@ export function Reader(
 																.prop('spacing', 12)
 																.children(
 																	system.Progress<never>(),
-																	systemText<never>(system, `Chapter ${screen.edge?.number}`, 'headline')
+																	systemText<never>(system, `Chapter ${screen.edge.number}`, 'headline')
 																)
 												)
 										)

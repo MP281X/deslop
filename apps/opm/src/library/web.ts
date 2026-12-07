@@ -1,7 +1,6 @@
 import type {Cause} from 'effect'
 import {
 	Array,
-	Boolean,
 	Effect,
 	Equal,
 	Function,
@@ -230,35 +229,8 @@ function Chapters(
 			Mount.map(position(args), keys => visibleCovers(pane.id, keys))
 		)
 		.children(
-			Boolean.match(pane.home, {
-				onFalse: () =>
-					h.ol.attr('data-opm-index', '').children(
-						Array.map(pane.rows, row => {
-							const image = cover(row)
-							const thumbnail = h.span
-								.class('design-book-reader-cover')
-								.attrs({'aria-hidden': 'true', 'data-opm-cover': row.data.id})
-							return h.li.key(row.data.id).children(
-								drawing.row(h, {
-									active: row.active,
-									cover: image === undefined ? thumbnail.children(state(row)) : thumbnail.children(image, state(row)),
-									href: pane.screen.href(row.data.id),
-									// An undated row keeps the date line's height, so its title sits level with dated rows.
-									item: {id: row.data.id, line: row.date === '' ? '\u00a0' : row.date, title: row.data.title},
-									muted: row.muted,
-									select: (el, event) => pane.screen.selection.select(el, event, row.data.id),
-									trailing: Option.match(Option.fromUndefinedOr(row.progress), {
-										onNone: () =>
-											Option.getOrUndefined(Option.liftPredicate(drawing.caption(h, 'Read'), () => row.muted)),
-										onSome: progress =>
-											drawing.text(h, {color: colors.accent.opm, fontSize: 13, lineHeight: 18}, progress.text)
-									})
-								})
-							)
-						})
-					),
-				onTrue: () =>
-					Array.map(pane.rows, row =>
+			pane.home
+				? Array.map(pane.rows, row =>
 						h.li.key(row.data.id).children(
 							pane.screen.selection
 								.select(RowLink(h, pane.screen.href(row.data.id)), ROW_OPEN, row.data.id)
@@ -286,7 +258,31 @@ function Chapters(
 								)
 						)
 					)
-			})
+				: h.ol.attr('data-opm-index', '').children(
+						Array.map(pane.rows, row => {
+							const image = cover(row)
+							const thumbnail = h.span
+								.class('design-book-reader-cover')
+								.attrs({'aria-hidden': 'true', 'data-opm-cover': row.data.id})
+							return h.li.key(row.data.id).children(
+								drawing.row(h, {
+									active: row.active,
+									cover: image === undefined ? thumbnail.children(state(row)) : thumbnail.children(image, state(row)),
+									href: pane.screen.href(row.data.id),
+									// An undated row keeps the date line's height, so its title sits level with dated rows.
+									item: {id: row.data.id, line: row.date === '' ? '\u00a0' : row.date, title: row.data.title},
+									muted: row.muted,
+									select: (el, event) => pane.screen.selection.select(el, event, row.data.id),
+									trailing: Option.match(Option.fromUndefinedOr(row.progress), {
+										onNone: () =>
+											Option.getOrUndefined(Option.liftPredicate(drawing.caption(h, 'Read'), () => row.muted)),
+										onSome: progress =>
+											drawing.text(h, {color: colors.accent.opm, fontSize: 13, lineHeight: 18}, progress.text)
+									})
+								})
+							)
+						})
+					)
 		)
 }
 
@@ -299,8 +295,13 @@ type ChapterPane = {
 const cachedPanes = new WeakMap<readonly ChapterRow[], ChapterPane>()
 
 // The covers of every chapter, newest first, or the list of them. A list keeps its scroll position while a chapter is read, so its pane is the same object until the rows, covers or account change.
-export function ChapterList(h: Html.H<never>, screen: OpmScreen, rows: readonly ChapterRow[], home: boolean) {
-	const id = home ? `${screen.series}:home` : `${screen.series}:library`
+export function ChapterList(
+	h: Html.H<never>,
+	screen: OpmScreen,
+	rows: readonly ChapterRow[],
+	options: {readonly home: boolean}
+) {
+	const id = options.home ? `${screen.series}:home` : `${screen.series}:library`
 	const previous = cachedPanes.get(rows)
 	if (
 		previous?.id === id &&
@@ -309,7 +310,7 @@ export function ChapterList(h: Html.H<never>, screen: OpmScreen, rows: readonly 
 	) {
 		return h.lazy(Chapters, previous, ListPosition)
 	}
-	const pane = {home, id, rows, screen}
+	const pane = {home: options.home, id, rows, screen}
 	cachedPanes.set(rows, pane)
 	return h.lazy(Chapters, pane, ListPosition)
 }

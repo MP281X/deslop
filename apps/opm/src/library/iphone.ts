@@ -71,7 +71,12 @@ export function StaleNotice(screen: OpmScreen) {
 }
 
 // The home: every chapter's cover, two to a row and two rows to the pane, newest first, under a pull that reads the chapters again. Each has its number on a glass label, a dot while it is new and a line along its foot for how far in you are.
-export function HomeCovers(h: Native.H<never>, screen: OpmScreen, scheme: Scheme, barBelow: boolean) {
+export function HomeCovers(
+	h: Native.H<never>,
+	screen: OpmScreen,
+	scheme: Scheme,
+	options: {readonly barBelow: boolean}
+) {
 	if (screen.failed) return centered(unavailable(system, 'Couldn’t load chapters', 'Retry', screen.retry))
 	if (screen.waiting) {
 		return screen.stale || !screen.hideInitialPlaceholder ? centered(system.Progress<never>()) : system.Column<never>()
@@ -80,7 +85,7 @@ export function HomeCovers(h: Native.H<never>, screen: OpmScreen, scheme: Scheme
 	const yellow = systemColor(scheme, YELLOW)
 	const rows = Array.chunksOf(screen.shelf, 2)
 	const keys = Array.map(rows, row => Array.map(row, chapter => chapter.data.id))
-	const bar = barBelow ? BAR : 0
+	const bar = options.barBelow ? BAR : 0
 	function cell(chapter: ChapterRow, height: number) {
 		const art = system.RNHost<never>().children(
 			h.view.style({backgroundColor: '#77777733', borderRadius: 8, flex: 1, overflow: 'hidden'}).children(
@@ -340,7 +345,7 @@ export function ChapterRows(h: Native.H<never>, screen: OpmScreen, scheme: Schem
 					actions:
 						chapter.mark === undefined
 							? undefined
-							: {choose: screen.choose, items: Array.fromNullishOr(chapter.mark), swipe: chapter.mark?.id},
+							: {choose: screen.choose, items: Array.fromNullishOr(chapter.mark), swipe: chapter.mark.id},
 					active: chapter.active,
 					item: {id: chapter.data.id, line: chapter.date, title: chapter.data.title},
 					select: screen.selection.select

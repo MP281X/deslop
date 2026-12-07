@@ -134,11 +134,11 @@ it('pairs only portrait interior pages within each chapter and finds the same pa
 	const second = item(241, 3)
 	const wide = HashSet.make('https://example.com/240/a/4.png')
 	const chapters = [first, second]
-	const spread = turnsOf(chapters, true, wide)
+	const spread = turnsOf(chapters, {spread: true}, wide)
 	assert.deepStrictEqual(spread, [[0], [1, 2], [3], [4], [5], [6], [7, 8]])
 	assert.deepStrictEqual(Option.getOrThrow(Array.findFirst(spread, pair => Array.contains(pair, 2))), [1, 2])
 	assert.deepStrictEqual(
-		Option.getOrThrow(Array.findFirst(turnsOf(chapters, false, wide), pair => Array.contains(pair, 2))),
+		Option.getOrThrow(Array.findFirst(turnsOf(chapters, {spread: false}, wide), pair => Array.contains(pair, 2))),
 		[2]
 	)
 })
@@ -153,8 +153,8 @@ it('keeps unsaved intent until a newer commit to the same chapter, including aft
 		{...base, reset: true, upserted: [{position: saved, version: 0}]}
 	)
 	const places = HashMap.make([key, {base, position: next, readerVisit: 0, sequence: 2}])
-	assert.strictEqual(amendPlace(places, key, 1, 'Superseded'), places)
-	assert.strictEqual(HashMap.size(pendingPlaces(amendPlace(places, key, 2, 'Write refused'), first)), 1)
+	assert.strictEqual(amendPlace(places, key, 1, 'Superseded', {stale: false}), places)
+	assert.strictEqual(HashMap.size(pendingPlaces(amendPlace(places, key, 2, 'Write refused', {stale: false}), first)), 1)
 	const changed = progressWith(first, {
 		epoch: 'server',
 		reset: false,
@@ -183,7 +183,7 @@ it('reports a rejected turn without using it as saved progress', () => {
 			key,
 			2,
 			'The saved position changed.',
-			true
+			{stale: true}
 		),
 		progress
 	)
@@ -202,7 +202,7 @@ it('rolls back a rejected optimistic mark without using it to open the reader', 
 		{base, mark: true as const, position: {...position, done: false, page: 0}, readerVisit: 0, sequence: 2}
 	])
 	assert.strictEqual(savedPage(openedPlace(chapter, places, progress)), 7)
-	assert.strictEqual(amendPlace(places, key, 1, 'Superseded'), places)
-	assert.isTrue(HashMap.isEmpty(amendPlace(places, key, 2, 'Refused')))
-	assert.isTrue(HashMap.isEmpty(amendPlace(places, key, 2, 'Conflict', true)))
+	assert.strictEqual(amendPlace(places, key, 1, 'Superseded', {stale: false}), places)
+	assert.isTrue(HashMap.isEmpty(amendPlace(places, key, 2, 'Refused', {stale: false})))
+	assert.isTrue(HashMap.isEmpty(amendPlace(places, key, 2, 'Conflict', {stale: true})))
 })

@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, pipe} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -12,7 +12,7 @@ import {HardFrame, HardHeader} from '@deslop/components/web/header'
 import type {OpmScreen} from '#app'
 
 import {BackFocus, ChapterList} from '#library/web.ts'
-import {resized, toolbarOf} from '#navigation/screen.ts'
+import {Message, toolbarOf} from '#navigation/screen.ts'
 import {WebReader} from '#reader/web.ts'
 
 // The series as glyphs, a book for the manga and a globe for the web.
@@ -44,11 +44,20 @@ export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 	const listBeside = !home && (screen.wide || screen.reader === undefined)
 	const back = Option.filter(Option.fromUndefinedOr(screen.reader), () => !listBeside)
 	const logo = h.button.attr('type', 'button')
+	const rootLabel = home ? 'All chapters' : 'Home'
 	const notice = screen.stale && Notice(h, 'Chapters may be out of date', screen.retryCatalogue)
+	const shelfRows = Array.isReadonlyArrayEmpty(screen.shelf)
+		? drawing.empty(h, {line: 'No chapters', mark})
+		: ChapterList(h, screen, screen.shelf, {home: true})
+	const listRows = screen.chapters.empty
+		? drawing.empty(h, {line: 'No chapters', mark})
+		: ChapterList(h, screen, screen.chapters.rows, {home: false})
+	const shelf = screen.waiting ? drawing.skeleton(h) : shelfRows
+	const list = screen.waiting ? drawing.skeleton(h) : listRows
 	return screen
 		.watch(
 			h.div,
-			Mount.map(WatchLayout({}), size => resized(size))
+			Mount.map(WatchLayout({}), size => Message.Layout(size))
 		)
 		.class('design-book-reader')
 		.children(
@@ -80,17 +89,7 @@ export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 							? screen.selection.back(logo, 'click')
 							: screen.choose(logo, 'click', Function.constant('chapters'))
 						)
-							.attr(
-								'aria-label',
-								Boolean.match(Option.isSome(back), {
-									onFalse: () =>
-										Boolean.match(home, {
-											onFalse: Function.constant('Home'),
-											onTrue: Function.constant('All chapters')
-										}),
-									onTrue: Function.constant('Chapters')
-								})
-							)
+							.attr('aria-label', Option.isSome(back) ? 'Chapters' : rootLabel)
 							.onMount(
 								BackFocus({
 									chapter: Option.match(back, {onNone: Function.constUndefined, onSome: () => screen.reader?.id})
@@ -114,9 +113,9 @@ export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 							choose: screen.choose
 						}
 					}),
-					Boolean.match(home, {
-						onFalse: () =>
-							h.div.class('design-book-reader-panes').children(
+					home
+						? h.div.class('design-opm-home').attr('aria-label', 'Chapters').children(notice, shelf)
+						: h.div.class('design-book-reader-panes').children(
 								screen.reader !== undefined &&
 									h.section
 										.class('design-book-reader-reader-pane')
@@ -134,34 +133,8 @@ export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 										)
 										.attr('aria-label', 'Chapters')
 										.style({'--list-width': `${screen.listWidth}px`})
-										.children(
-											h.div.class('design-book-reader-list').children(
-												notice,
-												Boolean.match(screen.waiting, {
-													onFalse: () => {
-														if (!screen.chapters.empty) return ChapterList(h, screen, screen.chapters.rows, false)
-														return drawing.empty(h, {line: 'No chapters', mark})
-													},
-													onTrue: () => drawing.skeleton(h)
-												})
-											)
-										)
-							),
-						onTrue: () =>
-							h.div
-								.class('design-opm-home')
-								.attr('aria-label', 'Chapters')
-								.children(
-									notice,
-									Boolean.match(screen.waiting, {
-										onFalse: () => {
-											if (Array.isReadonlyArrayEmpty(screen.shelf)) return drawing.empty(h, {line: 'No chapters', mark})
-											return ChapterList(h, screen, screen.shelf, true)
-										},
-										onTrue: () => drawing.skeleton(h)
-									})
-								)
-					})
+										.children(h.div.class('design-book-reader-list').children(notice, list))
+							)
 				)
 			}),
 			accountNotice(h, drawing, screen.accountSignOut.problem)

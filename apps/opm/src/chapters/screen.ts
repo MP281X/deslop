@@ -200,9 +200,8 @@ export function revisedArt(before: ChaptersModel['manifest'], after: ChaptersMod
 }
 
 export function refreshArt<Model extends ChaptersModel>(model: Model) {
-	const reader = model.reader
-	const first = reader?.strip[0]
-	if (reader?.page === undefined || first === undefined) return model
+	const first = model.reader?.strip[0]
+	if (model.reader?.page === undefined || first === undefined) return model
 	const key = keyOf(first)
 	const chapter = Option.getOrUndefined(selected(model.manifest, key))
 	const reset = {
@@ -212,20 +211,20 @@ export function refreshArt<Model extends ChaptersModel>(model: Model) {
 		shapes: HashMap.empty(),
 		widePages: HashSet.empty()
 	}
-	if (chapter === undefined) return {...reset, reader: {...initialReader, bars: reader.bars}}
+	if (chapter === undefined) return {...reset, reader: {...initialReader, bars: model.reader.bars}}
 	// Preserve the page within its chapter, even when the chapter before it changed length.
 	const page =
-		reader.page < first.pages.length
-			? Number.min(reader.page ?? 0, chapter.pages.length - 1)
-			: (reader.page ?? 0) + chapter.pages.length - first.pages.length
+		model.reader.page < first.pages.length
+			? Number.min(model.reader.page, chapter.pages.length - 1)
+			: model.reader.page + chapter.pages.length - first.pages.length
 	return {
 		...reset,
 		reader: {
-			...reader,
+			...model.reader,
 			held: [],
 			page,
-			pending: Array.filter(reader.pending, turn => keyOf(turn.position) !== key),
-			strip: [chapter, ...Array.drop(reader.strip, 1)]
+			pending: Array.filter(model.reader.pending, turn => keyOf(turn.position) !== key),
+			strip: [chapter, ...Array.drop(model.reader.strip, 1)]
 		}
 	}
 }
