@@ -23,6 +23,7 @@ import {noRenamedImport} from '#lint/no-renamed-import.ts'
 import {noRepeatedGuard} from '#lint/no-repeated-guard.ts'
 import {noRepeatedSearch} from '#lint/no-repeated-search.ts'
 import {noRestatingComment} from '#lint/no-restating-comment.ts'
+import {noRestrictedSyntax} from '#lint/no-restricted-syntax.ts'
 import {noStoredSchemaOperation} from '#lint/no-stored-schema-operation.ts'
 import {noUnvalidatedJsonDecode} from '#lint/no-unvalidated-json-decode.ts'
 import {noWallClock} from '#lint/no-wall-clock.ts'
@@ -70,6 +71,7 @@ export const RULES = {
 	'no-repeated-guard': noRepeatedGuard,
 	'no-repeated-search': noRepeatedSearch,
 	'no-restating-comment': noRestatingComment,
+	'no-restricted-syntax': noRestrictedSyntax,
 	'no-stored-schema-operation': noStoredSchemaOperation,
 	'no-unvalidated-json-decode': noUnvalidatedJsonDecode,
 	'no-wall-clock': noWallClock,
