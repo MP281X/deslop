@@ -47,13 +47,23 @@ function layer(
 						Layer.mock(GitHub, {
 							finish: code => {
 								if (code === 'refused') {
-									return Effect.fail(AuthError.make({message: 'The sign-in expired; sign in again'}))
+									return Effect.fail(
+										AuthError.make({
+											cause: Option.none(),
+											error: Option.none(),
+											message: 'The sign-in expired; sign in again'
+										})
+									)
 								}
 								return Effect.succeed({id: GitHubId.make(2), login: 'person', name: Option.none()})
 							},
 							openWaiting: pending.openWaiting,
 							resume: (state, sealed) => {
-								if (sealed !== state) return Effect.fail(AuthError.make({message: 'The sign-in expired'}))
+								if (sealed !== state) {
+									return Effect.fail(
+										AuthError.make({cause: Option.none(), error: Option.none(), message: 'The sign-in expired'})
+									)
+								}
 								return Effect.map(DateTime.now, now => ({
 									app: Schema.decodeUnknownOption(AppSignIn)({app: state}),
 									expires: DateTime.add(now, {minutes: 10}),
@@ -88,7 +98,11 @@ function layer(
 				resolve: request => {
 					MutableRef.update(purposes, Array.append(request.purpose))
 					const role = MutableRef.get(admission)
-					if (role === 'Denied') return Effect.fail(AuthError.make({error: 'access_denied', message: 'Not admitted'}))
+					if (role === 'Denied') {
+						return Effect.fail(
+							AuthError.make({cause: Option.none(), error: Option.some('access_denied'), message: 'Not admitted'})
+						)
+					}
 					return Effect.succeed({...member, admin: false, role, signOut: true})
 				}
 			})
@@ -195,9 +209,9 @@ it.layer(layer(admission, forgotten, purposes))(test =>
 			assert.equal(ownAuth.target, 'https://auth.example.test/signed-in/auth?session=secret')
 			assert.equal(awaiting.target, '/auth/github/wait?app=stash&state=stash')
 			assert.isTrue(Option.isNone(awaiting.session))
-			assert.isDefined(awaiting.waiting)
+			const sealed = Option.getOrThrow(awaiting.waiting)
 			const headers = Headers.fromInput({
-				cookie: `${loginCookie('stash')}=${awaiting.waiting}; ${SESSION_COOKIE}=another-session`
+				cookie: `${loginCookie('stash')}=${sealed}; ${SESSION_COOKIE}=another-session`
 			})
 			const wait = signIns.wait(new URLSearchParams({app: 'stash', state: 'stash'}), headers)
 			assert.isTrue(Option.isNone(yield* wait))
