@@ -55,8 +55,7 @@ export const typescriptRules = {
 				ReadonlyArray: 'Use readonly T[].',
 				ReadonlyMap: MAP_MESSAGE,
 				ReadonlySet: SET_MESSAGE,
-				Set: SET_MESSAGE,
-				undefined: 'Use an optional property or parameter, or let inference supply undefined.'
+				Set: SET_MESSAGE
 			}
 		}
 	],
@@ -102,8 +101,16 @@ export const typescriptRules = {
 	'typescript/restrict-template-expressions': 'error',
 	'typescript/strict-boolean-expressions': [
 		'error',
-		// A non-empty fallback such as `name || 'missing'` is the house idiom; nullable booleans, numbers and objects stay explicit.
-		{allowNullableObject: false, allowNullableString: true, allowNumber: false, allowString: true}
+		{
+			allowAny: false,
+			allowNullableBoolean: false,
+			allowNullableEnum: false,
+			allowNullableNumber: false,
+			allowNullableObject: false,
+			allowNullableString: false,
+			allowNumber: false,
+			allowString: false
+		}
 	],
 	'typescript/strict-void-return': 'error',
 	'typescript/triple-slash-reference': ['error', {lib: 'never', path: 'never', types: 'never'}],

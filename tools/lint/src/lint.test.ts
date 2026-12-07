@@ -1556,6 +1556,8 @@ export class Admit`
 					customCodes(result.stdout),
 					Array.sort(
 						[
+							'@deslop/lint(absence-is-option)',
+							'@deslop/lint(absence-is-option)',
 							'@deslop/lint(no-barrel-module)',
 							'@deslop/lint(effect-call-form)',
 							'@deslop/lint(effect-call-form)',
@@ -1928,7 +1930,11 @@ export class Admit`
 						'\n'
 					)
 				})
-				assert.deepStrictEqual(customCodes(result.stdout), [])
+				assert.deepStrictEqual(customCodes(result.stdout), [
+					'@deslop/lint(absence-is-option)',
+					'@deslop/lint(absence-is-option)',
+					'@deslop/lint(absence-is-option)'
+				])
 				assert.strictEqual(result.stderr, '')
 			})
 		)
@@ -2050,6 +2056,8 @@ export class Admit`
 					)
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
+					'@deslop/lint(absence-is-option)',
+					'@deslop/lint(absence-is-option)',
 					'@deslop/lint(no-native-method-call)',
 					'@deslop/lint(no-native-method-call)',
 					'@deslop/lint(no-pass-through-name)',
@@ -2209,6 +2217,8 @@ export class Admit`
 				])
 				// Native rules keep reporting without the deleted migration fixes; retained custom fixes still converge.
 				assert.deepStrictEqual(customCodes(result.stdout), [
+					'@deslop/lint(absence-is-option)',
+					'@deslop/lint(absence-is-option)',
 					'@deslop/lint(library-operation)',
 					'@deslop/lint(name-by-kind)',
 					'@deslop/lint(name-by-kind)',
@@ -2780,7 +2790,12 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					'guard.ts': fixed.sources[1] ?? '',
 					'nullish.ts': fixed.sources[2] ?? ''
 				})
-				assert.deepStrictEqual(customCodes(relinted.stdout), [])
+				assert.deepStrictEqual(customCodes(relinted.stdout), [
+					'@deslop/lint(absence-is-option)',
+					'@deslop/lint(absence-is-option)',
+					'@deslop/lint(absence-is-option)',
+					'@deslop/lint(absence-is-option)'
+				])
 			})
 		)
 
@@ -2813,6 +2828,7 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 				)
 				// unicorn/no-typeof-undefined fixes `typeof value === 'undefined'` first.
 				assert.deepStrictEqual(customCodes(unfixable.stdout), [
+					'@deslop/lint(absence-is-option)',
 					'@deslop/lint(library-operation)',
 					'@deslop/lint(library-operation)',
 					'@deslop/lint(library-operation)',
@@ -2864,6 +2880,11 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					)
 				})
 				assert.deepStrictEqual(customCodes(result.stdout), [
+					'@deslop/lint(absence-is-option)',
+					'@deslop/lint(absence-is-option)',
+					'@deslop/lint(absence-is-option)',
+					'@deslop/lint(absence-is-option)',
+					'@deslop/lint(absence-is-option)',
 					'@deslop/lint(name-by-kind)',
 					'@deslop/lint(name-by-kind)',
 					'@deslop/lint(no-floating-derived-type)',
@@ -3231,7 +3252,7 @@ export type Unknown = 'ready' | unknown`
 						'\n'
 					)
 				})
-				assert.deepStrictEqual(customCodes(valid.stdout), [])
+				assert.deepStrictEqual(customCodes(valid.stdout), ['@deslop/lint(absence-is-option)'])
 				assert.strictEqual(valid.stderr, '')
 			})
 		)
@@ -4909,6 +4930,195 @@ export type Unknown = 'ready' | unknown`
 							'\t\treturn `${id}${arguments.length}`',
 							'\t})',
 							')',
+							''
+						],
+						'\n'
+					)
+				])
+			})
+		)
+
+		testApi.effect(
+			'types an absent value as Option outside the wire files, and decodes absence into Option everywhere',
+			Effect.fnUntraced(function* () {
+				const internal = Array.join(
+					[
+						"import {Option, Schema} from 'effect'",
+						'',
+						"export type Absent = Schema.Undefined['Type'] // reported",
+						'export type Note = {readonly title: Option.Option<string>; readonly pinned: boolean}',
+						'export type Draft = {readonly title?: string} // reported',
+						'export type Loose = {readonly title: string | undefined} // reported',
+						'export type Empty = {readonly title: string | null} // reported',
+						'export type Missing = {readonly title: string | Absent} // reported',
+						'export type Loosened<T> = {[K in keyof T]?: T[K]} // reported',
+						'export type Tightened<T> = {[K in keyof T]-?: T[K]}',
+						'export type Pair = [first: string, second?: string] // reported',
+						'export function titled(title?: string) { return title } // reported',
+						'export class Holder { readonly title?: string } // reported',
+						'export const Field = Schema.Struct({title: Schema.optionalKey(Schema.String)}) // reported',
+						'export const Nullable = Schema.Struct({title: Schema.optional(Schema.NullOr(Schema.String))}) // reported',
+						'export const Decoded = Schema.Struct({title: Schema.OptionFromOptionalKey(Schema.String)})'
+					],
+					'\n'
+				)
+				const wire = Array.join(
+					[
+						"import {Schema} from 'effect'",
+						'',
+						'export type Encoded = {readonly title?: string; readonly note: string | undefined}',
+						'export function encoded(title?: string) { return title }',
+						'export const Field = Schema.Struct({title: Schema.optionalKey(Schema.String)}) // reported',
+						'export const Decoded = Schema.Struct({title: Schema.OptionFromOptionalKey(Schema.String)})'
+					],
+					'\n'
+				)
+				const inputs = {
+					'apps/notes/src/contracts.ts': wire,
+					'apps/notes/src/feature/contract.ts': wire,
+					'apps/notes/src/feature/screen.ts': internal,
+					'apps/notes/src/feature/shared.ts': wire
+				}
+				const result = yield* lintSource(inputs)
+				const diagnostics = Array.filter(
+					result.stdout.diagnostics,
+					diagnostic => diagnostic.code === '@deslop/lint(absence-is-option)'
+				)
+				assert.deepStrictEqual(
+					pipe(
+						diagnostics,
+						Array.map(diagnostic =>
+							pipe(
+								Array.findFirst(Record.keys(inputs), name => String.endsWith(diagnostic.filename ?? '', name)),
+								Option.map(name => `${name}:${diagnostic.labels[0]?.span.line ?? 0}`),
+								Option.getOrElse(() => diagnostic.filename ?? '')
+							)
+						),
+						Array.dedupe,
+						Array.sort(String.Order)
+					),
+					pipe(
+						Record.keys(inputs),
+						Array.flatMap((name, index) =>
+							pipe(
+								String.split(result.sources[index] ?? '', '\n'),
+								Array.map((line, lineIndex) => ({line, number: lineIndex + 1})),
+								Array.filter(entry => String.includes(entry.line, '// reported')),
+								Array.map(entry => `${name}:${entry.number}`)
+							)
+						),
+						Array.sort(String.Order)
+					)
+				)
+				assert.includeMembers(
+					Array.map(diagnostics, diagnostic => diagnostic.message),
+					[
+						'Decode it with Schema.OptionFromOptionalKey(…), so the decoded value is an Option.',
+						'Decode it with Schema.OptionFromOptionalNullOr(…), so the decoded value is an Option.'
+					]
+				)
+			})
+		)
+
+		testApi.effect(
+			'returns early on None in a generator instead of matching the Option',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource({
+					'reads.ts': Array.join(
+						[
+							"import {Array, Effect, Option} from 'effect'",
+							'',
+							'declare const answer: {readonly body: Option.Option<string>}',
+							'declare function load(id: string): Effect.Effect<Option.Option<number>>',
+							"export const named = Effect.fn('Reads.named')(function* (name: Option.Option<string>) {",
+							"	return yield* Option.match(name, {onNone: () => Effect.succeed('none'), onSome: value => Effect.succeed({value})}) // reported",
+							'})',
+							"export const logged = Effect.fn('Reads.logged')(function* (name: Option.Option<string>) {",
+							'	yield* Option.match(name, {onNone: () => Effect.void, onSome: Effect.logInfo}) // reported',
+							'	return 1',
+							'})',
+							"export const kept = Effect.fn('Reads.kept')(function* (name: Option.Option<string>) {",
+							'	const length = yield* Option.match(name, {onNone: () => Effect.succeed(0), onSome: value => Effect.succeed(value.length)})',
+							'	yield* Option.match(name, {onNone: () => Effect.logInfo("none"), onSome: Effect.logInfo})',
+							'	return length',
+							'})',
+							"export const nested = Effect.fn('Reads.nested')(function* (name: Option.Option<string>) {",
+							'	return yield* Option.match(name, {onNone: () => Effect.succeed(0), onSome: Effect.fnUntraced(function* (value) { return value.length })}) // reported',
+							'})',
+							"export const shadowed = Effect.fn('Reads.shadowed')(function* (id: string) {",
+							'	return yield* Option.match(yield* load(id), {onNone: () => Effect.succeed(0), onSome: id => Effect.succeed(id + 1)}) // reported',
+							'})',
+							"export const captured = Effect.fn('Reads.captured')(function* () {",
+							'	return Option.match(answer.body, {onNone: () => [], onSome: text => Array.map([1], () => text)}) // reported',
+							'})',
+							'export function plain(name: Option.Option<string>) {',
+							'	return Option.match(name, {onNone: () => 0, onSome: value => value.length})',
+							'}'
+						],
+						'\n'
+					)
+				})
+				const lines = reportedLines(result, 'option-early-return')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+			})
+		)
+
+		testApi.effect(
+			'rewrites a returned or yielded Option match into an early return and a narrowed value',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource(
+					{
+						'reads.ts': Array.join(
+							[
+								"import {Effect, Option} from 'effect'",
+								'',
+								'declare const answer: {readonly body: Option.Option<string>}',
+								'declare function load(id: string): Effect.Effect<Option.Option<number>>',
+								'declare function missing(): number',
+								"export const named = Effect.fn('Reads.named')(function* (name: Option.Option<string>) {",
+								"	return yield* Option.match(name, {onNone: () => Effect.succeed('none'), onSome: value => Effect.succeed({value})})",
+								'})',
+								"export const body = Effect.fn('Reads.body')(function* () {",
+								'	return Option.match(answer.body, {onNone: () => missing(), onSome: text => text.length})',
+								'})',
+								"export const counted = Effect.fn('Reads.counted')(function* (id: string) {",
+								'	return yield* Option.match(yield* load(id), {onNone: () => Effect.succeed(0), onSome: count => Effect.succeed(count + 1)})',
+								'})',
+								"export const logged = Effect.fn('Reads.logged')(function* (name: Option.Option<string>) {",
+								'	yield* Option.match(name, {onNone: () => Effect.void, onSome: Effect.logInfo})',
+								'	return 1',
+								'})'
+							],
+							'\n'
+						)
+					},
+					['--fix']
+				)
+				assert.deepStrictEqual(result.sources, [
+					Array.join(
+						[
+							"import {Effect, Option} from 'effect'",
+							'',
+							'declare const answer: {readonly body: Option.Option<string>}',
+							'declare function load(id: string): Effect.Effect<Option.Option<number>>',
+							'declare function missing(): number',
+							"export const named = Effect.fn('Reads.named')(function* (name: Option.Option<string>) {",
+							"\tif (Option.isNone(name)) return yield* Effect.succeed('none')",
+							'\treturn yield* Effect.succeed({value: name.value})',
+							'})',
+							"export const body = Effect.fn('Reads.body')(function* () {",
+							'\tif (Option.isNone(answer.body)) return missing()',
+							'\treturn answer.body.value.length',
+							'})',
+							"export const counted = Effect.fn('Reads.counted')(function* (id: string) {",
+							'\tconst count = yield* load(id)',
+							'\tif (Option.isNone(count)) return yield* Effect.succeed(0)',
+							'\treturn yield* Effect.succeed(count.value + 1)',
+							'})',
+							"export const logged = Effect.fn('Reads.logged')(function* (name: Option.Option<string>) {",
+							'\tif (Option.isSome(name)) yield* Effect.logInfo(name.value)',
+							'\treturn 1',
+							'})',
 							''
 						],
 						'\n'
