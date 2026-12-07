@@ -69,7 +69,7 @@ function labelOf(label: ProcessLabel) {
 	return pipe([label.name, label.detail], Array.filter(String.isNonEmpty), Array.join(' '))
 }
 
-function rowOf(role: Role, key: string, depth: number, readings?: readonly ReadingOptions[], line = '') {
+function rowOf(role: Role, key: string, depth: number, readings: Option.Option<readonly ReadingOptions[]>, line = '') {
 	return {
 		cpu: Option.match(role.cpu, {onNone: Function.constant('—'), onSome: cpuPercentOf}),
 		depth,
@@ -84,34 +84,47 @@ function rowOf(role: Role, key: string, depth: number, readings?: readonly Readi
 }
 
 // What a process's last-hour trend says: that it has readings in the hour, or why it has none, with the app's restarts counted.
-export function trendOf(now: DateTime.Utc, history?: AppHour, readings?: readonly ReadingOptions[]) {
-	const restarts = history?.restarts ?? []
+export function trendOf(
+	now: DateTime.Utc,
+	history: Option.Option<AppHour>,
+	readings: Option.Option<readonly ReadingOptions[]>
+) {
+	const restarts = Option.match(history, {onNone: Array.empty<DateTime.Utc>, onSome: found => found.restarts})
 	const count = restartPositions(restarts, now).length
 	const marks = {0: '', 1: ' · 1 service restart'}[count] ?? ` · ${count} service restarts`
-	const measured = Array.some(
-		readings ?? [],
-		reading =>
-			Option.isSome(reading.value) && axisPosition(reading.time, now) > 0 && DateTime.isLessThan(reading.from, now)
+	const measured = Option.exists(readings, found =>
+		Array.some(
+			found,
+			reading =>
+				Option.isSome(reading.value) && axisPosition(reading.time, now) > 0 && DateTime.isLessThan(reading.from, now)
+		)
 	)
 	return {
 		label: pipe(
 			[
-				{if: readings === undefined, text: 'History grouped by executable'},
+				{if: Option.isNone(readings), text: 'History grouped by executable'},
 				{if: measured, text: `CPU history · Last hour${marks}`},
-				{if: history === undefined || Option.isSome(history.processError), text: `CPU history unavailable${marks}`}
+				{
+					if: !Option.exists(history, found => Option.isNone(found.processError)),
+					text: `CPU history unavailable${marks}`
+				}
 			],
 			Array.findFirst(case_ => case_.if),
 			Option.match({onNone: () => `No CPU readings in the last hour${marks}`, onSome: found => found.text})
 		),
-		restarts: readings === undefined ? Array.empty<DateTime.Utc>() : restarts
+		restarts: Option.isNone(readings) ? Array.empty<DateTime.Utc>() : restarts
 	}
 }
 
-export function processRows(item: InventoryItem, now: DateTime.Utc, history?: AppHour) {
+export function processRows(item: InventoryItem, now: DateTime.Utc, history: Option.Option<AppHour>) {
 	const live = Option.getOrElse(item.processes, Array.empty)
 	const current = processTrackUsage(live)
 	const groups = Array.groupBy(live, row => processKey(row.label))
-	const past = Record.fromIterableBy(history?.processes ?? [], track => track.key)
+	const tracks = Option.match(history, {
+		onNone: Array.empty<AppHour['processes'][number]>,
+		onSome: found => found.processes
+	})
+	const past = Record.fromIterableBy(tracks, track => track.key)
 	const instance = MutableHashMap.empty<string, number>()
 
 	function visit(nodes: readonly ProcessNode[], depth: number): readonly ReturnType<typeof rowOf>[] {
@@ -125,8 +138,8 @@ export function processRows(item: InventoryItem, now: DateTime.Utc, history?: Ap
 					`live:${key}:${index}`,
 					depth,
 					groups[key]?.length === 1 && Array.isReadonlyArrayEmpty(past[key]?.samples ?? [])
-						? Array.empty<ReadingOptions>()
-						: undefined
+						? Option.some(Array.empty<ReadingOptions>())
+						: Option.none()
 				),
 				...visit(node.children, depth + 1)
 			]
@@ -144,9 +157,17 @@ export function processRows(item: InventoryItem, now: DateTime.Utc, history?: Ap
 				Option.match({onNone: Array.empty<ReadingOptions>, onSome: track => processReadingsOf(track.samples)})
 			)
 			if (count <= 1 && Array.isReadonlyArrayEmpty(trace)) return []
-			return [rowOf(role, role.key, 0, trace, count > 1 ? `All ${count} live instances` : 'All instances over time')]
+			return [
+				rowOf(
+					role,
+					role.key,
+					0,
+					Option.some(trace),
+					count > 1 ? `All ${count} live instances` : 'All instances over time'
+				)
+			]
 		}),
-		...Array.flatMap(history?.processes ?? [], track => {
+		...Array.flatMap(tracks, track => {
 			if (Record.has(groups, track.key)) return []
 			return pipe(
 				track.samples,
@@ -156,7 +177,7 @@ export function processRows(item: InventoryItem, now: DateTime.Utc, history?: Ap
 						{...sample, label: track.label},
 						track.key,
 						0,
-						processReadingsOf(track.samples),
+						Option.some(processReadingsOf(track.samples)),
 						`Last measured at ${inZone(sample.time, 'minute')}`
 					)
 				),
@@ -178,7 +199,11 @@ export type ProcessMeter = {
 	readonly track: string
 }
 // What the charts plot: the service's last hour, or only the process picked in its tree.
-export type PlotOptions = {readonly focus?: string | undefined; readonly history?: AppHour; readonly now: DateTime.Utc}
+export type PlotOptions = {
+	readonly focus?: string | undefined
+	readonly history?: AppHour | undefined
+	readonly now: DateTime.Utc
+}
 export type ProcessHistoryOptions = PlotOptions & {
 	readonly app: string
 	readonly range: TimeFrame
@@ -287,11 +312,11 @@ export function processPlot(options: PlotOptions) {
 
 export type ProcessPlot = ReturnType<typeof processPlot>
 
-export function processReadout(plot: ProcessPlot, fraction?: number) {
-	const at =
-		fraction === undefined
-			? pipe(plot.frames, Array.last, Option.match({onNone: () => plot.end, onSome: frame => frame.at}))
-			: plot.start + (plot.end - plot.start) * Number.clamp(fraction, {maximum: 1, minimum: 0})
+export function processReadout(plot: ProcessPlot, fraction: Option.Option<number>) {
+	const at = Option.match(fraction, {
+		onNone: () => pipe(plot.frames, Array.last, Option.match({onNone: () => plot.end, onSome: frame => frame.at})),
+		onSome: value => plot.start + (plot.end - plot.start) * Number.clamp(value, {maximum: 1, minimum: 0})
+	})
 	const frame = Array.findFirst(plot.frames, row => row.from < at && at <= row.at)
 	// The charts' readings: the picked process's, else the whole service's.
 	const totals = pipe(

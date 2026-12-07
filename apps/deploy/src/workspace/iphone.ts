@@ -42,7 +42,7 @@ export function IPhoneWorkspace(
 		...components,
 		listDetail: (host, options) => {
 			// Without an app chosen or the list asked for, the home is the machine and the services busy in the range.
-			if (screen.selection.id === undefined && !screen.listed) return DeployBoard(host, {scheme, screen, system})
+			if (Option.isNone(screen.selection.id) && !screen.listed) return DeployBoard(host, {scheme, screen, system})
 			return ListFilter(host, {
 				key: 'inventory-filter',
 				view: filter =>
@@ -82,7 +82,7 @@ export function IPhoneWorkspace(
 		processHistory: (host, options) => NativeProcessHistory(host, options, scheme, system),
 		rangeControl: () =>
 			screen
-				.choose(
+				.chooseNative(
 					system
 						.Picker<never>()
 						.prop('label', 'Range')
@@ -91,11 +91,10 @@ export function IPhoneWorkspace(
 					'selectionChange',
 					event => {
 						if (Predicate.hasProperty(event, 'selection') && Schema.is(TimeFrame)(event.selection)) {
-							return event.selection
+							return Option.some(event.selection)
 						}
-						return undefined
-					},
-					true
+						return Option.none()
+					}
 				)
 				.children(
 					system
@@ -143,7 +142,10 @@ export function IPhoneWorkspace(
 	const heading = Option.match(Option.fromUndefinedOr(phone.detail), {
 		onNone: () => ({
 			leading: LogoTile<never>(system, {scheme, symbol: 'cpu', tint: palettes[scheme].secondary}),
-			title: phone.machine?.name ?? (phone.machineSelected ? 'Machine' : 'App')
+			title: Option.match(phone.machine, {
+				onNone: () => (phone.machineSelected ? 'Machine' : 'App'),
+				onSome: machine => machine.name
+			})
 		}),
 		onSome: app => appHeading(app, cover(system, scheme, app.item))
 	})
@@ -158,9 +160,13 @@ export function IPhoneWorkspace(
 	const toolbar = {actions: [...detailRanges, ...phone.actions], choose: phone.choose}
 	const read = listRead(phone)
 	// The machine's own history already titles its page.
-	const detailHeading = phone.machineSelected && phone.machine?.history !== undefined ? undefined : heading
-	const unread =
-		phone.selection.id === undefined ? undefined : {heading, state: read, toolbar: {...toolbar, actions: detailRanges}}
+	const detailHeading =
+		phone.machineSelected && Option.exists(phone.machine, machine => Option.isSome(machine.history))
+			? undefined
+			: heading
+	const unread = Option.isNone(phone.selection.id)
+		? undefined
+		: {heading, state: read, toolbar: {...toolbar, actions: detailRanges}}
 
 	return workspace(
 		h,
@@ -191,7 +197,7 @@ export function IPhoneWorkspace(
 				rows: Array.empty<PhoneLeaf>,
 				state: listRead(phone),
 				title: 'Deploy',
-				toolbar: Option.match(Option.fromUndefinedOr(phone.signOutAccount), {
+				toolbar: Option.match(phone.signOutAccount, {
 					onNone: () => ({actions: [], choose: phone.choose}),
 					onSome: account => {
 						const signOut = phone.accountSignOut

@@ -1,4 +1,4 @@
-import {Array, Filter, Option, String, pipe} from 'effect'
+import {Array, Filter, Function, Option, String, pipe} from 'effect'
 
 import {FactStrip, ProcessTable} from '@deslop/components/web/tables'
 
@@ -29,14 +29,18 @@ export function Site(h: WebHost, site: SiteRow) {
 export function appHeading(host: WebHost, ui: WebUi, app: NonNullable<DeployScreen['detail']>) {
 	const pill = app.status !== undefined && !app.scheduled && String.isNonEmpty(app.state)
 	const subtitle = pipe(
-		[app.subtitle, pill || (app.item.running && app.status === undefined) ? '' : app.state, app.request ?? ''],
+		[
+			app.subtitle,
+			pill || (app.item.running && app.status === undefined) ? '' : app.state,
+			Option.getOrElse(app.request, Function.constant(''))
+		],
 		Array.filter(String.isNonEmpty),
 		Array.join(' · ')
 	)
 
 	return {
 		badge: pill ? ui.status(host, {label: app.state, presentation: 'pill', tone: app.status ?? 'success'}) : undefined,
-		leading: cover(host, ui, app.item, 56),
+		leading: cover(host, ui, app.item, {size: 56}),
 		subtitle: Option.getOrUndefined(Option.liftPredicate(subtitle, String.isNonEmpty)),
 		title: app.name
 	}
@@ -51,15 +55,19 @@ export function appRows(host: WebHost, screen: DeployScreen, app: NonNullable<De
 		line: process.line,
 		memory: process.memory,
 		title: process.label,
-		trend: ui.sparkline(host, {marks: process.trend, now: screen.now, readings: process.readings ?? []})
+		trend: ui.sparkline(host, {
+			marks: process.trend,
+			now: screen.now,
+			readings: Option.getOrElse(process.readings, Array.empty)
+		})
 	}))
 	const [primary, rest] = Array.partition(
 		[
 			...(app.scheduled
 				? []
 				: [
-						{label: 'Memory', value: app.memory},
-						{label: 'CPU', value: app.cpu}
+						{label: 'Memory', line: Option.none(), value: app.memory},
+						{label: 'CPU', line: Option.none(), value: app.cpu}
 					]),
 			...app.facts
 		] satisfies readonly Fact[],
@@ -69,13 +77,29 @@ export function appRows(host: WebHost, screen: DeployScreen, app: NonNullable<De
 		...Array.map(rest, (entry: Fact) =>
 			ui.row(host, {
 				active: false,
-				item: {id: entry.label, line: entry.line ?? '', title: entry.label, trailing: entry.value}
+				item: {
+					id: entry.label,
+					line: Option.getOrElse(entry.line, Function.constant('')),
+					overline: Option.none(),
+					problem: Option.none(),
+					summary: Option.none(),
+					title: entry.label,
+					trailing: Option.some(entry.value)
+				}
 			})
 		),
 		...Array.map(app.exposures, site =>
 			ui.row(host, {
 				active: false,
-				item: {id: site.id, line: '', title: 'Site'},
+				item: {
+					id: site.id,
+					line: '',
+					overline: Option.none(),
+					problem: Option.none(),
+					summary: Option.none(),
+					title: 'Site',
+					trailing: Option.none()
+				},
 				trailing: ui.site(host, site, url => (element, event) => screen.openUrl(element, event, url))
 			})
 		)
@@ -86,7 +110,7 @@ export function appRows(host: WebHost, screen: DeployScreen, app: NonNullable<De
 					ui.processHistory(host, {
 						app: app.item.id,
 						focus: app.focus?.track,
-						...(app.processHistory !== undefined && {history: app.processHistory}),
+						history: Option.getOrUndefined(app.processHistory),
 						now: screen.now,
 						range: screen.range,
 						rows: Array.dedupeWith(app.processes, (left, right) => left.track === right.track),

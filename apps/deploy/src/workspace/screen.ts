@@ -3,7 +3,7 @@ import {Array, DateTime, Equal, Option, Schema, String, pipe} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
 
-import type {PaneRead, Press, ToolbarActionOptions} from '@deslop/components/model'
+import type {PaneRead, Press, Status, ToolbarActionOptions} from '@deslop/components/model'
 import {SelectionMotion} from '@deslop/components/navigation'
 import {readState} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -58,7 +58,7 @@ export const Model = Schema.Struct({
 	effectiveApp: Schema.Option(AppId),
 	executing: Schema.Boolean,
 	implicitDetailVisible: Schema.Boolean,
-	interactiveHistory: Schema.OptionFromOptionalKey(Schema.Literal(true)),
+	interactiveHistory: Schema.Boolean,
 	// The process picked in the service's tree, whose readings the charts show instead of the whole service's.
 	process: Schema.Option(Schema.String),
 	requested: Schema.Array(Acknowledgment),
@@ -82,9 +82,9 @@ export const Message = UiSchema.TaggedEnum({
 	OperationDone: {requested: Schema.Option(Requested)},
 	OperationFailed: {error: Schema.String},
 	Process: {track: Schema.String},
-	Range: {native: Schema.OptionFromOptionalKey(Schema.Literal(true)), range: TimeFrame},
+	Range: {native: Schema.Boolean, range: TimeFrame},
 	Route: {motion: Schema.OptionFromUndefinedOr(SelectionMotion), route: DeployRoute},
-	Select: {...inventoryMessages.Select, native: Schema.OptionFromOptionalKey(Schema.Literal(true))},
+	Select: {...inventoryMessages.Select, native: Schema.Boolean},
 	Services: {}
 })
 
@@ -98,37 +98,33 @@ export function acknowledge(previous: readonly Acknowledgment[], requested: Requ
 // What the list says about its read: loading, stale or failed with the way to retry it.
 export function listRead(screen: {
 	readonly inventoryFailed: boolean
-	readonly listStatus: string | undefined
+	readonly listStatus: Option.Option<string>
 	readonly loading: boolean
 	readonly retry: Press
 }) {
 	if (screen.loading) return {state: 'loading'} satisfies PaneRead
-	if (screen.listStatus === undefined) return {state: 'ready'} satisfies PaneRead
-	return {
-		retry: screen.retry,
-		state: screen.inventoryFailed ? 'failed' : 'stale',
-		text: screen.listStatus
-	} satisfies PaneRead
+	return Option.match(screen.listStatus, {
+		onNone: () => ({state: 'ready'}) satisfies PaneRead,
+		onSome: text => ({retry: screen.retry, state: screen.inventoryFailed ? 'failed' : 'stale', text}) satisfies PaneRead
+	})
 }
 
-export function execute(operation: Operation, requested?: Requested) {
+export function execute(operation: Operation, requested: Option.Option<Requested>) {
 	return pipe(
 		Execute.make({operation}),
 		Command.match({
 			onFailure: error => Message.OperationFailed({error: error.message}),
-			onSuccess: () => Message.OperationDone({requested: Option.fromUndefinedOr(requested)})
+			onSuccess: () => Message.OperationDone({requested})
 		})
 	)
 }
 
-function withRequest(line: string, request?: string) {
-	if (request === undefined) return line
+function withRequest(line: string, request: string) {
 	return pipe([line, request], Array.filter(String.isNonEmpty), Array.join(' · '))
 }
 
 export function missingApp(route: DeployRoute, inventory: InventoryRead) {
-	const id = appOf(route)
-	return id !== undefined && id !== MACHINE && absenceConfirmed(inventory, id)
+	return Option.exists(appOf(route), id => id !== MACHINE && absenceConfirmed(inventory, id))
 }
 
 export function openLogs(model: Model) {
@@ -158,12 +154,12 @@ export function selectHistory(
 			)
 		)
 	)
-	const target = appOf(route) ?? Option.getOrUndefined(defaultApp)
+	const target = Option.orElse(appOf(route), () => defaultApp)
 	const effectiveApp =
-		routeDepth(route) !== undefined && (layout.implicitDetailVisible || isDetail(route))
+		Option.isSome(routeDepth(route)) && (layout.implicitDetailVisible || isDetail(route))
 			? pipe(
 					rows,
-					Array.findFirst(row => row.item.id === target),
+					Array.findFirst(row => Option.contains(target, row.item.id)),
 					Option.flatMap(row => ownerOf(row.item))
 				)
 			: Option.none()
@@ -177,57 +173,61 @@ export function selectHistory(
 }
 
 export function screenOf(model: Model, now: DateTime.Utc) {
-	const snapshot = Option.getOrUndefined(AsyncResult.value(model.inventory))
-	const read = Option.getOrUndefined(AsyncResult.value(model.metrics))
+	const snapshot = AsyncResult.value(model.inventory)
+	const read = AsyncResult.value(model.metrics)
 	// While a range just chosen loads, the history of the range left stays on the board.
-	const held = AsyncResult.isInitial(model.metrics) ? model.held : undefined
-	const history = read ?? held?.history
-	const app = Option.getOrUndefined(AsyncResult.value(model.appHistory))
+	const held = AsyncResult.isInitial(model.metrics) ? model.held : Option.none()
+	const history = Option.orElse(read, () => Option.map(held, found => found.history))
+	const app = AsyncResult.value(model.appHistory)
 	const rows = rowsOf(model.inventory)
 	const range = rangeOf(model.route)
-	const latest = Option.getOrUndefined(Array.last(history?.samples ?? []))
-	const id = appOf(model.route) ?? Option.getOrUndefined(model.defaultApp)
-	const row = Option.getOrUndefined(Array.findFirst(rows, candidate => candidate.item.id === id))
-	const machine = Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(snapshot), value => machineDetail(value, history))
-	)
+	const latest = Option.flatMap(history, found => Array.last(found.samples))
+	const id = Option.orElse(appOf(model.route), () => model.defaultApp)
+	const row = Option.getOrUndefined(Array.findFirst(rows, candidate => Option.contains(id, candidate.item.id)))
+	const machine = Option.map(snapshot, value => machineDetail(value, history))
 	const loading = AsyncResult.isInitial(model.inventory)
 	const historyLoading = AsyncResult.isInitial(model.metrics)
-	const restart = restartReason(app?.restarts ?? [], now)
+	const restart = Option.fromUndefinedOr(
+		restartReason(Option.match(app, {onNone: Array.empty<DateTime.Utc>, onSome: found => found.restarts}), now)
+	)
 	const free = freePorts(rows)
 	const home = Option.liftPredicate(model.route, DeployRoute.isAnyOf(['Home']))
-	const process = Option.getOrUndefined(model.process)
 	function requested(item: Row['item']) {
 		return pipe(
 			model.requested,
 			Array.findFirst(ack => model.admin && ack.id === item.id && DateTime.isLessThan(now, ack.until)),
-			Option.map(ack => ack.text),
-			Option.getOrUndefined
+			Option.map(ack => ack.text)
 		)
 	}
-	function annotate<T extends {readonly item: Row['item']; readonly line: string; readonly problem?: {reason: string}}>(
-		entry: T
-	) {
-		const request = requested(entry.item)
-		if (request === undefined) return entry
-		return {
-			...entry,
-			line: withRequest(entry.line, request),
-			...(entry.problem !== undefined && {
-				problem: {...entry.problem, reason: withRequest(entry.problem.reason, request)}
-			})
+	function annotate<
+		T extends {
+			readonly item: Row['item']
+			readonly line: string
+			readonly problem: Option.Option<{readonly reason: string; readonly status: Status}>
 		}
+	>(entry: T) {
+		return Option.match(requested(entry.item), {
+			onNone: () => entry,
+			onSome: request => ({
+				...entry,
+				line: withRequest(entry.line, request),
+				problem: Option.map(entry.problem, problem => ({
+					reason: withRequest(problem.reason, request),
+					status: problem.status
+				}))
+			})
+		})
 	}
 	function menu(entry: Row) {
 		return rowMenu({admin: model.admin && !isSavedRead(model.inventory), pending: model.executing}, entry, free)
 	}
 	const list = Array.map(rows, entry => ({
-		...annotate(listItem(entry, now, entry.item.id === row?.item.id ? restart : undefined, history, latest)),
+		...annotate(listItem(entry, now, entry.item.id === row?.item.id ? restart : Option.none(), history, latest)),
 		menu: menu(entry)
 	}))
 	const detail = Option.getOrUndefined(
 		Option.map(Option.fromUndefinedOr(row), value => {
-			const panel = appDetail(value, rows, {free, menu, process}, now, history, app)
+			const panel = appDetail(value, rows, {free, menu, process: model.process}, now, history, app)
 			return {...panel, jobs: Array.map(panel.jobs, annotate), request: requested(value.item)}
 		})
 	)
@@ -265,10 +265,9 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		),
 		duration: TIME_FRAME_DURATIONS[range],
 		historyLoading,
-		historyRange: read === undefined ? (held?.range ?? range) : range,
+		historyRange: Option.isNone(read) ? Option.match(held, {onNone: () => range, onSome: found => found.range}) : range,
 		historyStatus: pipe(
 			snapshot,
-			Option.fromUndefinedOr,
 			Option.filter(() => !isSavedRead(model.inventory)),
 			Option.flatMap(value => Option.fromUndefinedOr(historyStatus(model, value))),
 			Option.getOrUndefined
@@ -279,18 +278,18 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 				Option.map(home, route => DeployRoute.Home.href({search: selectRoute(route, target, rows).search}))
 			),
 		id,
-		interactiveHistory: model.interactiveHistory === true,
+		interactiveHistory: model.interactiveHistory,
 		inventoryFailed: Option.contains(inventoryState, 'failed'),
 		list,
 		listStatus: isSavedRead(model.inventory)
-			? SAVED_VIEW
-			: Option.getOrUndefined(Option.map(inventoryState, state => LIST_STATUS[state])),
+			? Option.some(SAVED_VIEW)
+			: Option.map(inventoryState, state => LIST_STATUS[state]),
 		// The full inventory list, which the iPhone's rail opens from the home.
-		listed: DeployRoute.isAnyOf(['Home'])(model.route) && model.route.search.pane === 'apps',
+		listed: DeployRoute.isAnyOf(['Home'])(model.route) && Option.contains(model.route.search.pane, 'apps'),
 		load: loadAverages(history),
 		loading,
 		machine,
-		machineSelected: id === MACHINE,
+		machineSelected: Option.contains(id, MACHINE),
 		now,
 		pending: model.executing,
 		range,
@@ -299,7 +298,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		row,
 		rows,
 		workerMemory: Option.getOrUndefined(
-			Option.map(Option.fromUndefinedOr(latest), sample => ({
+			Option.map(latest, sample => ({
 				progress: sample.memoryTotal > 0 ? (sample.memoryUsed * 100) / sample.memoryTotal : undefined,
 				total: gibOf(sample.memoryTotal),
 				used: gibOf(sample.memoryUsed)
