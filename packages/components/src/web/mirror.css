@@ -129,13 +129,9 @@
 	pointer-events: none;
 }
 
-/* Round gridlines behind a whole chart, labelled in a gutter at its end. */
+/* Round gridlines behind a whole chart, each labelled in a gutter at the plot's end. */
 .design-mirror[data-grid] {
-	grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.design-mirror[data-grid] > :is(.design-mirror-plot, .design-mirror-ticks) {
-	grid-column: 1;
+	padding-inline-end: 40px;
 }
 
 .design-mirror-grid {
@@ -155,20 +151,13 @@
 	border-block-start-color: color-mix(in srgb, var(--design-rule) 55%, transparent);
 }
 
-.design-mirror-grid-labels {
+.design-mirror-grid > span > span {
 	color: var(--design-quiet);
 	font-variant-numeric: tabular-nums;
-	grid-column: 2;
-	grid-row: 1;
-	min-width: 24px;
+	left: 100%;
 	padding-inline-start: 6px;
-	position: relative;
-}
-
-.design-mirror-grid-labels > span {
-	bottom: calc(var(--at) * 100%);
 	position: absolute;
-	transform: translateY(50%);
+	transform: translateY(-50%);
 }
 
 .design-mirror-picked {

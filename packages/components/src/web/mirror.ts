@@ -173,8 +173,12 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 						.class('design-mirror-grid')
 						.attr('aria-hidden', 'true')
 						.children(
+							// Each line carries its label, out in the gutter at the plot's end.
 							Array.map(found.lines, value =>
-								h.span.key(String.String(value)).style({'--at': String.String(value / found.top)})
+								h.span
+									.key(String.String(value))
+									.style({'--at': String.String(value / found.top)})
+									.children(h.span.children(found.format(value)))
 							)
 						)
 				)
@@ -208,22 +212,6 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 		.attr('data-grid', Option.isSome(grid) ? '' : undefined)
 		.style({'--mirror-height': options.height})
 		.children(
-			...Option.toArray(
-				Option.map(grid, found =>
-					h.div
-						.key('grid-labels')
-						.class('design-mirror-grid-labels')
-						.attr('aria-hidden', 'true')
-						.children(
-							Array.map(found.lines, value =>
-								h.span
-									.key(String.String(value))
-									.style({'--at': String.String(value / found.top)})
-									.children(found.format(value))
-							)
-						)
-				)
-			),
 			options.scale !== undefined && [
 				h.div
 					.key('scale')
