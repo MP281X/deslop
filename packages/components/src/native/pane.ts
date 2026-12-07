@@ -4,6 +4,7 @@ import {Array, Option, Predicate} from 'effect'
 
 import {
 	buttonStyle,
+	dynamicTypeSize,
 	font,
 	foregroundStyle,
 	frame,
@@ -59,7 +60,7 @@ export function section<M>(ui: ExpoUi, key: string, title: string, rows: Content
 		.children(ui.Slot<M>().prop('name', 'content').children(rows))
 }
 
-// A system row: its mark, its name in the colour of its state, at most one number, and at most one action.
+// A system row: its mark, its name in the colour of its state, at most one number, and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and moves under the name at accessibility text sizes, as in Settings.
 export function row<M>(
 	ui: ExpoUi,
 	options: {
@@ -73,31 +74,40 @@ export function row<M>(
 	}
 ) {
 	return ui
-		.Stack<M>()
+		.Labeled<M>()
 		.key(options.id)
-		.prop('spacing', 12)
 		.prop('modifiers', [
 			{$type: 'tag', tag: options.id},
 			{$type: 'contentShape', shape: 'rectangle'}
 		])
 		.children(
-			options.mark,
 			ui
-				.Text<M>()
-				.prop('text', options.name)
-				.prop('modifiers', [
-					font({design: options.mono === true ? 'monospaced' : 'default', textStyle: 'body'}),
-					lineLimit(1),
-					frame({alignment: 'leading', maxWidth: Infinity}),
-					...(options.color === undefined ? Array.empty<Modifier>() : [foregroundStyle(options.color)])
-				]),
-			options.value !== undefined &&
-				options.value !== '' &&
-				ui
-					.Text<M>()
-					.prop('text', options.value)
-					.prop('modifiers', [font({textStyle: 'body'}), monospacedDigit(), SECONDARY, lineLimit(1)]),
-			options.action
+				.Slot<M>()
+				.prop('name', 'label')
+				.children(
+					ui
+						.Stack<M>()
+						.prop('spacing', 12)
+						.children(
+							options.mark,
+							ui
+								.Text<M>()
+								.prop('text', options.name)
+								.prop('modifiers', [
+									font({design: options.mono === true ? 'monospaced' : 'default', textStyle: 'body'}),
+									...(options.color === undefined ? Array.empty<Modifier>() : [foregroundStyle(options.color)])
+								])
+						)
+				),
+			ui
+				.Slot<M>()
+				.prop('name', 'content')
+				.children(
+					options.value !== undefined &&
+						options.value !== '' &&
+						ui.Text<M>().prop('text', options.value).prop('modifiers', [monospacedDigit()]),
+					options.action
+				)
 		)
 }
 
@@ -174,7 +184,8 @@ export function chartCell<M>(
 				),
 				ui
 					.Column<M>()
-					.prop('modifiers', [frame({height: options.height ?? 150})])
+					// The axis labels stop growing where they would overlap.
+					.prop('modifiers', [frame({height: options.height ?? 150}), dynamicTypeSize({max: 'xxxLarge'})])
 					.children(MirrorChart<M>({...options.chart, whole: true}, options.pick))
 			)
 	)

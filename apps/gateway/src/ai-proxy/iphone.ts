@@ -1,4 +1,4 @@
-import {Array, Option, pipe} from 'effect'
+import {Array, Option, String, pipe} from 'effect'
 
 import {system} from '@deslop/components/native/grouped'
 import {list, row, section} from '@deslop/components/native/pane'
@@ -9,6 +9,7 @@ import type {Scheme} from '@deslop/components/styles'
 import type {AiProvider} from './contract.ts'
 
 import type {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'
+import {markOf} from '#connections/screen.ts'
 
 // The provider marks rasterized for Fabric’s image host.
 const DARK_MARKS = {
@@ -56,6 +57,7 @@ function namesOf(
 export function keyDetail(options: {
 	readonly chart: ReturnType<typeof section<never>>
 	readonly provider: AiProvider
+	readonly scheme: Scheme
 	readonly usage: Option.Option<AiUsageWindow>
 }) {
 	const apps = namesOf(options.usage, options.provider, bucket => bucket.app)
@@ -69,7 +71,19 @@ export function keyDetail(options: {
 					system,
 					'apps',
 					'Apps',
-					Array.map(apps, name => row<never>(system, {id: `app:${name}`, name}))
+					// Each app by its icon and name, as its own server is.
+					Array.map(apps, app =>
+						row<never>(system, {
+							id: `app:${app}`,
+							mark: LogoTile<never>(system, {
+								...Option.getOrUndefined(markOf(Option.some({host: `${app}.mp281x.xyz`}))),
+								scheme: options.scheme,
+								symbol: 'app',
+								tint: palettes[options.scheme].secondary
+							}),
+							name: String.capitalize(app)
+						})
+					)
 				),
 			Array.isReadonlyArrayNonEmpty(models) &&
 				section<never>(

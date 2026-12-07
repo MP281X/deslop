@@ -173,7 +173,7 @@ function unavailable(title: string, symbol: SFSymbol) {
 }
 
 // The detail beside or over the list: the chosen key or server, else the one saved last; its chart is the home's, cut to it.
-export function detail(h: PhoneHost, screen: GatewayScreen, directory: Directory) {
+export function detail(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, directory: Directory) {
 	const period = screen.directory.usagePeriod
 	const latest = pipe(
 		[
@@ -245,6 +245,7 @@ export function detail(h: PhoneHost, screen: GatewayScreen, directory: Directory
 															keyDetail({
 																chart: chart(bars.keys[key.provider] ?? []),
 																provider: key.provider,
+																scheme,
 																usage: screen.aiUsage.value
 															}),
 														Server: server =>

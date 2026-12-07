@@ -4,24 +4,23 @@ import SwiftUI
 
 final class PaneSplitProps: UIBaseViewProps {}
 
-// A screen's one split, its first child the list and its second the detail. Expo UI's split starts at the system's automatic columns, which hide the list on the open Duo; this one starts with both and then leaves them to the person. Half open, the list stands above the hinge and the detail lies below it.
+// A screen's one split, its first child the list and its second the detail. Folded, the system's split collapses to a stack: the list, the detail pushed over it. Open or half open, the system's arrangement gives the list and the detail a half each, on either side of the fold, where the split would hide the list behind a button.
 struct PaneSplitView: ExpoSwiftUI.View {
   @ObservedObject var props: PaneSplitProps
-  @State private var visibility: NavigationSplitViewVisibility = .all
-  @State private var halfOpen = false
+  @State private var unfolded = false
 
   init(props: PaneSplitProps) {
     self.props = props
   }
 
   var body: some View {
-    arranged.modifier(HalfOpenWatch(halfOpen: $halfOpen))
+    arranged.modifier(UnfoldWatch(unfolded: $unfolded))
   }
 
   @ViewBuilder
   private var arranged: some View {
 #if canImport(SwiftUICore, _version: 8.0.85)
-    if #available(iOS 27.1, *), halfOpen {
+    if #available(iOS 27.1, *), unfolded {
       ArrangementView {
         NavigationStack { column(0) }
       } secondary: {
@@ -37,7 +36,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
   }
 
   private var columns: some View {
-    NavigationSplitView(columnVisibility: $visibility) {
+    NavigationSplitView {
       column(0)
     } detail: {
       column(1)
@@ -54,15 +53,15 @@ struct PaneSplitView: ExpoSwiftUI.View {
   }
 }
 
-// Whether the Duo stands half open, from the hinge SwiftUI reports.
-private struct HalfOpenWatch: ViewModifier {
-  @Binding var halfOpen: Bool
+// Whether the Duo stands open or half open, from the hinge SwiftUI reports.
+private struct UnfoldWatch: ViewModifier {
+  @Binding var unfolded: Bool
 
   func body(content: Content) -> some View {
 #if canImport(SwiftUI, _version: 8.0.85)
     if #available(iOS 27.1, *) {
       content.onHingeChange { _, context in
-        halfOpen = context.hinge?.status == .partiallyOpen
+        unfolded = context.hinge.map { $0.status == .fullyOpen || $0.status == .partiallyOpen } ?? false
       }
     } else {
       content

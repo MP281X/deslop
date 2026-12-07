@@ -35,7 +35,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 				}
 				return h.view.style(NATIVE_STYLES[scheme].frame).children(
 					splitPane<never>(h, system, {
-						detail: detail(h, screen, directory),
+						detail: detail(h, screen, scheme, directory),
 						list: {
 							content: () => home(h, screen, scheme, directory),
 							// Until the keys or the servers are read there is nothing to list.
