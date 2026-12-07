@@ -1,8 +1,8 @@
-import {Array, Effect, Function, Match, Option, Predicate, String, pipe} from 'effect'
+import {Array, Effect, Match, Option, Predicate, String, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 
-import {FONT} from '@deslop/components/web'
+import {sheet} from '@deslop/components/web/split'
 
 import type {DeployScreen} from '#app'
 
@@ -29,39 +29,29 @@ function body(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 	if (Predicate.isTagged(dialog, 'Expose')) {
 		return h.form
 			.attr('id', EXPOSURE)
-			.style({display: 'grid', gap: '16px'})
+			.class('split-form')
 			.children(
-				h.fieldset
-					.style({border: '0', display: 'grid', gap: '10px', margin: '0', padding: '0'})
-					.disabled(dialog.pending)
-					.children(
-						h.legend.style({marginBottom: '6px', padding: '0'}).children('Who can reach it'),
-						Array.map(dialog.kinds, kind =>
-							h.label
-								.key(kind)
-								.style({alignItems: 'center', display: 'flex', gap: '10px'})
-								.children(
-									screen
-										.choose(h.input, 'change', event => {
-											if (Predicate.hasProperty(event, 'value') && Predicate.isString(event.value)) {
-												return Option.some(event.value)
-											}
-											return Option.none()
-										})
-										.attrs({name: 'reach', type: 'radio', value: kind})
-										.checked(dialog.kind === kind),
-									String.capitalize(kind)
-								)
-						)
-					),
-				h.p.style({color: 'var(--design-secondary)', margin: '0'}).children(dialog.text),
-				screen
-					.submit(h.button, 'submit')
-					.class('split-button')
-					.attrs({'data-prominent': '', form: EXPOSURE, type: 'submit'})
-					.style({'--split-hue': HUE, justifySelf: 'end'})
-					.disabled(dialog.disabled)
-					.children(dialog.pending ? 'Exposing…' : 'Expose')
+				h.fieldset.disabled(dialog.pending).children(
+					h.legend.children('Who can reach it'),
+					Array.map(dialog.kinds, kind =>
+						h.label
+							.key(kind)
+							.class('split-field')
+							.children(
+								screen
+									.choose(h.input, 'change', event => {
+										if (Predicate.hasProperty(event, 'value') && Predicate.isString(event.value)) {
+											return Option.some(event.value)
+										}
+										return Option.none()
+									})
+									.attrs({name: 'reach', type: 'radio', value: kind})
+									.checked(dialog.kind === kind),
+								String.capitalize(kind)
+							)
+					)
+				),
+				h.p.class('split-caption').children(dialog.text)
 			)
 	}
 	if (Predicate.isTagged(dialog, 'Logs')) {
@@ -69,50 +59,34 @@ function body(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 			Match.value(dialog.state),
 			Match.when('loading', () => h.progress.attr('aria-label', dialog.text)),
 			Match.when('failed', () => h.p.attr('role', 'alert').children(dialog.text)),
-			Match.when('empty', () => h.p.style({color: 'var(--design-secondary)'}).children(dialog.text)),
-			Match.orElse(() =>
-				h.pre
-					.class('design-logs')
-					.attr('tabindex', '0')
-					.style({margin: '0', maxHeight: '60dvh', overflowY: 'auto'})
-					.onMount(FollowLogs({}))
-					.children(dialog.text)
-			)
+			Match.when('empty', () => h.p.class('split-caption').children(dialog.text)),
+			Match.orElse(() => h.pre.attr('tabindex', '0').onMount(FollowLogs({})).children(dialog.text))
 		)
 	}
 	return h.p.attr('role', 'alert').children(dialog.text)
 }
 
-// The sheet an open dialog asks for, a modal over the page that Escape or a click outside dismisses.
+// Expose's one answer, which publishes the port.
+function exposeButton(h: WebHost, screen: DeployScreen, dialog: Dialog) {
+	if (!Predicate.isTagged(dialog, 'Expose')) return undefined
+	return screen
+		.submit(h.button, 'submit')
+		.class('split-button')
+		.attrs({'data-prominent': '', form: EXPOSURE, type: 'submit'})
+		.style({'--split-hue': HUE})
+		.disabled(dialog.disabled)
+		.children(dialog.pending ? 'Exposing…' : 'Expose')
+}
+
+// The sheet an open dialog asks for; Expose stays while it publishes.
 export function dialogSheet(h: WebHost, screen: DeployScreen) {
 	if (screen.dialog === undefined) return undefined
-	const sheet = h.dialog
-		.modal(screen.dialog.open)
-		.attr('closedby', 'any')
-		.on('cancel', Function.constUndefined, {preventDefault: 'always'})
-	return (screen.dialog.pending ? sheet : screen.dismiss(sheet, 'cancel'))
-		.class('design-sheet')
-		.attr('aria-label', screen.dialog.label)
-		.style({
-			background: 'var(--design-canvas)',
-			border: '1px solid var(--design-rule)',
-			borderRadius: '12px 12px 0 0',
-			boxSizing: 'border-box',
-			color: 'var(--design-ink)',
-			display: undefined,
-			flexDirection: 'column',
-			fontFamily: FONT,
-			fontSize: '14px',
-			gap: '16px',
-			inset: 'auto 0 0',
-			lineHeight: '20px',
-			margin: '0 auto',
-			maxHeight: Predicate.isTagged(screen.dialog, 'Logs') ? '72dvh' : '100dvh',
-			padding: '20px',
-			width: 'min(100%, 540px)'
-		})
-		.children(
-			h.h2.style({fontSize: '14px', fontWeight: '600', margin: '0'}).children(screen.dialog.label),
-			body(h, screen, screen.dialog)
-		)
+	return sheet(h, {
+		actions: exposeButton(h, screen, screen.dialog),
+		body: body(h, screen, screen.dialog),
+		dismiss: screen.dismiss,
+		dismissible: !screen.dialog.pending,
+		label: screen.dialog.label,
+		open: screen.dialog.open
+	})
 }

@@ -1,6 +1,6 @@
 import './split.css'
 
-import {Array, Option, Schema, String} from 'effect'
+import {Array, Function, Option, Schema, String} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -215,6 +215,30 @@ export function rangeControl<M>(
 // The column's own actions, such as the account menu.
 export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 	return toolbarView(h, Option.some(toolbar), 'split', 'Actions', {icons: true})
+}
+
+// What is asked of him over the panes: a titled modal with its answers at the foot.
+export type Sheet<M> = {
+	readonly actions: View.Input<M>
+	readonly body: View.Input<M>
+	readonly dismiss: Press
+	// Escape or a click outside closes it; not while a write runs or a delete question waits for its answer.
+	readonly dismissible: boolean
+	readonly label: string
+	readonly open: boolean
+}
+
+// The one sheet, a plain modal over the page.
+export function sheet<M>(h: Html.H<M>, options: Sheet<M>) {
+	const dialog = h.dialog
+		.modal(options.open)
+		.attr('closedby', options.dismissible ? 'any' : 'none')
+		.on('cancel', Function.constUndefined, {preventDefault: 'always'})
+	return (options.dismissible ? options.dismiss(dialog, 'cancel') : dialog)
+		.class('split-sheet')
+		.attr('aria-label', options.label)
+		.style({fontFamily: FONT})
+		.children(h.h2.children(options.label), options.body, h.div.class('split-sheet-actions').children(options.actions))
 }
 
 // The one chart over the range, under its total when it has one, such as `7.1M tokens`.

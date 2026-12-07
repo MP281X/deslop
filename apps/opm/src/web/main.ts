@@ -1,5 +1,3 @@
-import './opm.css'
-
 import {Layer, Stream} from 'effect'
 
 import {Router} from 'effect/ui'

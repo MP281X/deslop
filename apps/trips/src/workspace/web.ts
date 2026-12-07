@@ -3,7 +3,8 @@ import {Array, Function, Option, pipe} from 'effect'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
-import {READY, headerActions, splitPane} from '@deslop/components/web/split'
+import {READY, headerActions, sheet, splitPane} from '@deslop/components/web/split'
+import type {Sheet} from '@deslop/components/web/split'
 
 import type {TripsScreen} from '#app'
 
@@ -12,8 +13,8 @@ import {Dialog} from './screen.ts'
 import {bookingSheet} from '#capture/web.ts'
 import {directory} from '#home/web.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
-import {ask, timeSheet} from '#itinerary/web.ts'
-import type {Ask, WebHost} from '#itinerary/web.ts'
+import {timeSheet} from '#itinerary/web.ts'
+import type {WebHost} from '#itinerary/web.ts'
 import {detail} from '#pass/web.ts'
 
 // Trips' one screen: the legs beside the one open, and over them what is asked of him.
@@ -34,17 +35,17 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 				onSome: problem => ({loading: false, problem: Option.some(problem), retry: true})
 			})
 			// What is asked of him over the legs: the delete question, the time to an airport, a failure, else the booking sheet.
-			function failureSheet(text: string, dismiss: Ask['dismiss']) {
+			function failureSheet(text: string, dismiss: Sheet<never>['dismiss']) {
 				return {
 					actions: [],
 					body: [h.p.children(text)],
 					dismiss,
+					dismissible: true,
 					label: 'Couldn’t complete the action',
-					open: true,
-					pending: false
-				} satisfies Ask
+					open: true
+				} satisfies Sheet<never>
 			}
-			const sheet = Option.match(screen.dialog, {
+			const asked = Option.match(screen.dialog, {
 				onNone: () =>
 					Option.match(screen.airportQuestion, {
 						onNone: () =>
@@ -66,7 +67,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 									screen
 										.confirm(
 											h.button
-												.class('split-button trips-answer')
+												.class('split-button')
 												.attrs({'data-danger': '', type: 'button'})
 												.disabled(dialog.pending),
 											'click'
@@ -75,10 +76,10 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 								],
 								body: [],
 								dismiss: screen.dismiss,
+								dismissible: false,
 								label: `Delete ${dialog.name}?`,
-								open: true,
-								pending: dialog.pending
-							}) satisfies Ask,
+								open: true
+							}) satisfies Sheet<never>,
 						Failure: dialog => failureSheet(dialog.text, screen.dismiss)
 					})
 			})
@@ -102,7 +103,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 					},
 					retry: screen.reload
 				}),
-				ask(h, sheet),
+				sheet(h, asked),
 				...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
 			)
 		},

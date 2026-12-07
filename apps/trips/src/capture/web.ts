@@ -4,13 +4,14 @@ import {HtmlFiles} from 'effect/ui/html'
 
 import {colors} from '@deslop/components/styles'
 import {dropTarget} from '@deslop/components/web/drop'
+import type {Sheet} from '@deslop/components/web/split'
 import {encodeJpeg} from '@deslop/runtime/web/image'
 
 import type {TripsScreen} from '#app'
 
 import {FlightsError, bookingInstructions, readTicketFile} from '#flights/contract.ts'
 import {ImportIntent, PickedBooking, bookingFile, importButton} from '#flights/screen.ts'
-import type {Ask, WebHost} from '#itinerary/web.ts'
+import type {WebHost} from '#itinerary/web.ts'
 
 const BOOKING = 'trips-booking'
 
@@ -96,16 +97,16 @@ export function bookingSheet(h: WebHost, screen: TripsScreen) {
 		body: screen
 			.submit(h.form, 'submit')
 			.attr('id', BOOKING)
-			.class('trips-ask-form')
+			.class('split-form')
 			.children(
-				h.p.class('trips-ask-caption').children(bookingInstructions),
+				h.p.class('split-caption').children(bookingInstructions),
 				...Option.toArray(Option.map(screen.error, text => h.p.attr('role', 'alert').children(text))),
 				screen.pasteRefused &&
 					h.p
 						.attr('role', 'alert')
 						.children('A booking was already being added. Paste this file again once it finishes.'),
 				h.label
-					.class('split-button trips-ask-file')
+					.class('split-button split-file')
 					.children(
 						'Choose an image or PDF',
 						choose
@@ -119,8 +120,8 @@ export function bookingSheet(h: WebHost, screen: TripsScreen) {
 					)
 			),
 		dismiss: screen.cancel,
+		dismissible: !screen.pending,
 		label: 'Add booking',
-		open: screen.pasteOpen,
-		pending: screen.pending
-	} satisfies Ask
+		open: screen.pasteOpen
+	} satisfies Sheet<never>
 }

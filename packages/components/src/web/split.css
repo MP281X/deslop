@@ -351,3 +351,319 @@
 	font-size: 13px;
 	margin: 0;
 }
+
+/* The one sheet: a titled modal over the panes, its answers at the foot. */
+.split-sheet {
+	background: var(--design-canvas);
+	border: 1px solid var(--design-rule);
+	border-radius: 10px;
+	box-sizing: border-box;
+	color: var(--design-ink);
+	flex-direction: column;
+	font-size: 14px;
+	gap: 12px;
+	line-height: 20px;
+	max-height: calc(100dvh - 32px);
+	padding: 16px;
+	width: min(calc(100% - 32px), 480px);
+}
+
+.split-sheet[open] {
+	display: flex;
+}
+
+.split-sheet::backdrop {
+	background: color-mix(in srgb, black 30%, transparent);
+}
+
+.split-sheet h2 {
+	font-size: 14px;
+	font-weight: 600;
+	margin: 0;
+}
+
+.split-sheet p {
+	margin: 0;
+}
+
+.split-sheet p[role='alert'] {
+	color: var(--design-error);
+}
+
+.split-sheet fieldset {
+	border: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+}
+
+.split-sheet legend {
+	margin-block-end: 4px;
+	padding: 0;
+}
+
+.split-sheet pre {
+	font-family: 'SF Mono', 'Geist Mono Variable', monospace;
+	font-size: 12px;
+	line-height: 16px;
+	margin: 0;
+	min-height: 0;
+	overflow-y: auto;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.split-sheet-actions {
+	display: flex;
+	gap: 8px;
+	justify-content: flex-end;
+}
+
+.split-sheet-actions:empty {
+	display: none;
+}
+
+.split-caption {
+	color: var(--design-secondary);
+	font-size: 13px;
+}
+
+.split-form {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-height: 0;
+}
+
+.split-field {
+	align-items: center;
+	display: flex;
+	gap: 8px;
+	justify-content: space-between;
+}
+
+.split-field > select {
+	background: none;
+	border: 1px solid var(--design-rule);
+	border-radius: 6px;
+	color: var(--design-ink);
+	font: inherit;
+	font-size: 13px;
+	height: 28px;
+	padding-inline: 8px;
+}
+
+.split-field > input[type='radio'] {
+	accent-color: var(--design-ink);
+	margin: 0;
+}
+
+.split-field:has(> input[type='radio']) {
+	justify-content: flex-start;
+}
+
+.split-file {
+	align-items: center;
+	align-self: start;
+	display: inline-flex;
+	position: relative;
+}
+
+.split-file > input {
+	cursor: inherit;
+	inset: 0;
+	opacity: 0;
+	position: absolute;
+	width: 100%;
+}
+
+.split-file:has(:focus-visible) {
+	outline: 2px solid var(--design-ink);
+	outline-offset: -2px;
+}
+
+.split-file:has(:disabled) {
+	cursor: default;
+	opacity: 0.5;
+}
+
+.split-button[data-danger] {
+	color: var(--design-error);
+}
+
+/* Row marks beside the tile: a dot in the app's hue while an item is new (every row keeps its place, so the numbers line up), a portrait cover, or a glyph on a portrait tile until the cover comes. */
+.split-dot {
+	background: var(--split-hue);
+	border-radius: 50%;
+	flex: none;
+	height: 8px;
+	width: 8px;
+}
+
+.split-dot[data-quiet] {
+	visibility: hidden;
+}
+
+.split-cover {
+	border-radius: 3px;
+	flex: none;
+	height: 28px;
+	object-fit: cover;
+	object-position: center top;
+	width: 20px;
+}
+
+.split-row .design-tile.split-glyph {
+	border-radius: 3px;
+	height: 28px;
+	width: 20px;
+}
+
+.split-glyph > i {
+	background: currentColor;
+	height: 14px;
+	mask: var(--split-glyph) center / contain no-repeat;
+	width: 14px;
+}
+
+/* A reader fills the screen: the pane's header with Back, then the pages. */
+.split-reader {
+	background: var(--design-canvas);
+	color: var(--design-ink);
+	display: flex;
+	flex-direction: column;
+	font-family: -apple-system, system-ui, 'Geist Variable', sans-serif;
+	font-size: 14px;
+	height: 100dvh;
+	line-height: 20px;
+	overflow: hidden;
+}
+
+.split-reader > .split-head > .split-back {
+	display: inline-flex;
+	flex: none;
+}
+
+.split-reader-line {
+	color: var(--design-secondary);
+	flex: 0 1000 auto;
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.split-page {
+	display: grid;
+	flex: 1;
+	min-height: 0;
+	min-width: 0;
+	outline: none;
+	overflow: hidden;
+	place-items: center;
+	position: relative;
+	touch-action: none;
+	user-select: none;
+}
+
+.split-page-wait {
+	background: var(--design-rule);
+	height: 100%;
+	opacity: 0.4;
+	width: min(100%, 70dvh);
+}
+
+.split-page-status {
+	color: var(--design-secondary);
+	margin: 0;
+	text-align: center;
+}
+
+/* The strip scrolls right to left and snaps, a slot to a page or spread. */
+.split-strip {
+	direction: rtl;
+	display: flex;
+	inset: 0;
+	overflow-x: auto;
+	overscroll-behavior-x: contain;
+	position: absolute;
+	scroll-snap-type: x mandatory;
+	scrollbar-width: none;
+	touch-action: pan-x;
+}
+
+.split-strip > [data-turn] {
+	direction: ltr;
+	flex: 0 0 100%;
+	position: relative;
+	scroll-snap-align: start;
+	scroll-snap-stop: always;
+}
+
+.split-strip > .split-page-status {
+	align-content: center;
+	display: grid;
+	justify-items: center;
+}
+
+.split-paper {
+	--reader-seam: 0px;
+	column-gap: var(--reader-seam);
+	display: grid;
+	grid-template-columns: var(--spread-columns, minmax(0, 1fr) minmax(0, 1fr));
+	grid-template-rows: minmax(0, 1fr);
+	inset: 0;
+	justify-content: center;
+	pointer-events: none;
+	position: absolute;
+}
+
+@media (horizontal-viewport-segments: 2) {
+	.split-paper {
+		--reader-seam: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
+	}
+}
+
+.split-leaf {
+	display: grid;
+	grid-row: 1;
+	min-height: 0;
+	min-width: 0;
+	place-items: center;
+	position: relative;
+}
+
+.split-leaf[hidden] {
+	display: none;
+}
+
+.split-leaf[data-side='single'] {
+	grid-column: 1 / -1;
+}
+
+.split-leaf[data-side='left'] {
+	grid-column: 1;
+}
+
+.split-leaf[data-side='right'] {
+	grid-column: 2;
+}
+
+.split-leaf img {
+	height: 100%;
+	inset: 0;
+	object-fit: contain;
+	position: absolute;
+	width: 100%;
+}
+
+.split-leaf[data-side='left'] img {
+	object-position: right center;
+}
+
+.split-leaf[data-side='right'] img {
+	object-position: left center;
+}

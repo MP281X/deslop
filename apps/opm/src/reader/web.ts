@@ -117,7 +117,7 @@ const ReaderFocus = Mount.make('Opm/ReaderFocus', {}, (node: unknown) =>
 
 // A turn's pages laid out as a spread, or alone.
 function paper<M>(h: Html.H<M>, screen: OpmScreen, pages: readonly {aspect: number}[]) {
-	return h.div.class('opm-paper').style({
+	return h.div.class('split-paper').style({
 		'--spread-columns': Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(spreadFrame(pages, screen.readerSize)), found => {
 				const width = found.left.width + found.right.width
@@ -142,17 +142,18 @@ function strip<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScreen
 		)
 		.onMount(ReaderFocus({}))
 		.key(reader.id)
-		.class('opm-page')
+		.class('split-page')
 		.attrs({'aria-keyshortcuts': 'ArrowLeft ArrowRight', 'aria-label': reader.title, tabindex: '0'})
 		.children(
 			!reader.ready &&
 				(reader.waiting
-					? h.div.class('opm-wait').attrs({'aria-busy': 'true', 'aria-label': 'Loading', role: 'status'})
-					: h.p.class('opm-status').attr('role', 'status').children('Chapter unavailable')),
+					? h.div.class('split-page-wait').attrs({'aria-busy': 'true', 'aria-label': 'Loading', role: 'status'})
+					: h.p.class('split-page-status').attr('role', 'status').children('Chapter unavailable')),
 			reader.ready &&
 				screen
 					.watch(h.div, Mount.map(Pager({placed: reader.placed, selection: reader.selection}), turned))
-					.attrs({'aria-label': 'Pages', 'data-opm-strip': ''})
+					.class('split-strip')
+					.attr('aria-label', 'Pages')
 					.children(
 						Array.map(screen.turns, turn =>
 							h.div
@@ -168,7 +169,7 @@ function strip<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScreen
 												Array.map(turn.held, page =>
 													h.div
 														.key(`${page.index}`)
-														.class('opm-leaf')
+														.class('split-leaf')
 														.attr('data-side', page.side)
 														.children(
 															h.img.attrs({alt: '', draggable: 'false', referrerpolicy: 'no-referrer', src: page.src})
@@ -182,12 +183,12 @@ function strip<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScreen
 												Array.map(turn.pages, page =>
 													h.div
 														.key(`${page.index}`)
-														.class('opm-leaf')
+														.class('split-leaf')
 														.attr('hidden', Array.isReadonlyArrayNonEmpty(turn.held) ? '' : undefined)
 														.attr('data-side', page.side)
 														.children(
 															page.failed
-																? h.p.class('opm-status').children(`Page ${page.index + 1} unavailable`)
+																? h.p.class('split-page-status').children(`Page ${page.index + 1} unavailable`)
 																: screen
 																		.watch(
 																			h.img,
@@ -209,8 +210,8 @@ function strip<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScreen
 						screen.edge !== undefined &&
 							h.p
 								.key('edge')
-								.class('opm-status')
-								.attrs({'data-opm-status': '', 'data-turn': screen.edge.key, role: 'status'})
+								.class('split-page-status')
+								.attrs({'data-turn': screen.edge.key, role: 'status'})
 								.children(
 									screen.edge.failed ? `Chapter ${screen.edge.number} unavailable` : `Chapter ${screen.edge.number}`
 								)
@@ -234,8 +235,8 @@ export function ReaderPage<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullab
 	const line =
 		screen.saveProblem ??
 		pipe([screen.offline ? SAVED_VIEW : '', place], Array.filter(String.isNonEmpty), Array.join(' · '))
-	return h.main.class('opm-reader').children(
-		h.header.class('opm-reader-head').children(
+	return h.main.class('split-reader').children(
+		h.header.class('split-head').children(
 			screen.selection
 				.back(
 					RowLink(
@@ -244,11 +245,11 @@ export function ReaderPage<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullab
 					),
 					ROW_OPEN
 				)
-				.class('opm-back')
+				.class('split-back')
 				.attr('aria-label', 'Back')
 				.children(Icon(h, 'chevron.left', 16)),
 			h.h1.children(reader.title),
-			line !== '' && h.span.class('opm-reader-line').children(line)
+			line !== '' && h.span.class('split-reader-line').children(line)
 		),
 		strip(h, screen, reader)
 	)

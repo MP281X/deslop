@@ -52,14 +52,14 @@ function seriesRow(h: Html.H<never>, screen: OpmScreen, shelf: Shelf) {
 		mark: Option.match(shelf.cover, {
 			onNone: () =>
 				h.span
-					.class('design-tile opm-glyph')
+					.class('design-tile split-glyph')
 					.attr('aria-hidden', 'true')
-					.style({'--opm-glyph': GLYPHS[shelf.series], '--tile-tint': QUIET})
+					.style({'--split-glyph': GLYPHS[shelf.series], '--tile-tint': QUIET})
 					.children(h.i),
 			// A cover that does not load asks for the chapter's art again.
 			onSome: cover =>
 				screen.coverFailed(
-					h.img.key(cover.src).class('opm-cover').attrs({alt: '', referrerpolicy: 'no-referrer', src: cover.src}),
+					h.img.key(cover.src).class('split-cover').attrs({alt: '', referrerpolicy: 'no-referrer', src: cover.src}),
 					'error',
 					cover.id,
 					cover.src
@@ -177,8 +177,9 @@ function chapterRow(h: Html.H<never>, screen: OpmScreen, chapter: ChapterRow) {
 			open: link => screen.selection.select(link, ROW_OPEN, chapter.data.id)
 		},
 		mark: h.span
-			.class('opm-dot')
-			.attrs({'aria-label': chapter.fresh ? 'New' : undefined, 'data-quiet': chapter.fresh ? undefined : ''}),
+			.class('split-dot')
+			.attrs({'aria-label': chapter.fresh ? 'New' : undefined, 'data-quiet': chapter.fresh ? undefined : ''})
+			.style({'--split-hue': HUE}),
 		name: chapter.data.title,
 		value: chapter.progress?.text
 	})
