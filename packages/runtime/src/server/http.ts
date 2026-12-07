@@ -1,3 +1,4 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- NodeHttpServer takes Node's own server constructor.
 import {createServer} from 'node:http'
 
 import {NodeHttpServer} from '@effect/platform-node'
@@ -310,7 +311,7 @@ const layerRpcProtocol = Layer.effect(
 )
 
 // The RPCs of a group that carry neither RpcPublic nor RpcMember; RpcAdmin needs RpcMember outside it.
-type Undeclared<R> =
+export type Undeclared<R> =
 	R extends Rpc.Rpc<infer Tag, infer _Payload, infer _Success, infer _Error, infer Middleware, infer _Requires>
 		? [Extract<Middleware, typeof RpcPublic | typeof RpcMember>] extends [never]
 			? Tag

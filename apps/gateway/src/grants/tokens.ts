@@ -52,7 +52,7 @@ export const makeTokens = Effect.gen(function* () {
 	const asStorageAuthError = Effect.mapError(connectionFailure('MCP storage failed'))
 
 	const expireGrant = Effect.fnUntraced(
-		function* (connection: ConnectionAddress, refreshToken: Redacted.Redacted<string>) {
+		function* (connection: ConnectionAddress, refreshToken: Redacted.Redacted) {
 			if (
 				Array.isReadonlyArrayNonEmpty(
 					yield* endGrant({generation: connection.generation, refreshToken, serverId: connection.id})

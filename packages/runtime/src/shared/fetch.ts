@@ -1,20 +1,10 @@
 import {Effect} from 'effect'
-import type {Cause, Duration, Schema, Scope, Stream} from 'effect'
+import type {Cause, Duration, Schema, Scope} from 'effect'
 
 import {HttpClient, HttpClientResponse} from 'effect/http'
 import type {HttpClientError, HttpClientRequest} from 'effect/http'
 
-// What a read that hands back the response or its body gets instead of an Effect, so the leak fails where it is used.
-type Leak = {readonly 'fetchDecoded returns only a decoded value, never the response or its body': never}
-
-// The one way to fetch: the request, its status and its body sit inside one deadline whose end releases the body, and only the decoded value leaves, so no caller holds a response whose body can stall.
-export function fetchDecoded<E, R>(
-	request: HttpClientRequest.HttpClientRequest,
-	read: (
-		response: HttpClientResponse.HttpClientResponse
-	) => Effect.Effect<HttpClientResponse.HttpClientResponse | Stream.Stream<unknown, unknown, unknown>, E, R>,
-	deadline: Duration.Input
-): Leak
+// The one way to fetch: the request, its status and its body sit inside one deadline whose end releases the body, so a response carried out of it has nothing left to stall on.
 export function fetchDecoded<A, E, R>(
 	request: HttpClientRequest.HttpClientRequest,
 	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E, R>,
@@ -23,12 +13,7 @@ export function fetchDecoded<A, E, R>(
 	A,
 	E | HttpClientError.HttpClientError | Cause.TimeoutError,
 	HttpClient.HttpClient | Exclude<R, Scope.Scope>
->
-export function fetchDecoded<A, E, R>(
-	request: HttpClientRequest.HttpClientRequest,
-	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E, R>,
-	deadline: Duration.Input
-): Effect.Effect<A, unknown, unknown> | Leak {
+> {
 	// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- the one fetch every other reaches the client through
 	return HttpClient.HttpClient.pipe(
 		Effect.flatMap(client => HttpClient.withScope(client).execute(request)),

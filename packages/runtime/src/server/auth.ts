@@ -244,7 +244,7 @@ export type Access = typeof Access.Type
 const Access = Schema.Literals(['admin', 'member', 'public'])
 
 // The methods the apps serve; a route on any other is a new line here.
-type Method = typeof Method.Type
+export type Method = typeof Method.Type
 const Method = Schema.Literals(['*', 'GET', 'OPTIONS', 'POST'])
 
 const Declared = Symbol('@deslop/runtime/server/auth/Declared')

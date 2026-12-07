@@ -68,23 +68,30 @@ const transcriptOf = Effect.fnUntraced(function* (
 	return yield* filterSpeech(answer, duration, index)
 })
 
-// Gateway's refusal carries its instruction, such as to save a key, which the person needs to see.
-function refused(response: HttpClientResponse.HttpClientResponse) {
-	return response.text.pipe(
-		Effect.flatMap(Schema.decodeEffect(Refusal)),
-		Effect.map(refusal => refusal.error.message),
-		Effect.result,
-		Effect.flatMap(instruction =>
-			Effect.fail(
-				MediaError.make({
-					cause: Option.some(instruction),
-					message: Result.getOrElse(instruction, Function.constant('Gateway refused the transcription.')),
-					reason: Option.some('Refused')
-				})
-			)
+// What OpenCode Zen answered: a transcript, or Gateway's refusal, which ends the remaining chunks too, since they would only be refused.
+const transcriptionAnswer = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
+	if (response.status >= 200 && response.status < 300) {
+		return yield* HttpClientResponse.schemaBodyJson(TranscriptionResponse)(response)
+	}
+	// Gateway's refusal carries its instruction, such as to save a key, which the person needs to see.
+	if (response.status === 401 || response.status === 402) {
+		const instruction = yield* response.text.pipe(
+			Effect.flatMap(Schema.decodeEffect(Refusal)),
+			Effect.map(refusal => refusal.error.message),
+			Effect.result
 		)
-	)
-}
+		return yield* MediaError.make({
+			cause: Option.some(instruction),
+			message: Result.getOrElse(instruction, Function.constant('Gateway refused the transcription.')),
+			reason: Option.some('Refused')
+		})
+	}
+	return yield* MediaError.make({
+		cause: Option.some(Redacted.make(response)),
+		message: `OpenCode Zen answered with status ${response.status}.`,
+		reason: Option.none()
+	})
+})
 
 // What a video says: its creator's captions, else the audio the AI listens to, within a note's media budget.
 export function audioReader(
@@ -228,26 +235,7 @@ export function audioReader(
 							responseMimeType: 'application/json'
 						}
 					}),
-					Effect.flatMap(request =>
-						fetchDecoded(
-							request,
-							HttpClientResponse.matchStatus({
-								'2xx': HttpClientResponse.schemaBodyJson(TranscriptionResponse),
-								// Gateway refuses before any provider work, so the remaining chunks would only be refused too.
-								401: refused,
-								402: refused,
-								orElse: response =>
-									Effect.fail(
-										MediaError.make({
-											cause: Option.some(Redacted.make(response)),
-											message: `OpenCode Zen answered with status ${response.status}.`,
-											reason: Option.none()
-										})
-									)
-							}),
-							'1 minute'
-						)
-					),
+					Effect.flatMap(request => fetchDecoded(request, transcriptionAnswer, '1 minute')),
 					Effect.updateService(HttpClient.HttpClient, speech.authorize),
 					Effect.provideContext(http),
 					Effect.mapError(cause => {

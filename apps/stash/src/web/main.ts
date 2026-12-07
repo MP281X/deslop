@@ -89,7 +89,7 @@ const savePhoto = Effect.fnUntraced(
 		)
 		const refusal = yield* fetchDecoded(
 			HttpClientRequest.post(`/api/files/${id}`, {body: HttpBody.uint8Array(bytes, 'image/jpeg')}),
-			response => (response.status < 300 ? Effect.succeedNone : Effect.map(response.text, Option.some)),
+			response => (response.status < 300 ? Effect.succeedNone : Effect.asSome(response.text)),
 			'60 seconds'
 		)
 		if (Option.isNone(refusal)) return

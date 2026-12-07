@@ -146,7 +146,7 @@ ${frame.html}
 }
 
 // The config holds nothing read from the manifest: `appBuild` reads it whole at load, so a later change to either never leaves a written config stale.
-export function viteSource(document: Web['document']) {
+export function viteSource(document: Option.Option<'profile'>) {
 	if (!Option.contains(document, 'profile')) {
 		return `import {appBuild} from '@deslop/build/vite'
 

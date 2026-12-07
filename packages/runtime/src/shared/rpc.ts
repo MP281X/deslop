@@ -31,7 +31,7 @@ export const layerRpcStreamClient = RpcMiddleware.layerClient(RpcStream, options
 )
 
 // A caller is named by Auth alone, never by a field it fills in.
-type CallerField = typeof CallerField.Type
+export type CallerField = typeof CallerField.Type
 const CallerField = Schema.Literals([
 	'actingFor',
 	'address',
@@ -45,9 +45,9 @@ const CallerField = Schema.Literals([
 	'userId'
 ])
 // A field whose type is a bare string or number.
-type Bare<V, K> = string extends V ? K : number extends V ? K : never
+export type Bare<V, K> = string extends V ? K : number extends V ? K : never
 // The fields of a payload record named as an id without a brand.
-type LooseId<P> = P extends object
+export type LooseId<P> = P extends object
 	? {[K in keyof P]: K extends 'id' ? Bare<P[K], K> : K extends `${string}Id` ? Bare<P[K], K> : never}[keyof P]
 	: never
 // The RPCs whose payload names its caller or an id without a brand; `layerRpc` refuses a group holding one.
