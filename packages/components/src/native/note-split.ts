@@ -16,7 +16,8 @@ import {glassToolbar} from './toolbar-control.ts'
 import {splitToolbar} from '#src/shared/model.ts'
 import type {Selection, ToolbarOptions} from '#src/shared/model.ts'
 
-export type Pane<M, R> = (options: {openDirectory: boolean}) => Native.NoTextInput<M, R>
+// `beside` is whether the list shows next to the detail: open, or half open with the detail above it.
+export type Pane<M, R> = (options: {beside: boolean; openDirectory: boolean}) => Native.NoTextInput<M, R>
 
 export function noteSplit<M, R = never>(
 	h: Native.H<M>,
@@ -75,12 +76,13 @@ export function noteSplit<M, R = never>(
 					() => pose.display === 'inner' && !pose.halfOpen
 				)
 				const open = Option.isSome(artwork)
+				const panes = {beside: open || pose.halfOpen, openDirectory: open}
 				// With a rail, the open Duo's rail has room for the icon, slider and the note's actions only: the list's go in the sidebar, as when half open.
 				const railed = Boolean.and(open, Predicate.isNotUndefined(actions.rail))
 				const wholeEmpty = Option.all({artwork, content: Option.fromUndefinedOr(actions.wholeListEmpty)})
 				const listBody = Option.match(Option.fromUndefinedOr(actions.rail), {
-					onNone: () => list({openDirectory: open}),
-					onSome: rail => (open ? list({openDirectory: open}) : Rail<M, R>(system, rail, list({openDirectory: open})))
+					onNone: () => list(panes),
+					onSome: rail => (open ? list(panes) : Rail<M, R>(system, rail, list(panes)))
 				})
 				const chooser = Option.getOrUndefined(
 					Option.map(Option.fromUndefinedOr(actions.chooser), id => ({id, state: pose}))
@@ -90,7 +92,7 @@ export function noteSplit<M, R = never>(
 					Match.value(detail),
 					Match.when(
 						(draw: typeof detail): draw is Pane<M, R> => Predicate.isFunction(draw),
-						draw => draw({openDirectory: open})
+						draw => draw(panes)
 					),
 					Match.orElse(Function.identity<Native.NoTextInput<M, R>>)
 				)
