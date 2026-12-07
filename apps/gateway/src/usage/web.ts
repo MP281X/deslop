@@ -94,171 +94,185 @@ export function UsageHome<M>(
 	marks: {readonly logos: Readonly<Record<AiProvider, string>>; readonly mark: string}
 ) {
 	const range = screen.directory.usagePeriod
-	const board = boardOf(range, {
-		ai: screen.aiUsage.value,
-		keys: screen.keys.value,
-		mcp: screen.mcpUsage.value,
-		servers: screen.servers.value
-	})
 	const reads = [screen.keys, screen.servers, screen.aiUsage, screen.mcpUsage]
 	// One notice stands for every read that failed: its retry asks for them all again.
-	const notices = Option.toArray(
-		pipe(
-			reads,
-			Array.findFirst(read => read.problem !== undefined),
-			Option.map(read =>
+	const notices = pipe(
+		reads,
+		Array.findFirst((read: {readonly problem: Option.Option<string>; readonly retry: boolean}) =>
+			Option.map(read.problem, text =>
 				Notice(
 					h,
-					read.problem ?? '',
+					text,
 					Option.liftPredicate(screen.retry, () => read.retry)
 				)
 			)
-		)
+		),
+		Option.toArray
 	)
-	if (board === undefined) {
-		return BoardPage(
-			h,
-			GatewayHeader(h, screen, marks.mark, NONE),
-			Array.isReadonlyArrayEmpty(notices) && Array.some(reads, read => read.loading)
-				? BoardNote(h, 'loading', 'Loading…')
-				: notices
-		)
-	}
-	const indexes = colorIndexes(board)
-	// The bars are drawn in the system colour of each key and server, the figures and logos in its accessible variant.
-	const chart = barsOf(
-		board,
-		name => `light-dark(${systemColor('light', indexes[name] ?? 0)}, ${systemColor('dark', indexes[name] ?? 0)})`,
-		`light-dark(${remainderColor.light}, ${remainderColor.dark})`
-	)
-	function textOf(name: string) {
-		const index = indexes[name] ?? 0
-		return `light-dark(${systemTextColor('light', index)}, ${systemTextColor('dark', index)})`
-	}
-	const ticks = ticksOf(board, range)
-	// A half that has not been read is unknown, never zero.
-	const aiRead = screen.aiUsage.value !== undefined
-	const mcpRead = screen.mcpUsage.value !== undefined
-	const empty = aiRead && mcpRead && board.tokens === 0 && board.calls === 0
-	const servers = screen.servers.value ?? []
-	const named = Record.fromIterableWith(servers, server => [server.id, server])
-	return BoardState(h, {
-		props: {first: board.first, range},
-		view: state => {
-			const at = pipe(
-				Option.fromUndefinedOr(state.slot),
-				Option.flatMap(slot => indexOf(board, slot)),
-				Option.getOrElse(() => board.peak)
-			)
-			const totals = totalsAt(board, at)
-			const shown = [
-				{label: 'At', value: momentLabel(board, range, at)},
-				{label: 'Tokens', value: aiRead ? compactCountFormat.format(totals.tokens) : '—'},
-				{label: 'Calls', value: mcpRead ? countFormat.format(totals.calls) : '—'},
-				{
-					label: 'Failed',
-					value: Array.isReadonlyArrayEmpty(servers) ? '—' : `${Array.countBy(servers, failing)}/${servers.length}`
-				}
-			]
-			return BoardPage(h, GatewayHeader(h, screen, marks.mark, shown), [
-				...notices,
-				BoardPanel(
+	return Option.match(
+		boardOf(range, {
+			ai: screen.aiUsage.value,
+			keys: screen.keys.value,
+			mcp: screen.mcpUsage.value,
+			servers: screen.servers.value
+		}),
+		{
+			onNone: () =>
+				BoardPage(
 					h,
-					'chart',
-					MirrorChart(h, {
-						down: chart.down,
-						height: 'clamp(200px, 30dvh, 520px)',
-						label: `AI tokens and MCP calls, last ${range}`,
-						moment: {
-							index: at,
-							text: `${momentLabel(board, range, at)}: ${pipe(
-								shown,
-								Array.drop(1),
-								Array.map(figure => `${figure.label} ${figure.value}`),
-								Array.join(', ')
-							)}`
-						},
-						scale: {
-							down: {name: 'MCP', scale: mcpRead ? callsLabel(board.calls) : '—'},
-							up: {name: 'TOKENS', scale: aiRead ? compactCountFormat.format(board.tokens) : '—'}
-						},
-						slots: board.length,
-						ticks,
-						up: chart.up,
-						watch: state.watch
-					})
+					GatewayHeader(h, screen, marks.mark, NONE),
+					Array.isReadonlyArrayEmpty(notices) && Array.some(reads, read => read.loading)
+						? BoardNote(h, 'loading', 'Loading…')
+						: notices
 				),
-				empty && BoardNote(h, 'empty', `No usage in the last ${range}`),
-				BoardCells(h, [
-					...Array.map(board.keys, provider => {
-						const use = keyAt(board, at, provider)
-						const color = textOf(provider)
-						const opened = DirectoryPane.cases.Key.make({provider})
-						return BoardCell(h, {
-							chart: MirrorChart(h, {
-								down: [],
-								height: '48px',
-								label: `${PROVIDERS[provider].name} tokens`,
-								slots: board.length,
-								ticks: [],
-								up: chart.keys[provider] ?? [],
-								watch: state.watch
-							}),
-							figures: [
-								h.b
-									.key('spend')
-									.style({'--tint': color})
-									.children(aiRead ? spendLabel(use) : '—'),
-								h.span.key('tokens').children(aiRead ? tokensLabel(use) : '—')
-							],
-							key: `key:${provider}`,
-							name: screen.directory
-								.open(RowLink(h, Option.fromUndefinedOr(screen.directory.href(opened))), ROW_OPEN, opened)
-								.attr('title', PROVIDERS[provider].name)
-								.children(PROVIDERS[provider].name),
-							tile: LogoTile(h, {source: marks.logos[provider], tint: color})
-						})
-					}),
-					...Array.map(board.servers, id => {
-						const server = Option.fromNullishOr(named[id])
-						const name = Option.match(server, {onNone: Function.constant<string>(id), onSome: found => found.name})
-						const color = textOf(id)
-						const opened = DirectoryPane.cases.Server.make({id})
-						return BoardCell(h, {
-							chart: MirrorChart(h, {
-								down: chart.servers[id] ?? [],
-								height: '48px',
-								label: `${name} calls`,
-								slots: board.length,
-								ticks: [],
-								up: [],
-								watch: state.watch
-							}),
-							figures: [
-								h.b
-									.key('calls')
-									.style({'--tint': color})
-									.children(mcpRead ? callsLabel(callsAt(board, at, id)) : '—'),
-								h.span.key('failed').children(Option.exists(server, failing) ? 'failed' : '0 failed')
-							],
-							key: `server:${id}`,
-							name: screen.directory
-								.open(RowLink(h, Option.fromUndefinedOr(screen.directory.href(opened))), ROW_OPEN, opened)
-								.attr('title', name)
-								.children(name),
-							tile: LogoTile(h, {...markOf(Option.getOrUndefined(server)), symbol: 'link', tint: color})
-						})
-					}),
-					...Array.map(screen.aiUsage.spend ?? [], row =>
-						BoardCell(h, {
-							figures: [h.b.key('cost').children(row.cost), h.span.key('kind').children(row.kind)],
-							key: row.id,
-							name: h.span.attr('title', row.name).children(row.name),
-							tile: LogoTile(h, {symbol: SPEND_SYMBOLS[row.kind], tint: 'currentColor'})
-						})
-					)
-				])
-			])
+			onSome: board => {
+				const indexes = colorIndexes(board)
+				// The bars are drawn in the system colour of each key and server, the figures and logos in its accessible variant.
+				const chart = barsOf(
+					board,
+					name => `light-dark(${systemColor('light', indexes[name] ?? 0)}, ${systemColor('dark', indexes[name] ?? 0)})`,
+					`light-dark(${remainderColor.light}, ${remainderColor.dark})`
+				)
+				function textOf(name: string) {
+					const index = indexes[name] ?? 0
+					return `light-dark(${systemTextColor('light', index)}, ${systemTextColor('dark', index)})`
+				}
+				const ticks = ticksOf(board, range)
+				// A half that has not been read is unknown, never zero.
+				const aiRead = Option.isSome(screen.aiUsage.value)
+				const mcpRead = Option.isSome(screen.mcpUsage.value)
+				const empty = aiRead && mcpRead && board.tokens === 0 && board.calls === 0
+				const servers = Option.getOrElse(screen.servers.value, Array.empty)
+				const named = Record.fromIterableWith(servers, server => [server.id, server])
+				return BoardState(h, {
+					props: {first: board.first, range},
+					view: state => {
+						const at = pipe(
+							Option.fromUndefinedOr(state.slot),
+							Option.flatMap(slot => indexOf(board, slot)),
+							Option.getOrElse(() => board.peak)
+						)
+						const totals = totalsAt(board, at)
+						const shown = [
+							{label: 'At', value: momentLabel(board, range, at)},
+							{label: 'Tokens', value: aiRead ? compactCountFormat.format(totals.tokens) : '—'},
+							{label: 'Calls', value: mcpRead ? countFormat.format(totals.calls) : '—'},
+							{
+								label: 'Failed',
+								value: Array.isReadonlyArrayEmpty(servers)
+									? '—'
+									: `${Array.countBy(servers, failing)}/${servers.length}`
+							}
+						]
+						return BoardPage(h, GatewayHeader(h, screen, marks.mark, shown), [
+							...notices,
+							BoardPanel(
+								h,
+								'chart',
+								MirrorChart(h, {
+									down: chart.down,
+									height: 'clamp(200px, 30dvh, 520px)',
+									label: `AI tokens and MCP calls, last ${range}`,
+									moment: {
+										index: at,
+										text: `${momentLabel(board, range, at)}: ${pipe(
+											shown,
+											Array.drop(1),
+											Array.map(figure => `${figure.label} ${figure.value}`),
+											Array.join(', ')
+										)}`
+									},
+									scale: {
+										down: {name: 'MCP', scale: mcpRead ? callsLabel(board.calls) : '—'},
+										up: {name: 'TOKENS', scale: aiRead ? compactCountFormat.format(board.tokens) : '—'}
+									},
+									slots: board.length,
+									ticks,
+									up: chart.up,
+									watch: state.watch
+								})
+							),
+							empty && BoardNote(h, 'empty', `No usage in the last ${range}`),
+							BoardCells(h, [
+								...Array.map(board.keys, provider => {
+									const use = keyAt(board, at, provider)
+									const color = textOf(provider)
+									const opened = DirectoryPane.cases.Key.make({provider})
+									return BoardCell(h, {
+										chart: MirrorChart(h, {
+											down: [],
+											height: '48px',
+											label: `${PROVIDERS[provider].name} tokens`,
+											slots: board.length,
+											ticks: [],
+											up: chart.keys[provider] ?? [],
+											watch: state.watch
+										}),
+										figures: [
+											h.b
+												.key('spend')
+												.style({'--tint': color})
+												.children(aiRead ? spendLabel(use) : '—'),
+											h.span.key('tokens').children(aiRead ? tokensLabel(use) : '—')
+										],
+										key: `key:${provider}`,
+										name: screen.directory
+											.open(RowLink(h, Option.some(screen.directory.href(opened))), ROW_OPEN, opened)
+											.attr('title', PROVIDERS[provider].name)
+											.children(PROVIDERS[provider].name),
+										tile: LogoTile(h, {source: marks.logos[provider], tint: color})
+									})
+								}),
+								...Array.map(board.servers, id => {
+									const server = Option.fromNullishOr(named[id])
+									const name = Option.match(server, {
+										onNone: Function.constant<string>(id),
+										onSome: found => found.name
+									})
+									const color = textOf(id)
+									const opened = DirectoryPane.cases.Server.make({id})
+									return BoardCell(h, {
+										chart: MirrorChart(h, {
+											down: chart.servers[id] ?? [],
+											height: '48px',
+											label: `${name} calls`,
+											slots: board.length,
+											ticks: [],
+											up: [],
+											watch: state.watch
+										}),
+										figures: [
+											h.b
+												.key('calls')
+												.style({'--tint': color})
+												.children(mcpRead ? callsLabel(callsAt(board, at, id)) : '—'),
+											h.span.key('failed').children(Option.exists(server, failing) ? 'failed' : '0 failed')
+										],
+										key: `server:${id}`,
+										name: screen.directory
+											.open(RowLink(h, Option.some(screen.directory.href(opened))), ROW_OPEN, opened)
+											.attr('title', name)
+											.children(name),
+										tile: LogoTile(h, {...Option.getOrUndefined(markOf(server)), symbol: 'link', tint: color})
+									})
+								}),
+								...pipe(
+									screen.aiUsage.spend,
+									Option.getOrElse(Array.empty),
+									Array.map(row =>
+										BoardCell(h, {
+											figures: [h.b.key('cost').children(row.cost), h.span.key('kind').children(row.kind)],
+											key: row.id,
+											name: h.span.attr('title', row.name).children(row.name),
+											tile: LogoTile(h, {symbol: SPEND_SYMBOLS[row.kind], tint: 'currentColor'})
+										})
+									)
+								)
+							])
+						])
+					}
+				})
+			}
 		}
-	})
+	)
 }
