@@ -84,6 +84,8 @@ export const ConnectionItem = Schema.Struct({
 	icons: Schema.Array(ServerIcon),
 	id: ServerId,
 	name: Schema.NonEmptyString,
+	// The tools the last discovery listed, in its order.
+	names: Schema.Array(Schema.String),
 	status: ConnectionStatus,
 	tools: Schema.Int
 })
@@ -149,6 +151,15 @@ export class Connection extends Model.Class<Connection>('Connection')({
 	static readonly table = 'connections'
 }
 
+// The tools a server's last discovery listed, in its order.
+export class ConnectionTool extends Model.Class<ConnectionTool>('ConnectionTool')({
+	name: Schema.String,
+	position: Schema.Int,
+	serverId: ServerId
+}) {
+	static readonly table = 'connection_tools'
+}
+
 // One proxied tool call; the usage sweep deletes it after thirty days.
 export class McpCall extends Model.Class<McpCall>('McpCall')({at: Schema.DateTimeUtcFromMillis, serverId: ServerId}) {
 	static readonly table = 'mcp_calls'
@@ -156,7 +167,11 @@ export class McpCall extends Model.Class<McpCall>('McpCall')({at: Schema.DateTim
 
 // A server's row and its status as of the read.
 export type ConnectionState = typeof ConnectionState.Type
-export const ConnectionState = Schema.Struct({...Connection.fields, status: ConnectionStatus})
+export const ConnectionState = Schema.Struct({
+	...Connection.fields,
+	names: Schema.fromJsonString(Schema.Array(Schema.String)),
+	status: ConnectionStatus
+})
 
 export type ConnectionTarget = typeof ConnectionTarget.Type
 export const ConnectionTarget = Schema.Struct(Struct.pick(Connection.fields, ['generation', 'id', 'name', 'url']))

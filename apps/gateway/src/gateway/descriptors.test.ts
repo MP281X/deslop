@@ -19,6 +19,7 @@ function state(id: string, generation: string, status: ConnectionState['status']
 		issuer: Option.none(),
 		mode: 'public',
 		name: id,
+		names: [],
 		scope: Option.none(),
 		status,
 		tools: 0,

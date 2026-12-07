@@ -50,6 +50,8 @@ export type ServerRow = {
 	readonly id: ServerId
 	readonly item: RowData
 	readonly mark: ReturnType<typeof markOf>
+	// The tools its last discovery listed, in its order.
+	readonly names: readonly string[]
 	// Its connection as the server's page leads with it, such as `Connected` or why it is not.
 	readonly state: string
 }
@@ -109,6 +111,7 @@ export function serverRows(
 					trailing: Option.none()
 				},
 				mark: markOf(Option.some(server)),
+				names: server.names,
 				// A failed connect is the page's notice, so the line keeps the server's own state.
 				state: Option.getOrElse(failed ? problem : Option.orElse(note, () => problem), () => server.status)
 			}

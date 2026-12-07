@@ -45,6 +45,7 @@ const Screen = definition.make({
 		connectFeedback: Option.none(),
 		entryDraft: Option.none(),
 		entryFocused: false,
+		entrySheet: Option.none(),
 		fieldError: Option.none(),
 		fieldVersion: 0,
 		keyUsage: AsyncResult.initial(),
@@ -94,6 +95,7 @@ const Screen = definition.make({
 							)
 					})
 				),
+				dismissSheet: p.part((el, event: string) => el.on(event, Message.EntrySheet({sheet: Option.none()}))),
 				draft: Option.match(model.entryDraft, {onNone: Function.constant(''), onSome: Redacted.value}),
 				edit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
 					el.on(
@@ -101,6 +103,7 @@ const Screen = definition.make({
 						readEntry(text, entry => Message.EntryEdited({entry}))
 					)
 				),
+				entrySheet: model.entrySheet,
 				focus: p.part((el, event: string, focused: boolean) => el.on(event, Message.EntryFocused({focused}))),
 				focused: model.entryFocused,
 				// Where each key or server opens from here, for the web's links: the full list stays behind it when it is open.

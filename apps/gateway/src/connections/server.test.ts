@@ -16,6 +16,7 @@ it('projects only a hostname from the connector address', () => {
 		issuer: Option.none(),
 		mode: 'public',
 		name: 'Sample',
+		names: [],
 		scope: Option.none(),
 		status: 'Connected',
 		tools: 2,
@@ -26,6 +27,7 @@ it('projects only a hostname from the connector address', () => {
 		icons: [],
 		id: 'sample',
 		name: 'Sample',
+		names: [],
 		status: 'Connected',
 		tools: 2
 	})

@@ -1,4 +1,18 @@
-import {Array, Context, DateTime, Duration, Effect, Layer, Match, Option, Stream, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Context,
+	DateTime,
+	Duration,
+	Effect,
+	Layer,
+	Match,
+	Option,
+	Predicate,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
@@ -57,7 +71,7 @@ function existing<A, E extends ConnectionFailure>(found: Effect.Effect<Option.Op
 
 export function connectionItem(row: ConnectionState): ConnectionItem {
 	return {
-		...Struct.pick(row, ['error', 'icons', 'id', 'name', 'status', 'tools']),
+		...Struct.pick(row, ['error', 'icons', 'id', 'name', 'names', 'status', 'tools']),
 		host: ServerHost.make(new URL(row.url).hostname)
 	}
 }
@@ -176,6 +190,7 @@ export class Connections extends Context.Service<
 					return {
 						...connectionItem({
 							...row,
+							names: [],
 							status: row.mode === 'oauth' ? ('Not connected' as const) : ('Connected' as const)
 						}),
 						generation: row.generation
@@ -231,6 +246,9 @@ export class Connections extends Context.Service<
 						Failed: failure => ({error: Option.some(failure.error)})
 					})
 				)
+				if (Predicate.isTagged(outcome, 'Discovered')) {
+					yield* storage.setTools(id, generation, outcome.tools)
+				}
 			}),
 			target: Effect.fn('Connections.target')(function* (id: ServerId) {
 				return yield* existing(storage.findTarget({id, now: yield* DateTime.now}))

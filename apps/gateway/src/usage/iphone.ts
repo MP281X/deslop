@@ -7,7 +7,7 @@ import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
 import {chartCell, list, rangeRow, row, rowAction, section} from '@deslop/components/native/pane'
-import type {ColumnOptions} from '@deslop/components/native/pane'
+import type {ColumnOptions} from '@deslop/components/native/split'
 import {READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
@@ -99,15 +99,16 @@ export function home(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, direct
 					Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot))
 				)
 			}))
+			// The range sits among the column's toolbar actions, never in the list.
+			rangeRow(system, {
+				choose: screen.toolbar(false).choose,
+				ranges: TimeFrame.literals,
+				selected: screen.directory.period
+			})
 			return list<never>(system, {
 				key: 'home',
 				rows: [
 					Array.isReadonlyArrayNonEmpty(answer) && section<never>(system, 'answer', '', answer),
-					rangeRow<never>(system, {
-						choose: screen.toolbar(false).choose,
-						ranges: TimeFrame.literals,
-						selected: screen.directory.period
-					}),
 					...Option.toArray(
 						Option.map(span, found =>
 							chartCell<never>(system, {
@@ -226,10 +227,13 @@ export function detail(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, dire
 														serverDetail({
 															chart: chart(bars.servers[server.id] ?? []),
 															id: server.id,
-															tools: pipe(
+															names: pipe(
 																screen.servers.value,
 																Option.flatMap(Array.findFirst(item => item.id === server.id)),
-																Option.match({onNone: Function.constant(0), onSome: item => item.tools})
+																Option.match({
+																	onNone: Function.constant<readonly string[]>([]),
+																	onSome: item => item.names
+																})
 															)
 														})
 												})
@@ -240,7 +244,21 @@ export function detail(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, dire
 							// Until the board is drawn the detail waits as the read does.
 							read: {...found.read, loading: Option.isNone(directory.board) && Option.isNone(found.read.problem)},
 							subtitle: found.subtitle,
-							title: found.title
+							title: found.title,
+							// A key is pasted again from its own page.
+							toolbar: DirectoryPane.match(pane, {Key: Function.constTrue, Server: Function.constFalse})
+								? {
+										actions: [
+											{
+												id: 'replace',
+												label: 'Replace',
+												nativeSymbol: 'arrow.clockwise' as const,
+												symbol: 'arrow.clockwise' as const
+											}
+										],
+										choose: screen.toolbar(false).choose
+									}
+								: undefined
 						}) satisfies ColumnOptions<never>
 				}
 			)

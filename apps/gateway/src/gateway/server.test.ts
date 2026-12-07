@@ -49,6 +49,7 @@ function connection(id: string, generation: string) {
 		issuer: Option.none(),
 		mode: 'public',
 		name: id,
+		names: [],
 		scope: Option.none(),
 		status: 'Connected',
 		tools: 1,

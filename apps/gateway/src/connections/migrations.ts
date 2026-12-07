@@ -62,5 +62,15 @@ export const migrations = {
 	'0004_added': Effect.flatMap(
 		SqlClient.SqlClient,
 		sql => sql`ALTER TABLE connections ADD COLUMN addedAt INTEGER NOT NULL DEFAULT 0`
+	),
+	// The tools each server's last discovery listed, in its order; a server removed takes them with it.
+	'0005_connection_tools': Effect.flatMap(
+		SqlClient.SqlClient,
+		sql => sql`CREATE TABLE connection_tools (
+			serverId TEXT NOT NULL REFERENCES connections (id) ON DELETE CASCADE,
+			position INTEGER NOT NULL,
+			name TEXT NOT NULL,
+			PRIMARY KEY (serverId, position)
+		) STRICT, WITHOUT ROWID`
 	)
 }

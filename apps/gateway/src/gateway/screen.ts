@@ -1,6 +1,6 @@
 import {Dismiss} from '@effect/ui-native/kit/Keyboard'
 
-import {Array, DateTime, Equal, Option, Predicate, Redacted, Result, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Equal, Option, Redacted, Result, Schema, String, pipe} from 'effect'
 
 import {Url} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
@@ -32,14 +32,6 @@ import {connectionsFields, connectionsMessages} from '#connections/screen.ts'
 import {ConnectReturn} from '#grants/contract.ts'
 
 const ACTION_NAMES = ['AddServer', 'Connect', 'SaveKey'] as const
-
-export const ADD_LABEL = 'MCP server URL or provider key'
-export const ADD_PLACEHOLDER = 'Key or server URL'
-
-export function inputValue(payload: unknown) {
-	if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) return Option.some(payload.value)
-	return Option.none<string>()
-}
 
 export type DirectoryPane = typeof DirectoryPane.Type
 export const DirectoryPane = Schema.TaggedUnion({Key: {provider: AiProvider}, Server: {id: ServerId}})
@@ -77,9 +69,15 @@ export function shownPane(
 
 const KeyUsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiKeyUsageWindow})
 
+// The sheet a key or a server is pasted into: the list's Add, or a key's Replace.
+export type EntrySheet = typeof EntrySheet.Type
+const EntrySheet = Schema.Literals(['add', 'replace'])
+
 const directoryFields = {
 	entryDraft: Schema.OptionFromUndefinedOr(Entry),
 	entryFocused: Schema.Boolean,
+	// The sheet open over the page, if any.
+	entrySheet: Schema.OptionFromUndefinedOr(EntrySheet),
 	keyUsage: KeyUsageRead
 }
 
@@ -88,6 +86,7 @@ const directoryMessages = {
 	DirectoryOpened: {pane: DirectoryPane},
 	EntryEdited: {entry: Entry},
 	EntryFocused: {focused: Schema.Boolean},
+	EntrySheet: {sheet: Schema.OptionFromUndefinedOr(EntrySheet)},
 	KeyUsage: {...AiKeyUsageRequest.fields, result: KeyUsageRead}
 }
 
@@ -216,6 +215,7 @@ export const update = definition.update({
 				busy: false,
 				entryDraft: Option.none(),
 				entryFocused: false,
+				entrySheet: Option.none(),
 				fieldVersion: $.model.fieldVersion + 1
 			})
 		}
@@ -224,6 +224,7 @@ export const update = definition.update({
 			...completion.state,
 			entryDraft: message.action === 'AddServer' ? Option.none() : $.model.entryDraft,
 			entryFocused: message.action !== 'AddServer' && $.model.entryFocused,
+			...(message.action === 'AddServer' && {entrySheet: Option.none()}),
 			fieldVersion: message.action === 'AddServer' ? $.model.fieldVersion + 1 : $.model.fieldVersion
 		})
 		return Option.match(completion.route, {
@@ -238,6 +239,15 @@ export const update = definition.update({
 	},
 	Back: $ => $.run(Command.asNoop(Router.replace(GatewayRoute, GatewayRoute.Home({search: {}})))),
 	Chosen: ($, message) => {
+		if (Schema.is(EntrySheet)(message.id)) {
+			return $.evolve({
+				entryDraft: Option.none(),
+				entryFocused: false,
+				entrySheet: Option.some(message.id),
+				fieldError: Option.none(),
+				fieldVersion: $.model.fieldVersion + 1
+			})
+		}
 		if (message.id === 'board' && GatewayRoute.isAnyOf(['Home'])($.model.route)) {
 			return $.run(navigation.issue('back', $.model.route, homeRoute($.model.route)))
 		}
@@ -322,6 +332,7 @@ export const update = definition.update({
 		return $.evolve({entryDraft: Option.some(message.entry), fieldError: Option.none()})
 	},
 	EntryFocused: ($, message) => $.evolve({entryFocused: message.focused}),
+	EntrySheet: ($, message) => $.evolve({entrySheet: message.sheet}),
 	KeyUsage: ($, message) => {
 		if (
 			!Option.contains(selectedProvider($.model.route), message.provider) ||

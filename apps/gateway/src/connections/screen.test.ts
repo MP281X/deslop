@@ -14,6 +14,7 @@ const connected: WatchedConnection = {
 	icons: [],
 	id: ServerId.make('other'),
 	name: 'Other',
+	names: ['search'],
 	status: 'Connected',
 	tools: 1
 }

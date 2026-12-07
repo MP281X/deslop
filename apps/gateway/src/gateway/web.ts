@@ -12,7 +12,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import type {GatewayScreen} from '#app'
 import {GatewayRoute} from '#reads'
 
-import {ADD_LABEL, ADD_PLACEHOLDER, inputValue} from './screen.ts'
+import {ADD_LABEL, ADD_PLACEHOLDER, inputValue} from './shared.ts'
 
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import type {ServerRow} from '#connections/screen.ts'

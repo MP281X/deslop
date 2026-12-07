@@ -1,4 +1,4 @@
-import {DateTime, Effect, Option, Schema, Stream, Struct} from 'effect'
+import {Array, DateTime, Effect, Option, Schema, Stream, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlModel, SqlSchema} from 'effect/sql'
@@ -12,6 +12,7 @@ import {
 	ConnectionAccess,
 	ConnectionGeneration,
 	ConnectionState,
+	ConnectionTool,
 	McpCall,
 	McpUsageServer,
 	FailureReason
@@ -44,11 +45,14 @@ export const connectionStorage = Effect.gen(function* () {
 		spanPrefix: 'Connections',
 		tableName: Connection.table
 	})
-	// Each server's row with its status as of `now`.
+	// Each server's row with its status as of `now`, and the tools its last discovery listed.
 	function states(now: typeof DateTimeUtcFromFiniteMillis.Encoded, options: {readonly slim: boolean}) {
 		const table = sql(Connection.table)
+		const names = sql`coalesce((SELECT json_group_array(name) FROM (
+				SELECT name FROM ${sql(ConnectionTool.table)} WHERE serverId = ${table}.id ORDER BY position
+			)), '[]') AS names`
 		return sql`
-					SELECT ${options.slim ? sql`generation, id, name, url, mode` : sql`${table}.*`}, CASE
+					SELECT ${options.slim ? sql`generation, id, name, url, mode` : sql`${table}.*, ${names}`}, CASE
 						WHEN mode <> 'oauth' THEN 'Connected'
 						WHEN serverId IS NULL THEN 'Not connected'
 						WHEN expiresAt <= ${now} AND refreshToken IS NULL THEN 'Expired'
@@ -83,6 +87,16 @@ export const connectionStorage = Effect.gen(function* () {
 		Request: Connection.fields.id,
 		Result: Schema.Struct(Struct.pick(Connection.fields, ['id'])),
 		execute: id => sql`DELETE FROM ${sql(Connection.table)} WHERE id = ${id} RETURNING id`
+	})
+	const deleteTools = SqlSchema.void({
+		Request: Connection.fields.id,
+		execute: id => sql`DELETE FROM ${sql(ConnectionTool.table)} WHERE serverId = ${id}`
+	})
+	const insertTools = SqlSchema.void({
+		Request: Schema.NonEmptyArray(
+			Schema.Struct({name: Schema.String, position: Schema.Int, serverId: Connection.fields.id})
+		),
+		execute: rows => sql`INSERT INTO ${sql(ConnectionTool.table)} ${sql.insert(rows)}`
 	})
 	const saveGrant = SqlSchema.void({
 		Request: ConnectionGrant.insert,
@@ -184,6 +198,19 @@ export const connectionStorage = Effect.gen(function* () {
 				Reactivity.Reactivity,
 				reactivity
 			)
+		),
+		// The names a discovery listed replace the last ones, only while the server is still the one it began with.
+		setTools: Effect.fnUntraced(
+			function* (id: ServerId, generation: ConnectionGeneration, names: readonly string[]) {
+				if (Option.isNone(yield* current(id, generation))) return yield* removedServer
+				yield* deleteTools(id)
+				if (Array.isReadonlyArrayNonEmpty(names)) {
+					yield* insertTools(Array.map(names, (name, position) => ({name, position, serverId: id})))
+				}
+			},
+			sql.withTransaction,
+			withReactivity,
+			asStorageAuthError
 		)
 	}
 })
