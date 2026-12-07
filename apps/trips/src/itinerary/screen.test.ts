@@ -50,12 +50,12 @@ it('shows the phase and puts a departure delay beside it until landing', () => {
 			status('11:20', 'landed', '09:20')
 		],
 		[
-			{problem: 'warning', text: 'Scheduled · Delayed 20 min'},
-			{problem: 'warning', text: 'Boarding · Delayed 20 min'},
-			{problem: undefined, text: 'Taxiing'},
-			{problem: 'warning', text: 'Taxiing · Delayed 20 min'},
-			{problem: 'warning', text: 'In the air · Delayed 20 min'},
-			{problem: undefined, text: 'Landed'}
+			Option.some({problem: 'warning', text: 'Scheduled · Delayed 20 min'}),
+			Option.some({problem: 'warning', text: 'Boarding · Delayed 20 min'}),
+			Option.some({problem: undefined, text: 'Taxiing'}),
+			Option.some({problem: 'warning', text: 'Taxiing · Delayed 20 min'}),
+			Option.some({problem: 'warning', text: 'In the air · Delayed 20 min'}),
+			Option.some({problem: undefined, text: 'Landed'})
 		]
 	)
 })
@@ -116,5 +116,8 @@ it('keeps the flight and drops every passenger field from a saved copy', () => {
 		privateDetails: false
 	})
 	assert.deepStrictEqual(pass.travellers, [])
-	assert.strictEqual(pass.status?.text, 'Cancelled')
+	assert.deepStrictEqual(
+		Option.map(pass.status, found => found.text),
+		Option.some('Cancelled')
+	)
 })

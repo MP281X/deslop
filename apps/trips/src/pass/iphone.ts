@@ -19,7 +19,7 @@ function place(
 	at: BoardingPass['from'],
 	side: typeof END | typeof START
 ) {
-	const [time, day] = String.split(at.time, ' ')
+	const [time, ...rest] = String.split(at.time, ' ')
 	const under = pass.train ? at.name : at.city
 	return ui.view(host, {style: {...COLUMN, flex: 1, minWidth: 0, ...side}}, [
 		ui.text(
@@ -30,7 +30,7 @@ function place(
 		...(under === at.code ? [] : [ui.text(host, styles.line, under)]),
 		ui.view(host, {style: {...ACROSS, alignItems: 'baseline', gap: 4}}, [
 			ui.text(host, styles.headline, time),
-			...present(day, text => ui.text(host, styles.title, text))
+			...present(Array.head(rest), text => ui.text(host, styles.title, text))
 		]),
 		...Option.toArray(
 			Option.map(at.moved, moved => ui.text(host, {...styles.line, textDecorationLine: 'line-through'}, moved.was))
