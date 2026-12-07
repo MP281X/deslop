@@ -26,6 +26,7 @@
 		"#notes/*": "./src/notes/*",
 		"#organizing/*": "./src/organizing/*",
 		"#rules/*": "./src/rules/*",
+		"#saved/*": "./src/saved/*",
 		"#reads": "./src/reads.ts",
 		"#sources/*": "./src/sources/*",
 		"#tags/*": "./src/tags/*",
