@@ -16,6 +16,8 @@ import {
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
+
 import {FoundDiagnostic, FoundTrace, LatencyAnswer, LatencyQuery, LogQuery, TraceQuery} from './contract.ts'
 import type {
 	DiagnosticSection,
@@ -39,7 +41,7 @@ import {
 	traceRow
 } from './results.ts'
 
-import {SourceLog, Log, Span, TelemetryError, TraceId, appName, rangeStart, sideOf} from '#telemetry/contract.ts'
+import {SourceLog, Log, Span, TelemetryError, TraceId, appName, sideOf} from '#telemetry/contract.ts'
 import type {AppName, LogCursor, ServiceName, SpanLocator, SourceLogQuery} from '#telemetry/contract.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 
@@ -206,7 +208,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				const page = pageOf(
 					yield* pageTraces({
 						cursor: input.cursor,
-						cutoff: rangeStart(input.since, yield* DateTime.now),
+						cutoff: DateTime.subtractDuration(yield* DateTime.now, TIME_FRAME_DURATIONS[input.since]),
 						errors: input.errors,
 						limit: input.limit,
 						operation: input.operation,
@@ -234,7 +236,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 			// Aggregate completed action spans; return their count, failures and durations rounded to tenths of a millisecond.
 			measureLatency: Effect.fn('Search.measureLatency')(function* (input: MeasureLatencyParams) {
 				const measured = yield* readLatency({
-					cutoff: rangeStart(input.since, yield* DateTime.now),
+					cutoff: DateTime.subtractDuration(yield* DateTime.now, TIME_FRAME_DURATIONS[input.since]),
 					name: input.name,
 					services: yield* servicesOf(input.app)
 				})
@@ -309,7 +311,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				const page = pageOf(
 					yield* pageLogs({
 						cursor: input.cursor,
-						cutoff: rangeStart(input.since, yield* DateTime.now),
+						cutoff: DateTime.subtractDuration(yield* DateTime.now, TIME_FRAME_DURATIONS[input.since]),
 						limit: input.limit,
 						minimum: Option.map(input.level, level => LEVELS[level]),
 						services: yield* servicesOf(input.app),
@@ -341,7 +343,11 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				const services = yield* servicesOf(input.app)
 				if (Option.exists(services, Array.isReadonlyArrayEmpty)) return []
 				return Array.map(
-					yield* sourceLogs({cutoff: rangeStart(input.range, yield* DateTime.now), services, text: input.text}),
+					yield* sourceLogs({
+						cutoff: DateTime.subtractDuration(yield* DateTime.now, TIME_FRAME_DURATIONS[input.range]),
+						services,
+						text: input.text
+					}),
 					row => ({...row, level: levelOf(row.severity)})
 				)
 			}, asTelemetryError)

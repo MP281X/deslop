@@ -1,15 +1,10 @@
-import {DateTime, Option, Schema, SchemaGetter, String, Struct, pipe} from 'effect'
+import {Option, Schema, SchemaGetter, String, Struct, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {RpcAuth} from '@deslop/runtime/shared/auth'
-import {
-	DateTimeUtcFromFiniteMillis,
-	DurationFromFiniteMillis,
-	TimeFrame,
-	TIME_FRAME_DURATIONS
-} from '@deslop/runtime/shared/time'
+import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 export class TelemetryError extends Schema.TaggedError<TelemetryError>()('TelemetryError', {
 	// Keep the diagnostic on the server; neither RPC nor MCP encodes it.
@@ -57,11 +52,6 @@ export const AppName = pipe(Schema.String, Schema.brand('ScopeAppName'))
 
 export type ReleaseVersion = typeof ReleaseVersion.Type
 export const ReleaseVersion = pipe(Schema.String, Schema.brand('ScopeReleaseVersion'))
-
-// The oldest start a frame holds, in epoch milliseconds.
-export function rangeStart(range: TimeFrame, now: DateTime.Utc) {
-	return DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range])
-}
 
 export type Runtime = typeof Runtime.Type
 export const Runtime = Schema.Literals(['web', 'mobile', 'server', 'unknown'])

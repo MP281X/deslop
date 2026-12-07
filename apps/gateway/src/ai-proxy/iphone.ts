@@ -260,7 +260,7 @@ export function keyDetail(
 				`Tokens · ${screen.directory.key.report.tokens.summary}`,
 				history(h, {
 					color: pane.color,
-					format: compactCountFormat.format,
+					format: value => compactCountFormat.format(value),
 					history: screen.directory.key.report.tokens,
 					key: `${pane.provider}:tokens:${screen.directory.period}`,
 					range: screen.directory.period

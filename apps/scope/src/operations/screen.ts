@@ -9,13 +9,13 @@ import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {compactCountFormat, durationOf} from '@deslop/runtime/shared/format'
 import {Account} from '@deslop/runtime/shared/schema'
-import {timeFrameMenu, TimeFrame} from '@deslop/runtime/shared/time'
+import {timeFrameMenu, TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import type {Search} from '#reads'
 import {ScopeRoute, levelOf, openingApp, rangeOf, ListOverview, ScopeReadFailure} from '#reads'
 
 import {Activity} from '#activity/contract.ts'
-import {AppName, Operation, Runtime, SpanId, TraceId, SpanLocator, TraceRead, rangeStart} from '#telemetry/contract.ts'
+import {AppName, Operation, Runtime, SpanId, TraceId, SpanLocator, TraceRead} from '#telemetry/contract.ts'
 import {DiagnosticStates, DiagnosticUpdate, LogDirection, LogScope, diagnosticReads} from '#telemetry/screen.ts'
 
 export const SIDES: Record<Runtime, string> = {mobile: 'iOS', server: 'Server', unknown: '', web: 'Web'}
@@ -325,7 +325,7 @@ export function diagnosticsFor(model: Model) {
 }
 
 export function searchForRange(model: Model, range: TimeFrame, now: DateTime.Utc) {
-	const cutoff = rangeStart(range, now)
+	const cutoff = DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range])
 	const current: Search = model.route.search
 	if (Option.isSome(current.trace)) return {...current, range: Option.some(range)}
 

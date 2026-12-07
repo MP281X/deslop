@@ -35,8 +35,7 @@ import {
 	Span,
 	TelemetryError,
 	TraceDetail,
-	appName,
-	rangeStart
+	appName
 } from './contract.ts'
 import {diagnosticReads, UNAVAILABLE} from './diagnostics.ts'
 import {migrations} from './migrations.ts'
@@ -177,7 +176,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 
 			const query = {
 				apps: Record.fromIterableWith(services, row => [row.service, appName(row.service)]),
-				cutoff: rangeStart(range, now),
+				cutoff: DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range]),
 				name,
 				settledBefore
 			}
@@ -312,7 +311,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				Effect.gen(function* () {
 					const now = yield* DateTime.now
 					const next = yield* listChanges({
-						cutoff: rangeStart(range, now),
+						cutoff: DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range]),
 						settledBefore: DateTime.subtractDuration(now, Duration.minutes(1))
 					})
 					const deadlines = Array.getSomes([
