@@ -55,8 +55,7 @@
 		"react-native": "latest",
 		"react-native-safe-area-context": "latest",
 		"react-native-screens": "latest",
-		"tailwindcss": "latest",
-		"vite": "catalog:"
+		"tailwindcss": "latest"
 	},
 	"config": {
 		"iphone": {

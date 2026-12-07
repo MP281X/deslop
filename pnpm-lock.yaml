@@ -284,9 +284,6 @@ importers:
       react-native-screens:
         specifier: latest
         version: 4.31.0(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      vite:
-        specifier: npm:@voidzero-dev/vite-plus-core@8.4.0
-        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(tsrs@7.1.0-beta.tsrs7)'
 
   apps/deploy:
     devDependencies:
@@ -341,9 +338,6 @@ importers:
       react-native-screens:
         specifier: latest
         version: 4.31.0(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      vite:
-        specifier: npm:@voidzero-dev/vite-plus-core@8.4.0
-        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(tsrs@7.1.0-beta.tsrs7)'
 
   apps/gateway:
     devDependencies:
@@ -398,9 +392,6 @@ importers:
       react-native-screens:
         specifier: latest
         version: 4.31.0(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      vite:
-        specifier: npm:@voidzero-dev/vite-plus-core@8.4.0
-        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(tsrs@7.1.0-beta.tsrs7)'
 
   apps/opm:
     devDependencies:
@@ -461,9 +452,6 @@ importers:
       react-native-screens:
         specifier: latest
         version: 4.31.0(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      vite:
-        specifier: npm:@voidzero-dev/vite-plus-core@8.4.0
-        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(tsrs@7.1.0-beta.tsrs7)'
 
   apps/portfolio:
     devDependencies:
@@ -518,9 +506,6 @@ importers:
       tailwindcss:
         specifier: latest
         version: 4.3.5
-      vite:
-        specifier: npm:@voidzero-dev/vite-plus-core@8.4.0
-        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(tsrs@7.1.0-beta.tsrs7)'
 
   apps/scope:
     devDependencies:
@@ -575,9 +560,6 @@ importers:
       react-native-screens:
         specifier: latest
         version: 4.31.0(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      vite:
-        specifier: npm:@voidzero-dev/vite-plus-core@8.4.0
-        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(tsrs@7.1.0-beta.tsrs7)'
 
   apps/stash:
     devDependencies:
@@ -638,9 +620,6 @@ importers:
       react-native-screens:
         specifier: latest
         version: 4.31.0(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      vite:
-        specifier: npm:@voidzero-dev/vite-plus-core@8.4.0
-        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(tsrs@7.1.0-beta.tsrs7)'
 
   apps/trips:
     devDependencies:
@@ -710,9 +689,6 @@ importers:
       react-native-screens:
         specifier: latest
         version: 4.31.0(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
-      vite:
-        specifier: npm:@voidzero-dev/vite-plus-core@8.4.0
-        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(tsrs@7.1.0-beta.tsrs7)'
 
   packages/components:
     dependencies:
