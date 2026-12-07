@@ -128,6 +128,16 @@ export function isFunction(node: ESTree.Node) {
 	return Array.contains(['ArrowFunctionExpression', 'FunctionDeclaration', 'FunctionExpression'], node.type)
 }
 
+// Whether the nearest function around a node is a generator, as Effect.gen and Effect.fn bodies are.
+export function insideGenerator(node: ESTree.Node): boolean {
+	if (node.parent === null) return false
+	if (node.parent.type === 'FunctionExpression' || node.parent.type === 'FunctionDeclaration') {
+		return node.parent.generator
+	}
+	if (node.parent.type === 'ArrowFunctionExpression') return false
+	return insideGenerator(node.parent)
+}
+
 export function propertyKey(property: ESTree.ObjectExpression['properties'][number]) {
 	if (property.type !== 'Property' || property.computed) return Option.none<string>()
 	if (property.key.type === 'Identifier') return Option.some(property.key.name)

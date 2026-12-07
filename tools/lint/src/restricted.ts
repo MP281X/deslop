@@ -39,7 +39,11 @@ export const RESTRICTED_PROPERTIES = [
 	),
 	{message: RUN_MESSAGE, object: 'ManagedRuntime', property: 'make'},
 	{message: 'Use Number.max.', object: 'Math', property: 'max'},
-	{message: 'Use Option.getOrUndefined; undefined marks an absent value.', object: 'Option', property: 'getOrNull'},
+	{
+		message: 'Keep the Option; Schema.OptionFromOptionalKey encodes it for the wire.',
+		object: 'Option',
+		property: 'getOrNull'
+	},
 	{message: 'Use Number.min.', object: 'Math', property: 'min'},
 	{message: 'Use Number.round.', object: 'Math', property: 'round'},
 	{message: 'Use Schema.Struct.', object: 'Schema', property: 'Class'},
