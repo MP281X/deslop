@@ -9,6 +9,7 @@ import type {Absent, RowOptions} from '@deslop/components/model'
 import {systemRow} from '@deslop/components/native/expo-ui'
 import {SECONDARY, page, section, system, text, titled} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
+import type {Modifier} from '@deslop/components/native/host'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
 import {loading, unavailable} from '@deslop/components/native/navigation'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -48,7 +49,7 @@ const TERTIARY = foregroundStyle({style: 'tertiary', type: 'hierarchical'})
 export type Leaf = Exclude<Native.NoTextInput<never>, readonly unknown[]>
 
 // A figure beside a name: monospaced digits, in the colour it is given.
-export function figure(value: string, style: object) {
+export function figure(value: string, style: Modifier) {
 	return text(value, [font({textStyle: 'subheadline'}), monospacedDigit(), style, lineLimit(1)])
 }
 

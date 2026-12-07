@@ -1,13 +1,16 @@
 import {Array, DateTime, Duration, Function, HashSet, Number, Option, Schema, pipe} from 'effect'
 
+import type {SFSymbol} from '@deslop/components/native/host'
 import {clockIn} from '@deslop/runtime/shared/format'
 
 import {boardOf, nextJourney, pastOf, upcomingOf} from '#connections/shared.ts'
 import {dayLineOf, dayStepsOf, seatLine} from '#day/shared.ts'
 import type {DayStep} from '#day/shared.ts'
-import type {Flight, FlightList, TravelTime} from '#flights/contract.ts'
+import type {Flight, FlightList, Mode, TravelTime} from '#flights/contract.ts'
 import {HORIZON, cancelledOf, daysBetween, departureOf, gateAt, postOf, shortRouteOf, titleOf} from '#flights/shared.ts'
 import {boardsAt, stepOf} from '#journey/shared.ts'
+
+const MODE_SYMBOLS = {flight: 'airplane', train: 'train.side.front.car'} satisfies Record<Mode, SFSymbol>
 
 // Trips' pixel-art mark, the luggage on the icon, as the PNG both hosts draw.
 export const MARK =
@@ -44,7 +47,7 @@ function laterOf(flight: Flight, now: DateTime.Utc, options: {readonly privateDe
 			' · '
 		),
 		route: shortRouteOf(flight),
-		symbol: flight.mode === 'train' ? 'train.side.front.car' : 'airplane'
+		symbol: MODE_SYMBOLS[flight.mode]
 	}
 }
 

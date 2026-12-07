@@ -7,6 +7,7 @@ import {Dimensions} from 'react-native'
 import {momentLabel, ticksOf} from '@deslop/components/board'
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
+import type {Modifier} from '@deslop/components/native/host'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
 import {RANGE_GLYPHS, Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
@@ -40,7 +41,7 @@ const STOPS = Array.reverse(TimeFrame.literals)
 const boards = new WeakMap<MachineHistory, Board>()
 const drawings = new WeakMap<Board, {key: string; value: ReturnType<typeof barsOf>}>()
 
-function scaleText(system: ExpoUi, text: string, style: object) {
+function scaleText(system: ExpoUi, text: string, style: Modifier) {
 	return system
 		.Text<never>()
 		.prop('text', text)
@@ -277,22 +278,18 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 										])
 										.children(
 											// A pull reads the machine and its services again; the spinner holds until the read answers.
-											refreshing<never, never>(
-												h,
-												pulling(options.screen.pull, {busy: options.screen.pulling}).list,
-												bind => {
-													const scroll = system
-														.Scroll<never>()
-														.prop('modifiers', bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
-													return (bind?.(scroll) ?? scroll).children(
-														system
-															.Column<never>()
-															.prop('spacing', 14)
-															.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
-															.children(machine, rows)
-													)
-												}
-											)
+											refreshing(h, pulling(options.screen.pull, {busy: options.screen.pulling}).list, bind => {
+												const scroll = system
+													.Scroll<never>()
+													.prop('modifiers', bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
+												return (bind?.(scroll) ?? scroll).children(
+													system
+														.Column<never>()
+														.prop('spacing', 14)
+														.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
+														.children(machine, rows)
+												)
+											})
 										)
 								)
 							)

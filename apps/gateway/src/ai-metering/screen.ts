@@ -2,6 +2,7 @@ import {Array, DateTime, Function, Number, Option, Order, Record, Schema} from '
 
 import {AsyncResult} from 'effect/reactivity'
 
+import type {SFSymbol} from '@deslop/components/native/host'
 import {countFormat, usdOf} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -50,7 +51,7 @@ export const SPEND_SYMBOLS = {
 	app: 'desktopcomputer',
 	model: 'cube.fill',
 	payer: 'rectangle.on.rectangle'
-} satisfies Record<SpendKind, string>
+} satisfies Record<SpendKind, SFSymbol>
 
 // The buckets of one kind that name a value, grouped by it.
 function groupedBy(

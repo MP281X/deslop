@@ -7,6 +7,7 @@ import type {View} from 'effect/ui'
 
 import type {ExpoUi} from './expo-ui.ts'
 import {keptScroll} from './grouped.ts'
+import type {Modifier} from './host.ts'
 import type {NativeField} from './search-binding.ts'
 
 import {paneChildren} from '#src/shared/model.ts'
@@ -53,10 +54,10 @@ const RefreshModel = Component.define({
 })
 
 // The caller's refresh is the source of truth for the lifetime of the system spinner.
-export function refreshing<M, R>(
+export function refreshing<M, R, Props extends object>(
 	h: Native.H<M>,
 	options: PullRefresh | Absent,
-	draw: (bind?: View.Part<string, []>) => Native.ViewElement<M, R>
+	draw: (bind?: View.Part<string, []>) => Native.ViewElement<M, R, Record<string, unknown>, string, Props>
 ) {
 	if (options === undefined) return draw()
 	return RefreshModel(h, {view: state => draw(el => state.watch(options.press(el, 'refresh'), options.refreshing))})
@@ -69,7 +70,7 @@ export function pulledList<M>(
 	options: {
 		children: Native.NoTextInput<M>
 		key: string
-		modifiers: readonly object[]
+		modifiers: readonly Modifier[]
 		press: PullRefresh['press']
 		pulling: boolean
 		// A tap's request to scroll a section to the top.
@@ -78,7 +79,7 @@ export function pulledList<M>(
 		selection?: readonly string[]
 	}
 ) {
-	return refreshing<M, never>(h, pulling(options.press, {busy: options.pulling}).list, bind => {
+	return refreshing(h, pulling(options.press, {busy: options.pulling}).list, bind => {
 		const list = ui
 			.List<M>()
 			.key(options.key)

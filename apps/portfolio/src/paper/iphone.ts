@@ -3,6 +3,7 @@ import type {Native} from '@effect/ui-native'
 import {Array} from 'effect'
 
 import {documentSystem} from '@deslop/components/native/document'
+import type {Modifier, RowAlignment, SFSymbol} from '@deslop/components/native/host'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {Message} from '#app'
@@ -69,7 +70,7 @@ function faces(kit: Kit) {
 
 export type Face = keyof ReturnType<typeof faces>
 
-export function run(kit: Kit, value: string, face: Face, tone: Tone, ...more: readonly unknown[]) {
+export function run(kit: Kit, value: string, face: Face, tone: Tone, ...more: readonly Modifier[]) {
 	return documentSystem
 		.Text<Message>()
 		.prop('text', value)
@@ -90,7 +91,7 @@ export function runs(kit: Kit, ...parts: readonly Part[]) {
 		.children(Array.map(parts, part => run(kit, ...part)))
 }
 
-export function symbol(kit: Kit, name: string, tone: Tone = 'primary') {
+export function symbol(kit: Kit, name: SFSymbol, tone: Tone = 'primary') {
 	return documentSystem
 		.Image<Message>()
 		.prop('systemName', name)
@@ -115,7 +116,7 @@ export function column(spacing: number, ...children: Body[]) {
 	return documentSystem.Column<Message>().prop('alignment', 'leading').prop('spacing', spacing).children(children)
 }
 
-export function line(spacing: number, alignment: string, ...children: Body[]) {
+export function line(spacing: number, alignment: RowAlignment, ...children: Body[]) {
 	return documentSystem.Stack<Message>().prop('alignment', alignment).prop('spacing', spacing).children(children)
 }
 

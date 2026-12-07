@@ -7,6 +7,7 @@ import {View} from 'effect/ui'
 import {SLOTS} from '@deslop/components/board'
 import {DuoDisplay, Hinge} from '@deslop/components/native/duo'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
+import type {SFSymbol} from '@deslop/components/native/host'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
 import {NATIVE_STYLES, nativeColor} from '@deslop/components/native/theme'
 import {slotAt, slotPlot} from '@deslop/components/slots'
@@ -19,7 +20,7 @@ import type {ProcessHistoryOptions, ProcessMeter} from './screen.ts'
 const LINE = {alignItems: 'center', flexDirection: 'row', gap: 5, justifyContent: 'space-between'} as const
 const LEAD = {alignItems: 'center', flexDirection: 'row', gap: 4, minWidth: 0} as const
 
-function historyMark<M>(system: ExpoUi, symbol: string, scheme: Scheme, mark?: ProcessMeter['mark']) {
+function historyMark<M>(system: ExpoUi, symbol: SFSymbol, scheme: Scheme, mark?: ProcessMeter['mark']) {
 	const backed = mark?.pale === true && scheme === 'light'
 	const size = backed ? 10 : 12
 	return system

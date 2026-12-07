@@ -1,6 +1,7 @@
 import {Array, Predicate, pipe} from 'effect'
 
 import {documentSystem} from '@deslop/components/native/document'
+import type {SFSymbol} from '@deslop/components/native/host'
 
 import {Message} from '#app'
 
@@ -25,7 +26,7 @@ const SYMBOLS = {
 	sealCheck: 'checkmark.seal',
 	sparkle: 'sparkles',
 	stack: 'square.stack.3d.up'
-} satisfies Record<IconName, string>
+} satisfies Record<IconName, SFSymbol>
 
 // A name with its muted companion on the same wrapping line, as the web's heading draws them.
 function titled(kit: Kit, title: string, companion: string) {

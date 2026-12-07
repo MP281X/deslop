@@ -1,6 +1,7 @@
 import {Option} from 'effect'
 
 import type {ExpoUi} from './expo-ui.ts'
+import type {SFSymbol} from './host.ts'
 
 import type {Scheme} from '#src/shared/styles.ts'
 
@@ -15,7 +16,7 @@ export type LogoOptions = {
 	// The official logo or app icon, as a data URL.
 	readonly source?: string
 	// An SF Symbol, when there is no logo.
-	readonly symbol?: string
+	readonly symbol?: SFSymbol
 	readonly tint: string
 }
 

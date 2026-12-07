@@ -3,6 +3,7 @@ import {Array, Function, Option, pipe} from 'effect'
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {hosted} from '@deslop/components/native/expo-ui'
+import type {Modifier} from '@deslop/components/native/host'
 import {unavailable} from '@deslop/components/native/navigation'
 import {Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
@@ -40,14 +41,14 @@ function rounded(size: number, weight: string) {
 	return {$type: 'font', design: 'rounded', size, weight}
 }
 
-function text(system: ExpoUi, value: string, modifiers: readonly object[]) {
+function text(system: ExpoUi, value: string, modifiers: readonly Modifier[]) {
 	return system
 		.Text<never>()
 		.prop('text', value)
 		.prop('modifiers', [ONE_LINE, ...modifiers])
 }
 
-function bar(system: ExpoUi, color: string, width: number, height: object) {
+function bar(system: ExpoUi, color: string, width: number, height: Modifier) {
 	return system
 		.Stack<never>()
 		.prop('modifiers', [{$type: 'frame', width}, height, {$type: 'background', style: {color, type: 'color'}}])
@@ -84,7 +85,7 @@ function segment(
 }
 
 // A list row that is a system button, its label drawn by the children and named for VoiceOver by `name`.
-function button(system: ExpoUi, key: string, name: string, modifiers: readonly object[] = []) {
+function button(system: ExpoUi, key: string, name: string, modifiers: readonly Modifier[] = []) {
 	return system
 		.Button<never>()
 		.key(key)
@@ -280,7 +281,7 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 							),
 							stops: Array.map(When.literals, when => ({glyph: GLYPHS[when], label: when}))
 						},
-						refreshing<never, never>(
+						refreshing(
 							h,
 							Option.getOrUndefined(
 								Option.liftPredicate(pulling(screen.pull, {busy: screen.pulling}).list, () => !screen.local)

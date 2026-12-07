@@ -2,6 +2,7 @@ import {Array, Option, Schema, String} from 'effect'
 
 import type {View} from 'effect/ui'
 
+import type {SFSymbol} from '#src/native/host.ts'
 import type {RowData} from '#src/shared/row.ts'
 import type {Hue, Tone} from '#src/shared/styles.ts'
 
@@ -232,7 +233,7 @@ export type ToolbarAction = {
 	label: string
 	menu?: readonly ToolbarMenuItem[] | Absent
 	nativeImage?: string | Absent
-	nativeSymbol?: string | Absent
+	nativeSymbol?: SFSymbol | Absent
 	nativeText?: string | Absent
 	// Shown only while the list isn't beside the detail, as it repeats the list's rows.
 	repeatsList?: boolean | Absent

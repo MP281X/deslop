@@ -5,6 +5,7 @@ import {Array, Option, String, pipe} from 'effect'
 import type {Selection, SheetOptions} from '@deslop/components/model'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {hosted, neutralTint} from '@deslop/components/native/expo-ui'
+import type {SFSymbol} from '@deslop/components/native/host'
 import {systemText} from '@deslop/components/native/recycled'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
@@ -28,7 +29,7 @@ const GLYPHS = {
 	info: 'info.circle',
 	trace: 'text.alignleft',
 	warn: 'exclamationmark.triangle.fill'
-} satisfies Record<SourceLog['level'], string>
+} satisfies Record<SourceLog['level'], SFSymbol>
 // The severities that stand out from the rest, which are quiet.
 const TONES: Partial<Record<SourceLog['level'], Tone>> = {error: 'error', warn: 'warning'}
 const SECONDARY = {$type: 'foregroundStyle', style: {hierarchical: 'secondary', type: 'hierarchical'}}

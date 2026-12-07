@@ -7,8 +7,10 @@ import {View} from 'effect/ui'
 import {PlatformColor} from 'react-native'
 
 import {native} from './host.ts'
+import type {Modifier, SwiftUIProps} from './host.ts'
 import {NO_SEPARATOR, singleRow} from './row-action.ts'
 import {nativeEdit} from './search-binding.ts'
+import type {SwiftUIViews} from './view-props.ts'
 
 import type {
 	Absent,
@@ -20,8 +22,22 @@ import type {
 	ToolbarOptions
 } from '#src/shared/model.ts'
 
+export type FieldElement<M> = Native.ViewElement<
+	M,
+	never,
+	Record<string, unknown>,
+	string,
+	SwiftUIProps<SwiftUIViews['Field']>
+>
+
 export const GLASS = {$type: 'glassEffect', glass: {variant: 'regular'}, shape: 'capsule'}
 export const neutralTint = {$type: 'tint', tint: {hierarchical: 'primary', type: 'hierarchical'}}
+
+// A modifier read back from a built view: its type, beside its own parameters.
+type ModifierConfig = typeof ModifierConfig.Type
+const ModifierConfig = Schema.StructWithRest(Schema.Struct({$type: Schema.String}), [
+	Schema.Record(Schema.String, Schema.Unknown)
+])
 
 type SearchEvent = typeof SearchEvent.Type
 const SearchEvent = Schema.Struct({searchable: Schema.Struct({text: Schema.String})})
@@ -45,14 +61,21 @@ export function expoUi(version: string) {
 		onNone: Function.constant(''),
 		onSome: identifier => `_${identifier}`
 	})
-	function view<Name extends string>(name: Name, props?: Native.ViewKind['props'], events?: Native.ViewKind['events']) {
+	function view<Known extends object = object>(
+		name: string,
+		props?: Native.ViewKind['props'],
+		events?: Native.ViewKind['events']
+	) {
 		if (!Predicate.isObject(expo.getViewConfig('ExpoUI', name))) {
 			throw ExpoViewRegistrationError.make({message: `Expo UI ${version} did not register ${name}`})
 		}
-		return native(`swiftUI:${name}`, `ViewManagerAdapter_ExpoUI_${name}${suffix}`, props, events)
+		return native<SwiftUIProps<Known>>(`swiftUI:${name}`, `ViewManagerAdapter_ExpoUI_${name}${suffix}`, props, events)
 	}
-	const image = view('ImageView')
-	const remoteImage = native('swiftUI:RemoteImageView', `ViewManagerAdapter_DeslopComponents_RemoteImageView${suffix}`)
+	const image = view<SwiftUIViews['Image']>('ImageView')
+	const remoteImage = native<SwiftUIProps<{readonly template?: boolean; readonly url?: string}>>(
+		'swiftUI:RemoteImageView',
+		`ViewManagerAdapter_DeslopComponents_RemoteImageView${suffix}`
+	)
 	const contentEvents: Native.ViewKind['events'] = {
 		topGlobalEvent: (node, payload: unknown, host) => {
 			if (Schema.is(SearchEvent)(payload)) {
@@ -77,10 +100,9 @@ export function expoUi(version: string) {
 		}
 	}
 	return {
-		Alert: view('AlertView'),
+		Alert: view<SwiftUIViews['Alert']>('AlertView'),
 		Arrangement: view('ArrangementViewView'),
-		// SwiftUI's role is not the RN view's accessibility role.
-		Button: view(
+		Button: view<SwiftUIViews['Button']>(
 			'Button',
 			{buttonRole: (node, value, host) => host.set(node, 'role', value)},
 			{
@@ -90,52 +112,52 @@ export function expoUi(version: string) {
 				}
 			}
 		),
-		Column: view('VStackView', undefined, contentEvents),
+		Column: view<SwiftUIViews['Column']>('VStackView', undefined, contentEvents),
 		ContextMenu: view('ContextMenu'),
 		Data: view('DataListForEachView'),
-		Field: view('TextFieldView', undefined, textEvents),
+		Field: view<SwiftUIViews['Field']>('TextFieldView', undefined, textEvents),
 		Form: view('FormView'),
-		Gauge: view('GaugeView'),
+		Gauge: view<SwiftUIViews['Gauge']>('GaugeView'),
 		Group: view('GroupView', undefined, contentEvents),
-		Host: view('HostView'),
+		Host: view<SwiftUIViews['Host']>('HostView'),
 		Image: image,
 		Item: view('DataListForEachItemView'),
-		Labeled: view('LabeledContentView'),
+		Labeled: view<SwiftUIViews['Labeled']>('LabeledContentView'),
 		Layer: view('OverlayView'),
-		List: view('ListView', undefined, contentEvents),
+		List: view<SwiftUIViews['List']>('ListView', undefined, contentEvents),
 		Menu: view('MenuView'),
 		// The screen binds `path` to its own state and hears each step the stack takes, such as a swipe back.
 		Navigation: view('NavigationStackView', undefined, {
 			topPathChange: (node, payload: unknown, host) => host.fire(node, 'pathChange', payload)
 		}),
-		Overlay: view('ZStackView'),
-		Picker: view('PickerView', undefined, {
+		Overlay: view<SwiftUIViews['Overlay']>('ZStackView'),
+		Picker: view<SwiftUIViews['Picker']>('PickerView', undefined, {
 			topSelectionChange: (node, payload, host) => host.fire(node, 'selectionChange', payload)
 		}),
 		Pool: view('DataListForEachPoolView'),
-		Popover: view('PopoverView'),
-		Progress: view('ProgressView'),
-		RNHost: view('RNHostView'),
+		Popover: view<SwiftUIViews['Popover']>('PopoverView'),
+		Progress: view<SwiftUIViews['Progress']>('ProgressView'),
+		RNHost: view<SwiftUIViews['RNHost']>('RNHostView'),
 		Scroll: view('ScrollViewComponent', undefined, contentEvents),
-		Section: view('SectionView'),
-		Secure: view('SecureFieldView', undefined, textEvents),
+		Section: view<SwiftUIViews['Section']>('SectionView'),
+		Secure: view<SwiftUIViews['Secure']>('SecureFieldView', undefined, textEvents),
 		Sheet: view('BottomSheetView'),
-		Slot: view('SlotView'),
-		Spacer: view('SpacerView'),
-		Split: view('NavigationSplitViewView', undefined, {
+		Slot: view<SwiftUIViews['Slot']>('SlotView'),
+		Spacer: view<SwiftUIViews['Spacer']>('SpacerView'),
+		Split: view<SwiftUIViews['Split']>('NavigationSplitViewView', undefined, {
 			topPreferredCompactColumnChange: (node, payload, host) => {
 				if (Predicate.hasProperty(payload, 'column') && payload.column === 'sidebar') host.fire(node, 'back', {})
 			}
 		}),
-		Stack: view('HStackView'),
+		Stack: view<SwiftUIViews['Stack']>('HStackView'),
 		Swipe: view('SwipeActionsView'),
 		Tab: view('Tab'),
 		Tabs: view('TabView'),
-		Text: view('TextView'),
+		Text: view<SwiftUIViews['Text']>('TextView'),
 		Toolbar: view('ToolbarView'),
-		Unavailable: view('ContentUnavailableView'),
+		Unavailable: view<SwiftUIViews['Unavailable']>('ContentUnavailableView'),
 		Underlay: view('BackgroundView'),
-		sourceImage<M>(source: string, modifiers: readonly unknown[]) {
+		sourceImage<M>(source: string, modifiers: readonly Modifier[]) {
 			if (Option.isNone(String.match(source, /^(?:data|file):/iu))) {
 				return remoteImage<M>().prop('url', source).prop('template', false).prop('modifiers', modifiers)
 			}
@@ -240,7 +262,7 @@ export function hosted<M, R>(h: Native.H<M>, ui: ExpoUi, child: Native.NoTextInp
 	if (View.isElementBuilder(child) && isSwiftUI(child)) {
 		const element = View.build<M, R, []>(child, [])
 		if (element.tag !== 'swiftUI:HostView') return ui.Group<M>().children(element)
-		const modifiers = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))(element.props['modifiers'])
+		const modifiers = Schema.decodeUnknownOption(Schema.Array(ModifierConfig))(element.props['modifiers'])
 		return ui
 			.Group<M>()
 			.prop('modifiers', [

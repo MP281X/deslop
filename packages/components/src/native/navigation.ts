@@ -8,6 +8,7 @@ import {Component, Subscription, UiSchema} from 'effect/ui'
 
 import {command, neutralTint} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
+import type {SFSymbol} from './host.ts'
 import {Rail} from './rail.ts'
 import type {RailOptions} from './rail.ts'
 import {toolbarControl} from './toolbar-control.ts'
@@ -20,7 +21,13 @@ const SIGN_OUT = 'sign-out'
 const FILL = frame({maxHeight: Infinity, maxWidth: Infinity})
 
 // Apple's empty-state view, centred in whatever holds it: an icon, the sentence, and the way out, such as Retry.
-export function unavailable<M = never>(system: ExpoUi, text: string, label?: string, press?: Press, symbol = 'tray') {
+export function unavailable<M = never>(
+	system: ExpoUi,
+	text: string,
+	label?: string,
+	press?: Press,
+	symbol: SFSymbol = 'tray'
+) {
 	return system
 		.Unavailable<M>()
 		.prop('title', text)

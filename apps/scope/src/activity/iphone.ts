@@ -6,6 +6,7 @@ import {Dimensions} from 'react-native'
 
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
+import type {Modifier} from '@deslop/components/native/host'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
 import {placedToolbar, signOutOf, withProfile} from '@deslop/components/native/navigation'
 import {RANGE_GLYPHS, Rail} from '@deslop/components/native/rail'
@@ -51,7 +52,7 @@ const STOPS = Array.reverse(TimeFrame.literals)
 const boards = new WeakMap<Activity, Board>()
 const drawings = new WeakMap<Board, {key: Scheme; value: ReturnType<typeof barsOf>}>()
 
-function scaleText(system: ExpoUi, text: string, style: object) {
+function scaleText(system: ExpoUi, text: string, style: Modifier) {
 	return system
 		.Text<never>()
 		.prop('text', text)
@@ -74,7 +75,7 @@ export function appTile(system: ExpoUi, scheme: Scheme, app: string, apps: reado
 	})
 }
 
-function figure(system: ExpoUi, text: string, style: object) {
+function figure(system: ExpoUi, text: string, style: Modifier) {
 	return system
 		.Text<never>()
 		.prop('text', text)
@@ -327,7 +328,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 						.prop('modifiers', [{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000}, {$type: 'onGeometryChange'}])
 						.children(
 							// A pull reads the activity again; the spinner holds until the read answers.
-							refreshing<never, never>(h, pulling(options.screen.pull, {busy: options.screen.pulling}).list, bind => {
+							refreshing(h, pulling(options.screen.pull, {busy: options.screen.pulling}).list, bind => {
 								const scroll = system
 									.Scroll<never>()
 									.prop('modifiers', bind === undefined ? Array.empty() : [{$type: 'refreshable'}])

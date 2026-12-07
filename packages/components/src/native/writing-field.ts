@@ -2,7 +2,7 @@ import type {Native} from '@effect/ui-native'
 
 import {Array} from 'effect'
 
-import type {ExpoUi} from './expo-ui.ts'
+import type {ExpoUi, FieldElement} from './expo-ui.ts'
 import {NativeField} from './search-binding.ts'
 
 import type {Absent, Keyboard, Press} from '#src/shared/model.ts'
@@ -17,7 +17,7 @@ export function formField<M>(
 		autoFocus?: boolean
 		disabled?: boolean
 		// Where the screen hangs its own events on the field, such as its focus and its Go key.
-		events?: (field: Native.ViewElement<M>) => Native.ViewElement<M>
+		events?: (field: FieldElement<M>) => FieldElement<M>
 		footer?: string | Absent
 		input: Press
 		key: string

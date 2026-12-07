@@ -184,7 +184,7 @@ export function ListDetail<M, R>(
 										read,
 										Array.map(paneChildren(options.list.empty), child => hosted(h, ui, child))
 									)
-									return refreshing<M, R>(h, settings?.refresh?.list, bind => {
+									return refreshing(h, settings?.refresh?.list, bind => {
 										const title = pane.openDirectory
 											? Array.empty()
 											: [{$type: 'navigationTitle', title: options.list.title}]
@@ -275,7 +275,7 @@ export function ListDetail<M, R>(
 									pane => {
 										const content = pane.openDirectory ? (settings?.duoDetailContent ?? panel?.content) : panel?.content
 										const children = Array.map(paneChildren(content), child => hosted(h, ui, child))
-										return refreshing<M, R>(h, settings?.refresh?.detail, bind => {
+										return refreshing(h, settings?.refresh?.detail, bind => {
 											const id = props.id ?? props.defaultId ?? 'detail'
 											const scroll = ui
 												.Scroll<M>()

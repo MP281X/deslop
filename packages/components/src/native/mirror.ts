@@ -34,7 +34,7 @@ const SlotEvent = Schema.Struct({slot: Schema.Int})
 type ScrubEvent = typeof ScrubEvent.Type
 const ScrubEvent = Schema.Struct({scrub: Schema.Int})
 
-const chart = packageView('MirrorChartView', {
+const chart = packageView<Required<MirrorOptions>>('MirrorChartView', {
 	topScrub: (node, payload: unknown, host) => host.fire(node, 'scrub', payload),
 	topSelect: (node, payload: unknown, host) => host.fire(node, 'select', payload)
 })
