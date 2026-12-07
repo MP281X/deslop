@@ -2,6 +2,7 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Function, Number, Option, pipe} from 'effect'
 
+import {gaugeStyle, tint} from '@expo/ui/swift-ui/modifiers'
 import {Dimensions} from 'react-native'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
@@ -16,7 +17,7 @@ import {systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {DENIED_COLOR, barsOf, bucketOf, indexOf, momentAt, shareOf, totalOf} from './screen.ts'
+import {DENIED_COLOR, barsOf, bucketOf, figureOf, indexOf, momentAt, shareLabel, shareOf, totalOf} from './screen.ts'
 import type {Board, HomeScreen} from './screen.ts'
 
 import {marks} from '#identity/shared.ts'
@@ -117,6 +118,31 @@ function BoardScreen(
 				(pane - chartHeight - PERSON - 22 - 14 * board.rows.length) / Number.max(board.rows.length, 1),
 				{maximum: 120, minimum: 64}
 			)
+			// The share of the moment's requests refused, as a ring with an empty centre beside its number and what it counts, as Fitness draws its rings.
+			const denied = system
+				.Stack<never>()
+				.key('denied')
+				.prop('spacing', 16)
+				.children(
+					system
+						.Gauge<never>()
+						.prop('value', shareOf(moment))
+						.prop('modifiers', [gaugeStyle('circularCapacity'), tint(systemColor(options.scheme, DENIED_COLOR))]),
+					system
+						.Column<never>()
+						.prop('alignment', 'leading')
+						.prop('spacing', 2)
+						.children(
+							system
+								.Text<never>()
+								.prop('text', `Denied ${figure(shareLabel(moment))}`)
+								.prop('modifiers', [{$type: 'font', size: 15, weight: 'semibold'}, NUMERIC, ONE_LINE]),
+							system
+								.Text<never>()
+								.prop('text', `${figure(figureOf(moment.denied))} of ${figure(figureOf(totalOf(moment)))} requests`)
+								.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY, NUMERIC, ONE_LINE])
+						)
+				)
 			const requests = system
 				.Stack<never>()
 				.key('requests')
@@ -216,8 +242,7 @@ function BoardScreen(
 										system,
 										{
 											choose: options.screen.toolbar.choose,
-											icon: {id: 'list', label: 'People and sessions', source: marks.auth},
-											rings: [{fill: shareOf(moment), symbol: 'hand.raised'}]
+											icon: {id: 'list', label: 'People and sessions', source: marks.auth}
 										},
 										state.measure(
 											system
@@ -246,6 +271,7 @@ function BoardScreen(
 																			ranges: TimeFrame.literals,
 																			selected: home.range
 																		}),
+																		denied,
 																		person,
 																		requests,
 																		!home.requested && system.Progress<never>().key('requests-loading'),
