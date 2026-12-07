@@ -47,7 +47,7 @@ function Header<M>(h: Html.H<M>, screen: HomeScreen, shown: readonly {label: str
 	return HardHeader(h, {
 		figures: shown,
 		leading: screen.toolbar
-			.choose(h.button.attr('type', 'button'), 'click', Function.constant('list'))
+			.choose(h.button.attr('type', 'button'), 'click', Function.constant(Option.some('list')))
 			.attr('aria-label', 'People and sessions')
 			.children(h.img.attrs({alt: '', 'data-pixel': '', src: marks.auth}), h.span.children('Auth')),
 		range: {
@@ -62,107 +62,116 @@ function Header<M>(h: Html.H<M>, screen: HomeScreen, shown: readonly {label: str
 // Requests over time across the person's sessions, and one row per session under it: what the iPhone's home draws, in one page.
 export function AuthHome<M>(h: Html.H<M>, screen: HomeScreen) {
 	const home = screen.home
-	const board = home.board
 	const notices = Array.map(home.notices, notice =>
 		Notice(
 			h,
 			notice.text,
-			Option.map(
-				Option.fromUndefinedOr(notice.retry),
-				target => ((el, event) => screen.reload(el, event, target)) satisfies Press
-			)
+			Option.map(notice.retry, target => ((el, event) => screen.reload(el, event, target)) satisfies Press)
 		)
 	)
-	if (board === undefined) {
-		return BoardPage(h, Header(h, screen, NONE), [
-			home.loading &&
-				Array.isReadonlyArrayEmpty(notices) &&
-				h.progress.key('loading').attr('aria-label', 'Loading requests'),
-			...notices
-		])
-	}
-	const chart = barsOf(board, colorOf, colorOf(DENIED_COLOR))
-	const ticks = ticksOf(board, home.range)
-	const bucket = bucketOf(home.range)
-	const profile = home.profile
-	return BoardState(h, {
-		props: {first: board.first, range: home.range},
-		view: state => {
-			const index = pipe(
-				Option.fromUndefinedOr(state.slot),
-				Option.flatMap(slot => indexOf(board, slot)),
-				Option.getOrElse(() => board.peak)
-			)
-			const moment = momentAt(board, index)
-			const shown = home.requested
-				? [
-						{label: 'Requests', value: figureOf(totalOf(moment))},
-						{label: 'Denied', value: figureOf(moment.denied)},
-						{label: 'Share', value: shareLabel(moment)}
-					]
-				: NONE
-			return BoardPage(h, Header(h, screen, shown), [
-				profile !== undefined && PersonBand(h, profile),
-				...notices,
-				BoardPanel(
-					h,
-					'requests',
-					MirrorChart(h, {
-						down: chart.all.down,
-						height: 'clamp(200px, 30dvh, 520px)',
-						label: `Allowed and denied requests per ${bucket.words}, last ${home.range}`,
-						moment: {
-							index,
-							text: `${momentLabel(board, home.range, index)}, per ${bucket.words}: ${pipe(
-								shown,
-								Array.map(figure => `${figure.label} ${figure.value}`),
-								Array.join(', ')
-							)}`
-						},
-						scale: {
-							down: {name: `Denied / ${bucket.short}`, scale: compactCountFormat.format(chart.all.downScale)},
-							up: {name: `Allowed / ${bucket.short}`, scale: compactCountFormat.format(chart.all.upScale)}
-						},
-						slots: board.slots,
-						ticks,
-						up: chart.all.up,
-						watch: state.watch
-					})
-				),
-				!home.requested && h.progress.key('requests-loading').attr('aria-label', 'Loading requests'),
-				home.empty && BoardNote(h, 'empty', `No requests in the ${TIME_FRAME_LABELS[home.range]}`),
-				Array.isReadonlyArrayEmpty(board.rows) && BoardNote(h, 'sessions', 'No browser sessions'),
-				BoardCells(
-					h,
-					Array.map(board.rows, row => {
-						const color = colorOf(row.color)
-						const count = row.counts[index] ?? NO_REQUESTS
-						return BoardCell(h, {
-							chart: MirrorChart(h, {
-								down: chart.rows[row.id]?.down ?? [],
-								height: '48px',
-								label: `${row.device} ${row.address} requests`,
+	return Option.match(home.board, {
+		onNone: () =>
+			BoardPage(h, Header(h, screen, NONE), [
+				home.loading &&
+					Array.isReadonlyArrayEmpty(notices) &&
+					h.progress.key('loading').attr('aria-label', 'Loading requests'),
+				...notices
+			]),
+		onSome: board => {
+			const chart = barsOf(board, colorOf, colorOf(DENIED_COLOR))
+			const ticks = ticksOf(board, home.range)
+			const bucket = bucketOf(home.range)
+			return BoardState(h, {
+				props: {first: board.first, range: home.range},
+				view: state => {
+					const index = pipe(
+						Option.fromUndefinedOr(state.slot),
+						Option.flatMap(slot => indexOf(board, slot)),
+						Option.getOrElse(() => board.peak)
+					)
+					const moment = momentAt(board, index)
+					const shown = home.requested
+						? [
+								{label: 'Requests', value: figureOf(totalOf(moment))},
+								{label: 'Denied', value: figureOf(moment.denied)},
+								{label: 'Share', value: shareLabel(moment)}
+							]
+						: NONE
+					return BoardPage(h, Header(h, screen, shown), [
+						Option.match(home.profile, {
+							onNone: Function.constUndefined,
+							onSome: profile =>
+								PersonBand(h, {
+									initial: profile.initial,
+									line: profile.line,
+									name: profile.name,
+									...Option.match(profile.url, {onNone: () => ({}), onSome: url => ({url})})
+								})
+						}),
+						...notices,
+						BoardPanel(
+							h,
+							'requests',
+							MirrorChart(h, {
+								down: chart.all.down,
+								height: 'clamp(200px, 30dvh, 520px)',
+								label: `Allowed and denied requests per ${bucket.words}, last ${home.range}`,
+								moment: {
+									index,
+									text: `${momentLabel(board, home.range, index)}, per ${bucket.words}: ${pipe(
+										shown,
+										Array.map(figure => `${figure.label} ${figure.value}`),
+										Array.join(', ')
+									)}`
+								},
+								scale: {
+									down: {name: `Denied / ${bucket.short}`, scale: compactCountFormat.format(chart.all.downScale)},
+									up: {name: `Allowed / ${bucket.short}`, scale: compactCountFormat.format(chart.all.upScale)}
+								},
 								slots: board.slots,
-								ticks: [],
-								up: chart.rows[row.id]?.up ?? [],
+								ticks,
+								up: chart.all.up,
 								watch: state.watch
-							}),
-							figures: [
-								h.b
-									.key('requests')
-									.style({
-										'--tint': `light-dark(${systemTextColor('light', row.color)}, ${systemTextColor('dark', row.color)})`
-									})
-									.children(home.requested ? countFormat.format(totalOf(count)) : '—'),
-								h.span.key('seen').children(row.seen ?? '—')
-							],
-							key: row.id,
-							name: h.span.attr('title', `${row.device} · ${row.address}`).children(`${row.device} · ${row.address}`),
-							tile: SessionTile(h, row, color)
-						})
-					})
-				)
-			])
+							})
+						),
+						!home.requested && h.progress.key('requests-loading').attr('aria-label', 'Loading requests'),
+						home.empty && BoardNote(h, 'empty', `No requests in the ${TIME_FRAME_LABELS[home.range]}`),
+						Array.isReadonlyArrayEmpty(board.rows) && BoardNote(h, 'sessions', 'No browser sessions'),
+						BoardCells(
+							h,
+							Array.map(board.rows, row => {
+								const color = colorOf(row.color)
+								const count = row.counts[index] ?? NO_REQUESTS
+								return BoardCell(h, {
+									chart: MirrorChart(h, {
+										down: chart.rows[row.id]?.down ?? [],
+										height: '48px',
+										label: `${row.device} ${row.address} requests`,
+										slots: board.slots,
+										ticks: [],
+										up: chart.rows[row.id]?.up ?? [],
+										watch: state.watch
+									}),
+									figures: [
+										h.b
+											.key('requests')
+											.style({
+												'--tint': `light-dark(${systemTextColor('light', row.color)}, ${systemTextColor('dark', row.color)})`
+											})
+											.children(home.requested ? countFormat.format(totalOf(count)) : '—'),
+										h.span.key('seen').children(Option.getOrElse(row.seen, Function.constant('—')))
+									],
+									key: row.id,
+									name: h.span
+										.attr('title', `${row.device} · ${row.address}`)
+										.children(`${row.device} · ${row.address}`),
+									tile: SessionTile(h, row, color)
+								})
+							})
+						)
+					])
+				}
+			})
 		}
 	})
 }

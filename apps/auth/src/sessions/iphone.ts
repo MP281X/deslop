@@ -116,16 +116,15 @@ export function SessionTile(
 
 // A session leads with its browser and device; swiping it or holding it offers to end it, and the one under way shows progress until it is gone.
 export function SessionRow(drawing: Drawing, ui: PhoneUi, screen: ListedScreen, row: AuthRow, session: SessionLabel) {
-	const current = row.current === true
 	const id = `end:${row.item.id}`
 	return ui.row(drawing.h, {
 		actions:
-			current || row.pending === true
+			row.current || row.pending
 				? undefined
 				: {
 						choose: screen.chooseSession,
 						items: [{destructive: true, id, label: 'End session', symbol: 'xmark'}],
-						label: sessionDescription(session, {current}),
+						label: sessionDescription(session, {current: row.current}),
 						swipe: id
 					},
 		active: false,
@@ -133,25 +132,25 @@ export function SessionRow(drawing: Drawing, ui: PhoneUi, screen: ListedScreen, 
 			drawing.system,
 			drawing.scheme,
 			session,
-			current ? palettes[drawing.scheme].accent.auth : palettes[drawing.scheme].secondary
+			row.current ? palettes[drawing.scheme].accent.auth : palettes[drawing.scheme].secondary
 		),
 		item: row.item,
-		...(row.pending === true && {trailing: drawing.system.Progress<never>()})
+		...(row.pending && {trailing: drawing.system.Progress<never>()})
 	})
 }
 
 // The question before a browser session ends, as the system's own alert.
 export function EndingSheet(drawing: Drawing, screen: ListedScreen) {
-	const asked = screen.ending
-	if (asked === undefined) return undefined
-	return destructiveConfirmation<PhoneHost, PhoneLeaf>(drawing.h, drawing.ui, {
-		action: 'End session',
-		confirm: (el, event) => screen.endSession(el, event, asked.id),
-		dismiss: screen.endingCancel,
-		label: 'End session?',
-		message: asked.description,
-		open: true,
-		pending: false,
-		pendingLabel: 'Ending…'
-	})
+	return Option.map(screen.ending, asked =>
+		destructiveConfirmation<PhoneHost, PhoneLeaf>(drawing.h, drawing.ui, {
+			action: 'End session',
+			confirm: (el, event) => screen.endSession(el, event, asked.id),
+			dismiss: screen.endingCancel,
+			label: 'End session?',
+			message: asked.description,
+			open: true,
+			pending: false,
+			pendingLabel: 'Ending…'
+		})
+	)
 }
