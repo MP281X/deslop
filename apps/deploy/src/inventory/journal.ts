@@ -39,8 +39,12 @@ export const followLogs = Effect.fn('Journal.followLogs')(function* (
 			onSome: match => `--after-cursor=${match.groups?.['cursor']}`
 		})
 	]).pipe(
-		Stream.mapError(cause => DeployError.make({cause, message: 'Could not follow the journal for this unit.'})),
-		Stream.concat(Stream.fail(DeployError.make({message: 'The journal stopped following this unit.'}))),
+		Stream.mapError(cause =>
+			DeployError.make({cause: Option.some(cause), message: 'Could not follow the journal for this unit.'})
+		),
+		Stream.concat(
+			Stream.fail(DeployError.make({cause: Option.none(), message: 'The journal stopped following this unit.'}))
+		),
 		Stream.scan(
 			() => (entries === '' ? Array.empty<string>() : pipe(entries, String.split('\n'), Array.takeRight(LOG_LINES))),
 			(lines, entry) => pipe(lines, Array.append(entry), Array.takeRight(LOG_LINES))

@@ -50,7 +50,7 @@ import {scratchControlRefusal} from '#machine/controls.ts'
 import {Proxies} from '#proxies/server.ts'
 
 const asStorageDeployError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
-	DeployError.make({cause, message: 'The owned exposures could not be read or written.'})
+	DeployError.make({cause: Option.some(cause), message: 'The owned exposures could not be read or written.'})
 )
 
 function portEvidence(sources: Result.Result<PortSources, DeployError>, port: number) {
@@ -61,7 +61,10 @@ function portEvidence(sources: Result.Result<PortSources, DeployError>, port: nu
 function asExposureError<A, E, R>(effect: Effect.Effect<A, E, R>) {
 	return Effect.mapError(effect, cause => {
 		if (Schema.is(DeployError)(cause)) return cause
-		return DeployError.make({cause, message: 'Exposure change failed; check permissions, target port and ownership'})
+		return DeployError.make({
+			cause: Option.some(cause),
+			message: 'Exposure change failed; check permissions, target port and ownership'
+		})
 	})
 }
 
@@ -233,7 +236,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				Record.get(name),
 				Option.match({
 					onNone: () => Effect.void,
-					onSome: problem => DeployError.make({message: `${message}: ${problem}`})
+					onSome: problem => DeployError.make({cause: Option.none(), message: `${message}: ${problem}`})
 				})
 			)
 		})
@@ -241,17 +244,18 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		const publish = Effect.fnUntraced(
 			function* (reach: ReachInput, name: Option.Option<ExposureName>) {
 				yield* Effect.annotateCurrentSpan({kind: reach.kind, port: reach.port})
-				yield* Option.match(reservedPort(reach.port), {
-					onNone: () => Effect.void,
-					onSome: message => DeployError.make({message})
-				})
+				const reserved = reservedPort(reach.port)
+				if (Option.isSome(reserved)) return yield* DeployError.make({cause: Option.none(), message: reserved.value})
 				const found = yield* listener(
 					portEvidence(yield* Effect.result(inventory.portOwnership), reach.port),
 					reach.port
 				)
-				if (Listener.isAnyOf(['Unavailable'])(found)) return yield* DeployError.make({message: found.reason})
+				if (Listener.isAnyOf(['Unavailable'])(found)) {
+					return yield* DeployError.make({cause: Option.none(), message: found.reason})
+				}
 				if (Listener.isAnyOf(['Absent'])(found)) {
 					return yield* DeployError.make({
+						cause: Option.none(),
 						message: `Nothing listens on 127.0.0.1:${reach.port}; start it before publishing it`
 					})
 				}
@@ -262,6 +266,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 					{
 						onNone: () =>
 							DeployError.make({
+								cause: Option.none(),
 								message: tailnet
 									? 'This machine has no Tailscale DNS name'
 									: 'Only an app with Auth can be public, at its own name on the Auth domain'
@@ -275,15 +280,11 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				})
 				yield* Effect.annotateCurrentSpan({exposure: input.name})
 				const exposure = Exposure.make({...input, hostname, owner: Option.some(found.owner), state: 'active'})
-				yield* Option.match(refusal(exposure, found), {
-					onNone: () => Effect.void,
-					onSome: message => DeployError.make({message})
-				})
+				const refused = refusal(exposure, found)
+				if (Option.isSome(refused)) return yield* DeployError.make({cause: Option.none(), message: refused.value})
 				const current = yield* owned
-				yield* Option.match(ownedConflict(current, exposure), {
-					onNone: () => Effect.void,
-					onSome: message => DeployError.make({message})
-				})
+				const conflict = ownedConflict(current, exposure)
+				if (Option.isSome(conflict)) return yield* DeployError.make({cause: Option.none(), message: conflict.value})
 				if (exposure.kind === 'tailnet') {
 					const status = yield* proxies.serveStatus
 					if (
@@ -294,6 +295,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 						)
 					) {
 						return yield* DeployError.make({
+							cause: Option.none(),
 							message: 'This Tailscale port or Funnel permission already exists and is not owned by Deploy'
 						})
 					}
@@ -326,7 +328,9 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 						yield* owned,
 						Array.findFirst(row => row.name === name),
 						Effect.fromOption,
-						Effect.mapError(cause => DeployError.make({cause, message: 'Deploy does not own this exposure'}))
+						Effect.mapError(cause =>
+							DeployError.make({cause: Option.some(cause), message: 'Deploy does not own this exposure'})
+						)
 					)
 					if (exposure.kind === 'tailnet' && exposure.state === 'active') {
 						// An unreadable status does not stop the removal: the pass checks ownership again before it changes Serve.
@@ -337,6 +341,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 							)
 						) {
 							return yield* DeployError.make({
+								cause: Option.none(),
 								message: 'This mapping was changed outside Deploy; refusing to remove it'
 							})
 						}

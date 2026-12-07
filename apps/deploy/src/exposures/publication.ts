@@ -62,14 +62,15 @@ export const reconcileCaddy = Effect.fn('Publication.reconcileCaddy')(function* 
 	}
 	// After a failed load Caddy still holds what it last loaded, so a held row's reason also says its withdrawal has not reached Caddy.
 	if (Option.isNone(failure)) return Record.empty<ExposureName, string>()
+	const problem = failure.value.message
 	return Record.fromIterableWith(
 		rows,
 		entry =>
 			[
 				entry.row.name,
 				Option.match(entry.held, {
-					onNone: () => failure.value.message,
-					onSome: reason => `${reason}. Caddy has not loaded this yet: ${failure.value.message}`
+					onNone: () => problem,
+					onSome: reason => `${reason}. Caddy has not loaded this yet: ${problem}`
 				})
 			] as const
 	)
@@ -94,13 +95,17 @@ export const reconcileTailnet = Effect.fn('Publication.reconcileTailnet')(functi
 						const present = servesPort(current, entry.row.port)
 						if (entry.publish && present && !ownsMapping(current, entry.row)) {
 							return yield* DeployError.make({
+								cause: Option.none(),
 								message: 'This Tailscale mapping was changed outside Deploy, so Deploy leaves it alone'
 							})
 						}
 						if (entry.publish && !present) {
 							yield* proxies.serve(entry.row.port)
 							if (!ownsMapping(yield* proxies.serveStatus, entry.row)) {
-								return yield* DeployError.make({message: 'Tailscale configured a different hostname or target'})
+								return yield* DeployError.make({
+									cause: Option.none(),
+									message: 'Tailscale configured a different hostname or target'
+								})
 							}
 						}
 						if (!entry.publish && present && ownsMapping(current, entry.row)) yield* proxies.unserve(entry.row.port)

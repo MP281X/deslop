@@ -5,7 +5,7 @@ import {Port} from '@deslop/runtime/shared/schema'
 import {DeployError} from './contract.ts'
 
 export const scratchControlRefusal = Effect.fail(
-	DeployError.make({message: 'Scratch Deploy cannot change host controls'})
+	DeployError.make({cause: Option.none(), message: 'Scratch Deploy cannot change host controls'})
 )
 
 export const liveHostControls = Effect.fn('Controls.liveHostControls')(function* (directory: string) {

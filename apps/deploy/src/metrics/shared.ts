@@ -103,7 +103,7 @@ function applyFrames<A, S, P, B, E, R>(
 		const last = Option.getOrUndefined(previous)
 		const reset = frame.revision === 0
 		if (!reset && (last === undefined || frame.revision !== last.revision + 1)) {
-			return Effect.fail(DeployError.make({message: 'History updates were interrupted.'}))
+			return Effect.fail(DeployError.make({cause: Option.none(), message: 'History updates were interrupted.'}))
 		}
 		const base = reset ? HashMap.empty<number, A>() : (last?.rows ?? HashMap.empty<number, A>())
 		const rows = pipe(base, HashMap.removeMany(frame.remove), HashMap.setMany(frame.upsert))

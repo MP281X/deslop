@@ -108,7 +108,7 @@ it.layer(NodeServices.layer)(test => {
 			yield* TestClock.adjust('7 seconds')
 			const short = yield* read
 			const long = yield* metrics.read({minutes: Duration.days(30)})
-			assert.strictEqual(short.latestCpu, 75)
+			assert.deepStrictEqual(short.latestCpu, Option.some(75))
 			assert.strictEqual(long.latestCpu, short.latestCpu)
 			assert.notDeepEqual(
 				Option.flatMap(Array.last(short.samples), row => row.cpu),
