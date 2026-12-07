@@ -96,14 +96,16 @@ export function StashPhone(
 	if (problem !== undefined) return problem
 	const state = Option.match(Option.fromUndefinedOr(screen.home.results), {
 		onNone: () => {
-			if (screen.failed)
+			if (screen.failed) {
 				return unavailable(system, 'Couldn’t load Stash', 'Retry', screen.retry, 'exclamationmark.triangle')
+			}
 			if (screen.home.loading && Array.isReadonlyArrayEmpty(screen.home.notes)) return loading(system)
 			return undefined
 		},
 		onSome: found => {
-			if (found.failed)
+			if (found.failed) {
 				return unavailable(system, 'Couldn’t search notes', 'Retry', screen.retry, 'exclamationmark.triangle')
+			}
 			if (found.loading) return loading(system)
 			if (Array.isReadonlyArrayEmpty(found.rows) && Array.isReadonlyArrayEmpty(found.tags)) {
 				return unavailable(system, 'No notes match', undefined, undefined, 'magnifyingglass')
@@ -357,8 +359,9 @@ export function StashPhone(
 				// Until the feed or the notes name a tag, the open Duo's second pane waits on them.
 				Option.match(Option.fromUndefinedOr(screen.detail), {
 					onNone: () => {
-						if (screen.failed)
+						if (screen.failed) {
 							return unavailable(system, 'Couldn’t load rules', 'Retry', screen.retry, 'exclamationmark.triangle')
+						}
 						if (screen.home.feedLoading || screen.home.loading) return loading(system)
 						return unavailable(system, 'No rules yet', undefined, undefined, 'text.book.closed')
 					},

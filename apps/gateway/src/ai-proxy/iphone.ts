@@ -238,8 +238,9 @@ export function keyDetail(
 	)
 	if (screen.directory.key.report === undefined) {
 		if (screen.directory.key.problem !== undefined) {
-			if (screen.directory.key.retry)
+			if (screen.directory.key.retry) {
 				return unavailable(system, screen.directory.key.problem, 'Retry', screen.retry, 'exclamationmark.triangle')
+			}
 			return unavailable(system, screen.directory.key.problem, undefined, undefined, 'exclamationmark.triangle')
 		}
 		return loading(system)

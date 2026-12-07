@@ -68,8 +68,9 @@ export function serverDetail(screen: GatewayScreen, scheme: Scheme, id: ServerId
 					return unavailable(system, 'No longer connected', undefined, undefined, 'link')
 				}
 				if (screen.servers.problem === undefined) return loading(system)
-				if (screen.servers.retry)
+				if (screen.servers.retry) {
 					return unavailable(system, screen.servers.problem, 'Retry', screen.retry, 'exclamationmark.triangle')
+				}
 				return unavailable(system, screen.servers.problem, undefined, undefined, 'exclamationmark.triangle')
 			},
 			onSome: (row: ServerRow) =>
