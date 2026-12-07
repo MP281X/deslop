@@ -3,14 +3,12 @@ import {execPath} from 'node:process'
 import {
 	Array,
 	ByteSize,
-	Config,
 	Context,
 	DateTime,
 	Duration,
 	Effect,
 	Equal,
 	Predicate,
-	Exit,
 	FileSystem,
 	Layer,
 	Number,
@@ -34,6 +32,7 @@ import {dataDirectory} from '@deslop/runtime/server/store'
 import {mediaCommand} from './command.ts'
 import {MediaError, MediaMetadata, Probe} from './contract.ts'
 import type {MediaBudget} from './contract.ts'
+import {sourceProxy, timeStills, withinDeadline} from './deadline.ts'
 import {LOCAL_ONLY, isBlocked, withoutProxy, ytDlpRun} from './media-text.ts'
 
 import {ModelImageBytes, publicAddress, sticky} from '#notes/content.ts'
@@ -41,35 +40,6 @@ import {NotesError} from '#notes/contract.ts'
 import {isYouTube} from '#notes/shared.ts'
 
 const NOTE_DEADLINE = Duration.hours(1)
-
-// Keep tool diagnostics on the existing media operation, not on the timing stages.
-function timeStills(name: string) {
-	return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-		effect.pipe(
-			Effect.exit,
-			Effect.tap(exit => {
-				if (Exit.isFailure(exit)) return Effect.annotateCurrentSpan('outcome', 'failed')
-				return Effect.annotateCurrentSpan('outcome', 'complete')
-			}),
-			Effect.withSpan(name),
-			Effect.flatten
-		)
-}
-
-// Every media call of a note stops at the note's deadline, however its tools and requests divide the time.
-export function withinDeadline(budget: MediaBudget) {
-	return <A, R>(effect: Effect.Effect<A, MediaError, R>) =>
-		Effect.flatMap(DateTime.now, now =>
-			Effect.timeoutOrElse(effect, {
-				duration: pipe(now, DateTime.distance(budget.deadline), Duration.max(Duration.zero)),
-				orElse: () =>
-					Effect.fail(MediaError.make({message: "The note's media work ran past its hour.", reason: 'Budget'}))
-			})
-		)
-}
-
-// When set, every read of a source exits through this proxy, so sites never see the server's address; `{session}` keeps one exit address per request.
-export const sourceProxy = Config.option(Config.Redacted('STASH_PROXY'))
 
 export class Media extends Context.Service<Media>()('@deslop/stash/media/server/Media', {
 	make: Effect.fnUntraced(function* (directory: string) {
@@ -104,12 +74,19 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 		// yt-dlp fetches only a link the page reader would read itself; where it connects after that is up to it and the proxy.
 		const publicLink = Effect.fnUntraced(function* (link: string) {
 			yield* Effect.try({
-				catch: cause => NotesError.make({cause, message: 'The media link is invalid.'}),
+				catch: cause =>
+					NotesError.make({cause: Option.some(cause), message: 'The media link is invalid.', reason: Option.none()}),
 				try: () => new URL(link)
 			}).pipe(
 				Effect.flatMap(publicAddress),
 				Effect.provideService(Dns.Dns, dns),
-				Effect.mapError(cause => MediaError.make({cause, message: 'yt-dlp reads only public web links.'}))
+				Effect.mapError(cause =>
+					MediaError.make({
+						cause: Option.some(cause),
+						message: 'yt-dlp reads only public web links.',
+						reason: Option.none()
+					})
+				)
 			)
 		})
 
@@ -147,7 +124,9 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 					pipe(
 						cause,
 						Option.liftPredicate(Schema.is(MediaError)),
-						Option.getOrElse(() => MediaError.make({cause, message: 'Cannot extract the media'}))
+						Option.getOrElse(() =>
+							MediaError.make({cause: Option.some(cause), message: 'Cannot extract the media', reason: Option.none()})
+						)
 					)
 				)
 			)
@@ -161,7 +140,11 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 				{output: ByteSize.mebibytes(4), stdin: Option.none()}
 			)
 			if (result.exitCode !== 0) {
-				return yield* MediaError.make({message: `ffprobe cannot inspect the media: ${result.stderr}`})
+				return yield* MediaError.make({
+					cause: Option.none(),
+					message: `ffprobe cannot inspect the media: ${result.stderr}`,
+					reason: Option.none()
+				})
 			}
 			return yield* Schema.decodeEffect(Schema.fromJsonString(Probe))(new TextDecoder().decode(result.stdout))
 		})
@@ -172,7 +155,11 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 
 		const sample = Effect.fnUntraced(function* (budget: MediaBudget, video: string, work: string) {
 			const length = yield* Effect.fromOption(yield* lengthOf(budget, video), () =>
-				MediaError.make({message: 'The video duration is unknown; frames could not be sampled.'})
+				MediaError.make({
+					cause: Option.none(),
+					message: 'The video duration is unknown; frames could not be sampled.',
+					reason: Option.none()
+				})
 			)
 			const seconds = Duration.toSeconds(length)
 			// A still every 15 seconds, 12 to 48 of them, so a short clip shows its captions and a long talk its slides.
@@ -197,7 +184,11 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 				{output: ByteSize.mebibytes(4), stdin: Option.none()}
 			)
 			if (sampled.exitCode !== 0) {
-				return yield* MediaError.make({message: `ffmpeg cannot sample the video: ${sampled.stderr}`})
+				return yield* MediaError.make({
+					cause: Option.none(),
+					message: `ffmpeg cannot sample the video: ${sampled.stderr}`,
+					reason: Option.none()
+				})
 			}
 			return yield* pipe(
 				yield* fs.readDirectory(work),
@@ -251,11 +242,21 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 						Effect.timeoutOrElse({
 							duration: '2 minutes',
 							orElse: () =>
-								Effect.fail(MediaError.make({message: 'yt-dlp took too long to download the video for stills.'}))
+								Effect.fail(
+									MediaError.make({
+										cause: Option.none(),
+										message: 'yt-dlp took too long to download the video for stills.',
+										reason: Option.none()
+									})
+								)
 						}),
 						Effect.flatMap(download => {
 							if (download.exitCode === 0) return Effect.void
-							return MediaError.make({message: `yt-dlp cannot download the video: ${download.stderr}`})
+							return MediaError.make({
+								cause: Option.none(),
+								message: `yt-dlp cannot download the video: ${download.stderr}`,
+								reason: Option.none()
+							})
 						}),
 						timeStills('Media.downloadStills')
 					)
@@ -267,7 +268,13 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 							yield* pipe(
 								Array.findFirst(yield* fs.readDirectory(work), String.startsWith('video.')),
 								Effect.fromOption,
-								Effect.mapError(cause => MediaError.make({cause, message: 'yt-dlp downloaded no video'}))
+								Effect.mapError(cause =>
+									MediaError.make({
+										cause: Option.some(cause),
+										message: 'yt-dlp downloaded no video',
+										reason: Option.none()
+									})
+								)
 							)
 						),
 						work
@@ -301,14 +308,20 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 						)
 						if (dump.exitCode !== 0) {
 							return yield* MediaError.make({
-								message: `yt-dlp cannot read the video: ${String.replaceAll(dump.stderr, /https?:\/\/\S+/gu, '<link>')}`
+								cause: Option.none(),
+								message: `yt-dlp cannot read the video: ${String.replaceAll(dump.stderr, /https?:\/\/\S+/gu, '<link>')}`,
+								reason: Option.none()
 							})
 						}
 						const media = yield* Schema.decodeEffect(Schema.fromJsonString(MediaMetadata))(
 							new TextDecoder().decode(dump.stdout)
 						)
 						if (Option.contains(media._type, 'playlist')) {
-							return yield* MediaError.make({message: 'The link holds several videos.'})
+							return yield* MediaError.make({
+								cause: Option.none(),
+								message: 'The link holds several videos.',
+								reason: Option.none()
+							})
 						}
 						return {media, url}
 					})
@@ -357,7 +370,11 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 						{output: ByteSize.bytes(ModelImageBytes), stdin: Option.none()}
 					)
 					if (result.exitCode !== 0 || result.stdout.byteLength === 0) {
-						return yield* MediaError.make({message: 'The saved photo could not be resized.'})
+						return yield* MediaError.make({
+							cause: Option.none(),
+							message: 'The saved photo could not be resized.',
+							reason: Option.none()
+						})
 					}
 					return result.stdout
 				},

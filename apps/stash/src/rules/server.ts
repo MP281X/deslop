@@ -82,7 +82,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				sql`SELECT createdAt, revision, rules FROM ${sql(PageRevision.table)} WHERE tag = ${tag} ORDER BY revision DESC LIMIT 1`
 		})
 		const lessonsSince = SqlSchema.findAll({
-			Request: Schema.Struct({since: Schema.NullOr(Schema.DateTimeUtcFromMillis), tag: TagName}),
+			Request: Schema.Struct({since: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis), tag: TagName}),
 			Result: Schema.Struct({
 				id: NoteId,
 				lessons: Schema.fromJsonString(Schema.Array(Lesson)),
@@ -126,7 +126,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			execute: row => sql`INSERT INTO rule_changes ${sql.insert(row)}`
 		})
 		const markWritten = SqlSchema.void({
-			Request: Schema.Struct({name: TagName, writtenAt: Schema.NullOr(Schema.DateTimeUtcFromMillis)}),
+			Request: Schema.Struct({name: TagName, writtenAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
 			execute: request => sql`UPDATE tags SET writtenAt = ${request.writtenAt} WHERE name = ${request.name}`
 		})
 		const unread = SqlSchema.findOne({
@@ -147,7 +147,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		const write = Effect.fnUntraced(function* (userId: UserId, tag: TagRow) {
 			const lessons = yield* asNotesError(lessonsSince({since: tag.writtenAt, tag: tag.name}))
 			const newest = Array.reduce(lessons, tag.writtenAt, (most, note) =>
-				most === null ? note.readAt : DateTime.max(most, note.readAt)
+				Option.some(Option.match(most, {onNone: () => note.readAt, onSome: DateTime.max(note.readAt)}))
 			)
 			const current = Option.getOrUndefined(yield* asNotesError(latest(tag.name)))
 			const before = current?.rules ?? []
@@ -165,7 +165,8 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			const revision = (current?.revision ?? 0) + 1
 			const encoded = yield* Effect.mapError(
 				Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Rule)))(rules),
-				cause => NotesError.make({cause, message: 'The page could not be stored.'})
+				cause =>
+					NotesError.make({cause: Option.some(cause), message: 'The page could not be stored.', reason: Option.none()})
 			)
 			const rows = Array.map(changes, (change, position) => ({...change, createdAt, position, revision, tag: tag.name}))
 			yield* pipe(
@@ -244,7 +245,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			// Just before the earliest note it brings, so its new page takes them all.
 			const before = pipe(
 				notes,
-				Array.reduce(now, (least, note) => DateTime.min(least, note.readAt ?? now)),
+				Array.reduce(now, (least, note) => DateTime.min(least, Option.getOrElse(note.readAt, Function.constant(now)))),
 				DateTime.subtractDuration(Duration.millis(1))
 			)
 			yield* sql`INSERT OR IGNORE INTO note_tags (noteId, tag, position) SELECT noteId, ${into}, position FROM note_tags WHERE tag = ${tag.name}`.pipe(
@@ -287,7 +288,11 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			if (userId === undefined) return
 			yield* rebalance(userId)
 			for (const tag of yield* tags) {
-				if (tag.newest !== null && (tag.writtenAt === null || DateTime.isGreaterThan(tag.newest, tag.writtenAt))) {
+				if (
+					Option.exists(tag.newest, newest =>
+						Option.match(tag.writtenAt, {onNone: Function.constTrue, onSome: DateTime.isLessThan(newest)})
+					)
+				) {
 					yield* write(userId, tag)
 				}
 			}
@@ -329,7 +334,11 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			markdown: Effect.fn('Pages.markdown')(function* (tag: TagName) {
 				const page = yield* pageOf(tag)
 				if (page.revision === 0 && Option.isNone(page.definition)) {
-					return yield* NotesError.make({message: 'No tag has this name; search_notes lists the tags notes carry.'})
+					return yield* NotesError.make({
+						cause: Option.none(),
+						message: 'No tag has this name; search_notes lists the tags notes carry.',
+						reason: Option.none()
+					})
 				}
 				const titles = yield* Array.match(Array.dedupe(Array.flatMap(page.rules, rule => rule.notes)), {
 					onEmpty: () => Effect.succeed([]),

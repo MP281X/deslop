@@ -1,7 +1,7 @@
 import {NodeChildProcessSpawner} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Deferred, Effect, Fiber, FileSystem, Layer, Path} from 'effect'
+import {Deferred, Effect, Fiber, FileSystem, Layer, Path, Option} from 'effect'
 
 import {Dns} from 'effect/net'
 import {TestClock} from 'effect/testing'
@@ -47,7 +47,11 @@ it.effect(
 		assert.isTrue(yield* Deferred.isDone(stopped))
 		assert.deepStrictEqual(
 			yield* Fiber.join(download),
-			MediaError.make({message: 'yt-dlp took too long to download the video for stills.'})
+			MediaError.make({
+				cause: Option.none(),
+				message: 'yt-dlp took too long to download the video for stills.',
+				reason: Option.none()
+			})
 		)
 	})
 )

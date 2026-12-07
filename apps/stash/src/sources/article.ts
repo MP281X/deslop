@@ -26,9 +26,9 @@ const BLOCK_TAGS = [
 const BY_SIZE = Order.mapInput(Order.Number, (icon: {href: string; size: number}) => icon.size)
 
 // An icon or tracking pixel names its size in a few pixels.
-function tiny(size?: string) {
+function tiny(size: Option.Option<string>) {
 	return pipe(
-		Option.fromUndefinedOr(size),
+		size,
 		Option.flatMap(Number.parse),
 		Option.exists(pixels => pixels < 48)
 	)
@@ -68,8 +68,8 @@ function markdown(
 							link =>
 								(link.protocol === 'https:' || link.protocol === 'http:') &&
 								!String.endsWith(link.pathname, '.svg') &&
-								!tiny($(node).attr('width')) &&
-								!tiny($(node).attr('height'))
+								!tiny(Option.fromUndefinedOr($(node).attr('width'))) &&
+								!tiny(Option.fromUndefinedOr($(node).attr('height')))
 						),
 						Option.match({
 							onNone: Function.constant(''),

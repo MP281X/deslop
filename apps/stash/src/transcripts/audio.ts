@@ -45,7 +45,7 @@ const transcriptOf = Effect.fnUntraced(function* (
 		Option.map(value =>
 			pipe(
 				value.parts,
-				Array.filter(part => part.thought !== true),
+				Array.filter(part => !Option.contains(part.thought, true)),
 				Array.map(part => part.text),
 				Array.join('')
 			)
@@ -54,11 +54,13 @@ const transcriptOf = Effect.fnUntraced(function* (
 		Option.match({
 			onNone: () =>
 				MediaError.make({
+					cause: Option.none(),
 					message: `Audio chunk has no usable answer (${pipe(
 						candidate,
 						Option.flatMap(value => value.finishReason),
 						Option.getOrElse(Function.constant('missing or blocked'))
-					)})`
+					)})`,
+					reason: Option.none()
 				}),
 			onSome: Effect.succeed
 		})
@@ -75,9 +77,9 @@ function refused(response: HttpClientResponse.HttpClientResponse) {
 		Effect.flatMap(instruction =>
 			Effect.fail(
 				MediaError.make({
-					cause: instruction,
+					cause: Option.some(instruction),
 					message: Result.getOrElse(instruction, Function.constant('Gateway refused the transcription.')),
-					reason: 'Refused'
+					reason: Option.some('Refused')
 				})
 			)
 		)
@@ -127,8 +129,9 @@ export function audioReader(
 			Effect.all({authorize: gateway.authorize(userId), url: gateway.apiUrl}, {concurrency: 'unbounded'}),
 			cause =>
 				MediaError.make({
-					cause: Redacted.make(cause),
-					message: 'Transcription could not be authorized. Check the AI Gateway account.'
+					cause: Option.some(Redacted.make(cause)),
+					message: 'Transcription could not be authorized. Check the AI Gateway account.',
+					reason: Option.none()
 				})
 		)
 		const work = yield* tools.workspace(budget, 'deslop-speech-')
@@ -173,7 +176,11 @@ export function audioReader(
 			{output: ByteSize.mebibytes(4), stdin: Option.none()}
 		)
 		if (extracted.exitCode !== 0) {
-			return yield* MediaError.make({message: `ffmpeg cannot decode the audio: ${extracted.stderr}`})
+			return yield* MediaError.make({
+				cause: Option.none(),
+				message: `ffmpeg cannot decode the audio: ${extracted.stderr}`,
+				reason: Option.none()
+			})
 		}
 		yield* transcription.takeScoped(1)
 
@@ -194,7 +201,11 @@ export function audioReader(
 			Duration.toSeconds(limit),
 			Effect.fnUntraced(function* (file, duration, index) {
 				const audio = yield* Effect.mapError(fs.readFile(path.join(work, file)), cause =>
-					MediaError.make({cause: Redacted.make(cause), message: 'The audio chunk could not be read.'})
+					MediaError.make({
+						cause: Option.some(Redacted.make(cause)),
+						message: 'The audio chunk could not be read.',
+						reason: Option.none()
+					})
 				)
 				return yield* pipe(
 					HttpClientRequest.post(`${speech.url}/google/v1beta/models/gemini-3.5-flash-lite:generateContent`),
@@ -227,8 +238,9 @@ export function audioReader(
 							orElse: response =>
 								Effect.fail(
 									MediaError.make({
-										cause: Redacted.make(response),
-										message: `OpenCode Zen answered with status ${response.status}.`
+										cause: Option.some(Redacted.make(response)),
+										message: `OpenCode Zen answered with status ${response.status}.`,
+										reason: Option.none()
 									})
 								)
 						})
@@ -236,13 +248,17 @@ export function audioReader(
 					Effect.timeout('1 minute'),
 					Effect.mapError(cause => {
 						if (Schema.is(MediaError)(cause)) return cause
-						return MediaError.make({cause: Redacted.make(cause), message: 'OpenCode Zen transcription failed.'})
+						return MediaError.make({
+							cause: Option.some(Redacted.make(cause)),
+							message: 'OpenCode Zen transcription failed.',
+							reason: Option.none()
+						})
 					}),
 					Effect.flatMap(response => transcriptOf(response, duration, index)),
 					Effect.withSpan('Media.transcribeAudio')
 				)
 			}),
-			input.progress
+			Option.fromUndefinedOr(input.progress)
 		)
 	}, Effect.scoped)
 }

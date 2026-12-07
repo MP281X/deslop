@@ -164,10 +164,10 @@ export const layerOrganizing = Layer.effectDiscard(
 			}
 			const count = pipe(tries, MutableHashMap.get(note.id), Option.getOrElse(Function.constant(0))) + 1
 			MutableHashMap.set(tries, note.id, count)
-			if (outcome.failure.reason !== 'Model' || count >= 3) {
+			if (!Option.contains(outcome.failure.reason, 'Model') || count >= 3) {
 				yield* notes.persist(note.id, NoteChange.cases.reread.make({issue: outcome.failure.message}))
 			}
-			if (outcome.failure.reason === 'Model') {
+			if (Option.contains(outcome.failure.reason, 'Model')) {
 				yield* Effect.logWarning('Reading saved notes again waits for the AI', outcome.failure)
 				yield* Effect.sleep('1 hour')
 			}
