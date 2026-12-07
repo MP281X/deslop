@@ -2,8 +2,28 @@ import {Array, Match, Number, Option, Predicate, pipe} from 'effect'
 
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {isFunction, outermost, returnedExpression, typeWrapped, variableFromScope, variableOf} from '#lib/ast.ts'
+import {
+	containsNode,
+	isFunction,
+	outermost,
+	returnedExpression,
+	typeWrapped,
+	variableFromScope,
+	variableOf
+} from '#lib/ast.ts'
 import {effectModuleMember} from '#lib/call-shape.ts'
+
+const DECISIONS = [
+	'IfStatement',
+	'ConditionalExpression',
+	'LogicalExpression',
+	'SwitchStatement',
+	'ForStatement',
+	'ForInStatement',
+	'ForOfStatement',
+	'WhileStatement',
+	'DoWhileStatement'
+]
 
 // Moving work past a getter, coercion or unbound read could change the result or which exception escapes.
 function stable(context: Context, node: ESTree.Node) {
@@ -161,12 +181,28 @@ function functionBinding(node: ESTree.Function | ESTree.ArrowFunctionExpression)
 	return undefined
 }
 
+// A module-level step that makes a decision of its own is how a function too complex for fallow is split.
+function namedStep(context: Context, node: ESTree.Function | ESTree.ArrowFunctionExpression, binding: ESTree.Node) {
+	const declaration = binding.type === 'VariableDeclarator' ? binding.parent : binding
+	return (
+		declaration?.parent?.type === 'Program' &&
+		node.body !== null &&
+		containsNode({
+			context,
+			matches: child => Array.contains(DECISIONS, child.type),
+			node: node.body,
+			throughFunctions: false
+		})
+	)
+}
+
 export function singleUseHelper(context: Context, node: ESTree.Function | ESTree.ArrowFunctionExpression) {
 	const binding = functionBinding(node)
 	if (
 		binding?.id?.type !== 'Identifier' ||
 		binding.parent.type === 'ExportNamedDeclaration' ||
-		binding.parent.type === 'ExportDefaultDeclaration'
+		binding.parent.type === 'ExportDefaultDeclaration' ||
+		namedStep(context, node, binding)
 	) {
 		return false
 	}

@@ -185,8 +185,8 @@ export default defineConfig({
 				},
 				command: [
 					'fallow dead-code --format compact --fail-on-issues --quiet',
-					// Production mode drops the test files, so the test zone is empty by design; the run above reports the configuration's own warnings.
-					'RUST_LOG=error fallow dead-code --production --format compact --fail-on-issues --quiet',
+					// Production mode drops the test files, so it reports only files and dependencies that tests alone keep alive; an export a test drives is a seam.
+					'RUST_LOG=error fallow dead-code --production --unused-files --unused-deps --format compact --fail-on-issues --quiet',
 					'fallow dupes --format compact --fail-on-issues --quiet',
 					// Fallow lists a tightening override as stale on every function under it, so only findings and live overrides print.
 					`bash -o pipefail -c "fallow health --complexity --format compact --quiet | { grep -Ev '^(vital-signs|cyclomatic-population):|^threshold-override:[0-9]+:[a-z]+:stale:' || true; }"`

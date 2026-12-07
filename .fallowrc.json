@@ -13,8 +13,8 @@
 		"packages/components/src/web/{article,boarding-pass,book-reader,key-list,startup,waterfall}.css"
 	],
 	"includeEntryExports": true,
-	// An export its own file also reads is a seam a test may drive, and a type an exported signature names.
-	"ignoreExportsUsedInFile": true,
+	// A type an exported signature names is exported with it.
+	"ignoreExportsUsedInFile": {"type": true},
 	"publicPackages": ["@deslop/lint"],
 	"failOnParseError": true,
 	"boundaries": {

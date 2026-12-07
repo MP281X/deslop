@@ -60,7 +60,7 @@ export function isImportBinding(input: {
 	})
 }
 
-export function importedName(specifier: ESTree.ImportDeclarationSpecifier) {
+function importedName(specifier: ESTree.ImportDeclarationSpecifier) {
 	if (specifier.type !== 'ImportSpecifier' || specifier.imported.type !== 'Identifier') return ''
 	return specifier.imported.name
 }

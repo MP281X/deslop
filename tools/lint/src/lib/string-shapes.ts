@@ -14,7 +14,7 @@ export function propertyTest(_context: Context, node: ESTree.Node) {
 }
 
 // The two halves a concatenation joins: `a + b`, or a template that is only `${a}${b}`.
-export function halves(node: ESTree.Node) {
+function halves(node: ESTree.Node) {
 	if (node.type === 'BinaryExpression' && node.operator === '+') return Option.some([node.left, node.right])
 	if (
 		node.type === 'TemplateLiteral' &&
@@ -35,7 +35,7 @@ export function isNumber(value: number, node?: ESTree.Node) {
 }
 
 // The string a call applies a String function or a native string method to, with its other arguments: `String.name(...operands)(text)`, `String.name(text, ...operands)` or `text.name(...operands)`.
-export function stringCall(context: Context, node: ESTree.Node, name: string) {
+function stringCall(context: Context, node: ESTree.Node, name: string) {
 	if (node.type !== 'CallExpression') return Option.none<{operands: ESTree.Node[]; text: ESTree.Node}>()
 	if (
 		node.callee.type === 'CallExpression' &&
@@ -54,7 +54,7 @@ export function stringCall(context: Context, node: ESTree.Node, name: string) {
 }
 
 // The first character of a string: `text[0]`, `text.charAt(0)` or `String.slice(text, 0, 1)`, with an optional `?? ''`.
-export function firstCharacterOf(context: Context, node: ESTree.Node): Option.Option<ESTree.Node> {
+function firstCharacterOf(context: Context, node: ESTree.Node): Option.Option<ESTree.Node> {
 	if (node.type === 'LogicalExpression' && node.operator === '??') return firstCharacterOf(context, node.left)
 	if (node.type === 'MemberExpression' && node.computed && isNumber(0, node.property)) return Option.some(node.object)
 	return pipe(
@@ -74,7 +74,7 @@ export function firstCharacterOf(context: Context, node: ESTree.Node): Option.Op
 }
 
 // The rest of a string after its first character: `String.slice(text, 1)` or `text.slice(1)`.
-export function restOf(context: Context, node: ESTree.Node) {
+function restOf(context: Context, node: ESTree.Node) {
 	return pipe(
 		Option.orElse(stringCall(context, node, 'slice'), () => stringCall(context, node, 'substring')),
 		Option.filter(call => call.operands.length === 1 && isNumber(1, call.operands[0])),
@@ -110,7 +110,7 @@ function padsWith(context: Context, fill: ESTree.Node, text: ESTree.Node) {
 	)
 }
 
-export function padded(context: Context, node: ESTree.Node) {
+function padded(context: Context, node: ESTree.Node) {
 	return Option.exists(halves(node), parts =>
 		Option.exists(
 			Option.all([Array.get(parts, 0), Array.get(parts, 1)]),
@@ -119,7 +119,7 @@ export function padded(context: Context, node: ESTree.Node) {
 	)
 }
 
-export function capitalize(input: {context: Context; fixer: Fixer; node: ESTree.Node; text: ESTree.Node}) {
+function capitalize(input: {context: Context; fixer: Fixer; node: ESTree.Node; text: ESTree.Node}) {
 	return pipe(
 		effectImport({context: input.context, fixer: input.fixer, name: 'String', node: input.node}),
 		Option.map(imports =>

@@ -274,6 +274,10 @@ export function patterns() { return Array.makeBy(2, () => /a/gu) }`
 					},
 					{'sample.ts': 'export function doubleOf(value: number) { return value * 2 }'},
 					{
+						'sample.ts': `function healthOf(state: string) { if (state === 'running') return 'up'; return 'down' }
+export function health(state: string) { return {health: healthOf(state)} }`
+					},
+					{
 						'sample.ts': `import {Function, Option} from 'effect'
 export function defaults(value: Option.Option<boolean>) { return [Option.getOrElse(value, Function.constFalse), Option.getOrElse(value, Function.constTrue), Option.getOrElse(value, Function.constNull), Option.getOrElse(value, Function.constUndefined), Option.getOrElse(value, Function.constant('')), Option.getOrElse(value, Function.constant(0))] }`
 					}
