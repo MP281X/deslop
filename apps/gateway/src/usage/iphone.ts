@@ -263,7 +263,7 @@ export function keySummary(
 			`Tokens · ${options.screen.directory.period}`,
 			BoardState(h, {
 				key: `summary:${options.row.provider}:${options.screen.directory.period}`,
-				props: {first: options.board.first},
+				props: {first: options.board.first, span: Option.none()},
 				view: state =>
 					system
 						.Column<never>()

@@ -120,7 +120,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 	)
 	return BoardState(h, {
 		key: home.range,
-		props: {first: board.first},
+		props: {first: board.first, span: Option.none()},
 		view: state => {
 			const index = pipe(
 				Option.fromUndefinedOr(state.slot),

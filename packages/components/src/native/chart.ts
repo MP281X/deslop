@@ -98,12 +98,14 @@ export function Sparkline<M>(h: Native.H<M>, options: SparklineOptions, scheme: 
 	)
 }
 
+export type LegendItemOptions = {readonly color: string; readonly label: string; readonly opacity?: number}
+
 export type TimelineOptions = {
 	readonly accent?: string
 	readonly caption?: string
 	readonly empty?: string
 	readonly key: string
-	readonly legend?: readonly {readonly color: string; readonly label: string; readonly opacity?: number}[]
+	readonly legend?: readonly LegendItemOptions[]
 	readonly plot: SlotChart
 	readonly title: string
 }
@@ -121,7 +123,7 @@ export function Timeline<M>(h: Native.H<M>, options: TimelineOptions) {
 	const empty = Array.isArrayEmpty(options.plot.bars) && Array.isArrayEmpty(options.plot.restarts)
 	return BoardState(h, {
 		key: options.key,
-		props: {first: 0},
+		props: {first: 0, span: Option.none()},
 		view: state => {
 			const slot = state.slot ?? options.plot.peak
 			return system

@@ -177,7 +177,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 								view: reveal =>
 									BoardState(h, {
 										key: 'board',
-										props: {first: board?.first ?? 0, span: screen.directory.usagePeriod},
+										props: {first: board?.first ?? 0, span: Option.some(screen.directory.usagePeriod)},
 										view: boardState =>
 											NativeField(h, {
 												key: 'heading',
