@@ -273,19 +273,19 @@ export function outer(scheme: Scheme) {
 	return {line: (host: Host, text: string) => Line(host, text, scheme), count: (n: number) => magnitude(increment(recursive(walk(n))))}
 }
 const snapshot = read()
-export function captured() { return snapshot }
+export function captured() { return snapshot } // reported
 export function later() { const saved = read(); read(); return saved }
 export function guarded(ok: boolean) { const saved = read(); return ok && saved }
 export function crossesGetter() { const saved = read(); return [account.name, saved] }
 export function loop() { const saved = read(); while (read()) consume(saved) }
 export const send = (request: number, notification?: boolean) => request + Number(notification)
-export const optional = (request: number) => send(request)
+export const optional = (request: number) => send(request) // reported
 export const double = (n: number) => n * 2
 export const forwarded = Effect.map(Effect.succeed(2), n => double(n)) // reported
-export const receiver = (request: number) => account.send(request)
-export const opt = (n?: number) => Number(n)
-export const preservesOptional = (n?: number) => opt(n)
-export const defaults = (n = 2) => double(n)
+export const receiver = (request: number) => account.send(request) // reported
+export const opt = (n?: number) => Number(n) // reported
+export const preservesOptional = (n?: number) => opt(n) // reported
+export const defaults = (n = 2) => double(n) // reported
 export const asynchronous = async (n: number) => double(n)
 export function written() { let n = read(); n = read(); return n }`
 				})
@@ -365,7 +365,7 @@ export const RpcContracts = PresenceRpcs.middleware(RpcAuth)`,
 		testApi.effect(
 			'keeps browser globals in the web host rather than the shared app model',
 			Effect.fnUntraced(function* () {
-				const input = 'export function readTitle() { return document.title }'
+				const input = 'export function readTitle() { return `Fresh — ${document.title}` }'
 				const rejected = yield* lintSource({
 					'apps/fresh/src/app.ts': input,
 					'tools/create/app/template/src/app.ts': input
@@ -447,7 +447,7 @@ export class Admit`
 							"import {Schema} from 'effect'",
 							'type Note = typeof Note.Type',
 							'const Note = Schema.Struct({title: Schema.String})',
-							'export function titleOf(note: Note) { return note.title }'
+							'export function titleOf(note: Note) { return `${note.title}:` }'
 						],
 						'\n'
 					),
@@ -456,7 +456,7 @@ export class Admit`
 							"import {Schema} from 'effect'",
 							'type Note = typeof Note.Type',
 							'const Note = Schema.Struct({title: Schema.String})',
-							'export function titleOf(note: Note) { return note.title }'
+							'export function titleOf(note: Note) { return `${note.title}:` }'
 						],
 						'\n'
 					),
@@ -803,6 +803,149 @@ export class Admit`
 			})
 		)
 		testApi.effect(
+			'traces exported Effect functions by module and name, and leaves local helpers untraced',
+			Effect.fnUntraced(function* () {
+				const name = 'packages/runtime/src/server/launchd.ts'
+				const source = Array.join(
+					[
+						"import {Effect} from 'effect'",
+						'export const install = Effect.fnUntraced(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported',
+						"export const named = Effect.fn('Launchd.named')(function* (id: string) { yield* Effect.logDebug(id); return id })",
+						'export const bare = Effect.fn(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported',
+						"const helper = Effect.fn('Launchd.helper')(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported",
+						"const plain = Effect.fn('Launchd.plain')((id: string) => Effect.succeed(id)) // reported",
+						'const quiet = Effect.fnUntraced(function* (id: string) { yield* Effect.logDebug(id); return id })',
+						'const later = Effect.fnUntraced(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported',
+						'export function status(id: string) { // reported',
+						"\tif (id === '') return Effect.fail('empty')",
+						'\treturn Effect.succeed(id)',
+						'}',
+						'export function mapper(message: string) { return Effect.mapError(() => message) }',
+						'export const helpers = [helper, plain, quiet]',
+						'export {later}'
+					],
+					'\n'
+				)
+				const before = yield* lintSource({[name]: source})
+				assert.deepStrictEqual(
+					reportedLines(before, 'service-method-span').reported,
+					reportedLines(before, 'service-method-span').marked
+				)
+				const fixed = yield* lintSource(
+					{
+						'apps/stash/src/notes/server.ts':
+							"import {Effect} from 'effect'\nexport const capture = Effect.fnUntraced(function* (id: string) { yield* Effect.logDebug(id); return id })",
+						[name]: source
+					},
+					['--fix']
+				)
+				const text = fixed.sources[1] ?? ''
+				assert.include(text, "export const install = Effect.fn('Launchd.install')(function* (id: string)")
+				assert.include(text, "export const bare = Effect.fn('Launchd.bare')(function* (id: string)")
+				assert.include(text, 'const helper = Effect.fnUntraced(function* (id: string)')
+				assert.include(text, "const plain = Effect.fn('Launchd.plain')")
+				assert.include(text, "const later = Effect.fn('Launchd.later')(function* (id: string)")
+				assert.include(text, 'export function status(id: string) {')
+				assert.include(fixed.sources[0] ?? '', "Effect.fn('Notes.capture')")
+				assert.deepStrictEqual(
+					pipe(
+						fixed.stdout.diagnostics,
+						Array.filter(diagnostic => diagnostic.code === '@deslop/lint(service-method-span)'),
+						Array.map(diagnostic => diagnostic.message)
+					),
+					[
+						'Write this local helper as a plain function returning its Effect; only exported functions and service methods carry spans.',
+						"Trace this exported function with Effect.fn('Launchd.status')."
+					]
+				)
+				assert.deepStrictEqual(
+					(yield* lintSource({'apps/stash/src/notes/server.ts': fixed.sources[0] ?? '', [name]: text}, ['--fix']))
+						.sources,
+					fixed.sources
+				)
+			})
+		)
+		testApi.effect(
+			'inlines a body of one call, constructor, field read or name at every caller',
+			Effect.fnUntraced(function* () {
+				const source = Array.join(
+					[
+						"import type {Point} from './point.ts'",
+						'',
+						"import {Array, Number, pipe} from 'effect'",
+						'',
+						'declare class Box {',
+						'\tconstructor(value: number)',
+						'}',
+						'declare const registry: {get: (key: string) => number; size: number}',
+						'// Reads one key.',
+						'function lookup(key: string) { return registry.get(key) } // reported',
+						'function boxOf(value: number) { return new Box(value) } // reported',
+						'function sizeOf() { return registry.size } // reported',
+						'function same() { return registry } // reported',
+						'function xOf(point: Point) { return point.x } // reported',
+						'function double(value: number) { return Number.multiply(value, 2) } // reported',
+						'export function titleOf(note: {title: string}) { return note.title } // reported',
+						'function total(values: readonly number[]) { return Array.map(values, value => value * 2) }',
+						'function latest(values: readonly number[]) { return pipe(values, Array.dedupe, Array.reverse) }',
+						'export function use(values: readonly number[], first: {x: number}, second: {x: number}) {',
+						"\treturn [lookup('a'), lookup(`b${values.length}`), boxOf(values.length), sizeOf(), same(), xOf(first) + xOf(second), Array.map(values, double), total(values), total(values), latest(values), latest(values)]",
+						'}'
+					],
+					'\n'
+				)
+				const files = {
+					'tools/sample/src/inline.ts': source,
+					'tools/sample/src/point.ts': 'export type Point = {readonly x: number}'
+				}
+				const lines = reportedLines(yield* lintSource(files), 'no-pass-through-name')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+				const fixed = yield* lintSource(files, ['--fix'])
+				const text = fixed.sources[0] ?? ''
+				assert.include(
+					text,
+					"\t\tregistry.get('a'),\n\t\tregistry.get(`b${values.length}`),\n\t\tnew Box(values.length),\n\t\tregistry.size,\n\t\tregistry,\n\t\tfirst.x + second.x,\n\t\tArray.map(values, double),"
+				)
+				assert.include(text, "import {Array, Number, pipe} from 'effect'\n\ndeclare class Box")
+				assert.include(text, 'declare const registry: {get: (key: string) => number; size: number}\nfunction double(')
+				assert.include(text, 'function double(value: number)')
+				assert.include(text, 'export function titleOf(note: {title: string}) {\n\treturn note.title\n}')
+				assert.deepStrictEqual(Array.length(reportedLines(fixed, 'no-pass-through-name').reported), 2)
+				assert.deepStrictEqual(
+					(yield* lintSource(
+						{'tools/sample/src/inline.ts': text, 'tools/sample/src/point.ts': fixed.sources[1] ?? ''},
+						['--fix']
+					)).sources,
+					fixed.sources
+				)
+			})
+		)
+		testApi.effect(
+			'rejects a boolean parameter, optional or defaulted, and accepts a named choice or a union with data',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource({
+					'choices.ts': Array.join(
+						[
+							"import {Schema} from 'effect'",
+							'',
+							'export type Mode = typeof Mode.Type',
+							"export const Mode = Schema.Literals(['on', 'off'])",
+							'export function typed(count: number, flag: boolean) { return [count, flag] } // reported',
+							'export function optional(count: number, flag?: boolean) { return [count, flag] } // reported',
+							'export function defaulted(count: number, flag = false) { return [count, flag] } // reported',
+							'export function absent(count: number, flag: boolean | undefined) { return [count, flag] } // reported',
+							'export const literal = (count: number, flag: true) => [count, flag] // reported',
+							'export function data(count: number, value: string | boolean) { return [count, value] }',
+							'export function chosen(count: number, mode: Mode) { return [count, mode] }'
+						],
+						'\n'
+					)
+				})
+				const lines = reportedLines(result, 'no-boolean-parameter')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+			})
+		)
+		testApi.effect(
 			'checks service ownership names against their folders',
 			Effect.fnUntraced(function* () {
 				const result = yield* lintSource({
@@ -888,7 +1031,7 @@ export class Admit`
 			})
 		)
 		testApi.effect(
-			'reports single-use forwarding but keeps reused functions and literal partials',
+			'reports single-use forwarding and one-call bodies at every caller count',
 			Effect.fnUntraced(function* () {
 				const result = yield* lintSource({
 					'wrappers.ts': Array.join(
@@ -910,7 +1053,7 @@ export class Admit`
 				})
 				assert.lengthOf(
 					Array.filter(customCodes(result.stdout), code => code === '@deslop/lint(no-pass-through-name)'),
-					3
+					5
 				)
 			})
 		)
@@ -1377,6 +1520,11 @@ export class Admit`
 							'@deslop/lint(no-pass-through-name)',
 							'@deslop/lint(no-pass-through-name)',
 							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
+							'@deslop/lint(no-pass-through-name)',
 							'@deslop/lint(no-disable-comment)',
 							'@deslop/lint(no-disable-comment)',
 							'@deslop/lint(no-disable-comment)',
@@ -1458,6 +1606,14 @@ export class Admit`
 					'@deslop/lint(effect-call-form)',
 					'@deslop/lint(effect-call-form)',
 					'@deslop/lint(effect-call-form)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
 					'@deslop/lint(no-pass-through-name)',
 					'@deslop/lint(no-pass-through-name)',
 					'@deslop/lint(no-pass-through-name)',
@@ -1612,16 +1768,16 @@ export class Admit`
 							'const isUser = Schema.is(User)(input)',
 							'Schema.asserts(User, input)',
 							'const Formatter = Schema.toFormatter(User)',
-							'function transform(value: string) { return value.length }',
-							'function swap(left: string, right: string) { return combine(right, left) }',
-							'function withDefault(value = "ready") { return transform(value) }',
+							'function transform(value: string) { return value.length + 1 }',
+							'function swap(left: string, right: string) { return `${combine(right, left)}!` }',
+							'function withDefault(value = "ready") { return transform(value) * 2 }',
 							'const tuple = ["ready", 1] as const',
 							'const ensured = Array.ensure(input)',
 							'const constants = Array.map([input], () => input)',
-							'function identify(value: {id: string}) { return value.id }',
-							'function circle() { return Math.PI }',
+							'function identify(value: {id: string}) { return `#${value.id}` }',
+							'function circle() { return Math.PI * 2 }',
 							'const circles = Array.map([input], circle)',
-							'function readSnapshot() { return snapshot.width }',
+							'function readSnapshot() { return snapshot.width * 2 }',
 							'const snapshots = Array.map([input], readSnapshot)',
 							'const DefaultInput = Schema.JsonObject.make({schema: {type: "object"}})',
 							'function isCall(node: {type: string}): node is {type: "CallExpression"} { return node.type === "CallExpression" }',
@@ -1644,23 +1800,23 @@ export class Admit`
 							'const Phase = Schema.Literals(["idle", "ready"])',
 							'declare function currentPhase(): Phase',
 							'export const status: string = currentPhase()',
-							'export function transition(value: typeof status) { return value.length }',
+							'export function transition(value: typeof status) { return value.length + 1 }',
 							'export const transitioned = transition("done")',
 							'function depth(value: number): number { if (value <= 0) return 0; return depth(value - 1) + 1 }',
 							'function even(value: number): boolean { if (value === 0) return true; return odd(value - 1) }',
 							'function odd(value: number): boolean { if (value === 0) return false; return even(value - 1) }',
-							'const countdown = Effect.fnUntraced(function* (value: number): Effect.fn.Return<number> { if (value <= 0) return 0; return yield* countdown(value - 1) })',
-							'const ping = Effect.fnUntraced(function* (value: number): Effect.fn.Return<number> { return yield* pong(value) })',
+							'const countdown = Effect.fn("Valid.countdown")(function* (value: number): Effect.fn.Return<number> { if (value <= 0) return 0; return yield* countdown(value - 1) })',
+							'const ping = Effect.fn("Valid.ping")(function* (value: number): Effect.fn.Return<number> { return yield* pong(value) })',
 							'const pong = Effect.fnUntraced(function* (value: number): Effect.fn.Return<number> { return yield* pang(value) })',
 							'const pang = Effect.fnUntraced(function* (value: number): Effect.fn.Return<number> { if (value <= 0) return 0; return yield* ping(value - 1) })',
 							'class Walker { walk(value: number): number { if (value <= 0) return 0; return this.walk(value - 1) + 1 } }',
 							'const counter = Array.map([3], function count(value: number): number { if (value <= 0) return 0; return count(value - 1) + 1 })',
 							'declare const receiver: {parse: (value: string) => number}',
-							'function parseWith(value: string) { return receiver.parse(value) }',
+							'function parseWith(value: string) { return receiver.parse(value) + 1 }',
 							'declare function factory(left: string): (right: string) => string',
 							'function curried(left: string, right: string) { return factory(left)(right) }',
-							'function annotate(annotations: Parameters<typeof Schema.String.annotate>[0]) { return Schema.String.annotate(annotations) }',
-							'function annotateString(annotations: Parameters<typeof String.annotate>[0]) { return String.annotate(annotations) }',
+							'function annotate(annotations: Parameters<typeof Schema.String.annotate>[0]) { return Schema.String.annotate(annotations).annotate({title: "text"}) }',
+							'function annotateString(annotations: Parameters<typeof String.annotate>[0]) { return String.annotate(annotations).annotate({title: "text"}) }',
 							'declare function fetchName(id: string): Promise<string>',
 							'async function loadName(id: string) { return fetchName(id) }',
 							'function* echo(value: string) { return transform(value) }',
@@ -1671,7 +1827,7 @@ export class Admit`
 							'declare const db: {insert: (table: string) => {values: (row: {id: number}) => void}}',
 							'db.insert("user").values({id: 1})',
 							'const hasWindow = typeof window !== "undefined"',
-							'function unavailable() { return Effect.die("unused") }',
+							'function unavailable() { return Effect.die(`unused ${names.length}`) }',
 							'const stubs = {load: unavailable, save: unavailable}',
 							'const route = {component: HomeLayout}',
 							'declare function createRoute(options: {validateSearch: (value: unknown) => User}): void',
@@ -1745,7 +1901,8 @@ export class Admit`
 					'owner.ts':
 						"import {MutableRef} from 'effect'\nexport const owner = {get cell() { return MutableRef.make(0) }, parse(value: string) { return this.prefix + value }, prefix: 'id'}"
 				})
-				assert.deepStrictEqual(customCodes(result.stdout), [])
+				// Each call of a one-call body keeps its own call when inlined, so only that report remains.
+				assert.deepStrictEqual(customCodes(result.stdout), Array.replicate('@deslop/lint(no-pass-through-name)', 3))
 			})
 		)
 
@@ -1918,8 +2075,7 @@ export class Admit`
 							'export const next = (count: number): number => count + 1',
 							'export function shown(panel: string | null) {',
 							"	if (panel === null) return ''",
-							'	const show = () => panel.length',
-							'	return show()',
+							'	return panel.length',
 							'}',
 							'export function pick(flag: boolean, other: boolean) {',
 							"	return flag ? 'a' : other ? 'b' : 'c'",
@@ -1966,6 +2122,11 @@ export class Admit`
 					'@deslop/lint(library-operation)',
 					'@deslop/lint(name-by-kind)',
 					'@deslop/lint(name-by-kind)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-boolean-parameter)',
+					'@deslop/lint(no-pass-through-name)',
 					'@deslop/lint(no-pass-through-name)',
 					'@deslop/lint(pipe-form)',
 					'@deslop/lint(pipe-form)',
@@ -2601,7 +2762,7 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 							'export function Detail(props: {note: {image?: string; title: string}}) { const note = props.note; return note.image !== undefined && Array.map(items, () => note.title) }',
 							'export function guarded(holder: {image?: string}) { const image = holder.image; if (!ready(image)) return 0; return Array.map(items, () => image.length) }',
 							'export function snapshot(box: {value: string}) { const value = box.value; return () => value }',
-							'export function advance(text: string) { return STICKY.exec(text) }',
+							'export function advance(text: string) { return STICKY.exec(text)?.index }',
 							'export function next() { return ++COUNTER.value }',
 							'export function named(holder: {image?: string}) { const image = holder.image; const valid = isText(image); if (!valid) return []; return [valid, Array.map(items, () => image.length)] }',
 							'export function curried(holder: {image?: string}) { const image = holder.image; const valid = Schema.is(Schema.String)(image); if (!valid) return []; return [valid, Array.map(items, () => image.length)] }',
@@ -2912,7 +3073,7 @@ export type Unknown = 'ready' | unknown`
 					'bindings.ts': Array.join(
 						[
 							'function compile(Schema: {decode: (value: string) => string}) {',
-							'  return Schema.decode("ok")',
+							'  return `${Schema.decode("ok")}!`',
 							'}',
 							'function pipe(value: string, suffix: string) { return value + suffix }',
 							'const handlers = {size: (value: string) => pipe(value, "!")}',

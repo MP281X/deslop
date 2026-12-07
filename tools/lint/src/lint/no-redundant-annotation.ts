@@ -212,7 +212,7 @@ export const noRedundantAnnotation = defineRule({
 					{'sample.ts': 'export function doubleOf(value: number) { return value * 2 }'},
 					{
 						'sample.ts':
-							"const PREFIX = 'note'\nexport function prefixOf(): string { return PREFIX }\nexport const plural = `${PREFIX}s`"
+							"const PREFIX = 'note'\nexport function prefixOf(count: number): string { if (count > 1) return 'notes'; return PREFIX }\nexport const plural = `${PREFIX}s`"
 					}
 				],
 				fixes: [

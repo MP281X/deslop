@@ -234,11 +234,8 @@ export const noPropertyAlias = defineRule({
 			node: ESTree.VariableDeclarator
 			statements: ESTree.Statement[]
 		}>()
-		function write(node: ESTree.Node) {
-			MutableList.append(writes, node)
-		}
 		return {
-			AssignmentExpression: write,
+			AssignmentExpression: node => MutableList.append(writes, node),
 			'Program:exit': () => {
 				const nodes = MutableList.toArray(writes)
 				for (const candidate of MutableList.toArray(candidates)) {
@@ -249,9 +246,9 @@ export const noPropertyAlias = defineRule({
 				}
 			},
 			UnaryExpression: node => {
-				if (node.operator === 'delete') write(node)
+				if (node.operator === 'delete') MutableList.append(writes, node)
 			},
-			UpdateExpression: write,
+			UpdateExpression: node => MutableList.append(writes, node),
 			VariableDeclarator: node => {
 				if (
 					node.parent.type === 'VariableDeclaration' &&
@@ -298,9 +295,9 @@ export const noPropertyAlias = defineRule({
 	meta: {
 		docs: {
 			examples: {
-				accepted: [{'sample.ts': 'export function titleOf(note: {title: string}) { return note.title }'}],
+				accepted: [{'sample.ts': 'export function titleOf(note: {title: string}) { return `${note.title}:` }'}],
 				fixes: [
-					{'sample.ts': 'export function titleOf(note: {title: string}) { const title = note.title; return title }'}
+					{'sample.ts': 'export function titleOf(note: {title: string}) { const title = note.title; return [title] }'}
 				]
 			}
 		},

@@ -184,27 +184,26 @@ function callPolicy(context: Context, node: ESTree.CallExpression, read: (node: 
 function policy(context: Context, node: ESTree.Node, seen: readonly ESTree.Node[] = []): RetryPolicy {
 	if (Array.contains(seen, node)) return NONE
 	const next = [...seen, node]
-	function read(child: ESTree.Node) {
-		return policy(context, child, next)
-	}
 	if (node.type === 'Identifier') {
 		const resolved = resolveBinding(context, node)
 		if (resolved === node) return NONE
-		return read(resolved)
+		return policy(context, resolved, next)
 	}
 	if (node.type === 'MemberExpression') {
 		return {...NONE, bound: importedMember({context, importedName: 'Schedule', node, propertyName: 'once'})}
 	}
 	if (node.type === 'ObjectExpression') {
-		return either(Array.map(effectiveProperties(node), property => optionPolicy(property, read)))
+		return either(
+			Array.map(effectiveProperties(node), property => optionPolicy(property, child => policy(context, child, next)))
+		)
 	}
-	if (node.type === 'CallExpression') return callPolicy(context, node, read)
+	if (node.type === 'CallExpression') return callPolicy(context, node, child => policy(context, child, next))
 	if (
 		node.type === 'ArrowFunctionExpression' ||
 		node.type === 'FunctionExpression' ||
 		node.type === 'FunctionDeclaration'
 	) {
-		return callbackPolicy(node, read)
+		return callbackPolicy(node, child => policy(context, child, next))
 	}
 	return NONE
 }

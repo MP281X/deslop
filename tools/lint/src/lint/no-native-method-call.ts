@@ -233,8 +233,8 @@ export const noNativeMethodCall = defineRule({
 			examples: {
 				accepted: [
 					{
-						'sample.ts': `import {Array} from 'effect'
-export function latestIds(ids: readonly string[]) { return Array.reverse(ids) }`
+						'sample.ts': `import {Array, pipe} from 'effect'
+export function latestIds(ids: readonly string[]) { return pipe(ids, Array.dedupe, Array.reverse) }`
 					}
 				]
 			}

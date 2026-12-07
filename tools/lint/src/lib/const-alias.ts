@@ -113,7 +113,7 @@ export function singleUseLayerPart(input: {context: Context; node: ESTree.Variab
 }
 
 // Named views own their landmarks and interactions even when only one screen uses them.
-function isView(node: ESTree.Function | ESTree.ArrowFunctionExpression) {
+export function isView(node: ESTree.Function | ESTree.ArrowFunctionExpression) {
 	const builder = node.params[0]
 	return builder?.type === 'Identifier' && builder.name === 'h' && Option.exists(bindingName(node), matches(/^[A-Z]/u))
 }

@@ -77,14 +77,14 @@ import type {Context as LintContext} from 'vite-plus/lint/plugins'
 export function contexts(context: LintContext, services: Context.Context<never>) { return {context, services} }`
 					},
 					{
-						'sample.ts': `import {Function, Option} from 'effect'
-export function selectedTitle(title: Option.Option<string>) { return Option.getOrElse(title, Function.constNull) }`
+						'sample.ts': `import {Function, Option, String, pipe} from 'effect'
+export function selectedTitle(title: Option.Option<string>) { return pipe(title, Option.map(String.trim), Option.getOrElse(Function.constNull)) }`
 					}
 				],
 				fixes: [
 					{
-						'sample.ts': `import {Function, Option as Maybe} from 'effect'
-export function selectedTitle(title: Maybe.Option<string>) { return Maybe.getOrElse(title, Function.constNull) }`
+						'sample.ts': `import {Function, Option as Maybe, String, pipe} from 'effect'
+export function selectedTitle(title: Maybe.Option<string>) { return pipe(title, Maybe.map(String.trim), Maybe.getOrElse(Function.constNull)) }`
 					}
 				]
 			}

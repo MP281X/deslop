@@ -200,8 +200,8 @@ export function describeValue(value: unknown) { return {isMissing: Predicate.isN
 export function titleOf(text: string) { return pipe(text, String.capitalize, String.padEnd(8, ' ')) }`
 					},
 					{
-						'sample.ts': `import {Function, Option} from 'effect'
-export function selectedTitle(title: Option.Option<string>) { return Option.getOrElse(title, Function.constNull) }`
+						'sample.ts': `import {Function, Option, String, pipe} from 'effect'
+export function selectedTitle(title: Option.Option<string>) { return pipe(title, Option.map(String.trim), Option.getOrElse(Function.constNull)) }`
 					},
 					{
 						'sample.ts': `import {Array, Number, pipe} from 'effect'
@@ -228,7 +228,7 @@ export function totalAmount(notes: readonly {amount: number}[]) { return Array.r
 					},
 					{
 						'sample.ts': `import {String} from 'effect'
-export function titleOf(text: string) { return String.toUpperCase(String.slice(text, 0, 1)) + String.slice(text, 1) }`
+export function titleOf(text: string) { return [String.toUpperCase(String.slice(text, 0, 1)) + String.slice(text, 1)] }`
 					}
 				]
 			}

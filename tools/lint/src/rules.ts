@@ -7,6 +7,7 @@ import {libraryOperation} from '#lint/library-operation.ts'
 import {nameByKind} from '#lint/name-by-kind.ts'
 import {noAccumulatingCopy} from '#lint/no-accumulating-copy.ts'
 import {noBarrelModule} from '#lint/no-barrel-module.ts'
+import {noBooleanParameter} from '#lint/no-boolean-parameter.ts'
 import {noCollectingLoop} from '#lint/no-collecting-loop.ts'
 import {noDestructuredParameter} from '#lint/no-destructured-parameter.ts'
 import {noDisableComment} from '#lint/no-disable-comment.ts'
@@ -51,6 +52,7 @@ export const RULES = {
 	'name-by-kind': nameByKind,
 	'no-accumulating-copy': noAccumulatingCopy,
 	'no-barrel-module': noBarrelModule,
+	'no-boolean-parameter': noBooleanParameter,
 	'no-collecting-loop': noCollectingLoop,
 	'no-destructured-parameter': noDestructuredParameter,
 	'no-disable-comment': noDisableComment,

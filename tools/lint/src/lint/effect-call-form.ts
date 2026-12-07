@@ -291,8 +291,8 @@ export function pinnedTitles(notes: readonly {pinned: boolean; title: string}[])
 					},
 					{
 						'sample.ts': `import {Array, pipe} from 'effect'
-export function firstTwo(values: readonly number[]) { return pipe(values, Array.take(2)) }
-export function lastTwo(values: readonly number[]) { return Array.takeRight(2)(values) }
+export function firstTwo(values: readonly number[]) { return [pipe(values, Array.take(2))] }
+export function lastTwo(values: readonly number[]) { return [Array.takeRight(2)(values)] }
 export function shifted(values: readonly number[]) { return pipe(pipe(values, Array.drop(1)), Array.take(2)) }`
 					},
 					{
@@ -309,9 +309,9 @@ export function actions() { return {read: () => Effect.gen(function* () { yield*
 					},
 					{
 						'sample.ts': `import {Array, pipe} from 'effect'
-export function immediately(values: readonly number[]) { return ((entries: readonly number[]) => Array.take(entries, 2))(values) }
-export function parenthesized(values: readonly number[]) { return (Array.take(2))(values) }
-export function forwarded(values: readonly number[]) { return pipe(values, entries => Array.take(entries, 2)) }
+export function immediately(values: readonly number[]) { return [((entries: readonly number[]) => Array.take(entries, 2))(values)] }
+export function parenthesized(values: readonly number[]) { return [(Array.take(2))(values)] }
+export function forwarded(values: readonly number[]) { return [pipe(values, entries => Array.take(entries, 2))] }
 export function closures(values: readonly number[]) { return pipe(values, entries => Array.drop(entries, 1), entries => Array.take(entries, 2)) }
 export function nestedSteps(values: readonly number[]) { return pipe(values, entries => pipe(entries, Array.drop(1), Array.take(2)), Array.reverse) }`
 					},

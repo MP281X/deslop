@@ -61,7 +61,7 @@ export function constantFunction(input: {context: Context; node: ESTree.Function
 	)
 }
 
-function parameterName(parameter: ESTree.ParamPattern) {
+export function parameterName(parameter: ESTree.ParamPattern) {
 	if (parameter.type === 'Identifier') return Option.some(parameter.name)
 	if (parameter.type === 'RestElement' && parameter.argument.type === 'Identifier') {
 		return Option.some(parameter.argument.name)

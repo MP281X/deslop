@@ -214,7 +214,7 @@ export const Note = Schema.Struct({title: Schema.String})`
 						'sample.ts': `import {Schema} from 'effect'
 export type Note = typeof Note.Type
 export const Note = Schema.Struct({title: Schema.String})
-export function titleOf(note: Note) { return note.title }`
+export function titleOf(note: Note) { return \`\${note.title}:\` }`
 					}
 				],
 				fixes: [
@@ -226,7 +226,7 @@ const Note = Schema.Struct({title: Schema.String})`
 					{
 						'sample.ts': `import {Schema} from 'effect'
 export const Note = Schema.Struct({title: Schema.String})
-export function titleOf(note: typeof Note.Type) { return note.title }`
+export function titleOf(note: typeof Note.Type) { return \`\${note.title}:\` }`
 					}
 				]
 			}

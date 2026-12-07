@@ -91,7 +91,9 @@ export const noDestructuredParameter = defineRule({
 	},
 	meta: {
 		docs: {
-			examples: {accepted: [{'sample.ts': 'export function titleOf(note: {title: string}) { return note.title }'}]}
+			examples: {
+				accepted: [{'sample.ts': 'export function titleOf(note: {title: string}) { return `${note.title}:` }'}]
+			}
 		},
 		type: 'problem'
 	}

@@ -199,7 +199,7 @@ export function singleUseHelper(context: Context, node: ESTree.Function | ESTree
 }
 
 // The plugin's parameter type omits TypeScript's optional flag on a binding identifier.
-function isOptional(parameter: object) {
+export function isOptional(parameter: object) {
 	return Predicate.hasProperty(parameter, 'optional') && parameter.optional === true
 }
 

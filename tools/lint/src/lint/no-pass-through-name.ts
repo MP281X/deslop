@@ -16,6 +16,7 @@ import {constantFunction, indirectionMessage, isExport, isIdentity} from '#lib/f
 import {effectImport, importedMember} from '#lib/imports.ts'
 import {localForwarder, movableName, singleUseHelper} from '#lib/one-use.ts'
 import {composedSteps} from '#lib/pipeline.ts'
+import {inlineFixes, trivialFunction} from '#lib/trivial-function.ts'
 
 const OPTION_WRAPS = ['fromNullOr', 'fromNullishOr', 'fromUndefinedOr', 'some']
 const OPTION_UNWRAPS = ['getOrElse', 'getOrNull', 'getOrUndefined']
@@ -100,9 +101,6 @@ export const noPassThroughName = defineRule({
 		const strict = Array.contains(context.options, 'strict-bindings')
 		const effects = MutableList.make<ESTree.Node>()
 		const bindings = MutableList.make<ESTree.VariableDeclarator>()
-		function effect(node: ESTree.Node) {
-			MutableList.append(effects, node)
-		}
 		function checkFunction(node: ESTree.Function | ESTree.ArrowFunctionExpression) {
 			if (strict && singleUseHelper(context, node)) {
 				context.report({message: 'Inline this function at its only use; preserve its free bindings.', node})
@@ -132,7 +130,24 @@ export const noPassThroughName = defineRule({
 			if (callee !== undefined) {
 				context.report({message: `Pass ${callee.name} directly instead of forwarding its parameters.`, node})
 			} else if ((!strict || constantFunction({context, node})) && reportsIndirection({context, node})) {
-				context.report({message: indirectionMessage({context, node}), node})
+				context.report({
+					fix: fixer =>
+						Option.match(trivialFunction(node), {
+							onNone: Array.empty,
+							onSome: body =>
+								inlineFixes({context, expression: body.expression, fixer, node, statement: body.statement})
+						}),
+					message: indirectionMessage({context, node}),
+					node
+				})
+			} else {
+				Option.map(trivialFunction(node), body =>
+					context.report({
+						fix: fixer => inlineFixes({context, expression: body.expression, fixer, node, statement: body.statement}),
+						message: `Inline this function at every caller; its body only ${body.kind}.`,
+						node
+					})
+				)
 			}
 		}
 		return {
@@ -152,10 +167,10 @@ export const noPassThroughName = defineRule({
 				}
 				checkFunction(node)
 			},
-			AssignmentExpression: effect,
-			AwaitExpression: effect,
+			AssignmentExpression: node => MutableList.append(effects, node),
+			AwaitExpression: node => MutableList.append(effects, node),
 			CallExpression: node => {
-				effect(node)
+				MutableList.append(effects, node)
 				for (const composition of composedSteps(context, node)) {
 					if (
 						composition.inner.module === 'Option' &&
@@ -172,7 +187,7 @@ export const noPassThroughName = defineRule({
 			},
 			FunctionDeclaration: checkFunction,
 			FunctionExpression: checkFunction,
-			NewExpression: effect,
+			NewExpression: node => MutableList.append(effects, node),
 			'Program:exit': () => {
 				const executed = MutableList.toArray(effects)
 				for (const node of MutableList.toArray(bindings)) {
@@ -197,8 +212,8 @@ export const noPassThroughName = defineRule({
 					context.report({message: 'Use the referenced type directly; this second name is an alias.', node})
 				}
 			},
-			TaggedTemplateExpression: effect,
-			UpdateExpression: effect,
+			TaggedTemplateExpression: node => MutableList.append(effects, node),
+			UpdateExpression: node => MutableList.append(effects, node),
 			VariableDeclarator: node => {
 				MutableList.append(bindings, node)
 				if (exportedAlias({context, node})) {
@@ -244,7 +259,7 @@ export const noPassThroughName = defineRule({
 					context.report({message: 'Write this layer part where its only layer uses it.', node})
 				}
 			},
-			YieldExpression: effect
+			YieldExpression: node => MutableList.append(effects, node)
 		}
 	},
 	meta: {
@@ -264,6 +279,17 @@ export function defaults(value: Option.Option<boolean>) { return [Option.getOrEl
 					}
 				],
 				fixes: [
+					{
+						'sample.ts': `import {Array, Number} from 'effect'
+
+function peakOf(values: readonly number[], floor: number) {
+	return Array.reduce(values, floor, Number.max)
+}
+
+export function peaks(values: readonly number[], floor: number) {
+	return [peakOf(values, floor), peakOf(Array.reverse(values), floor)]
+}`
+					},
 					{
 						'sample.ts': `export const empty = () => {}
 export const signed = () => -1`
