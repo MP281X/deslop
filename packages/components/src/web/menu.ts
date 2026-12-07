@@ -40,6 +40,12 @@ export function RowLink<M>(h: Html.H<M>, href?: string) {
 	return h.a.attr('href', href).onMount(OpenRowLink({}))
 }
 
+// A selectable row with a chevron ends in it, pointing down where the row discloses in place.
+function rowChevron<M, R>(h: Html.H<M>, options: RowOptions<View.Input<M, R>>) {
+	if (options.chevron === undefined || options.chevron === false || options.select === undefined) return false
+	return Icon(h, options.chevron === 'down' ? 'chevron.down' : 'chevron.right', 14)
+}
+
 // A row, and for one with actions the menu a right click or key opens beside it.
 export function Row<M, R>(
 	h: Html.H<M>,
@@ -72,6 +78,10 @@ export function Row<M, R>(
 		if (value.tone === 'success' && value.presentation === 'led') return undefined
 		return status(h, value)
 	})
+	const describe = description !== '' && h.span.class('design-row-text design-row-description').children(description)
+	const current = options.active ? 'true' : undefined
+	const interactive = options.select === undefined ? undefined : ''
+	const cursor = options.select !== undefined && 'pointer'
 	const dot = optionalChild(
 		options.item.problem,
 		problem =>
@@ -87,8 +97,8 @@ export function Row<M, R>(
 					? element
 					: row.contextMenu(row.contextKey(element, 'keydown'), 'contextmenu')
 			)
-				.attr('aria-current', options.active ? 'true' : undefined)
-				.attr('data-interactive', options.select === undefined ? undefined : '')
+				.attr('aria-current', current)
+				.attr('data-interactive', interactive)
 				.attr('data-menu-open', row.menuOpen ? '' : undefined)
 				.attr('data-menu-keyed', row.menuOpen && row.menuX === undefined ? '' : undefined)
 				.attr('data-motion-key', options.motionKey)
@@ -99,7 +109,7 @@ export function Row<M, R>(
 					backgroundColor: 'var(--design-row-background)',
 					border: '0',
 					boxSizing: 'border-box',
-					cursor: options.select !== undefined && 'pointer',
+					cursor,
 					fontFamily: FONT,
 					...indent,
 					textAlign: 'start',
@@ -142,7 +152,7 @@ export function Row<M, R>(
 											})
 											.children(row.line),
 									mark,
-									description !== '' && h.span.class('design-row-text design-row-description').children(description)
+									describe
 								),
 							(options.trailing !== undefined || row.trailing !== undefined) &&
 								h.span
@@ -152,10 +162,7 @@ export function Row<M, R>(
 											h.span.style({...webStyle(workbenchStyles.figure), ...FIGURES}).children(row.trailing)
 									),
 							date,
-							options.chevron !== undefined &&
-								options.chevron !== false &&
-								options.select !== undefined &&
-								Icon(h, options.chevron === 'down' ? 'chevron.down' : 'chevron.right', 14)
+							rowChevron(h, options)
 						)
 				)
 			if (options.actions === undefined) return drawn
