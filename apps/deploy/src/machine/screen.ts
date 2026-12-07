@@ -118,15 +118,15 @@ export type Moment = {
 }
 
 export type Board = {
-	readonly end: number
 	// The slot number of index 0: slots are calendar boundaries, so a moment keeps its number as the window slides.
 	readonly first: number
-	readonly length: number
 	readonly memoryPeak: number
 	readonly moments: readonly Option.Option<Moment>[]
 	// The index of the machine's busiest moment.
 	readonly peak: number
 	readonly services: readonly AppId[]
+	// One slot's length in milliseconds.
+	readonly slot: number
 }
 
 function fill(used: number, total: number) {
@@ -197,11 +197,8 @@ export function boardOf(history: MachineHistory, range: TimeFrame) {
 			memory: Array.reduce(entries, 0, (peak, entry) => Number.max(peak, entry[1].memory))
 		}))
 	)
-	// Labels name each slot's start, as Scope's do, so the newest never lies ahead of now.
 	return {
-		end: (first + SLOTS - 2) * slot,
 		first,
-		length: (SLOTS - 1) * slot,
 		memoryPeak: Array.reduce(known, 0, (peak, moment) =>
 			Number.max(peak, Option.getOrElse(moment.memory, Function.constant(0)))
 		),
@@ -224,8 +221,9 @@ export function boardOf(history: MachineHistory, range: TimeFrame) {
 			Array.filter(entry => entry[1].cpu >= BUSY_CPU || entry[1].memory >= BUSY_MEMORY),
 			Array.map(entry => AppId.make(entry[0])),
 			Array.sort(Order.String)
-		)
-	}
+		),
+		slot
+	} satisfies Board
 }
 
 // The index of a slot number; a slot that has left the window has none.

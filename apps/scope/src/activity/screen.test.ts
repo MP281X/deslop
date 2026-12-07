@@ -2,8 +2,6 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Function, Option, pipe} from 'effect'
 
-import {momentOf, timeFormat} from '@deslop/components/board'
-
 import {Activity, SLOTS} from './contract.ts'
 import {
 	appColor,
@@ -15,7 +13,6 @@ import {
 	indexOf,
 	latencyLabel,
 	listSearch,
-	momentLabel,
 	rowsAt
 } from './screen.ts'
 
@@ -141,29 +138,6 @@ it('keeps the app a list is opened for', () => {
 	})
 	assert.deepStrictEqual(search.all, Option.none())
 	assert.deepStrictEqual(search.source, Option.some(stash))
-})
-
-it('names a slot by the time it starts, whole slots from the epoch', () => {
-	const hour = Math.floor(DateTime.toEpochMillis(DateTime.makeUnsafe('2026-12-04T12:00:00Z')) / 60_000)
-	const slots = {...board, first: hour, slot: 60_000}
-	assert.strictEqual(
-		momentLabel(slots, '1h', 0),
-		timeFormat('1h').format(DateTime.toEpochMillis(DateTime.makeUnsafe('2026-12-04T12:00:00Z')))
-	)
-	assert.strictEqual(
-		momentLabel(slots, '1h', 5),
-		timeFormat('1h').format(DateTime.toEpochMillis(DateTime.makeUnsafe('2026-12-04T12:05:00Z')))
-	)
-})
-
-it('names slots under a minute by their seconds, so neighbours read differently', () => {
-	const start = Math.floor(DateTime.toEpochMillis(DateTime.makeUnsafe('2026-12-04T23:33:40Z')) / 10_000)
-	const slots = {...board, first: start, slot: 10_000}
-	assert.notStrictEqual(momentLabel(slots, '10m', 0), momentLabel(slots, '10m', 1))
-	assert.strictEqual(
-		momentLabel(slots, '10m', 1),
-		momentOf('10m', 10_000, DateTime.toEpochMillis(DateTime.makeUnsafe('2026-12-04T23:33:50Z')))
-	)
 })
 
 it('reads every app’s text colour at 4.5:1, indigo included', () => {

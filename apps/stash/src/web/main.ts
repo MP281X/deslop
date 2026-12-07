@@ -1,4 +1,4 @@
-import {Array, Effect, Layer, Option, Predicate, Stream, String, pipe} from 'effect'
+import {Effect, Layer, Option, Predicate, Stream, String} from 'effect'
 import type {Cause} from 'effect'
 
 import {Base64} from 'effect/encoding'
@@ -52,28 +52,6 @@ const readImage = Effect.fnUntraced(function* (image: Blob) {
 	})
 })
 
-function captureLink(input: string) {
-	return Effect.map(copiedLink(input), text => Clipboard.cases.Link.make({text}))
-}
-
-const paste = Effect.gen(function* () {
-	const image = pipe(
-		yield* atDevice('The clipboard could not be read.', () => navigator.clipboard.read()),
-		Array.findFirst(item =>
-			pipe(
-				item.types,
-				Array.findFirst(String.startsWith('image/')),
-				Option.map(type => ({item, type}))
-			)
-		),
-		Option.getOrUndefined
-	)
-	if (image !== undefined) {
-		return yield* readImage(yield* atDevice(IMAGE_READ_MESSAGE, () => image.item.getType(image.type)))
-	}
-	return yield* captureLink(yield* atDevice('The copied link could not be read.', () => navigator.clipboard.readText()))
-})
-
 function unconfirmedPhoto(cause: HttpClientError.HttpClientError | Cause.TimeoutError) {
 	return NotesError.make({
 		cause: Option.some(cause),
@@ -102,7 +80,15 @@ const savePhoto = Effect.fnUntraced(
 	effect => Effect.catchTags(effect, {HttpClientError: unconfirmedPhoto, TimeoutError: unconfirmedPhoto})
 )
 
-// The page reads the clipboard and drops, opens posts in a new tab, and has no share extension whose saves it hands over.
+// A dropped link is read as a link, anything else as an image.
+function dropped(input: string | Blob) {
+	if (Predicate.isString(input)) {
+		return new CaptureInput(Effect.map(copiedLink(input), text => Clipboard.cases.Link.make({text})))
+	}
+	return new CaptureInput(readImage(input))
+}
+
+// The page reads drops, opens posts in a new tab, and has no share extension whose saves it hands over.
 const layerDevice = Layer.provide(
 	Layer.effect(
 		Device,
@@ -110,16 +96,12 @@ const layerDevice = Layer.provide(
 			activation: Stream.never,
 			clipboard: Option.none(),
 			drop: Option.some((available: boolean) =>
-				Stream.map(dropTarget('Drop a link or image to save', colors.accent.stash, {available}), input => {
-					if (Predicate.isString(input)) return new CaptureInput(captureLink(input))
-					return new CaptureInput(readImage(input))
-				})
+				Stream.map(dropTarget('Drop a link or image to save', colors.accent.stash, {available}), dropped)
 			),
 			openLink: (url: string) =>
 				Effect.sync(() => {
 					open(url, '_blank', 'noreferrer')
 				}),
-			paste,
 			retryShare: () => Effect.void,
 			savePhoto: (id: NoteId, jpeg: string) => Effect.provideContext(savePhoto(id, jpeg), client),
 			saved: Effect.void,

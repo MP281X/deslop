@@ -1,11 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Option, pipe} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
-import {bars, momentLabel, ticksOf} from '#src/shared/board.ts'
+import {bars, momentLabel, momentOf, ticksOf, timeFormat} from '#src/shared/board.ts'
 
 // The axis of a board of 60 slots a minute apart.
-const BOARD = {end: 86_400_000, length: 59 * 60_000}
+const BOARD = {first: 1440 - 60, moments: Array.makeBy(60, Function.constUndefined), slot: 60_000}
 
 it('names the time axis from the range, ending at now', () => {
 	assert.deepStrictEqual(
@@ -18,7 +18,7 @@ it('names the time axis from the range, ending at now', () => {
 	)
 	assert.deepStrictEqual(
 		Array.map(ticksOf(BOARD, '24h'), tick => tick.x),
-		[0, 15, 30, 45, 59]
+		[0, 15, 30, 44, 59]
 	)
 })
 
@@ -38,7 +38,21 @@ it('draws a slot as bars from the busiest to the faintest, leaving out empty par
 	assert.strictEqual(bars(0, stack, 4, 0)[0]?.opacity, 0.22)
 })
 
-it('names the slots of a ten-minute board by their seconds', () => {
-	const board = {end: 86_400_000, length: 590_000}
-	assert.notStrictEqual(momentLabel(board, '10m', 58), momentLabel(board, '10m', 59))
+it('names a slot by the time it starts, whole slots from the epoch', () => {
+	const hour = {first: Math.floor(Date.UTC(2026, 11, 4, 12, 0) / 60_000), slot: 60_000}
+	assert.strictEqual(momentLabel(hour, '1h', 0), timeFormat('1h').format(Date.UTC(2026, 11, 4, 12, 0)))
+	assert.strictEqual(momentLabel(hour, '1h', 5), timeFormat('1h').format(Date.UTC(2026, 11, 4, 12, 5)))
+})
+
+it('names slots under a minute by their seconds, so neighbours read differently', () => {
+	const slots = {first: Math.floor(Date.UTC(2026, 11, 4, 23, 33, 40) / 10_000), slot: 10_000}
+	assert.notStrictEqual(momentLabel(slots, '10m', 0), momentLabel(slots, '10m', 1))
+	assert.strictEqual(momentLabel(slots, '10m', 1), momentOf('10m', 10_000, Date.UTC(2026, 11, 4, 23, 33, 50)))
+})
+
+it('spreads five ticks over a short board without naming a slot twice', () => {
+	assert.deepStrictEqual(
+		Array.map(ticksOf({first: 0, moments: [1, 2, 3], slot: 60_000}, '1h'), tick => tick.x),
+		[0, 1, 2]
+	)
 })

@@ -315,9 +315,6 @@ export function tracePaths(readings: readonly ReadingOptions[], now: DateTime.Ut
 	return {area: closeArea(paths.area), line: paths.line}
 }
 
-// The last hour's labels under a history's plot.
-export const ruler = ['−60m', '−45m', '−30m', '−15m', 'now']
-
 export type HistoryChartOptions = {
 	duration?: Duration.Duration | undefined
 	max?: number | undefined

@@ -157,7 +157,6 @@ const Screen = Component.define({
 				(el, event: string, id: string, focus: Option.Option<{readonly heading: string; readonly rule: string}>) =>
 					el.on(event, Message.Open({focus, id}))
 			),
-			paste: p.part((el, event: string) => el.on(event, Message.Paste())),
 			pending: model.pending,
 			// A refusal or outage on the account or the notes is what the shell judges; a route that is not one comes first.
 			reads: notFound ? Array.empty() : [model.account, model.notes],
@@ -287,7 +286,7 @@ const Screen = Component.define({
 		ClearSearch: $ => $.set(changeSearch($.model, '')),
 		ClipboardAccepted: ($, input) =>
 			start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: input.input})),
-		Dropped: ($, input) => $.run(Command.map(ReadPaste.make({offer: Option.some(input.offer)}), Message.Pasted)),
+		Dropped: ($, input) => $.run(Command.map(ReadPaste.make({offer: input.offer}), Message.Pasted)),
 		Feed: ($, input) => $.set(showing($.model, {...$.model, feed: input.result})),
 		Notes: ($, input) => $.set(showing($.model, {...$.model, notes: input.result})),
 		Open: ($, input) => {
@@ -302,7 +301,6 @@ const Screen = Component.define({
 			if (!Option.contains(shownTag($.model), input.tag)) return $.model
 			return $.evolve({page: input.result})
 		},
-		Paste: $ => $.run(Command.map(ReadPaste.make({offer: Option.none()}), Message.Pasted)),
 		Pasted: ($, input) =>
 			Option.match(input.input, {
 				onNone: () => $.evolve({problem: input.problem}),

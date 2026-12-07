@@ -2,6 +2,7 @@ import {Array, Function, Option, pipe} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
+import {momentLabel, ticksOf} from '@deslop/components/board'
 import type {Press} from '@deslop/components/model'
 import {systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
@@ -11,19 +12,7 @@ import {BoardState, MirrorChart} from '@deslop/components/web/mirror'
 import {PersonBand} from '@deslop/components/web/person'
 import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
 
-import {
-	DENIED_COLOR,
-	RANGES,
-	barsOf,
-	bucketOf,
-	figureOf,
-	indexOf,
-	momentAt,
-	momentLabel,
-	shareLabel,
-	ticksOf,
-	totalOf
-} from './screen.ts'
+import {DENIED_COLOR, RANGES, barsOf, bucketOf, figureOf, indexOf, momentAt, shareLabel, totalOf} from './screen.ts'
 import type {HomeScreen} from './screen.ts'
 
 import {marks} from '#identity/shared.ts'

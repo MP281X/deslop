@@ -7,6 +7,7 @@ import {NATIVE_STYLES} from '@deslop/components/native/theme'
 import {slotPlot, slotTicks} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
+import {TIME_FRAME_RULERS} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
@@ -15,7 +16,7 @@ import type {MachineHistoryOptions} from '#machine/screen.ts'
 import {machineHistory} from '#machine/shared.ts'
 import {historyChart, historyNotices, phoneSection, workloadCharts} from '#metrics/iphone.ts'
 import type {PhoneHost, PhoneUi} from '#metrics/iphone.ts'
-import {RULERS, cpuPercentOf} from '#metrics/screen.ts'
+import {cpuPercentOf} from '#metrics/screen.ts'
 
 export function MachineChart<M>(h: Native.H<M>, options: MachineHistoryOptions, scheme: Scheme) {
 	const plot = machineHistory(options.history, options.range)
@@ -51,7 +52,7 @@ export function MachineChart<M>(h: Native.H<M>, options: MachineHistoryOptions, 
 						track.high
 					),
 					restarts: [],
-					ticks: slotTicks(RULERS[options.range])
+					ticks: slotTicks(TIME_FRAME_RULERS[options.range])
 				},
 				title: track.label
 			})

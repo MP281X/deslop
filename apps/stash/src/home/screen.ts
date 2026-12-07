@@ -87,7 +87,6 @@ export const Message = UiSchema.TaggedEnum({
 	Notes: {result: Model.fields.notes},
 	Open: {focus: Schema.OptionFromOptional(Focus), id: Schema.String},
 	Page: {result: Model.fields.page, tag: Schema.String},
-	Paste: {},
 	Pasted: {input: Schema.OptionFromOptional(Clipboard), problem: Schema.OptionFromOptional(Schema.String)},
 	Refused: {refused: Schema.Array(Refused)},
 	Route: {route: StashRoute},

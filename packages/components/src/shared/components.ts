@@ -96,7 +96,7 @@ export type HistoryOptions = {
 	pointPrefix?: string | undefined
 	readings: readonly ReadingOptions[]
 	restarts: readonly DateTime.Utc[]
-	// The labels under the plot, oldest first, such as `ruler` for the last hour.
+	// The labels under the plot, oldest first, such as the range's `TIME_FRAME_RULERS`.
 	ruler: readonly string[]
 	// What the title line says beside it, such as "peak 1.4% · mean 0.3%".
 	summary: string
