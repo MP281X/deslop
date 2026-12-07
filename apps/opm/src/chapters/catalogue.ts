@@ -42,7 +42,7 @@ export function manifestKey(chapter: ChapterIdentity): `manifest:${string}` {
 }
 
 function readError(cause: SqlError.SqlError | Schema.SchemaError) {
-	return ChaptersError.make({cause, message: 'The chapter storage failed.'})
+	return ChaptersError.make({cause: Option.some(cause), message: 'The chapter storage failed.'})
 }
 
 export const makeCatalogue = Effect.gen(function* () {
@@ -143,16 +143,17 @@ export const makeCatalogue = Effect.gen(function* () {
 				// Another reader's commit is not the base this turn saw, even when the new page is lower.
 				if (
 					!Equal.equals(turn.base, base) ||
-					(before?.position.done === true && !turn.position.done && turn.mark !== true)
+					(before?.position.done === true && !turn.position.done && !Option.contains(turn.mark, true))
 				) {
 					return ReadingWrite.cases.Stale.make({base})
 				}
-				const page = yield* turn.mark === true
+				const page = yield* Option.contains(turn.mark, true)
 					? readManifest(turn.position).pipe(
 							Effect.flatMap(Effect.fromOption),
 							Effect.flatMap(row => Effect.fromOption(Schema.decodeOption(ManifestPages)(row.pages))),
 							Effect.mapBoth({
-								onFailure: cause => ReadingError.make({cause, message: 'The chapter is unavailable.'}),
+								onFailure: cause =>
+									ReadingError.make({cause: Option.some(cause), message: 'The chapter is unavailable.'}),
 								onSuccess: pages => (turn.position.done ? pages.length - 1 : 0)
 							})
 						)
@@ -160,7 +161,7 @@ export const makeCatalogue = Effect.gen(function* () {
 				const position = ReadingPosition.make({...turn.position, page})
 				if (Equal.equals(before?.position, position)) return ReadingWrite.cases.Saved.make({base})
 				yield* Effect.mapError(write(position), cause =>
-					ReadingError.make({cause, message: 'The reading position could not be saved.'})
+					ReadingError.make({cause: Option.some(cause), message: 'The reading position could not be saved.'})
 				)
 				// A saved position and its version refer to the same committed point.
 				const version = current.version + 1

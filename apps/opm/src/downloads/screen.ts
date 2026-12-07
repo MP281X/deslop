@@ -53,8 +53,8 @@ export function downloadPage(page: PageAddress & {index: number; renderer: numbe
 					return Stream.concat(
 						Stream.make(
 							yield* Effect.match(downloadPageFile(device, page), {
-								onFailure: error => ({...page, network: error.network, uri: undefined}),
-								onSuccess: uri => ({...page, network: false, uri})
+								onFailure: error => ({...page, network: error.network, uri: Option.none()}),
+								onSuccess: uri => ({...page, network: false, uri: Option.some(uri)})
 							})
 						),
 						Stream.never
@@ -98,9 +98,9 @@ export function newRenderer<Model extends NativeArt>(model: Model) {
 
 export function nativeFile(model: NativeArt, index: number, src: string) {
 	return pipe(
-		HashMap.get(model.nativeFiles, index),
-		Option.filter(file => file.src === src),
-		Option.getOrUndefined
+		model.nativeFiles,
+		HashMap.get(index),
+		Option.filter(file => file.src === src)
 	)
 }
 

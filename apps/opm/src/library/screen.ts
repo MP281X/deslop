@@ -1,4 +1,4 @@
-import {Effect, Array, Function, HashMap, Number, Option, Order, Schema, String, pipe} from 'effect'
+import {Effect, Array, Equal, Function, HashMap, Number, Option, Order, Schema, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {Route} from 'effect/ui'
@@ -103,8 +103,8 @@ function rowOf(
 export type ChapterRow = ReturnType<typeof rowOf>
 
 export type Selection = {
-	readonly canMark?: boolean
-	readonly current?: ChapterNumber
+	readonly canMark: boolean
+	readonly current: Option.Option<ChapterNumber>
 	readonly places: Places
 	readonly positions: Progress['positions']
 }
@@ -114,7 +114,7 @@ function positionOf(chapter: ChapterEntry, state: Selection) {
 		pipe(
 			state.places,
 			HashMap.get(key),
-			Option.filter(place => place.stale !== true),
+			Option.filter(place => !Option.contains(place.stale, true)),
 			Option.map(place => place.position)
 		),
 		() =>
@@ -141,12 +141,12 @@ function newestOpened(entries: readonly ChapterEntry[], saved: Selection) {
 
 function canMark(chapter: ChapterEntry, state: Selection) {
 	return (
-		state.canMark === true &&
+		state.canMark &&
 		chapter.pageCount > 0 &&
 		!pipe(
 			state.places,
 			HashMap.get(keyOf(chapter)),
-			Option.exists(place => place.mark === true)
+			Option.exists(place => Option.contains(place.mark, true))
 		)
 	)
 }
@@ -156,14 +156,14 @@ export function markTurn(library: Library, places: Places, progress: Progress, i
 	if (!String.startsWith(id, prefix)) return undefined
 	const key = ChapterKey.make(String.slice(id, prefix.length))
 	const chapter = Option.getOrUndefined(HashMap.get(library.entries, key))
-	const state = {canMark: true, places, positions: progress.positions}
+	const state = {canMark: true, current: Option.none(), places, positions: progress.positions}
 	if (chapter === undefined || !canMark(chapter, state)) return undefined
 	const done = prefix === 'read:'
 	const point = Option.getOrUndefined(HashMap.get(progress.positions, key))
 	if (Option.exists(positionOf(chapter, state), position => position.done) === done) return undefined
 	return {
 		base: {epoch: progress.epoch, version: point?.version ?? 0},
-		mark: true,
+		mark: Option.some<true>(true),
 		position: {done, number: chapter.number, page: done ? chapter.pageCount - 1 : 0, series: chapter.series}
 	} satisfies ReadingTurn
 }
@@ -177,7 +177,7 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 	const previous = cachedRows.get(entries)
 	if (
 		previous?.now === now &&
-		previous.current === saved.current &&
+		Equal.equals(previous.current, saved.current) &&
 		previous.canMark === saved.canMark &&
 		previous.places === saved.places &&
 		previous.positions === saved.positions
@@ -187,7 +187,7 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 	const latest = newestOpened(entries, saved)
 	const rows = Array.map(entries, (chapter, index) => {
 		const progress = positionOf(chapter, saved)
-		const active = chapter.number === saved.current
+		const active = Option.contains(saved.current, chapter.number)
 		const cached = previous?.rows[index]
 		const mark = canMark(chapter, saved)
 		const fresh = Option.isNone(progress) && Option.exists(latest, number => chapter.number > number)
@@ -207,9 +207,9 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 }
 
 // How far into a chapter the saved place is, for the rail's ring and the header: the page and how much of the chapter is behind it. Without a chapter named it is the newest one opened.
-export function placeOf(library: Library, series: Series, saved: Selection, number?: ChapterNumber) {
+export function placeOf(library: Library, series: Series, saved: Selection, number: Option.Option<ChapterNumber>) {
 	return pipe(
-		Option.orElse(Option.fromUndefinedOr(number), () => newestOpened(library[series], saved)),
+		Option.orElse(number, () => newestOpened(library[series], saved)),
 		Option.flatMap(chosen => HashMap.get(library.entries, keyOf({number: chosen, series}))),
 		Option.filter(chapter => chapter.pageCount > 0),
 		Option.map(chapter => {
@@ -245,16 +245,18 @@ export function libraryOf(route: OpmRoute) {
 
 // Whether the list of every chapter was asked for, rather than the home of covers.
 export function listedOf(route: OpmRoute) {
-	return libraryOf(route).search.pane === 'chapters'
+	return Option.contains(libraryOf(route).search.pane, 'chapters')
 }
 
 export function seriesOf(route: OpmRoute) {
-	return libraryOf(route).search.series ?? 'manga'
+	return Option.getOrElse(libraryOf(route).search.series, Function.constant<Series>('manga'))
 }
 
 export function targetOf(route: OpmRoute) {
-	if (!OpmRoute.isAnyOf(['Library'])(route) || route.search.chapter === undefined) return undefined
-	return {number: route.search.chapter, series: seriesOf(route)} satisfies ChapterIdentity
+	if (!OpmRoute.isAnyOf(['Library'])(route)) return undefined
+	return Option.getOrUndefined(
+		Option.map(route.search.chapter, number => ({number, series: seriesOf(route)}) satisfies ChapterIdentity)
+	)
 }
 
 export function chapterLink(linkScheme: string) {
@@ -270,6 +272,8 @@ export function chapterLink(linkScheme: string) {
 	return (url: string) =>
 		Option.map(Schema.decodeUnknownOption(ChapterActivityLink)(url), parts => ({
 			followed: Effect.void,
-			path: OpmRoute.print(OpmRoute.Library({params: {}, search: {chapter: parts[4], series: parts[2]}}))
+			path: OpmRoute.print(
+				OpmRoute.Library({params: {}, search: {chapter: Option.some(parts[4]), series: Option.some(parts[2])}})
+			)
 		}))
 }
