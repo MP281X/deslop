@@ -18,7 +18,7 @@ export function TagDetail(
 	h: PhoneHost,
 	screen: StashScreen,
 	scheme: Scheme,
-	detail: NonNullable<StashScreen['detail']>
+	detail: Option.Option.Value<StashScreen['detail']>
 ) {
 	if (detail.failed) {
 		return unavailable(
@@ -65,7 +65,15 @@ export function TagDetail(
 								),
 							{
 								active: false,
-								item: {id: rule.key, line: '', title: rule.rule},
+								item: {
+									id: rule.key,
+									line: '',
+									overline: Option.none(),
+									problem: Option.none(),
+									summary: Option.none(),
+									title: rule.rule,
+									trailing: Option.none()
+								},
 								...Option.match(rule.post, {
 									onNone: () => (rule.cited.length > 1 ? {select: screen.cite} : {}),
 									onSome: post =>

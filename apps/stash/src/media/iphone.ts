@@ -1,4 +1,4 @@
-import {Effect, Function, Schema, Stream} from 'effect'
+import {Effect, Function, Option, Schema, Stream} from 'effect'
 
 import {Component, Subscription, UiSchema} from 'effect/ui'
 import {requireNativeModule} from 'expo'
@@ -9,7 +9,7 @@ import type {NoteId} from '#notes/contract.ts'
 import {atDevice} from '#notes/shared.ts'
 
 // The native module that holds the session for the app and its share extension, reads the clipboard and Stash's pictures, and hands over what the share extension queued.
-export const StashNative = requireNativeModule<{
+declare type StashNativeModule = {
 	clipboardMetadata: (classify: boolean, answered?: string) => PromiseLike<unknown>
 	image: (path: string) => PromiseLike<{data: string; type: string}>
 	paste: () => PromiseLike<{image?: string; text?: string}>
@@ -18,7 +18,9 @@ export const StashNative = requireNativeModule<{
 	saveImage: (id: NoteId, data: string) => PromiseLike<boolean>
 	settleShares: () => PromiseLike<readonly Refused[]>
 	writeSession: (secret?: string) => void
-}>('StashNative')
+}
+
+export const StashNative = requireNativeModule<StashNativeModule>('StashNative')
 
 const ThumbnailMessage = UiSchema.TaggedEnum({Loaded: {source: Schema.String}})
 
@@ -30,7 +32,7 @@ export const Thumbnail = Component.define({
 	props: Schema.Struct({path: Schema.String}),
 	restore: false
 }).make({
-	init: Function.constUndefined,
+	init: Function.constant(Option.none<string>()),
 	parts: (_p, source) => ({source}),
 	subscriptions: $ => [
 		Subscription.make('picture', $.props.path, path =>
@@ -41,5 +43,5 @@ export const Thumbnail = Component.define({
 			)
 		)
 	],
-	update: {Loaded: ($, message) => $.set(message.source)}
+	update: {Loaded: ($, message) => $.set(Option.some(message.source))}
 })

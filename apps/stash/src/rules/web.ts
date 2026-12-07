@@ -44,7 +44,15 @@ export function TagScreen(h: WebHost, screen: StashScreen, page: TagPage) {
 								// A citation of one note opens its original post in a new tab; of several, it lists them under the rule.
 								components.row(h, {
 									active: false,
-									item: {id: rule.key, line: '', title: rule.rule, trailing: `[${rule.cited.length}]`},
+									item: {
+										id: rule.key,
+										line: '',
+										overline: Option.none(),
+										problem: Option.none(),
+										summary: Option.none(),
+										title: rule.rule,
+										trailing: Option.some(`[${rule.cited.length}]`)
+									},
 									...Option.match(rule.post, {
 										onNone: () => (rule.cited.length > 1 ? {select: screen.cite} : {}),
 										onSome: post =>
@@ -53,7 +61,7 @@ export function TagScreen(h: WebHost, screen: StashScreen, page: TagPage) {
 											>
 									})
 								}),
-								...(rule.open ? noteRows(h, screen, rule.cited, 1) : Array.empty())
+								...(rule.open ? noteRows(h, screen, rule.cited, Option.some(1)) : Array.empty())
 							])
 						)
 					)
@@ -63,7 +71,7 @@ export function TagScreen(h: WebHost, screen: StashScreen, page: TagPage) {
 				components,
 				'notes',
 				page.title,
-				noteRows(h, screen, page.notes)
+				noteRows(h, screen, page.notes, Option.none())
 			)
 		])
 	})
