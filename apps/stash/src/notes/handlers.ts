@@ -246,13 +246,17 @@ const noteIdParam = HttpRouter.schemaPathParams(Schema.Struct({id: NoteId}))
 
 // A share the server can never take answers with a 4xx status, which the share extension keeps for Retry instead of sending it again; storage failures stay 500, which it retries.
 function refusal(error: NotesError) {
-	return pipe(
-		Match.value(error.reason),
-		Match.when('Invalid', () => Effect.succeed(HttpServerResponse.text(error.message, {status: 422}))),
-		Match.when('TooLarge', () => Effect.succeed(HttpServerResponse.text(error.message, {status: 413}))),
-		Match.when('Removed', () => Effect.succeed(HttpServerResponse.text(error.message, {status: 410}))),
-		Match.orElse(() => Effect.fail(error))
-	)
+	return Option.match(error.reason, {
+		onNone: () => Effect.fail(error),
+		onSome: reason =>
+			pipe(
+				Match.value(reason),
+				Match.when('Invalid', () => Effect.succeed(HttpServerResponse.text(error.message, {status: 422}))),
+				Match.when('TooLarge', () => Effect.succeed(HttpServerResponse.text(error.message, {status: 413}))),
+				Match.when('Removed', () => Effect.succeed(HttpServerResponse.text(error.message, {status: 410}))),
+				Match.orElse(() => Effect.fail(error))
+			)
+	})
 }
 
 function image(found: Image) {

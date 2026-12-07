@@ -57,7 +57,7 @@ function detailKeys(id: NoteId) {
 function busy(error: unknown) {
 	const cause = pipe(
 		Match.value(error),
-		Match.when(Schema.is(NotesError), failure => failure.cause),
+		Match.when(Schema.is(NotesError), failure => Option.getOrElse(failure.cause, Function.constant(failure))),
 		Match.orElse(Function.identity)
 	)
 	return SqlError.isSqlError(cause) && cause.isRetryable
