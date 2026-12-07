@@ -71,8 +71,11 @@ const lintSource = Effect.fnUntraced(function* (
 	yield* fs.symlink(path.join(root, 'node_modules'), path.join(directory, 'node_modules'))
 	const config = path.join(directory, 'vite.config.ts')
 	if (options.presetOnly === true) {
-		// A rule the preset declines for now still proves its examples, so a run can turn it on.
-		const enabled = Array.map(options.enabled ?? [], rule => `'${rule}': 'error'`)
+		// A rule the preset declines for now still proves its examples, so a run can turn it on; one the preset configures with options keeps them.
+		const enabled = Array.map(
+			options.enabled ?? [],
+			rule => `'${rule}': Array.isArray(lint.rules['${rule}']) ? lint.rules['${rule}'] : 'error'`
+		)
 		yield* fs.writeFileString(
 			config,
 			`import {lint} from '${path.join(root, 'tools/lint/src/lint.ts')}'\nexport default {lint: {...lint, rules: {...lint.rules, ${Array.join(enabled, ', ')}}}}\n`

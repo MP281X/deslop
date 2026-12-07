@@ -36,7 +36,10 @@ export function isDeniedCause(cause: Cause.Cause<unknown>) {
 export function needsSignInCause(cause: Cause.Cause<unknown>) {
 	return Array.some(
 		cause.reasons,
-		reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && Predicate.isTagged(reason.error.reason, 'SignIn')
+		reason =>
+			Cause.isFailReason(reason) &&
+			Schema.is(AuthError)(reason.error) &&
+			Predicate.isTagged(reason.error.reason, 'SignIn')
 	)
 }
 

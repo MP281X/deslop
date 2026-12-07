@@ -83,7 +83,9 @@ export function describe(failure: ConnectionFailure, depth = 0): FailureReason {
 export function connectionFailure(prefix: string) {
 	return (cause: ConnectionFailure) => {
 		const message = `${prefix}: ${failureMessage(describe(cause))}`
-		if (Predicate.isTagged(cause, 'AuthError')) return AuthError.make({cause: Option.none(), message, reason: cause.reason})
+		if (Predicate.isTagged(cause, 'AuthError')) {
+			return AuthError.make({cause: Option.none(), message, reason: cause.reason})
+		}
 		return AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.Unavailable.make({})})
 	}
 }

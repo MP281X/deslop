@@ -401,7 +401,10 @@ it.effect(
 			})
 		)
 		assert.isTrue(
-			Predicate.isTagged((yield* Effect.flip(AtomRegistry.getResult(disconnected.registry, disconnected.lifecycle.account))).reason, 'SignIn')
+			Predicate.isTagged(
+				(yield* Effect.flip(AtomRegistry.getResult(disconnected.registry, disconnected.lifecycle.account))).reason,
+				'SignIn'
+			)
 		)
 		assert.deepStrictEqual(
 			disconnected.registry.get(disconnected.lifecycle.outcome),
@@ -464,7 +467,10 @@ it.effect(
 
 		const reopened = yield* mount(Layer.succeed(Host, host))
 		assert.isTrue(
-			Predicate.isTagged((yield* Effect.flip(AtomRegistry.getResult(reopened.registry, reopened.lifecycle.account))).reason, 'SignIn')
+			Predicate.isTagged(
+				(yield* Effect.flip(AtomRegistry.getResult(reopened.registry, reopened.lifecycle.account))).reason,
+				'SignIn'
+			)
 		)
 		assert.isTrue(reopened.registry.get(reopened.lifecycle.blocked))
 		yield* Deferred.succeed(ended, undefined)

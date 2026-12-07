@@ -176,7 +176,9 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		if (state.isCurrent(expected)) {
 			registry.set(state.reachableAtom, !(Result.isFailure(answer) && isOutOfReach(answer.failure)))
 		}
-		const saved = yield* Result.isFailure(answer) && isDenied(answer.failure) && !Predicate.isTagged(answer.failure.reason, 'SignIn')
+		const saved = yield* Result.isFailure(answer) &&
+		isDenied(answer.failure) &&
+		!Predicate.isTagged(answer.failure.reason, 'SignIn')
 			? state.refusedSession
 			: Effect.succeed(false)
 		yield* state.commits.withPermit(
