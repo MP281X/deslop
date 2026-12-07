@@ -71,6 +71,19 @@ function closeChapter($: Step) {
 	)
 }
 
+// The series the list's selection opens, or none once Back leaves it.
+function chooseSeries($: Step, id: Series | typeof LEAVE_SERIES) {
+	const route = libraryOf($.model.route)
+	if (id === LEAVE_SERIES) {
+		return $.run(
+			Command.asNoop(Router.patchSearch(OpmRoute, route, {series: Option.none()}, {history: 'replace', ...SCROLL}))
+		)
+	}
+	if (Option.contains(route.search.series, id)) return $.model
+	const chapter = isWide($.model) ? $.model.resumes[id] : Option.none()
+	return $.run(Command.asNoop(Router.patchSearch(OpmRoute, route, {chapter, series: Option.some(id)}, SCROLL)))
+}
+
 function recordPage($: Step, model: Model) {
 	const turn = visibleSaves(model)
 	const next = $.set({
@@ -169,26 +182,7 @@ const Screen = Component.define({
 			const mark = markedChapter($.model, next.id)
 			if (mark !== undefined) return $.set(mark.model).run(saveProgress($.model, [mark.turn], Option.none()))
 			if (Schema.is(Range)(next.id)) return $.evolve({range: next.id})
-			if (next.id === LEAVE_SERIES) {
-				return $.run(
-					Command.asNoop(
-						Router.patchSearch(
-							OpmRoute,
-							libraryOf($.model.route),
-							{series: Option.none()},
-							{history: 'replace', ...SCROLL}
-						)
-					)
-				)
-			}
-			if (Schema.is(Series)(next.id)) {
-				const route = libraryOf($.model.route)
-				if (Option.contains(route.search.series, next.id)) return $.model
-				const chapter = isWide($.model) ? $.model.resumes[next.id] : Option.none()
-				return $.run(
-					Command.asNoop(Router.patchSearch(OpmRoute, route, {chapter, series: Option.some(next.id)}, SCROLL))
-				)
-			}
+			if (next.id === LEAVE_SERIES || Schema.is(Series)(next.id)) return chooseSeries($, next.id)
 			if (next.id === 'back') return closeChapter($)
 			// The logo or icon opens the list of every chapter from the home, and from there or from a chapter goes home.
 			if (next.id === 'chapters') {
