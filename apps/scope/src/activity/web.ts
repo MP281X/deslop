@@ -71,15 +71,7 @@ export function ScopeHeader<M>(
 			})),
 			label: 'Range'
 		},
-		// The range is the header's glyph cells.
-		toolbar: pipe(
-			Option.fromUndefinedOr(cells.toolbar ?? screen.toolbar),
-			Option.map(toolbar => ({
-				...toolbar,
-				actions: Array.filter(toolbar.actions, action => action.symbol !== 'clock')
-			})),
-			Option.getOrUndefined
-		)
+		toolbar: cells.toolbar ?? screen.toolbar
 	})
 }
 

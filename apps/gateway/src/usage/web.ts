@@ -71,13 +71,7 @@ export function GatewayHeader<M>(
 			label: 'Range'
 		},
 		returnsHome: listed,
-		// The range is the header's glyph cells.
-		toolbar: Option.getOrUndefined(
-			Option.map(Option.fromUndefinedOr(cells.toolbar ?? screen.toolbar(true)), toolbar => ({
-				...toolbar,
-				actions: Array.filter(toolbar.actions, action => action.symbol !== 'clock')
-			}))
-		)
+		toolbar: cells.toolbar ?? screen.toolbar(true)
 	})
 }
 

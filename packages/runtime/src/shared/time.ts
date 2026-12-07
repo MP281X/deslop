@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Schema, SchemaGetter, pipe} from 'effect'
+import {DateTime, Duration, Schema, SchemaGetter, pipe} from 'effect'
 
 // What a screen calls the window: "last 24 hours".
 export const TIME_FRAME_LABELS: Record<TimeFrame, string> = {
@@ -18,11 +18,6 @@ export const TIME_FRAME_DURATIONS: Record<TimeFrame, Duration.Duration> = {
 	'10m': Duration.minutes(10),
 	'24h': Duration.days(1),
 	'30d': Duration.days(30)
-}
-
-// The clock button's menu: every time frame, the chosen one checked.
-export function timeFrameMenu(chosen: TimeFrame, idOf: (frame: TimeFrame) => string) {
-	return Array.map(TimeFrame.literals, frame => ({checked: frame === chosen, id: idOf(frame), label: frame}))
 }
 
 // Some upstreams and SQL REAL columns carry fractional milliseconds.
