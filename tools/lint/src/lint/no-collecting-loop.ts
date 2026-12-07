@@ -142,6 +142,28 @@ function accumulatorBefore(forOf: ESTree.ForOfStatement, name: string) {
 	)
 }
 
+// The accumulator is declared apart from the loop and nothing in the loop reads it but the push.
+function untouched(input: {
+	context: Context
+	forOf: ESTree.ForOfStatement
+	receiver: ESTree.IdentifierReference
+	yielded: ESTree.Expression
+}) {
+	const found = Option.getOrUndefined(accumulatorBefore(input.forOf, input.receiver.name))
+	const variable = Option.getOrUndefined(variableOf(input.context, input.receiver))
+	if (found === undefined || variable === undefined) return false
+	const loopParts = [input.forOf.right, input.forOf.left, input.yielded, ...found.between]
+	return (
+		Array.some(variable.defs, definition => definition.node === found.declaration.declarations[0]) &&
+		!Array.some(variable.references, reference =>
+			Array.some(
+				loopParts,
+				inside => reference.identifier.range[0] >= inside.range[0] && reference.identifier.range[1] <= inside.range[1]
+			)
+		)
+	)
+}
+
 // effecttsgo/for-loop-push-to-for-each owns, with its Effect.forEach suggestion, a `for (const x of xs)` in an Effect generator whose one statement is `acc.push(yield* effect)`, collecting into a `const acc = []` that only other declarations separate from the loop and that neither they, the iterable, the binding nor the effect read.
 function effectForEachLoop(context: Context, node: ESTree.CallExpression) {
 	if (
@@ -174,21 +196,7 @@ function effectForEachLoop(context: Context, node: ESTree.CallExpression) {
 	if (forOf.left.kind !== 'const' || forOf.left.declarations.length !== 1 || !effectGenerator(context, forOf)) {
 		return false
 	}
-	const receiver = node.callee.object
-	return Option.exists(accumulatorBefore(forOf, receiver.name), found =>
-		Option.exists(
-			variableOf(context, receiver),
-			variable =>
-				Array.some(variable.defs, definition => definition.node === found.declaration.declarations[0]) &&
-				!Array.some(variable.references, reference =>
-					Array.some(
-						[forOf.right, forOf.left, yielded, ...found.between],
-						inside =>
-							reference.identifier.range[0] >= inside.range[0] && reference.identifier.range[1] <= inside.range[1]
-					)
-				)
-		)
-	)
+	return untouched({context, forOf, receiver: node.callee.object, yielded})
 }
 
 export const noCollectingLoop = defineRule({

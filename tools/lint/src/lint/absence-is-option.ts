@@ -51,37 +51,39 @@ function nestedArgument(context: Context, node: ESTree.CallExpression) {
 	)
 }
 
-// One schema decodes the key and its nullable value together; an unpaired nesting is decoded inside the key.
-function nestedReport(context: Context, node: ESTree.CallExpression, callee: ESTree.MemberExpression, outer: string) {
-	return Option.map(innerSchema(context, node), inner =>
-		Option.match(Option.fromUndefinedOr(NESTED[`${outer}(${inner.name})`]), {
-			onNone: () =>
-				context.report({
-					message: `Decode it with Schema.${SCHEMAS[inner.name] ?? 'OptionFromOptionalKey'}(…) inside the key, so the decoded value is an Option.`,
-					node: callee
-				}),
-			onSome: target =>
-				context.report({
-					fix: fixer =>
-						fixer.replaceText(
-							node,
-							`${context.sourceCode.getText(callee.object)}.${target}(${pipe(
-								inner.call.arguments,
-								Array.map(argument => context.sourceCode.getText(argument)),
-								Array.join(', ')
-							)})`
-						),
-					message: `Decode it with Schema.${target}(…), so the decoded value is an Option.`,
-					node: callee
-				})
-		})
-	)
-}
-
 function reportSchema(context: Context, node: ESTree.CallExpression, name: string) {
 	if (node.callee.type !== 'MemberExpression') return
 	const callee = node.callee
-	if (Option.isSome(nestedReport(context, node, callee, name))) return
+	// One schema decodes the key and its nullable value together; an unpaired nesting is decoded inside the key.
+	if (
+		Option.isSome(
+			Option.map(innerSchema(context, node), inner =>
+				Option.match(Option.fromUndefinedOr(NESTED[`${name}(${inner.name})`]), {
+					onNone: () =>
+						context.report({
+							message: `Decode it with Schema.${SCHEMAS[inner.name] ?? 'OptionFromOptionalKey'}(…) inside the key, so the decoded value is an Option.`,
+							node: callee
+						}),
+					onSome: target =>
+						context.report({
+							fix: fixer =>
+								fixer.replaceText(
+									node,
+									`${context.sourceCode.getText(callee.object)}.${target}(${pipe(
+										inner.call.arguments,
+										Array.map(argument => context.sourceCode.getText(argument)),
+										Array.join(', ')
+									)})`
+								),
+							message: `Decode it with Schema.${target}(…), so the decoded value is an Option.`,
+							node: callee
+						})
+				})
+			)
+		)
+	) {
+		return
+	}
 	const target = SCHEMAS[name] ?? 'OptionFromOptionalKey'
 	context.report({
 		fix: fixer => fixer.replaceText(callee, `${context.sourceCode.getText(callee.object)}.${target}`),

@@ -19,10 +19,12 @@ function recovers(context: Context, node: ESTree.Node): boolean {
 		return Option.exists(memberName(node.callee), name => Option.isSome(String.match(name, RECOVERY)))
 	}
 	// A recovery applied as the last step of a pipeline: `pipe(effect, …, Effect.catch(…))` or `effect.pipe(…)`.
-	const piped =
+	if (
 		(node.callee.type === 'Identifier' && node.callee.name === 'pipe') ||
 		(node.callee.type === 'MemberExpression' && Option.contains(memberName(node.callee), 'pipe'))
-	if (piped) return Option.exists(Array.last(node.arguments), step => recovers(context, step))
+	) {
+		return Option.exists(Array.last(node.arguments), step => recovers(context, step))
+	}
 	// A curried step such as Effect.catch(handler) in a pipeline.
 	return node.callee.type === 'CallExpression' && recovers(context, node.callee)
 }

@@ -103,36 +103,17 @@ function within(node: ESTree.Node, outer: ESTree.Node) {
 }
 
 // An import only the removed function's signature read goes with it: the whole import once none of its names stay read, else its one name.
-function orphanedImports(input: Inlined & {declaration: ESTree.Node}) {
-	function orphaned(specifier: ESTree.ImportDeclaration['specifiers'][number]) {
-		return Option.exists(
-			variableFromScope({name: specifier.local.name, scope: input.context.sourceCode.getScope(specifier)}),
-			variable =>
-				Array.every(
-					variable.references,
-					reference =>
-						within(reference.identifier, input.declaration) && !within(reference.identifier, input.expression)
-				)
-		)
-	}
-	return pipe(
-		input.context.sourceCode.getScope(input.node).through,
-		Array.flatMap(reference => Option.toArray(Option.fromNullishOr(reference.resolved))),
-		Array.flatMap(variable => Array.filter(variable.defs, definition => definition.type === 'ImportBinding')),
-		Array.map(definition => definition.parent),
-		Array.dedupeWith((left, right) => left === right),
-		Array.flatMap(statement => {
-			if (statement?.type !== 'ImportDeclaration') return []
-			const specifiers = Array.filter(statement.specifiers, orphaned)
-			if (specifiers.length === statement.specifiers.length) return [input.fixer.remove(statement)]
-			if (specifiers.length !== 1) return []
-			return Array.flatMap(specifiers, specifier => {
-				const before = input.context.sourceCode.getTokenBefore(specifier)
-				const after = input.context.sourceCode.getTokenAfter(specifier)
-				if (before?.value === ',') return [input.fixer.removeRange([before.range[0], specifier.range[1]])]
-				return [input.fixer.removeRange([specifier.range[0], after?.range[1] ?? specifier.range[1]])]
-			})
-		})
+function orphaned(
+	input: {context: Context; declaration: ESTree.Node; expression: ESTree.Node},
+	specifier: ESTree.ImportDeclaration['specifiers'][number]
+) {
+	const variable = Option.getOrUndefined(
+		variableFromScope({name: specifier.local.name, scope: input.context.sourceCode.getScope(specifier)})
+	)
+	if (variable === undefined) return false
+	return Array.every(
+		variable.references,
+		reference => within(reference.identifier, input.declaration) && !within(reference.identifier, input.expression)
 	)
 }
 
@@ -243,6 +224,24 @@ export function inlineFixes(input: Inlined) {
 			removalEnd(input.context, declaration)
 		]),
 		...Array.getSomes(replacements),
-		...orphanedImports({...input, declaration})
+		...pipe(
+			input.context.sourceCode.getScope(input.node).through,
+			Array.flatMap(reference => Option.toArray(Option.fromNullishOr(reference.resolved))),
+			Array.flatMap(variable => Array.filter(variable.defs, definition => definition.type === 'ImportBinding')),
+			Array.map(definition => definition.parent),
+			Array.dedupeWith((left, right) => left === right),
+			Array.flatMap(statement => {
+				if (statement?.type !== 'ImportDeclaration') return []
+				const specifiers = Array.filter(statement.specifiers, specifier => orphaned({...input, declaration}, specifier))
+				if (specifiers.length === statement.specifiers.length) return [input.fixer.remove(statement)]
+				if (specifiers.length !== 1) return []
+				return Array.flatMap(specifiers, specifier => {
+					const before = input.context.sourceCode.getTokenBefore(specifier)
+					const after = input.context.sourceCode.getTokenAfter(specifier)
+					if (before?.value === ',') return [input.fixer.removeRange([before.range[0], specifier.range[1]])]
+					return [input.fixer.removeRange([specifier.range[0], after?.range[1] ?? specifier.range[1]])]
+				})
+			})
+		)
 	]
 }

@@ -221,18 +221,6 @@ export function publicServiceName(context: Context, node: ESTree.Node) {
 	})
 }
 
-// A binding a public service property reads is that method, which the Property visitor traces.
-function serviceMethodBinding(context: Context, node: ESTree.VariableDeclarator) {
-	return readWhere({
-		accepts: identifier =>
-			identifier.parent.type === 'Property' &&
-			identifier.parent.value === identifier &&
-			Option.isSome(publicServiceName(context, identifier.parent)),
-		context,
-		node
-	})
-}
-
 // Requiring a trace boundary is separate from checking the names on existing spans.
 export const serviceMethodSpan = defineRule({
 	create: context => ({
@@ -297,7 +285,19 @@ export const serviceMethodSpan = defineRule({
 				)
 				return
 			}
-			if (serviceMethodBinding(context, node)) return
+			// A binding a public service property reads is that method, which the Property visitor traces.
+			if (
+				readWhere({
+					accepts: identifier =>
+						identifier.parent.type === 'Property' &&
+						identifier.parent.value === identifier &&
+						Option.isSome(publicServiceName(context, identifier.parent)),
+					context,
+					node
+				})
+			) {
+				return
+			}
 			// The traced call a local helper's fix makes untraced: `Effect.fn('name')` or a bare `Effect.fn`.
 			pipe(
 				init.callee,

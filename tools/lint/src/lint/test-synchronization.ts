@@ -31,18 +31,14 @@ function caseOf(context: Context, node: ESTree.Node): ESTree.Node {
 	return caseOf(context, node.parent)
 }
 
-function drivesClock(context: Context, node: ESTree.Node) {
-	return containsNode({
-		context,
-		matches: child => isTestClockCall(context, child, 'adjust') || isTestClockCall(context, child, 'setTime'),
-		node,
-		throughFunctions: true
-	})
-}
-
 // A wait or a timeout on the TestClock is the behaviour under test only where its own case advances that clock.
 function undriven(context: Context, node: ESTree.Node) {
-	return !drivesClock(context, caseOf(context, node))
+	return !containsNode({
+		context,
+		matches: child => isTestClockCall(context, child, 'adjust') || isTestClockCall(context, child, 'setTime'),
+		node: caseOf(context, node),
+		throughFunctions: true
+	})
 }
 
 function forksWork(context: Context, node: ESTree.Node) {

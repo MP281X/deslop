@@ -133,16 +133,6 @@ function flagOf(context: Context, parameter: ESTree.ParamPattern) {
 	})
 }
 
-function keyText(context: Context, flag: Flag, argument: Option.Option<ESTree.Node>) {
-	return Option.match(argument, {
-		onNone: () => Option.map(flag.fallback, fallback => `${flag.binding.name}: ${fallback}`),
-		onSome: value => {
-			if (value.type === 'Identifier' && value.name === flag.binding.name) return Option.some(flag.binding.name)
-			return Option.some(`${flag.binding.name}: ${context.sourceCode.getText(value)}`)
-		}
-	})
-}
-
 // A reference that calls the function by name from outside its own body.
 function outsideCall(identifier: ESTree.Node, node: FunctionNode) {
 	if (
@@ -178,7 +168,17 @@ function callFix(input: {call: ESTree.CallExpression; context: Context; first: n
 	}
 	const keys = Array.map(input.flags, (flag, index) => ({
 		flag,
-		text: keyText(input.context, flag, Array.get(input.call.arguments, input.first + index))
+		text: pipe(
+			input.call.arguments,
+			Array.get(input.first + index),
+			Option.match({
+				onNone: () => Option.map(flag.fallback, fallback => `${flag.binding.name}: ${fallback}`),
+				onSome: value => {
+					if (value.type === 'Identifier' && value.name === flag.binding.name) return Option.some(flag.binding.name)
+					return Option.some(`${flag.binding.name}: ${input.context.sourceCode.getText(value)}`)
+				}
+			})
+		)
 	}))
 	if (Array.some(keys, entry => Option.isNone(entry.text) && !entry.flag.optional)) return Option.none()
 	const object = `{${pipe(
@@ -201,22 +201,24 @@ function callFix(input: {call: ESTree.CallExpression; context: Context; first: n
 
 // Reads of a flag inside the body become reads of the options object's key; a default writes the parameter itself once.
 function readFixes(input: {context: Context; fixer: Fixer; flag: Flag; node: FunctionNode}) {
-	return pipe(
+	const variable = pipe(
 		input.context.sourceCode.getDeclaredVariables(input.node),
-		Array.findFirst(variable => Array.contains(variable.identifiers, input.flag.binding)),
-		Option.map(variable => Array.filter(variable.references, reference => reference.identifier !== input.flag.binding)),
-		Option.filter(references => !Array.some(references, reference => reference.isWrite())),
-		Option.map(
-			Array.map(reference => {
-				if (reference.identifier.parent.type === 'Property' && reference.identifier.parent.shorthand) {
-					return input.fixer.replaceText(
-						reference.identifier.parent,
-						`${input.flag.binding.name}: options.${input.flag.binding.name}`
-					)
-				}
-				return input.fixer.replaceText(reference.identifier, `options.${input.flag.binding.name}`)
-			})
-		)
+		Array.findFirst(declared => Array.contains(declared.identifiers, input.flag.binding)),
+		Option.getOrUndefined
+	)
+	if (variable === undefined) return Option.none()
+	const references = Array.filter(variable.references, reference => reference.identifier !== input.flag.binding)
+	if (Array.some(references, reference => reference.isWrite())) return Option.none()
+	return Option.some(
+		Array.map(references, reference => {
+			if (reference.identifier.parent.type === 'Property' && reference.identifier.parent.shorthand) {
+				return input.fixer.replaceText(
+					reference.identifier.parent,
+					`${input.flag.binding.name}: options.${input.flag.binding.name}`
+				)
+			}
+			return input.fixer.replaceText(reference.identifier, `options.${input.flag.binding.name}`)
+		})
 	)
 }
 
@@ -246,23 +248,20 @@ function groupFlags(input: {context: Context; fixer: Fixer; node: FunctionNode})
 			) {
 				return Option.none()
 			}
+			const name = Option.getOrUndefined(localName(input.context, input.node))
+			if (name === undefined) return Option.none()
+			const variable = pipe(
+				input.context.sourceCode.getDeclaredVariables(name.parent),
+				Array.findFirst(declared => Array.contains(declared.identifiers, name)),
+				Option.getOrUndefined
+			)
+			if (variable === undefined) return Option.none()
 			return pipe(
-				localName(input.context, input.node),
-				Option.flatMap(name =>
-					pipe(
-						input.context.sourceCode.getDeclaredVariables(name.parent),
-						Array.findFirst(variable => Array.contains(variable.identifiers, name)),
-						// A `const` declaration writes its own name once; every other reference must call it.
-						Option.flatMap(variable =>
-							pipe(
-								variable.references,
-								Array.filter(reference => reference.identifier !== name),
-								Array.map(reference => outsideCall(reference.identifier, input.node)),
-								Option.all
-							)
-						)
-					)
-				),
+				// A `const` declaration writes its own name once; every other reference must call it.
+				variable.references,
+				Array.filter(reference => reference.identifier !== name),
+				Array.map(reference => outsideCall(reference.identifier, input.node)),
+				Option.all,
 				Option.flatMap(calls =>
 					Option.all({
 						calls: Option.all(

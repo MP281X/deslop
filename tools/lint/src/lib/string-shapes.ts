@@ -74,15 +74,6 @@ function firstCharacterOf(context: Context, node: ESTree.Node): Option.Option<ES
 	)
 }
 
-// The rest of a string after its first character: `String.slice(text, 1)` or `text.slice(1)`.
-function restOf(context: Context, node: ESTree.Node) {
-	return pipe(
-		Option.orElse(stringCall(context, node, 'slice'), () => stringCall(context, node, 'substring')),
-		Option.filter(call => Predicate.isTupleOf(call.operands, 1) && isNumber(1, call.operands[0])),
-		Option.map(call => call.text)
-	)
-}
-
 // The string whose length a node reads: `text.length` or `String.length(text)`.
 function lengthOf(context: Context, node: ESTree.Node) {
 	if (node.type === 'MemberExpression' && Option.contains(memberName(node), 'length')) {
@@ -111,29 +102,19 @@ function padsWith(context: Context, fill: ESTree.Node, text: ESTree.Node) {
 	)
 }
 
-function padded(context: Context, node: ESTree.Node) {
-	return Option.exists(halves(node), parts =>
-		Option.exists(
-			Option.all([Array.get(parts, 0), Array.get(parts, 1)]),
-			pair => padsWith(context, pair[0], pair[1]) || padsWith(context, pair[1], pair[0])
-		)
-	)
-}
-
 function capitalize(input: {context: Context; fixer: Fixer; node: ESTree.Node; text: ESTree.Node}) {
-	return pipe(
-		effectImport({context: input.context, fixer: input.fixer, name: 'String', node: input.node}),
-		Option.map(imports =>
-			Array.append(
-				imports,
-				input.fixer.replaceText(input.node, `String.capitalize(${input.context.sourceCode.getText(input.text)})`)
-			)
-		),
-		Option.getOrElse(() => [])
+	const imports = Option.getOrUndefined(
+		effectImport({context: input.context, fixer: input.fixer, name: 'String', node: input.node})
+	)
+	if (imports === undefined) return []
+	return Array.append(
+		imports,
+		input.fixer.replaceText(input.node, `String.capitalize(${input.context.sourceCode.getText(input.text)})`)
 	)
 }
 
 export function concatenation(context: Context, node: ESTree.Node) {
+	// The rest of a string after its first character: `String.slice(text, 1)` or `text.slice(1)`.
 	return Option.match(
 		pipe(
 			halves(node),
@@ -143,13 +124,31 @@ export function concatenation(context: Context, node: ESTree.Node) {
 					stringCall(context, pair[0], 'toUpperCase'),
 					Option.filter(call => Array.isArrayEmpty(call.operands)),
 					Option.flatMap(call => firstCharacterOf(context, call.text)),
-					Option.filter(text => Option.exists(restOf(context, pair[1]), rest => sameText(context, rest, text)))
+					Option.filter(text =>
+						Option.exists(
+							pipe(
+								Option.orElse(stringCall(context, pair[1], 'slice'), () => stringCall(context, pair[1], 'substring')),
+								Option.filter(call => Predicate.isTupleOf(call.operands, 1) && isNumber(1, call.operands[0])),
+								Option.map(call => call.text)
+							),
+							rest => sameText(context, rest, text)
+						)
+					)
 				)
 			)
 		),
 		{
 			onNone: () => {
-				if (padded(context, node)) return operation('String.padStart or String.padEnd', 'hand-written padding', node)
+				if (
+					Option.exists(halves(node), parts =>
+						Option.exists(
+							Option.all([Array.get(parts, 0), Array.get(parts, 1)]),
+							pair => padsWith(context, pair[0], pair[1]) || padsWith(context, pair[1], pair[0])
+						)
+					)
+				) {
+					return operation('String.padStart or String.padEnd', 'hand-written padding', node)
+				}
 				return []
 			},
 			onSome: text =>

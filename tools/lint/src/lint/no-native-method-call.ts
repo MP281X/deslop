@@ -119,33 +119,34 @@ function provenString(context: Context, node: ESTree.Expression | ESTree.Super) 
 	return value.type === 'TemplateLiteral' || (value.type === 'Literal' && Predicate.isString(value.value))
 }
 
-// A receiver declared as an Effect service, as `path: Path.Path`, or as an object type with this method, as `queue: {push: …}`, owns it.
-function declaresMethod(input: {context: Context; method: string; receiver: ESTree.Expression}) {
-	return Option.exists(declaredType(input.context, input.receiver), type => {
-		if (type.type === 'TSTypeReference') {
-			return (
-				type.typeName.type === 'TSQualifiedName' &&
-				type.typeName.left.type === 'Identifier' &&
-				type.typeName.left.name === type.typeName.right.name
-			)
-		}
-		return (
-			type.type === 'TSTypeLiteral' &&
-			Array.some(
-				type.members,
-				member =>
-					(member.type === 'TSPropertySignature' || member.type === 'TSMethodSignature') &&
-					member.key.type === 'Identifier' &&
-					member.key.name === input.method
-			)
-		)
-	})
-}
-
 function ownsMethod(input: {context: Context; method: string; receiver: ESTree.Expression}) {
 	const root = chainRoot(input.receiver)
 	const throughCall = root !== memberRoot(input.receiver)
-	if (isYieldedService(root) || declaresMethod(input)) return true
+	// A receiver declared as an Effect service, as `path: Path.Path`, or as an object type with this method, as `queue: {push: …}`, owns it.
+	if (
+		isYieldedService(root) ||
+		Option.exists(declaredType(input.context, input.receiver), type => {
+			if (type.type === 'TSTypeReference') {
+				return (
+					type.typeName.type === 'TSQualifiedName' &&
+					type.typeName.left.type === 'Identifier' &&
+					type.typeName.left.name === type.typeName.right.name
+				)
+			}
+			return (
+				type.type === 'TSTypeLiteral' &&
+				Array.some(
+					type.members,
+					member =>
+						(member.type === 'TSPropertySignature' || member.type === 'TSMethodSignature') &&
+						member.key.type === 'Identifier' &&
+						member.key.name === input.method
+				)
+			)
+		})
+	) {
+		return true
+	}
 	if (root.type !== 'Identifier') return false
 	return pipe(
 		variableOf(input.context, root),

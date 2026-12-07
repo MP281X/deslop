@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, String, pipe} from 'effect'
+import {Array, HashSet, Option, Predicate, String, pipe} from 'effect'
 
 import type {Context, ESTree, Fix, Fixer} from 'vite-plus/lint/plugins'
 
@@ -20,18 +20,10 @@ function importNames(statements: ESTree.Statement[]): string[] {
 	})
 }
 
-function readImportedNames(program: ESTree.Program) {
-	const names = importNames(program.body)
-	importedNames.set(program, names)
-	return names
-}
-
 function importsOf(context: Context, node: ESTree.IdentifierReference) {
-	if (
-		!Array.contains(importedNames.get(context.sourceCode.ast) ?? readImportedNames(context.sourceCode.ast), node.name)
-	) {
-		return []
-	}
+	const names = importedNames.get(context.sourceCode.ast) ?? importNames(context.sourceCode.ast.body)
+	importedNames.set(context.sourceCode.ast, names)
+	if (!Array.contains(names, node.name)) return []
 	return Option.match(variableOf(context, node), {
 		onNone: () => [],
 		onSome: variable =>
@@ -66,8 +58,13 @@ function importedName(specifier: ESTree.ImportDeclarationSpecifier) {
 }
 
 // A fix that calls an Effect module such as Predicate uses the file's import of it, or adds it in its sorted place to the file's named import from 'effect', or a new import before the first statement, which makes the fix span from the import to the call, so the file's other fixes needing it follow on the next fix run; a name bound to something else has no fix.
-export function effectImport(input: {context: Context; fixer: Fixer; name: string; node: ESTree.Node}) {
-	const imports: Option.Option<Fix[]> = pipe(
+export function effectImport(input: {
+	context: Context
+	fixer: Fixer
+	name: string
+	node: ESTree.Node
+}): Option.Option<Fix[]> {
+	return pipe(
 		variableFromScope({name: input.name, scope: input.context.sourceCode.getScope(input.node)}),
 		// A built-in global such as Array is the one the preset replaces with Effect's.
 		Option.filter(variable => Array.isArrayNonEmpty(variable.defs)),
@@ -122,7 +119,13 @@ export function effectImport(input: {context: Context; fixer: Fixer; name: strin
 				)
 		})
 	)
-	return imports
+}
+
+function dropsEveryRead(variables: ReturnType<Context['sourceCode']['getDeclaredVariables']>, dropped: ESTree.Node[]) {
+	const references = Array.flatMap(variables, variable => variable.references)
+	if (Array.isArrayEmpty(references)) return false
+	const reads = HashSet.fromIterable(Array.map(dropped, read => read.range[0]))
+	return Array.every(references, reference => HashSet.has(reads, reference.identifier.range[0]))
 }
 
 // The 'effect' import lists without the names whose every read the fixes drop.
@@ -131,15 +134,7 @@ export function droppedEffectImports(input: {context: Context; dropped: ESTree.N
 		if (statement.type !== 'ImportDeclaration' || statement.source.value !== 'effect') return []
 		const kept = Array.filter(
 			statement.specifiers,
-			specifier =>
-				!Array.every(input.context.sourceCode.getDeclaredVariables(specifier), variable =>
-					Array.every(variable.references, reference =>
-						Array.some(input.dropped, read => read === reference.identifier)
-					)
-				) ||
-				Array.every(input.context.sourceCode.getDeclaredVariables(specifier), variable =>
-					Array.isArrayEmpty(variable.references)
-				)
+			specifier => !dropsEveryRead(input.context.sourceCode.getDeclaredVariables(specifier), input.dropped)
 		)
 		if (kept.length === statement.specifiers.length) return []
 		if (Array.isArrayEmpty(kept)) return [input.fixer.remove(statement)]

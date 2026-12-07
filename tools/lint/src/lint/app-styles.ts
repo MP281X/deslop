@@ -9,7 +9,7 @@ export const appStyles = defineRule({
 	create: context => {
 		const file = appSource(context.filename)
 		if (file === undefined) return {}
-		const web =
+		if (!(
 			String.startsWith(file, 'src/web/') ||
 			Array.some(
 				context.sourceCode.ast.body,
@@ -22,7 +22,9 @@ export const appStyles = defineRule({
 							spec.type === 'ImportSpecifier' && spec.imported.type === 'Identifier' && spec.imported.name === 'Html'
 					)
 			)
-		if (!web) return {}
+		)) {
+			return {}
+		}
 		return {
 			CallExpression: node => {
 				if (node.callee.type !== 'MemberExpression' || !Option.contains(memberName(node.callee), 'style')) return

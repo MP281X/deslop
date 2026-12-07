@@ -2,6 +2,22 @@ import {Console, Effect, FileSystem, Path} from 'effect'
 
 import {CliError} from 'effect/cli'
 
+const copyEntry = Effect.fnUntraced(function* (input: {
+	directory: string
+	entry: string
+	rewrite: (content: string) => string
+	root: string
+}) {
+	const fs = yield* FileSystem.FileSystem
+	const path = yield* Path.Path
+	const from = path.join(input.directory, input.entry)
+	const to = path.join(input.root, input.entry)
+	if ((yield* fs.stat(from)).type === 'Directory') return
+	yield* fs.makeDirectory(path.dirname(to), {recursive: true})
+	if (path.extname(input.entry) === '.png') return yield* fs.copyFile(from, to)
+	yield* fs.writeFileString(to, input.rewrite(yield* fs.readFileString(from)))
+})
+
 export const copyTemplate = Effect.fn('CopyTemplate.copyTemplate')(function* (input: {
 	from: readonly string[]
 	rewrite: (content: string) => string
@@ -26,15 +42,7 @@ export const copyTemplate = Effect.fn('CopyTemplate.copyTemplate')(function* (in
 			for (const directory of input.from) {
 				yield* Effect.forEach(
 					yield* fs.readDirectory(directory, {recursive: true}),
-					entry =>
-						Effect.gen(function* () {
-							const from = path.join(directory, entry)
-							const to = path.join(root, entry)
-							if ((yield* fs.stat(from)).type === 'Directory') return
-							yield* fs.makeDirectory(path.dirname(to), {recursive: true})
-							if (path.extname(entry) === '.png') return yield* fs.copyFile(from, to)
-							yield* fs.writeFileString(to, input.rewrite(yield* fs.readFileString(from)))
-						}),
+					entry => copyEntry({directory, entry, rewrite: input.rewrite, root}),
 					{concurrency: 'unbounded'}
 				)
 			}

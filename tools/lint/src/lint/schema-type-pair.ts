@@ -8,17 +8,6 @@ import {isInferredType, isSchemaDefinition, schemaCycleNames, schemaSchemaType, 
 
 const EXPORT_PREFIXES: Record<string, string> = {ExportNamedDeclaration: 'export '}
 
-function namedTypeAlias(input: {
-	name: string
-	typeStatement: Option.Option<ESTree.Statement | ESTree.ModuleDeclaration>
-}) {
-	return pipe(
-		input.typeStatement,
-		Option.flatMap(typeAlias),
-		Option.filter(declaration => declaration.id.name === input.name)
-	)
-}
-
 // The type goes in front only when the statement declares this Schema alone and nothing else in the file is named after it.
 function pairable(input: {
 	context: Context
@@ -57,14 +46,6 @@ function queriedSchema(node: ESTree.TSTypeQuery) {
 		return Option.none()
 	}
 	return Option.some(node.exprName.left.name)
-}
-
-// The query's name reaches the module's own binding: no parameter, local or type parameter of that name sits in between.
-function readsModuleBinding(context: Context, query: ESTree.TSTypeQuery, name: string) {
-	return Option.exists(
-		variableFromScope({name, scope: context.sourceCode.getScope(query)}),
-		variable => variable.scope.block.type === 'Program'
-	)
 }
 
 function reportPairExports(
@@ -123,7 +104,11 @@ function reportSchemaVariable(input: {
 		Option.flatMap(index => Array.get(input.program.body, index - 1))
 	)
 	const schemaFile = matches(/(?:^|[/\\])schema\.ts$/u)(input.context.filename)
-	const alias = namedTypeAlias({name, typeStatement})
+	const alias = pipe(
+		typeStatement,
+		Option.flatMap(typeAlias),
+		Option.filter(declaration => declaration.id.name === name)
+	)
 	const inferred = Option.exists(alias, declaration => isInferredType({name, node: declaration.typeAnnotation}))
 	const schema = isSchemaDefinition({context: input.context, node: input.variable.init})
 	if (schemaFile && Option.isSome(alias) && (schema || inferred)) {
@@ -154,7 +139,7 @@ function reportSchemaVariable(input: {
 					Array.head,
 					Option.getOrElse(() => input.statement)
 				).range[0]
-				// The file's other `typeof Name.Type` queries read the new alias in the same edit, which the compiler's unnecessaryTypeofType would otherwise ask for by hand.
+				// The file's other `typeof Name.Type` queries read the new alias in the same edit, unless a parameter, local or type parameter of that name sits between them and the module's binding.
 				return [
 					fixer.insertTextBeforeRange(
 						[start, start],
@@ -163,7 +148,12 @@ function reportSchemaVariable(input: {
 					...pipe(
 						input.queries,
 						Array.filter(
-							query => Option.contains(queriedSchema(query), name) && readsModuleBinding(input.context, query, name)
+							query =>
+								Option.contains(queriedSchema(query), name) &&
+								Option.exists(
+									variableFromScope({name, scope: input.context.sourceCode.getScope(query)}),
+									variable => variable.scope.block.type === 'Program'
+								)
 						),
 						Array.map(query => fixer.replaceText(query, name))
 					)

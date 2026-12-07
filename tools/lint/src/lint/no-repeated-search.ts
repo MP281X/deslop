@@ -63,22 +63,22 @@ function appliedTo(context: Context, node: ESTree.CallExpression) {
 
 // The function or loop that runs once per item and binds `name`: the parameter of a callback an Effect Array iteration or an array method calls once per item, or a `for…of` variable.
 function perItem(context: Context, node: ESTree.Node, name: string) {
-	return pipe(
+	const definition = pipe(
 		variableFromScope({name, scope: context.sourceCode.getScope(node)}),
 		Option.flatMap(variable => Array.head(variable.defs)),
-		Option.flatMap(definition => {
-			if (definition.type === 'Parameter' && isFunction(definition.node)) {
-				return Option.liftPredicate<ESTree.Node>(definition.node, callback =>
-					Option.exists(
-						Option.fromNullishOr(callback.parent),
-						parent => isArrayCall(context, parent, ITERATIONS) || isMethodCall(context, parent, NATIVE_ITERATIONS)
-					)
-				)
-			}
-			if (definition.type !== 'Variable' || definition.parent?.type !== 'VariableDeclaration') return Option.none()
-			return Option.liftPredicate<ESTree.Node>(definition.parent.parent, loop => loop.type === 'ForOfStatement')
-		})
+		Option.getOrUndefined
 	)
+	if (definition === undefined) return Option.none()
+	if (definition.type === 'Parameter' && isFunction(definition.node)) {
+		return Option.liftPredicate<ESTree.Node>(definition.node, callback =>
+			Option.exists(
+				Option.fromNullishOr(callback.parent),
+				parent => isArrayCall(context, parent, ITERATIONS) || isMethodCall(context, parent, NATIVE_ITERATIONS)
+			)
+		)
+	}
+	if (definition.type !== 'Variable' || definition.parent?.type !== 'VariableDeclaration') return Option.none()
+	return Option.liftPredicate<ESTree.Node>(definition.parent.parent, loop => loop.type === 'ForOfStatement')
 }
 
 // `item => item.key === outer.key` or `id => id === outer.id`, with `item` the search callback's own parameter: the other side, the outer value every item is compared with.
@@ -123,16 +123,13 @@ function definitionsOf(context: Context, collection: Identifier) {
 
 // An array literal written in the code is a small fixed lookup table, cheaper to search than to index.
 function isFixedTable(context: Context, collection: Identifier) {
-	return Option.exists(
-		definitionsOf(context, collection),
-		variable =>
-			Array.isArrayNonEmpty(variable.defs) &&
-			Array.every(variable.defs, definition => {
-				if (definition.type !== 'Variable' || definition.node.type !== 'VariableDeclarator') return false
-				const init = definition.node.init
-				return init !== null && Option.getOrElse(typeWrapped(init), () => init).type === 'ArrayExpression'
-			})
-	)
+	const variable = Option.getOrUndefined(definitionsOf(context, collection))
+	if (variable === undefined || !Array.isArrayNonEmpty(variable.defs)) return false
+	return Array.every(variable.defs, definition => {
+		if (definition.type !== 'Variable' || definition.node.type !== 'VariableDeclarator') return false
+		const init = definition.node.init
+		return init !== null && Option.getOrElse(typeWrapped(init), () => init).type === 'ArrayExpression'
+	})
 }
 
 // `T[]`, `readonly T[]`, `Array<T>` or `ReadonlyArray<T>`.
@@ -148,10 +145,10 @@ function isArrayType(type: ESTree.TSType): boolean {
 
 // A binding written with an array type, as a string's includes is not a search.
 function isTypedArray(context: Context, collection: Identifier) {
-	return Option.exists(definitionsOf(context, collection), variable =>
-		Array.some(variable.defs, definition =>
-			Option.exists(Option.fromNullishOr(definition.name.typeAnnotation?.typeAnnotation), isArrayType)
-		)
+	const variable = Option.getOrUndefined(definitionsOf(context, collection))
+	if (variable === undefined) return false
+	return Array.some(variable.defs, definition =>
+		Option.exists(Option.fromNullishOr(definition.name.typeAnnotation?.typeAnnotation), isArrayType)
 	)
 }
 
@@ -197,19 +194,20 @@ function searchOf(context: Context, node: ESTree.CallExpression) {
 export const noRepeatedSearch = defineRule({
 	create: context => ({
 		CallExpression: node => {
-			const repeated = Option.exists(searchOf(context, node), found => {
-				const collection = found.collection
-				if (collection.type !== 'Identifier') return false
-				return pipe(
-					rootName(found.outer),
-					Option.flatMap(name => perItem(context, found.outer, name)),
-					Option.exists(
-						loop =>
-							inside(node, loop) && unchangedOutside(context, collection, loop) && !isFixedTable(context, collection)
+			if (
+				Option.exists(searchOf(context, node), found => {
+					const collection = found.collection
+					if (collection.type !== 'Identifier') return false
+					return pipe(
+						rootName(found.outer),
+						Option.flatMap(name => perItem(context, found.outer, name)),
+						Option.exists(
+							loop =>
+								inside(node, loop) && unchangedOutside(context, collection, loop) && !isFixedTable(context, collection)
+						)
 					)
-				)
-			})
-			if (repeated) {
+				})
+			) {
 				context.report({
 					message:
 						'Index the collection once before the loop (a HashSet, Array.groupBy, Record.fromEntries or a HashMap) instead of searching it for each item.',

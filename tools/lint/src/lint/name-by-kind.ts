@@ -64,18 +64,19 @@ function constantName(context: Context, program: ESTree.Node) {
 		pipe(
 			literalConstant(statement),
 			Option.flatMap(found =>
-				pipe(
+				Option.map(
 					variableFromScope({name: found.id.name, scope: context.sourceCode.getScope(found.node)}),
-					Option.filter(
-						variable =>
-							!Array.some(variable.references, reference => reference.identifier.parent.type === 'ExportSpecifier')
-					),
-					Option.map(variable => ({found, variable}))
+					variable => ({found, variable})
 				)
 			),
 			Option.match({
 				onNone: () => [],
 				onSome: match => {
+					if (
+						Array.some(match.variable.references, reference => reference.identifier.parent.type === 'ExportSpecifier')
+					) {
+						return []
+					}
 					if (singleUseModulePrimitive(context, match.found.node)) return []
 					const name = pipe(match.found.id.name, String.replaceAll(/(?<=[a-z0-9])(?=[A-Z])/gu, '_'), String.toUpperCase)
 					const correctName = matches(/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/u)(match.found.id.name)
@@ -119,63 +120,68 @@ function descendants(context: Context, node: ESTree.Node): ESTree.Node[] {
 	)
 }
 
-function spanName(context: Context, program: ESTree.Node) {
-	const nodes = descendants(context, program)
-	const publicNames = Array.flatMap(nodes, node => {
-		if (node.type !== 'Property') return []
-		return pipe(
-			publicServiceName(context, node),
-			Option.toArray,
-			Array.flatMap(name => Array.map(spanNames(context, node.value), literal => ({literal, name, value: node.value})))
-		)
-	})
-	const owned = HashSet.fromIterable(Array.map(publicNames, span => span.literal.range[0]))
-	return pipe(
-		publicNames,
-		Array.flatMap(span => {
-			if (
-				span.literal.type !== 'Literal' ||
-				!Predicate.isString(span.literal.value) ||
-				span.literal.value === span.name
-			) {
-				return []
-			}
-			return finding(span.literal, `the public service span '${span.name}'`, {
-				fix: fixer => {
-					if (span.literal.range[0] < span.value.range[0] || span.literal.range[1] > span.value.range[1]) return []
-					return fixer.replaceText(span.literal, `'${span.name}'`)
-				}
-			})
-		}),
-		Array.appendAll(
-			Array.flatMap(nodes, node => {
-				if (
-					node.type !== 'CallExpression' ||
-					node.callee.type !== 'MemberExpression' ||
-					!importedMember({context, importedName: 'Effect', node: node.callee}) ||
-					!Option.exists(memberName(node.callee), name => name === 'fn' || name === 'withSpan')
-				) {
-					return []
-				}
-				return Array.flatMap(node.arguments, literal => {
-					if (
-						literal.type !== 'Literal' ||
-						!Predicate.isString(literal.value) ||
-						HashSet.has(owned, literal.range[0]) ||
-						matches(/^[A-Z][A-Za-z]*\.[a-z][A-Za-z]*$/u)(literal.value)
-					) {
-						return []
-					}
-					return finding(literal, 'a span Service.method')
-				})
-			})
-		)
-	)
-}
-
 const NAMING: NamingRow[] = [
 	{
-		check: (context, node) => Array.appendAll(constantName(context, node), spanName(context, node)),
+		check: (context, program) => {
+			const nodes = descendants(context, program)
+			const publicNames = Array.flatMap(nodes, node => {
+				if (node.type !== 'Property') return []
+				return pipe(
+					publicServiceName(context, node),
+					Option.toArray,
+					Array.flatMap(name =>
+						Array.map(spanNames(context, node.value), literal => ({literal, name, value: node.value}))
+					)
+				)
+			})
+			const owned = HashSet.fromIterable(Array.map(publicNames, span => span.literal.range[0]))
+			return Array.appendAll(
+				constantName(context, program),
+				pipe(
+					publicNames,
+					Array.flatMap(span => {
+						if (
+							span.literal.type !== 'Literal' ||
+							!Predicate.isString(span.literal.value) ||
+							span.literal.value === span.name
+						) {
+							return []
+						}
+						return finding(span.literal, `the public service span '${span.name}'`, {
+							fix: fixer => {
+								if (span.literal.range[0] < span.value.range[0] || span.literal.range[1] > span.value.range[1]) {
+									return []
+								}
+								return fixer.replaceText(span.literal, `'${span.name}'`)
+							}
+						})
+					}),
+					Array.appendAll(
+						Array.flatMap(nodes, node => {
+							if (
+								node.type !== 'CallExpression' ||
+								node.callee.type !== 'MemberExpression' ||
+								!importedMember({context, importedName: 'Effect', node: node.callee}) ||
+								!Option.exists(memberName(node.callee), name => name === 'fn' || name === 'withSpan')
+							) {
+								return []
+							}
+							return Array.flatMap(node.arguments, literal => {
+								if (
+									literal.type !== 'Literal' ||
+									!Predicate.isString(literal.value) ||
+									HashSet.has(owned, literal.range[0]) ||
+									matches(/^[A-Z][A-Za-z]*\.[a-z][A-Za-z]*$/u)(literal.value)
+								) {
+									return []
+								}
+								return finding(literal, 'a span Service.method')
+							})
+						})
+					)
+				)
+			)
+		},
 		selector: 'Program'
 	},
 	{check: booleanName, selector: 'FunctionDeclaration'},
@@ -226,11 +232,6 @@ function nameOwner(node: ESTree.Node) {
 export const nameByKind = defineRule({
 	create: context => {
 		const pending = MutableList.make<NameFinding>()
-		function listener(row: NamingRow) {
-			return (node: ESTree.Node) => {
-				MutableList.appendAll(pending, row.check(context, node))
-			}
-		}
 		return {
 			'ClassDeclaration[superClass.type="CallExpression"]': (node: ESTree.Node) => {
 				if (node.type !== 'ClassDeclaration') return
@@ -260,7 +261,12 @@ export const nameByKind = defineRule({
 					})
 				}
 			},
-			...Record.fromIterableWith(NAMING, row => [row.selector, listener(row)]),
+			...Record.fromIterableWith(NAMING, row => [
+				row.selector,
+				(node: ESTree.Node) => {
+					MutableList.appendAll(pending, row.check(context, node))
+				}
+			]),
 			'Program:exit': (program: ESTree.Program) => {
 				const executed = Array.filter(descendants(context, program), node =>
 					Array.contains(

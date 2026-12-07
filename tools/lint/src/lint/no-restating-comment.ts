@@ -15,25 +15,19 @@ function declaredNames(declaration: ESTree.ExportNamedDeclaration['declaration']
 	return []
 }
 
-function exportedNames(node: ESTree.ExportNamedDeclaration) {
-	return [
-		...declaredNames(node.declaration),
-		...Array.map(node.specifiers, specifier => {
-			if (specifier.exported.type === 'Literal') return specifier.exported.value
-			return specifier.exported.name
-		})
-	]
-}
-
 function reportRestating(context: Context, node: ESTree.Node, names: readonly string[]) {
 	const lowered = Array.map(names, String.toLowerCase)
 	for (const comment of context.sourceCode.getCommentsBefore(node)) {
-		const opening = pipe(
-			String.match(comment.value, /^[\s*`'"]*(?<word>[\p{L}\p{N}_$]+)/u),
-			Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['word'])),
-			Option.map(String.toLowerCase)
-		)
-		if (Option.exists(opening, word => Array.contains(lowered, word))) {
+		if (
+			Option.exists(
+				pipe(
+					String.match(comment.value, /^[\s*`'"]*(?<word>[\p{L}\p{N}_$]+)/u),
+					Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['word'])),
+					Option.map(String.toLowerCase)
+				),
+				word => Array.contains(lowered, word)
+			)
+		) {
 			context.report({
 				message:
 					'Open this comment with the outside reason the code cannot show; a comment that opens with the name it documents restates the code.',
@@ -53,7 +47,14 @@ export const noRestatingComment = defineRule({
 				reportRestating(context, node, [node.declaration.id.name])
 			}
 		},
-		ExportNamedDeclaration: node => reportRestating(context, node, exportedNames(node))
+		ExportNamedDeclaration: node =>
+			reportRestating(context, node, [
+				...declaredNames(node.declaration),
+				...Array.map(node.specifiers, specifier => {
+					if (specifier.exported.type === 'Literal') return specifier.exported.value
+					return specifier.exported.name
+				})
+			])
 	}),
 	meta: {
 		docs: {

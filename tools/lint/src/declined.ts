@@ -1,7 +1,5 @@
-import {Array, Record} from 'effect'
-
 // Every rule of the enabled plugins that the preset leaves off, under the reason that rules it out; the inventory test fails on a rule listed nowhere.
-const DECLINED = [
+export const DECLINED = [
 	{
 		reason: 'The TypeScript checker already rejects it.',
 		rules: [
@@ -391,7 +389,3 @@ const DECLINED = [
 		rules: ['@deslop/lint/isolate-item-failure']
 	}
 ]
-
-export const declined = Record.fromEntries(
-	Array.flatMap(DECLINED, group => Array.map(group.rules, rule => [rule, 'off' as const]))
-)

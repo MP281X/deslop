@@ -13,15 +13,6 @@ function insideFunction(node: ESTree.Node): boolean {
 	return insideFunction(node.parent)
 }
 
-// The root must name the same binding at every read, or inlining reads a shadowing one.
-function sameRoot(input: {context: Context; declarator: ESTree.Node; name: string; read: ESTree.Node}) {
-	// A root that resolves at neither read is the same global at both.
-	return Option.makeEquivalence<unknown>((declared, read) => declared === read)(
-		variableFromScope({name: input.name, scope: input.context.sourceCode.getScope(input.declarator)}),
-		variableFromScope({name: input.name, scope: input.context.sourceCode.getScope(input.read)})
-	)
-}
-
 function pathTop(node: ESTree.Node): ESTree.Node {
 	if (node.parent?.type === 'MemberExpression' && node.parent.object === node && !node.parent.computed) {
 		return pathTop(node.parent)
@@ -150,78 +141,76 @@ function report(input: {
 	)
 	const text = input.context.sourceCode.getText(input.init)
 	const aliasRequired = needsAlias({context: input.context, declaration: input.declaration, reads})
-	pipe(
-		rootName(input.init),
-		Option.filter(
-			root =>
-				Array.isArrayNonEmpty(reads) &&
-				Array.every(reads, read => {
-					const used = outermost(read)
-					return (
-						read.parent.type !== 'ExportSpecifier' &&
-						(!aliasRequired || !enclosed({block: input.declaration.parent, node: read, types: FUNCTIONS})) &&
-						!deferred({block: input.declaration.parent, node: read}) &&
-						// A called alias is a detached method, which runs without `this`.
-						!(used.parent?.type === 'CallExpression' && used.parent.callee === used) &&
-						!(used.parent?.type === 'TaggedTemplateExpression' && used.parent.tag === used) &&
-						// A write to the same object before a read makes the alias a snapshot.
-						!Array.some(
-							input.writes,
-							write =>
-								between({declaration: input.declaration, node: write, read}) && Option.contains(written(write), root)
-						) &&
-						sameRoot({context: input.context, declarator: input.node, name: root, read})
-					)
-				})
-		),
-		Option.match({
-			onNone: Function.constVoid,
-			onSome: () =>
-				input.context.report({
-					fix: fixer => {
-						// Inlining moves the property read to its use, so the use must run exactly once, in the next statement, after no code that can run a getter or change the property.
-						if (
-							reads.length !== 1 ||
-							Array.some(
-								reads,
-								read =>
-									// A JSX tag name also has a closing name.
-									String.startsWith(read.parent.type, 'JSX') ||
-									// A read inside a callback, a loop or a branch runs a different number of times than the declaration.
-									enclosed({
-										block: input.declaration.parent,
-										node: read,
-										types: [
-											...FUNCTIONS,
-											'ChainExpression',
-											'ConditionalExpression',
-											'DoWhileStatement',
-											'ForInStatement',
-											'ForOfStatement',
-											'ForStatement',
-											'IfStatement',
-											'LogicalExpression',
-											'SwitchStatement',
-											'WhileStatement'
-										]
-									}) ||
-									Array.some(input.statements, node => between({declaration: input.declaration, node, read})) ||
-									!Array.every(input.context.sourceCode.getTokensBetween(input.declaration, read), inert)
-							)
-						) {
-							return []
-						}
-						return [
-							fixer.remove(input.declaration),
-							...Array.map(reads, read => fixer.replaceText(read, replacement({name: input.name, read, text})))
-						]
-					},
-					// Inlining a read used twice reads it twice; an annotated alias is the deliberate single read of a getter or a changing value.
-					message: `Read ${text} where it is used; TypeScript narrows the property path just as it narrows the alias.${reads.length === 1 ? '' : ' Keep an alias that reads a getter or a changing value once on purpose, with a type annotation.'}`,
-					node: input.node
-				})
+	const root = Option.getOrUndefined(rootName(input.init))
+	if (root === undefined || !Array.isArrayNonEmpty(reads)) return
+	if (
+		!Array.every(reads, read => {
+			const used = outermost(read)
+			return (
+				read.parent.type !== 'ExportSpecifier' &&
+				(!aliasRequired || !enclosed({block: input.declaration.parent, node: read, types: FUNCTIONS})) &&
+				!deferred({block: input.declaration.parent, node: read}) &&
+				// A called alias is a detached method, which runs without `this`.
+				!(used.parent?.type === 'CallExpression' && used.parent.callee === used) &&
+				!(used.parent?.type === 'TaggedTemplateExpression' && used.parent.tag === used) &&
+				// A write to the same object before a read makes the alias a snapshot.
+				!Array.some(
+					input.writes,
+					write => between({declaration: input.declaration, node: write, read}) && Option.contains(written(write), root)
+				) &&
+				// The root must name the same binding at every read, or inlining reads a shadowing one; a root that resolves at neither read is the same global at both.
+				Option.makeEquivalence<unknown>((declared, found) => declared === found)(
+					variableFromScope({name: root, scope: input.context.sourceCode.getScope(input.node)}),
+					variableFromScope({name: root, scope: input.context.sourceCode.getScope(read)})
+				)
+			)
 		})
-	)
+	) {
+		return
+	}
+	input.context.report({
+		fix: fixer => {
+			// Inlining moves the property read to its use, so the use must run exactly once, in the next statement, after no code that can run a getter or change the property.
+			if (
+				reads.length !== 1 ||
+				Array.some(
+					reads,
+					read =>
+						// A JSX tag name also has a closing name.
+						String.startsWith(read.parent.type, 'JSX') ||
+						// A read inside a callback, a loop or a branch runs a different number of times than the declaration.
+						enclosed({
+							block: input.declaration.parent,
+							node: read,
+							types: [
+								...FUNCTIONS,
+								'ChainExpression',
+								'ConditionalExpression',
+								'DoWhileStatement',
+								'ForInStatement',
+								'ForOfStatement',
+								'ForStatement',
+								'IfStatement',
+								'LogicalExpression',
+								'SwitchStatement',
+								'WhileStatement'
+							]
+						}) ||
+						Array.some(input.statements, node => between({declaration: input.declaration, node, read})) ||
+						!Array.every(input.context.sourceCode.getTokensBetween(input.declaration, read), inert)
+				)
+			) {
+				return []
+			}
+			return [
+				fixer.remove(input.declaration),
+				...Array.map(reads, read => fixer.replaceText(read, replacement({name: input.name, read, text})))
+			]
+		},
+		// Inlining a read used twice reads it twice; an annotated alias is the deliberate single read of a getter or a changing value.
+		message: `Read ${text} where it is used; TypeScript narrows the property path just as it narrows the alias.${reads.length === 1 ? '' : ' Keep an alias that reads a getter or a changing value once on purpose, with a type annotation.'}`,
+		node: input.node
+	})
 }
 
 export const noPropertyAlias = defineRule({

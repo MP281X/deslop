@@ -3,16 +3,10 @@ import {Array, Function, MutableList, Option, Predicate, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {readsOf, returnedExpression, variableFromScope} from '#lib/ast.ts'
+import {returnedExpression, variableFromScope} from '#lib/ast.ts'
 import {checkBinding, inlinePlan, unwrapped} from '#lib/binding-inline.ts'
-import {
-	exportedAlias,
-	redundantConstAlias,
-	reportsIndirection,
-	singleUseLayerPart,
-	singleUseLiteral
-} from '#lib/const-alias.ts'
-import {constantFunction, indirectionMessage, isExport, isIdentity} from '#lib/forwarding.ts'
+import {exportedAlias, reportsIndirection} from '#lib/const-alias.ts'
+import {constantFunction, indirectionMessage, isIdentity} from '#lib/forwarding.ts'
 import {effectImport, importedMember} from '#lib/imports.ts'
 import {localForwarder, movableName, singleUseHelper} from '#lib/one-use.ts'
 import {composedSteps} from '#lib/pipeline.ts'
@@ -43,16 +37,19 @@ function constantName(node: ESTree.Node) {
 }
 
 function fixedCallback(context: Context, node: ESTree.Function | ESTree.ArrowFunctionExpression, replacement: string) {
+	const message = `Use ${replacement} for a fixed-value callback.`
+	if (node.parent.type === 'Property' && node.parent.method) {
+		context.report({message, node})
+		return
+	}
 	context.report({
-		fix: fixer => {
-			if (node.parent.type === 'Property' && node.parent.method) return undefined
-			return pipe(
+		fix: fixer =>
+			pipe(
 				effectImport({context, fixer, name: 'Function', node}),
 				Option.map(imports => [...imports, fixer.replaceText(node, replacement)]),
 				Option.getOrElse(() => [])
-			)
-		},
-		message: `Use ${replacement} for a fixed-value callback.`,
+			),
+		message,
 		node
 	})
 }
@@ -98,11 +95,10 @@ function fixedReturn(context: Context, node: ESTree.Function | ESTree.ArrowFunct
 
 export const noPassThroughName = defineRule({
 	create: context => {
-		const strict = Array.contains(context.options, 'strict-bindings')
 		const effects = MutableList.make<ESTree.Node>()
 		const bindings = MutableList.make<ESTree.VariableDeclarator>()
 		function checkFunction(node: ESTree.Function | ESTree.ArrowFunctionExpression) {
-			if (strict && singleUseHelper(context, node)) {
+			if (singleUseHelper(context, node)) {
 				context.report({message: 'Inline this function at its only use; preserve its free bindings.', node})
 				return
 			}
@@ -129,7 +125,7 @@ export const noPassThroughName = defineRule({
 			const callee = localForwarder(context, node)
 			if (callee !== undefined) {
 				context.report({message: `Pass ${callee.name} directly instead of forwarding its parameters.`, node})
-			} else if ((!strict || constantFunction({context, node})) && reportsIndirection({context, node})) {
+			} else if (constantFunction({context, node}) && reportsIndirection({context, node})) {
 				context.report({
 					fix: fixer =>
 						Option.match(trivialFunction(node), {
@@ -191,14 +187,10 @@ export const noPassThroughName = defineRule({
 			'Program:exit': () => {
 				const executed = MutableList.toArray(effects)
 				for (const node of MutableList.toArray(bindings)) {
-					if (strict) {
-						const name = movableName(context, node)
-						if (name !== undefined) {
-							if (Option.isSome(inlinePlan(context, node, executed))) checkBinding(context, node, executed)
-							else context.report({message: 'Inline this binding at its only use in the next statement.', node: name})
-						}
-					} else {
-						checkBinding(context, node, executed)
+					const name = movableName(context, node)
+					if (name !== undefined) {
+						if (Option.isSome(inlinePlan(context, node, executed))) checkBinding(context, node, executed)
+						else context.report({message: 'Inline this binding at its only use in the next statement.', node: name})
 					}
 				}
 			},
@@ -215,48 +207,10 @@ export const noPassThroughName = defineRule({
 			TaggedTemplateExpression: node => MutableList.append(effects, node),
 			UpdateExpression: node => MutableList.append(effects, node),
 			VariableDeclarator: node => {
-				MutableList.append(bindings, node)
+				// An alias of a property is no-property-alias's, which knows when its read may move.
+				if (node.init?.type !== 'MemberExpression') MutableList.append(bindings, node)
 				if (exportedAlias({context, node})) {
 					context.report({message: 'Export the value under one name; this second name is an alias.', node})
-				}
-				if (strict) return
-
-				if (
-					node.id.type === 'Identifier' &&
-					node.init?.type === 'CallExpression' &&
-					!Option.exists(Option.fromNullishOr(node.parent.parent), isExport) &&
-					(importedMember({context, importedName: 'Effect', node: node.init.callee, propertyName: 'fnUntraced'}) ||
-						(node.init.callee.type === 'CallExpression' &&
-							importedMember({context, importedName: 'Effect', node: node.init.callee.callee, propertyName: 'fn'})))
-				) {
-					const callback = node.init.arguments[0]
-					if (
-						callback?.type === 'FunctionExpression' &&
-						callback.generator &&
-						callback.returnType === null &&
-						returnedExpression(callback)?.type === 'YieldExpression' &&
-						Option.exists(
-							readsOf({context, name: node.id.name, node}),
-							reads => reads.length === 1 && reads[0]?.identifier.parent.type !== 'ExportSpecifier'
-						)
-					) {
-						context.report({
-							message: 'Write this single-step effect at its only use; the helper adds no capability.',
-							node
-						})
-					}
-				}
-				if (redundantConstAlias({context, node})) {
-					context.report({
-						message: `Use ${context.sourceCode.getText(node.init)} directly; this name is an alias.`,
-						node
-					})
-				}
-				if (singleUseLiteral({context, node})) {
-					context.report({message: 'Inline this literal at its only use site.', node})
-				}
-				if (singleUseLayerPart({context, node})) {
-					context.report({message: 'Write this layer part where its only layer uses it.', node})
 				}
 			},
 			YieldExpression: node => MutableList.append(effects, node)
@@ -307,7 +261,6 @@ export function defaults(value: Option.Option<boolean>) { return [Option.getOrEl
 			}
 		},
 		fixable: 'code',
-		schema: [{enum: ['strict-bindings']}],
 		type: 'problem'
 	}
 })

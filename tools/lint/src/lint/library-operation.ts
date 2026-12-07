@@ -81,19 +81,20 @@ function oppositeFilters(context: Context, node: ESTree.Node) {
 			const items = current.items
 			if (items === undefined || current.predicate === undefined) return []
 			const predicate = predicateText(context, current.predicate)
-			const opposite = Array.some(ownCalls(context, enclosingBody(node)), other => {
-				if (other.range[0] >= node.range[0]) return false
-				return Option.exists(
-					filterParts(context, other),
-					found =>
-						found.items !== undefined &&
-						found.predicate !== undefined &&
-						sameText(context, items, found.items) &&
-						predicateText(context, found.predicate).text === predicate.text &&
-						predicateText(context, found.predicate).negative !== predicate.negative
-				)
-			})
-			if (opposite) {
+			if (
+				Array.some(ownCalls(context, enclosingBody(node)), other => {
+					if (other.range[0] >= node.range[0]) return false
+					return Option.exists(
+						filterParts(context, other),
+						found =>
+							found.items !== undefined &&
+							found.predicate !== undefined &&
+							sameText(context, items, found.items) &&
+							predicateText(context, found.predicate).text === predicate.text &&
+							predicateText(context, found.predicate).negative !== predicate.negative
+					)
+				})
+			) {
 				return operation(
 					'Array.partition(items, Filter.fromPredicate(predicate)) and read its [passes, failures] pair',
 					'two opposite filters over the same items',

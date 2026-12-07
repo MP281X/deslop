@@ -120,44 +120,33 @@ function causeEdit(input: {
 	fixer: Fixer
 	optional: boolean
 }) {
-	return pipe(
-		input.fields.properties,
-		Array.findFirst(causeKey),
-		Option.match({
-			onNone: () =>
-				Option.some(
-					pipe(
-						input.fields.properties,
-						Array.findFirst(property => Option.exists(keyName(property), key => String.Order(key, 'cause') > 0)),
-						Option.match({
-							onNone: () =>
-								Option.match(Array.last(input.fields.properties), {
-									onNone: () => input.fixer.replaceText(input.fields, `{${input.field}}`),
-									onSome: last => input.fixer.insertTextAfter(last, `, ${input.field}`)
-								}),
-							onSome: property => input.fixer.insertTextBefore(property, `${input.field}, `)
-						})
-					)
-				),
-			onSome: property => {
-				if (
-					!input.optional ||
-					property.type !== 'Property' ||
-					property.value.type !== 'CallExpression' ||
-					!Array.isArrayEmpty(property.value.arguments) ||
-					!importedMember({
-						context: input.context,
-						importedName: 'Option',
-						node: property.value.callee,
-						propertyName: 'none'
-					})
-				) {
-					return Option.none()
-				}
-				return Option.some(input.fixer.replaceText(property, input.field))
-			}
-		})
+	const existing = Option.getOrUndefined(Array.findFirst(input.fields.properties, causeKey))
+	if (existing !== undefined) {
+		if (
+			!input.optional ||
+			existing.type !== 'Property' ||
+			existing.value.type !== 'CallExpression' ||
+			!Array.isArrayEmpty(existing.value.arguments) ||
+			!importedMember({
+				context: input.context,
+				importedName: 'Option',
+				node: existing.value.callee,
+				propertyName: 'none'
+			})
+		) {
+			return Option.none()
+		}
+		return Option.some(input.fixer.replaceText(existing, input.field))
+	}
+	const later = Option.getOrUndefined(
+		Array.findFirst(input.fields.properties, property =>
+			Option.exists(keyName(property), key => String.Order(key, 'cause') > 0)
+		)
 	)
+	if (later !== undefined) return Option.some(input.fixer.insertTextBefore(later, `${input.field}, `))
+	const last = Option.getOrUndefined(Array.last(input.fields.properties))
+	if (last === undefined) return Option.some(input.fixer.replaceText(input.fields, `{${input.field}}`))
+	return Option.some(input.fixer.insertTextAfter(last, `, ${input.field}`))
 }
 
 // Adds the mapped failure as the new error’s cause, when the error declares one in this file.
@@ -184,12 +173,11 @@ export function causeFix(input: {context: Context; fixer: Fixer; node: ESTree.No
 			if (Array.some(fields.properties, property => property.type === 'SpreadElement')) return Option.none()
 			const optional = Option.exists(returned, expression => declaresCause(input.context, optionalCause, expression))
 			// An optional cause is written `Option.some(failure)`, with Option imported from 'effect'.
-			const imports = optional
-				? effectImport({context: input.context, fixer: input.fixer, name: 'Option', node})
-				: Option.some(Array.empty<Fix>())
 			return Option.flatMap(
 				Option.all({
-					imports,
+					imports: optional
+						? effectImport({context: input.context, fixer: input.fixer, name: 'Option', node})
+						: Option.some(Array.empty<Fix>()),
 					insertion: causeEdit({
 						...input,
 						field: causeField(Option.fromUndefinedOr(parameter), {optional}),

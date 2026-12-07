@@ -4,7 +4,7 @@ import type {OxlintConfig} from 'vite-plus/lint'
 import {definePlugin} from 'vite-plus/lint/plugins'
 import type {Plugin} from 'vite-plus/lint/plugins'
 
-import {declined} from '#declined.ts'
+import {DECLINED} from '#declined.ts'
 import {effectRules} from '#effect-rules.ts'
 import {RESTRICTED_PROPERTIES, restrictedGlobals, restrictedImports, restrictedSyntax} from '#restricted.ts'
 import {RULES} from '#rules.ts'
@@ -29,13 +29,6 @@ export const lint: OxlintConfig & {
 	],
 	options: {denyWarnings: true, reportUnusedDisableDirectives: 'deny', typeAware: false, typeCheck: false},
 	overrides: [
-		{
-			files: ['**/apps/**', '**/packages/**'],
-			rules: {
-				'@deslop/lint/no-pass-through-name': ['error', 'strict-bindings'],
-				'eslint/max-nested-callbacks': ['error', 3]
-			}
-		},
 		{
 			excludeFiles: ['**/*.test.ts'],
 			files: ['**/*'],
@@ -124,9 +117,10 @@ export const lint: OxlintConfig & {
 	plugins: ['effecttsgo', 'eslint', 'typescript', 'oxc', 'import', 'node', 'unicorn', 'vitest'],
 	rules: {
 		...Record.mapEntries(RULES, (_, name) => [`@deslop/lint/${name}`, 'error' as const]),
-		...declined,
+		...Record.fromEntries(Array.flatMap(DECLINED, group => Array.map(group.rules, rule => [rule, 'off' as const]))),
 
 		...effectRules,
+		'@deslop/lint/no-pass-through-name': 'error',
 		'@deslop/lint/no-restricted-syntax': ['error', ...restrictedSyntax],
 		'eslint/accessor-pairs': ['error', {enforceForClassMembers: true, enforceForTSTypes: true}],
 		'eslint/arrow-body-style': ['error', 'as-needed'],
@@ -145,6 +139,7 @@ export const lint: OxlintConfig & {
 		'eslint/grouped-accessor-pairs': 'error',
 		'eslint/guard-for-in': 'error',
 		'eslint/logical-assignment-operators': 'error',
+		'eslint/max-nested-callbacks': ['error', 3],
 		'eslint/max-params': ['error', {max: 6}],
 		'eslint/new-cap': ['error', {capIsNew: false}],
 		'eslint/no-alert': 'error',

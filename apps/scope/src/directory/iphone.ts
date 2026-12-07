@@ -90,7 +90,7 @@ export function directoryTop(surface: Surface, screen: ScopeScreen) {
 								}),
 							onSome: app => appTile(system, surface.scheme, app, surface.apps)
 						}),
-						// The chosen app reads whole; the mode beside it gives way in a narrow pane.
+						// The chosen app reads whole; the mode beside it is its symbol alone.
 						systemText<never>(system, name, 'headline').prop('modifiers', [
 							{$type: 'font', textStyle: 'headline'},
 							{$type: 'fixedSize', horizontal: true, vertical: false}
@@ -116,9 +116,10 @@ export function directoryTop(surface: Surface, screen: ScopeScreen) {
 						logs
 					)
 				),
+				description: surface.filter.logs ? 'Logs' : 'Operations',
+				face: system.Image<never>().prop('systemName', surface.filter.logs ? 'text.alignleft' : 'list.bullet'),
 				key: 'mode',
-				label: surface.filter.logs ? 'Logs' : 'Operations',
-				symbol: surface.filter.logs ? 'text.alignleft' : 'list.bullet'
+				label: surface.filter.logs ? 'Logs' : 'Operations'
 			})
 		)
 }

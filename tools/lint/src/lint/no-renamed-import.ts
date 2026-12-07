@@ -22,11 +22,15 @@ function captured(input: {context: Context; imported: string; reference: Referen
 // `import {a as b}` becomes `import {a}`, and every read of `b` reads `a`; `{b}` keeps its key as `{b: a}`.
 function fix(input: {context: Context; fixer: Fixer; imported: string; node: ESTree.ImportSpecifier}) {
 	const scope = input.context.sourceCode.getScope(input.node)
-	const unresolved = Array.some(
-		input.context.sourceCode.scopeManager.globalScope?.through ?? [],
-		reference => reference.identifier.name === input.imported
-	)
-	if (unresolved || Option.isSome(boundVariable({name: input.imported, scope}))) return []
+	if (
+		Array.some(
+			input.context.sourceCode.scopeManager.globalScope?.through ?? [],
+			reference => reference.identifier.name === input.imported
+		) ||
+		Option.isSome(boundVariable({name: input.imported, scope}))
+	) {
+		return []
+	}
 	return pipe(
 		variableFromScope({name: input.node.local.name, scope}),
 		Option.flatMap(variable => {

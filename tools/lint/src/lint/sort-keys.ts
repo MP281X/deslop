@@ -28,16 +28,14 @@ function tokens(name: string) {
 	)
 }
 
-function compareToken(first: string, second: string) {
-	return Option.match(Option.all([Number.parse(first), Number.parse(second)]), {
-		onNone: () => Order.Number(charRank(first), charRank(second)),
-		onSome: numbers => Order.Number(numbers[0], numbers[1])
-	})
-}
-
 const naturalOrder = Order.make<string>((first, second) =>
 	pipe(
-		Array.zipWith(tokens(first), tokens(second), compareToken),
+		Array.zipWith(tokens(first), tokens(second), (left, right) =>
+			Option.match(Option.all([Number.parse(left), Number.parse(right)]), {
+				onNone: () => Order.Number(charRank(left), charRank(right)),
+				onSome: numbers => Order.Number(numbers[0], numbers[1])
+			})
+		),
 		Array.findFirst(result => result !== 0),
 		Option.getOrElse(() => Order.Number(tokens(first).length, tokens(second).length))
 	)
@@ -70,39 +68,6 @@ function memberRange(context: Context, member: Member) {
 	return [start, member.range[1]] as const
 }
 
-function sortRun(input: {
-	context: Context
-	misplaced: readonly [Keyed, Keyed]
-	run: Array.NonEmptyReadonlyArray<Keyed>
-}) {
-	const ranges = Array.map(input.run, entry => memberRange(input.context, entry.member))
-	const separators = pipe(
-		ranges,
-		Array.window(2),
-		Array.map(pair =>
-			pipe(
-				input.context.sourceCode.text,
-				String.slice(pair[0][1], pair[1][0]),
-				String.replaceAll(/\n(?:[^\S\n]*\n)+/gu, '\n')
-			)
-		)
-	)
-	const sorted = pipe(
-		Array.zip(
-			input.run,
-			Array.map(ranges, range => String.slice(input.context.sourceCode.text, range[0], range[1]))
-		),
-		Array.sort(Order.mapInput(naturalOrder, (pair: readonly [Keyed, string]) => pair[0].name)),
-		Array.zipWith(Array.append(separators, ''), (pair, separator) => `${pair[1]}${separator}`),
-		Array.join('')
-	)
-	input.context.report({
-		fix: fixer => fixer.replaceTextRange([Array.headNonEmpty(ranges)[0], Array.lastNonEmpty(ranges)[1]], sorted),
-		message: `Sort the keys alphabetically: move '${input.misplaced[1].name}' above '${input.misplaced[0].name}'.`,
-		node: input.misplaced[1].member
-	})
-}
-
 function sortRunOf(
 	context: Context,
 	group: Array.NonEmptyReadonlyArray<{member: Member; name: Option.Option<string>}>
@@ -117,7 +82,37 @@ function sortRunOf(
 		run,
 		Array.window(2),
 		Array.findFirst(pair => naturalOrder(pair[0].name, pair[1].name) > 0),
-		Option.match({onNone: Function.constVoid, onSome: misplaced => sortRun({context, misplaced, run})})
+		Option.match({
+			onNone: Function.constVoid,
+			onSome: misplaced => {
+				const ranges = Array.map(run, entry => memberRange(context, entry.member))
+				const separators = pipe(
+					ranges,
+					Array.window(2),
+					Array.map(pair =>
+						pipe(
+							context.sourceCode.text,
+							String.slice(pair[0][1], pair[1][0]),
+							String.replaceAll(/\n(?:[^\S\n]*\n)+/gu, '\n')
+						)
+					)
+				)
+				const sorted = pipe(
+					Array.zip(
+						run,
+						Array.map(ranges, range => String.slice(context.sourceCode.text, range[0], range[1]))
+					),
+					Array.sort(Order.mapInput(naturalOrder, (pair: readonly [Keyed, string]) => pair[0].name)),
+					Array.zipWith(Array.append(separators, ''), (pair, separator) => `${pair[1]}${separator}`),
+					Array.join('')
+				)
+				context.report({
+					fix: fixer => fixer.replaceTextRange([Array.headNonEmpty(ranges)[0], Array.lastNonEmpty(ranges)[1]], sorted),
+					message: `Sort the keys alphabetically: move '${misplaced[1].name}' above '${misplaced[0].name}'.`,
+					node: misplaced[1].member
+				})
+			}
+		})
 	)
 }
 

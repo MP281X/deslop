@@ -72,12 +72,13 @@ function escaped(value: string) {
 }
 
 function houseHead(web: Web) {
-	const viewport = Option.contains(web.viewport, 'stash')
-		? 'width=device-width, initial-scale=1, viewport-fit=cover'
-		: 'width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content'
 	return [
 		'<meta charset="UTF-8" />',
-		`<meta name="viewport" content="${viewport}" />`,
+		`<meta name="viewport" content="${
+			Option.contains(web.viewport, 'stash')
+				? 'width=device-width, initial-scale=1, viewport-fit=cover'
+				: 'width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content'
+		}" />`,
 		...ICON_LINKS,
 		...pipe(
 			web.preload,
@@ -130,21 +131,6 @@ function frameOf(web: Web) {
 	return {head: houseHead(web), html, root: '<div id="root"></div>'}
 }
 
-function documentSource(web: Web) {
-	const frame = frameOf(web)
-	return `<!doctype html>
-${frame.html}
-	<head>
-		${Array.join(frame.head, '\n\t\t')}
-	</head>
-	<body>
-		${frame.root}${Option.match(web.startup, {onNone: Function.constant(''), onSome: startupMarkup})}
-		<script type="module" src="/src/web/main.ts"></script>
-	</body>
-</html>
-`
-}
-
 // The config holds nothing read from the manifest: `appBuild` reads it whole at load, so a later change to either never leaves a written config stale.
 export function viteSource(document: Option.Option<'profile'>) {
 	if (!Option.contains(document, 'profile')) {
@@ -173,7 +159,21 @@ export const configureWeb = Effect.gen(function* () {
 		yield* fs.copyFile('src/profile/phosphor-license.txt', 'public/phosphor-license.txt')
 	}
 	yield* fs.writeFileString('vite.config.ts', viteSource(web.document))
-	yield* fs.writeFileString('index.html', documentSource(web))
+	const frame = frameOf(web)
+	yield* fs.writeFileString(
+		'index.html',
+		`<!doctype html>
+${frame.html}
+	<head>
+		${Array.join(frame.head, '\n\t\t')}
+	</head>
+	<body>
+		${frame.root}${Option.match(web.startup, {onNone: Function.constant(''), onSome: startupMarkup})}
+		<script type="module" src="/src/web/main.ts"></script>
+	</body>
+</html>
+`
+	)
 	yield* fs.writeFileString(
 		'tsconfig.json',
 		Option.contains(web.document, 'profile')
