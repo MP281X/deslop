@@ -358,10 +358,10 @@ export function travelLabel(minutes: number) {
 }
 
 // The times to choose from, the saved one among them whatever it is.
-export function travelOptions(saved?: number) {
+export function travelOptions(saved: Option.Option<number>) {
 	return pipe(
-		Array.dedupe([...TRAVEL_CHOICES, ...Option.toArray(Option.fromUndefinedOr(saved))]),
+		Array.dedupe([...TRAVEL_CHOICES, ...Option.toArray(saved)]),
 		Array.sort(Number.Order),
-		Array.map(minutes => ({checked: minutes === saved, label: travelLabel(minutes), minutes}))
+		Array.map(minutes => ({checked: Option.contains(saved, minutes), label: travelLabel(minutes), minutes}))
 	)
 }

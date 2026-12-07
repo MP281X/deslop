@@ -56,10 +56,10 @@ const SECOND = flight('22222222', '206', STANSTED, DUBLIN, at('18:00'), at('20:0
 const DAY = [FIRST, SECOND]
 
 it('leaves the selected flight alone unless it was on the board and then disappeared', () => {
-	assert.isTrue(flightDisappeared([SECOND], DAY, FIRST.id))
-	assert.isFalse(flightDisappeared([SECOND], DAY, SECOND.id))
-	assert.isFalse(flightDisappeared([SECOND], [], FIRST.id))
-	assert.isFalse(flightDisappeared([SECOND], undefined, FIRST.id))
+	assert.isTrue(flightDisappeared([SECOND], Option.some(DAY), Option.some(FIRST.id)))
+	assert.isFalse(flightDisappeared([SECOND], Option.some(DAY), Option.some(SECOND.id)))
+	assert.isFalse(flightDisappeared([SECOND], Option.some([]), Option.some(FIRST.id)))
+	assert.isFalse(flightDisappeared([SECOND], Option.none(), Option.some(FIRST.id)))
 })
 
 it("opens the Live Activity's day link at the flight the day is at, while a flight's own link stays on it", () => {
@@ -141,6 +141,7 @@ function tracking(fields: Partial<FlightTracking>) {
 		previousGate: Option.none(),
 		providerId: Option.none(),
 		state: 'scheduled',
+		stops: Option.none(),
 		takeoffActual: Option.none(),
 		...fields
 	})
@@ -206,9 +207,9 @@ it('gives an interleaved connection one feeder on the list, pass and day', () =>
 		[SECOND.id]
 	)
 	assert.strictEqual(openedFlight(all, {day: true, id: FIRST.id}, afterLanding), SECOND.id)
-	assert.strictEqual(
+	assert.deepStrictEqual(
 		boardingPass(FIRST, all, afterLanding, travel, {privateDetails: true}).connection?.target,
-		SECOND.id
+		Option.some(SECOND.id)
 	)
 	assert.isFalse(boardingPass(SECOND, all, afterLanding, travel, {privateDetails: true}).toAirport)
 })

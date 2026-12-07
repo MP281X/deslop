@@ -26,22 +26,23 @@ const ui = webComponents<never>({hue: hues.trips})
 
 // The page: the home, or every flight beside the one open, under the same hard header.
 export function TripsPage(host: WebHost, screen: TripsScreen) {
-	const header = TripsHeader(host, screen, {home: false})
+	const header = TripsHeader(host, screen, {home: false}, Option.none())
 	return Option.getOrElse(
 		shellProblem<WebHost, WebLeaf, View.Content<never>>(host, ui, screen, Option.some(header)),
 		() => {
-			if (screen.failure !== undefined) {
+			const failure = Option.getOrUndefined(screen.failure)
+			if (failure !== undefined) {
 				return problemScreen<WebHost, WebLeaf, View.Content<never>>(host, ui, {
 					header,
 					retry: screen.reload,
-					text: screen.failure
+					text: failure
 				})
 			}
-			const report = screen.pasteOpen ? undefined : screen.error
-			const message = report ?? screen.importNotice
-			const sheet = Option.match(Option.fromUndefinedOr(screen.dialog), {
+			const report = Option.filter(screen.error, () => !screen.pasteOpen)
+			const message = Option.getOrUndefined(Option.orElse(report, () => screen.importNotice))
+			const sheet = Option.match(screen.dialog, {
 				onNone: () =>
-					Option.match(Option.fromUndefinedOr(screen.airportQuestion), {
+					Option.match(screen.airportQuestion, {
 						onNone: () => bookingSheet(host, ui, screen),
 						onSome: question => timeSheet(host, ui, screen, question)
 					}),
@@ -69,7 +70,7 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 			})
 			const quiet = quietOf(host, ui, screen)
 			const allFlights = ui.button(host, {label: 'All flights', press: screen.selection.back})
-			const detail: ListOptions<WebLeaf>['detail'] = Option.match(Option.fromUndefinedOr(screen.board), {
+			const detail: ListOptions<WebLeaf>['detail'] = Option.match(screen.board, {
 				onNone: () => {
 					if (screen.missing) {
 						if (screen.local) {
@@ -79,7 +80,7 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 							} satisfies ListOptions<WebLeaf>['detail']
 						}
 						const text =
-							screen.stale || screen.dialog !== undefined || screen.pasteOpen || screen.importNotice !== undefined
+							screen.stale || Option.isSome(screen.dialog) || screen.pasteOpen || Option.isSome(screen.importNotice)
 								? 'Flight not loaded'
 								: 'Flight not found'
 						return {
@@ -87,7 +88,7 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 							state: {state: 'ready'}
 						} satisfies ListOptions<WebLeaf>['detail']
 					}
-					if (screen.loading && screen.selection.id !== undefined) {
+					if (screen.loading && Option.isSome(screen.selection.id)) {
 						return {state: {state: 'loading'}} satisfies ListOptions<WebLeaf>['detail']
 					}
 					return undefined
@@ -106,62 +107,62 @@ export function TripsPage(host: WebHost, screen: TripsScreen) {
 				message !== undefined &&
 				host.p
 					.class('design-boarding-pass-report')
-					.attr('role', report === undefined ? 'status' : 'alert')
+					.attr('role', Option.isNone(report) ? 'status' : 'alert')
 					.children(message)
 			if (screen.homeShown) {
-				return host.div
-					.class('design-bookings')
-					.children(
-						ui.layout(host, {
-							content: TripsHome(host, ui, screen),
-							header: TripsHeader(host, screen, {home: true}, screen.home?.next),
-							sheet
-						}),
-						notice
-					)
-			}
-			return host.div
-				.class('design-bookings')
-				.children(
-					HardFrame(
-						host,
-						TripsHeader(
+				return host.div.class('design-bookings').children(
+					ui.layout(host, {
+						content: TripsHome(host, ui, screen),
+						header: TripsHeader(
 							host,
-							{
-								...screen,
-								toolbar: {actions: [...screen.detailToolbar, ...screen.toolbar.actions], choose: screen.toolbar.choose}
-							},
-							{home: false},
-							screen.facts
+							screen,
+							{home: true},
+							Option.flatMap(screen.home, home => Option.fromUndefinedOr(home.next))
 						),
-						ListDetail<never, never>(host, {
-							defaultId: screen.defaultId,
-							detail,
-							headingInBar: true,
-							list: {
-								...(quiet !== undefined && {empty: quiet}),
-								leading: ui.image(host, {pixel: true, size: 22, source: MARK}),
-								rows: Option.match(Option.fromUndefinedOr(quiet), {
-									onNone: () =>
-										Option.getOrUndefined(
-											Option.map(
-												Option.fromUndefinedOr(screen.itinerary),
-												list => (id: Selection['id'], wide: boolean) =>
-													itineraryRows(host, ui, screen, list, {wide}, id)
-											)
-										),
-									onSome: found => (screen.local ? () => found : undefined)
-								}),
-								state: listStateOf(screen),
-								title: 'Trips'
-							},
-							selection: screen.selection,
-							sheet,
-							workspaceBar: true
-						})
-					),
+						sheet
+					}),
 					notice
 				)
+			}
+			return host.div.class('design-bookings').children(
+				HardFrame(
+					host,
+					TripsHeader(
+						host,
+						{
+							...screen,
+							toolbar: {actions: [...screen.detailToolbar, ...screen.toolbar.actions], choose: screen.toolbar.choose}
+						},
+						{home: false},
+						Option.map(screen.facts, facts => ({...facts, step: facts.boarding}))
+					),
+					ListDetail<never, never>(host, {
+						defaultId: Option.getOrUndefined(screen.defaultId),
+						detail,
+						headingInBar: true,
+						list: {
+							...(quiet !== undefined && {empty: quiet}),
+							leading: ui.image(host, {pixel: true, size: 22, source: MARK}),
+							rows: Option.match(Option.fromUndefinedOr(quiet), {
+								onNone: () =>
+									Option.getOrUndefined(
+										Option.map(
+											screen.itinerary,
+											list => (id: Selection['id'], wide: boolean) => itineraryRows(host, ui, screen, list, {wide}, id)
+										)
+									),
+								onSome: found => (screen.local ? () => found : undefined)
+							}),
+							state: listStateOf(screen),
+							title: 'Trips'
+						},
+						selection: screen.selection,
+						sheet,
+						workspaceBar: true
+					})
+				),
+				notice
+			)
 		}
 	)
 }

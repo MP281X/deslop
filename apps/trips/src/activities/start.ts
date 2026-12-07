@@ -36,11 +36,14 @@ export const startAnswers = Effect.gen(function* () {
 			ApnsAnswer.match(answer, {
 				Accepted: () => Effect.void,
 				ChannelGone: gone =>
-					PushError.make({cause: gone, message: 'Apple does not know the channel of the Live Activity start.'}),
+					PushError.make({
+						cause: Option.some(gone),
+						message: 'Apple does not know the channel of the Live Activity start.'
+					}),
 				DeadToken: dead =>
 					Effect.andThen(
 						push.forget(target),
-						PushError.make({cause: dead, message: 'Apple rejected the Live Activity token.'})
+						PushError.make({cause: Option.some(dead), message: 'Apple rejected the Live Activity token.'})
 					),
 				Refused: Effect.fnUntraced(function* (refused) {
 					yield* Ref.update(
@@ -50,12 +53,13 @@ export const startAnswers = Effect.gen(function* () {
 							until: DateTime.addDuration(yield* DateTime.now, '15 minutes')
 						})
 					)
-					return yield* PushError.make({cause: refused, message: 'Apple refused the Live Activity start.'})
+					return yield* PushError.make({cause: Option.some(refused), message: 'Apple refused the Live Activity start.'})
 				}),
-				Retry: retry => PushError.make({cause: retry, message: 'Apple did not accept the Live Activity start.'}),
+				Retry: retry =>
+					PushError.make({cause: Option.some(retry), message: 'Apple did not accept the Live Activity start.'}),
 				// The flight's words are too long, which no token can fix, so the iPhone stays registered.
 				TooLarge: tooLarge =>
-					PushError.make({cause: tooLarge, message: 'The Live Activity has too much text to start.'})
+					PushError.make({cause: Option.some(tooLarge), message: 'The Live Activity has too much text to start.'})
 			})
 	}
 })

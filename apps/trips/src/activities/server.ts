@@ -198,7 +198,10 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		const launch = Effect.fnUntraced(function* (target: Device, showing: Showing) {
 			if (yield* starts.isHeld(target)) return
 			if (Option.isSome(yield* asPushReadError(channels.findUnstarted(target.bundle)))) {
-				return yield* PushError.make({message: 'Apple has not confirmed deleting the channel of an earlier start.'})
+				return yield* PushError.make({
+					cause: Option.none(),
+					message: 'Apple has not confirmed deleting the channel of an earlier start.'
+				})
 			}
 			const body = {
 				aps: {
@@ -266,7 +269,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					flightId: item.flightId,
 					sentAt: showing.now,
 					token: device.token,
-					value: Option.fromUndefinedOr(item.alert.value)
+					value: item.alert.value
 				}))
 			)
 			yield* ApnsAnswer.match(answer, {
@@ -385,10 +388,8 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					}),
 					{concurrency: 1}
 				)
-				yield* Option.match(
-					Array.head([...Array.getFailures(Array.map(ended, end => end.result)), ...Array.getFailures(outcomes)]),
-					{onNone: () => Effect.void, onSome: Effect.fail}
-				)
+				const failure = pipe([...Array.map(ended, end => end.result), ...outcomes], Array.getFailures, Array.head)
+				if (Option.isSome(failure)) return yield* failure.value
 			})
 		}
 	})

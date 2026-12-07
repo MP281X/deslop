@@ -41,23 +41,21 @@ function stepped(alert: Alert) {
 
 // A gate is a value each phone must end on, so it is reconciled per device, never skipped for a flight-wide record; the other categories are once per flight.
 export function perDevice(alert: Alert) {
-	return alert.value !== undefined && !stepped(alert)
+	return Option.isSome(alert.value) && !stepped(alert)
 }
 
 // `sent` holds the keys sent for the flight, oldest first.
 export function announced(sent: readonly (SentAlert | AlertDelivery)[], alert: Alert) {
-	if (alert.value === undefined || stepped(alert)) {
+	if (Option.isNone(alert.value) || stepped(alert)) {
 		return Array.some(
 			sent,
-			found =>
-				found.category === alert.category &&
-				Option.makeEquivalence(String.Equivalence)(found.value, Option.fromUndefinedOr(alert.value))
+			found => found.category === alert.category && Option.makeEquivalence(String.Equivalence)(found.value, alert.value)
 		)
 	}
 	return pipe(
 		sent,
 		Array.findLast(found => found.category === alert.category),
-		Option.exists(found => Option.contains(found.value, alert.value))
+		Option.exists(found => Option.makeEquivalence(String.Equivalence)(found.value, alert.value))
 	)
 }
 

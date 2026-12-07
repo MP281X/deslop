@@ -15,15 +15,17 @@ export const flightsHandlers = FlightsRpcs.toLayer(
 		'flights.events': () => flights.events,
 		'flights.remove': request => flights.remove(request.id),
 		'flights.save': request =>
-			Effect.flatMap(CurrentUser, user => flights.save(user.id, Effect.succeed({source: request}), 'foreground')),
+			Effect.flatMap(CurrentUser, user =>
+				flights.save(user.id, Effect.succeed({source: request, walletPass: false}), 'foreground')
+			),
 		'travel.set': request => flights.setTravel(request)
 	}))
 )
 
 function ticket(made: Effect.Effect<TicketSource, SchemaIssue.Issue>) {
 	return Effect.mapBoth(made, {
-		onFailure: cause => FlightsError.make({cause, message: 'The ticket is empty or too large.'}),
-		onSuccess: source => ({source}) satisfies BookingSource
+		onFailure: cause => FlightsError.make({cause: Option.some(cause), message: 'The ticket is empty or too large.'}),
+		onSuccess: source => ({source, walletPass: false}) satisfies BookingSource
 	})
 }
 
