@@ -46,6 +46,13 @@ export const noMultilineComment = defineRule({
 return limit - used
 }`
 					}
+				],
+				rejected: [
+					{
+						'sample.ts': `/* The provider counts its reserved slots
+   against the same limit. */
+export function remaining(limit: number, used: number) { return limit - used }`
+					}
 				]
 			}
 		},

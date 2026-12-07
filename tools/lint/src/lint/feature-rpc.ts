@@ -74,6 +74,13 @@ export const featureRpc = defineRule({
 						'apps/scope/src/telemetry/contract.ts': `import {Rpc, RpcGroup} from 'effect/rpc'
 export const TelemetryRpcs = RpcGroup.make(Rpc.make('telemetry.watch'))`
 					}
+				],
+				rejected: [
+					{
+						'apps/scope/src/telemetry/contract.ts': `import {Rpc, RpcGroup, RpcMiddleware} from 'effect/rpc'
+class RpcAuth extends RpcMiddleware.Service<RpcAuth>()('RpcAuth') {}
+export class TelemetryRpcs extends RpcGroup.make(Rpc.make('telemetry.watch')).middleware(RpcAuth) {}`
+					}
 				]
 			}
 		},

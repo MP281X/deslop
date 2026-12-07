@@ -118,6 +118,13 @@ export const serviceSchemaFile = defineRule({
 export type Note = typeof Note.Type
 export const Note = Schema.Struct({title: Schema.String})`
 					}
+				],
+				rejected: [
+					{
+						'src/services/notes/service.ts': `import {Schema} from 'effect'
+export type Note = typeof Note.Type
+export const Note = Schema.Struct({title: Schema.String})`
+					}
 				]
 			}
 		},

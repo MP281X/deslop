@@ -100,6 +100,13 @@ export const noReinventedSchema = defineRule({
 export type Title = typeof Title.Type
 export const Title = Schema.NonEmptyString`
 					}
+				],
+				rejected: [
+					{
+						'sample.ts': `import {Schema} from 'effect'
+export type Title = typeof Title.Type
+export const Title = Schema.String.check(Schema.isMinLength(1))`
+					}
 				]
 			}
 		},

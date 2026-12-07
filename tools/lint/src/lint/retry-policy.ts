@@ -250,6 +250,12 @@ export const reopened = Stream.retry(Stream.fromEffect(work), schedule)
 export const budget = work.pipe(Effect.retry({while: error => error === 'offline'}), Effect.timeout('10 seconds'))
 export const http = HttpClient.retryTransient({schedule: Schedule.exponential('1 second'), times: 2})`
 					}
+				],
+				rejected: [
+					{
+						'sample.ts': `import {Effect} from 'effect'
+export const retried = Effect.retry(Effect.fail('offline'), {times: 2})`
+					}
 				]
 			}
 		},

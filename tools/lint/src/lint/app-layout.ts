@@ -56,7 +56,12 @@ export const appLayout = defineRule({
 	meta: {
 		docs: {
 			examples: {
-				accepted: [{'sample.ts': 'export function remaining(limit: number, used: number) { return limit - used }'}]
+				accepted: [{'sample.ts': 'export function remaining(limit: number, used: number) { return limit - used }'}],
+				rejected: [
+					{
+						'apps/scope/src/lib/utils.ts': `export function remaining(limit: number, used: number) { return limit - used }`
+					}
+				]
 			}
 		},
 		// The apps not yet moved to the layout, by folder name; every other app and the template must follow it.

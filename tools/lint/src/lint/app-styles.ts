@@ -54,6 +54,12 @@ export const appStyles = defineRule({
 			examples: {
 				accepted: [
 					{'apps/auth/src/web/main.ts': "export function mark(size: number) { return {'--size': `${size}px`} }"}
+				],
+				rejected: [
+					{
+						'apps/auth/src/web/main.ts': `declare const span: {style(value: object): object}
+export function chevron() { return span.style({display: 'flex'}) }`
+					}
 				]
 			}
 		},

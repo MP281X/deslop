@@ -30,6 +30,12 @@ export const noDisableComment = defineRule({
 						'sample.ts': `// oxlint-disablement of the old reader is described in the README.
 export function isAdmin(id: number) { return id === 1 }`
 					}
+				],
+				rejected: [
+					{
+						'sample.ts': `// @ts-ignore
+export function isAdmin(id: number) { return id === 1 }`
+					}
 				]
 			}
 		},

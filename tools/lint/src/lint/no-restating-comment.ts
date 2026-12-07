@@ -63,6 +63,12 @@ export const noRestatingComment = defineRule({
 						'sample.ts': `// The provider counts its reserved slots against the same limit.
 export function remaining(limit: number, used: number) { return limit - used }`
 					}
+				],
+				rejected: [
+					{
+						'sample.ts': `// Remaining slots are what the provider has left.
+export function remaining(limit: number, used: number) { return limit - used }`
+					}
 				]
 			}
 		},

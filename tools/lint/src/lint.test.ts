@@ -40,16 +40,17 @@ const InstalledRules = Schema.Array(Schema.Struct({scope: Schema.String, value: 
 type RuleExamples = typeof RuleExamples.Type
 const RuleExamples = Schema.Struct({
 	accepted: Schema.NonEmptyArray(Schema.Record(Schema.String, Schema.String)),
-	fixes: Schema.optionalKey(Schema.Array(Schema.Record(Schema.String, Schema.String)))
+	fixes: Schema.optionalKey(Schema.Array(Schema.Record(Schema.String, Schema.String))),
+	rejected: Schema.optionalKey(Schema.Array(Schema.Record(Schema.String, Schema.String)))
 })
 
 type RuleExampleKind = typeof RuleExampleKind.Type
-const RuleExampleKind = Schema.Literals(['accepted', 'fixes'])
+const RuleExampleKind = Schema.Literals(['accepted', 'fixes', 'rejected'])
 
 const lintSource = Effect.fnUntraced(function* (
 	input: Record<string, string>,
 	flags: string[] = [],
-	options: {readonly presetOnly?: boolean} = {}
+	options: {readonly enabled?: readonly string[]; readonly presetOnly?: boolean} = {}
 ) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
@@ -69,9 +70,11 @@ const lintSource = Effect.fnUntraced(function* (
 	yield* fs.symlink(path.join(root, 'node_modules'), path.join(directory, 'node_modules'))
 	const config = path.join(directory, 'vite.config.ts')
 	if (options.presetOnly === true) {
+		// A rule the preset declines for now still proves its examples, so a run can turn it on.
+		const enabled = Array.map(options.enabled ?? [], rule => `'${rule}': 'error'`)
 		yield* fs.writeFileString(
 			config,
-			`import {lint} from '${path.join(root, 'tools/lint/src/lint.ts')}'\nexport default {lint}\n`
+			`import {lint} from '${path.join(root, 'tools/lint/src/lint.ts')}'\nexport default {lint: {...lint, rules: {...lint.rules, ${Array.join(enabled, ', ')}}}}\n`
 		)
 		yield* fs.writeFileString(path.join(directory, 'package.json'), '{"type":"module"}')
 		yield* fs.writeFileString(
@@ -622,7 +625,7 @@ export class Admit`
 			})
 		)
 		testApi.effect(
-			'keeps every accepted example and automatic fix clean under the whole preset at a fixed point',
+			'reports every rule on its own failing example and keeps every accepted example and automatic fix clean under the whole preset at a fixed point',
 			Effect.fnUntraced(function* () {
 				const examples = yield* Effect.forEach(
 					Record.toEntries(plugin.rules),
@@ -630,6 +633,8 @@ export class Admit`
 						assert.property(entry[1].meta?.docs ?? {}, 'examples', entry[0])
 						const cases = yield* Schema.decodeUnknownEffect(RuleExamples)(entry[1].meta?.docs?.['examples'])
 						if (Predicate.isString(entry[1].meta?.fixable)) assert.isNotEmpty(cases.fixes ?? [], `${entry[0]} fixes`)
+						// A rule that cannot show what it rejects is not known to reject anything.
+						assert.isNotEmpty([...(cases.rejected ?? []), ...(cases.fixes ?? [])], `${entry[0]} rejects nothing`)
 						return {examples: cases, name: entry[0]}
 					}),
 					{concurrency: 'unbounded'}
@@ -646,7 +651,24 @@ export class Admit`
 						)
 					)
 				}
-				const accepted = yield* lintSource(inputs('accepted'), [], {presetOnly: true})
+				const custom = Array.map(examples, rule => `@deslop/lint/${rule.name}`)
+				const rejected = yield* lintSource(inputs('rejected'), [], {enabled: custom, presetOnly: true})
+				assert.deepStrictEqual(
+					Array.flatMap(examples, rule =>
+						Array.flatMap(rule.examples.rejected ?? [], (_, index) => {
+							const fixture = `/${rule.name}/rejected-${index}/`
+							const reported = Array.some(
+								rejected.stdout.diagnostics,
+								diagnostic =>
+									String.includes(diagnostic.filename ?? '', fixture) &&
+									diagnostic.code === `@deslop/lint(${rule.name})`
+							)
+							return reported ? [] : [`${rule.name} does not report its rejected example ${index}`]
+						})
+					),
+					[]
+				)
+				const accepted = yield* lintSource(inputs('accepted'), [], {enabled: custom, presetOnly: true})
 				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
 				assert.strictEqual(accepted.exitCode, ChildProcessSpawner.ExitCode(0))
 				const before = yield* lintSource(inputs('fixes'), [], {presetOnly: true})
@@ -2831,6 +2853,8 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					'@deslop/lint(library-operation)',
 					'@deslop/lint(library-operation)',
 					'@deslop/lint(library-operation)',
+					'@deslop/lint(no-unknown-parameter)',
+					'@deslop/lint(no-unknown-parameter)',
 					'@deslop/lint(schema-type-pair)',
 					'@deslop/lint(schema-type-pair)',
 					'@deslop/lint(schema-type-pair)'

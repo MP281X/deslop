@@ -50,6 +50,13 @@ export const noStoredSchemaOperation = defineRule({
 						'sample.ts': `import {Schema} from 'effect'
 export function readTitle(input: unknown) { return Schema.decodeUnknownSync(Schema.String)(input) }`
 					}
+				],
+				rejected: [
+					{
+						'sample.ts': `import {Schema} from 'effect'
+const decodeTitle = Schema.decodeUnknownSync(Schema.String)
+export function readTitle(input: unknown) { return decodeTitle(input) }`
+					}
 				]
 			}
 		},

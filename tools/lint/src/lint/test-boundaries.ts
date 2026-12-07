@@ -150,6 +150,14 @@ function hasBudget(balance: number) { return balance > 0 }
 
 it('refuses spending without a balance', () => { assert.isFalse(hasBudget(0)); assert.isTrue(hasBudget(2)) })`
 					}
+				],
+				rejected: [
+					{
+						'sample.test.ts': `import {assert, it} from '@effect/vitest'
+export const config = {test: {environment: 'jsdom'}}
+
+it('runs in a page', () => { assert.strictEqual(config.test.environment, 'jsdom') })`
+					}
 				]
 			}
 		},

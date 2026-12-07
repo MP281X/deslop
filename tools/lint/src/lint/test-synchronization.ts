@@ -350,6 +350,14 @@ yield* TestClock.adjust('1 second')
 assert.strictEqual(yield* Fiber.join(lease), 'expired')
 }))`
 					}
+				],
+				rejected: [
+					{
+						'sample.test.ts': `import {assert, it} from '@effect/vitest'
+import {Effect} from 'effect'
+
+it.effect('settles after a pause', () => Effect.map(Effect.sleep('1 second'), () => assert.isTrue(true)))`
+					}
 				]
 			}
 		},

@@ -212,6 +212,15 @@ export const noCollectingLoop = defineRule({
 						'sample.ts': `import {Array} from 'effect'
 export function noteIds(notes: readonly {id: string}[]) { return Array.map(notes, note => note.id) }`
 					}
+				],
+				rejected: [
+					{
+						'sample.ts': `export function noteIds(notes: readonly {id: string}[]) {
+const ids: string[] = []
+for (const note of notes) ids.push(note.id)
+return ids
+}`
+					}
 				]
 			}
 		},

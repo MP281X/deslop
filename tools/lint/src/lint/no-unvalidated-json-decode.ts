@@ -120,6 +120,12 @@ export type Settings = typeof Settings.Type
 export const Settings = Schema.fromJsonString(Schema.Struct({port: Schema.Int}))
 export function readSettings(input: unknown) { return Schema.decodeUnknownSync(Settings)(input) }`
 					}
+				],
+				rejected: [
+					{
+						'sample.ts': `import {Schema} from 'effect'
+export function readSettings(input: string) { return Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(input) }`
+					}
 				]
 			}
 		},

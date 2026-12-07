@@ -70,6 +70,13 @@ import {AsyncResult} from 'effect/reactivity'
 class DeployError extends Schema.TaggedError<DeployError>()('DeployError', {message: Schema.String}) {}
 export const InventoryRead = AsyncResult.Schema({error: DeployError, success: Schema.String})`
 					}
+				],
+				rejected: [
+					{
+						'apps/deploy/src/inventory/screen.ts': `import {Schema} from 'effect'
+import {AsyncResult} from 'effect/reactivity'
+export const InventoryRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.String})`
+					}
 				]
 			}
 		},
@@ -112,6 +119,18 @@ export const typedCommandFailure = defineRule({
 import {Schema} from 'effect'
 class AuthError extends Schema.TaggedError<AuthError>()('AuthError', {message: Schema.String}) {}
 export class Admit extends Command.Service<Admit>()('Auth/Admit', {args: {}, error: AuthError}) {}`,
+						'command.d.ts': `declare module 'effect/ui' {
+	export const Command: {
+		Service: <Self>() => (key: string, options: {args: object; error: object}) => new () => {readonly instance: (value: Self) => Self}
+	}
+}`
+					}
+				],
+				rejected: [
+					{
+						'apps/auth/src/reads.ts': `import {Command} from 'effect/ui'
+import {Schema} from 'effect'
+export class Admit extends Command.Service<Admit>()('Auth/Admit', {args: {}, error: Schema.String}) {}`,
 						'command.d.ts': `declare module 'effect/ui' {
 	export const Command: {
 		Service: <Self>() => (key: string, options: {args: object; error: object}) => new () => {readonly instance: (value: Self) => Self}

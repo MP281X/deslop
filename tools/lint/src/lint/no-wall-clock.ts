@@ -100,6 +100,12 @@ export const noWallClock = defineRule({
 						'sample.ts': `import {Clock} from 'effect'
 export const now = Clock.currentTimeMillis`
 					}
+				],
+				rejected: [
+					{
+						'sample.test.ts': `import {assert, it} from '@effect/vitest'
+it('reads a time after the epoch', () => { assert.isAbove(performance.now(), 0) })`
+					}
 				]
 			}
 		},

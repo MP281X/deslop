@@ -110,6 +110,12 @@ export const noAccumulatingCopy = defineRule({
 						'sample.ts': `import {Array} from 'effect'
 export function noteIds(notes: readonly {id: string}[]) { return Array.map(notes, note => note.id) }`
 					}
+				],
+				rejected: [
+					{
+						'sample.ts': `import {Array} from 'effect'
+export function noteIds(notes: readonly {id: string}[]) { return Array.reduce(notes, Array.empty<string>(), (ids, note) => [...ids, note.id]) }`
+					}
 				]
 			}
 		},

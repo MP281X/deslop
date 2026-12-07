@@ -32,7 +32,13 @@ export const noBarrelModule = defineRule({
 	meta: {
 		docs: {
 			examples: {
-				accepted: [{'sample.ts': 'export function remaining(limit: number, used: number) { return limit - used }'}]
+				accepted: [{'sample.ts': 'export function remaining(limit: number, used: number) { return limit - used }'}],
+				rejected: [
+					{
+						'remaining.ts': `export function remaining(limit: number, used: number) { return limit - used }`,
+						'sample.ts': `export {remaining} from './remaining.ts'`
+					}
+				]
 			}
 		},
 		type: 'problem'

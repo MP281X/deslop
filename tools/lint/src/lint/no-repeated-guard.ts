@@ -171,6 +171,15 @@ export type Port = typeof Port.Type
 export const Port = Schema.Int
 export function readPort(input: unknown) { return Schema.decodeUnknownSync(Port)(input) }`
 					}
+				],
+				rejected: [
+					{
+						'sample.ts': `export function total(order: {total: number}) {
+	if (order.total < 0) return 0
+	if (order.total < 0) return 1
+	return order.total
+}`
+					}
 				]
 			}
 		},

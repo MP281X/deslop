@@ -235,6 +235,12 @@ const selected = HashSet.fromIterable(ids)
 return Array.filter(notes, note => HashSet.has(selected, note.id))
 }`
 					}
+				],
+				rejected: [
+					{
+						'sample.ts': `import {Array} from 'effect'
+export function selectedNotes(notes: readonly {id: string}[], ids: readonly string[]) { return Array.filter(notes, note => Array.contains(ids, note.id)) }`
+					}
 				]
 			}
 		},

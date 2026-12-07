@@ -236,7 +236,8 @@ export const noNativeMethodCall = defineRule({
 						'sample.ts': `import {Array, pipe} from 'effect'
 export function latestIds(ids: readonly string[]) { return pipe(ids, Array.dedupe, Array.reverse) }`
 					}
-				]
+				],
+				rejected: [{'sample.ts': `export function hasAdmin(ids: readonly string[]) { return ids.includes('admin') }`}]
 			}
 		},
 		type: 'problem'
