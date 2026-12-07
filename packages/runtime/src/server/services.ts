@@ -25,7 +25,7 @@ const unitDirectory = Effect.gen(function* () {
 export const installService = Effect.fn('Services.installService')(function* (
 	name: string,
 	command: string[],
-	options?: {restart: false}
+	options: {restart?: false} = {}
 ) {
 	if (platform === 'darwin') return yield* installAgent(name, command)
 	const fs = yield* FileSystem.FileSystem
@@ -46,7 +46,7 @@ export const installService = Effect.fn('Services.installService')(function* (
 	)
 	yield* systemctl('daemon-reload')
 	yield* systemctl('enable', unit)
-	yield* systemctl(options?.restart === false ? 'start' : 'restart', unit)
+	yield* systemctl(options.restart === false ? 'start' : 'restart', unit)
 	return `${unit} installed\n`
 })
 

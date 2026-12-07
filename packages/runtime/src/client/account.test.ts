@@ -364,7 +364,7 @@ it.effect(
 		)
 		assert.deepStrictEqual(
 			disconnected.registry.get(disconnected.lifecycle.outcome),
-			Option.some({local: 'ended', remote: 'confirmed'})
+			Option.some({cleanup: Option.none(), local: 'ended', remote: 'confirmed'})
 		)
 		assert.deepStrictEqual(yield* disconnected.lifecycle.snapshot(Schema.String).load, Option.none())
 	})
