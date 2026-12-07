@@ -58,24 +58,24 @@ export const Mark = Schema.TaggedUnion({
 
 // A row, its mark and, for a person waiting to join, the answers to their request.
 export type AuthRow = {
-	answers?: readonly AdmissionItem[]
-	current?: boolean
+	answers: Option.Option<readonly AdmissionItem[]>
+	current: boolean
 	item: RowData
 	mark: Mark
 	// Its answer is on its way: the row shows progress and takes no more.
-	pending?: boolean
-	session?: SessionLabel
+	pending: boolean
+	session: Option.Option<SessionLabel>
 }
 
 // A titled card of entries, or an untitled one.
 export type Group = {entries: readonly Entry[]; title: string}
 
 // What a detail pane holds: the person's headline, its cards and the notices below them.
-export type Detail = {groups: readonly Group[]; notes: readonly Entry[]; person?: AuthRow}
+export type Detail = {groups: readonly Group[]; notes: readonly Entry[]; person: Option.Option<AuthRow>}
 
 // Until the first read settles, a person not yet known shows no placeholder cards.
 export function withoutColdPlaceholders(detail: Detail, options: {readonly cold: boolean}): Detail {
-	if (!options.cold || detail.person !== undefined) return detail
+	if (!options.cold || Option.isSome(detail.person)) return detail
 	return {
 		...detail,
 		groups: Array.filter(detail.groups, card => Array.some(card.entries, entry => entry.kind !== 'skeleton'))
@@ -85,7 +85,7 @@ export function withoutColdPlaceholders(detail: Detail, options: {readonly cold:
 export type RetryTarget = typeof RetryTarget.Type
 const RetryTarget = Schema.Union([Reader, Schema.Literal('sign-out')])
 
-export type Notice = {kind: 'notice'; retry?: RetryTarget; text: string}
+export type Notice = {kind: 'notice'; retry: Option.Option<RetryTarget>; text: string}
 export type Entry =
 	| {kind: 'row'; row: AuthRow}
 	| {id: string; kind: 'skeleton'}
@@ -96,13 +96,22 @@ export function empty(text: string) {
 	return {kind: 'empty', text} satisfies Entry
 }
 
-export function notice(text: string, retry?: RetryTarget) {
-	return {kind: 'notice', text, ...(retry !== undefined && {retry})} satisfies Notice
+export function notice(text: string, retry = Option.none<RetryTarget>()) {
+	return {kind: 'notice', retry, text} satisfies Notice
 }
 
-function admissionNotice(id: UserId, source: AdmissionSource, admission?: Admission) {
-	if (admission?.source !== source || admission.id !== id || admission.error === undefined) return undefined
-	return notice(admission.error)
+function admissionNotice(id: UserId, source: AdmissionSource, admission: Option.Option<Admission>) {
+	return pipe(
+		admission,
+		Option.filter(found => found.source === source && found.id === id),
+		Option.flatMap(found => found.error),
+		Option.map(error => notice(error))
+	)
+}
+
+// An answer is on its way, so no other answer can be given yet.
+export function isPending(admission: Option.Option<Admission>) {
+	return Option.exists(admission, found => found.pending)
 }
 
 export function row(item: AuthRow) {
@@ -114,15 +123,15 @@ export function loading(reader: Reader, count: number) {
 }
 
 export function problem(result: AsyncResult.AsyncResult<unknown, unknown>, reader: Reader) {
-	if (isSavedRead(result)) return [notice(SAVED_VIEW, reader)]
-	const failure = Option.getOrUndefined(blockingFailure(result))
-	if (failure !== undefined) {
-		if (needsSignInCause(failure)) return [notice('Signing in…')]
-		if (isDeniedCause(failure)) return [notice('Access denied')]
-		return [notice(`Couldn’t load ${reader}`, reader)]
-	}
-	if (AsyncResult.isFailure(result)) return [notice(`Couldn’t refresh ${reader}`, reader)]
-	return []
+	if (isSavedRead(result)) return [notice(SAVED_VIEW, Option.some(reader))]
+	return Option.match(blockingFailure(result), {
+		onNone: () => (AsyncResult.isFailure(result) ? [notice(`Couldn’t refresh ${reader}`, Option.some(reader))] : []),
+		onSome: failure => {
+			if (needsSignInCause(failure)) return [notice('Signing in…')]
+			if (isDeniedCause(failure)) return [notice('Access denied')]
+			return [notice(`Couldn’t load ${reader}`, Option.some(reader))]
+		}
+	})
 }
 
 export function group(title: string, entries: readonly Entry[]) {
@@ -133,10 +142,15 @@ function lineOf(parts: readonly unknown[]) {
 	return pipe(parts, Array.filter(String.isString), Array.join(' · '))
 }
 
-export function personRow(person: Account, membership?: Person, now?: DateTime.Utc) {
+export function personRow(
+	person: Account,
+	membership: Option.Option<{readonly member: Person; readonly now: DateTime.Utc}>
+) {
 	const username = Option.isSome(person.fullName) && `@${person.name}`
 	const waiting = person.role === 'Waiting'
 	return {
+		answers: Option.none(),
+		current: false,
 		item: {
 			id: person.id,
 			line: lineOf([
@@ -144,29 +158,33 @@ export function personRow(person: Account, membership?: Person, now?: DateTime.U
 				String.startsWith(person.id, 'github:') ? 'GitHub' : 'Tailnet',
 				person.role === 'Admin' && 'admin'
 			]),
-			problem: waiting ? {reason: lineOf([username, 'Waiting for approval']), status: 'warning' as const} : undefined,
+			overline: Option.none(),
+			problem: waiting
+				? Option.some({reason: lineOf([username, 'Waiting for approval']), status: 'warning' as const})
+				: Option.none(),
+			summary: Option.none(),
 			title: Option.getOrElse(person.fullName, () => person.name),
-			trailing: Option.getOrUndefined(
-				Option.flatMap(Option.fromUndefinedOr(membership), member => {
-					if (waiting && now !== undefined) {
-						return pipe(
-							member.requestedAt,
-							Option.orElse(() => member.since),
-							Option.map(at => ageOf(at, now))
-						)
-					}
-					return Option.map(member.since, at => inZone(at, 'month'))
-				})
-			)
+			trailing: Option.flatMap(membership, listed => {
+				if (waiting) {
+					return pipe(
+						listed.member.requestedAt,
+						Option.orElse(() => listed.member.since),
+						Option.map(at => ageOf(at, listed.now))
+					)
+				}
+				return Option.map(listed.member.since, at => inZone(at, 'month'))
+			})
 		},
 		mark: Mark.cases.Avatar.make({
 			initial: String.toUpperCase(String.slice(person.name, 0, 1)),
 			url: pipe(
-				String.match(person.id, /^github:(?<user>[1-9]\d*)$/u),
-				Option.map(match => `https://avatars.githubusercontent.com/u/${match.groups?.['user']}?s=96`),
-				Option.getOrUndefined
+				person.id,
+				String.match(/^github:(?<user>[1-9]\d*)$/u),
+				Option.map(match => `https://avatars.githubusercontent.com/u/${match.groups?.['user']}?s=96`)
 			)
-		})
+		}),
+		pending: false,
+		session: Option.none()
 	} satisfies AuthRow
 }
 
@@ -200,12 +218,13 @@ export function admissionOf(id: string) {
 }
 
 // The sheet that asks before a waiting person is denied, for as long as they are still waiting.
-export function denialOf(people: PeopleRead, target?: AdmissionTarget) {
-	return pipe(
-		readValue(people),
-		Option.flatMap(rows => Array.findFirst(rows, person => person.id === target?.id && person.role === 'Waiting')),
-		Option.map(person => ({label: `Deny @${person.name}?`})),
-		Option.getOrUndefined
+export function denialOf(people: PeopleRead, target: Option.Option<AdmissionTarget>) {
+	return Option.flatMap(target, asked =>
+		pipe(
+			readValue(people),
+			Option.flatMap(rows => Array.findFirst(rows, person => person.id === asked.id && person.role === 'Waiting')),
+			Option.map(person => ({label: `Deny @${person.name}?`}))
+		)
 	)
 }
 
@@ -215,7 +234,7 @@ export function peopleGroups(
 	viewer: Account,
 	now: DateTime.Utc,
 	notices: readonly Entry[],
-	admission?: Admission
+	admission: Option.Option<Admission>
 ): readonly Group[] {
 	return Option.match(readValue(people), {
 		onNone: () => (Array.isReadonlyArrayEmpty(notices) ? [] : [group('', notices)]),
@@ -224,12 +243,12 @@ export function peopleGroups(
 			return [
 				group('', [
 					...Array.flatMap(rows, person => {
-						const made = personRow(person.id === viewer.id ? viewer : person, person, now)
+						const made = personRow(person.id === viewer.id ? viewer : person, Option.some({member: person, now}))
 						if (person.role !== 'Waiting') return [row(made)]
-						const entry = row({...made, answers: admissionItems(person, {pending: admission?.pending === true})})
-						const failure = admissionNotice(person.id, 'row', admission)
-						if (failure === undefined) return [entry]
-						return [entry, failure]
+						return [
+							row({...made, answers: Option.some(admissionItems(person, {pending: isPending(admission)}))}),
+							...Option.toArray(admissionNotice(person.id, 'row', admission))
+						]
 					}),
 					...notices
 				])
@@ -244,7 +263,7 @@ export function firstRequest(groups: readonly Group[]) {
 		groups,
 		Array.flatMap(found => found.entries),
 		Array.flatMap(entry => {
-			if (entry.kind !== 'row' || entry.row.answers === undefined) return []
+			if (entry.kind !== 'row' || Option.isNone(entry.row.answers)) return []
 			return [entry.row]
 		}),
 		Array.head
@@ -258,35 +277,47 @@ export function personDetail(
 	people: PeopleRead,
 	id: UserId,
 	tail: {readonly account: readonly Entry[]; readonly signOut: readonly Entry[]},
-	admission?: Admission
+	admission: Option.Option<Admission>
 ): Found {
-	const person = pipe(
+	return pipe(
 		readValue(people),
 		Option.flatMap(rows => Array.findFirst(rows, candidate => candidate.id === id)),
-		Option.getOrUndefined
+		Option.match({
+			onNone: () => {
+				if (AsyncResult.isInitial(people)) {
+					return {
+						actions: [],
+						detail: {groups: [group('', loading('people', 1))], notes: tail.signOut, person: Option.none()}
+					}
+				}
+				const issues = problem(people, 'people')
+				return {
+					actions: [],
+					detail: {
+						groups: [],
+						notes: [
+							...(Array.isReadonlyArrayNonEmpty(issues) ? issues : [notice('Person not found')]),
+							...tail.signOut
+						],
+						person: Option.none()
+					}
+				}
+			},
+			onSome: person => {
+				const waiting = person.role === 'Waiting'
+				const notes = Option.match(admissionNotice(id, 'detail', admission), {
+					onNone: () => (waiting ? Array.empty() : [notice('Only your browser sessions are visible')]),
+					onSome: Array.of
+				})
+				return {
+					actions: waiting ? admissionItems(person, {pending: isPending(admission)}) : [],
+					detail: {
+						groups: [],
+						notes: [...notes, ...problem(people, 'people'), ...tail.signOut, ...tail.account],
+						person: Option.some(personRow(person, Option.none()))
+					}
+				}
+			}
+		})
 	)
-	if (person === undefined) {
-		if (AsyncResult.isInitial(people)) {
-			return {actions: [], detail: {groups: [group('', loading('people', 1))], notes: tail.signOut}}
-		}
-		const issues = problem(people, 'people')
-		if (Array.isReadonlyArrayNonEmpty(issues)) {
-			return {actions: [], detail: {groups: [], notes: [...issues, ...tail.signOut]}}
-		}
-		return {actions: [], detail: {groups: [], notes: [notice('Person not found'), ...tail.signOut]}}
-	}
-	const waiting = person.role === 'Waiting'
-	const actions = waiting ? admissionItems(person, {pending: admission?.pending === true}) : []
-	const notes = Option.match(Option.fromUndefinedOr(admissionNotice(id, 'detail', admission)), {
-		onNone: () => (waiting ? Array.empty() : [notice('Only your browser sessions are visible')]),
-		onSome: Array.of
-	})
-	return {
-		actions,
-		detail: {
-			groups: [],
-			notes: [...notes, ...problem(people, 'people'), ...tail.signOut, ...tail.account],
-			person: personRow(person)
-		}
-	}
 }

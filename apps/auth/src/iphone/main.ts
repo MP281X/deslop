@@ -3,7 +3,7 @@ import 'react-native/Libraries/Core/setUpXHR'
 
 import {Native, NativeApp} from '@effect/ui-native'
 
-import {Effect, Layer} from 'effect'
+import {Effect, Layer, Option} from 'effect'
 
 import {Router} from 'effect/ui'
 
@@ -38,7 +38,7 @@ NativeApp.register(
 			layerIPhoneShell({
 				keepView: true,
 				name: 'auth',
-				replace: person => isHome(person) && person.search.person !== undefined,
+				replace: person => isHome(person) && Option.isSome(person.search.person),
 				route: AuthRoute
 			})
 		)
