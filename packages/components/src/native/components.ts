@@ -44,15 +44,11 @@ export function nativeComponents<M>(appearance: {
 }): Components<Native.H<M>, PaneLeaf<Native.NoTextInput<M>>, View.Content<M>> {
 	const scheme = appearance.scheme
 	const palette = palettes[scheme]
+	// The app's hue, on the marks that carry its identity: a progress bar's fill.
+	const hueTint = {$type: 'tint', tint: {color: palette.accent[appearance.hue], type: 'color'}}
 	const system = appearance.system ?? defaultSystem(expoUiPackage)
-	const accent = palette.accent[appearance.hue]
 	function mount(child: Native.NoTextInput<M>) {
-		return system
-			.Host<M>()
-			.prop('matchContentsVertical', true)
-			.prop('seedColor', accent)
-			.prop('modifiers', [NO_SEPARATOR])
-			.children(child)
+		return system.Host<M>().prop('matchContentsVertical', true).prop('modifiers', [NO_SEPARATOR]).children(child)
 	}
 
 	return withHue<Native.H<M>, PaneLeaf<Native.NoTextInput<M>>, View.Content<M>>(
@@ -62,7 +58,7 @@ export function nativeComponents<M>(appearance: {
 					system
 						.Progress<M>()
 						.prop('value', proportion)
-						.prop('modifiers', [{$type: 'frame', width: 40}])
+						.prop('modifiers', [{$type: 'frame', width: 40}, hueTint])
 				),
 			button: (_h, options) => {
 				const button = options
@@ -194,8 +190,8 @@ export function nativeComponents<M>(appearance: {
 					.Host<M>()
 					.style({height: options.size, width: options.size})
 					.children(system.sourceImage<M>(options.source, [{$type: 'aspectRatio', contentMode: 'fit'}])),
-			layout: (h, options) => Layout(h, {...options, accent}, scheme),
-			listDetail: (h, options) => ListDetail(h, options, scheme, {accent}),
+			layout: (h, options) => Layout(h, options, scheme),
+			listDetail: (h, options) => ListDetail(h, options, scheme, {}),
 			logs: (_h, text) =>
 				mount(
 					systemText<M>(system, text, 'caption').prop('modifiers', [
@@ -259,7 +255,7 @@ export function nativeComponents<M>(appearance: {
 							line !== undefined && systemText<M>(system, line, 'caption'),
 							options.value !== undefined &&
 								options.progress !== undefined &&
-								system.Progress<M>().prop('value', options.progress),
+								system.Progress<M>().prop('value', options.progress).prop('modifiers', [hueTint]),
 							options.value !== undefined &&
 								options.trend !== undefined &&
 								hosted(h, system, Sparkline(h, options.trend, scheme))

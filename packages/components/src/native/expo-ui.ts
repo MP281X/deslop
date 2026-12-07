@@ -30,7 +30,9 @@ export type FieldElement<M> = Native.ViewElement<
 >
 
 export const GLASS = {$type: 'glassEffect', glass: {variant: 'regular'}, shape: 'capsule'}
-export const neutralTint = {$type: 'tint', tint: {hierarchical: 'primary', type: 'hierarchical'}}
+// Every host draws its controls in the label colour, white in the dark theme, never the app's hue: colour belongs to state and identity, whose marks set it themselves; a row seeds its hue for its swipe. A hierarchical tint falls back to the system's blue.
+const CONTROL_TINT = PlatformColor('label')
+export const neutralTint = {$type: 'tint', tint: {color: CONTROL_TINT, type: 'color'}}
 
 // A modifier read back from a built view: its type, beside its own parameters.
 type ModifierConfig = typeof ModifierConfig.Type
@@ -70,6 +72,7 @@ export function expoUi(version: string) {
 		return native<SwiftUIPropsEncoded<Known>>(`swiftUI:${name}`, `ViewManagerAdapter_ExpoUI_${name}${suffix}`, kind)
 	}
 	const image = view<SwiftUIViewsEncoded['Image']>('ImageView')
+	const hostView = view<SwiftUIViewsEncoded['Host']>('HostView')
 	const remoteImage = native<SwiftUIPropsEncoded<RemoteImageEncoded>>(
 		'swiftUI:RemoteImageView',
 		`ViewManagerAdapter_DeslopComponents_RemoteImageView${suffix}`
@@ -116,7 +119,7 @@ export function expoUi(version: string) {
 		Form: view('FormView'),
 		Gauge: view<SwiftUIViewsEncoded['Gauge']>('GaugeView'),
 		Group: view('GroupView', {events: contentEvents}),
-		Host: view<SwiftUIViewsEncoded['Host']>('HostView'),
+		Host: <M>() => hostView<M>().prop('seedColor', CONTROL_TINT),
 		Image: image,
 		Item: view('DataListForEachItemView'),
 		Labeled: view<SwiftUIViewsEncoded['Labeled']>('LabeledContentView'),
@@ -311,9 +314,9 @@ export function hosted<M, R>(h: Native.H<M>, ui: ExpoUi, child: Native.NoTextInp
 				NO_SEPARATOR,
 				...Option.getOrElse(modifiers, Array.empty),
 				{$type: 'frame', height: element.props['height'], width: element.props['width']},
-				...(Predicate.isString(element.props['seedColor'])
-					? [{$type: 'tint', tint: {color: element.props['seedColor'], type: 'color'}}]
-					: Array.empty())
+				...(element.props['seedColor'] === undefined
+					? Array.empty()
+					: [{$type: 'tint', tint: {color: element.props['seedColor'], type: 'color'}}])
 			])
 			.children(Array.filter(element.children, node => !Predicate.isTagged(node, 'Text')))
 	}

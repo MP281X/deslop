@@ -62,7 +62,6 @@ export function IPhoneWorkspace(
 						},
 						scheme,
 						{
-							accent: palettes[scheme].accent.deploy,
 							duo: true,
 							// The inventory opens over the home from the rail's icon, which returns to it.
 							...(screen.listed && {

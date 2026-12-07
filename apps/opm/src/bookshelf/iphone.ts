@@ -14,7 +14,6 @@ import {pulledList} from '@deslop/components/native/refresh'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import {systemColor} from '@deslop/components/system-colors'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
 import type {OpmScreen} from '#app'
@@ -90,7 +89,6 @@ export function OpmDuo(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 					)
 			},
 			{
-				accent: systemColor(scheme, 10),
 				// Reading folded or half open, the bar keeps the series choices; open, the rail has them.
 				detail:
 					showing && screen.bars && !screen.innerReader

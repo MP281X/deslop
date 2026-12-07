@@ -26,7 +26,6 @@ export function noteSplit<M, R = never>(
 	list: Pane<M, R>,
 	detail: Native.NoTextInput<M, R> | Pane<M, NoInfer<R>>,
 	actions: {
-		accent?: string | undefined
 		chooser?: string | undefined
 		detail?: ToolbarOptions | undefined
 		// The selected item's name, in the detail's navigation bar.
@@ -203,7 +202,6 @@ export function noteSplit<M, R = never>(
 					system
 						.Host<M>()
 						.key('panes')
-						.prop('seedColor', actions.accent)
 						.style({flex: 1})
 						.children((actions.listOnly === true && !open) || Option.isSome(wholeEmpty) ? listWhole : beside)
 				)

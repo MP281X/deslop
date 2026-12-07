@@ -31,7 +31,7 @@ import type {Scheme} from '#src/shared/styles.ts'
 export function overlay<M, R>(
 	h: Native.H<M>,
 	ui: ExpoUi,
-	options: {readonly accent?: string | undefined; readonly sheet?: SheetOptions<Native.NoTextInput<M, R>> | undefined}
+	options: {readonly sheet?: SheetOptions<Native.NoTextInput<M, R>> | undefined}
 ) {
 	const sheet = Option.fromUndefinedOr(options.sheet)
 	return h.view.style({height: 1, left: 0, position: 'absolute', top: 0, width: 1}).children(
@@ -42,7 +42,6 @@ export function overlay<M, R>(
 			Option.map(open =>
 				ui
 					.Host<M>()
-					.prop('seedColor', options.accent)
 					.style({height: 1, width: 1})
 					.children(
 						systemSheet(
@@ -96,18 +95,13 @@ export function updateBar<M>(h: Native.H<M>, ui: ExpoUi) {
 
 export function Layout<M, R>(
 	h: Native.H<M>,
-	options: LayoutOptions<Native.NoTextInput<M, R>> & {
-		accent?: string | undefined
-		content: Native.NoTextInput<M, R>
-		portfolio?: boolean
-	},
+	options: LayoutOptions<Native.NoTextInput<M, R>> & {content: Native.NoTextInput<M, R>; portfolio?: boolean},
 	scheme: Scheme
 ) {
 	const ui = defaultSystem(expoUiPackage)
 	return h.view.style({flex: 1}).children(
 		ui
 			.Host<M>()
-			.prop('seedColor', options.accent)
 			.style({flex: 1})
 			.prop('colorScheme', options.portfolio === true ? 'dark' : scheme)
 			.children(
@@ -122,7 +116,7 @@ export function Layout<M, R>(
 					)
 				)
 			),
-		overlay(h, ui, {accent: options.accent, sheet: options.sheet}),
+		overlay(h, ui, {sheet: options.sheet}),
 		updateBar(h, ui)
 	)
 }
@@ -137,7 +131,6 @@ export function ListDetail<M, R>(
 	options: SearchableListOptions<Native.NoTextInput<M, R>>,
 	scheme: Scheme,
 	settings: {
-		accent?: string
 		avoidHinge?: boolean
 		duo?: boolean
 		duoArtwork?: string
@@ -263,7 +256,6 @@ export function ListDetail<M, R>(
 										return ui
 											.Host<M>()
 											.prop('colorScheme', scheme)
-											.prop('seedColor', settings.accent)
 											.style({flex: 1})
 											.children(
 												ui
@@ -354,7 +346,6 @@ export function ListDetail<M, R>(
 										})
 									},
 									{
-										accent: settings.accent,
 										chooser: settings.duoMenu,
 										detail: Option.getOrUndefined(
 											splitToolbar(Option.none(), Option.fromUndefinedOr(panel?.toolbar), {hidden: !frame.showSidebar})
@@ -370,7 +361,7 @@ export function ListDetail<M, R>(
 								)
 							}
 						}),
-						overlay(h, ui, {accent: settings.accent, sheet: options.sheet}),
+						overlay(h, ui, {sheet: options.sheet}),
 						updateBar(h, ui)
 					)
 			})

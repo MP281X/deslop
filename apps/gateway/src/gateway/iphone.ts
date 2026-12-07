@@ -354,7 +354,6 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 								})
 						}),
 						{
-							accent: palettes[scheme].accent.gateway,
 							detailTitle: pipe(
 								screen.directory.pane,
 								Option.match({
