@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 
-/* A mouse that hovers draws the live cursor; touch and pens keep the system one. */
-@custom-variant mouse (@media (hover: hover) and (pointer: fine));
+/* A mouse that hovers draws the live cursor; touch, pens and Reduce Motion keep the system one. */
+@custom-variant mouse (@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference));
 
 :root {
 	--primary: var(--coral);
@@ -169,8 +169,8 @@
 }
 
 /* Over links the browser's own pointer would return beside the drawn cursor. */
-@media (hover: hover) and (pointer: fine) {
-	.portfolio-page a {
+.portfolio-page a {
+	@variant mouse {
 		cursor: none;
 	}
 }
