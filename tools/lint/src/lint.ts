@@ -28,6 +28,7 @@ import {noReinventedSchema} from '#lint/no-reinvented-schema.ts'
 import {noRenamedImport} from '#lint/no-renamed-import.ts'
 import {noRepeatedGuard} from '#lint/no-repeated-guard.ts'
 import {noRepeatedSearch} from '#lint/no-repeated-search.ts'
+import {noRestatingComment} from '#lint/no-restating-comment.ts'
 import {noStoredSchemaOperation} from '#lint/no-stored-schema-operation.ts'
 import {noUnvalidatedJsonDecode} from '#lint/no-unvalidated-json-decode.ts'
 import {noWallClock} from '#lint/no-wall-clock.ts'
@@ -37,6 +38,7 @@ import {retryPolicy} from '#lint/retry-policy.ts'
 import {schemaTypePair} from '#lint/schema-type-pair.ts'
 import {serviceMethodSpan} from '#lint/service-method-span.ts'
 import {serviceSchemaFile} from '#lint/service-schema-file.ts'
+import {sortKeys} from '#lint/sort-keys.ts'
 import {tagChoice} from '#lint/tag-choice.ts'
 import {testAssertions} from '#lint/test-assertions.ts'
 import {testBoundaries} from '#lint/test-boundaries.ts'
@@ -157,6 +159,7 @@ const RULES = {
 	'no-renamed-import': noRenamedImport,
 	'no-repeated-guard': noRepeatedGuard,
 	'no-repeated-search': noRepeatedSearch,
+	'no-restating-comment': noRestatingComment,
 	'no-stored-schema-operation': noStoredSchemaOperation,
 	'no-unvalidated-json-decode': noUnvalidatedJsonDecode,
 	'no-wall-clock': noWallClock,
@@ -166,6 +169,7 @@ const RULES = {
 	'schema-type-pair': schemaTypePair,
 	'service-method-span': serviceMethodSpan,
 	'service-schema-file': serviceSchemaFile,
+	'sort-keys': sortKeys,
 	'tag-choice': tagChoice,
 	'test-assertions': testAssertions,
 	'test-boundaries': testBoundaries,
@@ -262,6 +266,8 @@ export const lint: OxlintConfig & {
 			excludeFiles: ['**/*.test.ts'],
 			files: ['**/*'],
 			rules: {
+				// A source file stays small enough to read whole; a test may be longer.
+				'eslint/max-lines': ['error', {max: 400}],
 				'eslint/no-restricted-properties': [
 					'error',
 					...RESTRICTED_PROPERTIES,
@@ -466,6 +472,8 @@ export const lint: OxlintConfig & {
 		'effecttsgo/global-timers-in-effect': 'error',
 		'effecttsgo/instance-of-schema': 'error',
 		'effecttsgo/node-builtin-import': 'error',
+		// A package's deep imports are reported only once the shared tsconfig lists it in barrelImportPackages.
+		'effecttsgo/prefer-barrel-import': 'error',
 		'effecttsgo/prefer-effect-array': 'error',
 		'effecttsgo/prefer-effect-record': 'error',
 		'effecttsgo/prefer-effect-string': 'error',
@@ -684,7 +692,6 @@ export const lint: OxlintConfig & {
 		'eslint/preserve-caught-error': ['error', {requireCatchParameter: true}],
 		'eslint/require-unicode-regexp': 'error',
 		'eslint/require-yield': 'error',
-		'eslint/sort-keys': ['error', 'asc', {allowLineSeparatedGroups: true, natural: true}],
 		'eslint/symbol-description': 'error',
 		'eslint/unicode-bom': 'error',
 		'eslint/valid-typeof': 'error',

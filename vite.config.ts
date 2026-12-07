@@ -71,12 +71,6 @@ export default defineConfig({
 				rules: {'@deslop/lint/no-barrel-module': ['error', 'public-entry']}
 			},
 			{
-				// A source file stays small enough to read whole; a test may be longer.
-				excludeFiles: ['**/*.test.ts', ...Array.map(UNMIGRATED, name => `**/apps/${name}/**`)],
-				files: ['**/apps/*/**', '**/tools/create/app/template/**'],
-				rules: {'eslint/max-lines': ['error', 400]}
-			},
-			{
 				files: ['**/tools/lint/src/lint.test.ts'],
 				rules: {
 					'@deslop/lint/test-boundaries': ['error', 'read-source-text', 'execute-program'],

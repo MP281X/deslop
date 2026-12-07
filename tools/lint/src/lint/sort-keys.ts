@@ -1,0 +1,170 @@
+import {Array, Function, Number, Option, Order, Predicate, String, pipe} from 'effect'
+
+import {defineRule} from 'vite-plus/lint/plugins'
+import type {Context, ESTree} from 'vite-plus/lint/plugins'
+
+type Member = ESTree.ObjectExpression['properties'][number] | ESTree.TSSignature
+type Keyed = {member: Member; name: string}
+
+// ESLint's natural order, from the natural-compare package: symbols, then digits, then capitals, then lower case, with a run of digits read as one number.
+function charRank(char: string) {
+	const code = pipe(char, String.charCodeAt(0), Option.getOrElse(Function.constant(0)))
+	if (code < 45 || code > 127) return code
+	if (code === 45) return 65
+	if (code < 48) return code - 1
+	if (code < 58) return code + 18
+	if (code < 65) return code - 11
+	if (code < 91) return code + 11
+	if (code < 97) return code - 37
+	if (code < 123) return code + 5
+	return code - 63
+}
+
+function tokens(name: string) {
+	return pipe(
+		String.matchAll(name, /[1-9]\d*|[\s\S]/gu),
+		Array.fromIterable,
+		Array.map(match => match[0])
+	)
+}
+
+function compareToken(first: string, second: string) {
+	return Option.match(Option.all([Number.parse(first), Number.parse(second)]), {
+		onNone: () => Order.Number(charRank(first), charRank(second)),
+		onSome: numbers => Order.Number(numbers[0], numbers[1])
+	})
+}
+
+const naturalOrder = Order.make<string>((first, second) =>
+	pipe(
+		Array.zipWith(tokens(first), tokens(second), compareToken),
+		Array.findFirst(result => result !== 0),
+		Option.getOrElse(() => Order.Number(tokens(first).length, tokens(second).length))
+	)
+)
+
+function staticName(member: Member) {
+	if (member.type !== 'Property' && member.type !== 'TSPropertySignature' && member.type !== 'TSMethodSignature') {
+		return Option.none<string>()
+	}
+	if (!member.computed && member.key.type === 'Identifier') return Option.some(member.key.name)
+	if (member.key.type === 'Literal' && (Predicate.isString(member.key.value) || Predicate.isNumber(member.key.value))) {
+		return Option.some(`${member.key.value}`)
+	}
+	if (member.key.type === 'TemplateLiteral' && Array.isArrayEmpty(member.key.expressions)) {
+		return Option.fromNullishOr(member.key.quasis[0]?.value.cooked)
+	}
+	return Option.none<string>()
+}
+
+// A member's text runs from its own leading comments to its end, without the `;` or `,` a type member may hold.
+function memberRange(context: Context, member: Member) {
+	const start = Option.match(Array.head(context.sourceCode.getCommentsBefore(member)), {
+		onNone: () => member.range[0],
+		onSome: comment => comment.range[0]
+	})
+	const text = context.sourceCode.getText(member)
+	if (member.type !== 'Property' && (String.endsWith(text, ';') || String.endsWith(text, ','))) {
+		return [start, member.range[1] - 1] as const
+	}
+	return [start, member.range[1]] as const
+}
+
+function sortRun(input: {
+	context: Context
+	misplaced: readonly [Keyed, Keyed]
+	run: Array.NonEmptyReadonlyArray<Keyed>
+}) {
+	const ranges = Array.map(input.run, entry => memberRange(input.context, entry.member))
+	const separators = pipe(
+		ranges,
+		Array.window(2),
+		Array.map(pair =>
+			pipe(
+				input.context.sourceCode.text,
+				String.slice(pair[0][1], pair[1][0]),
+				String.replaceAll(/\n(?:[^\S\n]*\n)+/gu, '\n')
+			)
+		)
+	)
+	const sorted = pipe(
+		Array.zip(
+			input.run,
+			Array.map(ranges, range => String.slice(input.context.sourceCode.text, range[0], range[1]))
+		),
+		Array.sort(Order.mapInput(naturalOrder, (pair: readonly [Keyed, string]) => pair[0].name)),
+		Array.zipWith(Array.append(separators, ''), (pair, separator) => `${pair[1]}${separator}`),
+		Array.join('')
+	)
+	input.context.report({
+		fix: fixer => fixer.replaceTextRange([Array.headNonEmpty(ranges)[0], Array.lastNonEmpty(ranges)[1]], sorted),
+		message: `Sort the keys alphabetically: move '${input.misplaced[1].name}' above '${input.misplaced[0].name}'.`,
+		node: input.misplaced[1].member
+	})
+}
+
+function sortRunOf(
+	context: Context,
+	group: Array.NonEmptyReadonlyArray<{member: Member; name: Option.Option<string>}>
+) {
+	const run = pipe(
+		group,
+		Array.map(entry => Option.map(entry.name, name => ({member: entry.member, name}))),
+		Array.getSomes
+	)
+	if (!Array.isArrayNonEmpty(run)) return
+	pipe(
+		run,
+		Array.window(2),
+		Array.findFirst(pair => naturalOrder(pair[0].name, pair[1].name) > 0),
+		Option.match({onNone: Function.constVoid, onSome: misplaced => sortRun({context, misplaced, run})})
+	)
+}
+
+// A spread, an index or call signature, or a computed key keeps its place; the keys on each side of it sort on their own.
+function sortMembers(context: Context, members: readonly Member[]) {
+	const named = Array.map(members, member => ({member, name: staticName(member)}))
+	if (!Array.isArrayNonEmpty(named)) return
+	for (const group of Array.groupWith(
+		named,
+		(first, second) => Option.isSome(first.name) === Option.isSome(second.name)
+	)) {
+		sortRunOf(context, group)
+	}
+}
+
+export const sortKeys = defineRule({
+	create: context => ({
+		ObjectExpression: node => sortMembers(context, node.properties),
+		TSInterfaceBody: node => sortMembers(context, node.body),
+		TSTypeLiteral: node => sortMembers(context, node.members)
+	}),
+	meta: {
+		docs: {
+			examples: {
+				accepted: [
+					{
+						'sample.ts': `export type Range = {end: number; label: string; start: number}
+export const range: Range = {end: 2, label: 'week', start: 1}
+export const ranges = [['10m', 600], ['1h', 3600], ['24h', 86_400]]`
+					}
+				],
+				fixes: [
+					{
+						'sample.ts': `export type Range = {
+	start: number
+	// The label reads in the range picker.
+	label: string
+	end: number
+}
+export const range: Range = {start: 1,
+
+	label: 'week', end: 2}`
+					}
+				]
+			}
+		},
+		fixable: 'code',
+		type: 'suggestion'
+	}
+})

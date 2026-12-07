@@ -25,7 +25,41 @@
 		"noEmit": true,
 		"incremental": false,
 		"noUnusedLocals": true,
-		"noUnusedParameters": true
+		"noUnusedParameters": true,
+		"plugins": [
+			{
+				"name": "@effect/language-service",
+				"barrelImportPackages": [
+					"@bacons/apple-targets",
+					"@deslop/build",
+					"@deslop/components",
+					"@deslop/runtime",
+					"@effect/ai-anthropic",
+					"@effect/platform-node",
+					"@effect/sql-sqlite-node",
+					"@effect/ui-native",
+					"@effect/vitest",
+					"@expo/ui",
+					"@modelcontextprotocol/client",
+					"@tailwindcss/vite",
+					"cheerio",
+					"effect",
+					"expo",
+					"expo-clipboard",
+					"expo-file-system",
+					"expo-haptics",
+					"expo-image-manipulator",
+					"expo-notifications",
+					"expo-secure-store",
+					"expo-updates",
+					"expo-web-browser",
+					"react-native",
+					"vite-plus",
+					"vitest",
+					"zod"
+				]
+			}
+		]
 	},
 	"exclude": [
 		"${configDir}/**/node_modules",

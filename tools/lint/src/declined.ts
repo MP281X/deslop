@@ -247,12 +247,11 @@ const DECLINED = [
 		]
 	},
 	{
-		reason: 'Fallow health measures complexity and size; a codebase sets its own line cap.',
+		reason: 'Fallow health measures complexity and size; the line cap is max-lines alone.',
 		rules: [
 			'eslint/complexity',
 			'eslint/max-classes-per-file',
 			'eslint/max-depth',
-			'eslint/max-lines',
 			'eslint/max-lines-per-function',
 			'eslint/max-statements',
 			'import/max-dependencies',
@@ -370,9 +369,12 @@ const DECLINED = [
 		]
 	},
 	{
-		reason:
-			"Effect modules are named imports from the 'effect' barrel; the barrel rule does nothing without a compiler option the shared tsconfig leaves unset.",
-		rules: ['effecttsgo/prefer-barrel-import', 'effecttsgo/prefer-namespace-import']
+		reason: "Effect modules are named imports from the 'effect' barrel, which prefer-barrel-import enforces.",
+		rules: ['effecttsgo/prefer-namespace-import']
+	},
+	{
+		reason: '@deslop/lint/sort-keys also sorts object types and fixes keys that carry comments or sit between spreads.',
+		rules: ['eslint/sort-keys']
 	},
 	{
 		reason:

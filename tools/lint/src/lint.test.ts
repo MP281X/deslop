@@ -521,6 +521,92 @@ export class Admit`
 			})
 		)
 		testApi.effect(
+			'rejects a comment above an export that opens with the exported name',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource({
+					'comments.ts': Array.join(
+						[
+							'// Remaining slots are what the provider has left. // reported',
+							'export function remaining(limit: number, used: number) { return limit - used }',
+							'// The provider counts its reserved slots against the same limit.',
+							'export function left(limit: number, used: number) { return limit - used }',
+							'/** `Notes` hold the text. */ // reported',
+							'export type Notes = {text: string}',
+							'const usage = 30',
+							'// usage is kept thirty days. // reported',
+							'export {usage}',
+							'// Shown before the first read; an empty list reads as no notes.',
+							'export const placeholder = 1, empty = 2',
+							'// Fallback reads the cache. // reported',
+							'export const cached = 1, fallback = 2',
+							'// Reader draws the page. // reported',
+							'export default function reader() { return 1 }'
+						],
+						'\n'
+					)
+				})
+				const lines = reportedLines(result, 'no-restating-comment')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+			})
+		)
+		testApi.effect(
+			'sorts keys of object literals and types in natural order, each run between spreads and computed keys on its own',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource({
+					'keys.ts': Array.join(
+						[
+							'declare const rest: {z: number}',
+							'declare const key: string',
+							'export const sorted = {a: 1, b: 2, ...rest, a2: 1, a10: 2, [key]: 3, _tag: 1, Zed: 2, zed: 3}',
+							'export const unsorted = {b: 1, a: 2} // reported',
+							'export const afterSpread = {a: 1, ...rest, c: 1, b: 2} // reported',
+							"export const literal = {'b-c': 1, 'b_c': 2} // reported",
+							'export type Shape = {zebra: number; apple: string} // reported',
+							'export type Indexed = {b: number; [name: string]: number; a: number}',
+							'export type Methods = {read(): number; get(): number} // reported',
+							'export interface Extra {b: number; a: number} // reported',
+							"export const ranges = [['24h', 1], ['10m', 2]]"
+						],
+						'\n'
+					)
+				})
+				const lines = reportedLines(result, 'sort-keys')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+				const fixed = yield* lintSource(
+					{
+						'keys.ts': Array.join(
+							[
+								'declare const rest: {z: number}',
+								'export type Range = {zebra: number; apple: string;}',
+								'export const range = {',
+								'\tstart: 1,',
+								'',
+								'\t// The label reads in the range picker.',
+								"\tlabel: 'week',",
+								'\tend: {y: 1, x: 2},',
+								'\t...rest,',
+								'\tb: 1,',
+								'\ta: 2',
+								'}'
+							],
+							'\n'
+						)
+					},
+					['--fix']
+				)
+				assert.isTrue(fixed.settled)
+				assert.deepStrictEqual(
+					Array.filter(fixed.stdout.diagnostics, diagnostic => diagnostic.code === '@deslop/lint(sort-keys)'),
+					[]
+				)
+				assert.include(fixed.sources[0] ?? '', 'export type Range = {apple: string; zebra: number}')
+				assert.include(
+					fixed.sources[0] ?? '',
+					"\tend: {x: 2, y: 1},\n\t// The label reads in the range picker.\n\tlabel: 'week',\n\tstart: 1,\n\t...rest,\n\ta: 2,\n\tb: 1\n"
+				)
+			})
+		)
+		testApi.effect(
 			'keeps every accepted example and automatic fix clean under the whole preset at a fixed point',
 			Effect.fnUntraced(function* () {
 				const examples = yield* Effect.forEach(
@@ -1224,7 +1310,7 @@ export class Admit`
 							'// Compares the raw state.',
 							'// oxlint-disable-next-line eqeqeq',
 							'const loose = source == "ready"',
-							'// oxlint-disable-next-line sort-keys -- this input keeps its order',
+							'// oxlint-disable-next-line @deslop/lint/sort-keys -- this input keeps its order',
 							'const unsortedKeys = {b: 1, a: 2}',
 							'// @effect-diagnostics-next-line floatingEffect:off',
 							'export {AssertString, Clock, clockLayers, Codecs, NonEmpty, PipedNonEmpty, PipedTrimmed, absent, IsString, Maybe, MissingDecode, MissingEncode, MissingFluent, MissingTransform, MissingType, Tree, alias, assigned, asyncConstant, callbacks, decode, decoded, decoders, empties, failing, failingFn, forward, greet, handlers, input, isRecord, isText, makeBox, labelled, logName, loose, kind, mappedValues, measured, keyed, lazy, described, namesA, namesB, noValues, present, slotLength, slotPair, notFound, operations, ready, recipients, run, succeed, unsortedKeys, unwrapped, withHead, wrapped}'
@@ -1695,7 +1781,7 @@ export class Admit`
 							'export function skipped() { const size = text.length; return flag && consume(size) }',
 							'export function later() { const size = text.length; consume(1); return consume(size) }',
 							'export function twice() { const size = text.length; return consume(size) + size }',
-							'declare const box: {size?: number; read: () => number}',
+							'declare const box: {read: () => number; size?: number}',
 							'export function snapshot() { const size = box.size; box.size = 2; return consume(size ?? 0) }',
 							'export function removed() { const size = box.size; delete box.size; return consume(size ?? 0) }',
 							'export function keyedWrite(key: "size") { const size = box.size; box[key] = 2; return consume(size ?? 0) }',
@@ -2140,7 +2226,7 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 							'',
 							'const sizes = Array.map([[1, 2]], ([width]) => width)',
 							'for (const {length} of ["a"]) consume(length)',
-							'const labelOf = ({ref, label}: {ref: string; label: string}) => [ref, label]',
+							'const labelOf = ({ref, label}: {label: string; ref: string}) => [ref, label]',
 							'declare function consume(value: number): void',
 							'export {labelOf, sizes}'
 						],
@@ -2175,7 +2261,7 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 								'	const label = consume(text)',
 								'	return consume({label})',
 								'}',
-								'declare const obj: {method: () => number; first: () => number; second: number; p: number; make: () => {Component: new () => object}}',
+								'declare const obj: {first: () => number; make: () => {Component: new () => object}; method: () => number; p: number; second: number}',
 								'export function detached() {',
 								'	const method = obj.method',
 								'	return method()',
@@ -2264,11 +2350,11 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 							'	return consume({label: consume(text)})',
 							'}',
 							'declare const obj: {',
-							'	method: () => number',
 							'	first: () => number',
-							'	second: number',
-							'	p: number',
 							'	make: () => {Component: new () => object}',
+							'	method: () => number',
+							'	p: number',
+							'	second: number',
 							'}',
 							'export function detached() {',
 							'	const method = obj.method',
