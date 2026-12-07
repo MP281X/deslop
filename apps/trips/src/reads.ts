@@ -6,7 +6,7 @@ import {Command} from 'effect/ui'
 
 import {backOrHome} from '@deslop/components/navigation'
 import {WriteError} from '@deslop/runtime/client/protocol'
-import {workspaceNavigation} from '@deslop/runtime/client/shell'
+import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {Handset, TripsReads} from './board/screen.ts'

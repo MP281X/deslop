@@ -87,7 +87,7 @@ export const updaterNpm = Effect.gen(function* () {
 })
 
 // `current` is what the unit runs; `serving` is the last release that answered as itself, which every rollback returns to.
-const linkRelease = Effect.fnUntraced(function* (name: string, link: string, target: string) {
+export const linkRelease = Effect.fn('Update.linkRelease')(function* (name: string, link: string, target: string) {
 	const fs = yield* FileSystem.FileSystem
 	const directory = yield* serviceDirectory(name)
 	const linked = (yield* Path.Path).join(directory, link)
@@ -97,10 +97,6 @@ const linkRelease = Effect.fnUntraced(function* (name: string, link: string, tar
 	yield* fs.rename(`${linked}.next`, linked)
 	return linked
 })
-
-export function activateRelease(name: string, target: string) {
-	return linkRelease(name, 'current', target)
-}
 
 const serving = Effect.fnUntraced(function* (url: string, name: string, version: AppVersion) {
 	return yield* HttpClient.get(url).pipe(
@@ -135,7 +131,7 @@ export const confirmRelease = Effect.fn('Update.confirmRelease')(function* (name
 })
 
 function startRelease(name: string, url: string, release: string) {
-	return activateRelease(name, release).pipe(
+	return linkRelease(name, 'current', release).pipe(
 		Effect.andThen(restartService(name)),
 		Effect.andThen(confirmRelease(name, url))
 	)

@@ -2,7 +2,7 @@ import {Match, Array, Function, Number, Option, pipe} from 'effect'
 
 import {PERCENT} from '@deslop/components/chart'
 import {colors} from '@deslop/components/styles'
-import {timeFrameLabel} from '@deslop/runtime/shared/time'
+import {TIME_FRAME_LABELS} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
@@ -18,7 +18,7 @@ export function machineCharts(host: WebHost, screen: DeployScreen, ui: WebUi) {
 	const usage = screen.machine.usage
 	const names: NonNullable<DeployScreen['machine']>['workloadNames'] = screen.machine.workloadNames
 	const selected = Option.getOrUndefined(ownerOf(screen.detail?.item))
-	const label = timeFrameLabel(screen.range)
+	const label = TIME_FRAME_LABELS[screen.range]
 	return [
 		...Array.map(WorkloadMetric.literals, metric => {
 			const series = workloadSeries(usage, metric, selected)

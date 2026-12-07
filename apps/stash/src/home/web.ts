@@ -15,8 +15,8 @@ import {HardHeader} from '@deslop/components/web/header'
 import type {Figure} from '@deslop/components/web/header'
 import {MirrorChart} from '@deslop/components/web/mirror'
 import {LogoTile} from '@deslop/components/web/tile'
-import {countOf} from '@deslop/runtime/shared/format'
-import {TimeFrame, timeFrameLabel} from '@deslop/runtime/shared/time'
+import {countFormat} from '@deslop/runtime/shared/format'
+import {TimeFrame, TIME_FRAME_LABELS} from '@deslop/runtime/shared/time'
 
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
@@ -94,7 +94,7 @@ export function HomePage(h: WebHost, screen: StashScreen) {
 	const known = !screen.home.loading && !screen.failed
 	const header = Header(h, screen, {
 		figures: [
-			{label: 'Saved', value: known ? countOf(chart.saved) : '—'},
+			{label: 'Saved', value: known ? countFormat.format(chart.saved) : '—'},
 			{label: 'Read', value: known ? `${Number.round(screen.home.read * 100, 0)}%` : '—'}
 		],
 		home: true
@@ -180,7 +180,7 @@ export function HomePage(h: WebHost, screen: StashScreen) {
 			MirrorChart(h, {
 				down: [],
 				height: 'clamp(140px, 24dvh, 360px)',
-				label: `Notes saved per slot, ${timeFrameLabel(screen.home.range)}, by tag: ${pipe(
+				label: `Notes saved per slot, ${TIME_FRAME_LABELS[screen.home.range]}, by tag: ${pipe(
 					chart.legend,
 					Array.map(entry => entry.tag),
 					Array.join(', ')
@@ -193,7 +193,7 @@ export function HomePage(h: WebHost, screen: StashScreen) {
 			})
 		),
 		Array.isReadonlyArrayEmpty(screen.home.feed) &&
-			BoardNote(h, 'quiet', `No new rules in the ${timeFrameLabel(screen.home.range)}`),
+			BoardNote(h, 'quiet', `No new rules in the ${TIME_FRAME_LABELS[screen.home.range]}`),
 		...Array.flatMap(screen.home.feed, day =>
 			sectionRows<WebHost, WebLeaf, View.Content<never>>(
 				h,

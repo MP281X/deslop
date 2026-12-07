@@ -271,7 +271,7 @@ export function logResults(host: Native.H<never>, ui: PhoneUi, surface: Surface,
 				id: `log:${row.id}`,
 				line: pipe(
 					[
-						clockOf(row.time, 'millisecond'),
+						inZone(row.time, 'millisecond'),
 						Option.match(row.spanName, {onNone: () => row.operation, onSome: name => `${name} · ${row.operation}`})
 					],
 					Array.filter(String.isNonEmpty),
@@ -300,7 +300,7 @@ export function logSheet(
 			ui.paragraph(host, item.message),
 			...ui.facts(host, {
 				values: [
-					{label: 'Time', value: clockOf(item.time, 'millisecond')},
+					{label: 'Time', value: inZone(item.time, 'millisecond')},
 					{label: 'Level', value: String.capitalize(item.level)},
 					{label: 'Operation', value: item.operation},
 					...Option.toArray(Option.map(item.spanName, value => ({label: 'Span', value})))

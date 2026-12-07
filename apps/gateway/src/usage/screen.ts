@@ -6,7 +6,7 @@ import {bars, timeFormat} from '@deslop/components/board'
 import {ruler} from '@deslop/components/chart'
 import type {Absent} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
-import {compactCountOf, countOf, usdOf} from '@deslop/runtime/shared/format'
+import {compactCountFormat, countFormat, usdOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {UsageRange} from './contract.ts'
@@ -339,8 +339,8 @@ export function ticksOf(board: Board, range: TimeFrame) {
 }
 
 export function tokensLabel(use: {readonly tokens: number; readonly tokensUncertain: boolean}) {
-	if (use.tokensUncertain) return `~${compactCountOf(use.tokens)}`
-	return compactCountOf(use.tokens)
+	if (use.tokensUncertain) return `~${compactCountFormat.format(use.tokens)}`
+	return compactCountFormat.format(use.tokens)
 }
 
 export function spendLabel(use: {readonly cost: number; readonly costUncertain: boolean}) {
@@ -349,7 +349,7 @@ export function spendLabel(use: {readonly cost: number; readonly costUncertain: 
 }
 
 export function callsLabel(calls: number) {
-	return `${countOf(calls)} ${calls === 1 ? 'call' : 'calls'}`
+	return `${countFormat.format(calls)} ${calls === 1 ? 'call' : 'calls'}`
 }
 
 // A server that is not connected, or whose last discovery failed.

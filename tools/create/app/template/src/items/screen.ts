@@ -63,11 +63,6 @@ export function shownDetail(
 	return Shown.cases.Nothing.make({})
 }
 
-// The list's rows, absent while it is empty.
-export function rowsShown<Row>(list: readonly Row[]) {
-	return Option.liftPredicate(list, Array.isReadonlyArrayNonEmpty)
-}
-
 export function addToolbar(screen: {readonly canAdd: boolean; readonly openAdd: ToolbarOptions['choose']}) {
 	return {
 		actions: [{disabled: !screen.canAdd, id: 'add', label: 'Add item', symbol: 'plus'}],

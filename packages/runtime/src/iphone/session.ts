@@ -5,7 +5,7 @@ import {FetchHttpClient, Headers, HttpClient} from 'effect/http'
 import {Socket} from 'effect/socket'
 
 import {readAccount} from '#client/account.ts'
-import type {SignOutOutcome} from '#client/account.ts'
+import type {SignOutOutcome} from '#client/sign-out.ts'
 import {AuthError, SESSION_COOKIE, isSignOutConfirmed} from '#shared/auth.ts'
 import {RPC_PATH} from '#shared/schema.ts'
 

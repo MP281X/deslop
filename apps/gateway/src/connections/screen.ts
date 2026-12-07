@@ -56,7 +56,7 @@ export type ServerRow = {
 }
 
 function lastSeenTools(server: WatchedConnection, options: {readonly available: boolean}) {
-	const tools = server.tools === 1 ? '1 tool' : `${countOf(server.tools)} tools`
+	const tools = server.tools === 1 ? '1 tool' : `${countFormat.format(server.tools)} tools`
 	if (options.available) return tools
 	if (server.tools > 0) return `${tools} last seen`
 	return undefined

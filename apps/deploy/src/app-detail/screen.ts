@@ -1,7 +1,7 @@
 import {Array, DateTime, Equal, Function, HashMap, Option, String, pipe} from 'effect'
 
 import type {Absent, ToolbarAction, ToolbarMenuItem} from '@deslop/components/model'
-import {ageOf, clockOf, durationOf} from '@deslop/runtime/shared/format'
+import {ageOf, inZone, durationOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployRoute, isDetail, scopePath} from '#reads'
@@ -199,7 +199,7 @@ function appFacts(
 			Option.map(at => ({label: 'Uptime', value: durationOf(DateTime.distance(at, context.now))})),
 			Option.toArray
 		),
-		...(scheduled ? [{label: 'Next run', value: shown(item.next, at => clockOf(at))}] : []),
+		...(scheduled ? [{label: 'Next run', value: shown(item.next, at => inZone(at, 'minute'))}] : []),
 		...(item.kind === 'service' ? [{label: 'Unit', value: item.name}] : []),
 		...Array.match(context.endpoints.ports, {
 			onEmpty: () =>

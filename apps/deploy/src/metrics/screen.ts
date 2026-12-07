@@ -5,7 +5,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {axisPosition, ruler} from '@deslop/components/chart'
 import type {Reading} from '@deslop/components/chart'
 import {readState} from '@deslop/runtime/client/shell'
-import {countOf, fractionOf, percentOf} from '@deslop/runtime/shared/format'
+import {countFormat, fractionFormat, percentOf} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployReadFailure, rangeOf} from '#reads'
@@ -151,12 +151,12 @@ export function appFigures(item: InventoryItem, latest?: Sample) {
 }
 
 export function gibOf(bytes: number) {
-	return fractionOf(bytes / 1024 ** 3)
+	return fractionFormat.format(bytes / 1024 ** 3)
 }
 
 // A gigabyte or more reads in GiB, so a row's figure leaves its name the room.
 export function memoryOf(bytes: number) {
-	if (bytes < 1024 ** 3) return `${countOf(bytes / 1024 ** 2)} MiB`
+	if (bytes < 1024 ** 3) return `${countFormat.format(bytes / 1024 ** 2)} MiB`
 	return `${gibOf(bytes)} GiB`
 }
 

@@ -1,41 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, Effect, FiberSet, MutableRef} from 'effect'
+import {Array, Effect, FiberSet, MutableRef} from 'effect'
 
-import {keptAsset, networkFirst, nextActivation} from './offline.ts'
-
-it.effect(
-	'a server response is shown even if the cached shell is available',
-	Effect.fnUntraced(function* () {
-		// Browser promises, answered by Effects.
-		const browserAnswer = yield* FiberSet.makeRuntimePromise()
-		const uses = MutableRef.make(0)
-		const result = yield* Effect.promise(() =>
-			networkFirst(browserAnswer(Effect.succeed(503)), () => {
-				MutableRef.incrementAndGet(uses)
-				return browserAnswer(Effect.succeed(MutableRef.get(uses)))
-			})
-		)
-		assert.strictEqual(result, 503)
-		assert.strictEqual(MutableRef.get(uses), 0)
-	})
-)
-
-it.effect(
-	'a failed navigation fetch uses the cached shell',
-	Effect.fnUntraced(function* () {
-		// Browser promises, answered by Effects.
-		const browserAnswer = yield* FiberSet.makeRuntimePromise()
-		assert.strictEqual(
-			yield* Effect.promise(() =>
-				networkFirst(browserAnswer(Effect.fail(new Cause.TimeoutError())), () =>
-					browserAnswer(Effect.succeed('saved shell'))
-				)
-			),
-			'saved shell'
-		)
-	})
-)
+import {keptAsset, nextActivation} from './offline.ts'
 
 it.effect(
 	'uses the active cache first without looking at the retained caches',

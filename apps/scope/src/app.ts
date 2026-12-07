@@ -3,8 +3,8 @@ import {Array, Option, Predicate, Schema} from 'effect'
 import type {Component, View} from 'effect/ui'
 
 import type {ToolbarOptions} from '@deslop/components/model'
-import {shellApp} from '@deslop/runtime/client/shell'
-import type {AppScreen} from '@deslop/runtime/client/shell'
+import {shellApp} from '@deslop/runtime/client/app-shell'
+import type {AppScreen} from '@deslop/runtime/client/app-shell'
 
 import {ScopeRoute} from '#reads'
 

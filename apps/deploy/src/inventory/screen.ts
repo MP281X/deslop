@@ -3,7 +3,7 @@ import {Match, Array, DateTime, Function, Number, Option, Order, Record, Result,
 import {AsyncResult} from 'effect/reactivity'
 
 import type {Absent, ToolbarAction} from '@deslop/components/model'
-import {ageOf, clockOf} from '@deslop/runtime/shared/format'
+import {ageOf, inZone} from '@deslop/runtime/shared/format'
 
 import {DeployReadFailure} from '#reads'
 
@@ -129,7 +129,7 @@ export function listItem(row: Row, now: DateTime.Utc, restart?: string, history?
 		),
 		title: workloadName(row.item),
 		trailing: job
-			? shown(row.item.next, at => clockOf(at))
+			? shown(row.item.next, at => inZone(at, 'minute'))
 			: `${shown(figures.memory, memoryOf)}\n${shown(figures.cpu, cpuPercentOf)}`
 	}
 }

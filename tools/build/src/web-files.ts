@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, FileSystem, Function, Option, Path, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Option, Path, Schema, String, pipe} from 'effect'
 
 const ICON_LINKS = [
 	'<link rel="icon" href="/src/web/icon.svg" />',
@@ -115,22 +115,19 @@ function startupMarkup(startup: Web['startup']) {
 		</script>`
 }
 
+function frameOf(web: Web) {
+	if (web.document === 'profile') {
+		return {head: PROFILE_HEAD, html: '<html lang="en">', root: '<div id="root" class="portfolio-shell"></div>'}
+	}
+	const html =
+		web.startup === undefined
+			? '<html data-design="house" lang="en">'
+			: '<html data-design="house" data-design-first-load="waiting" lang="en">'
+	return {head: houseHead(web), html, root: '<div id="root"></div>'}
+}
+
 function documentSource(web: Web) {
-	const frame = Boolean.match(web.document === 'profile', {
-		onFalse: () => ({
-			head: houseHead(web),
-			html: Boolean.match(web.startup === undefined, {
-				onFalse: Function.constant('<html data-design="house" data-design-first-load="waiting" lang="en">'),
-				onTrue: Function.constant('<html data-design="house" lang="en">')
-			}),
-			root: '<div id="root"></div>'
-		}),
-		onTrue: () => ({
-			head: PROFILE_HEAD,
-			html: '<html lang="en">',
-			root: '<div id="root" class="portfolio-shell"></div>'
-		})
-	})
+	const frame = frameOf(web)
 	return `<!doctype html>
 ${frame.html}
 	<head>

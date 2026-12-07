@@ -3,7 +3,7 @@ import {DateTime, Duration, Effect, Option, RcMap, Stream, pipe} from 'effect'
 import {Reactivity} from 'effect/reactivity'
 
 import {liveRead} from '@deslop/runtime/shared/live-read'
-import {type TimeFrame, timeFrameDuration} from '@deslop/runtime/shared/time'
+import {type TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import type {UsageRange} from './contract.ts'
 
@@ -32,7 +32,7 @@ export function usageWindow<A, E, R>(
 				})
 				const now = yield* DateTime.now
 
-				const duration = timeFrameDuration(frame)
+				const duration = TIME_FRAME_DURATIONS[frame]
 				const size = BUCKETS[frame]
 				const millis = Duration.toMillis(size)
 				const to = DateTime.mapEpochMillis(now, value => Math.floor(value / millis) * millis + millis)

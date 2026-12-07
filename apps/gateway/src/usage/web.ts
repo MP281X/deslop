@@ -11,7 +11,7 @@ import {HardHeader} from '@deslop/components/web/header'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import {BoardState, MirrorChart} from '@deslop/components/web/mirror'
 import {LogoTile} from '@deslop/components/web/tile'
-import {compactCountOf, countOf} from '@deslop/runtime/shared/format'
+import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {GatewayScreen} from '#app'
@@ -147,8 +147,8 @@ export function UsageHome<M>(
 			const totals = totalsAt(board, at)
 			const shown = [
 				{label: 'At', value: momentLabel(board, range, at)},
-				{label: 'Tokens', value: aiRead ? compactCountOf(totals.tokens) : '—'},
-				{label: 'Calls', value: mcpRead ? countOf(totals.calls) : '—'},
+				{label: 'Tokens', value: aiRead ? compactCountFormat.format(totals.tokens) : '—'},
+				{label: 'Calls', value: mcpRead ? countFormat.format(totals.calls) : '—'},
 				{
 					label: 'Failed',
 					value: Array.isReadonlyArrayEmpty(servers) ? '—' : `${Array.countBy(servers, failing)}/${servers.length}`
@@ -174,7 +174,7 @@ export function UsageHome<M>(
 						},
 						scale: {
 							down: {name: 'MCP', scale: mcpRead ? callsLabel(board.calls) : '—'},
-							up: {name: 'TOKENS', scale: aiRead ? compactCountOf(board.tokens) : '—'}
+							up: {name: 'TOKENS', scale: aiRead ? compactCountFormat.format(board.tokens) : '—'}
 						},
 						slots: board.length,
 						ticks,

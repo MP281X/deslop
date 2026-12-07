@@ -25,7 +25,7 @@ import {Auth, HttpAuth, clientAddress, localAuth} from '#server/auth.ts'
 import {registerIPhoneUpdates} from '#server/iphone-update.ts'
 import {McpStream, layerStructuredTools} from '#server/mcp.ts'
 import {appName, packageMetadata} from '#server/package.ts'
-import {recordRpcContracts, recordToolContracts} from '#server/probe.ts'
+import {recordRpcContracts, recordToolContracts} from '#server/probe-capture.ts'
 import {FRAME_HEADERS, failureOptions, isSignOutConfirmed, upgradeOnlyHeaders} from '#shared/auth.ts'
 import {RpcStream, layerRpcStream} from '#shared/rpc.ts'
 import {

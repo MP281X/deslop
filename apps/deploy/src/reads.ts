@@ -11,7 +11,7 @@ import {deviceView} from '@deslop/runtime/client/snapshot'
 import type {ApnsToken} from '@deslop/runtime/shared/apns'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
-import {TimeFrame, timeFrameDuration} from '@deslop/runtime/shared/time'
+import {TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
@@ -81,7 +81,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	const logsAtoms = Atom.family((id: AppId) => liveAtom(Client, 'inventory.logs', {id}))
 	const metricsAtoms = Atom.family((range: TimeFrame) => {
 		const frames = machineHistoryFrames(
-			Stream.unwrap(Client.useSync(call => call('metrics.watch', {minutes: timeFrameDuration(range)})))
+			Stream.unwrap(Client.useSync(call => call('metrics.watch', {minutes: TIME_FRAME_DURATIONS[range]})))
 		)
 		return Client.runtime.atom(get => keepValueThroughOutages(get, frames, reconnectOnDrop))
 	})

@@ -1,7 +1,7 @@
 import {Array, Function, Option, Record, Result, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
-import {countOf} from '@deslop/runtime/shared/format'
+import {countFormat} from '@deslop/runtime/shared/format'
 
 import {noteRow} from '#home/screen.ts'
 import type {NoteItem, Page, TagName} from '#notes/contract.ts'
@@ -17,7 +17,7 @@ export function tagPage(
 ) {
 	const tagged = Array.filter(notes, note => Array.contains(note.tags, tag))
 	const byId = Record.fromIterableBy(notes, note => note.id)
-	const counted = `${countOf(tagged.length)} notes`
+	const counted = `${countFormat.format(tagged.length)} notes`
 	return {
 		counted,
 		headings: pipe(

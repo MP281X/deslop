@@ -7,7 +7,7 @@ import type {Absent, PaneRead, Press, ToolbarAction} from '@deslop/components/mo
 import {SelectionMotion} from '@deslop/components/navigation'
 import {readState} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
-import {timeFrameDuration, DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
+import {TIME_FRAME_DURATIONS, DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployRoute, Execute, appOf, isDetail, rangeOf, Operation} from '#reads'
 
@@ -268,7 +268,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			}),
 			Option.getOrUndefined
 		),
-		duration: timeFrameDuration(range),
+		duration: TIME_FRAME_DURATIONS[range],
 		historyLoading,
 		historyRange: read === undefined ? (held?.range ?? range) : range,
 		historyStatus: pipe(

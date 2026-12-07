@@ -1,6 +1,6 @@
 import {Array, DateTime, Duration, Number, Option, pipe} from 'effect'
 
-import {timeFrameDuration} from '@deslop/runtime/shared/time'
+import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {MachineHistory, Sample} from '#metrics/contract.ts'
@@ -34,7 +34,7 @@ const tracks = [
 
 export function machineHistory(history: MachineHistory, range: TimeFrame) {
 	const end = DateTime.toEpochMillis(history.time)
-	const start = end - Duration.toMillis(timeFrameDuration(range))
+	const start = end - Duration.toMillis(TIME_FRAME_DURATIONS[range])
 	const total = Number.sumAll(Array.map(history.disks, disk => disk.total))
 	const series = Array.map(tracks, track => {
 		const points = Array.flatMap(history.samples, (sample, index) => {

@@ -4,7 +4,6 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
-	Boolean,
 	Deferred,
 	Effect,
 	FileSystem,
@@ -138,19 +137,11 @@ const checked = Effect.fnUntraced(function* (migrations: readonly Migrations[], 
 		execute: table => sql`SELECT name, type, "notnull" FROM pragma_table_xinfo(${table}) ORDER BY name`
 	})
 	// The runtime's shared Device model describes the table of every app whose push migration creates one, unless the app models it itself.
-	const models = pipe(
-		tables,
-		Array.some(table => table.name === Device.table),
-		Boolean.match({
-			onFalse: () => owned,
-			onTrue: () =>
-				pipe(
-					owned,
-					Array.some(model => model.table === Device.table),
-					Boolean.match({onFalse: () => [...owned, Device], onTrue: () => owned})
-				)
-		})
-	)
+	const models =
+		Array.some(tables, table => table.name === Device.table) &&
+		!Array.some(owned, model => model.table === Device.table)
+			? [...owned, Device]
+			: owned
 	assert.deepStrictEqual(
 		Array.map(tables, table => table.name),
 		pipe(

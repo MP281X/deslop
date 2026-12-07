@@ -72,7 +72,10 @@ export const DecodedPage = Command.make(
 	request =>
 		Effect.serviceOption(PageDevice).pipe(
 			Effect.flatMap(
-				Option.match({onNone: () => Effect.void, onSome: device => device.decoded(request.uri, request.success)})
+				Option.match({
+					onNone: () => Effect.void,
+					onSome: device => device.decoded(request.uri, {success: request.success})
+				})
 			),
 			Effect.ignore({log: 'Warn'}),
 			Effect.as(Component.noop)
@@ -136,7 +139,7 @@ export function layerPageFiles(
 ) {
 	const device: PageDevice['Service'] = {
 		...actions,
-		decoded: (uri, success) => asPageFileError(files.decoded(uri, success)),
+		decoded: (uri, options) => asPageFileError(files.decoded(uri, options)),
 		manifest: Effect.fnUntraced(function* (manifest) {
 			if (!Manifest.isAnyOf(['Selected'])(manifest)) return yield* asPageFileError(files.revise(manifest.key))
 			const stamp = yield* Effect.mapError(

@@ -6,9 +6,11 @@ import type {View, Component} from 'effect/ui'
 
 import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
+import {shellApp} from '@deslop/runtime/client/app-shell'
+import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {observeRead, selection, shellApp} from '@deslop/runtime/client/shell'
-import type {AppScreen} from '@deslop/runtime/client/shell'
+import {observeRead} from '@deslop/runtime/client/shell'
+import {selection} from '@deslop/runtime/client/workspace'
 
 import {
 	TripsReads,

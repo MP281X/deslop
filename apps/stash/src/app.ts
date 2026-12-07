@@ -6,10 +6,12 @@ import type {View} from 'effect/ui'
 
 import {chooseToolbar} from '@deslop/components/model'
 import type {ToolbarAction} from '@deslop/components/model'
+import {shellApp} from '@deslop/runtime/client/app-shell'
+import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {observeRead, readState, selection, shellApp, slide} from '@deslop/runtime/client/shell'
-import type {AppScreen} from '@deslop/runtime/client/shell'
+import {observeRead, readState} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
+import {selection, slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {

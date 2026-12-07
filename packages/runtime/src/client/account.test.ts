@@ -18,8 +18,9 @@ import {
 
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 
-import {accountLifecycle, signOutPresentation, signOutProblem} from '#client/account.ts'
+import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
+import {signOutPresentation, signOutProblem} from '#client/sign-out.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {AuthError, UserId, needsSignIn} from '#shared/auth.ts'
 import type {FirstValue} from '#shared/telemetry.ts'

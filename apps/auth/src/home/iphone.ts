@@ -12,8 +12,8 @@ import {RANGE_GLYPHS, Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
 import type {Scheme} from '@deslop/components/styles'
 import {systemColor, systemTextColor} from '@deslop/components/system-colors'
-import {compactCountOf, countOf} from '@deslop/runtime/shared/format'
-import {timeFrameLabel} from '@deslop/runtime/shared/time'
+import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
+import {TIME_FRAME_LABELS} from '@deslop/runtime/shared/time'
 
 import {
 	DENIED_COLOR,
@@ -151,12 +151,12 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 						.children(
 							scaleText(system, 'REQ', SECONDARY),
 							scaleText(system, `per ${bucket.short}`, TERTIARY),
-							scaleText(system, figure(compactCountOf(chart.all.upScale)), TERTIARY),
+							scaleText(system, figure(compactCountFormat.format(chart.all.upScale)), TERTIARY),
 							system.Spacer<never>(),
 							scaleText(system, 'DENIED', SECONDARY),
 							scaleText(system, `per ${bucket.short}`, TERTIARY),
 							system.Spacer<never>(),
-							scaleText(system, figure(compactCountOf(chart.all.downScale)), TERTIARY)
+							scaleText(system, figure(compactCountFormat.format(chart.all.downScale)), TERTIARY)
 						),
 					MirrorChart<never>({down: chart.all.down, readouts, slots: board.slots, ticks, up: chart.all.up}, state.pick)
 				)
@@ -186,7 +186,10 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 										system.Spacer<never>(),
 										system
 											.Text<never>()
-											.prop('text', home.requested ? countOf(totalOf(count ?? {allowed: 0, denied: 0})) : '—')
+											.prop(
+												'text',
+												home.requested ? countFormat.format(totalOf(count ?? {allowed: 0, denied: 0})) : '—'
+											)
 											.prop('modifiers', [
 												{$type: 'monospacedDigit'},
 												{$type: 'foregroundStyle', style: {color: textColor, type: 'color'}},
@@ -284,7 +287,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 																			system
 																				.Text<never>()
 																				.key('empty')
-																				.prop('text', `No requests in the ${timeFrameLabel(home.range)}`)
+																				.prop('text', `No requests in the ${TIME_FRAME_LABELS[home.range]}`)
 																				.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY]),
 																		notices,
 																		Array.isReadonlyArrayEmpty(board.rows) &&

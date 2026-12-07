@@ -7,8 +7,9 @@ import {Socket} from 'effect/socket'
 import {layerWebTelemetry} from './telemetry.ts'
 
 import {readAccount} from '#client/account.ts'
-import type {SignOutOutcome} from '#client/account.ts'
 import {layerSocketProtocol} from '#client/protocol.ts'
+import type {SignInMode} from '#client/shell.ts'
+import type {SignOutOutcome} from '#client/sign-out.ts'
 import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {signInUrl} from '#shared/auth.ts'
@@ -42,8 +43,8 @@ export function addPageTelemetry(applicationName: string) {
 }
 
 // A sign-in that leaves the page by `leave`, and stays running until the page is gone; a page the browser brings back from its cache ends it unsigned, so the button returns.
-export function leaveForSignIn(leave: () => void) {
-	return Effect.callback<boolean>(resume => {
+export const leaveForSignIn = Effect.fn('Client.leaveForSignIn')((leave: () => void) =>
+	Effect.callback<boolean>(resume => {
 		function shown(event: PageTransitionEvent) {
 			if (event.persisted) resume(Effect.succeed(false))
 		}
@@ -51,15 +52,15 @@ export function leaveForSignIn(leave: () => void) {
 		leave()
 		return Effect.sync(() => removeEventListener('pageshow', shown))
 	})
-}
+)
 
 // A manual sign-in leaves the app in Back history; an automatic redirect must not bring the caller back into it.
 export function pageSignIn(
 	page: {readonly assign: (url: string) => void; readonly href: string; readonly replace: (url: string) => void},
-	autoSignIn: boolean
+	signIn: SignInMode
 ) {
 	const target = signInUrl(page.href)
-	if (autoSignIn) {
+	if (signIn === 'automatic') {
 		page.replace(target)
 		return
 	}

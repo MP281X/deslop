@@ -51,7 +51,7 @@ const layerActions = Layer.mergeAll(
 
 const layerPage = layerAuth.pipe(
 	Layer.merge(layerActions),
-	Layer.provideMerge(layerWebShell('auth', {autoSignIn: false, snapshots: ['/']}))
+	Layer.provideMerge(layerWebShell('auth', {signIn: 'manual', snapshots: ['/']}))
 )
 
 mountPage(AuthRoute, root => Layer.provide(BrowserHost.mount(App, Router.props(AuthRoute), root), layerPage))

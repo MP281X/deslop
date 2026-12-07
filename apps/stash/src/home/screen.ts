@@ -20,9 +20,9 @@ import {UiSchema} from 'effect/ui'
 
 import {HEADROOM, bars, timeFormat} from '@deslop/components/board'
 import {AuthError} from '@deslop/runtime/shared/auth'
-import {countOf, dayOf} from '@deslop/runtime/shared/format'
+import {countFormat, dayOf} from '@deslop/runtime/shared/format'
 import {Account} from '@deslop/runtime/shared/schema'
-import {timeFrameDuration} from '@deslop/runtime/shared/time'
+import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {Action, Refused, StashRoute} from '#reads'
@@ -137,7 +137,7 @@ export function chartOf(
 	neutral: string
 ) {
 	const shape = SLOTS[range]
-	const length = Duration.toMillis(timeFrameDuration(range)) / shape.count
+	const length = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / shape.count
 	const start =
 		-shape.count * length +
 		(shape.days
@@ -197,7 +197,10 @@ export function chartOf(
 	return {
 		legend,
 		// What a finger on the iPhone's chart reads for each slot.
-		readouts: Array.map(totals, (total, x) => `${format.format(start + length * x)} · ${countOf(total)} saved`),
+		readouts: Array.map(
+			totals,
+			(total, x) => `${format.format(start + length * x)} · ${countFormat.format(total)} saved`
+		),
 		saved: placed.length,
 		slots: shape.count,
 		ticks: Array.map([0, Math.floor((shape.count - 1) / 2), shape.count - 1], x => ({
@@ -229,7 +232,7 @@ type FeedRow = {
 
 // Each day's new and changed rules in the range, newest day first, each under its tag.
 export function feedOf(changes: readonly (typeof RuleChange.json.Type)[], range: TimeFrame, now: DateTime.Utc) {
-	const since = DateTime.subtractDuration(now, timeFrameDuration(range))
+	const since = DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range])
 	const zone = DateTime.zoneMakeLocal()
 	const title = new Intl.DateTimeFormat(undefined, {day: 'numeric', month: 'short', weekday: 'short'})
 	return pipe(
@@ -290,7 +293,7 @@ export function tagMatches(notes: readonly NoteItem[], query: string) {
 				Order.flip
 			)
 		),
-		Array.map(match => ({line: `${countOf(match.count)} notes`, tag: match.tag}))
+		Array.map(match => ({line: `${countFormat.format(match.count)} notes`, tag: match.tag}))
 	)
 }
 

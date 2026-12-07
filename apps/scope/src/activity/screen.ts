@@ -8,7 +8,7 @@ import type {Scheme} from '@deslop/components/styles'
 import {systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
-import {compactCountOf, durationOf} from '@deslop/runtime/shared/format'
+import {compactCountFormat, durationOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {ScopeReads, ScopeRoute, rangeOf} from '#reads'

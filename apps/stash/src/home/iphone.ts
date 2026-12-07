@@ -28,7 +28,7 @@ import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues, palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {systemColor} from '@deslop/components/system-colors'
-import {countOf} from '@deslop/runtime/shared/format'
+import {countFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {StashScreen} from '#app'

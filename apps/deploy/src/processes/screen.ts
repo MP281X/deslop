@@ -4,7 +4,7 @@ import {axisPosition, restartPositions} from '@deslop/components/chart'
 import type {Reading} from '@deslop/components/chart'
 import type {Absent, Selection} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
-import {clockOf} from '@deslop/runtime/shared/format'
+import {inZone} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {processTree} from './shared.ts'
@@ -157,7 +157,7 @@ export function processRows(item: InventoryItem, now: DateTime.Utc, history?: Ap
 						track.key,
 						0,
 						processReadingsOf(track.samples),
-						`Last measured at ${clockOf(sample.time)}`
+						`Last measured at ${inZone(sample.time, 'minute')}`
 					)
 				),
 				Option.toArray

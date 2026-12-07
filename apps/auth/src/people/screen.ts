@@ -8,7 +8,7 @@ import type {RowData} from '@deslop/components/row'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {UserId} from '@deslop/runtime/shared/auth'
-import {ageOf, monthOf} from '@deslop/runtime/shared/format'
+import {ageOf, inZone} from '@deslop/runtime/shared/format'
 
 import {AuthReadFailure, Reader, readValue} from '#reads'
 
@@ -160,7 +160,7 @@ export function personRow(person: Account, membership?: Person, now?: DateTime.U
 							Option.map(at => ageOf(at, now))
 						)
 					}
-					return Option.map(member.since, monthOf)
+					return Option.map(member.since, at => inZone(at, 'month'))
 				})
 			)
 		},

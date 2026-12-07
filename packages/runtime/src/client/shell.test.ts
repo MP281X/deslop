@@ -22,8 +22,9 @@ import {RpcClient, RpcClientError, RpcSerialization} from 'effect/rpc'
 import type {RpcMessage} from 'effect/rpc'
 import {TestClock} from 'effect/testing'
 
+import {signOutMessage} from '#client/app-shell.ts'
 import {blockingFailure, isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '#client/live-stream.ts'
-import {Shell, layerShell, observeRead, readState, signOutMessage} from '#client/shell.ts'
+import {Shell, layerShell, observeRead, readState} from '#client/shell.ts'
 import {AuthError, DEVELOPER} from '#shared/auth.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 import type {Account} from '#shared/schema.ts'
@@ -60,7 +61,7 @@ function testHost(read: Effect.Effect<Account, AuthError>) {
 				endSession: Effect.succeed({local: 'ended', remote: 'confirmed'} as const),
 				read
 			},
-			true
+			'automatic'
 		),
 		Layer.succeed(
 			HttpClient.HttpClient,

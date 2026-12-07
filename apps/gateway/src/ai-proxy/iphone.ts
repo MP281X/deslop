@@ -14,7 +14,7 @@ import {loading, unavailable} from '@deslop/components/native/navigation'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import {compactCountOf, usdOf} from '@deslop/runtime/shared/format'
+import {compactCountFormat, usdOf} from '@deslop/runtime/shared/format'
 
 import type {GatewayScreen} from '#app'
 
@@ -260,7 +260,7 @@ export function keyDetail(
 				`Tokens · ${screen.directory.key.report.tokens.summary}`,
 				history(h, {
 					color: pane.color,
-					format: compactCountOf,
+					format: compactCountFormat.format,
 					history: screen.directory.key.report.tokens,
 					key: `${pane.provider}:tokens:${screen.directory.period}`,
 					range: screen.directory.period

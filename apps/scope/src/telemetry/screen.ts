@@ -6,7 +6,7 @@ import {Subscription} from 'effect/ui'
 import type {RowData} from '@deslop/components/row'
 import {needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
-import {clockOf, durationOf} from '@deslop/runtime/shared/format'
+import {inZone, durationOf} from '@deslop/runtime/shared/format'
 
 import {ScopeReadFailure, ScopeReads, encodeDiagnostic} from '#reads'
 
@@ -198,7 +198,7 @@ export function logRows(page?: ReturnType<typeof diagnosticOf>) {
 						failed: log.severity >= 17,
 						id: `${log.id}`,
 						text: log.message,
-						time: clockOf(log.time, 'millisecond')
+						time: inZone(log.time, 'millisecond')
 					}))
 			})
 		),

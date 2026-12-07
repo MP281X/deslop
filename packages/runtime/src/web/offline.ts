@@ -5,11 +5,6 @@ import type {Absent} from '@deslop/components/model'
 type AssetList = typeof AssetList.Type
 const AssetList = Schema.fromJsonString(Schema.Array(Schema.String))
 
-// A returned HTTP response is authoritative; only a failed fetch can use the offline shell.
-export function networkFirst<A>(network: PromiseLike<A>, offline: () => PromiseLike<A>) {
-	return network.then(undefined, offline)
-}
-
 export async function keptAsset<A>(
 	current: string,
 	previous: () => PromiseLike<readonly string[]>,
@@ -44,7 +39,6 @@ const version = prefix + '${version}'
 const activationMarker = '/.deslop-activation'
 const assets = new Set(${Schema.encodeSync(AssetList)(assets)})
 const routes = new URL(self.location.href).searchParams.getAll('route')
-const networkFirst = (${networkFirst.toString()})
 const keptAsset = (${keptAsset.toString()})
 const nextActivation = (${nextActivation.toString()})
 const otherReleases = () => caches.keys().then(
@@ -79,7 +73,8 @@ self.addEventListener('fetch', event => {
 	if (request.mode === 'navigate') {
 		if (url.pathname !== '/index.html' && !routes.some(path => url.pathname === path ||
 			(path !== '/' && path.endsWith('/') && url.pathname.startsWith(path)))) return
-		event.respondWith(networkFirst(fetch(request), () => cached(version, '/index.html').then(
+		// A returned HTTP response is authoritative; only a failed fetch can use the offline shell.
+		event.respondWith(fetch(request).then(undefined, () => cached(version, '/index.html').then(
 			response => response || Response.error()
 		)))
 		return

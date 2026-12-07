@@ -32,6 +32,10 @@ const LIMIT = 1_500_000
 
 export class SnapshotError extends Schema.TaggedError<SnapshotError>()('SnapshotError', {cause: Schema.Defect()}) {}
 
+// When a saved read may show the live one: at once, or only after the account is admitted.
+export type ReadStart = typeof ReadStart.Type
+const ReadStart = Schema.Literals(['immediately', 'afterAdmission'])
+
 export type SnapshotEntry = typeof SnapshotEntry.Type
 const SnapshotEntry = Schema.Literals(['copy', 'epoch', 'signOut'])
 
@@ -243,12 +247,13 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 		read<B, E>(
 			live: Atom.Atom<AsyncResult.AsyncResult<B, E>>,
 			project: (value: A, signOut: boolean) => B | Absent,
-			afterAdmission = false
+			start: ReadStart = 'immediately'
 		) {
 			return Atom.readable(
 				get => {
 					const answer = get(shell.account)
-					const result = afterAdmission && !AsyncResult.isSuccess(answer) ? AsyncResult.initial<B, E>() : get(live)
+					const result =
+						start === 'afterAdmission' && !AsyncResult.isSuccess(answer) ? AsyncResult.initial<B, E>() : get(live)
 					if (
 						Option.isSome(AsyncResult.value(result)) ||
 						(AsyncResult.isFailure(result) && isDeniedCause(result.cause))

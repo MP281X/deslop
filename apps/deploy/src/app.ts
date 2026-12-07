@@ -5,15 +5,10 @@ import {Command, Component, Router, Subscription} from 'effect/ui'
 
 import type {ToolbarOptions} from '@deslop/components/model'
 import {missingSelectionMotion, selectionMotion} from '@deslop/components/navigation'
-import {
-	OpenUrl,
-	observeDetailPane,
-	observeRead,
-	selection,
-	shellApp,
-	workspaceNavigation
-} from '@deslop/runtime/client/shell'
-import type {AppScreen} from '@deslop/runtime/client/shell'
+import {shellApp} from '@deslop/runtime/client/app-shell'
+import type {AppScreen} from '@deslop/runtime/client/app-shell'
+import {OpenUrl, observeDetailPane, observeRead} from '@deslop/runtime/client/shell'
+import {selection, workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {freePorts, listRoute, reachRequest, routeDepth, selectRoute, splitAction} from './app-detail/screen.ts'

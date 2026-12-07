@@ -11,7 +11,7 @@ import {sectionRows} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
 import type {PaneLeaf, Press, SheetOptions} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
-import {timeFrameLabel} from '@deslop/runtime/shared/time'
+import {TIME_FRAME_LABELS} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
@@ -52,7 +52,7 @@ export function historyChart(
 	metric = 'CPU'
 ) {
 	if (screen.historyLoading) return ui.skeleton(host)
-	const label = timeFrameLabel(screen.range)
+	const label = TIME_FRAME_LABELS[screen.range]
 	const disk = metric === 'Disk'
 	return ui.history(host, {
 		duration: screen.duration,
@@ -78,7 +78,7 @@ export function workloadCharts(host: PhoneHost, screen: DeployScreen, ui: PhoneU
 	return Array.map(WorkloadMetric.literals, metric => {
 		const series = workloadSeries(usage, metric, selected)
 
-		const title = `Machine ${metric === 'cpu' ? 'CPU' : 'Memory'} · ${timeFrameLabel(screen.range)}`
+		const title = `Machine ${metric === 'cpu' ? 'CPU' : 'Memory'} · ${TIME_FRAME_LABELS[screen.range]}`
 		const focused = selected !== undefined && Array.contains(series.bands, selected)
 		return ui.stacked(host, {
 			bins: series.bins,

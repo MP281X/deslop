@@ -19,6 +19,6 @@ const layerTokens = Layer.succeed(ChapterTokens, Stream.empty)
 mountPage(OpmRoute, root =>
 	Layer.provide(
 		BrowserHost.mount(App, Router.props(OpmRoute), root),
-		Layer.provideMerge(layerOpm, Layer.merge(layerTokens, layerWebShell('opm', {autoSignIn: false, snapshots: ['/']})))
+		Layer.provideMerge(layerOpm, Layer.merge(layerTokens, layerWebShell('opm', {signIn: 'manual', snapshots: ['/']})))
 	)
 )

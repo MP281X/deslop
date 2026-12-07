@@ -7,7 +7,7 @@ import type {ToolbarAction} from '@deslop/components/model'
 import type {RowData} from '@deslop/components/row'
 import {workspaceNavigation} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
-import {compactCountOf, durationOf} from '@deslop/runtime/shared/format'
+import {compactCountFormat, durationOf} from '@deslop/runtime/shared/format'
 import {Account} from '@deslop/runtime/shared/schema'
 import {timeFrameMenu, TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -200,18 +200,18 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 		Array.map(entry => {
 			const key = {app: entry.app.name, name: entry.operation.name, runtime: entry.operation.runtime}
 			const side = SIDES[entry.operation.runtime]
-			const count = compactCountOf(entry.operation.count)
+			const count = compactCountFormat.format(entry.operation.count)
 			const failure = pipe(
 				entry.operation.traces,
 				Array.findFirst(trace => Option.isSome(trace.failure)),
 				Option.flatMap(trace => trace.failure)
 			)
 			const reason = Option.match(failure, {
-				onNone: () => `${compactCountOf(entry.operation.failures)} failed`,
+				onNone: () => `${compactCountFormat.format(entry.operation.failures)} failed`,
 				onSome: error => `Failed in ${error.span}`
 			})
 			return {
-				count: `${compactCountOf(entry.operation.failures)} / ${count}`,
+				count: `${compactCountFormat.format(entry.operation.failures)} / ${count}`,
 				failed: entry.operation.failures > 0,
 				hint: Option.match(failure, {
 					onNone: () => reason,

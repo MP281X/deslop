@@ -109,7 +109,7 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 						ui.paragraph(host, item.message),
 						...ui.facts(host, {
 							values: [
-								{label: 'Time', value: clockOf(item.time, 'millisecond')},
+								{label: 'Time', value: inZone(item.time, 'millisecond')},
 								{label: 'Level', value: String.capitalize(item.level)},
 								{label: 'Operation', value: item.operation},
 								...Option.toArray(Option.map(item.spanName, value => ({label: 'Span', value})))

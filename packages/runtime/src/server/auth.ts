@@ -41,10 +41,10 @@ export const localAuth = Config.map(Config.option(Config.String('AUTH_URL')), Op
 
 const admin = Brand.nominal<Admin>()
 
-export function requireAdmin(user: User, message: string) {
-	if (user.admin) return Effect.succeed(admin(user))
-	return Effect.fail(AuthError.make({error: 'access_denied', message}))
-}
+export const requireAdmin = Effect.fn('Auth.requireAdmin')(function* (user: User, message: string) {
+	if (user.admin) return admin(user)
+	return yield* AuthError.make({error: 'access_denied', message})
+})
 
 // What a request carries for Auth: the address the runtime derived, the shared browser cookie and an app's on-behalf claim.
 export function identifyRequestOf(headers: Headers.Headers, purpose: IdentifyPurpose) {

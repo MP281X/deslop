@@ -6,7 +6,7 @@ import {sectionRows} from '@deslop/components/components'
 import type {RowOptions} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
 import {BoardNote, BoardPage} from '@deslop/components/web/board'
-import {countOf} from '@deslop/runtime/shared/format'
+import {countFormat} from '@deslop/runtime/shared/format'
 
 import type {StashScreen} from '#app'
 
@@ -19,8 +19,8 @@ import type {WebHost, WebLeaf} from '#home/web.ts'
 export function TagScreen(h: WebHost, screen: StashScreen, page: TagPage) {
 	const header = Header(h, screen, {
 		figures: [
-			{label: page.tag, value: countOf(page.notes.length)},
-			{label: 'Rules', value: countOf(Array.length(Array.flatMap(page.headings, heading => heading.rules)))}
+			{label: page.tag, value: countFormat.format(page.notes.length)},
+			{label: 'Rules', value: countFormat.format(Array.length(Array.flatMap(page.headings, heading => heading.rules)))}
 		],
 		home: false
 	})

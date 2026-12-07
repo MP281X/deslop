@@ -23,7 +23,7 @@ import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {liveRead} from '@deslop/runtime/shared/live-read'
-import {TimeFrame, timeFrameDuration} from '@deslop/runtime/shared/time'
+import {TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import {
 	AppName,
@@ -231,7 +231,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		// The range as 60 slots of every app and of the busiest operations: those with the most failures first, ties by runs.
 		const readActivity = Effect.fnUntraced(function* (range: TimeFrame) {
 			const now = yield* DateTime.now
-			const slot = Duration.toMillis(timeFrameDuration(range)) / SLOTS
+			const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
 			const first = Math.floor(DateTime.toEpochMillis(now) / slot) - (SLOTS - 1)
 			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
 			const query = {
@@ -316,7 +316,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 						settledBefore: DateTime.subtractDuration(now, Duration.minutes(1))
 					})
 					const deadlines = Array.getSomes([
-						Option.map(next.oldest, DateTime.addDuration(timeFrameDuration(range))),
+						Option.map(next.oldest, DateTime.addDuration(TIME_FRAME_DURATIONS[range])),
 						Option.map(next.unsettled, DateTime.addDuration(Duration.minutes(1)))
 					])
 					if (!Array.isReadonlyArrayNonEmpty(deadlines)) {
@@ -364,7 +364,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					// The 60 slots move on as each one passes, though nothing was written.
 					Stream.fromEffectRepeat(
 						Effect.gen(function* () {
-							const slot = Duration.toMillis(timeFrameDuration(range)) / SLOTS
+							const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
 							yield* Effect.sleep(Duration.millis(slot - (DateTime.toEpochMillis(yield* DateTime.now) % slot) + 1))
 						})
 					)

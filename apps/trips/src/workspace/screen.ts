@@ -5,7 +5,7 @@ import {Command, Component, Router, UiSchema} from 'effect/ui'
 
 import {deleteItem} from '@deslop/components/components'
 import type {ToolbarAction} from '@deslop/components/model'
-import {slide} from '@deslop/runtime/client/shell'
+import {slide} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'

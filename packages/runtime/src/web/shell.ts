@@ -4,6 +4,7 @@ import {FetchHttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
 
 import {OpenUrl, Shell, layerShell} from '#client/shell.ts'
+import type {SignInMode} from '#client/shell.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 import {
 	enableOfflineShell,
@@ -16,10 +17,10 @@ import {
 } from '#web/client.ts'
 import {layerWebTelemetry} from '#web/telemetry.ts'
 
-// The page's part of the shell: the telemetry it sends to Scope unless `telemetry` is off, its account and socket, and the sign-in that leaves for Auth, which it does by itself unless `autoSignIn` is off and the app draws a link instead.
+// The page's part of the shell: the telemetry it sends to Scope unless `telemetry` is off, its account and socket, and the sign-in that leaves for Auth, which it does by itself unless `signIn` is `manual` and the app draws a link instead.
 export function layerWebShell(
 	name: string,
-	options: {readonly autoSignIn?: false; readonly snapshots?: readonly string[]; readonly telemetry?: false} = {}
+	options: {readonly signIn?: SignInMode; readonly snapshots?: readonly string[]; readonly telemetry?: false} = {}
 ) {
 	return Layer.unwrap(
 		Effect.gen(function* () {
@@ -28,12 +29,12 @@ export function layerWebShell(
 				: Layer.build(Layer.provide(layerWebTelemetry(`@deslop/${name}`), FetchHttpClient.layer))
 			// The account belongs to the shell, while RPC reads run in atoms. Share the one exporter across both.
 			if (options.telemetry !== false) Atom.runtime.addGlobalLayer(Layer.succeedContext(telemetry))
-			const autoSignIn = options.autoSignIn !== false
+			const signIn = options.signIn ?? 'automatic'
 			const shell = layerShell(
 				layerPageProtocol,
 				{
 					acceptSignIn: Effect.as(
-						leaveForSignIn(() => pageSignIn(location, autoSignIn)),
+						leaveForSignIn(() => pageSignIn(location, signIn)),
 						Option.none()
 					),
 					endSession: endPageSession,
@@ -42,7 +43,7 @@ export function layerWebShell(
 					recordFirstValue: Context.get(telemetry, FirstValueSink),
 					...(options.snapshots !== undefined && {snapshot: pageSnapshots(name)})
 				},
-				autoSignIn
+				signIn
 			)
 
 			return Layer.effectDiscard(

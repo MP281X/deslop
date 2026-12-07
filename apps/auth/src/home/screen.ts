@@ -3,7 +3,7 @@ import {Array, DateTime, Function, Number, Option, Order, Record, String, pipe} 
 import {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, bars, timeFormat} from '@deslop/components/board'
-import {compactCountOf, countOf} from '@deslop/runtime/shared/format'
+import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {AuthScreen} from '#app'
@@ -97,8 +97,8 @@ export function shareOf(count: Count) {
 
 // A request count for the header: whole up to the millions, shortened beyond, so it stays on one line at the narrowest width.
 export function figureOf(value: number) {
-	if (value < COMPACT_FROM) return countOf(value)
-	return compactCountOf(value)
+	if (value < COMPACT_FROM) return countFormat.format(value)
+	return compactCountFormat.format(value)
 }
 
 export function shareLabel(count: Count) {

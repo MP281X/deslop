@@ -12,7 +12,7 @@ import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {remainderColor, systemColor, systemTextColor} from '@deslop/components/system-colors'
-import {compactCountOf} from '@deslop/runtime/shared/format'
+import {compactCountFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {GatewayScreen} from '#app'
@@ -171,7 +171,7 @@ export function usageSections(
 							.prop('modifiers', [KEPT_ROW])
 							.children(
 								titled(
-									aiRead ? compactCountOf(moment.tokens) : '—',
+									aiRead ? compactCountFormat.format(moment.tokens) : '—',
 									`Tokens · ${Option.match(scrubbed, {
 										onNone: () => options.screen.directory.usagePeriod,
 										onSome: at => momentLabel(found.board, options.screen.directory.usagePeriod, at)

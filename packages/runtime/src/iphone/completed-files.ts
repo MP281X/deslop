@@ -206,11 +206,11 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 		return Option.none<F>()
 	})
 
-	const decoded = Effect.fnUntraced(function* (uri: string, success: boolean) {
+	const decoded = Effect.fnUntraced(function* (uri: string, options: {readonly success: boolean}) {
 		yield* fileDisk(() => {
 			const file = Option.getOrUndefined(MutableHashMap.get(active, uri))
 			if (file === undefined || !file.current()) return
-			if (!success) {
+			if (!options.success) {
 				erase(file.stored.parentDirectory)
 				return
 			}

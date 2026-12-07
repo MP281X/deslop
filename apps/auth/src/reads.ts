@@ -5,8 +5,9 @@ import {RpcClientError} from 'effect/rpc'
 import {Command, Route, Router} from 'effect/ui'
 
 import {blockingFailure, isDropped, keepValueThroughOutages, liveAtom} from '@deslop/runtime/client/live-stream'
-import {Shell, workspaceNavigation} from '@deslop/runtime/client/shell'
+import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
+import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError, UserId} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -158,7 +159,7 @@ const makeReads = Effect.fnUntraced(function* () {
 					if (copy.viewer.id !== viewer) return undefined
 					return copy.people
 				},
-				true
+				'afterAdmission'
 			)
 		),
 		requests: Atom.family((range: TimeFrame) => liveAtom(Client, 'sessions.requests', {range})),

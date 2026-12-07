@@ -105,7 +105,7 @@ export function detailOf(options: {
 		spanLogs: logRows(options.diagnostics.span),
 		spanMissing:
 			spanRead !== undefined && Option.exists(AsyncResult.value(spanRead), DiagnosticRead.isAnyOf(['Missing'])),
-		started: Option.some(clockOf(start, 'second')),
+		started: Option.some(inZone(start, 'second')),
 		state: 'ready' as const,
 		title: pipe(
 			options.operation,

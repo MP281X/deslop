@@ -19,9 +19,10 @@ const ClockUnit = Schema.Literals(['millisecond', 'minute', 'second'])
 type DateKind = typeof DateKind.Type
 const DateKind = Schema.Union([ClockUnit, Schema.Literals(['day', 'dayWithYear', 'month', 'year'])])
 
-const count = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 0})
-const compactCount = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 1, notation: 'compact'})
-const fraction = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 1})
+export const countFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 0})
+// A count that may run large: "980", "1.2K", "3.4M".
+export const compactCountFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 1, notation: 'compact'})
+export const fractionFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 1})
 const usd = new Intl.NumberFormat(NUMBERS, {
 	currency: 'USD',
 	maximumFractionDigits: 2,
@@ -49,7 +50,8 @@ function dateFormat(at: DateTime.DateTime, kind: DateKind) {
 	)
 }
 
-function inZone(at: DateTime.DateTime, kind: DateKind) {
+// The date or time of day in the instant's zone: "15:28" (to the second or millisecond where a trace needs it), "Nov 2026".
+export function inZone(at: DateTime.DateTime, kind: DateKind) {
 	return dateFormat(at, kind).format(DateTime.toEpochMillis(at))
 }
 
@@ -72,14 +74,9 @@ export function durationOf(duration: Duration.Duration) {
 	return `${Number.round(ms / 3_600_000, 1)} h`
 }
 
-// The time of day: "15:28", or to the second or millisecond where a trace needs it.
-export function clockOf(at: DateTime.DateTime, unit: ClockUnit = 'minute') {
-	return inZone(at, unit)
-}
-
 // The time of day at a place, by its IANA zone: "15:28" at a station.
 export function clockIn(at: DateTime.Utc, timeZone: string, unit: ClockUnit = 'minute') {
-	return clockOf(DateTime.makeZonedUnsafe(at, {timeZone}), unit)
+	return inZone(DateTime.makeZonedUnsafe(at, {timeZone}), unit)
 }
 
 // Whether both fall on one calendar day, in the first one's zone: this device's for a UTC instant, its own for a zoned one.
@@ -97,26 +94,8 @@ export function dayOf(at: DateTime.DateTime, now: DateTime.DateTime) {
 	return inZone(at, 'dayWithYear')
 }
 
-// A month: "Nov 2026".
-export function monthOf(at: DateTime.DateTime) {
-	return inZone(at, 'month')
-}
-
-export function countOf(value: number) {
-	return count.format(value)
-}
-
-// A count that may run large: "980", "1.2K", "3.4M".
-export function compactCountOf(value: number) {
-	return compactCount.format(value)
-}
-
-export function fractionOf(value: number) {
-	return fraction.format(value)
-}
-
 export function percentOf(value: number) {
-	return `${fractionOf(value)}%`
+	return `${fractionFormat.format(value)}%`
 }
 
 // Dollars to the cent; a cost too small to round to a cent still reads as more than nothing.

@@ -110,7 +110,7 @@ mountPage(StashRoute, root =>
 		BrowserHost.mount(App, Router.props(StashRoute), root),
 		Layer.provideMerge(
 			layerStash,
-			Layer.merge(layerDevice, layerWebShell('stash', {autoSignIn: false, snapshots: ['/']}))
+			Layer.merge(layerDevice, layerWebShell('stash', {signIn: 'manual', snapshots: ['/']}))
 		)
 	)
 )

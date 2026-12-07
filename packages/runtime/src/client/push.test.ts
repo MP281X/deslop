@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Boolean, Deferred, Effect, Number, Option, PubSub, Queue, Ref, Stream, String} from 'effect'
+import {Deferred, Effect, Number, Option, PubSub, Queue, Ref, Stream, String} from 'effect'
 
 import {RpcClientError} from 'effect/rpc'
 import {Socket} from 'effect/socket'
@@ -50,7 +50,10 @@ it.effect(
 		const online = yield* Ref.make(false)
 		yield* Effect.forkChild(
 			phone.watch(() =>
-				Effect.flatMap(Ref.get(online), Boolean.match({onFalse: () => Effect.fail(dropped), onTrue: () => Effect.void}))
+				Effect.flatMap(Ref.get(online), connected => {
+					if (connected) return Effect.void
+					return Effect.fail(dropped)
+				})
 			)
 		)
 		yield* phone.send(undefined)

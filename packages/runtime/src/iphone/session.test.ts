@@ -4,7 +4,7 @@ import {Array, Context, Effect, Layer, Number, Ref, pipe} from 'effect'
 
 import {FetchHttpClient, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 
-import {signOutProblem} from '#client/account.ts'
+import {signOutProblem} from '#client/sign-out.ts'
 import {iphoneSession} from '#iphone/session.ts'
 import {AuthError, SESSION_COOKIE} from '#shared/auth.ts'
 

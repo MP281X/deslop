@@ -38,18 +38,12 @@ import {
 	layerWeb
 } from '#server/http.ts'
 import {appName, packageMetadata, packageRoot} from '#server/package.ts'
-import {layerProbeRouter, probeServer} from '#server/probe.ts'
+import {layerProbeRouter} from '#server/probe-capture.ts'
+import {probeServer} from '#server/probe.ts'
 import {executeProcess} from '#server/process.ts'
 import {installService, installUpdateService, serviceStatus, uninstallService} from '#server/services.ts'
 import {dataDirectory, layerDataStore, layerMemoryStore} from '#server/store.ts'
-import {
-	activateRelease,
-	confirmRelease,
-	runtimeUrl,
-	updateRelease,
-	updaterNpm,
-	withLifecycleLock
-} from '#server/update.ts'
+import {confirmRelease, linkRelease, runtimeUrl, updateRelease, updaterNpm, withLifecycleLock} from '#server/update.ts'
 import type {RpcAuth, RpcAdmin} from '#shared/auth.ts'
 import {Port} from '#shared/schema.ts'
 
@@ -231,7 +225,7 @@ export function runApp<A, E>(app: App<A, E>) {
 							const url = yield* runtimeUrl(flags['HOST'] ?? DEFAULT_HOST, flags['PORT'] ?? `${metadata.config.port}`)
 							// The unit runs whatever `current` links to: this package now, the updater's releases later.
 							const entry = path.join(
-								yield* activateRelease(name, yield* fs.realPath(packageRoot)),
+								yield* linkRelease(name, 'current', yield* fs.realPath(packageRoot)),
 								'dist',
 								'server.js'
 							)

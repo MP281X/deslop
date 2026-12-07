@@ -2,7 +2,7 @@ import {Array, DateTime, Function, Number, Option, Order, Record, Schema} from '
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {countOf, usdOf} from '@deslop/runtime/shared/format'
+import {countFormat, usdOf} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {GatewayReadFailure} from '#reads'
@@ -145,8 +145,8 @@ export function keyChart(window: AiKeyUsageWindow, period: TimeFrame) {
 			summary: Option.match(total.tokens, {
 				onNone: Function.constant('Unknown'),
 				onSome: value => {
-					if (total.tokensUncertain) return `~${countOf(value)}`
-					return countOf(value)
+					if (total.tokensUncertain) return `~${countFormat.format(value)}`
+					return countFormat.format(value)
 				}
 			}),
 			title: 'Tokens',

@@ -131,7 +131,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 				}
 			})
 		},
-		false
+		'manual'
 	)
 
 	return Layer.mergeAll(

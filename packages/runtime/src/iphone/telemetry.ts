@@ -68,10 +68,10 @@ const VISIT = nanos(10_000)
 const BACKGROUND = nanos(5000)
 const BOUND = 64
 
-function emit(tracer: Tracer.Tracer, app: string, simulator: boolean, report: Report) {
+function emit(tracer: Tracer.Tracer, app: string, device: {readonly simulator: boolean}, report: Report) {
 	const tags = {
 		app,
-		'device.kind': simulator ? 'simulator' : 'device',
+		'device.kind': device.simulator ? 'simulator' : 'device',
 		'fold.orientation': report.window.width > report.window.height ? 'landscape' : 'portrait',
 		// A folded Duo is the only screen under 600 wide.
 		'fold.pose': report.window.width < 600 ? 'folded' : 'open',
@@ -128,7 +128,7 @@ const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string
 	function report(next: Report) {
 		const active = Option.getOrUndefined(MutableRef.get(tracer))
 		if (active !== undefined) {
-			emit(active, options.app, options.device.simulator, next)
+			emit(active, options.app, options.device, next)
 			return
 		}
 		const kept = Option.getOrUndefined(MutableRef.get(waiting))
@@ -178,7 +178,7 @@ const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string
 		connect(active: Tracer.Tracer) {
 			MutableRef.set(tracer, Option.some(active))
 			for (const kept of Option.getOrElse(MutableRef.get(waiting), Array.empty<Report>)) {
-				emit(active, options.app, options.device.simulator, kept)
+				emit(active, options.app, options.device, kept)
 			}
 		},
 		// Each navigation closes the visit to the screen it leaves and opens one to the next.

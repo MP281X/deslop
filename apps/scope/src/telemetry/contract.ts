@@ -8,7 +8,7 @@ import {
 	DateTimeUtcFromFiniteMillis,
 	DurationFromFiniteMillis,
 	TimeFrame,
-	timeFrameDuration
+	TIME_FRAME_DURATIONS
 } from '@deslop/runtime/shared/time'
 
 export class TelemetryError extends Schema.TaggedError<TelemetryError>()('TelemetryError', {
@@ -60,7 +60,7 @@ export const ReleaseVersion = pipe(Schema.String, Schema.brand('ScopeReleaseVers
 
 // The oldest start a frame holds, in epoch milliseconds.
 export function rangeStart(range: TimeFrame, now: DateTime.Utc) {
-	return DateTime.subtractDuration(now, timeFrameDuration(range))
+	return DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range])
 }
 
 export type Runtime = typeof Runtime.Type
