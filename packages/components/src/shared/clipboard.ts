@@ -8,7 +8,7 @@ export type ClipboardMetadata = typeof ClipboardMetadata.Type
 export const ClipboardMetadata = Schema.Struct({
 	answered: Schema.Boolean,
 	id: Schema.String,
-	kind: Schema.optionalKey(ClipboardKind)
+	kind: Schema.OptionFromOptionalKey(ClipboardKind)
 })
 
 export type ClipboardRevision = (
@@ -17,7 +17,7 @@ export type ClipboardRevision = (
 ) => Effect.Effect<ClipboardMetadata, ClipboardCheckError>
 
 export class ClipboardCheckError extends Schema.TaggedError<ClipboardCheckError>()('ClipboardCheckError', {
-	cause: Schema.optional(Schema.Unknown),
+	cause: Schema.OptionFromOptional(Schema.Unknown),
 	message: Schema.String
 }) {}
 

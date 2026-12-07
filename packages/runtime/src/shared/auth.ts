@@ -5,8 +5,8 @@ import {HttpClient} from 'effect/http'
 import {RpcMiddleware} from 'effect/rpc'
 
 export class AuthError extends Schema.TaggedError<AuthError>()('AuthError', {
-	cause: Schema.optional(Schema.Defect()),
-	error: Schema.optionalKey(Schema.Literals(['access_denied', 'temporarily_unavailable'])),
+	cause: Schema.OptionFromOptional(Schema.Defect()),
+	error: Schema.OptionFromOptionalKey(Schema.Literals(['access_denied', 'temporarily_unavailable'])),
 	message: Schema.String
 }) {
 	// Scope reads a failure's exception type: an outage must not look like a refusal.

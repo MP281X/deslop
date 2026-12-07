@@ -142,73 +142,71 @@ export class Presence extends Context.Service<
 									`v-${pipe(yield* random.uuidV4(), String.replace('-', ''), String.slice(0, 12))}`
 								)
 
-								return yield* Option.match(
-									yield* Effect.acquireRelease(
-										SubscriptionRef.modify(room, scene => {
-											const guest = Record.get(scene.guests, payload.key)
-											if (
-												MutableHashMap.has(connections, connection) ||
-												MutableHashMap.size(connections) >= 256 ||
-												(Option.isNone(guest) && scene.visitors.length >= 128)
-											) {
-												return [Option.none(), scene]
+								const id = yield* Effect.acquireRelease(
+									SubscriptionRef.modify(room, scene => {
+										const guest = Record.get(scene.guests, payload.key)
+										if (
+											MutableHashMap.has(connections, connection) ||
+											MutableHashMap.size(connections) >= 256 ||
+											(Option.isNone(guest) && scene.visitors.length >= 128)
+										) {
+											return [Option.none(), scene]
+										}
+										const id = Option.match(guest, {onNone: () => fresh, onSome: present => present.id})
+										MutableHashMap.set(connections, connection, {id, last: Option.none()})
+										return [
+											Option.some(id),
+											{
+												...scene,
+												guests: {
+													...scene.guests,
+													[payload.key]: {
+														id,
+														tabs: Option.match(guest, {
+															onNone: Function.constant(1),
+															onSome: present => present.tabs + 1
+														})
+													}
+												},
+												visitors: Option.isNone(guest)
+													? Array.append(
+															scene.visitors,
+															Visitor.make({color: payload.color, id, name: payload.name, x: 0.5, y: 0.5})
+														)
+													: scene.visitors
 											}
-											const id = Option.match(guest, {onNone: () => fresh, onSome: present => present.id})
-											MutableHashMap.set(connections, connection, {id, last: Option.none()})
-											return [
-												Option.some(id),
-												{
-													...scene,
-													guests: {
-														...scene.guests,
-														[payload.key]: {
-															id,
-															tabs: Option.match(guest, {
-																onNone: Function.constant(1),
-																onSome: present => present.tabs + 1
-															})
-														}
-													},
-													visitors: Option.isNone(guest)
-														? Array.append(
-																scene.visitors,
-																Visitor.make({color: payload.color, id, name: payload.name, x: 0.5, y: 0.5})
-															)
-														: scene.visitors
-												}
-											]
-										}),
-										Option.match({
-											onNone: () => Effect.void,
-											onSome: id =>
-												SubscriptionRef.update(room, scene => {
-													MutableHashMap.remove(connections, connection)
-													const guest = Option.getOrUndefined(Record.get(scene.guests, payload.key))
-													if (guest === undefined) return scene
-													if (guest.tabs > 1) {
-														return {...scene, guests: {...scene.guests, [payload.key]: {id, tabs: guest.tabs - 1}}}
-													}
-													const visitors = Array.filter(scene.visitors, Predicate.not(visitorWithId(id)))
-													return {
-														bots: Array.isReadonlyArrayEmpty(visitors) ? [] : scene.bots,
-														guests: Record.remove(scene.guests, payload.key),
-														visitors
-													}
-												})
-										})
-									),
-									{
-										onNone: () =>
-											Effect.fail(PresenceError.make({message: 'Room capacity reached or connection already joined'})),
+										]
+									}),
+									Option.match({
+										onNone: () => Effect.void,
 										onSome: id =>
-											Effect.as(
-												Effect.annotateCurrentSpan('visitorId', id),
-												SubscriptionRef.changes(published).pipe(
-													Stream.map(scene => ({...scene, own: id})),
-													Stream.buffer({capacity: 1, strategy: 'sliding'})
-												)
-											)
-									}
+											SubscriptionRef.update(room, scene => {
+												MutableHashMap.remove(connections, connection)
+												const guest = Option.getOrUndefined(Record.get(scene.guests, payload.key))
+												if (guest === undefined) return scene
+												if (guest.tabs > 1) {
+													return {...scene, guests: {...scene.guests, [payload.key]: {id, tabs: guest.tabs - 1}}}
+												}
+												const visitors = Array.filter(scene.visitors, Predicate.not(visitorWithId(id)))
+												return {
+													bots: Array.isReadonlyArrayEmpty(visitors) ? [] : scene.bots,
+													guests: Record.remove(scene.guests, payload.key),
+													visitors
+												}
+											})
+									})
+								)
+								if (Option.isNone(id)) {
+									return yield* Effect.fail(
+										PresenceError.make({message: 'Room capacity reached or connection already joined'})
+									)
+								}
+								return yield* Effect.as(
+									Effect.annotateCurrentSpan('visitorId', id.value),
+									SubscriptionRef.changes(published).pipe(
+										Stream.map(scene => ({...scene, own: id.value})),
+										Stream.buffer({capacity: 1, strategy: 'sliding'})
+									)
 								)
 							})
 						),

@@ -48,7 +48,11 @@ export const DirectoryPane = Schema.TaggedUnion({Key: {provider: AiProvider}, Se
 
 const KeyUsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiKeyUsageWindow})
 
-const directoryFields = {entryDraft: Schema.UndefinedOr(Entry), entryFocused: Schema.Boolean, keyUsage: KeyUsageRead}
+const directoryFields = {
+	entryDraft: Schema.OptionFromUndefinedOr(Entry),
+	entryFocused: Schema.Boolean,
+	keyUsage: KeyUsageRead
+}
 
 const directoryMessages = {
 	DirectoryBack: {},
@@ -104,13 +108,13 @@ const Model = Schema.Struct({
 	...directoryFields,
 	account: AccountRead,
 	busy: Schema.Boolean,
-	connectFeedback: Schema.UndefinedOr(
+	connectFeedback: Schema.OptionFromUndefinedOr(
 		Schema.Struct({id: ServerId, outcome: Schema.Literals(['cancelled', 'connected', 'connecting', 'failed'])})
 	),
-	fieldError: Schema.UndefinedOr(Schema.String),
+	fieldError: Schema.OptionFromUndefinedOr(Schema.String),
 	fieldVersion: Schema.Int,
 	route: GatewayRoute,
-	savedSignOut: Schema.optionalKey(Schema.Boolean),
+	savedSignOut: Schema.OptionFromOptionalKey(Schema.Boolean),
 	// The range the usage held was read for: a new range keeps the last one's until its first read arrives.
 	usagePeriod: TimeFrame
 })
@@ -122,7 +126,7 @@ export const Message = UiSchema.TaggedEnum({
 	...directoryMessages,
 	Account: {result: AccountRead},
 	ActionFailed: {action: Schema.Literals(ACTION_NAMES), error: Schema.String},
-	ActionFinished: {action: Schema.Literals(ACTION_NAMES), result: Schema.UndefinedOr(ConnectReturn)},
+	ActionFinished: {action: Schema.Literals(ACTION_NAMES), result: Schema.OptionFromUndefinedOr(ConnectReturn)},
 	Back: {},
 	Chosen: {id: Schema.String},
 	ConsumeConnectReturn: {},

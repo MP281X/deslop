@@ -7,17 +7,17 @@ import type {Absent} from '#src/shared/model.ts'
 
 export type WebFrame = typeof WebFrame.Type
 const WebFrame = Schema.Struct({
-	seam: Schema.optionalKey(
+	seam: Schema.OptionFromOptionalKey(
 		Schema.Struct({axis: Schema.Literals(['columns', 'rows']), gap: Schema.Finite, lead: Schema.Finite})
 	)
 })
-const sameWebFrame = Schema.toEquivalence(Schema.UndefinedOr(WebFrame))
+const sameWebFrame = Schema.toEquivalence(Schema.OptionFromUndefinedOr(WebFrame))
 export type PaneName = typeof PaneName.Type
 const PaneName = Schema.Literals(['list', 'rail', 'detail'])
 const LayoutMessage = UiSchema.TaggedEnum({
 	ListMeasured: {roomy: Schema.Boolean},
 	PaneMoved: {pane: PaneName, width: Schema.Finite},
-	Resized: {height: Schema.Finite, web: Schema.optionalKey(WebFrame), width: Schema.Finite},
+	Resized: {height: Schema.Finite, web: Schema.OptionFromOptionalKey(WebFrame), width: Schema.Finite},
 	ToggledList: {}
 })
 type LayoutMessage = typeof LayoutMessage.Type
@@ -28,9 +28,9 @@ const Layout = Schema.Struct({
 	focusToggle: Schema.Boolean,
 	height: Schema.Finite,
 	listHidden: Schema.Boolean,
-	listRoomy: Schema.optionalKey(Schema.Boolean),
-	paneWidths: Schema.Record(PaneName, Schema.optionalKey(Schema.Finite)),
-	web: Schema.optionalKey(WebFrame),
+	listRoomy: Schema.OptionFromOptionalKey(Schema.Boolean),
+	paneWidths: Schema.Record(PaneName, Schema.OptionFromOptionalKey(Schema.Finite)),
+	web: Schema.OptionFromOptionalKey(WebFrame),
 	width: Schema.Finite
 })
 
@@ -95,9 +95,9 @@ export const ListModel = Component.define({
 	model: Layout,
 	name: 'DesignListDetail',
 	props: Schema.Struct({
-		defaultId: Schema.optional(Schema.String),
+		defaultId: Schema.OptionFromOptional(Schema.String),
 		hasDetail: Schema.Boolean,
-		id: Schema.UndefinedOr(Schema.String)
+		id: Schema.OptionFromUndefinedOr(Schema.String)
 	})
 }).make({
 	init: () => ({focusToggle: false, height: 0, listHidden: false, paneWidths: {}, width: 0}),

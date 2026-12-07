@@ -162,8 +162,8 @@ const Track = Schema.Struct({left: Schema.Finite, width: Schema.Finite})
 export type TimelineRow = typeof TimelineRow.Type
 export const TimelineRow = Schema.TaggedUnion({
 	Heading: {
-		app: Schema.optionalKey(Schema.String),
-		caption: Schema.optionalKey(Schema.String),
+		app: Schema.OptionFromOptionalKey(Schema.String),
+		caption: Schema.OptionFromOptionalKey(Schema.String),
 		id: Schema.String,
 		label: Schema.String
 	},
@@ -174,8 +174,8 @@ export const TimelineRow = Schema.TaggedUnion({
 		label: Schema.String,
 		ms: Schema.Finite,
 		overview: Schema.Boolean,
-		side: Schema.UndefinedOr(Side),
-		span: Schema.UndefinedOr(TraceSpan),
+		side: Schema.OptionFromUndefinedOr(Side),
+		span: Schema.OptionFromUndefinedOr(TraceSpan),
 		tracks: Schema.Array(Track),
 		wide: Schema.Boolean
 	}

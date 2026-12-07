@@ -141,10 +141,10 @@ export const follow = Effect.fn('Http.follow')(function* <A, E>(
 		if (hops === 5) return yield* NotesError.make({message: 'The link redirects too often.'})
 		return yield* follow(new URL(answer.location, url), read, hops + 1, visit)
 	}
-	return yield* Option.match(answer.body, {
-		onNone: () => Effect.fail(NotesError.make({message: `The link answered with status ${answer.status}.`})),
-		onSome: body => Effect.succeed({body, type: answer.type, url})
-	})
+	if (Option.isNone(answer.body)) {
+		return yield* Effect.fail(NotesError.make({message: `The link answered with status ${answer.status}.`}))
+	}
+	return yield* Effect.succeed({body: answer.body.value, type: answer.type, url})
 })
 
 export const decode = Effect.fn('Http.decode')(function* <S extends Schema.Constraint>(schema: S, url: URL) {

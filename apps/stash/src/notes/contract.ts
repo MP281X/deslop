@@ -6,10 +6,10 @@ import {Model} from 'effect/schema'
 import {RpcAuth, User, UserId} from '@deslop/runtime/shared/auth'
 
 export class NotesError extends Schema.TaggedError<NotesError>()('NotesError', {
-	cause: Schema.optional(Schema.Defect()),
+	cause: Schema.OptionFromOptional(Schema.Defect()),
 	message: Schema.String,
 	// Invalid, TooLarge and Removed are final answers to a capture, so a sender never queues it again.
-	reason: Schema.optional(
+	reason: Schema.OptionFromOptional(
 		Schema.Literals(['Unreachable', 'UnreadablePhoto', 'Invalid', 'TooLarge', 'Removed', 'ReaderPrivate', 'Model'])
 	)
 }) {}
@@ -249,7 +249,7 @@ export const NoteChange = Schema.TaggedUnion({
 	resolve: {url: Schema.String},
 	// Organizing again on behalf of whoever asked, whose keys pay for it.
 	retry: {requester: UserId},
-	share: {capture: Capture, location: Schema.optional(CaptureLocation)},
+	share: {capture: Capture, location: Schema.OptionFromOptional(CaptureLocation)},
 	stop: {}
 })
 

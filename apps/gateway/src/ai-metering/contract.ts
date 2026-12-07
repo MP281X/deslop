@@ -94,7 +94,10 @@ export const AiUsageEntry = Schema.Struct({
 })
 
 export type Billing = typeof Billing.Type
-export const Billing = Schema.Struct({billing_source: SpendSource, estimated: Schema.optional(Schema.Boolean)})
+export const Billing = Schema.Struct({
+	billing_source: SpendSource,
+	estimated: Schema.OptionFromOptional(Schema.Boolean)
+})
 export type InputTokenDetails = typeof InputTokenDetails.Type
 export const InputTokenDetails = Schema.Struct({
 	cache_write_tokens: Schema.OptionFromOptionalKey(Schema.Finite),

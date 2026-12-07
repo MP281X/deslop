@@ -19,7 +19,7 @@ export const ServerParams = Schema.Struct({id: ServerId})
 export type ConnectParams = typeof ConnectParams.Type
 export const ConnectParams = Schema.Struct({
 	...ServerParams.fields,
-	native: Schema.optional(Schema.Literal('1')),
+	native: Schema.OptionFromOptional(Schema.Literal('1')),
 	period: TimeFrame
 })
 

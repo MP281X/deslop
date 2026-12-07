@@ -105,17 +105,16 @@ export const recoverSpeech = Effect.fn('Speech.recoverSpeech')(function* <R>(
 		return {complete: Array.isReadonlyArrayEmpty(failures), text: Option.some(text)}
 	}
 	if (Array.isReadonlyArrayEmpty(failures)) return {complete: true, text: Option.none<string>()}
-	return yield* Option.match(refusal, {
-		onNone: () =>
-			Effect.fail(
-				MediaError.make({
-					cause: Redacted.make(failures),
-					message:
-						failures.length === answers.length
-							? 'Every audio chunk failed or was refused; no transcript was recovered.'
-							: 'Audio chunks failed and no speech was recovered; silence could not be confirmed.'
-				})
-			),
-		onSome: Effect.fail
-	})
+	if (Option.isNone(refusal)) {
+		return yield* Effect.fail(
+			MediaError.make({
+				cause: Redacted.make(failures),
+				message:
+					failures.length === answers.length
+						? 'Every audio chunk failed or was refused; no transcript was recovered.'
+						: 'Audio chunks failed and no speech was recovered; silence could not be confirmed.'
+			})
+		)
+	}
+	return yield* Effect.fail(refusal.value)
 })

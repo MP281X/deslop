@@ -62,7 +62,7 @@ const Bounds = Schema.Struct({onGeometryChange: Schema.Struct({height: Schema.Fi
 
 const BoardMessage = UiSchema.TaggedEnum({
 	Moment: {slot: Schema.Finite},
-	Scrubbed: {slot: Schema.UndefinedOr(Schema.Finite)},
+	Scrubbed: {slot: Schema.OptionFromUndefinedOr(Schema.Finite)},
 	Shown: {span: Schema.String},
 	Sized: {height: Schema.Finite}
 })
@@ -72,12 +72,12 @@ export const BoardState = Component.define({
 	message: BoardMessage,
 	model: Schema.Struct({
 		height: Schema.Finite,
-		scrub: Schema.UndefinedOr(Schema.Finite),
-		slot: Schema.UndefinedOr(Schema.Finite),
+		scrub: Schema.OptionFromUndefinedOr(Schema.Finite),
+		slot: Schema.OptionFromUndefinedOr(Schema.Finite),
 		span: Schema.String
 	}),
 	name: 'DeslopBoard',
-	props: Schema.Struct({first: Schema.Finite, span: Schema.optionalKey(Schema.String)}),
+	props: Schema.Struct({first: Schema.Finite, span: Schema.OptionFromOptionalKey(Schema.String)}),
 	restore: false
 }).make({
 	init: () => ({height: 0, scrub: undefined, slot: undefined, span: ''}),

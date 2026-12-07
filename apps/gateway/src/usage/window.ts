@@ -25,11 +25,9 @@ export function usageWindow<A, E, R>(
 	return Stream.switchMap(
 		Stream.unfold(Option.none<DateTime.Utc>(), previous =>
 			Effect.gen(function* () {
-				yield* Option.match(previous, {
-					onNone: () => Effect.void,
-					onSome: (boundary: DateTime.Utc) =>
-						Effect.flatMap(DateTime.now, now => Effect.sleep(DateTime.distance(now, boundary)))
-				})
+				if (Option.isSome(previous)) {
+					yield* Effect.flatMap(DateTime.now, now => Effect.sleep(DateTime.distance(now, previous.value)))
+				}
 				const now = yield* DateTime.now
 
 				const duration = TIME_FRAME_DURATIONS[frame]

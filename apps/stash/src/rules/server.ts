@@ -55,8 +55,8 @@ type TagRow = typeof TagRow.Type
 const TagRow = Schema.Struct({
 	...TagEntry.fields,
 	createdAt: Schema.DateTimeUtcFromMillis,
-	newest: Schema.NullOr(Schema.DateTimeUtcFromMillis),
-	writtenAt: Schema.NullOr(Schema.DateTimeUtcFromMillis)
+	newest: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
+	writtenAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
 })
 
 // The pages of rules each tag keeps, rewritten from the lessons of the notes read since their last revision; every revision stays, and the feed is what each one changed.
@@ -99,7 +99,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			Request: TagName,
 			Result: Schema.Struct({
 				id: NoteId,
-				readAt: Schema.NullOr(Schema.DateTimeUtcFromMillis),
+				readAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
 				summary: Schema.String,
 				title: Schema.String
 			}),

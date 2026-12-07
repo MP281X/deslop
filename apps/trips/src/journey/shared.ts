@@ -227,8 +227,8 @@ type TimeChoice = typeof TimeChoice.Type
 
 // The iPhone's picker names its choice `selection`, the page's select `value`.
 const TimeChoice = Schema.Struct({
-	selection: Schema.optionalKey(Schema.FiniteFromString),
-	value: Schema.optionalKey(Schema.FiniteFromString)
+	selection: Schema.OptionFromOptionalKey(Schema.FiniteFromString),
+	value: Schema.OptionFromOptionalKey(Schema.FiniteFromString)
 })
 
 // The minutes a picker or select reports, when they are a time to an airport.

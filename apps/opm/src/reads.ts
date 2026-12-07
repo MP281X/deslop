@@ -238,7 +238,7 @@ export class Save extends Command.Service<Save>()('Opm/Save', {
 	args: {
 		generation: Schema.Natural,
 		readerVisit: Schema.Natural,
-		resume: Schema.optionalKey(ChapterIdentity),
+		resume: Schema.OptionFromOptionalKey(ChapterIdentity),
 		updates: Schema.Array(ReadingTurn)
 	}
 }) {

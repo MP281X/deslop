@@ -6,7 +6,7 @@ import {Board, Flight, FlightId, Traveller} from '#flights/contract.ts'
 import type {FlightList} from '#flights/contract.ts'
 import {cancelledOf} from '#flights/shared.ts'
 
-const search = {pane: Schema.optionalKey(Schema.Literals(['list', 'detail']))}
+const search = {pane: Schema.OptionFromOptionalKey(Schema.Literals(['list', 'detail']))}
 export type TripsRoute = typeof TripsRoute.Type
 export const TripsRoute = Route.union({
 	Day: Route.make('/day/:id', {params: {id: FlightId}, search}),
