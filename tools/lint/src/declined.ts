@@ -358,7 +358,7 @@ const DECLINED = [
 	},
 	{
 		reason:
-			'effect-call-form owns pipe form: it flattens a nested pipe only where its steps keep their evaluation order, and fixes it.',
+			'pipe-form owns pipe form: it keeps plain data such as Option and Schema in standalone pipe, and effect-call-form flattens a nested pipe only where its steps keep their evaluation order.',
 		rules: ['effecttsgo/missed-pipeable-opportunity', 'effecttsgo/unnecessary-pipe-chain']
 	},
 	{

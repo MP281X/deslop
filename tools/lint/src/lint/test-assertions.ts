@@ -1,4 +1,4 @@
-import {Array, Option, Predicate} from 'effect'
+import {Array, Option, Predicate, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -10,6 +10,7 @@ import {
 	isImportBinding,
 	matches,
 	memberName,
+	pipeline,
 	resolveBinding,
 	typeWrapped,
 	variableFromScope
@@ -23,13 +24,10 @@ function flippedValue(context: Context, node: ESTree.Node): boolean {
 	if (unwrapped !== node) return flippedValue(context, unwrapped)
 	if (node.type !== 'YieldExpression' || !node.delegate || node.argument?.type !== 'CallExpression') return false
 	if (importedMember({context, importedName: 'Effect', node: node.argument.callee, propertyName: 'flip'})) return true
-	const last = node.argument.arguments[node.argument.arguments.length - 1]
-	return (
-		node.argument.callee.type === 'Identifier' &&
-		isImportBinding({context, importedName: 'pipe', node: node.argument.callee, source: 'effect'}) &&
-		last !== undefined &&
-		last.type !== 'SpreadElement' &&
-		importedMember({context, importedName: 'Effect', node: last, propertyName: 'flip'})
+	return pipe(
+		pipeline(context, node.argument),
+		Option.flatMap(piped => Array.last([piped.subject, ...piped.steps])),
+		Option.exists(last => importedMember({context, importedName: 'Effect', node: last, propertyName: 'flip'}))
 	)
 }
 

@@ -3,7 +3,16 @@ import {Array, Function, Option, Predicate, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {importedMember, isImportBinding, memberName, readsOf, resolveBinding, variableFromScope} from '#lib/ast.ts'
+import {
+	importedMember,
+	isImportBinding,
+	laterSteps,
+	memberName,
+	pipeline,
+	readsOf,
+	resolveBinding,
+	variableFromScope
+} from '#lib/ast.ts'
 
 const NONE: RetryPolicy = {bound: false, cadence: false, predicate: false}
 
@@ -51,26 +60,18 @@ function callbackPolicy(
 }
 
 function withinBudget(context: Context, node: ESTree.Node) {
-	if (node.parent?.type !== 'CallExpression') return false
-	if (importedMember({context, importedName: 'Effect', node: node.parent.callee, propertyName: 'timeout'})) {
+	if (
+		node.parent?.type === 'CallExpression' &&
+		importedMember({context, importedName: 'Effect', node: node.parent.callee, propertyName: 'timeout'})
+	) {
 		return node.parent.arguments[0] === node && node.parent.arguments.length === 2
 	}
-	if (
-		node.parent.callee.type !== 'Identifier' ||
-		!isImportBinding({context, importedName: 'pipe', node: node.parent.callee, source: 'effect'})
-	) {
-		return false
-	}
-	return pipe(
-		node.parent.arguments,
-		Array.dropWhile(argument => argument !== node),
-		Array.drop(1),
-		Array.some(
-			argument =>
-				argument.type === 'CallExpression' &&
-				argument.arguments.length === 1 &&
-				importedMember({context, importedName: 'Effect', node: argument.callee, propertyName: 'timeout'})
-		)
+	return Array.some(
+		laterSteps(context, node),
+		step =>
+			step.type === 'CallExpression' &&
+			step.arguments.length === 1 &&
+			importedMember({context, importedName: 'Effect', node: step.callee, propertyName: 'timeout'})
 	)
 }
 
@@ -172,15 +173,15 @@ function scheduleCall(node: ESTree.CallExpression, read: (node: ESTree.Node) => 
 
 function callPolicy(context: Context, node: ESTree.CallExpression, read: (node: ESTree.Node) => RetryPolicy) {
 	if (importedMember({context, importedName: 'Schedule', node: node.callee})) return scheduleCall(node, read)
+	const piped = Option.getOrUndefined(pipeline(context, node))
+	if (piped !== undefined) return either(Array.map([piped.subject, ...piped.steps], read))
 	if (node.callee.type !== 'Identifier') return NONE
 	// A builder's own parameter, as `$` in `Stream.retry(stream, $ => …)`, only types the schedule it receives.
 	const builder = Option.exists(
 		variableFromScope({name: node.callee.name, scope: context.sourceCode.getScope(node)}),
 		variable => Array.some(variable.defs, definition => definition.type === 'Parameter')
 	)
-	if (builder || isImportBinding({context, importedName: 'pipe', node: node.callee, source: 'effect'})) {
-		return either(Array.map(node.arguments, read))
-	}
+	if (builder) return either(Array.map(node.arguments, read))
 	const callee = resolveBinding(context, node.callee)
 	if (callee === node.callee) return NONE
 	return read(callee)
@@ -260,13 +261,13 @@ export const retryPolicy = defineRule({
 export const retried = Effect.retry(Effect.fail('offline'), {times: 2, while: error => error === 'offline'})`
 					},
 					{
-						'sample.ts': `import {Effect, Schedule, Stream, pipe} from 'effect'
+						'sample.ts': `import {Effect, Schedule, Stream} from 'effect'
 import {HttpClient} from 'effect/http'
 
 declare const work: Effect.Effect<void, string>
 const schedule = Schedule.while(Schedule.spaced('1 second'), metadata => metadata.input === 'offline')
 export const reopened = Stream.retry(Stream.fromEffect(work), schedule)
-export const budget = pipe(work, Effect.retry({while: error => error === 'offline'}), Effect.timeout('10 seconds'))
+export const budget = work.pipe(Effect.retry({while: error => error === 'offline'}), Effect.timeout('10 seconds'))
 export const http = HttpClient.retryTransient({schedule: Schedule.exponential('1 second'), times: 2})`
 					}
 				]

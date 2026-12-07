@@ -480,10 +480,10 @@ export const testSynchronization = defineRule({
 				accepted: [
 					{
 						'sample.test.ts': `import {assert, it} from '@effect/vitest'
-import {Effect, Fiber, pipe} from 'effect'
+import {Effect, Fiber} from 'effect'
 import {TestClock} from 'effect/testing'
 it.effect('expires after the lease duration', Effect.fnUntraced(function* () {
-const lease = yield* pipe(Effect.succeed('expired'), Effect.delay('1 second'), Effect.forkChild)
+const lease = yield* Effect.succeed('expired').pipe(Effect.delay('1 second'), Effect.forkChild)
 yield* TestClock.adjust('1 second')
 assert.strictEqual(yield* Fiber.join(lease), 'expired')
 }))`

@@ -294,6 +294,85 @@ export function memberName(node: ESTree.MemberExpression) {
 	return Option.none()
 }
 
+export type Pipeline = {
+	method: boolean
+	node: ESTree.CallExpression
+	steps: ESTree.Expression[]
+	subject: ESTree.Expression
+}
+
+// Removes one named import, with its comma, or the whole declaration when it imports nothing else.
+export function removeSpecifier(input: {context: Context; fixer: Fixer; specifier: ESTree.ImportSpecifier}) {
+	if (input.specifier.parent.type === 'ImportDeclaration' && input.specifier.parent.specifiers.length === 1) {
+		return input.fixer.remove(input.specifier.parent)
+	}
+	const before = input.context.sourceCode.getTokenBefore(input.specifier)
+	if (before?.value === ',') return input.fixer.removeRange([before.range[0], input.specifier.range[1]])
+	const after = input.context.sourceCode.getTokenAfter(input.specifier)
+	return input.fixer.removeRange([input.specifier.range[0], after?.range[1] ?? input.specifier.range[1]])
+}
+
+// A pipeline: Effect's `pipe(subject, ...steps)`, or the method `subject.pipe(...steps)`.
+export function pipeline(context: Context, node: ESTree.Node): Option.Option<Pipeline> {
+	if (node.type !== 'CallExpression' || node.optional) return Option.none()
+	const args = Array.filter(
+		node.arguments,
+		(argument): argument is ESTree.Expression => argument.type !== 'SpreadElement'
+	)
+	if (args.length !== node.arguments.length) return Option.none()
+	if (
+		node.callee.type === 'Identifier' &&
+		isImportBinding({context, importedName: 'pipe', node: node.callee, source: 'effect'})
+	) {
+		return Option.map(Array.head(args), subject => ({method: false, node, steps: Array.drop(args, 1), subject}))
+	}
+	if (
+		node.callee.type === 'MemberExpression' &&
+		!node.callee.computed &&
+		!node.callee.optional &&
+		node.callee.object.type !== 'Super' &&
+		Option.contains(memberName(node.callee), 'pipe')
+	) {
+		return Option.some({method: true, node, steps: args, subject: node.callee.object})
+	}
+	return Option.none()
+}
+
+// The pipeline that applies `node` as a step, never as its subject.
+export function pipelineOf(context: Context, node: ESTree.Node) {
+	return Option.filter(pipeline(context, node.parent ?? node), piped => Array.contains(piped.steps, node))
+}
+
+// The pipeline `node` takes part in, as its subject or one of its steps.
+export function enclosingPipeline(context: Context, node: ESTree.Node) {
+	return pipe(
+		[node.parent, node.parent?.parent],
+		Array.flatMap(candidate =>
+			pipe(
+				Option.fromNullishOr(candidate),
+				Option.flatMap(parent => pipeline(context, parent)),
+				Option.toArray
+			)
+		),
+		Array.findFirst(piped => piped.subject === node || Array.contains(piped.steps, node))
+	)
+}
+
+// The steps a pipeline applies after `node`, its subject or one of its steps.
+export function laterSteps(context: Context, node: ESTree.Node) {
+	return pipe(
+		enclosingPipeline(context, node),
+		Option.map(piped =>
+			pipe(
+				piped.steps,
+				Array.findFirstIndex(step => step === node),
+				Option.match({onNone: () => piped.steps, onSome: index => Array.drop(piped.steps, index + 1)})
+			)
+		),
+		Option.getOrElse(() => Array.empty<ESTree.Expression>())
+	)
+}
+
 type Chain = {calls: ESTree.CallExpression[]; members: string[]; root: ESTree.IdentifierReference}
 
 function chainOf(node: ESTree.Expression | ESTree.Super): Option.Option<Chain> {

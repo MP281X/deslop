@@ -8,8 +8,8 @@ import {
 	containsNode,
 	effectMethod,
 	importedMember,
-	isImportBinding,
 	memberName,
+	pipelineOf,
 	matches,
 	resolveBinding,
 	returnedExpression,
@@ -284,11 +284,9 @@ function messageTest(context: Context, node: ESTree.Node) {
 function loggedRecovery(context: Context, node: ESTree.CallExpression) {
 	return (
 		logged(context, node) ||
-		(node.parent.type === 'CallExpression' &&
-			node.parent.callee.type === 'Identifier' &&
-			isImportBinding({context, importedName: 'pipe', node: node.parent.callee, source: 'effect'}) &&
+		Option.exists(pipelineOf(context, node), piped =>
 			Array.some(
-				node.parent.arguments,
+				[piped.subject, ...piped.steps],
 				step =>
 					step.type === 'CallExpression' &&
 					Option.exists(
@@ -296,7 +294,8 @@ function loggedRecovery(context: Context, node: ESTree.CallExpression) {
 						method => method === 'tapError' || method === 'tapCause'
 					) &&
 					logged(context, step)
-			))
+			)
+		)
 	)
 }
 

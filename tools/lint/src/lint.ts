@@ -31,6 +31,7 @@ import {noRepeatedSearch} from '#lint/no-repeated-search.ts'
 import {noStoredSchemaOperation} from '#lint/no-stored-schema-operation.ts'
 import {noUnvalidatedJsonDecode} from '#lint/no-unvalidated-json-decode.ts'
 import {noWallClock} from '#lint/no-wall-clock.ts'
+import {pipeForm} from '#lint/pipe-form.ts'
 import {recoverNamedFailures} from '#lint/recover-named-failures.ts'
 import {retryPolicy} from '#lint/retry-policy.ts'
 import {schemaTypePair} from '#lint/schema-type-pair.ts'
@@ -68,7 +69,6 @@ const SET_MESSAGE =
 	'Use HashSet, or MutableHashSet for local mutation; for identity keys, wrap objects the code owns in Equal.byReferenceUnsafe, which marks them reference-compared globally.'
 
 const RESTRICTED_PROPERTIES = [
-	{message: 'Use standalone pipe.', property: 'pipe'},
 	{message: 'Name the log level: Effect.logInfo, logWarning, logError or logDebug.', object: 'Effect', property: 'log'},
 	// The Effect compiler's preferEffectRecord diagnostic owns keys, values, entries, fromEntries, hasOwn and hasOwnProperty.
 	{
@@ -160,6 +160,7 @@ const RULES = {
 	'no-stored-schema-operation': noStoredSchemaOperation,
 	'no-unvalidated-json-decode': noUnvalidatedJsonDecode,
 	'no-wall-clock': noWallClock,
+	'pipe-form': pipeForm,
 	'recover-named-failures': recoverNamedFailures,
 	'retry-policy': retryPolicy,
 	'schema-type-pair': schemaTypePair,

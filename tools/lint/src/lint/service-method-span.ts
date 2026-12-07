@@ -10,8 +10,8 @@ import {
 	effectMethod,
 	importedMember,
 	isFunction,
-	isImportBinding,
 	memberName,
+	pipeline,
 	resolveBinding
 } from '#lib/ast.ts'
 
@@ -28,14 +28,9 @@ function effectCall(context: Context, node: ESTree.Node): boolean {
 function returnsEffect(context: Context, value: ESTree.Node) {
 	const node = resolveBinding(context, value)
 	if (effectCall(context, node)) return true
-	if (
-		node.type !== 'CallExpression' ||
-		node.callee.type !== 'Identifier' ||
-		!isImportBinding({context, importedName: 'pipe', node: node.callee, source: 'effect'})
-	) {
-		return false
-	}
-	const last = Array.last(node.arguments)
+	const piped = Option.getOrUndefined(pipeline(context, node))
+	if (piped === undefined) return false
+	const last = Array.last([piped.subject, ...piped.steps])
 	if (
 		Option.exists(
 			last,
@@ -65,15 +60,9 @@ export function spanNames(context: Context, value: ESTree.Node): ESTree.Node[] {
 	if (node.callee.type === 'CallExpression' && Option.contains(effectMethod({context, node: node.callee}), 'fn')) {
 		return Option.toArray(Array.head(node.callee.arguments))
 	}
-	if (
-		node.callee.type !== 'Identifier' ||
-		!isImportBinding({context, importedName: 'pipe', node: node.callee, source: 'effect'})
-	) {
-		return []
-	}
 	return pipe(
-		node.arguments,
-		Array.last,
+		pipeline(context, node),
+		Option.flatMap(piped => Array.last([piped.subject, ...piped.steps])),
 		Option.flatMap(step => {
 			if (step.type !== 'CallExpression' || !Option.contains(effectMethod({context, node: step}), 'withSpan')) {
 				return Option.none()

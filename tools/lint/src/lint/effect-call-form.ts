@@ -47,13 +47,19 @@ import type {Context as LintContext, ESTree, Fixer} from 'vite-plus/lint/plugins
 
 import {
 	effectImport,
+	enclosingPipeline,
 	importedMember,
 	isImportBinding,
 	matches,
 	memberName,
+	pipeline,
+	pipelineOf,
+	removeSpecifier,
 	returnedExpression,
 	variableFromScope
 } from '#lib/ast.ts'
+import type {Pipeline} from '#lib/ast.ts'
+import {effectModuleStep, pipeableSubject, receiverText} from '#lint/pipe-form.ts'
 
 // Unlike Function.dual, these overloads dispatch on which argument is a string.
 const STRING_SUBJECT = ['padEnd', 'padStart', 'slice', 'substring']
@@ -263,15 +269,6 @@ function stableConstructor(context: LintContext, node: ESTree.CallExpression) {
 	)
 }
 
-function pipelineStep(context: LintContext, node: ESTree.Node) {
-	return (
-		node.parent?.type === 'CallExpression' &&
-		node.parent.arguments[0] !== node &&
-		node.parent.callee.type === 'Identifier' &&
-		isImportBinding({context, importedName: 'pipe', node: node.parent.callee, source: 'effect'})
-	)
-}
-
 function argumentKind(context: LintContext, node: ESTree.Node): string {
 	if (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression') return 'function'
 	if (node.type === 'Literal' && Predicate.isString(node.value)) return 'string'
@@ -334,7 +331,7 @@ function dataFirst(context: LintContext, node: ESTree.Node): node is ESTree.Call
 		callee.type === 'MemberExpression' &&
 		!node.optional &&
 		!tagFirst(node.callee) &&
-		!pipelineStep(context, node) &&
+		Option.isNone(pipelineOf(context, node)) &&
 		!(node.parent.type === 'CallExpression' && node.parent.callee === node) &&
 		!Array.some(node.arguments, argument => argument.type === 'SpreadElement') &&
 		Option.exists(dual(context, callee), fn => {
@@ -484,11 +481,17 @@ function schemaOperation(
 	)
 }
 
-function chain(context: LintContext, node: ESTree.Node): Option.Option<{subject: ESTree.Node; steps: string[]}> {
-	if (node.type !== 'CallExpression' || !dataFirst(context, node)) return Option.some({steps: [], subject: node})
+function chain(
+	context: LintContext,
+	node: ESTree.Node
+): Option.Option<{first: ESTree.Node; subject: ESTree.Node; steps: string[]}> {
+	if (node.type !== 'CallExpression' || !dataFirst(context, node)) {
+		return Option.some({first: node, steps: [], subject: node})
+	}
 	const [subject, ...args] = node.arguments
 	if (subject === undefined || !Array.every(args, arg => stable(context, arg))) return Option.none()
 	return Option.map(chain(context, subject), inner => ({
+		first: Array.isArrayEmpty(inner.steps) ? node : inner.first,
 		steps: [
 			...inner.steps,
 			Array.isArrayEmpty(args)
@@ -528,9 +531,47 @@ function forwardCall(context: LintContext, call: ESTree.CallExpression, subject:
 	return `${text(context, call.callee)}${typeArguments(context, call)}(${subject}, ${argumentsText(context, Array.drop(call.arguments, 1))})`
 }
 
-function pipelineText(subject: string, steps: string[]) {
-	if (Array.isArrayEmpty(steps)) return subject
-	return `pipe(${subject}, ${Array.join(steps, ', ')})`
+// An Effect, Stream, Layer, Schedule or Sink subject pipes through its method, plain data through pipe.
+type Subject = {plain: string; receiver: string}
+
+function subjectOf(context: LintContext, node: ESTree.Node) {
+	return {plain: text(context, node), receiver: receiverText(context, node)}
+}
+
+function methodPipeline(context: LintContext, steps: ESTree.Node[]) {
+	return Option.exists(Array.head(steps), first =>
+		pipeableSubject(
+			context,
+			Option.getOrElse(forwardedBody(context, first), () => first)
+		)
+	)
+}
+
+function pipelineText(context: LintContext, subject: Subject, steps: ESTree.Node[], texts: string[]) {
+	if (Array.isArrayEmpty(texts)) return subject.plain
+	if (methodPipeline(context, steps)) return `${subject.receiver}.pipe(${Array.join(texts, ', ')})`
+	return `pipe(${subject.plain}, ${Array.join(texts, ', ')})`
+}
+
+function stepsText(context: LintContext, steps: ESTree.Node[]) {
+	return Array.map(steps, step => text(context, step))
+}
+
+// A forwarding arrow whose whole body pipes its parameter onward.
+function forwardedPipeline(context: LintContext, node: ESTree.Node) {
+	if (node.type !== 'ArrowFunctionExpression' || node.async || node.params.length !== 1) return Option.none()
+	const parameter = node.params[0]
+	if (parameter?.type !== 'Identifier') return Option.none()
+	return pipe(
+		pipeline(context, node.body),
+		Option.filter(inner => inner.subject.type === 'Identifier' && inner.subject.name === parameter.name),
+		Option.filter(inner =>
+			Option.exists(
+				variableFromScope({name: parameter.name, scope: context.sourceCode.getScope(node.body)}),
+				variable => Array.every(variable.references, reference => reference.identifier === inner.subject)
+			)
+		)
+	)
 }
 
 function unparenthesized(node: ESTree.Node) {
@@ -626,68 +667,44 @@ function normalizeSchemaMethod(context: LintContext, node: ESTree.CallExpression
 	}
 }
 
-function normalizeBoundary(context: LintContext, node: ESTree.CallExpression) {
+function normalizeBoundary(context: LintContext, piped: Pipeline) {
 	const boundary = Option.getOrUndefined(
-		pipe(
-			node.arguments,
-			Array.drop(1),
-			Array.findFirst((step, index) =>
-				pipe(
-					forwardedBody(context, step),
-					Option.filter(
-						body =>
-							body.callee.type === 'Identifier' &&
-							isImportBinding({context, importedName: 'pipe', node: body.callee, source: 'effect'})
-					),
-					Option.map(body => ({body, index}))
-				)
-			)
-		)
+		Array.findFirst(piped.steps, (step, index) => Option.map(forwardedPipeline(context, step), body => ({body, index})))
 	)
-	if (boundary !== undefined) {
-		const before = Array.take(node.arguments, boundary.index + 1)
-		const inner = Array.drop(boundary.body.arguments, 1)
-		const after = Array.drop(node.arguments, boundary.index + 2)
-		if (!Array.every(after, argument => reportable(context, argument))) return false
-		context.report({
-			fix: fixer => {
-				if (!Array.every(after, argument => stable(context, argument))) return []
-				if (Array.every(inner, argument => stable(context, argument))) {
-					return fixer.replaceText(node, `pipe(${argumentsText(context, [...before, ...inner, ...after])})`)
-				}
-				return fixer.replaceText(
-					node,
-					`pipe(pipe(${argumentsText(context, before)}), ${argumentsText(context, [...inner, ...after])})`
-				)
-			},
-			message: 'Keep pipeline steps as operations, not an arrow that applies another pipeline.',
-			node
-		})
-		return true
-	}
-	return false
+	if (boundary === undefined) return false
+	const before = Array.take(piped.steps, boundary.index)
+	const inner = boundary.body.steps
+	const after = Array.drop(piped.steps, boundary.index + 1)
+	if (!Array.every(after, argument => reportable(context, argument))) return false
+	context.report({
+		fix: fixer => {
+			if (!Array.every(after, argument => stable(context, argument))) return []
+			const subject = subjectOf(context, piped.subject)
+			const steps = [...before, ...inner, ...after]
+			if (Array.every(inner, argument => stable(context, argument))) {
+				return fixer.replaceText(piped.node, pipelineText(context, subject, steps, stepsText(context, steps)))
+			}
+			const head = pipelineText(context, subject, before, stepsText(context, before))
+			const rest = [...inner, ...after]
+			return fixer.replaceText(
+				piped.node,
+				pipelineText(context, {plain: head, receiver: `(${head})`}, rest, stepsText(context, rest))
+			)
+		},
+		message: 'Keep pipeline steps as operations, not an arrow that applies another pipeline.',
+		node: piped.node
+	})
+	return true
 }
 
 function isPipeCall(context: LintContext, node: ESTree.Node) {
-	return (
-		node.type === 'CallExpression' &&
-		node.callee.type === 'Identifier' &&
-		isImportBinding({context, importedName: 'pipe', node: node.callee, source: 'effect'})
-	)
+	return Option.isSome(pipeline(context, node))
 }
 
-function singleStepReplacement(context: LintContext, node: ESTree.CallExpression) {
-	const [subject, step] = node.arguments
-	if (
-		node.arguments.length !== 2 ||
-		subject === undefined ||
-		step === undefined ||
-		subject.type === 'SpreadElement' ||
-		step.type === 'SpreadElement'
-	) {
-		return Option.none<string>()
-	}
-	if (isPipeCall(context, subject)) {
+function singleStepReplacement(context: LintContext, piped: Pipeline) {
+	const subject = piped.subject
+	const step = piped.steps[0]
+	if (piped.steps.length !== 1 || step === undefined || isPipeCall(context, subject)) {
 		return Option.none<string>()
 	}
 	const plain = plainForwarding(context, step)
@@ -722,11 +739,13 @@ function singleStepReplacement(context: LintContext, node: ESTree.CallExpression
 	return Option.some(`${text(context, step)}(${text(context, subject)})`)
 }
 
-function singleStepFixes(context: LintContext, node: ESTree.CallExpression, fixer: Fixer) {
-	return Option.match(singleStepReplacement(context, node), {
+function singleStepFixes(context: LintContext, piped: Pipeline, fixer: Fixer) {
+	const node = piped.node
+	return Option.match(singleStepReplacement(context, piped), {
 		onNone: () => [],
-		onSome: replacement =>
-			Option.match(
+		onSome: replacement => {
+			if (piped.method) return [fixer.replaceText(node, replacement)]
+			return Option.match(
 				variableFromScope({name: context.sourceCode.getText(node.callee), scope: context.sourceCode.getScope(node)}),
 				{
 					onNone: () => [],
@@ -739,10 +758,12 @@ function singleStepFixes(context: LintContext, node: ESTree.CallExpression, fixe
 								) {
 									return Option.none()
 								}
-								return Option.map(singleStepReplacement(context, reference.identifier.parent), value => ({
-									node: reference.identifier.parent,
-									value
-								}))
+								const call = reference.identifier.parent
+								return pipe(
+									pipeline(context, call),
+									Option.flatMap(applied => singleStepReplacement(context, applied)),
+									Option.map(value => ({node: call, value}))
+								)
 							})
 						)
 						// Only remove the binding when all its reads disappear atomically; nested rewrites must settle first.
@@ -762,41 +783,32 @@ function singleStepFixes(context: LintContext, node: ESTree.CallExpression, fixe
 						}
 						if (plans[0]?.node !== node) return []
 						const specifier = variable.defs[0]?.node
-						if (specifier?.type !== 'ImportSpecifier' || specifier.parent.type !== 'ImportDeclaration') return []
-						const replacements = Array.map(plans, plan => fixer.replaceText(plan.node, plan.value))
-						if (specifier.parent.specifiers.length === 1) return [...replacements, fixer.remove(specifier.parent)]
-						const before = context.sourceCode.getTokenBefore(specifier)
-						if (before?.value === ',') {
-							return [...replacements, fixer.removeRange([before.range[0], specifier.range[1]])]
-						}
-						const after = context.sourceCode.getTokenAfter(specifier)
-						return [...replacements, fixer.removeRange([specifier.range[0], after?.range[1] ?? specifier.range[1]])]
+						if (specifier?.type !== 'ImportSpecifier') return []
+						return [
+							...Array.map(plans, plan => fixer.replaceText(plan.node, plan.value)),
+							removeSpecifier({context, fixer, specifier})
+						]
 					}
 				}
 			)
+		}
 	})
 }
 
-function normalizeSingleStep(context: LintContext, node: ESTree.CallExpression) {
-	if (node.arguments.length !== 2) return
-
-	const [subject, step] = node.arguments
-	if (
-		subject === undefined ||
-		step === undefined ||
-		subject.type === 'SpreadElement' ||
-		step.type === 'SpreadElement'
-	) {
-		return
-	}
-	const unfixed = Option.isSome(singleStepReplacement(context, node))
+function normalizeSingleStep(context: LintContext, piped: Pipeline) {
+	const step = piped.steps[0]
+	// Another library's pipe method, such as a Node stream's, takes no Effect step; pipe-form reports it.
+	if (piped.steps.length !== 1 || step === undefined || (piped.method && !effectModuleStep(context, step))) return
+	// A pipeline that is another's subject merges into it, so its one step joins the others.
+	if (Option.exists(enclosingPipeline(context, piped.node), outer => outer.subject === piped.node)) return
+	const unfixed = Option.isSome(singleStepReplacement(context, piped))
 		? ''
 		: ' A direct call reads the step before its subject and calls it on its object; check neither changes the result.'
 	if (Option.isSome(plainForwarding(context, step))) {
 		context.report({
-			fix: fixer => singleStepFixes(context, node, fixer),
+			fix: fixer => singleStepFixes(context, piped, fixer),
 			message: `Call the operation directly instead of forwarding a pipeline subject.${unfixed}`,
-			node
+			node: piped.node
 		})
 		return
 	}
@@ -810,53 +822,47 @@ function normalizeSingleStep(context: LintContext, node: ESTree.CallExpression) 
 		return
 	}
 	context.report({
-		fix: fixer => singleStepFixes(context, node, fixer),
+		fix: fixer => singleStepFixes(context, piped, fixer),
 		message: `One step is a plain call; reserve pipe for two or more steps.${unfixed}`,
-		node
+		node: piped.node
 	})
 }
 
 function normalizePipe(context: LintContext, node: ESTree.CallExpression) {
-	if (
-		node.callee.type !== 'Identifier' ||
-		!isImportBinding({context, importedName: 'pipe', node: node.callee, source: 'effect'})
-	) {
-		return
-	}
-	if (normalizeBoundary(context, node)) return
-	const first = node.arguments[0]
-	if (
-		first?.type === 'CallExpression' &&
-		first.callee.type === 'Identifier' &&
-		isImportBinding({context, importedName: 'pipe', node: first.callee, source: 'effect'})
-	) {
-		const steps = Array.drop(node.arguments, 1)
+	const piped = Option.getOrUndefined(pipeline(context, node))
+	if (piped === undefined || normalizeBoundary(context, piped)) return
+	const inner = Option.getOrUndefined(pipeline(context, piped.subject))
+	if (inner !== undefined) {
+		const steps = piped.steps
 		// Flattening otherwise evaluates a step's arguments before the inner pipe has run.
 		if (!Array.every(steps, step => reportable(context, step))) return
 		context.report({
 			fix: fixer => {
 				if (!Array.every(steps, step => stable(context, step))) return []
-				return fixer.replaceText(node, `pipe(${argumentsText(context, [...first.arguments, ...steps])})`)
+				const merged = [...inner.steps, ...steps]
+				return fixer.replaceText(
+					node,
+					pipelineText(context, subjectOf(context, inner.subject), merged, stepsText(context, merged))
+				)
 			},
-			message: 'Keep consecutive steps in one standalone pipe.',
+			message: 'Keep consecutive steps in one pipeline.',
 			node
 		})
 		return
 	}
-	const steps = Array.drop(node.arguments, 1)
-	if (node.arguments.length === 2) {
-		normalizeSingleStep(context, node)
+	const steps = piped.steps
+	if (steps.length === 1) {
+		normalizeSingleStep(context, piped)
 		return
 	}
 	const forwarded = Array.map(steps, step => plainForwarding(context, step))
 	if (Array.some(forwarded, Option.isSome)) {
 		context.report({
 			fix: fixer => {
-				if (first === undefined || first.type === 'SpreadElement') return []
 				if (
-					node.arguments.length > 2 &&
-					Array.some(forwarded, call =>
-						Option.exists(call, operation => Option.isNone(dual(context, operation.callee)))
+					!Array.every(
+						forwarded,
+						call => !Option.exists(call, operation => Option.isNone(dual(context, operation.callee)))
 					)
 				) {
 					return []
@@ -872,7 +878,7 @@ function normalizePipe(context: LintContext, node: ESTree.CallExpression) {
 							)
 					})
 				)
-				if (safe && node.arguments.length > 2) {
+				if (safe) {
 					return Array.flatMap(steps, (step, index) =>
 						Option.toArray(
 							Option.map(forwarded[index] ?? Option.none(), call =>
@@ -888,17 +894,24 @@ function normalizePipe(context: LintContext, node: ESTree.CallExpression) {
 				if (!Array.every(steps, step => Option.isSome(forwarding(context, step)) || stable(context, step))) return []
 				const direct = Array.reduce(
 					steps,
-					{steps: Array.empty<string>(), subject: text(context, first)},
+					{steps: Array.empty<ESTree.Node>(), subject: subjectOf(context, piped.subject)},
 					(current, step) =>
 						Option.match(forwarding(context, step), {
-							onNone: () => ({...current, steps: [...current.steps, text(context, step)]}),
-							onSome: call => ({
-								steps: [],
-								subject: forwardCall(context, call, pipelineText(current.subject, current.steps))
-							})
+							onNone: () => ({...current, steps: [...current.steps, step]}),
+							onSome: call => {
+								const applied = forwardCall(
+									context,
+									call,
+									pipelineText(context, current.subject, current.steps, stepsText(context, current.steps))
+								)
+								return {steps: [], subject: {plain: applied, receiver: applied}}
+							}
 						})
 				)
-				return fixer.replaceText(node, pipelineText(direct.subject, direct.steps))
+				return fixer.replaceText(
+					node,
+					pipelineText(context, direct.subject, direct.steps, stepsText(context, direct.steps))
+				)
 			},
 			message: 'Use the curried operation as a pipeline step, not a forwarding arrow.',
 			node
@@ -935,20 +948,24 @@ function normalizeCurriedDual(context: LintContext, node: ESTree.CallExpression)
 
 function normalizeNestedSteps(context: LintContext, node: ESTree.CallExpression) {
 	if (!dataFirst(context, node) || !dataFirst(context, node.arguments[0] ?? node)) return
-	const pipeline = Option.getOrUndefined(chain(context, node))
+	const nested = Option.getOrUndefined(chain(context, node))
 	context.report({
 		fix: fixer => {
-			if (pipeline === undefined) return []
+			if (nested === undefined) return []
+			const subject = subjectOf(context, nested.subject)
+			if (pipeableSubject(context, nested.first)) {
+				return [fixer.replaceText(node, `${subject.receiver}.pipe(${Array.join(nested.steps, ', ')})`)]
+			}
 			return pipe(
 				effectImport({context, fixer, name: 'pipe', node}),
 				Option.map(imports => [
 					...imports,
-					fixer.replaceText(node, `pipe(${text(context, pipeline.subject)}, ${Array.join(pipeline.steps, ', ')})`)
+					fixer.replaceText(node, `pipe(${subject.plain}, ${Array.join(nested.steps, ', ')})`)
 				]),
 				Option.getOrElse(() => [])
 			)
 		},
-		message: 'Two or more steps on a subject are a standalone pipe.',
+		message: 'Two or more steps on a subject are one pipeline.',
 		node
 	})
 }
@@ -967,17 +984,16 @@ function namedGeneratorBoundary(node: ESTree.Function | ESTree.ArrowFunctionExpr
 
 function effectProperty(context: LintContext, returned: ESTree.CallExpression) {
 	return (
-		(returned.callee.type === 'Identifier' &&
-			isImportBinding({context, importedName: 'pipe', node: returned.callee, source: 'effect'}) &&
+		Option.exists(pipeline(context, returned), piped =>
 			Array.some(
-				returned.arguments,
+				[piped.subject, ...piped.steps],
 				argument =>
-					argument.type !== 'SpreadElement' &&
-					(importedMember({context, importedName: 'Effect', node: argument}) ||
-						(argument.type === 'CallExpression' &&
-							importedMember({context, importedName: 'Effect', node: argument.callee})))
-			)) ||
-		importedMember({context, importedName: 'Effect', node: returned.callee, propertyName: 'tryPromise'})
+					importedMember({context, importedName: 'Effect', node: argument}) ||
+					(argument.type === 'CallExpression' &&
+						argument.callee.type !== 'Super' &&
+						importedMember({context, importedName: 'Effect', node: argument.callee}))
+			)
+		) || importedMember({context, importedName: 'Effect', node: returned.callee, propertyName: 'tryPromise'})
 	)
 }
 

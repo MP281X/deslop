@@ -1006,6 +1006,46 @@ export class Admit`
 			})
 		)
 		testApi.effect(
+			'pipes Effect, Stream and Layer values through their method and plain data through pipe',
+			Effect.fnUntraced(function* () {
+				const source = Array.join(
+					[
+						"import {Array, Effect, Function, Layer, Option, Stream, String, pipe} from 'effect'",
+						'',
+						'declare const work: Effect.Effect<number>',
+						'declare const readable: {pipe: (destination: unknown) => unknown}',
+						'declare const destination: unknown',
+						'export const standalone = pipe(work, Effect.map(n => n + 1), Effect.asVoid) // reported',
+						'export const method = work.pipe(Effect.map(n => n + 1), Effect.asVoid)',
+						'export const cast = pipe(work as Effect.Effect<number>, Effect.map(n => n + 1), Effect.asVoid) // reported',
+						'export const stream = pipe(Stream.make(1, 2), Stream.map(n => n + 1), Stream.runCollect) // reported',
+						'export const layer = pipe(Layer.empty, Layer.provide(Layer.empty), Layer.provideMerge(Layer.empty)) // reported',
+						'export const single = pipe(work, Effect.asVoid)',
+						'export const data = Option.some(" a ").pipe(Option.map(String.trim), Option.getOrElse(Function.constant(""))) // reported',
+						'export const fromData = pipe([1, 2], Effect.forEach(n => Effect.succeed(n * 2), {concurrency: 1}), Effect.map(Array.length))',
+						'export const dataFirst = pipe([1, 2], Array.map(n => n + 1), Effect.succeed, Effect.asVoid)',
+						'export const foreign = readable.pipe(destination) // reported'
+					],
+					'\n'
+				)
+				const lines = reportedLines(yield* lintSource({'pipes.ts': source}), 'pipe-form')
+				assert.deepStrictEqual(lines.reported, lines.marked)
+				const fixed = yield* lintSource({'pipes.ts': source}, ['--fix'])
+				const output = fixed.sources[0] ?? ''
+				assert.include(output, 'export const standalone = work.pipe(')
+				assert.include(output, 'export const cast = (work as Effect.Effect<number>).pipe(')
+				assert.include(output, 'export const stream = Stream.make(1, 2).pipe(')
+				assert.include(output, 'export const layer = Layer.empty.pipe(')
+				assert.include(output, "export const data = pipe(Option.some(' a '), Option.map(String.trim)")
+				assert.include(output, 'export const fromData = pipe(\n\t[1, 2],\n\tEffect.forEach(')
+				assert.include(output, 'export const foreign = readable.pipe(destination)')
+				assert.lengthOf(
+					Array.filter(fixed.stdout.diagnostics, diagnostic => diagnostic.code === '@deslop/lint(pipe-form)'),
+					1
+				)
+			})
+		)
+		testApi.effect(
 			'names atoms produced from an inline runtime',
 			Effect.fnUntraced(function* () {
 				assert.lengthOf(
@@ -1198,6 +1238,7 @@ export class Admit`
 					Array.sort(
 						[
 							'@deslop/lint(no-barrel-module)',
+							'@deslop/lint(effect-call-form)',
 							'@deslop/lint(effect-call-form)',
 							'@deslop/lint(effect-call-form)',
 							'@deslop/lint(effect-call-form)',
@@ -1434,7 +1475,7 @@ export class Admit`
 				const result = yield* lintSource({
 					'valid.ts': Array.join(
 						[
-							"import {Array, Context, Effect, Layer, Result, Schema, SchemaGetter, SchemaTransformation, identity, pipe} from 'effect'",
+							"import {Array, Context, Effect, Layer, Result, Schema, SchemaGetter, SchemaTransformation, identity} from 'effect'",
 							"import * as EffectArray from 'effect/Array'",
 							"import {String} from 'effect/Schema'",
 							'',
@@ -1448,7 +1489,7 @@ export class Admit`
 							'declare const layer: Layer.Layer<never>',
 							'declare const outcome: Result.Result<number, string>',
 							'const mappedOutcome = Result.map(outcome, value => value + 1)',
-							'const layers = pipe(layer, Layer.provide(layer), Layer.provide(layer), Layer.provide(layer))',
+							'const layers = layer.pipe(Layer.provide(layer), Layer.provide(layer), Layer.provide(layer))',
 							'declare function combine(left: string, right: string): string',
 							'declare const snapshot: {width: number}',
 							'declare namespace Ledger { export type Base = {readonly add: (value: number) => Effect.Effect<number>}; export type Shape = Base & {readonly count: Effect.Effect<number>} }',
@@ -1596,7 +1637,7 @@ export class Admit`
 				const result = yield* lintSource({
 					'behavior.ts': Array.join(
 						[
-							"import {Array, Effect, MutableRef, pipe} from 'effect'",
+							"import {Array, Effect, MutableRef} from 'effect'",
 							"import {owner} from './owner.ts'",
 							'',
 							'function cell() { return MutableRef.make(0) }',
@@ -1628,7 +1669,7 @@ export class Admit`
 				const result = yield* lintSource({
 					'inline.ts': Array.join(
 						[
-							"import {Array, Effect, Predicate, Ref, pipe} from 'effect'",
+							"import {Array, Effect, Predicate, Ref} from 'effect'",
 							'',
 							'declare const text: string',
 							'declare const items: string[]',
@@ -1772,12 +1813,13 @@ export class Admit`
 							'declare const value: object',
 							'declare const maybe: Option.Option<string>',
 							'declare const socket: {pipe: (target: unknown) => unknown}',
-							'export const piped = Effect.succeed(1)',
-							'	.pipe(Effect.map(n => n + 1))',
-							'	.pipe(Effect.asVoid)',
+							'export const piped = Effect.succeed(1).pipe(',
+							'	Effect.map(n => n + 1),',
+							'	Effect.asVoid',
+							')',
 							'export const streamed = socket.pipe(value)',
-							'export const decoded = Schema.decodeUnknownEffect(Schema.String)(value).pipe(',
-							"	Effect.mapError(cause => Failed.make({cause, message: 'bad'}))",
+							'export const decoded = Effect.mapError(Schema.decodeUnknownEffect(Schema.String)(value), cause =>',
+							"	Failed.make({cause, message: 'bad'})",
 							')',
 							'export const absent = pipe(',
 							'\tmaybe,',
@@ -1839,6 +1881,8 @@ export class Admit`
 					'@deslop/lint(name-by-kind)',
 					'@deslop/lint(name-by-kind)',
 					'@deslop/lint(no-pass-through-name)',
+					'@deslop/lint(pipe-form)',
+					'@deslop/lint(pipe-form)',
 					'@deslop/lint(recover-named-failures)',
 					'@deslop/lint(value-choice)'
 				])
@@ -3910,7 +3954,7 @@ export type Unknown = 'ready' | unknown`
 							"it.effect('spins until ready', () => Effect.gen(function* () { while (!(yield* ready)) yield* Effect.sleep('20 millis') })) // reported",
 							"it.effect('yields until ready', () => Effect.gen(function* () { while (true) { if (yield* ready) return; yield* Effect.yieldNow } })) // reported",
 							"it.effect('repeats until ready', () => Effect.repeat(ready, {schedule: Schedule.spaced('10 millis'), until: done => done})) // reported",
-							"it.effect('pipes a repeat', () => pipe(Effect.sleep('1 millis'), Effect.andThen(ready), Effect.repeat({until: done => done}))) // reported",
+							"it.effect('pipes a repeat', () => Effect.sleep('1 millis').pipe(Effect.andThen(ready), Effect.repeat({until: done => done}))) // reported",
 							"it.effect('retries eventually', () => Effect.eventually(ready)) // reported",
 							"it.effect('spins on a repeat', () => Effect.repeat(ready, {until: done => done})) // reported",
 							"it.effect('spins on a retry', () => Effect.retry(ready, {while: () => true})) // reported",
@@ -3948,9 +3992,9 @@ export type Unknown = 'ready' | unknown`
 							"export const composed = Stream.retry(Stream.fromEffect(work), $ => Schedule.while($(Schedule.spaced('1 second')), metadata => metadata.input === 'offline'))",
 							'export const http = HttpClient.retryTransient({times: 2})',
 							'export const unboundedHttp = HttpClient.retryTransient({}) // reported',
-							"export const budget = pipe(work, Effect.retry({while: error => error === 'offline'}), Effect.timeout('10 seconds'))",
+							"export const budget = work.pipe(Effect.retry({while: error => error === 'offline'}), Effect.timeout('10 seconds'))",
 							"export const directBudget = Effect.timeout(Effect.retry(work, {while: error => error === 'offline'}), '10 seconds')",
-							"export const perTry = pipe(work, Effect.timeout('10 seconds'), Effect.retry({while: error => error === 'offline'})) // reported",
+							"export const perTry = work.pipe(Effect.timeout('10 seconds'), Effect.retry({while: error => error === 'offline'})) // reported",
 							'export function unrelated(Effect: {retry: (options: {times: number}) => void}) { return Effect.retry({times: 2}) }',
 							"export const cadence = Effect.retry(work, {schedule: Schedule.spaced('1 second'), while: error => error === 'offline'}) // reported",
 							"export const counted = Effect.retry(work, {schedule: Schedule.upTo(Schedule.spaced('1 second'), {times: 3}), while: error => error === 'offline'})",
@@ -3966,7 +4010,9 @@ export type Unknown = 'ready' | unknown`
 							"function cadenceFor(ready: boolean) { if (ready) return Schedule.recurs(3); return Schedule.spaced('1 second') }",
 							"export const branched = (ready: boolean) => Effect.retry(work, {schedule: cadenceFor(ready), while: error => error === 'offline'}) // reported",
 							"const read = Effect.retry(work, {while: error => error === 'offline'})",
-							"export const named = [Effect.timeout(read, '1 second'), pipe(read, Effect.as(1), Effect.timeout('1 second'))]"
+							"export const named = [Effect.timeout(read, '1 second'), read.pipe(Effect.as(1), Effect.timeout('1 second'))]",
+							"export const pipedSchedule = Effect.retry(work, {schedule: Schedule.spaced('1 second').pipe(Schedule.upTo({times: 3}), Schedule.upTo({duration: '1 minute'})), while: error => error === 'offline'})",
+							"export const pipedCadence = Effect.retry(work, {schedule: Schedule.spaced('1 second').pipe(Schedule.upTo({}), Schedule.upTo({})), while: error => error === 'offline'}) // reported"
 						],
 						'\n'
 					)
