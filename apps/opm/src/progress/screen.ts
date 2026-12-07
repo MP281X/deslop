@@ -64,7 +64,7 @@ export function progressWrites<E extends {readonly message: string}, P>(
 						placesAtom,
 						Array.reduce(
 							request.updates,
-							pendingPlaces(get(placesAtom), Option.getOrUndefined(AsyncResult.value(get(progressAtom)))),
+							pendingPlaces(get(placesAtom), AsyncResult.value(get(progressAtom))),
 							(pending, update) =>
 								HashMap.set(pending, keyOf(update.position), {
 									...update,
