@@ -1,4 +1,4 @@
-import {Array, Effect, FileSystem, Option, Path, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Function, Option, Path, Schema, String, pipe} from 'effect'
 
 const TARGETS = '.expo/targets'
 const TARGET_SOURCES = 'src/targets'
@@ -51,7 +51,7 @@ const ios = ${encode(options.ios)}
 
 export default {
 	${Option.contains(options.inlineModule, true) ? `experiments: { inlineModules: { watchedDirectories: ['${module}/ios'] } },` : ''}
-	${Option.match(options.icon, {onNone: () => '', onSome: icon => `icon: ${encode(icon)},`})}
+	${Option.match(options.icon, {onNone: Function.constant(''), onSome: icon => `icon: ${encode(icon)},`})}
 	ios: {
 		${Option.contains(options.auth, true) ? 'associatedDomains: [`webcredentials:${new URL(origins.authOrigin).hostname}`],' : ''}
 		...ios,
@@ -79,7 +79,7 @@ export default {
 	scheme: variant.scheme ?? origins.scheme,
 	slug: ${encode(slug)},
 	updates: { checkAutomatically: 'ON_LOAD', fallbackToCacheTimeout: 3000, url: new URL(IPHONE_UPDATE_PATH, origins.appOrigin).href },
-	userInterfaceStyle: '${Option.getOrElse(options.style, () => 'automatic')}'
+	userInterfaceStyle: '${Option.getOrElse(options.style, Function.constant('automatic'))}'
 } satisfies ExpoConfig
 `
 }
@@ -90,8 +90,9 @@ function iphoneFingerprint(native: readonly string[], tools: string, shareIcon: 
 		...Array.map(native, filePath => ({filePath, reasons: ['nativeSource'], type: 'dir'})),
 		{filePath: tools, reasons: ['nativeGenerator'], type: 'file'},
 		...pipe(
-			Option.toArray(shareIcon),
-			Array.map(filePath => ({filePath, reasons: ['nativeTargetIcon'], type: 'file'}))
+			shareIcon,
+			Option.map(filePath => ({filePath, reasons: ['nativeTargetIcon'], type: 'file'})),
+			Option.toArray
 		)
 	]
 	return `const options = ${encode({extraSources, ignorePaths: [`${TARGETS}/**`, 'ios/**']})}\nexport {options as 'module.exports'}\n`
