@@ -59,10 +59,11 @@ function scaleText(system: ExpoUi, text: string, style: Modifier) {
 		])
 }
 
-// What a read that failed says, each with its Retry.
-function noticeViews(options: {screen: HomeScreen; system: ExpoUi}) {
+// The board itself once a signed-in person's sessions are read.
+function BoardScreen(h: Native.H<never>, options: {scheme: Scheme; screen: HomeScreen; system: ExpoUi}, board: Board) {
+	const home = options.screen.home
 	const system = options.system
-	return Array.map(options.screen.home.notices, notice =>
+	const notices = Array.map(home.notices, notice =>
 		system
 			.Column<never>()
 			.key(notice.text)
@@ -79,13 +80,6 @@ function noticeViews(options: {screen: HomeScreen; system: ExpoUi}) {
 				})
 			)
 	)
-}
-
-// The board itself once a signed-in person's sessions are read.
-function BoardScreen(h: Native.H<never>, options: {scheme: Scheme; screen: HomeScreen; system: ExpoUi}, board: Board) {
-	const home = options.screen.home
-	const system = options.system
-	const notices = noticeViews(options)
 	// A board's bars depend only on its readings and colours, so a tap redraws the figures and leaves the charts as they were.
 	const saved = drawings.get(board)
 	const chart =
@@ -341,7 +335,6 @@ function BoardScreen(h: Native.H<never>, options: {scheme: Scheme; screen: HomeS
 export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: HomeScreen; system: ExpoUi}) {
 	const home = options.screen.home
 	const system = options.system
-	const notices = noticeViews(options)
 	return Option.match(home.board, {
 		onNone: () =>
 			h.view.style({flex: 1}).children(

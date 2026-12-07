@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Function, Option, pipe} from 'effect'
+import {Array, DateTime, Function, Option, pipe} from 'effect'
 
 import {bars, momentLabel, momentOf, ticksOf, timeFormat} from '#src/shared/board.ts'
 
@@ -38,16 +38,20 @@ it('draws a slot as bars from the busiest to the faintest, leaving out empty par
 	assert.strictEqual(bars(0, stack, 4, 0)[0]?.opacity, 0.22)
 })
 
+function epochMillis(iso: string) {
+	return DateTime.toEpochMillis(DateTime.makeUnsafe(iso))
+}
+
 it('names a slot by the time it starts, whole slots from the epoch', () => {
-	const hour = {first: Math.floor(Date.UTC(2026, 11, 4, 12, 0) / 60_000), slot: 60_000}
-	assert.strictEqual(momentLabel(hour, '1h', 0), timeFormat('1h').format(Date.UTC(2026, 11, 4, 12, 0)))
-	assert.strictEqual(momentLabel(hour, '1h', 5), timeFormat('1h').format(Date.UTC(2026, 11, 4, 12, 5)))
+	const hour = {first: Math.floor(epochMillis('2026-12-04T12:00:00Z') / 60_000), slot: 60_000}
+	assert.strictEqual(momentLabel(hour, '1h', 0), timeFormat('1h').format(epochMillis('2026-12-04T12:00:00Z')))
+	assert.strictEqual(momentLabel(hour, '1h', 5), timeFormat('1h').format(epochMillis('2026-12-04T12:05:00Z')))
 })
 
 it('names slots under a minute by their seconds, so neighbours read differently', () => {
-	const slots = {first: Math.floor(Date.UTC(2026, 11, 4, 23, 33, 40) / 10_000), slot: 10_000}
+	const slots = {first: Math.floor(epochMillis('2026-12-04T23:33:40Z') / 10_000), slot: 10_000}
 	assert.notStrictEqual(momentLabel(slots, '10m', 0), momentLabel(slots, '10m', 1))
-	assert.strictEqual(momentLabel(slots, '10m', 1), momentOf('10m', 10_000, Date.UTC(2026, 11, 4, 23, 33, 50)))
+	assert.strictEqual(momentLabel(slots, '10m', 1), momentOf('10m', 10_000, epochMillis('2026-12-04T23:33:50Z')))
 })
 
 it('spreads five ticks over a short board without naming a slot twice', () => {

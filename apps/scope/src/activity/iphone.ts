@@ -349,35 +349,31 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 						.prop('modifiers', [{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000}, {$type: 'onGeometryChange'}])
 						.children(
 							// A pull reads the activity again; the spinner holds until the read answers.
-							refreshing(
-								h,
-								Option.some(pulling(options.screen.pull, {busy: options.screen.pulling}).list),
-								bind => {
-									const scroll = system
-										.Scroll<never>()
-										.prop('modifiers', [
-											navigationTitle('Scope'),
-											navigationBarTitleDisplayMode('large'),
-											...(Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
-										])
-									return Option.match(bind, {onNone: () => scroll, onSome: part => part(scroll)}).children(
-										system
-											.Column<never>()
-											.prop('spacing', 14)
-											.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
-											.children(
-												range(options),
-												// A range that failed to read leaves the board of the last one in place, the failure above it.
-												options.screen.activityStatus !== undefined && failure(options),
-												total,
-												moment,
-												quiet(board) && !unread
-													? system.Text<never>().prop('text', 'No runs').prop('modifiers', [SECONDARY])
-													: sections
-											)
-									)
-								}
-							)
+							refreshing(h, Option.some(pulling(options.screen.pull, {busy: options.screen.pulling}).list), bind => {
+								const scroll = system
+									.Scroll<never>()
+									.prop('modifiers', [
+										navigationTitle('Scope'),
+										navigationBarTitleDisplayMode('large'),
+										...(Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+									])
+								return Option.match(bind, {onNone: () => scroll, onSome: part => part(scroll)}).children(
+									system
+										.Column<never>()
+										.prop('spacing', 14)
+										.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
+										.children(
+											range(options),
+											// A range that failed to read leaves the board of the last one in place, the failure above it.
+											options.screen.activityStatus !== undefined && failure(options),
+											total,
+											moment,
+											quiet(board) && !unread
+												? system.Text<never>().prop('text', 'No runs').prop('modifiers', [SECONDARY])
+												: sections
+										)
+								)
+							})
 						)
 				),
 				unread ? 0 : figures.ring

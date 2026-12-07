@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Function, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Function, Option, Predicate, Schema, String} from 'effect'
 
 import {aspectRatio, resizable} from '@expo/ui/swift-ui/modifiers'
 import {View} from 'effect/ui'
@@ -15,7 +15,6 @@ import type {RemoteImageEncoded, SwiftUIViewsEncoded} from './view-props.ts'
 import type {
 	RowOptions,
 	SFSymbol,
-	SheetOptions,
 	ToolbarActionOptions,
 	ToolbarMenuItemOptions,
 	ToolbarOptions
@@ -183,50 +182,6 @@ export const defaultSystem = Function.memoize((source: {readonly version: string
 
 type ButtonPress = typeof ButtonPress.Type
 const ButtonPress = Schema.Struct({target: Schema.Finite, timeStamp: Schema.Finite})
-
-function confirmationAlert<M, R>(
-	ui: ExpoUi,
-	sheet: SheetOptions<Native.NoTextInput<M, R>>,
-	confirmation: NonNullable<SheetOptions<Native.NoTextInput<M, R>>['confirmation']>
-) {
-	return ui
-		.Host<M>()
-		.key('confirmation')
-		.style({height: 1, left: 0, position: 'absolute', top: 0, width: 1})
-		.children(
-			ui
-				.Alert<M>()
-				.prop('isPresented', true)
-				.prop('title', sheet.label)
-				.children(
-					ui.Slot<M>().prop('name', 'trigger').children(ui.Text<M>().prop('text', ' ')),
-					ui
-						.Slot<M>()
-						.prop('name', 'actions')
-						.children(
-							sheet.dismiss(ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'Cancel'), 'buttonPress'),
-							confirmation.confirm(
-								ui.Button<M>().prop('buttonRole', 'destructive').prop('label', confirmation.action),
-								'buttonPress'
-							)
-						),
-					confirmation.message !== undefined &&
-						ui.Slot<M>().prop('name', 'message').children(ui.Text<M>().prop('text', confirmation.message))
-				)
-		)
-}
-
-export function systemConfirmation<M, R>(ui: ExpoUi, sheet: Option.Option<SheetOptions<Native.NoTextInput<M, R>>>) {
-	return pipe(
-		sheet,
-		Option.filter(open => open.open && open.pending !== true),
-		Option.flatMap(open =>
-			Option.map(Option.fromUndefinedOr(open.confirmation), confirmation => ({confirmation, open}))
-		),
-		Option.map(found => confirmationAlert<M, R>(ui, found.open, found.confirmation)),
-		Option.getOrUndefined
-	)
-}
 
 export function iconModifiers(label: string) {
 	return [

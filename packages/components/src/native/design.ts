@@ -7,9 +7,10 @@ import {Array, Function, Option, pipe} from 'effect'
 
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 
+import {systemConfirmation} from './confirmation.ts'
 import {DetailScroll} from './detail-scroll.ts'
 import {DuoBoard, DuoDisplay, Hinge} from './duo.ts'
-import {GLASS, defaultSystem, hosted, isSwiftUI, systemConfirmation} from './expo-ui.ts'
+import {GLASS, defaultSystem, hosted, isSwiftUI} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
 import {placedToolbar, signOutOf, systemSheet, unavailable, withProfile, withoutAccount} from './navigation.ts'
 import {noteSplit} from './note-split.ts'
