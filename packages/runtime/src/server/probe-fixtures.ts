@@ -22,7 +22,7 @@ import {Auth} from '#server/auth.ts'
 import {AuthError, UserId} from '#shared/auth.ts'
 
 // These fixtures need realistic inputs rather than small arbitrary strings, cursor values, or text filters.
-export const TRACE_ID = '1234567890abcdef1234567890abcdef'
+const TRACE_ID = '1234567890abcdef1234567890abcdef'
 const FIXED_INPUTS: Record<string, unknown> = {
 	'deploy push.register': {bundle: 'xyz.mp281x.deploy', token: '00000000000000000000000000000000'},
 	'gateway connections.add': {url: 'https://example.com/mcp'},

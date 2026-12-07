@@ -35,7 +35,7 @@ const retired = RpcClientError.RpcClientError.make({
 
 // Whether the shell sends the caller to sign in by itself, or the app draws a link for it.
 export type SignInMode = typeof SignInMode.Type
-export const SignInMode = Schema.Literals(['automatic', 'manual'])
+const SignInMode = Schema.Literals(['automatic', 'manual'])
 
 type LiveRead = Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>
 
