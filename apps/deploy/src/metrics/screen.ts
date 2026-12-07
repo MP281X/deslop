@@ -46,7 +46,7 @@ export function heldOnRoute(model: {held: Held; metrics: MetricsRead; route: Dep
 	if (rangeOf(model.route) === rangeOf(route)) return model.held
 	return Option.match(AsyncResult.value(model.metrics), {
 		onNone: () => model.held,
-		onSome: history => ({history, range: rangeOf(model.route)})
+		onSome: history => Option.some({history, range: rangeOf(model.route)})
 	})
 }
 
@@ -93,49 +93,48 @@ function chartReadings(history: MachineHistory) {
 	return chart
 }
 
-export function appReadings(item: InventoryItem, history?: MachineHistory) {
-	if (history === undefined) return []
-	const owner = itemOwner(item)
-	const chart = chartReadings(history)
-	return pipe(
-		chart.apps,
-		MutableHashMap.get(owner),
-		Option.getOrElse(() => {
-			const value = Array.map(history.samples, (sample, index) => {
-				const apps = appsOf(sample)
-				const app = Option.flatMap(apps, Record.get(owner))
-				const coverage = Option.match(app, {
-					onNone: () => sample.appsCoverage,
-					onSome: found => Option.getOrElse(found.cpuCoverage, () => Duration.seconds(1))
+export function appReadings(item: InventoryItem, read: Option.Option<MachineHistory>) {
+	return Option.match(read, {
+		onNone: Array.empty<ReadingOptions>,
+		onSome: history => {
+			const owner = itemOwner(item)
+			const chart = chartReadings(history)
+			return pipe(
+				chart.apps,
+				MutableHashMap.get(owner),
+				Option.getOrElse(() => {
+					const value = Array.map(history.samples, (sample, index) => {
+						const apps = appsOf(sample)
+						const app = Option.flatMap(apps, Record.get(owner))
+						const coverage = Option.match(app, {
+							onNone: () => sample.appsCoverage,
+							onSome: found => Option.getOrElse(found.cpuCoverage, () => Duration.seconds(1))
+						})
+						const cpu = Option.match(app, {
+							onNone: () =>
+								Option.liftPredicate(
+									0,
+									() => Option.isSome(apps) && Duration.equals(sample.appsCoverage, sample.memoryCoverage)
+								),
+							onSome: found => found.cpu
+						})
+						return {...sampleSpan(history.samples, sample, index, coverage), value: cpu}
+					})
+					MutableHashMap.set(chart.apps, owner, value)
+					return value
 				})
-				const cpu = Option.match(app, {
-					onNone: () =>
-						Option.liftPredicate(
-							0,
-							() => Option.isSome(apps) && Duration.equals(sample.appsCoverage, sample.memoryCoverage)
-						),
-					onSome: found => found.cpu
-				})
-				return {...sampleSpan(history.samples, sample, index, coverage), value: cpu}
-			})
-			MutableHashMap.set(chart.apps, owner, value)
-			return value
-		})
-	)
+			)
+		}
+	})
 }
 
-export function machineReadings(history?: MachineHistory) {
-	if (history === undefined) return []
-	return chartReadings(history).machine
+export function machineReadings(history: Option.Option<MachineHistory>) {
+	return Option.match(history, {onNone: Array.empty<ReadingOptions>, onSome: found => chartReadings(found).machine})
 }
 
-export function appFigures(item: InventoryItem, latest?: Sample) {
+export function appFigures(item: InventoryItem, latest: Option.Option<Sample>) {
 	const processes = Option.getOrElse(item.processes, Array.empty)
-	const reading = pipe(
-		Option.fromUndefinedOr(latest),
-		Option.flatMap(appsOf),
-		Option.flatMap(Record.get(itemOwner(item)))
-	)
+	const reading = pipe(latest, Option.flatMap(appsOf), Option.flatMap(Record.get(itemOwner(item))))
 	const cpu = Array.flatMap(processes, process => Option.toArray(process.cpu))
 	return {
 		cpu:
@@ -292,13 +291,14 @@ function sampledWorkloads(history: MachineHistory) {
 
 const usages = new WeakMap<MachineHistory, ReturnType<typeof sampledWorkloads>>()
 
-export function workloadUsage(history?: MachineHistory) {
-	if (history === undefined) return undefined
-	const saved = usages.get(history)
-	if (saved !== undefined) return saved
-	const usage = sampledWorkloads(history)
-	usages.set(history, usage)
-	return usage
+export function workloadUsage(history: Option.Option<MachineHistory>) {
+	return Option.map(history, found => {
+		const saved = usages.get(found)
+		if (saved !== undefined) return saved
+		const usage = sampledWorkloads(found)
+		usages.set(found, usage)
+		return usage
+	})
 }
 
 // The labels along the time axis of a chart over each range.
@@ -314,10 +314,14 @@ type WorkloadMetric = typeof WorkloadMetric.Type
 
 export const WorkloadMetric = Schema.Literals(['cpu', 'memory'])
 
-export function workloadSeries(usage: ReturnType<typeof sampledWorkloads>, metric: WorkloadMetric, selected?: AppId) {
+export function workloadSeries(
+	usage: ReturnType<typeof sampledWorkloads>,
+	metric: WorkloadMetric,
+	selected: Option.Option<AppId>
+) {
 	const [low, named] = Array.partition(
 		usage.ranked,
-		Filter.fromPredicate(app => app.cpu < 5 && app.memory < 5 && app.id !== selected)
+		Filter.fromPredicate(app => app.cpu < 5 && app.memory < 5 && !Option.contains(selected, app.id))
 	)
 	const bands: readonly BandId[] = [
 		...Array.map(named, app => app.id),
@@ -346,14 +350,23 @@ export function workloadSeries(usage: ReturnType<typeof sampledWorkloads>, metri
 	}
 }
 
-export function diskReadings(total: number, history?: MachineHistory) {
-	if (history === undefined || total <= 0) return []
-	return Array.map(
-		history.samples,
-		(sample, index) =>
-			({
-				...sampleSpan(history.samples, sample, index, sample.storageCoverage),
-				value: Option.map(sample.storageUsed, used => Number.clamp((used / total) * 100, {maximum: 100, minimum: 0}))
-			}) satisfies ReadingOptions
+export function diskReadings(total: number, read: Option.Option<MachineHistory>) {
+	return pipe(
+		read,
+		Option.filter(() => total > 0),
+		Option.match({
+			onNone: Array.empty<ReadingOptions>,
+			onSome: history =>
+				Array.map(
+					history.samples,
+					(sample, index) =>
+						({
+							...sampleSpan(history.samples, sample, index, sample.storageCoverage),
+							value: Option.map(sample.storageUsed, used =>
+								Number.clamp((used / total) * 100, {maximum: 100, minimum: 0})
+							)
+						}) satisfies ReadingOptions
+				)
+		})
 	)
 }

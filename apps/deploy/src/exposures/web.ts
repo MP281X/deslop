@@ -36,8 +36,10 @@ export function exposeSheetOptions(
 							.children(
 								screen
 									.choose(host.input, 'change', event => {
-										if (Predicate.hasProperty(event, 'value') && Predicate.isString(event.value)) return event.value
-										return undefined
+										if (Predicate.hasProperty(event, 'value') && Predicate.isString(event.value)) {
+											return Option.some(event.value)
+										}
+										return Option.none()
 									})
 									.attrs({name: 'reach', type: 'radio', value: kind})
 									.checked(dialog.kind === kind),

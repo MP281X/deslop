@@ -99,8 +99,10 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 										pipe(
 											[
 												Option.flatten(HashMap.get(scheduled, unit)),
-												Option.map(Schema.decodeUnknownOption(TimerMicros)(timer.next), micros =>
-													DateTime.makeUnsafe(Math.floor(micros / 1000))
+												pipe(
+													timer.next,
+													Option.flatMap(Schema.decodeUnknownOption(TimerMicros)),
+													Option.map(micros => DateTime.makeUnsafe(Math.floor(micros / 1000)))
 												)
 											],
 											Array.getSomes,

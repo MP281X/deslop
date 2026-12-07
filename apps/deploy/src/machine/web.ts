@@ -50,7 +50,7 @@ const boards = new WeakMap<MachineHistory, {board: Board; range: TimeFrame}>()
 
 // The signed-in account's menu: who it is and how to sign out, the avatar's items in the hard bar.
 export function accountToolbar(screen: DeployScreen) {
-	return Option.match(Option.fromUndefinedOr(screen.signOutAccount), {
+	return Option.match(screen.signOutAccount, {
 		onNone: () => ({actions: [], choose: screen.choose}),
 		onSome: account => {
 			const signOut = screen.accountSignOut
@@ -72,7 +72,9 @@ export function accountToolbar(screen: DeployScreen) {
 					}
 				],
 				choose: (el, event, idOf) =>
-					signOut.pressWhen(screen.choose(el, event, idOf), event, payload => Option.contains(idOf(payload), 'sign-out'))
+					signOut.pressWhen(screen.choose(el, event, idOf), event, payload =>
+						Option.contains(idOf(payload), 'sign-out')
+					)
 			} satisfies ToolbarOptions
 		}
 	})
@@ -91,12 +93,12 @@ export function DeployHeader<M>(
 	} = {}
 ) {
 	const logo = h.button.attr('type', 'button')
-	const toList = page.home || screen.selection.id !== undefined
+	const toList = page.home || Option.isSome(screen.selection.id)
 	return HardHeader(h, {
 		figures: shown,
 		...cells,
 		leading: (toList
-			? screen.choose(logo, 'click', Function.constant('services'))
+			? screen.choose(logo, 'click', Function.constant(Option.some('services')))
 			: screen.selection.back(logo, 'click')
 		)
 			.attr('aria-label', toList ? 'All services' : 'Overview')
@@ -113,51 +115,59 @@ export function DeployHeader<M>(
 // What the history says about itself, as the app said it before: a read to retry, or a source's problem.
 function Status<M>(h: Html.H<M>, screen: DeployScreen) {
 	return [
-		screen.listStatus !== undefined &&
-			Notice(
-				h,
-				screen.listStatus,
-				Option.liftPredicate(screen.retry, () => screen.inventoryFailed)
-			),
-		screen.historyStatus !== undefined &&
-			Notice(
-				h,
-				screen.historyStatus.text,
-				Option.liftPredicate(screen.retry, () => screen.historyStatus.retry)
+		Option.getOrUndefined(
+			Option.map(screen.listStatus, text =>
+				Notice(
+					h,
+					text,
+					Option.liftPredicate(screen.retry, () => screen.inventoryFailed)
+				)
 			)
+		),
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(screen.historyStatus), status =>
+				Notice(
+					h,
+					status.text,
+					Option.liftPredicate(screen.retry, () => status.retry)
+				)
+			)
+		)
 	]
 }
 
 // The machine and the services busy in the range: what the iPhone's home draws, in one page.
 export function DeployHome<M>(h: Html.H<M>, screen: DeployScreen) {
 	// A board's bars depend only on its readings and colours, so a tap redraws the figures and leaves the charts as they were.
-	const drawing = Option.map(Option.fromUndefinedOr(screen.machine?.history), history => {
-		const saved = boards.get(history)
-		const board = saved?.range === screen.range ? saved.board : boardOf(history, screen.range)
-		boards.set(history, {board, range: screen.range})
-		const labels = screen.machine?.workloadNames ?? {}
-		const known = colorOrder(labels, board)
-		function indexOfService(id: AppId) {
-			return pipe(
-				known,
-				Array.findFirstIndex(name => name === id),
-				Option.getOrElse(Function.constant(0))
-			)
-		}
-		return {
-			board,
-			chart: barsOf(
+	const drawing = Option.flatMap(screen.machine, machine =>
+		Option.map(machine.history, history => {
+			const saved = boards.get(history)
+			const board = saved?.range === screen.range ? saved.board : boardOf(history, screen.range)
+			boards.set(history, {board, range: screen.range})
+			const known = colorOrder(machine.workloadNames, board)
+			function indexOfService(id: AppId) {
+				return pipe(
+					known,
+					Array.findFirstIndex(name => name === id),
+					Option.getOrElse(Function.constant(0))
+				)
+			}
+			return {
 				board,
-				id => `light-dark(${systemColor('light', indexOfService(id))}, ${systemColor('dark', indexOfService(id))})`,
-				`light-dark(${remainderColor.light}, ${remainderColor.dark})`
-			),
-			history,
-			labels,
-			textOf: (id: AppId) =>
-				`light-dark(${systemTextColor('light', indexOfService(id))}, ${systemTextColor('dark', indexOfService(id))})`,
-			ticks: ticksOf(board, screen.range)
-		}
-	})
+				chart: barsOf(
+					board,
+					id => `light-dark(${systemColor('light', indexOfService(id))}, ${systemColor('dark', indexOfService(id))})`,
+					`light-dark(${remainderColor.light}, ${remainderColor.dark})`
+				),
+				history,
+				labels: machine.workloadNames,
+				textOf: (id: AppId) =>
+					`light-dark(${systemTextColor('light', indexOfService(id))}, ${systemTextColor('dark', indexOfService(id))})`,
+				ticks: ticksOf(board, screen.range)
+			}
+		})
+	)
+
 	return BoardState(h, {
 		props: {
 			first: Option.match(drawing, {onNone: Function.constant(0), onSome: found => found.board.first}),
@@ -174,7 +184,7 @@ export function DeployHome<M>(h: Html.H<M>, screen: DeployScreen) {
 							: [
 									...Status(h, screen),
 									screen.historyStatus === undefined &&
-										screen.listStatus === undefined &&
+										Option.isNone(screen.listStatus) &&
 										BoardNote(h, 'empty', 'No readings')
 								]
 					),
@@ -224,7 +234,7 @@ export function DeployHome<M>(h: Html.H<M>, screen: DeployScreen) {
 							MirrorChart(h, {
 								down: found.chart.machine.down,
 								height: 'clamp(200px, 30dvh, 520px)',
-								label: `${screen.machine?.name ?? 'Machine'} CPU and memory, last ${screen.range}`,
+								label: `${Option.match(screen.machine, {onNone: Function.constant('Machine'), onSome: machine => machine.name})} CPU and memory, last ${screen.range}`,
 								moment: {
 									index,
 									text: `${momentLabel(found.board, screen.range, index)}: ${pipe(
@@ -280,7 +290,7 @@ export function DeployHome<M>(h: Html.H<M>, screen: DeployScreen) {
 												.children(service.name)
 									}),
 									tile: LogoTile(h, {
-										...markOf(service.name, Option.getOrUndefined(service.item)),
+										...markOf(service.name, service.item),
 										symbol: symbolOf(service.name),
 										tint: color
 									})
@@ -295,35 +305,52 @@ export function DeployHome<M>(h: Html.H<M>, screen: DeployScreen) {
 
 // What the machine's row opens: its disk and load, and what its history said about itself.
 export function machineRows(host: WebHost, screen: DeployScreen, ui: WebUi) {
-	if (screen.machine === undefined) return undefined
-	return [
-		...pipe(
-			Option.fromUndefinedOr(screen.historyStatus),
-			Option.filter(status => !status.retry),
-			Option.map(status => ui.notice(host, status.text, Option.none())),
-			Option.toArray
-		),
-		...webSection(host, ui, 'details', 'Details', [
-			ui.row(host, {
-				active: false,
-				item: {id: 'Disk', line: screen.machine.disk, title: 'Disk used'},
-				trailing: ui.metric(host, {
-					trend: {duration: screen.duration, hue: 'deploy', now: screen.now, readings: screen.machine.diskReadings},
-					value: pipe(
-						screen.machine.diskReadings,
-						Array.last,
-						Option.flatMap(reading => reading.value),
-						Option.match({onNone: Function.constant('—'), onSome: cpuPercentOf})
-					),
-					wide: true
-				})
-			}),
-			...Array.map(load('Load', screen.load), entry =>
+	return Option.getOrUndefined(
+		Option.map(screen.machine, machine => [
+			...pipe(
+				Option.fromUndefinedOr(screen.historyStatus),
+				Option.filter(status => !status.retry),
+				Option.map(status => ui.notice(host, status.text, Option.none())),
+				Option.toArray
+			),
+			...webSection(host, ui, 'details', 'Details', [
 				ui.row(host, {
 					active: false,
-					item: {id: entry.label, line: entry.line ?? '', title: entry.label, trailing: entry.value}
-				})
-			)
+					item: {
+						id: 'Disk',
+						line: machine.disk,
+						overline: Option.none(),
+						problem: Option.none(),
+						summary: Option.none(),
+						title: 'Disk used',
+						trailing: Option.none()
+					},
+					trailing: ui.metric(host, {
+						trend: {duration: screen.duration, hue: 'deploy', now: screen.now, readings: machine.diskReadings},
+						value: pipe(
+							machine.diskReadings,
+							Array.last,
+							Option.flatMap(reading => reading.value),
+							Option.match({onNone: Function.constant('—'), onSome: cpuPercentOf})
+						),
+						wide: true
+					})
+				}),
+				...Array.map(load('Load', screen.load), entry =>
+					ui.row(host, {
+						active: false,
+						item: {
+							id: entry.label,
+							line: Option.getOrElse(entry.line, Function.constant('')),
+							overline: Option.none(),
+							problem: Option.none(),
+							summary: Option.none(),
+							title: entry.label,
+							trailing: Option.some(entry.value)
+						}
+					})
+				)
+			])
 		])
-	]
+	)
 }

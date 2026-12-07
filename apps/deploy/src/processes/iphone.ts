@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Number, Option, String} from 'effect'
+import {Array, Number, Option, String, pipe} from 'effect'
 
 import {View} from 'effect/ui'
 
@@ -19,8 +19,13 @@ import type {ProcessHistoryOptions, ProcessMeter} from './screen.ts'
 const LINE = {alignItems: 'center', flexDirection: 'row', gap: 5, justifyContent: 'space-between'} as const
 const LEAD = {alignItems: 'center', flexDirection: 'row', gap: 4, minWidth: 0} as const
 
-function historyMark<M>(system: ExpoUi, symbol: string, scheme: Scheme, mark?: ProcessMeter['mark']) {
-	const backed = mark?.pale === true && scheme === 'light'
+function historyMark<M>(
+	system: ExpoUi,
+	symbol: string,
+	scheme: Scheme,
+	mark: Option.Option<NonNullable<ProcessMeter['mark']>>
+) {
+	const backed = Option.exists(mark, found => found.pale) && scheme === 'light'
 	const size = backed ? 10 : 12
 	return system
 		.Host<M>()
@@ -32,15 +37,19 @@ function historyMark<M>(system: ExpoUi, symbol: string, scheme: Scheme, mark?: P
 			...(backed && {backgroundColor: palettes.dark.surface, borderRadius: 2, padding: 1})
 		})
 		.children(
-			Option.match(Option.fromUndefinedOr(mark?.artwork), {
-				onNone: () =>
-					system.Image<M>().prop('color', palettes[scheme].secondary).prop('size', 10).prop('systemName', symbol),
-				onSome: art =>
-					system.sourceImage<M>(art, [
-						{$type: 'aspectRatio', contentMode: 'fit'},
-						{$type: 'frame', height: size, width: size}
-					])
-			})
+			pipe(
+				mark,
+				Option.flatMap(found => Option.fromUndefinedOr(found.artwork)),
+				Option.match({
+					onNone: () =>
+						system.Image<M>().prop('color', palettes[scheme].secondary).prop('size', 10).prop('systemName', symbol),
+					onSome: art =>
+						system.sourceImage<M>(art, [
+							{$type: 'aspectRatio', contentMode: 'fit'},
+							{$type: 'frame', height: size, width: size}
+						])
+				})
+			)
 		)
 }
 
@@ -69,7 +78,7 @@ export function NativeProcessHistory<M>(
 				at: span.at,
 				from: span.from,
 				parts: Array.map(span.values, (value, layer) => ({color: nativeColor(scheme, bands(layer)), value})),
-				text: processReadout(plot, (span.at - plot.start) / (plot.end - plot.start)).values[index] ?? '—'
+				text: processReadout(plot, Option.some((span.at - plot.start) / (plot.end - plot.start))).values[index] ?? '—'
 			})),
 			plot.start,
 			plot.end,
@@ -89,7 +98,7 @@ export function NativeProcessHistory<M>(
 		key: `${options.app}:${options.range}`,
 		props: {first: 0, span: Option.none()},
 		view: state => {
-			const read = processReadout(plot, ((state.slot ?? busiest) + 0.5) / SLOTS)
+			const read = processReadout(plot, Option.some(((state.slot ?? busiest) + 0.5) / SLOTS))
 			const time = marks.cursor(read.at)
 			const maximum = {cpu: plot.columns[1]?.max ?? 1, memory: plot.columns[0]?.max ?? 1}
 			return h.view.style({gap: 7}).children(
@@ -108,7 +117,7 @@ export function NativeProcessHistory<M>(
 								h.view
 									.style(LEAD)
 									.children(
-										historyMark<M>(system, column.symbol, scheme),
+										historyMark<M>(system, column.symbol, scheme, Option.none()),
 										h.text.style(styles.scale).prop('numberOfLines', 1).children(column.label)
 									),
 								h.text
@@ -170,7 +179,7 @@ export function NativeProcessHistory<M>(
 						)
 						.children(
 							h.view.style({...LEAD, flex: 1}).children(
-								row.mark !== undefined && historyMark<M>(system, 'terminal', scheme, row.mark),
+								row.mark !== undefined && historyMark<M>(system, 'terminal', scheme, Option.some(row.mark)),
 								h.text
 									.style({
 										...styles.body,

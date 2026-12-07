@@ -40,19 +40,22 @@ export function storageLabel(gib: number) {
 	return memoryLabel(gib)
 }
 
-export function machineDetail(snapshot: Snapshot, history?: MachineHistory) {
-	const latest = Option.getOrUndefined(Array.last(history?.samples ?? []))
+export function machineDetail(snapshot: Snapshot, history: Option.Option<MachineHistory>) {
+	const latest = Option.flatMap(history, found => Array.last(found.samples))
 	const readings = machineReadings(history)
-	const disks = history?.disks ?? []
+	const disks = Option.match(history, {onNone: Array.empty, onSome: found => found.disks})
 	const used = Number.sumAll(Array.map(disks, disk => disk.used))
 	const total = Number.sumAll(Array.map(disks, disk => disk.total))
 
 	return {
-		cpu: shown(Option.fromUndefinedOr(history?.latestCpu), cpuPercentOf),
+		cpu: shown(
+			Option.flatMap(history, found => found.latestCpu),
+			cpuPercentOf
+		),
 		disk: total > 0 ? `${gibOf(used)} / ${gibOf(total)} GiB` : '—',
 		diskReadings: diskReadings(total, history),
 		history,
-		memory: Option.match(Option.fromUndefinedOr(latest), {
+		memory: Option.match(latest, {
 			onNone: Function.constant('—'),
 			onSome: sample => `${gibOf(sample.memoryUsed)} / ${gibOf(sample.memoryTotal)} GiB`
 		}),
@@ -64,7 +67,7 @@ export function machineDetail(snapshot: Snapshot, history?: MachineHistory) {
 		usage: workloadUsage(history),
 		// What the hard header shows now, in the units the board's figures use.
 		usedDisk: total > 0 ? storageLabel(used / GIB) : '—',
-		usedMemory: Option.match(Option.fromUndefinedOr(latest), {
+		usedMemory: Option.match(latest, {
 			onNone: Function.constant('—'),
 			onSome: sample => memoryLabel(sample.memoryUsed / GIB)
 		}),
@@ -73,22 +76,30 @@ export function machineDetail(snapshot: Snapshot, history?: MachineHistory) {
 }
 
 // A row of Details: a name, its value and, under the name, what the value covers.
-export type Fact = {label: string; line?: string; value: string}
+export type Fact = {label: string; line: Option.Option<string>; value: string}
 
 export type MachineHistoryOptions = {history: MachineHistory; name: string; range: TimeFrame}
 
 // The load averages as a fact, its windows on the line under the name so a narrow row keeps both.
-export function load(label: string, value?: string): readonly Fact[] {
-	if (value === undefined) return []
-	return [{label, line: '1m / 5m / 15m', value}]
+export function load(label: string, value: Option.Option<string>): readonly Fact[] {
+	return Option.match(value, {
+		onNone: Array.empty<Fact>,
+		onSome: found => [{label, line: Option.some('1m / 5m / 15m'), value: found}]
+	})
 }
 
-export function loadAverages(history?: MachineHistory) {
-	if (Array.isReadonlyArrayEmpty(history?.load ?? [])) return undefined
+export function loadAverages(history: Option.Option<MachineHistory>) {
 	return pipe(
-		history?.load ?? [],
-		Array.map(value => value.toFixed(2)),
-		Array.join(' / ')
+		history,
+		Option.map(found => found.load),
+		Option.filter(Array.isReadonlyArrayNonEmpty),
+		Option.map(values =>
+			pipe(
+				values,
+				Array.map(value => value.toFixed(2)),
+				Array.join(' / ')
+			)
+		)
 	)
 }
 

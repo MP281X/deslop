@@ -1,4 +1,4 @@
-import {Array, Predicate, String} from 'effect'
+import {Array, Option, Predicate, String} from 'effect'
 
 import type {SheetOptions} from '@deslop/components/model'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
@@ -8,17 +8,20 @@ import type {DeployScreen} from '#app'
 
 import type {PhoneLeaf, SheetCommon} from '#metrics/iphone.ts'
 
-function section(system: ExpoUi, key: string, content: PhoneLeaf, footer?: string) {
+function section(system: ExpoUi, key: string, content: PhoneLeaf, footer: Option.Option<string>) {
 	return system
 		.Section<never>()
 		.key(key)
 		.children(
 			system.Slot<never>().prop('name', 'content').children(content),
-			footer !== undefined &&
-				system
-					.Slot<never>()
-					.prop('name', 'footer')
-					.children(systemText<never>(system, footer, 'caption'))
+			Option.getOrUndefined(
+				Option.map(footer, text =>
+					system
+						.Slot<never>()
+						.prop('name', 'footer')
+						.children(systemText<never>(system, text, 'caption'))
+				)
+			)
 		)
 }
 
@@ -41,8 +44,10 @@ export function exposeSheetOptions(
 				]),
 			'selectionChange',
 			event => {
-				if (Predicate.hasProperty(event, 'selection') && Predicate.isString(event.selection)) return event.selection
-				return undefined
+				if (Predicate.hasProperty(event, 'selection') && Predicate.isString(event.selection)) {
+					return Option.some(event.selection)
+				}
+				return Option.none()
 			}
 		)
 		.children(
@@ -60,7 +65,7 @@ export function exposeSheetOptions(
 		actions: [],
 		// One SwiftUI group, which the sheet hosts as a form.
 		body: system.Group<never>().children(
-			section(system, 'reach', kinds, dialog.text),
+			section(system, 'reach', kinds, Option.some(dialog.text)),
 			section(
 				system,
 				'expose',
@@ -73,7 +78,8 @@ export function exposeSheetOptions(
 							{$type: 'disabled', disabled: dialog.disabled}
 						]),
 					'buttonPress'
-				)
+				),
+				Option.none()
 			)
 		),
 		height: 0.58

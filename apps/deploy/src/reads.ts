@@ -1,4 +1,18 @@
-import {Array, Cause, Context, Effect, Layer, Option, Redacted, Schema, Stream, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Cause,
+	Context,
+	Effect,
+	Function,
+	Layer,
+	Option,
+	Redacted,
+	Schema,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -49,21 +63,25 @@ export const DeployRoute = Route.union({
 export type DeployRoute = typeof DeployRoute.Type
 
 export function isDetail(route: DeployRoute) {
-	return DeployRoute.isAnyOf(['Home'])(route) && route.search.app !== undefined && route.search.pane !== 'apps'
+	return (
+		DeployRoute.isAnyOf(['Home'])(route) &&
+		Option.isSome(route.search.app) &&
+		!Option.contains(route.search.pane, 'apps')
+	)
 }
 
 export function appOf(route: DeployRoute) {
 	if (DeployRoute.isAnyOf(['Home'])(route)) return route.search.app
-	return undefined
+	return Option.none<ItemId>()
 }
 
 export function selectedRange(route: DeployRoute) {
 	if (DeployRoute.isAnyOf(['Home'])(route)) return route.search.range
-	return undefined
+	return Option.none<TimeFrame>()
 }
 
 export function rangeOf(route: DeployRoute): TimeFrame {
-	return selectedRange(route) ?? '24h'
+	return Option.getOrElse(selectedRange(route), Function.constant('24h' as const))
 }
 
 type SavedDeploy = typeof SavedDeploy.Type
