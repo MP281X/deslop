@@ -222,13 +222,7 @@ export function StashPhone(
 								Array.match({onEmpty: Array.empty, onNonEmpty: waiting => [section('failed', 'Not read', waiting)]})
 							),
 							...Array.match(screen.home.feed, {
-								onEmpty: () => [
-									section(
-										'quiet',
-										'Rules',
-										text(`No new rules in the last ${screen.home.range}`, [SECONDARY, KEPT_ROW]).key('quiet')
-									)
-								],
+								onEmpty: () => [section('quiet', 'Rules', text('No new rules', [SECONDARY, KEPT_ROW]).key('quiet'))],
 								onNonEmpty: days =>
 									Array.map(days, day =>
 										section(

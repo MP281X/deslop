@@ -190,16 +190,11 @@ export function itineraryRows(
 	]
 }
 
-// What the list says when it holds no flight: how to add one, or that the saved board has none.
+// What the list says when it holds no flight: the way to add one, or that the saved board has none.
 export function quietOf(host: PhoneHost, ui: PhoneUi, screen: TripsScreen) {
 	if (!Option.exists(screen.itinerary, list => !list.coming && Array.isReadonlyArrayEmpty(list.past))) return undefined
 	if (screen.local) return ui.message(host, 'No flights in the saved board', [])
-	return ui.empty(host, {
-		line: 'Paste text or add an image or PDF.',
-		mark: MARK,
-		press: screen.paste,
-		title: 'Add booking'
-	})
+	return ui.empty(host, {line: 'Add booking', mark: MARK, press: screen.paste, title: 'No bookings yet'})
 }
 
 // A first read that failed keeps the list and its rail, with the error and Retry inside.

@@ -116,27 +116,6 @@ const FollowLogs = Mount.make('FollowDesignLogs', {}, (node: HTMLElement) =>
 	)
 )
 
-export function readLayouts<M>(view: {
-	stale: boolean
-}): Pick<ReturnType<typeof webComponents<M>>, 'layout'> & Pick<ReturnType<typeof webComponents<M>>, 'listDetail'> {
-	return {
-		layout: (h, options) =>
-			Layout(h, {
-				...options,
-				content: Option.match(Option.fromUndefinedOr(options.header), {
-					onNone: Function.constant(options.content),
-					onSome: header => HardFrame(h, header, options.content)
-				}),
-				stale: view.stale,
-				title: Option.match(Option.fromUndefinedOr(options.header), {
-					onNone: () => options.title ?? document.title,
-					onSome: Function.constUndefined
-				})
-			}),
-		listDetail: (h, options) => ListDetail(h, {...options, stale: view.stale})
-	}
-}
-
 // The drawing for one app: its hue tints the glyph chips and the chart.
 export function webComponents<M>(appearance: {
 	hue: Hue
@@ -266,7 +245,19 @@ export function webComponents<M>(appearance: {
 					),
 			history: History,
 			image: Image,
-			...readLayouts<M>({stale: false}),
+			layout: (h, options) =>
+				Layout(h, {
+					...options,
+					content: Option.match(Option.fromUndefinedOr(options.header), {
+						onNone: Function.constant(options.content),
+						onSome: header => HardFrame(h, header, options.content)
+					}),
+					title: Option.match(Option.fromUndefinedOr(options.header), {
+						onNone: () => options.title ?? document.title,
+						onSome: Function.constUndefined
+					})
+				}),
+			listDetail: ListDetail,
 			logs: (h, text) => h.pre.class('design-logs').attr('tabindex', '0').onMount(FollowLogs({})).children(text),
 			// A message with nothing to press is one the screen waits on, such as a sign-in; failed and empty states sit centred in their pane.
 			message: (h, text, actions) =>

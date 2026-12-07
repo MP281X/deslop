@@ -141,7 +141,7 @@ export function usageSections(
 		...Option.toArray(options.health),
 		section(
 			'usage',
-			`Usage · ${options.screen.directory.usagePeriod}`,
+			'Usage',
 			Option.match(shown, {
 				onNone: () =>
 					system
@@ -151,9 +151,7 @@ export function usageSections(
 						.children(system.Spacer<never>(), system.Progress<never>(), system.Spacer<never>()),
 				onSome: found => {
 					if (empty) {
-						return text(`No usage in the last ${options.screen.directory.usagePeriod}`, [SECONDARY, KEPT_ROW]).key(
-							'none'
-						)
+						return text('No usage', [SECONDARY, KEPT_ROW]).key('none')
 					}
 					const moment = totalsOver(found.board, spanOf(found.board, scrubbed))
 					return [
@@ -206,7 +204,7 @@ export function usageSections(
 				onSome: spend => [
 					section(
 						'spend',
-						`Spend · ${options.screen.directory.usagePeriod}`,
+						'Spend',
 						Array.map(spend, item =>
 							system
 								.Stack<never>()
@@ -282,7 +280,7 @@ export function keySummary(
 			),
 			section(
 				'chart',
-				`Tokens · ${options.screen.directory.period}`,
+				'Tokens',
 				BoardState(h, {
 					key: `summary:${options.row.provider}:${options.screen.directory.period}`,
 					props: {first: options.board.first, span: Option.none()},

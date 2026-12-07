@@ -59,10 +59,7 @@ function detailDock<M, R>(
 			shelfAtDetail &&
 				h.div
 					.class('design-toolbar')
-					.children(
-						paneTitle(h, workspace.shelf, {list: true, stale: workspace.stale}),
-						sidebarToggle(h, parts, {glyph: false})
-					),
+					.children(paneTitle(h, workspace.shelf, {list: true}), sidebarToggle(h, parts, {glyph: false})),
 			heading(h, workspace, parts, Option.fromUndefinedOr(panel.heading), {bar: true}),
 			workspace.options.detailBarStart,
 			listActions,
@@ -171,10 +168,7 @@ export function detailSection<M, R>(
 				h.div
 					.key('back')
 					.class('design-back-bar', parts.wide && !bare && 'design-back-folded')
-					.children(
-						backButton(h, workspace, {glyph: false}),
-						!parts.wide && ReadStatus(h, {props: {stale: workspace.stale}})
-					),
+					.children(backButton(h, workspace, {glyph: false}), !parts.wide && ReadStatus(h, {})),
 			detailBody(h, workspace, parts, panel),
 			detailDock(h, workspace, parts, panel),
 			place.footerInDetail && Option.getOrUndefined(place.footer)

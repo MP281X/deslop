@@ -5,7 +5,7 @@ import type {Html} from 'effect/ui/html'
 
 import {shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
-import {readLayouts, webComponents} from '@deslop/components/web/components'
+import {webComponents} from '@deslop/components/web/components'
 import {ListDetail} from '@deslop/components/web/list-detail'
 
 import type {GatewayScreen} from '#app'
@@ -46,15 +46,9 @@ function readNotice(
 
 // The directory of keys and servers drawn for the web: the home's hard header over the list and detail.
 export function Directory(h: Html.H<never>, screen: GatewayScreen) {
-	const stale = Array.some(
-		[screen.servers, screen.keys, screen.directory.key],
-		(read: {readonly problem: Option.Option<string>; readonly value: Option.Option<unknown>}) =>
-			Option.isSome(read.value) && Option.isSome(read.problem)
-	)
 	const base = webComponents<never>({hue: hues.gateway})
 	const ui = {
 		...base,
-		...readLayouts<never>({stale}),
 		board: (host, current) => UsageHome(host, current, {logos, mark: icon}),
 		listDetail: (host, options) =>
 			ListDetail(host, {
@@ -62,8 +56,7 @@ export function Directory(h: Html.H<never>, screen: GatewayScreen) {
 				header: cells => GatewayHeader(host, screen, icon, [], cells),
 				keepListFooterVisible: true,
 				...(options.list.bottom !== undefined && {listFooter: options.list.bottom}),
-				list: {...options.list, bottom: undefined},
-				stale
+				list: {...options.list, bottom: undefined}
 			}),
 		logos,
 		mark: Option.some(icon),

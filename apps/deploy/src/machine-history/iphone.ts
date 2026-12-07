@@ -26,7 +26,7 @@ export function MachineChart<M>(h: Native.H<M>, options: MachineHistoryOptions, 
 				.style({...styles.heading, flexShrink: 1})
 				.prop('numberOfLines', 1)
 				.children(options.name),
-			h.text.style(styles.line).children('No readings in this range')
+			h.text.style(styles.line).children('No readings')
 		)
 	}
 	return h.view.style({gap: 16}).children(

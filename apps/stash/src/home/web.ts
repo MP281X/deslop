@@ -183,8 +183,7 @@ function FeedPage(
 				whole: true
 			})
 		),
-		Array.isReadonlyArrayEmpty(screen.home.feed) &&
-			BoardNote(h, 'quiet', `No new rules in the ${TIME_FRAME_LABELS[screen.home.range]}`),
+		Array.isReadonlyArrayEmpty(screen.home.feed) && BoardNote(h, 'quiet', 'No new rules'),
 		...Array.flatMap(screen.home.feed, day =>
 			sectionRows<WebHost, WebLeaf, View.Content<never>>(
 				h,

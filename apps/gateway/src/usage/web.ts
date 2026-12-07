@@ -186,7 +186,7 @@ export function UsageHome<M>(
 									watch: state.watch
 								})
 							),
-							empty && BoardNote(h, 'empty', `No usage in the last ${range}`),
+							empty && BoardNote(h, 'empty', 'No usage'),
 							BoardCells(h, [
 								...Array.map(board.keys, provider => {
 									const use = keyAt(board, at, provider)

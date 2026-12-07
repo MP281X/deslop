@@ -1,4 +1,4 @@
-import {Array, Option, String} from 'effect'
+import {Array, Function, Option, String} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -11,7 +11,6 @@ import {webComponents} from '@deslop/components/web/components'
 import {Segmented} from '@deslop/components/web/controls'
 import {ListDetail} from '@deslop/components/web/list-detail'
 import {inZone} from '@deslop/runtime/shared/format'
-import {TIME_FRAME_LABELS} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
 
@@ -50,10 +49,9 @@ export function WebWorkspace(host: Html.H<never>, screen: ScopeScreen, filter: B
 				screen.outOfDate === undefined &&
 				screen.detail.state === 'empty' &&
 				Array.isReadonlyArrayEmpty(screen.operations)
-			const range = TIME_FRAME_LABELS[screen.range]
 			const line = Option.match(screen.directorySource, {
-				onNone: () => `No operations in the ${range}`,
-				onSome: name => `No traces for ${name} in the ${range}`
+				onNone: Function.constant('No operations'),
+				onSome: name => `No traces for ${name}`
 			})
 			const empty = ui.empty(host, {line: quiet || query === '' ? line : 'No matching operations', mark: MARKS.scope})
 			return host.div.class('design-trace-workspace').children(

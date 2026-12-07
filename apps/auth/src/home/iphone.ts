@@ -14,7 +14,7 @@ import {pulling, refreshing} from '@deslop/components/native/refresh'
 import type {Scheme} from '@deslop/components/styles'
 import {systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
-import {TIME_FRAME_LABELS, TimeFrame} from '@deslop/runtime/shared/time'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DENIED_COLOR, barsOf, bucketOf, indexOf, momentAt, momentLabel, shareOf, ticksOf, totalOf} from './screen.ts'
 import type {Board, HomeScreen} from './screen.ts'
@@ -271,7 +271,7 @@ function BoardScreen(h: Native.H<never>, options: {scheme: Scheme; screen: HomeS
 																			system
 																				.Text<never>()
 																				.key('empty')
-																				.prop('text', `No requests in the ${TIME_FRAME_LABELS[home.range]}`)
+																				.prop('text', 'No requests')
 																				.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY]),
 																		notices,
 																		Array.isReadonlyArrayEmpty(board.rows) &&
