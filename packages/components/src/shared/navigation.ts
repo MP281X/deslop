@@ -169,7 +169,9 @@ export const WatchSelectionMotion = Mount.makeStream(
 							onSome: opened => {
 								pane.setAttribute('data-motion-opening', '')
 								markVisibleRow(pane, opened)
-								return Option.some<SelectionMotion>(Option.isNone(id) ? 'design-selection-open' : 'design-selection-change')
+								return Option.some<SelectionMotion>(
+									Option.isNone(id) ? 'design-selection-open' : 'design-selection-change'
+								)
 							}
 						})
 					}
