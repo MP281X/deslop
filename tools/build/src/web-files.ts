@@ -71,30 +71,33 @@ function escaped(value: string) {
 }
 
 function houseHead(web: Web) {
-	const viewport =
-		web.viewport === 'stash'
-			? 'width=device-width, initial-scale=1, viewport-fit=cover'
-			: 'width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content'
+	const viewport = Option.contains(web.viewport, 'stash')
+		? 'width=device-width, initial-scale=1, viewport-fit=cover'
+		: 'width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content'
 	return [
 		'<meta charset="UTF-8" />',
 		`<meta name="viewport" content="${viewport}" />`,
 		...ICON_LINKS,
-		...Array.map(web.preload ?? [], name => `<link rel="preload" href="/api/${name}" as="fetch" crossorigin />`),
 		...Array.map(
-			['startup', ...(web.styles ?? [])],
+			Option.getOrElse(web.preload, Array.empty),
+			name => `<link rel="preload" href="/api/${name}" as="fetch" crossorigin />`
+		),
+		...Array.map(
+			['startup', ...Option.getOrElse(web.styles, Array.empty)],
 			name => `<link rel="stylesheet" href="../../packages/components/src/web/${name}.css" />`
 		),
 		`<title>${escaped(web.title)}</title>`
 	]
 }
 
-function startupMarkup(startup: Web['startup']) {
-	if (startup === undefined) return ''
-	const busy = startup.busy === true ? ' aria-busy="true"' : ''
+function startupMarkup(web: Web) {
+	if (Option.isNone(web.startup)) return ''
+	const startup = web.startup.value
+	const busy = Option.contains(startup.busy, true) ? ' aria-busy="true"' : ''
 	const list = `
 		<div class="design-startup" role="status" aria-label="${escaped(startup.label)}"${busy}>
 			<div class="design-start-list" aria-hidden="true"></div>`
-	const detail = Option.match(Option.fromUndefinedOr(startup.detail), {
+	const detail = Option.match(startup.detail, {
 		onNone: () => ({markup: '', route: ''}),
 		onSome: mode => ({
 			markup: `
@@ -118,13 +121,12 @@ function startupMarkup(startup: Web['startup']) {
 }
 
 function frameOf(web: Web) {
-	if (web.document === 'profile') {
+	if (Option.contains(web.document, 'profile')) {
 		return {head: PROFILE_HEAD, html: '<html lang="en">', root: '<div id="root" class="portfolio-shell"></div>'}
 	}
-	const html =
-		web.startup === undefined
-			? '<html data-design="house" lang="en">'
-			: '<html data-design="house" data-design-first-load="waiting" lang="en">'
+	const html = Option.isNone(web.startup)
+		? '<html data-design="house" lang="en">'
+		: '<html data-design="house" data-design-first-load="waiting" lang="en">'
 	return {head: houseHead(web), html, root: '<div id="root"></div>'}
 }
 
@@ -136,7 +138,7 @@ ${frame.html}
 		${Array.join(frame.head, '\n\t\t')}
 	</head>
 	<body>
-		${frame.root}${startupMarkup(web.startup)}
+		${frame.root}${startupMarkup(web)}
 		<script type="module" src="/src/web/main.ts"></script>
 	</body>
 </html>
@@ -144,8 +146,8 @@ ${frame.html}
 }
 
 function viteSource(web: Web) {
-	const heap = web.heap ?? 512
-	if (web.document !== 'profile') {
+	const heap = Option.getOrElse(web.heap, () => 512)
+	if (!Option.contains(web.document, 'profile')) {
 		return `import {appBuild} from '@deslop/build/vite'
 
 export default appBuild(${heap})
@@ -165,14 +167,14 @@ export const configureWeb = Effect.gen(function* () {
 	const web = yield* webOptions
 	yield* fs.makeDirectory('public', {recursive: true})
 	yield* fs.copyFile(web.icon, 'public/apple-touch-icon.png')
-	if (web.document === 'profile') {
+	if (Option.contains(web.document, 'profile')) {
 		yield* fs.copyFile('src/profile/phosphor-license.txt', 'public/phosphor-license.txt')
 	}
 	yield* fs.writeFileString('vite.config.ts', viteSource(web))
 	yield* fs.writeFileString('index.html', documentSource(web))
 	yield* fs.writeFileString(
 		'tsconfig.json',
-		web.document === 'profile'
+		Option.contains(web.document, 'profile')
 			? '{"extends": "@deslop/lint/tsconfig.json"}\n'
 			: '{\n\t"extends": "@deslop/lint/tsconfig.json",\n\t"include": ["**/*", "../../packages/runtime/src/iphone/react-native.d.ts"]\n}\n'
 	)
@@ -182,9 +184,9 @@ export const publishTools = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const web = yield* webOptions
-	if (web.tools === undefined) return
+	if (Option.isNone(web.tools)) return
 	yield* fs.makeDirectory('bin', {recursive: true})
-	for (const source of web.tools) {
+	for (const source of web.tools.value) {
 		yield* fs.copyFile(source, path.join('bin', path.basename(source)))
 	}
 })
