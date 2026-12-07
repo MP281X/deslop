@@ -3,7 +3,8 @@ import {Array, Equivalence, Function, Option, Predicate, String, pipe} from 'eff
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree, Reference, Variable} from 'vite-plus/lint/plugins'
 
-import {bindingName, effectImport, importedMember, matches, variableFromScope} from '#lib/ast.ts'
+import {bindingName, matches, variableFromScope} from '#lib/ast.ts'
+import {effectImport, importedMember} from '#lib/imports.ts'
 
 // Not boolean: without its annotation, `return part.type === 'text'` is inferred as a type predicate that narrows callers.
 const KEYWORD_TYPES = ['TSBigIntKeyword', 'TSNumberKeyword', 'TSStringKeyword']

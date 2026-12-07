@@ -3,16 +3,9 @@ import {Array, Function, Option, Predicate, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {
-	importedMember,
-	isImportBinding,
-	laterSteps,
-	memberName,
-	pipeline,
-	readsOf,
-	resolveBinding,
-	variableFromScope
-} from '#lib/ast.ts'
+import {memberName, readsOf, resolveBinding, variableFromScope} from '#lib/ast.ts'
+import {importedMember, isImportBinding} from '#lib/imports.ts'
+import {laterSteps, pipeline} from '#lib/pipeline.ts'
 
 const NONE: RetryPolicy = {bound: false, cadence: false, predicate: false}
 

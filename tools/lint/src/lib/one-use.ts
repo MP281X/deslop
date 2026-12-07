@@ -2,8 +2,8 @@ import {Array, Match, Number, Option, Predicate, pipe} from 'effect'
 
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {isFunction, outermost, returnedExpression, typeWrapped, variableOf, variableFromScope} from '#lib/ast.ts'
-import {effectModuleMember} from '#lint/effect-call-form.ts'
+import {isFunction, outermost, returnedExpression, typeWrapped, variableFromScope, variableOf} from '#lib/ast.ts'
+import {effectModuleMember} from '#lib/call-shape.ts'
 
 // Moving work past a getter, coercion or unbound read could change the result or which exception escapes.
 function stable(context: Context, node: ESTree.Node) {

@@ -9,7 +9,7 @@ type Keyed = {member: Member; name: string}
 // ESLint's natural order, from the natural-compare package: symbols, then digits, then capitals, then lower case, with a run of digits read as one number.
 function charRank(char: string) {
 	const code = pipe(char, String.charCodeAt(0), Option.getOrElse(Function.constant(0)))
-	if (code < 45 || code > 127) return code
+	if (!Number.between(code, {maximum: 127, minimum: 45})) return code
 	if (code === 45) return 65
 	if (code < 48) return code - 1
 	if (code < 58) return code + 18

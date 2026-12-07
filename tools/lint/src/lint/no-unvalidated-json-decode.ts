@@ -3,7 +3,9 @@ import {Array, Option, String, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {importedMember, isImportBinding, laterSteps, memberName, resolveBinding} from '#lib/ast.ts'
+import {memberName, resolveBinding} from '#lib/ast.ts'
+import {importedMember, isImportBinding} from '#lib/imports.ts'
+import {laterSteps} from '#lib/pipeline.ts'
 
 function unknownSchema(context: Context, node: ESTree.Node) {
 	const schema = resolveBinding(context, node)

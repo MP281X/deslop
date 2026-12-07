@@ -3,7 +3,8 @@ import {Array, HashSet, Option, Predicate, String, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {importedMember, isImportBinding, memberName} from '#lib/ast.ts'
+import {memberName} from '#lib/ast.ts'
+import {importedMember, isImportBinding} from '#lib/imports.ts'
 import {redundantReturnAnnotation} from '#lint/no-redundant-annotation.ts'
 
 const LITERAL_KINDS = [

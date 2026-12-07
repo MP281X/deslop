@@ -3,7 +3,10 @@ import {Array, Option, String, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {importedMember, isSchemaDefinition, isTestFile, matches, memberName, statementDeclaration} from '#lib/ast.ts'
+import {matches, memberName, statementDeclaration} from '#lib/ast.ts'
+import {importedMember} from '#lib/imports.ts'
+import {isSchemaDefinition} from '#lib/schema.ts'
+import {isTestFile} from '#lib/test-api.ts'
 
 const SERVICE_PATH = /[/\\]src[/\\]services[/\\][^/\\]+[/\\]/u
 const SCHEMA_FILE = /[/\\]schema\.ts$/u

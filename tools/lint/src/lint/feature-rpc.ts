@@ -4,7 +4,8 @@ import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
 import {appFile} from '#lib/app-file.ts'
-import {importedMember, matches, memberName, resolveBinding} from '#lib/ast.ts'
+import {matches, memberName, resolveBinding} from '#lib/ast.ts'
+import {importedMember} from '#lib/imports.ts'
 
 const GROUP_OPERATIONS = [
 	'add',

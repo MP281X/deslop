@@ -3,7 +3,8 @@ import {Array, Option, Predicate, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {childNodes, effectImport, isFunction, memberName} from '#lib/ast.ts'
+import {childNodes, isFunction, memberName} from '#lib/ast.ts'
+import {effectImport} from '#lib/imports.ts'
 
 type TagTest = {negated: boolean; subject: ESTree.Expression; tag: ESTree.Expression; value: string}
 

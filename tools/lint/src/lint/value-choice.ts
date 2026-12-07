@@ -3,16 +3,8 @@ import {Array, Option, Record, String, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree, Fixer} from 'vite-plus/lint/plugins'
 
-import {
-	containsNode,
-	droppedEffectImports,
-	importedMember,
-	isFunction,
-	isImportBinding,
-	memberName,
-	typeWrapped,
-	variableFromScope
-} from '#lib/ast.ts'
+import {containsNode, isFunction, memberName, typeWrapped, variableFromScope} from '#lib/ast.ts'
+import {droppedEffectImports, importedMember, isImportBinding} from '#lib/imports.ts'
 import {ternaryTest, ternaryText} from '#lib/ternary.ts'
 import type {TernaryTest} from '#lib/ternary.ts'
 

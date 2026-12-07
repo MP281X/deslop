@@ -3,17 +3,9 @@ import {Array, Option, String, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {
-	containsNode,
-	childNodes,
-	effectImport,
-	effectMethod,
-	importedMember,
-	isFunction,
-	memberName,
-	pipeline,
-	resolveBinding
-} from '#lib/ast.ts'
+import {childNodes, containsNode, isFunction, memberName, resolveBinding} from '#lib/ast.ts'
+import {effectImport, effectMethod, importedMember} from '#lib/imports.ts'
+import {pipeline} from '#lib/pipeline.ts'
 
 // Predicates and runners inspect or execute Effects; withSpan already supplies the boundary checked below.
 function effectCall(context: Context, node: ESTree.Node): boolean {

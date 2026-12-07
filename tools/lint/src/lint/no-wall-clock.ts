@@ -3,7 +3,9 @@ import {Array, Option, String} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {importedMember, isFunction, isTestFile, memberName, onRealClock, variableOf} from '#lib/ast.ts'
+import {isFunction, memberName, variableOf} from '#lib/ast.ts'
+import {importedMember} from '#lib/imports.ts'
+import {isTestFile, onRealClock} from '#lib/test-api.ts'
 
 const MESSAGE =
 	'This test reads the real time, so its result depends on when and how fast it runs: use a fixed instant with TestClock.setTime, and Clock or DateTime under it.effect.'

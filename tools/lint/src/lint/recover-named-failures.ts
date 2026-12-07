@@ -6,16 +6,15 @@ import type {Context, ESTree, Fixer} from 'vite-plus/lint/plugins'
 import {
 	childNodes,
 	containsNode,
-	effectMethod,
-	importedMember,
-	memberName,
-	pipelineOf,
 	matches,
+	memberName,
 	resolveBinding,
 	returnedExpression,
-	variableOf,
-	variableFromScope
+	variableFromScope,
+	variableOf
 } from '#lib/ast.ts'
+import {effectMethod, importedMember} from '#lib/imports.ts'
+import {pipelineOf} from '#lib/pipeline.ts'
 
 function constructedFields(node?: ESTree.Expression | null) {
 	if (node?.type !== 'CallExpression' && node?.type !== 'NewExpression') return Option.none()

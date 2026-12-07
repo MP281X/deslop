@@ -29,8 +29,8 @@ function reportRestating(context: Context, node: ESTree.Node, names: readonly st
 	const lowered = Array.map(names, String.toLowerCase)
 	for (const comment of context.sourceCode.getCommentsBefore(node)) {
 		const opening = pipe(
-			String.match(comment.value, /^[\s*`'"]*([\p{L}\p{N}_$]+)/u),
-			Option.flatMap(match => Option.fromNullishOr(match[1])),
+			String.match(comment.value, /^[\s*`'"]*(?<word>[\p{L}\p{N}_$]+)/u),
+			Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['word'])),
 			Option.map(String.toLowerCase)
 		)
 		if (Option.exists(opening, word => Array.contains(lowered, word))) {

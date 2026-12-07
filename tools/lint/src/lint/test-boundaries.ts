@@ -3,7 +3,8 @@ import {Array, Option, Predicate, String} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {ESTree} from 'vite-plus/lint/plugins'
 
-import {isTestFile, matches, memberName} from '#lib/ast.ts'
+import {matches, memberName} from '#lib/ast.ts'
+import {isTestFile} from '#lib/test-api.ts'
 
 const MESSAGE =
 	'Test our logic through plain values or service answers. Use assert from @effect/vitest and a Layer.mock stand-in for outside services; prove screens in the browser and protocol wiring through traces.'

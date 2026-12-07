@@ -5,16 +5,15 @@ import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
 import {
 	containsNode,
-	importedMember,
 	isFunction,
-	isImportBinding,
 	matches,
 	memberName,
-	pipeline,
 	resolveBinding,
 	typeWrapped,
 	variableFromScope
 } from '#lib/ast.ts'
+import {importedMember, isImportBinding} from '#lib/imports.ts'
+import {pipeline} from '#lib/pipeline.ts'
 
 const ASSERT_IDENTITY =
 	"Assert the failure's class or stable payload, such as assert.instanceOf(error, NotesError), not its message wording."

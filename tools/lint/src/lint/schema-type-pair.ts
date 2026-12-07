@@ -3,17 +3,8 @@ import {Array, MutableList, Option, Predicate, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {
-	isInferredType,
-	isSchemaDefinition,
-	matches,
-	schemaCycleNames,
-	schemaSchemaType,
-	statementDeclaration,
-	suspendedTypeName,
-	typeAlias,
-	variableFromScope
-} from '#lib/ast.ts'
+import {matches, statementDeclaration, typeAlias, variableFromScope} from '#lib/ast.ts'
+import {isInferredType, isSchemaDefinition, schemaCycleNames, schemaSchemaType, suspendedTypeName} from '#lib/schema.ts'
 
 const EXPORT_PREFIXES: Record<string, string> = {ExportNamedDeclaration: 'export '}
 

@@ -4,7 +4,8 @@ import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
 import {appFile} from '#lib/app-file.ts'
-import {importedMember, resolveBinding} from '#lib/ast.ts'
+import {resolveBinding} from '#lib/ast.ts'
+import {importedMember} from '#lib/imports.ts'
 
 function isErrorField(property: ESTree.ObjectPropertyKind) {
 	if (property.type !== 'Property') return false

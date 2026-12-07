@@ -3,7 +3,8 @@ import {Array, Option, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree, Reference} from 'vite-plus/lint/plugins'
 
-import {importedMember, isImportBinding, memberName, variableFromScope} from '#lib/ast.ts'
+import {memberName, variableFromScope} from '#lib/ast.ts'
+import {importedMember, isImportBinding} from '#lib/imports.ts'
 
 function copyingMethod(context: Context, node: ESTree.Node) {
 	if (node.type !== 'MemberExpression' || node.optional) return Option.none<{arity: number; both: boolean}>()

@@ -3,8 +3,10 @@ import {Array, Option, Predicate, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree, Fixer} from 'vite-plus/lint/plugins'
 
-import {effectImport, isImportBinding, memberName, pipeline, removeSpecifier, variableFromScope} from '#lib/ast.ts'
-import type {Pipeline} from '#lib/ast.ts'
+import {memberName, variableFromScope} from '#lib/ast.ts'
+import {effectImport, isImportBinding} from '#lib/imports.ts'
+import {pipeline, removeSpecifier} from '#lib/pipeline.ts'
+import type {Pipeline} from '#lib/pipeline.ts'
 
 const PIPEABLE = ['Effect', 'Layer', 'Schedule', 'Sink', 'Stream']
 

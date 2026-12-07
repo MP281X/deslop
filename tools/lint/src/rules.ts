@@ -1,0 +1,86 @@
+import {appLayout} from '#lint/app-layout.ts'
+import {appStyles} from '#lint/app-styles.ts'
+import {choicesAreSchemas} from '#lint/choices-are-schemas.ts'
+import {effectCallForm} from '#lint/effect-call-form.ts'
+import {featureRpc} from '#lint/feature-rpc.ts'
+import {libraryOperation} from '#lint/library-operation.ts'
+import {nameByKind} from '#lint/name-by-kind.ts'
+import {noAccumulatingCopy} from '#lint/no-accumulating-copy.ts'
+import {noBarrelModule} from '#lint/no-barrel-module.ts'
+import {noCollectingLoop} from '#lint/no-collecting-loop.ts'
+import {noDestructuredParameter} from '#lint/no-destructured-parameter.ts'
+import {noDisableComment} from '#lint/no-disable-comment.ts'
+import {noFloatingDerivedType} from '#lint/no-floating-derived-type.ts'
+import {noMultilineComment} from '#lint/no-multiline-comment.ts'
+import {noNativeMethodCall} from '#lint/no-native-method-call.ts'
+import {noPassThroughName} from '#lint/no-pass-through-name.ts'
+import {noPropertyAlias} from '#lint/no-property-alias.ts'
+import {noRedundantAnnotation} from '#lint/no-redundant-annotation.ts'
+import {noReinventedSchema} from '#lint/no-reinvented-schema.ts'
+import {noRenamedImport} from '#lint/no-renamed-import.ts'
+import {noRepeatedGuard} from '#lint/no-repeated-guard.ts'
+import {noRepeatedSearch} from '#lint/no-repeated-search.ts'
+import {noRestatingComment} from '#lint/no-restating-comment.ts'
+import {noStoredSchemaOperation} from '#lint/no-stored-schema-operation.ts'
+import {noUnvalidatedJsonDecode} from '#lint/no-unvalidated-json-decode.ts'
+import {noWallClock} from '#lint/no-wall-clock.ts'
+import {pipeForm} from '#lint/pipe-form.ts'
+import {recoverNamedFailures} from '#lint/recover-named-failures.ts'
+import {retryPolicy} from '#lint/retry-policy.ts'
+import {schemaTypePair} from '#lint/schema-type-pair.ts'
+import {serviceMethodSpan} from '#lint/service-method-span.ts'
+import {serviceSchemaFile} from '#lint/service-schema-file.ts'
+import {sortKeys} from '#lint/sort-keys.ts'
+import {tagChoice} from '#lint/tag-choice.ts'
+import {testAssertions} from '#lint/test-assertions.ts'
+import {testBoundaries} from '#lint/test-boundaries.ts'
+import {testRegistration} from '#lint/test-registration.ts'
+import {testSynchronization} from '#lint/test-synchronization.ts'
+import {typedCommandFailure, typedRpcReadFailure} from '#lint/typed-ui-failure.ts'
+import {valueChoice} from '#lint/value-choice.ts'
+
+// Checks of Deslop's own choices, which only Deslop's conventions can serve.
+
+export const RULES = {
+	'app-layout': appLayout,
+	'app-styles': appStyles,
+	'choices-are-schemas': choicesAreSchemas,
+	'effect-call-form': effectCallForm,
+	'feature-rpc': featureRpc,
+	'library-operation': libraryOperation,
+	'name-by-kind': nameByKind,
+	'no-accumulating-copy': noAccumulatingCopy,
+	'no-barrel-module': noBarrelModule,
+	'no-collecting-loop': noCollectingLoop,
+	'no-destructured-parameter': noDestructuredParameter,
+	'no-disable-comment': noDisableComment,
+	'no-floating-derived-type': noFloatingDerivedType,
+	'no-multiline-comment': noMultilineComment,
+	'no-native-method-call': noNativeMethodCall,
+	'no-pass-through-name': noPassThroughName,
+	'no-property-alias': noPropertyAlias,
+	'no-redundant-annotation': noRedundantAnnotation,
+	'no-reinvented-schema': noReinventedSchema,
+	'no-renamed-import': noRenamedImport,
+	'no-repeated-guard': noRepeatedGuard,
+	'no-repeated-search': noRepeatedSearch,
+	'no-restating-comment': noRestatingComment,
+	'no-stored-schema-operation': noStoredSchemaOperation,
+	'no-unvalidated-json-decode': noUnvalidatedJsonDecode,
+	'no-wall-clock': noWallClock,
+	'pipe-form': pipeForm,
+	'recover-named-failures': recoverNamedFailures,
+	'retry-policy': retryPolicy,
+	'schema-type-pair': schemaTypePair,
+	'service-method-span': serviceMethodSpan,
+	'service-schema-file': serviceSchemaFile,
+	'sort-keys': sortKeys,
+	'tag-choice': tagChoice,
+	'test-assertions': testAssertions,
+	'test-boundaries': testBoundaries,
+	'test-registration': testRegistration,
+	'test-synchronization': testSynchronization,
+	'typed-command-failure': typedCommandFailure,
+	'typed-rpc-read-failure': typedRpcReadFailure,
+	'value-choice': valueChoice
+}

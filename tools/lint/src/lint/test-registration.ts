@@ -3,17 +3,9 @@ import {Array, Option, Predicate, Schema, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {
-	TEST_RUNNERS,
-	hasEffectMember,
-	isFunction,
-	isImportBinding,
-	matches,
-	memberName,
-	optionKeys,
-	resolveBinding,
-	testChain
-} from '#lib/ast.ts'
+import {isFunction, matches, memberName, optionKeys, resolveBinding} from '#lib/ast.ts'
+import {isImportBinding} from '#lib/imports.ts'
+import {TEST_RUNNERS, hasEffectMember, testChain} from '#lib/test-api.ts'
 
 const MESSAGE = 'Run every test: remove this .only, .skip, .skipIf, .runIf or .fails before committing.'
 

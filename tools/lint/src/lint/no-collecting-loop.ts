@@ -3,7 +3,8 @@ import {Array, Option, Predicate, Record, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {importedMember, isFunction, isImportBinding, memberName, variableFromScope, variableOf} from '#lib/ast.ts'
+import {isFunction, memberName, variableFromScope, variableOf} from '#lib/ast.ts'
+import {importedMember, isImportBinding} from '#lib/imports.ts'
 
 const BUILDERS: Record.ReadonlyRecord<string, string[]> = {
 	MutableHashMap: ['set'],
