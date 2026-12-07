@@ -80,11 +80,10 @@ function nativePlacement(relative: string, name?: string) {
 }
 
 function appPlacement(file: string) {
-	const [, name, relative] = pipe(
-		file,
-		String.match(/^(?:apps\/([^/]+)|tools\/create\/app\/template)\/(.+)$/u),
-		Option.getOrElse(() => [])
-	)
+	const groups = Option.getOrUndefined(
+		String.match(file, /^(?:apps\/(?<name>[^/]+)|tools\/create\/app\/template)\/(?<relative>.+)$/u)
+	)?.groups
+	const relative = groups?.['relative']
 	if (relative === undefined) return undefined
 	if (Option.isSome(String.match(relative, /^(?:index\.html|tsconfig\.json|vite\.config\.[^/]+|public\/)/u))) {
 		return 'Remove the checked-in web build file; tools/build reads package.json and src to generate it.'
@@ -92,7 +91,7 @@ function appPlacement(file: string) {
 	if (String.startsWith(relative, 'bin/')) {
 		return 'Put tool binaries and notices in their feature folder under src; tools/build publishes bin/.'
 	}
-	const native = nativePlacement(relative, name)
+	const native = nativePlacement(relative, groups?.['name'])
 	if (native !== undefined) return native
 	if (!String.startsWith(relative, 'src/') && !Array.contains(['package.json', 'AGENTS.md', 'README.md'], relative)) {
 		return 'Keep the app root to package.json, src, AGENTS.md and README.md. Document local environment settings in AGENTS.md.'

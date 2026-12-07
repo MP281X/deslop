@@ -27,7 +27,7 @@ export const followLogs = Effect.fnUntraced(function* (
 	const since = DateTime.toEpochMillis(yield* DateTime.now) / 1000
 	const args = ['--quiet', '--no-pager', '--output=short-iso', `--user-unit=${unit}`]
 	const initial = yield* command('journalctl', [...args, `--lines=${LOG_LINES}`, '--show-cursor'])
-	const cursor = String.match(initial, /(?:^|\n)-- cursor: ([^\n]+)\n?$/u)
+	const cursor = String.match(initial, /(?:^|\n)-- cursor: (?<cursor>[^\n]+)\n?$/u)
 	const entries = String.trimEnd(
 		Option.match(cursor, {onNone: () => initial, onSome: match => String.slice(initial, 0, match.index)})
 	)
@@ -36,7 +36,10 @@ export const followLogs = Effect.fnUntraced(function* (
 			...args,
 			'--follow',
 			'--no-tail',
-			Option.match(cursor, {onNone: () => `--since=@${since}`, onSome: match => `--after-cursor=${match[1]}`})
+			Option.match(cursor, {
+				onNone: () => `--since=@${since}`,
+				onSome: match => `--after-cursor=${match.groups?.['cursor']}`
+			})
 		]),
 		Stream.mapError(cause => DeployError.make({cause, message: 'Could not follow the journal for this unit.'})),
 		Stream.concat(Stream.fail(DeployError.make({message: 'The journal stopped following this unit.'}))),

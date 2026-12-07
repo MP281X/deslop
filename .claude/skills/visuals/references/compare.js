@@ -234,7 +234,7 @@ function words(file, colour, x, when) {
 }
 /** @param {string} hex @param {number} shift */
 function channel(hex, shift) {
-	return (Number(hex) >> shift) & 255
+	return Math.floor(Number(hex) / 2 ** shift) & 255
 }
 // A rounded outline as an image to lay over the video, since ffmpeg draws only square boxes; `fill` paints outside it.
 /** @param {string} name @param {number} w @param {number} h @param {number} radius @param {number} thickness @param {string} line @param {string} [fill] */
@@ -463,11 +463,11 @@ const changes = readFileSync(metadata, 'utf8')
 	.split('frame:')
 	.slice(1)
 	.map(block => ({
-		diff: Number(/mafd=(\S+)/u.exec(block)?.[1]),
+		diff: Number(/mafd=(?<value>\S+)/u.exec(block)?.groups?.value),
 		n: Number.parseInt(block, 10),
 		scene: block.includes('lavfi.scd.time'),
-		score: Number(/score=(\S+)/u.exec(block)?.[1]),
-		t: Number(/pts_time:(\S+)/u.exec(block)?.[1])
+		score: Number(/score=(?<value>\S+)/u.exec(block)?.groups?.value),
+		t: Number(/pts_time:(?<value>\S+)/u.exec(block)?.groups?.value)
 	}))
 // The strip shows the twelve strongest changes at least 0.3 s apart, in order.
 /** @param {Change[]} ranked @param {Change[]} kept @returns {Change[]} */

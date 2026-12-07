@@ -150,7 +150,6 @@ export function iphoneSession(
 		Socket.fromWebSocket(
 			Effect.acquireRelease(
 				Effect.mapBoth(sessionHeaders, {
-					// oxlint-disable-next-line @deslop/lint/recover-named-failures -- SocketError carries the original cause inside its typed reason.
 					onFailure: (cause: unknown) =>
 						Socket.SocketError.make({reason: Socket.SocketOpenError.make({cause, kind: 'Unknown'})}),
 					onSuccess: headers => {
@@ -233,7 +232,7 @@ export function iphoneSession(
 							Effect.timeout('10 seconds'),
 							Effect.interruptible,
 							Effect.map(response => isSignOutConfirmed(response.status)),
-							Effect.catch(cause => Effect.as(Effect.logWarning('Auth did not confirm sign-out', cause), false))
+							Effect.catch(error => Effect.as(Effect.logWarning('Auth did not confirm sign-out', error), false))
 						)
 					) {
 						return {local, remote: 'confirmed'} satisfies SignOutOutcome

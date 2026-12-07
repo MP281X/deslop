@@ -1,21 +1,14 @@
-import {Array, Boolean, Option, String, pipe} from 'effect'
+import {Array, Option, String, pipe} from 'effect'
 
 // The app a file sits in, and its path below the app's root.
-const APP = /^.*\/(?:apps\/([^/]+)|tools\/create\/app\/template)\/(.*)$/u
+const APP = /^.*\/(?:apps\/(?<app>[^/]+)|tools\/create\/app\/template)\/(?<path>.*)$/u
 
 export function appFile(filename: string, unmigrated: readonly string[]) {
 	return pipe(
 		filename,
 		String.replaceAll('\\', '/'),
 		String.match(APP),
-		Option.filter(found =>
-			pipe(
-				found,
-				Array.get(1),
-				Option.exists(name => Array.contains(unmigrated, name)),
-				Boolean.not
-			)
-		),
-		Option.flatMap(Array.get(2))
+		Option.filter(found => !Array.contains(unmigrated, found.groups?.['app'] ?? '')),
+		Option.flatMap(found => Option.fromUndefinedOr(found.groups?.['path']))
 	)
 }

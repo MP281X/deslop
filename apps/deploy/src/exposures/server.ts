@@ -5,6 +5,7 @@ import {
 	Effect,
 	Function,
 	Layer,
+	Number,
 	Option,
 	Record,
 	Ref,
@@ -132,7 +133,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		const problems = yield* Ref.make<Record<ExposureName, string>>({})
 
 		const revision = yield* SubscriptionRef.make(0)
-		const changed = SubscriptionRef.update(revision, value => value + 1)
+		const changed = SubscriptionRef.update(revision, Number.increment)
 		function deleting(name: ExposureName) {
 			return pipe(deleteRemoved(name), asStorageDeployError, Effect.andThen(changed))
 		}

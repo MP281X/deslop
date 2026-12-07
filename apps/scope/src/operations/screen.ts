@@ -115,7 +115,6 @@ function operationsOf(overview: ListOverview, source: Option.Option<AppName>) {
 }
 
 // A quiet frame is not a missing trace: retain explicit URL ids for the detail reader; defaults apply only without a trace id.
-// fallow-ignore-next-line unused-export -- The selection test chooses source and range without mounting the screen.
 export function selectionOf(overview: Option.Option<ListOverview>, search: Search, opened: Option.Option<AppName>) {
 	const requested = Option.map(search.trace, id => TraceId.make(String.toLowerCase(id)))
 	const selection = Option.map(

@@ -2,10 +2,10 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Function, Option, Schema, String, Struct} from 'effect'
 
-import {instantOf, mergeBooking, upsert} from './bookings.ts'
+import {instantOf, mergeBooking} from './bookings.ts'
 import type {FlightList, ReservationStatus, Traveller} from './contract.ts'
 import {FlightId, Flight, FlightTracking, Place, PlaceCode, TravelTime} from './contract.ts'
-import {SavedFlight} from './saved.ts'
+import {SavedFlight, publicFlight} from './saved.ts'
 import {airportByOf, arrivalClockOf, daysBetween, cancelledOf, leaveByOf} from './shared.ts'
 
 const DEPARTS = DateTime.makeUnsafe('2026-10-28T15:40:00Z')
@@ -127,7 +127,7 @@ function traveller(
 
 // One ticket for BA 553, or another flight on the same route, read under an id of its own as each shared ticket is.
 function ticket(travellers: readonly Traveller[], number = '553', departs = DEPARTS) {
-	return Flight.make({
+	return SavedFlight.make({
 		...FLIGHT,
 		departs,
 		id: FlightId.make(`${number}00000-0d0a-4a5e-9d8f-5b2a1c3d4e5f`),
@@ -141,7 +141,16 @@ function cancellation(code: string) {
 	return ticket([traveller(code, Option.none(), Option.none(), 'cancelled')])
 }
 
+// A held or read flight as the store keeps it.
+function stored(flight: Flight | SavedFlight) {
+	return SavedFlight.make(Struct.pick(flight, Struct.keys(SavedFlight.fields)))
+}
+
 // Who is on each flight, and whether it reads cancelled.
+function upsert(current: readonly (Flight | SavedFlight)[], incoming: readonly (Flight | SavedFlight)[]) {
+	return Array.map(mergeBooking(Array.map(current, stored), Array.map(incoming, stored)).flights, publicFlight)
+}
+
 function seating(flights: FlightList) {
 	return Array.map(flights, flight => [
 		flight.number,

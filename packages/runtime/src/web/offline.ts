@@ -6,14 +6,10 @@ type AssetList = typeof AssetList.Type
 const AssetList = Schema.fromJsonString(Schema.Array(Schema.String))
 
 // A returned HTTP response is authoritative; only a failed fetch can use the offline shell.
-// fallow-ignore-next-line unused-export -- The unit tests exercise the standalone navigation policy without a service worker.
 export function networkFirst<A>(network: PromiseLike<A>, offline: () => PromiseLike<A>) {
-	// oxlint-disable-next-line @deslop/lint/no-native-method-call -- The generated service worker has no Effect runtime; this is its native fetch promise.
 	return network.then(undefined, offline)
 }
 
-// oxlint-disable effecttsgo/async-function -- Serialized into the generated service worker without the Effect runtime.
-// fallow-ignore-next-line unused-export -- Unit tests exercise the asset order without a service worker.
 export async function keptAsset<A>(
 	current: string,
 	previous: () => PromiseLike<readonly string[]>,
@@ -22,15 +18,12 @@ export async function keptAsset<A>(
 	const active = await match(current)
 	if (active !== undefined) return active
 	for (const release of await previous()) {
-		// oxlint-disable-next-line eslint/no-await-in-loop -- Later caches are read only if the earlier ones miss.
 		const found = await match(release)
 		if (found !== undefined) return found
 	}
 	return undefined
 }
-// oxlint-enable effecttsgo/async-function
 
-// fallow-ignore-next-line unused-export -- Unit tests replay activation sequences without a service worker.
 export function nextActivation(
 	current: string,
 	releases: readonly {readonly name: string; readonly sequence: number}[]

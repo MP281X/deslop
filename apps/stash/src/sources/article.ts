@@ -174,7 +174,7 @@ export function pageText(html: string, url: URL) {
 							Option.map(href => ({
 								href,
 								size: pipe(
-									String.match(link.attr('sizes') ?? '', /(\d+)x\d+/u),
+									String.match(link.attr('sizes') ?? '', /(?<width>\d+)x\d+/u),
 									Option.flatMap(Array.get(1)),
 									Option.flatMap(Number.parse),
 									Option.getOrElse(Function.constant(0))

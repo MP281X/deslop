@@ -142,7 +142,7 @@ export function WebProcessHistory<M>(
 													}),
 												index === 1 &&
 													Array.flatMap(plot.restarts, at => {
-														if (at < plot.start || at > plot.end) return []
+														if (!Number.between(at, {maximum: plot.end, minimum: plot.start})) return []
 														return [
 															h
 																.el('path')

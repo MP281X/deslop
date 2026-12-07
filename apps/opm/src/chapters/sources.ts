@@ -29,7 +29,7 @@ const WEBCOMIC_RELEASE =
 	/<a\b[^>]* href="(?<link>\/read\/(?<number>\d+(?:\.\d+)?))">Chapter [^<]+<\/a>(?:(?!<\/article>)[\s\S])*?<time\b[^>]* dateTime="(?<date>[^"]+)"/gu
 
 const MANGA_PAGE = /<img\b[^>]*\ssrc="(?<link>[^"]+)"[^>]*\sdata-page-image\s*\/?\s*>/gu
-const WEBCOMIC_CHUNK = /<script>self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)<\/script>/gu
+const WEBCOMIC_CHUNK = /<script>self\.__next_f\.push\(\[1,(?<chunk>"(?:[^"\\]|\\.)*")\]\)<\/script>/gu
 
 // The proxy cubari's community index once used; the link it wraps still loads.
 const WRAPPED = /^https:\/\/services\.f-ck\.me\/v1\/image\/(?<encoded>[\w+/=-]+)$/u
@@ -260,7 +260,7 @@ export function pagesFromReader(kind: Series) {
 				String.matchAll(WEBCOMIC_CHUNK),
 				Array.findFirst(match =>
 					pipe(
-						Schema.decodeUnknownOption(JsonString)(match[1]),
+						Schema.decodeUnknownOption(JsonString)(match.groups?.['chunk']),
 						Option.flatMap(String.match(/(?<="urls":)\[[^\]\r\n]+\]/u)),
 						Option.flatMap(pages => Schema.decodeOption(JsonPages)(pages[0])),
 						Option.flatMap(groupPages)

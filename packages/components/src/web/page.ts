@@ -40,11 +40,5 @@ export function mountPage(
 		initial.observe(root, {childList: true, subtree: true})
 	}
 
-	pipe(
-		mount(root),
-		Layer.provide(BrowserRouter.layer({routes})),
-		Layer.launch,
-		// oxlint-disable-next-line eslint/no-restricted-properties -- The browser owns this root for the life of the page.
-		Effect.runFork
-	)
+	pipe(mount(root), Layer.provide(BrowserRouter.layer({routes})), Layer.launch, Effect.runFork)
 }

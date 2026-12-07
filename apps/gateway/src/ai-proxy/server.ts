@@ -20,6 +20,7 @@ import {
 	Semaphore,
 	Stream,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -69,8 +70,7 @@ function kept(headers: Headers.Headers, names: HashSet.HashSet<string>, prefixes
 	return Headers.removeMany(
 		headers,
 		Array.filter(
-			// oxlint-disable-next-line effecttsgo/prefer-effect-record -- Headers carries symbol-keyed members Record.keys does not accept; only its header names are read.
-			Object.keys(headers),
+			Struct.keys(headers),
 			name => !HashSet.has(names, name) && !Array.some(prefixes, prefix => String.startsWith(name, prefix))
 		)
 	)
@@ -80,7 +80,6 @@ function failure(message: string, status: number) {
 	return HttpServerResponse.jsonUnsafe({error: {message}}, {status})
 }
 
-// fallow-ignore-next-line unused-export -- The latency tests drive the body stream without an HTTP server.
 export const observedAnswer = Effect.fnUntraced(function* <E>(
 	stream: Stream.Stream<Uint8Array, E>,
 	save: Effect.Effect<void>,

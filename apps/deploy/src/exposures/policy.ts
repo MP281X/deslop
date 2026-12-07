@@ -30,8 +30,8 @@ export const Listener = Schema.TaggedUnion({
 export function publicHost(runtime: RuntimeConfig) {
 	return pipe(
 		runtime.auth,
-		Option.flatMap(String.match(/^https:\/\/auth\.([^/]+)\/?$/u)),
-		Option.flatMap(match => Option.fromUndefinedOr(match[1])),
+		Option.flatMap(String.match(/^https:\/\/auth\.(?<domain>[^/]+)\/?$/u)),
+		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['domain'])),
 		Option.map(domain => `${runtime.name}.${domain}`)
 	)
 }
@@ -55,8 +55,8 @@ export function refusal(
 	// A managed unit and its runtime must name the same app; the runtime alone can name a preview.
 	const owner = pipe(
 		listener.owner,
-		String.match(/^user:deslop-([a-z0-9-]+?)(?:\.service)?$/u),
-		Option.flatMap(match => Option.fromUndefinedOr(match[1]))
+		String.match(/^user:deslop-(?<unit>[a-z0-9-]+?)(?:\.service)?$/u),
+		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['unit']))
 	)
 	if (Option.exists(listener.runtime, runtime => Option.exists(owner, unit => runtime.name !== unit))) {
 		return Option.some(`The runtime on port ${exposure.port} does not match its service`)

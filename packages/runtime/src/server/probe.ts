@@ -116,8 +116,7 @@ export function recordRpcContracts<Rpcs extends Rpc.AnyWithProps>(group: RpcGrou
 				Ref.update(active.rpcs, saved =>
 					Array.appendAll(
 						saved,
-						// oxlint-disable-next-line @deslop/lint/no-native-method-call -- RpcGroup publishes its definitions as a native ReadonlyMap.
-						Array.map(Array.fromIterable(group.requests.entries()), entry => ({contract: entry[1], name: entry[0]}))
+						Array.map(Array.fromIterable(group.requests), entry => ({contract: entry[1], name: entry[0]}))
 					)
 				)
 		})
@@ -477,8 +476,10 @@ export function probeServer<A, E>(
 				)
 			}
 		}),
-		Effect.scoped,
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- This CLI entry point owns the probe's HTTP client and its complete lifetime.
-		Effect.provide(NodeHttpClient.layerNodeHttp)
+		Effect.provideServiceEffect(
+			HttpClient.HttpClient,
+			Effect.provideServiceEffect(NodeHttpClient.makeNodeHttp, NodeHttpClient.HttpAgent, NodeHttpClient.makeAgent())
+		),
+		Effect.scoped
 	)
 }

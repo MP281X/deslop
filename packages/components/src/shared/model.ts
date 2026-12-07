@@ -166,7 +166,7 @@ export const skeletonRows: readonly SkeletonBar[] = Array.map(PLACEHOLDER_BARS, 
 	opacity: Number.max(0.15, 1 - index * 0.12)
 }))
 
-type WebFrame = typeof WebFrame.Type
+export type WebFrame = typeof WebFrame.Type
 const WebFrame = Schema.Struct({
 	seam: Schema.optionalKey(
 		Schema.Struct({axis: Schema.Literals(['columns', 'rows']), gap: Schema.Finite, lead: Schema.Finite})
@@ -214,9 +214,7 @@ export class DetailPane extends Context.Service<DetailPane, SubscriptionRef.Subs
 	'@deslop/components/shared/model/DetailPane'
 ) {}
 
-// fallow-ignore-next-line unused-export -- Own-logic tests exercise the layout decision without mounting a host.
 export function paneState(
-	// fallow-ignore-next-line private-type-leak -- The host owns the measured frame; tests supply an ordinary size.
 	layout: {readonly height: number; readonly width: number; readonly web?: WebFrame},
 	props: {readonly hasDetail: boolean; readonly id: string | Absent}
 ) {
@@ -227,7 +225,6 @@ export function paneState(
 }
 
 // Scope the signal to the split that can draw an implicit detail.
-// fallow-ignore-next-line unused-export -- The pane test drives the report without mounting a list-detail screen.
 export const reportDetailPane = Stream.unwrap(
 	Effect.map(
 		Effect.serviceOption(DetailPane),
@@ -247,7 +244,6 @@ export const reportDetailPane = Stream.unwrap(
 )
 
 // A narrow detail is explicit; its visibility must not authorize the default on Back.
-// fallow-ignore-next-line unused-export -- Deploy tests the report and selection together without mounting a host.
 export function detailPaneReport(
 	layout: Parameters<typeof paneState>[0],
 	props: {readonly hasDetail: boolean; readonly id: string | Absent}

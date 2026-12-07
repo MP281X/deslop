@@ -1,8 +1,7 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- Expo identifies bundled assets by MD5, which Web Crypto does not provide.
-import {createHash, randomUUID} from 'node:crypto'
-
 import {DateTime, Effect, FileSystem, Function, Option, Path, Schema} from 'effect'
 
+import {Digest, SecureRandom} from 'effect/crypto'
+import {Base64Url} from 'effect/encoding'
 import {Mime} from 'effect/http'
 
 import {IPHONE_EXPORT_DIRECTORY, IPhoneExport} from '@deslop/runtime/shared/iphone-export'
@@ -28,6 +27,7 @@ const RuntimeVersion = Schema.fromJsonString(
 export const writeIPhoneExport = Effect.fnUntraced(function* (resolvedRuntime: string, publicConfig: string) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
+	const digest = yield* Digest.Digest
 	const runtime = yield* Schema.decodeEffect(RuntimeVersion)(resolvedRuntime)
 	const expoClient = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))(
 		publicConfig
@@ -41,8 +41,9 @@ export const writeIPhoneExport = Effect.fnUntraced(function* (resolvedRuntime: s
 		return {
 			contentType,
 			fileExtension: `.${extension}`,
-			hash: createHash('sha256').update(bytes).digest('base64url'),
-			key: createHash('md5').update(bytes).digest('hex'),
+			hash: Base64Url.encode(yield* digest.digest(Digest.sha256, bytes)),
+			// Expo identifies bundled assets by MD5.
+			key: yield* digest.digestHex(Digest.md5, bytes),
 			path: relative
 		}
 	})
@@ -60,7 +61,7 @@ export const writeIPhoneExport = Effect.fnUntraced(function* (resolvedRuntime: s
 		),
 		createdAt: DateTime.formatIso(yield* DateTime.now),
 		extra: {expoClient},
-		id: randomUUID(),
+		id: yield* (yield* SecureRandom.SecureRandom).uuidV4(),
 		launchAsset: yield* asset(exported.fileMetadata.ios.bundle, 'bundle', 'application/javascript'),
 		runtimeVersion: runtime.runtimeVersion
 	}

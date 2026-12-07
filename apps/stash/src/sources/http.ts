@@ -8,7 +8,6 @@ import {
 	Context,
 	Effect,
 	Function,
-	Layer,
 	Option,
 	Random,
 	Redacted,
@@ -94,24 +93,24 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 				}))
 			)
 		),
-		Effect.scoped,
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Each request owns an agent pinned to its checked address or its proxy.
-		Effect.provide(
-			Layer.provide(
-				NodeHttpClient.layerNodeHttpNoAgent,
-				Option.match(proxy, {
-					onNone: () =>
-						NodeHttpClient.layerAgentOptions({
+		// Each request owns an agent pinned to its checked address or its proxy.
+		Effect.provideServiceEffect(
+			HttpClient.HttpClient,
+			Effect.provideServiceEffect(
+				NodeHttpClient.makeNodeHttp,
+				NodeHttpClient.HttpAgent,
+				NodeHttpClient.makeAgent(
+					Option.match(proxy, {
+						onNone: () => ({
 							autoSelectFamily: false,
-							// oxlint-disable-next-line unicorn/no-null -- Node's lookup callback takes null on success.
 							lookup: (_hostname, _options, callback) => callback(null, address, 4)
 						}),
-					// Expo's types make NODE_ENV required in every environment object.
-					onSome: exit =>
-						NodeHttpClient.layerAgentOptions({
+						// Expo's types make NODE_ENV required in every environment object.
+						onSome: exit => ({
 							proxyEnv: {HTTP_PROXY: Redacted.value(exit), HTTPS_PROXY: Redacted.value(exit), NODE_ENV: 'production'}
 						})
-				})
+					})
+				)
 			)
 		),
 		Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
@@ -125,7 +124,7 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 			)
 		)
 	)
-})
+}, Effect.scoped)
 
 export function attempt<A, E>(
 	url: URL,

@@ -233,7 +233,7 @@ export function spanDetail(span: TraceSpan, values: Attributes) {
 		Option.map(message =>
 			pipe(
 				message,
-				String.match(/^StatusCode error \((\d{3}) (\w+) (https?:\/\/[^\s)]+)\)$/u),
+				String.match(/^StatusCode error \((?<status>\d{3}) (?<method>\w+) (?<address>https?:\/\/[^\s)]+)\)$/u),
 				Option.match({
 					onNone: () => ({
 						message,
@@ -243,7 +243,7 @@ export function spanDetail(span: TraceSpan, values: Attributes) {
 						})
 					}),
 					onSome: parts => {
-						const address = parts[3] ?? ''
+						const address = parts.groups?.['address'] ?? ''
 						const label = pipe(
 							httpUrl(address),
 							Option.fromUndefinedOr,

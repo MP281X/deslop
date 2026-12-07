@@ -45,7 +45,7 @@ export function perDevice(alert: Alert) {
 }
 
 // `sent` holds the keys sent for the flight, oldest first.
-export function announced(sent: readonly SentAlert[], alert: Alert) {
+export function announced(sent: readonly (SentAlert | AlertDelivery)[], alert: Alert) {
 	if (alert.value === undefined || stepped(alert)) {
 		return Array.some(
 			sent,

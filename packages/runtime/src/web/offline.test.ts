@@ -1,17 +1,14 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Boolean, Cause, Effect, MutableRef, pipe} from 'effect'
+import {Array, Boolean, Cause, Effect, FiberSet, MutableRef, pipe} from 'effect'
 
 import {keptAsset, networkFirst, nextActivation} from './offline.ts'
-
-function browserAnswer<A, E>(value: Effect.Effect<A, E>) {
-	// oxlint-disable-next-line eslint/no-restricted-properties -- Stand in for a browser promise using an Effect test answer.
-	return Effect.runPromise(value)
-}
 
 it.effect(
 	'a server response is shown even if the cached shell is available',
 	Effect.fnUntraced(function* () {
+		// Browser promises, answered by Effects.
+		const browserAnswer = yield* FiberSet.makeRuntimePromise()
 		const uses = MutableRef.make(0)
 		const result = yield* Effect.promise(() =>
 			networkFirst(browserAnswer(Effect.succeed(503)), () => {
@@ -27,6 +24,8 @@ it.effect(
 it.effect(
 	'a failed navigation fetch uses the cached shell',
 	Effect.fnUntraced(function* () {
+		// Browser promises, answered by Effects.
+		const browserAnswer = yield* FiberSet.makeRuntimePromise()
 		assert.strictEqual(
 			yield* Effect.promise(() =>
 				networkFirst(browserAnswer(Effect.fail(new Cause.TimeoutError())), () =>
@@ -41,6 +40,8 @@ it.effect(
 it.effect(
 	'uses the active cache first without looking at the retained caches',
 	Effect.fnUntraced(function* () {
+		// Browser promises, answered by Effects.
+		const browserAnswer = yield* FiberSet.makeRuntimePromise()
 		const checked = MutableRef.make(false)
 		assert.strictEqual(
 			yield* Effect.promise(() =>
@@ -62,6 +63,8 @@ it.effect(
 it.effect(
 	'looks in a kept cache created after the active one on rollback',
 	Effect.fnUntraced(function* () {
+		// Browser promises, answered by Effects.
+		const browserAnswer = yield* FiberSet.makeRuntimePromise()
 		assert.strictEqual(
 			yield* Effect.promise(() =>
 				keptAsset(

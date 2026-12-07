@@ -2,7 +2,6 @@ import {assert, it} from '@effect/vitest'
 
 import {Context, Effect, FileSystem, Function, Layer, Option, Path, pipe} from 'effect'
 
-// oxlint-disable-next-line @deslop/lint/test-boundaries -- A local service stand-in exercises the evidence decision without a network request.
 import {FetchHttpClient, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process/ChildProcessSpawner'
 

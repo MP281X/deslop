@@ -1,4 +1,3 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- NodeHttpServer requires the native server constructor at the application boundary.
 import {createServer} from 'node:http'
 import {fileURLToPath} from 'node:url'
 
@@ -6,7 +5,7 @@ import {NodeHttpServer} from '@effect/platform-node'
 
 import {Array, ByteSize, Config, Effect, FileSystem, Layer, Option, Path, Predicate, Result, String, pipe} from 'effect'
 
-import {McpProtocol, McpServer} from 'effect/ai'
+import {McpProtocol, McpSchema, McpServer} from 'effect/ai'
 import type {Toolkit} from 'effect/ai'
 import {
 	Headers,
@@ -296,7 +295,7 @@ export function layerMcp<E, R>(options: {
 			return Layer.provide(
 				McpServer.layerHttp({
 					allowSessionTermination: true,
-					icons: [{src: new URL('/icon', yield* Config.String('APP_URL')).href}],
+					icons: [McpSchema.Icon.make({src: new URL('/icon', yield* Config.String('APP_URL')).href})],
 					instructions: options.instructions,
 					name: yield* appName,
 					path: MCP_PATH,

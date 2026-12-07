@@ -1,7 +1,7 @@
 import {Array, Boolean, DateTime, Duration, Equal, HashSet, Option, Result, String, Struct, pipe} from 'effect'
 
-import type {Flight, FlightList, LocalTime} from './contract.ts'
-import {SavedFlight, publicFlight} from './saved.ts'
+import type {Flight, LocalTime} from './contract.ts'
+import {SavedFlight} from './saved.ts'
 import type {SavedTraveller} from './saved.ts'
 import {codeOf, ticketOf, nameOf, newer, agree, leaversOf, among, seatTicket} from './seating.ts'
 import type {Leaver} from './seating.ts'
@@ -49,7 +49,7 @@ export function serviceOf(service: Service) {
 	return `${service.airlineCode} ${service.number} ${service.origin} ${DateTime.formatIsoDateUtc(localDate(service.departs, service.timeZone))}`
 }
 
-function serviceOfFlight(flight: Flight) {
+function serviceOfFlight(flight: SavedFlight) {
 	return serviceOf({
 		airlineCode: flight.airlineCode,
 		departs: flight.departs,
@@ -59,19 +59,19 @@ function serviceOfFlight(flight: Flight) {
 	})
 }
 
-function sameService(existing: Flight, incoming: Flight) {
+function sameService(existing: SavedFlight, incoming: SavedFlight) {
 	return serviceOfFlight(existing) === serviceOfFlight(incoming)
 }
 
 // A flight and the travellers a segment would take off it.
 type Held = {readonly flight: SavedFlight; readonly leavers: readonly Leaver[]}
 
-function within(held: Flight, incoming: Flight) {
+function within(held: SavedFlight, incoming: SavedFlight) {
 	return pipe(DateTime.distance(held.departs, incoming.departs), Duration.abs, Duration.isLessThan(Duration.days(2)))
 }
 
 // What says a segment replaces another flight within two days, as a schedule change or a missed connection moves a traveller: it leaves from the same airport or lands at the same one. For a traveller one e-ticket identifies, any airport they share will do while both are in the air at once; otherwise the two are legs of one journey, as a connection or a later rebooked leg before it is, and both stay.
-function replaces(incoming: Flight, held: Flight, identified: boolean) {
+function replaces(incoming: SavedFlight, held: SavedFlight, identified: boolean) {
 	const crossed = agree(held.from.code, incoming.to.code) || agree(held.to.code, incoming.from.code)
 	return (
 		within(held, incoming) &&
@@ -227,9 +227,4 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 			}
 		}
 	)
-}
-
-// fallow-ignore-next-line unused-export -- Booking and notification policy tests consume only the resulting flights.
-export function upsert(current: FlightList, incoming: FlightList) {
-	return Array.map(mergeBooking(current, incoming).flights, publicFlight)
 }

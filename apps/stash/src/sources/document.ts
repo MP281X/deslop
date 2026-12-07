@@ -5,10 +5,10 @@ import {clock} from '#media/media-text.ts'
 import type {Extraction} from '#notes/contract.ts'
 import {canonical, sourceOf} from '#notes/shared.ts'
 
-const IMAGE = /!\[([^\]]*)\]\(([^)\s]+)\)/gu
-const LINK = /(?<!!)\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/gu
-const PLACED = /!\[([^\]]*)\]\(picture:(\d+)\)/gu
-const TIMED = /^\[(\d+):(\d{2})\]/u
+const IMAGE = /!\[(?<alt>[^\]]*)\]\((?<target>[^)\s]+)\)/gu
+const LINK = /(?<!!)\[(?<text>[^\]]*)\]\((?<url>https?:\/\/[^)\s]+)\)/gu
+const PLACED = /!\[(?<label>[^\]]*)\]\(picture:(?<position>\d+)\)/gu
+const TIMED = /^\[(?<minutes>\d+):(?<seconds>\d{2})\]/u
 const WEB = /^https?:\/\//u
 
 // Where a picture comes from: a web address, or bytes Stash made itself, such as a video's still.
@@ -27,31 +27,34 @@ type DocumentPart = typeof DocumentPart.Type
 export const DocumentPart = Schema.TaggedUnion({Picture: {position: Schema.Int}, Text: {text: Schema.String}})
 
 // Every match of a global pattern swapped for what `swap` makes of its groups.
-export function replaceMatches(text: string, pattern: RegExp, swap: (groups: readonly string[]) => string) {
+export function replaceMatches(
+	text: string,
+	pattern: RegExp,
+	swap: (groups: Readonly<Record<string, string>>) => string
+) {
 	const swapped = Array.reduce(
 		Array.fromIterable(String.matchAll(text, pattern)),
 		{from: 0, out: ''},
 		(state, match) => ({
 			from: (match.index ?? 0) + match[0].length,
-			out: `${state.out}${String.slice(text, state.from, match.index)}${swap(Array.map(Array.fromIterable(match), String.String))}`
+			out: `${state.out}${String.slice(text, state.from, match.index)}${swap(match.groups ?? {})}`
 		})
 	)
 	return `${swapped.out}${String.slice(text, swapped.from)}`
 }
 
 // Each web picture of the Markdown becomes `picture:N`, numbered on from `first` in the order they appear, a repeat keeping its number; a picture placed already keeps its number, and one that is no web address keeps only its words.
-// fallow-ignore-next-line unused-export -- Its test numbers pictures without building a draft.
 export function placePictures(markdown: string, first: number) {
 	const urls = pipe(
 		Array.fromIterable(String.matchAll(markdown, IMAGE)),
-		Array.map(match => match[2] ?? ''),
+		Array.map(match => match.groups?.['target'] ?? ''),
 		Array.filter(target => Option.isSome(String.match(target, WEB))),
 		Array.dedupe
 	)
 	return {
 		markdown: replaceMatches(markdown, IMAGE, groups => {
-			const alt = groups[1] ?? ''
-			const target = groups[2] ?? ''
+			const alt = groups['alt'] ?? ''
+			const target = groups['target'] ?? ''
 			if (String.startsWith(target, 'picture:')) return `![${alt}](${target})`
 			return pipe(
 				urls,
@@ -67,9 +70,12 @@ export function placePictures(markdown: string, first: number) {
 export function renumberPictures(markdown: string, numbers: readonly Option.Option<number>[]) {
 	return replaceMatches(markdown, PLACED, groups =>
 		pipe(
-			Number.parse(groups[2] ?? ''),
+			Number.parse(groups['position'] ?? ''),
 			Option.flatMap(old => Option.flatten(Option.fromUndefinedOr(numbers[old]))),
-			Option.match({onNone: () => groups[1] ?? '', onSome: kept => `![${groups[1] ?? ''}](picture:${kept})`})
+			Option.match({
+				onNone: () => groups['label'] ?? '',
+				onSome: kept => `![${groups['label'] ?? ''}](picture:${kept})`
+			})
 		)
 	)
 }
@@ -78,7 +84,9 @@ export function renumberPictures(markdown: string, numbers: readonly Option.Opti
 export function linksOf(markdown: string): readonly Linked[] {
 	return pipe(
 		Array.fromIterable(String.matchAll(markdown, LINK)),
-		Array.map(match => Linked.make({text: String.trim(match[1] ?? ''), url: match[2] ?? ''})),
+		Array.map(match =>
+			Linked.make({text: String.trim(match.groups?.['text'] ?? ''), url: match.groups?.['url'] ?? ''})
+		),
 		Array.filter(link => String.isNonEmpty(link.url)),
 		Array.dedupeWith((left, right) => left.url === right.url)
 	)
@@ -91,7 +99,6 @@ function placed(still: StillMark) {
 }
 
 // A transcript with each still before the first line said at or after its time; stills after the last line close it.
-// fallow-ignore-next-line unused-export -- Its test weaves stills without the video fetch that reads transcripts.
 export function withStills(
 	transcript: string,
 	stills: readonly {readonly label: string; readonly position: number; readonly seconds: Duration.Duration}[]
@@ -108,7 +115,9 @@ export function withStills(
 		(state, line) => {
 			const said = pipe(
 				String.match(line, TIMED),
-				Option.flatMap(match => Option.all([Number.parse(match[1] ?? ''), Number.parse(match[2] ?? '')])),
+				Option.flatMap(match =>
+					Option.all([Number.parse(match.groups?.['minutes'] ?? ''), Number.parse(match.groups?.['seconds'] ?? '')])
+				),
 				Option.map(parts => parts[0] * 60 + parts[1])
 			)
 			const [due, later] = Array.span(state.left, still =>

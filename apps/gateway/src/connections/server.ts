@@ -69,7 +69,6 @@ function existing<A, E>(found: Effect.Effect<Option.Option<A>, E>) {
 	)
 }
 
-// fallow-ignore-next-line unused-export -- The projection test checks no connector URL reaches clients without a database.
 export function connectionItem(row: ConnectionState): ConnectionItem {
 	return {
 		...Struct.pick(row, ['error', 'icons', 'id', 'name', 'status', 'tools']),

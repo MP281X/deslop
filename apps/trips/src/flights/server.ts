@@ -282,7 +282,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 						const current = yield* Effect.map(find(before.id), Option.getOrUndefined)
 						if (
 							current === undefined ||
-							trackingIdentity(current) !== trackingIdentity(before) ||
+							trackingIdentity(publicFlight(current)) !== trackingIdentity(before) ||
 							!Equal.equals(current.live, before.live) ||
 							Equal.equals(current.live, after.live)
 						) {

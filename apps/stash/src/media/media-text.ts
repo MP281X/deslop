@@ -107,7 +107,10 @@ export function mediaMarkdown(media: MediaMetadata, link: string) {
 	const details = pipe(
 		[
 			media.uploader,
-			Option.map(media.upload_date, String.replace(/^(\d{4})(\d{2})(\d{2})$/u, '$1-$2-$3')),
+			Option.map(
+				media.upload_date,
+				String.replace(/^(?<year>\d{4})(?<month>\d{2})(?<day>\d{2})$/u, '$<year>-$<month>-$<day>')
+			),
 			Option.map(media.duration, clock)
 		],
 		Array.getSomes,

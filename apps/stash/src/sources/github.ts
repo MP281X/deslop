@@ -53,13 +53,13 @@ const repositoryReadme = Effect.fnUntraced(function* (name: string) {
 	)).download_url
 	// Its pictures and links name files beside it in the repository.
 	return Option.some(
-		replaceMatches((yield* follow(source, api, 0)).body, /(!?\[[^\]]*\]\()([^)\s]+)/gu, groups =>
+		replaceMatches((yield* follow(source, api, 0)).body, /(?<opening>!?\[[^\]]*\]\()(?<target>[^)\s]+)/gu, groups =>
 			pipe(
-				Option.liftThrowable(() => new URL(groups[2] ?? '', source))(),
-				Option.filter(() => !String.startsWith(groups[2] ?? '', '#')),
+				Option.liftThrowable(() => new URL(groups['target'] ?? '', source))(),
+				Option.filter(() => !String.startsWith(groups['target'] ?? '', '#')),
 				Option.match({
-					onNone: () => `${groups[1] ?? ''}${groups[2] ?? ''}`,
-					onSome: link => `${groups[1] ?? ''}${link.href}`
+					onNone: () => `${groups['opening'] ?? ''}${groups['target'] ?? ''}`,
+					onSome: link => `${groups['opening'] ?? ''}${link.href}`
 				})
 			)
 		)

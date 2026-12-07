@@ -173,8 +173,8 @@ export function personRow(person: Account, membership?: Person, now?: DateTime.U
 		mark: Mark.cases.Avatar.make({
 			initial: String.toUpperCase(String.slice(person.name, 0, 1)),
 			url: pipe(
-				String.match(person.id, /^github:([1-9]\d*)$/u),
-				Option.map(id => `https://avatars.githubusercontent.com/u/${id[1]}?s=96`),
+				String.match(person.id, /^github:(?<user>[1-9]\d*)$/u),
+				Option.map(match => `https://avatars.githubusercontent.com/u/${match.groups?.['user']}?s=96`),
 				Option.getOrUndefined
 			)
 		})
@@ -194,9 +194,12 @@ function admissionItems(person: Account, pending: boolean) {
 export function admissionOf(id: string) {
 	return pipe(
 		id,
-		String.match(/^(approve|deny):(.+)$/u),
+		String.match(/^(?<decision>approve|deny):(?<user>.+)$/u),
 		Option.flatMap(found =>
-			Option.map(Schema.decodeUnknownOption(UserId)(found[2]), user => ({allow: found[1] === 'approve', id: user}))
+			Option.map(Schema.decodeUnknownOption(UserId)(found.groups?.['user']), user => ({
+				allow: found.groups?.['decision'] === 'approve',
+				id: user
+			}))
 		)
 	)
 }

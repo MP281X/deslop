@@ -14,7 +14,7 @@ export function isBooked(traveller: Traveller) {
 }
 
 // Whether any reservation on the flight still stands, whatever the provider reports.
-export function bookedOf(flight: Flight) {
+export function bookedOf(flight: Pick<Flight, 'travellers'>) {
 	return Array.some(flight.travellers, isBooked)
 }
 

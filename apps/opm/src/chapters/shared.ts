@@ -95,7 +95,7 @@ export function savedPage(chapter?: ChapterList[number]) {
 		chapter.reading,
 		Option.map(position => position.page),
 		Option.getOrElse(Function.constant(0)),
-		Number.min(Number.max(0, chapter.pages.length - 1))
+		Number.clamp({maximum: Number.max(0, chapter.pages.length - 1), minimum: 0})
 	)
 }
 

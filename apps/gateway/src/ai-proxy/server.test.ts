@@ -1,6 +1,5 @@
 import {assert, it} from '@effect/vitest'
 
-// oxlint-disable-next-line @deslop/lint/test-boundaries -- In-memory tracer stands in for the exporter; no transport is exercised.
 import {Array, Effect, MutableRef, Number, Predicate, Ref, Stream, Tracer, pipe} from 'effect'
 
 import {Headers} from 'effect/http'

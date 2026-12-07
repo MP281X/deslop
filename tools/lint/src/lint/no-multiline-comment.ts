@@ -15,7 +15,7 @@ export const noMultilineComment = defineRule({
 			const comments = Array.filter(
 				context.sourceCode.getAllComments(),
 				comment =>
-					!matches(/^\s*(?:eslint|oxlint|fallow-ignore|@effect-diagnostics|@ts-|\/\s*<reference|#region|#endregion)/u)(
+					!matches(/^\s*(?:eslint|oxlint|fallow-|@effect-diagnostics|@ts-|\/\s*<reference|#region|#endregion)/u)(
 						comment.value
 					)
 			)

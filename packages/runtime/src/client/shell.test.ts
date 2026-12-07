@@ -17,11 +17,8 @@ import {
 	pipe
 } from 'effect'
 
-// oxlint-disable-next-line @deslop/lint/test-boundaries -- These services are in-memory stand-ins; the test opens no HTTP or socket connection.
 import {HttpClient} from 'effect/http'
-// oxlint-disable-next-line @deslop/lint/test-boundaries -- The registry only supplies the shell's account generation.
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
-// oxlint-disable-next-line @deslop/lint/test-boundaries -- The protocol and serialization are Layer stand-ins.
 import {RpcClient, RpcClientError, RpcSerialization} from 'effect/rpc'
 import type {RpcMessage} from 'effect/rpc'
 import {TestClock} from 'effect/testing'

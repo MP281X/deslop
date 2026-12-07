@@ -181,8 +181,8 @@ export function conversationPlan(conversation: FxConversation, status: FxPost, q
 			Array.dedupe(Array.flatMap(context, facetLinks)),
 			Array.filterMap(link =>
 				pipe(
-					String.match(link, /(?:x|twitter)\.com\/[^/]+\/status\/(\d+)/u),
-					Option.flatMap(match => Array.get(match, 1)),
+					String.match(link, /(?:x|twitter)\.com\/[^/]+\/status\/(?<id>\d+)/u),
+					Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['id'])),
 					Option.map(id => PostId.make(id)),
 					Result.fromOption(Function.constUndefined)
 				)

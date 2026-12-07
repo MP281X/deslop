@@ -66,8 +66,8 @@ function checkServiceName(context: Context, node: ESTree.Class) {
 	if (node.superClass === null || !serviceBase(node.superClass)) return
 	const folder = pipe(
 		context.filename,
-		String.match(/[/\\]src[/\\]services[/\\]([^/\\]+)[/\\]service\.ts$/u),
-		Option.flatMap(Array.get(1)),
+		String.match(/[/\\]src[/\\]services[/\\](?<folder>[^/\\]+)[/\\]service\.ts$/u),
+		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['folder'])),
 		Option.getOrUndefined
 	)
 	if (folder === undefined) return

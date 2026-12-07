@@ -31,7 +31,7 @@ export function restartPositions(restarts: readonly DateTime.Utc[], now: DateTim
 	return pipe(
 		restarts,
 		Array.map(at => axisPosition(at, now, duration)),
-		Array.filter(x => x >= 0 && x <= 100)
+		Array.filter(Number.between({maximum: 100, minimum: 0}))
 	)
 }
 
@@ -83,7 +83,10 @@ export function historyPoints(options: HistoryOptions): SamplePoint[] {
 					const left = span?.left ?? axisPosition(instant, now, duration)
 					return pipe(
 						reading.value,
-						Option.filter(() => left >= 0 && left <= PERCENT && (span === undefined || span.right > span.left)),
+						Option.filter(
+							() =>
+								Number.between(left, {maximum: PERCENT, minimum: 0}) && (span === undefined || span.right > span.left)
+						),
 						Option.map(value => ({
 							at: DateTime.toEpochMillis(instant),
 							index,
@@ -124,7 +127,9 @@ export function historyPoints(options: HistoryOptions): SamplePoint[] {
 
 export function pointNear(points: readonly SamplePoint[], left: number) {
 	return Array.reduce(points, Option.none<SamplePoint>(), (nearest, point) => {
-		if (point.span !== undefined && (left < point.span.left || left > point.span.right)) return nearest
+		if (point.span !== undefined && !Number.between(left, {maximum: point.span.right, minimum: point.span.left})) {
+			return nearest
+		}
 		// Buckets end at the next bucket's start, except at the visible right edge.
 		if (point.span?.openEnd === true && left === point.span.right && left < PERCENT) return nearest
 		return pipe(

@@ -115,8 +115,8 @@ export function processTree(rows: readonly Process[], options?: {readonly live: 
 export function processOwner(cgroup: string) {
 	const container = pipe(
 		cgroup,
-		String.match(/\/(?:docker-|docker\/)([a-f0-9]{12,64})(?:\.scope)?(?:\/|\n|$)/u),
-		Option.flatMap(match => Array.get(match, 1))
+		String.match(/\/(?:docker-|docker\/)(?<container>[a-f0-9]{12,64})(?:\.scope)?(?:\/|\n|$)/u),
+		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['container']))
 	)
 	if (Option.isSome(container)) return Option.map(container, id => AppId.make(`container:${String.slice(id, 0, 12)}`))
 	const segments = String.split(cgroup, /[/\n]/u)
@@ -131,10 +131,10 @@ export function processOwner(cgroup: string) {
 			pipe(
 				segments,
 				Array.drop(index + 1),
-				Array.findFirst(segment => String.match(segment, /^app-(.+)\.slice$/u))
+				Array.findFirst(segment => String.match(segment, /^app-(?<app>.+)\.slice$/u))
 			)
 		),
-		Option.map(match => AppId.make(`service:user:${match[1]}.service`)),
+		Option.map(match => AppId.make(`service:user:${match.groups?.['app']}.service`)),
 		Option.orElse(() =>
 			Option.map(service, index =>
 				AppId.make(

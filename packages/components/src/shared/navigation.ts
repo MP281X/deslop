@@ -18,10 +18,9 @@ import type {Absent} from '#src/shared/model.ts'
 
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
 
-type AppHistory = {readonly entries: readonly string[]; readonly index: number; readonly seq: number}
-type AppLocation = {readonly action: Router.Action; readonly seq: number; readonly url: string}
+export type AppHistory = {readonly entries: readonly string[]; readonly index: number; readonly seq: number}
+export type AppLocation = {readonly action: Router.Action; readonly seq: number; readonly url: string}
 
-// fallow-ignore-next-line unused-export private-type-leak -- Navigation uses this fold here; the export allows tests to exercise it with plain values.
 export function move(history: AppHistory, location: AppLocation) {
 	if (location.seq <= history.seq) return history
 	if (location.action === 'push') {

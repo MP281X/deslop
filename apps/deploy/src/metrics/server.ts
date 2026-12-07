@@ -30,7 +30,7 @@ import {ChildProcessSpawner} from 'effect/process'
 import {Migrator, SqlClient} from 'effect/sql'
 import type {SqlError} from 'effect/sql'
 
-import {HistoryQuery} from './contract.ts'
+import {HistoryQuery, ProcessSample} from './contract.ts'
 import type {AppSample, Disk, HistoryMinutes, MachineHistory, MetricSource, Sample, Counters} from './contract.ts'
 import {
 	SERIES,
@@ -79,11 +79,13 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 					current.readings,
 					Array.groupBy(reading => reading.app),
 					Record.values,
-					Array.map(group => ({
-						app: group[0].app,
-						processes: pipe(group, Array.map(Struct.get('process')), processTrackUsage),
-						time: current.time
-					}))
+					Array.map(group =>
+						ProcessSample.make({
+							app: group[0].app,
+							processes: pipe(group, Array.map(Struct.get('process')), processTrackUsage),
+							time: current.time
+						})
+					)
 				)
 				yield* Effect.uninterruptible(
 					Effect.gen(function* () {
@@ -97,10 +99,10 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 				)
 			}),
 			Effect.withSpan('Metrics.collectProcesses'),
-			Effect.catch(cause =>
+			Effect.catch(error =>
 				Effect.andThen(
-					Effect.logWarning('Process history could not be sampled', cause),
-					PubSub.publish(processChanges, {error: Option.some(cause.message), rows: []})
+					Effect.logWarning('Process history could not be sampled', error),
+					PubSub.publish(processChanges, {error: Option.some(error.message), rows: []})
 				)
 			)
 		)
@@ -151,7 +153,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 				yield* report('sample', Option.none())
 			}),
 			Effect.tapError(cause => Effect.logWarning('Metrics could not be sampled', cause)),
-			Effect.catch(cause => report('sample', Option.some(cause.message)))
+			Effect.catch(error => report('sample', Option.some(error.message)))
 		)
 		// A save that keeps failing holds no bucket its range has already dropped, so the backlog stays bounded.
 		const flush = pipe(

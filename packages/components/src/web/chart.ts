@@ -4,6 +4,7 @@ import {
 	Effect,
 	Function,
 	MutableRef,
+	Number,
 	Option,
 	Predicate,
 	Queue,
@@ -108,10 +109,8 @@ const WatchPoint = Mount.makeStream('WatchDesignChartPoint', {}, (node: unknown)
 					const box = plot.getBoundingClientRect()
 					if (box.width <= 0) return
 					if (
-						event.clientX < box.left ||
-						event.clientX > box.right ||
-						event.clientY < box.top ||
-						event.clientY > box.bottom
+						!Number.between(event.clientX, {maximum: box.right, minimum: box.left}) ||
+						!Number.between(event.clientY, {maximum: box.bottom, minimum: box.top})
 					) {
 						leave()
 						return

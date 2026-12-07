@@ -1,6 +1,3 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- Vite+ loads this configuration before an Effect runtime; discover native app boundaries and the test root synchronously.
-import {existsSync} from 'node:fs'
-
 import {Array, Boolean, Record, String} from 'effect'
 
 import {defineConfig} from 'vite-plus'
@@ -88,9 +85,35 @@ export default defineConfig({
 			},
 			{
 				// A migration's test reads the rows it rewrote, including another service's tables, which no service answer shows.
-				files: ['**/packages/runtime/src/server/tables.test.ts', '**/apps/*/src/*/migrations.test.ts'],
+				files: [
+					'**/packages/runtime/src/server/tables.test.ts',
+					'**/apps/*/src/*/migrations.test.ts',
+					'**/apps/deploy/src/exposures/server.test.ts',
+					'**/apps/trips/src/flights/server.test.ts'
+				],
 				rules: {'@deslop/lint/test-boundaries': ['error', 'inspect-database']}
 			},
+			// null is the JSON encoding of an overflowing number.
+			{files: ['**/apps/gateway/src/ai-proxy/body.ts'], rules: {'unicorn/no-null': 'off'}},
+			// Only a busy database is retried, and the write is the one way an answer already paid for is kept; a bound would drop it and ask the provider again.
+			{files: ['**/apps/stash/src/notes/writes.ts'], rules: {'@deslop/lint/retry-policy': 'off'}},
+			// Node's lookup callback takes null on success.
+			{files: ['**/apps/stash/src/sources/http.ts'], rules: {'unicorn/no-null': 'off'}},
+			// The SQL failure can carry the device token.
+			{files: ['**/apps/trips/src/push/activity-delivery.ts'], rules: {'@deslop/lint/recover-named-failures': 'off'}},
+			// NodeHttpServer requires the native server constructor at the application boundary.
+			{files: ['**/packages/runtime/src/server/http.ts'], rules: {'effecttsgo/node-builtin-import': 'off'}},
+			// The generated service worker has no Effect runtime; this is its native fetch promise. Serialized into the generated service worker without the Effect runtime. Later caches are read only if the earlier ones miss.
+			{
+				files: ['**/packages/runtime/src/web/offline.ts'],
+				rules: {
+					'@deslop/lint/no-native-method-call': 'off',
+					'effecttsgo/async-function': 'off',
+					'eslint/no-await-in-loop': 'off'
+				}
+			},
+			// Vite runs in Node; hash the emitted HTML and asset names to version the offline shell.
+			{files: ['**/tools/build/src/vite.ts'], rules: {'effecttsgo/node-builtin-import': 'off'}},
 			{
 				// Skill scripts run inside an app's page through preview_evaluate, or in Node to cut a recording, with no Effect runtime and no type information.
 				files: ['.claude/skills/**/*.js'],
@@ -102,8 +125,10 @@ export default defineConfig({
 					'effecttsgo/global-date': 'off',
 					'effecttsgo/global-json': 'off',
 					'effecttsgo/global-timers': 'off',
+					'effecttsgo/new-promise': 'off',
 					'effecttsgo/node-builtin-import': 'off',
 					'effecttsgo/prefer-effect-array': 'off',
+					'effecttsgo/prefer-effect-number': 'off',
 					'effecttsgo/prefer-effect-string': 'off',
 					'eslint/no-restricted-globals': 'off',
 					'eslint/no-restricted-properties': 'off',
@@ -205,7 +230,7 @@ export default defineConfig({
 		// The only limits: test-synchronization keeps tests, hooks and layers from raising their own.
 		hookTimeout: 60_000,
 		// A package run scans only its src, since the task cache tracks the listing Vitest reads and a build beside src would void it; a root run serves a test that never reads its app's package, which the runtime takes from the current directory.
-		...Boolean.match(existsSync('src'), {
+		...Boolean.match(process.cwd() !== import.meta.dirname, {
 			onFalse: () => ({include: ['{apps,packages,tools}/*/src/**/*.test.ts']}),
 			onTrue: () => ({dir: 'src', include: ['**/*.test.ts']})
 		}),

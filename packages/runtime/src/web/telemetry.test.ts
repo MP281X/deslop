@@ -1,8 +1,7 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Effect, Fiber, Layer, Ref} from 'effect'
+import {Array, Context, Effect, Fiber, Layer, Number, Ref} from 'effect'
 
-// oxlint-disable-next-line @deslop/lint/test-boundaries -- Only the canned config value is consumed.
 import {HttpClient, HttpClientResponse, HttpServerResponse, UrlParams} from 'effect/http'
 import type {HttpClientError, HttpClientRequest} from 'effect/http'
 import {TestClock} from 'effect/testing'
@@ -20,7 +19,7 @@ function telemetry(config: Effect.Effect<void>, requests: Ref.Ref<number>) {
 						prepared: Effect.Effect<HttpClientRequest.HttpClientRequest, HttpClientError.HttpClientError>
 					) {
 						const request = yield* prepared
-						yield* Ref.update(requests, count => count + 1)
+						yield* Ref.update(requests, Number.increment)
 						yield* config
 						return HttpClientResponse.fromWeb(
 							request,

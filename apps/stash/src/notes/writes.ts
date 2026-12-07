@@ -66,7 +66,6 @@ const patiently = Schedule.modifyDelay(Schedule.exponential('1 second'), step =>
 
 // What a provider answered, or the end of a run, is tried again with a growing pause until the database takes it: dropping it would ask the provider, and charge, again. A stop or a removal interrupts the wait.
 function untilStored<A, E, R>(write: Effect.Effect<A, E, R>) {
-	// oxlint-disable-next-line @deslop/lint/retry-policy -- Only a busy database is retried, and the write is the one way an answer already paid for is kept; a bound would drop it and ask the provider again.
 	return Effect.retry(write, {schedule: patiently, while: busy})
 }
 

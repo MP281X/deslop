@@ -1,4 +1,3 @@
-// fallow-ignore-file duplicate-export -- Each app owns its folder-named Push service; their context identities and notification policies are distinct.
 import type {Schema} from 'effect'
 import {Array, Context, DateTime, Effect, Function, Layer, Option} from 'effect'
 
@@ -106,7 +105,7 @@ export class Push extends Context.Service<Push>()('@deslop/opm/activities/server
 									TooLarge: () => finish
 								})
 							},
-							Effect.catch(cause => Effect.as(Effect.logWarning('A chapter push failed', cause), false))
+							Effect.catch(error => Effect.as(Effect.logWarning('A chapter push failed', error), false))
 						),
 						{concurrency: 1}
 					),

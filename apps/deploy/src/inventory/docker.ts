@@ -43,23 +43,26 @@ export function dockerSource(command: Command) {
 										pipe(
 											row.Labels,
 											Option.getOrElse(Function.constant('')),
-											String.matchAll(/traefik\.http\.services\.[^=,]+\.loadbalancer\.server\.port=([0-9]+)/gu)
+											String.matchAll(/traefik\.http\.services\.[^=,]+\.loadbalancer\.server\.port=(?<port>[0-9]+)/gu)
 										)
 									),
 									match => ({
 										address: 'container',
-										port: Option.getOrElse(Number.parse(match[1] ?? ''), Function.constant(0)),
+										port: Option.getOrElse(Number.parse(match.groups?.['port'] ?? ''), Function.constant(0)),
 										protocol: 'tcp' as const
 									})
 								),
 								...Array.map(
 									Array.fromIterable(
-										String.matchAll(row.Ports, /((?:[0-9.]+|\[[0-9a-f:]+\])):([0-9]+)->[0-9]+\/(tcp|udp)/giu)
+										String.matchAll(
+											row.Ports,
+											/(?<host>[0-9.]+|\[[0-9a-f:]+\]):(?<port>[0-9]+)->[0-9]+\/(?<protocol>tcp|udp)/giu
+										)
 									),
 									match => ({
-										address: `${match[1]}:${match[2]}`,
-										port: Option.getOrElse(Number.parse(match[2] ?? ''), Function.constant(0)),
-										protocol: Boolean.match(match[3] === 'udp', {
+										address: `${match.groups?.['host']}:${match.groups?.['port']}`,
+										port: Option.getOrElse(Number.parse(match.groups?.['port'] ?? ''), Function.constant(0)),
+										protocol: Boolean.match(match.groups?.['protocol'] === 'udp', {
 											onFalse: Function.constant('tcp' as const),
 											onTrue: Function.constant('udp' as const)
 										})
@@ -87,9 +90,13 @@ export function dockerSource(command: Command) {
 						Array.dedupe(
 							Array.map(
 								Array.fromIterable(
-									pipe(row.Labels, Option.getOrElse(Function.constant('')), String.matchAll(/Host\(`([^`]+)`\)/gu))
+									pipe(
+										row.Labels,
+										Option.getOrElse(Function.constant('')),
+										String.matchAll(/Host\(`(?<host>[^`]+)`\)/gu)
+									)
 								),
-								match => `https://${match[1]}`
+								match => `https://${match.groups?.['host']}`
 							)
 						)
 					),

@@ -1,4 +1,4 @@
-import {Array, Match, Option, Predicate, pipe} from 'effect'
+import {Array, Match, Number, Option, Predicate, pipe} from 'effect'
 
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
@@ -192,7 +192,7 @@ export function singleUseHelper(context: Context, node: ESTree.Function | ESTree
 				read !== undefined &&
 				read.parent.type !== 'ExportSpecifier' &&
 				outermost(read).parent?.type !== 'ExportDefaultDeclaration' &&
-				(read.range[0] < node.range[0] || read.range[0] > node.range[1])
+				!Number.between(read.range[0], {maximum: node.range[1], minimum: node.range[0]})
 			)
 		})
 	)

@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, Predicate, Record, String, pipe} from 'effect'
+import {Array, Boolean, Function, Number, Option, Predicate, Record, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree, Fixer} from 'vite-plus/lint/plugins'
@@ -268,7 +268,7 @@ function sum(context: Context, value: ESTree.Node) {
 	) {
 		return []
 	}
-	if (node.arguments.length < 2 || node.arguments.length > 3) return []
+	if (!Number.between(node.arguments.length, {maximum: 3, minimum: 2})) return []
 	// The seed and the callback close both forms: `Array.reduce(items, 0, add)` and the curried `Array.reduce(0, add)`.
 	const seed = node.arguments[node.arguments.length - 2]
 	const callback = node.arguments[node.arguments.length - 1]

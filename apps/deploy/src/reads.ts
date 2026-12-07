@@ -178,8 +178,8 @@ export function scopePath(item: InventoryItem, range: TimeFrame) {
 	return pipe(
 		item.name,
 		// Ownership comes from the collector; the unit carries the exact package name without its scope prefix.
-		String.match(/^deslop-([a-z0-9-]+)\.service$/u),
-		Option.flatMap(match => Array.get(match, 1)),
+		String.match(/^deslop-(?<source>[a-z0-9-]+)\.service$/u),
+		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['source'])),
 		Option.map(source => `/?source=${source}&range=${range}`)
 	)
 }

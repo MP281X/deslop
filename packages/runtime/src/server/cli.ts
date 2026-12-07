@@ -114,7 +114,7 @@ const configProvider = Effect.fnUntraced(function* (given: Record<string, string
 
 const layerPlatform = Layer.mergeAll(NodeServices.layer, NodeHttpClient.layerFetch, NodeCrypto.layer)
 
-type Provided =
+export type Provided =
 	| Layer.Success<typeof layerPlatform>
 	| HttpRouter.HttpRouter
 	| Auth
@@ -126,16 +126,16 @@ type Provided =
 export type Routes<A, E> = Layer.Layer<
 	A,
 	E,
-	// fallow-ignore-next-line private-type-leak -- App route layers expose inferred platform requirements, not a type callers construct or import.
 	| Provided
 	| HttpRouter.Request<RequestErrorKind, unknown>
 	| HttpRouter.Request<RequestRequiresKind, Provided | HttpRouter.GlobalProvided>
 >
 
-// oxlint-disable-next-line @deslop/lint/choices-are-schemas -- HttpRouter.Request kinds are type-only library markers; no runtime value is decoded or constructed.
-export type RequestErrorKind = 'Error' | 'GlobalError'
-// oxlint-disable-next-line @deslop/lint/choices-are-schemas -- HttpRouter.Request kinds are type-only library markers; no runtime value is decoded or constructed.
-export type RequestRequiresKind = 'Requires' | 'GlobalRequires'
+// The kinds HttpRouter.Request marks route requirements with.
+export type RequestErrorKind = typeof RequestErrorKind.Type
+const RequestErrorKind = Schema.Literals(['Error', 'GlobalError'])
+export type RequestRequiresKind = typeof RequestRequiresKind.Type
+const RequestRequiresKind = Schema.Literals(['Requires', 'GlobalRequires'])
 
 export type App<A, E> = {
 	readonly auth?: Layer.Layer<
@@ -276,7 +276,6 @@ export function runApp<A, E>(app: App<A, E>) {
 		)
 	})
 	NodeRuntime.runMain(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- This shared CLI owns the application entry point and platform lifetime.
-		pipe(program, Effect.scoped, Effect.provide(layerPlatform), Effect.provideService(Logger.LogToStderr, true))
+		pipe(program, Effect.scoped, Effect.provideService(Logger.LogToStderr, true), Effect.provide(layerPlatform))
 	)
 }

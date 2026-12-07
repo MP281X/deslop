@@ -89,10 +89,10 @@ export const machineSampler = Effect.fnUntraced(function* (
 				),
 				Effect.tap(report('apps', Option.none())),
 				Effect.asSome,
-				Effect.catch(cause =>
+				Effect.catch(error =>
 					pipe(
-						Effect.logWarning('Per-app metrics could not be read', cause),
-						Effect.andThen(report('apps', Option.some(cause.message))),
+						Effect.logWarning('Per-app metrics could not be read', error),
+						Effect.andThen(report('apps', Option.some(error.message))),
 						Effect.as(Option.none())
 					)
 				)

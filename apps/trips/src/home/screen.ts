@@ -21,7 +21,6 @@ export const FLIGHTS = 'flights'
 
 export const GLYPHS = {past: 'clock.arrow.circlepath', upcoming: 'airplane.departure'} as const
 
-// fallow-ignore-next-line unused-type -- The pair rule keeps the type beside its schema; the screens read the choice through the schema.
 export type When = typeof When.Type
 export const When = Schema.Literals(['upcoming', 'past'])
 

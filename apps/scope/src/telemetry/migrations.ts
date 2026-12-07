@@ -4,9 +4,7 @@ import {SqlClient} from 'effect/sql'
 
 // The tables Telemetry owns, made and changed at start in one transaction; one statement per `sql` call, since SQLite runs only the first statement of a string.
 export const migrations = {
-	// fallow-ignore-next-line code-duplication -- Each migration spells out the shapes it creates; migrations never share statements.
 	'0001_telemetry': Effect.gen(function* () {
-		// fallow-ignore-next-line code-duplication -- Each migration spells out the shapes it creates; migrations never share statements.
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`
 				CREATE TABLE traces (
@@ -79,7 +77,6 @@ export const migrations = {
 	}),
 	// Senders and statements stored once, rows keyed by integers and blobs, and search kept by triggers; one statement per table over every row, since it runs on a full database at start.
 	'0002_interned': Effect.gen(function* () {
-		// fallow-ignore-next-line code-duplication -- Each migration spells out the shapes it creates; migrations never share statements.
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`DROP TABLE releases`
 		yield* sql`ALTER TABLE span_links RENAME TO old_span_links`

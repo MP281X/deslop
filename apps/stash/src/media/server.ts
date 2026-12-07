@@ -184,7 +184,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			)
 			const seconds = Duration.toSeconds(length)
 			// A still every 15 seconds, 12 to 48 of them, so a short clip shows its captions and a long talk its slides.
-			const count = Number.max(12, Number.min(48, Math.ceil(seconds / 15)))
+			const count = Number.clamp(Math.ceil(seconds / 15), {maximum: 48, minimum: 12})
 			const sampled = yield* run(
 				budget,
 				'ffmpeg',

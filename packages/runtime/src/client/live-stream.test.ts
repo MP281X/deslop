@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, MutableRef, Option, Ref, Schedule, Stream, pipe} from 'effect'
+import {Array, Effect, MutableRef, Number, Option, Ref, Schedule, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
@@ -33,7 +33,7 @@ const openRead = Effect.fnUntraced(function* (
 			Stream.unwrap(
 				pipe(
 					yield* Ref.make(0),
-					Ref.getAndUpdate(index => index + 1),
+					Ref.getAndUpdate(Number.increment),
 					Effect.map(index => Option.getOrThrow(Array.get(attempts, index)))
 				)
 			),

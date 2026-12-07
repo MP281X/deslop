@@ -184,10 +184,7 @@ export function processRows(item: InventoryItem, now: DateTime.Utc, history?: Ap
 			if (Record.has(groups, track.key)) return []
 			return pipe(
 				track.samples,
-				Array.findLast(sample => {
-					const at = axisPosition(sample.time, now)
-					return at >= 0 && at <= 100
-				}),
+				Array.findLast(sample => Number.between(axisPosition(sample.time, now), {maximum: 100, minimum: 0})),
 				Option.map(sample =>
 					rowOf(
 						{...sample, label: track.label},

@@ -276,9 +276,11 @@ function* makeReader() {
 					Array.map(document.pictures, (picture, position) => ({
 						...picture,
 						label: pipe(
-							Array.fromIterable(String.matchAll(document.markdown, /!\[([^\]]*)\]\(picture:(\d+)\)/gu)),
-							Array.findFirst(match => match[2] === `${position}`),
-							Option.flatMap(match => Option.fromUndefinedOr(match[1])),
+							Array.fromIterable(
+								String.matchAll(document.markdown, /!\[(?<label>[^\]]*)\]\(picture:(?<position>\d+)\)/gu)
+							),
+							Array.findFirst(match => match.groups?.['position'] === `${position}`),
+							Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['label'])),
 							Option.filter(String.isNonEmpty),
 							Option.getOrElse(() => `Picture ${position + 1}`)
 						)

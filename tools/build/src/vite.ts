@@ -1,4 +1,3 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- Vite runs in Node; hash the emitted HTML and asset names to version the offline shell.
 import {createHash} from 'node:crypto'
 
 import {Array, Option, Record, String, pipe} from 'effect'

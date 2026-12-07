@@ -15,12 +15,13 @@ import {
 	Schema,
 	Stream,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
-import plugin from '#lint.ts'
+import plugin, {lint} from '#lint.ts'
 
 type OxlintOutput = typeof OxlintOutput.Type
 const OxlintOutput = Schema.Struct({
@@ -33,6 +34,9 @@ const OxlintOutput = Schema.Struct({
 		})
 	)
 })
+
+type InstalledRules = typeof InstalledRules.Type
+const InstalledRules = Schema.Array(Schema.Struct({scope: Schema.String, value: Schema.String}))
 
 type RuleExamples = typeof RuleExamples.Type
 const RuleExamples = Schema.Struct({
@@ -56,7 +60,7 @@ const lintSource = Effect.fnUntraced(function* (
 		entry => {
 			const file = path.join(directory, entry[0])
 			return Effect.flatMap(fs.makeDirectory(path.dirname(file), {recursive: true}), () =>
-				fs.writeFileString(file, String.replace(entry[1], /^((?:import[^\n]*\n)+)(?!\n)/u, '$1\n'))
+				fs.writeFileString(file, String.replace(entry[1], /^(?<imports>(?:import[^\n]*\n)+)(?!\n)/u, '$<imports>\n'))
 			)
 		},
 		{concurrency: 'unbounded'}
@@ -89,7 +93,7 @@ const lintSource = Effect.fnUntraced(function* (
 		)
 	}
 	const read = Effect.forEach(files, file => fs.readFileString(file), {concurrency: 'unbounded'})
-	const lint = Effect.scoped(
+	const run = Effect.scoped(
 		Effect.flatMap(
 			ChildProcess.make(
 				'vp',
@@ -120,7 +124,7 @@ const lintSource = Effect.fnUntraced(function* (
 	const result = yield* Effect.repeat(
 		Effect.gen(function* () {
 			const before = yield* read
-			const linted = yield* lint
+			const linted = yield* run
 			const after = yield* read
 			return {
 				linted,
@@ -185,6 +189,34 @@ function customCodes(output: OxlintOutput) {
 
 describe('deslop Oxlint plugin', {concurrent: true}, () => {
 	it.layer(NodeServices.layer)(testApi => {
+		testApi.effect(
+			'lists every rule of the enabled plugins, on or off',
+			Effect.fnUntraced(function* () {
+				const path = yield* Path.Path
+				const output = yield* Effect.scoped(
+					Effect.flatMap(
+						ChildProcess.make('vp', ['lint', '--rules', '--format=json'], {
+							cwd: path.resolve(import.meta.dirname, '../../..'),
+							stdout: 'pipe'
+						}),
+						child => Stream.mkString(Stream.decodeText(child.stdout))
+					)
+				)
+				const listed = HashSet.fromIterable([
+					...Struct.keys(lint.rules),
+					...Array.flatMap(lint.overrides ?? [], override => Struct.keys(override.rules ?? {}))
+				])
+				assert.deepStrictEqual(
+					pipe(
+						yield* Schema.decodeEffect(Schema.fromJsonString(InstalledRules))(output),
+						Array.filter(rule => Array.contains(lint.plugins ?? [], rule.scope)),
+						Array.map(rule => `${rule.scope}/${rule.value}`),
+						Array.filter(rule => !HashSet.has(listed, rule))
+					),
+					[]
+				)
+			})
+		)
 		testApi.effect(
 			'keeps inline web styles in components except for Portfolio and measured variables',
 			Effect.fnUntraced(function* () {
@@ -465,7 +497,7 @@ export class Admit`
 			})
 		)
 		testApi.effect(
-			'treats a comment that only starts like a disable directive as prose',
+			'rejects every inline disable, and treats a comment that only starts like one as prose',
 			Effect.fnUntraced(function* () {
 				const result = yield* lintSource({
 					'prose.ts': Array.join(
@@ -473,12 +505,19 @@ export class Admit`
 							'// oxlint-disablement of the old reader is described in the README.',
 							'export function heading(value: string) { return value }',
 							'// eslint-disabled sections are listed in the README.',
-							'export function title(value: string) { return value }'
+							'export function title(value: string) { return value }',
+							'// oxlint-disable-next-line eqeqeq -- the reason // reported',
+							'export const loose = heading("a") == "a"',
+							'// fallow-ignore-next-line unused-export -- the reason // reported',
+							'export const unused = 1',
+							'// @ts-expect-error the reason // reported',
+							'export const wrong: number = "a"',
+							'// @effect-diagnostics-next-line floatingEffect:off // reported'
 						],
 						'\n'
 					)
 				})
-				const lines = reportedLines(result, 'no-unexplained-disable')
+				const lines = reportedLines(result, 'no-disable-comment')
 				assert.deepStrictEqual(lines.reported, lines.marked)
 			})
 		)
@@ -582,8 +621,7 @@ export class Admit`
 					'predicatePipe: value => pipe(value, Effect.isEffect),',
 					'runnerPipe: value => pipe(value, Effect.runSync),',
 					'opaque: value => helper(value),',
-					'// oxlint-disable-next-line @deslop/lint/service-method-span -- Cursor animation ticks must not create per-frame spans.',
-					'tick: () => Effect.succeed(1)',
+					'tick: () => Effect.succeed(1) // reported',
 					'}) })',
 					'}',
 					'class Apps extends Context.Service<Apps>()("Apps", {make: pipe(Effect.gen(function* () {',
@@ -1213,9 +1251,9 @@ export class Admit`
 							'@deslop/lint(no-pass-through-name)',
 							'@deslop/lint(no-pass-through-name)',
 							'@deslop/lint(no-pass-through-name)',
-							'@deslop/lint(no-unexplained-disable)',
-							'@deslop/lint(no-unexplained-disable)',
-							'@deslop/lint(no-unexplained-disable)',
+							'@deslop/lint(no-disable-comment)',
+							'@deslop/lint(no-disable-comment)',
+							'@deslop/lint(no-disable-comment)',
 							'@deslop/lint(no-unvalidated-json-decode)',
 							'@deslop/lint(schema-type-pair)',
 							'@deslop/lint(schema-type-pair)',
@@ -1486,9 +1524,7 @@ export class Admit`
 							'function even(value: number): boolean { if (value === 0) return true; return odd(value - 1) }',
 							'function odd(value: number): boolean { if (value === 0) return false; return even(value - 1) }',
 							'const countdown = Effect.fnUntraced(function* (value: number): Effect.fn.Return<number> { if (value <= 0) return 0; return yield* countdown(value - 1) })',
-							'// oxlint-disable-next-line no-use-before-define -- a cycle of constants has no order',
 							'const ping = Effect.fnUntraced(function* (value: number): Effect.fn.Return<number> { return yield* pong(value) })',
-							'// oxlint-disable-next-line no-use-before-define -- a cycle of constants has no order',
 							'const pong = Effect.fnUntraced(function* (value: number): Effect.fn.Return<number> { return yield* pang(value) })',
 							'const pang = Effect.fnUntraced(function* (value: number): Effect.fn.Return<number> { if (value <= 0) return 0; return yield* ping(value - 1) })',
 							'class Walker { walk(value: number): number { if (value <= 0) return 0; return this.walk(value - 1) + 1 } }',
@@ -1499,14 +1535,12 @@ export class Admit`
 							'function curried(left: string, right: string) { return factory(left)(right) }',
 							'function annotate(annotations: Parameters<typeof Schema.String.annotate>[0]) { return Schema.String.annotate(annotations) }',
 							'function annotateString(annotations: Parameters<typeof String.annotate>[0]) { return String.annotate(annotations) }',
-							'// oxlint-disable-next-line typescript/no-restricted-types -- this input forwards to a Promise API',
 							'declare function fetchName(id: string): Promise<string>',
 							'async function loadName(id: string) { return fetchName(id) }',
 							'function* echo(value: string) { return transform(value) }',
 							'declare class Missing { _tag: "Missing" }',
 							'const missing = Effect.fail(new Missing())',
 							'const nestedFailure = Effect.fn("Failures.nestedFailure")(function* (id: string) { return yield* Effect.flatMap(Effect.succeed(id), () => Effect.fail(new Missing())) })',
-							'// oxlint-disable-next-line eqeqeq -- this input keeps a reasoned disable',
 							'const loose = snapshot.width == 1',
 							'declare const db: {insert: (table: string) => {values: (row: {id: number}) => void}}',
 							'db.insert("user").values({id: 1})',
@@ -2396,8 +2430,8 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 					},
 					['--fix']
 				)
+				// unicorn/no-typeof-undefined fixes `typeof value === 'undefined'` first.
 				assert.deepStrictEqual(customCodes(unfixable.stdout), [
-					'@deslop/lint(library-operation)',
 					'@deslop/lint(library-operation)',
 					'@deslop/lint(library-operation)',
 					'@deslop/lint(library-operation)',
@@ -2813,11 +2847,14 @@ export type Unknown = 'ready' | unknown`
 					"import {Effect, Redacted, Schema} from 'effect'",
 					'',
 					'class Failed extends Schema.TaggedError<Failed>()("Failed", {cause: Schema.Unknown}) {}',
+					'class Wrapped extends Schema.TaggedError<Wrapped>()("Wrapped", {reason: Failed}) {}',
 					'export const missing = Effect.mapError(Effect.fail("failure"), failure => Failed.make({cause: undefined}))',
 					'export const nullCause = Effect.mapError(Effect.fail("failure"), failure => Failed.make({"cause": null}))',
 					'export const voidCause = Effect.mapError(Effect.fail("failure"), failure => Failed.make({cause: void failure}))',
 					'export const kept = Effect.mapError(Effect.fail("failure"), failure => Failed.make({cause: failure}))',
 					'export const redacted = Effect.mapError(Effect.fail("failure"), failure => Failed.make({cause: Redacted.make(failure)}))',
+					'export const nestedKept = Effect.mapError(Effect.fail("failure"), failure => Wrapped.make({reason: Failed.make({cause: failure})}))',
+					'export const nestedDropped = Effect.mapError(Effect.fail("failure"), failure => Wrapped.make({reason: Failed.make({cause: undefined})}))',
 					'export function shadowed(undefined: string) { return Effect.mapError(Effect.fail("failure"), failure => Failed.make({cause: undefined})) }'
 				]
 				const result = yield* lintSource({'precision.ts': Array.join(source, '\n')})
@@ -2833,7 +2870,7 @@ export type Unknown = 'ready' | unknown`
 						Array.sort(String.Order)
 					),
 					pipe(
-						[3, 4, 5, 8],
+						[4, 5, 6, 10, 11],
 						Array.map(index => source[index] ?? ''),
 						Array.sort(String.Order)
 					)
@@ -3984,11 +4021,13 @@ export type Unknown = 'ready' | unknown`
 						[
 							"import {assert, it} from '@effect/vitest'",
 							"import {View} from 'effect/ui' // reported",
-							"import {HttpClient} from 'effect/http' // reported",
+							"import {HttpClient} from 'effect/http'",
+							"import {HttpRouter} from 'effect/http' // reported",
 							"import {RpcServer} from 'effect/rpc' // reported",
 							"import {SqlClient} from 'effect/sql' // reported",
 							"import {McpServer} from 'effect/ai/McpServer' // reported",
-							"import {Atom, AtomRegistry, Tracer} from 'effect' // reported",
+							"import {Atom, AtomRegistry, Tracer} from 'effect'",
+							"import {RpcClient} from 'effect/rpc'",
 							"import {vi} from '@effect/vitest' // reported",
 							"import {createServer} from 'node:http' // reported",
 							"import {ChildProcess} from 'effect/process' // reported",
@@ -4013,7 +4052,7 @@ export type Unknown = 'ready' | unknown`
 							'export const json = Response.json({answer: 42}) // reported',
 							"export const deferred = import('./service.ts') // reported",
 							"it('computes the charge', () => assert.strictEqual(handlers.charge(2), 4))",
-							'export {Atom, AtomRegistry, ChildProcess, HttpClient, McpServer, RpcServer, SqlClient, Tracer, createServer, View, vi, view}'
+							'export {Atom, AtomRegistry, ChildProcess, HttpClient, HttpRouter, McpServer, RpcClient, RpcServer, SqlClient, Tracer, createServer, View, vi, view}'
 						],
 						'\n'
 					)

@@ -79,6 +79,17 @@ function detailedFailure(context: Context, node: ESTree.CallExpression) {
 	)
 }
 
+// A failure nested in the new one keeps the cause too: SocketError.make({reason: SocketOpenError.make({cause})}).
+function keepsCause(context: Context, fields: ESTree.ObjectExpression, parameter: ESTree.BindingIdentifier): boolean {
+	return Array.some(
+		fields.properties,
+		property =>
+			property.type === 'Property' &&
+			((causeKey(property) && referencesFailure(context, property.value, parameter)) ||
+				Option.exists(constructedFields(property.value), inner => keepsCause(context, inner, parameter)))
+	)
+}
+
 function dropsCause(context: Context, argument: ESTree.Node, bare: boolean) {
 	const node = resolveBinding(context, argument)
 	if (
@@ -92,15 +103,7 @@ function dropsCause(context: Context, argument: ESTree.Node, bare: boolean) {
 	if (Array.isArrayEmpty(node.params)) return bare && Option.isSome(constructedFields(returnedExpression(node)))
 	const parameter = node.params[0]
 	if (parameter?.type !== 'Identifier') return false
-	return Option.exists(constructedFields(returnedExpression(node)), fields =>
-		Array.every(
-			fields.properties,
-			property =>
-				property.type === 'SpreadElement' ||
-				!causeKey(property) ||
-				!referencesFailure(context, property.value, parameter)
-		)
-	)
+	return Option.exists(constructedFields(returnedExpression(node)), fields => !keepsCause(context, fields, parameter))
 }
 
 function keyName(property: ESTree.ObjectPropertyKind) {

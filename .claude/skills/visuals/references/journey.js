@@ -1,18 +1,3 @@
-// oxlint-disable-next-line @deslop/lint/no-multiline-comment -- Agents read the step syntax from this header, which the visuals skill points to.
-// Pass this file's text plus `play([...steps])` to preview_evaluate while the tab records. Steps:
-// - 'Name' or {click: 'Name'} clicks the visible element with that accessible name, or a CSS selector (containing #, ., [, : or >).
-// - {type, into} types into a field, which must keep the text; {press} presses a key.
-// - {drag: 'Name', by: [dx, dy]} presses a mouse on the target, a range at its thumb, and lets go that many CSS pixels away;
-// {swipe: 'up', on: 'Name'} runs a finger across the middle of the target, or of the page without `on`, up, down, left or right;
-// {hold: 'Name', ms: 800} presses the target that long. None sends a click; a range follows the drag unless the app cancels the
-// press, and a swipe scrolls what the browser would, after a pointercancel, unless a touch-action forbids it.
-// - {see} waits for text the step brings, never a timer. A click or hold passes only if the address or a part of the page that
-// was still changes, a drag or hold also if the target's value or aria-valuenow changes, a swipe if what it crosses scrolls, a key if
-// focus moves; on a page that changes on its own, such as one with a clock, a step passes only through a `see` in it:
-// {click: 'Rename', see: 'New name', label: 'Open rename'}.
-// - Each step takes a `label` naming the action and field, never typed or private text.
-// - A step may take `add`, `chg` and `del`, each a CSS selector, a name or a list of them, for what it adds, changes or removes; a cut dashes them green, amber and red, `del` where it was before the tap.
-// A navigation ends the evaluation; the first failed step ends the run.
 async function play(steps) {
 	// Only a cursor is drawn over the page; the page itself is recorded at its real size, unscaled and unframed.
 	document.querySelector('#journey')?.remove()

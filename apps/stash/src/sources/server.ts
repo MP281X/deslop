@@ -165,8 +165,8 @@ const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
 
 const xPlan = Effect.fnUntraced(function* (url: URL) {
 	const id = yield* pipe(
-		String.match(url.pathname, /\/status\/(\d+)/u),
-		Option.flatMap(match => Array.get(match, 1)),
+		String.match(url.pathname, /\/status\/(?<id>\d+)/u),
+		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['id'])),
 		Effect.fromOption,
 		Effect.mapError(() => NotesError.make({message: 'The link names no post.'}))
 	)

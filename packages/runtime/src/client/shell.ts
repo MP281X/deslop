@@ -314,7 +314,6 @@ const ShellMessage = UiSchema.TaggedEnum({
 	SignOut: {}
 })
 
-// fallow-ignore-next-line unused-export -- Unit tests exercise toolbar payload routing without mounting a view.
 export function signOutMessage(payload: unknown, matches?: (payload: unknown) => boolean) {
 	if (matches !== undefined && !matches(payload)) return undefined
 	return ShellMessage.SignOut()

@@ -1,5 +1,6 @@
 import {
 	Array,
+	BigInt,
 	Boolean,
 	Clock,
 	Context,
@@ -116,22 +117,18 @@ function emit(tracer: Tracer.Tracer, app: string, simulator: boolean, report: Re
 }
 
 // The state of what the renderer's hooks note: they only record numbers, and spans are made once a visit closes.
-// oxlint-disable-next-line @deslop/lint/no-pass-through-name -- Inlined into the layer, its hooks would nest past three callbacks.
-function makeRecorder(options: {
-	readonly app: string
-	readonly clock: Clock.Clock
-	readonly device: IPhoneDevice
-	readonly router: Router.Router
-}) {
+const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string; readonly device: IPhoneDevice}) {
+	const clock = yield* Clock.Clock
+	const router = yield* Router.Router
 	function now() {
-		return options.clock.currentTimeNanosUnsafe()
+		return clock.currentTimeNanosUnsafe()
 	}
 	const visit = MutableRef.make<Visit>({
 		marks: [],
 		open: true,
 		read: Option.none(),
-		screen: options.router.location().route._tag,
-		seq: options.router.location().seq,
+		screen: router.location().route._tag,
+		seq: router.location().seq,
 		start: now()
 	})
 	const tracer = MutableRef.make(Option.none<Tracer.Tracer>())
@@ -198,7 +195,7 @@ function makeRecorder(options: {
 			}
 		},
 		// Each navigation closes the visit to the screen it leaves and opens one to the next.
-		follow: Stream.runForEach(options.router.changes, location =>
+		follow: Stream.runForEach(router.changes, location =>
 			Effect.sync(() => {
 				const current = MutableRef.get(visit)
 				if (location.seq === current.seq) return
@@ -242,7 +239,12 @@ function makeRecorder(options: {
 					MutableRef.set(framed, false)
 					for (const begun of starts) mark('Paint', begun, at, SLOW_PAINT)
 					const current = MutableRef.get(visit)
-					if (current.open && Option.exists(current.read, read => Array.some(starts, begun => begun >= read))) close(at)
+					if (
+						current.open &&
+						Option.exists(current.read, read => Array.some(starts, BigInt.isGreaterThanOrEqualTo(read)))
+					) {
+						close(at)
+					}
 				})
 			}
 		},
@@ -256,7 +258,7 @@ function makeRecorder(options: {
 			MutableRef.set(waiting, Option.none())
 		}
 	}
-}
+})
 
 // What an iPhone app tells Scope about where a screen's time goes: its read, the render until the native commit is issued, the commit until a frame shows it, and each stall of the JS thread over 50 ms. A visit to a screen is one trace, from the navigation to the first frame after its first read arrives (10 s at most); later frames report only when slow. The exporter batches the spans.
 export function layerIPhoneTelemetry(options: {
@@ -266,10 +268,8 @@ export function layerIPhoneTelemetry(options: {
 }) {
 	return Layer.unwrap(
 		Effect.gen(function* () {
-			const clock = yield* Clock.Clock
-			const router = yield* Router.Router
 			const started = yield* Clock.currentTimeNanos
-			const record = makeRecorder({app: options.app, clock, device: options.device, router})
+			const record = yield* makeRecorder({app: options.app, device: options.device})
 
 			const connect = pipe(
 				HttpClient.HttpClient,

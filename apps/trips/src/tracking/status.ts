@@ -58,7 +58,6 @@ function matchesAirport(booked: Option.Option<PlaceCode>, airport: FaFlight['ori
 }
 
 // A known operation can divert; a new match must prove both ends of the booked route.
-// fallow-ignore-next-line unused-export -- Its tests read one answer's match; a round reads it through reportOf.
 export function pickFlight(flights: FaFlights['flights'], flight: Flight) {
 	return Option.orElse(
 		nearest(

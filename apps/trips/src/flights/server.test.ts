@@ -21,7 +21,6 @@ import {
 
 import {SecureRandom} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
-// oxlint-disable-next-line @deslop/lint/test-boundaries -- Roll back the service's own writes in its scratch database.
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 

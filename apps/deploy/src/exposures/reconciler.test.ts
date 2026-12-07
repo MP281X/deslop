@@ -14,7 +14,7 @@ it.effect(
 		const gate = yield* Deferred.make<void>()
 		const reconciler = yield* makeReconciler(
 			Effect.gen(function* () {
-				const pass = yield* Ref.updateAndGet(passes, count => count + 1)
+				const pass = yield* Ref.updateAndGet(passes, Number.increment)
 				if (pass === 1) {
 					yield* Deferred.succeed(running, undefined)
 					yield* Deferred.await(gate)
@@ -43,7 +43,7 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const passes = yield* Ref.make(0)
 		const reconciler = yield* makeReconciler(
-			Ref.updateAndGet(passes, count => count + 1),
+			Ref.updateAndGet(passes, Number.increment),
 			pass => pass > 1,
 			Number.Equivalence
 		)
@@ -62,7 +62,7 @@ it.effect(
 		const reconciler = yield* makeReconciler(
 			pipe(
 				passes,
-				Ref.updateAndGet(count => count + 1),
+				Ref.updateAndGet(Number.increment),
 				Effect.filterOrFail(pass => pass >= 3, Function.constant('Caddy is down'))
 			),
 			Function.constTrue,
@@ -86,11 +86,7 @@ it.effect(
 		const passes = yield* Ref.make(0)
 		const held = yield* Ref.make('notes')
 		const reconciler = yield* makeReconciler(
-			pipe(
-				passes,
-				Ref.update(count => count + 1),
-				Effect.andThen(Ref.get(held))
-			),
+			pipe(passes, Ref.update(Number.increment), Effect.andThen(Ref.get(held))),
 			Function.constFalse,
 			String.Equivalence
 		)

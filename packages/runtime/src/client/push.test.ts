@@ -1,8 +1,7 @@
 import {assert, it} from '@effect/vitest'
 
-import {Boolean, Deferred, Effect, Option, PubSub, Queue, Ref, Stream, String, pipe} from 'effect'
+import {Boolean, Deferred, Effect, Number, Option, PubSub, Queue, Ref, Stream, String, pipe} from 'effect'
 
-// oxlint-disable-next-line @deslop/lint/test-boundaries -- The stand-in returns a transport failure without opening a socket.
 import {RpcClientError} from 'effect/rpc'
 import {Socket} from 'effect/socket'
 import {TestClock} from 'effect/testing'
@@ -83,7 +82,7 @@ it.effect(
 		yield* Effect.forkChild(
 			phone.watch(
 				Effect.fnUntraced(function* () {
-					const attempt = yield* Ref.getAndUpdate(count, n => n + 1)
+					const attempt = yield* Ref.getAndUpdate(count, Number.increment)
 					if (attempt === 3) yield* Effect.sleep('150 millis')
 					if (attempt < 4) return yield* dropped
 				})

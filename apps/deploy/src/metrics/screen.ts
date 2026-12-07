@@ -178,7 +178,9 @@ export function memoryOf(bytes: number) {
 
 // Restarts in the last ten minutes of the chart.
 export function restartReason(restarts: readonly DateTime.Utc[], now: DateTime.Utc) {
-	const recent = Array.filter(restarts, at => axisPosition(at, now) >= 100 - 100 / 6 && axisPosition(at, now) <= 100)
+	const recent = Array.filter(restarts, at =>
+		Number.between(axisPosition(at, now), {maximum: 100, minimum: 100 - 100 / 6})
+	)
 	if (Array.isArrayEmpty(recent)) return undefined
 	if (recent.length === 1) return 'Restarted once in 10 min'
 	return `Restarted ${recent.length} times in 10 min`

@@ -16,7 +16,6 @@ import {Connections, gatewayUrl} from '#connections/server.ts'
 type TokenRejection = typeof TokenRejection.Type
 const TokenRejection = Schema.Struct({error: Schema.Literal('invalid_grant')})
 
-// fallow-ignore-next-line unused-export -- The refresh test classifies provider bodies without an OAuth server.
 export function invalidRefresh(status: number, rejected: unknown) {
 	return Array.contains([400, 401], status) && Schema.is(TokenRejection)(rejected)
 }

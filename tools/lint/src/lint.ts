@@ -4,6 +4,8 @@ import type {OxlintConfig} from 'vite-plus/lint'
 import {definePlugin} from 'vite-plus/lint/plugins'
 import type {Plugin} from 'vite-plus/lint/plugins'
 
+import {declined} from '#declined.ts'
+
 import {appLayout} from '#lint/app-layout.ts'
 import {appStyles} from '#lint/app-styles.ts'
 import {choicesAreSchemas} from '#lint/choices-are-schemas.ts'
@@ -15,6 +17,7 @@ import {noAccumulatingCopy} from '#lint/no-accumulating-copy.ts'
 import {noBarrelModule} from '#lint/no-barrel-module.ts'
 import {noCollectingLoop} from '#lint/no-collecting-loop.ts'
 import {noDestructuredParameter} from '#lint/no-destructured-parameter.ts'
+import {noDisableComment} from '#lint/no-disable-comment.ts'
 import {noFloatingDerivedType} from '#lint/no-floating-derived-type.ts'
 import {noMultilineComment} from '#lint/no-multiline-comment.ts'
 import {noNativeMethodCall} from '#lint/no-native-method-call.ts'
@@ -26,7 +29,6 @@ import {noRenamedImport} from '#lint/no-renamed-import.ts'
 import {noRepeatedGuard} from '#lint/no-repeated-guard.ts'
 import {noRepeatedSearch} from '#lint/no-repeated-search.ts'
 import {noStoredSchemaOperation} from '#lint/no-stored-schema-operation.ts'
-import {noUnexplainedDisable} from '#lint/no-unexplained-disable.ts'
 import {noUnvalidatedJsonDecode} from '#lint/no-unvalidated-json-decode.ts'
 import {noWallClock} from '#lint/no-wall-clock.ts'
 import {recoverNamedFailures} from '#lint/recover-named-failures.ts'
@@ -45,7 +47,7 @@ const MAP_MESSAGE =
 const NUMBER_CHECK_MESSAGE =
 	'Model a missing number with Option and validate one with Schema.Finite; Number.parse reads one from text.'
 const RUN_MESSAGE =
-	'Run the entry point with NodeRuntime.runMain, and Effects in views through Effect UI. A Promise that an external contract demands takes Effect.runPromise once, with an inline disable that names the contract.'
+	'Run a server entry with NodeRuntime.runMain, a browser entry with pipe(layer, Layer.launch, Effect.runFork), Effects in views through Effect UI, and Effects a callback starts through FiberSet.makeRuntime.'
 const RUNNERS = [
 	'runCallback',
 	'runCallbackWith',
@@ -72,7 +74,12 @@ const RESTRICTED_PROPERTIES = [
 		message: "Use Record or Struct from 'effect'.",
 		object: 'Object'
 	},
-	...Array.map(RUNNERS, property => ({message: RUN_MESSAGE, object: 'Effect', property})),
+	// A launched entry layer is the one runFork, which the syntax rule below allows.
+	...pipe(
+		RUNNERS,
+		Array.filter(property => property !== 'runFork'),
+		Array.map(property => ({message: RUN_MESSAGE, object: 'Effect', property}))
+	),
 	{message: RUN_MESSAGE, object: 'ManagedRuntime', property: 'make'},
 	{message: 'Use Number.max.', object: 'Math', property: 'max'},
 	{message: 'Use Option.getOrUndefined; undefined marks an absent value.', object: 'Option', property: 'getOrNull'},
@@ -137,6 +144,7 @@ const RULES = {
 	'no-barrel-module': noBarrelModule,
 	'no-collecting-loop': noCollectingLoop,
 	'no-destructured-parameter': noDestructuredParameter,
+	'no-disable-comment': noDisableComment,
 	'no-floating-derived-type': noFloatingDerivedType,
 	'no-multiline-comment': noMultilineComment,
 	'no-native-method-call': noNativeMethodCall,
@@ -148,7 +156,6 @@ const RULES = {
 	'no-repeated-guard': noRepeatedGuard,
 	'no-repeated-search': noRepeatedSearch,
 	'no-stored-schema-operation': noStoredSchemaOperation,
-	'no-unexplained-disable': noUnexplainedDisable,
 	'no-unvalidated-json-decode': noUnvalidatedJsonDecode,
 	'no-wall-clock': noWallClock,
 	'recover-named-failures': recoverNamedFailures,
@@ -331,7 +338,8 @@ export const lint: OxlintConfig & {
 			files: ['**/apps/*/src/**', '**/tools/create/app/template/src/**'],
 			rules: {'eslint/max-params': ['error', {max: 6}]}
 		},
-		{files: ['**/*.config.ts'], rules: {'import/no-default-export': 'off'}},
+		// Tools load a configuration, and Oxlint this plugin, through the module's default export.
+		{files: ['**/*.config.ts', '**/tools/lint/src/lint.ts'], rules: {'import/no-default-export': 'off'}},
 		// Effect UI native skips React Native's renderer, so iPhone code starts its timers and XHR itself.
 		{
 			files: ['**/src/iphone/**', '**/packages/components/src/native/**'],
@@ -346,6 +354,7 @@ export const lint: OxlintConfig & {
 	plugins: ['effecttsgo', 'eslint', 'typescript', 'oxc', 'import', 'node', 'unicorn', 'vitest'],
 	rules: {
 		...Record.mapEntries(RULES, (_, name) => [`@deslop/lint/${name}`, 'error' as const]),
+		...declined,
 
 		'eslint-js/no-restricted-syntax': [
 			'error',
@@ -366,6 +375,11 @@ export const lint: OxlintConfig & {
 					'CallExpression[callee.property.name=/^(make|json|jsonUnsafe|mapError|catch|catchTag|catchTags|catchCause|catchIf)$/] Property[key.name="message"] MemberExpression[property.name="message"], NewExpression[callee.name=/Error$/] MemberExpression[property.name="message"]'
 			},
 			{message: 'Use const and Effect collection combinators.', selector: 'VariableDeclaration[kind="let"]'},
+			{
+				message: RUN_MESSAGE,
+				selector:
+					'MemberExpression[object.name="Effect"][property.name="runFork"]:not(MemberExpression[object.name="Layer"][property.name="launch"] + MemberExpression)'
+			},
 			{message: 'Use Match.', selector: 'SwitchStatement'},
 			{
 				message: 'Use a flat theme token such as bg-card or bg-muted.',
@@ -503,9 +517,37 @@ export const lint: OxlintConfig & {
 		'effecttsgo/unnecessary-effect-gen': 'error',
 		'effecttsgo/unnecessary-fail-yieldable-error': 'error',
 		'effecttsgo/unnecessary-pipe': 'error',
-		// effect-call-form flattens a nested pipe only where its steps keep their evaluation order, and fixes it; a method pipe is restricted.
-		'effecttsgo/unnecessary-pipe-chain': 'off',
 		'effecttsgo/unnecessary-typeof-type': 'error',
+
+		'effecttsgo/abort-controller-in-effect': 'error',
+		'effecttsgo/catch-all-tag-dispatch-to-catch-tag': 'error',
+		'effecttsgo/catch-all-to-map-error': 'error',
+		'effecttsgo/catch-chain-to-first-success-of': 'error',
+		'effecttsgo/catch-conditional-refail-to-catch-if': 'error',
+		'effecttsgo/catch-die-to-or-die': 'error',
+		'effecttsgo/catch-refail-to-tap-error': 'error',
+		'effecttsgo/catch-to-ignore': 'error',
+		'effecttsgo/catch-to-or-else-succeed': 'error',
+		'effecttsgo/crypto-random-uuid': 'error',
+		'effecttsgo/crypto-random-uuid-in-effect': 'error',
+		'effecttsgo/extends-native-error': 'error',
+		'effecttsgo/flat-map-map-to-zip-with': 'error',
+		'effecttsgo/generic-effect-services': 'error',
+		'effecttsgo/missing-effect-service-dependency': 'error',
+		'effecttsgo/new-promise': 'error',
+		'effecttsgo/non-object-effect-service-type': 'error',
+		'effecttsgo/prefer-effect-number': 'error',
+		'effecttsgo/prefer-schema-tagged-error': 'error',
+		'effecttsgo/prefer-unsafe-constructor': 'error',
+		'effecttsgo/promise-all-in-effect': 'error',
+		'effecttsgo/promise-race-in-effect': 'error',
+		'effecttsgo/redundant-or-die': 'error',
+		'effecttsgo/run-effect-inside-effect': 'error',
+		'effecttsgo/schema-opaque-instance-member': 'error',
+		'effecttsgo/schema-union-of-literals': 'error',
+		'effecttsgo/scope-in-layer-effect': 'error',
+		'effecttsgo/type-union-to-schema-union': 'error',
+		'effecttsgo/unsafe-effect-type-assertion': 'error',
 
 		'eslint/accessor-pairs': ['error', {enforceForClassMembers: true, enforceForTSTypes: true}],
 		'eslint/arrow-body-style': ['error', 'as-needed'],
@@ -520,10 +562,15 @@ export const lint: OxlintConfig & {
 			'declaration',
 			{allowArrowFunctions: false, allowTypeAnnotation: false, overrides: {namedExports: 'declaration'}}
 		],
+		'eslint/getter-return': 'error',
 		'eslint/grouped-accessor-pairs': 'error',
+		'eslint/guard-for-in': 'error',
 		'eslint/logical-assignment-operators': 'error',
+		'eslint/new-cap': ['error', {capIsNew: false}],
 		'eslint/no-alert': 'error',
 		'eslint/no-await-in-loop': 'error',
+		// Masking tests a flag; shifts and the other operators wrap at 32 bits.
+		'eslint/no-bitwise': ['error', {allow: ['&']}],
 		'eslint/no-caller': 'error',
 		'eslint/no-compare-neg-zero': 'error',
 		'eslint/no-cond-assign': ['error', 'always'],
@@ -546,6 +593,7 @@ export const lint: OxlintConfig & {
 		'eslint/no-ex-assign': 'error',
 		'eslint/no-extend-native': 'error',
 		'eslint/no-extra-bind': 'error',
+		'eslint/no-extra-boolean-cast': 'error',
 		'eslint/no-global-assign': 'error',
 		'eslint/no-implicit-coercion': 'error',
 		'eslint/no-implied-eval': 'error',
@@ -563,16 +611,19 @@ export const lint: OxlintConfig & {
 		'eslint/no-negated-condition': 'error',
 		'eslint/no-new': 'error',
 		'eslint/no-new-func': 'error',
+		'eslint/no-new-native-nonconstructor': 'error',
 		'eslint/no-nonoctal-decimal-escape': 'error',
 		'eslint/no-object-constructor': 'error',
 		'eslint/no-param-reassign': ['error', {props: true}],
 		'eslint/no-plusplus': 'error',
 		'eslint/no-proto': 'error',
+		'eslint/no-prototype-builtins': 'error',
 		'eslint/no-regex-spaces': 'error',
 		'eslint/no-restricted-globals': ['error', restrictedGlobals],
 		'eslint/no-restricted-imports': ['error', restrictedImports],
 		'eslint/no-restricted-properties': ['error', ...RESTRICTED_PROPERTIES],
 		'eslint/no-return-assign': 'error',
+		'eslint/no-script-url': 'error',
 		'eslint/no-self-assign': 'error',
 		'eslint/no-self-compare': 'error',
 		'eslint/no-sequences': ['error', {allowInParentheses: false}],
@@ -617,6 +668,7 @@ export const lint: OxlintConfig & {
 		'eslint/object-shorthand': 'error',
 		'eslint/prefer-arrow-callback': 'error',
 		'eslint/prefer-exponentiation-operator': 'error',
+		'eslint/prefer-named-capture-group': 'error',
 		'eslint/prefer-regex-literals': ['error', {disallowRedundantWrapping: true}],
 		'eslint/prefer-rest-params': 'error',
 		'eslint/prefer-spread': 'error',
@@ -636,6 +688,7 @@ export const lint: OxlintConfig & {
 		'import/no-absolute-path': 'error',
 		'import/no-amd': 'error',
 		'import/no-commonjs': ['error', {allowConditionalRequire: false}],
+		'import/no-cycle': 'error',
 		'import/no-default-export': 'error',
 		'import/no-duplicates': 'error',
 		'import/no-empty-named-blocks': 'error',
@@ -662,6 +715,7 @@ export const lint: OxlintConfig & {
 		'oxc/double-comparisons': 'error',
 		'oxc/erasing-op': 'error',
 		'oxc/misrefactored-assign-op': 'error',
+		'oxc/missing-throw': 'error',
 		'oxc/no-this-in-exported-function': 'error',
 		'oxc/number-arg-out-of-range': 'error',
 		'oxc/only-used-in-recursion': 'error',
@@ -672,6 +726,7 @@ export const lint: OxlintConfig & {
 			'error',
 			{'ts-check': true, 'ts-expect-error': true, 'ts-ignore': true, 'ts-nocheck': true}
 		],
+		'typescript/ban-tslint-comment': 'error',
 		'typescript/class-literal-property-style': 'error',
 		'typescript/consistent-generic-constructors': 'error',
 		'typescript/consistent-indexed-object-style': 'error',
@@ -713,6 +768,7 @@ export const lint: OxlintConfig & {
 		'typescript/no-unnecessary-type-constraint': 'error',
 		'typescript/no-unsafe-declaration-merging': 'error',
 		'typescript/no-unsafe-function-type': 'error',
+		'typescript/no-useless-empty-export': 'error',
 		'typescript/no-wrapper-object-types': 'error',
 		'typescript/prefer-function-type': 'error',
 		'typescript/triple-slash-reference': ['error', {lib: 'never', path: 'never', types: 'never'}],
@@ -742,6 +798,7 @@ export const lint: OxlintConfig & {
 		'typescript/no-unsafe-argument': 'error',
 		'typescript/no-unsafe-assignment': 'error',
 		'typescript/no-unsafe-call': 'error',
+		'typescript/no-unsafe-class-instance-assignment': 'error',
 		'typescript/no-unsafe-enum-comparison': 'error',
 		'typescript/no-unsafe-member-access': 'error',
 		'typescript/no-unsafe-return': 'error',
@@ -772,6 +829,7 @@ export const lint: OxlintConfig & {
 		'typescript/strict-void-return': 'error',
 		'typescript/unbound-method': 'error',
 
+		'unicorn/catch-error-name': 'error',
 		'unicorn/consistent-empty-array-spread': 'error',
 		'unicorn/consistent-function-scoping': 'error',
 		'unicorn/consistent-template-literal-escape': 'error',
@@ -786,14 +844,18 @@ export const lint: OxlintConfig & {
 		'unicorn/no-invalid-fetch-options': 'error',
 		'unicorn/no-invalid-remove-event-listener': 'error',
 		'unicorn/no-negation-in-equality-check': 'error',
+		'unicorn/no-new-buffer': 'error',
 		'unicorn/no-null': 'error',
 		'unicorn/no-object-as-default-parameter': 'error',
 		'unicorn/no-process-exit': 'error',
+		'unicorn/no-static-only-class': 'error',
 		'unicorn/no-thenable': 'error',
+		'unicorn/no-typeof-undefined': 'error',
 		'unicorn/no-unnecessary-await': 'error',
 		'unicorn/no-unreadable-array-destructuring': 'error',
 		'unicorn/no-unreadable-iife': 'error',
 		'unicorn/no-useless-fallback-in-spread': 'error',
+		'unicorn/no-useless-iterator-to-array': 'error',
 		'unicorn/no-useless-spread': 'error',
 		'unicorn/numeric-separators-style': 'error',
 		'unicorn/prefer-add-event-listener': 'error',
@@ -801,13 +863,21 @@ export const lint: OxlintConfig & {
 		'unicorn/prefer-blob-reading-methods': 'error',
 		'unicorn/prefer-class-fields': 'error',
 		'unicorn/prefer-classlist-toggle': 'error',
+		'unicorn/prefer-dom-node-append': 'error',
 		'unicorn/prefer-dom-node-remove': 'error',
+		'unicorn/prefer-dom-node-text-content': 'error',
+		// A module may expose a name it uses itself; no-barrel-module rejects forwarding one it does not.
+		'unicorn/prefer-export-from': ['error', {checkUsedVariables: false}],
 		'unicorn/prefer-import-meta-properties': 'error',
+		'unicorn/prefer-keyboard-event-key': 'error',
 		'unicorn/prefer-modern-dom-apis': 'error',
 		'unicorn/prefer-node-protocol': 'error',
 		'unicorn/prefer-optional-catch-binding': 'error',
 		// The compiler's preferEffectString moves native string methods to Effect's String, whose replace with a global pattern this still turns into replaceAll.
 		'unicorn/prefer-string-replace-all': 'error',
+		'unicorn/prefer-string-slice': 'error',
+		'unicorn/prefer-string-trim-start-end': 'error',
+		'unicorn/require-array-join-separator': 'error',
 		'unicorn/require-module-attributes': 'error',
 		'unicorn/require-module-specifiers': 'error',
 		'unicorn/require-number-to-fixed-digits-argument': 'error',
@@ -816,23 +886,45 @@ export const lint: OxlintConfig & {
 
 		'vitest/consistent-each-for': ['error', {}],
 		'vitest/consistent-test-filename': ['error', {}],
+		'vitest/consistent-test-it': ['error', {fn: 'it', withinDescribe: 'it'}],
+		'vitest/consistent-vitest-vi': 'error',
 		'vitest/expect-expect': 'error',
+		'vitest/hoisted-apis-on-top': 'error',
 		'vitest/max-nested-describe': ['error', {}],
+		'vitest/no-alias-methods': 'error',
 		'vitest/no-commented-out-tests': 'error',
+		'vitest/no-conditional-expect': 'error',
 		'vitest/no-conditional-tests': 'error',
 		'vitest/no-disabled-tests': 'error',
 		'vitest/no-duplicate-hooks': 'error',
 		'vitest/no-focused-tests': 'error',
+		'vitest/no-hooks': 'error',
 		'vitest/no-identical-title': 'error',
 		'vitest/no-import-node-test': 'error',
+		'vitest/no-interpolation-in-snapshots': 'error',
+		'vitest/no-large-snapshots': 'error',
+		'vitest/no-mocks-import': 'error',
+		'vitest/no-standalone-expect': 'error',
 		'vitest/no-test-return-statement': 'error',
 		'vitest/padding-around-after-all-blocks': 'error',
 		'vitest/padding-around-test-blocks': 'error',
+		'vitest/prefer-comparison-matcher': 'error',
 		'vitest/prefer-each': 'error',
+		'vitest/prefer-equality-matcher': 'error',
+		'vitest/prefer-expect-type-of': 'error',
 		'vitest/prefer-hooks-in-order': 'error',
 		'vitest/prefer-hooks-on-top': 'error',
+		'vitest/prefer-import-in-mock': 'error',
 		'vitest/prefer-lowercase-title': ['error', {allowedPrefixes: [], ignore: [], ignoreTopLevelDescribe: false}],
+		'vitest/prefer-strict-boolean-matchers': 'error',
+		'vitest/prefer-strict-equal': 'error',
+		'vitest/prefer-to-contain': 'error',
+		'vitest/prefer-to-have-length': 'error',
+		'vitest/require-awaited-expect-poll': 'error',
+		'vitest/require-mock-type-parameters': 'error',
+		'vitest/require-to-throw-message': 'error',
 		'vitest/valid-describe-callback': 'error',
+		'vitest/valid-expect': 'error',
 		'vitest/valid-title': 'error',
 		'vitest/warn-todo': 'error',
 
@@ -842,5 +934,4 @@ export const lint: OxlintConfig & {
 
 const plugin: Plugin = definePlugin({meta: {name: '@deslop/lint'}, rules: RULES})
 
-// oxlint-disable-next-line import/no-default-export -- Vite+ loads a lint plugin from its module's default export.
 export default plugin

@@ -20,6 +20,15 @@ import {Socket} from 'effect/socket'
 
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 
+// The two frames this protocol makes itself, shaped as Effect's RPC client encodes them.
+type ClientProtocolErrorFrame = typeof ClientProtocolErrorFrame.Type
+const ClientProtocolErrorFrame = Schema.TaggedStruct('ClientProtocolError', {
+	error: Schema.instanceOf(RpcClientError.RpcClientError),
+	requestIds: Schema.Array(Schema.Union([Schema.String, Schema.Finite]))
+})
+type InterruptFrame = typeof InterruptFrame.Type
+const InterruptFrame = Schema.TaggedStruct('Interrupt', {requestId: Schema.Union([Schema.String, Schema.Finite])})
+
 // Far past the slowest answer Scope has measured, a Trips booking read at under 9 seconds; a stream's first value is its answer, so a subscription that answered once has no deadline.
 const ANSWER_WITHIN = Duration.minutes(1)
 
@@ -30,7 +39,6 @@ type Waiting = {
 }
 
 // Every request gets its first answer within the deadline or fails without assuming whether the transport sent it.
-// fallow-ignore-next-line unused-export -- The deadline tests supply a protocol stand-in without opening a socket.
 export const layerAnswerDeadline = Layer.effect(
 	RpcClient.Protocol,
 	Effect.gen(function* () {
@@ -116,14 +124,12 @@ export const layerAnswerDeadline = Layer.effect(
 										yield* Deferred.fail(expired.timedOut, error)
 										const receive = Option.getOrUndefined(MutableHashMap.get(receivers, clientId))
 										if (receive !== undefined) {
-											// oxlint-disable-next-line @deslop/lint/choices-are-schemas -- An encoded protocol frame, which Effect builds as a plain object too.
-											yield* receive({_tag: 'ClientProtocolError', error, requestIds: [request.id]})
+											yield* receive(ClientProtocolErrorFrame.make({error, requestIds: [request.id]}))
 										}
-										yield* Effect.ignore(
-											// oxlint-disable-next-line @deslop/lint/choices-are-schemas -- An encoded protocol frame, which Effect builds as a plain object too.
-											protocol.send(clientId, {_tag: 'Interrupt', requestId: request.id}),
-											{log: 'Warn', message: 'The server was not told to stop an unanswered request'}
-										)
+										yield* Effect.ignore(protocol.send(clientId, InterruptFrame.make({requestId: request.id})), {
+											log: 'Warn',
+											message: 'The server was not told to stop an unanswered request'
+										})
 									}),
 									Effect.delay(ANSWER_WITHIN),
 									Effect.forkIn(scope)

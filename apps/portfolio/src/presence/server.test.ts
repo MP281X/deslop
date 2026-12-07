@@ -7,6 +7,7 @@ import {
 	Effect,
 	Fiber,
 	Layer,
+	Number,
 	Option,
 	Ref,
 	Stream,
@@ -51,7 +52,7 @@ const tab = Effect.fnUntraced(function* (presence: typeof Presence.Service, key:
 			Stream.runForEach(
 				Effect.fnUntraced(function* (scene) {
 					yield* SubscriptionRef.set(seen, Option.some(scene))
-					yield* Ref.update(read, count => count + 1)
+					yield* Ref.update(read, Number.increment)
 					yield* Deferred.succeed(ready, scene)
 				})
 			),

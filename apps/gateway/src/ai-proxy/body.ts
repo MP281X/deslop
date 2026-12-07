@@ -7,7 +7,6 @@ export type IncomingJson = typeof IncomingJson.Type
 export const IncomingJson = Schema.fromJsonString(JsonBody, {
 	reviver: (_key: string, value: unknown) => {
 		if (Predicate.isNumber(value) && !Schema.is(Schema.Finite)(value)) {
-			// oxlint-disable-next-line unicorn/no-null -- null is the JSON encoding of an overflowing number.
 			return null
 		}
 		return value
@@ -17,8 +16,8 @@ export const IncomingJson = Schema.fromJsonString(JsonBody, {
 export function openAiEndpoint(rest: string) {
 	return pipe(
 		rest,
-		String.match(/^openai\/v1\/(responses|chat\/completions)(?:\?.*)?$/u),
-		Option.flatMap(match => Option.fromUndefinedOr(match[1]))
+		String.match(/^openai\/v1\/(?<endpoint>responses|chat\/completions)(?:\?.*)?$/u),
+		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['endpoint']))
 	)
 }
 

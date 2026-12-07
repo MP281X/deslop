@@ -634,8 +634,30 @@ function memberType(member: ESTree.TSSignature) {
 	return Option.map(Option.fromNullishOr(member.returnType), annotation => annotation.typeAnnotation)
 }
 
-// fallow-ignore-next-line complexity -- one recursive visitor follows TypeScript's finite type-node variants.
-function referencedTypeNames(node: ESTree.TSType | ESTree.TSTupleElement): string[] {
+// The one type inside a type that only wraps it.
+function wrappedType(node: ESTree.TSType | ESTree.TSTupleElement) {
+	if (node.type === 'TSArrayType' || node.type === 'TSNamedTupleMember') return Option.some(node.elementType)
+	if (
+		node.type === 'TSTypeOperator' ||
+		node.type === 'TSParenthesizedType' ||
+		node.type === 'TSOptionalType' ||
+		node.type === 'TSRestType'
+	) {
+		return Option.some(node.typeAnnotation)
+	}
+	if (node.type === 'TSFunctionType' || node.type === 'TSConstructorType') {
+		return Option.some(node.returnType.typeAnnotation)
+	}
+	return Option.none()
+}
+
+// The type a chain of wrappers holds.
+function unwrapped(node: ESTree.TSType | ESTree.TSTupleElement): ESTree.TSType | ESTree.TSTupleElement {
+	return Option.match(wrappedType(node), {onNone: () => node, onSome: unwrapped})
+}
+
+function referencedTypeNames(wrapper: ESTree.TSType | ESTree.TSTupleElement): string[] {
+	const node = unwrapped(wrapper)
 	if (node.type === 'TSTypeReference') {
 		const argumentNames = pipe(
 			Option.fromNullishOr(node.typeArguments),
@@ -645,29 +667,16 @@ function referencedTypeNames(node: ESTree.TSType | ESTree.TSTupleElement): strin
 		if (node.typeName.type !== 'Identifier') return argumentNames
 		return Array.prepend(argumentNames, node.typeName.name)
 	}
-	if (node.type === 'TSArrayType') return referencedTypeNames(node.elementType)
 	if (node.type === 'TSUnionType' || node.type === 'TSIntersectionType') {
 		return Array.flatMap(node.types, referencedTypeNames)
 	}
 	if (node.type === 'TSTemplateLiteralType') return Array.flatMap(node.types, referencedTypeNames)
-	if (
-		node.type === 'TSTypeOperator' ||
-		node.type === 'TSParenthesizedType' ||
-		node.type === 'TSOptionalType' ||
-		node.type === 'TSRestType'
-	) {
-		return referencedTypeNames(node.typeAnnotation)
-	}
-	if (node.type === 'TSNamedTupleMember') return referencedTypeNames(node.elementType)
 	if (node.type === 'TSTupleType') return Array.flatMap(node.elementTypes, referencedTypeNames)
 	if (node.type === 'TSIndexedAccessType') {
 		return Array.appendAll(referencedTypeNames(node.objectType), referencedTypeNames(node.indexType))
 	}
 	if (node.type === 'TSConditionalType') {
 		return Array.flatMap([node.checkType, node.extendsType, node.trueType, node.falseType], referencedTypeNames)
-	}
-	if (node.type === 'TSFunctionType' || node.type === 'TSConstructorType') {
-		return referencedTypeNames(node.returnType.typeAnnotation)
 	}
 	if (node.type === 'TSMappedType') {
 		return pipe(

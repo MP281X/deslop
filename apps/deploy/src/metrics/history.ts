@@ -13,8 +13,8 @@ import {
 	pipe
 } from 'effect'
 
-import {HistoryMinutes} from './contract.ts'
-import type {AppSample, Point, Sample} from './contract.ts'
+import {HistoryMinutes, Sample} from './contract.ts'
+import type {AppSample, Point} from './contract.ts'
 import {chartWindow} from './shared.ts'
 
 import type {AppId} from '#inventory/contract.ts'
@@ -100,7 +100,7 @@ function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 		)
 	}
 	const last = Array.lastNonEmpty(bucket)
-	return {
+	return Sample.make({
 		...Struct.pick(last, ['memoryTotal', 'step', 'time']),
 		apps: Array.match(reported, {
 			onEmpty: () => Option.none(),
@@ -172,14 +172,14 @@ function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 			point => point.storageCoverage,
 			point => point.storageUsed
 		)
-	} satisfies Sample
+	})
 }
 
 // What a measurement changes in each series: the stored point of the bucket it falls in, merged with it, or a new point.
 export function rollup(point: Point, stored: readonly Sample[]) {
 	return Array.map([SERIES[10], SERIES[60], SERIES[1440], SERIES[10_080], SERIES[43_200]] as const, step => {
 		// A reading covers the whole second its CPU was read, or none when it wasn't.
-		const fresh: Sample = {
+		const fresh = Sample.make({
 			...point,
 			apps: Option.map(
 				point.apps,
@@ -192,7 +192,7 @@ export function rollup(point: Point, stored: readonly Sample[]) {
 			),
 			since: point.time,
 			step
-		}
+		})
 		return pipe(
 			stored,
 			Array.findFirst(row => Duration.equals(row.step, step)),

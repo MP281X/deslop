@@ -1,4 +1,4 @@
-import {ByteSize, Effect, Match, Option, Record, String, pipe} from 'effect'
+import {ByteSize, Effect, Match, Option, Record, String, Struct, pipe} from 'effect'
 import type {SchemaIssue} from 'effect'
 
 import {HttpIncomingMessage, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -68,8 +68,9 @@ export const flightsHttp = HttpRouter.use(
 				}),
 				Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(IMAGE_BYTES)),
 				Effect.catchTags({
-					// oxlint-disable-next-line eslint-js/no-restricted-syntax -- FlightsError already supplies safe copy; its cause never goes to Share.
-					FlightsError: error => Effect.succeed(HttpServerResponse.jsonUnsafe({message: error.message}, {status: 422})),
+					// FlightsError already supplies safe copy; its cause never goes to Share.
+					FlightsError: error =>
+						Effect.succeed(HttpServerResponse.jsonUnsafe(Struct.pick(error, ['message']), {status: 422})),
 					HttpBodyError: cause =>
 						Effect.as(
 							Effect.logWarning('Trips could not encode the booking receipt', cause),
@@ -88,8 +89,8 @@ export const flightsHttp = HttpRouter.use(
 					ImportError: error =>
 						Effect.succeed(
 							HttpServerResponse.jsonUnsafe(
-								// oxlint-disable-next-line eslint-js/no-restricted-syntax -- Only the typed issues and their safe summary cross the share boundary.
-								{issues: error.issues, message: error.message, reason: error.reason},
+								// Only the typed issues and their safe summary cross the share boundary.
+								Struct.pick(error, ['issues', 'message', 'reason']),
 								{status: 422}
 							)
 						)

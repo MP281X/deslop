@@ -51,7 +51,6 @@ export const activityDelivery = Effect.fnUntraced(function* (
 			yield* prune
 			return Option.isSome(yield* lookup)
 		},
-		// oxlint-disable-next-line @deslop/lint/recover-named-failures -- The SQL failure can carry the device token.
 		Effect.mapError(() => ApnsError.make({message: 'Live Activity targets could not be read.'}))
 	)
 

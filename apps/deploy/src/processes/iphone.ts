@@ -77,7 +77,7 @@ export function NativeProcessHistory<M>(
 		)
 	)
 	const restarts = Array.flatMap(plot.restarts, at => {
-		if (at < plot.start || at > plot.end) return []
+		if (!Number.between(at, {maximum: plot.end, minimum: plot.start})) return []
 		return [slotAt(at, plot.start, plot.end)]
 	})
 	// The busiest slot is where memory and CPU together were fullest, the latest of them.

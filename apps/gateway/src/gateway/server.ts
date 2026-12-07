@@ -1,14 +1,15 @@
 import {
 	Array,
+	Context,
 	DateTime,
 	Duration,
-	Context,
 	Effect,
 	Fiber,
 	FiberHandle,
 	HashMap,
 	HashSet,
 	Layer,
+	Number,
 	Option,
 	RcMap,
 	Ref,
@@ -127,7 +128,7 @@ export class Gateway extends Context.Service<
 					),
 					Effect.andThen(catalogue.prune),
 					// The servers' storage failing leaves the registry as it was until the next read.
-					Effect.catch(cause => Effect.logWarning('The MCP servers could not be read', cause))
+					Effect.catch(error => Effect.logWarning('The MCP servers could not be read', error))
 				)
 			})
 			const read = Effect.fnUntraced(function* (headers: Headers.Headers) {
@@ -252,7 +253,7 @@ export class Gateway extends Context.Service<
 						onSuccess: found => catalogue.publishCatalogue(server, found)
 					})
 					const guarded = pipe(
-						Ref.update(publication.revision, count => count + 1),
+						Ref.update(publication.revision, Number.increment),
 						Effect.andThen(publish),
 						Effect.mapError(connectionFailure(server.name)),
 						Semaphore.withPermit(publication.lock)

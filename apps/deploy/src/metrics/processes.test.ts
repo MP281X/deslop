@@ -1,10 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, Fiber, Option, PubSub, Queue, Ref, Result, Stream, pipe} from 'effect'
+import {Array, DateTime, Effect, Fiber, Number, Option, PubSub, Queue, Ref, Result, Stream, pipe} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
-import type {AppHistoryFrame, ProcessSample} from './contract.ts'
+import {ProcessSample} from './contract.ts'
+import type {AppHistoryFrame} from './contract.ts'
 import {makeAppHistories} from './processes.ts'
 import type {ProcessUpdate} from './processes.ts'
 
@@ -14,11 +15,11 @@ import {DeployError} from '#machine/contract.ts'
 const APP = AppId.make('service:user:deslop-deploy.service')
 
 function row(time: number, memory: number) {
-	return {
+	return ProcessSample.make({
 		app: APP,
 		processes: [{cpu: Option.none(), key: `${EXECUTABLE_TRACK_PREFIX}node`, label: {detail: '', name: 'node'}, memory}],
 		time: DateTime.makeUnsafe(time)
-	} satisfies ProcessSample
+	})
 }
 
 it.effect(
@@ -29,12 +30,7 @@ it.effect(
 		const reads = yield* Ref.make(0)
 		const seeded = row(4000, 4)
 		const watch = yield* makeAppHistories(
-			() =>
-				pipe(
-					reads,
-					Ref.update(count => count + 1),
-					Effect.as([seeded])
-				),
+			() => pipe(reads, Ref.update(Number.increment), Effect.as([seeded])),
 			changes,
 			() => Stream.empty
 		)

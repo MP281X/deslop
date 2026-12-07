@@ -58,7 +58,8 @@ export function machineHistory(history: MachineHistory, range: TimeFrame) {
 		})
 		return {
 			high: Boolean.match(Array.isArrayEmpty(values), {
-				onFalse: () => Number.min(100, Number.max(low + 10, Math.ceil(Array.reduce(values, 0, Number.max) / 10) * 10)),
+				onFalse: () =>
+					Number.clamp(Math.ceil(Array.reduce(values, 0, Number.max) / 10) * 10, {maximum: 100, minimum: low + 10}),
 				onTrue: Function.constant(100)
 			}),
 			label: track.label,

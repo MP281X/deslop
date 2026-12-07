@@ -31,9 +31,10 @@ const Origin = HttpUrl.check(
 export type Port = typeof Port.Type
 export const Port = Schema.String.check(
 	Schema.isPattern(/^\d{1,5}$/u),
-	Schema.makeFilter((value: string) => Option.exists(Number.parse(value), port => port >= 1 && port <= 65_535), {
-		expected: 'a port between 1 and 65535'
-	})
+	Schema.makeFilter(
+		(value: string) => Option.exists(Number.parse(value), Number.between({maximum: 65_535, minimum: 1})),
+		{expected: 'a port between 1 and 65535'}
+	)
 )
 
 export type AppVersion = typeof AppVersion.Type

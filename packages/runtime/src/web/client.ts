@@ -23,7 +23,7 @@ export const endPageSession = pipe(
 	Effect.timeout('10 seconds'),
 	Effect.interruptible,
 	Effect.map(response => response.status === 204),
-	Effect.catch(cause => Effect.as(Effect.logWarning('Auth did not confirm sign-out', cause), false)),
+	Effect.catch(error => Effect.as(Effect.logWarning('Auth did not confirm sign-out', error), false)),
 	Effect.map(confirmed => {
 		if (confirmed) return {local: 'ended', remote: 'confirmed'} satisfies SignOutOutcome
 		return {local: 'unconfirmed', remote: 'unconfirmed'} satisfies SignOutOutcome

@@ -10,7 +10,7 @@ async function auditPage() {
 	}
 	/** @returns {string} */
 	function textOf(element) {
-		return (element.innerText || '').trim().replaceAll(/\s+/gu, ' ')
+		return (element.textContent || '').trim().replaceAll(/\s+/gu, ' ')
 	}
 	function describe(element) {
 		const slot = element.getAttribute('data-slot')

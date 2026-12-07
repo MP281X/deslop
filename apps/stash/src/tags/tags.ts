@@ -22,7 +22,7 @@ function tagKey(tag: string) {
 		String.toLowerCase,
 		String.normalize('NFC'),
 		String.replaceAll(/[^\p{L}\p{M}\p{N}+#]/gu, ''),
-		String.replace(/^([a-z]{2,}[a-rt-z])s$/u, '$1')
+		String.replace(/^(?<singular>[a-z]{2,}[a-rt-z])s$/u, '$<singular>')
 	)
 }
 

@@ -468,9 +468,13 @@ export function noteSplit<M, R = never>(
 													{
 														$type: 'listColumn',
 														width: Boolean.match(open, {
-															onFalse: () => Number.max(270, Number.min(pose.width / 2, pose.width - 320)),
+															onFalse: () =>
+																Number.clamp(pose.width / 2, {
+																	maximum: Number.max(270, pose.width - 320),
+																	minimum: 270
+																}),
 															// Room for a row's title and figures, as an iPad's sidebar has, while the item keeps a folded phone's width.
-															onTrue: () => Number.min(pose.width - 320, Number.max(320, pose.width * 0.4))
+															onTrue: () => Number.clamp(pose.width * 0.4, {maximum: pose.width - 320, minimum: 320})
 														})
 													},
 													{$type: 'stackedColumns', stacked: pose.display === 'cover'},

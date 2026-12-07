@@ -356,10 +356,11 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 				{onFalse: Array.empty<never>, onTrue: () => pagesOf(model, reading, model.reader?.held ?? [], false)}
 			),
 			key: `${indexes[0]}`,
-			pages: Boolean.match(at >= turn - 1 && at <= turn + 2, {
-				onFalse: Array.empty<never>,
-				onTrue: () => pagesOf(model, reading, indexes, at === turn)
-			})
+			pages: pipe(
+				at,
+				Number.between({maximum: turn + 2, minimum: turn - 1}),
+				Boolean.match({onFalse: Array.empty<never>, onTrue: () => pagesOf(model, reading, indexes, at === turn)})
+			)
 		})),
 		waiting,
 		wide,

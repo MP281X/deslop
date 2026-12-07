@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Effect, Ref, Result, pipe} from 'effect'
+import {Effect, Number, Ref, Result, pipe} from 'effect'
 
 import {FlightsError, IMAGE_BYTES, TicketSource, readTicketFile} from './contract.ts'
 
@@ -17,11 +17,7 @@ it.effect(
 			{
 				image: Effect.die('The PDF was treated as an image.'),
 				imageError: IMAGE_ERROR,
-				pdf: pipe(
-					reads,
-					Ref.update(count => count + 1),
-					Effect.as(pdf)
-				)
+				pdf: pipe(reads, Ref.update(Number.increment), Effect.as(pdf))
 			}
 		)
 		assert.deepStrictEqual(ticket, TicketSource.cases.pdf.make({pdf}))

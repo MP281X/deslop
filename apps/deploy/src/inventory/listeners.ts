@@ -171,8 +171,8 @@ export function makeListeners(command: Command, fs: FileSystem.FileSystem, http:
 					const origin = pipe(origins, Array.head, Option.getOrElse(Function.constant(UNREADABLE_SOCKET_PROCESS)))
 					const process = pipe(
 						origin.cwd,
-						Option.flatMap(String.match(/\/apps\/([^/]+)(?:\/|$)/u)),
-						Option.flatMap(match => Array.get(match, 1)),
+						Option.flatMap(String.match(/\/apps\/(?<app>[^/]+)(?:\/|$)/u)),
+						Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['app'])),
 						Option.orElse(() => {
 							if (Option.isNone(origin.executable)) return Option.none()
 							return Option.some(executableLabel(origin.executable).name)

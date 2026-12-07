@@ -200,12 +200,12 @@ export const makeCatalogue = Effect.gen(function* () {
 			pipe(
 				effect,
 				Effect.tapCause(cause => Effect.logWarning(`${server.name} call failed`, cause)),
-				Effect.catch(cause =>
+				Effect.catch(error =>
 					Effect.succeed(
 						McpSchema.CallToolResult.make({
 							content: [
 								{
-									text: `${connectionFailure(server.name)(cause).message}. The action may already have committed; inspect its current state before retrying. Use list_mcp_connections for connection failures.`,
+									text: `${connectionFailure(server.name)(error).message}. The action may already have committed; inspect its current state before retrying. Use list_mcp_connections for connection failures.`,
 									type: 'text'
 								}
 							],

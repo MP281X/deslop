@@ -59,7 +59,7 @@ export function watchJournal(
 							)
 						})
 					),
-					Stream.catch(cause => Stream.succeed(Result.fail(cause))),
+					Stream.catch(error => Stream.succeed(Result.fail(error))),
 					Stream.repeat(Schedule.spaced('5 seconds'))
 				)
 		})) satisfies WatchRestarts

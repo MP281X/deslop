@@ -35,13 +35,13 @@ export function linuxDisks(text: string) {
 		line => {
 			const fields = pipe(
 				line,
-				String.match(/^\s*(.+?)\s+([0-9]+)\s+([0-9]+)\s*$/u),
+				String.match(/^\s*(?<mount>.+?)\s+(?<total>[0-9]+)\s+(?<used>[0-9]+)\s*$/u),
 				Option.getOrThrowWith(() => DeployError.make({message: `df wrote a row without a size and use: ${line}`}))
 			)
 			return {
-				mount: fields[1] ?? '',
-				total: Schema.decodeUnknownSync(Schema.FiniteFromString)(fields[2]),
-				used: Schema.decodeUnknownSync(Schema.FiniteFromString)(fields[3])
+				mount: fields.groups?.['mount'] ?? '',
+				total: Schema.decodeUnknownSync(Schema.FiniteFromString)(fields.groups?.['total']),
+				used: Schema.decodeUnknownSync(Schema.FiniteFromString)(fields.groups?.['used'])
 			}
 		}
 	) satisfies Disk[]
@@ -128,8 +128,8 @@ export function appCgroup(path: string, siblings: readonly string[]) {
 	if (String.endsWith(name, '.service')) return Option.isNone(String.match(name, /^user@[0-9]+\.service$/u))
 	return pipe(
 		path,
-		String.match(/\/user@[0-9]+\.service\/app\.slice\/app-([^/]+)\.slice$/u),
-		Option.exists(match => Array.contains(siblings, `${match[1]}.service`))
+		String.match(/\/user@[0-9]+\.service\/app\.slice\/app-(?<app>[^/]+)\.slice$/u),
+		Option.exists(match => Array.contains(siblings, `${match.groups?.['app']}.service`))
 	)
 }
 

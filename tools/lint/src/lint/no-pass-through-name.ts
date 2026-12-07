@@ -1,4 +1,4 @@
-import {Array, Function, MutableList, Option, Predicate, String, pipe} from 'effect'
+import {Array, Function, MutableList, Number, Option, Predicate, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -239,7 +239,7 @@ function singleUseFunction(input: {context: Context; node: ESTree.Function | EST
 	return pipe(
 		unexportedBindingName(input.node),
 		Option.flatMap(name => singleRead({context: input.context, name, node: input.node})),
-		Option.filter(read => read.range[0] < input.node.range[0] || read.range[0] > input.node.range[1]),
+		Option.filter(read => !Number.between(read.range[0], {maximum: input.node.range[1], minimum: input.node.range[0]})),
 		Option.exists(read => {
 			if (read.parent.type !== 'CallExpression') return false
 			if (read.parent.callee !== read) {

@@ -93,8 +93,8 @@ export function inventorySources(
 								owned: Option.some(false),
 								port: pipe(
 									entry.handler[1].Proxy,
-									Option.flatMap(String.match(/^http:\/\/(?:127\.0\.0\.1|localhost):([0-9]+)/u)),
-									Option.flatMap(match => Number.parse(match[1] ?? ''))
+									Option.flatMap(String.match(/^http:\/\/(?:127\.0\.0\.1|localhost):(?<port>[0-9]+)/u)),
+									Option.flatMap(match => Number.parse(match.groups?.['port'] ?? ''))
 								),
 								publicAccess: Option.some(allowed),
 								state: 'observed',
