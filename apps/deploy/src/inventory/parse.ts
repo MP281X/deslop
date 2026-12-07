@@ -95,6 +95,16 @@ export function ownedUnits(text: string) {
 	}
 }
 
+// The units whose unit file a system package installed under /usr, from `systemctl show -p Id,FragmentPath`.
+export function packagedUnits(text: string) {
+	return pipe(
+		unitProperties(text),
+		Array.filter(fields => String.startsWith(fields['FragmentPath'] ?? '', '/usr/')),
+		Array.map(fields => UnitId.make(fields['Id'] ?? '')),
+		HashSet.fromIterable
+	)
+}
+
 // Why each failed unit stopped and when, by unit, from `systemctl show -p Id,ActiveState,Result,ExecMainCode,ExecMainStatus,StateChangeTimestamp --timestamp=unix`. A unit that recovered between its listing and this read is no longer failed, so it has no reason.
 export function unitFailures(text: string) {
 	return pipe(

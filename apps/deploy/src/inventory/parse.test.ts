@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, HashSet, Option, Record, Schema} from 'effect'
 
 import {APP_LIFECYCLE_MESSAGES, AppId, AppLifecycleEvent, UnitId} from './contract.ts'
-import {appUnit, ownedProcess, ownedUnits, restartTimes, socketLine, unitFailures} from './parse.ts'
+import {appUnit, ownedProcess, ownedUnits, packagedUnits, restartTimes, socketLine, unitFailures} from './parse.ts'
 import {ipv4Reachable} from './shared.ts'
 
 function unit(name: string, slice: string, trigger = '', type = 'simple') {
@@ -35,6 +35,18 @@ it('accepts canonical apps in the managed user slice, but not helpers or jobs', 
 	assert.deepStrictEqual(appUnit(AppId.make('service:system:deslop-scope.service')), Option.none())
 	assert.deepStrictEqual(appUnit(AppId.make('service:user:deslop-*.service')), Option.none())
 	assert.deepStrictEqual(appUnit(AppId.make('service:user:deslop-deploy-caddy.service')), Option.none())
+})
+
+it('tells a unit a system package installed from his own and transient ones by its unit file', () => {
+	const properties = [
+		'Id=at-spi-dbus-bus.service\nFragmentPath=/usr/lib/systemd/user/at-spi-dbus-bus.service',
+		'Id=minecraft.service\nFragmentPath=/home/me/.config/systemd/user/minecraft.service',
+		'Id=preview-one.service\nFragmentPath=/run/user/1000/systemd/transient/preview-one.service'
+	]
+	assert.deepStrictEqual(
+		packagedUnits(Array.join(properties, '\n\n')),
+		HashSet.make(UnitId.make('at-spi-dbus-bus.service'))
+	)
 })
 
 it('samples only processes in the matching user manager and slice', () => {
