@@ -41,7 +41,7 @@ function rememberedSeries(saved: SavedChapters) {
 	})
 }
 
-type RememberOptions = {
+export type RememberOptions = {
 	readonly catalogue?: readonly ChapterEntry[]
 	readonly progress?: Progress
 	readonly resume?: ChapterIdentity

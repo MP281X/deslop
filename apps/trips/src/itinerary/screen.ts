@@ -37,7 +37,7 @@ export function movedOf(was: Option.Option<string>, current: Option.Option<strin
 	return Option.map(Option.all({current, was}), times => ({current: times.current, was: times.was}))
 }
 
-type RowOptions = {
+export type RowOptions = {
 	readonly glyph?: SymbolName
 	readonly moved?: Option.Option<{current: string; was: string}>
 	readonly muted?: boolean
