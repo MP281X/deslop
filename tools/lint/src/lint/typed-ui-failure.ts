@@ -14,8 +14,7 @@ function isErrorField(property: ESTree.ObjectPropertyKind) {
 	)
 }
 
-function failureSchema(context: Context, propertyName: string, options?: ESTree.Node) {
-	if (options === undefined) return
+function failureSchema(context: Context, propertyName: string, options: ESTree.Node) {
 	const object = resolveBinding(context, options)
 	if (object.type !== 'ObjectExpression') return
 	// A later spread or computed key could override the error field; only report a known value.
@@ -51,7 +50,9 @@ export const typedRpcReadFailure = defineRule({
 				return
 			}
 
-			const schema = failureSchema(context, 'Unknown', node.arguments[0])
+			const options = node.arguments[0]
+			if (options === undefined) return
+			const schema = failureSchema(context, 'Unknown', options)
 			if (schema !== undefined) {
 				context.report({
 					message: 'Use the typed RPC read failure schema here; preserve domain, Auth and client failures.',
@@ -101,7 +102,9 @@ export const typedCommandFailure = defineRule({
 				return
 			}
 
-			const schema = failureSchema(context, 'String', node.arguments[1])
+			const options = node.arguments[1]
+			if (options === undefined) return
+			const schema = failureSchema(context, 'String', options)
 			if (schema !== undefined) {
 				context.report({
 					message: 'Keep the tagged command failure in its error schema; choose its display text in the feature.',
