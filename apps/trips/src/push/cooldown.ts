@@ -1,28 +1,7 @@
-import {Clock, Duration, Effect, HashMap, Option, Ref, flow, pipe} from 'effect'
-
-const RETRY_AFTER = Duration.toMillis(Duration.minutes(1))
+import {Cache, Effect} from 'effect'
 
 // Push rounds can wake repeatedly for the same flight. A failed target waits from the answer, not the round's start.
-export const cooldowns = Effect.gen(function* () {
-	const until = yield* Ref.make(HashMap.empty<string, number>())
-	return {
-		defer: Effect.fnUntraced(function* (key: string) {
-			const now = yield* Clock.currentTimeMillis
-			yield* Ref.update(
-				until,
-				flow(
-					HashMap.filter((time: number) => time > now),
-					HashMap.set(key, now + RETRY_AFTER)
-				)
-			)
-		}),
-		held: Effect.fnUntraced(function* (key: string) {
-			const now = yield* Clock.currentTimeMillis
-			return pipe(
-				yield* Ref.get(until),
-				HashMap.get(key),
-				Option.exists(time => time > now)
-			)
-		})
-	}
-})
+export const cooldowns = Effect.map(
+	Cache.make<string, void>({capacity: 1024, lookup: () => Effect.void, timeToLive: '1 minute'}),
+	held => ({defer: (key: string) => Cache.set(held, key, undefined), held: (key: string) => Cache.has(held, key)})
+)

@@ -2,6 +2,7 @@ import {NodeHttpClient} from '@effect/platform-node'
 import Undici from '@effect/platform-node/Undici'
 
 import {
+	Cache,
 	Config,
 	Context,
 	DateTime,
@@ -9,7 +10,6 @@ import {
 	Effect,
 	Exit,
 	Function,
-	HashMap,
 	Layer,
 	Option,
 	Predicate,
@@ -115,15 +115,14 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				return yield* Jwk.importPkcs8(Redacted.make(der), 'ES256', {kid: found.keyId})
 			})
 		)
-		const retrying = yield* Ref.make(HashMap.empty<string, {answer: ApnsAnswer; until: DateTime.Utc}>())
-		const deferred = Effect.fnUntraced(function* (key: string) {
-			const now = yield* DateTime.now
-			return pipe(
-				yield* Ref.get(retrying),
-				HashMap.get(key),
-				Option.filter(pending => DateTime.isGreaterThan(pending.until, now)),
-				Option.map(pending => pending.answer)
-			)
+		// A retryable answer is replayed for the same push until Apple can take it again.
+		const retrying = yield* Cache.makeWith<string, ApnsAnswer>(() => Effect.never, {
+			capacity: 1024,
+			timeToLive: exit =>
+				Exit.match(exit, {
+					onFailure: Function.constant(0),
+					onSuccess: answer => (answer.status >= 500 ? Duration.minutes(15) : Duration.seconds(30))
+				})
 		})
 		// Apple accepts a provider token for an hour and refuses one renewed more than every twenty minutes.
 		const [providerToken, renewProviderToken] = yield* pipe(
@@ -157,7 +156,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				notification,
 				() => `${request.method} ${request.url} ${request.headers['apns-channel-id'] ?? ''}`
 			)
-			const pending = Option.getOrUndefined(yield* deferred(key))
+			const pending = Option.getOrUndefined(yield* Cache.getOption(retrying, key))
 			if (pending !== undefined) return pending
 			const tooLarge = Option.getOrUndefined(yield* oversized(request))
 			if (tooLarge !== undefined) return tooLarge
@@ -186,15 +185,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				yield* renewProviderToken
 			}
 			const answer = apnsAnswer(reply)
-			const receivedAt = yield* DateTime.now
-			yield* Ref.update(retrying, cached => {
-				const current = HashMap.filter(cached, Function.flow(Struct.get('until'), DateTime.isGreaterThan(receivedAt)))
-				if (!ApnsAnswer.isAnyOf(['Retry'])(answer)) return HashMap.remove(current, key)
-				return HashMap.set(current, key, {
-					answer,
-					until: DateTime.addDuration(receivedAt, answer.status >= 500 ? Duration.minutes(15) : Duration.seconds(30))
-				})
-			})
+			yield* ApnsAnswer.isAnyOf(['Retry'])(answer) ? Cache.set(retrying, key, answer) : Cache.invalidate(retrying, key)
 			return answer
 		})
 		const createChannel = Effect.fn('Apns.createChannel')(function* (bundle: string) {
@@ -303,7 +294,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 			}, withSignature),
 			// The answer a start gets without asking Apple, which is the retry it was given a moment ago, or too large, for which no channel is created.
 			startHeld: Effect.fn('Apns.startHeld')(function* (target: Target, leg: string, body: Payload) {
-				const pending = Option.getOrUndefined(yield* deferred(yield* startKey(target, leg, body)))
+				const pending = Option.getOrUndefined(yield* Cache.getOption(retrying, yield* startKey(target, leg, body)))
 				if (pending !== undefined) return Option.some(pending)
 				// Without its channel id, which is all a start has before its channel exists.
 				return yield* oversized(yield* startRequest(target, body, ''))
