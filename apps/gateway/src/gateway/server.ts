@@ -52,8 +52,7 @@ export class Gateway extends Context.Service<
 		// Resolve a known name without requiring the caller to list tools first.
 		readonly resolve: (
 			name: string,
-			headers: Headers.Headers,
-			authorize: Effect.Effect<boolean>
+			headers: Headers.Headers
 		) => Effect.Effect<Option.Option<ConnectionAccess>, AuthError>
 	}
 >()('@deslop/gateway/gateway/server/Gateway') {
@@ -177,12 +176,7 @@ export class Gateway extends Context.Service<
 					{onlyIfMissing: true}
 				)
 			})
-			const resolveOwner = Effect.fnUntraced(function* (
-				name: string,
-				owner: ServerIdentity,
-				headers: Headers.Headers,
-				authorize: Effect.Effect<boolean>
-			) {
+			const resolveOwner = Effect.fnUntraced(function* (name: string, owner: ServerIdentity, headers: Headers.Headers) {
 				const current = yield* connections.target(owner.id).pipe(
 					Effect.asSome,
 					Effect.catchIf(
@@ -198,7 +192,6 @@ export class Gateway extends Context.Service<
 				) {
 					return current
 				}
-				if (!(yield* authorize)) return Option.none()
 				if (current.value.status !== 'Connected') {
 					return yield* AuthError.make({
 						cause: Option.none(),
@@ -211,18 +204,12 @@ export class Gateway extends Context.Service<
 				return Option.none()
 			})
 
-			const resolveUnknown = Effect.fnUntraced(function* (
-				name: string,
-				headers: Headers.Headers,
-				authorize: Effect.Effect<boolean>
-			) {
+			const resolveUnknown = Effect.fnUntraced(function* (name: string, headers: Headers.Headers) {
 				// An older id may hold an underscore, so every server whose id could begin the name is read, never just the first.
 				const candidates = Array.filter(yield* connections.definitions, server =>
 					String.startsWith(name, `${server.id}__`)
 				)
 				if (!Array.isArrayNonEmpty(candidates)) return
-				// Registered calls use MCP's own auth check; discovery needs a verified bearer before starting work.
-				if (!(yield* authorize)) return
 				// A saved descriptor is not evidence that the server is still authorized.
 				const connected = Array.filter(candidates, server => server.status === 'Connected')
 				if (!Array.isArrayNonEmpty(connected)) {
@@ -270,13 +257,13 @@ export class Gateway extends Context.Service<
 				first,
 				refresh,
 				removed: Effect.withSpan(catalogue.prune, 'Gateway.removed'),
-				resolve: Effect.fn('Gateway.resolve')(function* (name, headers, authorize) {
+				resolve: Effect.fn('Gateway.resolve')(function* (name, headers) {
 					return yield* pipe(
 						yield* Ref.get(catalogue.installed),
 						HashMap.get(name),
 						Option.match({
-							onNone: () => Effect.as(resolveUnknown(name, headers, authorize), Option.none()),
-							onSome: owner => resolveOwner(name, owner, headers, authorize)
+							onNone: () => Effect.as(resolveUnknown(name, headers), Option.none()),
+							onSome: owner => resolveOwner(name, owner, headers)
 						})
 					)
 				})

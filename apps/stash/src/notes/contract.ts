@@ -3,7 +3,7 @@ import {Schema, Struct, pipe, Option} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {RpcAuth, User, UserId} from '@deslop/runtime/shared/auth'
+import {RpcMember, User, UserId} from '@deslop/runtime/shared/auth'
 
 export class NotesError extends Schema.TaggedError<NotesError>()('NotesError', {
 	cause: Schema.OptionFromOptional(Schema.Defect()),
@@ -310,4 +310,4 @@ export const NotesRpcs = RpcGroup.make(
 	// The rule changes of the last 30 days, newest first.
 	Rpc.make('pages.feed', {error: NotesError, stream: true, success: Schema.Array(RuleChange.json)}),
 	Rpc.make('pages.page', {error: NotesError, payload: Schema.Struct({tag: TagName}), stream: true, success: Page})
-).middleware(RpcAuth)
+).middleware(RpcMember)

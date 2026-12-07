@@ -45,7 +45,9 @@ runApp({
 	),
 	icon,
 	// Access requests cannot be approved through a framing site.
-	middleware: app => Effect.map(app, HttpServerResponse.setHeader('content-security-policy', "frame-ancestors 'none'")),
+	middleware: Effect.succeed(app =>
+		Effect.map(app, HttpServerResponse.setHeader('content-security-policy', "frame-ancestors 'none'"))
+	),
 	routes: Layer.provide(
 		Layer.mergeAll(
 			identityHttp,
@@ -53,7 +55,6 @@ runApp({
 			signInsHttp,
 			layerRpc({group: RpcContracts, handlers: Layer.mergeAll(identityHandlers, peopleHandlers, sessionsHandlers)}),
 			layerMcp({
-				contracts: peopleTools,
 				instructions: 'Manage people as an admin.',
 				registrations: Layer.provide(McpServer.toolkit(peopleTools), peopleToolHandlers)
 			})

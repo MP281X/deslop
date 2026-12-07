@@ -1,9 +1,10 @@
 import {ByteSize, Effect, FileSystem, Layer, Path} from 'effect'
 
-import {HttpRouter, HttpServerResponse} from 'effect/http'
+import {HttpServerResponse} from 'effect/http'
 
+import {route} from '@deslop/runtime/server/auth'
 import {runApp} from '@deslop/runtime/server/cli'
-import {layerRpc} from '@deslop/runtime/server/http'
+import {layerHttp, layerRpc} from '@deslop/runtime/server/http'
 
 import icon from './web/icon.svg'
 
@@ -12,16 +13,23 @@ import {PresenceHandlers} from '#presence/handlers.ts'
 import {Presence} from '#presence/server.ts'
 
 // The CV's own document, built beside the profile's so link previews and no-script readers see it.
-const cvPage = HttpRouter.use(router =>
+const cvPage = layerHttp(
 	Effect.gen(function* () {
 		const html = yield* (yield* FileSystem.FileSystem).readFileString(
 			(yield* Path.Path).join(import.meta.dirname, 'client', 'cv.html')
 		)
-		yield* router.add(
-			'GET',
-			'/cv',
-			HttpServerResponse.text(html, {contentType: 'text/html; charset=utf-8', headers: {'cache-control': 'no-cache'}})
-		)
+		return [
+			route.public(
+				'GET',
+				'/cv',
+				Effect.succeed(
+					HttpServerResponse.text(html, {
+						contentType: 'text/html; charset=utf-8',
+						headers: {'cache-control': 'no-cache'}
+					})
+				)
+			)
+		]
 	})
 )
 

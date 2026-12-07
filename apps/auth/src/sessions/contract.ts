@@ -3,7 +3,7 @@ import {Schema} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {AuthError, RpcAuth, UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, RpcMember, UserId} from '@deslop/runtime/shared/auth'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 // A row of the sessions page; `current` marks the browser asking.
@@ -34,7 +34,7 @@ export const SessionsRpcs = RpcGroup.make(
 		stream: true,
 		success: Schema.Array(SlotRequests)
 	})
-).middleware(RpcAuth)
+).middleware(RpcMember)
 
 // One browser signed in at Auth; its cookie holds the secret whose hash is the id.
 export class CookieSession extends Model.Class<CookieSession>('CookieSession')({

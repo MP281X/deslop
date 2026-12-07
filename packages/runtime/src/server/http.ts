@@ -3,10 +3,24 @@ import {createServer} from 'node:http'
 
 import {NodeHttpServer} from '@effect/platform-node'
 
-import {Array, ByteSize, Config, Effect, FileSystem, Layer, Option, Path, Predicate, Result, String, pipe} from 'effect'
+import {
+	Array,
+	ByteSize,
+	Config,
+	Context,
+	Effect,
+	FileSystem,
+	Layer,
+	Option,
+	Path,
+	Predicate,
+	Result,
+	String,
+	pipe
+} from 'effect'
+import type {Scope} from 'effect'
 
 import {McpProtocol, McpSchema, McpServer} from 'effect/ai'
-import type {Toolkit} from 'effect/ai'
 import {
 	Headers,
 	HttpIncomingMessage,
@@ -21,12 +35,13 @@ import {
 import {RpcSerialization, RpcServer} from 'effect/rpc'
 import type {Rpc, RpcGroup} from 'effect/rpc'
 
-import {Auth, HttpAuth, clientAddress, localAuth} from '#server/auth.ts'
-import {registerIPhoneUpdates} from '#server/iphone-update.ts'
+import {Auth, HttpAuth, clientAddress, localAuth, route} from '#server/auth.ts'
+import type {AccessRoute} from '#server/auth.ts'
+import {iphoneUpdateRoutes} from '#server/iphone-update.ts'
 import {McpStream, layerStructuredTools} from '#server/mcp.ts'
 import {appName, packageMetadata} from '#server/package.ts'
-import {recordRpcContracts, recordToolContracts} from '#server/probe-capture.ts'
 import {FRAME_HEADERS, failureOptions, isSignOutConfirmed, upgradeOnlyHeaders} from '#shared/auth.ts'
+import type {RpcMember, RpcPublic} from '#shared/auth.ts'
 import {RpcStream, layerRpcStream} from '#shared/rpc.ts'
 import {
 	ACCOUNT_PATH,
@@ -42,6 +57,34 @@ import {layerOtlp} from '#shared/telemetry.ts'
 
 const LOOPBACK = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[\da-f:.]+\])$/iu
 const OTLP = ['/v1/traces', '/v1/logs']
+
+// The router, out of an app's reach: an app serves only through `layerHttp`, `layerRpc` and `layerMcp`, each of which names who may call.
+class AppRouter extends Context.Service<AppRouter, {readonly router: HttpRouter.HttpRouter}>()(
+	'@deslop/runtime/server/http/AppRouter'
+) {}
+export type {AppRouter}
+
+export const layerAppRouter = Layer.effect(
+	AppRouter,
+	Effect.map(HttpRouter.HttpRouter, router => ({router}))
+)
+
+export function layerHttp<const Routes extends readonly AccessRoute<unknown, unknown>[], EX = never, RX = never>(
+	routes: Routes | Effect.Effect<Routes, EX, RX>
+): Layer.Layer<
+	never,
+	EX,
+	| AppRouter
+	| Exclude<RX, Scope.Scope>
+	| HttpRouter.Request.From<'Requires', Exclude<HttpRouter.Route.Context<Routes[number]>, HttpRouter.Provided>>
+	| HttpRouter.Request.From<'Error', HttpRouter.Route.Error<Routes[number]>>
+> {
+	return Layer.effectDiscard(
+		Effect.gen(function* () {
+			yield* (yield* AppRouter).router.addAll(yield* Effect.isEffect(routes) ? routes : Effect.succeed(routes))
+		})
+	)
+}
 
 // One cross-site check per app: a foreign Origin is refused except for OTLP, and without an issuer only loopback, IP and canonical hosts are served.
 const crossSiteGuard = HttpMiddleware.make(app =>
@@ -103,39 +146,17 @@ export const layerTelemetry = Layer.unwrap(
 	})
 )
 
-export const layerRoutes = HttpRouter.use(router =>
+export const layerRoutes = layerHttp(
 	Effect.gen(function* () {
 		const auth = yield* Auth
 		const issuer = yield* Config.option(Config.String('AUTH_URL'))
 		const traces = yield* Config.option(Config.String('OTEL_URL'))
 		const canonical = yield* Config.String('APP_URL')
 		const metadata = yield* Effect.cached(packageMetadata)
-		yield* registerIPhoneUpdates(router, auth, canonical)
-		yield* router.add(
-			'GET',
-			RUNTIME_PATH,
-			Effect.gen(function* () {
-				const release = yield* metadata
-				return yield* HttpServerResponse.schemaJson(RuntimeConfig)({
-					auth: issuer,
-					name: String.replace(release.name, '@deslop/', ''),
-					traces,
-					version: release.version
-				})
-			})
-		)
-		yield* router.add(
-			'GET',
-			ACCOUNT_PATH,
-			Effect.gen(function* () {
-				const account = yield* Effect.result(auth.recheck((yield* HttpServerRequest.HttpServerRequest).headers))
-				if (Result.isFailure(account)) return HttpServerResponse.empty(failureOptions(account.failure, 401))
-				return yield* HttpServerResponse.schemaJson(Account)(account.success, {headers: {'cache-control': 'no-store'}})
-			})
-		)
+		const client = yield* HttpClient.HttpClient
 		// Sign-in and sign-out happen at Auth, whose cookie every app on its domain reads.
-		for (const origin of Option.toArray(issuer)) {
-			yield* router.add(
+		const signing = Array.flatMap(Option.toArray(issuer), origin => [
+			route.public(
 				'GET',
 				'/auth/sign-in',
 				Effect.map(HttpServerRequest.HttpServerRequest, request =>
@@ -145,9 +166,8 @@ export const layerRoutes = HttpRouter.use(router =>
 						})}`
 					)
 				)
-			)
-			const client = yield* HttpClient.HttpClient
-			yield* router.add(
+			),
+			route.public(
 				'POST',
 				SIGN_OUT_PATH,
 				Effect.gen(function* () {
@@ -181,7 +201,36 @@ export const layerRoutes = HttpRouter.use(router =>
 					)
 				})
 			)
-		}
+		])
+		return [
+			...(yield* iphoneUpdateRoutes(canonical)),
+			...signing,
+			route.public(
+				'GET',
+				RUNTIME_PATH,
+				Effect.gen(function* () {
+					const release = yield* metadata
+					return yield* HttpServerResponse.schemaJson(RuntimeConfig)({
+						auth: issuer,
+						name: String.replace(release.name, '@deslop/', ''),
+						traces,
+						version: release.version
+					})
+				})
+			),
+			// Answers every caller with their account or why there is none.
+			route.public(
+				'GET',
+				ACCOUNT_PATH,
+				Effect.gen(function* () {
+					const account = yield* Effect.result(auth.recheck((yield* HttpServerRequest.HttpServerRequest).headers))
+					if (Result.isFailure(account)) return HttpServerResponse.empty(failureOptions(account.failure, 401))
+					return yield* HttpServerResponse.schemaJson(Account)(account.success, {
+						headers: {'cache-control': 'no-store'}
+					})
+				})
+			)
+		]
 	})
 )
 
@@ -189,7 +238,7 @@ export function layerIcon(icon: string) {
 	const response = Effect.succeed(
 		HttpServerResponse.text(icon, {contentType: 'image/svg+xml', headers: {'cache-control': 'public, max-age=86400'}})
 	)
-	return Layer.mergeAll(HttpRouter.add('GET', '/icon', response), HttpRouter.add('GET', '/favicon.ico', response))
+	return layerHttp([route.public('GET', '/icon', response), route.public('GET', '/favicon.ico', response)])
 }
 
 export const layerWeb = Layer.unwrap(
@@ -201,26 +250,28 @@ export const layerWeb = Layer.unwrap(
 		}
 		const name = String.capitalize(yield* appName)
 		return Layer.mergeAll(
-			HttpRouter.add(
-				'GET',
-				MANIFEST_PATH,
-				Effect.succeed(
-					HttpServerResponse.jsonUnsafe(
-						{
-							...(name === 'Portfolio' && {background_color: '#0d0c0c', theme_color: '#0d0c0c'}),
-							display: 'standalone',
-							// Only the tiled raster: an installed icon must be opaque, and /icon is transparent.
-							icons: [{purpose: 'any', src: '/apple-touch-icon.png', type: 'image/png'}],
-							id: '/',
-							name,
-							scope: '/',
-							short_name: name,
-							start_url: '/'
-						},
-						{contentType: 'application/manifest+json', headers: {'cache-control': 'no-cache'}}
+			layerHttp([
+				route.public(
+					'GET',
+					MANIFEST_PATH,
+					Effect.succeed(
+						HttpServerResponse.jsonUnsafe(
+							{
+								...(name === 'Portfolio' && {background_color: '#0d0c0c', theme_color: '#0d0c0c'}),
+								display: 'standalone',
+								// Only the tiled raster: an installed icon must be opaque, and /icon is transparent.
+								icons: [{purpose: 'any', src: '/apple-touch-icon.png', type: 'image/png'}],
+								id: '/',
+								name,
+								scope: '/',
+								short_name: name,
+								start_url: '/'
+							},
+							{contentType: 'application/manifest+json', headers: {'cache-control': 'no-cache'}}
+						)
 					)
 				)
-			),
+			]),
 			HttpStaticServer.layer({
 				cacheControl: 'public, max-age=31536000, immutable',
 				prefix: '/assets',
@@ -231,11 +282,12 @@ export const layerWeb = Layer.unwrap(
 	})
 )
 
+// The socket is open to anyone: each RPC's own access word decides who may call it.
 const layerRpcProtocol = Layer.effect(
 	RpcServer.Protocol,
 	Effect.gen(function* () {
 		const websocket = yield* RpcServer.makeProtocolWithHttpEffectWebsocket
-		yield* (yield* HttpRouter.HttpRouter).add(
+		yield* (yield* AppRouter).router.add(
 			'GET',
 			RPC_PATH,
 			Effect.provideServiceEffect(
@@ -259,33 +311,34 @@ const layerRpcProtocol = Layer.effect(
 	})
 )
 
-export function layerRpc<Rpcs extends Rpc.AnyWithProps, E, R>(options: {
+// The RPCs of a group that carry neither RpcPublic nor RpcMember; RpcAdmin needs RpcMember outside it.
+type Undeclared<R> =
+	R extends Rpc.Rpc<infer Tag, infer _Payload, infer _Success, infer _Error, infer Middleware, infer _Requires>
+		? [Extract<Middleware, typeof RpcPublic | typeof RpcMember>] extends [never]
+			? Tag
+			: never
+		: never
+
+export function layerRpc<Rpcs extends Rpc.Any, E, R>(options: {
 	disableTracing?: boolean
-	group: RpcGroup.RpcGroup<Rpcs>
+	group: RpcGroup.RpcGroup<Rpcs> &
+		([Undeclared<Rpcs>] extends [never] ? unknown : {readonly 'declare RpcPublic or RpcMember on': Undeclared<Rpcs>})
 	handlers: Layer.Layer<Rpc.ToHandler<Rpcs>, E, R>
 }) {
-	return Layer.merge(
-		Layer.effectDiscard(recordRpcContracts(options.group)),
-		Layer.provide(
-			RpcServer.layer(
-				// Marked for every server before its handler or auth check runs, so a subscription is never read as a failed call.
-				options.group.middleware(RpcStream),
-				{disableTracing: options.disableTracing}
-			),
-			layerRpcProtocol
-		)
+	return Layer.provide(
+		RpcServer.layer(
+			// Marked for every server before its handler or auth check runs, so a subscription is never read as a failed call.
+			options.group.middleware(RpcStream),
+			{disableTracing: options.disableTracing}
+		),
+		layerRpcProtocol
 	).pipe(Layer.provide(options.handlers), Layer.provide(layerRpcStream))
 }
 
-// Codex speaks MCP's stateless 2026-07-28 revision; Claude still opens a session, which it ends with DELETE. Callers are named as on every route: by tailnet, Auth's cookie or an app's on-behalf claim.
-export function layerMcp<E, R>(options: {
-	contracts: Toolkit.Any
-	instructions: string
-	registrations: Layer.Layer<never, E, R>
-}) {
+// Codex speaks MCP's stateless 2026-07-28 revision; Claude still opens a session, which it ends with DELETE. Every tool is a member's: callers are named as on every route, by tailnet, Auth's cookie or an app's on-behalf claim, and an admin tool proves its caller with `requireAdmin`.
+export function layerMcp<E, R>(options: {instructions: string; registrations: Layer.Layer<never, E, R>}) {
 	return Layer.unwrap(
 		Effect.gen(function* () {
-			yield* recordToolContracts(options.contracts)
 			const metadata = yield* packageMetadata
 			return Layer.provide(
 				McpServer.layerHttp({
@@ -298,7 +351,14 @@ export function layerMcp<E, R>(options: {
 					registrations: Layer.provide(options.registrations, layerStructuredTools),
 					version: metadata.version
 				}),
-				Layer.merge(HttpAuth.layer, McpStream.layer)
+				Layer.mergeAll(
+					HttpAuth.layer,
+					McpStream.layer,
+					Layer.effect(
+						HttpRouter.HttpRouter,
+						Effect.map(AppRouter, app => app.router)
+					)
+				)
 			)
 		})
 	)
@@ -311,13 +371,5 @@ export function layerNodeHttpServer(frames: ByteSize.ByteSize) {
 		host: Config.String('HOST'),
 		port: Config.Port('PORT'),
 		websocket: Config.succeed({maxPayload: ByteSize.toNumberUnsafe(frames)})
-	})
-}
-
-export function layerProbeHttpServer(frames: ByteSize.ByteSize) {
-	return NodeHttpServer.layer(createServer, {
-		host: '127.0.0.1',
-		port: 0,
-		websocket: {maxPayload: ByteSize.toNumberUnsafe(frames)}
 	})
 }

@@ -1,9 +1,11 @@
 import {Effect, Schema, Stream, String} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
-import {HttpRouter, HttpServerRequest} from 'effect/http'
+import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {AuthError, CurrentUser} from '@deslop/runtime/shared/auth'
+import {route} from '@deslop/runtime/server/auth'
+import {layerHttp} from '@deslop/runtime/server/http'
+import {AuthError, CurrentUser, failureOptions} from '@deslop/runtime/shared/auth'
 
 import {AiProvider, AiProxyRpcs} from './contract.ts'
 import {AiProxy} from './server.ts'
@@ -42,15 +44,23 @@ export const aiProxyHandlers = AiProxyRpcs.toLayer(
 	})
 )
 
-export const aiProxyHttp = HttpRouter.use(router =>
-	Effect.gen(function* () {
-		const ai = yield* AiProxy
-		yield* router.add(
+// The AI SDKs read a refusal from JSON, so the member gate answers in their shape.
+export const aiProxyHttp = layerHttp(
+	Effect.map(AiProxy, ai => [
+		route.member(
 			'*',
 			'/ai/*',
 			Effect.gen(function* () {
-				return yield* ai.proxy(String.slice((yield* HttpServerRequest.HttpServerRequest).url, '/ai/'.length))
-			})
+				const rest = String.slice((yield* HttpServerRequest.HttpServerRequest).url, '/ai/'.length)
+				return yield* ai.proxy(yield* CurrentUser, rest)
+			}),
+			{
+				refused: error =>
+					HttpServerResponse.jsonUnsafe(
+						{error: {message: 'AI access could not be verified. Check your sign-in or try again shortly.'}},
+						failureOptions(error, 401)
+					)
+			}
 		)
-	})
+	])
 )

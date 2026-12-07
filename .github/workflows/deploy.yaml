@@ -50,8 +50,6 @@ jobs:
         run: vp run check
       - name: Build
         run: vp run build
-      - name: Probe each built server's authorization
-        run: vp run -r --parallel --concurrency-limit 4 --log grouped probe
       - name: Test
         run: vp run test
 

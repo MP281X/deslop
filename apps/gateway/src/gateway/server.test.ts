@@ -152,16 +152,13 @@ it.effect(
 			['a__b__run']
 		)
 		yield* Ref.set(service.targets, [])
-		yield* service.gateway.resolve('a__b__run', headers, Effect.die('Known tool triggered discovery auth'))
+		yield* service.gateway.resolve('a__b__run', headers)
 		assert.deepStrictEqual(yield* Ref.get(service.targets), [owner.id])
 		assert.strictEqual(yield* Ref.get(service.scans), 0)
 
 		yield* Ref.update(service.rows, HashMap.set<ServerId, ConnectionState>(owner.id, {...owner, status: 'Expired'}))
 		yield* Ref.set(service.targets, [])
-		assert.instanceOf(
-			yield* Effect.flip(service.gateway.resolve('a__b__run', headers, Effect.succeed(true))),
-			AuthError
-		)
+		assert.instanceOf(yield* Effect.flip(service.gateway.resolve('a__b__run', headers)), AuthError)
 		assert.deepStrictEqual(yield* Ref.get(service.targets), [owner.id])
 		assert.strictEqual(yield* Ref.get(service.scans), 0)
 		assert.deepStrictEqual(yield* Ref.get(service.reads), [owner.url, other.url])

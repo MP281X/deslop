@@ -18,8 +18,7 @@ import {
 import {validateAuthorizationResponseIssuer} from '@modelcontextprotocol/client'
 import {FetchHttpClient, HttpClient} from 'effect/http'
 
-import {requireAdmin} from '@deslop/runtime/server/auth'
-import type {Admin, User, UserId} from '@deslop/runtime/shared/auth'
+import type {Admin, UserId} from '@deslop/runtime/shared/auth'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
 import type {Callback, ConnectParams, ConnectionOAuthState, OAuthCode, ServerMetadata} from './contract.ts'
@@ -44,13 +43,6 @@ type Pending = CallbackFlow &
 
 type Commit = (publish: Effect.Effect<void, AuthError>) => Effect.Effect<boolean, AuthError>
 type Discover = (target: ServerIdentity, commit: Commit) => Effect.Effect<boolean, AuthError>
-
-export const authorizeConnect = Effect.fn('Grants.authorizeConnect')(function* <E, R>(
-	identify: Effect.Effect<User, AuthError>,
-	read: Effect.Effect<ConnectParams, E, R>
-) {
-	return {admin: yield* requireAdmin(yield* identify, 'Only an admin can manage MCP servers'), params: yield* read}
-})
 
 export class Grants extends Context.Service<
 	Grants,

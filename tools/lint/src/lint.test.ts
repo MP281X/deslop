@@ -314,8 +314,8 @@ export {page}`
 			Effect.fnUntraced(function* () {
 				// Scope's TelemetryRpcs in #676, reduced to telemetry.watch.
 				const source = `import {Rpc, RpcGroup, RpcMiddleware} from 'effect/rpc'
-class RpcAuth extends RpcMiddleware.Service<RpcAuth>()('RpcAuth') {}
-export class TelemetryRpcs extends RpcGroup.make(Rpc.make('telemetry.watch')).middleware(RpcAuth) {}`
+class RpcMember extends RpcMiddleware.Service<RpcMember>()('RpcMember') {}
+export class TelemetryRpcs extends RpcGroup.make(Rpc.make('telemetry.watch')).middleware(RpcMember) {}`
 				const rejected = yield* lintSource({
 					'apps/portfolio/src/presence/contract.ts': source,
 					'apps/scope/src/telemetry/contract.ts': source
@@ -326,7 +326,7 @@ export class TelemetryRpcs extends RpcGroup.make(Rpc.make('telemetry.watch')).mi
 					'apps/scope/src/telemetry/contract.ts': pipe(
 						source,
 						String.replace('class TelemetryRpcs extends', 'const TelemetryRpcs ='),
-						String.replace(')).middleware(RpcAuth) {}', ')).middleware(RpcAuth)')
+						String.replace(')).middleware(RpcMember) {}', ')).middleware(RpcMember)')
 					)
 				})
 				assert.deepStrictEqual(accepted.stdout.diagnostics, [])
@@ -351,8 +351,8 @@ export const PresenceRpcs = RpcGroup.make(Rpc.make('presence.move'))`
 				const accepted = yield* lintSource({
 					'apps/fresh/src/contracts.ts': `import {RpcMiddleware} from 'effect/rpc'
 import {PresenceRpcs} from './presence/contract.ts'
-class RpcAuth extends RpcMiddleware.Service<RpcAuth>()('RpcAuth') {}
-export const RpcContracts = PresenceRpcs.middleware(RpcAuth)`,
+class RpcMember extends RpcMiddleware.Service<RpcMember>()('RpcMember') {}
+export const RpcContracts = PresenceRpcs.middleware(RpcMember)`,
 					'apps/fresh/src/presence/contract.ts': source
 				})
 				assert.deepStrictEqual(accepted.stdout.diagnostics, [])

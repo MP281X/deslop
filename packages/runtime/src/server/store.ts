@@ -7,7 +7,6 @@ import {Reactivity} from 'effect/reactivity'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {appName, packageRoot} from '#server/package.ts'
-import {AuthorizationProbe} from '#server/probe-capture.ts'
 
 // A checkout holds `pnpm-workspace.yaml` at its root; an npm installation has none above it.
 const checkoutRoot = Effect.fnUntraced(function* (
@@ -22,8 +21,6 @@ const checkoutRoot = Effect.fnUntraced(function* (
 })
 
 export const dataDirectory = Effect.gen(function* () {
-	const probe = yield* Effect.serviceOption(AuthorizationProbe)
-	if (Option.isSome(probe)) return probe.value.directory
 	const path = yield* Path.Path
 	const name = yield* appName
 	const directory = yield* Option.match(yield* checkoutRoot(packageRoot), {

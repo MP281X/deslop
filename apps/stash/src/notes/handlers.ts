@@ -3,6 +3,8 @@ import {Array, DateTime, Effect, Function, Match, Option, Schema, String, Struct
 import {Prompt, Tool, Toolkit} from 'effect/ai'
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
+import {route} from '@deslop/runtime/server/auth'
+import {layerHttp} from '@deslop/runtime/server/http'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 
 import {
@@ -267,66 +269,62 @@ function image(found: Image) {
 }
 
 // The share extension sends captures and photos over HTTP, and the pages show pictures from here.
-export const notesHttp = HttpRouter.use(router =>
+export const notesHttp = layerHttp(
 	Effect.gen(function* () {
 		const notes = yield* Notes
-		yield* router.add(
-			'POST',
-			'/api/capture',
-			Effect.catchTags(
-				Effect.gen(function* () {
-					yield* notes.capture((yield* CurrentUser).id, yield* HttpServerRequest.schemaBodyJson(Capture))
-					return HttpServerResponse.empty({status: 204})
-				}),
-				{
-					NotesError: refusal,
-					SchemaError: () =>
-						Effect.succeed(HttpServerResponse.text('The share is not a note Stash can read.', {status: 422}))
-				}
-			)
-		)
-		yield* router.add(
-			'POST',
-			'/api/files/:id',
-			Effect.catchTag(
-				Effect.gen(function* () {
-					const request = yield* HttpServerRequest.HttpServerRequest
-					const type = yield* Effect.catchTag(
-						Schema.decodeUnknownEffect(FileType)(
-							pipe(request.headers['content-type'] ?? '', String.split(';'), Array.headNonEmpty, String.trim)
-						),
-						'SchemaError',
-						Function.constant(Effect.fail(unsupportedUpload))
-					)
-					return HttpServerResponse.empty({
-						status: (yield* notes.captureFile((yield* CurrentUser).id, {
-							body: request.stream,
-							id: (yield* noteIdParam).id,
-							type
-						}))
-							? 201
-							: 204
-					})
-				}),
-				'NotesError',
-				refusal
-			)
-		)
-		yield* router.add(
-			'GET',
-			'/api/images/:id/:revision',
+		const capture = Effect.catchTags(
 			Effect.gen(function* () {
-				const params = yield* coverParams
-				return image(yield* notes.image(params.id, params.revision))
-			})
+				yield* notes.capture((yield* CurrentUser).id, yield* HttpServerRequest.schemaBodyJson(Capture))
+				return HttpServerResponse.empty({status: 204})
+			}),
+			{
+				NotesError: refusal,
+				SchemaError: () =>
+					Effect.succeed(HttpServerResponse.text('The share is not a note Stash can read.', {status: 422}))
+			}
 		)
-		yield* router.add(
-			'GET',
-			'/api/notes/:id/pictures/:position',
+		const file = Effect.catchTag(
 			Effect.gen(function* () {
-				const params = yield* pictureParams
-				return image(yield* notes.picture(params.id, params.position))
-			})
+				const request = yield* HttpServerRequest.HttpServerRequest
+				const type = yield* Effect.catchTag(
+					Schema.decodeUnknownEffect(FileType)(
+						pipe(request.headers['content-type'] ?? '', String.split(';'), Array.headNonEmpty, String.trim)
+					),
+					'SchemaError',
+					Function.constant(Effect.fail(unsupportedUpload))
+				)
+				return HttpServerResponse.empty({
+					status: (yield* notes.captureFile((yield* CurrentUser).id, {
+						body: request.stream,
+						id: (yield* noteIdParam).id,
+						type
+					}))
+						? 201
+						: 204
+				})
+			}),
+			'NotesError',
+			refusal
 		)
+		return [
+			route.member('POST', '/api/capture', capture),
+			route.member('POST', '/api/files/:id', file),
+			route.member(
+				'GET',
+				'/api/images/:id/:revision',
+				Effect.gen(function* () {
+					const params = yield* coverParams
+					return image(yield* notes.image(params.id, params.revision))
+				})
+			),
+			route.member(
+				'GET',
+				'/api/notes/:id/pictures/:position',
+				Effect.gen(function* () {
+					const params = yield* pictureParams
+					return image(yield* notes.picture(params.id, params.position))
+				})
+			)
+		]
 	})
 )

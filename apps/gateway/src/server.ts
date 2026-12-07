@@ -45,7 +45,6 @@ runApp({
 					handlers: Layer.mergeAll(aiProxyHandlers, aiMeteringHandlers, connectionsHandlers)
 				}),
 				layerMcp({
-					contracts: toolkit,
 					instructions:
 						'Tools use <server>__<tool>. Use list_mcp_connections for missing or failing tools; name a server to read its full instructions.',
 					registrations: Layer.provide(

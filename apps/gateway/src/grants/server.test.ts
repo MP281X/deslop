@@ -1,11 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Deferred, Effect, Fiber, Number, Option, Ref, Result, Schema, pipe} from 'effect'
-
-import {AuthError, DEVELOPER} from '@deslop/runtime/shared/auth'
+import {Deferred, Effect, Fiber, Number, Option, Ref, Result} from 'effect'
 
 import {
-	ConnectParams,
 	ConnectionOAuthState,
 	OAuthClient,
 	OAuthCode,
@@ -13,7 +10,7 @@ import {
 	connectReturnUrl,
 	readNativeConnectReturn
 } from './contract.ts'
-import {Grants, authorizeConnect} from './server.ts'
+import {Grants} from './server.ts'
 import {invalidRefresh} from './tokens.ts'
 
 import {ServerId} from '#connections/contract.ts'
@@ -144,26 +141,4 @@ it.effect(
 		assert.isFalse(yield* signIns.commit(id, first, Ref.update(saved, Number.increment), Ref.get(current)))
 		assert.strictEqual(yield* Ref.get(saved), 0)
 	}, Effect.scoped)
-)
-
-it.effect(
-	'Connect refuses anonymous and non-admin callers without reading their parameters',
-	Effect.fnUntraced(function* () {
-		const reads = yield* Ref.make(0)
-		const read = pipe(
-			reads,
-			Ref.update(Number.increment),
-			Effect.andThen(Schema.decodeUnknownEffect(ConnectParams)({}))
-		)
-		const anonymous = yield* Effect.flip(
-			authorizeConnect(AuthError.make({cause: Option.none(), error: Option.none(), message: 'Sign in first'}), read)
-		)
-		assert.isTrue(Schema.is(AuthError)(anonymous))
-		const member = yield* Effect.flip(authorizeConnect(Effect.succeed({...DEVELOPER, admin: false}), read))
-		assert.isTrue(Schema.is(AuthError)(member))
-		assert.strictEqual(yield* Ref.get(reads), 0)
-
-		assert.isTrue(Schema.isSchemaError(yield* Effect.flip(authorizeConnect(Effect.succeed(DEVELOPER), read))))
-		assert.strictEqual(yield* Ref.get(reads), 1)
-	})
 )

@@ -1,8 +1,9 @@
 import {Effect, Option, Schema} from 'effect'
 
-import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
+import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {identifyRequestOf} from '@deslop/runtime/server/auth'
+import {identifyRequestOf, route} from '@deslop/runtime/server/auth'
+import {layerHttp} from '@deslop/runtime/server/http'
 import {AuthError, CLIENT_HEADER, IDENTIFY_PATH, IdentifyRequest, failureOptions} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
@@ -25,10 +26,10 @@ export const identityHandlers = IdentityRpcs.toLayer(
 	}))
 )
 
-export const identityHttp = HttpRouter.use(
-	Effect.fnUntraced(function* (router) {
-		const identity = yield* Identity
-		yield* router.add(
+export const identityHttp = layerHttp(
+	Effect.map(Identity, identity => [
+		// Only this machine's apps ask; the route itself checks that, as no caller is named yet.
+		route.public(
 			'POST',
 			IDENTIFY_PATH,
 			authResponse(
@@ -51,5 +52,5 @@ export const identityHttp = HttpRouter.use(
 				})
 			)
 		)
-	})
+	])
 )

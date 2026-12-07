@@ -14,7 +14,6 @@ import {
 	Option,
 	Predicate,
 	Redacted,
-	Result,
 	Schema,
 	Semaphore,
 	Stream,
@@ -37,10 +36,9 @@ import {Model} from 'effect/schema'
 import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
-import {Auth} from '@deslop/runtime/server/auth'
 import {AI_APP_HEADER, AiApp} from '@deslop/runtime/shared/ai'
-import {AuthError, failureOptions} from '@deslop/runtime/shared/auth'
-import type {UserId} from '@deslop/runtime/shared/auth'
+import {AuthError} from '@deslop/runtime/shared/auth'
+import type {User, UserId} from '@deslop/runtime/shared/auth'
 
 import {admit} from './admission.ts'
 import {AiKey, AiKeyEntry, AiKeyIdentity, AiProvider, AiRefusalError, JsonBody, keyProvider} from './contract.ts'
@@ -132,7 +130,6 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 		const sql = yield* SqlClient.SqlClient
 		const reactivity = yield* Reactivity.Reactivity
 		const withReactivity = Effect.provideService(Reactivity.Reactivity, reactivity)
-		const auth = yield* Auth
 		const random = yield* SecureRandom.SecureRandom
 		// Each exchange belongs to its request's scope, so a caller that leaves before reading the answer aborts it too; a redirect is never followed past the provider, and Gateway's trace ids stay here.
 		const client = pipe(
@@ -185,16 +182,9 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					Stream.withSpan('AiProxy.key', {attributes: {'rpc.stream': true, userId: id}})
 				),
 			proxy: Effect.fn('AiProxy.proxy')(
-				function* (rest: string) {
+				function* (person: User, rest: string) {
 					const request = yield* HttpServerRequest.HttpServerRequest
 					const now = yield* DateTime.now
-					const person = yield* Effect.result(auth.user(request.headers))
-					if (Result.isFailure(person)) {
-						return HttpServerResponse.jsonUnsafe(
-							{error: {message: 'AI access could not be verified. Check your sign-in or try again shortly.'}},
-							failureOptions(person.failure, 401)
-						)
-					}
 					const provider = pipe(
 						rest,
 						Match.value,
@@ -202,7 +192,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						Match.when(String.startsWith('openai/'), Function.constant('openai' as const)),
 						Match.orElse(Function.constant('opencode' as const))
 					)
-					const foundKey = Option.getOrUndefined(yield* asAuthError(findKey({owner: person.success.id, provider})))
+					const foundKey = Option.getOrUndefined(yield* asAuthError(findKey({owner: person.id, provider})))
 					if (foundKey === undefined) {
 						return failure(
 							`Save your ${{anthropic: 'Anthropic API', openai: 'OpenAI API', opencode: 'OpenCode service account'}[provider]} key in Gateway`,
@@ -240,7 +230,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						markKey({...key, lastStatus: Option.some(response.status)}).pipe(
 							Effect.tap(row => {
 								if (Option.isNone(row)) return Effect.void
-								return reactivity.invalidate({aiKeys: [person.success.id]})
+								return reactivity.invalidate({aiKeys: [person.id]})
 							}),
 							asAuthError
 						),

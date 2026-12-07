@@ -6,7 +6,7 @@ Reach uses Tailscale Serve for tailnet access, at this machine's Tailscale name 
 
 After `vp install` at the workspace root, `vp run build` in the app puts the server, web client and iPhone update in `dist/`. The T3 project's `preview` script with `APP=deploy` serves the web client and server on a scratch port; Deploy's `create_exposure` gives that port a tailnet address.
 
-Deploy can change host controls only when using the installed data directory (`~/.deslop/deploy`) and a port outside the scratch range (20000–29999). Previews and the built server's `probe` command keep inventory reads but refuse Restart and creating or removing exposures. They do not reconcile saved exposures into the host's proxies.
+Deploy can change host controls only when using the installed data directory (`~/.deslop/deploy`) and a port outside the scratch range (20000–29999). Previews keep inventory reads but refuse Restart and creating or removing exposures. They do not reconcile saved exposures into the host's proxies.
 
 To enable iPhone service alerts, configure `APNS_KEY`, `APNS_KEY_ID` and `APNS_TEAM_ID` on the installed Deploy server. After allowing notifications in the iPhone app, a service that stays failed for five minutes sends one alert for that stop. Tapping the alert opens the service without changing it. Scratch servers never send alerts.
 

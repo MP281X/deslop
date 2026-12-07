@@ -1,8 +1,9 @@
 import {Effect, Schema, Stream} from 'effect'
 
-import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
+import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {identifyRequestOf} from '@deslop/runtime/server/auth'
+import {identifyRequestOf, route} from '@deslop/runtime/server/auth'
+import {layerHttp} from '@deslop/runtime/server/http'
 import {CLIENT_HEADER, CurrentUser} from '@deslop/runtime/shared/auth'
 
 import {SessionsRpcs} from './contract.ts'
@@ -15,10 +16,9 @@ type SessionIds = typeof SessionIds.Type
 const SessionIds = Schema.Array(Schema.String)
 
 // A background delivery may check a session id without its cookie or extending its lease.
-export const sessionsHttp = HttpRouter.use(router =>
-	Effect.gen(function* () {
-		const sessions = yield* Sessions
-		yield* router.add(
+export const sessionsHttp = layerHttp(
+	Effect.map(Sessions, sessions => [
+		route.public(
 			'POST',
 			'/api/sessions/active',
 			authResponse(
@@ -31,7 +31,7 @@ export const sessionsHttp = HttpRouter.use(router =>
 				})
 			)
 		)
-	})
+	])
 )
 
 export const sessionsHandlers = SessionsRpcs.toLayer(

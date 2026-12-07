@@ -1,9 +1,10 @@
 import {Cache, Duration, Effect, Function, Option, Ref, Result, Schema} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
-import {HttpMiddleware, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
+import {HttpMiddleware, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {Auth} from '@deslop/runtime/server/auth'
+import {Auth, route} from '@deslop/runtime/server/auth'
+import {layerHttp} from '@deslop/runtime/server/http'
 import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 
 import {IngestionAnswer, IngestionService, LogsRequest, TracesRequest} from './contract.ts'
@@ -18,8 +19,8 @@ import {AppName, TelemetryError} from '#telemetry/contract.ts'
 const cors = HttpMiddleware.cors({allowedHeaders: ['content-type'], allowedMethods: ['POST']})
 
 // OTLP is intentionally public: absent or refused identity uses the anonymous budget; identity outages return 503.
-export const ingestionHttp = HttpRouter.use(
-	Effect.fnUntraced(function* (router) {
+export const ingestionHttp = layerHttp(
+	Effect.gen(function* () {
 		const ingestion = yield* Ingestion
 		const auth = yield* Auth
 		// Each sender gets its own one-minute budget, so one flooding address never spends another's.
@@ -30,7 +31,7 @@ export const ingestionHttp = HttpRouter.use(
 		})
 		// Rejected exports are counted; headers and bodies are never recorded.
 		const ingest = Effect.fnUntraced(function* <A, I>(
-			route: IngestRoute,
+			path: IngestRoute,
 			schema: Schema.Codec<A, I>,
 			save: (payload: A, origin: Origin) => Effect.Effect<RejectedRecords, MalformedExportError | TelemetryError>
 		) {
@@ -42,7 +43,7 @@ export const ingestionHttp = HttpRouter.use(
 			}
 			const person = yield* Effect.result(auth.user(request.headers))
 			if (Result.isFailure(person) && Option.contains(person.failure.error, 'temporarily_unavailable')) {
-				yield* ingestion.reject({credential: credential(), route, status: 503})
+				yield* ingestion.reject({credential: credential(), route: path, status: 503})
 				return HttpServerResponse.jsonUnsafe({code: 14, message: 'Identity service unavailable'}, {status: 503})
 			}
 			// Exports per sender and minute. A missing or refused identity is still an admitted public sender, budgeted by its address, which several apps on one machine share; a request without one comes from this machine.
@@ -51,7 +52,7 @@ export const ingestionHttp = HttpRouter.use(
 				onSuccess: user => [`user:${user.id}`, 1200] as const
 			})
 			if (!(yield* Ref.modify(yield* Cache.get(admissions, sender), used => [used < budget, used + 1]))) {
-				yield* ingestion.reject({credential: credential(), route, status: 429})
+				yield* ingestion.reject({credential: credential(), route: path, status: 429})
 				return HttpServerResponse.jsonUnsafe(
 					{code: 8, message: 'OTLP admission budget exhausted'},
 					{headers: {'retry-after': '60'}, status: 429}
@@ -61,15 +62,17 @@ export const ingestionHttp = HttpRouter.use(
 				onFailure: Function.constant('anonymous' as const),
 				onSuccess: Function.constant('identified' as const)
 			})
-			const response = yield* reply(route, schema, payload => save(payload, origin))
+			const response = yield* reply(path, schema, payload => save(payload, origin))
 			if (response.status >= 400) {
-				yield* ingestion.reject({credential: credential(), route, status: response.status})
+				yield* ingestion.reject({credential: credential(), route: path, status: response.status})
 			}
 			return response
 		})
-		yield* router.add('POST', '/v1/traces', cors(ingest('/v1/traces', TracesRequest, ingestion.ingestTraces)))
-		yield* router.add('POST', '/v1/logs', cors(ingest('/v1/logs', LogsRequest, ingestion.ingestLogs)))
-		yield* router.add('OPTIONS', '/v1/*', cors(Effect.succeed(HttpServerResponse.empty())))
+		return [
+			route.public('POST', '/v1/traces', cors(ingest('/v1/traces', TracesRequest, ingestion.ingestTraces))),
+			route.public('POST', '/v1/logs', cors(ingest('/v1/logs', LogsRequest, ingestion.ingestLogs))),
+			route.public('OPTIONS', '/v1/*', cors(Effect.succeed(HttpServerResponse.empty())))
+		]
 	})
 )
 

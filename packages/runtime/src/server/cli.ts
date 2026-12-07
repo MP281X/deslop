@@ -21,30 +21,30 @@ import {
 	String,
 	pipe
 } from 'effect'
+import type {Types} from 'effect'
 
 import {Command, Flag} from 'effect/cli'
-import type {HttpServerResponse} from 'effect/http'
+import type {HttpServerRequest, HttpServerResponse} from 'effect/http'
 import {HttpRouter} from 'effect/http'
 
 import {Auth} from '#server/auth.ts'
+import type {AppRouter} from '#server/http.ts'
 import {
 	serverMiddleware,
+	layerAppRouter,
 	layerIcon,
 	layerNodeHttpServer,
-	layerProbeHttpServer,
 	layerServerProtocol,
 	layerRoutes,
 	layerTelemetry,
 	layerWeb
 } from '#server/http.ts'
 import {appName, packageMetadata, packageRoot} from '#server/package.ts'
-import {layerProbeRouter} from '#server/probe-capture.ts'
-import {probeServer} from '#server/probe.ts'
 import {executeProcess} from '#server/process.ts'
 import {installService, installUpdateService, serviceStatus, uninstallService} from '#server/services.ts'
 import {dataDirectory, layerDataStore, layerMemoryStore} from '#server/store.ts'
 import {confirmRelease, linkRelease, runtimeUrl, updateRelease, updaterNpm, withLifecycleLock} from '#server/update.ts'
-import type {RpcAuth, RpcAdmin} from '#shared/auth.ts'
+import type {RpcAdmin, RpcMember, RpcPublic} from '#shared/auth.ts'
 import {Port} from '#shared/schema.ts'
 
 const DEFAULT_HOST = '127.0.0.1'
@@ -105,12 +105,14 @@ const configProvider = Effect.fnUntraced(function* (given: Record<string, string
 
 const layerPlatform = Layer.mergeAll(NodeServices.layer, NodeHttpClient.layerFetch, NodeCrypto.layer)
 
+// An app reaches the router only through `layerHttp`, `layerRpc` and `layerMcp`, so every surface it serves names who may call it.
 export type Provided =
 	| Layer.Success<typeof layerPlatform>
-	| HttpRouter.HttpRouter
+	| AppRouter
 	| Auth
-	| RpcAuth
 	| RpcAdmin
+	| RpcMember
+	| RpcPublic
 	| Layer.Success<ReturnType<typeof layerDataStore>>
 	| Layer.Success<typeof layerServerProtocol>
 
@@ -130,16 +132,21 @@ const RequestRequiresKind = Schema.Literals(['Requires', 'GlobalRequires'])
 
 export type AppOptions<A, E> = {
 	readonly auth?: Layer.Layer<
-		Auth | RpcAuth | RpcAdmin,
+		Auth | RpcAdmin | RpcMember | RpcPublic,
 		E,
 		Layer.Success<typeof layerPlatform> | Layer.Success<ReturnType<typeof layerDataStore>>
 	>
 	readonly icon: string
 	// The largest RPC message the socket accepts, 1 MiB unless an app's payloads need more.
 	readonly maxFrameSize?: ByteSize.ByteSize
-	readonly middleware?: <A, R>(
-		app: Effect.Effect<HttpServerResponse.HttpServerResponse, A, R>
-	) => Effect.Effect<HttpServerResponse.HttpServerResponse, A, R>
+	// Wraps every answer, the runtime's own and unmatched paths included; it can read the caller but serves nothing itself.
+	readonly middleware?: Effect.Effect<
+		(
+			app: Effect.Effect<HttpServerResponse.HttpServerResponse, Types.unhandled>
+		) => Effect.Effect<HttpServerResponse.HttpServerResponse, Types.unhandled, HttpServerRequest.HttpServerRequest>,
+		never,
+		Auth
+	>
 	readonly routes: Routes<A, E>
 	readonly settings?: Record<string, Setting>
 	// An app that keeps no data gets its database services from memory, with no file.
@@ -148,27 +155,28 @@ export type AppOptions<A, E> = {
 	readonly telemetry?: false
 }
 
-function server<A, E>(app: AppOptions<A, E>, listener = layerNodeHttpServer) {
+function server<A, E>(app: AppOptions<A, E>) {
 	const frames = app.maxFrameSize ?? ByteSize.mebibytes(1)
-	const routes = Layer.mergeAll(app.routes, layerRoutes, layerIcon(app.icon), layerWeb).pipe(
-		Layer.provide(layerProbeRouter),
-		Layer.provide(
+	const routes = Layer.provide(
+		Layer.mergeAll(
+			app.routes,
+			layerRoutes,
+			layerIcon(app.icon),
+			layerWeb,
 			Option.match(Option.fromUndefinedOr(app.middleware), {
 				onNone: () => Layer.empty,
-				onSome: middleware => HttpRouter.middleware()(middleware).layer
+				onSome: middleware => HttpRouter.middleware(middleware, {global: true})
 			})
-		)
-	)
-	return HttpRouter.serve(
-		pipe(
-			Option.fromUndefinedOr(app.auth),
-			Option.match({onNone: () => Layer.provide(routes, Auth.layer), onSome: auth => Layer.provide(routes, auth)}),
-			Layer.provide(app.store === false ? layerMemoryStore : Layer.unwrap(Effect.map(dataDirectory, layerDataStore)))
 		),
-		{disableLogger: true, middleware: serverMiddleware}
-	).pipe(
+		layerAppRouter
+	)
+	const auth: NonNullable<AppOptions<A, E | Config.ConfigError>['auth']> = app.auth ?? Auth.layer
+	// Outside the router: member routes ask Auth on each request, and the layers that serve them ask it once.
+	return HttpRouter.serve(routes, {disableLogger: true, middleware: serverMiddleware}).pipe(
+		Layer.provide(auth),
+		Layer.provide(app.store === false ? layerMemoryStore : Layer.unwrap(Effect.map(dataDirectory, layerDataStore))),
 		Layer.provide(Layer.mergeAll(layerServerProtocol, app.telemetry === false ? Layer.empty : layerTelemetry)),
-		Layer.provideMerge(listener(frames)),
+		Layer.provideMerge(layerNodeHttpServer(frames)),
 		Layer.provide(layerPlatform)
 	)
 }
@@ -210,7 +218,6 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 				)
 			),
 			Command.withSubcommands([
-				Command.make('probe', {}, () => probeServer(auth => server({...app, auth}, layerProbeHttpServer))),
 				Command.withSubcommands(Command.make('service'), [
 					Command.make(
 						'install',

@@ -3,7 +3,7 @@ import {Option, Schema, SchemaGetter, String, Struct, pipe} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {RpcAuth} from '@deslop/runtime/shared/auth'
+import {RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 export class TelemetryError extends Schema.TaggedError<TelemetryError>()('TelemetryError', {
@@ -375,4 +375,4 @@ export const TelemetryRpcs = RpcGroup.make(
 		stream: true,
 		success: DiagnosticRead
 	})
-).middleware(RpcAuth)
+).middleware(RpcMember)

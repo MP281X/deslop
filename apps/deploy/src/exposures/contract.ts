@@ -3,7 +3,7 @@ import {Schema} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {AuthError, RpcAdmin} from '@deslop/runtime/shared/auth'
+import {AuthError, RpcAdmin, RpcMember} from '@deslop/runtime/shared/auth'
 
 import {ExposureName} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
@@ -28,7 +28,7 @@ export const ExposuresRpcs = RpcGroup.make(
 		payload: ReachInput,
 		success: Schema.String
 	}).middleware(RpcAdmin)
-)
+).middleware(RpcMember)
 
 // An HTTPS mapping Deploy owns on this machine: a tailnet port, or a public hostname in front of a local port.
 export class Exposure extends Model.Class<Exposure>('Exposure')({

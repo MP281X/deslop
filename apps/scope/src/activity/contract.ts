@@ -2,7 +2,7 @@ import {Schema} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
-import {RpcAuth} from '@deslop/runtime/shared/auth'
+import {RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AppName, Runtime, TelemetryError} from '#telemetry/contract.ts'
@@ -35,4 +35,4 @@ export const Activity = Schema.Struct({
 
 export const ActivityRpcs = RpcGroup.make(
 	Rpc.make('activity.watch', {error: TelemetryError, payload: TimeFrame, stream: true, success: Activity})
-).middleware(RpcAuth)
+).middleware(RpcMember)

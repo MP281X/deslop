@@ -33,11 +33,6 @@ export type Admin = User & Brand.Brand<'Admin'>
 
 export class CurrentAdmin extends Context.Service<CurrentAdmin, Admin>()('@deslop/runtime/shared/auth/CurrentAdmin') {}
 
-export class RpcAdmin extends RpcMiddleware.Service<RpcAdmin, {provides: CurrentAdmin}>()(
-	'@deslop/runtime/shared/auth/RpcAdmin',
-	{error: AuthError}
-) {}
-
 // The browser sign-in every `*.<domain>` app reads; tailnet callers need none.
 export const SESSION_COOKIE = '__Secure-deslop-session'
 
@@ -153,8 +148,17 @@ export function recheckUser(current: Effect.Effect<User, AuthError>, found: User
 
 export class CurrentUser extends Context.Service<CurrentUser, User>()('@deslop/runtime/shared/auth/CurrentUser') {}
 
-export class RpcAuth extends RpcMiddleware.Service<RpcAuth, {provides: CurrentUser}>()(
-	'@deslop/runtime/shared/auth/RpcAuth',
+// Every RPC names who may call it, and the server refuses a group that leaves one unnamed: anyone, a member, or an admin inside a member group.
+export class RpcPublic extends RpcMiddleware.Service<RpcPublic>()('@deslop/runtime/shared/auth/RpcPublic') {}
+
+export class RpcMember extends RpcMiddleware.Service<RpcMember, {provides: CurrentUser}>()(
+	'@deslop/runtime/shared/auth/RpcMember',
+	{error: AuthError}
+) {}
+
+// Only inside RpcMember: the caller it names is the one checked.
+export class RpcAdmin extends RpcMiddleware.Service<RpcAdmin, {provides: CurrentAdmin; requires: CurrentUser}>()(
+	'@deslop/runtime/shared/auth/RpcAdmin',
 	{error: AuthError}
 ) {}
 

@@ -2,6 +2,8 @@ import {Schema, Struct, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
+import {RpcPublic} from '@deslop/runtime/shared/auth'
+
 export class PresenceError extends Schema.TaggedError<PresenceError>()('PresenceError', {message: Schema.String}) {}
 
 // The room names each cursor; every page sees it, so it grants nothing.
@@ -42,4 +44,4 @@ export const MoveVisitor = Schema.Struct(Struct.pick(Visitor.fields, ['x', 'y'])
 export const PresenceRpcs = RpcGroup.make(
 	Rpc.make('presence.join', {error: PresenceError, payload: JoinVisitor, stream: true, success: Scene}),
 	Rpc.make('presence.move', {error: PresenceError, payload: MoveVisitor})
-)
+).middleware(RpcPublic)
