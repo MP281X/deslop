@@ -60,8 +60,8 @@ export default defineConfig({
 		rules: {
 			'@deslop/lint/app-layout': ['error', ...UNMIGRATED],
 			'@deslop/lint/feature-rpc': ['error', ...UNMIGRATED],
-			'eslint-js/no-restricted-syntax': [
-				...lint.rules['eslint-js/no-restricted-syntax'],
+			'@deslop/lint/no-restricted-syntax': [
+				...lint.rules['@deslop/lint/no-restricted-syntax'],
 				{
 					message: "Name an RPC '<service folder>.<verb>', as in 'metrics.history'.",
 					selector:
