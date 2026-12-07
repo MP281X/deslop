@@ -5,6 +5,7 @@ import {Effect, Filter, Function, Layer, MutableRef, Number, Option, Predicate, 
 import {Command, Head, Mount} from 'effect/ui'
 import {BrowserHost, Html} from 'effect/ui/html'
 
+import '@deslop/components/web/fonts.css'
 import {enableOfflineShell} from '@deslop/runtime/web/client'
 
 import {PortfolioRoute} from '#app'
@@ -81,7 +82,10 @@ Effect.gen(function* () {
 	const route = Option.getOrElse(PortfolioRoute.parse(location.pathname), () => PortfolioRoute.Home())
 	// The public profile is the start screen; the printable CV opens without loading the public presence client.
 	if (PortfolioRoute.isAnyOf(['Cv'])(route)) {
-		const drawing = yield* Effect.promise(() => import('#cv/view.ts'))
+		const [drawing] = yield* Effect.all(
+			[Effect.promise(() => import('#cv/view.ts')), Effect.promise(() => import('./cv-fonts.css'))],
+			{concurrency: 'unbounded'}
+		)
 		const Cv = Html.component({message: Schema.Literal('Print'), model: Schema.Void, name: 'PortfolioCV'}).make({
 			head: () => [Head.title(CvScreen.title)],
 			init: Function.constUndefined,

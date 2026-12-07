@@ -21,6 +21,7 @@
 		"./styles": "./src/shared/styles.ts",
 		"./system-colors": "./src/shared/system-colors.ts",
 		"./web": "./src/web/style.ts",
+		"./web/fonts.css": "./src/web/fonts.css",
 		"./web/board": "./src/web/board.ts",
 		"./web/components": "./src/web/components.ts",
 		"./web/controls": "./src/web/controls.ts",
