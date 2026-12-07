@@ -190,7 +190,7 @@ const Screen = Component.define({
 						)
 					)
 				}
-				return $.run(openItem($.model.route, isChapter, {pane: 'chapters'}))
+				return $.run(openItem($.model.route, isChapter, {pane: Option.some('chapters')}))
 			}
 			if (next.id === 'next-page') return movePage($, 1)
 			if (next.id === 'previous-page') return movePage($, -1)
@@ -340,7 +340,10 @@ const Screen = Component.define({
 					onNone: () => $.model,
 					onSome: chapter =>
 						$.evolve({...($.model.native && {interactiveChapter: Option.some(keyOf(chapter))})}).run(
-							openItem($.model.route, isChapter, {chapter: chapter.number, series: chapter.series})
+							openItem($.model.route, isChapter, {
+								chapter: Option.some(chapter.number),
+								series: Option.some(chapter.series)
+							})
 						)
 				})
 			)
