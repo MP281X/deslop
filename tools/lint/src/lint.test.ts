@@ -3413,6 +3413,48 @@ export type Unknown = 'ready' | unknown`
 		)
 
 		testApi.effect(
+			'fills an optional cause whichever Option schema absence-is-option wrote for it',
+			Effect.fnUntraced(function* () {
+				const result = yield* lintSource(
+					Record.fromIterableWith(['optional', 'OptionFromOptionalKey'], schema => [
+						`${schema}.ts`,
+						Array.join(
+							[
+								"import {Effect, Option, Schema} from 'effect'",
+								'',
+								`class Failed extends Schema.TaggedError<Failed>()('Failed', {cause: Schema.${schema}(Schema.Defect()), message: Schema.String}) {}`,
+								"export const failure = Effect.mapError(Effect.fail('offline'), () => Failed.make({cause: Option.none(), message: 'down'}))",
+								''
+							],
+							'\n'
+						)
+					]),
+					['--fix']
+				)
+				assert.deepStrictEqual(
+					result.sources,
+					Array.map(['OptionFromOptional', 'OptionFromOptionalKey'], schema =>
+						Array.join(
+							[
+								"import {Effect, Option, Schema} from 'effect'",
+								'',
+								"class Failed extends Schema.TaggedError<Failed>()('Failed', {",
+								`\tcause: Schema.${schema}(Schema.Defect()),`,
+								'\tmessage: Schema.String',
+								'}) {}',
+								"export const failure = Effect.mapError(Effect.fail('offline'), cause =>",
+								"\tFailed.make({cause: Option.some(cause), message: 'down'})",
+								')',
+								''
+							],
+							'\n'
+						)
+					)
+				)
+			})
+		)
+
+		testApi.effect(
 			'follows immutable boundary callbacks and schemas without rejecting optionality, validation or encoding',
 			Effect.fnUntraced(function* () {
 				const source = [
@@ -5085,6 +5127,9 @@ export type Unknown = 'ready' | unknown`
 						'export type Model = {readonly open?: boolean} // reported',
 						'declare const process: {readonly env: {readonly APP_URL?: string}}',
 						"declare module 'outside' { export function read(key?: string): string | undefined }",
+						'declare type SecureStore = {readonly getItemAsync: (key: string) => PromiseLike<string | null>; readonly writeSession: (secret?: string) => void}',
+						'export declare type StoredFile = {readonly lastModified: number | null; readonly create: (options?: {intermediates: boolean}) => void}',
+						'export const store = (secure: SecureStore) => secure.getItemAsync',
 						'export const origin = process.env.APP_URL',
 						'export const Keyed = Schema.Struct({title: Schema.optionalKey(Schema.NullOr(Schema.String))}) // reported',
 						'export const Frame = Schema.UndefinedOr(Schema.String) // reported'
