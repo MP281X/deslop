@@ -253,11 +253,10 @@ export function DeployHome<M>(h: Html.H<M>, screen: DeployScreen) {
 								watch: state.watch
 							})
 						),
-						Array.isReadonlyArrayEmpty(Array.getSomes(found.board.moments)) &&
-							BoardNote(h, 'empty', `No readings in the last ${screen.range}`),
+						Array.isReadonlyArrayEmpty(Array.getSomes(found.board.moments)) && BoardNote(h, 'empty', 'No readings'),
 						!Array.isReadonlyArrayEmpty(Array.getSomes(found.board.moments)) &&
 							Array.isReadonlyArrayEmpty(services) &&
-							BoardNote(h, 'idle', `No service was busy in the last ${screen.range}`),
+							BoardNote(h, 'idle', 'No service was busy'),
 						BoardCells(
 							h,
 							Array.map(services, use => {

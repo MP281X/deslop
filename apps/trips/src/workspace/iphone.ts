@@ -168,9 +168,6 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 									onSome: found => (screen.local ? () => found : undefined)
 								}),
 								state: listStateOf(screen),
-								...(!screen.local &&
-									!compact &&
-									quiet === undefined && {top: ui.caption(host, 'Paste text or add an image or PDF.')}),
 								title: 'Trips',
 								toolbar: screen.toolbar
 							},

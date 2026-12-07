@@ -348,7 +348,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 												quiet(board) && !unread
 													? system
 															.Text<never>()
-															.prop('text', `No runs in the last ${options.screen.activityRange}`)
+															.prop('text', 'No runs')
 															.prop('modifiers', [SECONDARY])
 													: sections
 											)

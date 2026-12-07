@@ -161,7 +161,7 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 							...(!unread && {watch: state.watch})
 						})
 					),
-					quiet(board) && !unread && BoardNote(h, 'quiet', `No runs in the last ${screen.activityRange}`),
+					quiet(board) && !unread && BoardNote(h, 'quiet', 'No runs'),
 					BoardCells(
 						h,
 						Array.map(rowsAt(board, index), row => {

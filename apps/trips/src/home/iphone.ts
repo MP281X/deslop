@@ -254,14 +254,7 @@ function boardRows(
 					.prop('modifiers', [{$type: 'frame', alignment: 'leading', maxWidth: 10_000}, HIT])
 					.children(
 						LogoTile<never>(system, {scheme: options.scheme, symbol: 'plus', tint: secondary}),
-						system
-							.Column<never>()
-							.prop('alignment', 'leading')
-							.prop('spacing', 2)
-							.children(
-								text(system, 'Add booking', [rounded(16, 'semibold')]),
-								text(system, 'Paste text or add an image or PDF', [{$type: 'font', size: 13}, SECONDARY])
-							)
+						text(system, 'Add booking', [rounded(16, 'semibold')])
 					)
 			)
 	]

@@ -10,7 +10,6 @@ import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Tone} from '@deslop/components/styles'
 import {inZone} from '@deslop/runtime/shared/format'
-import {TIME_FRAME_LABELS} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
 
@@ -130,10 +129,9 @@ export function directoryTop(surface: Surface, screen: ScopeScreen) {
 }
 
 export function directoryEmptyLine(screen: ScopeScreen) {
-	const range = TIME_FRAME_LABELS[screen.range]
 	return Option.match(screen.directorySource, {
-		onNone: () => `No operations in the ${range}`,
-		onSome: name => `No traces for ${name} in the ${range}`
+		onNone: Function.constant('No operations'),
+		onSome: name => `No traces for ${name}`
 	})
 }
 
@@ -230,7 +228,7 @@ export function runsHeading(surface: Surface, heading: Option.Option.Value<Scope
 // The opened operation's runs in the overview's order, the chosen one marked beside the trace.
 export function runsSection(host: Native.H<never>, ui: PhoneUi, screen: ScopeScreen, activeId: Selection['id']) {
 	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) {
-		return ui.notice(host, `No runs in the last ${screen.range}`, Option.none())
+		return ui.notice(host, 'No runs', Option.none())
 	}
 	return Array.map(screen.runs, item =>
 		ui.row(host, {active: Option.contains(activeId, item.id), item, select: screen.selection.select})

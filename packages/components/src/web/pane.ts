@@ -26,11 +26,7 @@ export function sidebarToggle<M>(h: Html.H<M>, parts: ListParts, options: {reado
 	return toggle.onMount(FocusNode({}))
 }
 
-export function paneTitle<M, R>(
-	h: Html.H<M>,
-	heading: PaneTitleOptions<View.Input<M, R>>,
-	options: {list: boolean; stale?: boolean}
-) {
+export function paneTitle<M, R>(h: Html.H<M>, heading: PaneTitleOptions<View.Input<M, R>>, options: {list: boolean}) {
 	const title = h.h1.class(options.list ? 'design-workspace-title' : 'design-detail-title').children(heading.title)
 	return h.header
 		.class('design-pane-title')
@@ -46,7 +42,7 @@ export function paneTitle<M, R>(
 								.children(title, h.span.style({display: 'flex'}).children(heading.badge)),
 					heading.subtitle !== undefined && h.p.class('design-caption').children(heading.subtitle)
 				),
-			options.stale !== undefined && ReadStatus(h, {props: {stale: options.stale}})
+			options.list && ReadStatus(h, {})
 		)
 }
 
@@ -63,16 +59,13 @@ export function frame<M>(h: Html.H<M>) {
 		})
 }
 
-export function Layout<M, R>(
-	h: Html.H<M>,
-	options: LayoutOptions<View.Input<M, R>> & {content: View.Input<M, R>; stale?: boolean}
-) {
+export function Layout<M, R>(h: Html.H<M>, options: LayoutOptions<View.Input<M, R>> & {content: View.Input<M, R>}) {
 	return frame(h).children(
 		// A title takes the workspace's own header bar, with its padding and rule, over the content.
 		options.title !== undefined &&
 			h.div
 				.class('design-dock design-list-dock design-workspace-bar')
-				.children(paneTitle<M, R>(h, {title: options.title}, {list: true, stale: options.stale ?? false})),
+				.children(paneTitle<M, R>(h, {title: options.title}, {list: true})),
 		options.toolbar !== undefined &&
 			(toolbarView(h, Option.some(options.toolbar), 'screen', 'Actions') ?? h.div.attr('hidden', '')),
 		options.content,

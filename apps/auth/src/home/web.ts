@@ -10,7 +10,6 @@ import {HardHeader} from '@deslop/components/web/header'
 import {BoardState, MirrorChart} from '@deslop/components/web/mirror'
 import {PersonBand} from '@deslop/components/web/person'
 import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
-import {TIME_FRAME_LABELS} from '@deslop/runtime/shared/time'
 
 import {
 	DENIED_COLOR,
@@ -135,7 +134,7 @@ export function AuthHome<M>(h: Html.H<M>, screen: HomeScreen) {
 							})
 						),
 						!home.requested && h.progress.key('requests-loading').attr('aria-label', 'Loading requests'),
-						home.empty && BoardNote(h, 'empty', `No requests in the ${TIME_FRAME_LABELS[home.range]}`),
+						home.empty && BoardNote(h, 'empty', 'No requests'),
 						Array.isReadonlyArrayEmpty(board.rows) && BoardNote(h, 'sessions', 'No browser sessions'),
 						BoardCells(
 							h,
