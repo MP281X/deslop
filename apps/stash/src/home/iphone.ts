@@ -24,11 +24,11 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {StashScreen} from '#app'
 
-import {savedSection} from './saved.ts'
 import {chartOf, mark} from './screen.ts'
 import type {noteRow} from './screen.ts'
 
 import {Thumbnail} from '#media/iphone.ts'
+import {savedSection} from '#saved/iphone.ts'
 
 // How the feed marks a rule a page added and one it rewrote.
 const KIND_SYMBOLS = {added: 'plus.circle.fill', changed: 'pencil.circle.fill', removed: 'minus.circle.fill'} as const

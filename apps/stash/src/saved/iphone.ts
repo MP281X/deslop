@@ -9,7 +9,7 @@ import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
 
 import type {StashScreen} from '#app'
 
-import type {chartOf} from './screen.ts'
+import type {chartOf} from '#home/screen.ts'
 
 const CHART_HEIGHT = 150
 // The legend's tags to a line.
