@@ -127,7 +127,7 @@ function boardRows(
 		),
 		// A first read that failed keeps the rail and says so here, with Retry.
 		screen.failure !== undefined &&
-			unavailable(system, screen.failure, 'Retry', screen.reload).key('failed').prop('modifiers', [NO_SEPARATOR]),
+			unavailable(system, screen.failure, Option.some({label: 'Retry', press: screen.reload})).key('failed').prop('modifiers', [NO_SEPARATOR]),
 		screen.home === undefined &&
 			screen.failure === undefined &&
 			system
@@ -198,12 +198,7 @@ function boardRows(
 		),
 		screen.home !== undefined &&
 			empty &&
-			unavailable(
-				system,
-				options.upcoming ? 'No upcoming trips' : 'No past trips',
-				screen.local ? undefined : 'Add booking',
-				screen.local ? undefined : screen.paste
-			)
+			unavailable(system, options.upcoming ? 'No upcoming trips' : 'No past trips', Option.liftPredicate({label: 'Add booking', press: screen.paste}, () => !screen.local))
 				.key('empty')
 				.prop('modifiers', [NO_SEPARATOR]),
 		...Array.map(options.shown, row =>
@@ -291,9 +286,7 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 						},
 						refreshing<never, never>(
 							h,
-							Option.getOrUndefined(
-								Option.liftPredicate(pulling(screen.pull, {busy: screen.pulling}).list, () => !screen.local)
-							),
+							Option.liftPredicate(pulling(screen.pull, {busy: screen.pulling}).list, () => !screen.local),
 							bind => {
 								const list = system
 									.List<never>()
@@ -302,9 +295,9 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 										{$type: 'listStyle', style: 'plain'},
 										// Rows come and go with the system's animation.
 										{$type: 'animation', animatedValue: shown.length, animation: {type: 'default'}},
-										...(bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
+										...(Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
 									])
-								return (bind?.(list) ?? list).children(children)
+								return Option.match(bind, {onNone: () => list, onSome: part => part(list)}).children(children)
 							}
 						)
 					)

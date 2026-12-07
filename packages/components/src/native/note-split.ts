@@ -43,22 +43,29 @@ export function noteSplit<M, R = never>(
 	const split = selection.back(
 		system
 			.Split<M>()
-			.prop('preferredCompactColumn', selection.id === undefined && actions.showDetail !== true ? 'sidebar' : 'detail')
+			.prop('preferredCompactColumn', Option.isNone(selection.id) && actions.showDetail !== true ? 'sidebar' : 'detail')
 			.prop('onPreferredCompactColumnChange', true),
 		'back'
 	)
-	const signOut = signOutOf(actions.list) ?? signOutOf(actions.duoToolbar)
+	const signOut = Option.orElse(signOutOf(Option.fromUndefinedOr(actions.list)), () =>
+		signOutOf(Option.fromUndefinedOr(actions.duoToolbar))
+	)
 	const toolbars = {
-		detail: withoutAccount(actions.detail),
-		duo: withoutAccount(actions.duoToolbar),
-		list: withoutAccount(actions.list)
+		detail: withoutAccount(Option.fromUndefinedOr(actions.detail)),
+		duo: withoutAccount(Option.fromUndefinedOr(actions.duoToolbar)),
+		list: withoutAccount(Option.fromUndefinedOr(actions.list))
 	}
-	const listToolbar = actions.showDetail === true ? undefined : (toolbars.duo ?? toolbars.list)
+	const listToolbar = pipe(
+		toolbars.duo,
+		Option.orElse(() => toolbars.list),
+		Option.filter(() => actions.showDetail !== true)
+	)
 	// With a rail, the list's buttons yield to the icon and the slider in a short pose and fold into "More" first; the note's stay.
-	const frequent =
-		actions.showDetail === true || Predicate.isNotUndefined(actions.rail)
-			? (toolbars.detail?.actions ?? [])
-			: (listToolbar?.actions ?? [])
+	const frequent = pipe(
+		actions.showDetail === true || Predicate.isNotUndefined(actions.rail) ? toolbars.detail : listToolbar,
+		Option.map(toolbar => toolbar.actions),
+		Option.getOrElse(Array.empty<ToolbarOptions['actions'][number]>)
+	)
 	return withProfile<M, R>(h, system, signOut, profile =>
 		DuoDisplay(h, {
 			key: 'panes',
@@ -78,7 +85,7 @@ export function noteSplit<M, R = never>(
 				const chooser = Option.getOrUndefined(
 					Option.map(Option.fromUndefinedOr(actions.chooser), id => ({id, state: pose}))
 				)
-				const openList = railed ? undefined : listToolbar
+				const openList = railed ? Option.none() : listToolbar
 				const drawn = pipe(
 					Match.value(detail),
 					Match.when(
@@ -106,12 +113,17 @@ export function noteSplit<M, R = never>(
 								])
 								.children(railedDetail)
 					}),
-					open ? splitToolbar(openList, toolbars.detail, {hidden: pose.visibility === 'detailOnly'}) : toolbars.detail,
-					'bottomBar',
-					chooser,
-					Option.getOrUndefined(Option.map(artwork, source => ({artwork: source, frequent, rail: actions.rail}))),
-					// Open, the account sits at the top right of the whole screen, as in the App Store.
-					Option.getOrUndefined(Option.liftPredicate(profile, () => open))
+					{
+						directory: Option.getOrUndefined(
+							Option.map(artwork, source => ({artwork: source, frequent, rail: actions.rail}))
+						),
+						menu: chooser,
+						// Open, the account sits at the top right of the whole screen, as in the App Store.
+						profile: Option.getOrUndefined(Option.liftPredicate(profile, () => open)),
+						toolbar: open
+							? splitToolbar(openList, toolbars.detail, {hidden: pose.visibility === 'detailOnly'})
+							: toolbars.detail
+					}
 				)
 				const sidebarList = system
 					.Column<M>()
@@ -124,21 +136,30 @@ export function noteSplit<M, R = never>(
 					)
 					.children(
 						listBody,
-						railed &&
-							toolbars.list !== undefined &&
-							system
-								.Stack<M>()
-								.key('sidebar-foot')
-								.prop('modifiers', [padding({all: 12})])
-								.children(system.Spacer<M>(), glassToolbar<M>(system, toolbars.list, chooser))
+						pipe(
+							toolbars.list,
+							Option.filter(() => railed),
+							Option.map(toolbar =>
+								system
+									.Stack<M>()
+									.key('sidebar-foot')
+									.prop('modifiers', [padding({all: 12})])
+									.children(system.Spacer<M>(), glassToolbar<M>(system, toolbar, {menu: chooser}))
+							),
+							Option.getOrUndefined
+						)
 					)
 				const sidebar = open
 					? sidebarList
-					: placedToolbar<M, R>(system, sidebarList, toolbars.list, 'bottomBar', chooser, undefined, profile)
+					: placedToolbar<M, R>(system, sidebarList, {
+							menu: chooser,
+							profile,
+							toolbar: toolbars.list
+						})
 				const listWhole = system.Navigation<M>().children(
 					Option.match(wholeEmpty, {
 						onNone: () =>
-							placedToolbar<M, R>(system, listBody, toolbars.list, 'bottomBar', undefined, undefined, profile),
+							placedToolbar<M, R>(system, listBody, {profile, toolbar: toolbars.list}),
 						onSome: empty =>
 							placedToolbar<M, R>(
 								system,
@@ -146,11 +167,12 @@ export function noteSplit<M, R = never>(
 									.Column<M>()
 									.prop('modifiers', [{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000}])
 									.children(empty.content),
-								listToolbar,
-								'bottomBar',
-								chooser,
-								{artwork: empty.artwork, frequent, rail: actions.rail},
-								profile
+								{
+									directory: {artwork: empty.artwork, frequent, rail: actions.rail},
+									menu: chooser,
+									profile,
+									toolbar: listToolbar
+								}
 							)
 					})
 				)

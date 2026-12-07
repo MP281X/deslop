@@ -85,7 +85,7 @@ type Content = Exclude<Native.NoTextInput<never>, readonly unknown[]>
 
 // The rail beside the content, which stays while the board loads or fails: the app's icon, a ring for the failures and the range.
 function Frame(h: Native.H<never>, options: Parameters<typeof ScopeBoard>[1], content: Content, ring: number) {
-	return withProfile<never>(h, options.system, signOutOf(options.screen.toolbar), profile =>
+	return withProfile<never>(h, options.system, signOutOf(Option.some(options.screen.toolbar)), profile =>
 		h.view.style({flex: 1}).children(
 			options.system
 				.Host<never>()
@@ -114,12 +114,11 @@ function Frame(h: Native.H<never>, options: Parameters<typeof ScopeBoard>[1], co
 								},
 								content
 							),
-							// The range is the rail's; only the account's menu stands in the bar.
-							{...options.screen.toolbar, actions: []},
-							'bottomBar',
-							undefined,
-							undefined,
-							profile
+							{
+								profile,
+								// The range is the rail's; only the account's menu stands in the bar.
+								toolbar: Option.some({...options.screen.toolbar, actions: []})
+							}
 						)
 					)
 				),
@@ -329,29 +328,33 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 						.prop('modifiers', [{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000}, {$type: 'onGeometryChange'}])
 						.children(
 							// A pull reads the activity again; the spinner holds until the read answers.
-							refreshing<never, never>(h, pulling(options.screen.pull, {busy: options.screen.pulling}).list, bind => {
-								const scroll = system
-									.Scroll<never>()
-									.prop('modifiers', bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
-								return (bind?.(scroll) ?? scroll).children(
-									system
-										.Column<never>()
-										.prop('spacing', 14)
-										.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
-										.children(
-											// A range that failed to read leaves the board of the last one in place, the failure above it.
-											options.screen.activityStatus !== undefined && failure(options),
-											total,
-											moment,
-											quiet(board) && !unread
-												? system
-														.Text<never>()
-														.prop('text', `No runs in the last ${options.screen.activityRange}`)
-														.prop('modifiers', [SECONDARY])
-												: sections
-										)
-								)
-							})
+							refreshing<never, never>(
+								h,
+								Option.some(pulling(options.screen.pull, {busy: options.screen.pulling}).list),
+								bind => {
+									const scroll = system
+										.Scroll<never>()
+										.prop('modifiers', Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+									return Option.match(bind, {onNone: () => scroll, onSome: part => part(scroll)}).children(
+										system
+											.Column<never>()
+											.prop('spacing', 14)
+											.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
+											.children(
+												// A range that failed to read leaves the board of the last one in place, the failure above it.
+												options.screen.activityStatus !== undefined && failure(options),
+												total,
+												moment,
+												quiet(board) && !unread
+													? system
+															.Text<never>()
+															.prop('text', `No runs in the last ${options.screen.activityRange}`)
+															.prop('modifiers', [SECONDARY])
+													: sections
+											)
+									)
+								}
+							)
 						)
 				),
 				unread ? 0 : figures.ring

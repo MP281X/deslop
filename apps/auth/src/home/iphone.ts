@@ -214,7 +214,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 							)
 					)
 			})
-			return withProfile<never>(h, system, signOutOf(options.screen.toolbar), account =>
+			return withProfile<never>(h, system, signOutOf(Option.some(options.screen.toolbar)), account =>
 				h.view.style({flex: 1}).children(
 					system
 						.Host<never>()
@@ -244,12 +244,12 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 													// A pull reads the sessions and requests again; the spinner holds until the read answers.
 													refreshing<never, never>(
 														h,
-														pulling(options.screen.pull, {busy: options.screen.pulling}).list,
+														Option.some(pulling(options.screen.pull, {busy: options.screen.pulling}).list),
 														bind => {
 															const scroll = system
 																.Scroll<never>()
-																.prop('modifiers', bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
-															return (bind?.(scroll) ?? scroll).children(
+																.prop('modifiers', Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+															return Option.match(bind, {onNone: () => scroll, onSome: part => part(scroll)}).children(
 																system
 																	.Column<never>()
 																	.prop('spacing', 14)
@@ -304,11 +304,7 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 												)
 										)
 									),
-									undefined,
-									'bottomBar',
-									undefined,
-									undefined,
-									account
+									{profile: account, toolbar: Option.none()}
 								)
 							)
 						),

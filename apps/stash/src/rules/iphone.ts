@@ -21,7 +21,12 @@ export function TagDetail(
 	detail: NonNullable<StashScreen['detail']>
 ) {
 	if (detail.failed) {
-		return unavailable(system, 'Couldn’t load rules', 'Retry', screen.retry, 'exclamationmark.triangle')
+		return unavailable(
+			system,
+			'Couldn’t load rules',
+			Option.some({label: 'Retry', press: screen.retry}),
+			'exclamationmark.triangle'
+		)
 	}
 	if (!detail.written) return loading(system)
 	// Where the rule a row of the feed opened the page at stands: its heading's section, and its row among the rules and the notes listed under them.
@@ -34,8 +39,7 @@ export function TagDetail(
 					{focused: rule.focused, item, section: place}
 				])[1]
 		),
-		Array.findFirst(row => row.focused),
-		Option.getOrUndefined
+		Array.findFirst(row => row.focused)
 	)
 	return page(
 		`tag:${detail.tag}`,

@@ -55,7 +55,7 @@ export const NativeField = Component.define({
 	name: 'SearchField',
 	restore: false
 }).make({
-	init: () => ({focused: false}),
+	init: () => ({focused: false, id: Option.none()}),
 	parts: (p, state) => ({
 		bind: p.part((el, value: string) =>
 			el
@@ -80,17 +80,19 @@ export const NativeField = Component.define({
 				listStyle('insetGrouped'),
 				{$type: 'keyboardDismiss'}
 			]
-			if (state.id === undefined) return heading
-			return [
-				...heading,
-				{$type: 'searchable', placement: sidebar ? 'toolbar' : 'automatic', prompt, text: state.id},
-				{$type: 'searchFocused', focused: state.focused},
-				{$type: 'keptSearch', query, shrinks: !sidebar},
-				...(sidebar
-					? Array.empty()
-					: [{$type: 'searchToolbarBehavior', behavior: 'minimize'}, {$type: 'bottomBarSearch'}])
-			]
+			return Option.match(state.id, {
+				onNone: () => heading,
+				onSome: id => [
+					...heading,
+					{$type: 'searchable', placement: sidebar ? 'toolbar' : 'automatic', prompt, text: id},
+					{$type: 'searchFocused', focused: state.focused},
+					{$type: 'keptSearch', query, shrinks: !sidebar},
+					...(sidebar
+						? Array.empty()
+						: [{$type: 'searchToolbarBehavior', behavior: 'minimize'}, {$type: 'bottomBarSearch'}])
+				]
+			})
 		}
 	}),
-	update: {Attached: ($, event) => $.evolve({id: event.id}), Focused: ($, event) => $.evolve({focused: event.focused})}
+	update: {Attached: ($, event) => $.evolve({id: Option.some(event.id)}), Focused: ($, event) => $.evolve({focused: event.focused})}
 })

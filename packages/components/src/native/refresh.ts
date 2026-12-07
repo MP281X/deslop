@@ -55,11 +55,16 @@ const RefreshModel = Component.define({
 // The caller's refresh is the source of truth for the lifetime of the system spinner.
 export function refreshing<M, R>(
 	h: Native.H<M>,
-	options: PullRefresh | undefined,
-	draw: (bind?: View.Part<string, []>) => Native.ViewElement<M, R>
+	options: Option.Option<PullRefresh>,
+	draw: (bind: Option.Option<View.Part<string, []>>) => Native.ViewElement<M, R>
 ) {
-	if (options === undefined) return draw()
-	return RefreshModel(h, {view: state => draw(el => state.watch(options.press(el, 'refresh'), options.refreshing))})
+	return Option.match(options, {
+		onNone: () => draw(Option.none()),
+		onSome: pull =>
+			RefreshModel(h, {
+				view: state => draw(Option.some(el => state.watch(pull.press(el, 'refresh'), pull.refreshing)))
+			})
+	})
 }
 
 // A live list that a pull refreshes, searched by its field if it has one.
@@ -73,27 +78,27 @@ export function pulledList<M>(
 		press: PullRefresh['press']
 		pulling: boolean
 		// A tap's request to scroll a section to the top.
-		reveal?: Parameters<typeof keptScroll>[2]
+		reveal?: Parameters<typeof keptScroll>[1]['reveal']
 		search?: {field: Parameters<Parameters<typeof NativeField>[1]['view']>[0]; input: Press; value: string}
 		selection?: readonly string[]
 	}
 ) {
-	return refreshing<M, never>(h, pulling(options.press, {busy: options.pulling}).list, bind => {
+	return refreshing<M, never>(h, Option.some(pulling(options.press, {busy: options.pulling}).list), bind => {
 		const list = ui
 			.List<M>()
 			.key(options.key)
 			.prop('selection', options.selection)
 			.prop('modifiers', [
 				...options.modifiers,
-				keptScroll(options.key, undefined, options.reveal),
+				keptScroll(options.key, {reveal: options.reveal}),
 				// Rows come and go with the system's animation.
-				{$type: 'animation', animatedValue: paneChildren(options.children).length, animation: {type: 'default'}},
-				...(bind === undefined ? Array.empty() : [{$type: 'refreshable'}])
+				{$type: 'animation', animatedValue: paneChildren(Option.some(options.children)).length, animation: {type: 'default'}},
+				...(Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
 			])
 		const searched = Option.match(Option.fromUndefinedOr(options.search), {
 			onNone: () => list,
 			onSome: search => search.field.bind(search.input(list, 'searchInput'), search.value)
 		})
-		return (bind?.(searched) ?? searched).children(options.children)
+		return Option.match(bind, {onNone: () => searched, onSome: part => part(searched)}).children(options.children)
 	})
 }

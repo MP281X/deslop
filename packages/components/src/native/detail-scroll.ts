@@ -24,10 +24,10 @@ export const DetailScroll = Component.define({
 				}
 			]
 		},
-		watch: p.part((el, id: string, keepOthers?: boolean) =>
+		watch: p.part((el, id: string, keepOthers: boolean) =>
 			el.on('globalEvent', event => {
 				if (Schema.is(Sample)(event)) {
-					return Message.Scrolled({id, keepOthers: keepOthers === true, y: event.readingOffset.y})
+					return Message.Scrolled({id, keepOthers, y: event.readingOffset.y})
 				}
 				return undefined
 			})

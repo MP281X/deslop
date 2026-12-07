@@ -20,27 +20,34 @@ const SIGN_OUT = 'sign-out'
 const FILL = frame({maxHeight: Infinity, maxWidth: Infinity})
 
 // Apple's empty-state view, centred in whatever holds it: an icon, the sentence, and the way out, such as Retry.
-export function unavailable<M = never>(system: ExpoUi, text: string, label?: string, press?: Press, symbol = 'tray') {
+export function unavailable<M = never>(
+	system: ExpoUi,
+	text: string,
+	action: Option.Option<{readonly label: string; readonly press: Press}>,
+	symbol = 'tray'
+) {
 	return system
 		.Unavailable<M>()
 		.prop('title', text)
 		.prop('systemImage', symbol)
 		.prop('modifiers', [FILL])
 		.children(
-			press !== undefined &&
-				label !== undefined &&
-				system
-					.Slot<M>()
-					.prop('name', 'actions')
-					.children(
-						press(
-							system
-								.Button<M>()
-								.prop('label', label)
-								.prop('modifiers', [buttonStyle('bordered')]),
-							'buttonPress'
+			...Option.toArray(
+				Option.map(action, found =>
+					system
+						.Slot<M>()
+						.prop('name', 'actions')
+						.children(
+							found.press(
+								system
+									.Button<M>()
+									.prop('label', found.label)
+									.prop('modifiers', [buttonStyle('bordered')]),
+								'buttonPress'
+							)
 						)
-					)
+				)
+			)
 		)
 }
 
@@ -53,11 +60,12 @@ export function loading<M = never>(system: ExpoUi) {
 export function withState<M, R>(
 	system: ExpoUi,
 	pane: Native.NoTextInput<M, R>,
-	state: Native.NoTextInput<M, R> | undefined
+	state: Option.Option<Native.NoTextInput<M, R>>
 ) {
-	return system
-		.Layer<M>()
-		.children(pane, state !== undefined && system.Slot<M>().prop('name', 'content').children(state))
+	return system.Layer<M>().children(
+		pane,
+		...Option.toArray(Option.map(state, found => system.Slot<M>().prop('name', 'content').children(found)))
+	)
 }
 
 // The time ranges as Apple's labelled segmented control, under the screen's title.
@@ -75,8 +83,10 @@ export function rangePicker<M>(
 				.prop('modifiers', [pickerStyle('segmented'), labelsHidden()]),
 			'selectionChange',
 			event => {
-				if (Predicate.hasProperty(event, 'selection') && Predicate.isString(event.selection)) return event.selection
-				return undefined
+				if (Predicate.hasProperty(event, 'selection') && Predicate.isString(event.selection)) {
+					return Option.some(event.selection)
+				}
+				return Option.none()
 			}
 		)
 		.children(
@@ -123,29 +133,32 @@ const ProfileModel = Component.define({
 })
 
 // Each app lists its Sign out, and the account it signed in as, among its toolbar's actions; the sidebar's profile menu takes them over.
-export function signOutOf(toolbar: ToolbarOptions | undefined) {
-	if (toolbar === undefined) return undefined
-	return pipe(
-		toolbar.actions,
-		Array.flatMap(action => (action.id === SIGN_OUT ? [action] : (action.menu ?? []))),
-		Array.findFirst(item => item.id === SIGN_OUT),
-		Option.map(item => ({choose: toolbar.choose, item})),
-		Option.getOrUndefined
+export function signOutOf(toolbar: Option.Option<ToolbarOptions>) {
+	return Option.flatMap(toolbar, found =>
+		pipe(
+			found.actions,
+			Array.flatMap(action => (action.id === SIGN_OUT ? [action] : (action.menu ?? []))),
+			Array.findFirst(item => item.id === SIGN_OUT),
+			Option.map(item => ({choose: found.choose, item}))
+		)
 	)
 }
 
-export function withoutAccount(toolbar: ToolbarOptions | undefined) {
-	if (toolbar === undefined) return undefined
-	return {
-		...toolbar,
-		actions: Array.flatMap(toolbar.actions, action => {
-			if (action.id === SIGN_OUT) return []
-			if (action.menu === undefined) return [action]
-			const menu = Array.filter(action.menu, item => item.id !== SIGN_OUT && item.id !== 'account')
-			if (Array.isReadonlyArrayEmpty(menu)) return []
-			return [{...action, menu}]
-		})
-	} satisfies ToolbarOptions
+export function withoutAccount(toolbar: Option.Option<ToolbarOptions>) {
+	return Option.map(
+		toolbar,
+		found =>
+			({
+				...found,
+				actions: Array.flatMap(found.actions, action => {
+					if (action.id === SIGN_OUT) return []
+					if (action.menu === undefined) return [action]
+					const menu = Array.filter(action.menu, item => item.id !== SIGN_OUT && item.id !== 'account')
+					if (Array.isReadonlyArrayEmpty(menu)) return []
+					return [{...action, menu}]
+				})
+			}) satisfies ToolbarOptions
+	)
 }
 
 // The GitHub picture of whoever is signed in, always at the foot of the sidebar, its menu the account and, where the account may end its session, Sign out.
@@ -200,7 +213,7 @@ export function withProfile<M, R = never>(
 										.prop('modifiers', [{$type: 'disabled', disabled: true}])
 								)
 							),
-							signOut !== undefined && command<M>(ui, signOut.item, signOut.choose)
+							Option.getOrUndefined(Option.map(signOut, action => command<M>(ui, action.item, action.choose)))
 						)
 			)
 		}
@@ -211,23 +224,30 @@ type ToolbarChoiceEvent = typeof ToolbarChoiceEvent.Type
 const ToolbarChoiceEvent = Schema.Struct({toolbarChoice: Schema.String})
 
 // The screen's controls, white glyphs in its bottom bar beside the search field, the profile first.
+export type DirectoryOptions = {artwork: string; frequent: ToolbarOptions['actions']; rail?: RailOptions | undefined}
+
 export function placedToolbar<M, R = never>(
 	ui: ExpoUi,
 	content: Native.NoTextInput<M, R>,
-	toolbar?: ToolbarOptions,
-	placement = 'bottomBar',
-	menu?: RetainedMenu,
-	directory?: {artwork: string; frequent: ToolbarOptions['actions']; rail?: RailOptions | undefined},
-	profile?: Native.NoTextInput<M, R>
+	options: {
+		readonly directory?: DirectoryOptions | undefined
+		readonly menu?: RetainedMenu | undefined
+		readonly placement?: string
+		readonly profile?: Native.NoTextInput<M, R> | undefined
+		readonly toolbar: Option.Option<ToolbarOptions>
+	}
 ) {
+	const placement = options.placement ?? 'bottomBar'
+	const directory = options.directory
+	const toolbar = Option.getOrUndefined(options.toolbar)
 	const detail = Option.match(Option.fromUndefinedOr(directory), {
 		onNone: () => content,
-		onSome: options =>
-			Option.match(Option.fromUndefinedOr(options.rail), {
+		onSome: found =>
+			Option.match(Option.fromUndefinedOr(found.rail), {
 				onNone: () =>
 					ui
 						.Group<M>()
-						.prop('modifiers', [{$type: 'duoArtwork', source: options.artwork}])
+						.prop('modifiers', [{$type: 'duoArtwork', source: found.artwork}])
 						.children(content),
 				onSome: rail => Rail<M, R>(ui, rail, content)
 			})
@@ -253,26 +273,26 @@ export function placedToolbar<M, R = never>(
 			onSome: controls =>
 				controls
 					.choose(ui.Group<M>().prop('modifiers', [{$type: 'toolbarChoices', items}]), 'globalEvent', payload => {
-						if (Schema.is(ToolbarChoiceEvent)(payload)) return payload.toolbarChoice
-						return undefined
+						if (Schema.is(ToolbarChoiceEvent)(payload)) return Option.some(payload.toolbarChoice)
+						return Option.none()
 					})
 					.children(detail)
 		})
 	)
-	if (toolbar === undefined && profile === undefined) return base
+	if (toolbar === undefined && options.profile === undefined) return base
 	return ui.Toolbar<M>().children(
 		base,
 		ui
 			.Slot<M>()
 			.prop('name', 'content')
 			.children(
-				profile !== undefined &&
+				options.profile !== undefined &&
 					ui
 						.Slot<M>()
 						.key('profile')
 						.prop('name', 'item')
 						.prop('extraProps', {placement: 'topBarTrailing', visibilityPriority: 'high'})
-						.children(profile),
+						.children(options.profile),
 				toolbar !== undefined &&
 					pipe(
 						toolbar.actions,
@@ -289,8 +309,9 @@ export function placedToolbar<M, R = never>(
 										: 'low'
 								})
 								.children(
-									toolbarControl<M>(ui, action, toolbar.choose, menu, {
+									toolbarControl<M>(ui, action, toolbar.choose, {
 										labelled: placement === 'keyboard',
+										menu: options.menu,
 										neutral: true
 									})
 								)
@@ -325,8 +346,7 @@ export function systemSheet<M, R = never>(
 							{$type: 'keyboardDismiss'}
 						])
 						.children(content),
-					sheet.toolbar,
-					'topBarTrailing'
+					{placement: 'topBarTrailing', toolbar: Option.fromUndefinedOr(sheet.toolbar)}
 				)
 			)
 	)

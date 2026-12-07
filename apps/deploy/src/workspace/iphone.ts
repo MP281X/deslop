@@ -60,7 +60,6 @@ export function IPhoneWorkspace(
 							search: {...filter, label: 'Search'}
 						},
 						scheme,
-						system,
 						{
 							accent: palettes[scheme].accent.deploy,
 							duo: true,
@@ -73,7 +72,8 @@ export function IPhoneWorkspace(
 							}),
 							hideInitialPlaceholder: screen.hideInitialPlaceholder,
 							refresh: pulling(screen.pull, {busy: screen.pulling}),
-							rememberDetailScroll: true
+							rememberDetailScroll: true,
+							source: system
 						}
 					)
 			})

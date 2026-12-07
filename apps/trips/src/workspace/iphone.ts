@@ -37,7 +37,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 		const ui = {
 			...components,
 			layout: (h: PhoneHost, options: Parameters<typeof components.layout>[1]) =>
-				Layout<never, never>(h, options, scheme, accent),
+				Layout<never, never>(h, {...options, accent}, scheme),
 			row: (h: PhoneHost, row: Parameters<typeof components.row>[1]) => {
 				if (row.status === undefined) return components.row(h, row)
 				return systemRow(
@@ -203,13 +203,13 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 									Hinge<never>(system, pose),
 									host.view
 										.style({flex: 1})
-										.children(TripsBoard(host, system, scheme, screen, ui), overlay(host, system, sheet, accent)),
+										.children(TripsBoard(host, system, scheme, screen, ui), overlay(host, system, {accent, sheet})),
 									notice
 								)
 						}
 						return host.view.style({flex: 1}).children(
 							Hinge<never>(system, pose),
-							ListDetail<never, never>(host, options, scheme, system, {
+							ListDetail<never, never>(host, options, scheme, {
 								accent,
 								duoArtwork: MARK,
 								// The icon opens the home again from the list, as it opened this list from it, and the list from a flight.
@@ -224,15 +224,17 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 								hideInitialPlaceholder: screen.hideInitialPlaceholder,
 								...(options.list.empty !== undefined &&
 									options.list.state.state === 'ready' && {
-										duoWholeListEmpty: unavailable(system, 'No bookings yet', 'Add booking', screen.paste).prop(
-											'systemImage',
-											'ticket'
-										)
+										duoWholeListEmpty: unavailable(
+											system,
+											'No bookings yet',
+											Option.some({label: 'Add booking', press: screen.paste})
+										).prop('systemImage', 'ticket')
 									}),
 								// A pull reads the board again, nothing more.
 								...(!screen.local &&
 									options.list.state.state !== 'loading' && {refresh: pulling(screen.pull, {busy: screen.pulling})}),
-								scrollRows: true
+								scrollRows: true,
+								source: system
 							}),
 							notice
 						)

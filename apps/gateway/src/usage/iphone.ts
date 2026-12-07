@@ -222,7 +222,7 @@ export function usageSections(
 							'stale',
 							read.problem ?? '',
 							'',
-							read.retry ? options.screen.retry(bordered('Retry'), 'buttonPress') : undefined
+							read.retry ? Option.some(options.screen.retry(bordered('Retry'), 'buttonPress')) : Option.none()
 						)
 					)
 				]
@@ -248,50 +248,54 @@ export function keySummary(
 		remainderColor[options.scheme]
 	)
 	const total = keyOver(options.board, spanOf(options.board, Option.none()), options.row.provider)
-	return page(`key:${options.row.provider}`, [
-		section(
-			'heading',
-			'',
-			heading(options.scheme, {
-				cover: keyTile(options.scheme, options.row.provider),
-				line: options.row.item.problem?.reason ?? options.row.masked,
-				problem: options.row.refused
-			})
-		),
-		section(
-			'chart',
-			`Tokens · ${options.screen.directory.period}`,
-			BoardState(h, {
-				key: `summary:${options.row.provider}:${options.screen.directory.period}`,
-				props: {first: options.board.first, span: Option.none()},
-				view: state =>
-					system
-						.Column<never>()
-						.prop('modifiers', [frame({height: CHART_HEIGHT})])
-						.children(
-							MirrorChart<never>(
-								{
-									down: [],
-									readouts: Array.makeBy(options.board.length, index =>
-										momentLabel(options.board, options.screen.directory.period, index)
-									),
-									slots: options.board.length,
-									ticks: ticksOf(options.board, options.screen.directory.period),
-									up: chart.keys[options.row.provider] ?? []
-								},
-								state.pick
+	return page(
+		`key:${options.row.provider}`,
+		[
+			section(
+				'heading',
+				'',
+				heading(options.scheme, {
+					cover: keyTile(options.scheme, options.row.provider),
+					line: options.row.item.problem?.reason ?? options.row.masked,
+					problem: options.row.refused
+				})
+			),
+			section(
+				'chart',
+				`Tokens · ${options.screen.directory.period}`,
+				BoardState(h, {
+					key: `summary:${options.row.provider}:${options.screen.directory.period}`,
+					props: {first: options.board.first, span: Option.none()},
+					view: state =>
+						system
+							.Column<never>()
+							.prop('modifiers', [frame({height: CHART_HEIGHT})])
+							.children(
+								MirrorChart<never>(
+									{
+										down: [],
+										readouts: Array.makeBy(options.board.length, index =>
+											momentLabel(options.board, options.screen.directory.period, index)
+										),
+										slots: options.board.length,
+										ticks: ticksOf(options.board, options.screen.directory.period),
+										up: chart.keys[options.row.provider] ?? []
+									},
+									state.pick
+								)
 							)
-						)
-			})
-		),
-		section(
-			'totals',
-			'',
-			system
-				.Stack<never>()
-				.key('totals')
-				.prop('spacing', 24)
-				.children(titled(tokensLabel(total), 'Tokens'), titled(spendLabel(total), 'Cost'))
-		)
-	])
+				})
+			),
+			section(
+				'totals',
+				'',
+				system
+					.Stack<never>()
+					.key('totals')
+					.prop('spacing', 24)
+					.children(titled(tokensLabel(total), 'Tokens'), titled(spendLabel(total), 'Cost'))
+			)
+		],
+		Option.none()
+	)
 }
