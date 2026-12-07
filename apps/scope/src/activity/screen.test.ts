@@ -114,6 +114,7 @@ it('gives each app one full system colour, the same on a second look', () => {
 
 it('opens the full list of every app from the home', () => {
 	const search = listSearch({
+		all: Option.none(),
 		operation: Option.none(),
 		pane: Option.none(),
 		range: Option.some('7d'),
@@ -122,13 +123,14 @@ it('opens the full list of every app from the home', () => {
 		span: Option.none(),
 		trace: Option.none()
 	})
-	assert.strictEqual(search.all, '1')
+	assert.deepStrictEqual(search.all, Option.some('1'))
 	assert.deepStrictEqual(search.pane, Option.some('Operations'))
 	assert.deepStrictEqual(search.range, Option.some('7d'))
 })
 
 it('keeps the app a list is opened for', () => {
 	const search = listSearch({
+		all: Option.none(),
 		operation: Option.none(),
 		pane: Option.none(),
 		range: Option.none(),
@@ -137,7 +139,7 @@ it('keeps the app a list is opened for', () => {
 		span: Option.none(),
 		trace: Option.none()
 	})
-	assert.isUndefined(search.all)
+	assert.deepStrictEqual(search.all, Option.none())
 	assert.deepStrictEqual(search.source, Option.some(stash))
 })
 

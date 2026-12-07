@@ -16,11 +16,11 @@ import type {SpanLocator} from '#telemetry/contract.ts'
 
 function rowHeight(row: TimelineRow) {
 	if (TimelineRow.isAnyOf(['Heading'])(row)) {
-		if (row.caption === undefined) return 36
+		if (Option.isNone(row.caption)) return 36
 		return 46
 	}
 	if (TimelineRow.isAnyOf(['Scale'])(row)) return 22
-	if (row.span?.status === 'failed') return 76
+	if (Option.exists(row.span, span => span.status === 'failed')) return 76
 	return 44
 }
 
@@ -35,7 +35,8 @@ export function timelineOffset(rows: readonly TimelineRow[], span: SpanLocator) 
 	return pipe(
 		rows,
 		Array.takeWhile(
-			row => !TimelineRow.isAnyOf(['Track'])(row) || row.span === undefined || spanKey(row.span) !== spanKey(span)
+			row =>
+				!TimelineRow.isAnyOf(['Track'])(row) || !Option.exists(row.span, current => spanKey(current) === spanKey(span))
 		),
 		Array.map(rowHeight),
 		Number.sumAll
@@ -48,7 +49,7 @@ export function timelineView(screen: ScopeScreen, surface: Surface, layout: Char
 	const unit = unitOf(layout.duration)
 	const palette = palettes[surface.scheme]
 	const detailWidth = Number.max(1, (layout.width - 72) * 0.53)
-	const selectedId = Option.liftPredicate(layout.active, () => screen.inspecting)
+	const selectedId = Option.filter(layout.active, () => screen.inspecting)
 
 	function text(
 		label: string,
@@ -101,15 +102,19 @@ export function timelineView(screen: ScopeScreen, surface: Surface, layout: Char
 							.prop('spacing', 8)
 							.prop('modifiers', rowFrame(row))
 							.children(
-								(row.caption !== undefined || row.id === 'server') && rule(undefined, 0.5, palette.rule),
+								(Option.isSome(row.caption) || row.id === 'server') && rule(undefined, 0.5, palette.rule),
 								system
 									.Stack<never>()
 									.prop('spacing', 8)
 									.children(
-										row.app !== undefined && appTile(system, surface.scheme, row.app, surface.apps),
+										Option.getOrUndefined(
+											Option.map(row.app, app => appTile(system, surface.scheme, app, surface.apps))
+										),
 										text(row.label, 15, palette.ink, {figures: false}),
 										system.Spacer<never>(),
-										row.caption !== undefined && text(row.caption, 12, palette.secondary, {figures: true})
+										Option.getOrUndefined(
+											Option.map(row.caption, caption => text(caption, 12, palette.secondary, {figures: true}))
+										)
 									)
 							),
 					Scale: row => {
@@ -166,9 +171,9 @@ export function timelineView(screen: ScopeScreen, surface: Surface, layout: Char
 									)
 							)
 						const value = milliseconds(row.ms)
-						const failed = row.span?.status === 'failed'
+						const failed = Option.exists(row.span, span => span.status === 'failed')
 						const message = inlineError(row.span)
-						const active = row.span !== undefined && Option.contains(selectedId, spanKey(row.span))
+						const active = Option.exists(row.span, span => Option.contains(selectedId, spanKey(span)))
 						const content = system
 							.Column<never>()
 							.prop('alignment', 'leading')
@@ -218,16 +223,19 @@ export function timelineView(screen: ScopeScreen, surface: Surface, layout: Char
 									)
 								)
 							)
-						if (row.span === undefined) return content.key(row.id)
-						return screen
-							.selectSpan(system.Button<never>(), 'buttonPress', locatorOf(row.span))
-							.key(row.id)
-							.prop('modifiers', [
-								{$type: 'buttonStyle', style: 'plain'},
-								{$type: 'accessibilityLabel', label: spanLabel(row.span, value, message, row.side)},
-								...(active ? [{$type: 'accessibilityAddTraits', traits: ['isSelected']}] : Array.empty())
-							])
-							.children(content)
+						return Option.match(row.span, {
+							onNone: () => content.key(row.id),
+							onSome: span =>
+								screen
+									.selectSpan(system.Button<never>(), 'buttonPress', locatorOf(span))
+									.key(row.id)
+									.prop('modifiers', [
+										{$type: 'buttonStyle', style: 'plain'},
+										{$type: 'accessibilityLabel', label: spanLabel(span, value, message, row.side)},
+										...(active ? [{$type: 'accessibilityAddTraits', traits: ['isSelected']}] : Array.empty())
+									])
+									.children(content)
+						})
 					}
 				})
 			)

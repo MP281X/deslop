@@ -14,23 +14,21 @@ import type {SpanId} from '#telemetry/contract.ts'
 
 export function sourceFilters(screen: ScopeScreen) {
 	return Array.map(
-		[{active: screen.directorySource === undefined, id: 'all-apps', name: 'All'}, ...screen.apps],
+		[{active: Option.isNone(screen.directorySource), id: 'all-apps', name: 'All'}, ...screen.apps],
 		app => ({...app, press: ((el, event) => screen.pickApp(el, event, app.id)) satisfies Press})
 	)
 }
 
 // The opened operation's heading over its runs: its app, name and figures.
 export function operationHeading(active: Option.Option<ActiveOperation>) {
-	return Option.getOrUndefined(
-		Option.map(active, found => ({
-			app: found.app.name,
-			failures: found.operation.failures,
-			failuresLabel: `${compactCountFormat.format(found.operation.failures)} failed`,
-			name: found.operation.name,
-			runsLabel: `${compactCountFormat.format(found.operation.count)} runs`,
-			side: SIDES[found.operation.runtime]
-		}))
-	)
+	return Option.map(active, found => ({
+		app: found.app.name,
+		failures: found.operation.failures,
+		failuresLabel: `${compactCountFormat.format(found.operation.failures)} failed`,
+		name: found.operation.name,
+		runsLabel: `${compactCountFormat.format(found.operation.count)} runs`,
+		side: SIDES[found.operation.runtime]
+	}))
 }
 
 // The URLs the web's rows link to: an operation, a run of the opened operation by its row's id, and the trace or span a log was written in.

@@ -76,10 +76,10 @@ export function spanChart(host: Html.H<never>, screen: ScopeScreen, chart: Chart
 				const value = milliseconds(row.ms)
 				const error = inlineError(row.span)
 				const logo = sourceMark(row.app)
-				const failed = row.span?.status === 'failed'
-				const active = chart.active === row.id
+				const failed = Option.exists(row.span, span => span.status === 'failed')
+				const active = Option.contains(chart.active, row.id)
 				const side = row.side
-				return Option.match(Option.fromUndefinedOr(row.span), {
+				return Option.match(row.span, {
 					onNone: () => host.div,
 					onSome: span =>
 						screen
@@ -108,7 +108,9 @@ export function spanChart(host: Html.H<never>, screen: ScopeScreen, chart: Chart
 								}),
 								failed && host.span.class('design-time-error-icon').children(Icon(host, 'exclamationmark.circle', 13)),
 								host.span.attr('title', row.label).children(row.label),
-								side !== undefined && host.span.class('design-time-runtime').children(RUNTIME_LABELS[side])
+								Option.getOrUndefined(
+									Option.map(side, known => host.span.class('design-time-runtime').children(RUNTIME_LABELS[known]))
+								)
 							),
 						host.span
 							.class('design-time-track')
