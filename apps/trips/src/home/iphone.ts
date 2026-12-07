@@ -97,7 +97,7 @@ function faded(options: {readonly done: boolean}) {
 }
 
 // The board's rows: the notices, the day one step a row, the legs after it and the way to add a booking.
-export function boardRows(
+function boardRows(
 	h: PhoneHost,
 	system: ExpoUi,
 	components: PhoneUi,

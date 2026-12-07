@@ -168,13 +168,12 @@ export function ticksOf(board: Board, range: TimeFrame) {
 	})
 }
 
-// The requests of a range as slots, newest last, and what each session and device sent in them.
-export function boardOf(
-	range: TimeFrame,
-	sessions: readonly ListedSession[],
-	requests: readonly SlotRequests[],
-	now: DateTime.Utc
-) {
+// The requests of a range as slots, newest last, and what each session and device sent in them; none until a signed-in person's sessions are read.
+function boardOf(model: Model, now: DateTime.Utc, viewer?: SignedAccount) {
+	const sessions = Option.getOrUndefined(readValue(model.sessions))
+	if (!isBoard(model.route) || sessions === undefined || viewer === undefined) return undefined
+	const range = rangeOf(model.route)
+	const requests = Option.getOrElse(readValue(model.requests), Array.empty)
 	const slots = SLOTS[range]
 	const slot = SLOT_MINUTES[range] * MINUTE
 	const first = Math.floor(DateTime.toEpochMillis(now) / slot) - (slots - 1)
@@ -235,10 +234,7 @@ export function homeOf(model: Model, now: DateTime.Utc, viewer?: SignedAccount) 
 	const sessions = Option.getOrUndefined(readValue(model.sessions))
 	const requests = Option.getOrUndefined(readValue(model.requests))
 	return {
-		board:
-			isBoard(model.route) && sessions !== undefined && viewer !== undefined
-				? boardOf(range, sessions, requests ?? [], now)
-				: undefined,
+		board: boardOf(model, now, viewer),
 		empty: requests !== undefined && Array.isReadonlyArrayEmpty(requests),
 		loading: AsyncResult.isInitial(model.sessions) || AsyncResult.isInitial(model.requests),
 		notices: [...problem(model.sessions, 'sessions'), ...problem(model.requests, 'requests')],

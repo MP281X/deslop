@@ -101,7 +101,7 @@ function endedWords(current: Step) {
 }
 
 // An old answer says when it was read, so it never reads as the current gate; on the way to the airport a delay leads, after it a tight change.
-export function problemOf(journey: Journey, current: Step) {
+function problemOf(journey: Journey, current: Step) {
 	if (current.phase === 'landed' || current.phase === 'cancelled' || current.phase === 'diverted') {
 		return Option.none<string>()
 	}
@@ -140,7 +140,7 @@ export function problemOf(journey: Journey, current: Step) {
 	)
 }
 
-export function toneOf(current: Step, problem: Option.Option<string>) {
+function toneOf(current: Step, problem: Option.Option<string>) {
 	if (current.phase === 'cancelled' || current.phase === 'diverted') return 'bad' as const
 	return Option.isSome(problem) ? ('warn' as const) : ('plain' as const)
 }
