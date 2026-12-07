@@ -2,14 +2,16 @@ name: Release
 
 # The file keeps its name: npm trusts `deploy.yaml` to publish the packages.
 # Pull requests verify the merge result. main releases everything; testflight/* branches only upload iPhone builds.
+# A merged pull request also releases main's head: GitHub's stack merge pushes main without a push event.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, closed]
   push:
     branches: [main, 'testflight/**']
 
 # A newer push replaces the older run: a pull request's ref is its merge ref, and each release ships everything since the last one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.merged && 'refs/heads/main' || github.ref }}
   cancel-in-progress: true
 
 # bash -eo pipefail: a failed command inside a pipeline or an assignment fails its step.
@@ -26,6 +28,7 @@ env:
 jobs:
   verify:
     name: Verify
+    if: github.event.action != 'closed' || github.event.pull_request.merged
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     permissions:
@@ -36,6 +39,8 @@ jobs:
       app-store: ${{ steps.native.outputs.apps }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.merged && 'main' || '' }}
       - uses: voidzero-dev/setup-vp@v1.22.0
         with:
           node-version: '26'
@@ -56,7 +61,7 @@ jobs:
       # Apple's acceptance leaves a receipt named for the fingerprint that expires after 80 days, ten before TestFlight drops the build; a fingerprint without one builds on a Mac.
       - name: Find iPhone builds without a TestFlight receipt
         id: native
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event.pull_request.merged
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -76,7 +81,7 @@ jobs:
       # The fingerprint is the hash of the tarball packed before the version bump, which packs the same bytes each time, so an unchanged package and a retry's published one both skip.
       # An app bundles everything, so its manifest drops dependencies, scripts and its source entry; the standards CLI bundles its version, so it builds again after the bump.
       - name: Publish changed packages
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || github.event.pull_request.merged
         run: |
           for package in tools/lint apps/*/; do
             package=${package%/}
@@ -102,7 +107,7 @@ jobs:
       # A run holding an unexpired artifact stays: an App Store receipt keeps the next release from uploading its fingerprint again, a Simulator build keeps a Mac from building it again.
       # At most 300 runs a release, well inside the job token's 1,000 requests an hour; later releases take the rest.
       - name: Delete old runs
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || github.event.pull_request.merged
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -117,7 +122,7 @@ jobs:
   app-store:
     name: App Store ${{ matrix.app }}
     needs: verify
-    if: github.event_name == 'push' && needs.verify.outputs.app-store != '[]'
+    if: (github.event_name == 'push' || github.event.pull_request.merged) && needs.verify.outputs.app-store != '[]'
     concurrency: ios-${{ matrix.app }}
     # One app's failed build leaves the other apps to ship.
     strategy:
@@ -132,6 +137,8 @@ jobs:
         working-directory: apps/${{ matrix.app }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.merged && 'main' || '' }}
       - uses: voidzero-dev/setup-vp@v1.22.0
         with:
           node-version: '26'
