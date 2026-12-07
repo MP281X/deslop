@@ -1,8 +1,8 @@
 import {Predicate, Schema} from 'effect'
 
 // Tailscale's user ids exceed JavaScript's safe integers, so every number in its answers is read as the decimal text it wrote.
-function exactNumbers(_key: string, value: unknown, context?: {readonly source?: string}) {
-	if (Predicate.isNumber(value)) return context?.source
+function exactNumbers(_key: string, value: unknown, context: Parameters<Parameters<typeof JSON.parse>[1]>[2]) {
+	if (Predicate.isNumber(value)) return context.source
 	return value
 }
 
