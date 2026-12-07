@@ -19,7 +19,7 @@ export type ChapterKey = typeof ChapterKey.Type
 export const ChapterKey = pipe(Schema.String, Schema.brand('ChapterKey'))
 
 export class ChaptersError extends Schema.TaggedError<ChaptersError>()('ChaptersError', {
-	cause: Schema.optional(Schema.Defect()),
+	cause: Schema.OptionFromOptional(Schema.Defect()),
 	message: Schema.String
 }) {}
 
@@ -41,7 +41,7 @@ export function keyOf(chapter: ChapterIdentity) {
 export const SERIES_NAMES = {manga: 'Manga', webcomic: 'Webcomic'}
 
 export class ReadingError extends Schema.TaggedError<ReadingError>()('ReadingError', {
-	cause: Schema.optional(Schema.Defect()),
+	cause: Schema.OptionFromOptional(Schema.Defect()),
 	message: Schema.String
 }) {}
 
@@ -99,7 +99,7 @@ export const ProgressEvent = Schema.Struct({
 export type ReadingTurn = typeof ReadingTurn.Type
 export const ReadingTurn = Schema.Struct({
 	base: ProgressVersion,
-	mark: Schema.optionalKey(Schema.Literal(true)),
+	mark: Schema.OptionFromOptionalKey(Schema.Literal(true)),
 	position: ReadingPosition.json
 })
 

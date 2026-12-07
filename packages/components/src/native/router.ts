@@ -54,7 +54,7 @@ export function iphoneRouter(
 	return Layer.unwrap(
 		Effect.gen(function* () {
 			const initial = Option.flatMap(Option.fromNullishOr(yield* Effect.promise(() => Linking.getInitialURL())), linkOf)
-			yield* Option.match(initial, {onNone: () => Effect.void, onSome: link => link.followed})
+			if (Option.isSome(initial)) yield* initial.value.followed
 			return Layer.provideMerge(
 				follow,
 				Router.memory({

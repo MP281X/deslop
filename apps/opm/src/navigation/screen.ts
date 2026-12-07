@@ -36,10 +36,10 @@ export const Model = Schema.Struct({
 	hasListBehind: Schema.Boolean,
 	height: Schema.Finite,
 	innerReader: Schema.Boolean,
-	interactiveChapter: Schema.optionalKey(ChapterKey),
+	interactiveChapter: Schema.OptionFromOptionalKey(ChapterKey),
 	listHidden: Schema.Boolean,
 	...NativeArt.fields,
-	offline: Schema.UndefinedOr(Schema.Boolean),
+	offline: Schema.OptionFromUndefinedOr(Schema.Boolean),
 	readerSize: Layout.fields.layout,
 	resumes: SeriesResumes,
 	route: OpmRoute,
@@ -51,7 +51,7 @@ export const Message = UiSchema.TaggedEnum({
 	Account: {
 		generation: Schema.Natural,
 		native: Schema.Boolean,
-		offline: Schema.UndefinedOr(Schema.Boolean),
+		offline: Schema.OptionFromUndefinedOr(Schema.Boolean),
 		result: AccountRead,
 		resumes: SeriesResumes
 	},
@@ -59,11 +59,11 @@ export const Message = UiSchema.TaggedEnum({
 	Chosen: {id: Schema.String},
 	Image: {
 		...chaptersMessages.Image,
-		renderer: Schema.optionalKey(Schema.Natural),
-		uri: Schema.optionalKey(Schema.String)
+		renderer: Schema.OptionFromOptionalKey(Schema.Natural),
+		uri: Schema.OptionFromOptionalKey(Schema.String)
 	},
 	Layout: {height: Schema.Finite, width: Schema.Finite},
-	PageFile: {...PageLocation, network: Schema.Boolean, uri: Schema.UndefinedOr(Schema.String)},
+	PageFile: {...PageLocation, network: Schema.Boolean, uri: Schema.OptionFromUndefinedOr(Schema.String)},
 	ReaderLayout: {innerReader: Schema.Boolean, size: Layout.fields.layout, spread: Schema.Boolean},
 	Route: {route: OpmRoute},
 	Select: {id: Schema.String}

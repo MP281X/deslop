@@ -58,12 +58,12 @@ export const Model = Schema.Struct({
 	effectiveApp: Schema.Option(AppId),
 	executing: Schema.Boolean,
 	implicitDetailVisible: Schema.Boolean,
-	interactiveHistory: Schema.optionalKey(Schema.Literal(true)),
+	interactiveHistory: Schema.OptionFromOptionalKey(Schema.Literal(true)),
 	// The process picked in the service's tree, whose readings the charts show instead of the whole service's.
 	process: Schema.Option(Schema.String),
 	requested: Schema.Array(Acknowledgment),
 	route: DeployRoute,
-	signOutAccount: Schema.UndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)]))
+	signOutAccount: Schema.OptionFromUndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)]))
 })
 
 export const Message = UiSchema.TaggedEnum({
@@ -72,7 +72,7 @@ export const Message = UiSchema.TaggedEnum({
 	...metricsMessages,
 	Account: {
 		admin: Schema.Boolean,
-		signOutAccount: Schema.UndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)]))
+		signOutAccount: Schema.OptionFromUndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)]))
 	},
 	Back: {},
 	ClosedDialog: {},
@@ -82,9 +82,9 @@ export const Message = UiSchema.TaggedEnum({
 	OperationDone: {requested: Schema.Option(Requested)},
 	OperationFailed: {error: Schema.String},
 	Process: {track: Schema.String},
-	Range: {native: Schema.optionalKey(Schema.Literal(true)), range: TimeFrame},
-	Route: {motion: Schema.UndefinedOr(SelectionMotion), route: DeployRoute},
-	Select: {...inventoryMessages.Select, native: Schema.optionalKey(Schema.Literal(true))},
+	Range: {native: Schema.OptionFromOptionalKey(Schema.Literal(true)), range: TimeFrame},
+	Route: {motion: Schema.OptionFromUndefinedOr(SelectionMotion), route: DeployRoute},
+	Select: {...inventoryMessages.Select, native: Schema.OptionFromOptionalKey(Schema.Literal(true))},
 	Services: {}
 })
 

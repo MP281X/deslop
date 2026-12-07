@@ -9,7 +9,7 @@ import {RpcAuth} from '@deslop/runtime/shared/auth'
 import {FlightId} from '#flights/contract.ts'
 
 export class PushError extends Schema.TaggedError<PushError>()('PushError', {
-	cause: Schema.optional(Schema.Defect()),
+	cause: Schema.OptionFromOptional(Schema.Defect()),
 	message: Schema.String
 }) {}
 

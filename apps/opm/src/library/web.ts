@@ -139,7 +139,7 @@ const observeCovers = Effect.fnUntraced(function* (
 
 const ListPosition = Mount.makeStream(
 	'Opm/ListPosition',
-	{args: {chapter: Schema.optional(Schema.String), id: Schema.String}},
+	{args: {chapter: Schema.OptionFromOptional(Schema.String), id: Schema.String}},
 	(node: unknown, _initial, changes) =>
 		Stream.switchMap(changes, state => {
 			if (!(node instanceof HTMLElement)) return Stream.empty
@@ -150,7 +150,7 @@ const ListPosition = Mount.makeStream(
 // Going back from a chapter leaves focus on the logo that was pressed; once the list is drawn again, the chapter's row takes it.
 export const BackFocus = Mount.makeStream(
 	'Opm/BackFocus',
-	{args: {chapter: Schema.UndefinedOr(Schema.String)}},
+	{args: {chapter: Schema.OptionFromUndefinedOr(Schema.String)}},
 	(node: unknown, initial, changes) => {
 		const previous = MutableRef.make(initial.chapter)
 		return Stream.drain(

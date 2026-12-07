@@ -13,10 +13,10 @@ export const BROWSER =
 export const VIAGGIATRENO = 'http://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno'
 
 type Millis = typeof Millis.Type
-const Millis = Schema.NullOr(Schema.Finite)
+const Millis = Schema.OptionFromNullOr(Schema.Finite)
 
 type Text = typeof Text.Type
-const Text = Schema.NullOr(Schema.String)
+const Text = Schema.OptionFromNullOr(Schema.String)
 
 // ViaggiaTreno's run of one train from one origin on one day: its calls in order, each with times as Unix milliseconds.
 type Call = typeof Call.Type
@@ -48,7 +48,7 @@ const ItaloCall = Schema.Struct({
 export type Italo = typeof Italo.Type
 export const Italo = Schema.Struct({
 	IsEmpty: Schema.Boolean,
-	TrainSchedule: Schema.NullOr(
+	TrainSchedule: Schema.OptionFromNullOr(
 		Schema.Struct({
 			Distruption: Schema.Struct({DelayAmount: Schema.Finite, Warning: Schema.Boolean}),
 			StazionePartenza: ItaloCall,

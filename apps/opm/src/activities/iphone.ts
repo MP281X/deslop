@@ -52,7 +52,7 @@ const foreground = Stream.callback<boolean>(queue =>
 // Only the mounted reader can dismiss an activity, after its visible image loaded.
 export const ReaderReady = Mount.makeStream(
 	'Opm/ReaderReady',
-	{args: {chapter: Schema.UndefinedOr(ChapterIdentity), generation: Schema.Natural}},
+	{args: {chapter: Schema.OptionFromUndefinedOr(ChapterIdentity), generation: Schema.Natural}},
 	(_node, _initial, changes) =>
 		observeVisibleActivityTargets(
 			Stream.map(changes, read => {

@@ -5,7 +5,10 @@ import {Model} from 'effect/schema'
 import {Flight, Traveller} from './contract.ts'
 
 export type SavedTraveller = typeof SavedTraveller.Type
-const SavedTraveller = Schema.Struct({...Traveller.fields, seatOnPass: Schema.optionalKey(Schema.Literal(true))})
+const SavedTraveller = Schema.Struct({
+	...Traveller.fields,
+	seatOnPass: Schema.OptionFromOptionalKey(Schema.Literal(true))
+})
 
 // Keep the seat's provenance in storage, not on the board or the wire.
 export class SavedFlight extends Model.Class<SavedFlight>('SavedFlight')({

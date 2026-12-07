@@ -12,7 +12,7 @@ const HingeStatus = Schema.Literals(['closed', 'partiallyOpen', 'fullyOpen'])
 type HingeEvent = typeof HingeEvent.Type
 const HingeEvent = Schema.Struct({
 	onHingeChange: Schema.Struct({
-		newContext: Schema.Struct({hinge: Schema.NullOr(Schema.Struct({status: HingeStatus}))})
+		newContext: Schema.Struct({hinge: Schema.OptionFromNullOr(Schema.Struct({status: HingeStatus}))})
 	})
 })
 type Display = typeof Display.Type
@@ -42,7 +42,7 @@ export const DuoDisplay = Component.define({
 		halfOpen: Schema.Boolean,
 		hid: Schema.Boolean,
 		previous: Visibility,
-		region: Schema.optionalKey(Region),
+		region: Schema.OptionFromOptionalKey(Region),
 		settling: Schema.Boolean,
 		visibility: Visibility,
 		width: Schema.Finite

@@ -61,21 +61,18 @@ export const reconcileCaddy = Effect.fn('Publication.reconcileCaddy')(function* 
 		)
 	}
 	// After a failed load Caddy still holds what it last loaded, so a held row's reason also says its withdrawal has not reached Caddy.
-	return Option.match(failure, {
-		onNone: () => Record.empty<ExposureName, string>(),
-		onSome: cause =>
-			Record.fromIterableWith(
-				rows,
-				entry =>
-					[
-						entry.row.name,
-						Option.match(entry.held, {
-							onNone: () => cause.message,
-							onSome: reason => `${reason}. Caddy has not loaded this yet: ${cause.message}`
-						})
-					] as const
-			)
-	})
+	if (Option.isNone(failure)) return Record.empty<ExposureName, string>()
+	return Record.fromIterableWith(
+		rows,
+		entry =>
+			[
+				entry.row.name,
+				Option.match(entry.held, {
+					onNone: () => failure.value.message,
+					onSome: reason => `${reason}. Caddy has not loaded this yet: ${failure.value.message}`
+				})
+			] as const
+	)
 })
 
 // Tailscale Serve maps each tailnet row to publish and drops Deploy's own mapping of the rest; a mapping changed outside Deploy is left alone. The status is read right before each row's command and the CLI has no conditional removal, so a change landing during that one command can still be overwritten.

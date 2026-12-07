@@ -32,7 +32,7 @@ import {layerUpdates} from '#iphone/updates.ts'
 import {Account} from '#shared/schema.ts'
 
 class OpenUrlError extends Schema.TaggedError<OpenUrlError>()('OpenUrlError', {
-	cause: Schema.optional(Schema.Defect()),
+	cause: Schema.OptionFromOptional(Schema.Defect()),
 	message: Schema.String
 }) {}
 

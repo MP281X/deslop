@@ -29,7 +29,7 @@ const AccountRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.
 export type AccountRead = typeof AccountRead.Type
 
 // The signed-in account and Auth’s own sign-in, with the messages that fill them.
-const identityFields = {account: AccountRead, signInError: Schema.optional(Schema.String)}
+const identityFields = {account: AccountRead, signInError: Schema.OptionFromOptional(Schema.String)}
 const identityMessages = {Account: {result: AccountRead}, SignIn: {}, SignInFailed: {error: AuthError}}
 
 export type Model = typeof Model.Type
@@ -52,7 +52,7 @@ export const Message = UiSchema.TaggedEnum({
 
 // The screens that list people, or one person's browser sessions to end.
 export type DirectoryScreen = Extract<AuthScreen, {kind: 'directory'}>
-export type ListedScreen = DirectoryScreen | Extract<AuthScreen, {kind: 'sessions'}>
+export type ListedScreen = DirectoryScreen
 export type AccessScreen = Extract<AuthScreen, {kind: 'access'}>
 
 export function signed(result: AccountRead) {

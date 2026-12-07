@@ -116,12 +116,12 @@ export const TracesRequest = Schema.Struct({
 		Schema.Array(
 			Schema.Struct({
 				resource: Schema.OptionFromOptionalKey(Resource),
-				schemaUrl: Schema.optionalKey(Schema.String),
+				schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
 				scopeSpans: Schema.OptionFromOptionalKey(
 					Schema.Array(
 						Schema.Struct({
-							schemaUrl: Schema.optionalKey(Schema.String),
-							scope: Schema.optionalKey(Resource),
+							schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
+							scope: Schema.OptionFromOptionalKey(Resource),
 							spans: Schema.OptionFromOptionalKey(Schema.Array(record(ExportedSpan)))
 						}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 					)
@@ -137,13 +137,13 @@ export const LogsRequest = Schema.Struct({
 		Schema.Array(
 			Schema.Struct({
 				resource: Schema.OptionFromOptionalKey(Resource),
-				schemaUrl: Schema.optionalKey(Schema.String),
+				schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
 				scopeLogs: Schema.OptionFromOptionalKey(
 					Schema.Array(
 						Schema.Struct({
 							logRecords: Schema.OptionFromOptionalKey(Schema.Array(record(ExportedLog))),
-							schemaUrl: Schema.optionalKey(Schema.String),
-							scope: Schema.optionalKey(Resource)
+							schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
+							scope: Schema.OptionFromOptionalKey(Resource)
 						}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 					)
 				)

@@ -97,10 +97,9 @@ export const layerServerProtocol = Layer.mergeAll(
 export const layerTelemetry = Layer.unwrap(
 	Effect.gen(function* () {
 		const metadata = yield* packageMetadata
-		return Option.match(yield* Config.option(Config.String('OTEL_URL')), {
-			onNone: () => Layer.empty,
-			onSome: url => layerOtlp(`${metadata.name}-server`, url, 'server', metadata.version)
-		})
+		const url = yield* Config.option(Config.String('OTEL_URL'))
+		if (Option.isNone(url)) return Layer.empty
+		return layerOtlp(`${metadata.name}-server`, url.value, 'server', metadata.version)
 	})
 )
 

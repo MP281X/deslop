@@ -31,13 +31,13 @@ export const GatewayReadFailure = Schema.Union([
 export const GatewayRoute = Route.union({
 	Home: Route.make('/', {
 		search: {
-			connection: Schema.optional(ServerId),
-			key: Schema.optional(AiProvider),
+			connection: Schema.OptionFromOptional(ServerId),
+			key: Schema.OptionFromOptional(AiProvider),
 			// Every key and server, which the home's icon opens.
-			list: Schema.optional(Schema.Literal('all')),
-			outcome: Schema.optional(ConnectOutcome),
-			period: Schema.optional(TimeFrame),
-			server: Schema.optional(ServerId)
+			list: Schema.OptionFromOptional(Schema.Literal('all')),
+			outcome: Schema.OptionFromOptional(ConnectOutcome),
+			period: Schema.OptionFromOptional(TimeFrame),
+			server: Schema.OptionFromOptional(ServerId)
 		}
 	}),
 	NotFound: Route.make('/*')
@@ -88,8 +88,8 @@ export const Entry = Schema.Redacted(Schema.String)
 
 type SavedGateway = typeof SavedGateway.Type
 const SavedGateway = Schema.Struct({
-	ai: Schema.optionalKey(AiUsageWindow),
-	mcp: Schema.optionalKey(McpUsageWindow),
+	ai: Schema.OptionFromOptionalKey(AiUsageWindow),
+	mcp: Schema.OptionFromOptionalKey(McpUsageWindow),
 	period: TimeFrame,
 	servers: Schema.Array(WatchedConnection)
 })
@@ -164,13 +164,13 @@ export const Action = Schema.TaggedUnion({
 export class Open extends Command.Service<Open>()('Gateway/Open', {
 	args: {id: ServerId, path: Schema.String, period: TimeFrame},
 	error: AuthError,
-	success: Schema.UndefinedOr(ConnectReturn)
+	success: Schema.OptionFromUndefinedOr(ConnectReturn)
 }) {}
 
 export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 	args: {action: Action},
 	error: Schema.Union([AuthError, WriteError, Schema.declare(Cause.isNoSuchElementError)]),
-	success: Schema.UndefinedOr(ConnectReturn)
+	success: Schema.OptionFromUndefinedOr(ConnectReturn)
 }) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {

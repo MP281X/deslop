@@ -33,7 +33,7 @@ export type Held = typeof metricsFields.held.Type
 export const metricsFields = {
 	appHistory: AppRead,
 	// The history of the range left, which the iPhone's board keeps drawing until the new range's arrives.
-	held: Schema.UndefinedOr(Schema.Struct({history: MachineHistory, range: TimeFrame})),
+	held: Schema.OptionFromUndefinedOr(Schema.Struct({history: MachineHistory, range: TimeFrame})),
 	metrics: MetricsRead
 }
 

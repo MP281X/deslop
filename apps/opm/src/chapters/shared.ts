@@ -102,26 +102,26 @@ export const Progress = Schema.Struct({...ProgressVersion.fields, positions: Sch
 
 export type SeriesResumes = typeof SeriesResumes.Type
 export const SeriesResumes = Schema.Struct({
-	manga: Schema.optionalKey(ChapterNumber),
-	webcomic: Schema.optionalKey(ChapterNumber)
+	manga: Schema.OptionFromOptionalKey(ChapterNumber),
+	webcomic: Schema.OptionFromOptionalKey(ChapterNumber)
 })
 
 export type SavedChapters = typeof SavedChapters.Type
 export const SavedChapters = Schema.Struct({
-	catalogue: Schema.optionalKey(Schema.Array(ChapterEntry)),
+	catalogue: Schema.OptionFromOptionalKey(Schema.Array(ChapterEntry)),
 	manifests: Schema.Array(Manifest),
-	progress: Schema.optionalKey(Schema.toCodecJson(Progress)),
-	resume: Schema.optionalKey(ChapterIdentity),
-	seriesResumes: Schema.optionalKey(SeriesResumes)
+	progress: Schema.OptionFromOptionalKey(Schema.toCodecJson(Progress)),
+	resume: Schema.OptionFromOptionalKey(ChapterIdentity),
+	seriesResumes: Schema.OptionFromOptionalKey(SeriesResumes)
 })
 
 type Place = typeof Place.Type
 const Place = Schema.Struct({
 	...ReadingTurn.fields,
-	problem: Schema.optionalKey(Schema.String),
+	problem: Schema.OptionFromOptionalKey(Schema.String),
 	readerVisit: Schema.Natural,
 	sequence: Schema.Natural,
-	stale: Schema.optionalKey(Schema.Boolean)
+	stale: Schema.OptionFromOptionalKey(Schema.Boolean)
 })
 
 export type Places = typeof Places.Type

@@ -25,7 +25,7 @@ const ThumbnailMessage = UiSchema.TaggedEnum({Loaded: {source: Schema.String}})
 // A note's picture, read through the session the app holds; until it arrives, and when it can't, the row keeps its glyph.
 export const Thumbnail = Component.define({
 	message: ThumbnailMessage,
-	model: Schema.UndefinedOr(Schema.String),
+	model: Schema.OptionFromUndefinedOr(Schema.String),
 	name: 'StashThumbnail',
 	props: Schema.Struct({path: Schema.String}),
 	restore: false

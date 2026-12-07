@@ -59,7 +59,10 @@ export function readItems<A extends AsyncResult.AsyncResult<unknown, unknown>, M
 
 export const AppRoute = Route.union({
 	Home: Route.make('/', {
-		search: {item: Schema.optional(Schema.String), pane: Schema.optional(Schema.Literals(['items', 'item']))}
+		search: {
+			item: Schema.OptionFromOptional(Schema.String),
+			pane: Schema.OptionFromOptional(Schema.Literals(['items', 'item']))
+		}
 	}),
 	NotFound: Route.make('/*')
 })

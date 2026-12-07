@@ -8,7 +8,7 @@ import type {Account} from '#shared/schema.ts'
 // Ending the credentials this host uses, ending the shared session at Auth, and erasing offline data are separate facts.
 export type SignOutOutcome = typeof SignOutOutcome.Type
 const SignOutOutcome = Schema.Struct({
-	cleanup: Schema.optionalKey(Schema.String),
+	cleanup: Schema.OptionFromOptionalKey(Schema.String),
 	local: Schema.Literals(['ended', 'sealed', 'unconfirmed']),
 	remote: Schema.Literals(['confirmed', 'not_needed', 'unconfirmed'])
 })

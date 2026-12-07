@@ -17,9 +17,9 @@ import {DateTimeUtcFromFiniteMillis} from '#shared/time.ts'
 type SessionView = typeof SessionView.Type
 const SessionView = Schema.Struct({
 	generation: Schema.Int,
-	problem: Schema.UndefinedOr(Schema.String),
+	problem: Schema.OptionFromUndefinedOr(Schema.String),
 	saved: Schema.Boolean,
-	signOutGate: Schema.UndefinedOr(Schema.String),
+	signOutGate: Schema.OptionFromUndefinedOr(Schema.String),
 	signingOut: Schema.Boolean
 })
 const initialSession: SessionView = {

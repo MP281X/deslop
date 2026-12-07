@@ -36,11 +36,11 @@ export const Operation = Schema.TaggedUnion({Expose: {input: ReachInput}, Restar
 export const DeployRoute = Route.union({
 	Home: Route.make('/', {
 		search: {
-			app: Schema.optional(ItemId),
+			app: Schema.OptionFromOptional(ItemId),
 			// The service a job was opened from: Back returns to it.
-			from: Schema.optional(ItemId),
-			pane: Schema.optional(Schema.Literals(['apps', 'process'])),
-			range: Schema.optional(TimeFrame)
+			from: Schema.OptionFromOptional(ItemId),
+			pane: Schema.OptionFromOptional(Schema.Literals(['apps', 'process'])),
+			range: Schema.OptionFromOptional(TimeFrame)
 		}
 	}),
 	NotFound: Route.make('/*')
@@ -67,7 +67,11 @@ export function rangeOf(route: DeployRoute): TimeFrame {
 }
 
 type SavedDeploy = typeof SavedDeploy.Type
-const SavedDeploy = Schema.Struct({inventory: Snapshot, machine: Schema.optionalKey(MachineHistory), range: TimeFrame})
+const SavedDeploy = Schema.Struct({
+	inventory: Snapshot,
+	machine: Schema.OptionFromOptionalKey(MachineHistory),
+	range: TimeFrame
+})
 
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell

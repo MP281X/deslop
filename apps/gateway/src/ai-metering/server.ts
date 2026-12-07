@@ -47,7 +47,7 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 		const listBuckets = SqlSchema.findAll({
 			Request: Schema.Struct({
 				...UsageRange.fields,
-				key: Schema.optionalKey(Schema.Struct(Struct.pick(AiKey.fields, ['keyId', 'provider']))),
+				key: Schema.OptionFromOptionalKey(Schema.Struct(Struct.pick(AiKey.fields, ['keyId', 'provider']))),
 				owner: AiCall.fields.owner
 			}),
 			Result: AiUsageBucket,
@@ -106,14 +106,12 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 		}, asUsageError)
 		const keyReport = Effect.fnUntraced(
 			function* (owner: UserId, provider: AiProvider, range: UsageRange) {
-				return yield* Option.match(yield* currentKey({owner, provider}), {
-					onNone: () => Effect.succeed({key: Option.none(), series: []}),
-					onSome: current =>
-						Effect.map(listBuckets({...range, key: {keyId: current.keyId, provider}, owner}), series => ({
-							key: Option.some(Struct.pick(current, ['last4', 'lastStatus', 'provider'])),
-							series
-						}))
-				})
+				const current = yield* currentKey({owner, provider})
+				if (Option.isNone(current)) return yield* Effect.succeed({key: Option.none(), series: []})
+				return yield* Effect.map(
+					listBuckets({...range, key: {keyId: current.value.keyId, provider}, owner}),
+					series => ({key: Option.some(Struct.pick(current.value, ['last4', 'lastStatus', 'provider'])), series})
+				)
 			},
 			sql.withTransaction,
 			asUsageError

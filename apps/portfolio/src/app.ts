@@ -26,7 +26,7 @@ export class OpenLink extends Command.Service<OpenLink>()('Portfolio/OpenLink', 
 }) {}
 
 export type PortfolioModel = typeof PortfolioModel.Type
-const PortfolioModel = Schema.Struct({route: PortfolioRoute, unopened: Schema.UndefinedOr(Schema.String)})
+const PortfolioModel = Schema.Struct({route: PortfolioRoute, unopened: Schema.OptionFromUndefinedOr(Schema.String)})
 
 export function PortfolioApp<V extends View.Elements, R>(
 	elements: View.Vocabulary<V>,

@@ -23,7 +23,7 @@ function revealActiveApp(node: HTMLElement) {
 
 const RevealActiveApp = Mount.makeStream(
 	'RevealScopeApp',
-	{args: {count: Schema.Int, id: Schema.optional(Schema.String)}},
+	{args: {count: Schema.Int, id: Schema.OptionFromOptional(Schema.String)}},
 	(node: HTMLElement, _initial, changes) =>
 		Stream.drain(
 			Stream.concat(

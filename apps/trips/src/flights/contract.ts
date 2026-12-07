@@ -21,7 +21,7 @@ export type ProviderFlightId = typeof ProviderFlightId.Type
 export const ProviderFlightId = pipe(Schema.String, Schema.brand('ProviderFlightId'))
 
 export class FlightsError extends Schema.TaggedError<FlightsError>()('FlightsError', {
-	cause: Schema.optional(Schema.Defect()),
+	cause: Schema.OptionFromOptional(Schema.Defect()),
 	message: Schema.String
 }) {}
 
@@ -33,8 +33,8 @@ const SegmentIssue = Schema.Struct({
 })
 
 export class ImportError extends Schema.TaggedError<ImportError>()('ImportError', {
-	cause: Schema.optional(Schema.Defect()),
-	issues: Schema.optionalKey(Schema.Array(SegmentIssue)),
+	cause: Schema.OptionFromOptional(Schema.Defect()),
+	issues: Schema.OptionFromOptionalKey(Schema.Array(SegmentIssue)),
 	message: Schema.String,
 	reason: Schema.Literals(['bare-url', 'no-flight', 'code-only', 'invalid-segments', 'preparation-timeout'])
 }) {}
@@ -129,7 +129,7 @@ export const FlightTracking = Schema.Struct({
 	providerId: Schema.OptionFromOptionalKey(ProviderFlightId),
 	state: TrackingState,
 	// A train's calls between its boarding and alighting stations, as the operator reports them.
-	stops: Schema.optionalKey(Schema.Array(Stop)),
+	stops: Schema.OptionFromOptionalKey(Schema.Array(Stop)),
 	takeoffActual: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis)
 })
 
@@ -202,7 +202,7 @@ export type BoardCut = typeof BoardCut.Type
 const BoardCut = Schema.Struct({epoch: Schema.String, revision: Schema.Int})
 
 export type ReadBoard = typeof ReadBoard.Type
-export const ReadBoard = Schema.Struct({...Board.fields, cut: Schema.optionalKey(BoardCut)})
+export const ReadBoard = Schema.Struct({...Board.fields, cut: Schema.OptionFromOptionalKey(BoardCut)})
 
 export type BoardEvent = typeof BoardEvent.Type
 const BoardEvent = Schema.Struct({

@@ -240,10 +240,9 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 				trace: traceTree(id, spans, Array.headNonEmpty(spans).start, yield* listLinks(ids))
 			})
 		}
-		return Option.match((yield* earliestLog(ids)).at, {
-			onNone: () => TraceRead.cases.Missing.make({}),
-			onSome: start => TraceRead.cases.Present.make({trace: traceTree(id, [], start, [])})
-		})
+		const start = (yield* earliestLog(ids)).at
+		if (Option.isNone(start)) return TraceRead.cases.Missing.make({})
+		return TraceRead.cases.Present.make({trace: traceTree(id, [], start.value, [])})
 	})
 	const attributesOf = Effect.fnUntraced(function* (ids: readonly TraceId[], span: SpanLocator) {
 		const locator = normalizeSpan(span)

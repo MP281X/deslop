@@ -26,7 +26,7 @@ const ReadingState = Schema.Struct({
 	// The pages of the last turn that was drawn whole, kept on screen where a turn's pages have not decoded yet.
 	held: Schema.Array(Schema.Natural),
 	inView: Schema.Option(ChapterNumber),
-	page: Schema.UndefinedOr(Schema.Natural),
+	page: Schema.OptionFromUndefinedOr(Schema.Natural),
 	pending: Schema.Array(ReadingTurn),
 	// How often the pager was told to come back to the turn shown: a reflow or a rest that was no turn.
 	placed: Schema.Natural,
@@ -35,7 +35,7 @@ const ReadingState = Schema.Struct({
 
 export const chaptersFields = {
 	catalogue: CatalogueRead,
-	coverWindow: Schema.UndefinedOr(Schema.Struct({id: Schema.String, visible: Schema.Array(ChapterKey)})),
+	coverWindow: Schema.OptionFromUndefinedOr(Schema.Struct({id: Schema.String, visible: Schema.Array(ChapterKey)})),
 	covers: Schema.HashMap(ChapterKey, Schema.String),
 	failed: Schema.HashSet(Schema.String),
 	library: Library,
@@ -44,7 +44,7 @@ export const chaptersFields = {
 	nextManifest: ManifestRead,
 	places: Places,
 	progress: ProgressRead,
-	reader: Schema.UndefinedOr(ReadingState),
+	reader: Schema.OptionFromUndefinedOr(ReadingState),
 	readerVisit: Schema.Natural,
 	shapes: Schema.HashMap(Schema.String, Schema.Finite),
 	spread: Schema.Boolean,

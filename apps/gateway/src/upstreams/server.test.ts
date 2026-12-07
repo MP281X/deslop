@@ -223,10 +223,8 @@ it.effect(
 				protocol =>
 					Effect.gen(function* () {
 						yield* Ref.update(revisions, Array.append(protocol.protocolVersion))
-						return yield* Option.match(status, {
-							onNone: () => Effect.succeed(protocol.protocolVersion),
-							onSome: httpError
-						})
+						if (Option.isNone(status)) return yield* Effect.succeed(protocol.protocolVersion)
+						return yield* httpError(status.value)
 					}),
 				Effect.gen(function* () {
 					yield* Ref.update(revisions, Array.append('legacy'))
