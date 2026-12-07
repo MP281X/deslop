@@ -3,6 +3,7 @@ import {Array, Function, Option, pipe} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import {momentLabel, ticksOf} from '@deslop/components/board'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {BoardCell, BoardCells, BoardNote, BoardPage, BoardPanel} from '@deslop/components/web/board'
 import {Notice} from '@deslop/components/web/controls'
@@ -25,10 +26,8 @@ import {
 	figuresAt,
 	indexOf,
 	latencyLabel,
-	momentLabel,
 	quiet,
-	rowsAt,
-	ticksOf
+	rowsAt
 } from './screen.ts'
 import type {Board} from './screen.ts'
 
@@ -71,15 +70,7 @@ export function ScopeHeader<M>(
 			})),
 			label: 'Range'
 		},
-		// The range is the header's glyph cells.
-		toolbar: pipe(
-			Option.fromUndefinedOr(cells.toolbar ?? screen.toolbar),
-			Option.map(toolbar => ({
-				...toolbar,
-				actions: Array.filter(toolbar.actions, action => action.symbol !== 'clock')
-			})),
-			Option.getOrUndefined
-		)
+		toolbar: cells.toolbar ?? screen.toolbar
 	})
 }
 
@@ -169,7 +160,7 @@ export function ScopeHome<M>(h: Html.H<M>, screen: ScopeScreen) {
 							...(!unread && {watch: state.watch})
 						})
 					),
-					quiet(board) && !unread && BoardNote(h, 'quiet', `No runs in the last ${screen.activityRange}`),
+					quiet(board) && !unread && BoardNote(h, 'quiet', 'No runs'),
 					BoardCells(
 						h,
 						Array.map(rowsAt(board, index), row => {

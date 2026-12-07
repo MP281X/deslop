@@ -2,7 +2,7 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Number, Option, pipe} from 'effect'
 
-import {font, gaugeStyle, listRowBackground, listRowInsets} from '@expo/ui/swift-ui/modifiers'
+import {font, gaugeStyle, listRowBackground, listRowInsets, tint} from '@expo/ui/swift-ui/modifiers'
 
 import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
@@ -167,7 +167,7 @@ export function StashPhone(
 										system
 											.Gauge<never>()
 											.prop('value', screen.home.read)
-											.prop('modifiers', [gaugeStyle('circularCapacity')]),
+											.prop('modifiers', [gaugeStyle('circularCapacity'), tint(systemColor(scheme, 3))]),
 										titled(
 											`Read ${read}`,
 											Array.join(
@@ -222,13 +222,7 @@ export function StashPhone(
 								Array.match({onEmpty: Array.empty, onNonEmpty: waiting => [section('failed', 'Not read', waiting)]})
 							),
 							...Array.match(screen.home.feed, {
-								onEmpty: () => [
-									section(
-										'quiet',
-										'Rules',
-										text(`No new rules in the last ${screen.home.range}`, [SECONDARY, KEPT_ROW]).key('quiet')
-									)
-								],
+								onEmpty: () => [section('quiet', 'Rules', text('No new rules', [SECONDARY, KEPT_ROW]).key('quiet'))],
 								onNonEmpty: days =>
 									Array.map(days, day =>
 										section(
@@ -344,7 +338,6 @@ export function StashPhone(
 						onSome: detail
 					}),
 					{
-						accent: systemColor(scheme, 3),
 						...Option.match(screen.detail, {onNone: () => ({}), onSome: page => ({detailTitle: page.tag})}),
 						duoArtwork: mark,
 						list: screen.toolbar

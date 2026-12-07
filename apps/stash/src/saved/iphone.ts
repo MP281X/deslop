@@ -17,7 +17,7 @@ const LEGEND_ROW = 3
 
 // Kept across ranges, so a new range redraws the bars in place.
 export function savedSection(h: PhoneHost, screen: StashScreen, chart: ReturnType<typeof chartOf>) {
-	return section('saved', `Saved · ${screen.home.range}`, [
+	return section('saved', 'Saved', [
 		BoardState(h, {
 			key: 'chart',
 			props: {first: 0, span: Option.some(screen.home.range)},
@@ -29,7 +29,7 @@ export function savedSection(h: PhoneHost, screen: StashScreen, chart: ReturnTyp
 						MirrorChart<never>(
 							{
 								down: [],
-								empty: `Nothing saved in the last ${screen.home.range}`,
+								empty: 'Nothing saved',
 								readouts: chart.readouts,
 								slots: chart.slots,
 								span: screen.home.range,

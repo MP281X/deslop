@@ -8,7 +8,7 @@ import type {TripsScreen} from '#app'
 import {bookingInstructions} from '#flights/contract.ts'
 import type {PhoneHost, PhoneLeaf, PhoneUi} from '#itinerary/iphone.ts'
 
-// The sheet that takes a booking: the clipboard's text pasted, or an image or PDF chosen, with a progress line while it is read.
+// The sheet that takes a booking: an image or PDF chosen, with a progress line while it is read; copied text is offered on the home.
 export function bookingSheet(h: PhoneHost, ui: PhoneUi, system: ExpoUi, screen: TripsScreen) {
 	const disabled = {$type: 'disabled', disabled: screen.pending}
 	return {
@@ -17,15 +17,6 @@ export function bookingSheet(h: PhoneHost, ui: PhoneUi, system: ExpoUi, screen: 
 			screen.pending &&
 				system.Progress<never>().key('adding').children(system.Text<never>().prop('text', 'Adding booking…')),
 			...Array.fromOption(Option.map(screen.error, text => ui.notice(h, text, Option.none()))),
-			screen.copy(
-				system
-					.Button<never>()
-					.key('paste')
-					.prop('label', 'Paste')
-					.prop('systemImage', 'doc.on.clipboard')
-					.prop('modifiers', [disabled]),
-				'buttonPress'
-			),
 			screen.choose(
 				system
 					.Button<never>()

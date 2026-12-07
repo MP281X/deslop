@@ -4,13 +4,13 @@ import {Array, Function, Option, String, pipe} from 'effect'
 
 import type {Selection, SheetOptions, SFSymbol} from '@deslop/components/model'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
-import {hosted, neutralTint} from '@deslop/components/native/expo-ui'
+import {choice, hosted} from '@deslop/components/native/expo-ui'
 import {systemText} from '@deslop/components/native/recycled'
 import {LogoTile} from '@deslop/components/native/tile'
+import {choiceMenu} from '@deslop/components/native/toolbar-control'
 import {palettes} from '@deslop/components/styles'
 import type {Tone} from '@deslop/components/styles'
 import {inZone} from '@deslop/runtime/shared/format'
-import {TIME_FRAME_LABELS} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
 
@@ -64,76 +64,69 @@ export function directoryTop(surface: Surface, screen: ScopeScreen) {
 		.key('directory-top')
 		.prop('spacing', 8)
 		.children(
-			system
-				.Menu<never>()
-				.key('apps')
-				.prop('label', name)
-				.prop('modifiers', [{$type: 'accessibilityLabel', label: `App: ${name}`}, neutralTint])
-				.children(
-					system
-						.Slot<never>()
-						.prop('name', 'label')
-						.children(
-							system
-								.Stack<never>()
-								.prop('spacing', 10)
-								.children(
-									Option.match(screen.directorySource, {
-										onNone: () =>
-											LogoTile<never>(system, {
-												scheme: surface.scheme,
-												symbol: 'square.grid.2x2',
-												tint: palettes[surface.scheme].ink
-											}),
-										onSome: app => appTile(system, surface.scheme, app, surface.apps)
-									}),
-									systemText<never>(system, name, 'headline'),
-									system
-										.Image<never>()
-										.prop('systemName', 'chevron.up.chevron.down')
-										.prop('modifiers', [{$type: 'font', textStyle: 'footnote', weight: 'semibold'}, SECONDARY])
-								)
-						),
-					Array.map(sourceFilters(screen), app =>
-						screen.pickApp(
-							system
-								.Button<never>()
-								.key(app.id)
-								.prop('label', app.id === 'all-apps' ? 'All apps' : app.name)
-								.prop('systemImage', app.active ? 'checkmark' : undefined),
-							'buttonPress',
-							app.id
-						)
+			choiceMenu<never>(system, {
+				choices: Array.map(sourceFilters(screen), app =>
+					screen.pickApp(
+						choice<never>(system, {
+							checked: app.active,
+							id: app.id,
+							label: app.id === 'all-apps' ? 'All apps' : app.name
+						}),
+						'isOnChange',
+						app.id
 					)
 				),
+				description: `App: ${name}`,
+				face: system
+					.Stack<never>()
+					.prop('spacing', 10)
+					.children(
+						Option.match(screen.directorySource, {
+							onNone: () =>
+								LogoTile<never>(system, {
+									scheme: surface.scheme,
+									symbol: 'square.grid.2x2',
+									tint: palettes[surface.scheme].ink
+								}),
+							onSome: app => appTile(system, surface.scheme, app, surface.apps)
+						}),
+						// The chosen app reads whole; the mode beside it gives way in a narrow pane.
+						systemText<never>(system, name, 'headline').prop('modifiers', [
+							{$type: 'font', textStyle: 'headline'},
+							{$type: 'fixedSize', horizontal: true, vertical: false}
+						]),
+						system
+							.Image<never>()
+							.prop('systemName', 'chevron.up.chevron.down')
+							.prop('modifiers', [{$type: 'font', textStyle: 'footnote', weight: 'semibold'}, SECONDARY])
+					),
+				key: 'apps',
+				label: name
+			}),
 			system.Spacer<never>(),
-			system
-				.Menu<never>()
-				.key('mode')
-				.prop('label', surface.filter.logs ? 'Logs' : 'Operations')
-				.prop('systemImage', surface.filter.logs ? 'text.alignleft' : 'list.bullet')
-				.prop('modifiers', [neutralTint])
-				.children(
-					Array.map([false, true], logs =>
-						surface.filter.changeMode(
-							system
-								.Button<never>()
-								.key(logs ? 'logs' : 'operations')
-								.prop('label', logs ? 'Logs' : 'Operations')
-								.prop('systemImage', logs === surface.filter.logs ? 'checkmark' : undefined),
-							'buttonPress',
-							logs
-						)
+			choiceMenu<never>(system, {
+				choices: Array.map([false, true], logs =>
+					surface.filter.changeMode(
+						choice<never>(system, {
+							checked: logs === surface.filter.logs,
+							id: logs ? 'logs' : 'operations',
+							label: logs ? 'Logs' : 'Operations'
+						}),
+						'isOnChange',
+						logs
 					)
-				)
+				),
+				key: 'mode',
+				label: surface.filter.logs ? 'Logs' : 'Operations',
+				symbol: surface.filter.logs ? 'text.alignleft' : 'list.bullet'
+			})
 		)
 }
 
 export function directoryEmptyLine(screen: ScopeScreen) {
-	const range = TIME_FRAME_LABELS[screen.range]
 	return Option.match(screen.directorySource, {
-		onNone: () => `No operations in the ${range}`,
-		onSome: name => `No traces for ${name} in the ${range}`
+		onNone: Function.constant('No operations'),
+		onSome: name => `No traces for ${name}`
 	})
 }
 
@@ -230,7 +223,7 @@ export function runsHeading(surface: Surface, heading: Option.Option.Value<Scope
 // The opened operation's runs in the overview's order, the chosen one marked beside the trace.
 export function runsSection(host: Native.H<never>, ui: PhoneUi, screen: ScopeScreen, activeId: Selection['id']) {
 	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) {
-		return ui.notice(host, `No runs in the last ${screen.range}`, Option.none())
+		return ui.notice(host, 'No runs', Option.none())
 	}
 	return Array.map(screen.runs, item =>
 		ui.row(host, {active: Option.contains(activeId, item.id), item, select: screen.selection.select})

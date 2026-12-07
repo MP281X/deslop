@@ -5,6 +5,7 @@ import {Array, Function, Option, Predicate, Schema, Stream, String, pipe} from '
 import {buttonStyle, clipShape, frame, labelsHidden, pickerStyle, tag} from '@expo/ui/swift-ui/modifiers'
 import {Atom, AtomRegistry} from 'effect/reactivity'
 import {Component, Subscription, UiSchema} from 'effect/ui'
+import {Dimensions} from 'react-native'
 
 import {command, neutralTint} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
@@ -68,6 +69,12 @@ export function withState<M, R>(
 			pane,
 			...Option.toArray(Option.map(state, found => system.Slot<M>().prop('name', 'content').children(found)))
 		)
+}
+
+// A board's navigation stack. One kept through a rotation stays on the inline title until the next scroll, so each orientation gets its own, which opens on the large title.
+export function boardNavigation<M>(ui: ExpoUi) {
+	const window = Dimensions.get('window')
+	return ui.Navigation<M>().key(window.width > window.height ? 'landscape' : 'portrait')
 }
 
 // The time ranges as Apple's labelled segmented control, under the screen's title.

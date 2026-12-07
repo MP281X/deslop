@@ -341,18 +341,19 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 											Server: server => serverDetail(screen, scheme, server.id)
 										})
 								}),
-							onSome: pane =>
-								DirectoryPane.match(pane, {
+							onSome: chosen => (detail: {beside: boolean}) =>
+								DirectoryPane.match(chosen, {
 									Key: key =>
 										keyDetail(h, screen, scheme, {
 											color: systemColor(scheme, indexes[key.provider] ?? 0),
-											provider: key.provider
+											provider: key.provider,
+											// Beside the list, open or half open, the range is the list's; alone, the key's page has its own.
+											range: !detail.beside
 										}),
 									Server: server => serverDetail(screen, scheme, server.id)
 								})
 						}),
 						{
-							accent: palettes[scheme].accent.gateway,
 							detailTitle: pipe(
 								screen.directory.pane,
 								Option.match({
@@ -375,8 +376,8 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 								Option.getOrUndefined
 							),
 							duoArtwork: ARTWORK,
-							// The account button at the top right; the range is in the list.
-							list: {actions: Array.filter(account.actions, action => action.id === 'options'), choose: account.choose}
+							// The account button at the top right.
+							list: account
 						}
 					),
 					...Option.toArray(accountNotice(h, ui, screen.signOutProblem)),

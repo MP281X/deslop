@@ -14,7 +14,6 @@ import {needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {selection} from '@deslop/runtime/client/workspace'
-import {timeFrameMenu} from '@deslop/runtime/shared/time'
 
 import type {Entry} from './reads.ts'
 import {GatewayReads, GatewayRoute, navigation, periodOf, selectedProvider} from './reads.ts'
@@ -171,8 +170,7 @@ const Screen = definition.make({
 					actions: [
 						...(Array.isReadonlyArrayEmpty(account)
 							? Array.empty<ToolbarActionOptions>()
-							: [{id: 'options', label: 'Gateway controls', menu: account, symbol: 'ellipsis' as const}]),
-						{id: 'range', label: `Range: ${range}`, menu: timeFrameMenu(range, Function.identity), symbol: 'clock'}
+							: [{id: 'options', label: 'Gateway controls', menu: account, symbol: 'ellipsis' as const}])
 					] satisfies readonly ToolbarActionOptions[],
 					choose
 				}

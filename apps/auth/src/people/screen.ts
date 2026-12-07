@@ -23,10 +23,8 @@ const PeopleRead = AsyncResult.Schema({
 })
 export type PeopleRead = typeof PeopleRead.Type
 
-type AdmissionSource = typeof AdmissionSource.Type
-const AdmissionSource = Schema.Literals(['row', 'detail'])
 export type AdmissionTarget = typeof AdmissionTarget.Type
-const AdmissionTarget = Schema.Struct({id: UserId, source: AdmissionSource})
+const AdmissionTarget = Schema.Struct({id: UserId})
 export type Admission = typeof Admission.Type
 const Admission = Schema.Struct({
 	...AdmissionTarget.fields,
@@ -43,7 +41,7 @@ export const peopleFields = {
 export const peopleMessages = {
 	Admission: {error: Schema.OptionFromOptionalKey(Schema.String), id: UserId, viewer: UserId},
 	CancelDeny: {},
-	Choose: {id: Schema.String, source: AdmissionSource},
+	Choose: {id: Schema.String},
 	ConfirmDeny: {},
 	People: {result: PeopleRead, viewer: UserId},
 	Select: {id: UserId}
@@ -56,15 +54,15 @@ export const Mark = Schema.TaggedUnion({
 	Glyph: {symbol: Schema.Literals(['clock'] satisfies readonly SymbolName[])}
 })
 
-// A row, its mark and, for a person waiting to join, the answers to their request.
+// A row, its mark and whether the person waits to join; the detail answers their request.
 export type AuthRow = {
-	answers: Option.Option<readonly AdmissionItem[]>
 	current: boolean
 	item: RowData
 	mark: Mark
 	// Its answer is on its way: the row shows progress and takes no more.
 	pending: boolean
 	session: Option.Option<SessionLabel>
+	waiting: boolean
 }
 
 // A titled card of entries, or an untitled one.
@@ -98,15 +96,6 @@ export function empty(text: string) {
 
 export function notice(text: string, retry = Option.none<RetryTarget>()) {
 	return {kind: 'notice', retry, text} satisfies Notice
-}
-
-function admissionNotice(id: UserId, source: AdmissionSource, admission: Option.Option<Admission>) {
-	return pipe(
-		admission,
-		Option.filter(found => found.source === source && found.id === id),
-		Option.flatMap(found => found.error),
-		Option.map(error => notice(error))
-	)
 }
 
 // An answer is on its way, so no other answer can be given yet.
@@ -149,7 +138,6 @@ export function personRow(
 	const username = Option.isSome(person.fullName) && `@${person.name}`
 	const waiting = person.role === 'Waiting'
 	return {
-		answers: Option.none(),
 		current: false,
 		item: {
 			id: person.id,
@@ -184,25 +172,12 @@ export function personRow(
 			)
 		}),
 		pending: false,
-		session: Option.none()
+		session: Option.none(),
+		waiting
 	} satisfies AuthRow
 }
 
 export type AdmissionItem = ToolbarMenuItemOptions & {symbol: SymbolName}
-
-// Each ID names the person it answers, so a row's menu and the detail's buttons run the same way.
-function admissionItems(person: Account, options: {readonly pending: boolean}) {
-	return [
-		{
-			destructive: true,
-			disabled: options.pending,
-			id: `deny:${person.id}`,
-			label: `Deny @${person.name}`,
-			symbol: 'xmark'
-		},
-		{disabled: options.pending, id: `approve:${person.id}`, label: `Approve @${person.name}`, symbol: 'checkmark'}
-	] satisfies readonly AdmissionItem[]
-}
 
 export function admissionOf(id: string) {
 	return pipe(
@@ -233,8 +208,7 @@ export function peopleGroups(
 	people: PeopleRead,
 	viewer: Account,
 	now: DateTime.Utc,
-	notices: readonly Entry[],
-	admission: Option.Option<Admission>
+	notices: readonly Entry[]
 ): readonly Group[] {
 	return Option.match(readValue(people), {
 		onNone: () => (Array.isReadonlyArrayEmpty(notices) ? [] : [group('', notices)]),
@@ -242,14 +216,9 @@ export function peopleGroups(
 			if (Array.isReadonlyArrayEmpty(rows)) return [group('', [empty('No people'), ...notices])]
 			return [
 				group('', [
-					...Array.flatMap(rows, person => {
-						const made = personRow(person.id === viewer.id ? viewer : person, Option.some({member: person, now}))
-						if (person.role !== 'Waiting') return [row(made)]
-						return [
-							row({...made, answers: Option.some(admissionItems(person, {pending: isPending(admission)}))}),
-							...Option.toArray(admissionNotice(person.id, 'row', admission))
-						]
-					}),
+					...Array.map(rows, person =>
+						row(personRow(person.id === viewer.id ? viewer : person, Option.some({member: person, now})))
+					),
 					...notices
 				])
 			]
@@ -263,7 +232,7 @@ export function firstRequest(groups: readonly Group[]) {
 		groups,
 		Array.flatMap(found => found.entries),
 		Array.flatMap(entry => {
-			if (entry.kind !== 'row' || Option.isNone(entry.row.answers)) return []
+			if (entry.kind !== 'row' || !entry.row.waiting) return []
 			return [entry.row]
 		}),
 		Array.head
@@ -305,12 +274,33 @@ export function personDetail(
 			},
 			onSome: person => {
 				const waiting = person.role === 'Waiting'
-				const notes = Option.match(admissionNotice(id, 'detail', admission), {
-					onNone: () => (waiting ? Array.empty() : [notice('Only your browser sessions are visible')]),
-					onSome: Array.of
-				})
+				const pending = isPending(admission)
+				const notes = Option.match(
+					pipe(
+						admission,
+						Option.filter(found => found.id === id),
+						Option.flatMap(found => found.error),
+						Option.map(error => notice(error))
+					),
+					{
+						onNone: () => (waiting ? Array.empty() : [notice('Only your browser sessions are visible')]),
+						onSome: Array.of
+					}
+				)
 				return {
-					actions: waiting ? admissionItems(person, {pending: isPending(admission)}) : [],
+					// Each ID names the person it answers.
+					actions: waiting
+						? ([
+								{
+									destructive: true,
+									disabled: pending,
+									id: `deny:${person.id}`,
+									label: `Deny @${person.name}`,
+									symbol: 'xmark'
+								},
+								{disabled: pending, id: `approve:${person.id}`, label: `Approve @${person.name}`, symbol: 'checkmark'}
+							] satisfies readonly AdmissionItem[])
+						: [],
 					detail: {
 						groups: [],
 						notes: [...notes, ...problem(people, 'people'), ...tail.signOut, ...tail.account],

@@ -11,27 +11,22 @@ export function actionLabel(label: string) {
 	return label
 }
 
-export const ReadStatus = Html.component({
-	message: Schema.Boolean,
-	model: Schema.Boolean,
-	name: 'ReadStatus',
-	props: Schema.Struct({stale: Schema.Boolean})
-}).make({
+// Offline, which no Retry answers; a stale read says so in its pane's notice, with Retry.
+export const ReadStatus = Html.component({message: Schema.Boolean, model: Schema.Boolean, name: 'ReadStatus'}).make({
 	init: () => navigator.onLine,
 	subscriptions: () => [
 		Subscription.make('online', Stream.map(Stream.fromEventListener(window, 'online'), Function.constTrue)),
 		Subscription.make('offline', Stream.map(Stream.fromEventListener(window, 'offline'), Function.constFalse))
 	],
 	update: ($, online) => $.set(online),
-	view: (h, online) => {
-		const staleText = h.props.stale ? 'Stale' : ''
-		return h.span
+	view: (h, online) =>
+		h.span
 			.class('design-read-status')
 			.style({
 				alignSelf: 'center',
 				border: `1px solid light-dark(${palettes.light.rule}, ${palettes.dark.rule})`,
 				color: `light-dark(${palettes.light.warning}, ${palettes.dark.warning})`,
-				display: online && !h.props.stale && 'none',
+				display: online && 'none',
 				font: '500 12px/16px system-ui, sans-serif',
 				letterSpacing: 'normal',
 				marginInlineStart: '4px',
@@ -39,6 +34,5 @@ export const ReadStatus = Html.component({
 				verticalAlign: 'middle'
 			})
 			.attr('role', 'status')
-			.children(online ? staleText : 'Offline')
-	}
+			.children('Offline')
 })

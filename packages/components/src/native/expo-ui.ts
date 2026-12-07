@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Function, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Function, Option, Predicate, Schema, String} from 'effect'
 
 import {aspectRatio, resizable} from '@expo/ui/swift-ui/modifiers'
 import {View} from 'effect/ui'
@@ -14,7 +14,7 @@ import type {RemoteImageEncoded, SwiftUIViewsEncoded} from './view-props.ts'
 
 import type {
 	RowOptions,
-	SheetOptions,
+	SFSymbol,
 	ToolbarActionOptions,
 	ToolbarMenuItemOptions,
 	ToolbarOptions
@@ -29,7 +29,9 @@ export type FieldElement<M> = Native.ViewElement<
 >
 
 export const GLASS = {$type: 'glassEffect', glass: {variant: 'regular'}, shape: 'capsule'}
-export const neutralTint = {$type: 'tint', tint: {hierarchical: 'primary', type: 'hierarchical'}}
+// Every host draws its controls in the label colour, white in the dark theme, never the app's hue: colour belongs to state and identity, whose marks set it themselves; a row seeds its hue for its swipe. A hierarchical tint falls back to the system's blue.
+const CONTROL_TINT = PlatformColor('label')
+export const neutralTint = {$type: 'tint', tint: {color: CONTROL_TINT, type: 'color'}}
 
 // A modifier read back from a built view: its type, beside its own parameters.
 type ModifierConfig = typeof ModifierConfig.Type
@@ -69,6 +71,7 @@ export function expoUi(version: string) {
 		return native<SwiftUIPropsEncoded<Known>>(`swiftUI:${name}`, `ViewManagerAdapter_ExpoUI_${name}${suffix}`, kind)
 	}
 	const image = view<SwiftUIViewsEncoded['Image']>('ImageView')
+	const hostView = view<SwiftUIViewsEncoded['Host']>('HostView')
 	const remoteImage = native<SwiftUIPropsEncoded<RemoteImageEncoded>>(
 		'swiftUI:RemoteImageView',
 		`ViewManagerAdapter_DeslopComponents_RemoteImageView${suffix}`
@@ -115,7 +118,7 @@ export function expoUi(version: string) {
 		Form: view('FormView'),
 		Gauge: view<SwiftUIViewsEncoded['Gauge']>('GaugeView'),
 		Group: view('GroupView', {events: contentEvents}),
-		Host: view<SwiftUIViewsEncoded['Host']>('HostView'),
+		Host: <M>() => hostView<M>().prop('seedColor', CONTROL_TINT),
 		Image: image,
 		Item: view('DataListForEachItemView'),
 		Labeled: view<SwiftUIViewsEncoded['Labeled']>('LabeledContentView'),
@@ -152,6 +155,9 @@ export function expoUi(version: string) {
 		Tab: view('Tab'),
 		Tabs: view('TabView'),
 		Text: view<SwiftUIViewsEncoded['Text']>('TextView'),
+		Toggle: view<SwiftUIViewsEncoded['Toggle']>('ToggleView', {
+			events: {topIsOnChange: (node, payload, host) => host.fire(node, 'isOnChange', payload)}
+		}),
 		Toolbar: view('ToolbarView'),
 		Unavailable: view<SwiftUIViewsEncoded['Unavailable']>('ContentUnavailableView'),
 		Underlay: view('BackgroundView'),
@@ -177,56 +183,25 @@ export const defaultSystem = Function.memoize((source: {readonly version: string
 type ButtonPress = typeof ButtonPress.Type
 const ButtonPress = Schema.Struct({target: Schema.Finite, timeStamp: Schema.Finite})
 
-function confirmationAlert<M, R>(
-	ui: ExpoUi,
-	sheet: SheetOptions<Native.NoTextInput<M, R>>,
-	confirmation: NonNullable<SheetOptions<Native.NoTextInput<M, R>>['confirmation']>
-) {
-	return ui
-		.Host<M>()
-		.key('confirmation')
-		.style({height: 1, left: 0, position: 'absolute', top: 0, width: 1})
-		.children(
-			ui
-				.Alert<M>()
-				.prop('isPresented', true)
-				.prop('title', sheet.label)
-				.children(
-					ui.Slot<M>().prop('name', 'trigger').children(ui.Text<M>().prop('text', ' ')),
-					ui
-						.Slot<M>()
-						.prop('name', 'actions')
-						.children(
-							sheet.dismiss(ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'Cancel'), 'buttonPress'),
-							confirmation.confirm(
-								ui.Button<M>().prop('buttonRole', 'destructive').prop('label', confirmation.action),
-								'buttonPress'
-							)
-						),
-					confirmation.message !== undefined &&
-						ui.Slot<M>().prop('name', 'message').children(ui.Text<M>().prop('text', confirmation.message))
-				)
-		)
-}
-
-export function systemConfirmation<M, R>(ui: ExpoUi, sheet: Option.Option<SheetOptions<Native.NoTextInput<M, R>>>) {
-	return pipe(
-		sheet,
-		Option.filter(open => open.open && open.pending !== true),
-		Option.flatMap(open =>
-			Option.map(Option.fromUndefinedOr(open.confirmation), confirmation => ({confirmation, open}))
-		),
-		Option.map(found => confirmationAlert<M, R>(ui, found.open, found.confirmation)),
-		Option.getOrUndefined
-	)
-}
-
 export function iconModifiers(label: string) {
 	return [
 		{$type: 'labelStyle', style: 'iconOnly'},
 		{$type: 'accessibilityLabel', label},
 		{$type: 'frame', height: 44, width: 44}
 	]
+}
+
+// A menu's choice as the system draws it: every label in one column, the system's check beside the chosen one. Its part listens for `isOnChange`.
+export function choice<M>(
+	ui: ExpoUi,
+	item: {readonly checked: boolean; readonly id: string; readonly label: string; readonly symbol?: SFSymbol | undefined}
+) {
+	return ui
+		.Toggle<M>()
+		.key(item.id)
+		.prop('label', item.label)
+		.prop('systemImage', item.symbol)
+		.prop('isOn', item.checked)
 }
 
 export function command<M>(
@@ -238,12 +213,21 @@ export function command<M>(
 	choose: ToolbarOptions['choose'],
 	look: {icon?: boolean; neutral?: boolean; swiped?: boolean} = {}
 ) {
+	if (item.checked !== undefined) {
+		return choose(
+			choice<M>(ui, {...item, checked: item.checked, symbol: item.nativeSymbol ?? item.symbol}).prop('modifiers', [
+				{$type: 'disabled', disabled: item.disabled === true}
+			]),
+			'isOnChange',
+			() => (item.disabled === true ? Option.none() : Option.some(item.id))
+		)
+	}
 	return choose(
 		ui
 			.Button<M>()
 			.key(item.id)
 			.prop('label', item.label)
-			.prop('systemImage', item.checked === true ? 'checkmark' : (item.nativeSymbol ?? item.symbol))
+			.prop('systemImage', item.nativeSymbol ?? item.symbol)
 			// A destructive role in a swipe lets UIKit take the row out at once, before the confirmation, so the later removal finds one row fewer than the list holds: the swipe takes the red tint alone.
 			.prop('buttonRole', item.destructive === true && look.swiped !== true ? 'destructive' : undefined)
 			.prop('modifiers', [
@@ -285,13 +269,12 @@ export function hosted<M, R>(h: Native.H<M>, ui: ExpoUi, child: Native.NoTextInp
 				NO_SEPARATOR,
 				...Option.getOrElse(modifiers, Array.empty),
 				{$type: 'frame', height: element.props['height'], width: element.props['width']},
-				...(Predicate.isString(element.props['seedColor'])
-					? [{$type: 'tint', tint: {color: element.props['seedColor'], type: 'color'}}]
-					: Array.empty())
+				...(element.props['seedColor'] === undefined
+					? Array.empty()
+					: [{$type: 'tint', tint: {color: element.props['seedColor'], type: 'color'}}])
 			])
 			.children(Array.filter(element.children, node => !Predicate.isTagged(node, 'Text')))
 	}
-
 	return ui
 		.RNHost<M>()
 		.prop('matchContentsVertical', true)
@@ -307,6 +290,7 @@ export function contextMenu<M, R>(
 	choose: ToolbarOptions['choose'],
 	preview: Option.Option<string>
 ) {
+	if (Array.isReadonlyArrayEmpty(items)) return content
 	return ui.ContextMenu<M>().children(
 		ui.Slot<M>().prop('name', 'trigger').children(content),
 		...Option.toArray(
@@ -354,7 +338,7 @@ export function systemRow<M, R>(
 		onSome: select => select(row, 'globalEvent', options.item.id)
 	}).children(label)
 	const actions = options.actions
-	const swipe = Array.findFirst(actions?.items ?? [], item => item.id === actions?.swipe && item.disabled !== true)
+	const swipe = Option.filter(Option.fromUndefinedOr(actions?.swipe), item => item.disabled !== true)
 	const decorated = ui
 		.Swipe<M>()
 		// In a list, rows keep the system's separators, as in Settings; the id is the list's place when the row is at its top.

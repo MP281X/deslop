@@ -2,6 +2,7 @@ import {Array, Function, Option, Record, pipe} from 'effect'
 
 import {font, frame, listRowBackground, listRowInsets} from '@expo/ui/swift-ui/modifiers'
 
+import {momentLabel, ticksOf} from '@deslop/components/board'
 import {KEPT_ROW} from '@deslop/components/native/expo-ui'
 import {SECONDARY, bordered, page, section, system, text, titled, waitingRow} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -23,10 +24,8 @@ import {
 	failing,
 	indexOf,
 	keyOver,
-	momentLabel,
 	spanOf,
 	spendLabel,
-	ticksOf,
 	tokensLabel,
 	totalsOver
 } from './screen.ts'
@@ -108,7 +107,7 @@ export function usageSections(
 		Array.map(row => {
 			const target = DirectoryPane.cases.Server.make({id: row.id})
 			const calls = Option.map(shown, found => callsOver(found.board, spanOf(found.board, scrubbed), row.id))
-			return serverRow(h, options.screen, options.scheme, row, {
+			return serverRow(h, options.scheme, row, {
 				chevron: !options.open,
 				id: paneId(target),
 				more: `${Option.match(calls, {onNone: Function.constant('—'), onSome: callsLabel})} · ${
@@ -141,7 +140,7 @@ export function usageSections(
 		...Option.toArray(options.health),
 		section(
 			'usage',
-			`Usage · ${options.screen.directory.usagePeriod}`,
+			'Usage',
 			Option.match(shown, {
 				onNone: () =>
 					system
@@ -151,9 +150,7 @@ export function usageSections(
 						.children(system.Spacer<never>(), system.Progress<never>(), system.Spacer<never>()),
 				onSome: found => {
 					if (empty) {
-						return text(`No usage in the last ${options.screen.directory.usagePeriod}`, [SECONDARY, KEPT_ROW]).key(
-							'none'
-						)
+						return text('No usage', [SECONDARY, KEPT_ROW]).key('none')
 					}
 					const moment = totalsOver(found.board, spanOf(found.board, scrubbed))
 					return [
@@ -185,10 +182,10 @@ export function usageSections(
 							.children(
 								titled(
 									aiRead ? compactCountFormat.format(moment.tokens) : '—',
-									`Tokens · ${Option.match(scrubbed, {
-										onNone: () => options.screen.directory.usagePeriod,
-										onSome: at => momentLabel(found.board, options.screen.directory.usagePeriod, at)
-									})}`
+									Option.match(scrubbed, {
+										onNone: Function.constant('Tokens'),
+										onSome: at => `Tokens · ${momentLabel(found.board, options.screen.directory.usagePeriod, at)}`
+									})
 								),
 								titled(mcpRead ? callsLabel(moment.calls) : '—', 'MCP')
 							)
@@ -206,7 +203,7 @@ export function usageSections(
 				onSome: spend => [
 					section(
 						'spend',
-						`Spend · ${options.screen.directory.usagePeriod}`,
+						'Spend',
 						Array.map(spend, item =>
 							system
 								.Stack<never>()
@@ -282,7 +279,7 @@ export function keySummary(
 			),
 			section(
 				'chart',
-				`Tokens · ${options.screen.directory.period}`,
+				'Tokens',
 				BoardState(h, {
 					key: `summary:${options.row.provider}:${options.screen.directory.period}`,
 					props: {first: options.board.first, span: Option.none()},

@@ -217,7 +217,7 @@ export function timelineView(screen: ScopeScreen, surface: Surface, layout: Char
 											.prop('text', error)
 											.prop('modifiers', [
 												{$type: 'font', size: 12},
-												{$type: 'lineLimit', limit: 2},
+												{$type: 'lineLimit', limit: 1},
 												{$type: 'foregroundStyle', style: {color: palette.error, type: 'color'}}
 											])
 									)

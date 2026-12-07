@@ -73,8 +73,9 @@ export function exposeSheetOptions(
 					system
 						.Button<never>()
 						.prop('label', screen.pending ? 'Exposing…' : 'Expose')
+						// Bordered, not filled: a fill in the label colour leaves no colour for its label once dimmed.
 						.prop('modifiers', [
-							{$type: 'buttonStyle', style: 'borderedProminent'},
+							{$type: 'buttonStyle', style: 'bordered'},
 							{$type: 'disabled', disabled: dialog.disabled}
 						]),
 					'buttonPress'

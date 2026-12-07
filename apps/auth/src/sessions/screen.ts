@@ -106,7 +106,6 @@ export function sessionEntries(sessions: SessionsRead, now: DateTime.Utc, ended:
 				...Array.map(rows, session => {
 					const label = labelOf(session, now)
 					return row({
-						answers: Option.none(),
 						current: session.current,
 						item: {
 							id: session.id,
@@ -129,7 +128,8 @@ export function sessionEntries(sessions: SessionsRead, now: DateTime.Utc, ended:
 									: 'computer'
 						}),
 						pending: Option.contains(ended, session.id),
-						session: Option.some(label)
+						session: Option.some(label),
+						waiting: false
 					} satisfies AuthRow)
 				}),
 				...notices

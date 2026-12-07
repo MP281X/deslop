@@ -2,32 +2,30 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Function, Number, Option, pipe} from 'effect'
 
+import {gaugeStyle, navigationBarTitleDisplayMode, navigationTitle, tint} from '@expo/ui/swift-ui/modifiers'
 import {Dimensions} from 'react-native'
 
+import {momentLabel, ticksOf} from '@deslop/components/board'
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import type {Modifier} from '@deslop/components/native/host'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {placedToolbar, signOutOf, withProfile} from '@deslop/components/native/navigation'
-import {RANGE_GLYPHS, Rail} from '@deslop/components/native/rail'
+import {
+	boardNavigation,
+	placedToolbar,
+	rangePicker,
+	signOutOf,
+	unavailable,
+	withProfile
+} from '@deslop/components/native/navigation'
+import {Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
 import type {Scheme} from '@deslop/components/styles'
 import {systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
-import {TIME_FRAME_LABELS} from '@deslop/runtime/shared/time'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {
-	DENIED_COLOR,
-	RANGES,
-	barsOf,
-	bucketOf,
-	indexOf,
-	momentAt,
-	momentLabel,
-	shareOf,
-	ticksOf,
-	totalOf
-} from './screen.ts'
+import {DENIED_COLOR, barsOf, bucketOf, figureOf, indexOf, momentAt, shareLabel, shareOf, totalOf} from './screen.ts'
 import type {Board, HomeScreen} from './screen.ts'
 
 import {marks} from '#identity/shared.ts'
@@ -61,10 +59,11 @@ function scaleText(system: ExpoUi, text: string, style: Modifier) {
 		])
 }
 
-// What a read that failed says, each with its Retry.
-function noticeViews(options: {screen: HomeScreen; system: ExpoUi}) {
+// The board itself once a signed-in person's sessions are read.
+function BoardScreen(h: Native.H<never>, options: {scheme: Scheme; screen: HomeScreen; system: ExpoUi}, board: Board) {
+	const home = options.screen.home
 	const system = options.system
-	return Array.map(options.screen.home.notices, notice =>
+	const notices = Array.map(home.notices, notice =>
 		system
 			.Column<never>()
 			.key(notice.text)
@@ -81,13 +80,6 @@ function noticeViews(options: {screen: HomeScreen; system: ExpoUi}) {
 				})
 			)
 	)
-}
-
-// The board itself once a signed-in person's sessions are read.
-function BoardScreen(h: Native.H<never>, options: {scheme: Scheme; screen: HomeScreen; system: ExpoUi}, board: Board) {
-	const home = options.screen.home
-	const system = options.system
-	const notices = noticeViews(options)
 	// A board's bars depend only on its readings and colours, so a tap redraws the figures and leaves the charts as they were.
 	const saved = drawings.get(board)
 	const chart =
@@ -130,11 +122,6 @@ function BoardScreen(h: Native.H<never>, options: {scheme: Scheme; screen: HomeS
 	function figure(text: string) {
 		return home.requested ? text : '—'
 	}
-	const rail = pipe(
-		RANGES,
-		Array.findFirstIndex(stop => stop === home.range),
-		Option.getOrElse(Function.constant(0))
-	)
 	return BoardState(h, {
 		key: home.range,
 		props: {first: board.first, span: Option.none()},
@@ -151,6 +138,31 @@ function BoardScreen(h: Native.H<never>, options: {scheme: Scheme; screen: HomeS
 				(pane - chartHeight - PERSON - 22 - 14 * board.rows.length) / Number.max(board.rows.length, 1),
 				{maximum: 120, minimum: 64}
 			)
+			// The share of the moment's requests refused, as a ring with an empty centre beside its number and what it counts, as Fitness draws its rings.
+			const denied = system
+				.Stack<never>()
+				.key('denied')
+				.prop('spacing', 16)
+				.children(
+					system
+						.Gauge<never>()
+						.prop('value', shareOf(moment))
+						.prop('modifiers', [gaugeStyle('circularCapacity'), tint(systemColor(options.scheme, DENIED_COLOR))]),
+					system
+						.Column<never>()
+						.prop('alignment', 'leading')
+						.prop('spacing', 2)
+						.children(
+							system
+								.Text<never>()
+								.prop('text', `Denied ${figure(shareLabel(moment))}`)
+								.prop('modifiers', [{$type: 'font', size: 15, weight: 'semibold'}, NUMERIC, ONE_LINE]),
+							system
+								.Text<never>()
+								.prop('text', `${figure(figureOf(moment.denied))} of ${figure(figureOf(totalOf(moment)))} requests`)
+								.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY, NUMERIC, ONE_LINE])
+						)
+				)
 			const requests = system
 				.Stack<never>()
 				.key('requests')
@@ -243,17 +255,14 @@ function BoardScreen(h: Native.H<never>, options: {scheme: Scheme; screen: HomeS
 						.prop('colorScheme', options.scheme)
 						.style({flex: 1})
 						.children(
-							system.Navigation<never>().children(
+							boardNavigation<never>(system).children(
 								placedToolbar<never>(
 									system,
 									Rail<never>(
 										system,
 										{
 											choose: options.screen.toolbar.choose,
-											icon: {id: 'list', label: 'People and sessions', source: marks.auth},
-											rings: [{fill: shareOf(moment), symbol: 'hand.raised'}],
-											selected: rail,
-											stops: Array.map(RANGES, range => ({glyph: RANGE_GLYPHS[range], label: range}))
+											icon: {id: 'list', label: 'People and sessions', source: marks.auth}
 										},
 										state.measure(
 											system
@@ -270,13 +279,23 @@ function BoardScreen(h: Native.H<never>, options: {scheme: Scheme; screen: HomeS
 														bind => {
 															const scroll = system
 																.Scroll<never>()
-																.prop('modifiers', Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+																.prop('modifiers', [
+																	navigationTitle('Auth'),
+																	navigationBarTitleDisplayMode('large'),
+																	...(Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+																])
 															return Option.match(bind, {onNone: () => scroll, onSome: part => part(scroll)}).children(
 																system
 																	.Column<never>()
 																	.prop('spacing', 14)
 																	.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
 																	.children(
+																		rangePicker<never>(system, {
+																			choose: options.screen.toolbar.choose,
+																			ranges: TimeFrame.literals,
+																			selected: home.range
+																		}),
+																		denied,
 																		person,
 																		requests,
 																		!home.requested && system.Progress<never>().key('requests-loading'),
@@ -284,7 +303,7 @@ function BoardScreen(h: Native.H<never>, options: {scheme: Scheme; screen: HomeS
 																			system
 																				.Text<never>()
 																				.key('empty')
-																				.prop('text', `No requests in the ${TIME_FRAME_LABELS[home.range]}`)
+																				.prop('text', 'No requests')
 																				.prop('modifiers', [{$type: 'font', size: 12}, SECONDARY]),
 																		notices,
 																		Array.isReadonlyArrayEmpty(board.rows) &&
@@ -316,7 +335,6 @@ function BoardScreen(h: Native.H<never>, options: {scheme: Scheme; screen: HomeS
 export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: HomeScreen; system: ExpoUi}) {
 	const home = options.screen.home
 	const system = options.system
-	const notices = noticeViews(options)
 	return Option.match(home.board, {
 		onNone: () =>
 			h.view.style({flex: 1}).children(
@@ -325,12 +343,21 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 					.prop('colorScheme', options.scheme)
 					.style({flex: 1})
 					.children(
-						home.loading && Array.isReadonlyArrayEmpty(notices)
-							? system.Progress<never>()
-							: system
-									.Column<never>()
-									.prop('modifiers', [{$type: 'padding', all: 16}])
-									.children(notices)
+						// A first read that failed is Apple's empty-state view with Retry.
+						Option.match(Array.head(home.notices), {
+							onNone: () => (home.loading ? system.Progress<never>() : system.Column<never>()),
+							onSome: notice =>
+								Option.match(notice.retry, {
+									onNone: () => unavailable(system, notice.text, Option.none(), 'exclamationmark.triangle'),
+									onSome: target =>
+										unavailable(
+											system,
+											notice.text,
+											Option.some({label: 'Retry', press: (el, event) => options.screen.reload(el, event, target)}),
+											'exclamationmark.triangle'
+										)
+								})
+						})
 					)
 			),
 		onSome: board => BoardScreen(h, options, board)

@@ -37,7 +37,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 		const ui = {
 			...components,
 			layout: (h: PhoneHost, options: Parameters<typeof components.layout>[1]) =>
-				Layout<never, never>(h, {...options, accent}, scheme),
+				Layout<never, never>(h, options, scheme),
 			row: (h: PhoneHost, row: Parameters<typeof components.row>[1]) => {
 				if (row.status === undefined) return components.row(h, row)
 				return systemRow(
@@ -168,9 +168,6 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 									onSome: found => (screen.local ? () => found : undefined)
 								}),
 								state: listStateOf(screen),
-								...(!screen.local &&
-									!compact &&
-									quiet === undefined && {top: ui.caption(host, 'Paste text or add an image or PDF.')}),
 								title: 'Trips',
 								toolbar: screen.toolbar
 							},
@@ -206,14 +203,13 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 									Hinge<never>(system, pose),
 									host.view
 										.style({flex: 1})
-										.children(TripsBoard(host, system, scheme, screen, ui), overlay(host, system, {accent, sheet})),
+										.children(TripsBoard(host, system, scheme, screen, ui), overlay(host, system, {sheet})),
 									notice
 								)
 						}
 						return host.view.style({flex: 1}).children(
 							Hinge<never>(system, pose),
 							ListDetail<never, never>(host, options, scheme, {
-								accent,
 								duoArtwork: MARK,
 								// The icon opens the home again from the list, as it opened this list from it, and the list from a flight.
 								duoRail: {

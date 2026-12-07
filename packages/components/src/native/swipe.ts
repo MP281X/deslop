@@ -63,13 +63,13 @@ export function Row<M, R>(
 									])
 							)
 						),
-						// A long name keeps to two lines; the detail shows it whole.
+						// A row's name and its line each keep to one line, cut at the end; the detail shows them whole.
 						ui
 							.Text<M>()
 							.prop('text', item.title)
 							.prop('modifiers', [
 								{$type: 'font', textStyle: 'headline'},
-								{$type: 'lineLimit', limit: 2}
+								{$type: 'lineLimit', limit: 1}
 							])
 					),
 					(Option.isSome(item.problem) || item.line !== '') &&
@@ -78,6 +78,7 @@ export function Row<M, R>(
 							.prop('text', Option.match(item.problem, {onNone: () => item.line, onSome: problem => problem.reason}))
 							.prop('modifiers', [
 								{$type: 'font', textStyle: 'subheadline', ...(options.mono === true ? {design: 'monospaced'} : {})},
+								{$type: 'lineLimit', limit: 1},
 								...pipe(
 									options.lineTone,
 									Option.fromUndefinedOr,

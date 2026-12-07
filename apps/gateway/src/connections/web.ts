@@ -17,24 +17,14 @@ function tile(host: Html.H<never>, row: ServerRow) {
 	return LogoTile(host, {...Option.getOrUndefined(row.mark), symbol: 'link', tint: 'currentColor'})
 }
 
-// A server's row, with the action that fixes it beside the row when it needs one.
+// A server's row; the action that mends it is on the server's page.
 export function serverRow(host: Html.H<never>, screen: GatewayScreen, ui: WebUi, row: ServerRow, entry: Destination) {
-	const link = ui.row(host, {
+	return ui.row(host, {
 		active: Option.contains(screen.directory.selection.id, entry.id),
 		cover: tile(host, row),
 		href: screen.directory.href(DirectoryPane.cases.Server.make({id: row.id})),
 		item: row.item,
 		select: (el, event) => entry.press(el, event)
-	})
-	return Option.match(row.action, {
-		onNone: () => link,
-		onSome: label =>
-			ui.rowWithAction(
-				host,
-				row.id,
-				link,
-				ui.button(host, {disabled: screen.busy, label, press: (el, event) => screen.connect(el, event, row.id)})
-			)
 	})
 }
 

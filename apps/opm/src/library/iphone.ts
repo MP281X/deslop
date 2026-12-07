@@ -78,7 +78,14 @@ export function HomeCovers(
 	options: {readonly barBelow: boolean}
 ) {
 	if (screen.failed) {
-		return centered(unavailable(system, 'Couldn’t load chapters', Option.some({label: 'Retry', press: screen.retry})))
+		return centered(
+			unavailable(
+				system,
+				'Couldn’t load chapters',
+				Option.some({label: 'Retry', press: screen.retry}),
+				'exclamationmark.triangle'
+			)
+		)
 	}
 	if (screen.waiting) {
 		return screen.stale || !screen.hideInitialPlaceholder ? centered(system.Progress<never>()) : system.Column<never>()
@@ -244,7 +251,12 @@ export function HomeCovers(
 // The index of every chapter, a row each: its small cover, its number and day, and one column on the right for read or how far in you are.
 export function ChapterRows(h: Native.H<never>, screen: OpmScreen, scheme: Scheme) {
 	if (screen.failed) {
-		return unavailable(system, 'Couldn’t load chapters', Option.some({label: 'Retry', press: screen.retry}))
+		return unavailable(
+			system,
+			'Couldn’t load chapters',
+			Option.some({label: 'Retry', press: screen.retry}),
+			'exclamationmark.triangle'
+		)
 	}
 	if (screen.waiting) return (screen.stale || !screen.hideInitialPlaceholder) && system.Progress<never>()
 	if (screen.chapters.empty) return unavailable(system, 'No chapters', Option.none())
@@ -349,7 +361,7 @@ export function ChapterRows(h: Native.H<never>, screen: OpmScreen, scheme: Schem
 					actions:
 						chapter.mark === undefined
 							? undefined
-							: {choose: screen.choose, items: Array.fromNullishOr(chapter.mark), swipe: chapter.mark.id},
+							: {choose: screen.choose, items: Array.fromNullishOr(chapter.mark), swipe: chapter.mark},
 					active: chapter.active,
 					item: {
 						id: chapter.data.id,

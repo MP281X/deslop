@@ -4,6 +4,7 @@ import {Array, Option, pipe} from 'effect'
 
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {neutralTint} from '@deslop/components/native/expo-ui'
+import {unavailable} from '@deslop/components/native/navigation'
 import {systemText} from '@deslop/components/native/recycled'
 import {palettes} from '@deslop/components/styles'
 
@@ -93,11 +94,14 @@ export function waterfallView(host: Native.H<never>, screen: ScopeScreen, ui: Ph
 	// While the operations are out of date their notice holds the one Retry, which reads the trace again too.
 	if (detail.state === 'problem') {
 		return [
-			ui.message(
-				host,
-				'Couldn’t load',
-				screen.outOfDate === undefined ? [ui.button(host, {label: 'Retry', press: screen.retry})] : Array.empty()
-			)
+			screen.outOfDate === undefined
+				? unavailable(
+						surface.system,
+						'Couldn’t load',
+						Option.some({label: 'Retry', press: screen.retry}),
+						'exclamationmark.triangle'
+					)
+				: unavailable(surface.system, 'Couldn’t load', Option.none(), 'exclamationmark.triangle')
 		]
 	}
 	return [

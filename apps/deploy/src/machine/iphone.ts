@@ -2,6 +2,7 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Function, Number, Option, pipe} from 'effect'
 
+import {navigationBarTitleDisplayMode, navigationTitle} from '@expo/ui/swift-ui/modifiers'
 import {Dimensions} from 'react-native'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
@@ -9,7 +10,8 @@ import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import type {Modifier} from '@deslop/components/native/host'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {RANGE_GLYPHS, Rail} from '@deslop/components/native/rail'
+import {boardNavigation, rangePicker, unavailable} from '@deslop/components/native/navigation'
+import {Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
 import {LogoTile} from '@deslop/components/native/tile'
 import type {Scheme} from '@deslop/components/styles'
@@ -36,7 +38,6 @@ const GUTTER = 30
 // The time axis under the machine chart, which its gutter leaves room for.
 const AXIS = 18
 const MACHINE_SHARE = 0.36
-const STOPS = Array.reverse(TimeFrame.literals)
 
 const boards = new WeakMap<MachineHistory, Board>()
 const drawings = new WeakMap<Board, {key: string; value: ReturnType<typeof barsOf>}>()
@@ -73,33 +74,21 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 						.children(
 							options.screen.loading || options.screen.historyLoading
 								? options.system.Progress<never>()
-								: options.system
-										.Column<never>()
-										.prop('alignment', 'leading')
-										.prop('spacing', 12)
-										.prop('modifiers', [{$type: 'padding', all: 16}])
-										.children(
-											Array.map(notices, notice =>
-												options.system
-													.Column<never>()
-													.key(notice.text)
-													.prop('alignment', 'leading')
-													.prop('spacing', 4)
-													.children(
-														options.system
-															.Text<never>()
-															.prop('text', notice.text)
-															.prop('modifiers', [{$type: 'font', size: 13}, SECONDARY]),
-														notice.retry &&
-															options.screen.retry(options.system.Button<never>().prop('label', 'Retry'), 'buttonPress')
-													)
-											),
-											Array.isReadonlyArrayEmpty(notices) &&
-												options.system
-													.Text<never>()
-													.prop('text', 'No readings')
-													.prop('modifiers', [{$type: 'font', size: 13}, SECONDARY])
-										)
+								: Option.match(Array.head(notices), {
+										onNone: () =>
+											options.system
+												.Text<never>()
+												.prop('text', 'No readings')
+												.prop('modifiers', [{$type: 'font', size: 13}, SECONDARY, {$type: 'padding', all: 16}]),
+										// A read that failed is Apple's empty-state view, with Retry when reading again can help.
+										onSome: notice =>
+											unavailable(
+												options.system,
+												notice.text,
+												Option.liftPredicate({label: 'Retry', press: options.screen.retry}, () => notice.retry),
+												'exclamationmark.triangle'
+											)
+									})
 						)
 				)
 			},
@@ -251,7 +240,7 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 								.prop('colorScheme', options.scheme)
 								.style({flex: 1})
 								.children(
-									system.Navigation<never>().children(
+									boardNavigation<never>(system).children(
 										Rail<never>(
 											system,
 											{
@@ -261,13 +250,7 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 													{fill: fills.cpu, symbol: 'cpu'},
 													{fill: fills.memory, symbol: 'memorychip'},
 													{fill: fills.storage, symbol: 'internaldrive'}
-												],
-												selected: pipe(
-													STOPS,
-													Array.findFirstIndex(stop => stop === options.screen.range),
-													Option.getOrElse(Function.constant(0))
-												),
-												stops: Array.map(STOPS, range => ({glyph: RANGE_GLYPHS[range], label: range}))
+												]
 											},
 											state.measure(
 												system
@@ -284,7 +267,11 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 															bind => {
 																const scroll = system
 																	.Scroll<never>()
-																	.prop('modifiers', Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+																	.prop('modifiers', [
+																		navigationTitle('Deploy'),
+																		navigationBarTitleDisplayMode('large'),
+																		...(Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+																	])
 																return Option.match(bind, {
 																	onNone: () => scroll,
 																	onSome: part => part(scroll)
@@ -293,7 +280,15 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 																		.Column<never>()
 																		.prop('spacing', 14)
 																		.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
-																		.children(machine, rows)
+																		.children(
+																			rangePicker<never>(system, {
+																				choose: options.screen.choose,
+																				ranges: TimeFrame.literals,
+																				selected: options.screen.range
+																			}),
+																			machine,
+																			rows
+																		)
 																)
 															}
 														)

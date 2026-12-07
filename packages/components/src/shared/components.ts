@@ -96,7 +96,7 @@ export type HistoryOptions = {
 	pointPrefix?: string | undefined
 	readings: readonly ReadingOptions[]
 	restarts: readonly DateTime.Utc[]
-	// The labels under the plot, oldest first, such as `ruler` for the last hour.
+	// The labels under the plot, oldest first, such as the range's `TIME_FRAME_RULERS`.
 	ruler: readonly string[]
 	// What the title line says beside it, such as "peak 1.4% · mean 0.3%".
 	summary: string
@@ -135,7 +135,6 @@ export type HueDrawing<H, C, S> = {
 	paragraph: (host: H, text: string, alert: boolean) => PaneLeaf<C>
 	// The iPhone's regular sheet detent; the web sizes the sheet to its content.
 	regularSheetHeight: Option.Option<number>
-	rowWithAction: (host: H, id: string, row: C, action: C) => PaneLeaf<C>
 	// A heading, if the title is not empty, above a rounded card holding its rows.
 	section: (host: H, title: string, content: C) => PaneLeaf<C>
 	// The detail's placeholder: a title bar, a line and a chart-sized block, drawn after 300 ms of loading.

@@ -1,9 +1,9 @@
-import {Array, Number} from 'effect'
+import {Array, Number, pipe} from 'effect'
 
 // A moment's bar as bright as it was busy runs from this for an idle moment to full strength at the busiest.
 const FAINT = 0.22
-// The slots the time axis names, the last one "now".
-const TICKS = [0, 15, 30, 45, 59]
+// How many slots the time axis names, the last one "now".
+const TICKS = 5
 
 // Every range of a board draws this many slots, newest last.
 export const SLOTS = 60
@@ -40,13 +40,20 @@ export function momentOf(range: string, slot: number, time: number) {
 	return new Intl.DateTimeFormat(undefined, {hour: '2-digit', minute: '2-digit', second: '2-digit'}).format(time)
 }
 
-// The time a slot's index stands for.
-export function momentLabel(board: {readonly end: number; readonly length: number}, range: string, index: number) {
-	const spacing = board.length / (SLOTS - 1)
-	return momentOf(range, spacing, board.end - board.length + spacing * index)
+// A board's time axis: the slot number of its first moment, counted in whole slots from the epoch, and one slot's length in milliseconds.
+export type Axis = {readonly first: number; readonly moments: readonly unknown[]; readonly slot: number}
+
+// The time a slot's index stands for: the slot's start, as readings are grouped into whole slots from the epoch.
+export function momentLabel(board: Omit<Axis, 'moments'>, range: string, index: number) {
+	return momentOf(range, board.slot, (board.first + index) * board.slot)
 }
 
-// Labels along the time axis, the last one "now".
-export function ticksOf(board: {readonly end: number; readonly length: number}, range: string) {
-	return Array.map(TICKS, x => ({label: x === SLOTS - 1 ? 'now' : momentLabel(board, range, x), x}))
+// Labels along the time axis, evenly spread, the last one "now".
+export function ticksOf(board: Axis, range: string) {
+	const last = board.moments.length - 1
+	return pipe(
+		Array.makeBy(TICKS, step => Number.round((last * step) / (TICKS - 1), 0)),
+		Array.dedupe,
+		Array.map(x => ({label: x === last ? 'now' : momentLabel(board, range, x), x}))
+	)
 }

@@ -25,16 +25,7 @@ import {
 import {boardOf, flightIndex, openedFlight} from './connections/shared.ts'
 import {boardingPass} from './pass/screen.ts'
 import {ImportBooking, Run, navigation} from './reads.ts'
-import {
-	Dialog,
-	Message,
-	ownerOf,
-	definition,
-	update,
-	airportActions,
-	deleteAction,
-	toolbarButton
-} from './workspace/screen.ts'
+import {Dialog, Message, ownerOf, definition, update, airportActions, toolbarButton} from './workspace/screen.ts'
 
 import {TravelTime} from '#flights/contract.ts'
 import {bookingFile, emptyBooking, hasDraft, shownBoard} from '#flights/screen.ts'
@@ -118,15 +109,9 @@ const Screen = definition.make({
 			Option.map(question => question.airport),
 			Option.orElse(() => Option.map(time, found => found.airport))
 		)
-		const detailToolbar = [
-			...Array.flatMap(Option.toArray(time), found => airportActions<Message>(found, {pending}, travelPress)),
-			...pipe(
-				flight,
-				Option.filter(() => loaded && !read.local),
-				Option.toArray,
-				Array.map(found => deleteAction(found, {pending}, row => Message.OpenedDelete({id: row})))
-			)
-		]
+		const detailToolbar = Array.flatMap(Option.toArray(time), found =>
+			airportActions<Message>(found, {pending}, travelPress)
+		)
 
 		const presses = Array.flatMap([...toolbar, ...detailToolbar], item => item.messages)
 
@@ -173,7 +158,6 @@ const Screen = definition.make({
 			),
 			confirm: p.part((el, event: string) => el.on(event, Message.ConfirmedDelete())),
 			connect: p.part((el, event: string, flightId: string) => el.on(event, Message.Connect({id: flightId}))),
-			copy: p.part((el, event: string) => el.on(event, Message.CopiedText())),
 			defaultId: Option.map(flight, found => found.id),
 			detailToolbar: Array.map(detailToolbar, item => item.action),
 			dialog: model.dialog,

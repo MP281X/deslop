@@ -44,7 +44,6 @@ export type TabbedListOptions<C> = SearchableListOptions<C> & {
 	keepListFooterVisible?: boolean
 	listActionIcons?: boolean
 	listFooter?: PaneLeaf<C>
-	stale?: boolean
 	tabs?: TabsOptions | undefined
 	workspaceBar?: Schema.Union<[Schema.Boolean, Schema.Literal<'always'>]>['Type']
 }
@@ -55,7 +54,7 @@ export type HeaderCellsOptions<C> = {
 	toolbar?: ToolbarOptions | undefined
 }
 
-// What every part of a list and detail reads from its options: the hard header, the persistent bar, the list's resize bounds and whether anything shown is stale.
+// What every part of a list and detail reads from its options: the hard header, the persistent bar and the list's resize bounds.
 export function workspaceOf<C>(options: TabbedListOptions<C>) {
 	const persistentBar = options.workspaceBar === 'always'
 	return {
@@ -71,8 +70,7 @@ export function workspaceOf<C>(options: TabbedListOptions<C>) {
 			label: resize.label,
 			minimum: resize.minimum,
 			remainder: resize.detailMinimum
-		})),
-		stale: options.stale === true || options.list.state.state === 'stale' || options.detail?.state.state === 'stale'
+		}))
 	}
 }
 
@@ -106,7 +104,11 @@ export function read<M, R>(
 	return readChildren(
 		state,
 		content,
-		{notice: value => Notice(h, value.text, Option.some(value.retry)), skeleton},
+		{
+			failed: value => Notice(h, value.text, Option.some(value.retry)),
+			notice: value => Notice(h, value.text, Option.some(value.retry)),
+			skeleton
+		},
 		empty
 	)
 }
@@ -190,7 +192,7 @@ export function dock<M, R>(h: Html.H<M>, workspace: Workspace<M, R>, parts: List
 		.class('design-dock design-list-dock', fullBar(workspace, parts) && 'design-workspace-bar')
 		.children(
 			backInBar(workspace, parts) && backButton(h, workspace, {glyph: false}),
-			paneTitle(h, workspace.shelf, {list: true, stale: workspace.stale}),
+			paneTitle(h, workspace.shelf, {list: true}),
 			toggle !== false && h.div.class('design-toolbar').children(toggle),
 			search(h, workspace, parts, {bar: true}),
 			toolbar

@@ -2,7 +2,7 @@ import {Array, DateTime, Function, Number, Option, Order, Record, String, pipe} 
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {HEADROOM, bars, timeFormat} from '@deslop/components/board'
+import {HEADROOM, bars} from '@deslop/components/board'
 import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -16,8 +16,6 @@ import {activityOf} from '#sessions/screen.ts'
 import {SLOTS, SLOT_MINUTES, browserOf, deviceOf} from '#sessions/shared.ts'
 
 const MINUTE = 60_000
-// The ticks the time axis names, the last one "now".
-const TICKS = 5
 // A device's colour, kept the same whichever devices a person has: Apple's full system colours, by index.
 const DEVICE_COLORS: Readonly<Record<string, number>> = {Android: 7, Linux: 10, Mac: 3, Windows: 8, iPad: 4, iPhone: 0}
 const BROWSER_COLOR = 11
@@ -48,15 +46,14 @@ export type BoardRow = {
 
 export type Board = {
 	readonly devices: readonly {readonly allowed: readonly number[]; readonly color: number; readonly name: string}[]
-	// The time the slots end at and how long the window is, for the time axis.
-	readonly end: number
 	// The slot number of index 0: slots are calendar boundaries, so a moment keeps its number as the window slides.
 	readonly first: number
-	readonly length: number
 	readonly moments: readonly Count[]
 	// The index of the busiest moment.
 	readonly peak: number
 	readonly rows: readonly BoardRow[]
+	// One slot's length in milliseconds, for the time axis.
+	readonly slot: number
 	readonly slots: number
 }
 
@@ -154,19 +151,6 @@ export function bucketOf(range: TimeFrame) {
 	return {short: `${hours}h`, words: hours === 1 ? 'hour' : `${hours} hours`}
 }
 
-// The time a slot's index stands for.
-export function momentLabel(board: Board, range: TimeFrame, index: number) {
-	return timeFormat(range).format(board.end - board.length + (board.length / board.slots) * index)
-}
-
-// Labels along the time axis, the last one "now"; a span of days names dates, a day the hour.
-export function ticksOf(board: Board, range: TimeFrame) {
-	return Array.makeBy(TICKS, tick => {
-		const x = Number.round((tick * (board.slots - 1)) / (TICKS - 1), 0)
-		return {label: x === board.slots - 1 ? 'now' : momentLabel(board, range, x), x}
-	})
-}
-
 // The requests of a range as slots, newest last, and what each session and device sent in them; none until a signed-in person's sessions are read.
 function boardOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAccount>) {
 	const read = readValue(model.sessions)
@@ -209,9 +193,7 @@ function boardOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAc
 			})),
 			Array.sort(Order.mapInput(Order.Number, (device: {readonly color: number}) => device.color))
 		),
-		end: (first + slots) * slot,
 		first,
-		length: slots * slot,
 		moments,
 		peak: pipe(
 			moments,
@@ -221,6 +203,7 @@ function boardOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAc
 			best => best.index
 		),
 		rows,
+		slot,
 		slots
 	} satisfies Board)
 }

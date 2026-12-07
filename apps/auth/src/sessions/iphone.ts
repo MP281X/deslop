@@ -6,10 +6,11 @@ import type {View} from 'effect/ui'
 
 import {destructiveConfirmation} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
-import type {PaneLeaf} from '@deslop/components/model'
+import type {PaneLeaf, ToolbarMenuItemOptions} from '@deslop/components/model'
 import {nativeComponents} from '@deslop/components/native/components'
 import {systemRow} from '@deslop/components/native/expo-ui'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
+import {unavailable} from '@deslop/components/native/navigation'
 import {NO_SEPARATOR} from '@deslop/components/native/row-action'
 import {Row} from '@deslop/components/native/swipe'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -54,21 +55,14 @@ export function drawingOf(h: PhoneHost, scheme: Scheme, system: ExpoUi): Drawing
 					'globalEvent'
 				)
 			},
+			// A read the list couldn't make is Apple's empty-state view, with Retry when it can be read again.
 			notice: (_host, text, retry) =>
-				system
-					.Unavailable<never>()
-					.prop('title', text)
-					.prop('systemImage', 'exclamationmark.circle')
-					.children(
-						...Option.toArray(
-							Option.map(retry, press =>
-								system
-									.Slot<never>()
-									.prop('name', 'actions')
-									.children(press(system.Button<never>().prop('label', 'Retry'), 'buttonPress'))
-							)
-						)
-					),
+				unavailable(
+					system,
+					text,
+					Option.map(retry, press => ({label: 'Retry', press})),
+					'exclamationmark.triangle'
+				),
 			row: (host, entry) =>
 				systemRow(host, system, Row(host, entry, accent, scheme, Option.some('list'), Option.none()), entry, {
 					inList: true,
@@ -116,16 +110,21 @@ export function SessionTile(
 
 // A session leads with its browser and device; swiping it or holding it offers to end it, and the one under way shows progress until it is gone.
 export function SessionRow(drawing: Drawing, ui: PhoneUi, screen: ListedScreen, row: AuthRow, session: SessionLabel) {
-	const id = `end:${row.item.id}`
+	const end: ToolbarMenuItemOptions = {
+		destructive: true,
+		id: `end:${row.item.id}`,
+		label: 'End session',
+		symbol: 'xmark'
+	}
 	return ui.row(drawing.h, {
 		actions:
 			row.current || row.pending
 				? undefined
 				: {
 						choose: screen.chooseSession,
-						items: [{destructive: true, id, label: 'End session', symbol: 'xmark'}],
+						items: [end],
 						label: sessionDescription(session, {current: row.current}),
-						swipe: id
+						swipe: end
 					},
 		active: false,
 		cover: SessionTile(

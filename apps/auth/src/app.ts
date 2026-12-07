@@ -84,8 +84,7 @@ const Screen = Component.define({
 			open: isDetail(model.route),
 			select: id => Message.Select({id: UserId.make(id)})
 		})
-		const choose = p.part(chooseToolbar<Message>(choice => Message.Choose({id: choice.id, source: 'detail'})))
-		const chooseRow = p.part(chooseToolbar<Message>(chosen => Message.Choose({id: chosen.id, source: 'row'})))
+		const choose = p.part(chooseToolbar<Message>(choice => Message.Choose({id: choice.id})))
 		// A session row's menu and swipe name the session to end.
 		const chooseSession = p.part(
 			chooseToolbar<Message>(chosen => Message.AskEndSession({id: String.slice(chosen.id, 'end:'.length)}))
@@ -115,7 +114,6 @@ const Screen = Component.define({
 			return {
 				...answered,
 				accountNotes: [],
-				chooseRow,
 				deny: Option.none<typeof deny>(),
 				detail: Option.none<Detail>(),
 				detailToolbar: [],
@@ -166,14 +164,13 @@ const Screen = Component.define({
 				return {
 					...answered,
 					accountNotes: isSavedRead(model.account) ? Array.empty() : problem(model.account, 'account'),
-					chooseRow,
 					deny: Option.some(deny),
 					detail: Option.some(selectedPerson.detail),
 					detailToolbar: selectedPerson.actions,
 					ending,
 					groups: AsyncResult.isInitial(model.people)
 						? []
-						: peopleGroups(model.people, signedIn, p.props.now, peopleNotes, model.admission),
+						: peopleGroups(model.people, signedIn, p.props.now, peopleNotes),
 					home: homeOf(model, p.props.now, viewer),
 					id: Option.some(signedIn.id),
 					kind: 'directory',
@@ -296,7 +293,7 @@ const Screen = Component.define({
 							onNone: () => $.model,
 							onSome: found => {
 								// Approving acts at once; denying removes the request, so the admin confirms it first.
-								const target = {id: found.answer.id, source: message.source}
+								const target = {id: found.answer.id}
 								if (!found.answer.allow) return $.evolve({denying: Option.some(target)})
 								return $.evolve({admission: Option.some({...target, error: Option.none(), pending: true})}).run(
 									admit(found.admin.id, found.answer)

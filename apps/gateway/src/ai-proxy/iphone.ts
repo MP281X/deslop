@@ -2,20 +2,29 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, DateTime, Function, Number, Option, Order, pipe} from 'effect'
 
-import {font, foregroundStyle, frame, lineLimit, monospacedDigit} from '@expo/ui/swift-ui/modifiers'
+import {
+	font,
+	foregroundStyle,
+	frame,
+	lineLimit,
+	listRowBackground,
+	listRowInsets,
+	monospacedDigit
+} from '@expo/ui/swift-ui/modifiers'
 
 import {bars, timeFormat} from '@deslop/components/board'
 import type {RowOptions} from '@deslop/components/model'
-import {systemRow} from '@deslop/components/native/expo-ui'
+import {KEPT_ROW, systemRow} from '@deslop/components/native/expo-ui'
 import {SECONDARY, page, section, system, text, titled} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import type {Modifier} from '@deslop/components/native/host'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {loading, unavailable} from '@deslop/components/native/navigation'
+import {loading, rangePicker, unavailable, withState} from '@deslop/components/native/navigation'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {compactCountFormat, usdOf} from '@deslop/runtime/shared/format'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {GatewayScreen} from '#app'
 
@@ -66,7 +75,6 @@ export function entryRow(
 	h: PhoneHost,
 	scheme: Scheme,
 	options: {
-		readonly action?: Leaf | undefined
 		// A pushed page shows its chevron; the open Duo's sidebar has no room for one.
 		readonly chevron: boolean
 		// The colour its chart draws it in, as a dot before its name; a server has none.
@@ -110,9 +118,8 @@ export function entryRow(
 							text(options.line, [
 								font({design: options.mono === true ? 'monospaced' : 'default', textStyle: 'footnote'}),
 								foregroundStyle(options.problem ? palette.error : palette.secondary),
-								lineLimit(2)
-							]),
-						options.action
+								lineLimit(1)
+							])
 					),
 				options.chevron && chevron()
 			),
@@ -230,12 +237,34 @@ function history(
 	})
 }
 
+// The range under the title, as the home has it.
+function rangeSection(screen: GatewayScreen) {
+	return section(
+		'range',
+		'',
+		system
+			.Group<never>()
+			.prop('modifiers', [
+				listRowBackground('#00000000'),
+				listRowInsets({bottom: 0, leading: 0, top: 0, trailing: 0}),
+				KEPT_ROW
+			])
+			.children(
+				rangePicker<never>(system, {
+					choose: screen.toolbar(false).choose,
+					ranges: TimeFrame.literals,
+					selected: screen.directory.period
+				})
+			)
+	)
+}
+
 // A key's page: its provider and whether its key stands, then the two histories. Nothing is drawn as a figure before its read arrives.
 export function keyDetail(
 	h: PhoneHost,
 	screen: GatewayScreen,
 	scheme: Scheme,
-	pane: {readonly color: string; readonly provider: AiProvider}
+	pane: {readonly color: string; readonly provider: AiProvider; readonly range: boolean}
 ) {
 	const row = pipe(
 		screen.keys.rows,
@@ -258,8 +287,8 @@ export function keyDetail(
 		})
 	)
 	return Option.match(screen.directory.key.report, {
-		onNone: () =>
-			Option.match(screen.directory.key.problem, {
+		onNone: () => {
+			const state = Option.match(screen.directory.key.problem, {
 				onNone: () => loading(system),
 				onSome: problem =>
 					unavailable(
@@ -268,11 +297,16 @@ export function keyDetail(
 						Option.liftPredicate({label: 'Retry', press: screen.retry}, () => screen.directory.key.retry),
 						'exclamationmark.triangle'
 					)
-			}),
+			})
+			// A new range reads again under the range it was chosen from.
+			if (!pane.range) return state
+			return withState(system, page(`key:${pane.provider}`, [rangeSection(screen)], Option.none()), Option.some(state))
+		},
 		onSome: report =>
 			page(
 				`key:${pane.provider}`,
 				[
+					pane.range && rangeSection(screen),
 					head,
 					...Option.toArray(
 						Option.map(screen.directory.key.problem, problem => section('stale', '', titled(problem, '')))

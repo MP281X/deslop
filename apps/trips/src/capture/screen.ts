@@ -88,7 +88,7 @@ const bookingJpeg = Effect.fnUntraced(function* (uri: string) {
 	)
 })
 
-export const copiedText = nativeCall(getStringAsync, 'The copied booking text could not be read.')
+const copiedText = nativeCall(getStringAsync, 'The copied booking text could not be read.')
 
 export const clipboard = clipboardOffers<TicketSource, FlightsError>({
 	confirm: 'Add',

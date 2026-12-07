@@ -11,7 +11,6 @@ import {expoUi} from '@deslop/components/native/expo-ui'
 import {placedToolbar, signOutOf, withProfile, withoutAccount} from '@deslop/components/native/navigation'
 import {pulling} from '@deslop/components/native/refresh'
 import {problemScreen} from '@deslop/components/shell'
-import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {AuthScreen} from '#app'
@@ -29,7 +28,6 @@ const system = expoUi(expoUiPackage.version)
 
 // The screens that hold no list keep the app's chrome: the bottom bar with the account's menu, Sign out among it where it is allowed.
 function framed(drawing: Drawing, toolbar: Option.Option<ToolbarOptions>) {
-	const accent = palettes[drawing.scheme].accent.auth
 	return {
 		...drawing.ui,
 		layout: (host, options) =>
@@ -38,7 +36,6 @@ function framed(drawing: Drawing, toolbar: Option.Option<ToolbarOptions>) {
 					drawing.system
 						.Host<never>()
 						.prop('colorScheme', drawing.scheme)
-						.prop('seedColor', accent)
 						.style({flex: 1})
 						.children(
 							drawing.system
@@ -78,7 +75,6 @@ export function Workspace(h: Native.H<never>, screen: AuthScreen, scheme: Scheme
 	// The home is a person's requests over time; the people and sessions list is behind the rail's icon.
 	if (screen.home.shown) return AuthBoard(h, {scheme, screen, system})
 	const settings = {
-		accent: palettes[scheme].accent.auth,
 		// The icon opens the home again, as it opened this list from it.
 		duoRail: {choose: screen.toolbar.choose, icon: {id: 'requests', label: 'Requests', source: marks.auth}},
 		hideInitialPlaceholder: screen.hideInitialPlaceholder,

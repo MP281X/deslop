@@ -11,12 +11,12 @@ import {sectionRows} from '@deslop/components/components'
 import type {Components} from '@deslop/components/components'
 import type {PaneLeaf, Press, SheetOptions} from '@deslop/components/model'
 import {colors} from '@deslop/components/styles'
-import {TIME_FRAME_LABELS} from '@deslop/runtime/shared/time'
+import {TIME_FRAME_RULERS} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
 import type {MachineHistoryOptions} from '#machine/screen.ts'
-import {RULERS, WorkloadMetric, summary, workloadSeries} from '#metrics/screen.ts'
+import {WorkloadMetric, summary, workloadSeries} from '#metrics/screen.ts'
 import {bandName} from '#metrics/shared.ts'
 import type {ProcessHistoryOptions} from '#processes/screen.ts'
 
@@ -35,7 +35,6 @@ export type SheetCommon = {
 export type PhoneUi = Components<PhoneHost, PhoneLeaf, View.Content<never>> & {
 	machineHistory: (host: PhoneHost, options: MachineHistoryOptions) => PhoneLeaf
 	processHistory: (host: PhoneHost, options: ProcessHistoryOptions) => PhoneLeaf
-	rangeControl: (host: PhoneHost) => PhoneLeaf
 	site: (host: PhoneHost, site: SiteRow, open: (url: string) => Press) => PhoneLeaf
 }
 
@@ -51,20 +50,19 @@ export function historyChart(
 	metric = 'CPU'
 ) {
 	if (screen.historyLoading) return ui.skeleton(host)
-	const label = TIME_FRAME_LABELS[screen.range]
 	const disk = metric === 'Disk'
 	return ui.history(host, {
 		duration: screen.duration,
-		empty: disk ? `No disk readings in the ${label}` : `No CPU readings in the ${label}`,
+		empty: disk ? 'No disk readings' : 'No CPU readings',
 		...(disk && {max: PERCENT}),
 		now: screen.now,
 		pointKey: `${Option.getOrElse(screen.id, Function.constant(''))}:${screen.range}:${metric}`,
 		pointLabel: metric,
 		readings,
 		restarts,
-		ruler: RULERS[screen.range],
+		ruler: TIME_FRAME_RULERS[screen.range],
 		summary: summary(readings, screen.now, screen.duration),
-		title: `${metric} · ${label}`,
+		title: metric,
 		unit: '%'
 	})
 }
@@ -80,7 +78,7 @@ export function workloadCharts(host: PhoneHost, screen: DeployScreen, ui: PhoneU
 				Array.map(WorkloadMetric.literals, metric => {
 					const series = workloadSeries(found.usage, metric, Option.none())
 
-					const title = `Machine ${metric === 'cpu' ? 'CPU' : 'Memory'} · ${TIME_FRAME_LABELS[screen.range]}`
+					const title = `Machine ${metric === 'cpu' ? 'CPU' : 'Memory'}`
 					return ui.stacked(host, {
 						bins: series.bins,
 						label: title,
@@ -103,7 +101,7 @@ export function workloadCharts(host: PhoneHost, screen: DeployScreen, ui: PhoneU
 							duration: screen.duration,
 							empty: metric === 'cpu' ? 'Per-app CPU unavailable' : 'No complete memory readings',
 							now: screen.now,
-							ruler: RULERS[screen.range]
+							ruler: TIME_FRAME_RULERS[screen.range]
 						}
 					})
 				})

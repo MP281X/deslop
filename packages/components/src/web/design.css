@@ -18,8 +18,7 @@
 .design-row[aria-current='true'],
 .design-row[aria-current='true'] + .design-row,
 .design-action-row:has(> .design-row[aria-current='true']),
-.design-action-row:has(> .design-row[aria-current='true']) + .design-action-row,
-.design-row-action:has(.design-row[aria-current='true']) + .design-row-action .design-row {
+.design-action-row:has(> .design-row[aria-current='true']) + .design-action-row {
 	--design-row-rule: transparent;
 }
 
@@ -325,14 +324,6 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 .design-button:disabled {
 	opacity: 0.45;
 	cursor: default;
-}
-.design-row-action {
-	display: flex;
-	align-items: center;
-	gap: 4px;
-}
-.design-row-action > .design-row {
-	min-width: 0;
 }
 .design-metric {
 	display: flex;

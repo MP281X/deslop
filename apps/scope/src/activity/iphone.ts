@@ -1,15 +1,24 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Function, Number, Option, Schema, pipe} from 'effect'
+import {Array, Number, Option, Schema, pipe} from 'effect'
 
+import {navigationBarTitleDisplayMode, navigationTitle} from '@expo/ui/swift-ui/modifiers'
 import {Dimensions} from 'react-native'
 
+import {momentLabel, ticksOf} from '@deslop/components/board'
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import type {Modifier} from '@deslop/components/native/host'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {placedToolbar, signOutOf, withProfile} from '@deslop/components/native/navigation'
-import {RANGE_GLYPHS, Rail} from '@deslop/components/native/rail'
+import {
+	boardNavigation,
+	placedToolbar,
+	rangePicker,
+	signOutOf,
+	unavailable,
+	withProfile
+} from '@deslop/components/native/navigation'
+import {Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
@@ -31,10 +40,8 @@ import {
 	indexOf,
 	latencyLabel,
 	MARKS,
-	momentLabel,
 	quiet,
-	sourceMark,
-	ticksOf
+	sourceMark
 } from './screen.ts'
 import type {Board} from './screen.ts'
 
@@ -47,7 +54,6 @@ const GUTTER = 30
 // The time axis under the chart, which its gutter leaves room for.
 const AXIS = 18
 const CHART_SHARE = 0.36
-const STOPS = Array.reverse(TimeFrame.literals)
 
 const boards = new WeakMap<Activity, Board>()
 const drawings = new WeakMap<Board, {key: Scheme; value: ReturnType<typeof barsOf>}>()
@@ -84,7 +90,23 @@ function figure(system: ExpoUi, text: string, style: Modifier) {
 
 type Content = Exclude<Native.NoTextInput<never>, readonly unknown[]>
 
-// The rail beside the content, which stays while the board loads or fails: the app's icon, a ring for the failures and the range.
+// The range as Apple's labelled segmented control; the toolbar's range choice carries it as `range:`.
+function range(options: Parameters<typeof ScopeBoard>[1]) {
+	return rangePicker<never>(options.system, {
+		choose: (el, event, idOf) =>
+			options.screen.toolbar.choose(el, event, payload =>
+				pipe(
+					idOf(payload),
+					Option.filter(Schema.is(TimeFrame)),
+					Option.map(id => `range:${id}`)
+				)
+			),
+		ranges: TimeFrame.literals,
+		selected: options.screen.range
+	})
+}
+
+// The rail beside the content, which stays while the board loads or fails: the app's icon and a ring for the failures.
 function Frame(h: Native.H<never>, options: Parameters<typeof ScopeBoard>[1], content: Content, ring: number) {
 	return withProfile<never>(h, options.system, signOutOf(Option.some(options.screen.toolbar)), profile =>
 		h.view.style({flex: 1}).children(
@@ -93,31 +115,21 @@ function Frame(h: Native.H<never>, options: Parameters<typeof ScopeBoard>[1], co
 				.prop('colorScheme', options.scheme)
 				.style({flex: 1})
 				.children(
-					options.system.Navigation<never>().children(
+					boardNavigation<never>(options.system).children(
 						placedToolbar<never>(
 							options.system,
 							Rail<never>(
 								options.system,
 								{
-									// The slider names a stop by its range; the toolbar's range choice carries it as `range:`.
-									choose: (el, event, idOf) =>
-										options.screen.toolbar.choose(el, event, payload =>
-											Option.map(idOf(payload), id => (Schema.is(TimeFrame)(id) ? `range:${id}` : id))
-										),
+									choose: options.screen.toolbar.choose,
 									icon: {id: 'operations', label: 'All operations', source: MARKS.scope},
-									rings: [{fill: ring, symbol: 'exclamationmark.triangle'}],
-									selected: pipe(
-										STOPS,
-										Array.findFirstIndex(stop => stop === options.screen.range),
-										Option.getOrElse(Function.constant(0))
-									),
-									stops: Array.map(STOPS, range => ({glyph: RANGE_GLYPHS[range], label: range}))
+									rings: [{fill: ring, symbol: 'exclamationmark.triangle'}]
 								},
 								content
 							),
 							{
 								profile,
-								// The range is the rail's; only the account's menu stands in the bar.
+								// The range is under the title; only the account's menu stands in the bar.
 								toolbar: Option.some({...options.screen.toolbar, actions: []})
 							}
 						)
@@ -128,7 +140,7 @@ function Frame(h: Native.H<never>, options: Parameters<typeof ScopeBoard>[1], co
 	)
 }
 
-// What a read that failed says, with Retry.
+// What a range that failed to read says above the last board, with Retry.
 function failure(options: Parameters<typeof ScopeBoard>[1]) {
 	return [
 		options.system
@@ -141,7 +153,7 @@ function failure(options: Parameters<typeof ScopeBoard>[1]) {
 
 export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen: ScopeScreen; system: ExpoUi}) {
 	if (options.screen.activity === undefined) {
-		// A first read that failed says so and offers Retry; one still on its way shows a progress view.
+		// A first read that failed is Apple's empty-state view with Retry; one still on its way shows a progress view.
 		return Frame(
 			h,
 			options,
@@ -149,15 +161,23 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 				.Column<never>()
 				.prop('spacing', 12)
 				.prop('modifiers', [
+					navigationTitle('Scope'),
+					navigationBarTitleDisplayMode('large'),
 					{$type: 'frame', maxHeight: 10_000, maxWidth: 10_000},
 					{$type: 'padding', all: 16}
 				])
 				.children(
+					range(options),
 					options.screen.activityStatus === undefined
 						? options.system
 								.Progress<never>()
 								.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading activity'}])
-						: failure(options)
+						: unavailable(
+								options.system,
+								options.screen.activityStatus,
+								Option.some({label: 'Retry', press: options.screen.retry}),
+								'exclamationmark.triangle'
+							)
 				),
 			0
 		)
@@ -332,22 +352,24 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 							refreshing(h, Option.some(pulling(options.screen.pull, {busy: options.screen.pulling}).list), bind => {
 								const scroll = system
 									.Scroll<never>()
-									.prop('modifiers', Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+									.prop('modifiers', [
+										navigationTitle('Scope'),
+										navigationBarTitleDisplayMode('large'),
+										...(Option.isNone(bind) ? Array.empty() : [{$type: 'refreshable'}])
+									])
 								return Option.match(bind, {onNone: () => scroll, onSome: part => part(scroll)}).children(
 									system
 										.Column<never>()
 										.prop('spacing', 14)
 										.prop('modifiers', [{$type: 'padding', horizontal: 16, top: 8}])
 										.children(
+											range(options),
 											// A range that failed to read leaves the board of the last one in place, the failure above it.
 											options.screen.activityStatus !== undefined && failure(options),
 											total,
 											moment,
 											quiet(board) && !unread
-												? system
-														.Text<never>()
-														.prop('text', `No runs in the last ${options.screen.activityRange}`)
-														.prop('modifiers', [SECONDARY])
+												? system.Text<never>().prop('text', 'No runs').prop('modifiers', [SECONDARY])
 												: sections
 										)
 								)

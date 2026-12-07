@@ -1,9 +1,8 @@
-import {Array, Cause, DateTime, Equal, Option, Schema, String, pipe} from 'effect'
+import {Array, Cause, DateTime, Equal, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
-import {deleteItem} from '@deslop/components/components'
 import type {ToolbarActionOptions} from '@deslop/components/model'
 import {slide} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -17,7 +16,6 @@ import {
 	ImportBooking,
 	ImportOutcome,
 	OpenUrl,
-	ReadClipboard,
 	Reload,
 	Run,
 	WriteCause,
@@ -27,11 +25,9 @@ import {
 
 import {applyBooking, olderBoard} from '#board/screen.ts'
 import {FlightId, ReadBoard, TravelTime} from '#flights/contract.ts'
-import type {Flight} from '#flights/contract.ts'
 import {
 	BookingCapture,
 	BookingDraft,
-	ImportIntent,
 	emptyBooking,
 	importSummary,
 	importing,
@@ -94,7 +90,6 @@ export const Message = UiSchema.TaggedEnum({
 	ClosedDialog: {},
 	ConfirmedDelete: {},
 	Connect: {id: Schema.String},
-	CopiedText: {},
 	Deleted: {error: Schema.OptionFromUndefinedOr(WriteCause), saved: Schema.Boolean},
 	Flights: {},
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
@@ -104,7 +99,6 @@ export const Message = UiSchema.TaggedEnum({
 	Opened: {route: TripsRoute},
 	OpenedDelete: {id: Schema.String},
 	OpenedTime: {question: TravelQuestion},
-	PasteFailed: {text: Schema.String},
 	PasteVisibility: {open: Schema.Boolean},
 	Reachable: {reachable: Schema.Boolean},
 	Reopened: {copy: Schema.OptionFromUndefinedOr(LocalBoard)},
@@ -205,16 +199,6 @@ export const update = {
 		if (!Schema.is(FlightId)(message.id)) return $.model
 		return $.run(Command.asNoop(Router.push(TripsRoute, flightRoute(message.id))))
 	},
-	CopiedText: $ =>
-		$.run(
-			Command.match(ReadClipboard.make({}), {
-				onFailure: error => Message.PasteFailed({text: error.message}),
-				onSuccess: text =>
-					String.isEmpty(String.trim(text))
-						? Message.PasteFailed({text: 'Nothing copied to paste.'})
-						: Message.Import({dropped: false, input: Option.some(ImportIntent.cases.Text.make({text}))})
-			})
-		),
 	Deleted: ($, message) =>
 		pipe(
 			deleting($.model.dialog),
@@ -308,7 +292,6 @@ export const update = {
 		if (Option.isSome($.model.airportQuestion) || Option.isSome($.model.dialog) || $.model.paste.open) return $.model
 		return $.evolve({airportQuestion: Option.some(message.question)})
 	},
-	PasteFailed: ($, message) => $.evolve({paste: {...$.model.paste, error: Option.some(message.text)}}),
 	PasteVisibility: ($, message) => {
 		if (message.open === $.model.paste.open || importing($.model.paste)) return $.model
 		return $.evolve({error: Option.none(), importNotice: Option.none(), paste: {...emptyBooking, open: message.open}})
@@ -371,17 +354,4 @@ export function airportActions<M>(
 			toolbarButton({href, id: 'directions', label: 'Directions', symbol: 'location'}, press.url(href))
 		)
 	]
-}
-
-export function deleteAction<M>(flight: Flight, options: {pending: boolean}, press: (id: FlightId) => M) {
-	return {
-		action: {
-			disabled: options.pending,
-			id: 'more',
-			label: 'More',
-			menu: [deleteItem('delete', {disabled: options.pending})],
-			symbol: 'ellipsis'
-		},
-		messages: [{id: 'delete', onPress: press(flight.id)}]
-	} satisfies ToolbarItem<M>
 }

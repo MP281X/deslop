@@ -120,7 +120,7 @@ export class StashReads extends Context.Service<StashReads, Effect.Success<Retur
 	static readonly layer = Layer.effect(this, makeReads())
 }
 
-// What each host does on its own: open a post, read the clipboard or a drop, and hand over and resend the saves the share extension queued.
+// What each host does on its own: open a post, offer the clipboard or a drop, and hand over and resend the saves the share extension queued.
 export class Device extends Context.Service<
 	Device,
 	{
@@ -128,7 +128,6 @@ export class Device extends Context.Service<
 		readonly clipboard: Option.Option<ClipboardOffers<Clipboard, NotesError>>
 		readonly drop: Option.Option<(available: boolean) => Stream.Stream<CaptureOffer>>
 		readonly openLink: (url: string) => Effect.Effect<void, NotesError>
-		readonly paste: Effect.Effect<Clipboard, NotesError>
 		readonly retryShare: (id: string) => Effect.Effect<void, NotesError>
 		readonly savePhoto: (id: NoteId, jpeg: string) => Effect.Effect<boolean | void, NotesError>
 		readonly saved: Effect.Effect<void>
@@ -209,24 +208,15 @@ const pasted = {
 	onSuccess: (input: Clipboard) => ({input: Option.some(input), problem: Option.none<string>()})
 }
 
-// Reads a paste or a drop before sending anything, so Retry can send it again.
+// Reads a copy or a drop before sending anything, so Retry can send it again.
 export class ReadPaste extends Command.Service<ReadPaste>()('Stash/ReadPaste', {
-	args: {offer: Schema.OptionFromOptional(CaptureOffer)},
+	args: {offer: CaptureOffer},
 	success: Schema.Struct({
 		input: Schema.OptionFromOptional(Clipboard),
 		problem: Schema.OptionFromOptional(Schema.String)
 	})
 }) {
-	static readonly layer = this.toLayer(
-		Effect.map(
-			Device,
-			device => request =>
-				Option.match(request.offer, {
-					onNone: () => Effect.matchCause(device.paste, pasted),
-					onSome: offer => Effect.matchCause(offer.read, pasted)
-				})
-		)
-	)
+	static readonly layer = this.toLayer(Effect.succeed(request => Effect.matchCause(request.offer.read, pasted)))
 }
 
 // The saves the share extension queued, once the account answers: the failed ones stay for Retry.
