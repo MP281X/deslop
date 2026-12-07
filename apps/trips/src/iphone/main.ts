@@ -39,7 +39,7 @@ import type {ActivityModule} from '#capture/screen.ts'
 import {FlightId} from '#flights/contract.ts'
 import {TripsRoute, flightRoute, targetOf} from '#itinerary/contract.ts'
 import {PushPhone} from '#push/screen.ts'
-import {keychainGroup, scheme, sessionKey, sessionService} from '#push/shared.ts'
+import {scheme, sessionKey, sessionService} from '#push/shared.ts'
 import {nativeWorkspace} from '#workspace/iphone.ts'
 
 const origins = iphoneOrigins('trips')
@@ -196,8 +196,8 @@ const layerShell = layerIPhoneShell({
 	replace: route => Option.isSome(targetOf(route)),
 	route: TripsRoute,
 	snapshots,
+	// The Keychain files the session in the build's first access group, which the share extension shares in a release build.
 	store: secureSession({deleteItemAsync, getItemAsync, setItemAsync}, AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, sessionKey, {
-		accessGroup: keychainGroup,
 		keychainService: sessionService
 	})
 })
