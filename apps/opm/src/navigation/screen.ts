@@ -1,4 +1,4 @@
-import {Array, Effect, Function, HashMap, HashSet, Number, Option, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Function, HashMap, HashSet, Number, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
@@ -20,7 +20,7 @@ import {keyOf} from '#chapters/contract.ts'
 import {chaptersFields, chaptersMessages, emptyPositions, nextTargetOf} from '#chapters/screen.ts'
 import {SeriesResumes, bookOf} from '#chapters/shared.ts'
 import {NativeArt, PageLocation, downloadPage, nativeFile, pageAspect} from '#downloads/screen.ts'
-import {OpmRoute, Range, libraryOf, listedOf, placeOf, releasesOver, targetOf} from '#library/screen.ts'
+import {OpmRoute, libraryOf, listedOf, placeOf, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chaptersScreen, inChapterOf, readingWindow} from '#reader/screen.ts'
 
@@ -38,7 +38,6 @@ export const Model = Schema.Struct({
 	height: Schema.Finite,
 	...NativeArt.fields,
 	offline: Schema.OptionFromUndefinedOr(Schema.Boolean),
-	range: Range,
 	readerSize: Layout.fields.layout,
 	resumes: SeriesResumes,
 	route: OpmRoute,
@@ -247,7 +246,10 @@ export function chapterParts(
 		native: model.native,
 		// The chapters on screen are the copy saved on this device, as the account cannot be reached.
 		offline: Option.isSome(model.offline),
-		range: model.range,
+		// The reader's edge swipe, as the shared chrome reports it: a synthesized one never starts the system's, so this goes back.
+		readerBack: p.part((el, event: string) =>
+			el.on(event, payload => (Predicate.hasProperty(payload, 'readerBack') ? Message.Chosen({id: 'back'}) : undefined))
+		),
 		readerGeneration: model.generation,
 		readerLayout: p.part((el, event: string) =>
 			el.on(event, payload => {
@@ -255,11 +257,17 @@ export function chapterParts(
 				return Message.ReaderLayout({size: payload.layout, spread: bookOf(payload.layout)})
 			})
 		),
+		// The reader's page in the navigation stack: the system's edge swipe pops it, which goes back.
+		readerPath: p.part((el, event: string) =>
+			el.on(event, payload => {
+				if (!Predicate.hasProperty(payload, 'path') || !Array.isArray(payload.path)) return undefined
+				return Array.isReadonlyArrayEmpty(payload.path) ? Message.Chosen({id: 'back'}) : undefined
+			})
+		),
 		readerSize: model.readerSize,
 		reading,
 		reads,
 		readyChapter: readyChapter(model),
-		releases: releasesOver(model.library, p.props.now, model.range),
 		renderer: model.renderer,
 		resize: p.part((el, event: string) =>
 			el.on(event, payload =>
@@ -300,7 +308,6 @@ export function chapterParts(
 			})
 		),
 		signOut: Option.getOrElse(model.offline, () => Option.exists(viewer, account => account.signOut)),
-		tapped: p.part((el, event: string) => el.on(event, Message.Tapped())),
 		turned: p.part((el, event: string) =>
 			el.on(event, payload =>
 				pipe(

@@ -6,7 +6,7 @@ import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {splitPane} from '@deslop/components/native/pane'
+import {splitPane} from '@deslop/components/native/split'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import type {PaneRead} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
@@ -20,7 +20,7 @@ import {detail, home} from '#library/iphone.ts'
 import {toolbarOf} from '#navigation/screen.ts'
 import {Reader} from '#reader/iphone.ts'
 
-// OPM's one screen: the series with the chapters over the range beside the chapters of the one chosen, and a chapter filling the screen once opened.
+// OPM's one screen: the series beside the chapters of the one chosen, and a chapter pushed over them, where the edge swipe goes back.
 export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 	return NativeTheme<never, AtomRegistry.AtomRegistry | OpmReads>(h, scheme => {
 		const ui = nativeComponents<never>({hue: hues.opm, scheme, system})
@@ -31,30 +31,51 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 				problem: screen.failed ? Option.some('Couldn’t load chapters') : Option.none(),
 				retry: true
 			}
-			// The page's size is the screen's: it does not change as the bars come and go.
 			const page: OpmScreen['reader'] = screen.reader
-			return h.view.style(NATIVE_STYLES[scheme].frame).children(
+			// The page's size is the screen's, so a fold or a rotation keeps the place.
+			const frame = page === undefined ? h.view : screen.readerLayout(h.view, 'layout')
+			const sized = page === undefined ? frame : screen.selection.back(frame, 'accessibilityEscape')
+			const pane = splitPane<never>(h, system, {
+				detail: detail(screen, scheme, read),
+				list: {
+					content: () => home(screen, scheme),
+					read,
+					title: 'OPM',
+					toolbar: {actions: Array.filter(toolbarOf(screen), action => action.id === 'sign-out'), choose: screen.choose}
+				},
+				retry: screen.retry
+			})
+			// The stack is there to push a chapter. Without one it would hold the split alone, and a cold launch on a folded Duo would draw nothing until a resize.
+			const stack =
 				page === undefined
-					? splitPane<never>(h, system, {
-							detail: detail(screen, scheme, read),
-							list: {
-								content: () => home(h, screen, scheme),
-								read,
-								title: 'OPM',
-								toolbar: {
-									actions: Array.filter(toolbarOf(screen), action => action.id === 'sign-out'),
-									choose: screen.choose
-								}
-							},
-							retry: screen.retry
-						})
-					: screen
-							.readerLayout(h.view.key('reader').style({flex: 1}), 'layout')
-							.onMount(ReaderReady({chapter: screen.readyChapter, generation: screen.readerGeneration}))
-							.children(Reader(h, screen, page, scheme)),
-				...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem)),
-				updateBar(h, system)
-			)
+					? pane
+					: system
+							.Host<never>()
+							.key('host')
+							.style({flex: 1})
+							.children(
+								screen.readerPath(
+									system
+										.Navigation<never>()
+										.key('pages')
+										// The chapter is the stack's top page, so the system's edge swipe pops it and goes back.
+										.prop('path', [page.id])
+										.children(
+											pane,
+											system
+												.Slot<never>()
+												.key('chapter')
+												.prop('name', 'destination')
+												.prop('extraProps', {value: page.id})
+												.onMount(ReaderReady({chapter: screen.readyChapter, generation: screen.readerGeneration}))
+												.children(Reader(screen, page))
+										),
+									'pathChange'
+								)
+							)
+			return sized
+				.style(NATIVE_STYLES[scheme].frame)
+				.children(stack, ...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem)), updateBar(h, system))
 		})
 	})
 }

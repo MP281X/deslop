@@ -1,13 +1,12 @@
-import {Array, HashSet, Number, Option, Order, pipe} from 'effect'
+import {Array, HashSet, Number, Option, pipe} from 'effect'
 
-import {HEADROOM, bars} from '@deslop/components/board'
+import {font, foregroundStyle, frame} from '@expo/ui/swift-ui/modifiers'
+
 import {command, contextMenu} from '@deslop/components/native/expo-ui'
 import {system} from '@deslop/components/native/grouped'
-import type {PhoneHost} from '@deslop/components/native/grouped'
-import {BoardState} from '@deslop/components/native/mirror'
-import type {MirrorOptions} from '@deslop/components/native/mirror'
-import {chartCell, list, rangeRow, row, section} from '@deslop/components/native/pane'
-import type {ColumnOptions} from '@deslop/components/native/pane'
+import {list, row, section} from '@deslop/components/native/pane'
+import type {ColumnOptions} from '@deslop/components/native/split'
+import {packageView} from '@deslop/components/native/swift-view'
 import {LogoTile} from '@deslop/components/native/tile'
 import type {PaneRead} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
@@ -17,7 +16,6 @@ import {compactCountFormat} from '@deslop/runtime/shared/format'
 
 import type {OpmScreen} from '#app'
 
-import {Range} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 import {SERIES_NAMES, Series} from '#chapters/contract.ts'
@@ -25,6 +23,8 @@ import type {ChapterKey} from '#chapters/contract.ts'
 
 // A glyph for each series when it has no cover: a book for the manga and a globe for the web.
 const GLYPHS = {manga: 'book.closed.fill', webcomic: 'globe'} as const
+
+const SECONDARY = foregroundStyle({style: 'secondary', type: 'hierarchical'})
 
 // A series on the home: the cover of its newest chapter, how many chapters are new, and how many it has.
 type Shelf = {
@@ -34,12 +34,9 @@ type Shelf = {
 	readonly total: number
 }
 
-// The home: the series with something new first, the range and the chart of chapters over it, then the other series.
-export function home(h: PhoneHost, screen: OpmScreen, scheme: Scheme) {
+// The home: the series with something new first, then the other series.
+export function home(screen: OpmScreen, scheme: Scheme) {
 	const hue = palettes[scheme].accent.opm
-	const last = screen.releases.counts.length - 1
-	const middle = Math.floor(last / 2)
-	const peak = pipe(screen.releases.counts, Array.prepend(1), Array.max(Order.Number))
 	const shelves = pipe(
 		Series.literals,
 		Array.map(series => {
@@ -85,73 +82,94 @@ export function home(h: PhoneHost, screen: OpmScreen, scheme: Scheme) {
 	}
 	const needs = Array.filter(shelves, shelf => shelf.fresh > 0)
 	const calm = Array.filter(shelves, shelf => shelf.fresh === 0)
-	return BoardState(h, {
-		key: 'board',
-		props: {first: screen.releases.first, span: Option.some(screen.range)},
-		view: state => {
-			// The day a finger is on, else the whole range: the total follows it.
-			const total = pipe(
-				Option.fromUndefinedOr(state.slot),
-				Option.map(slot => slot - screen.releases.first),
-				Option.flatMap(at => Array.get(screen.releases.counts, at)),
-				Option.getOrElse(() => Number.sumAll(screen.releases.counts))
-			)
-			return list<never>(system, {
-				key: 'home',
-				rows: [
-					Array.isReadonlyArrayNonEmpty(needs) && section<never>(system, 'answer', '', Array.map(needs, seriesRow)),
-					rangeRow<never>(system, {choose: screen.choose, ranges: Range.literals, selected: screen.range}),
-					chartCell<never>(system, {
-						chart: {
-							down: [],
-							readouts: screen.releases.labels,
-							slots: screen.releases.counts.length,
-							span: screen.range,
-							ticks: [
-								{label: Array.headNonEmpty(screen.releases.labels), x: 0},
-								...pipe(
-									Array.get(screen.releases.labels, middle),
-									Option.map(label => ({label, x: middle})),
-									Option.toArray
-								),
-								{label: 'now', x: last}
-							],
-							up: Array.flatMap(screen.releases.counts, (count, at) =>
-								bars(at, [{color: hue, value: count}], peak * HEADROOM, count / peak)
-							)
-						} satisfies MirrorOptions,
-						pick: state.pick,
-						total: Option.some({unit: 'chapters', value: compactCountFormat.format(total)})
-					}),
-					Array.isReadonlyArrayNonEmpty(calm) && section<never>(system, 'series', 'Series', Array.map(calm, seriesRow))
-				],
-				selection: {id: screen.directory.selection, select: screen.directory.chosen}
-			})
-		}
+	return list<never>(system, {
+		key: 'home',
+		rows: [
+			Array.isReadonlyArrayNonEmpty(needs) && section<never>(system, 'answer', '', Array.map(needs, seriesRow)),
+			Array.isReadonlyArrayNonEmpty(calm) && section<never>(system, 'series', 'Series', Array.map(calm, seriesRow))
+		],
+		selection: {id: screen.directory.selection, select: screen.directory.chosen}
 	})
 }
 
-// A chapter: its number, a dot while it is new, and how far in you are; a swipe or a long press marks it read or unread.
+// The chapter's place as one smooth ring, drawn by OPM's own SwiftUI view at the size of a row's mark.
+const ring = packageView<{label: string; size: number; tint: string; value: number}>(
+	'ChapterRingView',
+	{},
+	'ChapterActivities'
+)
+
+// The ring fills as pages are read and stands whole once the chapter is read, quiet then.
+function chapterRing(scheme: Scheme, chapter: ChapterRow) {
+	const percent = Number.round(chapter.ratio * 100, 0)
+	const filling = chapter.ratio >= 1 ? 'Read' : `${percent}% read`
+	const label = chapter.ratio > 0 ? filling : 'Unread'
+	const hue = chapter.muted ? palettes[scheme].secondary : palettes[scheme].accent.opm
+	// OPM's own smooth ring, at the size of a row's mark.
+	return ring<never>().key('ring').prop('value', chapter.ratio).prop('tint', hue).prop('size', 22).prop('label', label)
+}
+
+// A chapter: its cover, number and release date, and a ring of how far in you are; a swipe or a long press marks it read or unread.
 function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow) {
 	const palette = palettes[scheme]
 	const quiet = chapter.muted ? palette.secondary : undefined
-	const labeled = row<never>(system, {
-		color: chapter.fresh ? palette.accent.opm : quiet,
-		id: chapter.data.id,
-		// Every row keeps the dot's place, so the numbers line up.
-		mark: system
-			.Image<never>()
-			.prop('size', 8)
-			.prop('systemName', 'circle.fill')
-			.prop('modifiers', [
-				{$type: 'foregroundStyle', style: {color: palette.accent.opm, type: 'color'}},
-				{$type: 'opacity', opacity: chapter.fresh ? 1 : 0},
-				{$type: 'accessibilityLabel', label: 'New'},
-				{$type: 'accessibilityHidden', hidden: !chapter.fresh}
-			]),
-		name: chapter.data.title,
-		value: chapter.progress?.text
-	})
+	const color = chapter.fresh ? Option.some(palette.accent.opm) : Option.fromUndefinedOr(quiet)
+	const labeled = system
+		.Labeled<never>()
+		.key(chapter.data.id)
+		.prop('modifiers', [
+			{$type: 'tag', tag: chapter.data.id},
+			{$type: 'contentShape', shape: 'rectangle'}
+		])
+		.children(
+			system
+				.Slot<never>()
+				.prop('name', 'label')
+				.children(
+					system
+						.Stack<never>()
+						.prop('spacing', 12)
+						.children(
+							pipe(
+								Option.fromUndefinedOr(chapter.cover),
+								Option.filter(found => !HashSet.has(screen.failedArt, found)),
+								Option.match({
+									onNone: () =>
+										LogoTile<never>(system, {scheme, symbol: GLYPHS[chapter.series], tint: palettes[scheme].secondary}),
+									onSome: found =>
+										screen.coverFailed(
+											system.sourceImage<never>(found, [
+												frame({height: 42, width: 30}),
+												{$type: 'cornerRadius', radius: 6}
+											]),
+											'error',
+											chapter.data.id,
+											found
+										)
+								})
+							),
+							system
+								.Column<never>()
+								.prop('alignment', 'leading')
+								.prop('spacing', 1)
+								.children(
+									system
+										.Text<never>()
+										.prop('text', chapter.data.title)
+										.prop('modifiers', [
+											font({textStyle: 'body'}),
+											...Option.match(color, {onNone: () => [], onSome: hue => [foregroundStyle(hue)]})
+										]),
+									chapter.date !== '' &&
+										system
+											.Text<never>()
+											.prop('text', chapter.date)
+											.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY])
+								)
+						)
+				),
+			system.Slot<never>().prop('name', 'content').children(chapterRing(scheme, chapter))
+		)
 	if (chapter.mark === undefined) return labeled
 	return system
 		.Swipe<never>()

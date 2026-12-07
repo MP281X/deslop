@@ -18,7 +18,6 @@ const Direction = Schema.Literals([-1, 1])
 
 type ReadingState = typeof ReadingState.Type
 const ReadingState = Schema.Struct({
-	bars: Schema.Boolean,
 	// The pager rests on the place of a next chapter whose pages have not arrived.
 	edge: Schema.Boolean,
 	expired: Schema.Boolean,
@@ -60,7 +59,6 @@ export const chaptersMessages = {
 	Image: {aspect: Schema.Finite, index: Schema.Natural, src: Schema.String},
 	Manifest: {key: ChapterKey, result: ManifestRead},
 	Progress: {places: Places, progress: ProgressRead},
-	Tapped: {},
 	Turned: {page: Schema.Natural}
 }
 
@@ -93,7 +91,6 @@ export function markedChapter<Model extends ChaptersModel>(model: Model, id: str
 }
 
 const initialReader = ReadingState.make({
-	bars: false,
 	edge: false,
 	expired: false,
 	finished: HashSet.empty(),
@@ -219,7 +216,7 @@ export function refreshArt<Model extends ChaptersModel>(model: Model) {
 					shapes: HashMap.empty(),
 					widePages: HashSet.empty()
 				}
-				if (chapter === undefined) return {...reset, reader: Option.some({...initialReader, bars: found.reader.bars})}
+				if (chapter === undefined) return {...reset, reader: Option.some(initialReader)}
 				// Preserve the page within its chapter, even when the chapter before it changed length.
 				const page =
 					found.page < found.first.pages.length

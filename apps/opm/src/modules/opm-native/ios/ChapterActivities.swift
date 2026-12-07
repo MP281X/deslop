@@ -1,11 +1,14 @@
 import ActivityKit
 internal import ExpoModulesCore
+internal import ExpoUI
 import Foundation
 
 final class ChapterActivities: Module {
     private var observing: Task<Void, Never>?
 
     func definition() -> ModuleDefinition {
+        // The chapter's progress ring, drawn by the app's own view.
+        ExpoUIView(ChapterRingView.self)
         // The Simulator registers on Apple's sandbox, which the server tells by the `.dev` after the app's bundle id.
         Constant("bundle") { () -> String? in
             #if targetEnvironment(simulator)
