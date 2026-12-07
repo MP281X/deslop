@@ -164,7 +164,7 @@ export function liveAtom<
 	client: AtomRpc.AtomRpcClient<Self, Id, Rpcs>,
 	tag: Tag,
 	...rest: [void] extends [Rpc.PayloadConstructor<Rpc.ExtractTag<Rpcs, Tag>>]
-		? [payload?: Rpc.PayloadConstructor<Rpc.ExtractTag<Rpcs, Tag>>]
+		? []
 		: [payload: Rpc.PayloadConstructor<Rpc.ExtractTag<Rpcs, Tag>>]
 ): Atom.Atom<
 	AsyncResult.AsyncResult<Stream.Success<NoInfer<Answer>>, Stream.Error<NoInfer<Answer>> | Cause.NoSuchElementError>
@@ -176,9 +176,9 @@ export function liveAtom<Self, Id extends string>(
 		Rpc.Rpc<string, Schema.Codec<unknown>, RpcSchema.Stream<Schema.Codec<unknown>, Schema.Codec<unknown>>>
 	>,
 	tag: string,
-	payload?: unknown
+	...rest: readonly unknown[]
 ) {
 	return client.runtime.atom(get =>
-		keepValueThroughOutages(get, Stream.unwrap(Effect.map(client, call => call(tag, payload))), reconnectOnDrop)
+		keepValueThroughOutages(get, Stream.unwrap(Effect.map(client, call => call(tag, rest[0]))), reconnectOnDrop)
 	)
 }

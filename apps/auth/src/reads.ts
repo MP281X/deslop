@@ -1,4 +1,4 @@
-import {Array, Cause, Context, Effect, Layer, Option, Schedule, Schema, Stream, Struct} from 'effect'
+import {Array, Cause, Context, Effect, Layer, Option, Schedule, Schema, Stream, Struct, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -129,17 +129,21 @@ const makeReads = Effect.fnUntraced(function* () {
 		SavedDirectory,
 		AuthRoute,
 		(read, route) => {
-			if (!isHome(route)) return undefined
-			const viewer = read(account)
-			if (viewer?.role !== 'Admin') return undefined
-			const rows = read(peopleAtoms(viewer.id))
-			if (rows === undefined) return undefined
-			return {people: Array.filter(rows, person => person.role !== 'Waiting'), viewer: Struct.omit(viewer, ['signOut'])}
+			if (!isHome(route)) return Option.none()
+			const viewer = Option.filter(read(account), found => found.role === 'Admin')
+			return Option.all({
+				people: pipe(
+					viewer,
+					Option.flatMap(found => read(peopleAtoms(found.id))),
+					Option.map(Array.filter(person => person.role !== 'Waiting'))
+				),
+				viewer: Option.map(viewer, Struct.omit(['signOut']))
+			})
 		},
 		{admin: true}
 	)
 	return {
-		account: saved.read(account, (copy, signOut) => ({...copy.viewer, signOut})),
+		account: saved.read(account, (copy, signOut) => Option.some({...copy.viewer, signOut})),
 		admit: Effect.fnUntraced(function* (registry: AtomRegistry.AtomRegistry, args: AdmitParams) {
 			// A write uses one client snapshot, so rebuilding the RPC runtime cannot send it again.
 			yield* Context.get(yield* AtomRegistry.getResult(registry, Client.runtime, {suspendOnWaiting: true}), Client)(
@@ -156,10 +160,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		people: Atom.family((viewer: UserId) =>
 			saved.read(
 				peopleAtoms(viewer),
-				copy => {
-					if (copy.viewer.id !== viewer) return undefined
-					return copy.people
-				},
+				copy => (copy.viewer.id === viewer ? Option.some(copy.people) : Option.none()),
 				'afterAdmission'
 			)
 		),

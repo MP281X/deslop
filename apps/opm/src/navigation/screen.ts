@@ -263,7 +263,7 @@ export function chapterParts(
 		routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
 		selection: selection(p, {
 			back: Message.Back(),
-			id: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(target), keyOf)),
+			id: Option.map(Option.fromUndefinedOr(target), keyOf),
 			open: target !== undefined,
 			select: id => Message.Select({id})
 		}),

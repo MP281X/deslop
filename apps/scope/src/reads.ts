@@ -175,19 +175,12 @@ const makeReads = Effect.fnUntraced(function* () {
 	const activityAtoms = Atom.family((range: TimeFrame) => liveAtom(Client, 'activity.watch', range))
 	const overviewAtoms = Atom.family((range: TimeFrame) => liveAtom(Client, 'telemetry.watch', range))
 	const saved = yield* deviceView(shell, SavedScope, ScopeRoute, (read, route) => {
-		if (!ScopeRoute.isAnyOf(['Home'])(route)) return undefined
+		if (!ScopeRoute.isAnyOf(['Home'])(route)) return Option.none()
 		const range = rangeOf(route.search)
-		const current = read(overviewAtoms(range))
-		if (current === undefined) return undefined
-		return {
-			overview: {
-				apps: Array.map(current.apps, app => ({
-					...app,
-					operations: Array.map(app.operations, Struct.assign({traces: []}))
-				}))
-			},
+		return Option.map(read(overviewAtoms(range)), current => ({
+			overview: {apps: Array.map(current.apps, Struct.evolve({operations: Array.map(Struct.assign({traces: []}))}))},
 			range
-		}
+		}))
 	})
 	return {
 		account: shell.account,
@@ -196,10 +189,9 @@ const makeReads = Effect.fnUntraced(function* () {
 			liveAtom(Client, 'telemetry.diagnostic', Schema.decodeSync(Schema.fromJsonString(DiagnosticQuery))(key))
 		),
 		overview: Atom.family((range: TimeFrame) =>
-			saved.read<ListOverview, ScopeReadFailure>(overviewAtoms(range), copy => {
-				if (copy.range !== range) return undefined
-				return copy.overview
-			})
+			saved.read<ListOverview, ScopeReadFailure>(overviewAtoms(range), copy =>
+				copy.range === range ? Option.some(copy.overview) : Option.none()
+			)
 		),
 		savedSignOut: () => registry.get(saved.signOut),
 		sourceLogs: (query: SourceLogQuery) =>
