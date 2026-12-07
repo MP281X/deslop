@@ -71,7 +71,8 @@ export class AiGateway extends Context.Service<
 			const apiUrl = pipe(
 				yield* Config.option(Config.String('GATEWAY_URL')),
 				Option.match({
-					onNone: () => Effect.fail(AiUnavailableError.make({message: 'Start the app with --domain'})),
+					onNone: () =>
+						Effect.fail(AiUnavailableError.make({cause: Option.none(), message: 'Start the app with --domain'})),
 					onSome: url => Effect.succeed(`${url}/ai`)
 				}),
 				Effect.withSpan('AiGateway.apiUrl')

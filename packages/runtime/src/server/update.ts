@@ -48,7 +48,8 @@ export function withLifecycleLock(name: string) {
 			yield* Effect.acquireRelease(
 				Effect.mapError(sql`BEGIN IMMEDIATE`, cause =>
 					AppError.make({
-						cause,
+						cause: Option.some(cause),
+						exitCode: Option.none(),
 						message: Schema.is(SqlError.LockTimeoutError)(cause.reason)
 							? `Another install, update or uninstall of ${name} is running; try again when it ends`
 							: `The ${name} lifecycle lock could not be taken`
@@ -72,7 +73,13 @@ export function runtimeUrl(host: string, port: string) {
 	return pipe(
 		Option.liftThrowable(() => new URL(RUNTIME_PATH, `http://${authority}:${port}`).href)(),
 		Effect.fromOption,
-		Effect.mapError(() => AppError.make({message: `The service's host ${host} and port ${port} name no address`}))
+		Effect.mapError(() =>
+			AppError.make({
+				cause: Option.none(),
+				exitCode: Option.none(),
+				message: `The service's host ${host} and port ${port} name no address`
+			})
+		)
 	)
 }
 
@@ -81,7 +88,11 @@ export const updaterNpm = Effect.gen(function* () {
 	const path = yield* Path.Path
 	const npm = path.resolve(path.dirname(execPath), '../lib/node_modules/npm/bin/npm-cli.js')
 	if (!(yield* (yield* FileSystem.FileSystem).exists(npm))) {
-		return yield* AppError.make({message: `${execPath} does not include npm; install Node with Vite+`})
+		return yield* AppError.make({
+			cause: Option.none(),
+			exitCode: Option.none(),
+			message: `${execPath} does not include npm; install Node with Vite+`
+		})
 	}
 	return npm
 })
@@ -104,7 +115,8 @@ const serving = Effect.fnUntraced(function* (url: string, name: string, version:
 		Effect.flatMap(HttpClientResponse.schemaBodyJson(RuntimeConfig)),
 		Effect.filterOrFail(
 			release => release.name === name && release.version === version,
-			() => AppError.make({message: `${name} ${version} is not serving yet`})
+			() =>
+				AppError.make({cause: Option.none(), exitCode: Option.none(), message: `${name} ${version} is not serving yet`})
 		),
 		// A request is never cut short: a slow answer gets the whole window a restarted service gets, and only a refused or wrong one is asked for again.
 		Effect.retry({
@@ -183,7 +195,8 @@ const promoteRelease = Effect.fnUntraced(function* (
 		})
 	)
 	return yield* AppError.make({
-		cause: promoted.cause,
+		cause: Option.some(promoted.cause),
+		exitCode: Option.none(),
 		message: `${yield* describeRelease(name, target)} did not start serving: ${Cause.pretty(promoted.cause)}. ${restored}`
 	})
 })
@@ -192,7 +205,11 @@ const promoteRelease = Effect.fnUntraced(function* (
 const releaseToRun = Effect.fnUntraced(function* (name: string, current: string, recorded: Option.Option<string>) {
 	if (yield* releaseExists(current)) return current
 	function missing(rest: string) {
-		return AppError.make({message: `The ${name} release at ${current} is missing or has no ${ENTRYPOINT}, and ${rest}`})
+		return AppError.make({
+			cause: Option.none(),
+			exitCode: Option.none(),
+			message: `The ${name} release at ${current} is missing or has no ${ENTRYPOINT}, and ${rest}`
+		})
 	}
 	return yield* Option.match(recorded, {
 		onNone: () => missing('none is recorded as serving'),
@@ -262,7 +279,11 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 				)).version !== latest ||
 				!(yield* releaseExists(installed))
 			) {
-				return yield* AppError.make({message: `npm did not install ${name} ${latest}`})
+				return yield* AppError.make({
+					cause: Option.none(),
+					exitCode: Option.none(),
+					message: `npm did not install ${name} ${latest}`
+				})
 			}
 			yield* fs.remove(directory, {force: true, recursive: true})
 			yield* fs.rename(staging, directory)

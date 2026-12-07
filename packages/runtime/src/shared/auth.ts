@@ -11,7 +11,7 @@ export class AuthError extends Schema.TaggedError<AuthError>()('AuthError', {
 }) {
 	// Scope reads a failure's exception type: an outage must not look like a refusal.
 	override get name() {
-		if (this.error === 'temporarily_unavailable') return 'AuthUnavailable'
+		if (Option.contains(this.error, 'temporarily_unavailable')) return 'AuthUnavailable'
 		return 'AuthError'
 	}
 }
@@ -83,20 +83,20 @@ export function signInUrl(next: string) {
 }
 
 export function needsSignIn(error: unknown) {
-	return Schema.is(AuthError)(error) && error.error === undefined
+	return Schema.is(AuthError)(error) && Option.isNone(error.error)
 }
 
 export function isDenied(error: unknown) {
-	return Schema.is(AuthError)(error) && error.error !== 'temporarily_unavailable'
+	return Schema.is(AuthError)(error) && !Option.contains(error.error, 'temporarily_unavailable')
 }
 
 export function asAuthError(message: string) {
 	return Effect.mapError(cause => {
 		if (Schema.is(AuthError)(cause)) return cause
 		if (Predicate.isTagged(cause, 'SqlError') || HttpClient.isTransientError(cause)) {
-			return AuthError.make({cause, error: 'temporarily_unavailable', message})
+			return AuthError.make({cause: Option.some(cause), error: Option.some('temporarily_unavailable'), message})
 		}
-		return AuthError.make({cause, message})
+		return AuthError.make({cause: Option.some(cause), error: Option.none(), message})
 	})
 }
 
@@ -107,17 +107,17 @@ export function outageUnlessRefused(message: string) {
 			Effect.timeout('10 seconds'),
 			Effect.mapError(cause => {
 				if (Schema.is(AuthError)(cause)) return cause
-				return AuthError.make({cause, error: 'temporarily_unavailable', message})
+				return AuthError.make({cause: Option.some(cause), error: Option.some('temporarily_unavailable'), message})
 			})
 		)
 }
 
 // An outage keeps clients retrying instead of looking like a permanent refusal.
 export function failureOptions(error: unknown, status: number) {
-	if (Schema.is(AuthError)(error) && error.error === 'temporarily_unavailable') {
+	if (Schema.is(AuthError)(error) && Option.contains(error.error, 'temporarily_unavailable')) {
 		return {headers: {'retry-after': '5'}, status: 503}
 	}
-	if (Schema.is(AuthError)(error) && error.error === 'access_denied') return {status: 403}
+	if (Schema.is(AuthError)(error) && Option.contains(error.error, 'access_denied')) return {status: 403}
 	return {status}
 }
 
@@ -129,7 +129,7 @@ export function recheckUser(current: Effect.Effect<User, AuthError>, found: User
 	return current.pipe(
 		Effect.retry({
 			schedule: Schedule.upTo(Schedule.spaced('5 seconds'), {duration: IDENTITY_LEASE}),
-			while: error => error.error === 'temporarily_unavailable'
+			while: error => Option.contains(error.error, 'temporarily_unavailable')
 		}),
 		Effect.delay(IDENTITY_RECHECK),
 		// Each pass starts at an answer, so the lease ends this long after it, whichever check is still running.
@@ -137,12 +137,21 @@ export function recheckUser(current: Effect.Effect<User, AuthError>, found: User
 			duration: IDENTITY_LEASE,
 			orElse: () =>
 				Effect.fail(
-					AuthError.make({error: 'temporarily_unavailable', message: 'Auth did not answer for fifteen minutes'})
+					AuthError.make({
+						cause: Option.none(),
+						error: Option.some('temporarily_unavailable'),
+						message: 'Auth did not answer for fifteen minutes'
+					})
 				)
 		}),
 		Effect.filterOrFail(
 			next => next.id === found.id && next.admin === found.admin && next.name === found.name,
-			() => AuthError.make({error: 'access_denied', message: 'The account changed; reconnect the socket'})
+			() =>
+				AuthError.make({
+					cause: Option.none(),
+					error: Option.some('access_denied'),
+					message: 'The account changed; reconnect the socket'
+				})
 		),
 		Effect.forever
 	)

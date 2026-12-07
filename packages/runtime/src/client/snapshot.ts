@@ -147,7 +147,9 @@ export function deviceSnapshots(host: SnapshotHost) {
 }
 
 export const SAVED_VIEW = 'Saved view · not current'
-const savedRead = Cause.fail(AuthError.make({error: 'temporarily_unavailable', message: SAVED_VIEW}))
+const savedRead = Cause.fail(
+	AuthError.make({cause: Option.none(), error: Option.some('temporarily_unavailable'), message: SAVED_VIEW})
+)
 
 export function isSavedRead(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return (

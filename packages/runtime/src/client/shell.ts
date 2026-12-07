@@ -184,8 +184,12 @@ export function layerShell(
 				shell => () =>
 					Effect.flatMap(shell.signOut, outcome => {
 						const problem = signOutProblem(outcome)
-						if (problem !== undefined) {
-							return AuthError.make({error: 'temporarily_unavailable', message: problem})
+						if (Option.isSome(problem)) {
+							return AuthError.make({
+								cause: Option.none(),
+								error: Option.some('temporarily_unavailable'),
+								message: problem.value
+							})
 						}
 						return Effect.succeed(true)
 					})

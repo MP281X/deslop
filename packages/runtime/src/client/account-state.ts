@@ -12,7 +12,11 @@ import type {Account} from '#shared/schema.ts'
 
 type AccountResult = AsyncResult.AsyncResult<Account, AuthError>
 
-const notCurrent = AuthError.make({error: 'access_denied', message: 'The account changed; try again'})
+const notCurrent = AuthError.make({
+	cause: Option.none(),
+	error: Option.some('access_denied'),
+	message: 'The account changed; try again'
+})
 
 export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegistry, forgetReads: () => void) {
 	const credentialsAtom = Atom.keepAlive(Atom.make(0))

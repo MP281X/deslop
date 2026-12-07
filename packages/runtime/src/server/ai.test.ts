@@ -21,7 +21,7 @@ it('shows the Gateway’s instruction, or the typed provider or configuration is
 	)
 	assert.deepStrictEqual(aiFailure(providerFailure('{"error":{}}')), Option.some('Provider refused the request.'))
 	assert.deepStrictEqual(
-		aiFailure(AiUnavailableError.make({message: 'Start the app with --domain'})),
+		aiFailure(AiUnavailableError.make({cause: Option.none(), message: 'Start the app with --domain'})),
 		Option.some('Start the app with --domain')
 	)
 })

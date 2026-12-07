@@ -13,33 +13,33 @@ const SignOutOutcome = Schema.Struct({
 	remote: Schema.Literals(['confirmed', 'not_needed', 'unconfirmed'])
 })
 
-export const ENDING = {local: 'unconfirmed', remote: 'unconfirmed'} satisfies SignOutOutcome
+export const ENDING = {cleanup: Option.none(), local: 'unconfirmed', remote: 'unconfirmed'} satisfies SignOutOutcome
 
 export type LocalSignOut = typeof LocalSignOut.Type
 export const LocalSignOut = Schema.Struct({outcome: SignOutOutcome, sealed: Schema.Boolean})
 
 export function signOutProblem(outcome: SignOutOutcome) {
 	const remote = 'Auth did not confirm ending the shared session.'
-	if (outcome.local === 'ended' && outcome.cleanup === undefined && outcome.remote === 'unconfirmed') {
-		return `Signed out on this iPhone. ${remote}`
+	if (outcome.local === 'ended' && Option.isNone(outcome.cleanup) && outcome.remote === 'unconfirmed') {
+		return Option.some(`Signed out on this iPhone. ${remote}`)
 	}
 	const problems = Array.getSomes([
 		Option.liftPredicate(
 			'This iPhone stopped using the session, but could not clear it from Keychain.',
 			() => outcome.local === 'sealed'
 		),
-		Option.fromUndefinedOr(outcome.cleanup),
+		outcome.cleanup,
 		Option.liftPredicate(remote, () => outcome.remote === 'unconfirmed')
 	])
-	if (Array.isArrayEmpty(problems)) return undefined
-	return Array.join(problems, ' ')
+	if (Array.isArrayEmpty(problems)) return Option.none()
+	return Option.some(Array.join(problems, ' '))
 }
 
 export function signOutPresentation(
 	account: AsyncResult.AsyncResult<Account, AuthError>,
 	outcome: Option.Option<SignOutOutcome>
 ) {
-	const text = Option.getOrUndefined(Option.map(outcome, signOutProblem))
-	if (AsyncResult.isSuccess(account)) return {problem: text, signOutGate: undefined}
-	return {problem: undefined, signOutGate: text}
+	const text = Option.flatMap(outcome, signOutProblem)
+	if (AsyncResult.isSuccess(account)) return {problem: text, signOutGate: Option.none<string>()}
+	return {problem: Option.none<string>(), signOutGate: text}
 }

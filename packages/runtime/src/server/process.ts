@@ -12,6 +12,7 @@ import {
 	FileSystem,
 	Function,
 	Layer,
+	Option,
 	Path,
 	Schema,
 	Stream,
@@ -41,7 +42,13 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 	function text(stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, name: string) {
 		return stream.pipe(
 			Stream.limitBytes<PlatformError.PlatformError | AppError, never>(ByteSize.mebibytes(4), () =>
-				Stream.fail(AppError.make({message: `${command} wrote more than 4 MiB of ${name}`}))
+				Stream.fail(
+					AppError.make({
+						cause: Option.none(),
+						exitCode: Option.none(),
+						message: `${command} wrote more than 4 MiB of ${name}`
+					})
+				)
 			),
 			Stream.decodeText,
 			Stream.mkString
@@ -55,7 +62,11 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 		options?.timeout ?? '30 seconds'
 	)
 	if (result.code !== 0) {
-		return yield* AppError.make({exitCode: result.code, message: `${command} failed: ${result.stderr}`})
+		return yield* AppError.make({
+			cause: Option.none(),
+			exitCode: Option.some(result.code),
+			message: `${command} failed: ${result.stderr}`
+		})
 	}
 	return result.stdout
 }, Effect.scoped)
