@@ -129,7 +129,7 @@ function boardRows(
 		),
 		// A first read that failed keeps the rail and says so here, with Retry.
 		failure !== undefined &&
-			unavailable(system, failure, Option.some({label: 'Retry', press: screen.reload}))
+			unavailable(system, failure, Option.some({label: 'Retry', press: screen.reload}), 'exclamationmark.triangle')
 				.key('failed')
 				.prop('modifiers', [NO_SEPARATOR]),
 		home === undefined &&

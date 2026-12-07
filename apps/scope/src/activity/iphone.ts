@@ -7,7 +7,7 @@ import {Dimensions} from 'react-native'
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {placedToolbar, signOutOf, withProfile} from '@deslop/components/native/navigation'
+import {placedToolbar, signOutOf, unavailable, withProfile} from '@deslop/components/native/navigation'
 import {RANGE_GLYPHS, Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -127,7 +127,7 @@ function Frame(h: Native.H<never>, options: Parameters<typeof ScopeBoard>[1], co
 	)
 }
 
-// What a read that failed says, with Retry.
+// What a range that failed to read says above the last board, with Retry.
 function failure(options: Parameters<typeof ScopeBoard>[1]) {
 	return [
 		options.system
@@ -140,7 +140,7 @@ function failure(options: Parameters<typeof ScopeBoard>[1]) {
 
 export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen: ScopeScreen; system: ExpoUi}) {
 	if (options.screen.activity === undefined) {
-		// A first read that failed says so and offers Retry; one still on its way shows a progress view.
+		// A first read that failed is Apple's empty-state view with Retry; one still on its way shows a progress view.
 		return Frame(
 			h,
 			options,
@@ -156,7 +156,12 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 						? options.system
 								.Progress<never>()
 								.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading activity'}])
-						: failure(options)
+						: unavailable(
+								options.system,
+								options.screen.activityStatus,
+								Option.some({label: 'Retry', press: options.screen.retry}),
+								'exclamationmark.triangle'
+							)
 				),
 			0
 		)

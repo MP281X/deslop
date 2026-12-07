@@ -8,6 +8,7 @@ import {momentLabel, ticksOf} from '@deslop/components/board'
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
+import {unavailable} from '@deslop/components/native/navigation'
 import {RANGE_GLYPHS, Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -72,33 +73,21 @@ export function DeployBoard(h: Native.H<never>, options: {scheme: Scheme; screen
 						.children(
 							options.screen.loading || options.screen.historyLoading
 								? options.system.Progress<never>()
-								: options.system
-										.Column<never>()
-										.prop('alignment', 'leading')
-										.prop('spacing', 12)
-										.prop('modifiers', [{$type: 'padding', all: 16}])
-										.children(
-											Array.map(notices, notice =>
-												options.system
-													.Column<never>()
-													.key(notice.text)
-													.prop('alignment', 'leading')
-													.prop('spacing', 4)
-													.children(
-														options.system
-															.Text<never>()
-															.prop('text', notice.text)
-															.prop('modifiers', [{$type: 'font', size: 13}, SECONDARY]),
-														notice.retry &&
-															options.screen.retry(options.system.Button<never>().prop('label', 'Retry'), 'buttonPress')
-													)
-											),
-											Array.isReadonlyArrayEmpty(notices) &&
-												options.system
-													.Text<never>()
-													.prop('text', 'No readings')
-													.prop('modifiers', [{$type: 'font', size: 13}, SECONDARY])
-										)
+								: Option.match(Array.head(notices), {
+										onNone: () =>
+											options.system
+												.Text<never>()
+												.prop('text', 'No readings')
+												.prop('modifiers', [{$type: 'font', size: 13}, SECONDARY, {$type: 'padding', all: 16}]),
+										// A read that failed is Apple's empty-state view, with Retry when reading again can help.
+										onSome: notice =>
+											unavailable(
+												options.system,
+												notice.text,
+												Option.liftPredicate({label: 'Retry', press: options.screen.retry}, () => notice.retry),
+												'exclamationmark.triangle'
+											)
+									})
 						)
 				)
 			},

@@ -10,7 +10,7 @@ import {DetailScroll} from './detail-scroll.ts'
 import {DuoBoard, DuoDisplay, Hinge} from './duo.ts'
 import {defaultSystem, glassUpdate, hosted, isSwiftUI, systemConfirmation} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
-import {placedToolbar, signOutOf, systemSheet, withProfile, withoutAccount} from './navigation.ts'
+import {placedToolbar, signOutOf, systemSheet, unavailable, withProfile, withoutAccount} from './navigation.ts'
 import {noteSplit} from './note-split.ts'
 import {Rail} from './rail.ts'
 import type {RailOptions} from './rail.ts'
@@ -155,6 +155,14 @@ export function ListDetail<M, R>(
 								const raw = settings.source !== undefined && settings.scrollRows !== true
 								const panel = options.detail
 								const read = {
+									// A read with nothing to show is Apple's empty-state view with Retry, as every failed pane is.
+									failed: (failed: Stale) =>
+										unavailable<M>(
+											ui,
+											failed.text,
+											Option.some({label: 'Retry', press: failed.retry}),
+											'exclamationmark.triangle'
+										),
 									notice: (stale: Stale) =>
 										ui
 											.Unavailable<M>()

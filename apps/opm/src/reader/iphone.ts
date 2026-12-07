@@ -99,7 +99,8 @@ export function Reader(
 									: unavailable(
 											system,
 											'Chapter unavailable',
-											Option.some({label: 'Retry', press: (el, event) => screen.retryChapter(el, event, false)})
+											Option.some({label: 'Retry', press: (el, event) => screen.retryChapter(el, event, false)}),
+											'exclamationmark.triangle'
 										)
 							)
 					),
@@ -184,7 +185,8 @@ export function Reader(
 																								Option.some({
 																									label: 'Reload page',
 																									press: (el, event) => screen.retryPage(el, event, page.src)
-																								})
+																								}),
+																								'exclamationmark.triangle'
 																							)
 																						)
 																				)
@@ -249,7 +251,8 @@ export function Reader(
 																Option.some({
 																	label: 'Retry',
 																	press: (el, event) => screen.retryChapter(el, event, true)
-																})
+																}),
+																'exclamationmark.triangle'
 															)
 														: system
 																.Column<never>()

@@ -7,7 +7,7 @@ import {Dimensions} from 'react-native'
 import {updateBar} from '@deslop/components/native'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
-import {placedToolbar, rangePicker, signOutOf, withProfile} from '@deslop/components/native/navigation'
+import {placedToolbar, rangePicker, signOutOf, unavailable, withProfile} from '@deslop/components/native/navigation'
 import {Rail} from '@deslop/components/native/rail'
 import {pulling, refreshing} from '@deslop/components/native/refresh'
 import type {Scheme} from '@deslop/components/styles'
@@ -309,12 +309,21 @@ export function AuthBoard(h: Native.H<never>, options: {scheme: Scheme; screen: 
 					.prop('colorScheme', options.scheme)
 					.style({flex: 1})
 					.children(
-						home.loading && Array.isReadonlyArrayEmpty(notices)
-							? system.Progress<never>()
-							: system
-									.Column<never>()
-									.prop('modifiers', [{$type: 'padding', all: 16}])
-									.children(notices)
+						// A first read that failed is Apple's empty-state view with Retry.
+						Option.match(Array.head(home.notices), {
+							onNone: () => (home.loading ? system.Progress<never>() : system.Column<never>()),
+							onSome: notice =>
+								Option.match(notice.retry, {
+									onNone: () => unavailable(system, notice.text, Option.none(), 'exclamationmark.triangle'),
+									onSome: target =>
+										unavailable(
+											system,
+											notice.text,
+											Option.some({label: 'Retry', press: (el, event) => options.screen.reload(el, event, target)}),
+											'exclamationmark.triangle'
+										)
+								})
+						})
 					)
 			),
 		onSome: board => BoardScreen(h, options, board, notices)

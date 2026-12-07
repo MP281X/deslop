@@ -10,8 +10,8 @@ import {nativeComponents} from '@deslop/components/native/components'
 import type {DuoDisplayParts} from '@deslop/components/native/duo'
 import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import {neutralTint} from '@deslop/components/native/expo-ui'
-import {rangePicker} from '@deslop/components/native/navigation'
-import {problemScreen, shellProblem} from '@deslop/components/shell'
+import {rangePicker, unavailable} from '@deslop/components/native/navigation'
+import {shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -189,9 +189,13 @@ export function NativeWorkspace(
 		shellProblem<Native.H<never>, PhoneLeaf, View.Content<never>>(host, ui, screen, Option.none()),
 		() => {
 			if (Option.isSome(screen.failure)) {
-				return problemScreen<Native.H<never>, PhoneLeaf, View.Content<never>>(host, ui, {
-					retry: screen.retry,
-					text: 'Couldn’t load operations'
+				return ui.layout(host, {
+					content: unavailable(
+						system,
+						'Couldn’t load operations',
+						Option.some({label: 'Retry', press: screen.retry}),
+						'exclamationmark.triangle'
+					)
 				})
 			}
 			if (Option.isNone(source.selection.id) && !source.listed) {
