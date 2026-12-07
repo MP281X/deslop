@@ -142,7 +142,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 
 		// One page rewritten from the lessons read since its last revision, kept with what it changed.
 		const write = Effect.fnUntraced(function* (userId: UserId, tag: TagRow) {
-			const since = tag.writtenAt ?? -1
+			const since = Option.getOrElse(tag.writtenAt, Function.constant(-1))
 			const lessons = yield* asNotesError(lessonsSince({since, tag: tag.name}))
 			const newest = Array.reduce(lessons, since, (most, note) => Number.max(most, note.readAt))
 			const current = Option.getOrUndefined(yield* asNotesError(latest(tag.name)))
@@ -161,7 +161,8 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			const revision = (current?.revision ?? 0) + 1
 			const encoded = yield* Effect.mapError(
 				Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Rule)))(rules),
-				cause => NotesError.make({cause, message: 'The page could not be stored.'})
+				cause =>
+					NotesError.make({cause: Option.some(cause), message: 'The page could not be stored.', reason: Option.none()})
 			)
 			const rows = Array.map(changes, (change, position) => ({...change, createdAt, position, revision, tag: tag.name}))
 			yield* pipe(
@@ -227,7 +228,9 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		const fold = Effect.fnUntraced(function* (userId: UserId, tag: TagRow, found: readonly TagRow[], now: number) {
 			const notes = yield* asNotesError(tagNotes(tag.name))
 			const into = yield* organizer.fold(userId, {tag, tags: found, titles: Array.map(notes, note => note.title)})
-			const earliest = Array.reduce(notes, now, (least, note) => Number.min(least, note.readAt ?? now))
+			const earliest = Array.reduce(notes, now, (least, note) =>
+				Number.min(least, Option.getOrElse(note.readAt, Function.constant(now)))
+			)
 			yield* sql`INSERT OR IGNORE INTO note_tags (noteId, tag, position) SELECT noteId, ${into}, position FROM note_tags WHERE tag = ${tag.name}`.pipe(
 				Effect.andThen(sql`DELETE FROM note_tags WHERE tag = ${tag.name}`),
 				Effect.andThen(sql`DELETE FROM tags WHERE name = ${tag.name}`),
@@ -265,7 +268,9 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			if (userId === undefined) return
 			yield* rebalance(userId)
 			for (const tag of yield* tags) {
-				if (tag.newest !== null && tag.newest > (tag.writtenAt ?? -1)) yield* write(userId, tag)
+				if (Option.exists(tag.newest, newest => newest > Option.getOrElse(tag.writtenAt, Function.constant(-1)))) {
+					yield* write(userId, tag)
+				}
 			}
 		})
 
@@ -305,7 +310,11 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			markdown: Effect.fn('Pages.markdown')(function* (tag: TagName) {
 				const page = yield* pageOf(tag)
 				if (page.revision === 0 && Option.isNone(page.definition)) {
-					return yield* NotesError.make({message: 'No tag has this name; search_notes lists the tags notes carry.'})
+					return yield* NotesError.make({
+						cause: Option.none(),
+						message: 'No tag has this name; search_notes lists the tags notes carry.',
+						reason: Option.none()
+					})
 				}
 				const titles = yield* Array.match(Array.dedupe(Array.flatMap(page.rules, rule => rule.notes)), {
 					onEmpty: () => Effect.succeed([]),

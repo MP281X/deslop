@@ -19,18 +19,27 @@ export const Exit = Context.Reference<Option.Option<Redacted.Redacted>>('@deslop
 	defaultValue: Option.none
 })
 
-export function timeLimit(duration: Duration.Input, message: string, reason?: NotesError['reason']) {
-	return Effect.timeoutOrElse({duration, orElse: () => Effect.fail(NotesError.make({message, reason}))})
+export function timeLimit(duration: Duration.Input, message: string, reason: NotesError['reason']) {
+	return Effect.timeoutOrElse({
+		duration,
+		orElse: () => Effect.fail(NotesError.make({cause: Option.none(), message, reason}))
+	})
 }
 
 function readText(bytes: number) {
 	return (response: HttpClientResponse.HttpClientResponse) =>
 		response.stream.pipe(
 			Stream.mapError(cause =>
-				NotesError.make({cause: Redacted.make(cause), message: 'The source could not be read.'})
+				NotesError.make({
+					cause: Option.some(Redacted.make(cause)),
+					message: 'The source could not be read.',
+					reason: Option.none()
+				})
 			),
 			Stream.limitBytes(ByteSize.bytes(bytes), () =>
-				Stream.fail(NotesError.make({message: 'The source is too large to read.'}))
+				Stream.fail(
+					NotesError.make({cause: Option.none(), message: 'The source is too large to read.', reason: Option.none()})
+				)
 			),
 			Stream.decodeText,
 			Stream.mkString
@@ -39,10 +48,16 @@ function readText(bytes: number) {
 
 export function imageBytes(response: HttpClientResponse.HttpClientResponse) {
 	return response.stream.pipe(
-		Stream.mapError(cause => NotesError.make({cause: Redacted.make(cause), message: 'The picture could not be read.'})),
+		Stream.mapError(cause =>
+			NotesError.make({
+				cause: Option.some(Redacted.make(cause)),
+				message: 'The picture could not be read.',
+				reason: Option.none()
+			})
+		),
 		// Pictures are kept at full size; only one larger than any photo is refused.
 		Stream.limitBytes(ByteSize.mebibytes(40), () =>
-			Stream.fail(NotesError.make({message: 'The picture is too large.'}))
+			Stream.fail(NotesError.make({cause: Option.none(), message: 'The picture is too large.', reason: Option.none()}))
 		),
 		Stream.mkUint8Array
 	)
@@ -102,7 +117,11 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 				cause,
 				Option.liftPredicate(Schema.is(NotesError)),
 				Option.getOrElse(() =>
-					NotesError.make({cause: Redacted.make(cause), message: UNREACHABLE, reason: 'Unreachable'})
+					NotesError.make({
+						cause: Option.some(Redacted.make(cause)),
+						message: UNREACHABLE,
+						reason: Option.some('Unreachable')
+					})
 				)
 			)
 		)
@@ -131,17 +150,27 @@ export const follow = Effect.fn('Http.follow')(function* <A, E>(
 		Effect.filterOrFail(
 			// A residential exit can be offline or flagged; each new try gets another exit address.
 			found => !proxied || !Array.contains([403, 429, 500, 502, 503], found.status),
-			() => NotesError.make({message: UNREACHABLE, reason: 'Unreachable'})
+			() => NotesError.make({cause: Option.none(), message: UNREACHABLE, reason: Option.some('Unreachable')})
 		),
-		timeLimit('15 seconds', UNREACHABLE, 'Unreachable'),
-		Effect.retry({times: proxied ? 2 : 0, while: error => error.reason === 'Unreachable'})
+		timeLimit('15 seconds', UNREACHABLE, Option.some('Unreachable')),
+		Effect.retry({times: proxied ? 2 : 0, while: error => Option.contains(error.reason, 'Unreachable')})
 	)
 	if (answer.status >= 300 && answer.status < 400 && answer.location !== undefined) {
-		if (hops === 5) return yield* NotesError.make({message: 'The link redirects too often.'})
+		if (hops === 5) {
+			return yield* NotesError.make({
+				cause: Option.none(),
+				message: 'The link redirects too often.',
+				reason: Option.none()
+			})
+		}
 		return yield* follow(new URL(answer.location, url), read, hops + 1, visit)
 	}
 	if (Option.isNone(answer.body)) {
-		return yield* Effect.fail(NotesError.make({message: `The link answered with status ${answer.status}.`}))
+		return yield* NotesError.make({
+			cause: Option.none(),
+			message: `The link answered with status ${answer.status}.`,
+			reason: Option.none()
+		})
 	}
 	return yield* Effect.succeed({body: answer.body.value, type: answer.type, url})
 })
@@ -149,6 +178,11 @@ export const follow = Effect.fn('Http.follow')(function* <A, E>(
 export const decode = Effect.fn('Http.decode')(function* <S extends Schema.Constraint>(schema: S, url: URL) {
 	return yield* Effect.mapError(
 		Schema.decodeEffect(Schema.fromJsonString(schema))((yield* follow(url, api, 0)).body),
-		cause => NotesError.make({cause, message: 'The source answered in an unknown format.'})
+		cause =>
+			NotesError.make({
+				cause: Option.some(cause),
+				message: 'The source answered in an unknown format.',
+				reason: Option.none()
+			})
 	)
 })

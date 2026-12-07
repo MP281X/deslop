@@ -1,4 +1,4 @@
-import {Array, Schema, String, Struct} from 'effect'
+import {Array, Option, Schema, String, Struct} from 'effect'
 
 import type {SqlClient} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
@@ -31,12 +31,14 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		])
 	}
 
-	const Search = Schema.OptionFromUndefinedOr(Query)
+	const Search = Schema.Option(Query)
 
-	function searchCondition(query?: Query) {
-		if (query === undefined) return sql`1`
-		if (Array.isReadonlyArrayEmpty(query.tags) && Array.isReadonlyArrayEmpty(query.terms)) return sql`0`
-		return matching(query)
+	function searchCondition(query: Option.Option<Query>) {
+		return Option.match(query, {
+			onNone: () => sql`1`,
+			onSome: found =>
+				Array.isReadonlyArrayEmpty(found.tags) && Array.isReadonlyArrayEmpty(found.terms) ? sql`0` : matching(found)
+		})
 	}
 
 	const listItems = SqlSchema.findAll({
@@ -71,14 +73,14 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 	})
 	// A page of matching notes, newest first, after the cursor's note.
 	const pageItems = SqlSchema.findAll({
-		Request: Schema.Struct({...Query.fields, cursor: Schema.OptionFromNullOr(NotesCursor), limit: Schema.Int}),
+		Request: Schema.Struct({...Query.fields, cursor: Schema.Option(NotesCursor), limit: Schema.Int}),
 		Result: NoteItem,
 		execute: request => sql`
 				SELECT ${itemColumns} FROM notes
 				WHERE ${sql.and([
 					matching(request),
 					...Array.map(
-						Array.fromNullishOr(request.cursor),
+						Option.toArray(request.cursor),
 						// One row-value bound lets SQLite seek the index instead of scanning the newer notes again.
 						cursor => sql`(createdAt, id) < (${cursor.createdAt}, ${cursor.id})`
 					)

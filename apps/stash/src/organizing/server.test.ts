@@ -26,7 +26,7 @@ const POST = 'https://example.com/article'
 const DOCS = 'https://example.com/docs'
 const FIRST = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
 const USER = UserId.make('github:1')
-const GONE = NotesError.make({message: 'The post is gone.', reason: 'Unreachable'})
+const GONE = NotesError.make({cause: Option.none(), message: 'The post is gone.', reason: Option.some('Unreachable')})
 
 function page(url: string, title: string, text: string) {
 	return Extraction.make({author: Option.none(), image: Option.none(), text, title, url, video: Option.none()})

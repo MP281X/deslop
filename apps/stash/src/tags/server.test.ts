@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Effect, Layer} from 'effect'
+import {Effect, Layer, Option} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 
@@ -11,7 +11,7 @@ import {Organizer} from './server.ts'
 
 const USER = UserId.make('github:1')
 
-const UNAVAILABLE = AiUnavailableError.make({message: 'Start the app with --domain'})
+const UNAVAILABLE = AiUnavailableError.make({cause: Option.none(), message: 'Start the app with --domain'})
 
 it.layer(
 	Layer.provide(
