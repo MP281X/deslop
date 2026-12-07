@@ -20,6 +20,7 @@ const HTTP_STAND_INS = [
 	'UrlParams'
 ]
 const RPC_STAND_INS = ['RpcClient', 'RpcClientError', 'RpcSerialization']
+const PROCESS_STAND_INS = ['ChildProcessSpawner']
 const RUNNER = /^(?:@effect\/vitest|vitest|@vitest\/[^/]+|vite-plus\/test)(?:\/|$)/u
 
 function outside(source: string, names: string[]) {
@@ -100,7 +101,9 @@ export const testBoundaries = defineRule({
 				outside(node.source.value, names) ||
 				(node.source.value === '@effect/vitest' && Array.contains(names, '*')) ||
 				(node.source.value === '@effect/platform-node' && Array.contains(names, '*')) ||
-				(node.source.value === 'effect/process' && !Array.contains(context.options, 'execute-program')) ||
+				(node.source.value === 'effect/process' &&
+					!Array.contains(context.options, 'execute-program') &&
+					Array.some(names, name => !Array.contains(PROCESS_STAND_INS, name))) ||
 				(matches(/^(?:effect\/sql(?:\/|$)|@effect\/sql(?:\/|$))/u)(node.source.value) &&
 					!Array.contains(context.options, 'inspect-database'))
 			) {
