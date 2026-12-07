@@ -239,7 +239,8 @@ it('nests children heaviest first and keeps every process exactly once', () => {
 			{cpu: 4, label: label('claude', 'opus'), memory: 300, name: 'claude', parent: 1, pid: 2},
 			{cpu: 0, label: label('chrome'), memory: 200, name: 'chrome', parent: 1, pid: 3},
 			{cpu: 0, label: label('chrome', 'gpu'), memory: 50, name: 'chrome', parent: 3, pid: 4}
-		])
+		]),
+		{live: false}
 	)
 	assert.lengthOf(tree, 1)
 	assert.strictEqual(tree[0]?.memory, 650)
@@ -257,7 +258,8 @@ it('folds a child with its parent’s label, keeping its usage and descendants',
 			{cpu: 1, label: label('claude', 'opus'), memory: 10, name: 'sh', parent: 0, pid: 1},
 			{cpu: 2, label: label('claude', 'opus'), memory: 20, name: 'claude', parent: 1, pid: 2},
 			{cpu: 3, label: label('tool'), memory: 30, name: 'tool', parent: 2, pid: 3}
-		])
+		]),
+		{live: false}
 	)
 	assert.strictEqual(tree[0]?.pid, 1)
 	assert.deepStrictEqual(tree[0]?.label, label('claude', 'opus'))
@@ -283,7 +285,8 @@ it('mutes processes that barely use anything without folding them away', () => {
 				parent: 1,
 				pid: index + 3
 			}))
-		])
+		]),
+		{live: false}
 	)
 	assert.deepStrictEqual(
 		Array.map(tree[0]?.children ?? [], node => ({name: node.label.name, small: node.small})),
@@ -301,7 +304,8 @@ it('keeps unknown CPU unknown and terminates cyclic source relationships', () =>
 		Schema.decodeSync(Schema.Array(Process))([
 			{label: label('node'), memory: 1, name: 'node', parent: 2, pid: 1},
 			{label: label('node', 'worker'), memory: 2, name: 'node', parent: 1, pid: 2}
-		])
+		]),
+		{live: false}
 	)
 	assert.lengthOf(tree, 1)
 	assert.deepStrictEqual(tree[0]?.cpu, Option.none())
