@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Option, Schema, String, pipe} from 'effect'
+import {Array, Function, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router} from 'effect/ui'
@@ -17,10 +17,10 @@ import {activityRead, homeSearch, listSearch, readsOnRoute, subscriptionsOf} fro
 import {linksOf, operationHeading} from '#directory/screen.ts'
 import {
 	logSearch,
-	activeOperationId,
 	appChoices,
 	controls,
 	directorySource,
+	operationId,
 	operationRows,
 	parentSearch,
 	routeDepth,
@@ -45,19 +45,55 @@ import type {LogDirection, LogScope} from '#telemetry/screen.ts'
 import {changePage, diagnosticReads, recordDiagnostic, traceReadState} from '#telemetry/screen.ts'
 import {resize, detailOf, runRow} from '#traces/screen.ts'
 
-export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNavigation>) {
+// The reads the route needs: the home draws from its own, and a page that is not found reads nothing.
+export function readsOf(
+	model: Model,
+	route: {readonly home: boolean; readonly notFound: boolean},
+	traceReads: ReturnType<typeof traceReadState>
+) {
+	if (route.notFound) return []
+	if (route.home) return [model.account, model.activity]
+	return [model.account, model.overview, ...traceReads.signInReads]
+}
+
+export function signOutAccountOf(model: Model) {
+	return pipe(
+		AsyncResult.value(model.account),
+		Option.filter(viewer => viewer.signOut),
+		Option.match({onNone: () => model.savedSignOut === true || undefined, onSome: viewer => viewer.name})
+	)
+}
+
+export function traceOutOfDateOf(
+	model: Model,
+	overviewState: ReturnType<typeof readState>,
+	traceReads: ReturnType<typeof traceReadState>
+) {
+	if (isSavedRead(model.overview)) return SAVED_VIEW
+	if (Option.isSome(overviewState)) return undefined
+	if (Option.contains(traceReads.traceState, 'stale') || Option.contains(traceReads.diagnosticState, 'stale')) {
+		return 'Couldn’t refresh this trace'
+	}
+	return undefined
+}
+
+export function screenFor(options: {readonly iphone: boolean}, navigation: ReturnType<typeof scopeNavigation>) {
 	type Step = Component.Step<Model, Message, never>
 	function navigate($: Step, search: Search, intent: RouteIntent = 'change') {
 		const command = navigation.issue(intent, $.model.route, ScopeRoute.Home({search}))
-		if (!iphone) return $.run(command)
+		if (!options.iphone) return $.run(command)
 		if (rangeOf(search) !== rangeOf($.model.route.search)) {
 			return $.evolve({interactiveRange: true, interactiveTrace: true}).run(command)
 		}
 		if (intent === 'select') return $.evolve({interactiveTrace: true}).run(command)
 		return $.run(command)
 	}
-	function back($: Step, dismissed = false) {
-		return navigate($, parentSearch($.model.route.search, iphone, dismissed), 'back')
+	function back($: Step, request: {readonly dismissed: boolean}) {
+		return navigate(
+			$,
+			parentSearch($.model.route.search, {dismissed: request.dismissed, iphone: options.iphone}),
+			'back'
+		)
 	}
 	function selectTrace($: Step, trace: TraceId, span: Option.Option<SpanLocator>) {
 		const pane = Option.isNone(span) ? ('Trace' as const) : ('Span' as const)
@@ -94,9 +130,9 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 			const selected = selectionFor(model)
 			const directory = directorySource(model.route.search)
 			const operations = operationRows(AsyncResult.value(model.overview), directory)
-			const active = activeOperationId(selected.activeKey)
+			const active = Option.map(selected.activeKey, operationId)
 			const trace = Option.map(selected.activeTrace, current => `trace:${current.id}`)
-			const depth = routeDepth(model.route, iphone)
+			const depth = routeDepth(model.route, options)
 			const opened = (depth ?? 0) > 0
 			const traces = Option.match(selected.activeOperation, {
 				onNone: Array.empty,
@@ -108,7 +144,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 			const source = Option.orElse(selected.source, () => model.route.search.source)
 			const actions = controls(rangeOf(model.route.search))
 			const backActions: readonly ToolbarAction[] =
-				iphone && (depth ?? 0) > 1
+				options.iphone && (depth ?? 0) > 1
 					? [{id: 'back', label: 'Back', symbol: 'chevron.left'} satisfies ToolbarAction]
 					: Array.empty()
 			const overviewState = readState([model.overview])
@@ -153,7 +189,9 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 						Option.map(() => COPY_MENU),
 						Option.toArray
 					),
-					...(placeActionsInDetail ? Array.map(actions, action => ({...action, repeatsList: !iphone})) : Array.empty())
+					...(placeActionsInDetail
+						? Array.map(actions, action => ({...action, repeatsList: !options.iphone}))
+						: Array.empty())
 				],
 				diagnosticFailure: Option.contains(traceReads.diagnosticState, 'failed'),
 				directorySource: Option.getOrUndefined(directory),
@@ -183,14 +221,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 				pickApp: p.part((el, event: string, id: string) => el.on(event, () => Message.Action({id}))),
 				picking: model.picking,
 				range: rangeOf(model.route.search),
-				reads: Boolean.match(notFound, {
-					onFalse: () =>
-						Boolean.match(home, {
-							onFalse: () => [model.account, model.overview, ...traceReads.signInReads],
-							onTrue: () => [model.account, model.activity]
-						}),
-					onTrue: () => []
-				}),
+				reads: readsOf(model, {home, notFound}, traceReads),
 				resize: p.part((el, event: string) =>
 					el.on(event, payload =>
 						Option.getOrUndefined(Option.map(resize(event, payload), width => Message.Resize({width})))
@@ -221,29 +252,18 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 						})
 					)
 				},
-				signOutAccount:
-					Option.getOrUndefined(Option.filter(AsyncResult.value(model.account), viewer => viewer.signOut))?.name ??
-					(model.savedSignOut === true || undefined),
+				signOutAccount: signOutAccountOf(model),
 				source: Option.getOrUndefined(source),
 				toolbar: {
-					actions: iphone && placeActionsInDetail ? Array.empty() : actions,
+					actions: options.iphone && placeActionsInDetail ? Array.empty() : actions,
 					choose: p.part(chooseToolbar<Message>(Message.Action))
 				},
 				// The operations' Retry reaches the trace as well.
-				traceOutOfDate: Boolean.match(isSavedRead(model.overview), {
-					onFalse: () =>
-						Boolean.match(
-							Option.isNone(overviewState) &&
-								(Option.contains(traceReads.traceState, 'stale') ||
-									Option.contains(traceReads.diagnosticState, 'stale')),
-							{onFalse: Function.constUndefined, onTrue: Function.constant('Couldn’t refresh this trace')}
-						),
-					onTrue: Function.constant(SAVED_VIEW)
-				}),
+				traceOutOfDate: traceOutOfDateOf(model, overviewState, traceReads),
 				watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
 			}
 		},
-		subscriptions: $ => subscriptionsOf($.model, iphone),
+		subscriptions: $ => subscriptionsOf($.model, options),
 		update: {
 			Account: ($, message) => $.evolve({account: message.result, savedSignOut: message.savedSignOut}),
 			Action: ($, message) => {
@@ -270,7 +290,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 					)
 				}
 				if (message.id === 'overview') return navigate($, homeSearch($.model.route.search), 'back')
-				if (message.id === 'back' || message.id === 'dismissed') return back($, message.id === 'dismissed')
+				if (message.id === 'back' || message.id === 'dismissed') return back($, {dismissed: message.id === 'dismissed'})
 				if (message.id === 'all-apps') {
 					return navigate($.evolve({picking: false}), sourceSearch($.model.route.search, Option.none()))
 				}
@@ -306,7 +326,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 				if (message.range !== rangeOf($.model.route.search)) return $.model
 				return $.evolve(activityRead($.model, message))
 			},
-			Back: $ => back($),
+			Back: $ => back($, {dismissed: false}),
 			CopyFeedback: ($, message) => {
 				const step = $.evolve({copyFeedback: message.text})
 				if (message.text === undefined) return step.model
@@ -359,7 +379,7 @@ export function screenFor(iphone: boolean, navigation: ReturnType<typeof scopeNa
 			Route: ($, message) =>
 				slide(
 					$.evolve({...readsOnRoute($.model, message.route), route: message.route}),
-					route => (routeDepth(route, iphone) ?? 0) > 0,
+					route => (routeDepth(route, options) ?? 0) > 0,
 					$.model.route,
 					message.route
 				),

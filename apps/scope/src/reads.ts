@@ -88,12 +88,12 @@ export function listedOf(search: Search) {
 }
 
 // How deep the URL goes: the list, then an operation's traces, a trace and a span, of which the iPhone shows each on a page of its own.
-export function levelOf(search: Search, iphone = false) {
+export function levelOf(search: Search, options: {readonly iphone: boolean}) {
 	if (Option.isSome(search.span)) {
-		if (iphone) return 3
+		if (options.iphone) return 3
 		return 2
 	}
-	if (iphone && (Option.contains(search.pane, 'Trace') || Option.isSome(search.trace))) return 2
+	if (options.iphone && (Option.contains(search.pane, 'Trace') || Option.isSome(search.trace))) return 2
 	if (
 		Option.exists(search.pane, pane => pane !== 'Operations') ||
 		Option.isSome(search.operation) ||

@@ -13,6 +13,7 @@ import {pulling, refreshing} from '@deslop/components/native/refresh'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
+import {compactCountOf} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
@@ -23,7 +24,6 @@ import {
 	appTextColor,
 	barsOf,
 	boardOf,
-	countLabel,
 	figureText,
 	figuresAt,
 	groupsAt,
@@ -143,12 +143,11 @@ function failure(options: Parameters<typeof ScopeBoard>[1]) {
 
 export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen: ScopeScreen; system: ExpoUi}) {
 	if (options.screen.activity === undefined) {
-		const system = options.system
 		// A first read that failed says so and offers Retry; one still on its way shows a progress view.
 		return Frame(
 			h,
 			options,
-			system
+			options.system
 				.Column<never>()
 				.prop('spacing', 12)
 				.prop('modifiers', [
@@ -157,7 +156,9 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 				])
 				.children(
 					options.screen.activityStatus === undefined
-						? system.Progress<never>().prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading activity'}])
+						? options.system
+								.Progress<never>()
+								.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading activity'}])
 						: failure(options)
 				),
 			0
@@ -166,11 +167,9 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 	// A board's bars depend only on its readings and colours, so a tap redraws the figures and leaves the charts as they were.
 	const board = boards.get(options.screen.activity) ?? boardOf(options.screen.activity)
 	boards.set(options.screen.activity, board)
-	function colorOf(app: string) {
-		return appColor(options.scheme, app, board.apps)
-	}
 	const saved = drawings.get(board)
-	const chart = saved?.key === options.scheme ? (saved?.value ?? barsOf(board, colorOf)) : barsOf(board, colorOf)
+	const chart =
+		saved?.key === options.scheme ? saved.value : barsOf(board, app => appColor(options.scheme, app, board.apps))
 	drawings.set(board, {key: options.scheme, value: chart})
 	const ticks = ticksOf(board, options.screen.activityRange)
 	const readouts = Array.makeBy(board.moments.length, index => momentLabel(board, options.screen.activityRange, index))
@@ -215,11 +214,11 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 						])
 						.children(
 							scaleText(system, 'RUNS', SECONDARY),
-							scaleText(system, figureText(unread, countLabel(chart.runsPeak)), TERTIARY),
+							scaleText(system, figureText(compactCountOf(chart.runsPeak), {unread}), TERTIARY),
 							system.Spacer<never>(),
 							scaleText(system, 'FAILED', SECONDARY),
 							system.Spacer<never>(),
-							scaleText(system, figureText(unread, countLabel(chart.failuresPeak)), TERTIARY)
+							scaleText(system, figureText(compactCountOf(chart.failuresPeak), {unread}), TERTIARY)
 						),
 					MirrorChart<never>(
 						{down: chart.total.down, readouts, slots: board.moments.length, ticks, up: chart.total.up},
@@ -229,7 +228,7 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 			// The figures below read this moment.
 			const moment = system
 				.Text<never>()
-				.prop('text', figureText(unread, momentLabel(board, options.screen.activityRange, index)))
+				.prop('text', figureText(momentLabel(board, options.screen.activityRange, index), {unread}))
 				.prop('modifiers', [{$type: 'font', size: 12, weight: 'semibold'}, {$type: 'monospacedDigit'}, SECONDARY])
 			const error = palettes[options.scheme].error
 			const sections = Array.map(groups, group => {
@@ -250,13 +249,13 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 							.prop('text', group.app)
 							.prop('modifiers', [{$type: 'font', textStyle: 'headline'}, ONE_LINE]),
 						system.Spacer<never>(),
-						figure(system, `${figureText(unread, countLabel(group.runs))} runs`, {
+						figure(system, `${figureText(compactCountOf(group.runs), {unread})} runs`, {
 							$type: 'foregroundStyle',
 							style: {color, type: 'color'}
 						}),
 						figure(
 							system,
-							`${figureText(unread, countLabel(group.failures))} failed`,
+							`${figureText(compactCountOf(group.failures), {unread})} failed`,
 							group.failures > 0 && !unread
 								? {$type: 'foregroundStyle', style: {color: error, type: 'color'}}
 								: SECONDARY
@@ -289,11 +288,11 @@ export function ScopeBoard(h: Native.H<never>, options: {scheme: Scheme; screen:
 									.children(
 										system.Text<never>().prop('text', row.name).prop('modifiers', [ONE_LINE]),
 										system.Spacer<never>(),
-										figure(system, figureText(unread, countLabel(row.runs)), {
+										figure(system, figureText(compactCountOf(row.runs), {unread}), {
 											$type: 'foregroundStyle',
 											style: {color, type: 'color'}
 										}),
-										figure(system, figureText(unread, latencyLabel(row)), SECONDARY)
+										figure(system, figureText(latencyLabel(row), {unread}), SECONDARY)
 									),
 								system
 									.Stack<never>()

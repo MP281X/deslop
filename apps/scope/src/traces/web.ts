@@ -52,7 +52,7 @@ export function spanChart(host: Html.H<never>, screen: ScopeScreen, chart: Chart
 		.class('design-time-waterfall')
 		.attrs({'aria-label': 'Spans', role: 'group'})
 		.children(
-			Array.map(timelineOf(chart.spans, chart.duration, true), row => {
+			Array.map(timelineOf(chart.spans, chart.duration, {flat: true}), row => {
 				if (TimelineRow.isAnyOf(['Heading'])(row)) {
 					return host.div.key(row.id).class('design-time-heading').children(row.label)
 				}

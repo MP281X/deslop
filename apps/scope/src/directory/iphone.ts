@@ -10,6 +10,7 @@ import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Tone} from '@deslop/components/styles'
 import {clockOf} from '@deslop/runtime/shared/format'
+import {timeFrameLabel} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
 
@@ -18,7 +19,7 @@ import {sourceFilters} from './screen.ts'
 import {appTile} from '#activity/iphone.ts'
 import {appTextColor} from '#activity/screen.ts'
 import type {PhoneLeaf, PhoneUi, Surface} from '#list/iphone.ts'
-import {problemDot, rangeLabel} from '#operations/screen.ts'
+import {problemDot} from '#operations/screen.ts'
 import type {SourceLog} from '#telemetry/contract.ts'
 
 const GLYPHS = {
@@ -127,7 +128,7 @@ export function directoryTop(surface: Surface, screen: ScopeScreen) {
 }
 
 export function directoryEmptyLine(screen: ScopeScreen) {
-	const range = rangeLabel(screen.range)
+	const range = timeFrameLabel(screen.range)
 	return Option.match(Option.fromUndefinedOr(screen.directorySource), {
 		onNone: () => `No operations in the ${range}`,
 		onSome: name => `No traces for ${name} in the ${range}`
@@ -147,7 +148,11 @@ export function operationSection(
 		ui.row(host, {
 			active: row.item.id === activeId,
 			cover: appTile(surface.system, surface.scheme, row.key.app, surface.apps),
-			item: {...row.item, ...(surface.flat ? {line: ''} : {}), ...problemDot(row.failed, surface.flat ? '' : row.hint)},
+			item: {
+				...row.item,
+				...(surface.flat ? {line: ''} : {}),
+				...problemDot(surface.flat ? '' : row.hint, {failed: row.failed})
+			},
 			...(surface.flat ? {} : {trailing: columns(surface.system, row.count, row.latency)}),
 			select: screen.selection.select
 		})

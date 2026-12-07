@@ -273,7 +273,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 							row =>
 								FoundDiagnostic.cases.Attributes.make({
 									...metadata,
-									attrs: attributesFlat(row.attributes, row.name, row.failed)
+									attrs: attributesFlat(row.attributes, row.name, {failedSpan: row.failed})
 								})
 						)
 					}
@@ -288,7 +288,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 					return Option.some<FoundDiagnostic>(
 						FoundDiagnostic.cases.Logs.make({
 							...metadata,
-							page: yield* telemetry.readLogs(result.ids, input.span, input.cursor, input.logLimit, false)
+							page: yield* telemetry.readLogs(result.ids, input.span, input.cursor, input.logLimit, {orphans: false})
 						})
 					)
 				},
@@ -320,7 +320,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				)
 				return {
 					logs: Array.map(page.items, log => {
-						const attrs = attributesFlat(log.attributes, '', false)
+						const attrs = attributesFlat(log.attributes, '', {failedSpan: false})
 						const side = sideOf(log.service, log.runtime)
 						return {
 							app: appName(log.service),

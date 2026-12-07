@@ -32,7 +32,7 @@ NativeApp.register(
 				layerIPhoneShell({
 					keepView: true,
 					name: 'scope',
-					replace: route => levelOf(route.search) > 0,
+					replace: route => levelOf(route.search, {iphone: false}) > 0,
 					route: ScopeRoute
 				})
 			)

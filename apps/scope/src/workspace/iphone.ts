@@ -13,7 +13,7 @@ import {SourceBrowser} from '#search/screen.ts'
 
 const system = expoUi(expoUiPackage.version)
 
-export const ScopeIPhoneApp = scopeApp(true)(Native.vocabulary, (h, screen) =>
+export const ScopeIPhoneApp = scopeApp({iphone: true})(Native.vocabulary, (h, screen) =>
 	NativeTheme(h, scheme =>
 		DuoDisplay(h, {
 			key: 'inspector-pose',

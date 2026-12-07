@@ -1,23 +1,23 @@
-import {Array, Boolean, Function, Option, String, pipe} from 'effect'
+import {Array, Option, String} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import type {Components} from '@deslop/components/components'
-import type {PaneLeaf, Selection} from '@deslop/components/model'
+import type {PaneLeaf} from '@deslop/components/model'
 import {problemScreen, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {ListDetail, Segmented} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {clockOf} from '@deslop/runtime/shared/format'
+import {timeFrameLabel} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
 
 import {MARKS} from '#activity/screen.ts'
 import {ScopeHeader, ScopeHome, scopeFigures} from '#activity/web.ts'
 import {fieldsView, waterfallView} from '#detail/web.ts'
-import {appFilter, operationList, runList} from '#directory/web.ts'
-import {rangeLabel} from '#operations/screen.ts'
+import {appFilter, listRows} from '#directory/web.ts'
 import type {BrowserParts} from '#search/screen.ts'
 
 export type WebLeaf = PaneLeaf<View.Input<never>>
@@ -47,7 +47,7 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 		screen.outOfDate === undefined &&
 		screen.detail.state === 'empty' &&
 		Array.isReadonlyArrayEmpty(screen.operations)
-	const range = rangeLabel(screen.range)
+	const range = timeFrameLabel(screen.range)
 	const line = Option.match(Option.fromUndefinedOr(screen.directorySource), {
 		onNone: () => `No operations in the ${range}`,
 		onSome: name => `No traces for ${name} in the ${range}`
@@ -87,48 +87,10 @@ export function WebWorkspace(host: Html.H<never>, source: ScopeScreen, filter: B
 			list: {
 				empty,
 				// A failed refresh takes the place of the empty view.
-				rows: Boolean.match(Array.isReadonlyArrayEmpty(screen.operations) && screen.outOfDate !== undefined, {
-					onFalse: () => (activeId: Selection['id']) => {
-						const runs = screen.depth > 0 ? runList(host, ui, screen) : undefined
-						if (runs !== undefined) return runs
-						if (filter.logs) {
-							if (query === '') return ui.notice(host, 'Search log text')
-							if (filter.failed) return ui.notice(host, 'Couldn’t search logs', screen.retry)
-							if (filter.loading) return ui.skeleton(host)
-							if (Array.isReadonlyArrayEmpty(filter.rows)) return ui.notice(host, 'No matching logs')
-							return Array.map(filter.rows, row =>
-								ui.row(host, {
-									active: false,
-									href: Option.getOrUndefined(Option.map(row.trace, trace => screen.links.log(trace, row.span))),
-									item: {
-										id: `log:${row.id}`,
-										line: pipe(
-											[
-												clockOf(row.time, 'millisecond'),
-												row.level,
-												Option.match(row.spanName, {
-													onNone: () => row.operation,
-													onSome: name => `${name} · ${row.operation}`
-												})
-											],
-											Array.filter(String.isNonEmpty),
-											Array.join(' · ')
-										),
-										title: row.message
-									},
-									select: (el, event) =>
-										Option.match(row.trace, {
-											onNone: () => filter.inspect(el, event, row),
-											onSome: trace => screen.logTarget(el, event, trace, row.span)
-										})
-								})
-							)
-						}
-						if (Array.isReadonlyArrayEmpty(operations)) return empty
-						return operationList(host, ui, screen, operations, activeId)
-					},
-					onTrue: Function.constUndefined
-				}),
+				rows:
+					Array.isReadonlyArrayEmpty(screen.operations) && screen.outOfDate !== undefined
+						? undefined
+						: listRows(host, ui, screen, {empty, filter, operations, query}),
 				state: screen.loading
 					? {state: 'loading'}
 					: Option.match(Option.fromUndefinedOr(screen.outOfDate), {

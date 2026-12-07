@@ -69,7 +69,7 @@ function diagnosticOf(id: TraceId, span: Option.Option<SpanLocator>, state?: Dia
 	const current = state?.scope === scope ? state : undefined
 	const history = current?.history ?? []
 	const key = encodeDiagnostic({after: Array.last(history), id, span})
-	const result = current?.value?.key === key ? (current?.value?.result ?? AsyncResult.initial()) : AsyncResult.initial()
+	const result = current?.value?.key === key ? current.value.result : AsyncResult.initial()
 	const present = Option.filter(AsyncResult.value(result), DiagnosticRead.isAnyOf(['Present']))
 
 	return {

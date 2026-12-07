@@ -2,7 +2,6 @@ import type {DateTime} from 'effect'
 import {
 	Predicate,
 	Array,
-	Boolean,
 	Duration,
 	Function,
 	MutableHashMap,
@@ -44,7 +43,7 @@ export function runRow(trace: OperationTrace, now: DateTime.Utc) {
 	return {
 		id: `trace:${trace.id}`,
 		line: Option.getOrElse(reason, () => `${traceLabel(trace)} · ${clockOf(trace.start, 'second')}`),
-		...problemDot(Option.isSome(reason), Option.getOrElse(reason, Function.constant(''))),
+		...problemDot(Option.getOrElse(reason, Function.constant('')), {failed: Option.isSome(reason)}),
 		title: age === 'now' ? 'Just now' : `${age} ago`,
 		trailing: durationOf(trace.duration)
 	} satisfies RowData
@@ -202,7 +201,11 @@ export function unitOf(duration: Duration.Duration) {
 	}
 }
 
-export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Duration, flat: boolean) {
+export function timelineOf(
+	spans: readonly TraceSpan[],
+	duration: Duration.Duration,
+	options: {readonly flat: boolean}
+) {
 	const whole = {end: Duration.toMillis(duration), start: 0}
 	const sources = pipe(
 		spans,
@@ -275,7 +278,7 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 				return TimelineRow.cases.Track.make({
 					app: source.app,
 					id: Option.match(Option.fromUndefinedOr(span), {onNone: () => source.id, onSome: spanKey}),
-					label: flat ? source.name : source.label,
+					label: options.flat ? source.name : source.label,
 					ms: pipe(
 						source.ranges,
 						Array.map(range => range.end - range.start),
@@ -285,67 +288,49 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 					side: source.side,
 					span,
 					tracks: Array.map(source.ranges, range => trackOf(range, whole)),
-					wide: !flat
+					wide: !options.flat
 				})
 			})
 		: Array.empty<TimelineRow>()
 	const details = Array.filter(sources, source => !multi || source.server || source.rows.length !== 1)
-	return [
-		...Boolean.match(flat, {
-			onFalse: () => [
-				TimelineRow.cases.Heading.make({
-					caption: `${spans.length} ${Boolean.match(spans.length === 1, {
-						onFalse: Function.constant('spans'),
-						onTrue: Function.constant('span')
-					})}`,
-					id: 'request',
-					label: 'Whole request'
-				}),
+	const spanWord = spans.length === 1 ? 'span' : 'spans'
+	const overview = options.flat
+		? [TimelineRow.cases.Scale.make({...whole, id: 'scale'}), ...summary]
+		: [
+				TimelineRow.cases.Heading.make({caption: `${spans.length} ${spanWord}`, id: 'request', label: 'Whole request'}),
 				...summary,
 				TimelineRow.cases.Scale.make({...whole, id: 'scale'})
-			],
-			onTrue: () => [TimelineRow.cases.Scale.make({...whole, id: 'scale'}), ...summary]
-		}),
-		...Boolean.match(multi && Array.isReadonlyArrayNonEmpty(servers), {
-			onFalse: Array.empty<TimelineRow>,
-			onTrue: () => [
-				TimelineRow.cases.Heading.make({
-					...Boolean.match(flat, {onFalse: () => ({caption: `${zoom.start}–${zoom.end} ms`}), onTrue: () => ({})}),
-					id: 'server',
-					label: 'Server detail'
-				}),
-				...Boolean.match(flat, {
-					onFalse: Array.empty<TimelineRow>,
-					onTrue: () => [TimelineRow.cases.Scale.make({...zoom, id: 'server-scale'})]
-				})
 			]
-		}),
+	const serverCaption = options.flat ? {} : {caption: `${zoom.start}–${zoom.end} ms`}
+	const serverScale = options.flat
+		? [TimelineRow.cases.Scale.make({...zoom, id: 'server-scale'})]
+		: Array.empty<TimelineRow>()
+	const serverDetail =
+		multi && Array.isReadonlyArrayNonEmpty(servers)
+			? [TimelineRow.cases.Heading.make({...serverCaption, id: 'server', label: 'Server detail'}), ...serverScale]
+			: Array.empty<TimelineRow>()
+	return [
+		...overview,
+		...serverDetail,
 		...pipe(
 			details,
 			Array.sortWith(source => source.server, Order.flip(Order.Boolean)),
 			Array.flatMap(source => {
 				const zoomed = multi && source.server
+				const scale = multi && !zoomed ? [TimelineRow.cases.Scale.make({...whole, id: `scale:${source.id}`})] : []
+				const heading = TimelineRow.cases.Heading.make({
+					app: source.app,
+					id: `heading:${source.id}`,
+					label: zoomed ? source.name : source.label
+				})
 				return [
-					...Boolean.match(flat, {
-						onFalse: () => [
-							TimelineRow.cases.Heading.make({
-								app: source.app,
-								id: `heading:${source.id}`,
-								label: Boolean.match(zoomed, {onFalse: () => source.label, onTrue: () => source.name})
-							})
-						],
-						onTrue: () =>
-							Boolean.match(multi && !zoomed, {
-								onFalse: Array.empty<TimelineRow>,
-								onTrue: () => [TimelineRow.cases.Scale.make({...whole, id: `scale:${source.id}`})]
-							})
-					}),
+					...(options.flat ? scale : [heading]),
 					...Array.map(source.rows, row =>
 						TimelineRow.cases.Track.make({
 							app: source.app,
 							id: spanKey(row.span),
 							label:
-								flat || row.depth === 0
+								options.flat || row.depth === 0
 									? row.span.name
 									: `${String.repeat(' ', Number.min(row.depth, 4))}└ ${row.span.name}`,
 							ms: Duration.toMillis(row.span.durationMs),
@@ -353,7 +338,7 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 							side: source.side,
 							span: row.span,
 							tracks: [trackOf(row.range, zoomed ? zoom : whole)],
-							wide: !flat && !multi
+							wide: !options.flat && !multi
 						})
 					)
 				]

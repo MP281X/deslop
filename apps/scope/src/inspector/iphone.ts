@@ -32,7 +32,7 @@ export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: Pho
 						.children(Array.map(waterfall, part => hosted(host, surface.system, part)))
 				]
 	// Inside a sheet, Close sits on the rail instead.
-	function inspect(closable: boolean) {
+	function inspect(request: {readonly closable: boolean}) {
 		return [
 			surface.system
 				.Stack<never>()
@@ -56,7 +56,7 @@ export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: Pho
 								})
 						),
 					surface.system.Spacer<never>(),
-					closable &&
+					request.closable &&
 						screen.selection.back(
 							surface.system
 								.Button<never>()
@@ -75,7 +75,7 @@ export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: Pho
 				.children(paneChildren(options.detail?.rail?.content))
 		]
 	}
-	const inspected = inspect(true)
+	const inspected = inspect({closable: true})
 	const column = Option.isSome(surface.selected) && surface.pose.display === 'inner'
 	const presented = Option.filter(surface.selected, () => !column)
 	const clearance = Array.fromOption(
@@ -114,7 +114,7 @@ export function DuoList(host: Native.H<never>, screen: ScopeScreen, options: Pho
 				sheet: Option.match(presented, {
 					onNone: () => options.sheet,
 					onSome: () => ({
-						body: inspect(false),
+						body: inspect({closable: false}),
 						dismiss: screen.selection.back,
 						height: 0.55,
 						label: 'Span',

@@ -8,7 +8,7 @@ import {workspaceNavigation} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {compactCountOf, durationOf} from '@deslop/runtime/shared/format'
 import {Account} from '@deslop/runtime/shared/schema'
-import {timeFrameLabel, timeFrameMenu, TimeFrame} from '@deslop/runtime/shared/time'
+import {timeFrameMenu, TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {Search} from '#reads'
 import {ScopeRoute, levelOf, openingApp, rangeOf, ListOverview, ScopeReadFailure} from '#reads'
@@ -68,16 +68,16 @@ export function sourceSearch(search: Search, source: Option.Option<AppName>) {
 	} satisfies Search
 }
 
-export function routeDepth(route: ScopeRoute, iphone = false) {
+export function routeDepth(route: ScopeRoute, options: {readonly iphone: boolean}) {
 	if (!ScopeRoute.isAnyOf(['Home'])(route)) return undefined
 	if (Option.isSome(route.search.span) && Option.isNone(route.search.trace)) return undefined
-	return levelOf(route.search, iphone)
+	return levelOf(route.search, options)
 }
 
-export function parentSearch(search: Search, iphone: boolean, dismissed: boolean) {
-	if (!dismissed && Option.isSome(search.trace)) {
+export function parentSearch(search: Search, options: {readonly dismissed: boolean; readonly iphone: boolean}) {
+	if (!options.dismissed && Option.isSome(search.trace)) {
 		if (Option.isSome(search.span)) return {...search, pane: Option.some('Trace' as const), span: Option.none()}
-		if (iphone && Option.isSome(search.operation)) {
+		if (options.iphone && Option.isSome(search.operation)) {
 			return {...search, pane: Option.some('Traces' as const), trace: Option.none()}
 		}
 	}
@@ -181,12 +181,12 @@ export function selectionOf(overview: Option.Option<ListOverview>, search: Searc
 	}
 }
 
-function operationId(key: OperationKey) {
+export function operationId(key: OperationKey) {
 	return `operation:${key.app}:${key.runtime}:${key.name}`
 }
 
-export function problemDot(failed: boolean, reason: string) {
-	if (failed) return {problem: {reason, status: 'error' as const}}
+export function problemDot(reason: string, options: {readonly failed: boolean}) {
+	if (options.failed) return {problem: {reason, status: 'error' as const}}
 	return {}
 }
 
@@ -227,15 +227,6 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 			}
 		})
 	)
-}
-
-export function activeOperationId(key: Option.Option<OperationKey>) {
-	return Option.map(key, operationId)
-}
-
-// The picker tile's line: the time frame the clock button chose.
-export function rangeLabel(range: TimeFrame) {
-	return timeFrameLabel(range)
 }
 
 // The apps the picker offers, the chosen one marked.
@@ -318,7 +309,7 @@ export function selectionFor(model: Model) {
 }
 
 export function pickedTraceOf(model: Model) {
-	if (routeDepth(model.route) === undefined) return Option.none<TraceId>()
+	if (routeDepth(model.route, {iphone: false}) === undefined) return Option.none<TraceId>()
 	return Option.map(selectionFor(model).activeTrace, trace => trace.id)
 }
 
@@ -355,12 +346,12 @@ export function searchForRange(model: Model, range: TimeFrame, now: DateTime.Utc
 }
 
 // One screen per host: the iPhone shows an operation's traces, a trace and a span on pages of their own.
-export function scopeNavigation(iphone: boolean) {
+export function scopeNavigation(options: {readonly iphone: boolean}) {
 	return workspaceNavigation(
 		ScopeRoute,
-		route => routeDepth(route, iphone),
+		route => routeDepth(route, options),
 		(previous, target) =>
-			routeDepth(previous, iphone) === routeDepth(target, iphone) &&
+			routeDepth(previous, options) === routeDepth(target, options) &&
 			rangeOf(previous.search) === rangeOf(target.search) &&
 			previous.search.all === target.search.all &&
 			(Option.isNone(previous.search.source) || Equal.equals(previous.search.source, target.search.source)) &&

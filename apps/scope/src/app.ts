@@ -15,14 +15,14 @@ export type ScopeScreen = Omit<AppScreen<Component.Headless.Parts<ReturnType<typ
 	readonly toolbar: ToolbarOptions
 }
 
-export function scopeApp(iphone: boolean) {
-	const navigation = scopeNavigation(iphone)
+export function scopeApp(options: {readonly iphone: boolean}) {
+	const navigation = scopeNavigation(options)
 	const app = shellApp({
 		every: '30 seconds',
 		missing: 'Page not found',
 		name: 'Scope',
 		props: Schema.Struct({route: ScopeRoute}),
-		screen: screenFor(iphone, navigation),
+		screen: screenFor(options, navigation),
 		workspace: navigation.layer
 	})
 	return function App<V extends View.Elements, R>(

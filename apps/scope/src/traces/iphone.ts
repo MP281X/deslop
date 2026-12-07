@@ -50,15 +50,22 @@ export function timelineView(screen: ScopeScreen, surface: Surface, layout: Char
 	const detailWidth = Number.max(1, (layout.width - 72) * 0.53)
 	const selectedId = Option.liftPredicate(layout.active, () => screen.inspecting)
 
-	function text(label: string, size: number, color: string, figures = false, numberWidth?: number) {
+	function text(
+		label: string,
+		size: number,
+		color: string,
+		options: {readonly figures: boolean; readonly width?: number}
+	) {
 		return system
 			.Text<never>()
 			.prop('text', label)
 			.prop('modifiers', [
 				{$type: 'font', size},
-				...(figures ? [{$type: 'monospacedDigit'}] : Array.empty()),
+				...(options.figures ? [{$type: 'monospacedDigit'}] : Array.empty()),
 				{$type: 'lineLimit', limit: 1},
-				...(numberWidth === undefined ? Array.empty() : [{$type: 'frame', alignment: 'trailing', width: numberWidth}]),
+				...(options.width === undefined
+					? Array.empty()
+					: [{$type: 'frame', alignment: 'trailing', width: options.width}]),
 				{$type: 'foregroundStyle', style: {color, type: 'color'}}
 			])
 	}
@@ -100,9 +107,9 @@ export function timelineView(screen: ScopeScreen, surface: Surface, layout: Char
 									.prop('spacing', 8)
 									.children(
 										row.app !== undefined && appTile(system, surface.scheme, row.app, surface.apps),
-										text(row.label, 15, palette.ink),
+										text(row.label, 15, palette.ink, {figures: false}),
 										system.Spacer<never>(),
-										row.caption !== undefined && text(row.caption, 12, palette.secondary, true)
+										row.caption !== undefined && text(row.caption, 12, palette.secondary, {figures: true})
 									)
 							),
 					Scale: row => {
@@ -111,11 +118,11 @@ export function timelineView(screen: ScopeScreen, surface: Surface, layout: Char
 								.Stack<never>()
 								.prop('spacing', 0)
 								.children(
-									text(unit.show(row.start), 11, palette.secondary, true),
+									text(unit.show(row.start), 11, palette.secondary, {figures: true}),
 									system.Spacer<never>().prop('minLength', 0),
-									text(unit.show(row.end), 11, palette.secondary, true)
+									text(unit.show(row.end), 11, palette.secondary, {figures: true})
 								),
-							flat && text(unit.show((row.start + row.end) / 2), 11, palette.secondary, true)
+							flat && text(unit.show((row.start + row.end) / 2), 11, palette.secondary, {figures: true})
 						)
 						return system
 							.Stack<never>()
@@ -127,7 +134,7 @@ export function timelineView(screen: ScopeScreen, surface: Surface, layout: Char
 								ticks.prop('modifiers', [
 									flat ? {$type: 'frame', width: detailWidth} : {$type: 'frame', maxWidth: 10_000, minWidth: 0}
 								]),
-								text(unit.label, 11, palette.secondary, true, 64)
+								text(unit.label, 11, palette.secondary, {figures: true, width: 64})
 							)
 					},
 					Track: row => {
@@ -192,10 +199,10 @@ export function timelineView(screen: ScopeScreen, surface: Surface, layout: Char
 												.prop('color', palette.error)
 												.prop('size', 12)
 												.prop('systemName', 'exclamationmark.circle'),
-										text(row.label, row.wide ? 15 : 13, palette.ink),
+										text(row.label, row.wide ? 15 : 13, palette.ink, {figures: false}),
 										system.Spacer<never>().prop('minLength', 0),
 										!row.wide && track,
-										text(unit.show(row.ms), 12, palette.secondary, true, 64)
+										text(unit.show(row.ms), 12, palette.secondary, {figures: true, width: 64})
 									),
 								row.wide && track,
 								Option.getOrUndefined(

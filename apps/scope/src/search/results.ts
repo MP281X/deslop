@@ -51,7 +51,7 @@ export function levelOf(severity: number): LogLevel {
 }
 
 // One flat object of primitive attribute values, without keys that only repeat the span or carry no diagnosis.
-export function attributesFlat(attributes: Attributes, name: string, failedSpan: boolean) {
+export function attributesFlat(attributes: Attributes, name: string, options: {readonly failedSpan: boolean}) {
 	const entries = pipe(
 		Record.toEntries(attributes),
 		Array.flatMap(entry => {
@@ -77,7 +77,7 @@ export function attributesFlat(attributes: Attributes, name: string, failedSpan:
 			if (key === 'http.request.method' && String.startsWith(name, `${value}`)) return false
 			if (key === 'client.address' && (value === '127.0.0.1' || value === '::1')) return false
 			if (key === 'rpc.method' && value === name) return false
-			if (key === 'user_agent.original' && !failedSpan) return false
+			if (key === 'user_agent.original' && !options.failedSpan) return false
 			return value !== name
 		})
 	)
@@ -98,7 +98,7 @@ const newestFailureLast = pipe(
 
 export function traceRow(row: FoundTrace) {
 	const side = sideOf(row.service, row.runtime)
-	const relay = Option.flatMap(row.relay, attributes => attributesFlat(attributes, 'Gateway.call', false))
+	const relay = Option.flatMap(row.relay, attributes => attributesFlat(attributes, 'Gateway.call', {failedSpan: false}))
 	const error = diagnosis(row)
 	return {
 		app: appName(row.service),

@@ -1,10 +1,11 @@
-import {Array, Effect, Option, Schema, Stream} from 'effect'
+import {Array, Effect, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import type {Selection} from '@deslop/components/model'
 import {LogoTile} from '@deslop/components/web/tile'
+import {clockOf} from '@deslop/runtime/shared/format'
 
 import type {ScopeScreen} from '#app'
 
@@ -13,6 +14,7 @@ import {sourceFilters} from './screen.ts'
 import {appTextColor, sourceMark} from '#activity/screen.ts'
 import type {WebUi} from '#list/web.ts'
 import {problemDot} from '#operations/screen.ts'
+import type {BrowserParts} from '#search/screen.ts'
 
 // The app filter scrolls sideways: bring the chosen chip into view, including a deep link's once the apps arrive.
 function revealActiveApp(node: HTMLElement) {
@@ -93,7 +95,7 @@ export function operationList(
 					tint: appTint(screen, row.key.app)
 				}),
 				href: screen.links.operation(row.key),
-				item: {...row.item, ...problemDot(row.failed, row.hint)},
+				item: {...row.item, ...problemDot(row.hint, {failed: row.failed})},
 				select: screen.selection.select
 			})
 		)
@@ -121,4 +123,54 @@ export function runList(host: Html.H<never>, ui: WebUi, screen: ScopeScreen) {
 			)
 		)
 	]
+}
+
+// The rows of the list: an operation's runs, the log results, or the operations that match.
+export function listRows(
+	host: Html.H<never>,
+	ui: WebUi,
+	screen: ScopeScreen,
+	list: {
+		readonly empty: ReturnType<WebUi['empty']>
+		readonly filter: BrowserParts
+		readonly operations: ScopeScreen['operations']
+		readonly query: string
+	}
+) {
+	return (activeId: Selection['id']) => {
+		const runs = screen.depth > 0 ? runList(host, ui, screen) : undefined
+		if (runs !== undefined) return runs
+		if (list.filter.logs) {
+			if (list.query === '') return ui.notice(host, 'Search log text')
+			if (list.filter.failed) return ui.notice(host, 'Couldn’t search logs', screen.retry)
+			if (list.filter.loading) return ui.skeleton(host)
+			if (Array.isReadonlyArrayEmpty(list.filter.rows)) return ui.notice(host, 'No matching logs')
+			return Array.map(list.filter.rows, row =>
+				ui.row(host, {
+					active: false,
+					href: Option.getOrUndefined(Option.map(row.trace, trace => screen.links.log(trace, row.span))),
+					item: {
+						id: `log:${row.id}`,
+						line: pipe(
+							[
+								clockOf(row.time, 'millisecond'),
+								row.level,
+								Option.match(row.spanName, {onNone: () => row.operation, onSome: name => `${name} · ${row.operation}`})
+							],
+							Array.filter(String.isNonEmpty),
+							Array.join(' · ')
+						),
+						title: row.message
+					},
+					select: (el, event) =>
+						Option.match(row.trace, {
+							onNone: () => list.filter.inspect(el, event, row),
+							onSome: trace => screen.logTarget(el, event, trace, row.span)
+						})
+				})
+			)
+		}
+		if (Array.isReadonlyArrayEmpty(list.operations)) return list.empty
+		return operationList(host, ui, screen, list.operations, activeId)
+	}
 }

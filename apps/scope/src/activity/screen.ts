@@ -215,10 +215,6 @@ export function groupsAt(board: Board, index: number) {
 	)
 }
 
-export function countLabel(value: number) {
-	return compactCountOf(value)
-}
-
 export function latencyLabel(row: {readonly p50: Duration.Duration; readonly runs: number}) {
 	if (row.runs <= 0) return '—'
 	return durationOf(row.p50)
@@ -292,7 +288,7 @@ export function figuresAt(board: Board, index: number) {
 	const ring = moment.runs <= 0 ? 0 : Number.clamp(moment.failures / moment.runs, {maximum: 1, minimum: 0})
 	const percent = ring * 100
 	return {
-		failed: countLabel(moment.failures),
+		failed: compactCountOf(moment.failures),
 		rate: pipe(
 			[
 				{hit: moment.runs <= 0, label: '—'},
@@ -303,7 +299,7 @@ export function figuresAt(board: Board, index: number) {
 			Option.match({onNone: () => `${Number.round(percent, 0)}%`, onSome: found => found.label})
 		),
 		ring,
-		runs: countLabel(moment.runs)
+		runs: compactCountOf(moment.runs)
 	}
 }
 
@@ -355,12 +351,12 @@ export function activityRead(model: Model, message: {readonly range: TimeFrame; 
 }
 
 // A figure of the board, unread while the board shows another range or its read has failed.
-export function figureText(unread: boolean, text: string) {
-	return unread ? '—' : text
+export function figureText(text: string, options: {readonly unread: boolean}) {
+	return options.unread ? '—' : text
 }
 
 // What the screen reads: the account, the overview and the home's activity of the range, the picked trace and its diagnostics, and the route.
-export function subscriptionsOf(model: Model, iphone: boolean) {
+export function subscriptionsOf(model: Model, options: {readonly iphone: boolean}) {
 	const trace = Option.getOrUndefined(pickedTraceOf(model))
 	return [
 		Subscription.make(
@@ -372,14 +368,14 @@ export function subscriptionsOf(model: Model, iphone: boolean) {
 			)
 		),
 		...diagnosticSubscriptions(diagnosticsFor(model), Message.Diagnostic),
-		routeDepth(model.route, iphone) !== undefined &&
+		routeDepth(model.route, options) !== undefined &&
 			Subscription.make('Scope/Overview', rangeOf(model.route.search), range =>
 				observeRead(
 					ScopeReads.useSync(reads => reads.overview(range)),
 					result => Message.Overview({range, result})
 				)
 			),
-		routeDepth(model.route, iphone) !== undefined &&
+		routeDepth(model.route, options) !== undefined &&
 			Subscription.make('Scope/Activity', rangeOf(model.route.search), range =>
 				observeRead(
 					ScopeReads.useSync(reads => reads.activity(range)),
