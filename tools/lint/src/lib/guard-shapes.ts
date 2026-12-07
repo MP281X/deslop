@@ -2,7 +2,7 @@ import {Array, Option, Predicate, Record, String, pipe} from 'effect'
 
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {isFunction, memberName, returnedExpression, variableOf} from '#lib/ast.ts'
+import {insideGenerator, isFunction, memberName, returnedExpression, variableOf} from '#lib/ast.ts'
 import {effectImport, importedMember} from '#lib/imports.ts'
 import {operation} from '#lib/operation.ts'
 import {sameText} from '#lib/string-shapes.ts'
@@ -92,9 +92,11 @@ export function optionRead(context: Context, node: ESTree.Node) {
 			return operation('Option.match, Option.map or Option.getOrElse', 'unwrapping after a guard', node)
 		}
 	}
+	// A generator returns early on None and reads `.value`, which option-early-return asks for.
 	if (
 		node.type === 'MemberExpression' &&
 		Option.contains(memberName(node), 'value') &&
+		!insideGenerator(node) &&
 		guardedOption(context, node, context.sourceCode.getText(node.object))
 	) {
 		return operation('Option.match, Option.map or Option.getOrElse', 'reading .value after a guard', node)
