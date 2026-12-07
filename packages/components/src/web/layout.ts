@@ -67,14 +67,8 @@ export const WatchWorkspace = Mount.makeStream('WatchDesignWorkspace', {args: {}
 						return
 					}
 
-					const axis = Boolean.match(columns.matches, {
-						onFalse: () =>
-							Boolean.match(rows.matches, {
-								onFalse: Function.constUndefined,
-								onTrue: Function.constant('rows' as const)
-							}),
-						onTrue: Function.constant('columns' as const)
-					})
+					const rowsAxis = rows.matches ? ('rows' as const) : undefined
+					const axis = columns.matches ? ('columns' as const) : rowsAxis
 					if (axis === undefined) {
 						Queue.offerUnsafe(out, resized({...size, web: {}}))
 						return
@@ -174,27 +168,28 @@ const KeepPaneScroll = Mount.makeStream(
 				}
 				MutableRef.set(offset, box.scrollTop)
 			}
-			// An implicitly focusable scroller can lose focus when its content fits.
-			function keepFocus() {
+			// An implicitly focusable scroller can lose focus when its content fits, so it keeps focus until it blurs.
+			function holdFocus(event: Event) {
+				if (event.type === 'blur') {
+					box.removeAttribute('tabindex')
+					return
+				}
 				if (box.parentElement?.classList.contains('design-explicit-detail') === true) {
 					box.setAttribute('tabindex', '-1')
 				}
 			}
-			function clearFocus() {
-				box.removeAttribute('tabindex')
-			}
 			const observer = new ResizeObserver(restore)
 			observer.observe(box)
 			Array.forEach(box.children, child => observer.observe(child))
-			box.addEventListener('focus', keepFocus)
-			box.addEventListener('blur', clearFocus)
+			box.addEventListener('focus', holdFocus)
+			box.addEventListener('blur', holdFocus)
 			box.addEventListener('scroll', remember)
 			return () => {
 				observer.disconnect()
-				box.removeEventListener('focus', keepFocus)
-				box.removeEventListener('blur', clearFocus)
+				box.removeEventListener('focus', holdFocus)
+				box.removeEventListener('blur', holdFocus)
 				box.removeEventListener('scroll', remember)
-				clearFocus()
+				box.removeAttribute('tabindex')
 			}
 		})
 )
@@ -263,26 +258,30 @@ const KeepPaneFocus = Mount.makeStream(
 	}
 )
 
-export function paneGrid<M>(h: Html.H<M>, parts: ListParts, hasRegion: boolean, fullWidth: boolean, item?: string) {
+export function paneGrid<M>(
+	h: Html.H<M>,
+	parts: ListParts,
+	options: {fullWidth: boolean; hasRegion: boolean; item?: string | Absent}
+) {
 	return h.div
 		.class(
 			'design-panes',
-			parts.bounded && !hasRegion && 'design-bounded',
-			(parts.showSidebar || (hasRegion && parts.seam !== undefined)) && 'design-split'
+			parts.bounded && !options.hasRegion && 'design-bounded',
+			(parts.showSidebar || (options.hasRegion && parts.seam !== undefined)) && 'design-split'
 		)
-		.onMount(KeepPaneFocus({item, wide: parts.wide}))
+		.onMount(KeepPaneFocus({item: options.item, wide: parts.wide}))
 		.attr('data-seam', parts.seam?.axis)
 		.style(
 			Option.match(Option.fromUndefinedOr(parts.seam), {
-				onNone: () => ({maxInlineSize: fullWidth && 'none'}),
+				onNone: () => ({maxInlineSize: options.fullWidth && 'none'}),
 				onSome: seam => ({'--design-tracks': `${seam.lead}px ${seam.gap}px minmax(0, 1fr)`})
 			})
 		)
 }
 
-export function paneScroll<M>(h: Html.H<M>, retain: boolean, item?: string) {
+export function paneScroll<M>(h: Html.H<M>, options: {item?: string | Absent; retain: boolean}) {
 	const scroll = h.div.key('scroll').class('design-pane-scroll')
-	if (retain) return scroll.onMount(KeepPaneScroll({item}))
+	if (options.retain) return scroll.onMount(KeepPaneScroll({item: options.item}))
 	return scroll
 }
 
@@ -328,7 +327,12 @@ const ResizePane = Mount.makeStream(
 				node.setPointerCapture(event.pointerId)
 				MutableRef.set(drag, {offset: event.clientX - lead.getBoundingClientRect().right, pointer: event.pointerId})
 			}
+			// A drag follows its pointer until the divider loses the pointer's capture.
 			function pointermove(event: PointerEvent) {
+				if (event.type === 'lostpointercapture') {
+					MutableRef.set(drag, undefined)
+					return
+				}
 				const current = MutableRef.get(drag)
 				if (current?.pointer !== event.pointerId) return
 				move(event.clientX - current.offset - lead.getBoundingClientRect().left)
@@ -342,11 +346,8 @@ const ResizePane = Mount.makeStream(
 				else return
 				event.preventDefault()
 			}
-			function clearDrag() {
-				MutableRef.set(drag, undefined)
-			}
 			node.addEventListener('keydown', keydown)
-			node.addEventListener('lostpointercapture', clearDrag)
+			node.addEventListener('lostpointercapture', pointermove)
 			node.addEventListener('pointerdown', pointerdown)
 			node.addEventListener('pointermove', pointermove)
 			const observer = new ResizeObserver(() => {
@@ -361,7 +362,7 @@ const ResizePane = Mount.makeStream(
 			return () => {
 				observer.disconnect()
 				node.removeEventListener('keydown', keydown)
-				node.removeEventListener('lostpointercapture', clearDrag)
+				node.removeEventListener('lostpointercapture', pointermove)
 				node.removeEventListener('pointerdown', pointerdown)
 				node.removeEventListener('pointermove', pointermove)
 			}
@@ -454,14 +455,14 @@ export const FocusNode = Mount.make('FocusDesignNode', {}, (node: unknown) =>
 	})
 )
 
-export function focusedIndex(key: string, vertical: boolean, at: number, last: number) {
+export function focusedIndex(key: string, at: number, last: number, options: {vertical: boolean}) {
 	if (key === 'Home') return 0
 	if (key === 'End') return last
-	if ((vertical && key === 'ArrowDown') || (!vertical && key === 'ArrowRight')) {
+	if ((options.vertical && key === 'ArrowDown') || (!options.vertical && key === 'ArrowRight')) {
 		if (at >= last) return 0
 		return at + 1
 	}
-	if ((vertical && key === 'ArrowUp') || (!vertical && key === 'ArrowLeft')) {
+	if ((options.vertical && key === 'ArrowUp') || (!options.vertical && key === 'ArrowLeft')) {
 		if (at <= 0) return last
 		return at - 1
 	}
@@ -496,7 +497,7 @@ export const NavigateMenu = Mount.makeStream(
 					Option.getOrElse(Function.constant(-1))
 				)
 				const last = items.length - 1
-				const next = focusedIndex(event.key, true, at, last)
+				const next = focusedIndex(event.key, at, last, {vertical: true})
 				if (next === undefined) return
 				event.preventDefault()
 				items[next]?.focus()
@@ -573,24 +574,28 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 			const dialog: Event['target'] = event.target
 			if (!(dialog instanceof HTMLDialogElement)) return
 			if (event.newState === 'open') {
-				const active = node.ownerDocument.activeElement
-				const opener = Boolean.match(active === node.ownerDocument.body, {
-					onFalse: () => {
-						if (!(active instanceof HTMLElement)) return undefined
-						return Option.match(Option.fromNullishOr(active.closest<HTMLElement>('.design-menu')), {
-							onNone: () => active,
-							onSome: menuReturn
+				const active: Element | null = node.ownerDocument.activeElement
+				// With focus on the page, the field that last had it stands in once the form has replaced it.
+				const replacement = pipe(
+					Option.fromUndefinedOr(MutableRef.get(focusedField)),
+					Option.filter(last => !last.field.isConnected && last.form.isConnected),
+					Option.map(last => last.form.elements.namedItem(last.field.name)),
+					Option.filter((field): field is HTMLElement => field instanceof HTMLElement)
+				)
+				const focused = pipe(
+					active,
+					Option.liftPredicate((element): element is HTMLElement => element instanceof HTMLElement),
+					Option.flatMap(element =>
+						Option.match(Option.fromNullishOr(element.closest<HTMLElement>('.design-menu')), {
+							onNone: () => Option.some(element),
+							onSome: menu => Option.fromUndefinedOr(menuReturn(menu))
 						})
-					},
-					onTrue: () => {
-						const last = MutableRef.get(focusedField)
-						if (last === undefined || last.field.isConnected || !last.form.isConnected) return undefined
-						const replacement = last.form.elements.namedItem(last.field.name)
-						if (replacement instanceof HTMLElement) return replacement
-						return undefined
-					}
+					)
+				)
+				Option.match(active === node.ownerDocument.body ? replacement : focused, {
+					onNone: Function.constVoid,
+					onSome: element => openers.set(dialog, element)
 				})
-				if (opener !== undefined) openers.set(dialog, opener)
 				return
 			}
 			const opener = openers.get(dialog)

@@ -207,12 +207,12 @@ export function Menu<M>(
 		.children(menuItems(h, options))
 }
 
-export function ControlButton<M>(h: Html.H<M>, disabled: boolean | Absent, destructive?: boolean) {
+export function ControlButton<M>(h: Html.H<M>, options: {destructive?: boolean | Absent; disabled?: boolean | Absent}) {
 	return h.button
 		.class('design-control design-button')
 		.attr('type', 'button')
-		.disabled(disabled === true)
-		.style({...webStyle(workbenchStyles.control), ...(destructive === true && {color: colors.error})})
+		.disabled(options.disabled === true)
+		.style({...webStyle(workbenchStyles.control), ...(options.destructive === true && {color: colors.error})})
 }
 
 export function Notice<M>(h: Html.H<M>, text: string, retry?: Press) {
@@ -224,7 +224,7 @@ export function Notice<M>(h: Html.H<M>, text: string, retry?: Press) {
 				.attr('role', 'status')
 				.style({...webStyle(workbenchStyles.line), margin: '0'})
 				.children(text),
-			retry?.(ControlButton(h, false), 'click').children('Retry')
+			retry?.(ControlButton(h, {disabled: false}), 'click').children('Retry')
 		)
 }
 
@@ -240,7 +240,7 @@ export function Segmented<M>(
 		.children(
 			Array.map(items, item =>
 				choose(
-					ControlButton(h, item.disabled, item.destructive)
+					ControlButton(h, {destructive: item.destructive, disabled: item.disabled})
 						.key(item.id)
 						.attr(
 							'aria-pressed',
@@ -259,7 +259,13 @@ function toolbarRange(action: ToolbarAction) {
 	return undefined
 }
 
-function toolbarView<M>(h: Html.H<M>, toolbar: ToolbarOptions | Absent, scope: string, label: string, icons = false) {
+function toolbarView<M>(
+	h: Html.H<M>,
+	toolbar: ToolbarOptions | Absent,
+	scope: string,
+	label: string,
+	look: {icons?: boolean | Absent} = {}
+) {
 	if (toolbar === undefined || Array.isReadonlyArrayEmpty(toolbar.actions)) return undefined
 	// A narrow screen folds a range and its neighbours into the toolbar's own popover menu.
 	const folds =
@@ -309,7 +315,10 @@ function toolbarView<M>(h: Html.H<M>, toolbar: ToolbarOptions | Absent, scope: s
 						.children(
 							Array.map(action.menu, item =>
 								toolbar.choose(
-									ControlButton(h, action.disabled === true || item.disabled === true, item.destructive)
+									ControlButton(h, {
+										destructive: item.destructive,
+										disabled: action.disabled === true || item.disabled === true
+									})
 										.key(item.id)
 										.attr(
 											'aria-pressed',
@@ -326,7 +335,10 @@ function toolbarView<M>(h: Html.H<M>, toolbar: ToolbarOptions | Absent, scope: s
 				}
 				// The header draws every action as its glyph, a menu's too.
 				const symbol = Option.getOrUndefined(
-					Option.liftPredicate(action.symbol, () => icons && (action.menu === undefined || scope === 'header'))
+					Option.liftPredicate(
+						action.symbol,
+						() => look.icons === true && (action.menu === undefined || scope === 'header')
+					)
 				)
 				if (action.href !== undefined && action.menu === undefined) {
 					return h.a
@@ -418,7 +430,7 @@ export function Sheet<M, R>(h: Html.H<M>, options: SheetOptions<View.Input<M, R>
 
 // The actions as cells of the hard header.
 export function HeaderActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
-	return toolbarView(h, toolbar, 'header', 'Actions', true)
+	return toolbarView(h, toolbar, 'header', 'Actions', {icons: true})
 }
 
 function sidebarToggle<M>(h: Html.H<M>, parts: ListParts, options: {readonly glyph: boolean}) {
@@ -432,8 +444,12 @@ function sidebarToggle<M>(h: Html.H<M>, parts: ListParts, options: {readonly gly
 	return toggle.onMount(FocusNode({}))
 }
 
-function paneTitle<M, R>(h: Html.H<M>, heading: PaneTitle<View.Input<M, R>>, list: boolean, stale?: boolean) {
-	const title = h.h1.class(list ? 'design-workspace-title' : 'design-detail-title').children(heading.title)
+function paneTitle<M, R>(
+	h: Html.H<M>,
+	heading: PaneTitle<View.Input<M, R>>,
+	options: {list: boolean; stale?: boolean}
+) {
+	const title = h.h1.class(options.list ? 'design-workspace-title' : 'design-detail-title').children(heading.title)
 	return h.header
 		.class('design-pane-title')
 		.children(
@@ -448,7 +464,7 @@ function paneTitle<M, R>(h: Html.H<M>, heading: PaneTitle<View.Input<M, R>>, lis
 								.children(title, h.span.style({display: 'flex'}).children(heading.badge)),
 					heading.subtitle !== undefined && h.p.class('design-caption').children(heading.subtitle)
 				),
-			stale !== undefined && ReadStatus(h, {props: {stale}})
+			options.stale !== undefined && ReadStatus(h, {props: {stale: options.stale}})
 		)
 }
 
@@ -467,15 +483,14 @@ function frame<M>(h: Html.H<M>) {
 
 export function Layout<M, R>(
 	h: Html.H<M>,
-	options: LayoutOptions<View.Input<M, R>> & {content: View.Input<M, R>},
-	stale = false
+	options: LayoutOptions<View.Input<M, R>> & {content: View.Input<M, R>; stale?: boolean}
 ) {
 	return frame(h).children(
 		// A title takes the workspace's own header bar, with its padding and rule, over the content.
 		options.title !== undefined &&
 			h.div
 				.class('design-dock design-list-dock design-workspace-bar')
-				.children(paneTitle<M, R>(h, {title: options.title}, true, stale)),
+				.children(paneTitle<M, R>(h, {title: options.title}, {list: true, stale: options.stale ?? false})),
 		options.toolbar !== undefined && (toolbarView(h, options.toolbar, 'screen', 'Actions') ?? h.div.attr('hidden', '')),
 		options.content,
 		options.sheet !== undefined && Sheet<M, R>(h, options.sheet)
@@ -654,22 +669,23 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 		)
 	}
 
-	function search(parts: ListParts, bar: boolean) {
+	function search(parts: ListParts, place: {bar: boolean}) {
 		if (hard) return undefined
 		// A narrow persistent bar has no room for it beside the title and actions.
-		if (bar !== (fullBar(parts) && (parts.wide || !persistentBar)) || (persistentBar && listOffscreen(parts))) {
+		if (place.bar !== (fullBar(parts) && (parts.wide || !persistentBar)) || (persistentBar && listOffscreen(parts))) {
 			return undefined
 		}
 		return optionalChild(options.search, value => Search(h, value))
 	}
 
-	function heading(parts: ListParts, value: PaneTitle<View.Input<M, R>> | Absent, bar: boolean) {
+	function heading(parts: ListParts, value: PaneTitle<View.Input<M, R>> | Absent, place: {bar: boolean}) {
 		if (
-			(options.headingInBar === true && parts.showSidebar && parts.seam === undefined && parts.width >= 1024) !== bar
+			(options.headingInBar === true && parts.showSidebar && parts.seam === undefined && parts.width >= 1024) !==
+			place.bar
 		) {
 			return undefined
 		}
-		return optionalChild(value, title => paneTitle(h, title, false))
+		return optionalChild(value, title => paneTitle(h, title, {list: false}))
 	}
 
 	function backInBar(parts: ListParts) {
@@ -681,23 +697,20 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 		)
 	}
 
-	function backButton(glyph = false) {
+	const backLabel = persistentBar ? 'Back' : shelf.title
+	function backButton(look: {glyph: boolean}) {
 		return options.selection
 			.back(Button(h), 'click')
 			.class('design-control design-back')
 			.attr('aria-label', 'Back')
-			.children(
-				Icon(h, 'chevron.left', ICON_SIZE),
-				Boolean.match(glyph, {
-					onFalse: () => Boolean.match(persistentBar, {onFalse: () => shelf.title, onTrue: Function.constant('Back')}),
-					onTrue: Function.constUndefined
-				})
-			)
+			.children(Icon(h, 'chevron.left', ICON_SIZE), look.glyph ? undefined : backLabel)
 	}
 
-	function dock(parts: ListParts, bar: boolean) {
-		if (hard || fullBar(parts) !== bar) return undefined
-		const toolbar = toolbarView(h, shelf.toolbar, 'list', `${shelf.title} list actions`, options.listActionIcons)
+	function dock(parts: ListParts, place: {bar: boolean}) {
+		if (hard || fullBar(parts) !== place.bar) return undefined
+		const toolbar = toolbarView(h, shelf.toolbar, 'list', `${shelf.title} list actions`, {
+			icons: options.listActionIcons
+		})
 		// A wide screen keeps the detail's column even with no detail to draw; the toggle can wait for one.
 		const toggle =
 			options.detail !== undefined &&
@@ -708,10 +721,10 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 			.key('dock')
 			.class('design-dock design-list-dock', fullBar(parts) && 'design-workspace-bar')
 			.children(
-				backInBar(parts) && backButton(),
-				paneTitle(h, shelf, true, stale),
+				backInBar(parts) && backButton({glyph: false}),
+				paneTitle(h, shelf, {list: true, stale}),
 				toggle !== false && h.div.class('design-toolbar').children(toggle),
-				search(parts, true),
+				search(parts, {bar: true}),
 				toolbar
 			)
 	}
@@ -721,7 +734,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 			parts: ListParts,
 			paneDock: ReturnType<typeof dock>,
 			footer: PaneLeaf<View.Input<M, R>> | Absent,
-			footerInDetail: boolean
+			place: {footerInDetail: boolean}
 		) {
 			const withRail = showsRail(parts, rail)
 			const contents = [
@@ -734,7 +747,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 						paddingBlockEnd: parts.wide && !withRail && rail?.content !== undefined && '0'
 					})
 					.children(
-						search(parts, false),
+						search(parts, {bar: false}),
 						shelf.top,
 						...read(
 							shelf.state,
@@ -780,7 +793,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 						shelf.bottom
 					)
 			]
-			const scroll = paneScroll(h, parts.bounded).children(
+			const scroll = paneScroll(h, {retain: parts.bounded}).children(
 				Option.match(Option.fromUndefinedOr(rail), {
 					onNone: () => contents,
 					onSome: side =>
@@ -836,7 +849,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 					...(parts.showSidebar || (parts.bounded && options.region === undefined)
 						? [paneDock, scroll]
 						: [scroll, paneDock]),
-					!footerInDetail && footer
+					!place.footerInDetail && footer
 				)
 		}
 	}
@@ -844,7 +857,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 	return ListModel(h, {
 		props: detailLayout.props,
 		view: parts => {
-			const paneDock = dock(parts, false)
+			const paneDock = dock(parts, {bar: false})
 			const footerInDetail = options.keepListFooterVisible === true && listOffscreen(parts)
 			const footer = optionalChild(options.listFooter, content =>
 				h.div
@@ -854,7 +867,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 					.children(content)
 			)
 
-			const list = listDrawing.pane(parts, paneDock, footer, footerInDetail)
+			const list = listDrawing.pane(parts, paneDock, footer, {footerInDetail})
 
 			const backInDetail = parts.bounded || !parts.wide
 			const phoneStatus = !parts.wide && ReadStatus(h, {props: {stale}})
@@ -899,8 +912,8 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 							shelfAtDetail &&
 								h.div
 									.class('design-toolbar')
-									.children(paneTitle(h, shelf, true, stale), sidebarToggle(h, parts, {glyph: false})),
-							heading(parts, panel.heading, true),
+									.children(paneTitle(h, shelf, {list: true, stale}), sidebarToggle(h, parts, {glyph: false})),
+							heading(parts, panel.heading, {bar: true}),
 							options.detailBarStart,
 							listActions,
 							detailToolbar,
@@ -927,7 +940,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 							: []
 					const detailContents = [
 						Array.isReadonlyArrayNonEmpty(keptRows) && h.div.class('design-list-body').children(shelf.top, ...keptRows),
-						heading(parts, panel.heading, false),
+						heading(parts, panel.heading, {bar: false}),
 						listOffscreen(parts) && shelf.state.state === 'stale' && Notice(h, shelf.state.text, shelf.state.retry),
 						...read(
 							panel.state,
@@ -947,8 +960,8 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 								h.div
 									.key('back')
 									.class('design-back-bar', parts.wide && !bareDetail && 'design-back-folded')
-									.children(backButton(), phoneStatus),
-							paneScroll(h, parts.bounded, detailLayout.props.id).children(
+									.children(backButton({glyph: false}), phoneStatus),
+							paneScroll(h, {item: detailLayout.props.id, retain: parts.bounded}).children(
 								h.div
 									.key(detailLayout.props.id ?? 'board')
 									.class('design-detail-body')
@@ -992,6 +1005,8 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 						)
 				}
 			})
+			const headerToggle =
+				options.detail !== undefined && parts.showSidebar ? sidebarToggle(h, parts, {glyph: true}) : undefined
 			return parts
 				.watch(
 					frame(h).class(
@@ -1002,18 +1017,11 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 					WatchWorkspace({})
 				)
 				.children(
-					dock(parts, true),
+					dock(parts, {bar: true}),
 					options.header?.({
 						search: optionalChild(options.search, value => Search(h, value)),
 						// A detail that fills the screen is left by Back, else the list's pane is shown or hidden.
-						toggle: Boolean.match(detailLayout.opened && backInDetail, {
-							onFalse: () =>
-								Boolean.match(options.detail !== undefined && parts.showSidebar, {
-									onFalse: Function.constUndefined,
-									onTrue: () => sidebarToggle(h, parts, {glyph: true})
-								}),
-							onTrue: () => backButton(true)
-						}),
+						toggle: detailLayout.opened && backInDetail ? backButton({glyph: true}) : headerToggle,
 						toolbar: shelf.toolbar
 					}),
 					optionalChild(options.tabs, value => Tabs(h, value)),
@@ -1021,7 +1029,11 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 						.attr('aria-hidden', 'true')
 						.style({overflow: 'hidden', position: 'relative'})
 						.children(h.span.class('design-seam-measure')),
-					paneGrid(h, parts, options.region !== undefined, showsRail(parts, rail), detailLayout.props.id)
+					paneGrid(h, parts, {
+						fullWidth: showsRail(parts, rail),
+						hasRegion: options.region !== undefined,
+						item: detailLayout.props.id
+					})
 						.attrs(tabPanel(options.tabs))
 						.children(
 							list,
@@ -1046,12 +1058,12 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 	})
 }
 
-export function dropTarget(label: string, accent: string, available: boolean) {
+export function dropTarget(label: string, accent: string, options: {available: boolean}) {
 	return watchDrops(
 		label,
 		`background-color:${colors.glass};border:2px dashed ${accent};border-radius:24px;
 			box-sizing:border-box;color:${colors.ink};font:600 17px/1.35 ${FONT};height:auto;
 			inset:12px;margin:0;padding:24px;place-items:center;pointer-events:none;text-align:center;width:auto`,
-		available
+		options
 	)
 }

@@ -1,4 +1,4 @@
-import {Boolean, Function, Schema, Stream} from 'effect'
+import {Function, Schema, Stream} from 'effect'
 
 import {Subscription} from 'effect/ui'
 import {Html} from 'effect/ui/html'
@@ -23,8 +23,9 @@ export const ReadStatus = Html.component({
 		Subscription.make('offline', Stream.map(Stream.fromEventListener(window, 'offline'), Function.constFalse))
 	],
 	update: ($, online) => $.set(online),
-	view: (h, online) =>
-		h.span
+	view: (h, online) => {
+		const staleText = h.props.stale ? 'Stale' : ''
+		return h.span
 			.class('design-read-status')
 			.style({
 				alignSelf: 'center',
@@ -38,11 +39,6 @@ export const ReadStatus = Html.component({
 				verticalAlign: 'middle'
 			})
 			.attr('role', 'status')
-			.children(
-				Boolean.match(online, {
-					onFalse: Function.constant('Offline'),
-					onTrue: () =>
-						Boolean.match(h.props.stale, {onFalse: Function.constant(''), onTrue: Function.constant('Stale')})
-				})
-			)
+			.children(online ? staleText : 'Offline')
+	}
 })

@@ -35,7 +35,7 @@ import {colors} from '#src/shared/styles.ts'
 import type {Hue} from '#src/shared/styles.ts'
 
 function Button<M>(h: Html.H<M>, options: ButtonOptions) {
-	const control = ControlButton(h, options.disabled, options.destructive)
+	const control = ControlButton(h, {destructive: options.destructive, disabled: options.disabled})
 
 	return keyed(
 		Option.match(Option.fromUndefinedOr(options.form), {
@@ -205,27 +205,24 @@ const FollowLogs = Mount.make('FollowDesignLogs', {}, (node: HTMLElement) =>
 	)
 )
 
-export function readLayouts<M>(
+export function readLayouts<M>(view: {
 	stale: boolean
-): Pick<ReturnType<typeof webComponents<M>>, 'layout'> & Pick<ReturnType<typeof webComponents<M>>, 'listDetail'> {
+}): Pick<ReturnType<typeof webComponents<M>>, 'layout'> & Pick<ReturnType<typeof webComponents<M>>, 'listDetail'> {
 	return {
 		layout: (h, options) =>
-			Layout(
-				h,
-				{
-					...options,
-					content: Option.match(Option.fromUndefinedOr(options.header), {
-						onNone: Function.constant(options.content),
-						onSome: header => HardFrame(h, header, options.content)
-					}),
-					title: Option.match(Option.fromUndefinedOr(options.header), {
-						onNone: () => options.title ?? document.title,
-						onSome: Function.constUndefined
-					})
-				},
-				stale
-			),
-		listDetail: (h, options) => ListDetail(h, {...options, stale})
+			Layout(h, {
+				...options,
+				content: Option.match(Option.fromUndefinedOr(options.header), {
+					onNone: Function.constant(options.content),
+					onSome: header => HardFrame(h, header, options.content)
+				}),
+				stale: view.stale,
+				title: Option.match(Option.fromUndefinedOr(options.header), {
+					onNone: () => options.title ?? document.title,
+					onSome: Function.constUndefined
+				})
+			}),
+		listDetail: (h, options) => ListDetail(h, {...options, stale: view.stale})
 	}
 }
 
@@ -358,7 +355,7 @@ export function webComponents<M>(appearance: {
 					),
 			history: History,
 			image: Image,
-			...readLayouts<M>(false),
+			...readLayouts<M>({stale: false}),
 			logs: (h, text) => h.pre.class('design-logs').attr('tabindex', '0').onMount(FollowLogs({})).children(text),
 			// A message with nothing to press is one the screen waits on, such as a sign-in; failed and empty states sit centred in their pane.
 			message: (h, text, actions) =>

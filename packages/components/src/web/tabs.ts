@@ -45,7 +45,7 @@ const WatchTabs = Mount.makeStream('WatchDesignTabs', {args: {}}, (strip: HTMLEl
 			const tabs = Array.fromIterable(strip.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
 			const at = Option.getOrUndefined(Array.findFirstIndex(tabs, tab => tab === event.target))
 			if (at === undefined) return
-			const index = focusedIndex(event.key, false, at, tabs.length - 1)
+			const index = focusedIndex(event.key, at, tabs.length - 1, {vertical: false})
 			if (index === undefined) return
 			const next = tabs[index]
 			if (next === undefined) return

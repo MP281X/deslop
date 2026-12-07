@@ -46,7 +46,7 @@ export function Directory(h: Html.H<never>, screen: GatewayScreen) {
 	const base = webComponents<never>({hue: hues.gateway})
 	const ui = {
 		...base,
-		...readLayouts<never>(stale),
+		...readLayouts<never>({stale}),
 		board: (host, current) => UsageHome(host, current, {logos, mark: icon}),
 		listDetail: (host, options) =>
 			ListDetail(host, {

@@ -19,11 +19,11 @@ function transfer(event: DragEvent) {
 }
 
 // Catch the browser's default navigation even over a sheet or a signed-out page.
-export function watchDrops(label: string, style: string, available: boolean) {
+export function watchDrops(label: string, style: string, options: {available: boolean}) {
 	function over(event: DragEvent) {
 		const payload = transfer(event)
 		if (payload === undefined) return
-		payload.dropEffect = available ? ('copy' as const) : ('none' as const)
+		payload.dropEffect = options.available ? ('copy' as const) : ('none' as const)
 	}
 
 	return Stream.callback<File | string>(queue =>
@@ -46,7 +46,7 @@ export function watchDrops(label: string, style: string, available: boolean) {
 				function enter(event: DragEvent) {
 					if (transfer(event) === undefined) return
 					MutableRef.increment(depth)
-					if (!available || target.matches(':popover-open')) return
+					if (!options.available || target.matches(':popover-open')) return
 					target.showPopover()
 					target.style.display = 'grid'
 				}
@@ -58,7 +58,7 @@ export function watchDrops(label: string, style: string, available: boolean) {
 				function drop(event: DragEvent) {
 					clear()
 					const payload = transfer(event)
-					if (!available || payload === undefined) return
+					if (!options.available || payload === undefined) return
 
 					const file = payload.files.item(0)
 					if (file !== null) {

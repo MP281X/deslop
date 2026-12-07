@@ -61,7 +61,7 @@ export const pastedFiles = Stream.map(
 
 // The text or file dropped on the page, as what to add.
 export function droppedBookings(available: boolean) {
-	return Stream.map(dropTarget('Drop an image or PDF to add a booking', colors.accent.trips, available), input => {
+	return Stream.map(dropTarget('Drop an image or PDF to add a booking', colors.accent.trips, {available}), input => {
 		if (Predicate.isString(input)) return ImportIntent.cases.Text.make({text: input})
 		return bookingFile(offer(input))
 	})

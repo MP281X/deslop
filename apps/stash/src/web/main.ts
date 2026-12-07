@@ -86,7 +86,7 @@ const layerDevice = Layer.provide(
 		Effect.map(HttpClient.HttpClient, client => ({
 			activation: Stream.never,
 			drop: (available: boolean) =>
-				Stream.map(dropTarget('Drop a link or image to save', colors.accent.stash, available), input => {
+				Stream.map(dropTarget('Drop a link or image to save', colors.accent.stash, {available}), input => {
 					if (Predicate.isString(input)) return new CaptureInput(captureLink(input))
 					return new CaptureInput(readImage(input))
 				}),
