@@ -80,7 +80,13 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 		const send = Effect.gen(function* () {
 			if (Array.isReadonlyArrayEmpty(yield* sql`SELECT 1 FROM alert_devices LIMIT 1`)) return
 			for (const stop of persistentStops(yield* machine.snapshot)) {
-				for (const device of yield* targets({item: stop.id, stoppedAt: stop.stoppedAt})) yield* deliver(device, stop)
+				// One device's Auth or APNs failure leaves the others' alerts going.
+				for (const device of yield* targets({item: stop.id, stoppedAt: stop.stoppedAt})) {
+					yield* Effect.ignore(deliver(device, stop), {
+						log: 'Warn',
+						message: 'A service alert could not be delivered to one device'
+					})
+				}
 			}
 		})
 		if (apns.enabled && (yield* liveHostControls(yield* dataDirectory))) {
