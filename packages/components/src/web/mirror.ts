@@ -15,6 +15,8 @@ import type {MirrorBar, MirrorTick} from '#src/shared/slots.ts'
 const BAR = 0.62
 // A bar's brightness is drawn in these steps, so bars of one colour and brightness share a path.
 const LEVELS = 16
+// The round steps a gridline may take, times a power of ten.
+const STEPS = [1, 2, 2.5, 5, 10]
 
 // A chosen slot, and whether the keyboard chose it.
 export type MirrorTap = {readonly index: number; readonly keyed: boolean}
@@ -60,6 +62,8 @@ const Tap = Mount.makeStream('DeslopMirrorTap', {args: {}}, (node: unknown) =>
 
 export type MirrorOptions = {
 	readonly down: readonly MirrorBar[]
+	// Round gridlines over a whole chart, each labelled by this, and the bars drawn to that scale.
+	readonly grid?: (value: number) => string
 	// A CSS length: the height of both halves and the gap between them.
 	readonly height: string
 	// Data that is no longer current: the chart is dimmed and answers no tap or key.
@@ -69,6 +73,8 @@ export type MirrorOptions = {
 	readonly legend?: readonly {readonly color: string; readonly label: string}[]
 	// The moment the chart shows: its slot and what it reads there. Given, the chart is one slider the arrow keys move; none leaves it a picture.
 	readonly moment?: {readonly index: number; readonly text: string}
+	// The slot a tap chose, marked behind its bar.
+	readonly picked?: number | undefined
 	// What the gutter beside the plot names: each half and its scale; none leaves the gutter out.
 	readonly scale?: {
 		readonly down: {readonly name: string; readonly scale: string}
@@ -121,6 +127,35 @@ function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, option
 
 // Two stacked bar charts back to back, such as CPU above and memory below one centre line. Every chart drawn with the same slots lines up with the others.
 export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
+	// About four round steps from zero over the tallest stack, such as 0, 1M, 2M and 3M.
+	const grid = Option.map(Option.fromUndefinedOr(options.grid), format => {
+		const most = Number.max(
+			1,
+			pipe(
+				Array.groupBy(options.up, bar => String.String(bar.x)),
+				Record.values,
+				Array.map(stack => Number.sumAll(Array.map(stack, bar => bar.value))),
+				Array.reduce(0, Number.max)
+			)
+		)
+		const power = 10 ** Math.floor(Math.log10(most / 3))
+		// Counts never step by a fraction.
+		const step = Number.max(
+			1,
+			pipe(
+				Array.findFirst(STEPS, size => size * power >= most / 3),
+				Option.getOrElse(Function.constant(10)),
+				size => size * power
+			)
+		)
+		// At least three steps, so a single call never fills the chart.
+		const top = step * Number.max(3, Math.ceil(most / step))
+		return {format, lines: Array.makeBy(Number.round(top / step, 0) + 1, index => index * step), top}
+	})
+	const up = Option.match(grid, {
+		onNone: () => options.up,
+		onSome: found => Array.map(options.up, bar => ({...bar, y: bar.value / found.top}))
+	})
 	const plot = h.div
 		.class('design-mirror-plot')
 		.attrs({
@@ -131,7 +166,26 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 			})
 		})
 		.children(
-			half(h, options.up, options.slots, {up: true}),
+			...Option.toArray(
+				Option.map(grid, found =>
+					h.div
+						.key('grid')
+						.class('design-mirror-grid')
+						.attr('aria-hidden', 'true')
+						.children(
+							Array.map(found.lines, value =>
+								h.span.key(String.String(value)).style({'--at': String.String(value / found.top)})
+							)
+						)
+				)
+			),
+			options.picked !== undefined &&
+				h.span
+					.key('picked')
+					.class('design-mirror-picked')
+					.attr('aria-hidden', 'true')
+					.style({'--at': String.String(options.picked / options.slots), '--width': String.String(1 / options.slots)}),
+			half(h, up, options.slots, {up: true}),
 			options.whole !== true && half(h, options.down, options.slots, {up: false}),
 			options.moment !== undefined &&
 				h.input
@@ -151,8 +205,25 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 		.class('design-mirror')
 		.attr('data-scale', options.scale === undefined ? undefined : '')
 		.attr('data-held', options.held === true ? '' : undefined)
+		.attr('data-grid', Option.isSome(grid) ? '' : undefined)
 		.style({'--mirror-height': options.height})
 		.children(
+			...Option.toArray(
+				Option.map(grid, found =>
+					h.div
+						.key('grid-labels')
+						.class('design-mirror-grid-labels')
+						.attr('aria-hidden', 'true')
+						.children(
+							Array.map(found.lines, value =>
+								h.span
+									.key(String.String(value))
+									.style({'--at': String.String(value / found.top)})
+									.children(found.format(value))
+							)
+						)
+				)
+			),
 			options.scale !== undefined && [
 				h.div
 					.key('scale')

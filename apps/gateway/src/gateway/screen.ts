@@ -5,9 +5,7 @@ import {Array, Equal, Option, Predicate, Redacted, Result, Schema, String, pipe}
 import {Url} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
-import type {View} from 'effect/ui'
 
-import type {Destination} from '@deslop/components/model'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
@@ -64,31 +62,6 @@ const directoryMessages = {
 
 export function paneId(pane: DirectoryPane) {
 	return DirectoryPane.match(pane, {Key: item => `key:${item.provider}`, Server: item => `server:${item.id}`})
-}
-
-// The keys and servers as the places the directory opens, each with its row: the list's rows are drawn from them.
-export function entriesOf<
-	Key extends {readonly item: {readonly title: string}; readonly provider: AiProvider},
-	Server extends {readonly id: ServerId; readonly item: {readonly title: string}}
->(
-	rows: {readonly keys: Option.Option<readonly Key[]>; readonly servers: Option.Option<readonly Server[]>},
-	open: View.Part<string, [event: string, pane: DirectoryPane]>
-) {
-	function location(pane: DirectoryPane, label: string) {
-		return {id: paneId(pane), label, press: (el, event) => open(el, event, pane)} satisfies Destination
-	}
-	return {
-		keys: pipe(
-			rows.keys,
-			Option.getOrElse(Array.empty<Key>),
-			Array.map(row => ({entry: location(DirectoryPane.cases.Key.make({provider: row.provider}), row.item.title), row}))
-		),
-		servers: pipe(
-			rows.servers,
-			Option.getOrElse(Array.empty<Server>),
-			Array.map(row => ({entry: location(DirectoryPane.cases.Server.make({id: row.id}), row.item.title), row}))
-		)
-	}
 }
 
 // The pane a row id names, the inverse of `paneId`.

@@ -36,6 +36,7 @@
 		"./web/person": "./src/web/person.ts",
 		"./web/roster": "./src/web/roster.ts",
 		"./web/search": "./src/web/search.ts",
+		"./web/split": "./src/web/split.ts",
 		"./web/status": "./src/web/status.ts",
 		"./web/tables": "./src/web/tables.ts",
 		"./web/tile": "./src/web/tile.ts",

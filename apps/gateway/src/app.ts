@@ -4,9 +4,8 @@ import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 import type {View, Component} from 'effect/ui'
 
-import type {Components} from '@deslop/components/components'
 import {chooseRow, chooseToolbar, signOutChoice} from '@deslop/components/model'
-import type {PaneLeaf, ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
+import type {ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
@@ -19,7 +18,6 @@ import type {Entry} from './reads.ts'
 import {GatewayReads, GatewayRoute, navigation, periodOf, selectedProvider} from './reads.ts'
 
 import {keyChart, spendRows} from '#ai-metering/screen.ts'
-import type {AiProvider} from '#ai-proxy/contract.ts'
 import {keyRows} from '#ai-proxy/screen.ts'
 import type {ServerId} from '#connections/contract.ts'
 import {serverRows} from '#connections/screen.ts'
@@ -278,15 +276,6 @@ const app = shellApp({
 	screen: Screen,
 	workspace: navigation.layer
 })
-
-// The hosts draw the cost trace, marks and field; the directory keeps their shared model and layout.
-export type GatewayUi<H, C, S> = Components<H, C, S> & {
-	// The home: keys and servers over time.
-	board: (host: H, screen: GatewayScreen) => S
-	logos: Record<AiProvider, string>
-	mark: Option.Option<string>
-	pasteField: (host: H, screen: GatewayScreen) => PaneLeaf<C>
-}
 
 export type GatewayScreen = Omit<AppScreen<Component.Headless.Parts<typeof Screen>>, 'toolbar'> & {
 	readonly signOutProblem: Option.Option<string>

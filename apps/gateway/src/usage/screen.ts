@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {bars} from '@deslop/components/board'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
-import {compactCountFormat, countFormat, usdOf} from '@deslop/runtime/shared/format'
+import {usdOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {UsageRange} from './contract.ts'
@@ -50,13 +50,6 @@ export function listWaits(
 			group => Option.isSome(group.problem) || Option.exists(group.value, Array.isReadonlyArrayNonEmpty)
 		)
 	)
-}
-
-// The entries someone has to act on: a refused key or a connection that is expired or failing.
-export function attentionOf<Entry extends {readonly row: {readonly item: {readonly problem: Option.Option<unknown>}}}>(
-	items: readonly Entry[]
-) {
-	return Array.filter(items, item => Option.isSome(item.row.item.problem))
 }
 
 function startOf(range: UsageRange, index: number) {
@@ -265,18 +258,6 @@ export function totalsOver(board: Board, span: readonly number[]) {
 	return {calls: Number.sumAll(Array.map(moments, callsIn)), tokens: Number.sumAll(Array.map(moments, tokensIn))}
 }
 
-export function keyAt(board: Board, at: number, provider: AiProvider) {
-	return keyOver(board, [at], provider)
-}
-
-export function callsAt(board: Board, at: number, id: ServerId) {
-	return callsOver(board, [at], id)
-}
-
-export function totalsAt(board: Board, at: number) {
-	return totalsOver(board, [at])
-}
-
 // The order the keys and servers take their colours in: keys first, then servers by id, whatever the range.
 export function colorIndexes(board: Board) {
 	return Record.fromEntries(
@@ -333,21 +314,7 @@ export function barsOf(board: Board, colorOf: (name: string) => string, rest: st
 	}
 }
 
-export function tokensLabel(use: {readonly tokens: number; readonly tokensUncertain: boolean}) {
-	if (use.tokensUncertain) return `~${compactCountFormat.format(use.tokens)}`
-	return compactCountFormat.format(use.tokens)
-}
-
 export function spendLabel(use: {readonly cost: number; readonly costUncertain: boolean}) {
 	if (use.costUncertain) return `~${usdOf(use.cost)}`
 	return usdOf(use.cost)
-}
-
-export function callsLabel(calls: number) {
-	return `${countFormat.format(calls)} ${calls === 1 ? 'call' : 'calls'}`
-}
-
-// A server that is not connected, or whose last discovery failed.
-export function failing(server: WatchedConnection) {
-	return server.status !== 'Connected' || Option.isSome(server.error)
 }

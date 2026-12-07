@@ -15,9 +15,6 @@ export type Selection = {
 // An event binding with its message arguments already given.
 export type Press = Selection['back']
 
-// An existing button or destination, using the same binding and availability as its visible control.
-export type Destination = ButtonOptions & {id: string}
-
 export type Status = Option.Option.Value<RowData['problem']>['status']
 export type StatusTone = typeof StatusTone.Type
 const StatusTone = Schema.Literals(['success', 'warning', 'error', 'info', 'identity'])

@@ -1,0 +1,238 @@
+import './split.css'
+
+import {Array, Option, Schema, String} from 'effect'
+
+import type {View} from 'effect/ui'
+import type {Html} from 'effect/ui/html'
+
+import {ROW_OPEN, RowLink} from './menu.ts'
+import {MirrorChart} from './mirror.ts'
+import type {MirrorOptions} from './mirror.ts'
+import {FONT, Icon} from './style.ts'
+import {toolbarView} from './toolbar.ts'
+
+import type {Press, ToolbarOptions} from '#src/shared/model.ts'
+
+// How a pane's read stands: waiting for its first answer, failed with nothing to show, or ready.
+export type PaneRead = {
+	readonly loading: boolean
+	readonly problem: Option.Option<string>
+	// Whether asking again can help; a refusal cannot.
+	readonly retry: boolean
+}
+
+export const READY: PaneRead = {loading: false, problem: Option.none(), retry: false}
+
+// The row chosen, or the one the detail shows by default, which only a wide screen marks as it shows the detail beside it.
+export type RowMark = typeof RowMark.Type
+const RowMark = Schema.Literals(['chosen', 'shown'])
+
+// One column of the split: its title, the controls beside it, and its read state or content.
+export type ColumnOptions<M> = {
+	readonly content: () => View.Input<M>
+	// Controls at the end of the column's header, such as the range or the account menu.
+	readonly controls?: View.Input<M>
+	readonly read: PaneRead
+	// A line beside the title, such as a key's masked value or a host.
+	readonly subtitle?: string | undefined
+	readonly title: string
+}
+
+// The list's address, and the press that returns to it in place.
+export type Back = {readonly href: string; readonly press: Press}
+
+// A column: its header, then its one state: skeleton rows while it waits, one line and Retry when it failed, else its content.
+function column<M>(
+	h: Html.H<M>,
+	pane: ColumnOptions<M>,
+	place: {readonly back: Option.Option<Back>; readonly name: string; readonly retry: Press}
+) {
+	return h.section
+		.key(place.name)
+		.class(`split-column split-${place.name}`)
+		.attr('aria-label', pane.title === '' ? undefined : pane.title)
+		.children(
+			h.header.class('split-head').children(
+				Option.getOrUndefined(
+					Option.map(place.back, back =>
+						back.press(
+							RowLink(h, Option.some(back.href))
+								.class('split-back')
+								.attr('aria-label', 'Back')
+								.children(Icon(h, 'chevron.left', 16)),
+							ROW_OPEN
+						)
+					)
+				),
+				h.h1.children(pane.title),
+				pane.subtitle !== undefined && pane.subtitle !== '' && h.span.class('split-subtitle').children(pane.subtitle),
+				pane.controls !== undefined && h.div.class('split-controls').children(pane.controls)
+			),
+			Option.match(pane.read.problem, {
+				onNone: () =>
+					pane.read.loading
+						? h.div
+								.key('loading')
+								.class('split-bones')
+								.attrs({'aria-busy': 'true', 'aria-label': 'Loading'})
+								.children(Array.makeBy(6, index => h.span.key(String.String(index)).class('split-bone')))
+						: h.div.key('content').class('split-content').children(pane.content()),
+				onSome: problem =>
+					h.div
+						.key('problem')
+						.class('split-state')
+						.children(
+							h.p.attr('role', 'status').children(problem),
+							pane.read.retry &&
+								place.retry(h.button.class('split-button').attr('type', 'button'), 'click').children('Retry')
+						)
+			})
+		)
+}
+
+// The screen: the list beside the detail. Narrow, one shows at a time: the list, or the chosen item's detail with a Back link to the list.
+export function splitPane<M>(
+	h: Html.H<M>,
+	options: {
+		// Where Back leads while an item is chosen; none leaves the list in front on a narrow screen.
+		readonly back: Option.Option<Back>
+		readonly detail: ColumnOptions<M>
+		readonly list: ColumnOptions<M>
+		readonly retry: Press
+	}
+) {
+	return h.main
+		.class('split')
+		.attr('data-open', Option.isSome(options.back) ? '' : undefined)
+		.style({fontFamily: FONT})
+		.children(
+			column(h, options.list, {back: Option.none(), name: 'list', retry: options.retry}),
+			column(h, options.detail, {back: options.back, name: 'detail', retry: options.retry})
+		)
+}
+
+// The list or a detail's content: sections one under the other, or side by side where the detail is wide.
+export function list<M>(
+	h: Html.H<M>,
+	options: {readonly columns?: boolean; readonly key: string; readonly rows: View.Input<M>}
+) {
+	return h.div
+		.key(options.key)
+		.class('split-list')
+		.attr('data-columns', options.columns === true ? '' : undefined)
+		.children(options.rows)
+}
+
+// A section: an optional header over its rows; '' for no header.
+export function section<M>(h: Html.H<M>, key: string, title: string, rows: View.Input<M>) {
+	return h.div
+		.key(key)
+		.class('split-section')
+		.children(title !== '' && h.h2.children(title), h.div.attr('role', 'list').children(rows))
+}
+
+// The one row: its mark and name, colour only for state, at most one number and at most one action. With a link it opens its item in place.
+export function row<M>(
+	h: Html.H<M>,
+	options: {
+		readonly action?: View.Input<M>
+		readonly active?: RowMark | undefined
+		readonly color?: string | undefined
+		readonly id: string
+		// Where the row leads, and the binding of its plain click, which opens the item without leaving the page.
+		readonly link?:
+			| {readonly href: string; readonly open: (link: ReturnType<typeof RowLink<M>>) => View.Input<M>}
+			| undefined
+		readonly mark?: View.Input<M>
+		readonly mono?: boolean | undefined
+		readonly name: string
+		readonly value?: string | undefined
+	}
+) {
+	const name = h.span
+		.class('split-name')
+		.attr('data-mono', options.mono === true ? '' : undefined)
+		.style(options.color === undefined ? {} : {color: options.color})
+		.attr('title', options.name)
+		.children(options.name)
+	const value =
+		options.value !== undefined && options.value !== '' && h.span.class('split-value').children(options.value)
+	return h.div
+		.key(options.id)
+		.class('split-row')
+		.attrs({'data-active': options.active, role: 'listitem'})
+		.children(
+			Option.match(Option.fromUndefinedOr(options.link), {
+				onNone: () => h.span.class('split-row-label').children(options.mark, name, value),
+				onSome: link =>
+					link.open(
+						RowLink(h, Option.some(link.href))
+							.class('split-row-label')
+							.attr('aria-current', Option.getOrUndefined(Option.as(Option.fromUndefinedOr(options.active), 'true')))
+							.children(options.mark, name, value)
+					)
+			}),
+			options.action
+		)
+}
+
+// A row's one action, a small button in the app's hue, such as Sign In.
+export function rowAction<M>(
+	h: Html.H<M>,
+	options: {readonly disabled: boolean; readonly hue: string; readonly label: string},
+	press: Press
+) {
+	return press(
+		h.button
+			.class('split-button')
+			.attr('type', 'button')
+			.attr('data-prominent', '')
+			.style({'--split-hue': options.hue})
+			.disabled(options.disabled),
+		'click'
+	).children(options.label)
+}
+
+// The range as one segmented control, in the header of the column whose chart it sets.
+export function rangeControl<M>(
+	h: Html.H<M>,
+	options: {readonly choose: ToolbarOptions['choose']; readonly ranges: readonly string[]; readonly selected: string}
+) {
+	return h.div
+		.class('split-range')
+		.attrs({'aria-label': 'Range', role: 'group'})
+		.children(
+			Array.map(options.ranges, range =>
+				options
+					.choose(h.button.key(range).attr('type', 'button'), 'click', () => Option.some(range))
+					.attr('aria-pressed', range === options.selected ? 'true' : 'false')
+					.children(range)
+			)
+		)
+}
+
+// The column's own actions, such as the account menu.
+export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
+	return toolbarView(h, Option.some(toolbar), 'split', 'Actions', {icons: true})
+}
+
+// The one chart over the range, under its total when it has one, such as `7.1M tokens`.
+export function chartCell<M>(
+	h: Html.H<M>,
+	options: {
+		readonly chart: MirrorOptions
+		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
+	}
+) {
+	return h.div
+		.key('chart')
+		.class('split-chart')
+		.children(
+			Option.getOrUndefined(
+				Option.map(options.total, total =>
+					h.p.class('split-total').children(h.b.children(total.value), ' ', h.span.children(total.unit))
+				)
+			),
+			MirrorChart(h, {...options.chart, whole: true})
+		)
+}

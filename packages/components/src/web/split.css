@@ -1,0 +1,348 @@
+/* The calm template on the web: the list beside the detail, each column a header over its one state. */
+.split {
+	--split-hover: color-mix(in srgb, var(--design-ink) 5%, transparent);
+	--split-selected: color-mix(in srgb, var(--design-ink) 9%, transparent);
+	background: var(--design-canvas);
+	color: var(--design-ink);
+	display: grid;
+	font-size: 14px;
+	grid-template-columns: minmax(0, 1fr);
+	height: 100dvh;
+	line-height: 20px;
+	overflow: hidden;
+}
+
+@media (width >= 800px) {
+	.split {
+		grid-template-columns: 400px minmax(0, 1fr);
+	}
+
+	.split-detail {
+		border-inline-start: 1px solid var(--design-rule);
+	}
+}
+
+/* Narrow, one column shows: the list, or the chosen item's detail. */
+@media (width < 800px) {
+	.split[data-open] > .split-list,
+	.split:not([data-open]) > .split-detail {
+		display: none;
+	}
+}
+
+.split-column {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	min-width: 0;
+}
+
+.split-head {
+	align-items: center;
+	border-block-end: 1px solid var(--design-rule);
+	display: flex;
+	flex: none;
+	gap: 8px;
+	height: 48px;
+	padding-inline: 16px;
+	white-space: nowrap;
+}
+
+.split-head > h1 {
+	flex: none;
+	font-size: 14px;
+	font-weight: 600;
+	margin: 0;
+}
+
+.split-subtitle {
+	color: var(--design-secondary);
+	font-family: 'SF Mono', 'Geist Mono Variable', monospace;
+	font-size: 13px;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.split-back {
+	align-items: center;
+	border-radius: 6px;
+	color: var(--design-ink);
+	display: inline-flex;
+	height: 32px;
+	justify-content: center;
+	margin-inline-start: -8px;
+	width: 32px;
+}
+
+@media (width >= 800px) {
+	.split-head > .split-back {
+		display: none;
+	}
+}
+
+.split-controls {
+	align-items: center;
+	display: flex;
+	gap: 8px;
+	margin-inline-start: auto;
+}
+
+.split-range {
+	border: 1px solid var(--design-rule);
+	border-radius: 6px;
+	display: flex;
+	padding: 1px;
+}
+
+.split-range > button {
+	background: none;
+	border: 0;
+	border-radius: 4px;
+	color: var(--design-secondary);
+	cursor: pointer;
+	font: inherit;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	height: 26px;
+	padding-inline: 9px;
+}
+
+.split-range > button[aria-pressed='true'] {
+	background: var(--split-selected);
+	color: var(--design-ink);
+}
+
+.split-button {
+	background: none;
+	border: 1px solid var(--design-rule);
+	border-radius: 6px;
+	color: var(--design-ink);
+	cursor: pointer;
+	flex: none;
+	font: inherit;
+	font-size: 13px;
+	height: 28px;
+	padding-inline: 10px;
+}
+
+.split-button[data-prominent] {
+	background: var(--split-hue);
+	border-color: transparent;
+	color: var(--design-canvas);
+	font-weight: 600;
+}
+
+.split-button:disabled {
+	cursor: default;
+	opacity: 0.5;
+}
+
+.split-content,
+.split-bones {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior-y: contain;
+}
+
+.split-bones {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	padding: 20px 16px;
+}
+
+.split-bone {
+	background: var(--split-hover);
+	border-radius: 4px;
+	height: 12px;
+	width: 60%;
+}
+
+.split-bone:nth-child(odd) {
+	width: 45%;
+}
+
+.split-state {
+	align-items: center;
+	color: var(--design-secondary);
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 12px;
+	justify-content: center;
+	padding: 16px;
+	text-align: center;
+}
+
+.split-state > p {
+	margin: 0;
+}
+
+.split-list {
+	display: flex;
+	flex-direction: column;
+	padding-block-end: 16px;
+}
+
+.split-list[data-columns] {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+}
+
+.split-list[data-columns] > .split-chart {
+	grid-column: 1 / -1;
+}
+
+.split-section {
+	min-width: 0;
+	padding-inline: 8px;
+}
+
+.split-section > h2 {
+	color: var(--design-secondary);
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 16px;
+	margin: 0;
+	padding: 16px 8px 4px;
+}
+
+.split-row {
+	align-items: center;
+	border-radius: 6px;
+	display: flex;
+	gap: 8px;
+	min-height: 36px;
+	padding-inline-end: 4px;
+}
+
+.split-row[data-active='chosen'] {
+	background: var(--split-selected);
+}
+
+@media (width >= 800px) {
+	.split-row[data-active='shown'] {
+		background: var(--split-selected);
+	}
+}
+
+@media (hover: hover) {
+	.split-row:not([data-active]):has(> a:hover) {
+		background: var(--split-hover);
+	}
+}
+
+.split-row-label {
+	align-items: center;
+	align-self: stretch;
+	border-radius: 6px;
+	color: inherit;
+	display: flex;
+	flex: 1;
+	gap: 10px;
+	min-width: 0;
+	padding-inline: 8px 4px;
+	text-decoration: none;
+}
+
+.split-row-label:focus-visible,
+.split-back:focus-visible,
+.split-button:focus-visible,
+.split-range > button:focus-visible {
+	outline: 2px solid var(--design-ink);
+	outline-offset: -2px;
+}
+
+.split-row .design-tile {
+	border-radius: 5px;
+	height: 20px;
+	width: 20px;
+}
+
+.split-row .design-tile > :is(img, svg) {
+	height: 14px;
+	width: 14px;
+}
+
+.split-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.split-name[data-mono] {
+	font-family: 'SF Mono', 'Geist Mono Variable', monospace;
+	font-size: 13px;
+}
+
+.split-value {
+	color: var(--design-secondary);
+	flex: none;
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+	text-align: end;
+}
+
+.split-chart {
+	container-type: inline-size;
+	min-width: 0;
+	padding: 16px;
+}
+
+/* A narrow chart names every other time. */
+@container (width < 560px) {
+	.design-mirror-ticks > :nth-child(2),
+	.design-mirror-ticks > :nth-child(4) {
+		display: none;
+	}
+}
+
+.split-total {
+	font-variant-numeric: tabular-nums;
+	margin: 0 0 10px;
+}
+
+.split-total > b {
+	font-weight: 600;
+}
+
+.split-total > span {
+	color: var(--design-secondary);
+}
+
+.split-add {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 16px 8px 0;
+}
+
+.split-add > input {
+	background: none;
+	border: 1px solid var(--design-rule);
+	border-radius: 6px;
+	color: var(--design-ink);
+	flex: 1;
+	font: inherit;
+	font-size: 13px;
+	height: 28px;
+	min-width: 0;
+	padding-inline: 8px;
+}
+
+.split-add > input:focus-visible {
+	outline: 2px solid var(--design-ink);
+	outline-offset: -1px;
+}
+
+.split-add > p {
+	color: var(--design-error);
+	flex-basis: 100%;
+	font-size: 13px;
+	margin: 0;
+}
