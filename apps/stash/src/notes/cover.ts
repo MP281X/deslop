@@ -10,7 +10,7 @@ export function coverName(id: NoteId, revision: CoverRevision) {
 	return `${id}.${revision}`
 }
 
-export const coverFiles = Effect.fnUntraced(function* (directory: string) {
+export const coverFiles = Effect.fn('Cover.coverFiles')(function* (directory: string) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const digest = yield* Digest.Digest

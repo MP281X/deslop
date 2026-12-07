@@ -18,7 +18,7 @@ export function followJournal(spawner: ChildProcessSpawner.ChildProcessSpawner['
 	)
 }
 
-export const followLogs = Effect.fnUntraced(function* (
+export const followLogs = Effect.fn('Journal.followLogs')(function* (
 	command: Command,
 	spawner: ChildProcessSpawner.ChildProcessSpawner['Service'],
 	unit: UnitId

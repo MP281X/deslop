@@ -138,10 +138,6 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	const offlineAllowedAtom = Atom.keepAlive(Atom.make(true))
 	const checking = MutableRef.make(Option.none<number>())
 	const measured = MutableRef.make(Option.none<number>())
-	function generation() {
-		return registry.get(credentialsAtom)
-	}
-
 	function advance() {
 		MutableRef.set(confirmed, Option.none())
 		MutableRef.set(copyAllowed, false)
@@ -159,18 +155,18 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		return commits.withPermit(
 			Effect.uninterruptible(
 				Effect.suspend<A, E | AuthError, R>(() => {
-					if (expected !== generation() || registry.get(blockedAtom)) return Effect.fail(notCurrent)
+					if (expected !== registry.get(credentialsAtom) || registry.get(blockedAtom)) return Effect.fail(notCurrent)
 					return write
 				})
 			)
 		)
 	}
 
-	function rememberSignOut(outcome: SignOutOutcome, sealed: boolean) {
+	function rememberSignOut(outcome: SignOutOutcome, options: {readonly sealed: boolean}) {
 		return Option.match(localSignOut, {
 			onNone: () => Effect.succeedNone,
 			onSome: store =>
-				Effect.match(store.write({outcome, sealed}), {
+				Effect.match(store.write({outcome, sealed: options.sealed}), {
 					onFailure: () => Option.some('Could not remember sign-out on this device.'),
 					onSuccess: Option.none
 				})
@@ -196,7 +192,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	)
 
 	function isCurrent(expected: number) {
-		return generation() === expected && !registry.get(changingAtom)
+		return registry.get(credentialsAtom) === expected && !registry.get(changingAtom)
 	}
 
 	function verify() {
@@ -206,7 +202,11 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		})
 	}
 
-	const refuse = Effect.fnUntraced(function* (error: AuthError, kept: Option.Option<Account>, saved: boolean) {
+	const refuse = Effect.fnUntraced(function* (
+		error: AuthError,
+		kept: Option.Option<Account>,
+		options: {readonly saved: boolean}
+	) {
 		const failed = AsyncResult.failure<Account, AuthError>(Cause.fail(error))
 		if (!isDenied(error)) {
 			if (Option.contains(MutableRef.get(locallySignedOut), true)) {
@@ -222,17 +222,17 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		const clear = registry.get(offlineAllowedAtom)
 		const clearSnapshot = Option.isSome(snapshots)
 		if (Option.isSome(kept) || (clearSnapshot && MutableRef.get(copyAllowed))) verify()
-		const expected = generation()
+		const expected = registry.get(credentialsAtom)
 		if (clear) yield* host.offline?.clear ?? Effect.void
 		if (clearSnapshot) yield* clearCopy
 		const outcome = Option.getOrUndefined(registry.get(outcomeAtom))
 		if (needsSignIn(error) && registry.get(sealedAtom) && outcome !== undefined) {
-			yield* rememberSignOut(outcome, false)
+			yield* rememberSignOut(outcome, {sealed: false})
 		}
 		if (!isCurrent(expected)) return
 		Atom.batch(() => {
 			registry.set(offlineAllowedAtom, false)
-			registry.set(savedSessionAtom, saved)
+			registry.set(savedSessionAtom, options.saved)
 			registry.set(verifyingAtom, false)
 			if (needsSignIn(error)) registry.set(sealedAtom, false)
 			registry.set(currentAtom, failed)
@@ -248,7 +248,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		const differentCopy = Option.exists(MutableRef.get(copiedFrom), owner => owner !== answer.id)
 		const admitted = Option.exists(AsyncResult.error(registry.get(currentAtom)), isDenied)
 		if (replaces || admitted || differentCopy) verify()
-		const expected = generation()
+		const expected = registry.get(credentialsAtom)
 		if (replaces) yield* host.offline?.clear ?? Effect.void
 		if (replaces || differentCopy) yield* clearCopy
 		yield* clearSignOut
@@ -280,7 +280,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		const kept = yield* keptAccount
 		if (!isCurrent(expected)) return
 		yield* Result.match(answer, {
-			onFailure: error => refuse(error, kept, saved),
+			onFailure: error => refuse(error, kept, {saved}),
 			onSuccess: account => approve(account, kept, timing)
 		})
 	})
@@ -318,7 +318,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		Atom.make(
 			Effect.suspend(() => {
 				if (registry.get(changingAtom)) return Effect.void
-				const expected = generation()
+				const expected = registry.get(credentialsAtom)
 				MutableRef.set(checking, Option.some(expected))
 				return checkAccount(expected).pipe(
 					Effect.repeat($ => Schedule.while($(Schedule.spaced('2 seconds')), step => step.input)),
@@ -398,12 +398,12 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			if (registry.get(changingAtom)) return false
 			if (!registry.get(sealedAtom)) registry.set(outcomeAtom, Option.none())
 			if (host.leavesForSignIn === true) return yield* leaveForSignIn
-			const expected = generation()
+			const expected = registry.get(credentialsAtom)
 			const accepted = Option.getOrUndefined(yield* host.acceptSignIn)
 			if (accepted === undefined) return false
 			return yield* Effect.uninterruptible(
 				Effect.gen(function* () {
-					if (expected !== generation() || registry.get(changingAtom)) return false
+					if (expected !== registry.get(credentialsAtom) || registry.get(changingAtom)) return false
 					startChange()
 					return yield* Effect.ensuring(
 						commits.withPermit(
@@ -427,11 +427,11 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		outcome: outcomeAtom,
 		reachable: reachableAtom,
 		recheck: () => {
-			if (!Option.contains(MutableRef.get(checking), generation())) check()
+			if (!Option.contains(MutableRef.get(checking), registry.get(credentialsAtom))) check()
 		},
 		refuseSnapshot: (expected: number) =>
 			Effect.suspend(() => {
-				if (generation() !== expected || Option.isNone(snapshots)) return Effect.void
+				if (registry.get(credentialsAtom) !== expected || Option.isNone(snapshots)) return Effect.void
 				MutableRef.set(copyAllowed, false)
 				return Effect.ignore(commit(expected, clearCopy), {
 					log: 'Warn',
@@ -453,7 +453,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 				return yield* Effect.ensuring(
 					commits.withPermit(
 						Effect.gen(function* () {
-							yield* rememberSignOut(ENDING, true)
+							yield* rememberSignOut(ENDING, {sealed: true})
 							const copyProblem = yield* clearCopy
 							const ended = yield* host.endSession
 							const sealed = ended.local === 'unconfirmed' || (Option.isSome(localSignOut) && ended.local === 'sealed')
@@ -462,7 +462,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 								Option.orElse(() => copyProblem),
 								Option.match({onNone: () => ended, onSome: problem => ({...ended, cleanup: problem})})
 							)
-							const outcome = Option.match(yield* rememberSignOut(result, sealed), {
+							const outcome = Option.match(yield* rememberSignOut(result, {sealed}), {
 								onNone: () => result,
 								onSome: cleanup => ({...result, cleanup: result.cleanup ?? cleanup})
 							})
@@ -491,9 +491,13 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			return {
 				load: Effect.gen(function* () {
 					const cache = Option.getOrUndefined(codec)
-					if (generation() !== 0 || !MutableRef.get(copyAllowed) || cache === undefined) return Option.none()
+					if (registry.get(credentialsAtom) !== 0 || !MutableRef.get(copyAllowed) || cache === undefined) {
+						return Option.none()
+					}
 					const found = yield* Effect.map(cache.load, Option.getOrUndefined)
-					if (generation() !== 0 || !MutableRef.get(copyAllowed) || found === undefined) return Option.none()
+					if (registry.get(credentialsAtom) !== 0 || !MutableRef.get(copyAllowed) || found === undefined) {
+						return Option.none()
+					}
 					if (Option.exists(MutableRef.get(confirmed), owner => owner.id !== found.key.owner)) {
 						yield* Effect.ignore(commit(0, clearCopy), {
 							log: 'Warn',

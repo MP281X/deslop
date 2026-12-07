@@ -38,10 +38,10 @@ function unitItem(id: ItemId) {
 	})
 }
 
-function inventory(ids: readonly ItemId[], failed = false) {
+function inventory(ids: readonly ItemId[], options: {readonly failed: boolean}) {
 	return AsyncResult.success({
 		items: Array.map(ids, unitItem),
-		sources: [{error: Option.liftPredicate('unavailable', () => failed), name: 'User services'}],
+		sources: [{error: Option.liftPredicate('unavailable', () => options.failed), name: 'User services'}],
 		time: now
 	})
 }
@@ -57,7 +57,7 @@ it('maps only owned app units to their exact Scope source at the selected range'
 })
 
 it('folded list keeps the default target without asking for its process history', () => {
-	const result = inventory([first, second])
+	const result = inventory([first, second], {failed: false})
 	const folded = selectHistory(empty, home, result, false)
 	assert.deepStrictEqual(folded.defaultApp, Option.some(first))
 	assert.isTrue(Option.isNone(folded.effectiveApp))
@@ -70,7 +70,7 @@ it('folded list keeps the default target without asking for its process history'
 })
 
 it('returning from a folded detail never selects the implicit history', () => {
-	const result = inventory([first, second])
+	const result = inventory([first, second], {failed: false})
 	const visible = detailPaneReport({height: 678, width: 466}, {hasDetail: true, id: second}) !== false
 	const detail = selectHistory(empty, DeployRoute.Home({search: {app: second}}), result, visible)
 	assert.deepStrictEqual(detail.effectiveApp, Option.some(secondKey))
@@ -81,7 +81,7 @@ it('returning from a folded detail never selects the implicit history', () => {
 })
 
 it('holds the linked target without reading it while its list is folded', () => {
-	const result = inventory([first, second])
+	const result = inventory([first, second], {failed: false})
 	const detail = selectHistory(empty, DeployRoute.Home({search: {app: second}}), result, false)
 	assert.deepStrictEqual(detail.effectiveApp, Option.some(secondKey))
 	const list = DeployRoute.Home({search: {app: second, pane: 'apps'}})
@@ -92,7 +92,7 @@ it('holds the linked target without reading it while its list is folded', () => 
 })
 
 it('opens only the linked unit, keeps its history through a temporary failure, and never opens a replacement', () => {
-	const result = inventory([first, second])
+	const result = inventory([first, second], {failed: false})
 	const route = DeployRoute.Home({search: {app: second}})
 	const linked = selectHistory(empty, route, result, false)
 	assert.deepStrictEqual(linked.effectiveApp, Option.some(secondKey))
@@ -111,18 +111,18 @@ it('opens only the linked unit, keeps its history through a temporary failure, a
 	)
 	assert.deepStrictEqual(outage.effectiveApp, linked.effectiveApp)
 	assert.strictEqual(outage.appHistory, appHistory)
-	assert.isTrue(Option.isNone(selectHistory(outage, route, inventory([first]), true).effectiveApp))
+	assert.isTrue(Option.isNone(selectHistory(outage, route, inventory([first], {failed: false}), true).effectiveApp))
 })
 
 it('replaces an implicit target only after its source confirms absence', () => {
 	const degraded = selectHistory(
-		selectHistory(empty, home, inventory([first, second]), true),
+		selectHistory(empty, home, inventory([first, second], {failed: false}), true),
 		home,
-		inventory([second], true),
+		inventory([second], {failed: true}),
 		true
 	)
 	assert.deepStrictEqual(degraded.defaultApp, Option.some(first))
-	const confirmed = selectHistory(degraded, home, inventory([second]), true)
+	const confirmed = selectHistory(degraded, home, inventory([second], {failed: false}), true)
 	assert.deepStrictEqual(confirmed.defaultApp, Option.some(second))
 	assert.deepStrictEqual(confirmed.effectiveApp, Option.some(secondKey))
 })

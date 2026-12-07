@@ -51,17 +51,17 @@ const foreground = Stream.callback<void>(queue =>
 	)
 )
 
-function report(pending: boolean) {
-	setRestart(pending ? Option.some(restart) : Option.none<Effect.Effect<void>>())
+function report(options: {readonly pending: boolean}) {
+	setRestart(options.pending ? Option.some(restart) : Option.none<Effect.Effect<void>>())
 }
 
 // Reports the version the launch downloaded in the background, and checks for one whenever the app returns to the foreground. Does nothing when updates are off, as in development.
 export const layerUpdates = Layer.effectDiscard(
 	Effect.gen(function* () {
 		if (!isEnabled) return
-		report(latestContext.isUpdatePending)
+		report({pending: latestContext.isUpdatePending})
 		yield* Effect.acquireRelease(
-			Effect.sync(() => addUpdatesStateChangeListener(event => report(event.context.isUpdatePending))),
+			Effect.sync(() => addUpdatesStateChangeListener(event => report({pending: event.context.isUpdatePending}))),
 			subscription => Effect.sync(() => subscription.remove())
 		)
 		yield* foreground.pipe(

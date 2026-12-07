@@ -43,9 +43,9 @@ export type Upstream = {
 	readonly serverInfo: Option.Option<McpSchema.Implementation>
 }
 
-function failureOf(error: unknown, expired: boolean) {
+function failureOf(error: unknown, options: {readonly expired: boolean}) {
 	return UpstreamExchangeError.make({
-		expired,
+		expired: options.expired,
 		reason: describe(error),
 		unauthorized:
 			legacyRefused(error) ||
@@ -167,7 +167,7 @@ const makeSessions = Effect.fnUntraced(function* (
 		const lock = yield* RcMap.get(locks, access.url)
 		const session = yield* acquireSession(sessions, access.url, lock).pipe(
 			Effect.provideService(accessHeaders, access.headers),
-			Effect.mapError(error => failureOf(error, false))
+			Effect.mapError(error => failureOf(error, {expired: false}))
 		)
 		// A slow upstream action must not hold up discovery or another action.
 		const result = yield* pipe(
@@ -178,7 +178,7 @@ const makeSessions = Effect.fnUntraced(function* (
 			Effect.result
 		)
 		if (Result.isSuccess(result)) return result.success
-		const failure = failureOf(result.failure, session.expired(result.failure))
+		const failure = failureOf(result.failure, {expired: session.expired(result.failure)})
 		if (failure.expired || failure.unauthorized) {
 			yield* Semaphore.withPermit(
 				lock,

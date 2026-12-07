@@ -10,7 +10,7 @@ import {AiRefusalError} from './contract.ts'
 function isClaude(value: string) {
 	return pipe(value, String.match(/(?:^|\/)claude-/iu), Option.isSome)
 }
-export const prepareInference = Effect.fnUntraced(function* (
+export const prepareInference = Effect.fn('Inference.prepareInference')(function* (
 	request: HttpServerRequest.HttpServerRequest,
 	rest: string
 ) {

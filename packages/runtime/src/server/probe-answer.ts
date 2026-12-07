@@ -42,7 +42,7 @@ export function fail(message: string) {
 	return ProbeError.make({message})
 }
 
-export const checkAnswer = Effect.fnUntraced(function* <R>(
+export const checkAnswer = Effect.fn('ProbeAnswer.checkAnswer')(function* <R>(
 	label: string,
 	entry: Option.Option<Access>,
 	request: Effect.Effect<Answer, ProbeError, R>
@@ -288,7 +288,7 @@ function mcpResult<S extends Schema.Top>(result: S) {
 const ToolList = mcpResult(McpSchema.ListToolsResult)
 const ToolCall = mcpResult(Schema.Struct({...McpSchema.CallToolResult.fields, resultType: Schema.Literal('complete')}))
 
-export const toolsListed = Effect.fnUntraced(function* <E, R>(request: Effect.Effect<Reply, E, R>) {
+export const toolsListed = Effect.fn('ProbeAnswer.toolsListed')(function* <E, R>(request: Effect.Effect<Reply, E, R>) {
 	const reply = yield* Effect.timeout(request, '30 seconds')
 	if (reply.status !== 200) return yield* fail(`MCP tools/list: ${httpStatus(reply)}`)
 	return (yield* Schema.decodeEffect(ToolList)(reply.text)).result

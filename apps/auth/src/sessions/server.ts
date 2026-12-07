@@ -92,8 +92,8 @@ export class Sessions extends Context.Service<
 				}
 				const table = sql(CookieSession.table)
 				const counts = sql(RequestCount.table)
-				function changed(user: UserId, identity: boolean) {
-					const keys = identity ? ['sessions', sessionRows(user)] : [sessionRows(user)]
+				function changed(user: UserId, options: {readonly identity: boolean}) {
+					const keys = options.identity ? ['sessions', sessionRows(user)] : [sessionRows(user)]
 					return sql.afterCommit(Effect.sync(() => reactivity.invalidateUnsafe(keys)))
 				}
 				const insert = SqlSchema.void({
@@ -139,7 +139,7 @@ export class Sessions extends Context.Service<
 									Result: CookieSession,
 									execute: () => sql`SELECT * FROM ${table} WHERE id = ${id} AND lastSeenAt > ${since}`
 								})(),
-							onSome: row => Effect.as(changed(row.userId, false), touched)
+							onSome: row => Effect.as(changed(row.userId, {identity: false}), touched)
 						})
 					},
 					sql.withTransaction,
@@ -156,7 +156,7 @@ export class Sessions extends Context.Service<
 					})()
 				}, asAuthError('Cannot list sessions'))
 				// The minutes of the range's newest slots, summed into its slots, which are whole multiples of the slot length.
-				const counted = Effect.fn('Sessions.requests')(function* (user: UserId, range: TimeFrame) {
+				const counted = Effect.fnUntraced(function* (user: UserId, range: TimeFrame) {
 					const now = yield* DateTime.now
 					const slot = SLOT_MINUTES[range]
 					const first = (Math.floor(minuteOf(now) / slot) - (SLOTS[range] - 1)) * slot
@@ -229,7 +229,7 @@ export class Sessions extends Context.Service<
 							lastSeenAt: now,
 							userId: user
 						})
-						yield* changed(user, true)
+						yield* changed(user, {identity: true})
 						return secret
 					}, asAuthError('Cannot create the session')),
 					current,
@@ -242,17 +242,17 @@ export class Sessions extends Context.Service<
 								Result: Schema.Struct({userId: UserId}),
 								execute: () => sql`DELETE FROM ${table} WHERE id = ${id} RETURNING userId`
 							})(),
-							{onNone: () => Effect.void, onSome: row => changed(row.userId, true)}
+							{onNone: () => Effect.void, onSome: row => changed(row.userId, {identity: true})}
 						)
 					}, asAuthError('Cannot sign out; no changes committed')),
 					forgetPerson: Effect.fn('Sessions.forgetPerson')(function* (user) {
 						yield* sql`DELETE FROM ${table} WHERE userId = ${user}`
-						yield* changed(user, true)
+						yield* changed(user, {identity: true})
 					}, asAuthError('Cannot sign out the person; no changes committed')),
 					list,
 					remove: Effect.fn('Sessions.remove')(function* (id: string, user: UserId) {
 						yield* sql`DELETE FROM ${table} WHERE id = ${id} AND userId = ${user}`
-						yield* changed(user, true)
+						yield* changed(user, {identity: true})
 					}, asAuthError('Cannot sign out the session; no changes committed')),
 					requests: (user, range) =>
 						sql

@@ -10,7 +10,7 @@ const Port = Schema.Int.check(Schema.isBetween({maximum: 65_535, minimum: 1024})
 type AppPackage = typeof AppPackage.Type
 const AppPackage = Schema.Struct({config: Schema.Struct({port: Port})})
 
-export const createApp = Effect.fnUntraced(function* (input: {readonly name: string}) {
+export const createApp = Effect.fn('Create.createApp')(function* (input: {readonly name: string}) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const apps = path.resolve(import.meta.dirname, '../../../apps')

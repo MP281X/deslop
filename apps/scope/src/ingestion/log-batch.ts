@@ -9,7 +9,7 @@ import type {LogGroup} from './otlp.ts'
 
 import {LogId} from '#telemetry/contract.ts'
 
-export const logBatch = Effect.fnUntraced(function* (
+export const logBatch = Effect.fn('LogBatch.logBatch')(function* (
 	groups: readonly LogGroup[],
 	receivedAt: DateTime.Utc,
 	digest: typeof Digest.Digest.Service,

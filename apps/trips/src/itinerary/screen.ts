@@ -130,11 +130,11 @@ function bookedRow(flight: Flight, now: DateTime.Utc, options: {glyph: SymbolNam
 	)
 }
 
-function directoryFlight(flight: Flight, now: DateTime.Utc, isPast: boolean) {
+function directoryFlight(flight: Flight, now: DateTime.Utc, options: {readonly isPast: boolean}) {
 	const route = shortRouteOf(flight)
 	const problem = Option.getOrUndefined(troubleOf(flight, now))
 	const entry = row(flight.id, titleOf(flight), route, undefined, {
-		muted: isPast,
+		muted: options.isPast,
 		problem: pipe(
 			Option.fromUndefinedOr(problem),
 			Option.map(issue => ({...issue, reason: route})),
@@ -147,7 +147,7 @@ function directoryFlight(flight: Flight, now: DateTime.Utc, isPast: boolean) {
 		item: {
 			...entry.item,
 			summary: Boolean.match(problem?.status === 'error', {
-				onFalse: () => Boolean.match(isPast, {onFalse: () => problem?.reason, onTrue: () => dateOf(flight)}),
+				onFalse: () => Boolean.match(options.isPast, {onFalse: () => problem?.reason, onTrue: () => dateOf(flight)}),
 				onTrue: () => problem?.reason
 			})
 		}
@@ -231,12 +231,15 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 					})
 				),
 				Record.toEntries,
-				Array.map(group => ({name: group[0], rows: Array.map(group[1], flight => directoryFlight(flight, now, false))}))
+				Array.map(group => ({
+					name: group[0],
+					rows: Array.map(group[1], flight => directoryFlight(flight, now, {isPast: false}))
+				}))
 			),
 			...Array.match(past, {
 				onEmpty: Array.empty,
 				onNonEmpty: pastFlights => [
-					{name: 'Past', rows: Array.map(pastFlights, flight => directoryFlight(flight, now, true))}
+					{name: 'Past', rows: Array.map(pastFlights, flight => directoryFlight(flight, now, {isPast: true}))}
 				]
 			})
 		],

@@ -17,11 +17,6 @@ import type {AppHour, MachineHistory} from '#metrics/contract.ts'
 import {appFigures, appReadings, cpuPercentOf, memoryOf, restartReason} from '#metrics/screen.ts'
 import {processRows, trendOf} from '#processes/screen.ts'
 
-// The job that updates a service: its unit with `-update` before the suffix.
-function jobName(item: InventoryItem) {
-	return String.replace(item.name, /\.service$/u, '-update.service')
-}
-
 function endpointsOf(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
 	const listeners = Array.filter(
 		row.listeners,
@@ -214,7 +209,7 @@ export function appDetail(
 		candidate =>
 			item.kind === 'service' &&
 			Option.contains(candidate.item.scheduled, true) &&
-			candidate.item.name === jobName(item)
+			candidate.item.name === String.replace(item.name, /\.service$/u, '-update.service')
 	)
 	const endpoints = endpointsOf(row, context.free)
 	const processes = Array.map(charted ? processRows(item, now, app) : [], process => ({
@@ -345,7 +340,9 @@ export function selectRoute(route: Extract<DeployRoute, {_tag: 'Home'}>, id: Ite
 			Array.findFirst(rows, row => row.item.id === route.search.app)
 		]),
 		Option.filter(
-			found => Option.contains(found[0].item.scheduled, true) && found[0].item.name === jobName(found[1].item)
+			found =>
+				Option.contains(found[0].item.scheduled, true) &&
+				found[0].item.name === String.replace(found[1].item.name, /\.service$/u, '-update.service')
 		),
 		Option.flatMap(() => Option.fromUndefinedOr(route.search.app))
 	)

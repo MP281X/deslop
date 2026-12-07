@@ -142,7 +142,7 @@ export function sticky(session: string) {
 }
 
 // A source is read only from a named web host whose every IPv4 address is public; the media tools fetch only links that pass it too.
-export const publicAddress = Effect.fnUntraced(function* (url: URL) {
+export const publicAddress = Effect.fn('Content.publicAddress')(function* (url: URL) {
 	if (
 		(url.protocol !== 'https:' && url.protocol !== 'http:') ||
 		String.isNonEmpty(url.username) ||

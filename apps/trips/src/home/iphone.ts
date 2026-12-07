@@ -54,7 +54,12 @@ function bar(system: ExpoUi, color: string, width: number, height: object) {
 }
 
 // Half the day's line between a step's mark and the row's edge, stretching to it however tall the row grows: dashed on the ground, solid while moving, with now a dot on it.
-function segment(system: ExpoUi, kind: DayRow['above'], colors: {dot: string; line: string}, dot: boolean) {
+function segment(
+	system: ExpoUi,
+	kind: DayRow['above'],
+	colors: {dot: string; line: string},
+	options: {readonly dot: boolean}
+) {
 	const line = Boolean.match(kind === 'moving', {
 		onFalse: () =>
 			system
@@ -70,7 +75,7 @@ function segment(system: ExpoUi, kind: DayRow['above'], colors: {dot: string; li
 				),
 		onTrue: () => bar(system, colors.line, 2, STRETCH)
 	})
-	if (!dot) return line
+	if (!options.dot) return line
 	return system.Overlay<never>().children(
 		line,
 		system.Stack<never>().prop('modifiers', [
@@ -90,8 +95,8 @@ function button(system: ExpoUi, key: string, name: string, modifiers: readonly o
 }
 
 // What is done fades.
-function faded(done: boolean) {
-	return {$type: 'opacity', value: done ? 0.4 : 1}
+function faded(options: {readonly done: boolean}) {
+	return {$type: 'opacity', value: options.done ? 0.4 : 1}
 }
 
 // What the iPhone opens on: the day as a list of its steps, the later legs below it, and the Duo's rail with the way to every leg, a ring that fills as the day's first departure nears and the range between upcoming and past.
@@ -148,24 +153,34 @@ export function TripsBoard(h: PhoneHost, system: ExpoUi, scheme: Scheme, screen:
 									{$type: 'font', size: 13},
 									SECONDARY,
 									{$type: 'frame', alignment: 'leading', width: 44},
-									faded(row.done)
+									faded({done: row.done})
 								]),
 								system
 									.Column<never>()
 									.prop('spacing', 0)
 									.children(
 										// Now sits in the half of the row on its side of the step.
-										segment(system, row.above, {dot: ink, line: secondary}, row.now !== undefined && row.now < 0.5),
+										segment(
+											system,
+											row.above,
+											{dot: ink, line: secondary},
+											{dot: row.now !== undefined && row.now < 0.5}
+										),
 										system
 											.Image<never>()
 											.prop('systemName', row.glyph)
 											.prop('size', 15)
-											.prop('modifiers', [{$type: 'frame', height: GLYPH_HEIGHT, width: 22}, faded(row.done)]),
-										segment(system, row.below, {dot: ink, line: secondary}, row.now !== undefined && row.now >= 0.5)
+											.prop('modifiers', [{$type: 'frame', height: GLYPH_HEIGHT, width: 22}, faded({done: row.done})]),
+										segment(
+											system,
+											row.below,
+											{dot: ink, line: secondary},
+											{dot: row.now !== undefined && row.now >= 0.5}
+										)
 									),
 								text(system, row.text, [
 									{$type: 'font', size: 15, weight: row.current ? 'bold' : 'regular'},
-									faded(row.done)
+									faded({done: row.done})
 								]),
 								system.Spacer<never>()
 							)

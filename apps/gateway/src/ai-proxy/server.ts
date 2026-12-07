@@ -79,7 +79,7 @@ function failure(message: string, status: number) {
 	return HttpServerResponse.jsonUnsafe({error: {message}}, {status})
 }
 
-export const observedAnswer = Effect.fnUntraced(function* <E>(
+export const observedAnswer = Effect.fn('AiProxy.observedAnswer')(function* <E>(
 	stream: Stream.Stream<Uint8Array, E>,
 	save: Effect.Effect<void>,
 	provider: AiProvider,

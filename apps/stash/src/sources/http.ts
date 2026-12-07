@@ -119,7 +119,7 @@ export function attempt<A, E>(
 	)
 }
 
-export const follow = Effect.fnUntraced(function* <A, E>(
+export const follow = Effect.fn('Http.follow')(function* <A, E>(
 	url: URL,
 	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>,
 	hops: number,
@@ -146,7 +146,7 @@ export const follow = Effect.fnUntraced(function* <A, E>(
 	})
 })
 
-export const decode = Effect.fnUntraced(function* <S extends Schema.Constraint>(schema: S, url: URL) {
+export const decode = Effect.fn('Http.decode')(function* <S extends Schema.Constraint>(schema: S, url: URL) {
 	return yield* Effect.mapError(
 		Schema.decodeEffect(Schema.fromJsonString(schema))((yield* follow(url, api, 0)).body),
 		cause => NotesError.make({cause, message: 'The source answered in an unknown format.'})

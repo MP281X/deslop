@@ -68,7 +68,10 @@ const FOLDED = {
 }
 
 // The search row of each note the condition selects, from its texts and tags as `searchable` spells them, so the index and a query fold text alike.
-export const indexNotes = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, condition: Statement.Fragment) {
+export const indexNotes = Effect.fn('Notes.indexNotes')(function* (
+	sql: SqlClient.SqlClient,
+	condition: Statement.Fragment
+) {
 	yield* Effect.forEach(
 		yield* SqlSchema.findAll({
 			Request: Schema.Void,

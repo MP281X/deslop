@@ -21,8 +21,11 @@ it.effect(
 		const pulls = yield* Ref.make(0)
 		const chunk = new Uint8Array([1])
 		const source = Ref.update(pulls, Number.increment).pipe(Effect.as(chunk), Stream.fromEffect)
-		const answer = Effect.fnUntraced(function* <E>(stream: Stream.Stream<Uint8Array, E>, head: boolean) {
-			const response = yield* observedAnswer(stream, Ref.update(saves, Number.increment), 'openai', head, {
+		const answer = Effect.fnUntraced(function* <E>(
+			stream: Stream.Stream<Uint8Array, E>,
+			options: {readonly head: boolean}
+		) {
+			const response = yield* observedAnswer(stream, Ref.update(saves, Number.increment), 'openai', options.head, {
 				headers: Headers.empty,
 				status: 200
 			})
@@ -31,19 +34,19 @@ it.effect(
 		})
 		yield* Effect.provideService(
 			Effect.gen(function* () {
-				yield* Effect.scoped(Effect.flatMap(answer(source, false), Stream.runDrain))
+				yield* Effect.scoped(Effect.flatMap(answer(source, {head: false}), Stream.runDrain))
 				yield* Effect.scoped(
-					Effect.flatMap(answer(Stream.concat(source, source), false), stream =>
+					Effect.flatMap(answer(Stream.concat(source, source), {head: false}), stream =>
 						Stream.runDrain(Stream.take(stream, 1))
 					)
 				)
 				yield* Effect.scoped(
-					answer(Stream.concat(source, Stream.fail('private upstream error')), false).pipe(
+					answer(Stream.concat(source, Stream.fail('private upstream error')), {head: false}).pipe(
 						Effect.flatMap(Stream.runDrain),
 						Effect.exit
 					)
 				)
-				yield* Effect.scoped(Effect.asVoid(answer(source, true)))
+				yield* Effect.scoped(Effect.asVoid(answer(source, {head: true})))
 			}),
 			Tracer.Tracer,
 			tracer
@@ -51,9 +54,13 @@ it.effect(
 		assert.deepStrictEqual(
 			Array.map(MutableRef.get(spans), span => [span.name, span.attributes.get('outcome'), span.status._tag]),
 			[
+				['AiProxy.observedAnswer', undefined, 'Ended'],
 				['AiProxy.body', 'complete', 'Ended'],
+				['AiProxy.observedAnswer', undefined, 'Ended'],
 				['AiProxy.body', 'cancelled', 'Ended'],
+				['AiProxy.observedAnswer', undefined, 'Ended'],
 				['AiProxy.body', 'failed', 'Ended'],
+				['AiProxy.observedAnswer', undefined, 'Ended'],
 				['AiProxy.body', 'not_streamed', 'Ended']
 			]
 		)

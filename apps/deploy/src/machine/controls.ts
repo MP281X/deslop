@@ -8,7 +8,7 @@ export const scratchControlRefusal = Effect.fail(
 	DeployError.make({message: 'Scratch Deploy cannot change host controls'})
 )
 
-export const liveHostControls = Effect.fnUntraced(function* (directory: string) {
+export const liveHostControls = Effect.fn('Controls.liveHostControls')(function* (directory: string) {
 	const home = yield* Config.option(Config.String('HOME'))
 	const path = yield* Path.Path
 	// Only the installed data directory can control the host, never checkout or probe data.

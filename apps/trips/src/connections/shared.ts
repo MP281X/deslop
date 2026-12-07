@@ -187,10 +187,6 @@ function placeOf(place: Place) {
 	return Option.getOrElse(place.code, () => place.name)
 }
 
-function monthOf(at: DateTime.Utc) {
-	return DateTime.formatIntl(at, SHORT_MONTH)
-}
-
 function dayOf(at: DateTime.Utc) {
 	return `${DateTime.toParts(at).day}`
 }
@@ -269,7 +265,7 @@ export function tripsOf(flights: FlightList, now: DateTime.Utc) {
 								Option.match({onNone: () => cityOf(last.to), onSome: found => cityOf(found.place)})
 							)
 						: cityOf(last.to)
-				} · ${Boolean.match(DateTime.toEpochMillis(start) === DateTime.toEpochMillis(end), {onFalse: () => Boolean.match(DateTime.toParts(start).year === DateTime.toParts(end).year && monthOf(start) === monthOf(end), {onFalse: () => `${dayOf(start)} ${monthOf(start)} – ${dayOf(end)} ${monthOf(end)}`, onTrue: () => `${dayOf(start)}–${dayOf(end)} ${monthOf(end)}`}), onTrue: () => `${dayOf(start)} ${monthOf(start)}`})}`,
+				} · ${Boolean.match(DateTime.toEpochMillis(start) === DateTime.toEpochMillis(end), {onFalse: () => Boolean.match(DateTime.toParts(start).year === DateTime.toParts(end).year && DateTime.formatIntl(start, SHORT_MONTH) === DateTime.formatIntl(end, SHORT_MONTH), {onFalse: () => `${dayOf(start)} ${DateTime.formatIntl(start, SHORT_MONTH)} – ${dayOf(end)} ${DateTime.formatIntl(end, SHORT_MONTH)}`, onTrue: () => `${dayOf(start)}–${dayOf(end)} ${DateTime.formatIntl(end, SHORT_MONTH)}`}), onTrue: () => `${dayOf(start)} ${DateTime.formatIntl(start, SHORT_MONTH)}`})}`,
 				rows: Array.map(trip, flight => ({feeder: feederOf(flight, flights), flight}))
 			}
 		}
@@ -282,10 +278,12 @@ export function nextJourney(flights: FlightList, now: DateTime.Utc) {
 	const first = coming[0]
 	if (first === undefined) return Option.none<Journey>()
 	const journey = journeyOf(flights, first)
-	function expired(flight: Flight) {
-		return airborneReportExpired(flight, now)
+	if (
+		!airborneReportExpired(first, now) &&
+		!Option.exists(journey, day => airborneReportExpired(day[legIndexOf(day, now)] ?? first, now))
+	) {
+		return journey
 	}
-	if (!expired(first) && !Option.exists(journey, day => expired(day[legIndexOf(day, now)] ?? first))) return journey
 	return journeyOf(flights, coming[Option.getOrElse(currentLegIndexOf(coming, now), Function.constant(0))] ?? first)
 }
 

@@ -27,8 +27,8 @@ const AiUsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiUs
 export const aiMeteringFields = {aiUsage: AiUsageRead}
 export const aiMeteringMessages = {AiUsage: {period: TimeFrame, result: AiUsageRead}}
 
-function costOf(value: number, uncertain: boolean) {
-	if (uncertain) return `~${usdOf(value)}`
+function costOf(value: number, options: {readonly uncertain: boolean}) {
+	if (options.uncertain) return `~${usdOf(value)}`
 	return usdOf(value)
 }
 
@@ -68,7 +68,7 @@ function groupedBy(
 		entries => {
 			const total = amounts(Array.map(entries, entry => entry.row))
 			return {
-				cost: costOf(total.costUsd, total.costUncertain),
+				cost: costOf(total.costUsd, {uncertain: total.costUncertain}),
 				costUsd: total.costUsd,
 				id: `${kind}:${Array.headNonEmpty(entries).key.id}`,
 				kind,
@@ -125,7 +125,7 @@ export function keyChart(window: AiKeyUsageWindow, period: TimeFrame) {
 				: Array.empty(),
 			restarts: [],
 			ruler,
-			summary: hasMeasuredCost ? costOf(total.costUsd, total.costUncertain) : 'Unknown',
+			summary: hasMeasuredCost ? costOf(total.costUsd, {uncertain: total.costUncertain}) : 'Unknown',
 			title: 'Cost',
 			unit: ''
 		},

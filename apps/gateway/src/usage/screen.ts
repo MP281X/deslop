@@ -23,16 +23,16 @@ const OWN_COLOR = 1
 const PROVIDERS: readonly AiProvider[] = ['openai', 'anthropic', 'opencode']
 const NONE: KeyUse = {cost: 0, costUncertain: false, tokens: 0, tokensUncertain: false}
 
-function unavailable(problem: string, retry: boolean) {
-	return {loading: false, problem, retry, value: undefined}
+function unavailable(problem: string, options: {readonly retry: boolean}) {
+	return {loading: false, problem, retry: options.retry, value: undefined}
 }
 
 // Each read holds only its own previous value through an outage. A refusal clears even that value.
 export function readPane<A>(read: AsyncResult.AsyncResult<A, unknown>, label: string) {
 	const failure = blockingFailure(read)
-	if (Option.exists(failure, needsSignInCause)) return unavailable('Signing in…', false)
-	if (Option.exists(failure, isDeniedCause)) return unavailable(`Access denied · ${label}`, false)
-	if (Option.isSome(failure)) return unavailable(`Couldn’t load ${label}`, true)
+	if (Option.exists(failure, needsSignInCause)) return unavailable('Signing in…', {retry: false})
+	if (Option.exists(failure, isDeniedCause)) return unavailable(`Access denied · ${label}`, {retry: false})
+	if (Option.isSome(failure)) return unavailable(`Couldn’t load ${label}`, {retry: true})
 	const value = Option.getOrUndefined(AsyncResult.value(read))
 	if (AsyncResult.isFailure(read)) return {loading: false, problem: `Couldn’t refresh ${label}`, retry: true, value}
 	return {loading: value === undefined, problem: undefined, retry: false, value}

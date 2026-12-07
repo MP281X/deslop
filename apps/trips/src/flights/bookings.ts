@@ -69,13 +69,13 @@ function within(held: SavedFlight, incoming: SavedFlight) {
 }
 
 // What says a segment replaces another flight within two days, as a schedule change or a missed connection moves a traveller: it leaves from the same airport or lands at the same one. For a traveller one e-ticket identifies, any airport they share will do while both are in the air at once; otherwise the two are legs of one journey, as a connection or a later rebooked leg before it is, and both stay.
-function replaces(incoming: SavedFlight, held: SavedFlight, identified: boolean) {
+function replaces(incoming: SavedFlight, held: SavedFlight, options: {readonly identified: boolean}) {
 	const crossed = agree(held.from.code, incoming.to.code) || agree(held.to.code, incoming.from.code)
 	return (
 		within(held, incoming) &&
 		(agree(held.from.code, incoming.from.code) ||
 			agree(held.to.code, incoming.to.code) ||
-			(identified &&
+			(options.identified &&
 				crossed &&
 				DateTime.isLessThan(held.departs, incoming.arrives) &&
 				DateTime.isLessThan(incoming.departs, held.arrives)))
@@ -111,8 +111,8 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 			const blocked = HashSet.fromIterable(
 				Array.flatMap(heldFlights, other => {
 					if (!Array.some(incoming, segment => within(other.flight, segment))) return []
-					const identified = Array.some(incoming, segment => replaces(segment, other.flight, true))
-					const anonymous = Array.some(incoming, segment => replaces(segment, other.flight, false))
+					const identified = Array.some(incoming, segment => replaces(segment, other.flight, {identified: true}))
+					const anonymous = Array.some(incoming, segment => replaces(segment, other.flight, {identified: false}))
 					return pipe(
 						other.leavers,
 						Array.filter(leaver => !(anonymous || (leaver.identified && identified))),
@@ -128,7 +128,8 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 						...other,
 						leavers: Array.filter(
 							other.leavers,
-							leaver => !HashSet.has(blocked, leaver.mover) && replaces(item, other.flight, leaver.identified)
+							leaver =>
+								!HashSet.has(blocked, leaver.mover) && replaces(item, other.flight, {identified: leaver.identified})
 						)
 					}) satisfies Held
 			)

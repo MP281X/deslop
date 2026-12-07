@@ -46,11 +46,11 @@ function isAdmin(admins: readonly GitHubId[], id: UserId) {
 }
 
 // A browser enters only once an admin allowed it; the tailnet, and an app acting for someone, need only a tailnet sighting.
-function isLetIn(member: Member, browser: boolean) {
-	return Option.contains(member.status, 'Allowed') || (!browser && member.tailnet)
+function isLetIn(member: Member, options: {readonly browser: boolean}) {
+	return Option.contains(member.status, 'Allowed') || (!options.browser && member.tailnet)
 }
 
-export const authorizeMember = Effect.fnUntraced(function* (
+export const authorizeMember = Effect.fn('People.authorizeMember')(function* (
 	admins: readonly GitHubId[],
 	id: UserId,
 	row: Option.Option<Member>,
@@ -61,7 +61,7 @@ export const authorizeMember = Effect.fnUntraced(function* (
 	}
 	return yield* pipe(
 		row,
-		Option.filter(member => isLetIn(member, browser)),
+		Option.filter(member => isLetIn(member, {browser})),
 		Option.match({
 			onNone: () => AuthError.make({error: 'access_denied', message: 'An admin has not allowed this account yet'}),
 			onSome: member => Effect.succeed({admin: false, id: member.id, name: member.name})
@@ -71,7 +71,7 @@ export const authorizeMember = Effect.fnUntraced(function* (
 
 export function roleOf(admins: readonly GitHubId[], id: UserId, row: Option.Option<Member>, browser: boolean) {
 	if (isAdmin(admins, id)) return 'Admin' as const
-	if (Option.exists(row, found => isLetIn(found, browser))) return 'Member' as const
+	if (Option.exists(row, found => isLetIn(found, {browser}))) return 'Member' as const
 	return 'Waiting' as const
 }
 

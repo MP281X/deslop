@@ -224,7 +224,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		function literal(query: HistoryQuery) {
 			return asHistoryError(Schema.encodeEffect(HistoryQuery.fields.minutes)(query.minutes))
 		}
-		const projection = Effect.fn('Metrics.project')(function* (
+		const projection = Effect.fnUntraced(function* (
 			minutes: HistoryMinutes,
 			previous: typeof EMPTY_HISTORY,
 			drain: Effect.Effect<readonly (readonly Sample[])[]>

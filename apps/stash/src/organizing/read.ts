@@ -92,7 +92,12 @@ function* makeReader() {
 	}, Effect.scoped)
 
 	// One link through its extractor; a video is watched only for the note's own link, which is worth its time.
-	const readLink = Effect.fnUntraced(function* (userId: UserId, link: string, captured: string, watching: boolean) {
+	const readLink = Effect.fnUntraced(function* (
+		userId: UserId,
+		link: string,
+		captured: string,
+		options: {readonly watching: boolean}
+	) {
 		const extraction = yield* Effect.result(sources.extract(link, captured))
 		const watched = yield* pipe(
 			Result.match(extraction, {
@@ -102,7 +107,7 @@ function* makeReader() {
 						Option.liftPredicate(page.url, () => hasVideo(page.url) && sourceOf(page.url) !== 'X')
 					)
 			}),
-			Option.filter(() => watching),
+			Option.filter(() => options.watching),
 			Option.match({
 				onNone: () => Effect.succeedNone,
 				onSome: found =>
@@ -145,7 +150,7 @@ function* makeReader() {
 				asked.chosen,
 				(link: Linked) =>
 					pipe(
-						readLink(userId, link.url, link.url, false),
+						readLink(userId, link.url, link.url, {watching: false}),
 						timeLimit('1 minute', 'The linked page took too long.'),
 						Effect.tapError(error => Effect.logWarning('A linked page was not read', error)),
 						Effect.option
@@ -223,7 +228,7 @@ function* makeReader() {
 			note.requester,
 			link,
 			Option.getOrElse(note.openUrl, () => captureTarget(note.text) ?? link),
-			true
+			{watching: true}
 		)
 		const start = section(
 			appended(
@@ -257,7 +262,7 @@ function* makeReader() {
 				try: () => new URL(link)
 			})
 			return yield* fetchPictures(
-				section({markdown: '', sources: []}, yield* readLink(userId, url.href, url.href, true), true)
+				section({markdown: '', sources: []}, yield* readLink(userId, url.href, url.href, {watching: true}), true)
 			)
 		}),
 		// Reads a note whole and files it; nothing of the note changes until every part has succeeded.

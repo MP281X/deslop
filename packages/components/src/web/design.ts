@@ -419,12 +419,12 @@ export function HeaderActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 	return toolbarView(h, toolbar, 'header', 'Actions', true)
 }
 
-function sidebarToggle<M>(h: Html.H<M>, parts: ListParts, glyph = false) {
+function sidebarToggle<M>(h: Html.H<M>, parts: ListParts, options: {readonly glyph: boolean}) {
 	const toggle = parts
 		.toggleList(Button(h), 'click')
 		.class('design-control design-icon-control')
 		.attrs({'aria-label': parts.listAction, 'aria-pressed': `${!parts.listHidden}`, title: parts.listAction})
-		.children(Icon(h, 'sidebar.left', ICON_SIZE), glyph ? undefined : parts.listAction)
+		.children(Icon(h, 'sidebar.left', ICON_SIZE), options.glyph ? undefined : parts.listAction)
 	// Pressing it moves it between the pane docks, so the new one takes focus.
 	if (!parts.focusToggle) return toggle
 	return toggle.onMount(FocusNode({}))
@@ -593,8 +593,8 @@ export type TabbedListOptions<C> = SearchableListOptions<C> & {
 
 export type HeaderCells<C> = {search: C | Absent; toggle: C | Absent; toolbar: ToolbarOptions | Absent}
 
-function railChildren<C>(rail: PaneRail<C>, active: boolean) {
-	return paneChildren(rail.content ?? Option.getOrUndefined(Option.liftPredicate(rail.empty, () => active)))
+function railChildren<C>(rail: PaneRail<C>, options: {readonly active: boolean}) {
+	return paneChildren(rail.content ?? Option.getOrUndefined(Option.liftPredicate(rail.empty, () => options.active)))
 }
 
 export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.Input<M, R>>) {
@@ -701,7 +701,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 			options.detail !== undefined &&
 			parts.showSidebar &&
 			(persistentBar || !parts.listHidden) &&
-			sidebarToggle(h, parts)
+			sidebarToggle(h, parts, {glyph: false})
 		return h.div
 			.key('dock')
 			.class('design-dock design-list-dock', fullBar(parts) && 'design-workspace-bar')
@@ -793,7 +793,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 							rail: h.div
 								.class('design-list-body')
 								.style({paddingBlockStart: !withRail && '0'})
-								.children(railChildren(side, withRail)),
+								.children(railChildren(side, {active: withRail})),
 							split: {minimum: 272, remainder: 264},
 							visible: parts.wide && (withRail || side.content !== undefined)
 						})
@@ -895,7 +895,9 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 						.class('design-dock')
 						.children(
 							shelfAtDetail &&
-								h.div.class('design-toolbar').children(paneTitle(h, shelf, true, stale), sidebarToggle(h, parts)),
+								h.div
+									.class('design-toolbar')
+									.children(paneTitle(h, shelf, true, stale), sidebarToggle(h, parts, {glyph: false})),
 							heading(parts, panel.heading, true),
 							options.detailBarStart,
 							listActions,
@@ -976,7 +978,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 															padding: withFields && '8px 16px 16px',
 															paddingBlockStart: !withFields && fields.content !== undefined && '12px'
 														})
-														.children(railChildren(fields, withFields)),
+														.children(railChildren(fields, {active: withFields})),
 													split: {minimum: 340, remainder: 320},
 													visible: true
 												})
@@ -1006,7 +1008,7 @@ export function ListDetail<M, R>(h: Html.H<M>, options: TabbedListOptions<View.I
 							onFalse: () =>
 								Boolean.match(options.detail !== undefined && parts.showSidebar, {
 									onFalse: Function.constUndefined,
-									onTrue: () => sidebarToggle(h, parts, true)
+									onTrue: () => sidebarToggle(h, parts, {glyph: true})
 								}),
 							onTrue: () => backButton(true)
 						}),

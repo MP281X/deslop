@@ -25,7 +25,7 @@ function bootout(file: string) {
 	return executeProcess('launchctl', ['bootout', domain(), file])
 }
 
-const loaded = Effect.fn('Launchd.loaded')(function* (target: string) {
+const loaded = Effect.fnUntraced(function* (target: string) {
 	yield* Effect.annotateCurrentSpan({command: 'launchctl', target})
 	return yield* executeProcess('launchctl', ['print', target]).pipe(
 		Effect.as(true),
@@ -61,7 +61,7 @@ const writeAgent = Effect.fnUntraced(function* (label: string, name: string, com
 	return file
 })
 
-export const installAgent = Effect.fnUntraced(function* (name: string, command: string[]) {
+export const installAgent = Effect.fn('Launchd.installAgent')(function* (name: string, command: string[]) {
 	const label = `deslop-${name}`
 	const target = `${domain()}/${label}`
 	const file = yield* writeAgent(
@@ -76,7 +76,7 @@ export const installAgent = Effect.fnUntraced(function* (name: string, command: 
 })
 
 // A separate agent survives kickstart of the app whose current link it promotes.
-export const installUpdateAgent = Effect.fnUntraced(function* (name: string, command: string[]) {
+export const installUpdateAgent = Effect.fn('Launchd.installUpdateAgent')(function* (name: string, command: string[]) {
 	const label = `deslop-${name}-update`
 	const target = `${domain()}/${label}`
 	const file = yield* writeAgent(label, name, command, '<key>StartInterval</key><integer>600</integer>')
@@ -84,7 +84,7 @@ export const installUpdateAgent = Effect.fnUntraced(function* (name: string, com
 	yield* executeProcess('launchctl', ['bootstrap', domain(), file])
 })
 
-export const uninstallAgents = Effect.fnUntraced(function* (name: string) {
+export const uninstallAgents = Effect.fn('Launchd.uninstallAgents')(function* (name: string) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const directory = yield* agentDirectory

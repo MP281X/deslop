@@ -11,6 +11,7 @@ import {
 	Layer,
 	MutableRef,
 	Option,
+	Predicate,
 	Queue,
 	Record,
 	Struct,
@@ -433,7 +434,11 @@ it.layer(NodeServices.layer)(test => {
 				Option.getOrThrow(Option.flatMap(Array.head(yield* restart), item => item.failure)).reason,
 				'Nothing listens'
 			)
-			const pass = Option.getOrThrow(MutableRef.get(host.lastApply))
+			const apply = Option.getOrThrow(MutableRef.get(host.lastApply))
+			assert.strictEqual(apply.name, 'Publication.reconcileCaddy')
+			const pass = Option.getOrThrow(
+				Option.filter(apply.parent, (parent): parent is Tracer.Span => Predicate.isTagged(parent, 'Span'))
+			)
 			assert.strictEqual(pass.name, 'Exposures.reconcile')
 			assert.deepStrictEqual(
 				Array.map(['applied', 'held', 'refused'], name => pass.attributes.get(name)),

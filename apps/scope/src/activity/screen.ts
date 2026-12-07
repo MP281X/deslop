@@ -224,14 +224,18 @@ export function latencyLabel(row: {readonly p50: Duration.Duration; readonly run
 	return durationOf(row.p50)
 }
 
-function peakOf(values: readonly number[]) {
-	return Array.reduce(values, 0, Number.max)
-}
-
 // The bars of the whole chart, runs up and failures down with each app in its colour, and of each busy operation's, every chart on its own scale.
 export function barsOf(board: Board, colorOf: (app: string) => string) {
-	const runsPeak = peakOf(Array.map(board.moments, moment => moment.runs))
-	const failuresPeak = peakOf(Array.map(board.moments, moment => moment.failures))
+	const runsPeak = pipe(
+		board.moments,
+		Array.map(moment => moment.runs),
+		Array.reduce(0, Number.max)
+	)
+	const failuresPeak = pipe(
+		board.moments,
+		Array.map(moment => moment.failures),
+		Array.reduce(0, Number.max)
+	)
 	function parts(moment: Moment, read: (use: Use) => number) {
 		return Array.map(board.apps, app => ({color: colorOf(app), value: read(moment.apps[app] ?? NONE)}))
 	}
@@ -239,8 +243,16 @@ export function barsOf(board: Board, colorOf: (app: string) => string) {
 		failuresPeak,
 		failuresScale: Number.max(1, failuresPeak * HEADROOM),
 		rows: Array.map(board.rows, row => {
-			const runs = peakOf(Array.map(row.slots, slot => slot.runs))
-			const failures = peakOf(Array.map(row.slots, slot => slot.failures))
+			const runs = pipe(
+				row.slots,
+				Array.map(slot => slot.runs),
+				Array.reduce(0, Number.max)
+			)
+			const failures = pipe(
+				row.slots,
+				Array.map(slot => slot.failures),
+				Array.reduce(0, Number.max)
+			)
 			const color = colorOf(row.app)
 			return {
 				down: Array.flatMap(row.slots, (slot, at) =>

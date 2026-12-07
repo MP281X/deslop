@@ -110,16 +110,13 @@ function emit(tracer: Tracer.Tracer, app: string, simulator: boolean, report: Re
 const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string; readonly device: IPhoneDevice}) {
 	const clock = yield* Clock.Clock
 	const router = yield* Router.Router
-	function now() {
-		return clock.currentTimeNanosUnsafe()
-	}
 	const visit = MutableRef.make<Visit>({
 		marks: [],
 		open: true,
 		read: Option.none(),
 		screen: router.location().route._tag,
 		seq: router.location().seq,
-		start: now()
+		start: clock.currentTimeNanosUnsafe()
 	})
 	const tracer = MutableRef.make(Option.none<Tracer.Tracer>())
 	// Reports wait here, bounded, until the config says where they go; none says they go nowhere.
@@ -167,9 +164,9 @@ const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string
 	return {
 		// A timer that runs late is the JS thread busy: each stall over 50 ms is a mark, and a visit that gets no read ends here.
 		beat: Effect.gen(function* () {
-			const before = now()
+			const before = clock.currentTimeNanosUnsafe()
 			yield* Effect.sleep('25 millis')
-			const after = now()
+			const after = clock.currentTimeNanosUnsafe()
 			const late = after - before - BEAT
 			if (options.device.active() && late >= STALL && late < BACKGROUND) {
 				mark('Stall', before + BEAT, after, 0n)
@@ -189,7 +186,7 @@ const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string
 			Effect.sync(() => {
 				const current = MutableRef.get(visit)
 				if (location.seq === current.seq) return
-				const at = now()
+				const at = clock.currentTimeNanosUnsafe()
 				close(at)
 				MutableRef.set(visit, {
 					marks: [],
@@ -203,7 +200,7 @@ const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string
 		),
 		// The renderer reports every update and flush: a flush ends when the native commit is issued, and a frame after it is the commit on screen.
 		phase(slow: Renderer.SlowPhase) {
-			const end = now()
+			const end = clock.currentTimeNanosUnsafe()
 			const start = end - nanos(slow.duration)
 			if (slow.phase === 'update') {
 				MutableRef.set(
@@ -223,7 +220,7 @@ const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string
 			MutableRef.update(paints, Array.append(end))
 			if (!MutableRef.getAndSet(framed, true)) {
 				options.device.frame(() => {
-					const at = now()
+					const at = clock.currentTimeNanosUnsafe()
 					const starts = MutableRef.get(paints)
 					MutableRef.set(paints, [])
 					MutableRef.set(framed, false)

@@ -12,7 +12,7 @@ export function decision(row: Exposure, held: Option.Option<string>, unreadable 
 }
 
 // Caddy loads the public rows to publish when they differ from what it last loaded, and again after any failed load; a removal's row goes only after a load that succeeded.
-export const reconcileCaddy = Effect.fnUntraced(function* (
+export const reconcileCaddy = Effect.fn('Publication.reconcileCaddy')(function* (
 	proxies: Proxies['Service'],
 	loaded: Ref.Ref<Option.Option<readonly Exposure[]>>,
 	deleting: (name: ExposureName) => Effect.Effect<void, DeployError>,
@@ -79,7 +79,7 @@ export const reconcileCaddy = Effect.fnUntraced(function* (
 })
 
 // Tailscale Serve maps each tailnet row to publish and drops Deploy's own mapping of the rest; a mapping changed outside Deploy is left alone. The status is read right before each row's command and the CLI has no conditional removal, so a change landing during that one command can still be overwritten.
-export const reconcileTailnet = Effect.fnUntraced(function* (
+export const reconcileTailnet = Effect.fn('Publication.reconcileTailnet')(function* (
 	proxies: Proxies['Service'],
 	deleting: (name: ExposureName) => Effect.Effect<void, DeployError>,
 	rows: readonly ReturnType<typeof decision>[]

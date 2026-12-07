@@ -61,7 +61,7 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 }, Effect.scoped)
 
 // The app's native tools ship zstd-compressed in its `bin/`; the first use of a release unpacks one into the data directory.
-const tool = Effect.fn('ToolPath.resolve')(function* (name: string) {
+const tool = Effect.fnUntraced(function* (name: string) {
 	yield* Effect.annotateCurrentSpan('tool', name)
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path

@@ -128,9 +128,9 @@ function paper<M>(h: Html.H<M>, screen: OpmScreen, pages: readonly {aspect: numb
 
 // The chapter's pages in a strip, one page or the two of a spread to a slot, turned by swipe and by the arrow keys.
 export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	function retry(next: boolean) {
+	function retry(options: {readonly next: boolean}) {
 		return screen
-			.retryChapter(h.button, 'click', next)
+			.retryChapter(h.button, 'click', options.next)
 			.class('design-control design-book-reader-retry-page')
 			.attr('type', 'button')
 			.children('Retry')
@@ -158,7 +158,7 @@ export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullabl
 							.children(h.p.class('design-muted').children('Loading chapter'))
 					: h.div
 							.attrs({'data-opm-status': '', role: 'status'})
-							.children(h.p.children('Chapter unavailable'), retry(false))),
+							.children(h.p.children('Chapter unavailable'), retry({next: false}))),
 			reader.ready &&
 				screen
 					.watch(h.div, Mount.map(Pager({placed: reader.placed, selection: reader.selection}), turned))
@@ -234,7 +234,7 @@ export function WebReader<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullabl
 								.attrs({'data-opm-status': '', 'data-turn': screen.edge.key, role: 'status'})
 								.children(
 									screen.edge.failed
-										? [h.p.children(`Chapter ${screen.edge?.number} unavailable`), retry(true)]
+										? [h.p.children(`Chapter ${screen.edge?.number} unavailable`), retry({next: true})]
 										: [h.progress.attr('aria-label', 'Loading chapter'), h.p.children(`Chapter ${screen.edge?.number}`)]
 								)
 					)

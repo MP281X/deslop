@@ -34,7 +34,7 @@ function privateLink(cause?: NotesError) {
 	})
 }
 
-export const readPublicArticle = Effect.fnUntraced(function* <A, E, R>(
+export const readPublicArticle = Effect.fn('Reader.readPublicArticle')(function* <A, E, R>(
 	captured: URL,
 	target: URL,
 	read: (url: URL) => Effect.Effect<A, E, R>

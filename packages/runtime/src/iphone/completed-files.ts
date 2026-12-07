@@ -3,7 +3,7 @@ import {Array, Effect, Function, HashSet, MutableHashMap, MutableRef, Option, Or
 import {fetch} from 'expo/fetch'
 
 import {SnapshotError} from '#client/snapshot.ts'
-import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
+import type {SnapshotStorage} from '#client/snapshot.ts'
 
 export type Writer = {readonly close: () => void; readonly writeBytes: (bytes: Uint8Array) => PromiseLike<void>}
 export type StoredFile<F, D> = {
@@ -146,15 +146,12 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 ) {
 	const files = new host.Directory(host.root, host.folder)
 	const stages = new host.Directory(host.root, 'stages')
-	function entryFile(entry: SnapshotEntry) {
-		return new host.File(host.root, entry)
-	}
 	function write(file: F, text: string) {
 		if (!file.exists) file.create({intermediates: true})
 		file.writeSync(text)
 	}
 	function epoch() {
-		const file = entryFile('epoch')
+		const file = new host.File(host.root, 'epoch')
 		if (file.exists) return file.textSync()
 		return undefined
 	}
@@ -164,14 +161,14 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 	const storage: SnapshotStorage = {
 		read: Effect.fnUntraced(function* (entry) {
 			return yield* access(() => {
-				const file = entryFile(entry)
+				const file = new host.File(host.root, entry)
 				if (file.exists && file.size <= 6_000_000) return Option.some(file.textSync())
 				return Option.none<string>()
 			}).pipe(Effect.option, Effect.map(Option.flatten))
 		}),
 		remove: entry =>
 			access(() => {
-				erase(entryFile(entry))
+				erase(new host.File(host.root, entry))
 				// Clearing the sign-out marker after a good account read keeps the saved pages; only a new copy or epoch drops them.
 				if (entry === 'signOut') return
 				MutableHashMap.clear(groups)
@@ -179,7 +176,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 				erase(files)
 				erase(stages)
 			}),
-		write: (entry, text) => access(() => write(entryFile(entry), text))
+		write: (entry, text) => access(() => write(new host.File(host.root, entry), text))
 	}
 
 	function savedFiles(dir: D) {
@@ -268,7 +265,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 		prepare: Effect.ignore(
 			access(() => {
 				erase(stages)
-				if (epoch() === undefined || !entryFile('copy').exists) erase(files)
+				if (epoch() === undefined || !new host.File(host.root, 'copy').exists) erase(files)
 			}),
 			{log: 'Warn'}
 		),

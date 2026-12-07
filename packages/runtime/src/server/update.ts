@@ -127,7 +127,7 @@ const versionIn = Effect.fnUntraced(function* (directory: string) {
 })
 
 // Waits for the linked release to answer as itself and records it as the last one that served.
-export const confirmRelease = Effect.fnUntraced(function* (name: string, url: string) {
+export const confirmRelease = Effect.fn('Update.confirmRelease')(function* (name: string, url: string) {
 	const path = yield* Path.Path
 	const linked = yield* (yield* FileSystem.FileSystem).readLink(path.join(yield* serviceDirectory(name), 'current'))
 	yield* serving(url, name, yield* versionIn(linked))
@@ -209,7 +209,7 @@ const releaseToRun = Effect.fnUntraced(function* (name: string, current: string,
 })
 
 // Never two processes: the service manager stops the old one before starting the new. Callers hold the lifecycle lock.
-export const updateRelease = Effect.fnUntraced(function* (name: string, url: string) {
+export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: string, url: string) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const root = yield* serviceDirectory(name)

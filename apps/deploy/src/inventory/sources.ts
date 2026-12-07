@@ -66,7 +66,7 @@ type TimerMicros = typeof TimerMicros.Type
 
 const TimerMicros = Schema.Finite.check(Schema.isBetween({maximum: 2 ** 53 - 1, minimum: 1}))
 
-export const units = Effect.fnUntraced(function* (command: Command, system: boolean) {
+export const units = Effect.fn('Sources.units')(function* (command: Command, system: boolean) {
 	const scope = system ? ('system' as const) : ('user' as const)
 	const scopeFlags = system ? Array.empty<string>() : ['--user']
 	// Each systemctl call costs a few hundred milliseconds, so the timers and units are read side by side.
@@ -238,7 +238,7 @@ const processCounters = Effect.fnUntraced(function* (stat: string) {
 })
 
 // Collector input permits vanished or unreadable individual processes to be skipped and optional metadata to be absent; whole-machine reads still fail.
-export const processes = Effect.fnUntraced(function* (ownerOf: (cgroup: string) => Option.Option<AppId>) {
+export const processes = Effect.fn('Sources.processes')(function* (ownerOf: (cgroup: string) => Option.Option<AppId>) {
 	const fs = yield* FileSystem.FileSystem
 	const stat = yield* fs.readFileString('/proc/stat')
 

@@ -2,7 +2,7 @@ import {Deferred, Duration, Effect, Exit, Number, Option, Queue, Ref, pipe} from
 import type {Equivalence} from 'effect'
 
 // One pass at a time over saved state: every request made during a pass shares exactly one more, and an unfinished pass runs again after a pause that doubles from five seconds to ten minutes while it leaves the same things unfinished; a different outcome starts again at five seconds.
-export const makeReconciler = Effect.fnUntraced(function* <A, E>(
+export const makeReconciler = Effect.fn('Reconciler.makeReconciler')(function* <A, E>(
 	pass: Effect.Effect<A, E>,
 	finished: (outcome: A) => boolean,
 	unchanged: Equivalence.Equivalence<A>

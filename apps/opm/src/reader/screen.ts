@@ -221,7 +221,7 @@ function pagesOf(
 	model: ChaptersModel,
 	reading: ReturnType<typeof chapterView>,
 	indexes: readonly number[],
-	visible: boolean
+	options: {readonly visible: boolean}
 ) {
 	return Array.getSomes(
 		Array.map(indexes, (index, place) =>
@@ -239,7 +239,7 @@ function pagesOf(
 						}),
 					onTrue: Function.constant('single' as const)
 				}),
-				visible
+				visible: options.visible
 			}))
 		)
 	)
@@ -338,11 +338,11 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, viewer: 
 				at === turn &&
 				!Array.every(indexes, index => HashSet.has(model.loaded, index)) &&
 				!Array.some(indexes, index => HashSet.has(model.failed, reading?.pages[index]?.src ?? ''))
-					? pagesOf(model, reading, model.reader?.held ?? [], false)
+					? pagesOf(model, reading, model.reader?.held ?? [], {visible: false})
 					: Array.empty(),
 			key: `${indexes[0]}`,
 			pages: Number.between(at, {maximum: turn + 2, minimum: turn - 1})
-				? pagesOf(model, reading, indexes, at === turn)
+				? pagesOf(model, reading, indexes, {visible: at === turn})
 				: Array.empty()
 		})),
 		waiting,

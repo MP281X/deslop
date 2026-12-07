@@ -177,10 +177,16 @@ export function personRow(person: Account, membership?: Person, now?: DateTime.U
 export type AdmissionItem = ToolbarMenuItem & {symbol: SymbolName}
 
 // Each ID names the person it answers, so a row's menu and the detail's buttons run the same way.
-function admissionItems(person: Account, pending: boolean) {
+function admissionItems(person: Account, options: {readonly pending: boolean}) {
 	return [
-		{destructive: true, disabled: pending, id: `deny:${person.id}`, label: `Deny @${person.name}`, symbol: 'xmark'},
-		{disabled: pending, id: `approve:${person.id}`, label: `Approve @${person.name}`, symbol: 'checkmark'}
+		{
+			destructive: true,
+			disabled: options.pending,
+			id: `deny:${person.id}`,
+			label: `Deny @${person.name}`,
+			symbol: 'xmark'
+		},
+		{disabled: options.pending, id: `approve:${person.id}`, label: `Approve @${person.name}`, symbol: 'checkmark'}
 	] satisfies readonly AdmissionItem[]
 }
 
@@ -224,7 +230,7 @@ export function peopleGroups(
 					...Array.flatMap(rows, person => {
 						const made = personRow(person.id === viewer.id ? viewer : person, person, now)
 						if (person.role !== 'Waiting') return [row(made)]
-						const entry = row({...made, answers: admissionItems(person, admission?.pending === true)})
+						const entry = row({...made, answers: admissionItems(person, {pending: admission?.pending === true})})
 						const failure = admissionNotice(person.id, 'row', admission)
 						if (failure === undefined) return [entry]
 						return [entry, failure]
@@ -274,7 +280,7 @@ export function personDetail(
 		return {actions: [], detail: {groups: [], notes: [notice('Person not found'), ...tail.signOut]}}
 	}
 	const waiting = person.role === 'Waiting'
-	const actions = waiting ? admissionItems(person, admission?.pending === true) : []
+	const actions = waiting ? admissionItems(person, {pending: admission?.pending === true}) : []
 	const notes = Option.match(Option.fromUndefinedOr(admissionNotice(id, 'detail', admission)), {
 		onNone: () => (waiting ? Array.empty() : [notice('Only your browser sessions are visible')]),
 		onSome: Array.of

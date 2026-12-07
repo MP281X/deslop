@@ -243,7 +243,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			)
 		})
 
-		const publish = Effect.fn('Exposures.publish')(
+		const publish = Effect.fnUntraced(
 			function* (reach: ReachInput, name: Option.Option<ExposureName>) {
 				yield* Effect.annotateCurrentSpan({kind: reach.kind, port: reach.port})
 				yield* Option.match(reservedPort(reach.port), {

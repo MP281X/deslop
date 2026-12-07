@@ -70,7 +70,7 @@ function untilStored<A, E, R>(write: Effect.Effect<A, E, R>) {
 }
 
 // The notes' rows and files, and what keeps them in step: the writes of a capture, an upload, a removal and each step of organizing, and the state that lets a run and a request take turns.
-export const noteWrites = Effect.fnUntraced(function* (
+export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 	sql: SqlClient.SqlClient,
 	runs: Runs['Service'],
 	reactivity: Reactivity.Reactivity

@@ -24,7 +24,10 @@ const RuntimeVersion = Schema.fromJsonString(
 )
 
 // Turn Expo's export and CLI output into a manifest once at build time, not once per phone.
-export const writeIPhoneExport = Effect.fnUntraced(function* (resolvedRuntime: string, publicConfig: string) {
+export const writeIPhoneExport = Effect.fn('IphoneExport.writeIPhoneExport')(function* (
+	resolvedRuntime: string,
+	publicConfig: string
+) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const digest = yield* Digest.Digest

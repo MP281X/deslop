@@ -7,7 +7,7 @@ import {clock} from '#media/media-text.ts'
 export type TranscriptionProgress = (elapsed: number, total: number) => Effect.Effect<void>
 
 // A failed, hallucinated, or out-of-range answer is not silence. Keep the start of each remaining segment as given.
-export const filterSpeech = Effect.fnUntraced(function* (
+export const filterSpeech = Effect.fn('Speech.filterSpeech')(function* (
 	answer: Transcript,
 	duration: Duration.Duration,
 	index: number
@@ -46,7 +46,7 @@ export const filterSpeech = Effect.fnUntraced(function* (
 })
 
 // Partial speech stays useful; a refusal stops the remaining requests but does not discard what was heard.
-export const recoverSpeech = Effect.fnUntraced(function* <R>(
+export const recoverSpeech = Effect.fn('Speech.recoverSpeech')(function* <R>(
 	chunks: readonly (readonly [file: string, start: number, end: number])[],
 	limit: number,
 	read: (file: string, duration: Duration.Duration, index: number) => Effect.Effect<Transcript, MediaError, R>,

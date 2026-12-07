@@ -25,7 +25,7 @@ const resolve = Effect.fnUntraced(function* (
 	airport: (code: string) => Effect.Effect<Place, FlightsError>,
 	item: ExtractedFlight,
 	segment: number,
-	wallet: boolean
+	options: {readonly wallet: boolean}
 ) {
 	function issue(field: SegmentIssue['field'], detail: string) {
 		return {detail, field, segment} satisfies SegmentIssue
@@ -78,7 +78,7 @@ const resolve = Effect.fnUntraced(function* (
 			],
 			onNonEmpty: travellers =>
 				Array.map(travellers, traveller => {
-					const boardingPass = traveller.boardingPass || (wallet && travellers.length === 1)
+					const boardingPass = traveller.boardingPass || (options.wallet && travellers.length === 1)
 					return {
 						...traveller,
 						...reservation,
@@ -178,7 +178,7 @@ export function prepare<E, R>(
 		const wallet = booking.walletPass === true && items.length === 1
 		return yield* pipe(
 			[
-				...Array.map(items, (item, index) => resolve(airport, item, index + 1, wallet)),
+				...Array.map(items, (item, index) => resolve(airport, item, index + 1, {wallet})),
 				...Array.map(extraction.trains, (item, index) => resolveTrain(item, items.length + index + 1))
 			],
 			Effect.validate(Function.identity),

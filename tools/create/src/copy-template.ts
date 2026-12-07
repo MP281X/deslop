@@ -2,7 +2,7 @@ import {Console, Effect, FileSystem, Path} from 'effect'
 
 import {CliError} from 'effect/cli'
 
-export const copyTemplate = Effect.fnUntraced(function* (input: {
+export const copyTemplate = Effect.fn('CopyTemplate.copyTemplate')(function* (input: {
 	from: readonly string[]
 	rewrite: (content: string) => string
 	to: string

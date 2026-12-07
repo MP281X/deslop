@@ -170,7 +170,7 @@ export const makeCatalogue = Effect.gen(function* () {
 			connectionFailure(server.name)
 		)
 	})
-	const call = Effect.fn('Gateway.call')(
+	const call = Effect.fnUntraced(
 		function* (server: ToolTarget, tool: McpSchema.Tool, input: unknown) {
 			yield* Effect.annotateCurrentSpan({'mcp.server': server.id, 'mcp.tool': tool.name})
 			const request = yield* Effect.flatMap(

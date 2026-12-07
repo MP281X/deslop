@@ -1,6 +1,6 @@
 import {Effect, Number, Predicate} from 'effect'
 
-export const encodeJpeg = Effect.fnUntraced(function* <E>(
+export const encodeJpeg = Effect.fn('Image.encodeJpeg')(function* <E>(
 	image: Blob,
 	options: {
 		readonly alpha: boolean

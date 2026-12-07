@@ -42,7 +42,7 @@ const readApprovedCopy = Effect.fnUntraced(function* <A, E>(
 	return {changed: false, result: Effect.fromResult(result)}
 })
 
-export const inspectClipboard = Effect.fnUntraced(function* <A, E>(
+export const inspectClipboard = Effect.fn('Clipboard.inspectClipboard')(function* <A, E>(
 	offer: ClipboardOffer<A, E>,
 	active: () => boolean,
 	accountChanged: boolean

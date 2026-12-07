@@ -26,7 +26,7 @@ export function challenge(response: HttpClientResponse.HttpClientResponse) {
 	)
 }
 
-export const discoverProvider = Effect.fnUntraced(function* (
+export const discoverProvider = Effect.fn('Provider.discoverProvider')(function* (
 	fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>,
 	url: string,
 	advertised: ReturnType<typeof challenge>
@@ -45,7 +45,7 @@ export const discoverProvider = Effect.fnUntraced(function* (
 })
 
 // The provider's current capabilities, which must include S256 PKCE.
-export const currentMetadata = Effect.fnUntraced(function* (
+export const currentMetadata = Effect.fn('Provider.currentMetadata')(function* (
 	fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>,
 	issuer: string
 ) {
@@ -61,7 +61,7 @@ export const currentMetadata = Effect.fnUntraced(function* (
 	return metadata
 })
 
-export const startFlow = Effect.fnUntraced(function* (
+export const startFlow = Effect.fn('Provider.startFlow')(function* (
 	metadata: ServerMetadata,
 	request: {
 		readonly clientId: string
@@ -90,7 +90,7 @@ export const startFlow = Effect.fnUntraced(function* (
 	})
 })
 
-export const registration = Effect.fnUntraced(function* (
+export const registration = Effect.fn('Provider.registration')(function* (
 	metadata: ServerMetadata,
 	http: HttpClient.HttpClient.With<HttpClientError.HttpClientError, Scope.Scope>,
 	clientInfo: ReturnType<typeof clientMetadata>,

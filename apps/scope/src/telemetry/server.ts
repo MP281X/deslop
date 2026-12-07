@@ -229,7 +229,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			`
 		})
 		// The range as 60 slots of every app and of the busiest operations: those with the most failures first, ties by runs.
-		const readActivity = Effect.fn('Telemetry.readActivity')(function* (range: TimeFrame) {
+		const readActivity = Effect.fnUntraced(function* (range: TimeFrame) {
 			const now = yield* DateTime.now
 			const slot = Duration.toMillis(timeFrameDuration(range)) / SLOTS
 			const first = Math.floor(DateTime.toEpochMillis(now) / slot) - (SLOTS - 1)

@@ -88,13 +88,9 @@ export const Message = UiSchema.TaggedEnum({
 	Services: {}
 })
 
-function liveRequest(ack: Acknowledgment, now: DateTime.Utc) {
-	return DateTime.isLessThan(now, ack.until)
-}
-
 export function acknowledge(previous: readonly Acknowledgment[], requested: Requested, now: DateTime.Utc) {
 	return [
-		...Array.filter(previous, ack => ack.id !== requested.id && liveRequest(ack, now)),
+		...Array.filter(previous, ack => ack.id !== requested.id && DateTime.isLessThan(now, ack.until)),
 		{...requested, until: DateTime.add(now, {seconds: 8})}
 	]
 }
@@ -209,7 +205,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	function requested(item: Row['item']) {
 		return pipe(
 			model.requested,
-			Array.findFirst(ack => model.admin && ack.id === item.id && liveRequest(ack, now)),
+			Array.findFirst(ack => model.admin && ack.id === item.id && DateTime.isLessThan(now, ack.until)),
 			Option.map(ack => ack.text),
 			Option.getOrUndefined
 		)

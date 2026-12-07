@@ -99,7 +99,7 @@ const repository = Effect.fnUntraced(function* (url: URL, name: string) {
 	})
 })
 
-export const gitHub = Effect.fnUntraced(function* (url: URL) {
+export const gitHub = Effect.fn('Github.gitHub')(function* (url: URL) {
 	const path = pipe(url.pathname, String.split('/'), Array.filter(String.isNonEmpty))
 	const name = pipe(path, Array.take(2), Array.join('/'))
 	if (path.length === 2) return yield* repository(url, name)

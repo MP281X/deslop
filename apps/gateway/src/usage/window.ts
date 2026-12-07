@@ -61,7 +61,9 @@ export function usageWindow<A, E, R>(
 }
 
 // Share only complete snapshots among current observers. A new group after disconnect starts with a new read.
-export const shareUsageWindows = Effect.fnUntraced(function* <K, A, E, R>(read: (key: K) => Stream.Stream<A, E, R>) {
+export const shareUsageWindows = Effect.fn('Window.shareUsageWindows')(function* <K, A, E, R>(
+	read: (key: K) => Stream.Stream<A, E, R>
+) {
 	const streams = yield* RcMap.make({
 		lookup: (key: K) => Stream.share(read(key), {capacity: 1, replay: 1, strategy: 'sliding'})
 	})

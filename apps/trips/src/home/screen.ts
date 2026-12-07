@@ -25,7 +25,7 @@ export type When = typeof When.Type
 export const When = Schema.Literals(['upcoming', 'past'])
 
 // A leg after the day on show: "RM → NA" at 08:05, "FR 9503 · 7 · 9A 9B" on 7 Dec.
-function laterOf(flight: Flight, now: DateTime.Utc, privateDetails: boolean) {
+function laterOf(flight: Flight, now: DateTime.Utc, options: {readonly privateDetails: boolean}) {
 	const today = daysBetween(now, flight.from.timeZone, departureOf(flight), flight.from.timeZone) === 0
 	return {
 		clock: clockIn(departureOf(flight), flight.from.timeZone),
@@ -45,7 +45,7 @@ function laterOf(flight: Flight, now: DateTime.Utc, privateDetails: boolean) {
 		}),
 		id: flight.id,
 		line: Array.join(
-			[titleOf(flight), ...Option.toArray(Option.filter(seatLine(flight), () => privateDetails))],
+			[titleOf(flight), ...Option.toArray(Option.filter(seatLine(flight), () => options.privateDetails))],
 			' · '
 		),
 		route: shortRouteOf(flight),
@@ -151,7 +151,7 @@ export function homeOf(flights: FlightList, now: DateTime.Utc, privateDetails: b
 		later: pipe(
 			upcomingOf(flights, now),
 			Array.filter(flight => !HashSet.has(shown, flight.id)),
-			Array.map(flight => laterOf(flight, now, privateDetails))
+			Array.map(flight => laterOf(flight, now, {privateDetails}))
 		),
 		// The web header's facts: the gate, the seats and boarding, or the next step on the way to the airport.
 		next: Option.getOrUndefined(
@@ -174,7 +174,7 @@ export function homeOf(flights: FlightList, now: DateTime.Utc, privateDetails: b
 				}
 			})
 		),
-		past: Array.map(pastOf(flights, now), flight => laterOf(flight, now, privateDetails))
+		past: Array.map(pastOf(flights, now), flight => laterOf(flight, now, {privateDetails}))
 	}
 }
 

@@ -11,7 +11,7 @@ import type {AppReading} from './sampling.ts'
 
 import {DeployError} from '#machine/contract.ts'
 
-export const machineSampler = Effect.fnUntraced(function* (
+export const machineSampler = Effect.fn('MachineSampler.machineSampler')(function* (
 	fs: FileSystem.FileSystem,
 	report: (source: MetricSource, problem: Option.Option<string>) => Effect.Effect<void>
 ) {

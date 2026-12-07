@@ -153,7 +153,7 @@ export function coverPath(note: {readonly coverRevision: NoteItem['coverRevision
 }
 
 // The link a copied text holds, with the scheme it may lack, or why none can be saved.
-export const copiedLink = Effect.fnUntraced(function* (copy: string) {
+export const copiedLink = Effect.fn('Notes.copiedLink')(function* (copy: string) {
 	const text = String.trim(copy)
 	if (String.isEmpty(text)) return yield* NotesError.make({message: 'Copy a link or image first.'})
 	if (captureUrl(text) !== undefined) return text

@@ -84,7 +84,7 @@ export type MirrorOptions = {
 	readonly whole?: boolean
 }
 
-function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, up: boolean) {
+function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, options: {readonly up: boolean}) {
 	const groups = pipe(
 		mirrorSpans(bars),
 		Array.map(span => ({...span, level: Number.round(span.opacity * LEVELS, 0)})),
@@ -94,7 +94,7 @@ function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, up: bo
 		.el('svg')
 		.attrs({
 			'aria-hidden': 'true',
-			class: up ? 'design-mirror-up' : 'design-mirror-down',
+			class: options.up ? 'design-mirror-up' : 'design-mirror-down',
 			preserveAspectRatio: 'none',
 			viewBox: `0 0 ${slots} 100`
 		})
@@ -108,7 +108,7 @@ function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, up: bo
 						d: pipe(
 							entry[1],
 							Array.map(span => {
-								const top = up ? (1 - span.to) * 100 : span.from * 100
+								const top = options.up ? (1 - span.to) * 100 : span.from * 100
 								return `M${(span.x + (1 - BAR) / 2).toFixed(2)} ${top.toFixed(2)}h${BAR}v${((span.to - span.from) * 100).toFixed(2)}h-${BAR}z`
 							}),
 							Array.join('')
@@ -131,8 +131,8 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 			})
 		})
 		.children(
-			half(h, options.up, options.slots, true),
-			options.whole !== true && half(h, options.down, options.slots, false),
+			half(h, options.up, options.slots, {up: true}),
+			options.whole !== true && half(h, options.down, options.slots, {up: false}),
 			options.moment !== undefined &&
 				h.input
 					.key('scrub')

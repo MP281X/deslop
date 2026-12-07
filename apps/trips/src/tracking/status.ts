@@ -49,11 +49,15 @@ function nearest(matches: readonly FaFlight[], flight: Flight) {
 	)
 }
 
-function matchesAirport(booked: Option.Option<PlaceCode>, airport: FaFlight['origin'], unknown: boolean) {
+function matchesAirport(
+	booked: Option.Option<PlaceCode>,
+	airport: FaFlight['origin'],
+	options: {readonly unknown: boolean}
+) {
 	return pipe(
 		airport,
 		Option.flatMap(place => place.code_iata),
-		Option.match({onNone: Function.constant(unknown), onSome: code => Option.contains(booked, code)})
+		Option.match({onNone: Function.constant(options.unknown), onSome: code => Option.contains(booked, code)})
 	)
 }
 
@@ -65,8 +69,8 @@ export function pickFlight(flights: FaFlights['flights'], flight: Flight) {
 				flights,
 				candidate =>
 					Option.exists(flight.live, live => Option.contains(live.providerId, candidate.fa_flight_id)) &&
-					matchesAirport(flight.from.code, candidate.origin, true) &&
-					(candidate.diverted || matchesAirport(flight.to.code, candidate.destination, true))
+					matchesAirport(flight.from.code, candidate.origin, {unknown: true}) &&
+					(candidate.diverted || matchesAirport(flight.to.code, candidate.destination, {unknown: true}))
 			),
 			flight
 		),
@@ -75,8 +79,8 @@ export function pickFlight(flights: FaFlights['flights'], flight: Flight) {
 				Array.filter(
 					flights,
 					candidate =>
-						matchesAirport(flight.from.code, candidate.origin, false) &&
-						matchesAirport(flight.to.code, candidate.destination, false)
+						matchesAirport(flight.from.code, candidate.origin, {unknown: false}) &&
+						matchesAirport(flight.to.code, candidate.destination, {unknown: false})
 				),
 				flight
 			)

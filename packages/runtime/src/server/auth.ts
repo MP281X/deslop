@@ -177,16 +177,16 @@ export class Auth extends Context.Service<
 						capacity: 1024,
 						timeToLive: Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('30 seconds')})
 					})
-					function lookup(refresh: boolean) {
+					function lookup(options: {readonly refresh: boolean}) {
 						return Effect.fn('Auth.account')(function* (headers: Headers.Headers, purpose: IdentifyPurpose) {
 							const request = identifyRequestOf(headers, purpose)
 							const key = yield* Schema.encodeEffect(Schema.fromJsonString(IdentifyRequest))(request)
 							if (purpose === 'use' && Option.isSome(request.session)) return yield* identify(key)
-							if (refresh) yield* Cache.invalidate(answers, key)
+							if (options.refresh) yield* Cache.invalidate(answers, key)
 							return yield* Cache.get(answers, key)
 						}, asAuthError('The request could not be read'))
 					}
-					return Auth.makeContext(lookup(false), lookup(true))
+					return Auth.makeContext(lookup({refresh: false}), lookup({refresh: true}))
 				})
 			)
 		})

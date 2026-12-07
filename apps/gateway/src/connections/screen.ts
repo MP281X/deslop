@@ -55,9 +55,9 @@ export type ServerRow = {
 	readonly state: string
 }
 
-function lastSeenTools(server: WatchedConnection, available: boolean) {
+function lastSeenTools(server: WatchedConnection, options: {readonly available: boolean}) {
 	const tools = server.tools === 1 ? '1 tool' : `${countOf(server.tools)} tools`
-	if (available) return tools
+	if (options.available) return tools
 	if (server.tools > 0) return `${tools} last seen`
 	return undefined
 }
@@ -92,8 +92,8 @@ export function serverRows(
 			const note = entry?.text
 			const summary = pipe(
 				problem === undefined
-					? [note ?? server.status, lastSeenTools(server, true)]
-					: [lastSeenTools(server, false), server.host, note],
+					? [note ?? server.status, lastSeenTools(server, {available: true})]
+					: [lastSeenTools(server, {available: false}), server.host, note],
 				Array.filter(value => value !== undefined),
 				Array.join(' · ')
 			)

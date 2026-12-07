@@ -22,7 +22,9 @@ class EmptyListingError extends Schema.TaggedError<EmptyListingError>()('EmptyLi
 
 class MissingPagesError extends Schema.TaggedError<MissingPagesError>()('MissingPagesError', {url: Schema.String}) {}
 
-export const chapterSources = Effect.fnUntraced(function* (provider: Effect.Success<typeof makeProviderRead>) {
+export const chapterSources = Effect.fn('Providers.chapterSources')(function* (
+	provider: Effect.Success<typeof makeProviderRead>
+) {
 	const readerPages = yield* Cache.make({
 		capacity: 512,
 		lookup: (source: {readonly kind: Series; readonly url: string}) =>

@@ -27,7 +27,9 @@ import {Color, GuestKey, MoveVisitor, PresenceRpcs, Scene, Visitors} from './con
 import {appendTrails, hasMeaningfulMove} from './shared.ts'
 
 // Each join owns its sender. Only a meaningful move from the last acknowledged position can start it again.
-export const cursorPublisher = Effect.fnUntraced(function* (moves: Stream.Stream<Option.Option<MoveVisitor>>) {
+export const cursorPublisher = Effect.fn('Presence.cursorPublisher')(function* (
+	moves: Stream.Stream<Option.Option<MoveVisitor>>
+) {
 	const published = yield* Ref.make<Option.Option<MoveVisitor>>(Option.none())
 	return function withMoves<A, E, R, E2, R2>(
 		join: Stream.Stream<A, E, R>,

@@ -49,9 +49,13 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			return yield* fs.readFileString(file)
 		})
 
-		const trackTranscript = Effect.fnUntraced(function* (work: string, file: string, authored: boolean) {
+		const trackTranscript = Effect.fnUntraced(function* (
+			work: string,
+			file: string,
+			options: {readonly authored: boolean}
+		) {
 			if (String.endsWith(file, '.vtt')) {
-				return captionTranscript({authored, vtt: yield* readCaption(path.join(work, file))})
+				return captionTranscript({authored: options.authored, vtt: yield* readCaption(path.join(work, file))})
 			}
 			if (!String.endsWith(file, '.json')) return ''
 
@@ -91,7 +95,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 				return yield* MediaError.make({message: `yt-dlp cannot download captions: ${result.stderr}`})
 			}
 			for (const file of yield* fs.readDirectory(work)) {
-				const text = yield* trackTranscript(work, file, track.authored)
+				const text = yield* trackTranscript(work, file, {authored: track.authored})
 				if (String.isNonEmpty(String.trim(text))) return {kind: 'ready' as const, transcript: text}
 			}
 			return {kind: 'unavailable' as const}

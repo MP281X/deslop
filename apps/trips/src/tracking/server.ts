@@ -149,10 +149,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 		const admissions = yield* Semaphore.make(1)
 		const running = yield* Ref.make(Record.empty<string, DateTime.Utc>())
 
-		const check = Effect.fn('Tracking.check')(function* (
-			group: Array.NonEmptyReadonlyArray<Flight>,
-			now: DateTime.Utc
-		) {
+		const check = Effect.fnUntraced(function* (group: Array.NonEmptyReadonlyArray<Flight>, now: DateTime.Utc) {
 			const first = Array.headNonEmpty(group)
 			yield* Effect.annotateCurrentSpan('flightId', first.id)
 			const key = lookupKey(first)
@@ -305,7 +302,7 @@ export class Trains extends Context.Service<Trains>()('@deslop/trips/tracking/se
 			)
 			return Option.filter(Array.head(found), () => found.length === 1)
 		})
-		const check = Effect.fn('Trains.check')(function* (train: Flight, now: DateTime.Utc) {
+		const check = Effect.fnUntraced(function* (train: Flight, now: DateTime.Utc) {
 			yield* Effect.annotateCurrentSpan('flightId', train.id)
 			const live = yield* train.airline === 'Italo'
 				? get(`https://italoinviaggio.italotreno.com/api/RicercaTrenoService?TrainNumber=${train.number}`).pipe(

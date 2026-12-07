@@ -39,7 +39,7 @@ function asDeployError<A, E, R>(effect: Effect.Effect<A, E, R>) {
 }
 
 // The Deslop runtime a port's server reports, if it answers as one. A local server need not speak Deslop, but a redirect cannot attest to the local origin.
-export const readRuntime = Effect.fnUntraced(function* (http: HttpClient.HttpClient, port: number) {
+export const readRuntime = Effect.fn('Proxies.readRuntime')(function* (http: HttpClient.HttpClient, port: number) {
 	return yield* http.get(`http://127.0.0.1:${port}${RUNTIME_PATH}`).pipe(
 		Effect.flatMap(
 			Effect.fnUntraced(function* (response) {

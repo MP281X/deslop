@@ -37,7 +37,7 @@ export function publicHost(runtime: RuntimeConfig) {
 }
 
 // A Deslop app is saved under its own name, any other listener under its tailnet port; only a Deslop app can be public.
-export const reachExposure = Effect.fnUntraced(function* (
+export const reachExposure = Effect.fn('Policy.reachExposure')(function* (
 	input: ReachInput,
 	listener: Extract<Listener, {readonly _tag: 'Found'}>
 ) {

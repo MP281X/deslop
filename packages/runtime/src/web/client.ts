@@ -86,7 +86,7 @@ export function pageSnapshots(name: string) {
 	return {app: name, origin: location.origin, storage}
 }
 
-export const enableOfflineShell = Effect.fnUntraced(function* (routes: readonly string[]) {
+export const enableOfflineShell = Effect.fn('Client.enableOfflineShell')(function* (routes: readonly string[]) {
 	if (!Predicate.hasProperty(navigator, 'serviceWorker')) return
 	const query = new URLSearchParams()
 	for (const route of routes) query.append('route', route)

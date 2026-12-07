@@ -41,10 +41,10 @@ export const connectionStorage = Effect.gen(function* () {
 		tableName: Connection.table
 	})
 	// Each server's row with its status as of `now`.
-	function states(now: typeof DateTimeUtcFromFiniteMillis.Encoded, slim = false) {
+	function states(now: typeof DateTimeUtcFromFiniteMillis.Encoded, options: {readonly slim: boolean}) {
 		const table = sql(Connection.table)
 		return sql`
-					SELECT ${slim ? sql`generation, id, name, url, mode` : sql`${table}.*`}, CASE
+					SELECT ${options.slim ? sql`generation, id, name, url, mode` : sql`${table}.*`}, CASE
 						WHEN mode <> 'oauth' THEN 'Connected'
 						WHEN serverId IS NULL THEN 'Not connected'
 						WHEN expiresAt <= ${now} AND refreshToken IS NULL THEN 'Expired'
@@ -57,17 +57,17 @@ export const connectionStorage = Effect.gen(function* () {
 	const listStates = SqlSchema.findAll({
 		Request: DateTimeUtcFromFiniteMillis,
 		Result: ConnectionState,
-		execute: now => sql`${states(now)} ORDER BY ${sql(Connection.table)}.rowid`
+		execute: now => sql`${states(now, {slim: false})} ORDER BY ${sql(Connection.table)}.rowid`
 	})
 	const findState = SqlSchema.findOneOption({
 		Request: Schema.Struct({id: Connection.fields.id, now: DateTimeUtcFromFiniteMillis}),
 		Result: ConnectionState,
-		execute: request => sql`${states(request.now)} WHERE id = ${request.id}`
+		execute: request => sql`${states(request.now, {slim: false})} WHERE id = ${request.id}`
 	})
 	const findTarget = SqlSchema.findOneOption({
 		Request: Schema.Struct({id: Connection.fields.id, now: DateTimeUtcFromFiniteMillis}),
 		Result: ConnectionAccess,
-		execute: request => sql`${states(request.now, true)} WHERE id = ${request.id}`
+		execute: request => sql`${states(request.now, {slim: true})} WHERE id = ${request.id}`
 	})
 	const findTaken = SqlSchema.findAll({
 		Request: Schema.Struct(Struct.pick(Connection.fields, ['id', 'url'])),

@@ -44,7 +44,7 @@ type Pending = CallbackFlow &
 type Commit = (publish: Effect.Effect<void, AuthError>) => Effect.Effect<boolean, AuthError>
 type Discover = (target: ServerIdentity, commit: Commit) => Effect.Effect<boolean, AuthError>
 
-export const authorizeConnect = Effect.fnUntraced(function* <E, R>(
+export const authorizeConnect = Effect.fn('Grants.authorizeConnect')(function* <E, R>(
 	identify: Effect.Effect<User, AuthError>,
 	read: Effect.Effect<ConnectParams, E, R>
 ) {

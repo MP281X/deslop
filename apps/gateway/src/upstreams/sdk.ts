@@ -25,7 +25,7 @@ export function legacyRefused(error: unknown) {
 }
 
 // Some providers need automatic version negotiation; only this adapter uses the SDK's Promise transport.
-export const connectLegacy = Effect.fnUntraced(function* (
+export const connectLegacy = Effect.fn('Sdk.connectLegacy')(function* (
 	url: string,
 	fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>,
 	accessHeaders: Effect.Effect<Headers.Headers>,

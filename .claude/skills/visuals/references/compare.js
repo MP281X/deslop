@@ -76,13 +76,9 @@ function slot(b, a, bAt, aAt) {
 function columns(a, b) {
 	const table = Array.from({length: a.length + 1}, () => new Array(b.length + 1).fill(0))
 	/** @param {number} i @param {number} j @returns {number} */
-	function common(i, j) {
-		return table[i][j]
-	}
-	/** @param {number} i @param {number} j @returns {number} */
 	function score(i, j) {
-		if (a[i] === b[j]) return common(i + 1, j + 1) + 1
-		return Math.max(common(i + 1, j), common(i, j + 1))
+		if (a[i] === b[j]) return table[i + 1][j + 1] + 1
+		return Math.max(table[i + 1][j], table[i][j + 1])
 	}
 	a.map((_, n) => a.length - 1 - n).forEach(i => {
 		b.map((_, n) => b.length - 1 - n).forEach(j => {
@@ -91,12 +87,12 @@ function columns(a, b) {
 	})
 	/** @param {number} i @param {number} j @param {number[]} dels @returns {[number, number[]]} */
 	function dropped(i, j, dels) {
-		if (i >= a.length || (j < b.length && (a[i] === b[j] || common(i + 1, j) < common(i, j + 1)))) return [i, dels]
+		if (i >= a.length || (j < b.length && (a[i] === b[j] || table[i + 1][j] < table[i][j + 1]))) return [i, dels]
 		return dropped(i + 1, j, [...dels, i])
 	}
 	/** @param {number} i @param {number} j @param {number[]} adds @returns {[number, number[]]} */
 	function added(i, j, adds) {
-		if (j >= b.length || (i < a.length && (a[i] === b[j] || common(i, j + 1) < common(i + 1, j)))) return [j, adds]
+		if (j >= b.length || (i < a.length && (a[i] === b[j] || table[i][j + 1] < table[i + 1][j]))) return [j, adds]
 		return added(i, j + 1, [...adds, j])
 	}
 	/** @param {number} i @param {number} j @returns {Pair[]} */

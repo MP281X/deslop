@@ -86,9 +86,6 @@ function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 			Record.fromIterableBy(app => app.id)
 		)
 	)
-	function appPoint(id: AppId, index: number) {
-		return Option.fromUndefinedOr(appsById[index]?.[id])
-	}
 	// An app missing from a point that measured apps used nothing then, for as long as the point measured; one just started has no CPU reading yet, so its CPU average counts only the time it was read.
 	function appMean(
 		id: AppId,
@@ -96,7 +93,7 @@ function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 		read: (app: AppSample) => Option.Option<number>
 	) {
 		return mean(reported, coverage, (_point, index) =>
-			Option.match(appPoint(id, index), {onNone: () => Option.some(0), onSome: read})
+			Option.match(Option.fromUndefinedOr(appsById[index]?.[id]), {onNone: () => Option.some(0), onSome: read})
 		)
 	}
 	const last = Array.lastNonEmpty(bucket)
@@ -119,7 +116,7 @@ function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 						id => {
 							const durations = Option.all(
 								Array.map(reported, (point, index) =>
-									Option.match(appPoint(id, index), {
+									Option.match(Option.fromUndefinedOr(appsById[index]?.[id]), {
 										onNone: () => Option.some(point.appsCoverage),
 										onSome: found => found.cpuCoverage
 									})
