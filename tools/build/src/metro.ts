@@ -14,7 +14,7 @@ export function iphoneMetro(config: NativeMetro.MetroConfig) {
 				resolveRequest: (
 					context: {resolveRequest: NativeMetro.ResolveRequest},
 					name: string,
-					platform: string | null
+					platform: Parameters<NativeMetro.ResolveRequest>[2]
 				) =>
 					(resolve ?? context.resolveRequest)(
 						context,
