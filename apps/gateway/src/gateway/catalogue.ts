@@ -140,7 +140,11 @@ export const makeCatalogue = Effect.gen(function* () {
 		}
 		const current = yield* connections.target(server.id)
 		if (current.generation !== server.generation || current.status !== 'Connected') {
-			return yield* AuthError.make({message: `${server.name} is not connected; connect it on ${url}`})
+			return yield* AuthError.make({
+				cause: Option.none(),
+				error: Option.none(),
+				message: `${server.name} is not connected; connect it on ${url}`
+			})
 		}
 		return {
 			headers: yield* current.mode === 'deslop'
@@ -233,7 +237,8 @@ export const makeCatalogue = Effect.gen(function* () {
 			const latest = yield* connections.target(server.id)
 			if (latest.generation !== server.generation || latest.status === 'Not connected') {
 				return yield* AuthError.make({
-					error: 'temporarily_unavailable',
+					cause: Option.none(),
+					error: Option.some('temporarily_unavailable'),
 					message: `${server.name} changed while its tools were read`
 				})
 			}

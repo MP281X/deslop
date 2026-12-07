@@ -99,19 +99,21 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 			)
 		})
 		const asUsageError = Effect.mapError((cause: Schema.SchemaError | SqlError.SqlError) =>
-			AuthError.make({cause, error: 'temporarily_unavailable', message: 'AI usage storage failed'})
+			AuthError.make({
+				cause: Option.some(cause),
+				error: Option.some('temporarily_unavailable'),
+				message: 'AI usage storage failed'
+			})
 		)
 		const report = Effect.fnUntraced(function* (owner: UserId, range: UsageRange) {
-			return {series: yield* listBuckets({...range, owner})}
+			return {series: yield* listBuckets({...range, key: Option.none(), owner})}
 		}, asUsageError)
 		const keyReport = Effect.fnUntraced(
 			function* (owner: UserId, provider: AiProvider, range: UsageRange) {
 				const current = yield* currentKey({owner, provider})
-				if (Option.isNone(current)) return yield* Effect.succeed({key: Option.none(), series: []})
-				return yield* Effect.map(
-					listBuckets({...range, key: {keyId: current.value.keyId, provider}, owner}),
-					series => ({key: Option.some(Struct.pick(current.value, ['last4', 'lastStatus', 'provider'])), series})
-				)
+				if (Option.isNone(current)) return {key: Option.none(), series: []}
+				const series = yield* listBuckets({...range, key: Option.some({keyId: current.value.keyId, provider}), owner})
+				return {key: Option.some(Struct.pick(current.value, ['last4', 'lastStatus', 'provider'])), series}
 			},
 			sql.withTransaction,
 			asUsageError

@@ -1,4 +1,4 @@
-import {Array, Cause, Context, Effect, Layer, Option, Redacted, Schema, Struct} from 'effect'
+import {Array, Cause, Context, Effect, Function, Layer, Option, Redacted, Schema, Struct, pipe} from 'effect'
 
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -46,15 +46,17 @@ export const GatewayRoute = Route.union({
 export type GatewayRoute = typeof GatewayRoute.Type
 
 export function periodOf(route: GatewayRoute): TimeFrame {
-	if (GatewayRoute.isAnyOf(['Home'])(route)) return route.search.period ?? '24h'
-	return '24h'
+	if (!GatewayRoute.isAnyOf(['Home'])(route)) return '24h'
+	return Option.getOrElse(route.search.period, Function.constant('24h' as const))
 }
 
 // The home is one level, the list of every key and server and a key's or server's page another.
 function routeDepth(route: GatewayRoute) {
-	if (!GatewayRoute.isAnyOf(['Home'])(route)) return undefined
-	if (route.search.key === undefined && route.search.list === undefined && route.search.server === undefined) return 0
-	return 1
+	if (!GatewayRoute.isAnyOf(['Home'])(route)) return Option.none<number>()
+	if (Option.isNone(route.search.key) && Option.isNone(route.search.list) && Option.isNone(route.search.server)) {
+		return Option.some(0)
+	}
+	return Option.some(1)
 }
 
 // What returning from the list lands on: the home over the period on screen.
@@ -66,20 +68,33 @@ export function homeRoute(route: GatewayRoute) {
 // Returning from the list to the home goes back in history when the home is the page before it.
 export const navigation = workspaceNavigation(
 	GatewayRoute,
-	route => Option.fromUndefinedOr(routeDepth(route)),
-	(previous, target) => routeDepth(previous) === 0 && periodOf(previous) === periodOf(target)
+	routeDepth,
+	(previous, target) => Option.contains(routeDepth(previous), 0) && periodOf(previous) === periodOf(target)
 )
 
 export function selectedProvider(route: GatewayRoute) {
-	if (GatewayRoute.isAnyOf(['Home'])(route) && route.search.server === undefined) return route.search.key
-	return undefined
+	if (GatewayRoute.isAnyOf(['Home'])(route) && Option.isNone(route.search.server)) return route.search.key
+	return Option.none<AiProvider>()
 }
 
 // Returning to a cached web page finishes the action without claiming provider approval.
-export function completeConnect(result?: ConnectReturn) {
-	const state = {busy: false, connectFeedback: undefined}
-	if (result === undefined || result.outcome === 'superseded') return {route: undefined, state}
-	return {route: GatewayRoute.Home({search: result}), state}
+export function completeConnect(result: Option.Option<ConnectReturn>) {
+	return {
+		route: pipe(
+			result,
+			Option.filter(found => found.outcome !== 'superseded'),
+			Option.map(found =>
+				GatewayRoute.Home({
+					search: {
+						connection: Option.some(found.connection),
+						outcome: Option.some(found.outcome),
+						period: Option.some(found.period)
+					}
+				})
+			)
+		),
+		state: {busy: false, connectFeedback: Option.none()}
+	}
 }
 
 export type Entry = typeof Entry.Type
@@ -175,7 +190,8 @@ export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 					}
 					const url = yield* Effect.mapError(Schema.decodeEffect(ServerUrl)(Redacted.value(request.url)), cause =>
 						AuthError.make({
-							cause,
+							cause: Option.some(cause),
+							error: Option.none(),
 							message: 'Enter a public HTTPS MCP URL without credentials or a fragment, outside the gateway itself.'
 						})
 					)
@@ -188,12 +204,12 @@ export class Execute extends Command.Service<Execute>()('Gateway/Execute', {
 					Effect.flatMap(() => AtomRegistry.getResult(registry, actionAtom, {suspendOnWaiting: true})),
 					Effect.flatMap(
 						Option.match({
-							onNone: () => Effect.undefined,
+							onNone: () => Effect.succeedNone,
 							onSome: target => open({...target, path: `/oauth/connect?${new URLSearchParams(target)}`})
 						})
 					),
 					Effect.tap(result => {
-						if (result?.outcome !== 'connected') return Effect.void
+						if (!Option.exists(result, found => found.outcome === 'connected')) return Effect.void
 						return Effect.sync(() => registry.refresh(reads.servers)).pipe(
 							Effect.andThen(AtomRegistry.getResult(registry, reads.servers, {suspendOnWaiting: true})),
 							Effect.ignore({log: 'Warn', message: 'Could not refresh MCP servers after Connect'})

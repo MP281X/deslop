@@ -114,7 +114,11 @@ export const observedAnswer = Effect.fn('AiProxy.observedAnswer')(function* <E>(
 }, Effect.uninterruptible)
 
 const asAuthError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
-	AuthError.make({cause, error: 'temporarily_unavailable', message: 'AI Gateway storage failed'})
+	AuthError.make({
+		cause: Option.some(cause),
+		error: Option.some('temporarily_unavailable'),
+		message: 'AI Gateway storage failed'
+	})
 )
 
 declare module 'effect/reactivity/Reactivity' {
@@ -284,7 +288,11 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						)
 					)
 				) {
-					return yield* AuthError.make({message: `No ${provider} key is saved. Nothing changed.`})
+					return yield* AuthError.make({
+						cause: Option.none(),
+						error: Option.none(),
+						message: `No ${provider} key is saved. Nothing changed.`
+					})
 				}
 			}),
 			setKey: Effect.fn('AiProxy.setKey')(function* (id: UserId, input: AiSetKey) {

@@ -15,9 +15,13 @@ export function describe(cause: unknown, depth = 0): FailureReason {
 	if (cause instanceof UnauthorizedError) return FailureReason.cases.Unauthorized.make({})
 	const status = Option.getOrUndefined(statusOf(cause))
 	if (status !== undefined) return FailureReason.cases.HttpStatus.make({code: status})
-	if (Predicate.isError(cause) && cause.cause !== undefined) return describe(cause.cause, depth + 1)
+	if (Predicate.isError(cause)) {
+		// A schema error holds its cause as an Option, a plain error as the value itself.
+		const inner = Option.isOption(cause.cause) ? Option.getOrUndefined(cause.cause) : cause.cause
+		if (inner !== undefined) return describe(inner, depth + 1)
+	}
 	if (Schema.is(AuthError)(cause)) {
-		return cause.error === 'temporarily_unavailable'
+		return Option.contains(cause.error, 'temporarily_unavailable')
 			? FailureReason.cases.Unavailable.make({})
 			: FailureReason.cases.Unauthorized.make({})
 	}
@@ -29,10 +33,7 @@ export function describe(cause: unknown, depth = 0): FailureReason {
 export function connectionFailure(prefix: string) {
 	return (cause: unknown) => {
 		const message = `${prefix}: ${failureMessage(describe(cause))}`
-		if (Schema.is(AuthError)(cause)) {
-			if (cause.error === undefined) return AuthError.make({message})
-			return AuthError.make({error: cause.error, message})
-		}
-		return AuthError.make({error: 'temporarily_unavailable', message})
+		if (Schema.is(AuthError)(cause)) return AuthError.make({cause: Option.none(), error: cause.error, message})
+		return AuthError.make({cause: Option.none(), error: Option.some('temporarily_unavailable'), message})
 	}
 }

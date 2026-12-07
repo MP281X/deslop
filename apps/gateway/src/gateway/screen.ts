@@ -1,6 +1,6 @@
 import {Dismiss} from '@effect/ui-native/kit/Keyboard'
 
-import {Array, Option, Predicate, Redacted, Result, Schema, String} from 'effect'
+import {Array, Equal, Option, Predicate, Redacted, Result, Schema, String, pipe} from 'effect'
 
 import {Url} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
@@ -39,8 +39,8 @@ export const ADD_LABEL = 'MCP server URL or provider key'
 export const ADD_PLACEHOLDER = 'Key or server URL'
 
 export function inputValue(payload: unknown) {
-	if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) return payload.value
-	return undefined
+	if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) return Option.some(payload.value)
+	return Option.none<string>()
 }
 
 export type DirectoryPane = typeof DirectoryPane.Type
@@ -71,30 +71,33 @@ export function entriesOf<
 	Key extends {readonly item: {readonly title: string}; readonly provider: AiProvider},
 	Server extends {readonly id: ServerId; readonly item: {readonly title: string}}
 >(
-	rows: {readonly keys: readonly Key[] | undefined; readonly servers: readonly Server[] | undefined},
+	rows: {readonly keys: Option.Option<readonly Key[]>; readonly servers: Option.Option<readonly Server[]>},
 	open: View.Part<string, [event: string, pane: DirectoryPane]>
 ) {
 	function location(pane: DirectoryPane, label: string) {
 		return {id: paneId(pane), label, press: (el, event) => open(el, event, pane)} satisfies Destination
 	}
 	return {
-		keys: Array.map(rows.keys ?? [], row => ({
-			entry: location(DirectoryPane.cases.Key.make({provider: row.provider}), row.item.title),
-			row
-		})),
-		servers: Array.map(rows.servers ?? [], row => ({
-			entry: location(DirectoryPane.cases.Server.make({id: row.id}), row.item.title),
-			row
-		}))
+		keys: pipe(
+			rows.keys,
+			Option.getOrElse(Array.empty<Key>),
+			Array.map(row => ({entry: location(DirectoryPane.cases.Key.make({provider: row.provider}), row.item.title), row}))
+		),
+		servers: pipe(
+			rows.servers,
+			Option.getOrElse(Array.empty<Server>),
+			Array.map(row => ({entry: location(DirectoryPane.cases.Server.make({id: row.id}), row.item.title), row}))
+		)
 	}
 }
 
 export function paneOf(route: GatewayRoute) {
-	if (!GatewayRoute.isAnyOf(['Home'])(route)) return undefined
-	if (route.search.server !== undefined) return DirectoryPane.cases.Server.make({id: route.search.server})
-	const provider = selectedProvider(route)
-	if (provider !== undefined) return DirectoryPane.cases.Key.make({provider})
-	return undefined
+	if (!GatewayRoute.isAnyOf(['Home'])(route)) return Option.none<DirectoryPane>()
+	return pipe(
+		route.search.server,
+		Option.map(id => DirectoryPane.cases.Server.make({id})),
+		Option.orElse(() => Option.map(selectedProvider(route), provider => DirectoryPane.cases.Key.make({provider})))
+	)
 }
 
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
@@ -114,7 +117,7 @@ const Model = Schema.Struct({
 	fieldError: Schema.OptionFromUndefinedOr(Schema.String),
 	fieldVersion: Schema.Int,
 	route: GatewayRoute,
-	savedSignOut: Schema.OptionFromOptionalKey(Schema.Boolean),
+	savedSignOut: Schema.Boolean,
 	// The range the usage held was read for: a new range keeps the last one's until its first read arrives.
 	usagePeriod: TimeFrame
 })
@@ -144,29 +147,25 @@ function runAction(action: Action) {
 }
 
 export function connectionFeedback(model: Model) {
-	return Option.getOrUndefined(
-		Option.flatMap(Option.fromUndefinedOr(model.connectFeedback), feedback => {
-			if (feedback.outcome !== 'connected') {
-				return Option.some({
-					failed: feedback.outcome === 'failed',
-					id: feedback.id,
-					text: {cancelled: 'Connect cancelled', connecting: 'Connecting…', failed: 'Couldn’t connect'}[
-						feedback.outcome
-					]
-				})
-			}
-			if (!AsyncResult.isSuccess(model.servers) || model.servers.waiting) return Option.none()
-			if (
-				Array.some(
-					model.servers.value,
-					server => server.id === feedback.id && server.status === 'Connected' && Option.isNone(server.error)
-				)
-			) {
-				return Option.some({failed: false, id: feedback.id, text: 'Connected'})
-			}
-			return Option.none()
-		})
-	)
+	return Option.flatMap(model.connectFeedback, feedback => {
+		if (feedback.outcome !== 'connected') {
+			return Option.some({
+				failed: feedback.outcome === 'failed',
+				id: feedback.id,
+				text: {cancelled: 'Connect cancelled', connecting: 'Connecting…', failed: 'Couldn’t connect'}[feedback.outcome]
+			})
+		}
+		if (!AsyncResult.isSuccess(model.servers) || model.servers.waiting) return Option.none()
+		if (
+			Array.some(
+				model.servers.value,
+				server => server.id === feedback.id && server.status === 'Connected' && Option.isNone(server.error)
+			)
+		) {
+			return Option.some({failed: false, id: feedback.id, text: 'Connected'})
+		}
+		return Option.none()
+	})
 }
 
 // A read of the range shown replaces its usage. Until a new range's first answer, the last range's usage stays drawn; that answer replaces both reads, the other waiting for its own.
@@ -189,24 +188,34 @@ export const definition = Component.define({
 export const update = definition.update({
 	Account: ($, message) => $.evolve({account: message.result}),
 	ActionFailed: ($, message) => {
-		if (message.action === 'Connect' && $.model.connectFeedback !== undefined) {
-			return $.evolve({busy: false, connectFeedback: {...$.model.connectFeedback, outcome: 'failed'}})
+		if (message.action === 'Connect' && Option.isSome($.model.connectFeedback)) {
+			return $.evolve({
+				busy: false,
+				connectFeedback: Option.map($.model.connectFeedback, feedback => ({...feedback, outcome: 'failed' as const}))
+			})
 		}
-		return $.evolve({busy: false, fieldError: message.error})
+		return $.evolve({busy: false, fieldError: Option.some(message.error)})
 	},
 	ActionFinished: ($, message) => {
 		if (message.action === 'SaveKey') {
-			return $.evolve({busy: false, entryDraft: undefined, entryFocused: false, fieldVersion: $.model.fieldVersion + 1})
+			return $.evolve({
+				busy: false,
+				entryDraft: Option.none(),
+				entryFocused: false,
+				fieldVersion: $.model.fieldVersion + 1
+			})
 		}
 		const completion = completeConnect(message.result)
 		const done = $.evolve({
 			...completion.state,
-			entryDraft: message.action === 'AddServer' ? undefined : $.model.entryDraft,
+			entryDraft: message.action === 'AddServer' ? Option.none() : $.model.entryDraft,
 			entryFocused: message.action !== 'AddServer' && $.model.entryFocused,
 			fieldVersion: message.action === 'AddServer' ? $.model.fieldVersion + 1 : $.model.fieldVersion
 		})
-		if (completion.route === undefined) return done
-		return done.run(Command.asNoop(Router.replace(GatewayRoute, completion.route)))
+		return Option.match(completion.route, {
+			onNone: () => done,
+			onSome: route => done.run(Command.asNoop(Router.replace(GatewayRoute, route)))
+		})
 	},
 	AiUsage: ($, message) => {
 		if (!usageArrives($.model, message)) return $.model
@@ -224,7 +233,7 @@ export const update = definition.update({
 					Router.patchSearch(
 						GatewayRoute,
 						$.model.route,
-						{key: undefined, list: 'all', server: undefined},
+						{key: undefined, list: Option.some('all' as const), server: undefined},
 						{history: 'push'}
 					)
 				)
@@ -239,33 +248,43 @@ export const update = definition.update({
 			return $.model
 		}
 		return $.run(
-			Command.asNoop(Router.patchSearch(GatewayRoute, $.model.route, {period: message.id}, {history: 'push'}))
+			Command.asNoop(
+				Router.patchSearch(GatewayRoute, $.model.route, {period: Option.some(message.id)}, {history: 'push'})
+			)
 		)
 	},
 	ConsumeConnectReturn: $ => {
 		if (!GatewayRoute.isAnyOf(['Home'])($.model.route)) return $.model
-		if ($.model.route.search.connection === undefined && $.model.route.search.outcome === undefined) return $.model
+		const search = $.model.route.search
+		if (Option.isNone(search.connection) && Option.isNone(search.outcome)) return $.model
 		const clear = Command.asNoop(
 			Router.patchSearch(GatewayRoute, $.model.route, {connection: undefined, outcome: undefined})
 		)
-		if (
-			$.model.route.search.connection === undefined ||
-			$.model.route.search.outcome === undefined ||
-			$.model.route.search.outcome === 'superseded'
-		) {
-			return $.run(clear)
-		}
-		const feedback = {id: $.model.route.search.connection, outcome: $.model.route.search.outcome}
-		// A failed connect stays on the server it was for, which says so.
-		if (feedback.outcome !== 'failed') return $.evolve({connectFeedback: feedback}).run(clear)
-		return $.evolve({connectFeedback: feedback}).run(
-			Command.asNoop(
-				Router.patchSearch(GatewayRoute, $.model.route, {
-					connection: undefined,
-					outcome: undefined,
-					server: feedback.id
-				})
-			)
+		return pipe(
+			search.connection,
+			Option.flatMap(id =>
+				pipe(
+					search.outcome,
+					Option.filter(outcome => outcome !== 'superseded'),
+					Option.map(outcome => ({id, outcome}))
+				)
+			),
+			Option.match({
+				onNone: () => $.run(clear),
+				onSome: feedback => {
+					// A failed connect stays on the server it was for, which says so.
+					if (feedback.outcome !== 'failed') return $.evolve({connectFeedback: Option.some(feedback)}).run(clear)
+					return $.evolve({connectFeedback: Option.some(feedback)}).run(
+						Command.asNoop(
+							Router.patchSearch(GatewayRoute, $.model.route, {
+								connection: undefined,
+								outcome: undefined,
+								server: Option.some(feedback.id)
+							})
+						)
+					)
+				}
+			})
 		)
 	},
 	DirectoryBack: $ =>
@@ -277,8 +296,8 @@ export const update = definition.update({
 					GatewayRoute,
 					$.model.route,
 					DirectoryPane.match(message.pane, {
-						Key: pane => ({key: pane.provider, server: undefined}),
-						Server: pane => ({key: undefined, server: pane.id})
+						Key: pane => ({key: Option.some(pane.provider), server: undefined}),
+						Server: pane => ({key: undefined, server: Option.some(pane.id)})
 					}),
 					{history: 'push'}
 				)
@@ -286,11 +305,14 @@ export const update = definition.update({
 		),
 	EntryEdited: ($, message) => {
 		if ($.model.busy) return $.model
-		return $.evolve({entryDraft: message.entry, fieldError: undefined})
+		return $.evolve({entryDraft: Option.some(message.entry), fieldError: Option.none()})
 	},
 	EntryFocused: ($, message) => $.evolve({entryFocused: message.focused}),
 	KeyUsage: ($, message) => {
-		if (selectedProvider($.model.route) !== message.provider || message.period !== periodOf($.model.route)) {
+		if (
+			!Option.contains(selectedProvider($.model.route), message.provider) ||
+			message.period !== periodOf($.model.route)
+		) {
 			return $.model
 		}
 		return $.evolve({keyUsage: message.result})
@@ -303,9 +325,11 @@ export const update = definition.update({
 	},
 	Perform: ($, message) => {
 		if ($.model.busy) return $.model
-		return $.evolve({busy: true, connectFeedback: {id: message.id, outcome: 'connecting'}, fieldError: undefined}).run(
-			runAction(Action.cases.Connect.make({id: message.id, period: periodOf($.model.route)}))
-		)
+		return $.evolve({
+			busy: true,
+			connectFeedback: Option.some({id: message.id, outcome: 'connecting' as const}),
+			fieldError: Option.none()
+		}).run(runAction(Action.cases.Connect.make({id: message.id, period: periodOf($.model.route)})))
 	},
 	Route: ($, message) => {
 		const periodChanged = periodOf(message.route) !== periodOf($.model.route)
@@ -314,7 +338,7 @@ export const update = definition.update({
 				aiUsage: AsyncResult.waiting($.model.aiUsage),
 				mcpUsage: AsyncResult.waiting($.model.mcpUsage)
 			}),
-			...((periodChanged || selectedProvider(message.route) !== selectedProvider($.model.route)) && {
+			...((periodChanged || !Equal.equals(selectedProvider(message.route), selectedProvider($.model.route))) && {
 				keyUsage: AsyncResult.initial()
 			}),
 			route: message.route
@@ -328,17 +352,18 @@ export const update = definition.update({
 		if (value === '') return $.model
 		const entry = Redacted.make(value)
 		if (Schema.is(AiKeySecret)(value)) {
-			return $.evolve({busy: true, fieldError: undefined}).run(
+			return $.evolve({busy: true, fieldError: Option.none()}).run(
 				runAction(Action.cases.SaveKey.make({input: {secret: entry}}))
 			)
 		}
 		if (Result.isFailure(Url.fromString(value))) {
 			return $.evolve({
-				fieldError:
+				fieldError: Option.some(
 					'Enter a full HTTPS MCP URL, an OpenCode key (oc_sk_), an Anthropic key (sk-ant-), or an OpenAI key (sk-).'
+				)
 			})
 		}
-		return $.evolve({busy: true, fieldError: undefined}).run(
+		return $.evolve({busy: true, fieldError: Option.none()}).run(
 			runAction(Action.cases.AddServer.make({period: periodOf($.model.route), url: entry}))
 		)
 	}

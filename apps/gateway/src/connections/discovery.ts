@@ -82,7 +82,11 @@ export const makeDiscovery = Effect.gen(function* () {
 		const resourceMetadata = Option.fromUndefinedOr(discovery.resourceMetadata)
 
 		if (Option.exists(resourceMetadata, metadata => metadata.resource !== initial.url)) {
-			return yield* AuthError.make({message: 'The MCP metadata names a different resource URL.'})
+			return yield* AuthError.make({
+				cause: Option.none(),
+				error: Option.none(),
+				message: 'The MCP metadata names a different resource URL.'
+			})
 		}
 		if (discovery.authorizationServerMetadata === undefined) return yield* available(initial, access, {own})
 		const metadata = yield* Schema.decodeUnknownEffect(ServerMetadata)(discovery.authorizationServerMetadata)

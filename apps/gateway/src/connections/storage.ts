@@ -28,7 +28,11 @@ function editable(connection: Connection) {
 	return Struct.pick(connection, Struct.keys(Connection.update.fields))
 }
 
-export const removedServer = AuthError.make({message: 'This MCP was removed. Add it again on the MCP page.'})
+export const removedServer = AuthError.make({
+	cause: Option.none(),
+	error: Option.none(),
+	message: 'This MCP was removed. Add it again on the MCP page.'
+})
 
 export const connectionStorage = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient

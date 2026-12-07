@@ -100,7 +100,9 @@ function httpError(status: number) {
 
 const refused = httpError(401)
 const expired = McpClientError.McpClientError.make({reason: McpClientError.ClosedError.make({sessionExpired: true})})
-const unavailable = UpstreamError.make({cause: AuthError.make({error: 'temporarily_unavailable', message: 'down'})})
+const unavailable = UpstreamError.make({
+	cause: AuthError.make({cause: Option.none(), error: Option.some('temporarily_unavailable'), message: 'down'})
+})
 const unavailableReason = FailureReason.cases.Unavailable.make({})
 
 function standIn(attempt: Effect.Effect<McpSchema.CallToolResult, ClientError>) {
