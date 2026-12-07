@@ -1,0 +1,205 @@
+import type {Native} from '@effect/ui-native'
+
+import {Array, Option, Predicate} from 'effect'
+
+import {buttonStyle, font, foregroundStyle, frame, lineLimit} from '@expo/ui/swift-ui/modifiers'
+
+import {Beside} from './beside.ts'
+import type {ExpoUi} from './expo-ui.ts'
+import {signOutOf, withProfile, withoutAccount} from './navigation.ts'
+import type {Leaf} from './pane.ts'
+import {rangeLayout} from './range.ts'
+import {packageView} from './swift-view.ts'
+import {toolbarControl} from './toolbar-control.ts'
+
+import type {Press, ToolbarOptions} from '#src/shared/model.ts'
+import type {PaneRead} from '#src/shared/panes.ts'
+
+const FILL = frame({maxHeight: Infinity, maxWidth: Infinity})
+const SECONDARY = foregroundStyle({style: 'secondary', type: 'hierarchical'})
+
+// One column of the split: its title, its toolbar, and its read state or content.
+export type ColumnOptions<M> = {
+	readonly content: () => Leaf<M>
+	readonly read: PaneRead
+	// A line under an inline title, such as a key's masked value.
+	readonly subtitle?: string | undefined
+	readonly title: string
+	readonly toolbar?: ToolbarOptions | undefined
+}
+
+function column<M>(
+	ui: ExpoUi,
+	pane: ColumnOptions<M>,
+	place: {
+		readonly large: boolean
+		readonly profile: Option.Option<Leaf<M>>
+		readonly range: Option.Option<Native.NoTextInput<M>>
+		readonly retry: Press
+	}
+) {
+	// The pane's one state: a centred spinner, Apple's empty-state view with one Retry, or the content.
+	const content = Option.match(pane.read.problem, {
+		onNone: () =>
+			pane.read.loading
+				? ui.Column<M>().prop('modifiers', [FILL]).children(ui.Spacer<M>(), ui.Progress<M>(), ui.Spacer<M>())
+				: pane.content(),
+		onSome: problem =>
+			ui
+				.Unavailable<M>()
+				.prop('title', problem)
+				.prop('systemImage', 'exclamationmark.triangle')
+				.prop('modifiers', [FILL])
+				.children(
+					pane.read.retry &&
+						ui
+							.Slot<M>()
+							.prop('name', 'actions')
+							.children(
+								place.retry(
+									ui
+										.Button<M>()
+										.prop('label', 'Retry')
+										.prop('modifiers', [buttonStyle('bordered')]),
+									'buttonPress'
+								)
+							)
+				)
+	})
+	const toolbar = withoutAccount(Option.fromUndefinedOr(pane.toolbar))
+	const actions = Option.match(toolbar, {onNone: Array.empty, onSome: found => found.actions})
+	const subtitle = Option.fromUndefinedOr(pane.subtitle)
+	const titledContent = ui
+		.Group<M>()
+		.prop('modifiers', [
+			{$type: 'navigationTitle', title: pane.title},
+			{$type: 'navigationBarTitleDisplayMode', displayMode: place.large ? 'large' : 'inline'}
+		])
+		.children(content)
+	if (
+		Option.isNone(place.profile) &&
+		Option.isNone(place.range) &&
+		Array.isReadonlyArrayEmpty(actions) &&
+		Option.isNone(subtitle)
+	) {
+		return titledContent
+	}
+	return ui.Toolbar<M>().children(
+		titledContent,
+		ui
+			.Slot<M>()
+			.prop('name', 'content')
+			.children(
+				...Option.toArray(
+					Option.map(subtitle, line =>
+						ui
+							.Slot<M>()
+							.key('principal')
+							.prop('name', 'item')
+							.prop('extraProps', {placement: 'principal'})
+							.children(
+								ui
+									.Column<M>()
+									.prop('spacing', 0)
+									.children(
+										ui
+											.Text<M>()
+											.prop('text', pane.title)
+											.prop('modifiers', [font({textStyle: 'headline'}), lineLimit(1)]),
+										ui
+											.Text<M>()
+											.prop('text', line)
+											.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY, lineLimit(1)])
+									)
+							)
+					)
+				),
+				...Option.toArray(
+					Option.map(place.range, control =>
+						ui
+							.Slot<M>()
+							.key('range')
+							.prop('name', 'item')
+							.prop('extraProps', {placement: 'topBarTrailing'})
+							.children(control)
+					)
+				),
+				...Option.toArray(
+					Option.map(place.profile, avatar =>
+						ui
+							.Slot<M>()
+							.key('profile')
+							.prop('name', 'item')
+							.prop('extraProps', {placement: 'topBarTrailing'})
+							.children(avatar)
+					)
+				),
+				...Option.match(toolbar, {
+					onNone: Array.empty,
+					onSome: found =>
+						Array.map(found.actions, action =>
+							ui
+								.Slot<M>()
+								.key(action.id)
+								.prop('name', 'item')
+								.prop('extraProps', {placement: 'topBarTrailing'})
+								.children(toolbarControl<M>(ui, action, found.choose, {neutral: true}))
+						)
+				})
+			)
+	)
+}
+
+// The system's split in Swift, its first child the list and its second the detail.
+const split = packageView('PaneSplitView', {
+	topBeside: (node, payload: unknown, host) => host.fire(node, 'beside', payload)
+})
+
+// One SwiftUI tree for the whole screen: the system's split view, the list beside its detail when there is room and the detail pushed over the list when there is not. The split owns its columns, scroll, search, rotation and the fold; the screen gives only what each column shows.
+export function splitPane<M>(
+	h: Native.H<M>,
+	ui: ExpoUi,
+	options: {readonly detail: ColumnOptions<M>; readonly list: ColumnOptions<M>; readonly retry: Press}
+) {
+	const signOut = signOutOf(Option.fromUndefinedOr(options.list.toolbar))
+	return withProfile<M>(h, ui, signOut, avatar => {
+		const profile = Option.liftPredicate(
+			avatar,
+			(found): found is Leaf<M> => Predicate.isNotNullish(found) && found !== false
+		)
+		return rangeLayout<M>(h, ui, range =>
+			Beside(h, {
+				key: 'beside',
+				view: beside => {
+					// The range belongs to the app, not to one pane: the column beside the list draws it, as the Duo's sidebar, and the list alone draws it folded.
+					const listColumn = column(ui, options.list, {
+						large: true,
+						profile: beside.beside ? Option.none() : profile,
+						range: beside.beside ? Option.none() : range,
+						retry: options.retry
+					})
+					const detailColumn = column(ui, options.detail, {
+						large: false,
+						profile: beside.beside ? profile : Option.none(),
+						range: beside.beside ? range : Option.none(),
+						retry: options.retry
+					})
+					return ui
+						.Host<M>()
+						.key('pane')
+						.style({flex: 1})
+						.children(
+							beside.arranged(split<M>()).children(
+								ui
+									.Group<M>()
+									.key('list')
+									.prop('modifiers', [{$type: 'navigationSplitViewColumnWidth', ideal: 320, max: 400, min: 280}])
+									.children(listColumn),
+								ui.Group<M>().key('detail').children(detailColumn)
+							)
+						)
+				}
+			})
+		)
+	})
+}

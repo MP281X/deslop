@@ -32,7 +32,7 @@ struct MirrorTickValue {
   let label: String
 }
 
-// Two stacked bar charts back to back: the upper half stacks up from the centre line, the lower half stacks down, with `gap` between them. Bars are 0...1 of their half's height, one slot apart; a tap names the slot. A finger dragging across moves a rule and the readout of its slot, and names each slot it reaches and its lift, so figures beside the chart follow it; `whole` lets a chart of one half fill the height; `scrubs` leaves a tap to the row around the chart; a new `span`, such as another range, starts with no slot marked.
+// Two stacked bar charts back to back: the upper half stacks up from the centre line, the lower half stacks down, with `gap` between them. Bars are 0...1 of their half's height, one slot apart. A finger dragging across moves a rule and the readout of its slot, and names each slot it reaches and its lift, so figures beside the chart follow it; `whole` lets a chart fill the height, one series growing up from zero and two mirrored about it; `scrubs` leaves a tap to the row around the chart; a new `span`, such as another range, starts with no slot marked.
 struct MirrorChart: View {
   let up: [MirrorBarValue]
   let down: [MirrorBarValue]
@@ -49,19 +49,10 @@ struct MirrorChart: View {
   let select: (Int) -> Void
   // The slot under the finger, nil when it lifts.
   let scrubbing: (Int?) -> Void
-  @State private var taps = 0
   @State private var scrub: Double?
 
-  // The slot a tap chose, which the figures beside the chart read until a second tap on it; the app's board keeps the same choice.
-  @State private var chosen: Int?
-
-  private var scrubbed: Int? {
-    scrub.map { min(slots - 1, max(0, Int($0.rounded()))) }
-  }
-
-  // The slot the finger is on, else the one tapped.
   private var slot: Int? {
-    scrubbed ?? chosen
+    scrub.map { min(slots - 1, max(0, Int($0.rounded()))) }
   }
 
   private var marks: [(y: Double, label: String)] {
@@ -83,9 +74,12 @@ struct MirrorChart: View {
     return bar.opacity * 0.3
   }
 
+  // A whole chart grows up from zero, or mirrors about it once both halves carry bars; the split chart always mirrors.
   private var domain: ClosedRange<Double> {
     guard whole else { return -1...1 }
-    return down.isEmpty ? 0...1 : -1...0
+    if up.isEmpty { return -1...0 }
+    if down.isEmpty { return 0...1 }
+    return -1...1
   }
 
   private func position(of x: CGFloat, proxy: ChartProxy, geo: GeometryProxy) -> Double? {
@@ -161,23 +155,11 @@ struct MirrorChart: View {
               ended: { scrub = nil }
             )
           )
-          .simultaneousGesture(
-            SpatialTapGesture().onEnded { tap in
-              guard let at = position(of: tap.location.x, proxy: proxy, geo: geo) else { return }
-              taps += 1
-              let tapped = min(slots - 1, max(0, Int(at.rounded())))
-              chosen = chosen == tapped ? nil : tapped
-              select(tapped)
-            },
-            including: scrubs ? .none : .all
-          )
       }
     }
-    .sensoryFeedback(.selection, trigger: taps)
-    .sensoryFeedback(.selection, trigger: scrubbed)
-    .onChange(of: scrubbed) { _, slot in scrubbing(slot) }
+    .sensoryFeedback(.selection, trigger: slot)
+    .onChange(of: slot) { _, slot in scrubbing(slot) }
     .onChange(of: span) {
-      chosen = nil
       scrub = nil
     }
   }

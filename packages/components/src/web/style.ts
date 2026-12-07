@@ -57,6 +57,7 @@ const images = {
 	'square.stack': new URL('./symbols/square.stack.png', import.meta.url).href,
 	'stop.fill': new URL('./symbols/stop.fill.png', import.meta.url).href,
 	ticket: new URL('./symbols/ticket.png', import.meta.url).href,
+	trash: new URL('./symbols/trash.png', import.meta.url).href,
 	xmark: new URL('./symbols/xmark.png', import.meta.url).href
 } satisfies Record.ReadonlyRecord<SymbolName, string>
 

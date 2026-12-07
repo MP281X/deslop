@@ -141,7 +141,7 @@ export function section<M>(h: Html.H<M>, key: string, title: string, rows: View.
 		.children(title !== '' && h.h2.children(title), h.div.attr('role', 'list').children(rows))
 }
 
-// The one row: its mark and name, colour only for state, at most one number and at most one action. With a link it opens its item in place.
+// The one row: its mark and name, a line under the name when it needs one, colour only for state, at most one number and at most one action. With a link it opens its item in place.
 export function row<M>(
 	h: Html.H<M>,
 	options: {
@@ -157,6 +157,8 @@ export function row<M>(
 		// Code, such as a model's name or a log line, in the monospaced face.
 		readonly mono?: boolean | undefined
 		readonly name: string
+		// A quiet line under the name, such as where a session is from.
+		readonly subtitle?: string | undefined
 		readonly value?: string | undefined
 		// A sentence, such as a rule, a log line or an attribute's value beside its name, wraps whole instead of ellipsising.
 		readonly wrap?: boolean | undefined
@@ -167,6 +169,10 @@ export function row<M>(
 		.style(options.color === undefined ? {} : {color: options.color})
 		.attr('title', options.wrap === true ? undefined : options.name)
 		.children(options.name)
+	const label =
+		options.subtitle !== undefined && options.subtitle !== ''
+			? h.span.class('split-labels').children(name, h.span.class('split-row-line').children(options.subtitle))
+			: name
 	const value =
 		options.value !== undefined &&
 		options.value !== '' &&
@@ -185,13 +191,13 @@ export function row<M>(
 		})
 		.children(
 			Option.match(Option.fromUndefinedOr(options.link), {
-				onNone: () => h.span.class('split-row-label').children(options.mark, name, value),
+				onNone: () => h.span.class('split-row-label').children(options.mark, label, value),
 				onSome: link =>
 					link.open(
 						RowLink(h, Option.some(link.href))
 							.class('split-row-label')
 							.attr('aria-current', Option.getOrUndefined(Option.as(Option.fromUndefinedOr(options.active), 'true')))
-							.children(options.mark, name, value)
+							.children(options.mark, label, value)
 					)
 			}),
 			options.action

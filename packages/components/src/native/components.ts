@@ -8,6 +8,7 @@ import type {View} from 'effect/ui'
 import {box} from './box.ts'
 import {History, Sparkline, Stacked} from './chart.ts'
 import {Layout} from './design.ts'
+import {drawAs} from './drawing.ts'
 import {defaultSystem, hosted} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
 import {row} from './pane.ts'
@@ -44,6 +45,8 @@ export function nativeComponents<M>(appearance: {
 }): Components<Native.H<M>, PaneLeaf<Native.NoTextInput<M>>, View.Content<M>> {
 	const scheme = appearance.scheme
 	const palette = palettes[scheme]
+	// Charts draw in the app's own tint, whichever screen builds them.
+	drawAs(appearance.hue, scheme)
 	// The app's hue, on the marks that carry its identity: a progress bar's fill.
 	const hueTint = {$type: 'tint', tint: {color: palette.accent[appearance.hue], type: 'color'}}
 	const system = appearance.system ?? defaultSystem(expoUiPackage)
