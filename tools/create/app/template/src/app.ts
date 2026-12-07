@@ -110,7 +110,7 @@ const Screen = Component.define({
 					$.evolve({draft: Option.some({...draft, pending: false, problem: Option.some(message.problem)})})
 			}),
 		Added: $ => $.evolve({draft: Option.none()}),
-		Back: $ => $.run(goBack($.model, AppRoute.Home({search: {}}), {pane: 'items'})),
+		Back: $ => $.run(goBack($.model, AppRoute.Home({search: {}}), {pane: Option.some('items')})),
 		CancelAdd: $ => {
 			if (Option.exists($.model.draft, draft => draft.pending)) return $.model
 			return $.evolve({draft: Option.none()})
@@ -145,7 +145,7 @@ const Screen = Component.define({
 		Select: ($, message) => {
 			if (!AppRoute.isAnyOf(['Home'])($.model.route)) return $.model
 			return $.evolve({hasListBehind: listBehind($.model, isDetail)}).run(
-				openItem($.model.route, isDetail, {item: message.id, pane: 'item'})
+				openItem($.model.route, isDetail, {item: Option.some(message.id), pane: Option.some('item')})
 			)
 		}
 	}
