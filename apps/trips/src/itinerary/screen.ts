@@ -184,25 +184,23 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 	const coming = Array.isReadonlyArrayNonEmpty(trips)
 	const past = pastOf(flights, now)
 	const first = Option.getOrUndefined(Option.flatMap(Array.head(trips), trip => Array.head(trip.rows)))
-	const next = Option.getOrUndefined(nextHero(flights, now, travel))
+	const next = nextHero(flights, now, travel)
 	// Whether a flight ends its day of flying, which is where it arrives.
 	const journeyEnds = coming
 		? HashSet.fromIterable(Array.map(flightIndex(flights).journeys, journey => Array.lastNonEmpty(journey).id))
 		: HashSet.empty<FlightId>()
 	return {
-		airport: Option.getOrUndefined(
-			pipe(
-				Array.head(trips),
-				Option.flatMap(trip => Array.head(trip.rows)),
-				Option.filter(found => dayAt(found.flight, flights, now, travel).toAirport),
-				Option.map(found =>
-					row(
-						'airport-by',
-						found.flight.mode === 'train' ? `At ${found.flight.from.name} by` : 'At the airport by',
-						found.flight.mode === 'train' ? 'A quarter of an hour before departure' : 'An hour before departure',
-						Option.some(clockIn(airportByOf(found.flight), found.flight.from.timeZone)),
-						{glyph: 'location'}
-					)
+		airport: pipe(
+			Array.head(trips),
+			Option.flatMap(trip => Array.head(trip.rows)),
+			Option.filter(found => dayAt(found.flight, flights, now, travel).toAirport),
+			Option.map(found =>
+				row(
+					'airport-by',
+					found.flight.mode === 'train' ? `At ${found.flight.from.name} by` : 'At the airport by',
+					found.flight.mode === 'train' ? 'A quarter of an hour before departure' : 'An hour before departure',
+					Option.some(clockIn(airportByOf(found.flight), found.flight.from.timeZone)),
+					{glyph: 'location'}
 				)
 			)
 		),
