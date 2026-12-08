@@ -61,20 +61,6 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 						key: app.item.id,
 						rows: [
 							...(app.charted ? Option.toArray(chart) : []),
-							Array.isReadonlyArrayNonEmpty(processes) &&
-								section(
-									h,
-									'processes',
-									'Processes',
-									Array.map(processes, process => row(h, {id: process.key, name: process.label, value: process.memory}))
-								),
-							Array.isReadonlyArrayNonEmpty(facts) &&
-								section(
-									h,
-									'facts',
-									'',
-									Array.map(facts, fact => row(h, {id: fact.label, name: fact.label, value: fact.value}))
-								),
 							Array.isReadonlyArrayNonEmpty(links) &&
 								section(
 									h,
@@ -93,6 +79,20 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 											name: link.name
 										})
 									)
+								),
+							Array.isReadonlyArrayNonEmpty(processes) &&
+								section(
+									h,
+									'processes',
+									'Processes',
+									Array.map(processes, process => row(h, {id: process.key, name: process.label, value: process.memory}))
+								),
+							Array.isReadonlyArrayNonEmpty(facts) &&
+								section(
+									h,
+									'facts',
+									'',
+									Array.map(facts, fact => row(h, {id: fact.label, name: fact.label, value: fact.value}))
 								)
 						]
 					})
@@ -100,12 +100,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 		controls,
 		read: {...READY, loading: app.charted && Option.isNone(directory.board) && screen.historyLoading},
 		subtitle: pipe(
-			[
-				String.capitalize(app.state),
-				app.lastRestart ?? '',
-				app.subtitle,
-				Option.getOrElse(app.request, Function.constant(''))
-			],
+			[String.capitalize(app.state), app.subtitle ?? ''],
 			Array.filter(String.isNonEmpty),
 			Array.join(' · '),
 			Option.liftPredicate(String.isNonEmpty),

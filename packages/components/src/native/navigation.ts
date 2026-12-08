@@ -1,8 +1,8 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Function, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
+import {Array, Function, Option, Schema, Stream, String, pipe} from 'effect'
 
-import {clipShape, frame, labelsHidden, pickerStyle, tag} from '@expo/ui/swift-ui/modifiers'
+import {clipShape, frame} from '@expo/ui/swift-ui/modifiers'
 import {Atom, AtomRegistry} from 'effect/reactivity'
 import {Component, Subscription, UiSchema} from 'effect/ui'
 
@@ -13,43 +13,6 @@ import {toolbarControl} from './toolbar-control.ts'
 import type {SheetOptions, ToolbarOptions} from '#src/shared/model.ts'
 
 const SIGN_OUT = 'sign-out'
-
-// The time ranges as Apple's labelled segmented control, under the screen's title.
-export function rangePicker<M>(
-	system: ExpoUi,
-	options: {readonly choose: ToolbarOptions['choose']; readonly ranges: readonly string[]; readonly selected: string}
-) {
-	return options
-		.choose(
-			system
-				.Picker<M>()
-				.key('range')
-				.prop('label', 'Range')
-				.prop('selection', options.selected)
-				.prop('modifiers', [pickerStyle('segmented'), labelsHidden()]),
-			'selectionChange',
-			event => {
-				if (Predicate.hasProperty(event, 'selection') && Predicate.isString(event.selection)) {
-					return Option.some(event.selection)
-				}
-				return Option.none()
-			}
-		)
-		.children(
-			system
-				.Slot<M>()
-				.prop('name', 'content')
-				.children(
-					Array.map(options.ranges, range =>
-						system
-							.Text<M>()
-							.key(range)
-							.prop('text', range)
-							.prop('modifiers', [tag(range)])
-					)
-				)
-		)
-}
 
 export type Profile = typeof Profile.Type
 const Profile = Schema.Struct({id: Schema.String, name: Schema.String})

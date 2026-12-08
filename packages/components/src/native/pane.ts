@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Option, Predicate} from 'effect'
+import {Array, Option} from 'effect'
 
 import {
 	buttonStyle,
@@ -8,29 +8,24 @@ import {
 	font,
 	foregroundStyle,
 	frame,
-	lineLimit,
-	listRowBackground,
-	listRowInsets,
 	listStyle,
 	monospacedDigit,
 	tint
 } from '@expo/ui/swift-ui/modifiers'
 import type {View} from 'effect/ui'
 
-import {Beside} from './beside.ts'
+import {chartInk} from './drawing.ts'
 import type {ExpoUi} from './expo-ui.ts'
 import type {Modifier, SwiftUIPropsEncoded} from './host.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
-import {rangePicker, signOutOf, withProfile, withoutAccount} from './navigation.ts'
+import {placeRange} from './range.ts'
+import type {RangeOptions} from './range.ts'
 import {searchable} from './search-binding.ts'
 import type {SearchOptions} from './search-binding.ts'
-import {packageView} from './swift-view.ts'
-import {toolbarControl} from './toolbar-control.ts'
 import type {SwiftUIViewsEncoded} from './view-props.ts'
 
-import type {Press, ToolbarOptions} from '#src/shared/model.ts'
-import type {PaneRead} from '#src/shared/panes.ts'
+import type {Press} from '#src/shared/model.ts'
 
 export type Content<M> = Native.NoTextInput<M>
 export type Leaf<M> = Exclude<Content<M>, readonly unknown[]>
@@ -42,8 +37,20 @@ export type ButtonElement<M> = Native.ViewElement<
 	SwiftUIPropsEncoded<SwiftUIViewsEncoded['Button']>
 >
 
-const FILL = frame({maxHeight: Infinity, maxWidth: Infinity})
 const SECONDARY = foregroundStyle({style: 'secondary', type: 'hierarchical'})
+
+// A cell that is not drawn: false is no child at all. Named, so a cell is one type rather than a choice the schemas own.
+export type NotDrawn = false
+
+// A section's element, for a cell that is one only sometimes and no child at all otherwise.
+export type SectionElement<M> = Native.Element<
+	M,
+	never,
+	Record<string, unknown>,
+	string,
+	Native.ViewStyle,
+	SwiftUIPropsEncoded<SwiftUIViewsEncoded['Section']>
+>
 
 // A grouped list's section: an optional header over its rows.
 export function section<M>(ui: ExpoUi, key: string, title: string, rows: Content<M>) {
@@ -54,7 +61,7 @@ export function section<M>(ui: ExpoUi, key: string, title: string, rows: Content
 		.children(ui.Slot<M>().prop('name', 'content').children(rows))
 }
 
-// A system row: its mark, its name in the colour of its state, at most one number, and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and moves under the name at accessibility text sizes, as in Settings.
+// A system row: its mark, its name in the colour of its state, a line under the name when it needs one, at most one number and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and moves beside the name at accessibility text sizes, as in Settings. A row's divider starts where its name does, the stock inset past the mark, whichever way its name wraps.
 export function row<M>(
 	ui: ExpoUi,
 	options: {
@@ -64,15 +71,28 @@ export function row<M>(
 		readonly mark?: Leaf<M> | undefined
 		readonly mono?: boolean | undefined
 		readonly name: string
+		// A quiet line under the name, such as where a session is from.
+		readonly subtitle?: string | undefined
 		readonly value?: string | undefined
 	}
 ) {
+	const value =
+		options.value === undefined || options.value === ''
+			? undefined
+			: ui.Text<M>().prop('text', options.value).prop('modifiers', [monospacedDigit()])
+	// The number and the action share the row's trailing edge; one never sits under the other.
+	const content =
+		value !== undefined && options.action !== undefined
+			? ui.Stack<M>().prop('spacing', 8).children(value, options.action)
+			: [value, options.action]
 	return ui
 		.Labeled<M>()
 		.key(options.id)
 		.prop('modifiers', [
 			{$type: 'tag', tag: options.id},
-			{$type: 'contentShape', shape: 'rectangle'}
+			{$type: 'contentShape', shape: 'rectangle'},
+			// Every row's divider starts at the row content's leading edge, as in Settings: under its mark, never past it, however the name wraps.
+			{$type: 'alignmentGuide', guide: 'listRowSeparatorLeading', value: 0}
 		])
 		.children(
 			ui
@@ -85,23 +105,27 @@ export function row<M>(
 						.children(
 							options.mark,
 							ui
-								.Text<M>()
-								.prop('text', options.name)
-								.prop('modifiers', [
-									font({design: options.mono === true ? 'monospaced' : 'default', textStyle: 'body'}),
-									...(options.color === undefined ? Array.empty<Modifier>() : [foregroundStyle(options.color)])
-								])
+								.Column<M>()
+								.prop('alignment', 'leading')
+								.prop('spacing', 1)
+								.children(
+									ui
+										.Text<M>()
+										.prop('text', options.name)
+										.prop('modifiers', [
+											font({design: options.mono === true ? 'monospaced' : 'default', textStyle: 'body'}),
+											...(options.color === undefined ? Array.empty<Modifier>() : [foregroundStyle(options.color)])
+										]),
+									options.subtitle === undefined || options.subtitle === ''
+										? undefined
+										: ui
+												.Text<M>()
+												.prop('text', options.subtitle)
+												.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY])
+								)
 						)
 				),
-			ui
-				.Slot<M>()
-				.prop('name', 'content')
-				.children(
-					options.value !== undefined &&
-						options.value !== '' &&
-						ui.Text<M>().prop('text', options.value).prop('modifiers', [monospacedDigit()]),
-					options.action
-				)
+			ui.Slot<M>().prop('name', 'content').children(content)
 		)
 }
 
@@ -138,20 +162,18 @@ export function linkRow<M>(ui: ExpoUi, options: Parameters<typeof row<M>>[1], op
 	)
 }
 
-// The range as the system's segmented control, a row of its own above the chart.
-export function rangeRow<M>(ui: ExpoUi, options: Parameters<typeof rangePicker<M>>[1]) {
-	return section<M>(
-		ui,
-		'range',
-		'',
-		ui
-			.Group<M>()
-			.prop('modifiers', [listRowBackground('#00000000'), listRowInsets({bottom: 0, leading: 0, top: 0, trailing: 0})])
-			.children(rangePicker<M>(ui, options))
-	)
+// The range is one of the screen's actions, so it sits in the column's toolbar, never in the list: the column reads it and draws the app's menu where the Duo puts the detail's buttons. The list leaves no row where it once drew the picker.
+export function rangeRow(_ui: ExpoUi, options: RangeOptions): false {
+	placeRange(options)
+	return false
 }
 
-// The one chart over the range, under its total when it has one, such as `7.1M tokens`.
+// The app's one tint over a chart's bars.
+function painted(drawn: readonly MirrorOptions['up'][number][]) {
+	return Array.map(drawn, bar => ({...bar, color: chartInk.current}))
+}
+
+// The one chart over the range, under its total when it has one, such as `7.1M tokens`. Its bars carry the app's one tint; a range with fewer than three bars is no chart at all.
 export function chartCell<M>(
 	ui: ExpoUi,
 	options: {
@@ -160,7 +182,13 @@ export function chartCell<M>(
 		readonly pick: View.Part<string, [event: string]>
 		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
 	}
-) {
+): NotDrawn | SectionElement<M> {
+	if (
+		Array.dedupe(Array.flatMap([...options.chart.up, ...options.chart.down], bar => (bar.y > 0 ? [bar.x] : [])))
+			.length < 3
+	) {
+		return false
+	}
 	return section<M>(
 		ui,
 		'chart',
@@ -192,116 +220,12 @@ export function chartCell<M>(
 					.Column<M>()
 					// The axis labels stop growing where they would overlap.
 					.prop('modifiers', [frame({height: options.height ?? 150}), dynamicTypeSize({max: 'xxxLarge'})])
-					.children(MirrorChart<M>({...options.chart, whole: true}, options.pick))
-			)
-	)
-}
-
-// One column of the split: its title, its toolbar, and its read state or content.
-export type ColumnOptions<M> = {
-	readonly content: () => Leaf<M>
-	readonly read: PaneRead
-	// A line under an inline title, such as a key's masked value.
-	readonly subtitle?: string | undefined
-	readonly title: string
-	readonly toolbar?: ToolbarOptions | undefined
-}
-
-function column<M>(
-	ui: ExpoUi,
-	pane: ColumnOptions<M>,
-	place: {readonly large: boolean; readonly profile: Option.Option<Leaf<M>>; readonly retry: Press}
-) {
-	// The pane's one state: a centred spinner, Apple's empty-state view with one Retry, or the content.
-	const content = Option.match(pane.read.problem, {
-		onNone: () => (pane.read.loading ? ui.Progress<M>().prop('modifiers', [FILL]) : pane.content()),
-		onSome: problem =>
-			ui
-				.Unavailable<M>()
-				.prop('title', problem)
-				.prop('systemImage', 'exclamationmark.triangle')
-				.prop('modifiers', [FILL])
-				.children(
-					pane.read.retry &&
-						ui
-							.Slot<M>()
-							.prop('name', 'actions')
-							.children(
-								place.retry(
-									ui
-										.Button<M>()
-										.prop('label', 'Retry')
-										.prop('modifiers', [buttonStyle('bordered')]),
-									'buttonPress'
-								)
-							)
-				)
-	})
-	const toolbar = withoutAccount(Option.fromUndefinedOr(pane.toolbar))
-	const actions = Option.match(toolbar, {onNone: Array.empty, onSome: found => found.actions})
-	const subtitle = Option.fromUndefinedOr(pane.subtitle)
-	const titledContent = ui
-		.Group<M>()
-		.prop('modifiers', [
-			{$type: 'navigationTitle', title: pane.title},
-			{$type: 'navigationBarTitleDisplayMode', displayMode: place.large ? 'large' : 'inline'}
-		])
-		.children(content)
-	if (Option.isNone(place.profile) && Array.isReadonlyArrayEmpty(actions) && Option.isNone(subtitle)) {
-		return titledContent
-	}
-	return ui.Toolbar<M>().children(
-		titledContent,
-		ui
-			.Slot<M>()
-			.prop('name', 'content')
-			.children(
-				...Option.toArray(
-					Option.map(subtitle, line =>
-						ui
-							.Slot<M>()
-							.key('principal')
-							.prop('name', 'item')
-							.prop('extraProps', {placement: 'principal'})
-							.children(
-								ui
-									.Column<M>()
-									.prop('spacing', 0)
-									.children(
-										ui
-											.Text<M>()
-											.prop('text', pane.title)
-											.prop('modifiers', [font({textStyle: 'headline'}), lineLimit(1)]),
-										ui
-											.Text<M>()
-											.prop('text', line)
-											.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY, lineLimit(1)])
-									)
-							)
-					)
-				),
-				...Option.toArray(
-					Option.map(place.profile, avatar =>
-						ui
-							.Slot<M>()
-							.key('profile')
-							.prop('name', 'item')
-							.prop('extraProps', {placement: 'topBarTrailing'})
-							.children(avatar)
-					)
-				),
-				...Option.match(toolbar, {
-					onNone: Array.empty,
-					onSome: found =>
-						Array.map(found.actions, action =>
-							ui
-								.Slot<M>()
-								.key(action.id)
-								.prop('name', 'item')
-								.prop('extraProps', {placement: 'topBarTrailing'})
-								.children(toolbarControl<M>(ui, action, found.choose, {neutral: true}))
+					.children(
+						MirrorChart<M>(
+							{...options.chart, down: painted(options.chart.down), up: painted(options.chart.up), whole: true},
+							options.pick
 						)
-				})
+					)
 			)
 	)
 }
@@ -327,46 +251,5 @@ export function list<M>(
 	return Option.match(Option.fromUndefinedOr(options.search), {
 		onNone: () => selected.children(options.rows),
 		onSome: search => searchable(selected, search, options.rows)
-	})
-}
-
-// The system's split in Swift, its first child the list and its second the detail.
-const split = packageView('PaneSplitView', {
-	topBeside: (node, payload: unknown, host) => host.fire(node, 'beside', payload)
-})
-
-// One SwiftUI tree for the whole screen: the system's split view, the list beside its detail when there is room and the detail pushed over the list when there is not. The split owns its columns, scroll, search, rotation and the fold; the screen gives only what each column shows.
-export function splitPane<M>(
-	h: Native.H<M>,
-	ui: ExpoUi,
-	options: {readonly detail: ColumnOptions<M>; readonly list: ColumnOptions<M>; readonly retry: Press}
-) {
-	const signOut = signOutOf(Option.fromUndefinedOr(options.list.toolbar))
-	return withProfile<M>(h, ui, signOut, avatar => {
-		const profile = Option.liftPredicate(
-			avatar,
-			(found): found is Leaf<M> => Predicate.isNotNullish(found) && found !== false
-		)
-		return Beside(h, {
-			key: 'beside',
-			view: beside =>
-				ui
-					.Host<M>()
-					.key('pane')
-					.style({flex: 1})
-					.children(
-						beside.arranged(split<M>()).children(
-							ui
-								.Group<M>()
-								.key('list')
-								.prop('modifiers', [{$type: 'navigationSplitViewColumnWidth', ideal: 320, max: 400, min: 280}])
-								.children(column(ui, options.list, {large: true, profile, retry: options.retry})),
-							ui
-								.Group<M>()
-								.key('detail')
-								.children(column(ui, options.detail, {large: false, profile: Option.none(), retry: options.retry}))
-						)
-					)
-		})
 	})
 }

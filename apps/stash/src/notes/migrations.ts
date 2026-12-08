@@ -4,6 +4,7 @@ import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 import type {Statement} from 'effect/sql'
 
 import {searchable} from './content.ts'
+import {tagSymbolOf} from './contract.ts'
 
 const NOTE_UPDATE = {event: 'UPDATE', note: 'new.id', table: 'notes', trigger: 'notes_update'}
 
@@ -281,6 +282,20 @@ export const migrations = Layer.effectDiscard(
 				yield* sql`DROP TABLE folded`
 				yield* sql`DROP TABLE kept`
 				yield* indexNotes(sql, sql`1 = 1`)
+			}),
+			// Every tag wears one SF Symbol; the organizer chooses a new tag's, and a tag made before this gets the stable mark for its name.
+			'0009_tag_symbols': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* sql`ALTER TABLE tags ADD COLUMN symbol TEXT`
+				yield* Effect.forEach(
+					yield* SqlSchema.findAll({
+						Request: Schema.Void,
+						Result: Schema.Struct({name: Schema.String}),
+						execute: () => sql`SELECT name FROM tags`
+					})(),
+					row => sql`UPDATE tags SET symbol = ${tagSymbolOf(row.name)} WHERE name = ${row.name}`,
+					{concurrency: 1, discard: true}
+				)
 			})
 		}),
 		table: 'notes_migrations'

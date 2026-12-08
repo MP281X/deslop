@@ -125,7 +125,7 @@ export function home(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, filter: 
 		const top = String.isEmpty(query)
 			? [
 					// The range as the system's segmented control; the toolbar's choice carries it as `range:`.
-					rangeRow<never>(system, {
+					rangeRow(system, {
 						choose: (el, event, idOf) =>
 							screen.toolbar.choose(el, event, payload =>
 								pipe(

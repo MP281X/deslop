@@ -10,7 +10,7 @@ import {ReachInput} from '#exposures/contract.ts'
 import {reachKinds} from '#exposures/screen.ts'
 import {ItemId} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
-import {host, shown, reasonOf, statusLine, addressOf, listItem, ownerOf} from '#inventory/screen.ts'
+import {host, shown, reasonOf, statusLine, listItem, ownerOf} from '#inventory/screen.ts'
 import {availablePorts, workloadName} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
 import type {AppHour, MachineHistory} from '#metrics/contract.ts'
@@ -128,40 +128,22 @@ export function rowMenu(
 
 	const targets = targetsOf(ports)
 	const several = targets.length > 1
-	const choices = several
-		? Array.map(targets, port => ({label: Option.some(port.label), target: Option.some(port.target)}))
-		: [{label: Option.none<string>(), target: Option.fromUndefinedOr(targets[0]?.target)}]
-
-	const rest: readonly ToolbarMenuItemOptions[] = Array.isReadonlyArrayEmpty(ports)
-		? Array.empty<ToolbarMenuItemOptions>()
-		: Array.flatMap(ReachInput.fields.kind.literals, kind =>
-				Array.flatMap(choices, choice => {
-					const checked = !several && Array.some(row.exposures, site => reachOf(site) === kind)
-					// Public is offered only for a listener whose app has Auth.
-					if (
-						kind === 'public' &&
-						!checked &&
-						!Option.exists(choice.target, target => Array.contains(reachKinds(target), kind))
-					) {
-						return []
-					}
-					return [
-						{
-							checked,
-							disabled: state.pending || Option.isNone(choice.target),
-							id: actionId(
-								reachActionName(
-									kind,
-									Option.map(choice.target, target => target.id)
-								),
-								row.item.id
-							),
-							label: Array.join([`Reach: ${String.capitalize(kind)}`, ...Option.toArray(choice.label)], ' '),
-							symbol: 'link'
-						} satisfies ToolbarMenuItemOptions
-					]
-				})
-			)
+	// Only listeners nobody has published yet can be reached: an exposed port changes only by removing its exposure first. An item with nothing to reach is not offered disabled.
+	const rest: readonly ToolbarMenuItemOptions[] = Array.flatMap(targets, port =>
+		Array.flatMap(ReachInput.fields.kind.literals, kind => {
+			// Public is offered only for a listener whose app has Auth.
+			if (kind === 'public' && !Array.contains(reachKinds(port.target), kind)) return []
+			const label = Array.join([`Reach: ${String.capitalize(kind)}`, ...(several ? [port.label] : [])], ' ')
+			return [
+				{
+					disabled: state.pending,
+					id: actionId(reachActionName(kind, Option.some(port.target.id)), row.item.id),
+					label,
+					symbol: 'link'
+				} satisfies ToolbarMenuItemOptions
+			]
+		})
+	)
 	const restart: readonly ToolbarActionOptions[] = owned
 		? [{disabled: state.pending, id: actionId('restart', row.item.id), label: 'Restart', symbol: 'arrow.clockwise'}]
 		: Array.empty<ToolbarActionOptions>()
@@ -172,14 +154,16 @@ export function rowMenu(
 	return Option.some({lead, rest, restart} satisfies RowMenu)
 }
 
-// The detail's toolbar: ⋯ for the rest, then the icon buttons.
+// The detail's toolbar: everything a service can do in one menu, and its logs beside it. Restart is named, with the system's own glyph, because its round arrow also means refresh.
 export function actionsOf(menu: Option.Option<RowMenu>): readonly ToolbarActionOptions[] {
 	return Option.match(menu, {
 		onNone: Array.empty<ToolbarActionOptions>,
-		onSome: found =>
-			Array.isReadonlyArrayEmpty(found.rest)
-				? [...found.restart, ...found.lead]
-				: [{id: 'more', label: 'More', menu: found.rest, symbol: 'ellipsis'} as const, ...found.restart, ...found.lead]
+		onSome: found => {
+			const items: readonly ToolbarMenuItemOptions[] = [...found.restart, ...found.rest]
+			return Array.isReadonlyArrayEmpty(items)
+				? [...found.lead]
+				: [{id: 'more', label: 'More', menu: items, symbol: 'ellipsis'} as const, ...found.lead]
+		}
 	})
 }
 
@@ -281,12 +265,8 @@ export function appDetail(
 	const restarts = Option.match(app, {onNone: Array.empty<DateTime.Utc>, onSome: found => found.restarts})
 
 	const state = item.kind === 'service' || item.kind === 'container' ? item.state : ''
-	const subtitle = pipe(
-		[statusLine(row, now, Option.none()), addressOf(row)],
-		Array.getSomes,
-		Array.filter(String.isNonEmpty),
-		Array.join(' · ')
-	)
+	// Only what the facts don't say: the state above, and why it needs a look when it does. The address is the links' own row, and a restart is the restarts' fact.
+	const subtitle = Option.getOrUndefined(statusLine(row, now, Option.none()))
 	const jobs = Array.filter(
 		rows,
 		candidate =>

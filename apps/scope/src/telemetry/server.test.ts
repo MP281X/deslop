@@ -6,7 +6,7 @@ import {Array, DateTime, Duration, Effect, Layer, Option, Schema, Stream, String
 
 import {Reactivity} from 'effect/reactivity'
 
-import {SpanId, TraceId} from './contract.ts'
+import {ServiceName, SpanId, TraceId, ourService} from './contract.ts'
 import type {LogCursor} from './contract.ts'
 import {Telemetry} from './server.ts'
 
@@ -16,9 +16,10 @@ import {FoundDiagnostic} from '#search/contract.ts'
 import {Search} from '#search/server.ts'
 
 // Each test builds its own database, so no case sees another's rows or clock.
+const database = Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)
 const layer = Layer.mergeAll(Ingestion.layer, Search.layer).pipe(
 	Layer.provideMerge(Telemetry.layer),
-	Layer.provide(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
+	Layer.provideMerge(database),
 	Layer.provide(NodeCrypto.layer)
 )
 
@@ -33,7 +34,7 @@ it.layer(layer)(test =>
 			const logOnly = TraceId.make('33333333333333333333333333333333')
 			const root = '1111111111111111'
 			const failed = '2222222222222222'
-			const resource = {attributes: [{key: 'service.name', value: {stringValue: 'linked-server'}}]}
+			const resource = {attributes: [{key: 'service.name', value: {stringValue: '@deslop/stash-server'}}]}
 			yield* ingestion.ingestTraces(
 				yield* Schema.decodeEffect(TracesRequest)({
 					resourceSpans: [
@@ -175,7 +176,7 @@ it.layer(layer)(test =>
 				yield* Schema.decodeEffect(TracesRequest)({
 					resourceSpans: [
 						{
-							resource: {attributes: [{key: 'service.name', value: {stringValue: 'recent-server'}}]},
+							resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/trips-server'}}]},
 							scopeSpans: [
 								{
 									spans: Array.map(Array.range(0, 39), index => ({
@@ -199,7 +200,7 @@ it.layer(layer)(test =>
 							Option.getOrThrow(
 								Array.findFirst(
 									Option.getOrThrow(yield* Stream.runHead(telemetry.watch('24h'))).apps,
-									app => app.name === 'recent'
+									app => app.name === 'trips'
 								)
 							).operations
 						)
@@ -231,7 +232,7 @@ it.layer(layer)(test =>
 					resourceSpans: Array.map([0, 1], group => ({
 						resource: {
 							attributes: [
-								{key: 'service.name', value: {stringValue: group === 0 ? '@deslop/example-server' : 'example'}},
+								{key: 'service.name', value: {stringValue: group === 0 ? '@deslop/gateway-server' : 'gateway'}},
 								{key: 'scope.runtime', value: {stringValue: 'server'}}
 							]
 						},
@@ -245,7 +246,7 @@ it.layer(layer)(test =>
 					Option.getOrThrow(
 						Array.findFirst(
 							Option.getOrThrow(yield* Stream.runHead(telemetry.watch('24h'))).apps,
-							item => item.name === 'example'
+							item => item.name === 'gateway'
 						)
 					).operations
 				)
@@ -277,7 +278,7 @@ function run(index: number, name: string, status: number) {
 	}
 }
 
-it.layer(layer)(test =>
+it.layer(layer)(test => {
 	test.effect(
 		'counts the runs and failures of every app and of the operations that failed or ran most in the range’s slots',
 		Effect.fnUntraced(function* () {
@@ -287,7 +288,7 @@ it.layer(layer)(test =>
 				yield* Schema.decodeEffect(TracesRequest)({
 					resourceSpans: [
 						{
-							resource: {attributes: [{key: 'service.name', value: {stringValue: 'tally-server'}}]},
+							resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/deploy-server'}}]},
 							scopeSpans: [
 								{
 									spans: [
@@ -309,7 +310,7 @@ it.layer(layer)(test =>
 			assert.strictEqual(activity.slot, 1_440_000)
 			assert.deepStrictEqual(
 				Array.map(activity.apps, app => app.name),
-				['tally']
+				['deploy']
 			)
 			assert.deepStrictEqual(
 				pipe(
@@ -340,4 +341,14 @@ it.layer(layer)(test =>
 			assert.strictEqual(activity.first, -59)
 		})
 	)
-)
+
+	test.effect(
+		'names only the apps under apps from a sender, and no other program',
+		Effect.fnUntraced(function* () {
+			const ours = yield* Effect.succeed(['@deslop/trips-ios', 'gateway-ios', 'stash-server'])
+			for (const name of ours) assert.isTrue(ourService(ServiceName.make(name)))
+			const other = yield* Effect.succeed(['dualos-api', '@deslop/trips-offline-ios', 'fixture-ios'])
+			for (const name of other) assert.isFalse(ourService(ServiceName.make(name)))
+		})
+	)
+})

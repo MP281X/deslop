@@ -27,7 +27,7 @@ import {
 import type {Direction} from '#chapters/screen.ts'
 import {bookOf} from '#chapters/shared.ts'
 import {DecodedPage, nativeFile, newRenderer} from '#downloads/screen.ts'
-import {OpmRoute, Range, libraryOf, listedOf, seriesOf, targetOf, coverOf, emptyLibrary} from '#library/screen.ts'
+import {OpmRoute, libraryOf, listedOf, seriesOf, targetOf, coverOf, emptyLibrary} from '#library/screen.ts'
 import {LEAVE_SERIES, Model, Message, readyChapter, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
 import {NO_RESUMES, denied} from '#offline/screen.ts'
 import {imageOf, mountedPage, moved, replaced, rested, visibleSaves} from '#reader/screen.ts'
@@ -137,7 +137,6 @@ const Screen = Component.define({
 		offline: Option.none(),
 		places: HashMap.empty(),
 		progress: AsyncResult.initial(),
-		range: '30d',
 		reader: readerFor($.props.route),
 		readerSize: {height: 0, width: 0},
 		readerVisit: 0,
@@ -183,7 +182,6 @@ const Screen = Component.define({
 		Chosen: ($, next) => {
 			const mark = markedChapter($.model, next.id)
 			if (mark !== undefined) return $.set(mark.model).run(saveProgress($.model, [mark.turn], Option.none()))
-			if (Schema.is(Range)(next.id)) return $.evolve({range: next.id})
 			if (next.id === LEAVE_SERIES || Schema.is(Series)(next.id)) return chooseSeries($, next.id)
 			if (next.id === 'back') return closeChapter($)
 			// The logo or icon opens the list of every chapter from the home, and from there or from a chapter goes home.
@@ -341,12 +339,6 @@ const Screen = Component.define({
 						)
 				})
 			)
-		},
-		// A tap shows or hides the bars.
-		Tapped: $ => {
-			const reader = Option.getOrUndefined($.model.reader)
-			if (reader === undefined) return $.model
-			return $.evolve({reader: Option.some({...reader, bars: !reader.bars})})
 		},
 		Turned: ($, next) => {
 			const model = rested($.model, next.page)

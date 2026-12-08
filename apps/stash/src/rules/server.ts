@@ -33,6 +33,7 @@ import {
 	Rule,
 	RuleChange,
 	RuleChangeKind,
+	TagItem,
 	TagName
 } from '#notes/contract.ts'
 import {asNotesError, asStorageNotesError} from '#notes/writes.ts'
@@ -62,7 +63,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			Request: Schema.Void,
 			Result: TagRow,
 			execute: () => sql`
-				SELECT tags.name, tags.definition, tags.createdAt, tags.writtenAt, count(*) AS count, max(notes.readAt) AS newest
+				SELECT tags.name, tags.definition, tags.symbol, tags.createdAt, tags.writtenAt, count(*) AS count, max(notes.readAt) AS newest
 				FROM tags JOIN note_tags ON note_tags.tag = tags.name JOIN notes ON notes.id = note_tags.noteId
 				GROUP BY tags.name ORDER BY count DESC, tags.name
 			`
@@ -351,6 +352,21 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 						Stream.mapError(asStorageNotesError),
 						Stream.withSpan('Pages.page', {attributes: {'rpc.stream': true}})
 					),
+			// Every tag with its symbol, most used first, for the phone's home.
+			tagItems: sql
+				.reactive(
+					['notes'],
+					SqlSchema.findAll({
+						Request: Schema.Void,
+						Result: TagItem,
+						execute: () => sql`
+							SELECT tags.name, tags.symbol, count(*) AS count
+							FROM note_tags JOIN tags ON tags.name = note_tags.tag
+							GROUP BY tags.name ORDER BY count DESC, tags.name
+						`
+					})()
+				)
+				.pipe(Stream.mapError(asStorageNotesError), Stream.withSpan('Pages.tags', {attributes: {'rpc.stream': true}})),
 			tags,
 			// A note was read whole, so its tags' pages have lessons to take.
 			touched: Effect.asVoid(Queue.offer(signals, undefined))

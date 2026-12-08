@@ -288,7 +288,10 @@ export function detail(h: Html.H<never>, screen: GatewayScreen, directory: Direc
 																pipe(
 																	screen.servers.value,
 																	Option.flatMap(Array.findFirst(item => item.id === server.id)),
-																	Option.match({onNone: Function.constant(0), onSome: item => item.tools})
+																	Option.match({
+																		onNone: Function.constant<readonly string[]>([]),
+																		onSome: item => item.names
+																	})
 																)
 															)
 														]

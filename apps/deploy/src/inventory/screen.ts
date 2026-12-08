@@ -77,24 +77,6 @@ export function statusLine(row: Row, now: DateTime.Utc, restart: Option.Option<s
 	return restart
 }
 
-export function addressOf(row: Row) {
-	const url = pipe(
-		[row.item, ...row.exposures],
-		Array.findFirst(item => Option.isSome(item.url)),
-		Option.flatMap(item => item.url)
-	)
-	const port = pipe(
-		[row.item, ...row.listeners],
-		Array.findFirst(item => Option.isSome(item.port)),
-		Option.flatMap(item => item.port)
-	)
-	return pipe(
-		url,
-		Option.map(host),
-		Option.orElse(() => Option.map(port, value => `:${value}`))
-	)
-}
-
 export const SECTIONS = ['Services', 'Apps', 'Previews', 'Containers', 'Jobs'] as const
 
 // The list section a row belongs to: its job, container, preview or app, else a service.
@@ -109,7 +91,21 @@ export function listItem(
 	const charted = !job && (row.item.kind === 'service' || row.item.kind === 'container')
 	const figures = appFigures(row.item, latest)
 	const status = row.item.health === 'warning' && Option.isNone(restart) ? ('warning' as const) : ('error' as const)
-	const address = Option.getOrElse(addressOf(row), Function.constant(''))
+	const address = pipe(
+		[row.item, ...row.exposures],
+		Array.findFirst(item => Option.isSome(item.url)),
+		Option.flatMap(item => item.url),
+		Option.map(host),
+		Option.orElse(() =>
+			pipe(
+				[row.item, ...row.listeners],
+				Array.findFirst(item => Option.isSome(item.port)),
+				Option.flatMap(item => item.port),
+				Option.map(value => `:${value}`)
+			)
+		),
+		Option.getOrElse(Function.constant(''))
+	)
 	const line =
 		row.item.kind === 'container'
 			? pipe([address, 'Container'], Array.filter(String.isNonEmpty), Array.join(' · '))

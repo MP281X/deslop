@@ -6,11 +6,11 @@ import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
-import {headerActions, rangeControl, splitPane} from '@deslop/components/web/split'
+import {headerActions, splitPane} from '@deslop/components/web/split'
 
 import type {OpmScreen} from '#app'
 
-import {OpmRoute, Range} from '#library/screen.ts'
+import {OpmRoute} from '#library/screen.ts'
 import {detail, home} from '#library/web.ts'
 import {LEAVE_SERIES, toolbarOf} from '#navigation/screen.ts'
 import {ReaderPage} from '#reader/web.ts'
@@ -25,7 +25,7 @@ function chaptersRead(screen: OpmScreen) {
 	return READY
 }
 
-// OPM's one screen: the series with the chapters over the range beside the chapters of the one chosen, and a chapter filling the screen once opened.
+// OPM's one screen: the series beside the chapters of the one chosen, and a chapter filling the screen once opened.
 export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 	const ui = webComponents<never>({hue: hues.opm})
 	return Option.match(shellProblem(h, ui, screen, Option.none()), {
@@ -43,15 +43,7 @@ export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
 								press: (el, event) => screen.choose(el, event, () => Option.some(LEAVE_SERIES))
 							})),
 							detail: detail(h, screen, read),
-							list: {
-								content: () => home(h, screen),
-								controls: [
-									rangeControl(h, {choose: screen.choose, ranges: Range.literals, selected: screen.range}),
-									headerActions(h, toolbar)
-								],
-								read,
-								title: 'OPM'
-							},
+							list: {content: () => home(h, screen), controls: [headerActions(h, toolbar)], read, title: 'OPM'},
 							retry: screen.retry
 						})
 					: ReaderPage(h, screen, screen.reader),

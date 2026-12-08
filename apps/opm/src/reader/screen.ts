@@ -115,7 +115,6 @@ function turnTo<Model extends ChaptersModel>(model: Model, index: number) {
 		...model,
 		reader: Option.some({
 			...reader,
-			bars: false,
 			edge: false,
 			held: Array.every(before, page => HashSet.has(model.loaded, page)) ? before : reader.held,
 			inView: turned.next.inView,
@@ -299,7 +298,6 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 	)
 	const atEdge = edge?.selected === true
 	return {
-		bars: Option.exists(model.reader, reader => reader.bars),
 		chapters: {empty: Array.isReadonlyArrayEmpty(chapters), rows: chapters},
 		edge,
 		listWidth: Number.clamp(model.width / 4, {maximum: 318, minimum: 192}),

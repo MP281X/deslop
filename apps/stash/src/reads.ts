@@ -99,7 +99,8 @@ const makeReads = Effect.fnUntraced(function* () {
 		feed: liveAtom(Client, 'pages.feed'),
 		notes: notesAtom(Option.none()),
 		page: Atom.family((tag: TagName) => liveAtom(Client, 'pages.page', {tag})),
-		search: Atom.family((query: string) => notesAtom(Option.some(query)))
+		search: Atom.family((query: string) => notesAtom(Option.some(query))),
+		tags: liveAtom(Client, 'tags.list')
 	}
 })
 

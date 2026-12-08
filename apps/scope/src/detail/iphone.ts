@@ -8,7 +8,7 @@ import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import {chartCell, list, row, section} from '@deslop/components/native/pane'
-import type {ColumnOptions} from '@deslop/components/native/pane'
+import type {ColumnOptions} from '@deslop/components/native/split'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -73,7 +73,7 @@ function logs(screen: ScopeScreen, scheme: Scheme, scope: LogScope, title: strin
 	]
 }
 
-// The runs of the operation, the one under the waterfall marked.
+// The runs of the operation; the list's own selection marks the one under the waterfall.
 function runs(screen: ScopeScreen, scheme: Scheme) {
 	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) return false
 	const palette = palettes[scheme]
@@ -82,24 +82,12 @@ function runs(screen: ScopeScreen, scheme: Scheme) {
 		'runs',
 		'Runs',
 		Array.map(screen.runs, item =>
-			screen.selection
-				.select(system.Button<never>(), 'buttonPress', item.id)
-				.key(item.id)
-				.prop('modifiers', [buttonStyle('plain')])
-				.children(
-					row<never>(system, {
-						action:
-							item.id === screen.activeTrace &&
-							system
-								.Image<never>()
-								.prop('systemName', 'checkmark')
-								.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Shown below'}, neutralTint]),
-						color: Option.isSome(item.problem) ? palette.error : undefined,
-						id: item.id,
-						name: item.title,
-						value: Option.getOrUndefined(item.trailing)
-					})
-				)
+			row<never>(system, {
+				color: Option.isSome(item.problem) ? palette.error : undefined,
+				id: item.id,
+				name: item.title,
+				value: Option.getOrUndefined(item.trailing)
+			})
 		)
 	)
 }
@@ -190,7 +178,9 @@ function body(
 			Array.isReadonlyArrayNonEmpty(ready.chart.spans) &&
 				section<never>(system, 'waterfall', ready.line, spanRows(screen, ready.chart, {apps, scheme})),
 			...span(screen, scheme, ready)
-		]
+		],
+		// The list's own selection: the run under the waterfall, as the system draws a selected row.
+		selection: {id: Option.fromUndefinedOr(screen.activeTrace), select: screen.chosenTrace}
 	})
 }
 

@@ -1,13 +1,10 @@
-import {Array, Function, HashSet, Number, Option, Order, pipe} from 'effect'
+import {Array, HashSet, Option, pipe} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
-import {HEADROOM, bars} from '@deslop/components/board'
 import type {PaneRead} from '@deslop/components/panes'
 import {ROW_OPEN} from '@deslop/components/web/menu'
-import {BoardState} from '@deslop/components/web/mirror'
-import type {MirrorOptions} from '@deslop/components/web/mirror'
-import {chartCell, list, row, section} from '@deslop/components/web/split'
+import {list, row, section} from '@deslop/components/web/split'
 import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 import {compactCountFormat} from '@deslop/runtime/shared/format'
@@ -71,11 +68,8 @@ function seriesRow(h: Html.H<never>, screen: OpmScreen, shelf: Shelf) {
 	})
 }
 
-// The home: the series with something new first, the chart of chapters over the range, then the other series.
+// The home: the series with something new first, then the other series.
 export function home(h: Html.H<never>, screen: OpmScreen) {
-	const last = screen.releases.counts.length - 1
-	const middle = Math.floor(last / 2)
-	const peak = pipe(screen.releases.counts, Array.prepend(1), Array.max(Order.Number))
 	const shelves = pipe(
 		Series.literals,
 		Array.map(series => {
@@ -98,72 +92,24 @@ export function home(h: Html.H<never>, screen: OpmScreen) {
 	)
 	const needs = Array.filter(shelves, shelf => shelf.fresh > 0)
 	const calm = Array.filter(shelves, shelf => shelf.fresh === 0)
-	return BoardState(h, {
+	return list(h, {
 		key: 'home',
-		props: {first: screen.releases.first, range: screen.range},
-		view: state => {
-			// The day chosen, else the whole range: the total follows it.
-			const picked = pipe(
-				Option.fromUndefinedOr(state.slot),
-				Option.map(slot => slot - screen.releases.first),
-				Option.filter(Number.between({maximum: last, minimum: 0}))
-			)
-			const index = Option.getOrElse(picked, () => last)
-			const total = pipe(
-				picked,
-				Option.flatMap(at => Array.get(screen.releases.counts, at)),
-				Option.getOrElse(() => Number.sumAll(screen.releases.counts))
-			)
-			const unit = total === 1 ? 'chapter' : 'chapters'
-			const day = pipe(screen.releases.labels, Array.get(index), Option.getOrElse(Function.constant('')))
-			return list(h, {
-				key: 'home',
-				rows: [
-					Array.isReadonlyArrayNonEmpty(needs) &&
-						section(
-							h,
-							'answer',
-							'',
-							Array.map(needs, shelf => seriesRow(h, screen, shelf))
-						),
-					chartCell(h, {
-						chart: {
-							down: [],
-							grid: value => compactCountFormat.format(value),
-							height: '120px',
-							label: `Chapters, last ${screen.range}`,
-							moment: {index, text: `${day}, ${screen.releases.counts[index] ?? 0}`},
-							picked: Option.getOrUndefined(picked),
-							slots: screen.releases.counts.length,
-							ticks: [
-								{label: Array.headNonEmpty(screen.releases.labels), x: 0},
-								...pipe(
-									Array.get(screen.releases.labels, middle),
-									Option.map(label => ({label, x: middle})),
-									Option.toArray
-								),
-								{label: 'now', x: last}
-							],
-							up: Array.flatMap(screen.releases.counts, (count, at) =>
-								bars(at, [{color: HUE, value: count}], peak * HEADROOM, count / peak)
-							),
-							watch: state.watch
-						} satisfies MirrorOptions,
-						total: Option.some({
-							unit: Option.match(picked, {onNone: () => unit, onSome: () => `${unit} on ${day}`}),
-							value: compactCountFormat.format(total)
-						})
-					}),
-					Array.isReadonlyArrayNonEmpty(calm) &&
-						section(
-							h,
-							'series',
-							'Series',
-							Array.map(calm, shelf => seriesRow(h, screen, shelf))
-						)
-				]
-			})
-		}
+		rows: [
+			Array.isReadonlyArrayNonEmpty(needs) &&
+				section(
+					h,
+					'answer',
+					'',
+					Array.map(needs, shelf => seriesRow(h, screen, shelf))
+				),
+			Array.isReadonlyArrayNonEmpty(calm) &&
+				section(
+					h,
+					'series',
+					'Series',
+					Array.map(calm, shelf => seriesRow(h, screen, shelf))
+				)
+		]
 	})
 }
 

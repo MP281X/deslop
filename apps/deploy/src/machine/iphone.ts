@@ -7,7 +7,7 @@ import {system} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
 import {chartCell, list, rangeRow, row, section} from '@deslop/components/native/pane'
-import type {ColumnOptions} from '@deslop/components/native/pane'
+import type {ColumnOptions} from '@deslop/components/native/split'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
@@ -17,7 +17,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
-import {MACHINE, barsOf, boardOf, cpuLabel, indexOf, memoryBarsOf, memoryLabel} from './screen.ts'
+import {MACHINE, barsOf, boardOf, cpuLabel, indexOf, memoryBarsOf, memoryLabel, ramLabel} from './screen.ts'
 import type {Board} from './screen.ts'
 
 import {cover} from '#inventory/iphone.ts'
@@ -124,7 +124,7 @@ export function home(h: Native.H<never>, screen: DeployScreen, directory: Direct
 							'',
 							Array.map(needs, app => appRow(app, {valued: false}))
 						),
-					rangeRow<never>(system, {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range}),
+					rangeRow(system, {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range}),
 					...Option.toArray(
 						Option.map(directory.board, board =>
 							chartCell<never>(system, {
@@ -158,7 +158,7 @@ export function home(h: Native.H<never>, screen: DeployScreen, directory: Direct
 									value: pipe(
 										moment,
 										Option.flatMap(found => found.memory),
-										Option.match({onNone: Function.constant('—'), onSome: memoryLabel})
+										Option.match({onNone: Function.constant('—'), onSome: used => ramLabel(used, machine.memoryTotal)})
 									)
 								})
 							)
@@ -230,6 +230,7 @@ export function machinePage(h: Native.H<never>, screen: DeployScreen, directory:
 								rows: [
 									...Option.toArray(chart),
 									section<never>(system, 'details', '', [
+										row<never>(system, {id: 'memory', name: 'Memory used', value: machine.memory}),
 										row<never>(system, {id: 'disk', name: 'Disk used', value: machine.disk}),
 										...Option.toArray(
 											Option.map(screen.load, value => row<never>(system, {id: 'load', name: 'Load average', value}))

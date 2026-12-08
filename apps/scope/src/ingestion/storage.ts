@@ -7,6 +7,7 @@ import {serviceRuns} from './service-runs.ts'
 
 import {
 	Log,
+	OUR_APPS,
 	Span,
 	SpanLink,
 	StoredLog,
@@ -64,13 +65,19 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 		}
 	})
 
-	// The distinct senders a batch names at this JSON path, added when new; UNIQUE keeps NULLs apart, so the index compares markers for an absent run or version.
+	// The distinct senders a batch names at this JSON path, added when new; UNIQUE keeps NULLs apart, so the index compares markers for an absent run or version. Only our apps' senders are stored: another program exporting to the receiver is dropped here, before anything joins it.
 	function saveResources(batch: string, path: string) {
+		const service = sql`value ->> 'service'`
+		const bare = sql`CASE WHEN substr(${service}, 1, 8) = '@deslop/' THEN substr(${service}, 9) ELSE ${service} END`
+		const app = sql`CASE
+			WHEN (${bare}) GLOB '*-server' OR (${bare}) GLOB '*-client' THEN substr((${bare}), 1, length((${bare})) - 7)
+			WHEN (${bare}) GLOB '*-ios' THEN substr((${bare}), 1, length((${bare})) - 4)
+			ELSE (${bare}) END`
 		return sql`
 			INSERT INTO ${sql(StoredResource.table)} (service, runtime, run, version)
-			SELECT DISTINCT value ->> 'service', value ->> 'runtime', value ->> 'run', value ->> 'version'
+			SELECT DISTINCT ${service}, value ->> 'runtime', value ->> 'run', value ->> 'version'
 			FROM json_each(${batch}, ${path})
-			WHERE true
+			WHERE (${app}) IN ${sql.in(OUR_APPS)}
 			ON CONFLICT DO NOTHING
 		`
 	}

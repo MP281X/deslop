@@ -1,7 +1,8 @@
 import {Function, Option, pipe} from 'effect'
 
-import type {ToolbarMenuItemOptions} from '@deslop/components/model'
+import type {ToolbarActionOptions} from '@deslop/components/model'
 import {system} from '@deslop/components/native/grouped'
+import type {chartCell} from '@deslop/components/native/pane'
 import {list, row, section} from '@deslop/components/native/pane'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
@@ -32,19 +33,14 @@ export function SessionTile(scheme: Scheme, session: BoardRow) {
 	})
 }
 
-// The one way to end another browser session: the detail's toolbar asks, the alert confirms.
+// The one way to end another browser session: the detail's toolbar asks, the alert confirms. Ending it is destructive, so it carries the system's trash.
 export function endAction(session: BoardRow) {
-	return {
-		destructive: true,
-		id: `end:${session.id}`,
-		label: 'End session',
-		symbol: 'xmark'
-	} satisfies ToolbarMenuItemOptions
+	return {id: `end:${session.id}`, label: 'End session', nativeSymbol: 'trash'} satisfies ToolbarActionOptions
 }
 
 // A session's page under its chart: where it is from and when it last did anything.
 export function sessionDetail(options: {
-	readonly chart: ReturnType<typeof section<never>>
+	readonly chart: ReturnType<typeof chartCell<never>>
 	readonly session: BoardRow
 }) {
 	return list<never>(system, {

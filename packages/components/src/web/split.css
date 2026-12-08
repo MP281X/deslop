@@ -281,6 +281,27 @@
 	white-space: nowrap;
 }
 
+/* A row's name over its quiet line, as in Settings. */
+.split-labels {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: 1px;
+	min-width: 0;
+}
+
+.split-labels > .split-name {
+	flex: none;
+}
+
+.split-row-line {
+	color: var(--design-secondary);
+	font-size: 13px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .split-value {
 	color: var(--design-secondary);
 	flex: 0 1 auto;

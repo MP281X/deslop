@@ -39,7 +39,8 @@ export const notesHandlers = NotesRpcs.toLayer(
 			'notes.events': () => listing.events,
 			'notes.search': input => listing.search(input.query),
 			'pages.feed': () => pages.feed,
-			'pages.page': input => pages.page(input.tag)
+			'pages.page': input => pages.page(input.tag),
+			'tags.list': () => pages.tagItems
 		})
 	})
 )

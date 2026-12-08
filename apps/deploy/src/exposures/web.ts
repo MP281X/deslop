@@ -78,8 +78,33 @@ function exposeButton(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 		.children(dialog.pending ? 'Exposing…' : 'Expose')
 }
 
+// The question a Restart waits on: Cancel, then Restart.
+function restartSheet(h: WebHost, screen: DeployScreen) {
+	const asked = Option.getOrUndefined(screen.restart)
+	if (asked === undefined) return undefined
+	return sheet(h, {
+		actions: h.div.children(
+			screen.restartCancel(h.button.class('split-button').attr('type', 'button'), 'click').children('Cancel'),
+			screen
+				.restartConfirm(
+					h.button.class('split-button').attrs({'data-prominent': '', type: 'button'}).style({'--split-hue': HUE}),
+					'click',
+					asked.id
+				)
+				.children('Restart')
+		),
+		body: h.p.class('split-caption').children('It stops, then starts again.'),
+		dismiss: screen.restartCancel,
+		dismissible: true,
+		label: `Restart ${asked.name}?`,
+		open: true
+	})
+}
+
 // The sheet an open dialog asks for; Expose stays while it publishes.
 export function dialogSheet(h: WebHost, screen: DeployScreen) {
+	const restart = restartSheet(h, screen)
+	if (restart !== undefined) return restart
 	if (screen.dialog === undefined) return undefined
 	return sheet(h, {
 		actions: exposeButton(h, screen, screen.dialog),

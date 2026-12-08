@@ -1,6 +1,7 @@
 import ExpoModulesCore
 import ExpoUI
 import SwiftUI
+import UIKit
 
 final class PaneSplitProps: UIBaseViewProps {
   // Whether the detail is drawn beside the list, so the screen reads what it shows before a tap.
@@ -19,7 +20,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
 
   var body: some View {
     arranged
-      .modifier(UnfoldWatch(unfolded: $unfolded))
+      .background(HingeWatch(unfolded: $unfolded))
       .onChange(of: unfolded || sizeClass == .regular, initial: true) { _, beside in
         props.onBeside(["beside": beside])
       }
@@ -61,21 +62,23 @@ struct PaneSplitView: ExpoSwiftUI.View {
   }
 }
 
-// Whether the Duo stands open or half open, from the hinge SwiftUI reports.
-private struct UnfoldWatch: ViewModifier {
+// Whether the Duo stands open or half open, from the system's hinge. A hinge interaction delivers the state it finds when it joins the hierarchy, where `onHingeChange` only tells a change: an app opened on an open Duo would otherwise draw its list alone until he folded it.
+private struct HingeWatch: UIViewRepresentable {
   @Binding var unfolded: Bool
 
-  func body(content: Content) -> some View {
-#if canImport(SwiftUI, _version: 8.0.85)
+  func makeUIView(context: Context) -> UIView {
+    let view = UIView()
+    view.isUserInteractionEnabled = false
     if #available(iOS 27.1, *) {
-      content.onHingeChange { _, context in
-        unfolded = context.hinge.map { $0.status == .fullyOpen || $0.status == .partiallyOpen } ?? false
-      }
-    } else {
-      content
+      view.addInteraction(
+        UIHingeInteraction { _, update in
+          let open = update.hinge.map { $0.status == .fullyOpen || $0.status == .partiallyOpen } ?? false
+          unfolded = open
+        }
+      )
     }
-#else
-    content
-#endif
+    return view
   }
+
+  func updateUIView(_ view: UIView, context: Context) {}
 }

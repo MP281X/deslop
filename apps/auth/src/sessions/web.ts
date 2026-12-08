@@ -36,13 +36,13 @@ export function SessionTile(h: WebHost, session: BoardRow) {
 	})
 }
 
-// The one way to end another browser session: the detail's menu asks, the confirmation answers.
+// The one way to end another browser session: the detail's menu asks, the confirmation answers. Ending it is destructive, so it reads red.
 export function endAction(session: BoardRow) {
 	return {
 		destructive: true,
 		id: `end:${session.id}`,
 		label: 'End session',
-		symbol: 'xmark'
+		symbol: 'trash'
 	} satisfies ToolbarMenuItemOptions
 }
 

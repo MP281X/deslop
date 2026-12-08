@@ -1,11 +1,11 @@
-import {Option} from 'effect'
+import {Array, Option} from 'effect'
 
 import {system} from '@deslop/components/native/grouped'
+import type {chartCell} from '@deslop/components/native/pane'
 import {list, row, section} from '@deslop/components/native/pane'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import {countFormat} from '@deslop/runtime/shared/format'
 
 import type {ServerId} from './contract.ts'
 import type {ServerRow} from './screen.ts'
@@ -20,22 +20,23 @@ export function serverTile(scheme: Scheme, server: ServerRow) {
 	})
 }
 
-// A server's page under its chart: how many tools it offers.
+// A server's page under its chart: each tool it lists, by the name its discovery gave.
 export function serverDetail(options: {
-	readonly chart: ReturnType<typeof section<never>>
+	readonly chart: ReturnType<typeof chartCell<never>>
 	readonly id: ServerId
-	readonly tools: number
+	readonly names: readonly string[]
 }) {
 	return list<never>(system, {
 		key: `server:${options.id}`,
 		rows: [
 			options.chart,
-			section<never>(
-				system,
-				'tools',
-				'',
-				row<never>(system, {id: 'tools', name: 'Tools', value: countFormat.format(options.tools)})
-			)
+			Array.isReadonlyArrayNonEmpty(options.names) &&
+				section<never>(
+					system,
+					'tools',
+					'Tools',
+					Array.map(options.names, name => row<never>(system, {id: `tool:${name}`, mono: true, name}))
+				)
 		]
 	})
 }

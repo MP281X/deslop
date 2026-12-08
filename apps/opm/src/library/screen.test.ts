@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, HashMap, Option} from 'effect'
 
 import {ChapterNumber, keyOf} from '#chapters/contract.ts'
-import {indexLibrary, libraryRows, placeOf, releasesOver} from '#library/screen.ts'
+import {indexLibrary, libraryRows, placeOf} from '#library/screen.ts'
 
 const library = indexLibrary(
 	Array.map([245, 244, 243, 242], number => ({
@@ -68,24 +68,4 @@ it('puts the ring on the chapter named, else the newest opened, empty when none 
 	})
 	assert.strictEqual(Option.getOrThrow(placeOf(library, 'manga', state, Option.some(ChapterNumber.make(245)))).fill, 0)
 	assert.isTrue(Option.isNone(placeOf(library, 'manga', saved([]), Option.none())))
-})
-
-it('counts the chapters each day of the range brought, today last', () => {
-	const day = 86_400_000
-	const now = DateTime.makeUnsafe(10 * day + 3_600_000)
-	const posts = [10 * day, 10 * day + 1000, 9 * day, 2 * day]
-	const dated = indexLibrary(
-		Array.map(posts, (at, index) => ({
-			cover: Option.none<string>(),
-			number: ChapterNumber.make(245 - index),
-			pageCount: 10,
-			postedAt: Option.some(DateTime.makeUnsafe(at)),
-			series: 'manga' as const,
-			title: ''
-		}))
-	)
-	const week = releasesOver(dated, now, '7d')
-	assert.deepStrictEqual(week.counts, [0, 0, 0, 0, 0, 1, 2])
-	assert.strictEqual(week.first, 4)
-	assert.strictEqual(releasesOver(dated, now, '30d').counts.length, 30)
 })

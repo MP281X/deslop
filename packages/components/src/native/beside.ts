@@ -16,12 +16,13 @@ export const Beside = Component.define({
 	restore: false
 }).make({
 	init: Function.constFalse,
-	parts: p => ({
+	parts: (p, beside) => ({
 		arranged: p.part(el =>
 			el.on('beside', payload =>
 				Schema.is(BesideEvent)(payload) ? BesideMessage.Arranged({beside: payload.beside}) : undefined
 			)
-		)
+		),
+		beside
 	}),
 	subscriptions: $ => [$.model && Subscription.make('detail-pane', reportDetailPane)],
 	update: {Arranged: ($, event) => $.set(event.beside)}

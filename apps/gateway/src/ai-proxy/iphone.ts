@@ -1,6 +1,7 @@
 import {Array, Option, String, pipe} from 'effect'
 
 import {system} from '@deslop/components/native/grouped'
+import type {chartCell} from '@deslop/components/native/pane'
 import {list, row, section} from '@deslop/components/native/pane'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
@@ -55,7 +56,7 @@ function namesOf(
 
 // A key's page under its chart: the apps that called through it and the models they used.
 export function keyDetail(options: {
-	readonly chart: ReturnType<typeof section<never>>
+	readonly chart: ReturnType<typeof chartCell<never>>
 	readonly provider: AiProvider
 	readonly scheme: Scheme
 	readonly usage: Option.Option<AiUsageWindow>

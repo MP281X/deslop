@@ -5,7 +5,7 @@ import {Array, Function, Option, String, pipe} from 'effect'
 import type {SFSymbol} from '@deslop/components/model'
 import {system} from '@deslop/components/native/grouped'
 import {list, row, rowAction, section} from '@deslop/components/native/pane'
-import type {ColumnOptions} from '@deslop/components/native/pane'
+import type {ColumnOptions} from '@deslop/components/native/split'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 
@@ -66,22 +66,6 @@ export function detail(h: Native.H<never>, screen: DeployScreen, directory: Dire
 						key: app.item.id,
 						rows: [
 							...(app.charted ? Option.toArray(chart) : []),
-							Array.isReadonlyArrayNonEmpty(processes) &&
-								section<never>(
-									system,
-									'processes',
-									'Processes',
-									Array.map(processes, process =>
-										row<never>(system, {id: process.key, name: process.label, value: process.memory})
-									)
-								),
-							Array.isReadonlyArrayNonEmpty(facts) &&
-								section<never>(
-									system,
-									'facts',
-									'',
-									Array.map(facts, fact => row<never>(system, {id: fact.label, name: fact.label, value: fact.value}))
-								),
 							Array.isReadonlyArrayNonEmpty(links) &&
 								section<never>(
 									system,
@@ -97,18 +81,29 @@ export function detail(h: Native.H<never>, screen: DeployScreen, directory: Dire
 											name: link.name
 										})
 									)
+								),
+							Array.isReadonlyArrayNonEmpty(processes) &&
+								section<never>(
+									system,
+									'processes',
+									'Processes',
+									Array.map(processes, process =>
+										row<never>(system, {id: process.key, name: process.label, value: process.memory})
+									)
+								),
+							Array.isReadonlyArrayNonEmpty(facts) &&
+								section<never>(
+									system,
+									'facts',
+									'',
+									Array.map(facts, fact => row<never>(system, {id: fact.label, name: fact.label, value: fact.value}))
 								)
 						]
 					})
 			),
 		read: {...READY, loading: app.charted && Option.isNone(directory.board) && screen.historyLoading},
 		subtitle: pipe(
-			[
-				String.capitalize(app.state),
-				app.lastRestart ?? '',
-				app.subtitle,
-				Option.getOrElse(app.request, Function.constant(''))
-			],
+			[String.capitalize(app.state), app.subtitle ?? ''],
 			Array.filter(String.isNonEmpty),
 			Array.join(' · '),
 			Option.liftPredicate(String.isNonEmpty),

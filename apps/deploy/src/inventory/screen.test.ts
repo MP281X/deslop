@@ -131,10 +131,14 @@ it('shows one port and reaches its proxyable HTTP socket', () => {
 	)
 })
 
-it('offers Restart only in the detail, never in a row’s own menu', () => {
+it('offers Restart in the detail’s menu, named, never in a row’s own menu', () => {
 	const owned = {exposures: [], item: {...SERVICE, owned: Option.some(true)}, listeners: []}
 	const menu = rowMenu({admin: true, pending: false}, owned, HashMap.empty())
-	assert.isTrue(Array.some(actionsOf(menu), action => splitAction(action.id).action === 'restart'))
+	assert.isTrue(
+		Array.some(actionsOf(menu), action =>
+			Array.some(action.menu ?? [], item => splitAction(item.id).action === 'restart')
+		)
+	)
 	assert.isFalse(
 		Option.exists(menu, found => Array.some(menuItems(found), action => splitAction(action.id).action === 'restart'))
 	)

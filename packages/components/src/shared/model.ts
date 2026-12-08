@@ -218,6 +218,7 @@ const SymbolName = Schema.Literals([
 	'square.stack',
 	'stop.fill',
 	'ticket',
+	'trash',
 	'xmark'
 ])
 

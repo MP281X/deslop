@@ -1,11 +1,13 @@
 import {Array, Function, Option, pipe} from 'effect'
 
+import {frame, ignoreSafeArea} from '@expo/ui/swift-ui/modifiers'
+
 import {destructiveConfirmation} from '@deslop/components/components'
 import type {SheetOptions} from '@deslop/components/model'
 import {overlay, updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {system} from '@deslop/components/native/grouped'
-import {splitPane} from '@deslop/components/native/pane'
+import {splitPane} from '@deslop/components/native/split'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
@@ -85,10 +87,19 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 						list: {
 							content: () =>
 								Option.match(screen.itinerary, {
-									onNone: () => system.Unavailable<never>().prop('title', 'No Flights').prop('systemImage', 'airplane'),
+									onNone: () =>
+										system
+											.Unavailable<never>()
+											.prop('title', 'No Flights')
+											.prop('systemImage', 'airplane')
+											.prop('modifiers', [frame({maxHeight: Infinity, maxWidth: Infinity}), ignoreSafeArea()]),
 									onSome: flights =>
 										Array.isReadonlyArrayEmpty(flights.directory)
-											? system.Unavailable<never>().prop('title', 'No Bookings').prop('systemImage', 'ticket')
+											? system
+													.Unavailable<never>()
+													.prop('title', 'No Bookings')
+													.prop('systemImage', 'ticket')
+													.prop('modifiers', [frame({maxHeight: Infinity, maxWidth: Infinity}), ignoreSafeArea()])
 											: home(screen, scheme, flights)
 								}),
 							// Waiting for the board, or the board failed with nothing saved to show.

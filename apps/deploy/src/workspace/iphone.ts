@@ -5,7 +5,7 @@ import {overlay, updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {splitPane} from '@deslop/components/native/pane'
+import {splitPane} from '@deslop/components/native/split'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
@@ -16,6 +16,39 @@ import type {DeployScreen} from '#app'
 import {detail} from '#app-detail/iphone.ts'
 import {dialogSheet} from '#exposures/iphone.ts'
 import {directoryOf, home} from '#machine/iphone.ts'
+
+// The question a Restart waits on, as the system's alert: Cancel, then Restart.
+function restartQuestion(screen: DeployScreen) {
+	const asked = Option.getOrUndefined(screen.restart)
+	if (asked === undefined) return undefined
+	return system
+		.Host<never>()
+		.key('restart')
+		.style({height: 1, left: 0, position: 'absolute', top: 0, width: 1})
+		.children(
+			system
+				.Alert<never>()
+				.prop('isPresented', true)
+				.prop('title', `Restart ${asked.name}?`)
+				.children(
+					system.Slot<never>().prop('name', 'trigger').children(system.Text<never>().prop('text', ' ')),
+					system
+						.Slot<never>()
+						.prop('name', 'message')
+						.children(system.Text<never>().prop('text', 'It stops, then starts again.')),
+					system
+						.Slot<never>()
+						.prop('name', 'actions')
+						.children(
+							screen.restartCancel(
+								system.Button<never>().prop('buttonRole', 'cancel').prop('label', 'Cancel'),
+								'buttonPress'
+							),
+							screen.restartConfirm(system.Button<never>().prop('label', 'Restart'), 'buttonPress', asked.id)
+						)
+				)
+		)
+}
 
 // Deploy's one screen: the machine's CPU over the range and every service beside the one chosen.
 export function Workspace(h: PhoneHost, screen: DeployScreen) {
@@ -62,6 +95,7 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 						retry: screen.retry
 					}),
 					overlay(h, system, {sheet: dialogSheet(h, screen, scheme)}),
+					restartQuestion(screen),
 					...Option.toArray(accountNotice(h, ui, signOut.problem)),
 					updateBar(h, system)
 				)

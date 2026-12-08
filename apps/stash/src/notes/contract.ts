@@ -1,4 +1,4 @@
-import {Schema, Struct, pipe, Option} from 'effect'
+import {Array, Function, Schema, String, Struct, pipe, Option} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -153,10 +153,53 @@ export class RetiredNote extends Model.Class<RetiredNote>('RetiredNote')({
 	static readonly table = 'retired_notes'
 }
 
+// The SF Symbols a tag may wear, the one mark the app draws for it in every list.
+export const TAG_SYMBOLS = [
+	'book.closed',
+	'brain.head.profile',
+	'bubble.left.and.bubble.right',
+	'chart.line.uptrend.xyaxis',
+	'cube',
+	'globe',
+	'graduationcap',
+	'hammer',
+	'lightbulb',
+	'link',
+	'paintpalette',
+	'paintbrush.pointed',
+	'photo',
+	'puzzlepiece.extension',
+	'shippingbox',
+	'sparkles',
+	'swift',
+	'terminal',
+	'textformat',
+	'theatermasks',
+	'wrench.and.screwdriver'
+] as const
+
+export type TagSymbol = typeof TagSymbol.Type
+export const TagSymbol = Schema.Literals(TAG_SYMBOLS)
+
+// A tag's mark, stable for its name when the tag was made before symbols and never given one.
+export function tagSymbolOf(name: string) {
+	return (
+		TAG_SYMBOLS[
+			Array.reduce(
+				Array.fromIterable(name),
+				0,
+				(sum, character) =>
+					(sum * 31 + pipe(character, String.codePointAt(0), Option.getOrElse(Function.constant(0)))) % 997
+			) % TAG_SYMBOLS.length
+		] ?? 'book.closed'
+	)
+}
+
 export type TagDefinition = typeof TagDefinition.Type
-// A tag and what belongs under it, as the AI defines it.
+// A tag and what belongs under it, as the AI defines it, and the symbol it wears.
 export const TagDefinition = Schema.Struct({
 	definition: Schema.NonEmptyString.check(Schema.isMaxLength(240)),
+	symbol: TagSymbol,
 	tag: TagName
 })
 
@@ -179,6 +222,8 @@ export class Tag extends Model.Class<Tag>('Tag')({
 	createdAt: Schema.DateTimeUtcFromMillis,
 	definition: Model.FieldOption(TagDefinition.fields.definition),
 	name: TagName,
+	// The one symbol the organizer chose for it; a tag made before symbols has none and the app derives one.
+	symbol: Model.FieldOption(TagDefinition.fields.symbol),
 	// The read time of the newest note its page has taken.
 	writtenAt: Model.FieldOption(Schema.DateTimeUtcFromMillis)
 }) {
@@ -187,7 +232,7 @@ export class Tag extends Model.Class<Tag>('Tag')({
 
 export type NamedTag = typeof NamedTag.Type
 // A tag as the organizer names and defines it.
-export const NamedTag = Schema.Struct(Struct.pick(Tag.fields, ['definition', 'name']))
+export const NamedTag = Schema.Struct(Struct.pick(Tag.fields, ['definition', 'name', 'symbol']))
 
 // A picture of a note's document, by its place there.
 export class NotePicture extends Model.Class<NotePicture>('NotePicture')({
@@ -222,6 +267,10 @@ export const Extraction = Schema.Struct({
 // A tag in use and how many notes carry it, so the AI reuses tags by meaning instead of by name.
 export type TagEntry = typeof TagEntry.Type
 export const TagEntry = Schema.Struct({...NamedTag.fields, count: Schema.Int})
+
+// A tag as the phone's home lists it: its symbol as stored, and how many notes carry it.
+export type TagItem = typeof TagItem.Type
+export const TagItem = Schema.Struct({count: Schema.Int, name: TagName, symbol: Schema.OptionFromNullOr(Schema.String)})
 
 export type Organization = typeof Organization.Type
 export const Organization = Schema.Struct({
@@ -308,5 +357,7 @@ export const NotesRpcs = RpcGroup.make(
 	Rpc.make('notes.capture', {error: NotesError, payload: Capture, success: Schema.Boolean}),
 	// The rule changes of the last 30 days, newest first.
 	Rpc.make('pages.feed', {error: NotesError, stream: true, success: Schema.Array(RuleChange.json)}),
-	Rpc.make('pages.page', {error: NotesError, payload: Schema.Struct({tag: TagName}), stream: true, success: Page})
+	Rpc.make('pages.page', {error: NotesError, payload: Schema.Struct({tag: TagName}), stream: true, success: Page}),
+	// Every tag and its symbol, most used first.
+	Rpc.make('tags.list', {error: NotesError, stream: true, success: Schema.Array(TagItem)})
 ).middleware(RpcMember)
