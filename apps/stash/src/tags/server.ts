@@ -5,6 +5,7 @@ import type {HttpClient} from 'effect/http'
 
 import {AiGateway, AiUnavailableError, aiFailure} from '@deslop/runtime/server/ai'
 import type {UserId} from '@deslop/runtime/shared/auth'
+import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {ProviderOrganization, cited, normalizeOrganization} from './tags.ts'
 
@@ -150,37 +151,40 @@ export class Organizer extends Context.Service<
 					schema: Schema.Codec<A, I>
 				}
 			) {
-				return yield* AiGateway.languageModel(userId, {maxTokens: input.maxTokens}).pipe(
-					Effect.provideContext(modelContext),
-					Effect.flatMap(model =>
-						model.generateObject({
-							prompt: [
-								{content: `${input.instructions}\n\n${UNTRUSTED}`, role: 'system'},
-								{content: input.content, role: 'user'}
-							],
-							schema: input.schema
-						})
-					),
-					Effect.map(response => ({
-						spent: {input: response.usage.inputTokens.total ?? 0, output: response.usage.outputTokens.total ?? 0},
-						value: response.value
-					})),
-					Effect.timeout('5 minutes'),
-					// An overloaded API or an answer outside the schema usually succeeds on the next try.
-					Effect.retry({
-						times: 1,
-						while: cause =>
-							!Cause.isTimeoutError(cause) && !Schema.is(NotesError)(cause) && !Schema.is(AiUnavailableError)(cause)
-					}),
-					Effect.tap(answer =>
-						Effect.annotateCurrentSpan({inputTokens: answer.spent.input, outputTokens: answer.spent.output})
-					),
-					Effect.mapError(failure)
+				return yield* withOutcome(
+					AiGateway.languageModel(userId, {maxTokens: input.maxTokens}).pipe(
+						Effect.provideContext(modelContext),
+						Effect.flatMap(model =>
+							model.generateObject({
+								prompt: [
+									{content: `${input.instructions}\n\n${UNTRUSTED}`, role: 'system'},
+									{content: input.content, role: 'user'}
+								],
+								schema: input.schema
+							})
+						),
+						Effect.map(response => ({
+							spent: {input: response.usage.inputTokens.total ?? 0, output: response.usage.outputTokens.total ?? 0},
+							value: response.value
+						})),
+						Effect.timeout('5 minutes'),
+						// An overloaded API or an answer outside the schema usually succeeds on the next try.
+						Effect.retry({
+							times: 1,
+							while: cause =>
+								!Cause.isTimeoutError(cause) && !Schema.is(NotesError)(cause) && !Schema.is(AiUnavailableError)(cause)
+						}),
+						Effect.tap(answer =>
+							Effect.annotateCurrentSpan({inputTokens: answer.spent.input, outputTokens: answer.spent.output})
+						),
+						Effect.mapError(failure)
+					)
 				)
 			})
 
 			return Organizer.of({
 				choose: Effect.fn('Organizer.choose')(function* (userId, input) {
+					yield* Effect.annotateCurrentSpan('kind', 'choose')
 					if (Array.isReadonlyArrayEmpty(input.links) || input.budget <= 0) {
 						return {chosen: [], spent: nothingSpent}
 					}
@@ -212,6 +216,7 @@ export class Organizer extends Context.Service<
 					}
 				}),
 				fold: Effect.fn('Organizer.fold')(function* (userId, input) {
+					yield* Effect.annotateCurrentSpan('kind', 'fold')
 					const answer = yield* ask(userId, {
 						content: [
 							{
@@ -233,6 +238,7 @@ export class Organizer extends Context.Service<
 					return answer.value.tag
 				}),
 				organize: Effect.fn('Organizer.organize')(function* (userId, input) {
+					yield* Effect.annotateCurrentSpan('kind', 'organize')
 					const answer = yield* ask(userId, {
 						content: [
 							...Array.flatMap(input.pictures, picture => [
@@ -254,6 +260,7 @@ export class Organizer extends Context.Service<
 					}
 				}),
 				page: Effect.fn('Organizer.page')(function* (userId, input) {
+					yield* Effect.annotateCurrentSpan('kind', 'page')
 					const page = yield* Effect.mapError(
 						Schema.encodeEffect(Lessons)({lessons: input.lessons, rules: input.rules}),
 						cause =>
@@ -283,6 +290,7 @@ export class Organizer extends Context.Service<
 					)
 				}),
 				split: Effect.fn('Organizer.split')(function* (userId, input) {
+					yield* Effect.annotateCurrentSpan('kind', 'split')
 					return (yield* ask(userId, {
 						content: [
 							{

@@ -152,11 +152,16 @@ export class Inventory extends Context.Service<
 						const processing = yield* Effect.forkScoped(measuredProcesses)
 						const sources = yield* Effect.all(machineSources, {concurrency: 'unbounded'})
 						const collected = yield* Fiber.join(processing)
+						const items = attachProcesses(
+							Array.flatMap(sources, source => source.items),
+							collected.records
+						)
+						yield* Effect.annotateCurrentSpan(
+							'failed',
+							Array.length(Array.filter(items, item => item.health === 'error'))
+						)
 						return {
-							items: attachProcesses(
-								Array.flatMap(sources, source => source.items),
-								collected.records
-							),
+							items,
 							sources: [...Array.map(sources, source => source.source), {error: collected.error, name: 'Processes'}],
 							time: yield* DateTime.now
 						} satisfies Snapshot

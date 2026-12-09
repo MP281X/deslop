@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Function, Option, Schema, String, Struct} from 'effect'
+import {Array, DateTime, Duration, Function, Option, Order, Schema, String, Struct, pipe} from 'effect'
 
 import {instantOf, mergeBooking} from './bookings.ts'
 import type {FlightList, ReservationStatus, Traveller} from './contract.ts'
@@ -818,3 +818,111 @@ it('a destination correction keeps the saved leg but not the old route’s repor
 		[[before.id, correction.to, Option.none()]]
 	)
 })
+
+type BookingLeg = typeof BookingLeg.Type
+const BookingLeg = Schema.Struct({
+	confirmation: Schema.Literals(['A1', 'B2', 'C3']),
+	name: Schema.Literals(['Ada', 'Bob']),
+	number: Schema.Literals(['553', '801']),
+	offset: Schema.Literals([0, 1, 2]),
+	origin: Schema.Literals(['FCO', 'LHR']),
+	seat: Schema.Literals(['1A', '2B']),
+	status: Schema.Literals(['confirmed', 'cancelled'])
+})
+
+type BookingSide = typeof BookingSide.Type
+const BookingSide = Schema.Literals(['current', 'incoming'])
+
+function flightId(group: BookingSide, index: number) {
+	const head = group === 'current' ? '10000000' : '20000000'
+	return FlightId.make(`${head}-0000-4000-8000-${String.padStart(`${index}`, 12, '0')}`)
+}
+
+function legFlight(bookingLeg: BookingLeg, id: FlightId) {
+	const from = bookingLeg.origin === 'FCO' ? 'FCO' : 'LHR'
+	const to = bookingLeg.origin === 'FCO' ? 'LHR' : 'FCO'
+	return SavedFlight.make({
+		...Struct.pick(FLIGHT, Struct.keys(SavedFlight.fields)),
+		departs: DateTime.addDuration(DEPARTS, Duration.hours(bookingLeg.offset)),
+		from: Schema.decodeSync(Place)({
+			code: from,
+			name: from,
+			timeZone: from === 'FCO' ? 'Europe/Rome' : 'Europe/London'
+		}),
+		id,
+		number: bookingLeg.number,
+		to: Schema.decodeSync(Place)({code: to, name: to, timeZone: to === 'FCO' ? 'Europe/Rome' : 'Europe/London'}),
+		travellers: [
+			{
+				...traveller(
+					bookingLeg.confirmation,
+					Option.some(bookingLeg.name),
+					Option.some(bookingLeg.seat),
+					bookingLeg.status
+				),
+				seatOnPass: Option.none()
+			}
+		]
+	})
+}
+
+function byId(flights: readonly SavedFlight[]) {
+	return pipe(
+		flights,
+		Array.map(flight => publicFlight(flight)),
+		Array.sort(Order.mapInput(Order.String, (flight: Flight) => flight.id))
+	)
+}
+
+// Each flight's occupants as a set: the order the segments named them in is the document's, not the merge's.
+function summary(flights: readonly SavedFlight[]) {
+	return Array.map(byId(flights), flight => [
+		flight.id,
+		flight.number,
+		Option.getOrElse(flight.from.code, Function.constant('')),
+		pipe(
+			flight.travellers,
+			Array.map(
+				held =>
+					`${Option.getOrElse(held.name, Function.constant(''))}:${Option.getOrElse(held.confirmation, Function.constant(''))}:${held.status}`
+			),
+			Array.sort(Order.String)
+		)
+	])
+}
+
+it.prop(
+	'merging the same booking twice changes nothing, and a booking’s segment order changes nothing',
+	[Schema.Array(BookingLeg), Schema.Array(BookingLeg)],
+	properties => {
+		const currentLegs = properties[0]
+		const incomingLegs = properties[1]
+		// One ticket's segments, each traveller named once; two statuses for one traveller are the document contradicting itself, not a merge order.
+		const oneTicket = incomingLegs[0]?.confirmation
+		if (
+			oneTicket === undefined ||
+			Array.some(incomingLegs, segment => segment.confirmation !== oneTicket) ||
+			Array.dedupe(Array.map(incomingLegs, segment => segment.name)).length !== incomingLegs.length
+		) {
+			return true
+		}
+		const current = Array.map(currentLegs, (segment, index) => legFlight(segment, flightId('current', index)))
+		const incoming = Array.map(incomingLegs, (segment, index) => legFlight(segment, flightId('incoming', index)))
+		const once = mergeBooking(current, incoming)
+		const twice = mergeBooking(once.flights, incoming)
+		assert.deepStrictEqual(byId(twice.flights), byId(once.flights))
+		assert.deepStrictEqual(
+			Array.sort(Array.dedupe(twice.cancelled), Order.String),
+			Array.sort(Array.dedupe(once.cancelled), Order.String)
+		)
+		assert.strictEqual(twice.unmatchedCancellations, once.unmatchedCancellations)
+		const reversed = mergeBooking(current, Array.reverse(incoming))
+		assert.deepStrictEqual(summary(reversed.flights), summary(once.flights))
+		assert.deepStrictEqual(
+			Array.sort(Array.dedupe(reversed.cancelled), Order.String),
+			Array.sort(Array.dedupe(once.cancelled), Order.String)
+		)
+		assert.strictEqual(reversed.unmatchedCancellations, once.unmatchedCancellations)
+		return true
+	}
+)

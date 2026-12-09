@@ -23,6 +23,8 @@ import {
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {detached, withOutcome} from '@deslop/runtime/shared/spans'
+
 import {readNote} from './workflow.ts'
 
 import {Note, NoteChange, visibleStatus} from '#notes/contract.ts'
@@ -134,40 +136,41 @@ export const layerOrganizing = Layer.effectDiscard(
 				runs.start(
 					Effect.fnUntraced(function* (id: NoteId) {
 						const request = yield* runs.takeRequest(id)
-						return yield* notes.findNote(id).pipe(
-							Effect.flatMap(
-								Option.match({
-									onNone: () => Effect.void,
-									onSome: note => {
-										if (visibleStatus(note.status) !== 'organizing') return Effect.void
-										return readNote(note).pipe(
-											Effect.andThen(pages.touched),
-											// The reader's message is safe to show, and some, such as a missing key, say what to do.
-											Effect.catchTag('NotesError', error =>
-												notes.persist(id, NoteChange.cases.fail.make({issue: error.message}))
-											)
-										)
-									}
-								})
+						return yield* detached(
+							'Notes.organize',
+							withOutcome(
+								notes.findNote(id).pipe(
+									Effect.flatMap(
+										Option.match({
+											onNone: () => Effect.void,
+											onSome: note => {
+												if (visibleStatus(note.status) !== 'organizing') return Effect.void
+												return readNote(note).pipe(
+													Effect.andThen(pages.touched),
+													// The reader's message is safe to show, and some, such as a missing key, say what to do.
+													Effect.catchTag('NotesError', error =>
+														notes.persist(id, NoteChange.cases.fail.make({issue: error.message}))
+													)
+												)
+											}
+										})
+									),
+									// A run that ends without settling its note, failed or not, marks it failed, so while the server runs no claim asks the provider again: one run asks until it has one answer, at most twice when the provider answers with an error. When even that write fails for good, the note is remembered as unrecorded and left alone. A restart cuts a run short and the next start resumes its read from the last step it finished. Only a stop or removal interrupts the write.
+									Effect.onExit(exit =>
+										Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
+											? Effect.void
+											: notes
+													.persist(id, NoteChange.cases.stop.make({}))
+													.pipe(
+														Effect.interruptible,
+														Effect.ignore({log: 'Warn', message: 'A stopped tagging run could not be recorded'})
+													)
+									),
+									// A finished or cancelled capture must not keep its request's trace open; the pipeline links back to it instead.
+									Effect.ensuring(runs.untrack(id))
+								)
 							),
-							// A run that ends without settling its note, failed or not, marks it failed, so while the server runs no claim asks the provider again: one run asks until it has one answer, at most twice when the provider answers with an error. When even that write fails for good, the note is remembered as unrecorded and left alone. A restart cuts a run short and the next start resumes its read from the last step it finished. Only a stop or removal interrupts the write.
-							Effect.onExit(exit =>
-								Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
-									? Effect.void
-									: notes
-											.persist(id, NoteChange.cases.stop.make({}))
-											.pipe(
-												Effect.interruptible,
-												Effect.ignore({log: 'Warn', message: 'A stopped tagging run could not be recorded'})
-											)
-							),
-							// A finished or cancelled capture must not keep its request's trace open; the pipeline links back to it instead.
-							Effect.ensuring(runs.untrack(id)),
-							Effect.withSpan('Notes.organize', {
-								attributes: {'note.id': id},
-								links: Option.toArray(Option.map(request, span => ({attributes: {'link.type': 'follows-from'}, span}))),
-								root: true
-							})
+							{attributes: {'note.id': id}, trigger: Option.getOrUndefined(request)}
 						)
 					})
 				),
@@ -191,7 +194,7 @@ export const layerOrganizing = Layer.effectDiscard(
 			const note = Option.getOrUndefined(Array.head(yield* asNotesError(listUnread())))
 			if (note === undefined) return yield* Effect.sleep('10 minutes')
 			const outcome = yield* Effect.result(
-				Effect.withSpan(readNote(note), 'Notes.reread', {attributes: {'note.id': note.id}, root: true})
+				detached('Notes.reread', withOutcome(readNote(note)), {attributes: {'note.id': note.id}})
 			)
 			if (Result.isSuccess(outcome)) {
 				MutableHashMap.remove(tries, note.id)

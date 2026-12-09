@@ -8,6 +8,7 @@ import {identifyRequestOf} from '@deslop/runtime/server/auth'
 import {Origins} from '@deslop/runtime/server/origins'
 import {asAuthError, AuthError, AuthReason, DEVELOPER, IdentifyRequest, UserId} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
+import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {GitHub} from '#github/server.ts'
 import type {SignedAccount} from '#identity/contract.ts'
@@ -101,11 +102,15 @@ export class Identity extends Context.Service<
 			})
 
 			const identify = Effect.fnUntraced(function* (request: IdentifyRequest, admit: Admittance) {
-				if (local) return {...DEVELOPER, fullName: Option.none(), role: 'Admin' as const, signOut: false}
+				if (local) {
+					yield* Effect.annotateCurrentSpan({method: 'developer', result: 'allowed'})
+					return {...DEVELOPER, fullName: Option.none(), role: 'Admin' as const, signOut: false}
+				}
 				const session = yield* Option.match(request.session, {
 					onNone: () => Effect.succeedNone,
 					onSome: secret => sessions.current(secret, request.purpose)
 				})
+				if (Option.isSome(session)) yield* Effect.annotateCurrentSpan('method', 'session')
 				const identified = yield* Option.match(session, {
 					onNone: Effect.fnUntraced(function* () {
 						const address = Option.getOrUndefined(request.address)
@@ -118,7 +123,11 @@ export class Identity extends Context.Service<
 						}
 						if (isMachine(address)) {
 							const caller = Option.getOrUndefined(request.onBehalfOf)
-							if (caller !== undefined) return {id: caller, signOut: false}
+							if (caller !== undefined) {
+								yield* Effect.annotateCurrentSpan('method', 'on-behalf')
+								return {id: caller, signOut: false}
+							}
+							yield* Effect.annotateCurrentSpan('method', 'tailnet')
 							const found = yield* owners.status
 							yield* requireUntagged(found.Self.Tags)
 							const user = Option.getOrUndefined(Record.get(found.User, found.Self.UserID))
@@ -141,6 +150,7 @@ export class Identity extends Context.Service<
 						}
 						const found = yield* owners.whois(address)
 						yield* requireUntagged(found.Node.Tags)
+						yield* Effect.annotateCurrentSpan('method', 'tailnet')
 						return {id: (yield* tailnet(found.UserProfile)).id, signOut: false}
 					}),
 					onSome: row => Effect.succeed({id: row.userId, signOut: true})
@@ -158,6 +168,7 @@ export class Identity extends Context.Service<
 						}
 					})
 				)
+				yield* Effect.annotateCurrentSpan('result', Result.isSuccess(outcome) ? 'allowed' : 'refused')
 				// What a session asks the apps for is counted, allowed or refused; a subscription the runtime opens again is not a request.
 				if (request.purpose === 'use') {
 					if (Option.isSome(session)) {
@@ -177,20 +188,22 @@ export class Identity extends Context.Service<
 			}, asAuthError('Cannot identify the caller'))
 			return Identity.of({
 				caller: Effect.fn('Identity.caller')(function* (headers, purpose, admit) {
-					return yield* identify(identifyRequestOf(headers, purpose), admit)
+					return yield* withOutcome(identify(identifyRequestOf(headers, purpose), admit))
 				}),
 				resolve: Effect.fn('Identity.resolve')(function* (_machine, request, admit) {
-					return yield* identify(request, admit)
+					return yield* withOutcome(identify(request, admit))
 				}),
 				session: Effect.fn('Identity.session')(function* (secret, purpose) {
-					return yield* identify(
-						IdentifyRequest.make({
-							address: Option.none(),
-							onBehalfOf: Option.none(),
-							purpose,
-							session: Option.some(secret)
-						}),
-						'waiting'
+					return yield* withOutcome(
+						identify(
+							IdentifyRequest.make({
+								address: Option.none(),
+								onBehalfOf: Option.none(),
+								purpose,
+								session: Option.some(secret)
+							}),
+							'waiting'
+						)
 					)
 				})
 			})

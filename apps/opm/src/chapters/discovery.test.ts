@@ -209,9 +209,9 @@ it.effect(
 			span.attributes.get('stage'),
 			span.attributes.get('outcome')
 		])
-		assert.deepInclude(seen, ['mangaberri', 'releases', 'decoded'])
-		assert.deepInclude(seen, ['mangaberri', 'pages', 'decoded'])
-		assert.deepInclude(seen, ['opmwc', 'releases', 'failed'])
+		assert.deepInclude(seen, ['mangaberri', 'releases', 'ok'])
+		assert.deepInclude(seen, ['mangaberri', 'pages', 'ok'])
+		assert.deepInclude(seen, ['opmwc', 'releases', 'ProviderReadError'])
 		assert.deepStrictEqual(
 			Array.map(round.fresh, found => ({
 				notified: found.notified,

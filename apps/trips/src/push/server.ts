@@ -8,6 +8,7 @@ import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 import {Apns} from '@deslop/runtime/server/apns'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 import type {Delivered} from '@deslop/runtime/shared/apns'
+import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {activityDelivery} from './activity-delivery.ts'
 import {AbandonedAlert, AlertDelivery, Device, PushError, RegisteredDevice, SentAlert} from './contract.ts'
@@ -209,6 +210,30 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 			yield* recordSent([{...row, disposition: legacy ? ('legacy' as const) : ('accepted' as const)}])
 		})
 
+		const announceDue = Effect.fnUntraced(function* (
+			flightId: FlightId,
+			now: DateTime.Utc,
+			candidates: readonly Alert[]
+		) {
+			if (Array.isReadonlyArrayEmpty(candidates)) return
+			const sent = yield* asPushReadError(listSent(flightId))
+			const due = Array.filter(candidates, alert => perDevice(alert) || !announced(sent, alert))
+			if (Array.isReadonlyArrayEmpty(due)) return
+			const delivered = yield* asPushReadError(listDeliveries(flightId))
+			for (const alert of due) {
+				const row = {category: alert.category, flightId, sentAt: now, value: alert.value}
+				const pending = unannouncedDevices(yield* alertDevices, delivered, alert)
+				if (Array.isReadonlyArrayNonEmpty(pending) || !announced(sent, alert)) {
+					yield* Effect.forEach(
+						pending,
+						device => Effect.ignore(notify(device, alert, row), {log: 'Warn', message: 'An alert was not sent'}),
+						{concurrency: 1, discard: true}
+					)
+					yield* asPushSaveError(sql.withTransaction(summarize(row, alert)))
+				}
+			}
+		})
+
 		return {
 			// Only a flight with something to say reads its receipts, through their index on (flightId, sentAt).
 			announce: Effect.fn('Push.announce')(function* (
@@ -216,23 +241,8 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 				now: DateTime.Utc,
 				candidates: readonly Alert[]
 			) {
-				if (Array.isReadonlyArrayEmpty(candidates)) return
-				const sent = yield* asPushReadError(listSent(flightId))
-				const due = Array.filter(candidates, alert => perDevice(alert) || !announced(sent, alert))
-				if (Array.isReadonlyArrayEmpty(due)) return
-				const delivered = yield* asPushReadError(listDeliveries(flightId))
-				for (const alert of due) {
-					const row = {category: alert.category, flightId, sentAt: now, value: alert.value}
-					const pending = unannouncedDevices(yield* alertDevices, delivered, alert)
-					if (Array.isReadonlyArrayNonEmpty(pending) || !announced(sent, alert)) {
-						yield* Effect.forEach(
-							pending,
-							device => Effect.ignore(notify(device, alert, row), {log: 'Warn', message: 'An alert was not sent'}),
-							{concurrency: 1, discard: true}
-						)
-						yield* asPushSaveError(sql.withTransaction(summarize(row, alert)))
-					}
-				}
+				yield* Effect.annotateCurrentSpan('channel', 'apns')
+				return yield* withOutcome(announceDue(flightId, now, candidates))
 			}),
 			// The registered tokens, which the round reads once and the Live Activities pick their targets from.
 			devices,

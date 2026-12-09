@@ -17,6 +17,7 @@ import {
 import {SqlClient} from 'effect/sql'
 
 import {Apns} from '@deslop/runtime/server/apns'
+import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {activeWindow, expiredActivities} from '#activities/policy.ts'
 import {Activities} from '#activities/server.ts'
@@ -41,65 +42,70 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 		})
 
 		const ticking = yield* Semaphore.make(1)
-		const tick = pipe(
-			Effect.gen(function* () {
-				if (!apns.enabled) return
-				const latest = yield* latestBoard(flights.watch)
-				if (latest === undefined) return
+		const tick = Effect.ignore(
+			detached(
+				'Push.round',
+				pipe(
+					Effect.gen(function* () {
+						if (!apns.enabled) return
+						const latest = yield* latestBoard(flights.watch)
+						if (latest === undefined) return
 
-				const now = yield* DateTime.now
-				const state = yield* roundState
+						const now = yield* DateTime.now
+						const state = yield* roundState
 
-				const alerts = Record.fromIterableWith(
-					latest.flights,
-					flight => [flight.id, alertsOf(flight, now, latest)] as const
+						const alerts = Record.fromIterableWith(
+							latest.flights,
+							flight => [flight.id, alertsOf(flight, now, latest)] as const
+						)
+						const journeys = flightIndex(latest.flights).journeys
+						// The activities go first, so a change one tells itself is no notification as well.
+						yield* Effect.forEach(
+							journeys,
+							journey =>
+								pipe(
+									activeWindow(journey, now),
+									Option.match({
+										onNone: () => Effect.void,
+										onSome: window => activities.show(journey, window, now, state, {alerts})
+									}),
+									Effect.ignore({
+										log: 'Warn',
+										message: `The Live Activity of ${Array.headNonEmpty(journey).id} was not updated`
+									})
+								),
+							{concurrency: 1, discard: true}
+						)
+						yield* Effect.forEach(
+							latest.flights,
+							flight =>
+								Effect.ignore(push.announce(flight.id, now, alerts[flight.id] ?? []), {
+									log: 'Warn',
+									message: `The alerts of ${flight.id} were not sent`
+								}),
+							{concurrency: 1, discard: true}
+						)
+						yield* Effect.forEach(
+							expiredActivities(state.activities, journeys, now),
+							activity =>
+								Effect.ignore(activities.finish(activity, now), {log: 'Warn', message: 'An activity was not ended'}),
+							{concurrency: 1, discard: true}
+						)
+						// Nothing reads an activity two days after it ended, or the alerts of a flight that left.
+						yield* pipe(
+							Effect.andThen(
+								activities.forgetEndedBefore(DateTime.subtractDuration(now, Duration.days(2))),
+								push.forgetAlertsExcept(Array.map(latest.flights, flight => flight.id))
+							),
+							sql.withTransaction,
+							asPushSaveError
+						)
+					}),
+					Semaphore.withPermit(ticking),
+					withOutcome
 				)
-				const journeys = flightIndex(latest.flights).journeys
-				// The activities go first, so a change one tells itself is no notification as well.
-				yield* Effect.forEach(
-					journeys,
-					journey =>
-						pipe(
-							activeWindow(journey, now),
-							Option.match({
-								onNone: () => Effect.void,
-								onSome: window => activities.show(journey, window, now, state, {alerts})
-							}),
-							Effect.ignore({
-								log: 'Warn',
-								message: `The Live Activity of ${Array.headNonEmpty(journey).id} was not updated`
-							})
-						),
-					{concurrency: 1, discard: true}
-				)
-				yield* Effect.forEach(
-					latest.flights,
-					flight =>
-						Effect.ignore(push.announce(flight.id, now, alerts[flight.id] ?? []), {
-							log: 'Warn',
-							message: `The alerts of ${flight.id} were not sent`
-						}),
-					{concurrency: 1, discard: true}
-				)
-				yield* Effect.forEach(
-					expiredActivities(state.activities, journeys, now),
-					activity =>
-						Effect.ignore(activities.finish(activity, now), {log: 'Warn', message: 'An activity was not ended'}),
-					{concurrency: 1, discard: true}
-				)
-				// Nothing reads an activity two days after it ended, or the alerts of a flight that left.
-				yield* pipe(
-					Effect.andThen(
-						activities.forgetEndedBefore(DateTime.subtractDuration(now, Duration.days(2))),
-						push.forgetAlertsExcept(Array.map(latest.flights, flight => flight.id))
-					),
-					sql.withTransaction,
-					asPushSaveError
-				)
-			}),
-			Semaphore.withPermit(ticking),
-			Effect.withSpan('Push.round'),
-			Effect.ignore({log: 'Warn', message: 'The push round failed'})
+			),
+			{log: 'Warn', message: 'The push round failed'}
 		)
 
 		yield* tick.pipe(Effect.repeat(Schedule.spaced('30 seconds')), Effect.forkScoped)

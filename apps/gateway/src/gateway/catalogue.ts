@@ -22,6 +22,7 @@ import {Headers, HttpServerRequest} from 'effect/http'
 
 import {Auth} from '@deslop/runtime/server/auth'
 import {AuthError, AuthReason, ON_BEHALF_HEADER} from '@deslop/runtime/shared/auth'
+import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {RemoteTool, RemoteTools, ToolArguments} from './contract.ts'
 import {compact, prunedTools} from './descriptors.ts'
@@ -182,18 +183,20 @@ export const makeCatalogue = Effect.gen(function* () {
 				Effect.fromOption
 			)
 			const args = yield* Schema.decodeUnknownEffect(ToolArguments)(input ?? {})
-			return yield* withClient(
-				server,
-				request.headers,
-				Effect.fnUntraced(function* (client) {
-					const result = yield* client.callTool(tool, args)
-					yield* Effect.ignore(connections.called(server.id, server.generation), {
-						log: 'Warn',
-						message: 'Accepted MCP call could not be counted'
+			return yield* withOutcome(
+				withClient(
+					server,
+					request.headers,
+					Effect.fnUntraced(function* (client) {
+						const result = yield* client.callTool(tool, args)
+						yield* Effect.ignore(connections.called(server.id, server.generation), {
+							log: 'Warn',
+							message: 'Accepted MCP call could not be counted'
+						})
+						yield* Effect.annotateCurrentSpan({'mcp.is_error': result.isError === true})
+						return result
 					})
-					yield* Effect.annotateCurrentSpan({'mcp.is_error': result.isError === true})
-					return result
-				})
+				)
 			)
 		},
 		// The agent reads the failure as a tool result; the trace keeps its cause.

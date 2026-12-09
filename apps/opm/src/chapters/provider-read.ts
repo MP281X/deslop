@@ -1,8 +1,9 @@
-import {Cause, Effect, Exit, Function, Option, Schedule, Schema} from 'effect'
+import {Cause, Effect, Function, Option, Schedule, Schema} from 'effect'
 
 import {HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse} from 'effect/http'
 
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
+import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import type {Provider, ProviderStage} from './sources.ts'
 
@@ -27,16 +28,23 @@ export const makeProviderRead = Effect.gen(function* () {
 	return {
 		// A saved first page is dead only when its host says the file is gone; any other answer, error or timeout keeps it.
 		probe: Effect.fnUntraced(function* (url: string) {
-			return yield* fetchDecoded(
-				pageRequest(url),
-				response => Effect.succeed(response.status === 404 || response.status === 410),
-				'10 seconds'
-			).pipe(
-				Effect.provideContext(http),
-				Effect.option,
-				Effect.map(Option.getOrElse(Function.constFalse)),
-				Effect.tap(dead => Effect.annotateCurrentSpan('outcome', dead ? 'dead' : 'alive')),
-				Effect.withSpan('Chapters.pageProbe')
+			return yield* Effect.withSpan(
+				withOutcome(
+					fetchDecoded(
+						pageRequest(url),
+						response => Effect.succeed(response.status === 404 || response.status === 410),
+						'10 seconds'
+					).pipe(
+						Effect.provideContext(http),
+						// The community sites are not callers of ours: their requests carry no trace context.
+						Effect.provideService(HttpClient.TracerPropagationEnabled, false)
+					)
+				).pipe(
+					Effect.option,
+					Effect.map(Option.getOrElse(Function.constFalse)),
+					Effect.tap(dead => Effect.annotateCurrentSpan('dead', dead))
+				),
+				'Chapters.pageProbe'
 			)
 		}),
 		read: Effect.fnUntraced(function* <A>(
@@ -48,22 +56,24 @@ export const makeProviderRead = Effect.gen(function* () {
 			) => Effect.Effect<A, HttpClientError.HttpClientError | Schema.SchemaError>,
 			empty: (answer: A) => boolean
 		) {
-			return yield* fetchDecoded(
-				pageRequest(url),
-				response => Effect.flatMap(HttpClientResponse.filterStatusOk(response), decode),
-				'20 seconds'
-			).pipe(
-				Effect.provideContext(http),
-				Effect.exit,
-				Effect.tap(exit => {
-					if (Exit.isFailure(exit)) return Effect.annotateCurrentSpan('outcome', 'failed')
-					if (empty(exit.value)) return Effect.annotateCurrentSpan('outcome', 'empty')
-					return Effect.annotateCurrentSpan('outcome', 'decoded')
-				}),
-				Effect.withSpan('Chapters.providerAttempt', {attributes: {provider, stage}}),
-				Effect.flatten,
-				Effect.retry({schedule: Schedule.exponential('1 second'), times: 2, while: HttpClient.isTransientError}),
-				Effect.mapError(cause => ProviderReadError.make({cause, url}))
+			return yield* Effect.withSpan(
+				withOutcome(
+					fetchDecoded(
+						pageRequest(url),
+						response => Effect.flatMap(HttpClientResponse.filterStatusOk(response), decode),
+						'20 seconds'
+					).pipe(
+						Effect.provideContext(http),
+						Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+						Effect.tap(value => Effect.annotateCurrentSpan('empty', empty(value))),
+						Effect.retry({schedule: Schedule.exponential('1 second'), times: 2, while: HttpClient.isTransientError}),
+						Effect.mapError(cause => ProviderReadError.make({cause, url})),
+						Effect.exit,
+						Effect.flatten
+					)
+				),
+				'Chapters.providerAttempt',
+				{attributes: {provider, stage}}
 			)
 		})
 	}
