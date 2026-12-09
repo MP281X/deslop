@@ -1,7 +1,7 @@
 import {Array, Cause, Clock, Context, Effect, Exit, Layer, Option, Schema} from 'effect'
 import type {Tracer} from 'effect'
 
-import {FetchHttpClient, UrlParams} from 'effect/http'
+import {FetchHttpClient, Headers, UrlParams} from 'effect/http'
 import {OtlpLogger, OtlpSerialization, OtlpTracer} from 'effect/observability'
 
 export type Runtime = typeof Runtime.Type
@@ -29,27 +29,35 @@ export const FirstValueSink = Context.Reference<(value: FirstValue) => Effect.Ef
 	{defaultValue: () => value => Effect.map(Effect.tracer, tracer => emitFirstValue(tracer, value))}
 )
 
-export const layerTelemetryRedaction = Layer.effect(
-	UrlParams.CurrentRedactedNames,
-	Effect.map(UrlParams.CurrentRedactedNames, redacted =>
-		Array.dedupe([
-			...redacted,
-			'code',
-			'state',
-			'request',
-			'access_token',
-			'refresh_token',
-			'id_token',
-			'client_secret',
-			'client_assertion',
-			'code_verifier',
-			'session',
-			'token',
-			// A pasted MCP server URL can carry its credential in the query.
-			'api_key',
-			'key'
-		])
-	)
+export const layerTelemetryRedaction = Layer.effectContext(
+	Effect.gen(function* () {
+		const headers = yield* Headers.CurrentRedactedNames
+		const query = yield* UrlParams.CurrentRedactedNames
+		return Context.add(
+			Context.make(
+				UrlParams.CurrentRedactedNames,
+				Array.dedupe([
+					...query,
+					'code',
+					'state',
+					'request',
+					'access_token',
+					'refresh_token',
+					'id_token',
+					'client_secret',
+					'client_assertion',
+					'code_verifier',
+					'session',
+					'token',
+					// A pasted MCP server URL can carry its credential in the query.
+					'api_key',
+					'key'
+				])
+			),
+			Headers.CurrentRedactedNames,
+			Array.dedupe([...headers, 'authorization', 'cookie', 'set-cookie', 'x-api-key'])
+		)
+	})
 )
 
 // Scope's receiver is public, so exporters send no credentials; a release names its version, so Scope can drop what older ones sent.
