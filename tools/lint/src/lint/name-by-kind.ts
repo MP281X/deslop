@@ -300,7 +300,7 @@ export const nameByKind = defineRule({
 								if (group.length !== 1) return []
 								return Option.match(first.fix, {onNone: () => [], onSome: fix => fix(fixer)})
 							},
-							message: `Name this value as ${forms}.`,
+							message: `Rename to match its kind (${forms}), or inline if used once.`,
 							node: first.node
 						})
 					})

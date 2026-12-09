@@ -28,7 +28,8 @@ export const RESTRICTED_PROPERTIES = [
 	// The Effect compiler's preferEffectRecord diagnostic owns keys, values, entries, fromEntries, hasOwn and hasOwnProperty.
 	{
 		allowProperties: ['entries', 'fromEntries', 'hasOwn', 'keys', 'values'],
-		message: "Use Record or Struct from 'effect'.",
+		message:
+			"Use Record or Struct from 'effect' (e.g. Record.map, Struct.pick/omit, or object spread instead of Object.assign).",
 		object: 'Object'
 	},
 	// A launched entry layer is the one runFork, which the syntax rule below allows.
@@ -46,13 +47,29 @@ export const RESTRICTED_PROPERTIES = [
 	},
 	{message: 'Use Number.min.', object: 'Math', property: 'min'},
 	{message: 'Use Number.round.', object: 'Math', property: 'round'},
-	{message: 'Use Schema.Struct.', object: 'Schema', property: 'Class'},
-	{message: 'Use a branded schema.', object: 'Schema', property: 'Opaque'},
-	{message: 'Use Schema.Struct.', object: 'Schema', property: 'TaggedClass'},
-	{message: 'Use Schema.Struct.', object: 'Data', property: 'Class'},
-	{message: 'Use Schema.TaggedError.', object: 'Data', property: 'Error'},
-	{message: 'Use Schema.Struct.', object: 'Data', property: 'TaggedClass'},
-	{message: 'Use Schema.TaggedError.', object: 'Data', property: 'TaggedError'},
+	{message: 'Use Schema.Struct({...}) paired with `type T = typeof T.Type`.', object: 'Schema', property: 'Class'},
+	{message: "Use a branded schema: Schema.String.pipe(Schema.brand('Id')).", object: 'Schema', property: 'Opaque'},
+	{
+		message: "Use Schema.TaggedStruct('Tag', {...}) paired with `type T = typeof T.Type`.",
+		object: 'Schema',
+		property: 'TaggedClass'
+	},
+	{message: 'Use Schema.Struct({...}) paired with `type T = typeof T.Type`.', object: 'Data', property: 'Class'},
+	{
+		message: "Use `class E extends Schema.TaggedError<E>()('E', {message: Schema.String}) {}`.",
+		object: 'Data',
+		property: 'Error'
+	},
+	{
+		message: "Use Schema.TaggedStruct('Tag', {...}) paired with `type T = typeof T.Type`.",
+		object: 'Data',
+		property: 'TaggedClass'
+	},
+	{
+		message: "Use `class E extends Schema.TaggedError<E>()('E', {message: Schema.String}) {}`.",
+		object: 'Data',
+		property: 'TaggedError'
+	},
 	...Array.map(
 		[
 			'addEventListener',
@@ -161,7 +178,11 @@ export const restrictedSyntax = [
 		selector:
 			'CallExpression[callee.property.name=/^(make|json|jsonUnsafe|mapError|catch|catchTag|catchTags|catchCause|catchIf)$/] Property[key.name="message"] MemberExpression[property.name="message"], NewExpression[callee.name=/Error$/] MemberExpression[property.name="message"]'
 	},
-	{message: 'Use const and Effect collection combinators.', selector: 'VariableDeclaration[kind="let"]'},
+	{
+		message:
+			'Use const with Effect combinators (Array.map, filterMap, mapAccum), or MutableRef.make for genuine local mutation.',
+		selector: 'VariableDeclaration[kind="let"]'
+	},
 	{
 		message: RUN_MESSAGE,
 		selector:
@@ -171,7 +192,10 @@ export const restrictedSyntax = [
 		message: 'Decide a tagged union with an exhaustive Match.valueTags or Match.tagsExhaustive.',
 		selector: 'SwitchStatement[discriminant.property.name="_tag"]'
 	},
-	{message: 'Decide with Match.value.', selector: 'SwitchStatement:not([discriminant.property.name="_tag"])'},
+	{
+		message: 'Decide with Match.value(x).pipe(Match.when(…), Match.exhaustive) instead of switch.',
+		selector: 'SwitchStatement:not([discriminant.property.name="_tag"])'
+	},
 	{
 		message: 'Use a flat theme token such as bg-card or bg-muted.',
 		selector: classLiterals('(^|[ :])bg-(linear|radial|conic|gradient)(-|$| )|gradient\\(')

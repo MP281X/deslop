@@ -125,7 +125,7 @@
 		{"file": "tools/build/src/vite.ts", "exports": ["appBuild"]},
 		{"file": "apps/portfolio/src/profile/document.ts", "exports": ["profilePlugins"]}
 	],
-	"ignorePatterns": ["**/*.gen.ts", "tools/create/*/template/**", "!tools/build/**"],
+	"ignorePatterns": ["**/*.gen.ts", "agents/**", "tools/create/*/template/**", "!tools/build/**"],
 	"overrides": [
 		{
 			// Schemas and their types are exported in pairs by policy

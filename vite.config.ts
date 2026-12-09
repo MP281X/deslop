@@ -13,7 +13,7 @@ export default defineConfig({
 		arrowParens: 'avoid',
 		bracketSpacing: false,
 		// Icon Composer writes and reads its own JSON layout; the prototype stays dense because agents read it into context.
-		ignorePatterns: ['**/*.gen.ts', '**/*.icon/**', '.claude/skills/visuals/references/prototype.html'],
+		ignorePatterns: ['**/*.gen.ts', '**/*.icon/**', 'agents/skills/visuals/references/prototype.html'],
 		objectWrap: 'collapse',
 		printWidth: 120,
 		semi: false,
@@ -53,7 +53,7 @@ export default defineConfig({
 		env: {browser: true, builtin: true, node: true},
 		extends: [lint],
 		// Skill scripts run inside an app's page through preview_evaluate, or in plain Node to cut a recording, outside the app stack the preset checks.
-		ignorePatterns: ['**/*.gen.ts', '.claude/**'],
+		ignorePatterns: ['**/*.gen.ts', 'agents/**'],
 		rules: {
 			'@deslop/lint/app-layout': 'error',
 			'@deslop/lint/feature-rpc': 'error',
@@ -114,8 +114,6 @@ export default defineConfig({
 			fix: {
 				cache: false,
 				command: [
-					// The tactics print first, so a step that fails below leaves them above its diagnostics, for the agent fixing it.
-					'deslop-lint tactics',
 					// CI installs with a frozen lockfile, so a manifest edit must carry its lockfile.
 					'vp install',
 					'vp run prepare:web',

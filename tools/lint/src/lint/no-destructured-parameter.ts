@@ -52,7 +52,7 @@ export const noDestructuredParameter = defineRule({
 		function reportParameters(node: ESTree.Function | ESTree.ArrowFunctionExpression) {
 			for (const parameter of Array.filter(node.params, candidate => isPattern({context, node: candidate}))) {
 				context.report({
-					message: 'Take the value whole and read its fields instead of destructuring it.',
+					message: 'Take the parameter whole (`(input: T) => input.a`) instead of destructuring (`({a}: T) => a`).',
 					node: parameter
 				})
 			}
@@ -63,7 +63,7 @@ export const noDestructuredParameter = defineRule({
 				Array.some(node.left.declarations, declarator => isPattern({context, node: declarator.id}))
 			) {
 				context.report({
-					message: 'Take the value whole and read its fields instead of destructuring it.',
+					message: 'Take the parameter whole (`(input: T) => input.a`) instead of destructuring (`({a}: T) => a`).',
 					node: node.left
 				})
 			}
@@ -83,7 +83,7 @@ export const noDestructuredParameter = defineRule({
 					return
 				}
 				context.report({
-					message: 'Read the fields from the value where they are used instead of destructuring them into local names.',
+					message: 'Read fields directly (`value.a`) instead of destructuring into local names (`const {a} = value`).',
 					node: node.id
 				})
 			}

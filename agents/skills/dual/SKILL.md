@@ -1,3 +1,8 @@
+---
+name: dual
+description: 'Load for any Dual task: GitLab dual/dual, AWS, Jira, Google, VPN, preview, or tracing.'
+---
+
 # Dual
 
 The code is GitLab `dual/dual` on `git.datapizza.tech`.
@@ -8,7 +13,7 @@ Write as GitHub `MP281X` and GitLab `matteopaludgnach`. Saved preview tokens onl
 
 ## AWS
 
-The `aws` CLI reads Dual's resources; a write runs only after his "allow" for that command. An expired session of its [default profile](maintenance.md#aws-cli) needs `aws sso login --sso-session datapizza --use-device-code --no-browser`: give the user the autofill URL once and end the turn.
+The `aws` CLI reads Dual's resources; a write runs only after his "allow" for that command. An expired session of its default profile (see `worker`'s `provision.md#aws-cli`) needs `aws sso login --sso-session datapizza --use-device-code --no-browser`: give the user the autofill URL once and end the turn.
 
 ## Jira
 
