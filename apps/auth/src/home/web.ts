@@ -99,11 +99,16 @@ function boardChart(
 	board: Board,
 	screen: ListedScreen,
 	picked: Picked,
-	options: {readonly height: string; readonly label: string; readonly up: readonly MirrorBar[]}
+	options: {
+		readonly down: readonly MirrorBar[]
+		readonly height: string
+		readonly label: string
+		readonly up: readonly MirrorBar[]
+	}
 ) {
 	const index = Option.getOrElse(picked.at, () => board.slots - 1)
 	return {
-		down: [],
+		down: options.down,
 		grid: value => compactCountFormat.format(value),
 		height: options.height,
 		label: `${options.label}, last ${screen.home.range}`,
@@ -166,9 +171,9 @@ export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
 				Option.map(span, found =>
 					chartCell(h, {
 						chart: boardChart(found.board, screen, picked, {
+							...requestBars(found.board, colorOf, colorOf(DENIED_COLOR)).all,
 							height: '140px',
-							label: 'Requests',
-							up: requestBars(found.board, colorOf, colorOf(DENIED_COLOR)).all
+							label: 'Requests'
 						}),
 						total: Option.some({
 							unit: Option.match(picked.at, {
@@ -267,9 +272,12 @@ export function detail(h: WebHost, screen: ListedScreen, directory: Directory) {
 														rows: [
 															chartCell(h, {
 																chart: boardChart(board, screen, picked, {
+																	...(requestBars(board, colorOf, colorOf(DENIED_COLOR)).rows[session.id] ?? {
+																		down: [],
+																		up: []
+																	}),
 																	height: 'clamp(160px, 28dvh, 320px)',
-																	label: `${sessionName(session)} requests`,
-																	up: requestBars(board, colorOf, colorOf(DENIED_COLOR)).rows[session.id] ?? []
+																	label: `${sessionName(session)} requests`
 																}),
 																total: Option.none()
 															}),

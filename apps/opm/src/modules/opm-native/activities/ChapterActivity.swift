@@ -8,7 +8,6 @@ struct ChapterActivity: Widget {
         ActivityConfiguration(for: ChapterActivityAttributes.self) { context in
             details(context.state)
                 .padding(16)
-                .activityBackgroundTint(.black)
                 .widgetURL(context.attributes.url)
         } dynamicIsland: { context in
             DynamicIsland {
@@ -42,7 +41,6 @@ struct ChapterActivity: Widget {
                 .foregroundStyle(.secondary)
             Text("Tap to read").font(.caption)
         }
-        .foregroundStyle(.white)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }

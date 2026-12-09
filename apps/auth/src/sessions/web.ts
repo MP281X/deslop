@@ -7,7 +7,7 @@ import {row, section} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
-import {browserMarks} from './shared.ts'
+import {browserMarks, deviceSymbol} from './shared.ts'
 
 import type {BoardRow} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
@@ -16,22 +16,15 @@ const QUIET = 'var(--design-secondary)'
 
 export type WebHost = Html.H<never>
 
-// A session's logo on the neutral tile: the browser's own where it has one, else the kind of device it runs on; this browser is in the app's colour.
+// A session's logo on the neutral tile: its browser mark with the device symbol at its corner, or the device symbol alone when the browser has no mark; this browser is in the app's colour.
 export function SessionTile(h: WebHost, session: BoardRow) {
+	const device = deviceSymbol(session.device)
 	return LogoTile(h, {
 		tint: session.current ? 'var(--design-accent-auth)' : QUIET,
 		...pipe(
 			session.browser,
 			Option.liftPredicate(name => name === 'Chrome' || name === 'Safari'),
-			Option.match({
-				onNone: () => ({
-					symbol:
-						session.device === 'iPhone' || session.device === 'iPad' || session.device === 'Android'
-							? 'iphone'
-							: 'desktopcomputer'
-				}),
-				onSome: name => ({source: browserMarks[name]})
-			})
+			Option.match({onNone: () => ({symbol: device}), onSome: name => ({badge: device, source: browserMarks[name]})})
 		)
 	})
 }

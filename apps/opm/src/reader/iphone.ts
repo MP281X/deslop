@@ -15,7 +15,7 @@ type Pages = OpmScreen['turns'][number]['pages']
 // A page fills the pane alone, or its half of a spread: its frame, and how far its centre lies from the pane's.
 function placed(screen: OpmScreen, pages: Pages, side: Pages[number]['side']) {
 	const place = {...spreadFrame(pages, screen.readerSize), single: undefined}[side]
-	if (place === undefined) return [frame({height: screen.readerSize.height, width: screen.readerSize.width})]
+	if (place === undefined) return [FILL]
 	return [
 		frame({height: place.height, width: place.width}),
 		{$type: 'offset', x: place.left + place.width / 2 - screen.readerSize.width / 2, y: 0}
@@ -40,7 +40,7 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 				.prop('selection', reader.selection)
 				.prop('modifiers', [
 					{$type: 'tabViewStyle', indexDisplayMode: 'never', type: 'page'},
-					{$type: 'ignoreSafeArea', edges: 'all', regions: 'container'},
+					{$type: 'ignoreSafeArea', edges: 'all'},
 					{$type: 'pagesIgnoreSafeArea'}
 				]),
 			'selectionChange'
@@ -77,7 +77,11 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 						Array.isReadonlyArrayNonEmpty(turn.pages) &&
 							system
 								.Overlay<never>()
-								.prop('modifiers', [frame({height: screen.readerSize.height, width: screen.readerSize.width})])
+								.prop('modifiers', [
+									turn.pages.length > 1
+										? frame({height: screen.readerSize.height, width: screen.readerSize.width})
+										: FILL
+								])
 								.children(
 									// While any page of the turn decodes, the last spread drawn whole stays, and the new pages wait unseen behind it; a hidden page still loads.
 									Array.map(turn.held, page =>
@@ -162,13 +166,15 @@ function body(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	)
 }
 
-// The reader fills the screen: the page, and the system's own Back in the Duo's sidebar. It is the navigation stack's top page, so the system's edge swipe goes back.
+// The reader fills the screen edge to edge with no bars: the system's edge swipe goes back.
 export function Reader(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	// A tap never brings a bar over the page: only the sidebar's controls sit above it.
 	return screen.readerBack(
 		system
 			.Group<never>()
-			.prop('modifiers', [{$type: 'readerChrome', hidden: false}])
+			.prop('modifiers', [
+				{$type: 'readerChrome', hidden: true},
+				{$type: 'ignoreSafeArea', edges: 'all'}
+			])
 			.children(body(screen, reader)),
 		'globalEvent'
 	)

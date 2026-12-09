@@ -23,16 +23,16 @@ export const connectionsMessages = {
 }
 
 // What stands for each server by the host it really answers on: our own app's icon at its `<app>.mp281x.xyz`, else the official logo of the service at its own host. The icons are small pixel art.
-const MARKS: Readonly<Record<string, {readonly pixel: boolean; readonly source: string}>> = {
-	'api.mobbin.com': {pixel: false, source: artwork.mobbin},
-	'app.dualos.ai': {pixel: false, source: artwork.dual},
-	'auth.mp281x.xyz': {pixel: true, source: artwork.auth},
-	'deploy.mp281x.xyz': {pixel: true, source: artwork.deploy},
-	'gateway.mp281x.xyz': {pixel: true, source: artwork.gateway},
-	'opm.mp281x.xyz': {pixel: true, source: artwork.opm},
-	'scope.mp281x.xyz': {pixel: true, source: artwork.scope},
-	'stash.mp281x.xyz': {pixel: true, source: artwork.stash},
-	'trips.mp281x.xyz': {pixel: true, source: artwork.trips}
+const MARKS: Readonly<Record<string, {readonly pale: boolean; readonly pixel: boolean; readonly source: string}>> = {
+	'api.mobbin.com': {pale: false, pixel: false, source: artwork.mobbin},
+	'app.dualos.ai': {pale: true, pixel: false, source: artwork.dual},
+	'auth.mp281x.xyz': {pale: false, pixel: true, source: artwork.auth},
+	'deploy.mp281x.xyz': {pale: false, pixel: true, source: artwork.deploy},
+	'gateway.mp281x.xyz': {pale: false, pixel: true, source: artwork.gateway},
+	'opm.mp281x.xyz': {pale: false, pixel: true, source: artwork.opm},
+	'scope.mp281x.xyz': {pale: false, pixel: true, source: artwork.scope},
+	'stash.mp281x.xyz': {pale: false, pixel: true, source: artwork.stash},
+	'trips.mp281x.xyz': {pale: false, pixel: true, source: artwork.trips}
 }
 
 // A server's logo, or none for a server nobody has a logo for or one still unread.

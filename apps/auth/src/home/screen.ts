@@ -47,9 +47,13 @@ export function sessionName(session: BoardRow) {
 	return `${session.browser} · ${session.device}`
 }
 
-// Under its name, where a session is from and when it last did anything, so two that look alike can be told apart.
+// Under its name, whether this is the current session and when it last did anything; its IP stays in the detail.
 export function sessionLine(session: BoardRow) {
-	return `${session.address} · ${Option.getOrElse(session.seen, Function.constant('—'))}`
+	return pipe(
+		[Option.liftPredicate('Current', () => session.current), session.seen],
+		Array.getSomes,
+		Array.match({onEmpty: Function.constant('—'), onNonEmpty: Array.join(' · ')})
+	)
 }
 
 export type Board = {
@@ -114,37 +118,40 @@ export function countOver(counts: readonly Count[], span: readonly number[]) {
 	return sum(Array.getSomes(Array.map(span, at => Option.fromUndefinedOr(counts[at]))))
 }
 
-// The bars of the one chart: every slot's requests stacked by device, the refused ones on top in the refusal colour, and of each session's own on one scale.
+// The bars of the one chart: allowed requests up by device, refused requests down in the refusal colour, and each session's own on one scale.
 export function requestBars(board: Board, color: (index: number) => string, denied: string) {
-	const most = Array.reduce(board.moments, 1, (peak, moment) => Number.max(peak, totalOf(moment)))
-	const rowMost = Array.reduce(board.rows, 1, (peak, row) =>
-		Array.reduce(row.counts, peak, (best, count) => Number.max(best, totalOf(count)))
+	const mostAllowed = Array.reduce(board.moments, 1, (peak, moment) => Number.max(peak, moment.allowed))
+	const mostDenied = Array.reduce(board.moments, 1, (peak, moment) => Number.max(peak, moment.denied))
+	const rowAllowed = Array.reduce(board.rows, 1, (peak, row) =>
+		Array.reduce(row.counts, peak, (best, count) => Number.max(best, count.allowed))
+	)
+	const rowDenied = Array.reduce(board.rows, 1, (peak, row) =>
+		Array.reduce(row.counts, peak, (best, count) => Number.max(best, count.denied))
 	)
 	return {
-		all: Array.flatMap(board.moments, (moment, at) =>
-			bars(
-				at,
-				[
-					...Array.map(board.devices, device => ({color: color(device.color), value: device.allowed[at] ?? 0})),
-					{color: denied, value: moment.denied}
-				],
-				most * HEADROOM,
-				totalOf(moment) / most
-			)
-		),
-		rows: Record.fromIterableWith(board.rows, row => [
-			row.id,
-			Array.flatMap(row.counts, (count, at) =>
+		all: {
+			down: Array.flatMap(board.moments, (moment, at) =>
+				bars(at, [{color: denied, value: moment.denied}], mostDenied * HEADROOM, moment.denied / mostDenied)
+			),
+			up: Array.flatMap(board.moments, (moment, at) =>
 				bars(
 					at,
-					[
-						{color: color(row.color), value: count.allowed},
-						{color: denied, value: count.denied}
-					],
-					rowMost * HEADROOM,
-					totalOf(count) / rowMost
+					Array.map(board.devices, device => ({color: color(device.color), value: device.allowed[at] ?? 0})),
+					mostAllowed * HEADROOM,
+					moment.allowed / mostAllowed
 				)
 			)
+		},
+		rows: Record.fromIterableWith(board.rows, row => [
+			row.id,
+			{
+				down: Array.flatMap(row.counts, (count, at) =>
+					bars(at, [{color: denied, value: count.denied}], rowDenied * HEADROOM, count.denied / rowDenied)
+				),
+				up: Array.flatMap(row.counts, (count, at) =>
+					bars(at, [{color: color(row.color), value: count.allowed}], rowAllowed * HEADROOM, count.allowed / rowAllowed)
+				)
+			}
 		])
 	}
 }
