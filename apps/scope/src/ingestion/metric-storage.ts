@@ -66,5 +66,5 @@ export function metricStorage(
 		yield* sql`DELETE FROM metrics WHERE NOT EXISTS (SELECT 1 FROM metric_points WHERE metric_points.metric = metrics.id)`
 		return Array.isReadonlyArrayNonEmpty(deleted)
 	})
-	// The same victim batch supplies every dependent delete and the keys its readers are watching.
+	return {deleteMetrics, saveMetrics}
 }

@@ -52,9 +52,21 @@ function metricPointOf(
 }
 
 function metricPointsOf(metric: ExportedMetric): readonly MetricDataPoint[] {
-	const sum = pipe(Option.fromUndefinedOr(metric.sum), Option.flatMap(shape => shape.dataPoints), Option.getOrElse(() => []))
-	const gauge = pipe(Option.fromUndefinedOr(metric.gauge), Option.flatMap(shape => shape.dataPoints), Option.getOrElse(() => []))
-	const histogram = pipe(Option.fromUndefinedOr(metric.histogram), Option.flatMap(shape => shape.dataPoints), Option.getOrElse(() => []))
+	const sum = pipe(
+		metric.sum,
+		Option.flatMap(shape => shape.dataPoints),
+		Option.getOrElse(() => [])
+	)
+	const gauge = pipe(
+		metric.gauge,
+		Option.flatMap(shape => shape.dataPoints),
+		Option.getOrElse(() => [])
+	)
+	const histogram = pipe(
+		metric.histogram,
+		Option.flatMap(shape => shape.dataPoints),
+		Option.getOrElse(() => [])
+	)
 	return Array.getSomes([...sum, ...gauge, ...histogram])
 }
 
@@ -86,24 +98,26 @@ export function metricsOf(payload: MetricsRequest, receivedAt: DateTime.Utc) {
 		groups,
 		Array.flatMap(group =>
 			Array.map(group.records, metric => {
-				const shape = Option.match(Option.fromUndefinedOr(metric.sum), {
+				const shape = Option.match(metric.sum, {
 					onNone: () =>
-						Option.match(Option.fromUndefinedOr(metric.gauge), {
+						Option.match(metric.gauge, {
 							onNone: () =>
-								Option.map(Option.fromUndefinedOr(metric.histogram), dataPoints => ({
-									dataPoints,
+								Option.map(metric.histogram, shape => ({
+									dataPoints: shape.dataPoints,
 									histogram: true,
 									kind: 'histogram' as const,
 									monotonic: false
 								})),
-							onSome: gauge => ({dataPoints: gauge, histogram: false, kind: 'gauge' as const, monotonic: false})
+							onSome: gauge =>
+								Option.some({dataPoints: gauge.dataPoints, histogram: false, kind: 'gauge' as const, monotonic: false})
 						}),
-					onSome: sum => ({
-						dataPoints: sum,
-						histogram: false,
-						kind: 'counter' as const,
-						monotonic: Option.getOrElse(sum.isMonotonic, Function.constTrue)
-					})
+					onSome: sum =>
+						Option.some({
+							dataPoints: sum.dataPoints,
+							histogram: false,
+							kind: 'counter' as const,
+							monotonic: Option.getOrElse(sum.isMonotonic, Function.constTrue)
+						})
 				})
 				return Option.map(shape, found => ({
 					attributes: attributesOf(Option.getOrElse(metric.attributes, Array.empty)),
@@ -112,7 +126,7 @@ export function metricsOf(payload: MetricsRequest, receivedAt: DateTime.Utc) {
 					monotonic: found.monotonic,
 					name: metric.name,
 					points: pipe(
-						Option.getOrElse(found.dataPoints.dataPoints, Array.empty),
+						Option.getOrElse(found.dataPoints, Array.empty),
 						Array.getSomes,
 						Array.flatMap(point => Option.toArray(metricPointOf(point, group.skew, {histogram: found.histogram})))
 					),
@@ -133,7 +147,6 @@ export function metricsOf(payload: MetricsRequest, receivedAt: DateTime.Utc) {
 // The rows an export stores: one per series with its points as plain JSON, times as epoch milliseconds.
 export function storedMetrics(parsed: readonly ParsedMetric[]) {
 	return Array.map(parsed, metric => ({
-		...metric.sender,
 		attributes: JSON.stringify(metric.attributes),
 		description: metric.description,
 		kind: metric.kind === 'counter' ? 0 : metric.kind === 'gauge' ? 1 : 2,
@@ -150,6 +163,10 @@ export function storedMetrics(parsed: readonly ParsedMetric[]) {
 			time: DateTime.toEpochMillis(point.time),
 			value: Option.getOrUndefined(point.value)
 		})),
-		unit: metric.unit
+		run: Option.getOrUndefined(Option.map(metric.sender.run, DateTime.toEpochMillis)),
+		runtime: metric.sender.runtime,
+		service: metric.sender.service,
+		unit: metric.unit,
+		version: Option.getOrUndefined(metric.sender.version)
 	}))
 }
