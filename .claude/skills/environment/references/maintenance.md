@@ -3,7 +3,7 @@
 A pass runs Update, then Reconcile, then Check on `worker`, and the Mac's steps when it is on, then reports only what needs the user: faults, what it can't place and denied steps. What it can't place is one row per item, coloured by what happens to it (removed, asked, kept), with what uses it and the rule that would decide it next time. It never reports listeners on all interfaces, a T3 update or deleted files waiting on the user's restart, or caches in use. Remove with `rm -r` or `sudo rm -r`, never `-f`: Codex rejects any forced `rm` without asking. A refusal or failure skips only its step.
 
 - **The user's.** `t3 update`, `t3 doctor --fix`, `t3 service restart` and reboots.
-- **Never touch** history (T3's databases and logs, `~/.claude/projects`, `~/.codex/sessions`), credentials, production data, running jobs or the worktrees of running threads. A settled thread's leftover processes are not jobs: stop them as in [Reconcile](#reconcile).
+- **Never touch** history (T3's databases and logs, `~/.claude/projects`, `~/.codex/sessions`, `~/.gemini/antigravity-cli/conversations`, `~/.t3/userdata/providers/antigravity`), credentials, production data, running jobs or the worktrees of running threads. A settled thread's leftover processes are not jobs: stop them as in [Reconcile](#reconcile).
 
 ## State
 
@@ -15,12 +15,12 @@ A pass runs Update, then Reconcile, then Check on `worker`, and the Mac's steps 
 - **sysctl.** `/etc/sysctl.d` holds `90-agents.conf`, `90-unprivileged-ports.conf` and Debian's `README.sysctl`.
 - **`/etc`** beyond what packages own and Debian generates (accounts, host keys, locale, fstab, network, apt keys and sources): only the files Setup writes. No backups (`*.old`, dated `ufw` rules, sed's `*e` copies) or leftovers of purged packages.
 - **Ports** (`sudo ss -ltnup`): `sshd` on 22; Deploy's Caddy on TCP 80 and 443, UDP 443 and its admin port on `127.0.0.1`; Deploy's apps on `127.0.0.1:51xx`; T3 on `127.0.0.1:3773` and its Connect `cloudflared`; `tailscaled`; Minecraft on 25565.
-- **Home.** `deslop`; `dual`; `minecraft`, whose live world is the folder named by `level-name` in the running service's `server.properties`; `~/minecraft-backups` holds the restore points named by the Minecraft README; `dumps`, his Dual production dumps, kept until he says; `.deslop` with one folder per app, some apps' `.env` and `threads-backup`, his archive of old machines' Claude, Codex and OpenCode history; `.aws`, `.cache`, `.claude`, `.claude.json` (not its half-written `.claude.json.tmp.*` copies), `.codex`, `.config`, `.docker`, `.local` (its `bin` holds only the `claude` and `fd` links), `.npm`, `.ssh`, `.t3`, `.vite-plus`; `.bashrc`, `.bash_history`, `.bash_logout`, `.profile`; `.gitconfig`, `.gitconfig-github`, `.gitconfig-datapizza`. `/root` holds only Debian's skeleton. Leave `~/.gnupg`, `~/.agent-device` logs, `~/.expo` and `~/.alchemy` alone; their tools recreate them.
+- **Home.** `deslop`; `dual`; `minecraft`, whose live world is the folder named by `level-name` in the running service's `server.properties`; `~/minecraft-backups` holds the restore points named by the Minecraft README; `dumps`, his Dual production dumps, kept until he says; `.deslop` with one folder per app, some apps' `.env` and `threads-backup`, his archive of old machines' Claude, Codex and OpenCode history; `.aws`, `.cache`, `.claude`, `.claude.json` (not its half-written `.claude.json.tmp.*` copies), `.codex`, `.config`, `.docker`, `.gemini`, `.local` (its `bin` holds only the `agy`, `claude` and `fd` links/binaries), `.npm`, `.ssh`, `.t3`, `.vite-plus`; `.bashrc`, `.bash_history`, `.bash_logout`, `.profile`; `.gitconfig`, `.gitconfig-github`, `.gitconfig-datapizza`. `/root` holds only Debian's skeleton. Leave `~/.gnupg`, `~/.agent-device` logs, `~/.expo` and `~/.alchemy` alone; their tools recreate them.
 - **Docker.** The `bridge`, `host` and `none` networks; containers, volumes, images and build cache only while their thread's preview, test run or build runs.
 
 ## Update
 
-- **Debian.** `sudo apt-get update`, `upgrade -y`, `autoremove -y`, `clean`; `vp upgrade`; `gh extension upgrade --all`; the [AWS CLI](#aws-cli). glab: when `https://gitlab.com/api/v4/projects/gitlab-org%2Fcli/releases/permalink/latest` names a newer `tag_name`, download `https://gitlab.com/gitlab-org/cli/-/releases/<tag>/downloads/glab_<version>_linux_amd64.deb` and `sudo dpkg -i` it.
+- **Debian.** `sudo apt-get update`, `upgrade -y`, `autoremove -y`, `clean`; `vp upgrade`; `agy update`; `gh extension upgrade --all`; the [AWS CLI](#aws-cli). glab: when `https://gitlab.com/api/v4/projects/gitlab-org%2Fcli/releases/permalink/latest` names a newer `tag_name`, download `https://gitlab.com/gitlab-org/cli/-/releases/<tag>/downloads/glab_<version>_linux_amd64.deb` and `sudo dpkg -i` it.
 - **Mac.** `vp upgrade`; report a pending macOS update from `softwareupdate -l`.
 - **T3 CLI.** When `t3 --version` differs from `activeVersion` in `~/.t3/runtime/service-state.json`, `vp install -g t3@<activeVersion>`, never newer: T3 updates only from its UI.
 - **Configuration.** `git -C ~/deslop pull --ff-only`. When local changes block it, read `git -C ~/deslop diff -w`: `git -C ~/deslop restore .` only a harness's re-indent or its own settings (Claude's `theme`, Codex's `[tui]`), then pull again; a real change goes into a PR.
@@ -59,7 +59,7 @@ rm -r ~/Library/Caches/Google/Chrome ~/.npm ~/.vite-plus/package_manager
 - **Disk.** `df -h` and `df -i` per mount; `du -xhd1` under the home, `/var/lib` and `/tmp`; `sudo lsof -l +L1 -nP` for deleted-but-open files.
 - **Units.** `systemctl --failed` and `systemctl --user --failed` are empty.
 - **Docker.** `docker info` runs without `sudo`; otherwise T3 started before `mp281x` joined `docker`, and the reboot is the user's.
-- **Agents.** `find ~/.claude/settings.json ~/.claude/agents/pair.md ~/.claude/skills ~/.codex/config.toml ~/.codex/instructions.md ~/.codex/rules/deny.rules ~/.codex/skills/{*,.system} -maxdepth 0 ! -type l` prints only `~/.codex/skills/.system`; `find -L ~/.claude/skills ~/.codex/skills -maxdepth 1 -type l` prints nothing; `~/deslop` is clean on current `main`.
+- **Agents.** `find ~/.claude/settings.json ~/.claude/agents/pair.md ~/.claude/skills ~/.codex/config.toml ~/.codex/instructions.md ~/.codex/rules/deny.rules ~/.codex/skills/{*,.system} ~/.gemini/AGENTS.md ~/.gemini/config/{skills,config.json,hooks.json} ~/.t3/userdata/providers/antigravity/*/config/{config.json,hooks.json} -maxdepth 0 ! -type l` prints only `~/.codex/skills/.system`; `find -L ~/.claude/skills ~/.codex/skills ~/.gemini/config/skills -maxdepth 1 -type l` prints nothing; `~/deslop` is clean on current `main`.
 - **T3.** `t3 --version` equals `activeVersion`; `t3 doctor --base-dir ~/.t3 --dry-run` prints "Nothing to repair"; `t3 connect status` ends "✓ Other devices can reach this machine".
 - **sshd.** `sudo sshd -T` shows `usepam yes`, `passwordauthentication no`, `permitrootlogin no`.
 - **VPN.** `git -C ~/dual ls-remote -q origin HEAD` succeeds; otherwise Dual's [VPN](dual.md#vpn).
@@ -77,16 +77,16 @@ From a Debian netinst, in order:
 4. **Network.** `openvpn3 config-import --config <datapizza.ovpn> --name datapizza --persistent`; `sudo tailscale up --accept-routes --advertise-routes=<git.datapizza.tech's IPv4>/32,<worker's public IPv4>/32`, both approved in the admin console: GitLab for every device, and the apps over the tailnet, where Auth knows the device; `sudo tailscale set --operator=mp281x`. Then, over the tailnet, `ufw default deny incoming`, allowing everything `in on tailscale0` and publicly only TCP 80, 443 and 25565 and UDP 443, for production and Minecraft, and `ufw enable`. `printf 'net.ipv4.ip_unprivileged_port_start = 80\n' | sudo tee /etc/sysctl.d/90-unprivileged-ports.conf && sudo sysctl --system`, so Deploy's Caddy binds 80 and 443 as the user.
 5. **Shell.** `loginctl enable-linger mp281x`; `/etc/sysctl.d/90-agents.conf` with `fs.inotify.max_user_instances = 8192`, `fs.inotify.max_user_watches = 1048576` (parallel dev servers and watchers ran out) and `vm.swappiness = 10` (swap only as a last resort), then `sudo sysctl --system`; `LimitNOFILE=524288` in a `t3code.service` drop-in, since agents inherit its 1,024 open files; an empty `/etc/motd` and non-executable `/etc/update-motd.d/*`; for the apps' `deslop.slice` to keep its first gigabyte, every slice above it carries the same protection: `sudo systemctl set-property <unit> MemoryLow=1G` for `user.slice`, `user-1000.slice` and `user@1000.service`; Vite+ with `VP_HOME="$HOME/.vite-plus"`, Claude Code; `~/.bashrc`'s first lines put `$HOME/.local/bin:$HOME/.vite-plus/bin` on `PATH`; `~/.config/pnpm/config.yaml`: `minimumReleaseAgeExclude: ["@deslop/*"]`.
 6. **T3.** `vp install -g t3@nightly`, `t3 service install`, `t3 connect link --headless`, `t3 connect publish`, `t3 browser setup`, `sudo hostnamectl set-hostname worker`, the name previews and the tailnet take.
-7. **Accounts.** Give the user each sign-in link: `gh auth login`, `glab auth login --hostname git.datapizza.tech`, `claude auth login`, `codex login --device-auth`, [AWS](dual.md#aws). Then `gh auth setup-git`, `gh extension install github/gh-stack`; clone both repositories; `t3 project add --title <name> <path>`; [agent links](#agent-configuration-links); [keyring and MCP](#keyring-and-mcp); an `ssh-keygen -t ed25519` key of its own in the Mac's `authorized_keys`, for the device tools.
+7. **Accounts.** Give the user each sign-in link: `gh auth login`, `glab auth login --hostname git.datapizza.tech`, `claude auth login`, `codex login --device-auth`, `agy acp --login`, [AWS](dual.md#aws). Then `gh auth setup-git`, `gh extension install github/gh-stack`; clone both repositories; `t3 project add --title <name> <path>`; [agent links](#agent-configuration-links); [keyring and MCP](#keyring-and-mcp); an `ssh-keygen -t ed25519` key of its own in the Mac's `authorized_keys`, for the device tools.
 8. **Keys only**, once a key login from another machine succeeds: `/etc/ssh/sshd_config.d/10-keys-only.conf` with `UsePAM yes`, `PasswordAuthentication no`, `KbdInteractiveAuthentication no`, `PermitRootLogin no`, `X11Forwarding no`; `sudo sshd -t`, then `sudo systemctl reload ssh`.
 
 ### Agent configuration links
 
-Also after a harness replaced a link with a file. `~/.codex/skills` stays a real folder for Codex's `.system`.
+Also after a harness replaced a link with a file. `~/.codex/skills` stays a real folder for Codex's `.system`. T3's Antigravity profile links `AGENTS.md`, `config/skills`, `config/skills.json` and `config/mcp_config.json` automatically; `config/{config,hooks}.json` are linked below.
 
 ```bash
 r=~/deslop
-mkdir -p ~/.claude/agents ~/.codex/rules ~/.codex/skills
+mkdir -p ~/.claude/agents ~/.codex/rules ~/.codex/skills ~/.gemini/config
 ln -sfn $r/.claude/settings.json ~/.claude/settings.json
 ln -sfn $r/.claude/agents/pair.md ~/.claude/agents/pair.md
 [ -L ~/.claude/skills ] || mv ~/.claude/skills ~/.claude/skills.old 2>/dev/null
@@ -97,6 +97,16 @@ ln -sfn $r/.codex/global-config.toml ~/.codex/config.toml
 ln -sfn $r/.claude/agents/pair.md ~/.codex/instructions.md
 ln -sfn $r/.codex/rules/deny.rules ~/.codex/rules/deny.rules
 codex execpolicy check --rules ~/.codex/rules/deny.rules true
+ln -sfn $r/.claude/agents/pair.md ~/.gemini/AGENTS.md
+[ -L ~/.gemini/config/skills ] || mv ~/.gemini/config/skills ~/.gemini/config/skills.old 2>/dev/null
+ln -sfn $r/.claude/skills ~/.gemini/config/skills
+ln -sfn $r/.gemini/config.json ~/.gemini/config/config.json
+ln -sfn $r/.gemini/hooks.json ~/.gemini/config/hooks.json
+for d in ~/.t3/userdata/providers/antigravity/*/config; do
+  [ -d "$d" ] || continue
+  ln -sfn ~/.gemini/config/config.json "$d/config.json"
+  ln -sfn ~/.gemini/config/hooks.json "$d/hooks.json"
+done
 ```
 
 ### T3 settings

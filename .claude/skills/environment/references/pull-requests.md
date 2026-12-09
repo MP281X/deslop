@@ -30,7 +30,10 @@ A failing check's log, on either host, comes from `ci_logs`.
 
 ## Bodies
 
-Each push rewrites the body from `.github/pull_request_template.md` (GitLab: `.gitlab/merge_request_templates/Default.md`) for the change at the head, never rounds, rebases or other PRs. Every line tells him what changed for him, what he must decide or check, or what could break; process, rounds, tool names and numbers nobody acts on go. A large change gets as many lines as that takes, each under the heading he'd look for it. Hosts render no HTML but `<details>`, which keeps Decisions and Evidence collapsed so the body opens on what differs from what he approved and any risky change (a migration, a deleted path, access), then its outcome, then the approved cards' image with each card's built recording under its one-line caption; a change with no card opens on Mermaid or a table. An uploaded recording's URL goes under its card's one-line caption, alone in its paragraph; read the body back rendered and fix what fails to render. Set the title and body with `pull_request_update`; upload a recording with the host's CLI:
+- **Rewrite from the template on every push** using `.github/pull_request_template.md` (GitLab: `.gitlab/merge_request_templates/Default.md`) for the current head—never describe rounds, rebases, diffs GitHub already shows, tool names, or numbers nobody acts on.
+- **What stays above the fold:** first any difference from what he approved and any irreversible risk (migration, deleted path, access change), then the concise user-facing outcome, then the approved cards image with each built recording under its one-line caption (or a Mermaid diagram / table when there is no card).
+- **What stays collapsed:** put Decisions and Evidence inside `<details>` (the only HTML hosts render); keep large changes organized under clear headings.
+- **Upload and verify rendering:** place each uploaded recording URL alone in its paragraph under its caption, set title and body with `pull_request_update`, then read the rendered HTML back and fix anything that fails to render:
 
 ```bash
 gh pr edit <n> --attach './proof.mp4'    # appends the video URL
