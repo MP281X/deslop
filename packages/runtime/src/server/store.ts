@@ -58,15 +58,6 @@ const tuned = Layer.effectDiscard(
 	})
 )
 
-// Every statement the client builds reports its duration; a driver's own statements run as built.
-function timedSql(client: SqlClient.SqlClient): SqlClient.SqlClient {
-	return Object.assign((strings: TemplateStringsArray, ...args: readonly unknown[]) => {
-		const statement = client(strings, ...args)
-		if (Predicate.isString(strings)) return statement
-		return Effect.trackDuration(statement, sqlDuration, duration => Duration.toMillis(duration))
-	}, client)
-}
-
 // The app's one SQLite database sits in `directory`, the data directory in production and a temporary one in tests; the database and the services share one Reactivity, so a committed write reaches every live query.
 export function layerDataStore(directory: string) {
 	return Layer.unwrap(
@@ -102,7 +93,25 @@ export function layerDataStore(directory: string) {
 				Layer.provideMerge(
 					tuned,
 					Layer.provideMerge(
-						Layer.effect(SqlClient.SqlClient, Effect.map(SqlClient.SqlClient, timedSql)),
+						// Every statement the client builds reports its duration; the proxy forwards the client's members around that timing.
+						Layer.effect(
+							SqlClient.SqlClient,
+							Effect.map(
+								SqlClient.SqlClient,
+								client =>
+									new Proxy(client, {
+										apply: (
+											target: SqlClient.SqlClient,
+											_thisArg: unknown,
+											args: [strings: TemplateStringsArray, ...rest: readonly unknown[]]
+										) => {
+											const statement = target(...args)
+											if (Predicate.isString(args[0])) return statement
+											return Effect.trackDuration(statement, sqlDuration, Duration.toMillis)
+										}
+									})
+							)
+						),
 						Layer.provideMerge(SqliteClient.layer({filename}), Reactivity.layer)
 					)
 				)

@@ -10,11 +10,17 @@ import {ScopeReads, ScopeReadFailure} from '#reads'
 
 import {AppName, SourceLog} from '#telemetry/contract.ts'
 
+const PLACEHOLDERS = {
+	logs: 'Search log text',
+	metrics: 'Search metrics',
+	operations: 'Search operations'
+} satisfies Record<BrowserMode, string>
+
 type ModeChoice = typeof ModeChoice.Type
 const ModeChoice = Schema.Struct({value: Schema.Literals(['operations', 'logs', 'metrics'])})
 
-export type BrowserMode = typeof BrowserMode.Type
-export const BrowserMode = Schema.Literals(['operations', 'logs', 'metrics'])
+type BrowserMode = typeof BrowserMode.Type
+const BrowserMode = Schema.Literals(['operations', 'logs', 'metrics'])
 
 const LogRead = AsyncResult.Schema({error: ScopeReadFailure, success: Schema.Array(SourceLog)})
 const Message = UiSchema.TaggedEnum({
@@ -49,8 +55,7 @@ export const SourceBrowser = Component.define({
 				return undefined
 			})
 		),
-		label:
-			model.mode === 'logs' ? 'Search log text' : model.mode === 'metrics' ? 'Search metrics' : 'Search operations',
+		label: PLACEHOLDERS[model.mode],
 		loading: AsyncResult.isInitial(model.result),
 		logs: model.mode === 'logs',
 		metrics: model.mode === 'metrics',

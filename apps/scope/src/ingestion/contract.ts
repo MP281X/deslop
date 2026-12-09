@@ -110,6 +110,15 @@ export class MalformedExportError extends Schema.TaggedError<MalformedExportErro
 
 export type RejectedRecords = {readonly malformed: number}
 
+// One signal's instrumentation scope: the library that exported it, and the records it carried under the signal's own key.
+function scoped<F extends Schema.Struct.Fields>(fields: F) {
+	return Schema.Struct({
+		schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
+		scope: Schema.OptionFromOptionalKey(Resource),
+		...fields
+	}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
+}
+
 export type TracesRequest = typeof TracesRequest.Type
 export const TracesRequest = Schema.Struct({
 	resourceSpans: Schema.OptionFromOptionalKey(
@@ -118,13 +127,7 @@ export const TracesRequest = Schema.Struct({
 				resource: Schema.OptionFromOptionalKey(Resource),
 				schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
 				scopeSpans: Schema.OptionFromOptionalKey(
-					Schema.Array(
-						Schema.Struct({
-							schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
-							scope: Schema.OptionFromOptionalKey(Resource),
-							spans: Schema.OptionFromOptionalKey(Schema.Array(record(ExportedSpan)))
-						}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
-					)
+					Schema.Array(scoped({spans: Schema.OptionFromOptionalKey(Schema.Array(record(ExportedSpan)))}))
 				)
 			}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 		)
@@ -139,13 +142,7 @@ export const LogsRequest = Schema.Struct({
 				resource: Schema.OptionFromOptionalKey(Resource),
 				schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
 				scopeLogs: Schema.OptionFromOptionalKey(
-					Schema.Array(
-						Schema.Struct({
-							logRecords: Schema.OptionFromOptionalKey(Schema.Array(record(ExportedLog))),
-							schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
-							scope: Schema.OptionFromOptionalKey(Resource)
-						}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
-					)
+					Schema.Array(scoped({logRecords: Schema.OptionFromOptionalKey(Schema.Array(record(ExportedLog)))}))
 				)
 			}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 		)
@@ -206,13 +203,7 @@ export const MetricsRequest = Schema.Struct({
 				resource: Schema.OptionFromOptionalKey(Resource),
 				schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
 				scopeMetrics: Schema.OptionFromOptionalKey(
-					Schema.Array(
-						Schema.Struct({
-							metrics: Schema.OptionFromOptionalKey(Schema.Array(record(ExportedMetric))),
-							schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
-							scope: Schema.OptionFromOptionalKey(Resource)
-						}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
-					)
+					Schema.Array(scoped({metrics: Schema.OptionFromOptionalKey(Schema.Array(record(ExportedMetric)))}))
 				)
 			}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 		)

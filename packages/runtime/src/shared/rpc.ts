@@ -3,7 +3,7 @@ import {Context, Duration, Effect, Exit, Layer, Metric, Option, Schema} from 'ef
 import {RpcMiddleware, RpcSchema} from 'effect/rpc'
 import type {Rpc} from 'effect/rpc'
 
-import {labelled, outcomeOf, rpcDuration, rpcRequests, rpcStreamsActive} from '#shared/metrics.ts'
+import {outcomeOf, rpcDuration, rpcRequests, rpcStreamsActive} from '#shared/metrics.ts'
 import {withOutcome} from '#shared/spans.ts'
 
 // One tag marks every subscription's spans on both ends, so Scope never reads a stream as a failed call.
@@ -15,28 +15,32 @@ export class RpcOutcome extends RpcMiddleware.Service<RpcOutcome>()('@deslop/run
 // Every call counts against its method, and its outcome names the failure; a subscription counts while it is open.
 export class RpcMetrics extends RpcMiddleware.Service<RpcMetrics>()('@deslop/runtime/shared/rpc/RpcMetrics') {}
 
-function durationOf(duration: Duration.Duration) {
-	return Duration.toMillis(duration)
-}
-
 export const layerRpcMetrics = Layer.succeed(
 	RpcMetrics,
 	RpcMetrics.of((effect, options) => {
 		if (RpcSchema.isStreamSchema(options.rpc.successSchema)) {
-			const requests = labelled(rpcRequests, {method: options.rpc._tag, outcome: 'ok'})
-			const active = labelled(rpcStreamsActive, {method: options.rpc._tag})
+			const active = Metric.withAttributes(rpcStreamsActive, {method: options.rpc._tag})
 			// The request's scope outlives a subscription's stream, so the gauge falls when it closes.
 			return Effect.andThen(
-				Effect.acquireRelease(Effect.andThen(Metric.update(requests, 1), Metric.update(active, 1)), () =>
-					Metric.update(active, -1)
+				Effect.acquireRelease(
+					Effect.andThen(
+						Metric.update(Metric.withAttributes(rpcRequests, {method: options.rpc._tag, outcome: 'ok'}), 1),
+						Metric.update(active, 1)
+					),
+					() => Metric.update(active, -1)
 				),
 				effect
 			)
 		}
 		return Effect.flatMap(Effect.timed(Effect.exit(effect)), timed => {
 			const [duration, exit] = timed
-			return Metric.update(labelled(rpcRequests, {method: options.rpc._tag, outcome: outcomeOf(exit)}), 1).pipe(
-				Effect.andThen(Metric.update(labelled(rpcDuration, {method: options.rpc._tag}), durationOf(duration))),
+			return Metric.update(
+				Metric.withAttributes(rpcRequests, {method: options.rpc._tag, outcome: outcomeOf(exit)}),
+				1
+			).pipe(
+				Effect.andThen(
+					Metric.update(Metric.withAttributes(rpcDuration, {method: options.rpc._tag}), Duration.toMillis(duration))
+				),
 				Effect.andThen(Exit.isSuccess(exit) ? Effect.succeed(exit.value) : Effect.failCause(exit.cause))
 			)
 		})

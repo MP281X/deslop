@@ -12,7 +12,7 @@ import {ingestionHttp, ingestionToolHandlers, ingestionTools} from '#ingestion/h
 import {Ingestion} from '#ingestion/server.ts'
 import {metricToolHandlers, metricTools} from '#metrics/handlers.ts'
 import {metricRpcHandlers} from '#metrics/rpc.ts'
-import {Metrics} from '#metrics/server.ts'
+import {MetricReads} from '#metrics/server.ts'
 import {searchToolHandlers, searchTools} from '#search/handlers.ts'
 import {Search} from '#search/server.ts'
 import {telemetryHandlers} from '#telemetry/handlers.ts'
@@ -21,7 +21,10 @@ import icon from '#web/icon.svg'
 
 const toolkit = Toolkit.merge(searchTools, ingestionTools, metricTools)
 
-const layerServices = Layer.provideMerge(Layer.mergeAll(Search.layer, Ingestion.layer, Metrics.layer), Telemetry.layer)
+const layerServices = Layer.provideMerge(
+	Layer.mergeAll(Search.layer, Ingestion.layer, MetricReads.layer),
+	Telemetry.layer
+)
 
 // The receiver never exports its own spans or query traffic back into itself.
 runApp({

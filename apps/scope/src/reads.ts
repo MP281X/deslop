@@ -27,7 +27,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
-import type {MetricDetail, MetricList, MetricQuery} from '#metrics/contract.ts'
+import type {MetricQuery} from '#metrics/contract.ts'
 import type {SourceLogQuery} from '#telemetry/contract.ts'
 import {
 	AppName,

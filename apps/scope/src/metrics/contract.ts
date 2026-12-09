@@ -8,28 +8,29 @@ import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/tim
 
 import {AppName, Attributes, TelemetryError} from '#telemetry/contract.ts'
 
-// One metric series: a sender, a name and one label set. Its points are appended as exports arrive.
+// The stored series number of a kind: 0 sum (a counter), 1 gauge, 2 histogram.
+export type MetricKindNumber = typeof MetricKindNumber.Type
+export const MetricKindNumber = Schema.Literals([0, 1, 2])
+
+// A metric series is one sender's name and label set; its points are the cumulative snapshots the exporter sent.
 export class StoredMetric extends Model.Class<StoredMetric>('StoredMetric')({
 	attributes: Model.JsonFromString(Attributes),
 	// An absent description or unit is stored as '', since a series is unique by row.
 	description: Schema.String,
 	id: Schema.Int,
-	// 0 sum (a counter), 1 gauge, 2 histogram.
-	kind: Schema.Literals([0, 1, 2]),
-	monotonic: Schema.BooleanSqlite,
+	kind: MetricKindNumber,
+	monotonic: Model.BooleanSqlite,
 	name: Schema.String,
 	resource: Schema.Int,
 	unit: Schema.String
-}) {
-	static readonly table = 'metrics'
-}
+}) {}
 
 // One OTLP data point of a series: its time, and the state it reported then.
 export class StoredMetricPoint extends Model.Class<StoredMetricPoint>('StoredMetricPoint')({
 	bounds: Model.JsonFromString(Schema.Array(Schema.Finite)),
 	buckets: Model.JsonFromString(Schema.Array(Schema.Finite)),
 	// A histogram's observations and their total, least and greatest.
-	count: Model.FieldOption(Schema.Int),
+	count: Model.FieldOption(Schema.Finite),
 	id: Schema.Int,
 	max: Model.FieldOption(Schema.Finite),
 	metric: Schema.Int,
@@ -39,9 +40,7 @@ export class StoredMetricPoint extends Model.Class<StoredMetricPoint>('StoredMet
 	time: DateTimeUtcFromFiniteMillis,
 	// A sum's or gauge's cumulative value.
 	value: Model.FieldOption(Schema.Finite)
-}) {
-	static readonly table = 'metric_points'
-}
+}) {}
 
 // One metric of one app as the list shows it: a counter's delta over the range, a gauge's latest value, or a histogram's p95.
 export type MetricKind = typeof MetricKind.Type

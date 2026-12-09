@@ -14,16 +14,7 @@ import {
 } from 'effect'
 
 import {Nano} from './contract.ts'
-import type {
-	Attribute,
-	ExportedLog,
-	ExportedMetric,
-	LogsRequest,
-	MetricDataPoint,
-	MetricsRequest,
-	Resource,
-	TracesRequest
-} from './contract.ts'
+import type {Attribute, ExportedLog, LogsRequest, Resource, TracesRequest} from './contract.ts'
 
 import {ReleaseVersion, Runtime, ServiceName, SpanId, TraceId} from '#telemetry/contract.ts'
 import type {Attributes, Log, LogId, Span} from '#telemetry/contract.ts'

@@ -48,21 +48,19 @@ export function layerWebTelemetry(applicationName: string) {
 							// A page that is left flushes what it has while the browser still sends the keepalive request.
 							const flusher = Context.getOrUndefined(exported, OtlpExporter.Flusher)
 							if (flusher !== undefined) {
+								const drain = flusher.flush
 								const runFlush = yield* FiberSet.makeRuntime()
+								function flushOnLeave(event: Event) {
+									if (event.type === 'pagehide' || document.visibilityState === 'hidden') runFlush(drain)
+								}
 								yield* Effect.acquireRelease(
 									Effect.sync(() => {
-										function flush() {
-											runFlush(flusher.flush)
-										}
-										function hidden() {
-											if (document.visibilityState === 'hidden') flush()
-										}
-										addEventListener('pagehide', flush)
-										document.addEventListener('visibilitychange', hidden)
+										addEventListener('pagehide', flushOnLeave)
+										document.addEventListener('visibilitychange', flushOnLeave)
 										return () => {
-											removeEventListener('pagehide', flush)
-											document.removeEventListener('visibilitychange', hidden)
-											flush()
+											removeEventListener('pagehide', flushOnLeave)
+											document.removeEventListener('visibilitychange', flushOnLeave)
+											runFlush(drain)
 										}
 									}),
 									cleanup => Effect.sync(cleanup)

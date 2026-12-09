@@ -17,7 +17,7 @@ import type {Search} from '#reads'
 import {ScopeRoute, levelOf, openingApp, rangeOf, ListOverview, ScopeReadFailure} from '#reads'
 
 import {Activity} from '#activity/contract.ts'
-import type {MetricDetail, MetricList} from '#metrics/contract.ts'
+import {MetricDetail, MetricList} from '#metrics/contract.ts'
 import {AppName, Operation, Runtime, SpanId, TraceId, SpanLocator, TraceRead} from '#telemetry/contract.ts'
 import {DiagnosticStates, DiagnosticUpdate, LogDirection, LogScope, diagnosticReads} from '#telemetry/screen.ts'
 

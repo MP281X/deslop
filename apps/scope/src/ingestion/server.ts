@@ -120,11 +120,13 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 
 		const ingestMetrics = Effect.fnUntraced(
 			function* (parsed: readonly ParsedMetric[], origin: Origin) {
-				const metrics = storedMetrics(parsed)
 				yield* sql.withTransaction(
 					Effect.gen(function* () {
-						const change = yield* store.saveMetrics({identified: origin !== 'anonymous', metrics})
-						if (change.changed) yield* Reactivity.invalidate(['telemetry'])
+						if (
+							(yield* store.saveMetrics({identified: origin !== 'anonymous', metrics: storedMetrics(parsed)})).changed
+						) {
+							yield* Reactivity.invalidate(['telemetry'])
+						}
 						yield* boundSize
 					})
 				)

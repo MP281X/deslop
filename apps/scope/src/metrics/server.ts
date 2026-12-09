@@ -1,55 +1,33 @@
 import type {Equivalence} from 'effect'
-import {Array, Cache, Context, DateTime, Duration, Effect, Layer, Option, Schema, Scope, Stream} from 'effect'
+import {Array, Cache, Context, DateTime, Duration, Effect, Layer, Schema, Stream, Struct} from 'effect'
 
-import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {liveRead} from '@deslop/runtime/shared/live-read'
 import {DateTimeUtcFromFiniteMillis, TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
-import {detailOf, listOf} from './compute.ts'
-import type {MetricRow} from './compute.ts'
-import {MetricDetail, MetricList, MetricQuery} from './contract.ts'
+import {detailOf, listOf, seriesOf} from './compute.ts'
+import {MetricDetail, MetricList, MetricQuery, StoredMetric, StoredMetricPoint} from './contract.ts'
 
 import {SLOTS} from '#activity/contract.ts'
-import {Attributes, ServiceName, TelemetryError, appName, ourService} from '#telemetry/contract.ts'
+import {ServiceName, appName, ourService} from '#telemetry/contract.ts'
+import {sharedTail, slotWake} from '#telemetry/live.ts'
 import {asTelemetryError} from '#telemetry/server.ts'
 
 type MetricRowSchema = typeof MetricRowSchema.Type
 // A metrics read takes the range and the last snapshot before it, since a counter's delta counts from where it stood.
 const MetricRowSchema = Schema.Struct({
-	attributes: Schema.fromJsonString(Attributes),
-	bounds: Schema.fromJsonString(Schema.Array(Schema.Finite)),
-	buckets: Schema.fromJsonString(Schema.Array(Schema.Finite)),
-	count: Schema.OptionFromNullOr(Schema.Finite),
-	kind: Schema.Literals([0, 1, 2]),
-	max: Schema.OptionFromNullOr(Schema.Finite),
+	...Struct.pick(StoredMetric.fields, ['attributes', 'kind', 'monotonic', 'name', 'unit']),
+	...Struct.pick(StoredMetricPoint.fields, ['bounds', 'buckets', 'count', 'max', 'min', 'sum', 'time', 'value']),
 	metric: Schema.Int,
-	min: Schema.OptionFromNullOr(Schema.Finite),
-	monotonic: Schema.BooleanFromBit,
-	name: Schema.String,
-	service: ServiceName,
-	sum: Schema.OptionFromNullOr(Schema.Finite),
-	time: DateTimeUtcFromFiniteMillis,
-	unit: Schema.String,
-	value: Schema.OptionFromNullOr(Schema.Finite)
+	service: ServiceName
 })
 
-function rowsOf(rows: readonly MetricRowSchema[]): readonly MetricRow[] {
+function rowsOf(rows: readonly MetricRowSchema[]) {
 	return Array.filter(rows, row => ourService(row.service))
 }
 
-// The 60 slots of a range move on as each one passes, though nothing was written.
-function wakesOf(range: TimeFrame) {
-	return Stream.fromEffectRepeat(
-		Effect.gen(function* () {
-			const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
-			yield* Effect.sleep(Duration.millis(slot - (DateTime.toEpochMillis(yield* DateTime.now) % slot) + 1))
-		})
-	)
-}
-
-export class Metrics extends Context.Service<Metrics>()('@deslop/scope/metrics/server/Metrics', {
+export class MetricReads extends Context.Service<MetricReads>()('@deslop/scope/metrics/server/MetricReads', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const listRows = SqlSchema.findAll({
@@ -85,16 +63,9 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/scope/metrics/s
 			read: Effect.Effect<A, E>,
 			same: Equivalence.Equivalence<A>
 		) {
-			return Stream.merge(sql.reactive(['telemetry'], Effect.void), wakesOf(range)).pipe(
-				liveRead(read),
-				Stream.changesWith(same),
-				Stream.mapError(cause =>
-					TelemetryError.make({cause: Option.some(cause), message: 'Telemetry is unavailable.'})
-				),
-				Stream.withSpan(span, {attributes: {range, 'rpc.stream': true}}),
-				Stream.share({capacity: 1, replay: 1, strategy: 'sliding'}),
-				Effect.provideService(Scope.Scope, serviceScope)
-			)
+			return sql
+				.reactive(['telemetry'], Effect.void)
+				.pipe(Stream.merge(slotWake(range)), liveRead(read), sharedTail({range, same, scope: serviceScope, span}))
 		}
 		const lists = yield* Cache.make({
 			capacity: TimeFrame.literals.length,
@@ -102,35 +73,44 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/scope/metrics/s
 				sharedRead(
 					range,
 					'Metrics.watch',
-					Effect.gen(function* () {
-						const now = yield* DateTime.now
-						const cutoff = DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range])
-						return listOf(rowsOf(yield* listRows({cutoff, now})), DateTime.toEpochMillis(cutoff))
-					}).pipe(asTelemetryError),
+					asTelemetryError(
+						Effect.gen(function* () {
+							const now = yield* DateTime.now
+							const cutoff = DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range])
+							return listOf(seriesOf(rowsOf(yield* listRows({cutoff, now}))), DateTime.toEpochMillis(cutoff))
+						})
+					),
 					Schema.toEquivalence(MetricList)
 				)
 		})
 		const details = yield* Cache.make({
 			capacity: 64,
-			lookup: (key: string) =>
-				sharedRead(
-					Schema.decodeSync(Schema.fromJsonString(MetricQuery))(key).range,
+			lookup: (key: string) => {
+				const query = Schema.decodeSync(Schema.fromJsonString(MetricQuery))(key)
+				return sharedRead(
+					query.range,
 					'Metrics.read',
-					Effect.gen(function* () {
-						const query = Schema.decodeSync(Schema.fromJsonString(MetricQuery))(key)
-						const {app, name, range} = query
-						const now = yield* DateTime.now
-						const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
-						const first = Math.floor(DateTime.toEpochMillis(now) / slot) - (SLOTS - 1)
-						const cutoff = DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range])
-						const rows = Array.filter(
-							rowsOf(yield* listRows({cutoff, now})),
-							row => row.name === name && appName(row.service) === app
-						)
-						return detailOf(rows, {app, name}, now, first, slot)
-					}).pipe(asTelemetryError),
+					asTelemetryError(
+						Effect.gen(function* () {
+							const now = yield* DateTime.now
+							const slot = Duration.toMillis(TIME_FRAME_DURATIONS[query.range]) / SLOTS
+							const cutoff = DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[query.range])
+							return detailOf(
+								seriesOf(
+									Array.filter(
+										rowsOf(yield* listRows({cutoff, now})),
+										row => row.name === query.name && appName(row.service) === query.app
+									)
+								),
+								{app: query.app, name: query.name},
+								Math.floor(DateTime.toEpochMillis(now) / slot) - (SLOTS - 1),
+								slot
+							)
+						})
+					),
 					Schema.toEquivalence(MetricDetail)
 				)
+			}
 		})
 		return {
 			metric: (query: MetricQuery) =>

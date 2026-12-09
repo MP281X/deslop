@@ -7,6 +7,7 @@ import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import {chartCell, linkRow, list, rangeRow, row, section} from '@deslop/components/native/pane'
+import type {Content} from '@deslop/components/native/pane'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -37,6 +38,8 @@ const MODES = [
 	{id: 'metrics', label: 'Metrics'},
 	{id: 'logs', label: 'Logs'}
 ] as const
+
+const PROMPTS = {logs: 'Search Logs', metrics: 'Search Metrics', operations: 'Search Operations'} as const
 
 // The board and the bars of an activity read, drawn again only when a new read or colour scheme needs them.
 const boards = new WeakMap<Activity, Board>()
@@ -134,6 +137,13 @@ function metricResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts
 	)
 }
 
+// The search's prompt and rows follow the chosen mode; the operations are what it shows when it names no other.
+function resultsOf(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts, operations: Content<never>) {
+	if (filter.mode === 'logs') return logResults(screen, scheme, filter)
+	if (filter.mode === 'metrics') return metricResults(screen, scheme, filter)
+	return operations
+}
+
 // The home: the operations that failed, the range, the runs over it as one chart, then every other operation of each app with its runs. Its search finds operations by name, or log entries by their text.
 export function home(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
 	const palette = palettes[scheme]
@@ -198,15 +208,11 @@ export function home(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, filter: 
 		]
 		return list<never>(system, {
 			key: 'home',
-			rows: filter.logs
-				? logResults(screen, scheme, filter)
-				: filter.metrics
-					? metricResults(screen, scheme, filter)
-					: operations,
+			rows: resultsOf(screen, scheme, filter, operations),
 			search: {
 				host: h,
 				input: filter.input,
-				prompt: filter.logs ? 'Search Logs' : filter.metrics ? 'Search Metrics' : 'Search Operations',
+				prompt: PROMPTS[filter.mode],
 				query: filter.value,
 				scopes: {choose: filter.chooseMode, options: MODES, selected: filter.mode}
 			},

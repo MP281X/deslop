@@ -1,12 +1,13 @@
-import {Effect, Option, Stream} from 'effect'
+import {Effect, Function, Option, Stream} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {Metrics} from './server.ts'
+import {MetricDetail, MetricList, MetricQuery} from './contract.ts'
+import {MetricReads} from './server.ts'
 
-import {MetricDetail, MetricList, MetricQuery, TelemetryError} from '#telemetry/contract.ts'
+import {TelemetryError} from '#telemetry/contract.ts'
 
 export const metricTools = Toolkit.make(
 	Tool.make('list_metrics', {
@@ -31,13 +32,10 @@ export const metricTools = Toolkit.make(
 
 export const metricToolHandlers = metricTools.toLayer(
 	Effect.gen(function* () {
-		const metrics = yield* Metrics
+		const metrics = yield* MetricReads
 		return metricTools.of({
 			list_metrics: range =>
-				Effect.map(
-					Stream.runHead(metrics.metrics(range)),
-					Option.getOrElse((): MetricList => ({metrics: []}))
-				),
+				Effect.map(Stream.runHead(metrics.metrics(range)), Option.getOrElse(Function.constant({metrics: []}))),
 			query_metric: query =>
 				Effect.gen(function* () {
 					const head = yield* Stream.runHead(metrics.metric(query))
