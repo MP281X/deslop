@@ -4,10 +4,10 @@ import {Array, DateTime, Duration, Function, Option, Schema, String, Struct} fro
 
 import {instantOf, mergeBooking} from './bookings.ts'
 import type {FlightList, ReservationStatus, Traveller} from './contract.ts'
-import {FlightId, Flight, FlightTracking, Place, PlaceCode, TravelTime} from './contract.ts'
+import {FlightId, Flight, FlightTracking, Place} from './contract.ts'
 import {SavedFlight, publicFlight} from './saved.ts'
 import type {SavedTraveller} from './saved.ts'
-import {airportByOf, arrivalClockOf, daysBetween, cancelledOf, leaveByOf} from './shared.ts'
+import {arrivalClockOf, daysBetween, cancelledOf} from './shared.ts'
 
 const DEPARTS = DateTime.makeUnsafe('2026-10-28T15:40:00Z')
 
@@ -28,31 +28,6 @@ const FLIGHT = Struct.pick(
 	}),
 	Struct.keys(Flight.fields)
 )
-
-it('wants him at the airport an hour before the booked departure, whatever the delay, and leaving the saved trip earlier', () => {
-	const late = Flight.make({
-		...FLIGHT,
-		live: Option.some(
-			Schema.decodeSync(FlightTracking)({
-				checkedAt: DateTime.toEpochMillis(DEPARTS),
-				departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(DEPARTS, Duration.minutes(50))),
-				state: 'scheduled'
-			})
-		)
-	})
-	const travel = [
-		TravelTime.make({airport: PlaceCode.make('BGY'), minutes: 120}),
-		TravelTime.make({airport: PlaceCode.make('FCO'), minutes: 45})
-	]
-	assert.deepStrictEqual(
-		[airportByOf(late), leaveByOf(late, travel), leaveByOf(late, Array.take(travel, 1))],
-		[
-			DateTime.makeUnsafe('2026-10-28T14:40:00Z'),
-			Option.some(DateTime.makeUnsafe('2026-10-28T13:55:00Z')),
-			Option.none()
-		]
-	)
-})
 
 it('reads local ticket times in the place zone and explicit offsets as given', () => {
 	assert.deepStrictEqual(instantOf('2026-10-28T16:40', Option.some('Europe/Rome')), Option.some(DEPARTS))

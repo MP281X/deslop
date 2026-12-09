@@ -3,9 +3,8 @@ import {Array, DateTime, Duration, Function, Option, String, pipe} from 'effect'
 import {clockIn} from '@deslop/runtime/shared/format'
 
 import type {Glyph} from '#activities/contract.ts'
-import type {Flight, Stop, TravelTime} from '#flights/contract.ts'
+import type {Flight} from '#flights/contract.ts'
 import {
-	airportByOf,
 	arrivalOf,
 	cancelledOf,
 	cityOf,
@@ -13,11 +12,9 @@ import {
 	endsOf,
 	gateAt,
 	isBooked,
-	leaveByOf,
 	postOf,
 	titleOf,
-	travellersLine,
-	travelTo
+	travellersLine
 } from '#flights/shared.ts'
 import {boardsAt, changeOf, delayOf, divertedOf, landingDelayOf, spanLabel} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
@@ -91,8 +88,8 @@ function joined(parts: readonly string[]) {
 	return pipe(parts, Array.filter(String.isNonEmpty), Array.join(' · '))
 }
 
-// Every step of the day in order, as worded now; the first leg of the day starts from home.
-export function dayStepsOf(journey: Journey, now: DateTime.Utc, travel: readonly TravelTime[]) {
+// Every step of the day in order, as worded now.
+export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 	return Array.flatMap(journey, (flight, index) => {
 		const next = Array.get(journey, index + 1)
 		const train = flight.mode === 'train'
@@ -117,57 +114,6 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc, travel: readonly
 		const departs = departureOf(flight)
 		const arrives = arrivalOf(flight)
 		const base = {flight, timeZone: flight.from.timeZone}
-		const late = Option.orElse(trouble, () =>
-			Option.liftPredicate(
-				`${title} departs ${clockIn(departs, flight.from.timeZone)}, ${delayOf(flight)} min late`,
-				() => delayOf(flight) >= 5
-			)
-		)
-		const leave = Option.map(
-			Option.all({leave: leaveByOf(flight, travel), trip: travelTo(flight, travel)}),
-			found =>
-				({
-					...base,
-					at: found.leave,
-					corner: clockIn(found.leave, flight.from.timeZone),
-					cornerWarn: false,
-					glyph: 'car.fill',
-					listGlyph: 'car.fill',
-					listText: `Leave · ${spanLabel(found.trip)} ${train ? 'to the station' : 'drive'}`,
-					problem: late,
-					side: train
-						? lines([
-								`${spanLabel(found.trip)} to`,
-								String.replace(flight.from.name, / (?:International )?Airport$/u, '')
-							])
-						: `${spanLabel(found.trip)} to ${cityOf(flight.from)}`,
-					verb: 'Leave in'
-				}) satisfies DayStep
-		)
-		// A leg that leaves from somewhere other than where the one before it arrived is reached over the ground.
-		const crossed = pipe(
-			journey,
-			Array.get(index - 1),
-			Option.exists(before => !Option.exists(before.to.code, code => Option.contains(flight.from.code, code)))
-		)
-		// The day's first airport by its city, a station or the end of a transfer by its own name.
-		const reached =
-			first && !train ? cityOf(flight.from) : String.replace(flight.from.name, / (?:International )?Airport$/u, '')
-		const airport = {
-			...base,
-			at: airportByOf(flight),
-			corner: clockIn(airportByOf(flight), flight.from.timeZone),
-			cornerWarn: false,
-			glyph: 'car.fill',
-			listGlyph: train ? 'figure.walk' : 'checkmark.shield.fill',
-			listText: `At ${reached}`,
-			problem: late,
-			side: '',
-			verb: `At ${reached} in`
-		} satisfies DayStep
-		const home = first
-			? [...Option.toArray(leave), airport]
-			: Option.toArray(Option.liftPredicate(airport, () => crossed))
 		const boards = {
 			...base,
 			at: boardsAt(flight),
@@ -214,7 +160,7 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc, travel: readonly
 				Option.liftPredicate(`${delayOf(flight)} min late`, () => delayOf(flight) >= 5),
 				Option.map(where, found => `${found} posted`)
 			]),
-			side: lines([Option.getOrElse(coach, Function.constant('')), seats]),
+			side: lines([title, joined([Option.getOrElse(coach, Function.constant('')), seats])]),
 			verb: 'Departs in'
 		} satisfies DayStep
 		const landing = landingDelayOf(flight)
@@ -246,13 +192,13 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc, travel: readonly
 				Option.liftPredicate(`${landing} min late`, () => train && landing >= 5)
 			]),
 			side: Option.match(next, {
-				onNone: () => (train ? lines([Option.getOrElse(coach, Function.constant('')), seats]) : seats),
+				onNone: () => (train ? lines([title, joined([Option.getOrElse(coach, Function.constant('')), seats])]) : seats),
 				onSome: found => lines([titleOf(found), clockIn(departureOf(found), found.from.timeZone)])
 			}),
 			timeZone: flight.to.timeZone,
 			verb: train ? `${String.replace(flight.to.name, / (?:International )?Airport$/u, '')} in` : 'Lands in'
 		} satisfies DayStep
-		return [...home, ...(train ? [rides] : [boards, flies]), arrival] satisfies DayStep[]
+		return [...(train ? [rides] : [boards, flies]), arrival] satisfies DayStep[]
 	})
 }
 
@@ -289,21 +235,15 @@ export function dayLineOf(journey: Journey, steps: readonly DayStep[]) {
 		{from: departureOf(flight), moving: true, to: arrivalOf(flight)}
 	])
 	const marks = Array.flatMap(journey, (flight, index) => {
-		// A connection's airport is named once, where the day reaches it.
+		// Only each leg's origin and destination are labelled on the Live Activity bar, so intermediate calls never collide.
 		const ends = endsOf(flight)
 		const named = pipe(
 			journey,
 			Array.get(index - 1),
 			Option.exists(before => endsOf(before).to === ends.from)
 		)
-		const stops = pipe(
-			flight.live,
-			Option.flatMap(live => live.stops),
-			Option.getOrElse(() => Array.empty<Stop>())
-		)
 		return [
 			...Option.toArray(Option.liftPredicate({at: departureOf(flight), label: ends.from}, () => !named)),
-			...Array.map(stops, stop => ({at: stop.at, label: String.toUpperCase(String.slice(stop.name, 0, 2))})),
 			{at: arrivalOf(flight), label: ends.to}
 		]
 	})

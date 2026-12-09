@@ -32,6 +32,7 @@ function column<M>(
 	ui: ExpoUi,
 	pane: ColumnOptions<M>,
 	place: {
+		readonly extra?: Option.Option<ToolbarOptions> | undefined
 		readonly large: boolean
 		readonly profile: Option.Option<Leaf<M>>
 		readonly range: Option.Option<Native.NoTextInput<M>>
@@ -67,7 +68,9 @@ function column<M>(
 				)
 	})
 	const toolbar = withoutAccount(Option.fromUndefinedOr(pane.toolbar))
+	const extra = place.extra ?? Option.none()
 	const actions = Option.match(toolbar, {onNone: Array.empty, onSome: found => found.actions})
+	const extraActions = Option.match(extra, {onNone: Array.empty, onSome: found => found.actions})
 	const subtitle = Option.fromUndefinedOr(pane.subtitle)
 	const titledContent = ui
 		.Group<M>()
@@ -80,6 +83,7 @@ function column<M>(
 		Option.isNone(place.profile) &&
 		Option.isNone(place.range) &&
 		Array.isReadonlyArrayEmpty(actions) &&
+		Array.isReadonlyArrayEmpty(extraActions) &&
 		Option.isNone(subtitle)
 	) {
 		return titledContent
@@ -114,6 +118,21 @@ function column<M>(
 							)
 					)
 				),
+				...Array.flatMap(
+					Array.getSomes([
+						Option.map(extra, found => ({found, prefix: 'list:'})),
+						Option.map(toolbar, found => ({found, prefix: ''}))
+					]),
+					group =>
+						Array.map(group.found.actions, action =>
+							ui
+								.Slot<M>()
+								.key(`${group.prefix}${action.id}`)
+								.prop('name', 'item')
+								.prop('extraProps', {placement: 'topBarTrailing'})
+								.children(toolbarControl<M>(ui, action, group.found.choose, {neutral: true}))
+						)
+				),
 				...Option.toArray(
 					Option.map(place.range, control =>
 						ui
@@ -133,19 +152,7 @@ function column<M>(
 							.prop('extraProps', {placement: 'topBarTrailing'})
 							.children(avatar)
 					)
-				),
-				...Option.match(toolbar, {
-					onNone: Array.empty,
-					onSome: found =>
-						Array.map(found.actions, action =>
-							ui
-								.Slot<M>()
-								.key(action.id)
-								.prop('name', 'item')
-								.prop('extraProps', {placement: 'topBarTrailing'})
-								.children(toolbarControl<M>(ui, action, found.choose, {neutral: true}))
-						)
-				})
+				)
 			)
 	)
 }
@@ -162,6 +169,7 @@ export function splitPane<M>(
 	options: {readonly detail: ColumnOptions<M>; readonly list: ColumnOptions<M>; readonly retry: Press}
 ) {
 	const signOut = signOutOf(Option.fromUndefinedOr(options.list.toolbar))
+	const listActions = withoutAccount(Option.fromUndefinedOr(options.list.toolbar))
 	return withProfile<M>(h, ui, signOut, avatar => {
 		const profile = Option.liftPredicate(
 			avatar,
@@ -171,14 +179,15 @@ export function splitPane<M>(
 			Beside(h, {
 				key: 'beside',
 				view: beside => {
-					// The range belongs to the app, not to one pane: the column beside the list draws it, as the Duo's sidebar, and the list alone draws it folded.
-					const listColumn = column(ui, options.list, {
+					// App-level controls (Add, range, profile) move to the detail's toolbar (the Duo sidebar) when both columns show, so every app's list header stays identical beside the system sidebar toggle.
+					const listColumn = column(ui, beside.beside ? {...options.list, toolbar: undefined} : options.list, {
 						large: true,
 						profile: beside.beside ? Option.none() : profile,
 						range: beside.beside ? Option.none() : range,
 						retry: options.retry
 					})
 					const detailColumn = column(ui, options.detail, {
+						extra: beside.beside ? listActions : Option.none(),
 						large: false,
 						profile: beside.beside ? profile : Option.none(),
 						range: beside.beside ? range : Option.none(),

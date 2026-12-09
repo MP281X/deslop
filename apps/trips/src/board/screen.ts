@@ -33,12 +33,14 @@ import type {FlightsReadFailure} from '#reads'
 import {FlightsError} from '#flights/contract.ts'
 import type {
 	BoardEvent,
-	Flight,
-	ReadBoard,
+	BookingDocument,
 	BookingImport,
+	DocumentId,
+	Flight,
+	FlightDocument,
 	FlightId,
-	TicketSource,
-	TravelTime
+	ReadBoard,
+	TicketSource
 } from '#flights/contract.ts'
 import type {BookingCapture, ImportIntent, TicketSelection} from '#flights/screen.ts'
 import {bookingPastes} from '#flights/screen.ts'
@@ -49,7 +51,7 @@ import type {Device} from '#push/contract.ts'
 import type {PushPhone} from '#push/screen.ts'
 import {registerPhone} from '#push/screen.ts'
 
-const EMPTY: ReadBoard = {cut: Option.none(), flights: [], travel: []}
+const EMPTY: ReadBoard = {cut: Option.none(), documents: [], flights: []}
 
 // A flight a notification opens.
 export type Tap = {readonly route: TripsRoute}
@@ -63,6 +65,7 @@ export class Handset extends Context.Service<
 		readonly committed: Option.Option<Effect.Effect<void>>
 		readonly drop: Option.Option<(options: {available: boolean}) => Stream.Stream<ImportIntent>>
 		readonly notifications: Stream.Stream<Tap>
+		readonly openDocument: (document: BookingDocument) => Effect.Effect<void, FlightsError>
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
 		readonly paste: Stream.Stream<TicketSelection>
 		readonly pick: Effect.Effect<Option.Option<TicketSelection>, FlightsError>
@@ -72,12 +75,13 @@ export class Handset extends Context.Service<
 
 const reduceFlights = listReducer(byDeparture, (flight: Flight) => flight.id)
 
-const reduceTravel = listReducer(
-	Order.mapInput(String.Order, (row: TravelTime) => row.airport),
-	row => row.airport
-)
+function documentKey(row: FlightDocument) {
+	return `${row.flightId}:${row.id}`
+}
 
-function changed(patch: {removed: readonly string[]; upserted: readonly unknown[]}) {
+const reduceDocuments = listReducer(Order.mapInput(String.Order, documentKey), documentKey)
+
+function changed(patch: {removed: readonly unknown[]; upserted: readonly unknown[]}) {
 	return Array.isReadonlyArrayNonEmpty(patch.removed) || Array.isReadonlyArrayNonEmpty(patch.upserted)
 }
 
@@ -87,8 +91,21 @@ export function applyBooking(board: ReadBoard, booking: BookingImport): ReadBoar
 		return board
 	}
 	const patch = {removed: booking.receipt.removed.ids, upserted: booking.upserted}
-	if (!changed(patch)) return board
-	return {...board, cut: Option.some(booking.cut), flights: reduceFlights(board.flights, {...patch, reset: false})}
+	const docPatch = {
+		removed: pipe(
+			board.documents,
+			Array.filter(doc => Array.contains(booking.receipt.removed.ids, doc.flightId)),
+			Array.map(documentKey)
+		),
+		upserted: booking.documents
+	}
+	if (!changed(patch) && !changed(docPatch)) return board
+	return {
+		...board,
+		cut: Option.some(booking.cut),
+		documents: changed(docPatch) ? reduceDocuments(board.documents, {...docPatch, reset: false}) : board.documents,
+		flights: changed(patch) ? reduceFlights(board.flights, {...patch, reset: false}) : board.flights
+	}
 }
 
 export function olderBoard(
@@ -123,14 +140,18 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				(before: ReadBoard, event: BoardEvent) =>
 					({
 						cut: Option.some(event.cut),
+						documents:
+							event.reset || changed(event.documents)
+								? reduceDocuments(before.documents, {
+										removed: Array.map(event.documents.removed, documentKey),
+										reset: event.reset,
+										upserted: event.documents.upserted
+									})
+								: before.documents,
 						flights:
 							event.reset || changed(event.flights)
 								? reduceFlights(before.flights, {...event.flights, reset: event.reset})
-								: before.flights,
-						travel:
-							event.reset || changed(event.travel)
-								? reduceTravel(before.travel, {...event.travel, reset: event.reset})
-								: before.travel
+								: before.flights
 					}) satisfies ReadBoard
 			),
 			Stream.drop(1)
@@ -247,6 +268,11 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 		return {
 			account: shell.account,
 			boardAtoms,
+			document: (registry: AtomRegistry.AtomRegistry, id: DocumentId) =>
+				write(
+					registry,
+					Effect.flatMap(Client, call => call('flights.document', {id}))
+				),
 			exclusive,
 			generation: shell.credentials,
 			owner: ownerAtom,
@@ -289,11 +315,6 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 						}
 						return call('flights.save', ticket)
 					})
-				),
-			setTravel: (registry: AtomRegistry.AtomRegistry, row: TravelTime) =>
-				write(
-					registry,
-					Effect.flatMap(Client, call => call('travel.set', row))
 				)
 		}
 	})

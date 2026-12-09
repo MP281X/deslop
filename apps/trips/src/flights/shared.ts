@@ -2,10 +2,7 @@ import {Array, DateTime, Duration, Number, Option, Order, Record, Result, String
 
 import {clockIn} from '@deslop/runtime/shared/format'
 
-import type {Flight, FlightList, FlightTracking, Place, Traveller, TravelTime} from './contract.ts'
-
-// The trips offered for the way to an airport, in minutes.
-const TRAVEL_CHOICES = [30, 35, 45, 60, 90, 120, 150, 180]
+import type {Flight, FlightList, FlightTracking, Place, Traveller} from './contract.ts'
 
 export const HOUR = Duration.hours(1)
 
@@ -47,25 +44,6 @@ export function departureOf(flight: Flight) {
 		Option.flatMap(live => Option.orElse(live.departureActual, () => live.departureEstimated)),
 		Option.getOrElse(() => flight.departs)
 	)
-}
-
-// At the airport an hour before the booked departure, at the station a quarter of an hour before; a delay never moves it, since an estimate can come back.
-export function airportByOf(flight: Flight) {
-	return DateTime.subtractDuration(flight.departs, flight.mode === 'train' ? Duration.minutes(15) : HOUR)
-}
-
-// The trip from home to the airport the flight leaves from, as saved for that airport.
-export function travelTo(flight: Flight, travel: readonly TravelTime[]) {
-	return pipe(
-		travel,
-		Array.findFirst(saved => Option.contains(flight.from.code, saved.airport)),
-		Option.map(saved => Duration.minutes(saved.minutes))
-	)
-}
-
-// When to leave home for the airport, known once the trip there is saved.
-export function leaveByOf(flight: Flight, travel: readonly TravelTime[]) {
-	return Option.map(travelTo(flight, travel), trip => DateTime.subtractDuration(airportByOf(flight), trip))
 }
 
 export function arrivalOf(flight: Flight) {
@@ -347,21 +325,4 @@ export function directionsTo(place: Place) {
 		onSome: coordinates => `${coordinates.latitude},${coordinates.longitude}`
 	})
 	return `https://maps.apple.com/?${new URLSearchParams({daddr: destination})}`
-}
-
-export function travelLabel(minutes: number) {
-	const hours = Math.floor(minutes / 60)
-	const rest = Number.remainder(minutes, 60)
-	if (hours === 0) return `${rest} min`
-	if (rest === 0) return `${hours} h`
-	return `${hours} h ${rest} min`
-}
-
-// The times to choose from, the saved one among them whatever it is.
-export function travelOptions(saved: Option.Option<number>) {
-	return pipe(
-		Array.dedupe([...TRAVEL_CHOICES, ...Option.toArray(saved)]),
-		Array.sort(Number.Order),
-		Array.map(minutes => ({checked: Option.contains(saved, minutes), label: travelLabel(minutes), minutes}))
-	)
 }

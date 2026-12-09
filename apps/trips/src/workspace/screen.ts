@@ -15,16 +15,18 @@ import {
 	FlightsReadFailure,
 	ImportBooking,
 	ImportOutcome,
+	OpenDocument,
 	OpenUrl,
 	Reload,
 	Run,
 	WriteCause,
+	type WriteFailure,
 	navigation,
 	writeProblem
 } from '#reads'
 
 import {applyBooking, olderBoard} from '#board/screen.ts'
-import {FlightId, ReadBoard, TravelTime} from '#flights/contract.ts'
+import {DocumentId, FlightId, ReadBoard} from '#flights/contract.ts'
 import {
 	BookingCapture,
 	BookingDraft,
@@ -47,8 +49,6 @@ import {
 	navigateTo,
 	targetOf
 } from '#itinerary/contract.ts'
-import {TravelQuestion} from '#itinerary/screen.ts'
-import type {airportTime} from '#journey/shared.ts'
 
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 
@@ -65,7 +65,6 @@ export type Model = typeof Model.Type
 
 const Model = Schema.Struct({
 	account: AccountRead,
-	airportQuestion: Schema.OptionFromUndefinedOr(TravelQuestion),
 	board: BoardRead,
 	copy: Schema.OptionFromUndefinedOr(LocalBoard),
 	copyReady: Schema.Boolean,
@@ -93,18 +92,17 @@ export const Message = UiSchema.TaggedEnum({
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
 	Import: BookingCapture.fields,
 	Imported: {outcome: ImportOutcome},
+	OpenDocument: {id: DocumentId},
 	OpenUrl: {url: Schema.String},
 	Opened: {route: TripsRoute},
 	OpenedDelete: {id: Schema.String},
-	OpenedTime: {question: TravelQuestion},
 	PasteVisibility: {open: Schema.Boolean},
 	Reachable: {reachable: Schema.Boolean},
 	Reopened: {copy: Schema.OptionFromUndefinedOr(LocalBoard)},
 	Reported: {error: Schema.OptionFromUndefinedOr(WriteCause), saved: Schema.Boolean},
 	Reread: {foreground: Schema.Boolean},
 	Route: {route: TripsRoute},
-	Select: {id: Schema.String},
-	TripTime: {row: TravelTime}
+	Select: {id: Schema.String}
 })
 
 export type Message = typeof Message.Type
@@ -126,7 +124,6 @@ export const definition = Component.define({
 	restore: model =>
 		({
 			...model,
-			airportQuestion: Option.none(),
 			copy: Option.none(),
 			copyReady: false,
 			dialog: Option.none(),
@@ -135,18 +132,16 @@ export const definition = Component.define({
 		}) satisfies Model
 })
 
+function openFailure(error: WriteFailure) {
+	return Message.Reported({error: Option.some(Cause.fail(error)), saved: false})
+}
+
 export const update = {
 	Account: ($, message) => {
 		if (Equal.equals(ownerOf($.model.account), ownerOf(message.result))) {
 			return $.evolve({account: message.result})
 		}
-		return $.evolve({
-			account: message.result,
-			airportQuestion: Option.none(),
-			board: AsyncResult.initial(),
-			dialog: Option.none(),
-			paste: emptyBooking
-		})
+		return $.evolve({account: message.result, board: AsyncResult.initial(), dialog: Option.none(), paste: emptyBooking})
 	},
 	Back: $ => $.run(Command.asNoop(CloseFlight.make({}))),
 	Board: ($, message) => {
@@ -171,7 +166,7 @@ export const update = {
 	Chose: ($, message) => $.evolve({when: message.when}),
 	ClosedDialog: $ => {
 		if (Option.exists(deleting($.model.dialog), dialog => dialog.pending)) return $.model
-		return $.evolve({airportQuestion: Option.none(), dialog: Option.none()})
+		return $.evolve({dialog: Option.none()})
 	},
 	ConfirmedDelete: $ =>
 		pipe(
@@ -260,13 +255,12 @@ export const update = {
 				})
 		})
 	},
-	OpenUrl: ($, message) =>
+	OpenDocument: ($, message) =>
 		$.run(
-			Command.match(OpenUrl.make({url: message.url}), {
-				onFailure: error => Message.Reported({error: Option.some(Cause.fail(error)), saved: false}),
-				onSuccess: () => Component.noop
-			})
+			Command.match(OpenDocument.make({id: message.id}), {onFailure: openFailure, onSuccess: () => Component.noop})
 		),
+	OpenUrl: ($, message) =>
+		$.run(Command.match(OpenUrl.make({url: message.url}), {onFailure: openFailure, onSuccess: () => Component.noop})),
 	Opened: ($, message) => $.run(navigateTo($.model.route, message.route)),
 	OpenedDelete: ($, message) => {
 		if (Option.isNone(ownerOf($.model.account)) || Option.isSome($.model.dialog) || $.model.paste.open) {
@@ -283,10 +277,6 @@ export const update = {
 					})
 			})
 		)
-	},
-	OpenedTime: ($, message) => {
-		if (Option.isSome($.model.airportQuestion) || Option.isSome($.model.dialog) || $.model.paste.open) return $.model
-		return $.evolve({airportQuestion: Option.some(message.question)})
 	},
 	PasteVisibility: ($, message) => {
 		if (message.open === $.model.paste.open || importing($.model.paste)) return $.model
@@ -320,33 +310,11 @@ export const update = {
 	Select: ($, message) => {
 		if (!Schema.is(FlightId)(message.id)) return $.model
 		return $.run(navigateTo($.model.route, flightRoute(message.id)))
-	},
-	TripTime: ($, message) =>
-		$.evolve({airportQuestion: Option.none(), error: Option.none()}).run(
-			Command.map(Run.make({action: Action.cases.TripTime.make({row: message.row})}), Message.Reported)
-		)
+	}
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>
 
 type ToolbarItem<M> = {action: ToolbarActionOptions; messages: readonly {id: string; onPress: M}[]}
 
 export function toolbarButton<M>(action: ToolbarActionOptions, onPress: M) {
 	return {action, messages: [{id: action.id, onPress}]} satisfies ToolbarItem<M>
-}
-
-// The toolbar: the time sheet, and the way to the airport.
-export function airportActions<M>(
-	time: Option.Option.Value<ReturnType<typeof airportTime>>,
-	options: {pending: boolean},
-	press: {open: (question: TravelQuestion) => M; url: (value: string) => M}
-) {
-	return [
-		toolbarButton(
-			{disabled: options.pending, id: 'airport', label: time.train ? 'Station time' : 'Airport time', symbol: 'clock'},
-			press.open({airport: time.airport, minutes: time.minutes, place: time.place, train: time.train})
-		),
-		// Links on the web, buttons in the iPhone's toolbar.
-		...Array.map(Option.toArray(time.directions), href =>
-			toolbarButton({href, id: 'directions', label: 'Directions', symbol: 'location'}, press.url(href))
-		)
-	]
 }

@@ -23,7 +23,7 @@ import {
 import {feederOf} from '#connections/shared.ts'
 import {FlightId, Flight, FlightTracking, Place} from '#flights/contract.ts'
 
-const NO_CONTEXT: AlertContext = {flights: [], travel: []}
+const NO_CONTEXT: AlertContext = {flights: []}
 
 const DEPARTS = DateTime.makeUnsafe('2026-10-28T15:40:00Z')
 const FLIGHT = Struct.pick(
@@ -238,7 +238,7 @@ it('ends only running activities whose day or window is gone', () => {
 	const ended = Activity.make({...ACTIVITY, channel: ChannelId.make('ended'), endedAt: Option.some(DEPARTS)})
 	assert.deepStrictEqual(
 		Array.map(
-			expiredActivities([Activity.make(ACTIVITY), removed, wrongLeg, ended], [[FLIGHT]], DEPARTS, []),
+			expiredActivities([Activity.make(ACTIVITY), removed, wrongLeg, ended], [[FLIGHT]], DEPARTS),
 			activity => activity.channel
 		),
 		['removed', 'wrong-leg']
@@ -530,10 +530,7 @@ it('warns of a connection under an hour or shrinking by fifteen minutes', () => 
 				alertAt(
 					onward,
 					DateTime.makeUnsafe('2026-11-24T10:00:00Z'),
-					{
-						flights: [liveFor(RYANAIR, {arrivalEstimated: DateTime.toEpochMillis(DateTime.makeUnsafe(lands))}), onward],
-						travel: []
-					},
+					{flights: [liveFor(RYANAIR, {arrivalEstimated: DateTime.toEpochMillis(DateTime.makeUnsafe(lands))}), onward]},
 					'connection'
 				),
 				alert => [Option.getOrUndefined(alert.value), alert.title, alert.body]
@@ -573,10 +570,7 @@ it('warns of a tight connection, but not from a diverted or cancelled flight', (
 		state: 'diverted'
 	})
 	function categories(feeder: Flight, at: string) {
-		return Array.map(
-			alertsOf(onward, DateTime.makeUnsafe(at), {flights: [feeder, onward], travel: []}),
-			alert => alert.category
-		)
+		return Array.map(alertsOf(onward, DateTime.makeUnsafe(at), {flights: [feeder, onward]}), alert => alert.category)
 	}
 	assert.deepStrictEqual(
 		[

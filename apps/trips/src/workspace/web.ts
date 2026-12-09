@@ -14,7 +14,6 @@ import {Dialog} from './screen.ts'
 import {bookingSheet} from '#capture/web.ts'
 import {directory} from '#home/web.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
-import {timeSheet} from '#itinerary/web.ts'
 import type {WebHost} from '#itinerary/web.ts'
 import {detail} from '#pass/web.ts'
 
@@ -48,15 +47,11 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 			}
 			const asked = Option.match(screen.dialog, {
 				onNone: () =>
-					Option.match(screen.airportQuestion, {
-						onNone: () =>
-							pipe(
-								error,
-								Option.filter(() => !screen.pasteOpen),
-								Option.match({onNone: () => bookingSheet(h, screen), onSome: text => failureSheet(text, screen.reload)})
-							),
-						onSome: question => timeSheet(h, screen, question)
-					}),
+					pipe(
+						error,
+						Option.filter(() => !screen.pasteOpen),
+						Option.match({onNone: () => bookingSheet(h, screen), onSome: text => failureSheet(text, screen.reload)})
+					),
 				onSome: active =>
 					Dialog.match(active, {
 						Delete: dialog =>

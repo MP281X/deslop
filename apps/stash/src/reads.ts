@@ -99,6 +99,20 @@ const makeReads = Effect.fnUntraced(function* () {
 		feed: liveAtom(Client, 'pages.feed'),
 		notes: notesAtom(Option.none()),
 		page: Atom.family((tag: TagName) => liveAtom(Client, 'pages.page', {tag})),
+		remove: Effect.fnUntraced(function* (registry: AtomRegistry.AtomRegistry, id: NoteId) {
+			const context = yield* AtomRegistry.getResult(registry, Client.runtime)
+			return yield* Effect.flatMap(Client, call => call('notes.remove', {id})).pipe(
+				Effect.provideContext(context),
+				writeOutcome
+			)
+		}),
+		retry: Effect.fnUntraced(function* (registry: AtomRegistry.AtomRegistry, id: NoteId) {
+			const context = yield* AtomRegistry.getResult(registry, Client.runtime)
+			return yield* Effect.flatMap(Client, call => call('notes.retry', {id})).pipe(
+				Effect.provideContext(context),
+				writeOutcome
+			)
+		}),
 		search: Atom.family((query: string) => notesAtom(Option.some(query))),
 		tags: liveAtom(Client, 'tags.list')
 	}
@@ -136,7 +150,12 @@ export function dropped(options: {available: boolean}) {
 }
 
 export type Action = typeof Action.Type
-export const Action = Schema.TaggedUnion({Capture: {id: NoteId, input: Clipboard}, OpenLink: {url: Schema.String}})
+export const Action = Schema.TaggedUnion({
+	Capture: {id: NoteId, input: Clipboard},
+	OpenLink: {url: Schema.String},
+	Remove: {id: NoteId},
+	Retry: {id: NoteId}
+})
 
 const services = Effect.all({device: Device, reads: StashReads, registry: AtomRegistry.AtomRegistry}, {concurrency: 1})
 
@@ -161,7 +180,9 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 							Link: link => use.reads.capture(use.registry, input.id, link.text),
 							Photo: photo => use.device.savePhoto(input.id, photo.jpeg)
 						}),
-					OpenLink: input => use.device.openLink(input.url)
+					OpenLink: input => use.device.openLink(input.url),
+					Remove: input => use.reads.remove(use.registry, input.id),
+					Retry: input => use.reads.retry(use.registry, input.id)
 				}).pipe(
 					Effect.tap(() => (Action.isAnyOf(['Capture'])(request.action) ? use.device.saved : Effect.void)),
 					Effect.timeoutOrElse({

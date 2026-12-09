@@ -44,6 +44,14 @@ export function browserOf(userAgent: string) {
 	)
 }
 
+// The SF Symbol for the kind of device a session runs on.
+export function deviceSymbol(device: string) {
+	if (device === 'iPhone' || device === 'Android') return 'iphone' as const
+	if (device === 'iPad') return 'ipad' as const
+	if (device === 'Mac') return 'laptopcomputer' as const
+	return 'desktopcomputer' as const
+}
+
 // The browsers' own logos, as data URLs.
 export const browserMarks = {
 	Chrome:

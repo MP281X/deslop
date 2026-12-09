@@ -261,6 +261,28 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					Effect.uninterruptible
 				)
 			}, withReactivity),
+			// Removes a saved note and its files, retiring its id so queued resends do not bring it back.
+			remove: Effect.fn('Notes.remove')(function* (id: NoteId) {
+				const outcome = yield* runs.exclusive(
+					Effect.uninterruptible(
+						pipe(
+							Effect.gen(function* () {
+								const current = Option.getOrUndefined(yield* writes.findNote(id))
+								if (current === undefined) {
+									return {cancel: Option.none<Fiber.Fiber<void>>(), removed: Option.none<Note>()}
+								}
+								yield* writes.storeChange(current, NoteChange.cases.remove.make({into: Option.none()}))
+								return {cancel: yield* runs.cancel(id), removed: Option.some(current)}
+							}),
+							sql.withTransaction,
+							asNotesError
+						)
+					)
+				)
+				yield* Effect.forEach(Option.toArray(outcome.cancel), Fiber.await, {concurrency: 1, discard: true})
+				yield* Effect.forEach(Option.toArray(outcome.removed), forgetFiles, {concurrency: 1, discard: true})
+				return Option.isSome(outcome.removed)
+			}, withReactivity),
 			// Once the link is resolved: the note takes its canonical link, or joins the note already saved under it, which leaves it with no files; none says it is gone.
 			resolved: Effect.fnUntraced(function* (id: NoteId, url: string) {
 				const result = yield* pipe(

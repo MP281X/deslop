@@ -8,27 +8,20 @@ import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
-import {browserMarks} from './shared.ts'
+import {browserMarks, deviceSymbol} from './shared.ts'
 
 import type {BoardRow} from '#home/screen.ts'
 
-// A session's logo on the neutral tile: the browser's own where it has one, else the kind of device it runs on; this browser is in the app's colour.
+// A session's logo on the neutral tile: its browser mark with the device symbol at its corner, or the device symbol alone when the browser has no mark; this browser is in the app's colour.
 export function SessionTile(scheme: Scheme, session: BoardRow) {
+	const device = deviceSymbol(session.device)
 	return LogoTile<never>(system, {
 		scheme,
 		tint: session.current ? palettes[scheme].accent.auth : palettes[scheme].secondary,
 		...pipe(
 			session.browser,
 			Option.liftPredicate(name => name === 'Chrome' || name === 'Safari'),
-			Option.match({
-				onNone: () => ({
-					symbol:
-						session.device === 'iPhone' || session.device === 'iPad' || session.device === 'Android'
-							? 'iphone'
-							: 'desktopcomputer'
-				}),
-				onSome: name => ({source: browserMarks[name]})
-			})
+			Option.match({onNone: () => ({symbol: device}), onSome: name => ({badge: device, source: browserMarks[name]})})
 		)
 	})
 }

@@ -5,7 +5,7 @@ import {clockIn} from '@deslop/runtime/shared/format'
 
 import {flightWords} from '#activities/shared.ts'
 import {upcomingOf, nextJourney} from '#connections/shared.ts'
-import type {Flight, FlightList, TravelTime} from '#flights/contract.ts'
+import type {Flight, FlightList} from '#flights/contract.ts'
 import {
 	arrivalClockOf,
 	arrivalOf,
@@ -56,9 +56,9 @@ export function changeWords(feeder: Flight, flight: Flight) {
 	})
 }
 
-// The next step large, as the Live Activity words it: "Airport by", "09:30", "in 50 min".
-export function heroOf(journey: Journey, current: Step, now: DateTime.Utc, travel: readonly TravelTime[]) {
-	const props = flightWords(journey, current, travel)
+// The next step large, as the Live Activity words it.
+export function heroOf(journey: Journey, current: Step, now: DateTime.Utc) {
+	const props = flightWords(journey, current)
 	return {
 		label: props.label,
 		pending: props.pending,
@@ -111,9 +111,9 @@ export function changeHero(feeder: Flight, flight: Flight) {
 	})
 }
 
-// The next step of the day the first coming flight belongs to, the whole day counted, so a connection never asks to leave for its airport.
-export function nextHero(flights: FlightList, now: DateTime.Utc, travel: readonly TravelTime[]) {
-	return Option.map(nextJourney(flights, now), journey => heroOf(journey, stepOf(journey, now, travel), now, travel))
+// The next step of the day the first coming flight belongs to.
+export function nextHero(flights: FlightList, now: DateTime.Utc) {
+	return Option.map(nextJourney(flights, now), journey => heroOf(journey, stepOf(journey, now), now))
 }
 
 // A time worth striking through: it moved five minutes or more from the one booked.

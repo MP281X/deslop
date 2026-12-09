@@ -37,7 +37,6 @@ import {
 	Place,
 	PlaceCode,
 	TicketSource,
-	TravelTime,
 	bareUrlMessage
 } from './contract.ts'
 import type {BoardEvent, ExtractedFlight, ExtractedFlights, ImportChannel} from './contract.ts'
@@ -561,18 +560,25 @@ it.layer(flightsLayer)(test =>
 
 it.layer(flightsLayer)(test =>
 	test.effect(
-		'two board readers get the same committed travel and gate, but never rolled-back or unchanged rows',
+		'two board readers get the same committed documents and gate, but never rolled-back or unchanged rows',
 		Effect.fnUntraced(function* () {
 			const flights = yield* Flights
 			const sql = yield* SqlClient.SqlClient
 			const reactivity = yield* Reactivity.Reactivity
 			const refreshes = MutableRef.make(0)
-			const airport = PlaceCode.make('FCO')
-			const old = TravelTime.make({airport, minutes: 35})
-			const nextTime = TravelTime.make({airport, minutes: 57})
 			const ticket = [flight('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')]
-			yield* flights.setTravel(old)
-			const imported = yield* share(ticket)
+			const pdf = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52])
+			MutableRef.set(next, Effect.succeed(ticket))
+			const imported = yield* flights.save(
+				USER,
+				Effect.succeed(BookingSource.cases.read.make({source: TicketSource.cases.pdf.make({pdf}), walletPass: false})),
+				'foreground'
+			)
+			assert.lengthOf(imported.documents, 1)
+			const doc = Option.getOrThrow(Array.head(imported.documents))
+			const fetched = yield* flights.document(doc.id)
+			assert.strictEqual(fetched.mime, 'application/pdf')
+			assert.deepStrictEqual(fetched.data, pdf)
 
 			const a = yield* Queue.unbounded<BoardEvent>()
 			const b = yield* Queue.unbounded<BoardEvent>()
@@ -588,7 +594,7 @@ it.layer(flightsLayer)(test =>
 			assert.deepStrictEqual(yield* Queue.take(b), first)
 			assert.isTrue(first.reset)
 			assert.deepStrictEqual(first.cut, imported.cut)
-			assert.deepStrictEqual(first.travel.upserted, [old])
+			assert.deepStrictEqual(first.documents.upserted, [doc])
 			const unsubscribe = reactivity.registerUnsafe(['flights'], () => {
 				MutableRef.increment(refreshes)
 			})
@@ -603,25 +609,22 @@ it.layer(flightsLayer)(test =>
 				)
 			})
 			yield* flights
-				.setTravel(nextTime)
-				.pipe(
-					Effect.andThen(flights.replace(saved, reported)),
-					Effect.andThen(Effect.fail('roll back both changes')),
-					sql.withTransaction,
-					Effect.flip
-				)
-			yield* flights.setTravel(old)
+				.replace(saved, reported)
+				.pipe(Effect.andThen(Effect.fail('roll back change')), sql.withTransaction, Effect.flip)
 			yield* share(ticket)
 			assert.strictEqual(MutableRef.get(refreshes), 0)
 
-			yield* sql.withTransaction(
-				Effect.all([flights.setTravel(nextTime), flights.replace(saved, reported)], {concurrency: 1})
-			)
+			yield* flights.replace(saved, reported)
 			const change = yield* Queue.take(a)
 			assert.deepStrictEqual(yield* Queue.take(b), change)
 			assert.isFalse(change.reset)
-			assert.deepStrictEqual(change.travel.upserted, [nextTime])
 			assert.deepStrictEqual(change.flights.upserted, [reported])
+
+			// Removing the leg also prunes its attached booking document.
+			assert.isTrue(yield* flights.remove(saved.id))
+			const gone = yield* Queue.take(a)
+			assert.deepStrictEqual(gone.documents.removed, [doc])
+			assert.isTrue(Schema.is(FlightsError)(yield* Effect.flip(flights.document(doc.id))))
 		})
 	)
 )

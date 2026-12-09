@@ -145,16 +145,22 @@ function expoUi(version: string) {
 		Toolbar: view('ToolbarView'),
 		Unavailable: view<SwiftUIViewsEncoded['Unavailable']>('ContentUnavailableView'),
 		// A picture from the network or a file reports `load` and `error`; inline data is drawn at once.
-		sourceImage<M>(source: string, modifiers: readonly Modifier[]) {
+		sourceImage<M>(source: string, modifiers: readonly Modifier[], options: {readonly fill?: boolean} = {}) {
+			const fill = options.fill === true
 			if (Option.isNone(String.match(source, /^data:/iu))) {
-				return remoteImage<M>().prop('url', source).prop('template', false).prop('modifiers', modifiers)
+				return remoteImage<M>()
+					.prop('url', source)
+					.prop('template', false)
+					.prop('fill', fill)
+					.prop('modifiers', modifiers)
 			}
 			return image<M>()
 				.prop('uiImage', source)
 				.prop('modifiers', [
-					// A picture keeps its own proportions inside whatever frame it is given.
+					// A picture keeps its own proportions inside whatever frame it is given, or fills and crops when asked.
 					resizable(),
-					aspectRatio({contentMode: 'fit'}),
+					aspectRatio({contentMode: fill ? 'fill' : 'fit'}),
+					...(fill ? [{$type: 'clipped'} satisfies Modifier] : Array.empty()),
 					...modifiers
 				])
 		}

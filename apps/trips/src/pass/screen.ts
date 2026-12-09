@@ -1,11 +1,10 @@
-import {Array, DateTime, Duration, Function, Option, String, pipe} from 'effect'
+import {Array, DateTime, Function, Option, String, pipe} from 'effect'
 
 import {clockIn} from '@deslop/runtime/shared/format'
 
 import {dateOf} from '#connections/shared.ts'
-import type {Flight, FlightList, FlightPhase, TravelTime} from '#flights/contract.ts'
+import type {Flight, FlightDocument, FlightList, FlightPhase} from '#flights/contract.ts'
 import {
-	airportByOf,
 	arrivalClockOf,
 	arrivalOf,
 	cityOf,
@@ -17,9 +16,7 @@ import {
 	postOf,
 	routeOf,
 	titleOf,
-	travelLabel,
-	travellersLine,
-	travelTo
+	travellersLine
 } from '#flights/shared.ts'
 import {dayAt, movedOf, row} from '#itinerary/screen.ts'
 import {changeWords, departureTimes, inSpan, movedFrom, present, troubleOf} from '#itinerary/shared.ts'
@@ -36,11 +33,10 @@ const TRAIN_PHASES: Partial<Record<FlightPhase, string>> = {airborne: 'On the tr
 
 export type BoardingPass = ReturnType<typeof boardingPass>
 
-// What the day asks of the traveller as plain facts: when to be at the airport or station (the one the screen shows), a flight's boarding, then the terminal, gate or platform and seat.
-export function dayFacts(pass: BoardingPass, airport: BoardingPass['airportBy']) {
+// What the day asks of the traveller as plain facts: a flight's boarding, then its train/flight number, terminal, gate or platform and seat.
+export function dayFacts(pass: BoardingPass) {
 	return {
 		facts: [
-			...Option.toArray(airport),
 			...present(pass.boarding, boarding => ({
 				label: boarding.estimated ? 'Estimated boarding' : 'Boarding',
 				value: Array.join(
@@ -57,10 +53,9 @@ export function boardingPass(
 	flight: Flight,
 	flights: FlightList,
 	now: DateTime.Utc,
-	travel: readonly TravelTime[],
-	options: {readonly privateDetails: boolean}
+	options: {readonly documents?: readonly FlightDocument[]; readonly privateDetails: boolean}
 ) {
-	const day = dayAt(flight, flights, now, travel)
+	const day = dayAt(flight, flights, now)
 	const train = flight.mode === 'train'
 	const ends = endsOf(flight)
 	const gate = gateAt(flight, now).current
@@ -71,16 +66,25 @@ export function boardingPass(
 	const boardingTime = clockIn(boarding, flight.from.timeZone)
 	const aircraft = Option.flatMap(flight.live, live => live.aircraft)
 	const boarded = Option.flatMap(flight.boardingAt, booked => movedFrom(booked, boarding, flight.from.timeZone))
-	const drive = travelTo(flight, travel)
 	const problem = troubleOf(flight, now)
 	const times = departureTimes(flight)
 	const lands = movedFrom(flight.arrives, arrivalOf(flight), flight.to.timeZone)
+	const number = titleOf(flight)
 	const facts = [
+		{label: train ? 'Train' : 'Flight', value: Option.some(number)},
 		...Option.toArray(Option.liftPredicate({label: 'Terminal', value: terminal}, () => !train)),
 		{label: postOf(flight), value: gate},
 		...Option.toArray(Option.liftPredicate({label: 'Seat', value: seats}, () => options.privateDetails)),
 		...Option.toArray(Option.liftPredicate({label: 'Group', value: groups}, () => options.privateDetails && !train))
 	]
+	const matchingDocs = Array.filter(
+		options.documents ?? Array.empty<FlightDocument>(),
+		doc => options.privateDetails && doc.flightId === flight.id
+	)
+	const documents = Array.map(matchingDocs, (doc, index) => {
+		const kind = doc.mime === 'application/pdf' ? 'Ticket PDF' : 'Ticket image'
+		return {id: doc.id, label: matchingDocs.length === 1 ? kind : `${kind} ${index + 1}`, mime: doc.mime}
+	})
 	const travellers = Array.flatMap(options.privateDetails ? flight.travellers : Array.empty(), (traveller, index) => {
 		const detail = line([labelled('Group', traveller.boardingGroup), traveller.confirmation])
 		if (
@@ -109,35 +113,11 @@ export function boardingPass(
 			)
 		]
 	})
-	// The web's airport fact: the time to be at the airport by, how long is left, and the time it was before it moved.
-	const countdown = pipe(
-		day.hero,
-		Option.liftPredicate(() => day.toAirport),
-		Option.map(hero => ({
-			label: hero.label,
-			value: Array.join(
-				Array.getSomes([
-					Option.some(hero.value),
-					Option.map(hero.was, was => `was ${was}`),
-					Option.liftPredicate(hero.right, right => right !== '')
-				]),
-				' · '
-			)
-		}))
-	)
-	const airportBy = Option.liftPredicate(
-		{
-			label: train ? 'At the station by' : 'At the airport by',
-			value: clockIn(airportByOf(flight), flight.from.timeZone)
-		},
-		() => day.toAirport
-	)
 	const date = dateOf(flight)
 	return {
 		aircraft,
 		airline: flight.airline,
 		airlineCode: flight.airlineCode,
-		airportBy,
 		// A train is boarded at its departure: it has no boarding time of its own.
 		boarding: Option.liftPredicate(
 			{
@@ -166,12 +146,10 @@ export function boardingPass(
 				target: to.id
 			})
 		}),
-		countdown,
 		date,
-		facts: Array.some(facts, fact => Option.isSome(fact.value))
-			? Array.map(facts, fact => ({label: fact.label, value: Option.getOrElse(fact.value, Function.constant('—'))}))
-			: Array.empty<{label: string; value: string}>(),
-		flightNumber: titleOf(flight),
+		documents,
+		facts: Array.map(facts, fact => ({label: fact.label, value: Option.getOrElse(fact.value, Function.constant('—'))})),
+		flightNumber: number,
 		from: {
 			city: cityOf(flight.from),
 			code: ends.from,
@@ -180,22 +158,15 @@ export function boardingPass(
 			time: Option.getOrElse(times.value, Function.constant(''))
 		},
 		// Italo's number already names it: "Italo 8111", never "Italo · Italo 8111".
-		headline: String.startsWith(titleOf(flight), flight.airline)
-			? titleOf(flight)
-			: `${flight.airline} · ${titleOf(flight)}`,
+		headline: String.startsWith(number, flight.airline) ? number : `${flight.airline} · ${number}`,
 		line: `${date} · ${spanLabel(DateTime.distance(departureOf(flight), arrivalOf(flight)))}`,
-		note: pipe(
-			drive,
-			Option.filter(() => day.toAirport),
-			Option.map(minutes => `${flight.from.name} in ${travelLabel(Duration.toMinutes(minutes))} by car`)
-		),
 		// What the flight is doing now, with any delay beside it.
 		status: pipe(
 			problem,
 			Option.map(trouble => ({problem: trouble.status, text: trouble.reason})),
 			Option.orElse(() =>
 				Option.map(flight.live, () => {
-					const phase = stepOf([flight], now, []).phase
+					const phase = stepOf([flight], now).phase
 					if (phase === 'landed') return {problem: undefined, text: train ? 'Arrived' : 'Landed'}
 					const text = (train ? TRAIN_PHASES : PASS_PHASES)[phase]
 					const minutes = delayOf(flight)
@@ -223,7 +194,6 @@ export function boardingPass(
 			name: flight.to.name,
 			time: arrivalClockOf(flight)
 		},
-		toAirport: day.toAirport,
 		train,
 		travellers
 	}

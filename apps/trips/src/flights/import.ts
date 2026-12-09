@@ -4,7 +4,15 @@ import {SecureRandom} from 'effect/crypto'
 
 import {instantOf} from './bookings.ts'
 import {FlightExtraction, FlightId, ImportError, PlaceCode, TicketSource, rejectBookingLink} from './contract.ts'
-import type {ExtractedFlight, ExtractedTrain, FlightsError, LocalTime, Place, SegmentIssue} from './contract.ts'
+import type {
+	DocumentMime,
+	ExtractedFlight,
+	ExtractedTrain,
+	FlightsError,
+	LocalTime,
+	Place,
+	SegmentIssue
+} from './contract.ts'
 import {SavedFlight} from './saved.ts'
 
 // Italian trains run on Rome's clock.
@@ -152,12 +160,24 @@ const resolveTrain = Effect.fnUntraced(function* (item: ExtractedTrain, segment:
 	})
 })
 
+export type TicketAttachment = {readonly data: Uint8Array; readonly mime: DocumentMime}
+
+function attachmentOf(booking: BookingSource) {
+	if (!BookingSource.isAnyOf(['read'])(booking)) return Option.none<TicketAttachment>()
+	return TicketSource.match(booking.source, {
+		image: found => Option.some<TicketAttachment>({data: found.image, mime: 'image/jpeg'}),
+		pdf: found => Option.some<TicketAttachment>({data: found.pdf, mime: 'application/pdf'}),
+		text: () => Option.none<TicketAttachment>()
+	})
+}
+
 export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 	input: Effect.Effect<BookingSource, E, R>,
 	read: (input: ReadBooking) => Effect.Effect<FlightExtraction, FlightsError>,
 	airport: (code: string) => Effect.Effect<Place, FlightsError>
 ) {
 	const booking = yield* input
+	const attachment = attachmentOf(booking)
 	const extraction = yield* BookingSource.match(booking, {
 		read: Effect.fnUntraced(function* (ticket) {
 			if (TicketSource.isAnyOf(['text'])(ticket.source)) yield* rejectBookingLink(ticket.source.text)
@@ -184,30 +204,33 @@ export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 	}
 	// A parsed boarding-pass archive can identify its sole traveller and segment without the model inferring evidence.
 	const wallet = BookingSource.isAnyOf(['read'])(booking) && booking.walletPass && items.length === 1
-	return yield* pipe(
-		[
-			...Array.map(items, (item, index) => resolve(airport, item, index + 1, {wallet})),
-			...Array.map(extraction.trains, (item, index) => resolveTrain(item, items.length + index + 1))
-		],
-		Effect.validate(Function.identity),
-		Effect.mapError((issues: readonly SegmentIssue[]) => {
-			const details = pipe(
-				issues,
-				Array.take(3),
-				Array.map(issue => `Segment ${issue.segment}: ${issue.detail}`),
-				Array.join(' ')
-			)
-			const more = pipe(
-				` (${issues.length} segments need attention.)`,
-				Option.liftPredicate(() => issues.length > 3),
-				Option.getOrElse(Function.constant(''))
-			)
-			return ImportError.make({
-				cause: Option.some(issues),
-				issues: Option.some(issues),
-				message: `${details}${more} No segments were saved.`,
-				reason: 'invalid-segments'
+	return {
+		attachment,
+		flights: yield* pipe(
+			[
+				...Array.map(items, (item, index) => resolve(airport, item, index + 1, {wallet})),
+				...Array.map(extraction.trains, (item, index) => resolveTrain(item, items.length + index + 1))
+			],
+			Effect.validate(Function.identity),
+			Effect.mapError((issues: readonly SegmentIssue[]) => {
+				const details = pipe(
+					issues,
+					Array.take(3),
+					Array.map(issue => `Segment ${issue.segment}: ${issue.detail}`),
+					Array.join(' ')
+				)
+				const more = pipe(
+					` (${issues.length} segments need attention.)`,
+					Option.liftPredicate(() => issues.length > 3),
+					Option.getOrElse(Function.constant(''))
+				)
+				return ImportError.make({
+					cause: Option.some(issues),
+					issues: Option.some(issues),
+					message: `${details}${more} No segments were saved.`,
+					reason: 'invalid-segments'
+				})
 			})
-		})
-	)
+		)
+	}
 })

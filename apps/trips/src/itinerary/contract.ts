@@ -70,10 +70,7 @@ export const LocalBoard = Schema.Struct({board: Board, signOut: Schema.Boolean})
 
 type SavedTrips = typeof SavedTrips.Type
 export const SavedTrips = Schema.Struct({
-	board: Schema.Struct({
-		flights: Schema.Array(KeptFlight).check(Schema.isMaxLength(1000)),
-		travel: Board.fields.travel.check(Schema.isMaxLength(256))
-	})
+	board: Schema.Struct({flights: Schema.Array(KeptFlight).check(Schema.isMaxLength(1000))})
 })
 
 export function savedTrips(board: Board): SavedTrips {
@@ -92,14 +89,14 @@ export function savedTrips(board: Board): SavedTrips {
 				mode: flight.mode,
 				number: flight.number,
 				to: flight.to
-			})),
-			travel: board.travel
+			}))
 		}
 	}
 }
 
 export function restoreTrips(saved: SavedTrips) {
 	return {
+		documents: [],
 		flights: Array.map(saved.board.flights, flight =>
 			Flight.make({
 				...flight,
@@ -119,7 +116,6 @@ export function restoreTrips(saved: SavedTrips) {
 					)
 				])
 			})
-		),
-		travel: saved.board.travel
+		)
 	} satisfies Board
 }

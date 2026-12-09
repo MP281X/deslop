@@ -23,6 +23,11 @@ const layerActions = Layer.succeed(Handset, {
 	committed: Option.none(),
 	drop: Option.some(droppedBookings),
 	notifications: Stream.empty,
+	openDocument: document =>
+		Effect.sync(() => {
+			const url = URL.createObjectURL(new Blob([new Uint8Array(document.data)], {type: document.mime}))
+			window.open(url, '_blank', 'noopener')
+		}),
 	openUrl: url => Effect.sync(() => location.assign(url)),
 	paste: pastedFiles,
 	pick: Effect.succeedNone,

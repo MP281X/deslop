@@ -5,6 +5,7 @@ import SwiftUI
 final class RemoteImageProps: UIBaseViewProps {
   @Field var url: URL?
   @Field var template = false
+  @Field var fill = false
   // The SF Symbol shown until the picture arrives, such as the account glyph under a profile picture; none leaves the space clear.
   @Field var placeholder: String?
   // The picture's size once it is ready to draw, as React Native's image reports it, or that it could not be read, so the screen can lay it out or ask for it again.
@@ -24,11 +25,19 @@ struct RemoteImageView: ExpoSwiftUI.View {
   var body: some View {
     Group {
       if let image {
-        // A picture keeps its own proportions inside whatever frame it is given.
-        Image(uiImage: image)
-          .renderingMode(props.template ? .template : .original)
-          .resizable()
-          .aspectRatio(contentMode: .fit)
+        // A picture keeps its own proportions inside whatever frame it is given, or fills and crops when asked.
+        if props.fill {
+          Image(uiImage: image)
+            .renderingMode(props.template ? .template : .original)
+            .resizable()
+            .aspectRatio(contentMode: .fill)
+            .clipped()
+        } else {
+          Image(uiImage: image)
+            .renderingMode(props.template ? .template : .original)
+            .resizable()
+            .aspectRatio(contentMode: .fit)
+        }
       } else if let placeholder = props.placeholder {
         Image(systemName: placeholder).resizable().aspectRatio(contentMode: .fit)
       } else {

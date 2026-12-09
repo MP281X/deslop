@@ -4,7 +4,7 @@ import {Array, DateTime, Option, Schema, String} from 'effect'
 
 import {homeOf} from './screen.ts'
 
-import {Flight, FlightId, Place, PlaceCode, TravelTime, Traveller} from '#flights/contract.ts'
+import {Flight, FlightId, Place, Traveller} from '#flights/contract.ts'
 
 const ZURICH = Schema.decodeSync(Place)({city: 'Zurich', code: 'ZRH', name: 'Zurich', timeZone: 'Europe/Zurich'})
 const ROME = Schema.decodeSync(Place)({city: 'Rome', code: 'FCO', name: 'Fiumicino', timeZone: 'Europe/Rome'})
@@ -47,20 +47,17 @@ const CANCELLED = flight('44444444-0d0a-4a5e-9d8f-5b2a1c3d4e5f', {from: ZURICH, 
 	Traveller.make({...SEATED, status: 'cancelled'})
 ])
 const GONE = flight('33333333-0d0a-4a5e-9d8f-5b2a1c3d4e5f', {from: ZURICH, to: ROME}, at(1, '08:05'), [])
-const TRAVEL = [TravelTime.make({airport: PlaceCode.make('ZRH'), minutes: 40})]
 
 function nextAt(minutesBefore: number) {
-	return homeOf([NEXT], DateTime.add(NEXT.departs, {minutes: -minutesBefore}), {privateDetails: true}, [])
+	return homeOf([NEXT], DateTime.add(NEXT.departs, {minutes: -minutesBefore}), {privateDetails: true})
 }
 
 it('lists the coming day step by step, the next one current, then the legs after it and those of the last thirty days', () => {
-	const home = homeOf([GONE, LATER, NEXT], NOW, {privateDetails: true}, TRAVEL)
+	const home = homeOf([GONE, LATER, NEXT], NOW, {privateDetails: true})
 	assert.deepStrictEqual(
 		Array.map(home.day ?? [], row => [row.time, row.glyph, row.text, row.current]),
 		[
-			['16:40', 'car.fill', 'Leave · 40 min drive', true],
-			['17:20', 'checkmark.shield.fill', 'At Zurich', false],
-			['17:50', 'door.left.hand.open', 'Boards · 14A', false],
+			['17:50', 'door.left.hand.open', 'Boards · 14A', true],
 			['18:20', 'airplane.departure', 'LX 1726 to Rome', false],
 			['19:55', 'airplane.arrival', 'Fiumicino', false]
 		]
@@ -76,7 +73,7 @@ it('lists the coming day step by step, the next one current, then the legs after
 })
 
 it('keeps a cancelled leg listed as cancelled', () => {
-	const home = homeOf([CANCELLED, NEXT, LATER], NOW, {privateDetails: true}, [])
+	const home = homeOf([CANCELLED, NEXT, LATER], NOW, {privateDetails: true})
 	assert.strictEqual(home.next?.id, NEXT.id)
 	assert.deepStrictEqual(
 		Array.map(home.later, row => [row.id, row.date]),
@@ -88,8 +85,8 @@ it('keeps a cancelled leg listed as cancelled', () => {
 })
 
 it('keeps hidden details off the next leg, and an empty board empty', () => {
-	assert.strictEqual(homeOf([NEXT], NOW, {privateDetails: false}, []).next?.seat, undefined)
-	assert.deepStrictEqual(homeOf([], NOW, {privateDetails: true}, []), {
+	assert.strictEqual(homeOf([NEXT], NOW, {privateDetails: false}).next?.seat, undefined)
+	assert.deepStrictEqual(homeOf([], NOW, {privateDetails: true}), {
 		day: undefined,
 		fill: 0,
 		later: [],
@@ -98,16 +95,14 @@ it('keeps hidden details off the next leg, and an empty board empty', () => {
 	})
 })
 
-function stepAt(now: string, saved: readonly TravelTime[]) {
-	const step = homeOf([NEXT], at(4, now), {privateDetails: true}, saved).next?.step
+function stepAt(now: string) {
+	const step = homeOf([NEXT], at(4, now), {privateDetails: true}).next?.step
 	return [step?.label, step?.value]
 }
 
-it('heads the web with the way to the airport until he is there, then boarding', () => {
-	assert.deepStrictEqual(stepAt('15:33', TRAVEL), ['Leave · 40 min drive', '16:40'])
-	assert.deepStrictEqual(stepAt('15:33', []), ['At Zurich', '17:20'])
-	assert.deepStrictEqual(stepAt('15:50', TRAVEL), ['At Zurich', '17:20'])
-	assert.deepStrictEqual(stepAt('16:30', TRAVEL), ['Boards', '17:50'])
+it('heads the web with boarding and departure', () => {
+	assert.deepStrictEqual(stepAt('15:33'), ['Boards', '17:50'])
+	assert.deepStrictEqual(stepAt('16:30'), ['Boards', '17:50'])
 })
 
 it('fills the ring as the first departure nears', () => {

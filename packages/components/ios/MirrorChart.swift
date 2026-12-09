@@ -11,20 +11,27 @@ struct MirrorBarValue {
   let value: Double?
 }
 
-// Up to three round counts under `scale`, the count the full height stands for, as heights 0...1.
-private func scaleMarks(_ scale: Double, whole: Bool) -> [(y: Double, count: Double)] {
-  guard scale > 0, scale.isFinite else { return [] }
-  let rough = scale / 3
+// The count the full height of a half stands for, from any bar that knows its count.
+private func scaleOf(_ bars: [MirrorBarValue]) -> Double? {
+  bars.lazy.compactMap { bar in bar.value.flatMap { bar.y > 0 && bar.y <= 1 ? $0 / bar.y : nil } }.first
+}
+
+// A nice axis ceiling that holds the tallest slot and up to three round gridlines up to it, as heights 0...1.
+private func axisOf(_ bars: [MirrorBarValue], whole: Bool) -> (scale: Double, marks: [(y: Double, count: Double)])? {
+  guard let raw = scaleOf(bars) else { return nil }
+  let peak = bars.reduce(into: [Int: Double]()) { totals, bar in
+    totals[Int(bar.x), default: 0] += bar.value ?? (bar.y * raw)
+  }.values.max() ?? 0
+  guard peak > 0, peak.isFinite else { return nil }
+  let rough = peak / 3
   let power = pow(10, floor(log10(rough)))
   let round = [1.0, 2, 2.5, 5, 10].map { $0 * power }.first { $0 >= rough } ?? 10 * power
   // Whole things counted step by whole numbers.
   let step = whole ? max(1, round.rounded(.up)) : round
-  return stride(from: step, through: scale, by: step).map { (y: $0 / scale, count: $0) }
-}
-
-// The count the full height of a half stands for, from any bar that knows its count and was not cut off at the top.
-private func scaleOf(_ bars: [MirrorBarValue]) -> Double? {
-  bars.lazy.compactMap { bar in bar.value.flatMap { bar.y > 0 && bar.y < 1 ? $0 / bar.y : nil } }.first
+  let count = max(1, Int(ceil(peak / step)))
+  let top = Double(count) * step
+  let marks = (1...count).map { (y: Double($0) / Double(count), count: Double($0) * step) }
+  return (scale: top, marks: marks)
 }
 
 struct MirrorTickValue {
@@ -55,13 +62,31 @@ struct MirrorChart: View {
     scrub.map { min(slots - 1, max(0, Int($0.rounded()))) }
   }
 
+  private var counted: Bool {
+    (up + down).allSatisfy { $0.value.map { $0 == $0.rounded() } ?? true }
+  }
+
+  private var upAxis: (scale: Double, marks: [(y: Double, count: Double)])? {
+    axisOf(up, whole: counted)
+  }
+
+  private var downAxis: (scale: Double, marks: [(y: Double, count: Double)])? {
+    axisOf(down, whole: counted)
+  }
+
+  private func plotY(_ bar: MirrorBarValue, raw: Double?, axis: (scale: Double, marks: [(y: Double, count: Double)])?) -> Double {
+    guard let axis, axis.scale > 0 else { return bar.y }
+    if let value = bar.value { return value / axis.scale }
+    if let raw { return (bar.y * raw) / axis.scale }
+    return bar.y
+  }
+
   private var marks: [(y: Double, label: String)] {
-    let counted = (up + down).allSatisfy { $0.value.map { $0 == $0.rounded() } ?? true }
-    let up = scaleOf(up).map { scaleMarks($0, whole: counted) } ?? []
-    let down = scaleOf(down).map { scaleMarks($0, whole: counted) } ?? []
+    let upMarks = upAxis?.marks ?? []
+    let downMarks = downAxis?.marks ?? []
     let label = { (count: Double) in count.formatted(.number.notation(.compactName).precision(.significantDigits(1...2))) }
-    return up.map { (y: $0.y, label: label($0.count)) }
-      + down.map { (y: -$0.y, label: label($0.count)) }
+    return upMarks.map { (y: $0.y, label: label($0.count)) }
+      + downMarks.map { (y: -$0.y, label: label($0.count)) }
   }
 
   private var isEmpty: Bool {
@@ -88,17 +113,23 @@ struct MirrorChart: View {
   }
 
   var body: some View {
+    let upRaw = scaleOf(up)
+    let downRaw = scaleOf(down)
+    let upFit = upAxis
+    let downFit = downAxis
     Chart {
       ForEach(Array(up.enumerated()), id: \.offset) { _, bar in
-        BarMark(x: .value("Time", bar.x), y: .value("Up", bar.y), width: .fixed(4), stacking: .standard)
+        BarMark(x: .value("Time", bar.x), y: .value("Up", plotY(bar, raw: upRaw, axis: upFit)), width: .fixed(4), stacking: .standard)
           .foregroundStyle(bar.color.opacity(shade(bar)))
       }
       ForEach(Array(down.enumerated()), id: \.offset) { _, bar in
-        BarMark(x: .value("Time", bar.x), y: .value("Down", -bar.y), width: .fixed(4), stacking: .standard)
+        BarMark(x: .value("Time", bar.x), y: .value("Down", -plotY(bar, raw: downRaw, axis: downFit)), width: .fixed(4), stacking: .standard)
           .foregroundStyle(bar.color.opacity(shade(bar)))
       }
       if !whole {
         RuleMark(y: .value("Centre", 0)).foregroundStyle(gap).lineStyle(StrokeStyle(lineWidth: 3))
+      } else if !up.isEmpty && !down.isEmpty {
+        RuleMark(y: .value("Zero", 0)).foregroundStyle(.quaternary).lineStyle(StrokeStyle(lineWidth: 1))
       }
       ForEach(restarts, id: \.self) { restart in
         RuleMark(x: .value("Restart", Double(restart))).foregroundStyle(.red).lineStyle(StrokeStyle(lineWidth: 1))

@@ -81,7 +81,8 @@ function logResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
 					color,
 					id: `log:${log.id}`,
 					mark: LogoTile<never>(system, {scheme, symbol: LEVELS[log.level], tint: color ?? palette.secondary}),
-					name: log.message
+					name: log.message,
+					wrap: true
 				}
 				return Option.match(log.trace, {
 					onNone: () => row<never>(system, options),
@@ -174,20 +175,27 @@ export function home(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, filter: 
 		props: {first: drawn.board.first, span: Option.some(screen.range)},
 		view: state => {
 			// The moment a finger is on, else the whole range.
-			const runs = pipe(
+			const moment = pipe(
 				Option.fromUndefinedOr(state.slot),
 				Option.flatMap(slot => indexOf(drawn.board, slot)),
 				Option.match({
-					onNone: () => Number.sumAll(Array.map(drawn.board.moments, found => found.runs)),
-					onSome: index => drawn.board.moments[index]?.runs ?? 0
+					onNone: () => ({
+						failures: Number.sumAll(Array.map(drawn.board.moments, found => found.failures)),
+						runs: Number.sumAll(Array.map(drawn.board.moments, found => found.runs))
+					}),
+					onSome: index => drawn.board.moments[index] ?? {failures: 0, runs: 0}
 				})
 			)
 			return rows(
 				Option.some(
 					chartCell<never>(system, {
 						chart: boardChart(drawn.board, screen.range, drawn.bars.total),
+						detail:
+							moment.failures > 0
+								? {color: palette.error, text: `${compactCountFormat.format(moment.failures)} failed`}
+								: undefined,
 						pick: state.pick,
-						total: Option.some({unit: runsUnit(runs), value: compactCountFormat.format(runs)})
+						total: Option.some({unit: runsUnit(moment.runs), value: compactCountFormat.format(moment.runs)})
 					})
 				)
 			)

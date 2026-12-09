@@ -24,29 +24,21 @@ import {
 } from './board/screen.ts'
 import {boardOf, flightIndex, openedFlight} from './connections/shared.ts'
 import {boardingPass} from './pass/screen.ts'
-import {ImportBooking, Run, navigation} from './reads.ts'
-import {Dialog, Message, ownerOf, definition, update, airportActions, toolbarButton} from './workspace/screen.ts'
+import {ImportBooking, OpenDocument, Run, navigation} from './reads.ts'
+import {Dialog, Message, ownerOf, definition, update, toolbarButton} from './workspace/screen.ts'
 
-import {TravelTime} from '#flights/contract.ts'
+import type {DocumentId} from '#flights/contract.ts'
 import {bookingFile, emptyBooking, hasDraft, shownBoard} from '#flights/screen.ts'
 import type {TicketSelection} from '#flights/screen.ts'
-import {nextGateExpiry} from '#flights/shared.ts'
+import {directionsTo, isBooked, nextGateExpiry} from '#flights/shared.ts'
 import {FLIGHTS, When, factsOf, homeOf} from '#home/screen.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
-import type {TravelQuestion} from '#itinerary/screen.ts'
 import {itinerary} from '#itinerary/screen.ts'
-import {airportTime, chosenMinutes} from '#journey/shared.ts'
 import {gateCutover} from '#tracking/screen.ts'
-
-const travelPress = {
-	open: (question: TravelQuestion) => Message.OpenedTime({question}),
-	url: (url: string) => Message.OpenUrl({url})
-}
 
 const Screen = definition.make({
 	init: $ => ({
 		account: AsyncResult.initial(),
-		airportQuestion: Option.none(),
 		board: AsyncResult.initial(),
 		copy: Option.none(),
 		copyReady: false,
@@ -59,16 +51,16 @@ const Screen = definition.make({
 		woke: Option.none()
 	}),
 	parts: (p, model) => {
-		const pending = Boolean.some([p.isRunning(Run), p.isRunning(ImportBooking)])
+		const pending = Boolean.some([p.isRunning(Run), p.isRunning(ImportBooking), p.isRunning(OpenDocument)])
 		const now = DateTime.max(
 			p.props.now,
 			Option.getOrElse(model.woke, () => p.props.now)
 		)
 		const read = shownBoard(model)
 		const flights = Option.map(read.snapshot, found => found.flights)
-		const travel = pipe(
+		const documents = pipe(
 			read.snapshot,
-			Option.map(found => found.travel),
+			Option.map(found => found.documents),
 			Option.getOrElse(Array.empty)
 		)
 		const target = targetOf(model.route)
@@ -95,26 +87,29 @@ const Screen = definition.make({
 		const board = pipe(
 			Option.all({flight, flights}),
 			Option.filter(() => loaded),
-			Option.map(found => boardingPass(found.flight, found.flights, now, travel, {privateDetails: !read.local}))
+			Option.map(found => boardingPass(found.flight, found.flights, now, {documents, privateDetails: !read.local}))
 		)
-		const time = pipe(
+		const detailToolbar = pipe(
 			flight,
-			Option.filter(() => !read.local && Option.exists(board, found => found.toAirport)),
-			Option.flatMap(found => airportTime(found, travel))
-		)
-		const askedAirport = pipe(
-			model.airportQuestion,
-			Option.map(question => question.airport),
-			Option.orElse(() => Option.map(time, found => found.airport))
-		)
-		const detailToolbar = Array.flatMap(Option.toArray(time), found =>
-			airportActions<Message>(found, {pending}, travelPress)
+			Option.filter(
+				() => !read.local && Array.some(Option.getOrElse(flight, Function.constUndefined)?.travellers ?? [], isBooked)
+			),
+			Option.map(found => {
+				const href = directionsTo(found.from)
+				return toolbarButton(
+					{href, id: 'directions', label: 'Directions', symbol: 'location'},
+					Message.OpenUrl({url: href})
+				)
+			}),
+			Option.toArray
 		)
 
-		const presses = Array.flatMap([...toolbar, ...detailToolbar], item => item.messages)
+		const presses = [
+			...Array.flatMap(toolbar, item => item.messages),
+			...Array.flatMap(detailToolbar, item => item.messages)
+		]
 
 		return {
-			airportQuestion: model.airportQuestion,
 			board,
 			canSignOut: loaded && (Option.exists(AsyncResult.value(model.account), user => user.signOut) || read.signOut),
 			cancel: p.part((el, event: string) =>
@@ -133,15 +128,6 @@ const Screen = definition.make({
 							onSome: chosen => Option.map(chosen(value), Option.some)
 						}),
 						Option.map(picked => Message.Import({dropped: false, input: Option.some(bookingFile(picked))})),
-						Option.getOrUndefined
-					)
-				)
-			),
-			chooseTime: p.part((el, event: string) =>
-				el.on(event, value =>
-					pipe(
-						Option.all({airport: askedAirport, minutes: chosenMinutes(value)}),
-						Option.map(found => Message.TripTime({row: TravelTime.make(found)})),
 						Option.getOrUndefined
 					)
 				)
@@ -174,16 +160,17 @@ const Screen = definition.make({
 			home: pipe(
 				flights,
 				Option.filter(() => loaded),
-				Option.map(rows => homeOf(rows, now, {privateDetails: !read.local}, travel))
+				Option.map(rows => homeOf(rows, now, {privateDetails: !read.local}))
 			),
 			itinerary: pipe(
 				flights,
 				Option.filter(() => loaded),
-				Option.map(rows => itinerary(rows, now, travel))
+				Option.map(rows => itinerary(rows, now))
 			),
 			loading: Option.isNone(read.problem) && Option.isNone(flights) && !notFound,
 			local: read.local,
 			missing,
+			openDocument: p.part((el, event: string, docId: DocumentId) => el.on(event, Message.OpenDocument({id: docId}))),
 			paste: p.part((el, event: string) => el.on(event, Message.PasteVisibility({open: true}))),
 			pasteOpen: model.paste.open,
 			pasteRefused: model.paste.state === 'refused' || model.paste.state === 'retry',
@@ -224,10 +211,7 @@ const Screen = definition.make({
 					el.on(event, payload => {
 						const actionId = idOf(payload)
 						if (Option.contains(actionId, FLIGHTS)) return Message.Flights()
-						if (
-							Option.contains(actionId, 'close') &&
-							(Option.isSome(model.airportQuestion) || Option.exists(model.dialog, Dialog.isAnyOf(['Failure'])))
-						) {
+						if (Option.contains(actionId, 'close') && Option.exists(model.dialog, Dialog.isAnyOf(['Failure']))) {
 							return Message.ClosedDialog()
 						}
 						const pressed = Array.findFirst(presses, item => Option.contains(actionId, item.id))

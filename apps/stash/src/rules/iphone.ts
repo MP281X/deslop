@@ -20,6 +20,7 @@ import {TagSymbol, tagSymbolOf} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
 import type {ruleSections} from '#rules/screen.ts'
 
+const SEPARATOR_LEADING = {$type: 'alignmentGuide', guide: 'listRowSeparatorLeading', value: 0} as const
 const ORIGIN = iphoneOrigins('stash').appOrigin
 
 // A note's row label: its picture or its link's favicon, the generated title, and the one-line description under it.
@@ -39,7 +40,9 @@ function noteLabel(scheme: Scheme, note: ReturnType<typeof noteRow>, color: Opti
 					onSome: source => LogoTile<never>(system, {scheme, source, tint: palettes[scheme].secondary})
 				}),
 			onSome: source =>
-				system.sourceImage<never>(source, [frame({height: 30, width: 30}), {$type: 'cornerRadius', radius: 6}])
+				system.sourceImage<never>(source, [frame({height: 30, width: 30}), {$type: 'cornerRadius', radius: 7}], {
+					fill: true
+				})
 		})
 	)
 	return system
@@ -57,13 +60,14 @@ function noteLabel(scheme: Scheme, note: ReturnType<typeof noteRow>, color: Opti
 						.prop('text', note.title)
 						.prop('modifiers', [
 							font({textStyle: 'body'}),
+							lineLimit(1),
 							...Option.match(color, {onNone: () => [], onSome: hue => [foregroundStyle(hue)]})
 						]),
 					note.description !== '' &&
 						system
 							.Text<never>()
 							.prop('text', note.description)
-							.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY, lineLimit(2)])
+							.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY, lineLimit(1)])
 				)
 		)
 }
@@ -74,7 +78,7 @@ export function noteLink(screen: StashScreen, scheme: Scheme, note: ReturnType<t
 		system
 			.Button<never>()
 			.key(key)
-			.prop('modifiers', [foregroundStyle({style: 'primary', type: 'hierarchical'})])
+			.prop('modifiers', [foregroundStyle({style: 'primary', type: 'hierarchical'}), SEPARATOR_LEADING])
 			.children(
 				system
 					.Labeled<never>()
@@ -101,6 +105,7 @@ export function noteState(
 	return system
 		.Labeled<never>()
 		.key(`state:${note.id}`)
+		.prop('modifiers', [SEPARATOR_LEADING])
 		.children(
 			system
 				.Slot<never>()
@@ -113,15 +118,99 @@ export function noteState(
 					system
 						.Text<never>()
 						.prop('text', state)
-						.prop('modifiers', [font({textStyle: 'footnote'})])
+						.prop('modifiers', [font({textStyle: 'footnote'}), lineLimit(1), {$type: 'fixedSize', horizontal: true}])
 				)
 		)
 }
 
-// A rule: the short heading it sits under, what it says, then the notes it cites, each opening its post.
+// A failed note row: tap opens its original post when known, the menu retries or deletes it, and a swipe deletes it.
+export function failedNoteRow(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof noteRow>) {
+	const error = palettes[scheme].error
+	const rowContent = system
+		.Labeled<never>()
+		.prop('modifiers', [{$type: 'contentShape', shape: 'rectangle'}])
+		.children(
+			system
+				.Slot<never>()
+				.prop('name', 'label')
+				.children(
+					Option.isSome(note.link)
+						? screen.openNote(
+								system
+									.Button<never>()
+									.prop('modifiers', [foregroundStyle({style: 'primary', type: 'hierarchical'})])
+									.children(noteLabel(scheme, note, Option.some(error))),
+								'buttonPress',
+								note.id
+							)
+						: noteLabel(scheme, note, Option.some(error))
+				),
+			system
+				.Slot<never>()
+				.prop('name', 'content')
+				.children(
+					system
+						.Menu<never>()
+						.prop('label', 'Couldn’t read')
+						.prop('modifiers', [font({textStyle: 'footnote'}), {$type: 'fixedSize', horizontal: true}])
+						.children(
+							screen.retryNote(
+								system
+									.Button<never>()
+									.key('retry')
+									.prop('label', 'Retry')
+									.prop('systemImage', 'arrow.clockwise')
+									.prop('modifiers', [{$type: 'disabled', disabled: screen.pending}]),
+								'buttonPress',
+								note.id
+							),
+							Option.isSome(note.link) &&
+								screen.openNote(
+									system.Button<never>().key('open').prop('label', 'Open link').prop('systemImage', 'link'),
+									'buttonPress',
+									note.id
+								),
+							screen.removeNote(
+								system
+									.Button<never>()
+									.key('delete')
+									.prop('buttonRole', 'destructive')
+									.prop('label', 'Delete')
+									.prop('systemImage', 'trash')
+									.prop('modifiers', [{$type: 'disabled', disabled: screen.pending}]),
+								'buttonPress',
+								note.id
+							)
+						)
+				)
+		)
+	return system
+		.Swipe<never>()
+		.key(`failed:${note.id}`)
+		.prop('modifiers', [SEPARATOR_LEADING])
+		.children(
+			system.Slot<never>().prop('name', 'content').children(rowContent),
+			system
+				.Slot<never>()
+				.prop('name', 'trailing')
+				.children(
+					screen.removeNote(
+						system
+							.Button<never>()
+							.key('swipe-delete')
+							.prop('label', 'Delete')
+							.prop('systemImage', 'trash')
+							.prop('modifiers', [{$type: 'disabled', disabled: screen.pending}]),
+						'buttonPress',
+						note.id
+					)
+				)
+		)
+}
+
+// A rule as one uniform row: its heading, what it says, and a quiet source line; tapping opens its primary cited note.
 function rules(
 	screen: StashScreen,
-	scheme: Scheme,
 	place: {readonly key: string; readonly title: string},
 	lines: ReturnType<typeof ruleSections>['added']
 ) {
@@ -131,19 +220,45 @@ function rules(
 			system,
 			place.key,
 			place.title,
-			Array.flatMap(lines, line => [
-				system
+			Array.map(lines, line => {
+				const source = Array.head(line.cited)
+				const citedLine = pipe(
+					line.cited,
+					Array.map(note => note.title),
+					Array.join(' · ')
+				)
+				const body = system
 					.Column<never>()
-					.key(`${place.key}:${line.key}`)
 					.prop('alignment', 'leading')
-					.prop('spacing', 2)
-					.prop('modifiers', [frame({alignment: 'leading', maxWidth: Infinity})])
+					.prop('spacing', 3)
+					.prop('modifiers', [
+						frame({alignment: 'leading', maxWidth: Infinity}),
+						{$type: 'contentShape', shape: 'rectangle'}
+					])
 					.children(
-						text(line.title, [font({textStyle: 'headline'})]),
-						text(line.rule, [font({textStyle: 'subheadline'}), SECONDARY])
-					),
-				...Array.map(line.cited, note => noteLink(screen, scheme, note, `${place.key}:${line.key}:${note.id}`))
-			])
+						text(line.title, [font({textStyle: 'headline'}), lineLimit(1)]),
+						text(line.rule, [font({textStyle: 'subheadline'}), SECONDARY]),
+						citedLine !== '' &&
+							system
+								.Text<never>()
+								.prop('text', citedLine)
+								.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY, lineLimit(1)])
+					)
+				return Option.match(source, {
+					onNone: () =>
+						system.Group<never>().key(`${place.key}:${line.key}`).prop('modifiers', [SEPARATOR_LEADING]).children(body),
+					onSome: primary =>
+						screen.openNote(
+							system
+								.Button<never>()
+								.key(`${place.key}:${line.key}`)
+								.prop('modifiers', [foregroundStyle({style: 'primary', type: 'hierarchical'}), SEPARATOR_LEADING])
+								.children(body),
+							'buttonPress',
+							primary.id
+						)
+				})
+			})
 		)
 	)
 }
@@ -171,9 +286,9 @@ export function detail(screen: StashScreen, scheme: Scheme): ColumnOptions<never
 					list<never>(system, {
 						key: `rules:${tag}`,
 						rows: [
-							rules(screen, scheme, {key: 'added', title: 'Added'}, found.added),
-							rules(screen, scheme, {key: 'changed', title: 'Changed'}, found.changed),
-							rules(screen, scheme, {key: 'rest', title: 'Rules'}, found.rest),
+							rules(screen, {key: 'added', title: 'Added'}, found.added),
+							rules(screen, {key: 'changed', title: 'Changed'}, found.changed),
+							rules(screen, {key: 'rest', title: 'Rules'}, found.rest),
 							Array.isReadonlyArrayNonEmpty(found.notes) &&
 								section<never>(
 									system,

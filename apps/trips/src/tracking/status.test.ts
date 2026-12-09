@@ -45,10 +45,10 @@ it('carries a provider cancellation into the island and one cancellation alert',
 	)
 	assert.deepStrictEqual(checkEvery(flight, now), Option.none())
 	assert.deepStrictEqual(
-		Array.map(alertsOf(flight, now, {flights: [], travel: []}), alert => alert.category),
+		Array.map(alertsOf(flight, now, {flights: []}), alert => alert.category),
 		['cancelled']
 	)
-	assert.strictEqual(flightWords([flight], stepOf([flight], now, []), []).tone, 'bad')
+	assert.strictEqual(flightWords([flight], stepOf([flight], now)).tone, 'bad')
 })
 
 it('keeps the gate a flight left for the change it shows', () => {
@@ -274,7 +274,7 @@ it('ignores a newer check of a pre-takeoff snapshot, but accepts a real landing'
 	const unchanged = flightTracking(ANSWER, DateTime.addDuration(tookOff, Duration.minutes(4)), Option.some(airborne))
 	assert.deepStrictEqual(unchanged, airborne)
 	const late = DateTime.addDuration(departs, Duration.hours(4))
-	assert.strictEqual(stepOf([flightAt(departs, Option.some(unchanged))], late, []).phase, 'airborne')
+	assert.strictEqual(stepOf([flightAt(departs, Option.some(unchanged))], late).phase, 'airborne')
 	const landed = flightTracking({...ANSWER, actual_on: Option.some(late)}, late, Option.some(unchanged))
 	assert.strictEqual(landed.state, 'landed')
 	assert.deepStrictEqual(landed.takeoffActual, Option.some(tookOff))

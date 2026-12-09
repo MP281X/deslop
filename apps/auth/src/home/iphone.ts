@@ -44,14 +44,18 @@ export type Directory = {
 }
 
 // Bars over a board's slots: time along the foot, and a finger across them names each slot.
-function boardChart(board: Board, screen: ListedScreen, up: MirrorOptions['up']) {
+function boardChart(
+	board: Board,
+	screen: ListedScreen,
+	bars: {readonly down: MirrorOptions['down']; readonly up: MirrorOptions['up']}
+) {
 	return {
-		down: [],
+		down: bars.down,
 		readouts: Array.makeBy(board.slots, index => momentLabel(board, screen.home.range, index)),
 		slots: board.slots,
 		span: screen.home.range,
 		ticks: Array.filter(ticksOf(board, screen.home.range), (_tick, index) => index % 2 === 0),
-		up
+		up: bars.up
 	} satisfies MirrorOptions
 }
 
@@ -106,16 +110,21 @@ export function home(h: PhoneHost, screen: ListedScreen, directory: Directory) {
 						),
 					rangeRow(system, {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.home.range}),
 					...Option.toArray(
-						Option.map(span, found =>
-							chartCell<never>(system, {
+						Option.map(span, found => {
+							const counts = countOver(found.board.moments, found.slots)
+							return chartCell<never>(system, {
 								chart: boardChart(found.board, screen, requestBars(found.board, palette.device, palette.denied).all),
+								detail:
+									counts.denied > 0
+										? {
+												color: palettes[directory.scheme].error,
+												text: `${compactCountFormat.format(counts.denied)} denied`
+											}
+										: undefined,
 								pick: state.pick,
-								total: Option.some({
-									unit: 'requests',
-									value: compactCountFormat.format(totalOf(countOver(found.board.moments, found.slots)))
-								})
+								total: Option.some({unit: 'requests', value: compactCountFormat.format(totalOf(counts))})
 							})
-						)
+						})
 					),
 					...Option.toArray(
 						Option.flatMap(span, found =>
@@ -211,7 +220,10 @@ export function detail(h: PhoneHost, screen: ListedScreen, directory: Directory)
 																chart: boardChart(
 																	board,
 																	screen,
-																	requestBars(board, palette.device, palette.denied).rows[session.id] ?? []
+																	requestBars(board, palette.device, palette.denied).rows[session.id] ?? {
+																		down: [],
+																		up: []
+																	}
 																),
 																height: 110,
 																pick: state.pick,

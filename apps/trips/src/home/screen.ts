@@ -5,9 +5,9 @@ import {clockIn} from '@deslop/runtime/shared/format'
 
 import {boardOf, nextJourney, pastOf, upcomingOf} from '#connections/shared.ts'
 import {dayStepsOf, seatLine} from '#day/shared.ts'
-import type {Flight, FlightList, Mode, TravelTime} from '#flights/contract.ts'
+import type {Flight, FlightList, Mode} from '#flights/contract.ts'
 import {HORIZON, cancelledOf, daysBetween, departureOf, gateAt, shortRouteOf, titleOf} from '#flights/shared.ts'
-import {boardsAt, stepOf} from '#journey/shared.ts'
+import {boardsAt} from '#journey/shared.ts'
 
 export const MODE_SYMBOLS = {flight: 'airplane', train: 'train.side.front.car'} satisfies Record<Mode, SFSymbol>
 
@@ -55,16 +55,11 @@ export function factsOf(flight: Flight, now: DateTime.Utc, options: {readonly pr
 }
 
 // The coming day as a list of its steps on one line, the next one bold and now a dot between them, then the legs after it and those of the last thirty days.
-export function homeOf(
-	flights: FlightList,
-	now: DateTime.Utc,
-	options: {readonly privateDetails: boolean},
-	travel: readonly TravelTime[]
-) {
+export function homeOf(flights: FlightList, now: DateTime.Utc, options: {readonly privateDetails: boolean}) {
 	const next = Option.getOrUndefined(boardOf(flights, now))
 	const journey = nextJourney(flights, now)
 	const day = Option.map(journey, legs => {
-		const steps = dayStepsOf(legs, now, travel)
+		const steps = dayStepsOf(legs, now)
 		const current = Array.findFirstIndex(steps, step => DateTime.isGreaterThan(step.at, now))
 		// Where now sits on the line, as the row and a share of its height from the top: in the gap between the last step passed and the coming one, never behind a step's mark.
 		const dot = Option.map(current, coming =>
@@ -96,7 +91,6 @@ export function homeOf(
 			time: clockIn(step.at, step.timeZone)
 		}))
 	})
-	const nextRow = Option.flatMap(day, rows => Array.findFirst(rows, row => row.current))
 	const shown = HashSet.fromIterable(
 		Option.match(journey, {onNone: () => [], onSome: legs => Array.map(legs, leg => leg.id)})
 	)
@@ -118,25 +112,11 @@ export function homeOf(
 			Array.filter(flight => !HashSet.has(shown, flight.id)),
 			Array.map(flight => laterOf(flight, now, options))
 		),
-		// The web header's facts: the gate, the seats and boarding, or the next step on the way to the airport.
+		// The web header's facts: the gate, the seats and boarding.
 		next: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(next), flight => {
-				const step = pipe(
-					journey,
-					Option.map(legs => stepOf(legs, now, travel)),
-					Option.filter(
-						found => found.flight.id === flight.id && (found.phase === 'leave' || found.phase === 'airport')
-					)
-				)
 				const facts = factsOf(flight, now, options)
-				return {
-					...facts,
-					step: pipe(
-						step,
-						Option.flatMap(() => nextRow),
-						Option.match({onNone: () => facts.boarding, onSome: row => ({label: row.text, value: row.time})})
-					)
-				}
+				return {...facts, step: facts.boarding}
 			})
 		),
 		past: Array.map(pastOf(flights, now), flight => laterOf(flight, now, options))

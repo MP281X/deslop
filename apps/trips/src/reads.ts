@@ -13,11 +13,11 @@ import {Handset, TripsReads} from './board/screen.ts'
 
 import {
 	BookingImport,
+	DocumentId,
 	FlightId,
 	FlightsError,
 	ImportError,
 	TicketSource,
-	TravelTime,
 	rejectBookingLink
 } from '#flights/contract.ts'
 import {ImportIntent, TicketSelection} from '#flights/screen.ts'
@@ -25,7 +25,7 @@ import {TripsRoute, home} from '#itinerary/contract.ts'
 
 type Action = typeof Action.Type
 
-export const Action = Schema.TaggedUnion({Delete: {id: FlightId}, TripTime: {row: TravelTime}})
+export const Action = Schema.TaggedUnion({Delete: {id: FlightId}})
 
 export type FlightsReadFailure = typeof FlightsReadFailure.Type
 
@@ -36,7 +36,7 @@ export const FlightsReadFailure = Schema.Union([
 	Schema.declare(Cause.isNoSuchElementError)
 ])
 
-type WriteFailure = typeof WriteFailure.Type
+export type WriteFailure = typeof WriteFailure.Type
 
 const WriteFailure = Schema.Union([FlightsReadFailure, ImportError, WriteError])
 
@@ -67,25 +67,24 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 			const reads = yield* TripsReads
 			const registry = yield* AtomRegistry.AtomRegistry
 			const handset = yield* Handset
-			function write(run: Effect.Effect<boolean | void, WriteFailure>, signIn: string) {
-				return Effect.matchCause(
-					Effect.gen(function* () {
-						if (Option.isNone(registry.get(reads.owner))) {
-							return yield* FlightsError.make({cause: Option.none(), message: signIn})
-						}
-						if ((yield* run) === true) yield* Option.getOrElse(handset.committed, () => Effect.void)
-					}),
-					{
-						onFailure: error => ({error: Option.some(error), saved: false}),
-						onSuccess: () => ({error: Option.none(), saved: true})
-					}
-				)
-			}
 			return (request: {readonly action: Action}) =>
 				pipe(
 					Action.match(request.action, {
-						Delete: input => write(reads.remove(registry, input.id), 'Sign in to delete a flight.'),
-						TripTime: input => write(reads.setTravel(registry, input.row), 'Sign in to save a booking.')
+						Delete: input =>
+							Effect.matchCause(
+								Effect.gen(function* () {
+									if (Option.isNone(registry.get(reads.owner))) {
+										return yield* FlightsError.make({cause: Option.none(), message: 'Sign in to delete a flight.'})
+									}
+									if (yield* reads.remove(registry, input.id)) {
+										yield* Option.getOrElse(handset.committed, () => Effect.void)
+									}
+								}),
+								{
+									onFailure: error => ({error: Option.some(error), saved: false}),
+									onSuccess: () => ({error: Option.none(), saved: true})
+								}
+							)
 					}),
 					reads.exclusive.withPermitsIfAvailable(1),
 					Effect.map(Option.getOrElse(() => ({error: Option.none(), saved: false})))
@@ -204,6 +203,21 @@ export class Reload extends Command.Service<Reload>()('Trips/Reload', {args: {}}
 	)
 }
 
+// Opens a saved ticket PDF or image in QuickLook on iPhone or a browser tab on the web.
+export class OpenDocument extends Command.Service<OpenDocument>()('Trips/OpenDocument', {
+	args: {id: DocumentId},
+	error: WriteFailure
+}) {
+	static readonly layer = this.toLayer(
+		Effect.gen(function* () {
+			const reads = yield* TripsReads
+			const registry = yield* AtomRegistry.AtomRegistry
+			const handset = yield* Handset
+			return request => Effect.flatMap(reads.document(registry, request.id), doc => handset.openDocument(doc))
+		})
+	)
+}
+
 // Opens a link in the host, and says what went wrong, if anything.
 export class OpenUrl extends Command.Service<OpenUrl>()('Trips/OpenUrl', {
 	args: {url: Schema.String},
@@ -231,6 +245,6 @@ export const navigation = workspaceNavigation(
 )
 
 export const layerTrips = Layer.provideMerge(
-	Layer.mergeAll(Run.layer, ImportBooking.layer, Reload.layer, OpenUrl.layer, CloseFlight.layer),
+	Layer.mergeAll(Run.layer, ImportBooking.layer, Reload.layer, OpenDocument.layer, OpenUrl.layer, CloseFlight.layer),
 	TripsReads.layer
 )

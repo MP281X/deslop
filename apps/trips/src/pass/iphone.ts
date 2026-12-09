@@ -5,7 +5,7 @@ import {frame, ignoreSafeArea} from '@expo/ui/swift-ui/modifiers'
 import {deleteItem} from '@deslop/components/components'
 import type {SFSymbol, ToolbarOptions} from '@deslop/components/model'
 import {system} from '@deslop/components/native/grouped'
-import {list, row, section} from '@deslop/components/native/pane'
+import {linkRow, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
@@ -57,9 +57,9 @@ function flightLine(scheme: Scheme, flight: FlightRow, name: string) {
 	})
 }
 
-// The pass's page: how the leg stands, its two ends, the facts of the day, then the calls, the onward leg and who sits where.
+// The pass's page: how the leg stands, its two ends, saved tickets, the facts of the day, then the calls, the onward leg and who sits where.
 function passList(screen: TripsScreen, scheme: Scheme, pass: BoardingPass) {
-	const facts = Array.map(dayFacts(pass, Option.none()).facts, fact =>
+	const facts = Array.map(dayFacts(pass).facts, fact =>
 		row<never>(system, {id: fact.label, name: fact.label, value: fact.value})
 	)
 	return list<never>(system, {
@@ -83,6 +83,27 @@ function passList(screen: TripsScreen, scheme: Scheme, pass: BoardingPass) {
 				place(scheme, pass, pass.from, {arriving: false}),
 				place(scheme, pass, pass.to, {arriving: true})
 			]),
+			Array.isReadonlyArrayNonEmpty(pass.documents) &&
+				section<never>(
+					system,
+					'tickets',
+					'Ticket',
+					Array.map(pass.documents, doc =>
+						linkRow<never>(
+							system,
+							{
+								id: `doc:${doc.id}`,
+								mark: LogoTile<never>(system, {
+									scheme,
+									symbol: doc.mime === 'application/pdf' ? 'doc.text' : 'photo',
+									tint: palettes[scheme].secondary
+								}),
+								name: doc.label
+							},
+							el => screen.openDocument(el, 'buttonPress', doc.id)
+						)
+					)
+				),
 			Array.isReadonlyArrayNonEmpty(facts) &&
 				section<never>(system, 'facts', '', [
 					...facts,
