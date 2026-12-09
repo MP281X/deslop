@@ -1,5 +1,4 @@
-import type {DateTime} from 'effect'
-import {Array, Effect, Option, Schema} from 'effect'
+import {Array, DateTime, Effect, Option, Schema} from 'effect'
 
 import type {SqlClient, SqlError} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
@@ -22,7 +21,7 @@ export function metricStorage(
 				return true
 			}
 			const deleted = yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({metric: Schema.Int})))(
-				yield* sql`DELETE FROM metric_points WHERE time < ${cutoff.value} RETURNING metric`
+				yield* sql`DELETE FROM metric_points WHERE time < ${DateTime.toEpochMillis(cutoff.value)} RETURNING metric`
 			)
 			yield* sql`DELETE FROM metrics WHERE NOT EXISTS (SELECT 1 FROM metric_points WHERE metric_points.metric = metrics.id)`
 			return Array.isReadonlyArrayNonEmpty(deleted)

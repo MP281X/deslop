@@ -1,6 +1,18 @@
 import {SqliteClient} from '@effect/sql-sqlite-node'
 
-import {Config, Duration, Effect, FileSystem, Layer, Option, Path, Predicate, Schedule, Schema} from 'effect'
+import {
+	Config,
+	Duration,
+	Effect,
+	FileSystem,
+	Layer,
+	MutableRef,
+	Option,
+	Path,
+	Predicate,
+	Schedule,
+	Schema
+} from 'effect'
 import type {PlatformError} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
@@ -93,7 +105,7 @@ export function layerDataStore(directory: string) {
 				Layer.provideMerge(
 					tuned,
 					Layer.provideMerge(
-						// Every statement the client builds reports its duration; the proxy forwards the client's members around that timing.
+						// A statement reports the time it ran: its evaluation is timed, while the driver still sees its own statement.
 						Layer.effect(
 							SqlClient.SqlClient,
 							Effect.map(
@@ -107,7 +119,22 @@ export function layerDataStore(directory: string) {
 										) => {
 											const statement = target(...args)
 											if (Predicate.isString(args[0])) return statement
-											return Effect.trackDuration(statement, sqlDuration, Duration.toMillis)
+											// Evaluating the statement runs it once more through the proxy, which then reports the driver's own evaluate.
+											const timing = MutableRef.make(false)
+											return new Proxy(statement, {
+												get: (timed: typeof statement, property: string | symbol, receiver: typeof statement) => {
+													const value = Predicate.hasProperty(timed, property) ? timed[property] : undefined
+													if (property !== `${Effect.TypeId}/evaluate` || MutableRef.get(timing)) return value
+													return () =>
+														Effect.suspend(() => {
+															MutableRef.set(timing, true)
+															return receiver
+														}).pipe(
+															Effect.ensuring(Effect.sync(() => MutableRef.set(timing, false))),
+															Effect.trackDuration(sqlDuration, Duration.toMillis)
+														)
+												}
+											})
 										}
 									})
 							)
