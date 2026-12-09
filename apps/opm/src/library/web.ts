@@ -119,10 +119,12 @@ function chapterRow(h: Html.H<never>, screen: OpmScreen, chapter: ChapterRow) {
 	return row(h, {
 		color: chapter.fresh ? HUE : quiet,
 		id: chapter.data.id,
-		link: {
-			href: screen.href(chapter.data.id) ?? '',
-			open: link => screen.selection.select(link, ROW_OPEN, chapter.data.id)
-		},
+		link: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(screen.href(chapter.data.id)), href => ({
+				href,
+				open: link => screen.selection.select(link, ROW_OPEN, chapter.data.id)
+			}))
+		),
 		mark: h.span
 			.class('split-dot')
 			.attrs({'aria-label': chapter.fresh ? 'New' : undefined, 'data-quiet': chapter.fresh ? undefined : ''})

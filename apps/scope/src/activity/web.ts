@@ -62,11 +62,16 @@ export function boardChart(
 	board: Board,
 	screen: ScopeScreen,
 	picked: Picked,
-	options: {readonly height: string; readonly label: string; readonly up: MirrorOptions['up']}
+	options: {
+		readonly down?: MirrorOptions['down']
+		readonly height: string
+		readonly label: string
+		readonly up: MirrorOptions['up']
+	}
 ) {
 	const index = Option.getOrElse(picked.at, () => board.moments.length - 1)
 	return {
-		down: [],
+		down: options.down ?? [],
 		grid: value => compactCountFormat.format(value),
 		height: options.height,
 		held: screen.activityUnread,

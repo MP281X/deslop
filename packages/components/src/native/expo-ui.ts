@@ -14,7 +14,7 @@ import type {RemoteImageEncoded, SwiftUIViewsEncoded} from './view-props.ts'
 
 import type {ToolbarActionOptions, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
 
-export const GLASS = {$type: 'glassEffect', glass: {variant: 'regular'}, shape: 'capsule'}
+export const GLASS = {$type: 'glassEffect', glass: {interactive: true, variant: 'regular'}, shape: 'capsule'}
 // Every host draws its controls in the label colour, white in the dark theme, never the app's hue: colour belongs to state and identity, whose marks set it themselves; a row seeds its hue for its swipe. A hierarchical tint falls back to the system's blue.
 const CONTROL_TINT = PlatformColor('label')
 export const neutralTint = {$type: 'tint', tint: {color: CONTROL_TINT, type: 'color'}}

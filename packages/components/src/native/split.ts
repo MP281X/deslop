@@ -61,7 +61,7 @@ function column<M>(
 									ui
 										.Button<M>()
 										.prop('label', 'Retry')
-										.prop('modifiers', [buttonStyle('bordered')]),
+										.prop('modifiers', [buttonStyle('glass')]),
 									'buttonPress'
 								)
 							)
@@ -72,10 +72,13 @@ function column<M>(
 	const actions = Option.match(toolbar, {onNone: Array.empty, onSome: found => found.actions})
 	const extraActions = Option.match(extra, {onNone: Array.empty, onSome: found => found.actions})
 	const subtitle = Option.fromUndefinedOr(pane.subtitle)
+	const largeSubtitle = Option.filter(subtitle, () => place.large)
+	const inlineSubtitle = Option.filter(subtitle, () => !place.large)
 	const titledContent = ui
 		.Group<M>()
 		.prop('modifiers', [
 			{$type: 'navigationTitle', title: pane.title},
+			...Option.toArray(Option.map(largeSubtitle, line => ({$type: 'navigationSubtitle', subtitle: line}))),
 			{$type: 'navigationBarTitleDisplayMode', displayMode: place.large ? 'large' : 'inline'}
 		])
 		.children(content)
@@ -84,7 +87,7 @@ function column<M>(
 		Option.isNone(place.range) &&
 		Array.isReadonlyArrayEmpty(actions) &&
 		Array.isReadonlyArrayEmpty(extraActions) &&
-		Option.isNone(subtitle)
+		Option.isNone(inlineSubtitle)
 	) {
 		return titledContent
 	}
@@ -95,7 +98,7 @@ function column<M>(
 			.prop('name', 'content')
 			.children(
 				...Option.toArray(
-					Option.map(subtitle, line =>
+					Option.map(inlineSubtitle, line =>
 						ui
 							.Slot<M>()
 							.key('principal')
@@ -129,7 +132,10 @@ function column<M>(
 								.Slot<M>()
 								.key(`${group.prefix}${action.id}`)
 								.prop('name', 'item')
-								.prop('extraProps', {placement: 'topBarTrailing'})
+								.prop('extraProps', {
+									placement: action.id === 'add' ? 'primaryAction' : 'topBarTrailing',
+									visibilityPriority: action.id === 'add' ? 'high' : 'automatic'
+								})
 								.children(toolbarControl<M>(ui, action, group.found.choose, {neutral: true}))
 						)
 				),
@@ -139,7 +145,7 @@ function column<M>(
 							.Slot<M>()
 							.key('range')
 							.prop('name', 'item')
-							.prop('extraProps', {placement: 'topBarTrailing'})
+							.prop('extraProps', {placement: 'topBarTrailing', visibilityPriority: 'low'})
 							.children(control)
 					)
 				),
@@ -149,7 +155,7 @@ function column<M>(
 							.Slot<M>()
 							.key('profile')
 							.prop('name', 'item')
-							.prop('extraProps', {placement: 'topBarTrailing'})
+							.prop('extraProps', {placement: 'topBarTrailing', visibilityPriority: 'high'})
 							.children(avatar)
 					)
 				)

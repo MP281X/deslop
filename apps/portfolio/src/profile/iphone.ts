@@ -73,7 +73,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 					key: PROFILE,
 					rows: [
 						section<never>(system, 'about', '', [
-							row<never>(system, {id: 'summary', name: ProfileScreen.summary}),
+							row<never>(system, {id: 'summary', name: ProfileScreen.summary, wrap: true}),
 							row<never>(system, {id: 'location', name: ProfileScreen.profile.location})
 						]),
 						section<never>(
@@ -135,7 +135,9 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 													system,
 													'lines',
 													'',
-													Array.map(found.lines, (line, index) => row<never>(system, {id: `line:${index}`, name: line}))
+													Array.map(found.lines, (line, index) =>
+														row<never>(system, {id: `line:${index}`, name: line, wrap: true})
+													)
 												),
 												Predicate.isNotUndefined(found.link) &&
 													section<never>(system, 'link', '', [

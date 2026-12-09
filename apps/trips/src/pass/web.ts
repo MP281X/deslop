@@ -18,11 +18,17 @@ import {stateColor, tile} from '#home/web.ts'
 import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
 import type {FlightRow} from '#itinerary/screen.ts'
 
+// The mark of a leg's end: a train for a train, else a plane leaving or arriving.
+function endMark(pass: BoardingPass, end: {readonly arriving: boolean}) {
+	if (pass.train) return 'train.side.front.car' as const
+	return end.arriving ? ('airplane.arrival' as const) : ('airplane.departure' as const)
+}
+
 // A leg's end: where it is and when, an airport by its code and city, a station by its name.
-function place(h: Html.H<never>, pass: BoardingPass, at: BoardingPass['from'], id: string) {
+function place(h: Html.H<never>, pass: BoardingPass, at: BoardingPass['from'], end: {readonly arriving: boolean}) {
 	return row(h, {
-		id,
-		mark: tile(h, pass.train ? 'train.side.front.car' : 'airplane'),
+		id: end.arriving ? 'to' : 'from',
+		mark: tile(h, endMark(pass, end)),
 		name: pass.train || at.code === at.city ? at.name : `${at.code} · ${at.city}`,
 		value: at.time
 	})
@@ -66,7 +72,10 @@ function passList(h: Html.H<never>, screen: TripsScreen, pass: BoardingPass) {
 					)
 				)
 			),
-			section(h, 'route', '', [place(h, pass, pass.from, 'from'), place(h, pass, pass.to, 'to')]),
+			section(h, 'route', '', [
+				place(h, pass, pass.from, {arriving: false}),
+				place(h, pass, pass.to, {arriving: true})
+			]),
 			Array.isReadonlyArrayNonEmpty(pass.documents) &&
 				section(
 					h,

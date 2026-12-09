@@ -117,81 +117,104 @@ struct MirrorChart: View {
     let downRaw = scaleOf(down)
     let upFit = upAxis
     let downFit = downAxis
-    Chart {
-      ForEach(Array(up.enumerated()), id: \.offset) { _, bar in
-        BarMark(x: .value("Time", bar.x), y: .value("Up", plotY(bar, raw: upRaw, axis: upFit)), width: .fixed(4), stacking: .standard)
-          .foregroundStyle(bar.color.opacity(shade(bar)))
-      }
-      ForEach(Array(down.enumerated()), id: \.offset) { _, bar in
-        BarMark(x: .value("Time", bar.x), y: .value("Down", -plotY(bar, raw: downRaw, axis: downFit)), width: .fixed(4), stacking: .standard)
-          .foregroundStyle(bar.color.opacity(shade(bar)))
-      }
-      if !whole {
-        RuleMark(y: .value("Centre", 0)).foregroundStyle(gap).lineStyle(StrokeStyle(lineWidth: 3))
-      } else if !up.isEmpty && !down.isEmpty {
-        RuleMark(y: .value("Zero", 0)).foregroundStyle(.quaternary).lineStyle(StrokeStyle(lineWidth: 1))
-      }
-      ForEach(restarts, id: \.self) { restart in
-        RuleMark(x: .value("Restart", Double(restart))).foregroundStyle(.red).lineStyle(StrokeStyle(lineWidth: 1))
-      }
-      if let slot {
-        RuleMark(x: .value("Selected", Double(slot)))
-          .foregroundStyle(.secondary)
-          .lineStyle(StrokeStyle(lineWidth: 1))
-          .annotation(position: .top, spacing: 2, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
-            if readouts.indices.contains(slot), !readouts[slot].isEmpty {
-              Text(readouts[slot])
-                .font(.caption2.monospacedDigit())
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(.regularMaterial, in: Capsule())
+    GeometryReader { bounds in
+      // Adapt bar width to the slot density instead of relying on Swift Charts' sparse-data ratio.
+      let barWidth = max(2, min(14, (max(bounds.size.width - 36, 40) / CGFloat(max(slots, 1))) * 0.62))
+      Chart {
+        ForEach(Array(up.enumerated()), id: \.offset) { _, bar in
+          BarMark(x: .value("Time", bar.x), y: .value("Up", plotY(bar, raw: upRaw, axis: upFit)), width: .fixed(barWidth), stacking: .standard)
+            .foregroundStyle(bar.color.opacity(shade(bar)))
+            .cornerRadius(2)
+        }
+        ForEach(Array(down.enumerated()), id: \.offset) { _, bar in
+          BarMark(x: .value("Time", bar.x), y: .value("Down", -plotY(bar, raw: downRaw, axis: downFit)), width: .fixed(barWidth), stacking: .standard)
+            .foregroundStyle(bar.color.opacity(shade(bar)))
+            .cornerRadius(2)
+        }
+        if !whole {
+          RuleMark(y: .value("Centre", 0)).foregroundStyle(gap).lineStyle(StrokeStyle(lineWidth: 3))
+        } else if !up.isEmpty && !down.isEmpty {
+          RuleMark(y: .value("Zero", 0)).foregroundStyle(.quaternary).lineStyle(StrokeStyle(lineWidth: 1))
+        }
+        ForEach(restarts, id: \.self) { restart in
+          RuleMark(x: .value("Restart", Double(restart))).foregroundStyle(.red).lineStyle(StrokeStyle(lineWidth: 1))
+        }
+        if let slot {
+          RuleMark(x: .value("Selected", Double(slot)))
+            .foregroundStyle(.secondary)
+            .lineStyle(StrokeStyle(lineWidth: 1))
+            .annotation(position: .top, spacing: 2, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+              if readouts.indices.contains(slot), !readouts[slot].isEmpty {
+                ScrubReadout(text: readouts[slot])
+              }
             }
+        }
+      }
+      .chartYScale(domain: domain)
+      .chartXScale(domain: -0.5...(Double(slots) - 0.5))
+      .chartYAxis {
+        AxisMarks(position: .trailing, values: marks.map(\.y)) { value in
+          let y = value.as(Double.self) ?? 0
+          AxisGridLine().foregroundStyle(.quaternary)
+          AxisValueLabel {
+            Text(marks.first { abs($0.y - y) < 0.0001 }?.label ?? "").foregroundStyle(Color.secondary)
           }
-      }
-    }
-    .chartYScale(domain: domain)
-    .chartXScale(domain: -0.5...(Double(slots) - 0.5))
-    .chartYAxis {
-      AxisMarks(position: .trailing, values: marks.map(\.y)) { value in
-        let y = value.as(Double.self) ?? 0
-        AxisGridLine().foregroundStyle(.quaternary)
-        AxisValueLabel {
-          Text(marks.first { abs($0.y - y) < 0.0001 }?.label ?? "").foregroundStyle(Color.secondary)
+          .font(.caption2)
         }
-        .font(.caption2)
       }
-    }
-    .chartLegend(.hidden)
-    .overlay {
-      if isEmpty {
-        Text(empty).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-      }
-    }
-    .chartXAxis {
-      AxisMarks(values: ticks.map(\.x)) { value in
-        let i = value.as(Int.self) ?? 0
-        AxisValueLabel(centered: false, anchor: i == ticks.first?.x ? .topLeading : i == ticks.last?.x ? .topTrailing : .top) {
-          Text(ticks.first { $0.x == i }?.label ?? "").foregroundStyle(Color.secondary)
+      .chartLegend(.hidden)
+      .overlay {
+        if isEmpty {
+          Text(empty).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
-        .font(.caption2)
-        .foregroundStyle(.secondary)
       }
-    }
-    .chartOverlay { proxy in
-      GeometryReader { geo in
-        Rectangle().fill(.clear).contentShape(Rectangle())
-          .gesture(
-            AcrossPan(
-              moved: { x in scrub = position(of: x, proxy: proxy, geo: geo) },
-              ended: { scrub = nil }
+      .chartXAxis {
+        AxisMarks(values: ticks.map(\.x)) { value in
+          let i = value.as(Int.self) ?? 0
+          AxisValueLabel(centered: false, anchor: i == ticks.first?.x ? .topLeading : i == ticks.last?.x ? .topTrailing : .top) {
+            Text(ticks.first { $0.x == i }?.label ?? "").foregroundStyle(Color.secondary)
+          }
+          .font(.caption2)
+          .foregroundStyle(.secondary)
+        }
+      }
+      .chartOverlay { proxy in
+        GeometryReader { geo in
+          Rectangle().fill(.clear).contentShape(Rectangle())
+            .gesture(
+              AcrossPan(
+                moved: { x in scrub = position(of: x, proxy: proxy, geo: geo) },
+                ended: { scrub = nil }
+              )
             )
-          )
+        }
+      }
+      .sensoryFeedback(.selection, trigger: slot)
+      .onChange(of: slot) { _, slot in scrubbing(slot) }
+      .onChange(of: span) {
+        scrub = nil
       }
     }
-    .sensoryFeedback(.selection, trigger: slot)
-    .onChange(of: slot) { _, slot in scrubbing(slot) }
-    .onChange(of: span) {
-      scrub = nil
+  }
+}
+
+// A floating Liquid Glass readout capsule over the scrubbed slot on iOS 26, falling back to regularMaterial earlier.
+private struct ScrubReadout: View {
+  let text: String
+
+  var body: some View {
+    let label = Text(text)
+      .font(.caption2.monospacedDigit())
+      .padding(.horizontal, 8)
+      .padding(.vertical, 3)
+    if #available(iOS 26.0, *) {
+#if compiler(>=6.2)
+      label.glassEffect(.regular, in: .capsule)
+#else
+      label.background(.regularMaterial, in: Capsule())
+#endif
+    } else {
+      label.background(.regularMaterial, in: Capsule())
     }
   }
 }

@@ -125,37 +125,86 @@ function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, option
 		)
 }
 
+// Round steps from zero over the tallest stack in a half, such as 0, 1M, 2M and 3M.
+function gridOf(bars: readonly MirrorBar[], format: (value: number) => string, minSteps: number) {
+	const most = Number.max(
+		1,
+		pipe(
+			Array.groupBy(bars, bar => String.String(bar.x)),
+			Record.values,
+			Array.map(stack => Number.sumAll(Array.map(stack, bar => bar.value))),
+			Array.reduce(0, Number.max)
+		)
+	)
+	const power = 10 ** Math.floor(Math.log10(most / minSteps))
+	// Counts never step by a fraction.
+	const step = Number.max(
+		1,
+		pipe(
+			Array.findFirst(STEPS, size => size * power >= most / minSteps),
+			Option.getOrElse(Function.constant(10)),
+			size => size * power
+		)
+	)
+	const top = step * Number.max(minSteps, Math.ceil(most / step))
+	return {format, lines: Array.makeBy(Number.round(top / step, 0) + 1, index => index * step), top}
+}
+
 // Two stacked bar charts back to back, such as CPU above and memory below one centre line. Every chart drawn with the same slots lines up with the others.
 export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
-	// About four round steps from zero over the tallest stack, such as 0, 1M, 2M and 3M.
-	const grid = Option.map(Option.fromUndefinedOr(options.grid), format => {
-		const most = Number.max(
-			1,
-			pipe(
-				Array.groupBy(options.up, bar => String.String(bar.x)),
-				Record.values,
-				Array.map(stack => Number.sumAll(Array.map(stack, bar => bar.value))),
-				Array.reduce(0, Number.max)
-			)
-		)
-		const power = 10 ** Math.floor(Math.log10(most / 3))
-		// Counts never step by a fraction.
-		const step = Number.max(
-			1,
-			pipe(
-				Array.findFirst(STEPS, size => size * power >= most / 3),
-				Option.getOrElse(Function.constant(10)),
-				size => size * power
-			)
-		)
-		// At least three steps, so a single call never fills the chart.
-		const top = step * Number.max(3, Math.ceil(most / step))
-		return {format, lines: Array.makeBy(Number.round(top / step, 0) + 1, index => index * step), top}
-	})
+	const hasDown = Array.some(options.down, bar => bar.y > 0)
+	const showDown = options.whole !== true || hasDown
+	const grid = Option.map(Option.fromUndefinedOr(options.grid), format => gridOf(options.up, format, 3))
+	const downGrid = Option.flatMap(Option.fromUndefinedOr(options.grid), format =>
+		hasDown ? Option.some(gridOf(options.down, format, 1)) : Option.none()
+	)
 	const up = Option.match(grid, {
 		onNone: () => options.up,
 		onSome: found => Array.map(options.up, bar => ({...bar, y: bar.value / found.top}))
 	})
+	const down = Option.match(downGrid, {
+		onNone: () => options.down,
+		onSome: found => Array.map(options.down, bar => ({...bar, y: bar.value / found.top}))
+	})
+	const upperHalf = h.div.class('design-mirror-half').children(
+		...Option.toArray(
+			Option.map(grid, found =>
+				h.div
+					.key('grid')
+					.class('design-mirror-grid')
+					.attr('aria-hidden', 'true')
+					.children(
+						// Each line carries its label, out in the gutter at the plot's end.
+						Array.map(found.lines, value =>
+							h.span
+								.key(String.String(value))
+								.style({'--at': String.String(value / found.top)})
+								.children(h.span.children(found.format(value)))
+						)
+					)
+			)
+		),
+		half(h, up, options.slots, {up: true})
+	)
+	const lowerHalf =
+		showDown &&
+		h.div.class('design-mirror-half design-mirror-lower').children(
+			...Option.toArray(
+				Option.map(downGrid, found =>
+					h.div
+						.key('down-grid')
+						.class('design-mirror-grid')
+						.attr('aria-hidden', 'true')
+						.children(
+							h.span
+								.key('peak')
+								.style({'--at': '1'})
+								.children(h.span.children(found.format(found.top)))
+						)
+				)
+			),
+			half(h, down, options.slots, {up: false})
+		)
 	const plot = h.div
 		.class('design-mirror-plot')
 		.attrs({
@@ -166,31 +215,14 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 			})
 		})
 		.children(
-			...Option.toArray(
-				Option.map(grid, found =>
-					h.div
-						.key('grid')
-						.class('design-mirror-grid')
-						.attr('aria-hidden', 'true')
-						.children(
-							// Each line carries its label, out in the gutter at the plot's end.
-							Array.map(found.lines, value =>
-								h.span
-									.key(String.String(value))
-									.style({'--at': String.String(value / found.top)})
-									.children(h.span.children(found.format(value)))
-							)
-						)
-				)
-			),
 			options.picked !== undefined &&
 				h.span
 					.key('picked')
 					.class('design-mirror-picked')
 					.attr('aria-hidden', 'true')
 					.style({'--at': String.String(options.picked / options.slots), '--width': String.String(1 / options.slots)}),
-			half(h, up, options.slots, {up: true}),
-			options.whole !== true && half(h, options.down, options.slots, {up: false}),
+			upperHalf,
+			lowerHalf,
 			options.moment !== undefined &&
 				h.input
 					.key('scrub')

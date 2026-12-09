@@ -164,6 +164,7 @@ export function home(h: Html.H<never>, screen: ScopeScreen, filter: BrowserParts
 						Option.some(
 							chartCell(h, {
 								chart: boardChart(drawn.board, screen, picked, {
+									down: drawn.bars.total.down,
 									height: '140px',
 									label: 'Runs',
 									up: drawn.bars.total.up

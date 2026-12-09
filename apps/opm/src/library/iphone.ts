@@ -119,7 +119,8 @@ function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow) {
 		.key(chapter.data.id)
 		.prop('modifiers', [
 			{$type: 'tag', tag: chapter.data.id},
-			{$type: 'contentShape', shape: 'rectangle'}
+			{$type: 'contentShape', shape: 'rectangle'},
+			{$type: 'alignmentGuide', guide: 'listRowSeparatorLeading', value: 0}
 		])
 		.children(
 			system

@@ -1,3 +1,6 @@
+html[data-design='house'] {
+	color-scheme: light dark;
+}
 html[data-design='house'] #root {
 	height: 100dvh;
 }
@@ -50,12 +53,12 @@ html[data-design-first-load='waiting'] .design-startup {
 
 @media (prefers-color-scheme: dark) {
 	:root[data-design='house'] {
-		--design-canvas: #0b0b0d;
-		--design-surface: #101013;
-		--design-control: #17171b;
-		--design-raised: #17171b;
-		--design-rule: #26262c;
-		--design-ink: #ededf0;
-		--design-secondary: #8e8e99;
+		--design-canvas: #09090b;
+		--design-surface: #121216;
+		--design-control: #18181b;
+		--design-raised: #18181b;
+		--design-rule: #27272a;
+		--design-ink: #f4f4f5;
+		--design-secondary: #a1a1aa;
 	}
 }

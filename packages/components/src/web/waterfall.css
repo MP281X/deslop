@@ -61,10 +61,9 @@ button.design-time-row[data-inspected] {
 .design-time-heading {
 	color: var(--design-secondary);
 	font:
-		12px/1.5 -apple-system,
-		system-ui,
-		'Geist Variable',
-		sans-serif;
+		11.5px/1.5 'Geist Mono Variable',
+		'SF Mono',
+		monospace;
 	font-variant-numeric: tabular-nums;
 }
 
@@ -96,7 +95,7 @@ button.design-time-row[data-inspected] {
 	inset-inline-start: var(--left);
 	height: 100%;
 	width: var(--width);
-	border-radius: 3px;
+	border-radius: 0;
 	background: var(--design-time-app, var(--design-outline));
 }
 

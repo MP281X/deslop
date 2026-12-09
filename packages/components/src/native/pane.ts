@@ -11,6 +11,7 @@ import {
 	lineLimit,
 	listStyle,
 	monospacedDigit,
+	scrollEdgeEffectStyle,
 	tint
 } from '@expo/ui/swift-ui/modifiers'
 import type {View} from 'effect/ui'
@@ -136,7 +137,7 @@ export function row<M>(
 		)
 }
 
-// A row's one action, the system's prominent button in the app's hue, such as Sign In.
+// A row's one action, iOS 26's prominent Liquid Glass pill in the app's hue, such as Sign In.
 export function rowAction<M>(
 	ui: ExpoUi,
 	options: {readonly disabled: boolean; readonly hue: string; readonly label: string},
@@ -148,7 +149,7 @@ export function rowAction<M>(
 			.prop('label', options.label)
 			.prop('modifiers', [
 				{$type: 'disabled', disabled: options.disabled},
-				buttonStyle('borderedProminent'),
+				buttonStyle('glassProminent'),
 				{$type: 'buttonBorderShape', shape: 'capsule'},
 				{$type: 'controlSize', size: 'small'},
 				tint(options.hue),
@@ -284,7 +285,7 @@ export function list<M>(
 	const base = ui
 		.List<M>()
 		.key(options.key)
-		.prop('modifiers', [listStyle('insetGrouped')])
+		.prop('modifiers', [listStyle('insetGrouped'), scrollEdgeEffectStyle('soft', 'vertical')])
 	const selected = Option.match(Option.fromUndefinedOr(options.selection), {
 		onNone: () => base,
 		onSome: selection => selection.select(base.prop('selection', Option.toArray(selection.id)), 'selectionChange')

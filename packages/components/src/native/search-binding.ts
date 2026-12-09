@@ -2,7 +2,7 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Effect, Equal, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
-import {listStyle} from '@expo/ui/swift-ui/modifiers'
+import {listStyle, scrollEdgeEffectStyle} from '@expo/ui/swift-ui/modifiers'
 import {Component, Mount, UiSchema} from 'effect/ui'
 
 import type {SwiftUIPropsEncoded} from './host.ts'
@@ -111,6 +111,7 @@ export function searchable<M>(list: ListElement<M>, search: SearchOptions<M>, ro
 				onSome: text =>
 					list.prop('modifiers', [
 						listStyle('insetGrouped'),
+						scrollEdgeEffectStyle('soft', 'vertical'),
 						{$type: 'searchable', placement: 'automatic', prompt: search.prompt, text},
 						...Option.toArray(
 							Option.map(scopes, found => ({
