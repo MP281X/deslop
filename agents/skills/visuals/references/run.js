@@ -1,11 +1,12 @@
-// Single CLI helper for visual audits, journey bundling, video cuts, and still crops.
-// Usage: vp run visuals -- <audit|journey|cut <cut.json>|crop <video> <sec> <x,y,w,h> <viewportW> <out.png>>
+// Repo-agnostic CLI helper for visual audits, journey bundling, video cuts, and still crops.
+// Usage: node ~/.claude/skills/visuals/references/run.js <audit|journey|cut <cut.json>|crop <video> <sec> <x,y,w,h> <viewportW> <out.png>>
 import {execFileSync} from 'node:child_process'
 import {chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs'
+import {homedir} from 'node:os'
 import {join} from 'node:path'
 
 const dir = import.meta.dirname
-const root = join(dir, '../../../..')
+const mediaDirs = [join(dir, '../../../../apps/stash/src/media'), join(homedir(), 'deslop/apps/stash/src/media')]
 
 function emit(content, outPath) {
 	if (outPath) {
@@ -22,7 +23,8 @@ function ensureFfmpeg() {
 	for (const name of ['ffmpeg', 'ffprobe']) {
 		const target = join(binDir, name)
 		if (!existsSync(target)) {
-			const src = join(root, 'apps/stash/src/media', `${name}.zst`)
+			const src = mediaDirs.map(d => join(d, `${name}.zst`)).find(existsSync)
+			if (!src) throw new Error(`Missing ${name}.zst in ${mediaDirs.join(' or ')}`)
 			execFileSync('zstd', ['-d', '-f', '-q', src, '-o', target], {stdio: 'inherit'})
 			chmodSync(target, 0o755)
 		}
@@ -46,7 +48,7 @@ if (cmd === 'audit') {
 } else if (cmd === 'crop') {
 	const [video, sec, box, viewportW, out] = args
 	if (!video || !sec || !box || !viewportW || !out) {
-		console.error('Usage: vp run visuals -- crop <video> <sec> <x,y,w,h> <viewportW> <out.png>')
+		console.error('Usage: run.js crop <video> <sec> <x,y,w,h> <viewportW> <out.png>')
 		process.exit(1)
 	}
 	const env = ensureFfmpeg()
@@ -62,8 +64,6 @@ if (cmd === 'audit') {
 		stdio: 'inherit'
 	})
 } else {
-	console.error(
-		'Usage: vp run visuals -- <audit|journey|cut <cut.json>|crop <video> <sec> <x,y,w,h> <viewportW> <out.png>>'
-	)
+	console.error('Usage: run.js <audit|journey|cut <cut.json>|crop <video> <sec> <x,y,w,h> <viewportW> <out.png>>')
 	process.exit(1)
 }

@@ -13,7 +13,7 @@ export default defineConfig({
 		arrowParens: 'avoid',
 		bracketSpacing: false,
 		// Icon Composer writes and reads its own JSON layout; the prototype stays dense because agents read it into context.
-		ignorePatterns: ['**/*.gen.ts', '**/*.icon/**', '.claude/skills/visuals/references/prototype.html'],
+		ignorePatterns: ['**/*.gen.ts', '**/*.icon/**', 'agents/skills/visuals/references/prototype.html'],
 		objectWrap: 'collapse',
 		printWidth: 120,
 		semi: false,
@@ -53,7 +53,7 @@ export default defineConfig({
 		env: {browser: true, builtin: true, node: true},
 		extends: [lint],
 		// Skill scripts run inside an app's page through preview_evaluate, or in plain Node to cut a recording, outside the app stack the preset checks.
-		ignorePatterns: ['**/*.gen.ts', '.claude/**'],
+		ignorePatterns: ['**/*.gen.ts', 'agents/**'],
 		rules: {
 			'@deslop/lint/app-layout': 'error',
 			'@deslop/lint/feature-rpc': 'error',
@@ -76,7 +76,6 @@ export default defineConfig({
 		// Each package's test script replays from the cache while its inputs are unchanged; a stopped preview server exits 130, so it is never cached.
 		cache: true,
 		tasks: {
-			'agent-links': {cache: false, command: 'bash .claude/agent-links.sh'},
 			// TSRS_FAST checks each tsconfig's whole program, including files lint ignores; the templates get a syntax-only pass. Build output and Fallow's cache are not sources.
 			check: {
 				cache: {input: [{auto: true}, '!.fallow/**', '!**/dist/**']},
@@ -132,8 +131,7 @@ export default defineConfig({
 				cache: false,
 				command: ['deslop-lint app-files', 'vp run --no-cache --filter "./apps/*" configure:web']
 			},
-			test: 'vp run -r --parallel test',
-			visuals: {cache: false, command: 'node .claude/skills/visuals/references/run.js'}
+			test: 'vp run -r --parallel test'
 		}
 	},
 	// Each package's test script runs Vitest with this config from its own directory; a package's config holds no test settings.

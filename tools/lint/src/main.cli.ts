@@ -131,16 +131,7 @@ const checkAgentText = Effect.gen(function* () {
 		Array.groupBy(
 			yield* pipe(
 				yield* (yield* ChildProcessSpawner.ChildProcessSpawner).string(
-					ChildProcess.make('git', [
-						'ls-files',
-						'-z',
-						'--',
-						'.claude/*.md',
-						'.codex/*.md',
-						'.gemini/*.md',
-						'AGENTS.md',
-						'*/AGENTS.md'
-					])
+					ChildProcess.make('git', ['ls-files', '-z', '--', 'agents/*.md', 'AGENTS.md', '*/AGENTS.md'])
 				),
 				String.split('\0'),
 				Array.filter(String.isNonEmpty),

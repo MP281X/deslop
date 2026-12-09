@@ -1,6 +1,6 @@
 # Maintenance
 
-A pass runs Update, Reconcile, and Check on `worker` (plus Mac steps when online), reporting only faults, unplaced items (one row each, colored by action, with owner and future rule), and denied steps. Omit all-interface listeners, T3 updates or deleted files waiting on user restart, and active caches. Delete with `rm -r` or `sudo rm -r`, never `-f` (Codex blocks forced `rm`). A refusal or failure skips only its step.
+A pass runs Update, Reconcile, and Check on `worker`, reporting only faults, unplaced items (one row each, colored by action, with owner and future rule), and denied steps. Omit all-interface listeners, T3 updates or deleted files waiting on user restart, and active caches. Delete with `rm -r` or `sudo rm -r`, never `-f` (Codex blocks forced `rm`). A refusal or failure skips only its step.
 
 - **User-only:** `t3 update`, `t3 doctor --fix`, `t3 service restart`, reboots.
 - **Never touch:** history (T3 DBs/logs, `~/.claude/projects`, `~/.codex/sessions`, `~/.gemini/antigravity-cli/conversations`, `~/.t3/userdata/providers/antigravity`), credentials, production data, running jobs, or worktrees of running threads.
@@ -18,9 +18,8 @@ Thread-owned worktrees, previews, containers, listeners, and `/tmp` files stay u
 ## Update
 
 - **Debian:** `sudo apt-get update`, `upgrade -y`, `autoremove -y`, `clean`; `vp upgrade`; `agy update`; `gh extension upgrade --all`; AWS CLI (`--update`). Update `glab` `.deb` from GitLab's latest release permalink when newer.
-- **Mac:** `vp upgrade`; report pending macOS updates from `softwareupdate -l`.
 - **T3 CLI:** match `t3 --version` to `activeVersion` in `~/.t3/runtime/service-state.json` via `vp install -g t3@<activeVersion>` (never newer).
-- **Config:** `git -C ~/deslop pull --ff-only` (only `git restore .` harness re-indent or `theme`/`[tui]` edits; real changes go in a PR), then run `vp run agent-links`.
+- **Config:** `git -C ~/deslop pull --ff-only` (only `git restore .` harness re-indent or `theme`/`[tui]` edits; real changes go in a PR), then rerun [Agent links](#agent-links).
 
 ## Reconcile
 
@@ -31,19 +30,40 @@ Remove undeclared recreatable state (previews, demos, scratch checkouts, stray c
 - **Root checkouts & caches:** clean `~/deslop` and `~/dual` (`git clean -dx -f` keeping `.env`) when no local thread uses them. Prune unused `ms-playwright`, `node-gyp`, `puppeteer`, `google-chrome-for-testing-headless` in `~/.cache`, `~/.npm/_npx`, old Claude versions in `~/.local/share/claude/versions`, old T3 versions (keep `activeVersion`, `ExecStart` launcher, and newer; skip during uncommitted update), `docker image/network/builder prune -a -f` (never `system prune`), and `pnpm store prune` when idle.
 - **Previews & containers:** stop previews and remove `tailscale serve` routes / Deploy `remove_exposure` with no backing listener. Remove Dual Postgres/OpenSandbox containers & volumes once their thread settles, plus leftover `testcontainers-ryuk-*` and unnamed test Postgres containers.
 - **Branches:** in each repo, fetch/prune and check non-default local/remote tips authored solely by the user (`dev@mp281x.xyz` on GitHub, `matteopaludgnach@datapizza.tech` on GitLab) with no open PR/MR, unsettled thread, or worktree. Unlink merged/closed PRs. Delete one branch per command after re-confirming `gh pr list --head <branch> --state open --json number -q length` prints `0` (`glab mr list --source-branch <branch>` empty) via `git branch -D` or `git push <remote> --delete <branch>`.
-- **Mac caches (when idle):**
-
-```bash
-find ~/Library/Caches -maxdepth 1 -type d \( -iname '*updater*' -o -name '*.ShipIt' -o -name 'com.apple.Safari*' -o -name 'com.t3tools.t3code*' \) -exec rm -r -- {} +
-find "$HOME/Library/Application Support" -maxdepth 2 -path '*/t3code*/*' \( -name Cache -o -name 'Code Cache' \) -exec rm -r -- {} +
-find ~/.vite-plus -maxdepth 1 -name '[0-9]*' ! -name "$(readlink ~/.vite-plus/current)" -exec rm -r -- {} +
-find ~/.vite-plus/js_runtime/node -mindepth 1 -maxdepth 1 ! -name "$(node --version | cut -c2-)*" ! -name index_cache.json -exec rm -r -- {} +
-rm -r ~/Library/Caches/Google/Chrome ~/.npm ~/.vite-plus/package_manager
-```
 
 ## Check
 
 - **Disk & units:** `df -h`, `df -i`, `du -xhd1` (`~`, `/var/lib`, `/tmp`), `sudo lsof -l +L1 -nP`; `systemctl --failed` and `systemctl --user --failed` empty.
 - **Docker, T3, sshd, VPN, Gateway:** `docker info` works without `sudo`; `t3 --version` matches `activeVersion`, `t3 doctor --base-dir ~/.t3 --dry-run` prints "Nothing to repair", `t3 connect status` shows reachable; `sudo sshd -T` shows `usepam yes`, `passwordauthentication no`, `permitrootlogin no`; `git -C ~/dual ls-remote -q origin HEAD` succeeds; `list_mcp_connections` all `Connected`.
-- **Agents:** `find ~/.claude/settings.json ~/.claude/CLAUDE.md ~/.claude/skills ~/.codex/config.toml ~/.codex/instructions.md ~/.codex/rules/deny.rules ~/.codex/skills/{*,.system} ~/.gemini/AGENTS.md ~/.gemini/config/{skills,config.json,hooks.json} ~/.t3/userdata/providers/antigravity/*/config/{config.json,hooks.json} -maxdepth 0 ! -type l` prints only `~/.codex/skills/.system`; `find -L ~/.claude/skills ~/.codex/skills ~/.gemini/config/skills -maxdepth 1 -type l` prints nothing; `~/deslop` clean on `main`. Repair links with `vp run agent-links`.
+- **Agents:** `find ~/.claude/settings.json ~/.claude/CLAUDE.md ~/.claude/skills ~/.codex/config.toml ~/.codex/instructions.md ~/.codex/rules/deny.rules ~/.codex/skills/{*,.system} ~/.gemini/AGENTS.md ~/.gemini/config/{skills,config.json,hooks.json} ~/.t3/userdata/providers/antigravity/*/config/{config.json,hooks.json} -maxdepth 0 ! -type l` prints only `~/.codex/skills/.system`; `find -L ~/.claude/skills ~/.codex/skills ~/.gemini/config/skills -maxdepth 1 -type l` prints nothing; `~/deslop` clean on `main`.
 - **T3 project scripts:** keep each project's `scripts` (`t3_project_update`) equal to `projectSettingsOverrides.<id>.defaultProjectScripts`; don't edit `projectScriptOverrides`.
+
+## Agent links
+
+Run after adding/removing a skill or when a harness replaces a link with a file (`~/.codex/skills` stays a real folder for `.system`).
+
+```bash
+r=~/deslop/agents
+mkdir -p ~/.claude ~/.codex/rules ~/.codex/skills ~/.gemini/config
+ln -sfn $r/claude/settings.json ~/.claude/settings.json
+ln -sfn $r/preferences.md ~/.claude/CLAUDE.md
+rm -f ~/.claude/agents/pair.md
+[ -L ~/.claude/skills ] || mv ~/.claude/skills ~/.claude/skills.old 2>/dev/null
+ln -sfn $r/skills ~/.claude/skills
+find ~/.codex/skills -maxdepth 1 -type l -delete
+ln -sfn $r/skills/* ~/.codex/skills/
+ln -sfn $r/codex/config.toml ~/.codex/config.toml
+ln -sfn $r/preferences.md ~/.codex/instructions.md
+ln -sfn $r/codex/deny.rules ~/.codex/rules/deny.rules
+codex execpolicy check --rules ~/.codex/rules/deny.rules true
+ln -sfn $r/preferences.md ~/.gemini/AGENTS.md
+[ -L ~/.gemini/config/skills ] || mv ~/.gemini/config/skills ~/.gemini/config/skills.old 2>/dev/null
+ln -sfn $r/skills ~/.gemini/config/skills
+ln -sfn $r/gemini/config.json ~/.gemini/config/config.json
+ln -sfn $r/gemini/hooks.json ~/.gemini/config/hooks.json
+for d in ~/.t3/userdata/providers/antigravity/*/config; do
+  [ -d "$d" ] || continue
+  ln -sfn ~/.gemini/config/config.json "$d/config.json"
+  ln -sfn ~/.gemini/config/hooks.json "$d/hooks.json"
+done
+```

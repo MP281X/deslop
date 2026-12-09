@@ -1,3 +1,8 @@
+---
+name: prs
+description: 'Load before opening, stacking, updating, or reviewing a pull request or merge request.'
+---
+
 # Pull requests
 
 - **Unlink** PRs as soon as the host reports them merged or closed.

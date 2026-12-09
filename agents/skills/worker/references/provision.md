@@ -1,6 +1,6 @@
 # Provisioning
 
-Bare-metal setup for a new `worker` or Mac. For routine updates, cleanup, and checks see [maintenance.md](maintenance.md).
+Bare-metal setup for a new `worker`. For routine updates, cleanup, and checks see [maintenance.md](maintenance.md).
 
 ## Debian machine (`worker`)
 
@@ -12,12 +12,8 @@ From a Debian netinst, in order:
 4. **Network.** `openvpn3 config-import --config <datapizza.ovpn> --name datapizza --persistent`; `sudo tailscale up --accept-routes --advertise-routes=<git.datapizza.tech IPv4>/32,<worker public IPv4>/32` (approve in admin console); `sudo tailscale set --operator=mp281x`. Over tailnet: `ufw default deny incoming`, allow everything `in on tailscale0` and publicly only TCP 80, 443, 25565 and UDP 443, then `ufw enable`. Set `net.ipv4.ip_unprivileged_port_start = 80` in `/etc/sysctl.d/90-unprivileged-ports.conf` and `sudo sysctl --system`.
 5. **Shell.** `loginctl enable-linger mp281x`; `/etc/sysctl.d/90-agents.conf` with `fs.inotify.max_user_instances = 8192`, `fs.inotify.max_user_watches = 1048576`, `vm.swappiness = 10`; `LimitNOFILE=524288` in a `t3code.service` drop-in; empty `/etc/motd` and non-executable `/etc/update-motd.d/*`; `sudo systemctl set-property <unit> MemoryLow=1G` on `user.slice`, `user-1000.slice`, `user@1000.service`; install Vite+ (`VP_HOME="$HOME/.vite-plus"`) and Claude Code; put `$HOME/.local/bin:$HOME/.vite-plus/bin` first on `PATH` in `~/.bashrc`; set `minimumReleaseAgeExclude: ["@deslop/*"]` in `~/.config/pnpm/config.yaml`.
 6. **T3.** `vp install -g t3@nightly`, `t3 service install`, `t3 connect link --headless`, `t3 connect publish`, `t3 browser setup`, `sudo hostnamectl set-hostname worker`.
-7. **Accounts.** Sign in to `gh`, `glab --hostname git.datapizza.tech`, `claude`, `codex --device-auth`, `agy acp --login`, [AWS](dual.md#aws). Run `gh auth setup-git`, `gh extension install github/gh-stack`; clone repos; `t3 project add`; run `vp run agent-links`; set up [Keyring and MCP](#keyring-and-mcp); add an `ed25519` key to the Mac's `authorized_keys`.
+7. **Accounts.** Sign in to `gh`, `glab --hostname git.datapizza.tech`, `claude`, `codex --device-auth`, `agy acp --login`, and AWS (`dual` skill). Run `gh auth setup-git`, `gh extension install github/gh-stack`; clone repos; `t3 project add`; run [maintenance.md#agent-links](maintenance.md#agent-links); set up [Keyring and MCP](#keyring-and-mcp); add an `ed25519` key to the Mac's `authorized_keys`.
 8. **SSH keys only** (after verifying key login): `/etc/ssh/sshd_config.d/10-keys-only.conf` (`UsePAM yes`, `PasswordAuthentication no`, `KbdInteractiveAuthentication no`, `PermitRootLogin no`, `X11Forwarding no`), `sudo sshd -t && sudo systemctl reload ssh`.
-
-## Mac
-
-Only T3, Xcode, and Vite+ (no agents or apps). Install Vite+ (`curl -fsSL https://vite.plus | bash`); export `PATH="$HOME/.local/bin:$HOME/.vite-plus/bin:$PATH"` and `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` in `~/.zshenv`. Xcode: `open "macappstore://apps.apple.com/app/id497799835"`.
 
 ## Keyring and MCP
 
