@@ -59,7 +59,7 @@ rm -r ~/Library/Caches/Google/Chrome ~/.npm ~/.vite-plus/package_manager
 - **Disk.** `df -h` and `df -i` per mount; `du -xhd1` under the home, `/var/lib` and `/tmp`; `sudo lsof -l +L1 -nP` for deleted-but-open files.
 - **Units.** `systemctl --failed` and `systemctl --user --failed` are empty.
 - **Docker.** `docker info` runs without `sudo`; otherwise T3 started before `mp281x` joined `docker`, and the reboot is the user's.
-- **Agents.** `find ~/.claude/settings.json ~/.claude/agents/pair.md ~/.claude/skills ~/.codex/config.toml ~/.codex/instructions.md ~/.codex/rules/deny.rules ~/.codex/skills/{*,.system} ~/.gemini/AGENTS.md ~/.gemini/config/{skills,config.json,hooks.json} ~/.t3/userdata/providers/antigravity/*/config/{config.json,hooks.json} -maxdepth 0 ! -type l` prints only `~/.codex/skills/.system`; `find -L ~/.claude/skills ~/.codex/skills ~/.gemini/config/skills -maxdepth 1 -type l` prints nothing; `~/deslop` is clean on current `main`.
+- **Agents.** `find ~/.claude/settings.json ~/.claude/CLAUDE.md ~/.claude/skills ~/.codex/config.toml ~/.codex/instructions.md ~/.codex/rules/deny.rules ~/.codex/skills/{*,.system} ~/.gemini/AGENTS.md ~/.gemini/config/{skills,config.json,hooks.json} ~/.t3/userdata/providers/antigravity/*/config/{config.json,hooks.json} -maxdepth 0 ! -type l` prints only `~/.codex/skills/.system`; `find -L ~/.claude/skills ~/.codex/skills ~/.gemini/config/skills -maxdepth 1 -type l` prints nothing; `~/deslop` is clean on current `main`.
 - **T3.** `t3 --version` equals `activeVersion`; `t3 doctor --base-dir ~/.t3 --dry-run` prints "Nothing to repair"; `t3 connect status` ends "✓ Other devices can reach this machine".
 - **sshd.** `sudo sshd -T` shows `usepam yes`, `passwordauthentication no`, `permitrootlogin no`.
 - **VPN.** `git -C ~/dual ls-remote -q origin HEAD` succeeds; otherwise Dual's [VPN](dual.md#vpn).
@@ -86,18 +86,19 @@ Also after a harness replaced a link with a file. `~/.codex/skills` stays a real
 
 ```bash
 r=~/deslop
-mkdir -p ~/.claude/agents ~/.codex/rules ~/.codex/skills ~/.gemini/config
+mkdir -p ~/.claude ~/.codex/rules ~/.codex/skills ~/.gemini/config
 ln -sfn $r/.claude/settings.json ~/.claude/settings.json
-ln -sfn $r/.claude/agents/pair.md ~/.claude/agents/pair.md
+ln -sfn $r/.claude/preferences.md ~/.claude/CLAUDE.md
+rm -f ~/.claude/agents/pair.md
 [ -L ~/.claude/skills ] || mv ~/.claude/skills ~/.claude/skills.old 2>/dev/null
 ln -sfn $r/.claude/skills ~/.claude/skills
 find ~/.codex/skills -maxdepth 1 -type l -delete
 ln -sfn ~/.claude/skills/* ~/.codex/skills/
 ln -sfn $r/.codex/global-config.toml ~/.codex/config.toml
-ln -sfn $r/.claude/agents/pair.md ~/.codex/instructions.md
+ln -sfn $r/.claude/preferences.md ~/.codex/instructions.md
 ln -sfn $r/.codex/rules/deny.rules ~/.codex/rules/deny.rules
 codex execpolicy check --rules ~/.codex/rules/deny.rules true
-ln -sfn $r/.claude/agents/pair.md ~/.gemini/AGENTS.md
+ln -sfn $r/.claude/preferences.md ~/.gemini/AGENTS.md
 [ -L ~/.gemini/config/skills ] || mv ~/.gemini/config/skills ~/.gemini/config/skills.old 2>/dev/null
 ln -sfn $r/.claude/skills ~/.gemini/config/skills
 ln -sfn $r/.gemini/config.json ~/.gemini/config/config.json

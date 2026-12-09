@@ -98,7 +98,6 @@
 		"claude-test@builtin": false
 	},
 	"feedbackDrafts": "off",
-	"agent": "pair",
 	"autoMemoryEnabled": false,
 	"autoDreamEnabled": false
 }
