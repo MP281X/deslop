@@ -28,8 +28,8 @@ export type FieldPropsEncoded = {
 	readonly text?: number | undefined
 }
 
-// This package's own picture view: a remote URL, drawn as a template or in its own colours.
-export type RemoteImageEncoded = {readonly template?: boolean; readonly url?: string}
+// This package's own picture view: a remote URL, drawn as a template or in its own colours, optionally cropping to fill.
+export type RemoteImageEncoded = {readonly fill?: boolean; readonly template?: boolean; readonly url?: string}
 
 // The props of each SwiftUI view Expo UI registers, by the names and types it hands to Swift, so `.prop` with another type does not compile.
 export type SwiftUIViewsEncoded = {

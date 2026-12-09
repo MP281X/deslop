@@ -4,12 +4,15 @@ import type {ExpoUi} from './expo-ui.ts'
 
 import type {SFSymbol} from '#src/shared/model.ts'
 import type {Scheme} from '#src/shared/styles.ts'
+import {palettes} from '#src/shared/styles.ts'
 
 const SIZE = 30
 const TILES = {dark: '#2c2c2e', light: '#e5e5ea'} as const satisfies Record<Scheme, string>
 const BACKED = '#1c1c1e'
 
 export type LogoOptions = {
+	// A small secondary SF Symbol placed at the bottom-trailing corner, such as a device icon beside a browser mark.
+	readonly badge?: SFSymbol
 	// A mark that needs a dark tile in light mode, such as a white logo.
 	readonly pale?: boolean
 	readonly scheme: Scheme
@@ -23,7 +26,7 @@ export type LogoOptions = {
 // A logo on the neutral tile every row shares, or an SF Symbol in its colour.
 export function LogoTile<M>(ui: ExpoUi, options: LogoOptions) {
 	const backed = options.pale === true && options.scheme === 'light'
-	return ui
+	const tile = ui
 		.Stack<M>()
 		.prop('modifiers', [
 			{$type: 'frame', height: SIZE, width: SIZE},
@@ -48,5 +51,25 @@ export function LogoTile<M>(ui: ExpoUi, options: LogoOptions) {
 						{$type: 'frame', height: 17, width: 17}
 					])
 			})
+		)
+	if (options.badge === undefined) return tile
+	return ui
+		.Overlay<M>()
+		.prop('alignment', 'bottomTrailing')
+		.children(
+			tile,
+			ui
+				.Stack<M>()
+				.prop('modifiers', [
+					{$type: 'frame', height: 14, width: 14},
+					{
+						$type: 'background',
+						cornerRadius: 4,
+						shape: 'roundedRectangle',
+						style: {color: palettes[options.scheme].surface, type: 'color'}
+					},
+					{$type: 'offset', x: 3, y: 3}
+				])
+				.children(ui.Image<M>().prop('color', options.tint).prop('size', 9).prop('systemName', options.badge))
 		)
 }

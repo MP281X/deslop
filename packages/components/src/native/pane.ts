@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Option} from 'effect'
+import {Array, Number, Option, Order, Record, pipe} from 'effect'
 
 import {
 	buttonStyle,
@@ -8,6 +8,7 @@ import {
 	font,
 	foregroundStyle,
 	frame,
+	lineLimit,
 	listStyle,
 	monospacedDigit,
 	tint
@@ -61,7 +62,7 @@ export function section<M>(ui: ExpoUi, key: string, title: string, rows: Content
 		.children(ui.Slot<M>().prop('name', 'content').children(rows))
 }
 
-// A system row: its mark, its name in the colour of its state, a line under the name when it needs one, at most one number and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and moves beside the name at accessibility text sizes, as in Settings. A row's divider starts where its name does, the stock inset past the mark, whichever way its name wraps.
+// A system row: its mark, its name in the colour of its state, a line under the name when it needs one, at most one number and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and stays on one line; a long name truncates with an ellipsis unless `wrap` asks for multiple lines. Every row's divider starts at the row content's leading edge, as in Settings.
 export function row<M>(
 	ui: ExpoUi,
 	options: {
@@ -71,15 +72,20 @@ export function row<M>(
 		readonly mark?: Leaf<M> | undefined
 		readonly mono?: boolean | undefined
 		readonly name: string
-		// A quiet line under the name, such as where a session is from.
+		// A quiet line under the name, such as a train number or last active time.
 		readonly subtitle?: string | undefined
 		readonly value?: string | undefined
+		// Allow multi-line wrapping for rows whose full sentence matters, such as log messages.
+		readonly wrap?: boolean | undefined
 	}
 ) {
 	const value =
 		options.value === undefined || options.value === ''
 			? undefined
-			: ui.Text<M>().prop('text', options.value).prop('modifiers', [monospacedDigit()])
+			: ui
+					.Text<M>()
+					.prop('text', options.value)
+					.prop('modifiers', [monospacedDigit(), lineLimit(1), {$type: 'fixedSize', horizontal: true}])
 	// The number and the action share the row's trailing edge; one never sits under the other.
 	const content =
 		value !== undefined && options.action !== undefined
@@ -114,6 +120,7 @@ export function row<M>(
 										.prop('text', options.name)
 										.prop('modifiers', [
 											font({design: options.mono === true ? 'monospaced' : 'default', textStyle: 'body'}),
+											...(options.wrap === true ? Array.empty<Modifier>() : [lineLimit(1)]),
 											...(options.color === undefined ? Array.empty<Modifier>() : [foregroundStyle(options.color)])
 										]),
 									options.subtitle === undefined || options.subtitle === ''
@@ -121,7 +128,7 @@ export function row<M>(
 										: ui
 												.Text<M>()
 												.prop('text', options.subtitle)
-												.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY])
+												.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY, lineLimit(1)])
 								)
 						)
 				),
@@ -156,7 +163,10 @@ export function linkRow<M>(ui: ExpoUi, options: Parameters<typeof row<M>>[1], op
 		ui
 			.Button<M>()
 			.key(options.id)
-			.prop('modifiers', [foregroundStyle({style: 'primary', type: 'hierarchical'})])
+			.prop('modifiers', [
+				foregroundStyle({style: 'primary', type: 'hierarchical'}),
+				{$type: 'alignmentGuide', guide: 'listRowSeparatorLeading', value: 0}
+			])
 			// The row opens, never selects: it carries no selection tag.
 			.children(row(ui, options).prop('modifiers', [{$type: 'contentShape', shape: 'rectangle'}]))
 	)
@@ -168,16 +178,33 @@ export function rangeRow(_ui: ExpoUi, options: RangeOptions): false {
 	return false
 }
 
-// The app's one tint over a chart's bars.
-function painted(drawn: readonly MirrorOptions['up'][number][]) {
-	return Array.map(drawn, bar => ({...bar, color: chartInk.current}))
+// Collapse stacked parts within each slot into one bar of one tint, so semi-transparent parts never double-blend into bands.
+function painted(drawn: readonly MirrorOptions['up'][number][], color: string) {
+	return pipe(
+		drawn,
+		Array.filter(bar => bar.y > 0),
+		Array.groupBy(bar => `${bar.x}`),
+		Record.values,
+		Array.map(slot => {
+			const head = Array.headNonEmpty(slot)
+			return {
+				color,
+				opacity: Array.reduce(slot, head.opacity, (best, bar) => Number.max(best, bar.opacity)),
+				value: Number.sumAll(Array.map(slot, bar => bar.value)),
+				x: head.x,
+				y: Number.sumAll(Array.map(slot, bar => bar.y))
+			}
+		}),
+		Array.sort(Order.mapInput(Order.Number, (bar: {readonly x: number}) => bar.x))
+	)
 }
 
-// The one chart over the range, under its total when it has one, such as `7.1M tokens`. Its bars carry the app's one tint; a range with fewer than three bars is no chart at all.
+// The one chart over the range, under its total when it has one, such as `7.1M tokens`. Upward bars carry the app's tint and downward bars the error colour; a range with fewer than three bars is no chart at all.
 export function chartCell<M>(
 	ui: ExpoUi,
 	options: {
 		readonly chart: MirrorOptions
+		readonly detail?: {readonly color: string; readonly text: string} | undefined
 		readonly height?: number
 		readonly pick: View.Part<string, [event: string]>
 		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
@@ -212,7 +239,16 @@ export function chartCell<M>(
 								ui
 									.Text<M>()
 									.prop('text', total.unit)
-									.prop('modifiers', [font({textStyle: 'body'}), SECONDARY])
+									.prop('modifiers', [font({textStyle: 'body'}), SECONDARY]),
+								options.detail !== undefined &&
+									ui
+										.Text<M>()
+										.prop('text', `· ${options.detail.text}`)
+										.prop('modifiers', [
+											font({textStyle: 'subheadline'}),
+											monospacedDigit(),
+											foregroundStyle(options.detail.color)
+										])
 							)
 					)
 				),
@@ -222,7 +258,12 @@ export function chartCell<M>(
 					.prop('modifiers', [frame({height: options.height ?? 150}), dynamicTypeSize({max: 'xxxLarge'})])
 					.children(
 						MirrorChart<M>(
-							{...options.chart, down: painted(options.chart.down), up: painted(options.chart.up), whole: true},
+							{
+								...options.chart,
+								down: painted(options.chart.down, chartInk.error),
+								up: painted(options.chart.up, chartInk.current),
+								whole: true
+							},
 							options.pick
 						)
 					)

@@ -6,6 +6,7 @@
 	flex: none;
 	height: 28px;
 	justify-content: center;
+	position: relative;
 	width: 28px;
 }
 
@@ -27,4 +28,22 @@
 .design-tile > svg {
 	height: 16px;
 	width: 16px;
+}
+
+.design-tile-badge {
+	align-items: center;
+	background: var(--design-surface);
+	border-radius: 4px;
+	bottom: -3px;
+	display: inline-flex;
+	height: 14px;
+	justify-content: center;
+	position: absolute;
+	right: -3px;
+	width: 14px;
+}
+
+.design-tile-badge > svg {
+	height: 10px;
+	width: 10px;
 }
