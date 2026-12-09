@@ -8,6 +8,7 @@ on:
     types: [opened, synchronize, reopened, closed]
   push:
     branches: [main, 'testflight/**']
+  workflow_dispatch:
 
 # A newer push replaces the older run: a pull request's ref is its merge ref, and each release ships everything since the last one.
 concurrency:
@@ -61,7 +62,7 @@ jobs:
       # Apple's acceptance leaves a receipt named for the fingerprint that expires after 80 days, ten before TestFlight drops the build; a fingerprint without one builds on a Mac.
       - name: Find iPhone builds without a TestFlight receipt
         id: native
-        if: github.event_name == 'push' || github.event.pull_request.merged
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || github.event.pull_request.merged
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -78,7 +79,7 @@ jobs:
           done
           echo "apps=$(jq -sc . <<< "${builds[*]}")" >> "$GITHUB_OUTPUT"
 
-      # The fingerprint is the hash of the tarball packed before the version bump, which packs the same bytes each time, so an unchanged package and a retry's published one both skip.
+      # The fingerprint is the hash of the tarball packed before the version bump, so unchanged packages skip; checking 0.1.$RELEASE_NUMBER also skips packages already published on an earlier attempt when an uncached rebuild changes update.json.
       # An app bundles everything, so its manifest drops dependencies, scripts and its source entry; the standards CLI bundles its version, so it builds again after the bump.
       - name: Publish changed packages
         if: github.ref == 'refs/heads/main' || github.event.pull_request.merged
@@ -91,6 +92,10 @@ jobs:
             vp pm pack --pack-destination "$pack" > /dev/null
             fingerprint=$(sha256sum "$pack"/*.tgz | cut -c1-64)
             name=$(jq -r .name package.json)
+            if [[ $(npm view "$name@0.1.$RELEASE_NUMBER" version 2>/dev/null || true) == "0.1.$RELEASE_NUMBER" ]]; then
+              echo "- $name 0.1.$RELEASE_NUMBER already published" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
             published=$(npm view "$name" fingerprint)
             if [[ $published == "$fingerprint" ]]; then
               echo "- $name unchanged" >> "$GITHUB_STEP_SUMMARY"
@@ -100,7 +105,23 @@ jobs:
             if [[ $package == tools/* ]]; then vp run build; fi
             pack=$(mktemp -d)
             vp pm pack --pack-destination "$pack" > /dev/null
-            npm publish --loglevel=warn "$pack"/*.tgz
+            publish_log=$(mktemp)
+            for attempt in 1 2 3; do
+              if npm publish --loglevel=warn "$pack"/*.tgz 2>"$publish_log"; then
+                cat "$publish_log" >&2
+                break
+              fi
+              cat "$publish_log" >&2
+              if ! grep -q 'TLOG_CREATE_ENTRY_ERROR' "$publish_log" || (( attempt == 3 )); then
+                rm -f "$publish_log"
+                exit 1
+              fi
+              sleep 5
+              if [[ $(npm view "$name@0.1.$RELEASE_NUMBER" version 2>/dev/null || true) == "0.1.$RELEASE_NUMBER" ]]; then
+                break
+              fi
+            done
+            rm -f "$publish_log"
             echo "- $name 0.1.$RELEASE_NUMBER" >> "$GITHUB_STEP_SUMMARY"
           done
 
@@ -122,7 +143,7 @@ jobs:
   app-store:
     name: App Store ${{ matrix.app }}
     needs: verify
-    if: (github.event_name == 'push' || github.event.pull_request.merged) && needs.verify.outputs.app-store != '[]'
+    if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || github.event.pull_request.merged) && needs.verify.outputs.app-store != '[]'
     concurrency: ios-${{ matrix.app }}
     # One app's failed build leaves the other apps to ship.
     strategy:
