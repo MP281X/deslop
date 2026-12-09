@@ -16,6 +16,7 @@ import {ScopeRoute} from '#reads'
 import {detail} from '#detail/web.ts'
 import {toolbarOf} from '#directory/screen.ts'
 import {home, searchField} from '#list/web.ts'
+import {metricDetail} from '#metrics/web.ts'
 import {SourceBrowser} from '#search/screen.ts'
 
 // The list's address: the operations of the chosen app, none opened.
@@ -24,6 +25,7 @@ function listHref(screen: ScopeScreen) {
 		ScopeRoute.Home({
 			search: {
 				all: Option.isNone(screen.directorySource) ? Option.some('1' as const) : Option.none(),
+				metric: Option.none(),
 				operation: Option.none(),
 				pane: Option.some('Operations' as const),
 				range: Option.some(screen.range),
@@ -52,7 +54,10 @@ export const ScopeWebApp = scopeApp()(Html.vocabulary, (h, screen) =>
 								{href: listHref(screen), press: screen.selection.back},
 								() => screen.depth > 0
 							),
-							detail: detail(h, screen),
+							detail: Option.match(screen.metric, {
+								onNone: () => detail(h, screen),
+								onSome: metric => metricDetail(h, metric, screen.range)
+							}),
 							list: {
 								content: () => [searchField(h, filter), home(h, screen, filter)],
 								controls: [
@@ -67,7 +72,7 @@ export const ScopeWebApp = scopeApp()(Html.vocabulary, (h, screen) =>
 									}),
 									headerActions(h, toolbarOf(screen))
 								],
-								read: screen.listRead,
+								read: filter.metrics ? screen.metricsRead : screen.listRead,
 								title: 'Scope'
 							},
 							retry: screen.retry

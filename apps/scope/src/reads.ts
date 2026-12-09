@@ -27,6 +27,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
+import type {MetricDetail, MetricList, MetricQuery} from '#metrics/contract.ts'
 import type {SourceLogQuery} from '#telemetry/contract.ts'
 import {
 	AppName,
@@ -60,6 +61,7 @@ const RouteSpan = pipe(
 
 const fields = {
 	all: Schema.OptionFromOptionalKey(Schema.Literal('1')),
+	metric: Schema.OptionFromOptionalKey(Schema.String),
 	operation: Schema.OptionFromOptionalKey(Schema.String),
 	pane: Schema.OptionFromOptionalKey(Schema.Literals(['Operations', 'Traces', 'Trace', 'Span'])),
 	range: Schema.OptionFromOptionalKey(TimeFrame),
@@ -83,14 +85,15 @@ export function rangeOf(search: Search) {
 
 // Whether the URL asks for the list of operations, which the home's icon opens: the list pane, or only an app to list, as Deploy's Traces link names.
 export function listedOf(search: Search) {
-	if (Option.isSome(search.operation) || Option.isSome(search.trace)) return false
+	if (Option.isSome(search.metric) || Option.isSome(search.operation) || Option.isSome(search.trace)) return false
 	return Option.contains(search.pane, 'Operations') || (Option.isNone(search.pane) && Option.isSome(search.source))
 }
 
-// How deep the URL goes: the list, then an operation's traces or a trace, then a span.
+// How deep the URL goes: the list, then a metric or an operation's traces or a trace, then a span.
 export function levelOf(search: Search) {
 	if (Option.isSome(search.span)) return 2
 	if (
+		Option.isSome(search.metric) ||
 		Option.exists(search.pane, pane => pane !== 'Operations') ||
 		Option.isSome(search.operation) ||
 		Option.isSome(search.trace)
@@ -100,11 +103,31 @@ export function levelOf(search: Search) {
 	return 0
 }
 
+// The address of one metric of an app.
+export function metricPath(app: AppName, name: string) {
+	return ScopeRoute.print(
+		ScopeRoute.Home({
+			search: {
+				all: Option.none(),
+				metric: Option.some(name),
+				operation: Option.none(),
+				pane: Option.none(),
+				range: Option.none(),
+				side: Option.none(),
+				source: Option.some(app),
+				span: Option.none(),
+				trace: Option.none()
+			}
+		})
+	)
+}
+
 export function tracePath(id: TraceId) {
 	return ScopeRoute.print(
 		ScopeRoute.Home({
 			search: {
 				all: Option.none(),
+				metric: Option.none(),
 				operation: Option.none(),
 				pane: Option.none(),
 				range: Option.none(),
@@ -171,6 +194,9 @@ const makeReads = Effect.fnUntraced(function* () {
 
 	const activityAtoms = Atom.family((range: TimeFrame) => liveAtom(Client, 'activity.watch', range))
 	const overviewAtoms = Atom.family((range: TimeFrame) => liveAtom(Client, 'telemetry.watch', range))
+	// Scope's metrics are watched per range, and one metric's detail per app and name.
+	const metricAtoms = Atom.family((query: MetricQuery) => liveAtom(Client, 'metrics.read', query))
+	const metricsAtoms = Atom.family((range: TimeFrame) => liveAtom(Client, 'metrics.watch', range))
 	const saved = yield* deviceView(shell, SavedScope, ScopeRoute, (read, route) => {
 		if (!ScopeRoute.isAnyOf(['Home'])(route)) return Option.none()
 		const range = rangeOf(route.search)
@@ -185,6 +211,8 @@ const makeReads = Effect.fnUntraced(function* () {
 		diagnostic: Atom.family((key: string) =>
 			liveAtom(Client, 'telemetry.diagnostic', Schema.decodeSync(Schema.fromJsonString(DiagnosticQuery))(key))
 		),
+		metric: metricAtoms,
+		metrics: metricsAtoms,
 		overview: Atom.family((range: TimeFrame) =>
 			saved.read<ListOverview, ScopeReadFailure>(overviewAtoms(range), copy =>
 				copy.range === range ? Option.some(copy.overview) : Option.none()

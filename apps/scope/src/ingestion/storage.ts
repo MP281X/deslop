@@ -3,6 +3,7 @@ import {Array, Effect, Filter, Option, Schema, pipe} from 'effect'
 import type {SqlClient, Statement} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
+import {metricStorage} from './metric-storage.ts'
 import {serviceRuns} from './service-runs.ts'
 
 import {
@@ -309,7 +310,6 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 				return [yield* changesOf([...removed, ...added])]
 			})
 	})
-	// The same victim batch supplies every dependent delete and the keys its readers are watching.
 	const findVictims = SqlSchema.findAll({
 		Request: Schema.OptionFromNullOr(Trace.fields.receivedAt),
 		Result: TraceChange,
@@ -374,5 +374,12 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 	})
 	// Pick the newest real sender per app and side; only its run and release contribute to that row.
 
-	return {deleteTraces, listRuns: serviceRuns(sql), retainedSize, saveExport, saveLogs}
+	return {
+		deleteTraces,
+		listRuns: serviceRuns(sql),
+		retainedSize,
+		saveExport,
+		saveLogs,
+		...metricStorage(sql, saveResources)
+	}
 }

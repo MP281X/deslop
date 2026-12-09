@@ -14,13 +14,22 @@ import {
 } from 'effect'
 
 import {Nano} from './contract.ts'
-import type {Attribute, ExportedLog, LogsRequest, Resource, TracesRequest} from './contract.ts'
+import type {
+	Attribute,
+	ExportedLog,
+	ExportedMetric,
+	LogsRequest,
+	MetricDataPoint,
+	MetricsRequest,
+	Resource,
+	TracesRequest
+} from './contract.ts'
 
 import {ReleaseVersion, Runtime, ServiceName, SpanId, TraceId} from '#telemetry/contract.ts'
 import type {Attributes, Log, LogId, Span} from '#telemetry/contract.ts'
 
 // OTLP's attribute list as one object, each primitive unwrapped; an array or map keeps the shape OTLP sent.
-function attributesOf(attributes: readonly Attribute[]) {
+export function attributesOf(attributes: readonly Attribute[]) {
 	return Record.fromIterableWith<Attribute, string, Schema.Json>(attributes, attribute => {
 		// An OTLP attribute's one primitive value, unwrapped; an integer past what a number holds exactly stays the string OTLP sent.
 		const integer = attribute.value['intValue']
@@ -50,7 +59,7 @@ function textOf(attributes: Attributes, key: string) {
 }
 
 // The stored encoding truncates epoch nanoseconds to microseconds, then represents them as fractional milliseconds.
-function instantOf(nanos: Duration.Duration) {
+export function instantOf(nanos: Duration.Duration) {
 	return DateTime.mapEpochMillis(DateTime.makeUnsafe(0), () =>
 		Duration.toMillis(Duration.micros(Duration.toNanosUnsafe(nanos) / 1000n))
 	)
@@ -66,7 +75,7 @@ export function skewOf(times: readonly Duration.Duration[], receivedAt: DateTime
 	return Duration.zero
 }
 
-function shifted(time: Duration.Duration, skew: Duration.Duration) {
+export function shifted(time: Duration.Duration, skew: Duration.Duration) {
 	return pipe(time, Duration.subtract(skew), Duration.max(Duration.zero))
 }
 
@@ -105,7 +114,6 @@ export function senderOf(resource: Option.Option<Resource>) {
 	}
 }
 
-// Primitive leaf values of an OTLP body, without object keys: Effect logs send an array of arguments.
 function leaves(value: Schema.Json): string[] {
 	if (Array.isArray<Schema.Json>(value)) return Array.flatMap(value, leaves)
 	if (String.isString(value) || Predicate.isNumber(value) || Predicate.isBoolean(value)) return [`${value}`]
@@ -113,7 +121,7 @@ function leaves(value: Schema.Json): string[] {
 	return Array.flatMap(Record.values(value), leaves)
 }
 
-function readRecords<A>(candidates: readonly Option.Option<A>[]) {
+export function readRecords<A>(candidates: readonly Option.Option<A>[]) {
 	const records = Array.getSomes(candidates)
 	return {malformed: candidates.length - records.length, records}
 }

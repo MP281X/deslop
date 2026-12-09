@@ -1,12 +1,13 @@
 import {SqliteClient} from '@effect/sql-sqlite-node'
 
-import {Config, Duration, Effect, FileSystem, Layer, Option, Path, Schedule, Schema} from 'effect'
+import {Config, Duration, Effect, FileSystem, Layer, Option, Path, Predicate, Schedule, Schema} from 'effect'
 import type {PlatformError} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {appName, packageRoot} from '#server/package.ts'
+import {sqlDuration} from '#shared/metrics.ts'
 
 // A checkout holds `pnpm-workspace.yaml` at its root; an npm installation has none above it.
 const checkoutRoot = Effect.fnUntraced(function* (
@@ -57,6 +58,15 @@ const tuned = Layer.effectDiscard(
 	})
 )
 
+// Every statement the client builds reports its duration; a driver's own statements run as built.
+function timedSql(client: SqlClient.SqlClient): SqlClient.SqlClient {
+	return Object.assign((strings: TemplateStringsArray, ...args: readonly unknown[]) => {
+		const statement = client(strings, ...args)
+		if (Predicate.isString(strings)) return statement
+		return Effect.trackDuration(statement, sqlDuration, duration => Duration.toMillis(duration))
+	}, client)
+}
+
 // The app's one SQLite database sits in `directory`, the data directory in production and a temporary one in tests; the database and the services share one Reactivity, so a committed write reaches every live query.
 export function layerDataStore(directory: string) {
 	return Layer.unwrap(
@@ -89,7 +99,13 @@ export function layerDataStore(directory: string) {
 			}
 			return Layer.provideMerge(
 				retiredSessions,
-				Layer.provideMerge(tuned, Layer.provideMerge(SqliteClient.layer({filename}), Reactivity.layer))
+				Layer.provideMerge(
+					tuned,
+					Layer.provideMerge(
+						Layer.effect(SqlClient.SqlClient, Effect.map(SqlClient.SqlClient, timedSql)),
+						Layer.provideMerge(SqliteClient.layer({filename}), Reactivity.layer)
+					)
+				)
 			)
 		})
 	)

@@ -356,5 +356,40 @@ export const migrations = {
 				AND NOT EXISTS (SELECT 1 FROM logs WHERE logs.trace = traces.id)
 			`
 		yield* sql`DELETE FROM resources WHERE runtime = 'ci'`
+	}),
+	// A metric series is one sender's name and label set; its points are the cumulative snapshots the exporter sent.
+	'0010_metrics': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`
+				CREATE TABLE metrics (
+					id INTEGER PRIMARY KEY NOT NULL,
+					resource INTEGER NOT NULL,
+					name TEXT NOT NULL,
+					description TEXT NOT NULL,
+					unit TEXT NOT NULL,
+					kind INTEGER NOT NULL,
+					monotonic INTEGER NOT NULL,
+					attributes TEXT NOT NULL,
+					UNIQUE (resource, name, attributes)
+				) STRICT
+			`
+		yield* sql`
+				CREATE TABLE metric_points (
+					id INTEGER PRIMARY KEY NOT NULL,
+					metric INTEGER NOT NULL REFERENCES metrics (id) ON DELETE CASCADE,
+					start REAL,
+					time REAL NOT NULL,
+					value REAL,
+					count INTEGER,
+					sum REAL,
+					min REAL,
+					max REAL,
+					bounds TEXT NOT NULL,
+					buckets TEXT NOT NULL,
+					UNIQUE (metric, time)
+				) STRICT
+			`
+		yield* sql`CREATE INDEX metric_points_by_metric_time ON metric_points (metric, time)`
+		yield* sql`CREATE INDEX metric_points_by_time ON metric_points (time)`
 	})
 }

@@ -2,7 +2,7 @@ import {Array, Cause, Clock, Context, Effect, Exit, Layer, Option, Schema} from 
 import type {Tracer} from 'effect'
 
 import {FetchHttpClient, Headers, UrlParams} from 'effect/http'
-import {OtlpLogger, OtlpSerialization, OtlpTracer} from 'effect/observability'
+import {OtlpLogger, OtlpMetrics, OtlpSerialization, OtlpTracer} from 'effect/observability'
 
 export type Runtime = typeof Runtime.Type
 const Runtime = Schema.Literals(['web', 'mobile', 'server'])
@@ -60,13 +60,14 @@ export const layerTelemetryRedaction = Layer.effectContext(
 	})
 )
 
-// Scope's receiver is public, so exporters send no credentials; a release names its version, so Scope can drop what older ones sent.
+// Scope's receiver is public, so exporters send no credentials; a release names its version, so Scope can drop what older ones sent. A browser keeps the last export alive as the page is left.
 export function layerOtlp(
 	serviceName: string,
 	url: string,
 	runtime: Runtime,
 	version: string,
-	started: Option.Option<bigint>
+	started: Option.Option<bigint>,
+	options: {readonly keepalive?: boolean} = {}
 ) {
 	return Layer.unwrap(
 		Effect.gen(function* () {
@@ -80,9 +81,14 @@ export function layerOtlp(
 			return Layer.provide(
 				Layer.mergeAll(
 					OtlpTracer.layer({resource, url: new URL('/v1/traces', url).href}),
-					OtlpLogger.layer({resource, url: new URL('/v1/logs', url).href})
+					OtlpLogger.layer({resource, url: new URL('/v1/logs', url).href}),
+					OtlpMetrics.layer({resource, url: new URL('/v1/metrics', url).href})
 				),
-				[OtlpSerialization.layerJson, FetchHttpClient.layer]
+				Layer.mergeAll(
+					OtlpSerialization.layerJson,
+					FetchHttpClient.layer,
+					...(options.keepalive === true ? [Layer.succeed(FetchHttpClient.RequestInit, {keepalive: true})] : [])
+				)
 			)
 		})
 	).pipe(

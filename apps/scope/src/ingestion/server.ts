@@ -5,8 +5,18 @@ import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 
 import {MalformedExportError} from './contract.ts'
-import type {IngestionAnswer, LogsRequest, Origin, RejectedExport, Rejection, TracesRequest} from './contract.ts'
+import type {
+	IngestionAnswer,
+	LogsRequest,
+	MetricsRequest,
+	Origin,
+	RejectedExport,
+	Rejection,
+	TracesRequest
+} from './contract.ts'
 import {logBatch} from './log-batch.ts'
+import {metricsOf, storedMetrics} from './metric-parsing.ts'
+import type {ParsedMetric} from './metric-parsing.ts'
 import {logGroups, spansOf} from './otlp.ts'
 import type {LogGroup} from './otlp.ts'
 import {ingestionStore} from './storage.ts'
@@ -34,6 +44,9 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		// Live pages include rows, indexes and search. Enforce the disk guard in the export transaction before acknowledging.
 		const boundSize = Effect.gen(function* () {
 			const state = {size: yield* store.retainedSize()}
+			if (state.size.bytes > 4 * 1024 * 1024 * 1024 && (yield* store.deleteMetrics(Option.none()))) {
+				state.size = yield* store.retainedSize()
+			}
 			while (state.size.bytes > 4 * 1024 * 1024 * 1024 && state.size.traces) {
 				yield* publish(yield* store.deleteTraces(Option.none()))
 				// The emergency path merges search deletion markers before remeasuring live pages.
@@ -46,7 +59,9 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		const pruneBatch = Effect.fnUntraced(function* (cutoff: DateTime.Utc) {
 			const change = yield* store.deleteTraces(Option.some(cutoff))
 			yield* publish(change)
-			return change.changed
+			const metrics = yield* store.deleteMetrics(Option.some(cutoff))
+			if (metrics) yield* Reactivity.invalidate(['telemetry'])
+			return change.changed || metrics
 		}, sql.withTransaction)
 		// Thirty days of telemetry cover the longest time frame. Each expiry batch gives the writer back to exporters.
 		const prune = pipe(
@@ -103,6 +118,21 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			withReactivity
 		)
 
+		const ingestMetrics = Effect.fnUntraced(
+			function* (parsed: readonly ParsedMetric[], origin: Origin) {
+				const metrics = storedMetrics(parsed)
+				yield* sql.withTransaction(
+					Effect.gen(function* () {
+						const change = yield* store.saveMetrics({identified: origin !== 'anonymous', metrics})
+						if (change.changed) yield* Reactivity.invalidate(['telemetry'])
+						yield* boundSize
+					})
+				)
+			},
+			asTelemetryError,
+			withReactivity
+		)
+
 		return {
 			checkIngestion: Effect.fn('Ingestion.checkIngestion')(function* (app: Option.Option<AppName>) {
 				return {
@@ -135,6 +165,15 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 				}
 				yield* ingestLogGroups(batch.groups, origin)
 				return {malformed: batch.malformed}
+			}),
+			ingestMetrics: Effect.fn('Ingestion.ingestMetrics')(function* (payload: MetricsRequest, origin: Origin) {
+				const receivedAt = yield* DateTime.now
+				const rows = metricsOf(payload, receivedAt)
+				if (rows.rejected.malformed > 0 && Array.isReadonlyArrayEmpty(rows.metrics)) {
+					return yield* MalformedExportError.make({})
+				}
+				yield* ingestMetrics(rows.metrics, origin)
+				return rows.rejected
 			}),
 			ingestSpans,
 			ingestTraces: Effect.fn('Ingestion.ingestTraces')(function* (payload: TracesRequest, origin: Origin) {

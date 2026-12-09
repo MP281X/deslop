@@ -283,7 +283,6 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				slot
 			} satisfies Activity
 		})
-		// When a quiet frame's overview next changes without a write: its oldest trace leaves the frame, or a trace without a root settles a minute after it started.
 		const listChanges = SqlSchema.findOne({
 			Request: Schema.Struct(Struct.pick(OverviewRange.fields, ['cutoff', 'settledBefore'])),
 			Result: Schema.Struct({

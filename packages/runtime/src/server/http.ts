@@ -32,7 +32,7 @@ import {AppRouter} from '#server/router.ts'
 import {FRAME_HEADERS, failureOptions, isSignOutConfirmed, upgradeOnlyHeaders} from '#shared/auth.ts'
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
-import {RpcOutcome, RpcStream, layerRpcOutcome, layerRpcStream} from '#shared/rpc.ts'
+import {RpcMetrics, RpcOutcome, RpcStream, layerRpcMetrics, layerRpcOutcome, layerRpcStream} from '#shared/rpc.ts'
 import type {Unsafe} from '#shared/rpc.ts'
 import {
 	ACCOUNT_PATH,
@@ -47,7 +47,7 @@ import {
 import {layerOtlp} from '#shared/telemetry.ts'
 
 const LOOPBACK = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[\da-f:.]+\])$/iu
-const OTLP = ['/v1/traces', '/v1/logs']
+const OTLP = ['/v1/traces', '/v1/logs', '/v1/metrics']
 
 // The router, out of an app's reach: an app serves only through `layerHttp`, `layerRpc` and `layerMcp`, each of which names who may call.
 
@@ -313,11 +313,16 @@ export function layerRpc<Rpcs extends Rpc.Any, E, R>(options: {
 	return Layer.provide(
 		RpcServer.layer(
 			// Marked for every server before its handler or auth check runs, so a subscription is never read as a failed call.
-			options.group.middleware(RpcStream).middleware(RpcOutcome),
+			options.group.middleware(RpcStream).middleware(RpcOutcome).middleware(RpcMetrics),
 			{disableTracing: options.disableTracing}
 		),
 		layerRpcProtocol
-	).pipe(Layer.provide(options.handlers), Layer.provide(layerRpcStream), Layer.provide(layerRpcOutcome))
+	).pipe(
+		Layer.provide(options.handlers),
+		Layer.provide(layerRpcStream),
+		Layer.provide(layerRpcOutcome),
+		Layer.provide(layerRpcMetrics)
+	)
 }
 
 // Codex speaks MCP's stateless 2026-07-28 revision; Claude still opens a session, which it ends with DELETE. Every tool is a member's: callers are named as on every route, by tailnet, Auth's cookie or an app's on-behalf claim, and an admin tool proves its caller with `requireAdmin`.

@@ -15,10 +15,14 @@ const OTLP_FAILURES = {
 } as const
 
 // OTLP's names for the records a partial success rejected.
-const REJECTED = {'/v1/logs': 'rejectedLogRecords', '/v1/traces': 'rejectedSpans'} satisfies Record<IngestRoute, string>
+const REJECTED = {
+	'/v1/logs': 'rejectedLogRecords',
+	'/v1/metrics': 'rejectedDataPoints',
+	'/v1/traces': 'rejectedSpans'
+} satisfies Record<IngestRoute, string>
 
 export type IngestRoute = typeof IngestRoute.Type
-const IngestRoute = Schema.Literals(['/v1/traces', '/v1/logs'])
+const IngestRoute = Schema.Literals(['/v1/traces', '/v1/logs', '/v1/metrics'])
 
 class OtlpError extends Schema.TaggedError<OtlpError>()('OtlpError', {
 	cause: Schema.OptionFromOptional(Schema.Unknown),

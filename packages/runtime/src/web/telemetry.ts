@@ -1,6 +1,7 @@
-import {Array, Clock, Context, Effect, Layer, Logger, MutableRef, Option, Tracer, pipe} from 'effect'
+import {Array, Clock, Context, Effect, FiberSet, Layer, Logger, MutableRef, Option, Tracer, pipe} from 'effect'
 
 import {HttpClientRequest, HttpClientResponse} from 'effect/http'
+import {OtlpExporter} from 'effect/observability'
 
 import {fetchDecoded} from '#shared/fetch.ts'
 import {RUNTIME_PATH, RuntimeConfig} from '#shared/schema.ts'
@@ -37,11 +38,36 @@ export function layerWebTelemetry(applicationName: string) {
 							const url = Option.getOrUndefined(config.traces)
 							if (url === undefined) return
 							const exported = yield* Layer.buildWithScope(
-								layerOtlp(`${applicationName}-client`, url, 'web', config.version, Option.some(started)),
+								layerOtlp(`${applicationName}-client`, url, 'web', config.version, Option.some(started), {
+									keepalive: true
+								}),
 								scope
 							)
 							const tracer = Option.fromUndefinedOr(Context.getOrUndefined(exported, Tracer.Tracer))
 							MutableRef.set(remote, tracer)
+							// A page that is left flushes what it has while the browser still sends the keepalive request.
+							const flusher = Context.getOrUndefined(exported, OtlpExporter.Flusher)
+							if (flusher !== undefined) {
+								const runFlush = yield* FiberSet.makeRuntime()
+								yield* Effect.acquireRelease(
+									Effect.sync(() => {
+										function flush() {
+											runFlush(flusher.flush)
+										}
+										function hidden() {
+											if (document.visibilityState === 'hidden') flush()
+										}
+										addEventListener('pagehide', flush)
+										document.addEventListener('visibilitychange', hidden)
+										return () => {
+											removeEventListener('pagehide', flush)
+											document.removeEventListener('visibilitychange', hidden)
+											flush()
+										}
+									}),
+									cleanup => Effect.sync(cleanup)
+								).pipe(Effect.andThen(Effect.never), Effect.forkScoped)
+							}
 							MutableRef.set(
 								exportLoggers,
 								Array.filter(
