@@ -8,7 +8,16 @@ import {webComponents} from '@deslop/components/web/components'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
-import {chartCell, headerActions, list, rangeControl, row, section, splitPane} from '@deslop/components/web/split'
+import {
+	chartCell,
+	headerActions,
+	list,
+	rangeControl,
+	row,
+	rowAction,
+	section,
+	splitPane
+} from '@deslop/components/web/split'
 import type {RowMark} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
@@ -90,8 +99,26 @@ export function Stash(h: Html.H<never>, screen: StashScreen) {
 				),
 				...Array.map(screen.home.failed, note =>
 					row(h, {
+						action: h.span.class('split-controls').children(
+							rowAction(h, {disabled: screen.pending, hue: HUE, label: 'Retry'}, el =>
+								screen.retryNote(el, 'click', note.id)
+							),
+							screen
+								.removeNote(
+									h.button.class('split-button').attrs({'data-danger': '', type: 'button'}).disabled(screen.pending),
+									'click',
+									note.id
+								)
+								.children('Delete')
+						),
 						color: ERROR,
 						id: `failed:${note.id}`,
+						link: Option.getOrUndefined(
+							Option.map(note.link, href => ({
+								href,
+								open: (link: ReturnType<typeof RowLink<never>>) => screen.openNote(link, ROW_OPEN, note.id)
+							}))
+						),
 						mark: LogoTile(h, {symbol: 'link', tint: ERROR}),
 						name: note.title
 					})

@@ -159,6 +159,12 @@ const Screen = Component.define({
 			pending: model.pending,
 			// A refusal or outage on the account or the notes is what the shell judges; a route that is not one comes first.
 			reads: notFound ? Array.empty() : [model.account, model.notes],
+			removeNote: p.part((el, event: string, id: NoteId) =>
+				el.on(event, Message.Run({action: Action.cases.Remove.make({id})}))
+			),
+			retryNote: p.part((el, event: string, id: NoteId) =>
+				el.on(event, Message.Run({action: Action.cases.Retry.make({id})}))
+			),
 			routeMissing: notFound,
 			searchInput: p.part((el, event: string) =>
 				el.on(event, payload => {

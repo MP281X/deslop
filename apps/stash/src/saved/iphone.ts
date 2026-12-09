@@ -12,7 +12,7 @@ import {countFormat} from '@deslop/runtime/shared/format'
 import type {StashScreen} from '#app'
 
 import {noteRow, organizingOf, storedSymbolOfTag, tagRowId} from '#home/screen.ts'
-import {noteLink, noteState, tagMark, tagSymbol} from '#rules/iphone.ts'
+import {failedNoteRow, noteLink, noteState, tagMark, tagSymbol} from '#rules/iphone.ts'
 
 // The home: what needs him, then every tag with its symbol and its saves, each opening its page.
 export function saved(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
@@ -38,8 +38,8 @@ export function saved(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
 				name: share.text
 			})
 		),
-		// A saved post whose read failed says so, and asks again by itself.
-		...Array.map(screen.home.failed, note => noteState(scheme, note, 'Couldn’t read', Option.some(error)))
+		// A saved post whose read failed offers Retry, Open link, and Delete.
+		...Array.map(screen.home.failed, note => failedNoteRow(screen, scheme, note))
 	]
 	const reading = Array.map(organizingOf(screen.home.notes), note =>
 		noteState(scheme, noteRow(note, screen.now), 'Reading', Option.some(quiet))

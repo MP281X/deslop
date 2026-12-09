@@ -1,4 +1,4 @@
-import {Array, Function, Option} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
@@ -50,7 +50,7 @@ function unavailable(screen: StashScreen, line: string) {
 	} satisfies ColumnOptions<never>
 }
 
-// A rule: the heading it sits under and what it says, then the notes it cites, each opening its post.
+// A rule as one uniform row: its heading, what it says, and a quiet source line; clicking opens its primary cited note.
 function rules(
 	h: Html.H<never>,
 	screen: StashScreen,
@@ -63,15 +63,29 @@ function rules(
 			h,
 			place.key,
 			place.title,
-			Array.flatMap(lines, line => [
-				row(h, {
+			Array.map(lines, line => {
+				const primary = Array.head(line.cited)
+				const citedLine = pipe(
+					line.cited,
+					Array.map(note => note.title),
+					Array.join(' · ')
+				)
+				return row(h, {
 					id: `${place.key}:${line.key}`,
+					link: Option.getOrUndefined(
+						Option.flatMap(primary, note =>
+							Option.map(note.link, href => ({
+								href,
+								open: (link: ReturnType<typeof RowLink<never>>) => screen.openNote(link, ROW_OPEN, note.id)
+							}))
+						)
+					),
 					mark: LogoTile(h, {symbol: 'note.text', tint: 'var(--design-secondary)'}),
 					name: `${line.title}: ${line.rule}`,
+					subtitle: citedLine === '' ? undefined : citedLine,
 					wrap: true
-				}),
-				...noteRows(h, screen, `${place.key}:${line.key}`, line.cited)
-			])
+				})
+			})
 		)
 	)
 }
