@@ -8,7 +8,7 @@ import {flightDisappeared} from './contract.ts'
 import {nextBoardOf, nextHero} from './shared.ts'
 
 import {boardOf, openedFlight, pastOf, tripsOf} from '#connections/shared.ts'
-import {FlightId, Flight, Place, PlaceCode, TravelTime} from '#flights/contract.ts'
+import {FlightId, Flight, Place} from '#flights/contract.ts'
 import type {FlightTracking} from '#flights/contract.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
 import {dayAt} from '#itinerary/screen.ts'
@@ -78,10 +78,9 @@ it("opens the Live Activity's day link at the flight the day is at, while a flig
 	)
 })
 
-it('never asks a connecting traveller to leave for the airport he landed at', () => {
-	const travel = [TravelTime.make({airport: PlaceCode.make('STN'), minutes: 60})]
+it('shows the onward gate after landing at the connection airport', () => {
 	assert.deepStrictEqual(
-		Option.map(nextHero(DAY, at('12:01'), travel), hero => [hero.label, hero.value]),
+		Option.map(nextHero(DAY, at('12:01')), hero => [hero.label, hero.value]),
 		Option.some(['Gate for FR 206', 'Not yet'])
 	)
 })
@@ -196,7 +195,6 @@ it('gives an interleaved connection one feeder on the list, pass and day', () =>
 		FIRST
 	]
 	const afterLanding = at('11:05')
-	const travel = [TravelTime.make({airport: PlaceCode.make('STN'), minutes: 60})]
 	assert.deepStrictEqual(
 		pipe(
 			tripsOf(all, at('08:00')),
@@ -208,13 +206,9 @@ it('gives an interleaved connection one feeder on the list, pass and day', () =>
 	)
 	assert.strictEqual(openedFlight(all, {day: true, id: FIRST.id}, afterLanding), SECOND.id)
 	assert.deepStrictEqual(
-		Option.flatMap(
-			boardingPass(FIRST, all, afterLanding, travel, {privateDetails: true}).connection,
-			found => found.target
-		),
+		Option.flatMap(boardingPass(FIRST, all, afterLanding, {privateDetails: true}).connection, found => found.target),
 		Option.some(SECOND.id)
 	)
-	assert.isFalse(boardingPass(SECOND, all, afterLanding, travel, {privateDetails: true}).toAirport)
 })
 
 it.effect(
@@ -224,21 +218,18 @@ it.effect(
 		const all = [gate, SECOND]
 		yield* TestClock.setTime(DateTime.toEpochMillis(at('08:26')))
 		const boundary = yield* DateTime.now
-		assert.strictEqual(dayAt(gate, all, boundary, []).hero.value, 'E38')
+		assert.strictEqual(dayAt(gate, all, boundary).hero.value, 'E38')
 		assert.isTrue(Option.exists(nextBoardOf(all, boundary), board => board.hero.value === 'E38 · 09:30'))
 		assert.deepStrictEqual(nextGateExpiry(all, boundary), Option.some(DateTime.addDuration(boundary, '1 millis')))
 		yield* TestClock.adjust('1 millis')
 		const expired = yield* DateTime.now
-		assert.strictEqual(dayAt(gate, all, expired, []).hero.value, 'Not yet')
+		assert.strictEqual(dayAt(gate, all, expired).hero.value, 'Not yet')
 		assert.isTrue(Option.exists(nextBoardOf(all, expired), board => board.hero.value === '09:30'))
 		assert.deepStrictEqual(nextGateExpiry(all, expired), Option.none())
-		assert.isFalse(Array.some(alertsOf(gate, expired, {flights: all, travel: []}), alert => alert.category === 'gate'))
+		assert.isFalse(Array.some(alertsOf(gate, expired, {flights: all}), alert => alert.category === 'gate'))
 		assert.strictEqual(
 			pipe(
-				Array.findFirst(
-					boardingPass(gate, all, expired, [], {privateDetails: true}).facts,
-					fact => fact.label === 'Gate'
-				),
+				Array.findFirst(boardingPass(gate, all, expired, {privateDetails: true}).facts, fact => fact.label === 'Gate'),
 				Option.map(fact => fact.value),
 				Option.getOrUndefined
 			),
@@ -256,7 +247,7 @@ it.effect(
 		assert.deepStrictEqual(pastOf([flying], now), [])
 		assert.strictEqual(openedFlight([flying, SECOND], {day: true, id: FIRST.id}, now), FIRST.id)
 		assert.deepStrictEqual(
-			Option.map(boardingPass(flying, [flying], now, [], {privateDetails: true}).status, found => found.text),
+			Option.map(boardingPass(flying, [flying], now, {privateDetails: true}).status, found => found.text),
 			Option.some('Updated 10:00')
 		)
 		assert.deepStrictEqual(pastOf([FIRST], now), [FIRST])
@@ -277,27 +268,27 @@ it('gives the next flight the lead once an overdue airborne report expires, with
 	assert.strictEqual(Option.getOrUndefined(boardOf([overdue, independent], now))?.id, independent.id)
 	const connected = [overdue, onward]
 	assert.strictEqual(Option.getOrUndefined(boardOf(connected, now))?.id, onward.id)
-	assert.strictEqual(Option.getOrUndefined(nextHero(connected, now, []))?.label, 'Gate for FR 207')
+	assert.strictEqual(Option.getOrUndefined(nextHero(connected, now))?.label, 'Gate for FR 207')
 	assert.strictEqual(openedFlight(connected, {day: true, id: overdue.id}, now), onward.id)
-	const day = dayAt(overdue, connected, now, [])
+	const day = dayAt(overdue, connected, now)
 	assert.strictEqual(day.hero.label, 'Lands in London')
 	assert.strictEqual(day.hero.right, 'estimate passed')
 	assert.deepStrictEqual(
-		Option.map(boardingPass(overdue, connected, now, [], {privateDetails: true}).status, found => found.text),
+		Option.map(boardingPass(overdue, connected, now, {privateDetails: true}).status, found => found.text),
 		Option.some('Updated 01:44')
 	)
 	assert.deepStrictEqual(pastOf(connected, now), [])
 
 	const recent = edit(overdue, {live: tracking({checkedAt: at('04:16'), state: 'airborne'})})
 	assert.strictEqual(Option.getOrUndefined(boardOf([recent, onward], at('04:25')))?.id, recent.id)
-	assert.strictEqual(Option.getOrUndefined(nextHero([recent, onward], at('04:25'), []))?.label, 'Lands in London')
+	assert.strictEqual(Option.getOrUndefined(nextHero([recent, onward], at('04:25')))?.label, 'Lands in London')
 
 	const lateReport = edit(overdue, {live: tracking({checkedAt: at('04:22'), state: 'airborne'})})
 	assert.strictEqual(Option.getOrUndefined(boardOf([lateReport, onward], at('04:54')))?.id, lateReport.id)
 	assert.strictEqual(Option.getOrUndefined(boardOf([lateReport, onward], at('04:55')))?.id, onward.id)
 	assert.deepStrictEqual(
 		Option.map(
-			boardingPass(lateReport, [lateReport, onward], at('04:55'), [], {privateDetails: true}).status,
+			boardingPass(lateReport, [lateReport, onward], at('04:55'), {privateDetails: true}).status,
 			found => found.text
 		),
 		Option.some('Updated 05:22')
@@ -310,12 +301,10 @@ it('keeps the onward flight but stops quoting a change time after the inbound di
 	const now = at('10:00')
 	assert.strictEqual(openedFlight(all, {day: true, id: SECOND.id}, now), diverted.id)
 	assert.deepStrictEqual(
-		Option.map(boardingPass(diverted, all, now, [], {privateDetails: true}).connection, found => found.item.title),
+		Option.map(boardingPass(diverted, all, now, {privateDetails: true}).connection, found => found.item.title),
 		Option.some('Connection at risk')
 	)
-	assert.strictEqual(dayAt(SECOND, all, now, []).hero.value, 'Unknown')
+	assert.strictEqual(dayAt(SECOND, all, now).hero.value, 'Unknown')
 	assert.isTrue(Option.exists(nextBoardOf(all, now), found => found.hero.value === 'Unknown'))
-	assert.isFalse(
-		Array.some(alertsOf(SECOND, now, {flights: all, travel: []}), alert => alert.category === 'connection')
-	)
+	assert.isFalse(Array.some(alertsOf(SECOND, now, {flights: all}), alert => alert.category === 'connection'))
 })

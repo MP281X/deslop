@@ -30,7 +30,7 @@ import {ACTIVITY_NAME, UNSTARTED, retirements} from './retirements.ts'
 import {startAnswers} from './start.ts'
 
 import {dayDoneOf, dayLineOf, dayStepsOf} from '#day/shared.ts'
-import type {Flight, FlightId, TravelTime} from '#flights/contract.ts'
+import type {Flight, FlightId} from '#flights/contract.ts'
 import {line} from '#flights/shared.ts'
 import {delayOf, stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
@@ -331,10 +331,10 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				window: Span & {leg: Leg},
 				now: DateTime.Utc,
 				state: RoundState,
-				context: {alerts: Record.ReadonlyRecord<string, readonly Alert[]>; travel: readonly TravelTime[]}
+				context: {alerts: Record.ReadonlyRecord<string, readonly Alert[]>}
 			) {
-				const current = stepOf(journey, now, context.travel)
-				const steps = dayStepsOf(journey, now, context.travel)
+				const current = stepOf(journey, now)
+				const steps = dayStepsOf(journey, now)
 				const showing = {
 					flight: current.flight,
 					journey,

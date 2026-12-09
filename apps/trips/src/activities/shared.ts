@@ -2,9 +2,8 @@ import {Array, DateTime, Duration, Function, Option, String, pipe} from 'effect'
 
 import {clockIn} from '@deslop/runtime/shared/format'
 
-import type {Flight, FlightPhase, TravelTime} from '#flights/contract.ts'
+import type {Flight, FlightPhase} from '#flights/contract.ts'
 import {
-	airportByOf,
 	arrivalClockOf,
 	arrivalOf,
 	cancelledOf,
@@ -12,7 +11,6 @@ import {
 	departureOf,
 	isBooked,
 	labelled,
-	leaveByOf,
 	line,
 	postOf,
 	routeOf,
@@ -64,26 +62,6 @@ function departsNote(flight: Flight) {
 	}
 }
 
-function leaveWords(current: Step, travel: readonly TravelTime[]) {
-	const leave = current.phase === 'leave'
-	const airportLabel = current.flight.mode === 'train' ? 'Station by' : 'Airport by'
-	return {
-		...departsNote(current.flight),
-		label: leave ? 'Leave by' : airportLabel,
-		small: `${titleOf(current.flight)} · ${routeOf(current.flight)}`,
-		symbol: 'car.fill' as const,
-		until: 'Time left',
-		value: clockIn(
-			pipe(
-				leaveByOf(current.flight, travel),
-				Option.filter(() => leave),
-				Option.getOrElse(() => airportByOf(current.flight))
-			),
-			current.flight.from.timeZone
-		)
-	}
-}
-
 function endedWords(current: Step) {
 	const cancelled = current.phase === 'cancelled'
 	return {
@@ -100,24 +78,15 @@ function endedWords(current: Step) {
 	}
 }
 
-// An old answer says when it was read, so it never reads as the current gate; on the way to the airport a delay leads, after it a tight change.
+// An old answer says when it was read, so it never reads as the current gate; otherwise a tight change leads.
 function problemOf(journey: Journey, current: Step) {
 	if (current.phase === 'landed' || current.phase === 'cancelled' || current.phase === 'diverted') {
 		return Option.none<string>()
 	}
-	// A delay of a quarter of an hour or more, with its cause when the plane flying in is as late.
-	const delay = Option.liftPredicate(
-		`${delayOf(current.flight)} min late`,
-		() =>
-			delayOf(current.flight) >= 15 &&
-			Option.isSome(current.flight.live) &&
-			(current.phase === 'leave' || current.phase === 'airport')
-	)
 	return pipe(
 		current.gate.checkedAt,
 		Option.filter(() => current.gate.stale),
 		Option.map(checkedAt => `Updated ${clockIn(checkedAt, current.flight.from.timeZone)}`),
-		Option.orElse(() => delay),
 		Option.orElse(() =>
 			pipe(
 				// The change to the next flight while it is tight, in words: "1h 15m to change in London".
@@ -136,7 +105,12 @@ function problemOf(journey: Journey, current: Step) {
 					)
 				)
 			)
-		)
+		),
+		Option.orElse(() => {
+			if (current.phase !== 'gate' && current.phase !== 'boarding') return Option.none<string>()
+			const delay = delayOf(current.flight)
+			return delay >= 5 ? Option.some(`${delay} min late`) : Option.none<string>()
+		})
 	)
 }
 
@@ -145,7 +119,7 @@ function toneOf(current: Step, problem: Option.Option<string>) {
 	return Option.isSome(problem) ? ('warn' as const) : ('plain' as const)
 }
 
-type Around = {journey: Journey; travel: readonly TravelTime[]}
+type Around = {journey: Journey}
 
 // The words of each phase of a step: what it reads, where it is going and how long is left.
 const PHASE_WORDS = {
@@ -174,7 +148,6 @@ const PHASE_WORDS = {
 			value: arrivalClockOf(current.flight)
 		}
 	},
-	airport: (current, around) => leaveWords(current, around.travel),
 	boarding: current => ({
 		gate: current.gate.current,
 		label: Option.match(current.gate.current, {
@@ -216,7 +189,6 @@ const PHASE_WORDS = {
 		untilValue: arrivalClockOf(current.flight),
 		value: cityOf(current.flight.to)
 	}),
-	leave: (current, around) => leaveWords(current, around.travel),
 	taxiing: current => ({
 		label: 'Left the gate at',
 		note: '',
@@ -230,7 +202,7 @@ const PHASE_WORDS = {
 } satisfies Record<FlightPhase, (current: Step, around: Around) => object>
 
 // The same step is worded for the board and pass as for the Live Activity.
-export function flightWords(journey: Journey, current: Step, travel: readonly TravelTime[]) {
+export function flightWords(journey: Journey, current: Step) {
 	const problem = problemOf(journey, current)
 	return {
 		...QUIET,
@@ -243,6 +215,6 @@ export function flightWords(journey: Journey, current: Step, travel: readonly Tr
 		segmentUntil: current.segmentUntil,
 		since: current.since,
 		tone: toneOf(current, problem),
-		...PHASE_WORDS[current.phase](current, {journey, travel})
+		...PHASE_WORDS[current.phase](current, {journey})
 	}
 }

@@ -27,7 +27,7 @@ export function stateColor(status: Option.Option<ProblemStatus>) {
 	return Option.match(status, {onNone: Function.constUndefined, onSome: found => (found === 'error' ? ERROR : WARNING)})
 }
 
-// A leg as a quiet row: where it goes, when it leaves, and colour only when something is wrong with it. It leads to its flight, and is chosen where the route opened it, shown where it is only the default beside the list.
+// A leg as a quiet row: where it goes, its train or flight number, when it leaves, and colour only when something is wrong with it. It leads to its flight, and is chosen where the route opened it, shown where it is only the default beside the list.
 function legRow(h: Html.H<never>, screen: TripsScreen, flight: FlightRow) {
 	const mark: RowMark = Option.isSome(screen.selection.id) ? 'chosen' : 'shown'
 	return Option.map(Option.all({leg: flight.leg, target: flight.target}), found =>
@@ -41,6 +41,7 @@ function legRow(h: Html.H<never>, screen: TripsScreen, flight: FlightRow) {
 			},
 			mark: tile(h, found.leg.symbol),
 			name: found.leg.name,
+			subtitle: found.leg.number,
 			value: found.leg.clock
 		})
 	)
@@ -54,27 +55,7 @@ export function directory(h: Html.H<never>, screen: TripsScreen, flights: Itiner
 		Array.filter(flight => !flight.muted && Option.isSome(flight.item.problem))
 	)
 	const asked = HashSet.fromIterable(Array.map(needs, flight => flight.item.id))
-	const answer = [
-		// The way to the airport: its time and how long is left.
-		...Option.toArray(
-			Option.map(flights.airport, found =>
-				row(h, {
-					id: found.item.id,
-					mark: tile(h, 'location'),
-					name: found.item.title,
-					value: pipe(
-						[
-							Option.getOrElse(found.item.trailing, Function.constant('')),
-							...Option.toArray(Option.map(flights.hero, hero => hero.right))
-						],
-						Array.filter(text => text !== ''),
-						Array.join(' · ')
-					)
-				})
-			)
-		),
-		...Array.getSomes(Array.map(needs, flight => legRow(h, screen, flight)))
-	]
+	const answer = Array.getSomes(Array.map(needs, flight => legRow(h, screen, flight)))
 	const days = Array.flatMap(flights.directory, (group, index) => {
 		const rows = Array.getSomes(
 			pipe(

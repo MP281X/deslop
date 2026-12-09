@@ -60,10 +60,10 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 					journeys,
 					journey =>
 						pipe(
-							activeWindow(journey, now, latest.travel),
+							activeWindow(journey, now),
 							Option.match({
 								onNone: () => Effect.void,
-								onSome: window => activities.show(journey, window, now, state, {alerts, travel: latest.travel})
+								onSome: window => activities.show(journey, window, now, state, {alerts})
 							}),
 							Effect.ignore({
 								log: 'Warn',
@@ -82,7 +82,7 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 					{concurrency: 1, discard: true}
 				)
 				yield* Effect.forEach(
-					expiredActivities(state.activities, journeys, now, latest.travel),
+					expiredActivities(state.activities, journeys, now),
 					activity =>
 						Effect.ignore(activities.finish(activity, now), {log: 'Warn', message: 'An activity was not ended'}),
 					{concurrency: 1, discard: true}

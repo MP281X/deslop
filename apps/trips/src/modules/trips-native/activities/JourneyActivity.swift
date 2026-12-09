@@ -9,7 +9,6 @@ struct JourneyActivity: Widget {
             if let day = Day(context.state) {
                 day.card(big: 46)
                     .padding(15)
-                    .activityBackgroundTint(Color.black)
                     .widgetURL(context.attributes.url.flatMap(URL.init(string:)))
             }
         } dynamicIsland: { context in
@@ -20,7 +19,7 @@ struct JourneyActivity: Widget {
                     day?.card(big: 30).padding(.horizontal, 6)
                 }
             } compactLeading: {
-                day?.glyph
+                day?.compactRing
             } compactTrailing: {
                 day?.compact
             } minimal: {
@@ -34,10 +33,10 @@ struct JourneyActivity: Widget {
 // The day as the server last told it. A Live Activity is drawn once per update, so every step is drawn and the phone's clock shows the one whose moment is next: the countdown, the step and the line keep running without a push.
 private struct Day {
     static let warning = Color(red: 1, green: 210 / 255, blue: 10 / 255)
-    private let plain = Color(red: 244 / 255, green: 244 / 255, blue: 244 / 255)
-    private let gray = Color(red: 170 / 255, green: 170 / 255, blue: 177 / 255)
-    private let faint = Color(red: 142 / 255, green: 142 / 255, blue: 147 / 255)
-    private let track = Color(red: 72 / 255, green: 72 / 255, blue: 76 / 255)
+    private let plain = Color.primary
+    private let gray = Color.secondary
+    private let faint = Color.secondary.opacity(0.65)
+    private let track = Color.primary.opacity(0.22)
 
     private let props: Props
 
@@ -57,10 +56,11 @@ private struct Day {
 
     // Each step while it is the next one on the phone's clock, then the end of the day.
     private func timed<Content: View, Done: View>(
+        alignment: Alignment = .topLeading,
         @ViewBuilder _ content: @escaping (Int, Step) -> Content,
         @ViewBuilder done: () -> Done
     ) -> some View {
-        ZStack(alignment: .topLeading) {
+        ZStack(alignment: alignment) {
             ForEach(Array(props.steps.enumerated()), id: \.offset) { index, step in
                 content(index, step).mask { Clock.between(index > 0 ? props.steps[index - 1].at : nil, step.at) }
             }
@@ -70,48 +70,40 @@ private struct Day {
 
     private func tone(_ step: Step) -> Color { step.problem == nil ? plain : Self.warning }
 
-    var glyph: some View {
-        timed { _, step in
-            Image(systemName: step.glyph).font(.system(size: 15, weight: .semibold)).foregroundStyle(plain)
+    var compactRing: some View {
+        timed(alignment: .center) { index, _ in
+            ring(index, size: 18)
         } done: {
-            Image(systemName: props.done.glyph).font(.system(size: 15, weight: .semibold)).foregroundStyle(plain)
+            Image(systemName: props.done.glyph).font(.system(size: 13, weight: .semibold)).foregroundStyle(plain)
         }
+        .frame(width: 20, height: 20, alignment: .center)
     }
 
     var compact: some View {
-        timed { index, step in
-            // The Duo's island stands upright beside its sidebar, too narrow for the countdown beside the ring.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) {
-                    Text(timerInterval: since(index)...step.at, countsDown: true)
-                        .font(.system(size: 14, weight: .bold))
-                        .monospacedDigit()
-                        .multilineTextAlignment(.trailing)
-                        .frame(maxWidth: 64, alignment: .trailing)
-                    ring(index, size: 18)
-                }
-                VStack(spacing: 4) {
-                    Text(timerInterval: since(index)...step.at, countsDown: true)
-                        .font(.system(size: 11, weight: .bold))
-                        .monospacedDigit()
-                        .multilineTextAlignment(.center)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    ring(index, size: 16)
-                }
-            }
-            .foregroundStyle(tone(step))
+        timed(alignment: .center) { index, step in
+            Text(timerInterval: since(index)...step.at, countsDown: true)
+                .font(.system(size: 13, weight: .bold))
+                .monospacedDigit()
+                .multilineTextAlignment(.center)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .foregroundStyle(tone(step))
         } done: {
-            Text(props.done.big).font(.system(size: 14, weight: .bold)).lineLimit(1).foregroundStyle(plain)
+            Text(props.done.big)
+                .font(.system(size: 13, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .foregroundStyle(plain)
         }
     }
 
     var minimal: some View {
-        timed { index, _ in
-            ring(index, size: 22)
+        timed(alignment: .center) { index, _ in
+            ring(index, size: 20)
         } done: {
-            Image(systemName: props.done.glyph).font(.system(size: 15, weight: .semibold)).foregroundStyle(plain)
+            Image(systemName: props.done.glyph).font(.system(size: 14, weight: .semibold)).foregroundStyle(plain)
         }
+        .frame(width: 22, height: 22, alignment: .center)
     }
 
     func card(big size: CGFloat) -> some View {
@@ -189,15 +181,34 @@ private struct Day {
         } currentValueLabel: {
             EmptyView()
         }
+        .labelsHidden()
         .progressViewStyle(.circular)
         .tint(tone(props.steps[index]))
-        .frame(width: size, height: size)
+        .frame(width: size, height: size, alignment: .center)
+    }
+
+    // Keep first and last labels, and drop any middle label that would collide with its neighbours.
+    private func visibleMarks(_ x: (Date) -> CGFloat) -> [(mark: Mark, pos: CGFloat, index: Int)] {
+        let positioned = props.line.marks.enumerated().map { (mark: $0.element, pos: x($0.element.at), index: $0.offset) }
+        guard positioned.count > 2 else { return positioned }
+        let minGap: CGFloat = 34
+        var kept: [(mark: Mark, pos: CGFloat, index: Int)] = [positioned[0]]
+        let last = positioned[positioned.count - 1]
+        for candidate in positioned.dropFirst().dropLast() {
+            if candidate.pos - kept[kept.count - 1].pos >= minGap && last.pos - candidate.pos >= minGap {
+                kept.append(candidate)
+            }
+        }
+        if last.pos - kept[kept.count - 1].pos >= 18 {
+            kept.append(last)
+        }
+        return kept
     }
 
     // The whole day on one line: dashed on the ground, solid while moving, lit up to now with a dot at now, all on the phone's clock.
     private var line: some View {
         GeometryReader { proxy in
-            let width = proxy.size.width - 16
+            let width = max(proxy.size.width - 16, 1)
             let span = max(props.line.end.timeIntervalSince(props.line.start), 1)
             let x = { (date: Date) -> CGFloat in
                 CGFloat(min(max(date.timeIntervalSince(props.line.start) / span, 0), 1)) * width + 8
@@ -217,41 +228,50 @@ private struct Day {
                     }
                 }
             }
+            let labels = visibleMarks(x)
             ZStack(alignment: .topLeading) {
-                shape.fill(track)
-                plain
-                    .mask(alignment: .topLeading) { Clock.sweep(props.line.start, props.line.end, width: width, lead: 0).offset(x: 8) }
-                    .mask { shape }
-                ForEach(Array(props.line.ticks.enumerated()), id: \.offset) { _, tick in
-                    ZStack {
-                        track
-                        plain.mask { Clock.after(tick) }
+                ZStack(alignment: .topLeading) {
+                    shape.fill(track)
+                    plain
+                        .mask(alignment: .topLeading) { Clock.sweep(props.line.start, props.line.end, width: width, lead: 0).offset(x: 8) }
+                        .mask { shape }
+                    ForEach(Array(props.line.ticks.enumerated()), id: \.offset) { _, tick in
+                        ZStack {
+                            track
+                            plain.mask { Clock.after(tick) }
+                        }
+                        .frame(width: 1.5, height: 10)
+                        .offset(x: x(tick) - 0.75, y: 15)
                     }
-                    .frame(width: 1.5, height: 10)
-                    .offset(x: x(tick) - 0.75, y: 15)
+                    dot(13.5, plain, width: width, span: span)
+                    dot(8.5, Color.white, width: width, span: span).blendMode(.destinationOut)
+                    // Before the day starts and once it ended, the dot rests at the line's ends.
+                    rest.mask { Clock.between(nil, props.line.start) }.offset(x: x(props.line.start) - 6.75, y: 20 - 6.75)
+                    rest.mask { Clock.after(props.line.end) }.offset(x: x(props.line.end) - 6.75, y: 20 - 6.75)
                 }
-                ForEach(Array(props.line.marks.enumerated()), id: \.offset) { _, mark in
-                    ZStack {
-                        Text(mark.label).foregroundStyle(faint)
-                        Text(mark.label).foregroundStyle(plain).mask { Clock.after(mark.at) }
+                .compositingGroup()
+                ForEach(labels, id: \.index) { item in
+                    let isFirst = item.index == labels.first?.index
+                    let isLast = item.index == labels.last?.index && labels.count > 1
+                    let alignment: Alignment = isFirst ? .leading : (isLast ? .trailing : .center)
+                    let labelWidth: CGFloat = 44
+                    let rawX = isFirst ? item.pos - 6 : (isLast ? item.pos - labelWidth + 6 : item.pos - labelWidth / 2)
+                    ZStack(alignment: alignment) {
+                        Text(item.mark.label).foregroundStyle(faint)
+                        Text(item.mark.label).foregroundStyle(plain).mask { Clock.after(item.mark.at) }
                     }
                     .font(.system(size: 10, weight: .semibold))
-                    .fixedSize()
-                    .frame(width: 40)
-                    .offset(x: min(max(x(mark.at) - 20, -12), proxy.size.width - 28), y: 0)
+                    .lineLimit(1)
+                    .frame(width: labelWidth, alignment: alignment)
+                    .offset(x: min(max(rawX, 0), max(proxy.size.width - labelWidth, 0)), y: 0)
                 }
-                dot(13.5, plain, width: width, span: span)
-                dot(8.5, Color.black, width: width, span: span)
-                // Before the day starts and once it ended, the dot rests at the line's ends.
-                rest.mask { Clock.between(nil, props.line.start) }.offset(x: x(props.line.start) - 6.75, y: 20 - 6.75)
-                rest.mask { Clock.after(props.line.end) }.offset(x: x(props.line.end) - 6.75, y: 20 - 6.75)
             }
         }
     }
 
     private var rest: some View {
         ZStack {
-            Circle().fill(Color.black)
+            Circle().fill(Color.white).blendMode(.destinationOut)
             Circle().strokeBorder(plain, lineWidth: 2.5)
         }
         .frame(width: 13.5, height: 13.5)

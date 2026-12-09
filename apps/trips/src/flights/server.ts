@@ -2,6 +2,7 @@ import {
 	Array,
 	Cause,
 	Context,
+	DateTime,
 	Duration,
 	Effect,
 	Equal,
@@ -37,19 +38,23 @@ import {
 	Airport,
 	type Board,
 	type BoardCut,
+	BookingDocument,
 	type BookingImport,
+	DocumentId,
+	FlightDocument,
+	FlightDocumentLink,
+	StoredDocument,
 	type ImportChannel,
 	FlightId,
 	Flight,
 	FlightsError,
 	ImportError,
 	PlaceCode,
-	TravelTime,
 	type Place
 } from './contract.ts'
 import {Extractor} from './extractor.ts'
 import {prepare} from './import.ts'
-import type {BookingSource} from './import.ts'
+import type {BookingSource, TicketAttachment} from './import.ts'
 import {migrations} from './migrations.ts'
 import {SavedFlight, publicFlight} from './saved.ts'
 import {byDeparture} from './shared.ts'
@@ -175,26 +180,52 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			execute: id => sql`SELECT * FROM ${sql(Flight.table)} WHERE id = ${id}`
 		})
 
-		const listTravel = SqlSchema.findAll({
+		const listDocuments = SqlSchema.findAll({
 			Request: Schema.Void,
-			Result: TravelTime,
-			execute: () => sql`SELECT * FROM ${sql(TravelTime.table)}`
-		})
-		const saveTravel = SqlSchema.findOneOption({
-			Request: TravelTime.insert,
-			Result: TravelTime,
-			execute: row => sql`
-				INSERT INTO ${sql(TravelTime.table)} ${sql.insert(row)}
-				ON CONFLICT (airport) DO UPDATE SET minutes = excluded.minutes
-				WHERE minutes <> excluded.minutes RETURNING *
+			Result: FlightDocument,
+			execute: () => sql`
+				SELECT fd.flightId, d.id, d.mime
+				FROM ${sql(FlightDocumentLink.table)} AS fd
+				JOIN ${sql(StoredDocument.table)} AS d ON d.id = fd.documentId
+				ORDER BY d.addedAt DESC, d.id
 			`
+		})
+		const findDocument = SqlSchema.findOneOption({
+			Request: DocumentId,
+			Result: BookingDocument,
+			execute: id => sql`SELECT id, mime, data FROM ${sql(StoredDocument.table)} WHERE id = ${id}`
+		})
+		function deleteFlightDocuments(flightId: FlightId) {
+			return sql`DELETE FROM ${sql(FlightDocumentLink.table)} WHERE flightId = ${flightId}`
+		}
+		const pruneDocuments = sql`
+			DELETE FROM ${sql(StoredDocument.table)} WHERE id NOT IN (SELECT documentId FROM ${sql(FlightDocumentLink.table)})
+		`
+		const saveAttachment = Effect.fnUntraced(function* (
+			attachment: Option.Option<TicketAttachment>,
+			linkedIds: readonly FlightId[]
+		) {
+			if (Option.isNone(attachment) || Array.isReadonlyArrayEmpty(linkedIds)) {
+				return Array.empty<FlightDocument>()
+			}
+			const file = attachment.value
+			const id = DocumentId.make(yield* random.uuidV4())
+			const addedAt = DateTime.toEpochMillis(yield* DateTime.now)
+			yield* sql`INSERT INTO ${sql(StoredDocument.table)} (id, mime, data, addedAt) VALUES (${id}, ${file.mime}, ${file.data}, ${addedAt})`
+			yield* Effect.forEach(
+				linkedIds,
+				flightId =>
+					sql`INSERT OR IGNORE INTO ${sql(FlightDocumentLink.table)} (flightId, documentId) VALUES (${flightId}, ${id})`,
+				{concurrency: 1, discard: true}
+			)
+			return Array.map(linkedIds, flightId => ({flightId, id, mime: file.mime}) satisfies FlightDocument)
 		})
 
 		const board = sql.withTransaction(
 			Effect.gen(function* () {
 				const rows = yield* listAll
-				const travel = yield* listTravel()
-				return {cut: cut(), flights: Array.map(rows, publicFlight), travel} satisfies Board & {cut: BoardCut}
+				const documents = yield* listDocuments()
+				return {cut: cut(), documents, flights: Array.map(rows, publicFlight)} satisfies Board & {cut: BoardCut}
 			})
 		)
 		const watch = yield* sql
@@ -206,7 +237,10 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			)
 
 		// Every segment merges into the flights as they are inside the caller's write transaction, so two saves never lose each other's merge; a flight a rebooking left with nobody on it goes.
-		const merge = Effect.fnUntraced(function* (incoming: readonly SavedFlight[]) {
+		const merge = Effect.fnUntraced(function* (
+			incoming: readonly SavedFlight[],
+			attachment: Option.Option<TicketAttachment>
+		) {
 			const current = yield* listAll
 			const stored = Record.fromIterableBy(current, flight => flight.id)
 			const merged = mergeBooking(current, incoming)
@@ -214,11 +248,20 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			const removed = Array.filter(current, flight => !Record.has(kept, flight.id))
 			const writes = Array.filter(merged.flights, flight => !Equal.equals(stored[flight.id], flight))
 
-			yield* Effect.forEach(removed, flight => flights.delete(flight.id), {concurrency: 1, discard: true})
+			yield* Effect.forEach(
+				removed,
+				flight => Effect.andThen(deleteFlightDocuments(flight.id), flights.delete(flight.id)),
+				{concurrency: 1, discard: true}
+			)
+			if (Array.isReadonlyArrayNonEmpty(removed)) yield* pruneDocuments
 			yield* Effect.forEach(
 				writes,
 				flight => (Record.has(stored, flight.id) ? flights.updateVoid(flight) : flights.insertVoid(flight)),
 				{concurrency: 1, discard: true}
+			)
+			const savedDocuments = yield* saveAttachment(
+				attachment,
+				Array.filter(Array.dedupe(merged.touched), id => Record.has(kept, id))
 			)
 			const changed = pipe(
 				writes,
@@ -228,7 +271,13 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 					return before === undefined || !Equal.equals(publicFlight(before), flight)
 				})
 			)
-			if (Array.isArrayNonEmpty(removed) || Array.isArrayNonEmpty(changed)) yield* publish
+			if (
+				Array.isArrayNonEmpty(removed) ||
+				Array.isArrayNonEmpty(changed) ||
+				Array.isReadonlyArrayNonEmpty(savedDocuments)
+			) {
+				yield* publish
+			}
 			const [inserted, updated] = Array.partition(changed, flight =>
 				Record.has(stored, flight.id) ? Result.fail(flight) : Result.succeed(flight)
 			)
@@ -240,6 +289,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			)
 			return {
 				cut: cut(),
+				documents: savedDocuments,
 				receipt: {
 					cancelled: Array.dedupe(merged.cancelled),
 					inserted: {count: inserted.length, ids: Array.map(inserted, flight => flight.id)},
@@ -253,6 +303,14 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		})
 
 		return {
+			document: Effect.fn('Flights.document')(function* (id: DocumentId) {
+				yield* Effect.annotateCurrentSpan('documentId', id)
+				const found = yield* asFlightsError(findDocument(id))
+				if (Option.isNone(found)) {
+					return yield* FlightsError.make({cause: Option.none(), message: 'The booking file was not found.'})
+				}
+				return found.value
+			}),
 			events: Stream.withSpan(boardEvents(watch), 'Flights.events', {attributes: {'rpc.stream': true}}),
 			find: Effect.fn('Flights.find')((id: FlightId) =>
 				find(id).pipe(Effect.map(Option.map(publicFlight)), asFlightsError)
@@ -263,7 +321,9 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				return yield* pipe(
 					Effect.gen(function* () {
 						if (Option.isNone(yield* find(id))) return false
+						yield* deleteFlightDocuments(id)
 						yield* flights.delete(id)
+						yield* pruneDocuments
 						yield* publish
 						return true
 					}),
@@ -302,7 +362,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				channel: ImportChannel
 			) {
 				yield* Effect.annotateCurrentSpan('userId', userId)
-				const incoming = yield* prepare(source, booking => extractor.read(userId, booking), places.airport).pipe(
+				const prepared = yield* prepare(source, booking => extractor.read(userId, booking), places.airport).pipe(
 					Effect.provideService(SecureRandom.SecureRandom, random),
 					Effect.timeoutOrElse({
 						duration: channel === 'share' ? '210 seconds' : '45 seconds',
@@ -315,22 +375,8 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 							})
 					})
 				)
-				return yield* Effect.mapError(sql.withTransaction(merge(incoming)), cause =>
+				return yield* Effect.mapError(sql.withTransaction(merge(prepared.flights, prepared.attachment)), cause =>
 					FlightsError.make({cause: Option.some(Redacted.make(cause)), message: 'The booking could not be saved.'})
-				)
-			}),
-			setTravel: Effect.fn('Flights.setTravel')(function* (row: TravelTime) {
-				yield* Effect.annotateCurrentSpan('airport', row.airport)
-				return yield* pipe(
-					Effect.gen(function* () {
-						const saved = yield* saveTravel(row)
-						if (Option.isSome(saved)) yield* publish
-						return Option.isSome(saved)
-					}),
-					sql.withTransaction,
-					Effect.mapError(cause =>
-						FlightsError.make({cause: Option.some(cause), message: 'The travel time was not saved.'})
-					)
 				)
 			}),
 			watch: Function.identity<Stream.Stream<Board, FlightsError>>(watch)

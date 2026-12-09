@@ -1,4 +1,4 @@
-import {Array, DateTime, Function, HashSet, MutableHashMap, Option, Record, Schema, pipe} from 'effect'
+import {Array, DateTime, Function, HashSet, MutableHashMap, Option, Record, pipe} from 'effect'
 
 import type {SFSymbol, SymbolName} from '@deslop/components/model'
 import type {RowData} from '@deslop/components/row'
@@ -8,11 +8,9 @@ import {changeHero, changeWords, departureTimes, heroOf, inSpan, nextHero, troub
 import type {Hero} from './shared.ts'
 
 import {dateOf, flightIndex, journeyOf, pastOf, tripsOf} from '#connections/shared.ts'
-import {PlaceCode, TravelMinutes} from '#flights/contract.ts'
-import type {Flight, FlightId, FlightList, TravelTime} from '#flights/contract.ts'
+import type {Flight, FlightId, FlightList} from '#flights/contract.ts'
 import {
 	airborneReportExpired,
-	airportByOf,
 	arrivalClockOf,
 	arrivalOf,
 	cityOf,
@@ -38,8 +36,8 @@ export function movedOf(was: Option.Option<string>, current: Option.Option<strin
 
 export type RowOptions = {
 	readonly glyph?: SymbolName
-	// A leg as the iPhone's list names it: its cities, the way it travels and when it leaves.
-	readonly leg?: {readonly clock: string; readonly name: string; readonly symbol: SFSymbol}
+	// A leg as the list names it: its cities, its flight or train number, the way it travels and when it leaves.
+	readonly leg?: {readonly clock: string; readonly name: string; readonly number: string; readonly symbol: SFSymbol}
 	readonly moved?: Option.Option<{current: string; was: string}>
 	readonly muted?: boolean
 	readonly problem?: RowData['problem']
@@ -120,10 +118,12 @@ function bookedRow(flight: Flight, now: DateTime.Utc, options: {glyph: SymbolNam
 function directoryFlight(flight: Flight, now: DateTime.Utc, options: {readonly isPast: boolean}) {
 	const route = shortRouteOf(flight)
 	const problem = troubleOf(flight, now)
-	const entry = row(flight.id, titleOf(flight), route, Option.none(), {
+	const number = titleOf(flight)
+	const entry = row(flight.id, number, route, Option.none(), {
 		leg: {
 			clock: clockIn(departureOf(flight), flight.from.timeZone),
 			name: routeOf(flight),
+			number,
 			symbol: MODE_SYMBOLS[flight.mode]
 		},
 		muted: options.isPast,
@@ -142,24 +142,21 @@ function directoryFlight(flight: Flight, now: DateTime.Utc, options: {readonly i
 	}
 }
 
-export function dayAt(flight: Flight, flights: FlightList, now: DateTime.Utc, travel: readonly TravelTime[]) {
+export function dayAt(flight: Flight, flights: FlightList, now: DateTime.Utc) {
 	const journey = Option.getOrElse(journeyOf(flights, flight), () => [flight] as const)
 	const index = pipe(
 		journey,
 		Array.findFirstIndex(item => item.id === flight.id),
 		Option.getOrElse(Function.constant(0))
 	)
-	const current = stepOf(journey, now, travel)
+	const current = stepOf(journey, now)
 	const feeder = Option.getOrUndefined(Array.get(journey, index - 1))
 
-	const common = {
-		next: Option.getOrUndefined(Array.get(journey, index + 1)),
-		toAirport: index === 0 && current.index === 0 && (current.phase === 'leave' || current.phase === 'airport')
-	}
+	const common = {next: Option.getOrUndefined(Array.get(journey, index + 1))}
 	if (feeder !== undefined && index > current.index) return {...common, hero: changeHero(feeder, flight)}
-	if (index >= current.index) return {...common, hero: heroOf(journey, current, now, travel)}
+	if (index >= current.index) return {...common, hero: heroOf(journey, current, now)}
 	if (airborneReportExpired(flight, now)) {
-		return {...common, hero: heroOf([flight], stepOf([flight], now, travel), now, travel)}
+		return {...common, hero: heroOf([flight], stepOf([flight], now), now)}
 	}
 	return {
 		...common,
@@ -176,31 +173,17 @@ export function dayAt(flight: Flight, flights: FlightList, now: DateTime.Utc, tr
 
 export type Itinerary = ReturnType<typeof itinerary>
 
-export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readonly TravelTime[]) {
+export function itinerary(flights: FlightList, now: DateTime.Utc) {
 	const trips = tripsOf(flights, now)
 	const coming = Array.isReadonlyArrayNonEmpty(trips)
 	const past = pastOf(flights, now)
 	const first = Option.getOrUndefined(Option.flatMap(Array.head(trips), trip => Array.head(trip.rows)))
-	const next = nextHero(flights, now, travel)
+	const next = nextHero(flights, now)
 	// Whether a flight ends its day of flying, which is where it arrives.
 	const journeyEnds = coming
 		? HashSet.fromIterable(Array.map(flightIndex(flights).journeys, journey => Array.lastNonEmpty(journey).id))
 		: HashSet.empty<FlightId>()
 	return {
-		airport: pipe(
-			Array.head(trips),
-			Option.flatMap(trip => Array.head(trip.rows)),
-			Option.filter(found => dayAt(found.flight, flights, now, travel).toAirport),
-			Option.map(found =>
-				row(
-					'airport-by',
-					found.flight.mode === 'train' ? `At ${found.flight.from.name} by` : 'At the airport by',
-					found.flight.mode === 'train' ? 'A quarter of an hour before departure' : 'An hour before departure',
-					Option.some(clockIn(airportByOf(found.flight), found.flight.from.timeZone)),
-					{glyph: 'location'}
-				)
-			)
-		),
 		coming,
 		// The directory names services, not steps. Its heading uses the departure airport's date.
 		directory: [
@@ -253,22 +236,4 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, travel: readon
 			])
 		}))
 	}
-}
-
-export type TravelQuestion = typeof TravelQuestion.Type
-
-// The airport or station whose time to it is asked, by its code and as named, and the time saved for it, if any.
-export const TravelQuestion = Schema.Struct({
-	airport: PlaceCode,
-	minutes: Schema.OptionFromUndefinedOr(TravelMinutes),
-	place: Schema.String,
-	train: Schema.Boolean
-})
-
-// What the saved time sets, under the picker.
-export function travelCaption(question: TravelQuestion) {
-	if (question.train) {
-		return `Trips tells you when to leave for trains from ${question.place}: a quarter of an hour before departure at the station, less this trip.`
-	}
-	return `Trips tells you when to leave for flights from ${question.airport}: an hour before departure at the airport, less this trip.`
 }

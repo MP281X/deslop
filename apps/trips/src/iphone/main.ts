@@ -214,6 +214,17 @@ const layerActions = Layer.succeed(Handset, {
 	),
 	drop: Option.none(),
 	notifications,
+	openDocument: document =>
+		Effect.asVoid(
+			nativeCall(
+				() =>
+					requireNativeModule<ActivityModule>('TripsActivity').openDocument(
+						Schema.encodeSync(Schema.Uint8ArrayFromBase64)(document.data),
+						`ticket-${document.id}.${document.mime === 'application/pdf' ? 'pdf' : 'jpg'}`
+					),
+				'The booking file could not be opened.'
+			)
+		),
 	openUrl: url => Effect.asVoid(nativeCall(() => Linking.openURL(url), 'The link could not be opened.')),
 	paste: Stream.empty,
 	pick: chooseTicket,

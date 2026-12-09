@@ -5,7 +5,7 @@ import {clockIn} from '@deslop/runtime/shared/format'
 import type {AlertCategory} from './contract.ts'
 
 import {feederOf} from '#connections/shared.ts'
-import type {Flight, FlightList, TravelTime} from '#flights/contract.ts'
+import type {Flight, FlightList} from '#flights/contract.ts'
 import {
 	afterArrival,
 	arrivalClockOf,
@@ -24,7 +24,7 @@ import {boardsAt, changeOf, delayOf, landingDelayOf} from '#journey/shared.ts'
 
 export type Alert = {body: string; category: AlertCategory; title: string; value: Option.Option<string>}
 
-export type AlertContext = {flights: FlightList; travel: readonly TravelTime[]}
+export type AlertContext = {flights: FlightList}
 
 // Count delay in fifteen-minute steps so a drifting estimate stays quiet.
 function delayStep(delay: number) {

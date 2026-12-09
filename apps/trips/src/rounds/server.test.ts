@@ -238,7 +238,7 @@ const serve = Effect.fnUntraced(function* <A, E>(
 			Layer.provide(
 				Layer.mock(Flights, {
 					watch: Stream.concat(
-						Stream.fromEffect(Effect.as(Deferred.succeed(listed, undefined), {flights: snapshot, travel: []})),
+						Stream.fromEffect(Effect.as(Deferred.succeed(listed, undefined), {documents: [], flights: snapshot})),
 						Stream.never
 					)
 				})

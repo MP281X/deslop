@@ -86,7 +86,7 @@ it.layer(NodeServices.layer)(test =>
 						Layer.mock(Flights, {
 							find: id => Effect.succeed(Array.findFirst(tickets, flight => flight.id === id)),
 							replace: (_, after) => Queue.offer(replaced, after),
-							watch: Stream.concat(Stream.make({flights: tickets, travel: []}), Stream.never)
+							watch: Stream.concat(Stream.make({documents: [], flights: tickets}), Stream.never)
 						})
 					),
 					Layer.provide(

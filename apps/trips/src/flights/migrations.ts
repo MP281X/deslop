@@ -192,5 +192,28 @@ export const migrations = {
 	// Trains come back as legs beside flights; every row saved until now flies.
 	'0008_modes': Effect.gen(function* () {
 		yield* (yield* SqlClient.SqlClient)`ALTER TABLE flights ADD COLUMN mode TEXT NOT NULL DEFAULT 'flight'`
+	}),
+	// Driving time to an airport or station at the start of a day is no longer tracked.
+	'0009_no_travel_times': Effect.gen(function* () {
+		yield* (yield* SqlClient.SqlClient)`DROP TABLE travel_times`
+	}),
+	// Original ticket PDFs and images kept per leg so QR codes and passes stay accessible.
+	'0010_booking_documents': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`
+			CREATE TABLE documents (
+				id TEXT PRIMARY KEY,
+				mime TEXT NOT NULL,
+				data BLOB NOT NULL,
+				addedAt INTEGER NOT NULL
+			) STRICT
+		`
+		yield* sql`
+			CREATE TABLE flight_documents (
+				flightId TEXT NOT NULL,
+				documentId TEXT NOT NULL,
+				PRIMARY KEY (flightId, documentId)
+			) STRICT, WITHOUT ROWID
+		`
 	})
 }

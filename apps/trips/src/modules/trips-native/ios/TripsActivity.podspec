@@ -10,6 +10,6 @@ Pod::Spec.new do |s|
   s.swift_version = '5.9'
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
-  s.frameworks = 'ActivityKit', 'UIKit'
+  s.frameworks = 'ActivityKit', 'QuickLook', 'UIKit'
   s.source_files = '*.swift'
 end

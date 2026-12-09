@@ -1,4 +1,4 @@
-import {Array, Function, HashSet, Option, pipe} from 'effect'
+import {Array, HashSet, Option, pipe} from 'effect'
 
 import {system} from '@deslop/components/native/grouped'
 import {list, row, section} from '@deslop/components/native/pane'
@@ -10,7 +10,7 @@ import type {TripsScreen} from '#app'
 
 import type {FlightRow, Itinerary} from '#itinerary/screen.ts'
 
-// A leg as a quiet row: where it goes, when it leaves, and colour only when something is wrong with it.
+// A leg as a quiet row: where it goes, its train or flight number, when it leaves, and colour only when something is wrong with it.
 function legRow(scheme: Scheme, flight: FlightRow) {
 	const palette = palettes[scheme]
 	return Option.map(flight.leg, leg =>
@@ -23,6 +23,7 @@ function legRow(scheme: Scheme, flight: FlightRow) {
 			id: flight.item.id,
 			mark: LogoTile<never>(system, {scheme, symbol: leg.symbol, tint: palette.secondary}),
 			name: leg.name,
+			subtitle: leg.number,
 			value: leg.clock
 		})
 	)
@@ -30,34 +31,13 @@ function legRow(scheme: Scheme, flight: FlightRow) {
 
 // The trips list: what needs him first, then each day's legs and the past ones.
 export function home(screen: TripsScreen, scheme: Scheme, flights: Itinerary) {
-	const palette = palettes[scheme]
 	const needs = pipe(
 		flights.directory,
 		Array.flatMap(group => group.rows),
 		Array.filter(flight => !flight.muted && Option.isSome(flight.item.problem))
 	)
 	const asked = HashSet.fromIterable(Array.map(needs, flight => flight.item.id))
-	const answer = [
-		// The way to the airport: its time and how long is left.
-		...Option.toArray(
-			Option.map(flights.airport, found =>
-				row<never>(system, {
-					id: found.item.id,
-					mark: LogoTile<never>(system, {scheme, symbol: 'location', tint: palette.secondary}),
-					name: found.item.title,
-					value: pipe(
-						[
-							Option.getOrElse(found.item.trailing, Function.constant('')),
-							...Option.toArray(Option.map(flights.hero, hero => hero.right))
-						],
-						Array.filter(text => text !== ''),
-						Array.join(' · ')
-					)
-				})
-			)
-		),
-		...Array.getSomes(Array.map(needs, flight => legRow(scheme, flight)))
-	]
+	const answer = Array.getSomes(Array.map(needs, flight => legRow(scheme, flight)))
 	const days = Array.flatMap(flights.directory, (group, index) => {
 		const rows = Array.getSomes(
 			pipe(

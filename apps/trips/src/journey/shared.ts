@@ -1,24 +1,16 @@
-import {Array, DateTime, Duration, Number, Option, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Number, Option, String, pipe} from 'effect'
 
-import {TravelMinutes} from '#flights/contract.ts'
-import type {Flight, FlightList, FlightPhase, Segment, TravelTime} from '#flights/contract.ts'
+import type {Flight, FlightList, FlightPhase, Segment} from '#flights/contract.ts'
 import {
 	HOUR,
 	cancelledOf,
 	departureOf,
-	airportByOf,
-	leaveByOf,
 	arrivalOf,
 	knownAirborne,
 	airborneReportExpired,
 	reported,
 	gateAt,
-	arrived,
-	cityOf,
-	directionsTo,
-	isBooked,
-	travelOptions,
-	travelTo
+	arrived
 } from '#flights/shared.ts'
 
 // A day of flying: each flight leaves from where the one before it lands. One Live Activity follows it, handed from flight to flight at each landing.
@@ -68,15 +60,9 @@ export function boardsAt(flight: Flight) {
 	})
 }
 
-// The day's activity opens three hours before the first departure, or a quarter of an hour before leaving home when that is earlier.
-export function autoStartOf(journey: Journey, travel: readonly TravelTime[]) {
-	const first = Array.headNonEmpty(journey)
-	const early = DateTime.subtractDuration(first.departs, Duration.hours(3))
-	return pipe(
-		leaveByOf(first, travel),
-		Option.map(at => DateTime.min(early, DateTime.subtractDuration(at, Duration.minutes(15)))),
-		Option.getOrElse(() => early)
-	)
+// The day's activity opens three hours before the first departure.
+export function autoStartOf(journey: Journey) {
+	return DateTime.subtractDuration(Array.headNonEmpty(journey).departs, Duration.hours(3))
 }
 
 // One step of the day: its flight, its phase, and the time the ring drains from `since` to `deadline`; the bar's current part fills over its own span.
@@ -136,7 +122,7 @@ export function legIndexOf(journey: Journey, now: DateTime.Utc) {
 }
 
 // Where the day stands at its flight; at a landing the day goes on to the next flight's gate.
-export function stepOf(journey: Journey, now: DateTime.Utc, travel: readonly TravelTime[]) {
+export function stepOf(journey: Journey, now: DateTime.Utc) {
 	const index = legIndexOf(journey, now)
 	const flight = journey[index] ?? Array.headNonEmpty(journey)
 
@@ -206,33 +192,12 @@ export function stepOf(journey: Journey, now: DateTime.Utc, travel: readonly Tra
 		Array.get(index - 1),
 		Option.match({
 			onNone: () => {
-				// The first flight on the way to its airport: leave by, then airport by, then its gate.
 				const first = Array.headNonEmpty(journey)
-				const start = autoStartOf(journey, travel)
-				const toAirport = {since: start, until: airportByOf(first)}
-				const leave = leaveByOf(first, travel)
-				if (Option.exists(leave, by => DateTime.isLessThan(now, by))) {
-					return {
-						gate,
-						...step({flight: first, index: 0, phase: 'leave', segment: 0}, start, leave, Option.some(toAirport))
-					}
-				}
-				if (DateTime.isLessThan(now, airportByOf(first))) {
-					return {
-						gate,
-						...step(
-							{flight: first, index: 0, phase: 'airport', segment: 0},
-							Option.getOrElse(leave, () => start),
-							Option.some(airportByOf(first)),
-							Option.some(toAirport)
-						)
-					}
-				}
 				return {
 					gate,
 					...step(
 						{flight: first, index: 0, phase: 'gate', segment: 1},
-						airportByOf(first),
+						autoStartOf(journey),
 						Option.some(boardsAt(first)),
 						Option.none()
 					)
@@ -249,37 +214,4 @@ export function stepOf(journey: Journey, now: DateTime.Utc, travel: readonly Tra
 			})
 		})
 	)
-}
-
-type TimeChoice = typeof TimeChoice.Type
-
-// The iPhone's picker names its choice `selection`, the page's select `value`.
-const TimeChoice = Schema.Struct({
-	selection: Schema.OptionFromOptionalKey(Schema.FiniteFromString),
-	value: Schema.OptionFromOptionalKey(Schema.FiniteFromString)
-})
-
-// The minutes a picker or select reports, when they are a time to an airport.
-export function chosenMinutes(value: unknown) {
-	return pipe(
-		Schema.decodeUnknownOption(TimeChoice)(value),
-		Option.flatMap(choice => Option.orElse(choice.selection, () => choice.value)),
-		Option.flatMap(Schema.decodeUnknownOption(TravelMinutes))
-	)
-}
-
-// How long the way to the airport or station takes, named as the sheet asks it ("Bergamo airport", "Milano Centrale"), the times to choose from and the links that lead there.
-export function airportTime(flight: Flight, travel: readonly TravelTime[]) {
-	return Option.map(flight.from.code, airport => {
-		const saved = Option.map(travelTo(flight, travel), Duration.toMinutes)
-		const train = flight.mode === 'train'
-		return {
-			airport,
-			directions: Option.liftPredicate(directionsTo(flight.from), () => Array.some(flight.travellers, isBooked)),
-			minutes: saved,
-			options: travelOptions(saved),
-			place: train ? flight.from.name : `${cityOf(flight.from)} airport`,
-			train
-		}
-	})
 }

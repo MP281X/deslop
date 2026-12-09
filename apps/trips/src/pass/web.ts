@@ -6,7 +6,7 @@ import {deleteItem} from '@deslop/components/components'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import {ROW_OPEN} from '@deslop/components/web/menu'
-import {headerActions, list, row, section} from '@deslop/components/web/split'
+import {headerActions, list, row, rowAction, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {TripsScreen} from '#app'
@@ -44,11 +44,9 @@ function flightLine(
 	})
 }
 
-// The pass's page: how the leg stands, its two ends, the facts of the day, then the calls, the onward leg and who sits where.
+// The pass's page: how the leg stands, its two ends, saved tickets, the facts of the day, then the calls, the onward leg and who sits where.
 function passList(h: Html.H<never>, screen: TripsScreen, pass: BoardingPass) {
-	const facts = Array.map(dayFacts(pass, Option.none()).facts, fact =>
-		row(h, {id: fact.label, name: fact.label, value: fact.value})
-	)
+	const facts = Array.map(dayFacts(pass).facts, fact => row(h, {id: fact.label, name: fact.label, value: fact.value}))
 	return list(h, {
 		columns: true,
 		key: `flight:${Option.getOrElse(screen.defaultId, () => pass.headline)}`,
@@ -69,6 +67,22 @@ function passList(h: Html.H<never>, screen: TripsScreen, pass: BoardingPass) {
 				)
 			),
 			section(h, 'route', '', [place(h, pass, pass.from, 'from'), place(h, pass, pass.to, 'to')]),
+			Array.isReadonlyArrayNonEmpty(pass.documents) &&
+				section(
+					h,
+					'tickets',
+					'Ticket',
+					Array.map(pass.documents, doc =>
+						row(h, {
+							action: rowAction(h, {disabled: screen.pending, hue: 'var(--design-accent-trips)', label: 'Open'}, el =>
+								screen.openDocument(el, 'click', doc.id)
+							),
+							id: `doc:${doc.id}`,
+							mark: tile(h, doc.mime === 'application/pdf' ? 'doc.text' : 'photo'),
+							name: doc.label
+						})
+					)
+				),
 			Array.isReadonlyArrayNonEmpty(facts) &&
 				section(h, 'facts', '', [
 					...facts,

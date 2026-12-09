@@ -6,11 +6,11 @@ import {activeWindow} from './policy.ts'
 import {flightWords} from './shared.ts'
 
 import {flightIndex} from '#connections/shared.ts'
-import {FlightId, Flight, FlightTracking, Place, PlaceCode, TravelTime} from '#flights/contract.ts'
+import {FlightId, Flight, FlightTracking, Place} from '#flights/contract.ts'
 import {stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 
-// Monday 23 November: FR 1234 Bergamo → Stansted at 10:30 (09:30Z), 50 min late; FR 206 Stansted → Dublin at 13:40. Bergamo is two hours from home.
+// Monday 23 November: FR 1234 Bergamo → Stansted at 10:30 (09:30Z), 50 min late; FR 206 Stansted → Dublin at 13:40.
 const BERGAMO = Schema.decodeSync(Place)({city: 'Bergamo', code: 'BGY', name: 'Milan Bergamo', timeZone: 'Europe/Rome'})
 const STANSTED = Schema.decodeSync(Place)({
 	city: 'London',
@@ -19,7 +19,6 @@ const STANSTED = Schema.decodeSync(Place)({
 	timeZone: 'Europe/London'
 })
 const DUBLIN = Schema.decodeSync(Place)({city: 'Dublin', code: 'DUB', name: 'Dublin', timeZone: 'Europe/Dublin'})
-const TRAVEL = [TravelTime.make({airport: PlaceCode.make('BGY'), minutes: 120})]
 
 function at(time: string) {
 	return DateTime.makeUnsafe(`2026-11-23T${time}:00Z`)
@@ -97,7 +96,7 @@ const LATE = {departureEstimated: DateTime.toEpochMillis(at('10:20'))}
 const LANDS = {arrivalEstimated: DateTime.toEpochMillis(at('12:25'))}
 
 function shown(journey: Journey, now: DateTime.Utc) {
-	const props = flightWords(journey, stepOf(journey, now, TRAVEL), TRAVEL)
+	const props = flightWords(journey, stepOf(journey, now))
 	return {
 		deadline: Option.map(props.deadline, DateTime.formatIso),
 		label: props.label,
@@ -134,38 +133,20 @@ it('groups flights that leave from where the one before lands into one day', () 
 	)
 })
 
-it('walks the day from leave by through airport by, the gate, boarding and the flight, the ring draining to each deadline', () => {
+it('walks the day from the gate through boarding and the flight, the ring draining to each deadline', () => {
 	assert.deepStrictEqual(
 		[
-			shown(day(Option.none()), at('06:15')),
-			shown(day(live(LATE)), at('07:35')),
 			shown(day(fresh(at('08:45'), {...LATE, departureGate: 'A6'})), at('08:45')),
 			shown(day(fresh(at('09:02'), {...LATE, departureGate: 'A8', previousGate: 'A6'})), at('09:02')),
 			shown(day(fresh(at('09:50'), {...LATE, departureGate: 'A8', previousGate: 'A6'})), at('09:50'))
 		],
 		[
-			{
-				deadline: Option.some('2026-11-23T06:30:00.000Z'),
-				label: 'Leave by',
-				phase: 'leave',
-				since: '2026-11-23T06:15:00.000Z',
-				value: '07:30',
-				was: Option.none()
-			},
-			{
-				deadline: Option.some('2026-11-23T08:30:00.000Z'),
-				label: 'Airport by',
-				phase: 'airport',
-				since: '2026-11-23T06:30:00.000Z',
-				value: '09:30',
-				was: Option.none()
-			},
 			// Boarding moves with the delay: the pass's 10:00 is 10:50.
 			{
 				deadline: Option.some('2026-11-23T09:50:00.000Z'),
 				label: 'Gate',
 				phase: 'gate',
-				since: '2026-11-23T08:30:00.000Z',
+				since: '2026-11-23T06:30:00.000Z',
 				value: 'A6',
 				was: Option.none()
 			},
@@ -173,7 +154,7 @@ it('walks the day from leave by through airport by, the gate, boarding and the f
 				deadline: Option.some('2026-11-23T09:50:00.000Z'),
 				label: 'Gate',
 				phase: 'gate',
-				since: '2026-11-23T08:30:00.000Z',
+				since: '2026-11-23T06:30:00.000Z',
 				value: 'A8',
 				was: Option.some('A6')
 			},
@@ -200,10 +181,7 @@ it('lists only confirmed seats at boarding, including seats without a name', () 
 			]
 		})
 	)
-	assert.strictEqual(
-		flightWords(journey, stepOf(journey, at('09:05'), TRAVEL), TRAVEL).small,
-		'FR 1234 · Matteo 14C · 14E'
-	)
+	assert.strictEqual(flightWords(journey, stepOf(journey, at('09:05'))).small, 'FR 1234 · Matteo 14C · 14E')
 })
 
 it('hands the day to the connection at landing, its gate not yet posted, and ends landed', () => {
@@ -253,12 +231,12 @@ it('hands the day to the connection at landing, its gate not yet posted, and end
 	// Each line fits the Duo's island on one line: the time zone and the seats in the small print.
 	assert.deepStrictEqual(
 		[
-			flightWords(day(airborne), stepOf(day(airborne), at('11:40'), TRAVEL), TRAVEL).small,
-			flightWords(day(live(LATE)), stepOf(day(live(LATE)), at('09:00'), TRAVEL), TRAVEL).small
+			flightWords(day(airborne), stepOf(day(airborne), at('11:40'))).small,
+			flightWords(day(live(LATE)), stepOf(day(live(LATE)), at('09:00'))).small
 		],
 		['FR 1234 · London time', 'FR 1234 · 14C, 14D']
 	)
-	const handed = flightWords(day(landed), stepOf(day(landed), at('12:27'), TRAVEL), TRAVEL)
+	const handed = flightWords(day(landed), stepOf(day(landed), at('12:27')))
 	assert.deepStrictEqual(
 		[handed.pending, handed.gate, handed.segment, handed.until],
 		[true, Option.none(), 1, 'Boards 13:10']
@@ -266,11 +244,11 @@ it('hands the day to the connection at landing, its gate not yet posted, and end
 })
 
 function told(journey: Journey, now: DateTime.Utc) {
-	const props = flightWords(journey, stepOf(journey, now, TRAVEL), TRAVEL)
+	const props = flightWords(journey, stepOf(journey, now))
 	return [props.problem, props.tone, props.noteWas]
 }
 
-it('names the cause of a delay on the way to the airport, and a tight change once in the air', () => {
+it('names the cause of a delay at the gate, and a tight change once in the air', () => {
 	const airborne = fresh(at('11:40'), {
 		...LATE,
 		...LANDS,
@@ -299,29 +277,29 @@ it('keeps the day on one activity across the landing, cut only while in the air 
 	assert.deepStrictEqual(
 		Array.map(
 			[
-				activeWindow(day(Option.none()), at('06:14'), TRAVEL),
-				activeWindow(day(live(LATE)), at('06:15'), TRAVEL),
-				activeWindow(day(airborne), at('12:20'), TRAVEL),
-				activeWindow(day(landed), at('12:30'), TRAVEL)
+				activeWindow(day(Option.none()), at('06:29')),
+				activeWindow(day(live(LATE)), at('06:30')),
+				activeWindow(day(airborne), at('12:20')),
+				activeWindow(day(landed), at('12:30'))
 			],
 			found =>
 				Option.map(found, window => [window.leg, DateTime.formatIso(window.start), DateTime.formatIso(window.end)])
 		),
 		[
 			Option.none(),
-			Option.some(['departure', '2026-11-23T06:15:00.000Z', '2026-11-23T11:05:00.000Z']),
+			Option.some(['departure', '2026-11-23T06:30:00.000Z', '2026-11-23T11:05:00.000Z']),
 			Option.some(['arrival', '2026-11-23T11:07:00.000Z', '2026-11-23T15:15:00.000Z']),
 			Option.some(['arrival', '2026-11-23T11:07:00.000Z', '2026-11-23T15:15:00.000Z'])
 		]
 	)
-	// A single flight's day fits one activity: from a quarter of an hour before leaving to a quarter of an hour after landing.
+	// A single flight's day fits one activity: from three hours before departure to a quarter of an hour after landing.
 	assert.deepStrictEqual(
-		Option.map(activeWindow([FIRST], at('09:00'), TRAVEL), window => [
+		Option.map(activeWindow([FIRST], at('09:00')), window => [
 			window.leg,
 			DateTime.formatIso(window.start),
 			DateTime.formatIso(window.end)
 		]),
-		Option.some(['departure', '2026-11-23T06:15:00.000Z', '2026-11-23T11:50:00.000Z'])
+		Option.some(['departure', '2026-11-23T06:30:00.000Z', '2026-11-23T11:50:00.000Z'])
 	)
 })
 
@@ -332,7 +310,7 @@ it('keeps an activity on screen through a long connection, handing over at a mom
 		Flight.make({...SECOND, arrives: at('20:00'), departs: at('18:00')})
 	)
 	const windows = Array.map(['06:00', '09:45', '11:00', '13:00', '13:07', '13:08', '20:14'], time =>
-		Option.map(activeWindow(long, at(time), []), window => [
+		Option.map(activeWindow(long, at(time)), window => [
 			window.leg,
 			DateTime.formatIso(window.start),
 			DateTime.formatIso(window.end)
@@ -344,14 +322,14 @@ it('keeps an activity on screen through a long connection, handing over at a mom
 	// Every minute of the day has an activity.
 	assert.isTrue(
 		Array.every(Array.range(0, 14 * 60 + 14), minute =>
-			Option.isSome(activeWindow(long, DateTime.addDuration(at('06:00'), Duration.minutes(minute)), []))
+			Option.isSome(activeWindow(long, DateTime.addDuration(at('06:00'), Duration.minutes(minute))))
 		)
 	)
 })
 
 function step(journey: Journey, now: DateTime.Utc) {
-	const current = stepOf(journey, now, TRAVEL)
-	const props = flightWords(journey, current, TRAVEL)
+	const current = stepOf(journey, now)
+	const props = flightWords(journey, current)
 	return [current.flight.number, current.phase, props.label, props.value]
 }
 

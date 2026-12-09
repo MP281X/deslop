@@ -89,6 +89,20 @@ export const readTicketFile = Effect.fn('Flights.readTicketFile')(function* (
 export type FlightId = typeof FlightId.Type
 export const FlightId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('FlightId'))
 
+export type DocumentId = typeof DocumentId.Type
+export const DocumentId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('DocumentId'))
+
+export type DocumentMime = typeof DocumentMime.Type
+export const DocumentMime = Schema.Literals(['application/pdf', 'image/jpeg'])
+
+// One saved ticket file attached to a leg, carried on the board without its bytes.
+export type FlightDocument = typeof FlightDocument.Type
+export const FlightDocument = Schema.Struct({flightId: FlightId, id: DocumentId, mime: DocumentMime})
+
+// A saved ticket PDF or image fetched on demand when opening the QR or pass.
+export type BookingDocument = typeof BookingDocument.Type
+export const BookingDocument = Schema.Struct({data: Schema.Uint8Array, id: DocumentId, mime: DocumentMime})
+
 // Coordinates and the time zone never come from the ticket.
 export type Place = typeof Place.Type
 export const Place = Schema.Struct({
@@ -172,11 +186,27 @@ export class Flight extends Model.Class<Flight>('Flight')({
 	static readonly table = 'flights'
 }
 
-// Where the day stands: on the way to the airport, then at the gate, boarding, away from the gate before takeoff, in the air, and landed at its end.
+// One row of `documents`: the original PDF or image bytes of a saved ticket.
+export class StoredDocument extends Model.Class<StoredDocument>('StoredDocument')({
+	addedAt: Schema.DateTimeUtcFromMillis,
+	data: Schema.Uint8Array,
+	id: DocumentId,
+	mime: DocumentMime
+}) {
+	static readonly table = 'documents'
+}
+
+// One row of `flight_documents`: links a saved leg to one of its ticket files.
+export class FlightDocumentLink extends Model.Class<FlightDocumentLink>('FlightDocumentLink')({
+	documentId: DocumentId,
+	flightId: FlightId
+}) {
+	static readonly table = 'flight_documents'
+}
+
+// Where the day stands: at the gate, boarding, away from the gate before takeoff, in the air, and landed at its end.
 export type FlightPhase = typeof FlightPhase.Type
 export const FlightPhase = Schema.Literals([
-	'leave',
-	'airport',
 	'gate',
 	'boarding',
 	'taxiing',
@@ -186,22 +216,14 @@ export const FlightPhase = Schema.Literals([
 	'diverted'
 ])
 
-// The day's bar: the way to the airport, the gate, boarding and the flight.
+// The day's bar: the gate, boarding and the flight.
 export type Segment = typeof Segment.Type
 export const Segment = Schema.Literals([0, 1, 2, 3])
 
 export type FlightList = readonly Flight[]
 
-export type TravelMinutes = typeof TravelMinutes.Type
-export const TravelMinutes = Schema.Int.check(Schema.isBetween({maximum: 720, minimum: 5}))
-
-// One row of `travel_times`: how long the trip from home to an airport takes, saved once for each airport.
-export class TravelTime extends Model.Class<TravelTime>('TravelTime')({airport: PlaceCode, minutes: TravelMinutes}) {
-	static readonly table = 'travel_times'
-}
-
 export type Board = typeof Board.Type
-export const Board = Schema.Struct({flights: Schema.Array(Flight.json), travel: Schema.Array(TravelTime)})
+export const Board = Schema.Struct({documents: Schema.Array(FlightDocument), flights: Schema.Array(Flight.json)})
 
 export type BoardCut = typeof BoardCut.Type
 const BoardCut = Schema.Struct({epoch: Schema.String, revision: Schema.Int})
@@ -212,9 +234,9 @@ export const ReadBoard = Schema.Struct({...Board.fields, cut: Schema.OptionFromO
 export type BoardEvent = typeof BoardEvent.Type
 const BoardEvent = Schema.Struct({
 	cut: BoardCut,
+	documents: Schema.Struct({removed: Schema.Array(FlightDocument), upserted: Schema.Array(FlightDocument)}),
 	flights: Schema.Struct({removed: Schema.Array(FlightId), upserted: Schema.Array(Flight.json)}),
-	reset: Schema.Boolean,
-	travel: Schema.Struct({removed: Schema.Array(PlaceCode), upserted: Schema.Array(TravelTime)})
+	reset: Schema.Boolean
 })
 
 type FlightChanges = typeof FlightChanges.Type
@@ -234,7 +256,12 @@ export const ImportReceipt = Schema.Struct({
 })
 
 export type BookingImport = typeof BookingImport.Type
-export const BookingImport = Schema.Struct({cut: BoardCut, receipt: ImportReceipt, upserted: Schema.Array(Flight.json)})
+export const BookingImport = Schema.Struct({
+	cut: BoardCut,
+	documents: Schema.Array(FlightDocument),
+	receipt: ImportReceipt,
+	upserted: Schema.Array(Flight.json)
+})
 
 // Times as the ticket prints them: local "2026-10-28T16:40", or with an offset when the source gives one.
 export type LocalTime = typeof LocalTime.Type
@@ -342,13 +369,16 @@ export const Airport = Schema.Struct({
 })
 
 export const FlightsRpcs = RpcGroup.make(
+	Rpc.make('flights.document', {
+		error: FlightsError,
+		payload: Schema.Struct({id: DocumentId}),
+		success: BookingDocument
+	}),
 	Rpc.make('flights.events', {error: FlightsError, stream: true, success: BoardEvent}),
 	Rpc.make('flights.save', {
 		error: Schema.Union([FlightsError, ImportError]),
 		payload: TicketSource,
 		success: BookingImport
 	}),
-	Rpc.make('flights.remove', {error: FlightsError, payload: Schema.Struct({id: FlightId}), success: Schema.Boolean}),
-	// The trip from home to each airport, saved once per airport.
-	Rpc.make('travel.set', {error: FlightsError, payload: TravelTime, success: Schema.Boolean})
+	Rpc.make('flights.remove', {error: FlightsError, payload: Schema.Struct({id: FlightId}), success: Schema.Boolean})
 ).middleware(RpcMember)

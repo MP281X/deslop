@@ -19,7 +19,6 @@ import {Dialog} from './screen.ts'
 
 import {bookingSheet} from '#capture/iphone.ts'
 import {home} from '#home/iphone.ts'
-import {timeSheet} from '#itinerary/iphone.ts'
 import type {PhoneHost, PhoneLeaf} from '#itinerary/iphone.ts'
 import {detail} from '#pass/iphone.ts'
 
@@ -40,18 +39,14 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 				}
 				const sheet = Option.match(screen.dialog, {
 					onNone: () =>
-						Option.match(screen.airportQuestion, {
-							onNone: () =>
-								pipe(
-									screen.error,
-									Option.filter(() => !screen.pasteOpen),
-									Option.match({
-										onNone: () => bookingSheet(host, ui, system, screen),
-										onSome: text => failureSheet(text, screen.reload)
-									})
-								),
-							onSome: question => timeSheet(host, ui, system, screen, question)
-						}),
+						pipe(
+							screen.error,
+							Option.filter(() => !screen.pasteOpen),
+							Option.match({
+								onNone: () => bookingSheet(host, ui, system, screen),
+								onSome: text => failureSheet(text, screen.reload)
+							})
+						),
 					onSome: active =>
 						Dialog.match(active, {
 							Delete: dialog =>

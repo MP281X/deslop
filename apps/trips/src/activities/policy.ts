@@ -3,7 +3,7 @@ import {Array, DateTime, Duration, Function, Number, Option, Redacted, Result, S
 import {ShowAction} from '#activities/contract.ts'
 import type {Activity, ActivityProps, Leg} from '#activities/contract.ts'
 import {dayEndOf} from '#day/shared.ts'
-import type {Flight, TravelTime} from '#flights/contract.ts'
+import type {Flight} from '#flights/contract.ts'
 import {cancelledOf, departureOf, gateAt, HOUR, labelled, line, postOf, routeOf, titleOf} from '#flights/shared.ts'
 import {autoStartOf, stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
@@ -101,14 +101,14 @@ type ActivityWindow = {end: DateTime.Utc; leg: Leg; start: DateTime.Utc}
 
 // The day's activity, from its start to a quarter of an hour after the last landing, or an hour after a cancellation was read. A day longer than ActivityKit's eight hours hands over to a second activity at a moment both can cover: the last takeoff then, or else midway, so neither runs out on a late start. Only a day longer than two activities leaves a time with neither.
 
-export function activeWindow(journey: Journey, now: DateTime.Utc, travel: readonly TravelTime[]) {
+export function activeWindow(journey: Journey, now: DateTime.Utc) {
 	function covers(window: ActivityWindow) {
 		return DateTime.isLessThanOrEqualTo(window.start, now) && DateTime.isLessThan(now, window.end)
 	}
-	const start = autoStartOf(journey, travel)
+	const start = autoStartOf(journey)
 	const landed = dayEndOf(journey)
 	const end = pipe(
-		stepOf(journey, now, travel).flight.live,
+		stepOf(journey, now).flight.live,
 		Option.filter(live => live.state === 'cancelled'),
 		Option.map(live => pipe(live.checkedAt, DateTime.addDuration(HOUR), DateTime.min(landed))),
 		Option.getOrElse(() => landed)
@@ -182,12 +182,7 @@ export function showPlan(
 }
 
 // Running activities whose window has passed, or whose day is gone.
-export function expiredActivities(
-	activities: readonly Activity[],
-	journeys: readonly Journey[],
-	now: DateTime.Utc,
-	travel: readonly TravelTime[]
-) {
+export function expiredActivities(activities: readonly Activity[], journeys: readonly Journey[], now: DateTime.Utc) {
 	return Array.filter(
 		activities,
 		activity =>
@@ -195,7 +190,7 @@ export function expiredActivities(
 			!pipe(
 				journeys,
 				Array.findFirst(journey => Array.headNonEmpty(journey).id === activity.flightId),
-				Option.flatMap(journey => activeWindow(journey, now, travel)),
+				Option.flatMap(journey => activeWindow(journey, now)),
 				Option.exists(window => window.leg === activity.leg)
 			)
 	)

@@ -2,15 +2,15 @@ import {Array, Effect, Equal, Function, HashMap, Option, Schedule, Stream, pipe}
 
 import {SqlError} from 'effect/sql'
 
-import type {Board, BoardCut, FlightId, FlightsError, PlaceCode} from './contract.ts'
+import type {Board, BoardCut, FlightsError} from './contract.ts'
 
-const EMPTY: Board = {flights: [], travel: []}
+const EMPTY: Board = {documents: [], flights: []}
 
-function changed(patch: {removed: readonly string[]; upserted: readonly unknown[]}) {
+function changed(patch: {removed: readonly unknown[]; upserted: readonly unknown[]}) {
 	return Array.isReadonlyArrayNonEmpty(patch.removed) || Array.isReadonlyArrayNonEmpty(patch.upserted)
 }
 
-function delta<A, K extends FlightId | PlaceCode>(before: readonly A[], current: readonly A[], key: (row: A) => K) {
+function delta<A>(before: readonly A[], current: readonly A[], key: (row: A) => string) {
 	const old = pipe(
 		before,
 		Array.map(row => [key(row), row] as const),
@@ -22,11 +22,7 @@ function delta<A, K extends FlightId | PlaceCode>(before: readonly A[], current:
 		HashMap.fromIterable
 	)
 	return {
-		removed: pipe(
-			before,
-			Array.map(key),
-			Array.filter(id => !HashMap.has(next, id))
-		),
+		removed: Array.filter(before, row => !HashMap.has(next, key(row))),
 		upserted: Array.filter(
 			current,
 			row =>
@@ -48,15 +44,16 @@ export function boardEvents<E>(watch: Stream.Stream<Board & {cut: BoardCut}, E>)
 			(previous, board) => {
 				const before = Option.getOrElse(previous, Function.constant(EMPTY))
 				const reset = Option.isNone(previous)
-				const flights = delta(before.flights, board.flights, flight => flight.id)
-				const travel = delta(before.travel, board.travel, row => row.airport)
+				const flightDelta = delta(before.flights, board.flights, flight => flight.id)
+				const flights = {removed: Array.map(flightDelta.removed, flight => flight.id), upserted: flightDelta.upserted}
+				const documents = delta(before.documents, board.documents, row => `${row.flightId}:${row.id}`)
 				if (
 					reset ||
 					changed(flights) ||
-					changed(travel) ||
+					changed(documents) ||
 					Option.exists(previous, last => last.cut.revision !== board.cut.revision)
 				) {
-					return [Option.some(board), [{cut: board.cut, flights, reset, travel}]] as const
+					return [Option.some(board), [{cut: board.cut, documents, flights, reset}]] as const
 				}
 				return [Option.some(board), []] as const
 			}

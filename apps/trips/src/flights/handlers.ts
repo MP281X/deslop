@@ -14,6 +14,7 @@ import {Flights} from './server.ts'
 
 export const flightsHandlers = FlightsRpcs.toLayer(
 	Effect.map(Flights, flights => ({
+		'flights.document': request => flights.document(request.id),
 		'flights.events': () => flights.events,
 		'flights.remove': request => flights.remove(request.id),
 		'flights.save': request =>
@@ -23,8 +24,7 @@ export const flightsHandlers = FlightsRpcs.toLayer(
 					Effect.succeed(BookingSource.cases.read.make({source: request, walletPass: false})),
 					'foreground'
 				)
-			),
-		'travel.set': request => flights.setTravel(request)
+			)
 	}))
 )
 

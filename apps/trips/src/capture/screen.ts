@@ -16,6 +16,7 @@ export type ActivityModule = {
 	addListener: (event: 'activityToken', callback: (reply: unknown) => void) => {remove: () => void}
 	clipboardMetadata: (classify: boolean, ...answered: [] | [string]) => PromiseLike<unknown>
 	device: () => PromiseLike<unknown>
+	openDocument: (base64: string, name: string) => PromiseLike<void>
 }
 
 export const nativeCall = Effect.fn('Capture.nativeCall')(<A>(read: () => PromiseLike<A>, message: string) =>

@@ -13,7 +13,6 @@ export const Glyph = Schema.Literals([
 	'airplane',
 	'airplane.arrival',
 	'airplane.departure',
-	'car.fill',
 	'checkmark.shield.fill',
 	'door.left.hand.open',
 	'exclamationmark.triangle.fill',
