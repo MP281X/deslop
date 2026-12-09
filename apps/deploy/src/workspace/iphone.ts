@@ -50,6 +50,14 @@ function restartQuestion(screen: DeployScreen) {
 		)
 }
 
+function listSubtitle(screen: DeployScreen) {
+	if (Array.isReadonlyArrayEmpty(screen.list)) return undefined
+	const errors = Array.countBy(screen.list, app => app.item.health === 'error')
+	const total = `${screen.list.length} ${screen.list.length === 1 ? 'service' : 'services'}`
+	if (errors > 0) return `${errors} failed · ${total}`
+	return total
+}
+
 // Deploy's one screen: the machine's CPU over the range and every service beside the one chosen.
 export function Workspace(h: PhoneHost, screen: DeployScreen) {
 	return NativeTheme(h, scheme => {
@@ -67,6 +75,7 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 							read: Option.isSome(screen.machine)
 								? READY
 								: {...READY, loading: !screen.inventoryFailed, problem: screen.listStatus, retry: true},
+							subtitle: listSubtitle(screen),
 							title: 'Deploy',
 							// Who is signed in and the way out, which the list's profile picture takes over.
 							toolbar: {

@@ -6,12 +6,14 @@ import type {SFSymbol} from '@deslop/components/model'
 import {neutralTint} from '@deslop/components/native/expo-ui'
 import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
+import {heroMetrics} from '@deslop/components/native/hero'
 import {BoardState} from '@deslop/components/native/mirror'
 import {chartCell, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
+import {countFormat} from '@deslop/runtime/shared/format'
 
 import type {ScopeScreen} from '#app'
 
@@ -170,9 +172,15 @@ function body(
 		Array.map(app => app.name),
 		Array.sort(Order.String)
 	)
+	const failed = Array.countBy(screen.runs, item => Option.isSome(item.problem))
 	return list<never>(system, {
 		key: `operation:${Option.match(screen.operationHeading, {onNone: () => ready.title, onSome: found => found.name})}`,
 		rows: [
+			heroMetrics<never>(system, 'kpis', [
+				{label: 'RUNS', value: countFormat.format(screen.runs.length)},
+				{color: failed > 0 ? palettes[scheme].error : undefined, label: 'FAILED', value: countFormat.format(failed)},
+				{label: 'SPANS', value: countFormat.format(ready.chart.spans.length)}
+			]),
 			...Option.toArray(chart),
 			runs(screen, scheme),
 			Array.isReadonlyArrayNonEmpty(ready.chart.spans) &&

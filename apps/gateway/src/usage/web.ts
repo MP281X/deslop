@@ -5,6 +5,7 @@ import type {Html} from 'effect/ui/html'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
 import type {MirrorBar} from '@deslop/components/slots'
+import {kpiStrip} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
@@ -248,6 +249,7 @@ export function detail(h: Html.H<never>, screen: GatewayScreen, directory: Direc
 									onSome: board =>
 										picking(h, `detail:${paneId(pane)}`, screen, board, picked => {
 											const bars = barsOf(board, Function.constant(HUE), HUE)
+											const slots = spanOf(board, picked.at)
 											function chart(up: readonly MirrorBar[], format: (value: number) => string, label: string) {
 												return chartCell(h, {
 													chart: boardChart(board, screen, picked, {
@@ -260,11 +262,16 @@ export function detail(h: Html.H<never>, screen: GatewayScreen, directory: Direc
 												})
 											}
 											return DirectoryPane.match(pane, {
-												Key: key =>
-													list(h, {
+												Key: key => {
+													const use = keyOver(board, slots, key.provider)
+													return list(h, {
 														columns: true,
 														key: `key:${key.provider}`,
 														rows: [
+															kpiStrip(h, 'kpis', [
+																{label: 'Spend', value: spendLabel(use)},
+																{label: 'Tokens', value: compactCountFormat.format(use.tokens)}
+															]),
 															chart(
 																bars.keys[key.provider] ?? [],
 																value => compactCountFormat.format(value),
@@ -272,30 +279,31 @@ export function detail(h: Html.H<never>, screen: GatewayScreen, directory: Direc
 															),
 															...keyDetail(h, {provider: key.provider, usage: screen.aiUsage.value})
 														]
-													}),
-												Server: server =>
-													list(h, {
+													})
+												},
+												Server: server => {
+													const names = pipe(
+														screen.servers.value,
+														Option.flatMap(Array.findFirst(item => item.id === server.id)),
+														Option.match({onNone: Function.constant<readonly string[]>([]), onSome: item => item.names})
+													)
+													return list(h, {
 														columns: true,
 														key: `server:${server.id}`,
 														rows: [
+															kpiStrip(h, 'kpis', [
+																{label: 'Calls', value: countFormat.format(callsOver(board, slots, server.id))},
+																{label: 'Tools', value: countFormat.format(names.length)}
+															]),
 															chart(
 																bars.servers[server.id] ?? [],
 																value => countFormat.format(value),
 																`${found.title} calls`
 															),
-															...serverDetail(
-																h,
-																pipe(
-																	screen.servers.value,
-																	Option.flatMap(Array.findFirst(item => item.id === server.id)),
-																	Option.match({
-																		onNone: Function.constant<readonly string[]>([]),
-																		onSome: item => item.names
-																	})
-																)
-															)
+															...serverDetail(h, names)
 														]
 													})
+												}
 											})
 										})
 								}),

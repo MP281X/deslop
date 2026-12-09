@@ -104,6 +104,14 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 										onNone: Function.constant(READY),
 										onSome: problem => ({loading: false, problem: Option.some(problem), retry: true})
 									}),
+							subtitle: Option.getOrUndefined(
+								Option.flatMap(screen.itinerary, flights =>
+									Option.liftPredicate(
+										`${flights.directory.length} ${flights.directory.length === 1 ? 'leg' : 'legs'}`,
+										() => Array.isReadonlyArrayNonEmpty(flights.directory)
+									)
+								)
+							),
 							title: 'Trips',
 							toolbar: screen.toolbar
 						},

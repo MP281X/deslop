@@ -3,15 +3,16 @@ import {Array, HashSet, Option, pipe} from 'effect'
 import type {Html} from 'effect/ui/html'
 
 import type {PaneRead} from '@deslop/components/panes'
+import {seriesHero} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
-import {list, row, section} from '@deslop/components/web/split'
+import {list, row, rowAction, section} from '@deslop/components/web/split'
 import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 import {compactCountFormat} from '@deslop/runtime/shared/format'
 
 import type {OpmScreen} from '#app'
 
-import {OpmRoute} from './screen.ts'
+import {OpmRoute, resumeTarget} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 import {SERIES_NAMES, Series} from '#chapters/contract.ts'
@@ -134,19 +135,72 @@ function chapterRow(h: Html.H<never>, screen: OpmScreen, chapter: ChapterRow) {
 	})
 }
 
-// The series chosen, else the one the home leaves beside it: every chapter, newest first.
+// The series chosen, else the one the home leaves beside it: series hero over every chapter, newest first.
 export function detail(h: Html.H<never>, screen: OpmScreen, read: PaneRead) {
 	return {
-		content: () =>
-			list(h, {
-				key: `chapters:${screen.series}`,
-				rows: section(
-					h,
-					'chapters',
-					'',
-					Array.map(screen.chapters.rows, chapter => chapterRow(h, screen, chapter))
+		content: () => {
+			const fresh = Array.countBy(screen.chapters.rows, chapter => chapter.fresh)
+			const target = resumeTarget(screen.chapters.rows)
+			const cover = Option.flatMap(Array.head(screen.chapters.rows), chapter =>
+				pipe(
+					Option.fromUndefinedOr(chapter.cover),
+					Option.filter(src => !HashSet.has(screen.failedArt, src)),
+					Option.map(src => ({id: chapter.data.id, src}))
 				)
-			}),
+			)
+			const summary =
+				fresh > 0
+					? `${compactCountFormat.format(fresh)} new · ${compactCountFormat.format(screen.chapters.rows.length)} chapters`
+					: `${compactCountFormat.format(screen.chapters.rows.length)} chapters`
+			return list(h, {
+				key: `chapters:${screen.series}`,
+				rows: [
+					Array.isReadonlyArrayNonEmpty(screen.chapters.rows) &&
+						seriesHero(h, {
+							action: Option.getOrUndefined(
+								Option.map(target, chapter =>
+									rowAction(
+										h,
+										{
+											disabled: false,
+											hue: HUE,
+											label:
+												chapter.progress === undefined ? `Read Ch. ${chapter.number}` : `Continue Ch. ${chapter.number}`
+										},
+										(el, event) => screen.selection.select(el, event, chapter.data.id)
+									)
+								)
+							),
+							cover: Option.match(cover, {
+								onNone: () =>
+									h.span
+										.class('design-tile split-glyph')
+										.attr('aria-hidden', 'true')
+										.style({'--split-glyph': GLYPHS[screen.series], '--tile-tint': QUIET})
+										.children(h.i),
+								onSome: found =>
+									screen.coverFailed(
+										h.img
+											.key(found.src)
+											.class('split-hero-cover')
+											.attrs({alt: '', referrerpolicy: 'no-referrer', src: found.src}),
+										'error',
+										found.id,
+										found.src
+									)
+							}),
+							subtitle: summary,
+							title: SERIES_NAMES[screen.series]
+						}),
+					section(
+						h,
+						'chapters',
+						'Chapters',
+						Array.map(screen.chapters.rows, chapter => chapterRow(h, screen, chapter))
+					)
+				]
+			})
+		},
 		read,
 		subtitle: screen.offline ? SAVED_VIEW : undefined,
 		title: SERIES_NAMES[screen.series]

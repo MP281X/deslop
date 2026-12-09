@@ -1,6 +1,7 @@
 import {Array, Option, String, pipe} from 'effect'
 
 import {system} from '@deslop/components/native/grouped'
+import type {heroMetrics} from '@deslop/components/native/hero'
 import type {chartCell} from '@deslop/components/native/pane'
 import {list, row, section} from '@deslop/components/native/pane'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -57,6 +58,7 @@ function namesOf(
 // A key's page under its chart: the apps that called through it and the models they used.
 export function keyDetail(options: {
 	readonly chart: ReturnType<typeof chartCell<never>>
+	readonly hero: ReturnType<typeof heroMetrics<never>>
 	readonly provider: AiProvider
 	readonly scheme: Scheme
 	readonly usage: Option.Option<AiUsageWindow>
@@ -66,6 +68,7 @@ export function keyDetail(options: {
 	return list<never>(system, {
 		key: `key:${options.provider}`,
 		rows: [
+			options.hero,
 			options.chart,
 			Array.isReadonlyArrayNonEmpty(apps) &&
 				section<never>(

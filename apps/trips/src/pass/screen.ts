@@ -1,4 +1,4 @@
-import {Array, DateTime, Function, Option, String, pipe} from 'effect'
+import {Array, DateTime, Function, HashSet, Option, String, pipe} from 'effect'
 
 import {clockIn} from '@deslop/runtime/shared/format'
 
@@ -33,10 +33,16 @@ const TRAIN_PHASES: Partial<Record<FlightPhase, string>> = {airborne: 'On the tr
 
 export type BoardingPass = ReturnType<typeof boardingPass>
 
-// What the day asks of the traveller as plain facts: a flight's boarding, then its train/flight number, terminal, gate or platform and seat.
-export function dayFacts(pass: BoardingPass) {
-	return {
-		facts: [
+// The secondary place label under a route's code: full station name for trains, else the city when distinct from the airport code.
+export function endCity(pass: BoardingPass, end: BoardingPass['from']) {
+	if (pass.train) return end.name
+	return end.code === end.city ? '' : end.city
+}
+
+// Split day facts into at most four short high-signal boarding-pass strip items and the rest for the details list, omitting Flight/Train already carried in the pass headline.
+export function splitPassFacts(pass: BoardingPass) {
+	const all = Array.filter(
+		[
 			...present(pass.boarding, boarding => ({
 				label: boarding.estimated ? 'Estimated boarding' : 'Boarding',
 				value: Array.join(
@@ -45,8 +51,16 @@ export function dayFacts(pass: BoardingPass) {
 				)
 			})),
 			...pass.facts
-		]
-	}
+		],
+		fact => fact.label !== 'Flight' && fact.label !== 'Train'
+	)
+	const hero = pipe(
+		all,
+		Array.filter(fact => fact.value !== '—' && fact.value.length <= 14),
+		Array.take(4)
+	)
+	const heroLabels = HashSet.fromIterable(Array.map(hero, fact => fact.label))
+	return {hero, rest: Array.filter(all, fact => !HashSet.has(heroLabels, fact.label))}
 }
 
 export function boardingPass(

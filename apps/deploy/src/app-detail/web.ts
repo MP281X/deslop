@@ -1,6 +1,8 @@
 import {Array, Function, Option, String, pipe} from 'effect'
 
 import {READY} from '@deslop/components/panes'
+import {kpiStrip} from '@deslop/components/web/hero'
+import type {KpiItemOptions} from '@deslop/components/web/hero'
 import {headerActions, list, row, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
@@ -33,7 +35,12 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 		return unavailable('No apps')
 	}
 	const processes = Array.dedupeWith(app.processes, (left, right) => left.track === right.track)
-	const facts = [...(app.scheduled ? [] : [{label: 'CPU', value: app.cpu}]), ...app.facts]
+	const facts = app.facts
+	const metrics: readonly KpiItemOptions[] = [
+		...(app.scheduled ? [] : [{label: 'CPU', value: app.cpu}]),
+		...(Array.isReadonlyArrayNonEmpty(processes) ? [{label: 'Processes', value: `${processes.length}`}] : []),
+		...(Array.isReadonlyArrayNonEmpty(app.exposures) ? [{label: 'Exposures', value: `${app.exposures.length}`}] : [])
+	]
 	const links = [
 		...Option.toArray(
 			Option.map(tracesSite(app, screen.range), site => ({color: undefined, id: 'scope', name: 'Scope', url: site.url}))
@@ -60,6 +67,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 						columns: true,
 						key: app.item.id,
 						rows: [
+							kpiStrip(h, 'kpis', metrics),
 							...(app.charted ? Option.toArray(chart) : []),
 							Array.isReadonlyArrayNonEmpty(links) &&
 								section(
@@ -90,7 +98,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 								section(
 									h,
 									'facts',
-									'',
+									'Details',
 									Array.map(facts, fact => row(h, {id: fact.label, name: fact.label, value: fact.value}))
 								)
 						]

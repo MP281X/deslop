@@ -5,34 +5,19 @@ import type {Html} from 'effect/ui/html'
 import {deleteItem} from '@deslop/components/components'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
+import {boardingPassHero} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import {headerActions, list, row, rowAction, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {TripsScreen} from '#app'
 
-import {dayFacts} from './screen.ts'
+import {endCity, splitPassFacts} from './screen.ts'
 import type {BoardingPass} from './screen.ts'
 
 import {stateColor, tile} from '#home/web.ts'
 import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
 import type {FlightRow} from '#itinerary/screen.ts'
-
-// The mark of a leg's end: a train for a train, else a plane leaving or arriving.
-function endMark(pass: BoardingPass, end: {readonly arriving: boolean}) {
-	if (pass.train) return 'train.side.front.car' as const
-	return end.arriving ? ('airplane.arrival' as const) : ('airplane.departure' as const)
-}
-
-// A leg's end: where it is and when, an airport by its code and city, a station by its name.
-function place(h: Html.H<never>, pass: BoardingPass, at: BoardingPass['from'], end: {readonly arriving: boolean}) {
-	return row(h, {
-		id: end.arriving ? 'to' : 'from',
-		mark: tile(h, endMark(pass, end)),
-		name: pass.train || at.code === at.city ? at.name : `${at.code} · ${at.city}`,
-		value: at.time
-	})
-}
 
 // A flight as a row of a section: its name, its one number, and colour when it is wrong.
 function flightLine(
@@ -50,32 +35,33 @@ function flightLine(
 	})
 }
 
-// The pass's page: how the leg stands, its two ends, saved tickets, the facts of the day, then the calls, the onward leg and who sits where.
+// The pass's page: boarding pass hero at top, saved tickets, remaining facts, then the calls, the onward leg and who sits where.
 function passList(h: Html.H<never>, screen: TripsScreen, pass: BoardingPass) {
-	const facts = Array.map(dayFacts(pass).facts, fact => row(h, {id: fact.label, name: fact.label, value: fact.value}))
+	const parts = splitPassFacts(pass)
+	const facts = [
+		...Array.map(parts.rest, fact => row(h, {id: fact.label, name: fact.label, value: fact.value})),
+		...Option.toArray(
+			Option.map(pass.aircraft, aircraft => row(h, {id: 'aircraft', name: 'Aircraft', value: aircraft}))
+		)
+	]
 	return list(h, {
 		columns: true,
 		key: `flight:${Option.getOrElse(screen.defaultId, () => pass.headline)}`,
 		rows: [
-			...Option.toArray(
-				Option.map(pass.status, state =>
-					section(
-						h,
-						'status',
-						'',
-						row(h, {
-							color: stateColor(Option.fromUndefinedOr(state.problem)),
-							id: 'status',
-							name: state.text,
-							wrap: true
-						})
-					)
-				)
-			),
-			section(h, 'route', '', [
-				place(h, pass, pass.from, {arriving: false}),
-				place(h, pass, pass.to, {arriving: true})
-			]),
+			boardingPassHero(h, {
+				carrier: pass.airline,
+				facts: parts.hero,
+				from: {city: endCity(pass, pass.from), code: pass.from.code, time: pass.from.time},
+				hue: 'var(--design-accent-trips)',
+				mark: tile(h, pass.train ? 'train.side.front.car' : 'airplane'),
+				status: Option.getOrUndefined(
+					Option.map(pass.status, state => ({
+						color: stateColor(Option.fromUndefinedOr(state.problem)),
+						text: state.text
+					}))
+				),
+				to: {city: endCity(pass, pass.to), code: pass.to.code, time: pass.to.time}
+			}),
 			Array.isReadonlyArrayNonEmpty(pass.documents) &&
 				section(
 					h,
@@ -92,13 +78,7 @@ function passList(h: Html.H<never>, screen: TripsScreen, pass: BoardingPass) {
 						})
 					)
 				),
-			Array.isReadonlyArrayNonEmpty(facts) &&
-				section(h, 'facts', '', [
-					...facts,
-					...Option.toArray(
-						Option.map(pass.aircraft, aircraft => row(h, {id: 'aircraft', name: 'Aircraft', value: aircraft}))
-					)
-				]),
+			Array.isReadonlyArrayNonEmpty(facts) && section(h, 'facts', 'Details', facts),
 			Array.isReadonlyArrayNonEmpty(pass.stops) &&
 				section(
 					h,
