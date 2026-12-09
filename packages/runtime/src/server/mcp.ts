@@ -1,6 +1,6 @@
-import {Array, Effect, Layer, Option, Predicate, Schema, Struct} from 'effect'
+import {Effect, Layer, Option, Schema} from 'effect'
 
-import {McpSchema, McpServer} from 'effect/ai'
+import {McpServer} from 'effect/ai'
 import {HttpRouter, HttpServerRequest} from 'effect/http'
 
 // Mark the HTTP owner, not just the protocol child: its lifetime includes the open subscription.
@@ -21,7 +21,7 @@ export const McpStream = HttpRouter.middleware()(app =>
 	})
 )
 
-// Gateway's raw upstream registrations deliberately do not use this Toolkit presentation layer.
+// Keep TextContent alongside structuredContent so MCP clients that read only content[] still receive results.
 export const layerStructuredTools = Layer.effect(
 	McpServer.McpServer,
 	Effect.gen(function* () {
@@ -32,17 +32,7 @@ export const layerStructuredTools = Layer.effect(
 				if (options.tool.outputSchema?.['type'] !== 'object') {
 					return yield* Effect.die(`Own MCP tool ${options.tool.name} must declare an object success schema`)
 				}
-				yield* registry.addTool({
-					...options,
-					handle: input =>
-						Effect.map(options.handle(input), result => {
-							// The text repeats the structured result; pictures and other media reach the agent only as their own blocks.
-							if (Predicate.hasProperty(result, 'content') && result.isError !== true) {
-								return Struct.evolve(result, {content: Array.filter(Predicate.not(Schema.is(McpSchema.TextContent)))})
-							}
-							return result
-						})
-				})
+				yield* registry.addTool(options)
 			})
 		})
 	})
