@@ -76,6 +76,7 @@ export default defineConfig({
 		// Each package's test script replays from the cache while its inputs are unchanged; a stopped preview server exits 130, so it is never cached.
 		cache: true,
 		tasks: {
+			'agent-links': {cache: false, command: 'bash .claude/agent-links.sh'},
 			// TSRS_FAST checks each tsconfig's whole program, including files lint ignores; the templates get a syntax-only pass. Build output and Fallow's cache are not sources.
 			check: {
 				cache: {input: [{auto: true}, '!.fallow/**', '!**/dist/**']},
@@ -114,8 +115,6 @@ export default defineConfig({
 			fix: {
 				cache: false,
 				command: [
-					// The tactics print first, so a step that fails below leaves them above its diagnostics, for the agent fixing it.
-					'deslop-lint tactics',
 					// CI installs with a frozen lockfile, so a manifest edit must carry its lockfile.
 					'vp install',
 					'vp run prepare:web',
@@ -133,7 +132,8 @@ export default defineConfig({
 				cache: false,
 				command: ['deslop-lint app-files', 'vp run --no-cache --filter "./apps/*" configure:web']
 			},
-			test: 'vp run -r --parallel test'
+			test: 'vp run -r --parallel test',
+			visuals: {cache: false, command: 'node .claude/skills/visuals/references/run.js'}
 		}
 	},
 	// Each package's test script runs Vitest with this config from its own directory; a package's config holds no test settings.

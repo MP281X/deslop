@@ -2,16 +2,10 @@
 
 import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
-import {Array, Console, Effect, FileSystem, Option, Path, Record, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Function, Option, Path, Record, Schema, String, pipe} from 'effect'
 
 import {Command} from 'effect/cli'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
-
-// Printed before formatting and lint, for the agent fixing the diagnostics.
-const TACTICS = `Fix each diagnostic at the cause its message names:
-- No cast, wrapper, spread, suppression or file split just to pass; a documented exception carries its reason.
-- Inline in evaluation order; move a declaration used before its definition up, never into a new module.
-- Delete a whole unused declaration, never only its header.`
 
 type Manifest = typeof Manifest.Type
 const Manifest = Schema.fromJsonString(Schema.Struct({version: Schema.String}))
@@ -20,19 +14,25 @@ const checkAppStyle = Effect.fnUntraced(function* (app: string) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const root = path.join('apps', app)
-	const html = yield* fs.readFileString(path.join(root, 'index.html'))
-	if (
-		Array.some(yield* fs.readDirectory(path.join(root, 'src'), {recursive: true}), String.endsWith('.css')) ||
-		Option.isSome(String.match(html, /<style\b|\sstyle\s*=/iu)) ||
-		Array.some(
-			Array.fromIterable(String.matchAll(html, /<link\b[^>]*>/giu)),
-			link =>
-				Option.isSome(String.match(link[0], /\brel\s*=\s*["']stylesheet["']/iu)) &&
-				Option.isNone(String.match(link[0], /\bhref=["']\.\.\/\.\.\/packages\/components\/src\/web\/[a-z-]+\.css["']/u))
-		)
-	) {
+	const htmlPath = path.join(root, 'index.html')
+	const html = yield* fs.readFileString(htmlPath)
+	const cssFile = Array.findFirst(
+		yield* fs.readDirectory(path.join(root, 'src'), {recursive: true}),
+		String.endsWith('.css')
+	)
+	const badLink = Array.findFirst(
+		Array.fromIterable(String.matchAll(html, /<link\b[^>]*>/giu)),
+		link =>
+			Option.isSome(String.match(link[0], /\brel\s*=\s*["']stylesheet["']/iu)) &&
+			Option.isNone(String.match(link[0], /\bhref=["']\.\.\/\.\.\/packages\/components\/src\/web\/[a-z-]+\.css["']/u))
+	)
+	const htmlOffender = Option.isSome(String.match(html, /<style\b|\sstyle\s*=/iu))
+		? `${htmlPath} (<style> or style=)`
+		: Option.match(badLink, {onNone: Function.constUndefined, onSome: link => `${htmlPath} (${link[0]})`})
+	const offender = Option.match(cssFile, {onNone: () => htmlOffender, onSome: file => path.join(root, 'src', file)})
+	if (offender !== undefined) {
 		return yield* Effect.fail(
-			`${root}: draw web styles in packages/components/src/web, not app stylesheets or inline HTML styles.`
+			`${offender}: move web styles to packages/components/src/web/*.css; apps cannot define stylesheets or inline HTML styles.`
 		)
 	}
 })
@@ -184,7 +184,7 @@ const checkAgentText = Effect.gen(function* () {
 					group,
 					Array.map(entry => entry.at),
 					Array.join(', ')
-				)}: say it once, in the file every reader loads.`
+				)}: duplicate sentence "${group[0].sentence}" — keep it once in the file every reader loads.`
 		)
 	)
 	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
@@ -192,15 +192,11 @@ const checkAgentText = Effect.gen(function* () {
 
 const command = pipe(
 	Command.make('deslop-lint'),
-	Command.withDescription('Lint tactics'),
+	Command.withDescription('Workspace lint checks'),
 	Command.withSubcommands([
 		Command.make('app-styles', {}, checkAppStyles),
 		Command.make('app-files', {}, () => checkAppFiles),
-		Command.make('agent-text', {}, () => checkAgentText),
-		Command.withDescription(
-			Command.make('tactics', {}, () => Console.log(TACTICS)),
-			'Print lint tactics for diagnostics autofix leaves'
-		)
+		Command.make('agent-text', {}, () => checkAgentText)
 	])
 )
 

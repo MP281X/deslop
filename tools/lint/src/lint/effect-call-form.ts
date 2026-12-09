@@ -38,7 +38,7 @@ function normalizeForwarding(context: Context, node: ESTree.CallExpression) {
 				})
 			)
 		},
-		message: 'Write this computation plainly instead of immediately applying an arrow.',
+		message: 'Inline this expression or extract a const instead of an immediately invoked arrow `(() => …)()`.',
 		node
 	})
 }
@@ -55,7 +55,8 @@ function normalizeCallee(context: Context, node: ESTree.CallExpression) {
 			const callee = node.callee
 			context.report({
 				fix: fixer => fixer.replaceText(callee, context.sourceCode.getText(call)),
-				message: 'Use the plain call form so its subject and type stay visible.',
+				message:
+					'Call `Mod.fn(subject, arg)` directly instead of currying or single-step piping so the subject type stays visible.',
 				node
 			})
 		}
@@ -134,7 +135,8 @@ function normalizeCurriedDual(context: Context, node: ESTree.CallExpression) {
 					`${context.sourceCode.getText(curried.callee)}${typeArguments(context, curried)}(${argumentListText(context, directArguments(curried.callee, node.arguments, curried.arguments))})`
 				)
 			},
-			message: 'Call a dual function data-first, never curried then applied.',
+			message:
+				'Call dual functions data-first (`Mod.fn(subject, arg)`), not curried then applied (`Mod.fn(arg)(subject)`).',
 			node
 		})
 	}

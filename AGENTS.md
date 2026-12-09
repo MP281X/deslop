@@ -2,28 +2,20 @@
 
 Personal apps with one user, who also develops them.
 
-- **No compatibility.** Any route, RPC, key or stored shape may break: delete aliases and redirects.
-- **Data.** Tables a service defines change only through a new numbered migration in that service, run on a copy of production with row counts compared; a library's own tables, such as Effect cluster's, come from the library's migrations. Data outside SQL is disposable.
+- **No compatibility.** Any route, RPC, key, or stored shape may break: delete aliases and redirects.
+- **Data.** Service tables change only via a new numbered migration in that service, run on a copy of production with row counts compared (library tables come from the library's migrations). Data outside SQL is disposable.
 - **Access.** Only Auth identifies callers, by tailnet device or GitHub sign-in. Apps have no sign-in of their own.
-- **Dependencies.** New ones are the user's pick. Stay on `latest` except the existing pins. No patches or forks.
-- **Proof.** Prove web views in the browser at these sizes: 3440×1440, 1920×1080, 1512×982 and the iPhone Duo folded (466×678), open (669×951), both rotated, and half-open; its Safari is 382 px wide folded. Prove iPhone views and native features (share extensions, push, Live Activities, the Dynamic Island, widgets) in the Duo Simulator, never the browser. A blocked proof, such as a missing tool or a failing signed build, is a fault to fix, not a "Not proven" line.
-- **Not wanted.** An AI wrapper package; a stdio bridge, container or OpenTelemetry Collector (apps send telemetry straight to Scope); MCP tools for apps agents don't need (Trips, OPM, Portfolio).
-- **Pull requests.** Once its walk and the main thread's pass are done and Verify passes on its head, rebased on the latest `main`, mark the PR ready.
-- **Input.** The apps are mostly view-only: data arrives by share or paste, never typed.
-- **Tests.** Only our own logic, with Effect layer stand-ins. No UI, request or regression tests.
-- **Measured claims.** A claim that something is faster, smaller or cheaper (time, memory, startup, bundle, tokens, CI minutes) carries numbers from real runs before and after the change, in its PR.
+- **Dependencies.** New ones are the user's pick. Stay on `latest` except existing pins; no patches or forks.
+- **Proof.** Prove web views at 3440×1440, 1920×1080, 1512×982, and iPhone Duo folded (466×678), open (669×951), rotated, and half-open (Safari folded is 382 px). Prove iPhone views and native features (share extensions, push, Live Activities, Dynamic Island, widgets) in the Duo Simulator, not the browser. A blocked proof is a fault to fix, not a "Not proven" line.
+- **Not wanted.** AI wrapper packages; stdio bridges, containers, or OpenTelemetry Collectors (apps send telemetry straight to Scope); MCP tools for apps agents don't need (Trips, OPM, Portfolio).
+- **Pull requests.** Mark ready once the walk, main-thread pass, and Verify pass on the head rebased onto latest `main`.
+- **Input & tests.** Apps are mostly view-only (data arrives by share or paste). Test only our own logic with Effect layer stand-ins — no UI, request, or regression tests.
+- **Measured claims.** Any performance, size, token, or cost claim carries before/after numbers from real runs in its PR.
 
-## Commands
+## Commands and layout
 
-- One way for every job in code, UI and features, the simplest and most intuitive; remove the others.
-- Checks: `vp run fix`, `vp run check` and `vp run test`; prove changes to the generator by creating and building an app and a package.
-- A contract change is done only when its built server starts on scratch data and serves the changed RPCs or MCP tools: after `vp run build`, the PR walk starts `node apps/<app>/dist/server.js` on scratch data; `vp run check` doesn't.
-- New apps and packages: `vp create app -- --name <name>` or `vp create package -- --name <name>`. Never copy one.
-- Every app has a web app and an iPhone app over Effect RPC and SQL. Each screen's model, messages and queries are written once in `screen.ts`, with one web view in `web.ts` and one iPhone view in `iphone.ts`.
-- An app follows Deploy's layout, which lint enforces for every app and the app template: `reads.ts` and `contracts.ts` only where a cycle needs them, and `shared` beside `contract` for code both client and server import. The runtime's app shell supplies sign-in, failed reads, the clock, the iPhone origin, session and router, and list-detail navigation. Lint reads only code, so keep app roots to `package.json`, `src`, `AGENTS.md` and `README.md`; put environment instructions in the app’s `AGENTS.md`, release binaries and notices in their owning feature, and native modules and targets under `src/modules` and `src/targets`.
-- Web apps install from Safari for the PC; on the iPhone Duo, use the iPhone apps. They build with Expo's local tools, never EAS, and update from their own server through `expo-updates`; only a native change goes through TestFlight. Push goes through `expo-notifications`.
-- After adding or removing a skill, rerun the agent links in the maintenance reference.
-
-## Agent instructions
-
-Write only what an agent would otherwise get wrong. Give agents the fewest steps and moving parts that do the job: each extra one can fail or break what he relies on, as a worktree per delegate kept a PR's changes out of his file tree. Replay a prompt or skill change on a real past message before merging. A change that makes a line of agent text false fixes that line.
+- **Checks & generators:** `vp run fix`, `vp run check`, `vp run test`. New apps/packages use `vp create app -- --name <name>` or `vp create package -- --name <name>` (never copy); prove generator changes by creating and building an app and a package.
+- **Contract changes:** after `vp run build`, prove by starting `node apps/<app>/dist/server.js` on scratch data and serving the changed RPCs or MCP tools (`vp run check` doesn't).
+- **App layout:** every app has web + iPhone clients over Effect RPC and SQL. Model, messages, and queries live once in `screen.ts`, with one web view in `web.ts` and one iPhone view in `iphone.ts`. Follow Deploy's lint-enforced layout (`reads.ts`/`contracts.ts` only for cycles; `shared` beside `contract`). Keep app roots to `package.json`, `src`, `AGENTS.md`, and `README.md`; put local env instructions in the app's `AGENTS.md`, binaries/notices in their owning feature, and native modules/targets under `src/modules` and `src/targets`.
+- **Distribution:** web apps install from Safari on PC; iPhone Duo uses the native iPhone apps built with Expo's local tools (no EAS) and updated via `expo-updates` (TestFlight only for native changes; push via `expo-notifications`).
+- **Agent config:** write only what an agent would otherwise get wrong, with the fewest steps and moving parts. Replay prompt or skill changes on real past messages before merging, fix any doc line a change makes false, and run `vp run agent-links` after adding or removing a skill.

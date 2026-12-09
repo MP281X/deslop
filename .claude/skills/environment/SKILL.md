@@ -1,40 +1,30 @@
 ---
 name: environment
-description: Load before a command on `worker` or the Mac, starting a preview, opening a device, reading a trace or runtime error, deploying, a sign-in, reading an outside repository or a package's source, opening or writing a pull request, a maintenance pass, or any Dual task.
+description: Load before a command on `worker` or the Mac, starting a preview, opening a device, reading a trace or runtime error, deploying, a sign-in, reading an outside repo/docs, opening or writing a PR, maintenance, or any Dual task.
 ---
 
 # Environment
 
-| Name          | Address                                   | Role                                                                                                        |
-| ------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `worker`      | `100.109.254.43`, public `109.238.11.220` | The Debian machine (Ryzen 7 9700X, 64 GB): production at `*.mp281x.xyz`, agents, previews, fix, check, test |
-| `macbook-pro` | `100.115.207.60`                          | The iOS Simulator, on demand; sometimes the control plane; no Deploy                                        |
-| `iphone-duo`  | `100.69.97.49`                            | The main control plane: T3 on the inner screen, held upright and sometimes rotated                          |
+| Name          | Address                                   | Role                                                                                    |
+| ------------- | ----------------------------------------- | --------------------------------------------------------------------------------------- |
+| `worker`      | `100.109.254.43`, public `109.238.11.220` | Debian host (Ryzen 7 9700X, 64 GB): production `*.mp281x.xyz`, agents, previews, checks |
+| `macbook-pro` | `100.115.207.60`                          | iOS Simulator on demand; T3, Xcode, and Vite+ only (no Deploy)                          |
+| `iphone-duo`  | `100.69.97.49`                            | Main control plane: T3 on the inner screen (upright and rotated)                        |
 
-- **Names.** Tailnet short names; `<name>.tailnet-8c4c.ts.net` has HTTPS certificates. SSH as `mp281x@worker`, `matteopaludgnach@macbook-pro`.
-- **Tools.** On `worker`, `vp`, `vpx`, `gh`, `glab` and the MCP gateway are installed and signed in, also over SSH; the Mac has only T3, Xcode and Vite+.
-- **Git refs.** T3 checkpoints live under `refs/t3/`; search history with `--branches --remotes`.
-- **Project commands.** Run a project's checks, builds, tests and servers through its scripts (its `package.json`, the Vite+ tasks in its `vite.config.ts`, its T3 project scripts) or `vp` itself, such as `vp run check`. Never a global or direct binary such as `effect-tsgo`, `fallow`, `tsc`, `oxlint` or a bare `vp pack`, even one copied from a task's steps: it isn't on `PATH` or skips the project's setup.
-- **Scratch servers** take ports 20000–29999; 5101–5109 are production's.
-- **Scratch iPhone builds** on the Mac: the app's Simulator build with its bundle id set to `xyz.mp281x.scratch.<app>` (each extension's to `<that id>.<its last part>`) and `EXUpdatesEnabled` off in `Expo.plist`, then `codesign -f -s -` on each extension and then the app, which drops the entitlements: the Simulator refuses an ad hoc build that keeps them ("adhoc signed but contains restricted entitlements").
-- **Auxiliary services** a task needs run as temporary containers, not installs.
-- **Outside source.** Clone what you need on demand into `/tmp/repos/<name>` (`git pull --ff-only` an existing clone, else `git clone --depth 1`) and read it there, never editing; read a docs site through its `llms.txt` or Markdown pages, not its HTML. Start from Effect for Effect APIs; T3 Code, opencode and executor show how agent apps are built.
+- **Access & tools:** tailnet short names (`<name>.tailnet-8c4c.ts.net` has HTTPS). SSH as `mp281x@worker`, `matteopaludgnach@macbook-pro`. `worker` has `vp`, `vpx`, `gh`, `glab`, and the MCP gateway signed in.
+- **Git refs:** T3 checkpoints live under `refs/t3/`; search history with `--branches --remotes`.
+- **Project commands:** run checks, builds, tests, and servers through project scripts (`package.json`, `vite.config.ts`, T3 project scripts) or `vp` (e.g. `vp run check`), not direct global binaries like `effect-tsgo`, `fallow`, `tsc`, or `oxlint`.
+- **Scratch servers & builds:** scratch ports are `20000–29999` (`5101–5109` are production). Auxiliary services run as temporary containers. Scratch Simulator builds on the Mac set bundle id `xyz.mp281x.scratch.<app>` (extensions `<id>.<suffix>`), disable `EXUpdatesEnabled` in `Expo.plist`, and re-sign with `codesign -f -s -` (extensions first, then app) to drop restricted entitlements.
+- **Outside source:** read-only clones go in `/tmp/repos/<name>` (`git pull --ff-only`, else `git clone --depth 1`); prefer `llms.txt` or Markdown over HTML docs.
 
 | Reference                                    | For                                                                  |
 | -------------------------------------------- | -------------------------------------------------------------------- |
 | [Dual](references/dual.md)                   | Accounts, AWS, Jira, Google, VPN, preview, tracing                   |
-| [Maintenance](references/maintenance.md)     | `worker`'s state and the Mac: setup, agent links, updates, reconcile |
-| [Pull requests](references/pull-requests.md) | Drafts, stacks, GitHub and GitLab stack commands, bodies             |
+| [Maintenance](references/maintenance.md)     | `worker`/Mac state, updates, reconcile, checks, `vp run agent-links` |
+| [Provisioning](references/provision.md)      | Bare-metal Debian/Mac setup, keyring systemd, AWS CLI config         |
+| [Pull requests](references/pull-requests.md) | Drafts, stacks, GitHub/GitLab stack commands, PR bodies              |
 
-## Previews
+## Previews and diagnostics
 
-Start one only when a capture needs it, from the worktree root, through the project's `preview` script (`t3_project_read`): Deslop's serves `APP=<app>` (default: the first app this branch changes) on a scratch port and prints its local URL, and `stop` ends it; Deploy's `create_exposure` gives that port a tailnet address when the Simulator or he needs it; Dual's [prod-like preview](references/dual.md#preview). Pass the URL it prints to whoever walks it, or to him when he asked to try it. An app's own `preview` script or a background task dies with the turn.
-
-Never open a Funnel or another public route for a preview: it puts the whole port on the internet.
-
-## Tools
-
-| Question                        | Tool                                                                                    |
-| ------------------------------- | --------------------------------------------------------------------------------------- |
-| Runtime state                   | Deploy's `list_apps` or `read_resource_history`, about `worker`                         |
-| Runtime error, trace or latency | Scope's `list_operations`, then `search_traces`, then `read_trace` or `measure_latency` |
+- Start a preview from the worktree root via the project's `preview` script (`t3_project_read`): Deslop serves `APP=<app>` on a scratch port and prints its local URL (`stop` ends it); use Deploy's `create_exposure` for a tailnet URL when the Simulator or user needs it (never open a Funnel/public route). Dual: [prod-like preview](references/dual.md#preview).
+- **Runtime state:** Deploy's `list_apps` / `read_resource_history`. **Errors, traces, latency:** Scope's `list_operations` → `search_traces` → `read_trace` / `measure_latency`.

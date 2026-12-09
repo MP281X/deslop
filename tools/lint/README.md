@@ -21,7 +21,7 @@ export default defineConfig({lint: {extends: [lint]}})
 	"scripts": {
 		"prepare": "effect-tsgo patch --no-typescript --tsrs --oxlint",
 		"check": "effect-tsgo --tsrs-lint vp lint --type-aware --type-check",
-		"fix": "effect-tsgo --tsrs-lint vp lint --fix --type-aware --type-check || { deslop-lint tactics; exit 1; }"
+		"fix": "effect-tsgo --tsrs-lint vp lint --fix --type-aware --type-check"
 	}
 }
 ```

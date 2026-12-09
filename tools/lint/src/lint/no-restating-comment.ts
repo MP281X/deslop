@@ -30,7 +30,7 @@ function reportRestating(context: Context, node: ESTree.Node, names: readonly st
 		) {
 			context.report({
 				message:
-					'Open this comment with the outside reason the code cannot show; a comment that opens with the name it documents restates the code.',
+					'Delete this comment or start it with the external constraint (why, not what); opening with the symbol name restates the code.',
 				node: comment
 			})
 		}
