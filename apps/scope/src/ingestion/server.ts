@@ -26,6 +26,9 @@ import type {AppName, Span, SpanLink, TraceId} from '#telemetry/contract.ts'
 import {traceKey} from '#telemetry/diagnostics.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 
+// Scope's live pages stay under 4 GiB: past it the oldest metrics, then the oldest traces, go first.
+const RETAINED_BYTES = 4 * 1024 ** 3
+
 function publish(change: {changed: boolean; ids: readonly TraceId[]}) {
 	if (!change.changed) return Effect.void
 	return Reactivity.invalidate(['telemetry', ...Array.map(change.ids, traceKey)])
@@ -44,11 +47,11 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		// Live pages include rows, indexes and search. Enforce the disk guard in the export transaction before acknowledging.
 		const boundSize = Effect.gen(function* () {
 			const state = {size: yield* store.retainedSize()}
-			if (state.size.bytes > 4 * 1024 * 1024 * 1024) {
+			if (state.size.bytes > RETAINED_BYTES) {
 				yield* store.deleteMetrics(Option.none())
 				state.size = yield* store.retainedSize()
 			}
-			while (state.size.bytes > 4 * 1024 * 1024 * 1024 && state.size.traces) {
+			while (state.size.bytes > RETAINED_BYTES && state.size.traces) {
 				yield* publish(yield* store.deleteTraces(Option.none()))
 				// The emergency path merges search deletion markers before remeasuring live pages.
 				yield* sql`INSERT INTO span_search (span_search) VALUES ('optimize')`
