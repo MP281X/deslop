@@ -1,6 +1,6 @@
 import {DateTime, Duration, Number, Option, Schema, pipe} from 'effect'
 
-import {clockIn} from '@deslop/runtime/shared/format'
+import {clockIn} from '@deslop/components/format'
 
 import type {Flight} from '#flights/contract.ts'
 import {cancelledOf, departureOf, gateAt} from '#flights/shared.ts'

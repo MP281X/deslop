@@ -3,8 +3,8 @@ import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {ageOf} from '@deslop/components/format'
 import {UserId} from '@deslop/runtime/shared/auth'
-import {ageOf} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AuthReadFailure, readValue} from '#reads'

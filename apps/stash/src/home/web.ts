@@ -1,5 +1,6 @@
 import {Array, Function, Option, String} from 'effect'
 
+import {compactCountFormat, countFormat} from '@deslop/components/format'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {webComponents} from '@deslop/components/web/components'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -18,7 +19,6 @@ import {
 } from '@deslop/components/web/split'
 import type {RowMark} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
-import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {StashScreen} from '#app'

@@ -1,5 +1,6 @@
 import {Array, Option, Schema, String, pipe} from 'effect'
 
+import {countFormat} from '@deslop/components/format'
 import type {SFSymbol} from '@deslop/components/model'
 import {SECONDARY, text} from '@deslop/components/native/grouped'
 import {Modifier} from '@deslop/components/native/modifiers'
@@ -10,7 +11,6 @@ import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import {countFormat} from '@deslop/runtime/shared/format'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import type {StashScreen} from '#app'

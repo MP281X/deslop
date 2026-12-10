@@ -1,12 +1,12 @@
 import {Array, Function, Option, pipe} from 'effect'
 
+import {countFormat} from '@deslop/components/format'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {list, row, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
-import {countFormat} from '@deslop/runtime/shared/format'
 
 import type {StashScreen} from '#app'
 

@@ -3,7 +3,7 @@ import {Array, Duration, Number, Option, String, pipe} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, bars} from '@deslop/components/board'
-import {compactCountFormat, durationOf} from '@deslop/runtime/shared/format'
+import {compactCountFormat, durationOf} from '@deslop/components/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'

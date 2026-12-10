@@ -18,6 +18,7 @@ const DATE_KINDS = {
 	minute: {hour: '2-digit', hourCycle: 'h23', minute: '2-digit'},
 	month: {month: 'short', year: 'numeric'},
 	second: {hour: '2-digit', hourCycle: 'h23', minute: '2-digit', second: '2-digit'},
+	weekday: {day: 'numeric', month: 'short', weekday: 'short'},
 	year: {year: 'numeric'}
 } satisfies Record<DateKind, Intl.DateTimeFormatOptions>
 const dateFormats = MutableHashMap.empty<string, Intl.DateTimeFormat>()
@@ -25,7 +26,7 @@ const dateFormats = MutableHashMap.empty<string, Intl.DateTimeFormat>()
 export type ClockUnit = typeof ClockUnit.Type
 const ClockUnit = Schema.Literals(['millisecond', 'minute', 'second'])
 export type DateKind = typeof DateKind.Type
-const DateKind = Schema.Union([ClockUnit, Schema.Literals(['day', 'dayWithYear', 'month', 'year'])])
+const DateKind = Schema.Union([ClockUnit, Schema.Literals(['day', 'dayWithYear', 'month', 'weekday', 'year'])])
 
 export const countFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 0})
 export const fractionFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 1})
@@ -61,6 +62,7 @@ function dateFormat(at: DateTime.DateTime, kind: DateKind) {
 		dateFormats,
 		MutableHashMap.get(key),
 		Option.getOrElse(() => {
+			// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- The one place a date format is built, so every view reads the same form.
 			const format = new Intl.DateTimeFormat('en-GB', {...DATE_KINDS[kind], timeZone: zone})
 			MutableHashMap.set(dateFormats, key, format)
 			return format
@@ -68,7 +70,7 @@ function dateFormat(at: DateTime.DateTime, kind: DateKind) {
 	)
 }
 
-// The date or time of day in the instant's zone: "15:28" (to the second or millisecond where a trace needs it), "Nov 2026".
+// The date or time of day in the instant's zone: "15:28" (to the second or millisecond where a trace needs it), "Nov 2026", "Fri 4 Dec" for a feed title.
 export function inZone(at: DateTime.DateTime, kind: DateKind) {
 	return dateFormat(at, kind).format(DateTime.toEpochMillis(at))
 }

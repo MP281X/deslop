@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Function, Option, pipe} from 'effect'
 
-import {bars, momentLabel, momentOf, ticksOf, timeFormat} from '#src/shared/board.ts'
+import {bars, momentLabel, momentOf, ticksOf} from '#src/shared/board.ts'
 
 // The axis of a board of 60 slots a minute apart.
 const BOARD = {first: 1440 - 60, moments: Array.makeBy(60, Function.constUndefined), slot: 60_000}
@@ -44,8 +44,15 @@ function epochMillis(iso: string) {
 
 it('names a slot by the time it starts, whole slots from the epoch', () => {
 	const hour = {first: Math.floor(epochMillis('2026-12-04T12:00:00Z') / 60_000), slot: 60_000}
-	assert.strictEqual(momentLabel(hour, '1h', 0), timeFormat('1h').format(epochMillis('2026-12-04T12:00:00Z')))
-	assert.strictEqual(momentLabel(hour, '1h', 5), timeFormat('1h').format(epochMillis('2026-12-04T12:05:00Z')))
+	assert.strictEqual(momentLabel(hour, '1h', 0), momentOf('1h', 60_000, epochMillis('2026-12-04T12:00:00Z')))
+	assert.strictEqual(momentLabel(hour, '1h', 5), momentOf('1h', 60_000, epochMillis('2026-12-04T12:05:00Z')))
+})
+
+it('names a moment on a 24-hour clock, or a date for ranges of days, whatever the device locale', () => {
+	const at = epochMillis('2026-12-04T15:28:40Z')
+	assert.match(momentOf('1h', 60_000, at), /^\d\d:\d\d$/u)
+	assert.match(momentOf('10m', 10_000, at), /^\d\d:\d\d:\d\d$/u)
+	assert.match(momentOf('30d', 86_400_000, at), /^\d{1,2} [A-Z][a-z]{2}$/u)
 })
 
 it('names slots under a minute by their seconds, so neighbours read differently', () => {

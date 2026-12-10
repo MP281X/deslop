@@ -1,12 +1,12 @@
 import {Array, Option, String} from 'effect'
 
+import {countFormat} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {list, row, section} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import {countFormat} from '@deslop/runtime/shared/format'
 
 import type {StashScreen} from '#app'
 

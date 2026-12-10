@@ -3,12 +3,12 @@ import {Array, Function, Option} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {ticksOf} from '@deslop/components/board'
+import {compactCountFormat} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
 import {kpiStrip} from '@deslop/components/web/hero'
 import type {WebHost} from '@deslop/components/web/page'
 import {chartCell, list, row, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
-import {compactCountFormat} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {chartBars, metricFacts, metricHeadline, metricKpis, metricValue} from './screen.ts'

@@ -2,8 +2,8 @@ import {Match, Array, DateTime, Function, Number, Option, Order, Record, Result,
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {ageOf, inZone} from '@deslop/components/format'
 import type {ToolbarActionOptions} from '@deslop/components/model'
-import {ageOf, inZone} from '@deslop/runtime/shared/format'
 
 import {DeployReadFailure} from '#reads'
 

@@ -1,6 +1,7 @@
 import {Array, Filter, Function, Option, pipe} from 'effect'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
+import {compactCountFormat, countFormat} from '@deslop/components/format'
 import type {SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {heroMetrics} from '@deslop/components/native/hero'
@@ -13,7 +14,6 @@ import {READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {GatewayScreen} from '#app'

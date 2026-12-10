@@ -16,9 +16,9 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {ageOf, durationOf, inZone} from '@deslop/components/format'
 import type {PaneRead} from '@deslop/components/panes'
 import type {RowData} from '@deslop/components/row'
-import {ageOf, durationOf, inZone} from '@deslop/runtime/shared/format'
 
 import type {ScopeReadFailure} from '#reads'
 

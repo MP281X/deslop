@@ -3,13 +3,13 @@ import {Array, Equal, Option, Schema, String, pipe, DateTime, Order} from 'effec
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
 
+import {compactCountFormat, durationOf} from '@deslop/components/format'
 import type {ToolbarActionOptions} from '@deslop/components/model'
 import type {PaneRead} from '@deslop/components/panes'
 import type {RowData} from '@deslop/components/row'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
-import {compactCountFormat, durationOf} from '@deslop/runtime/shared/format'
 import {Account} from '@deslop/runtime/shared/schema'
 import {TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 

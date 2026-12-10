@@ -1,6 +1,6 @@
 import {Array, DateTime, Function, HashSet, Option, String, pipe} from 'effect'
 
-import {clockIn} from '@deslop/runtime/shared/format'
+import {clockIn} from '@deslop/components/format'
 
 import {dateOf} from '#connections/shared.ts'
 import type {Flight, FlightDocument, FlightList, FlightPhase} from '#flights/contract.ts'

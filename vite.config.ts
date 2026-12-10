@@ -24,6 +24,11 @@ const REPOSITORY_SYNTAX = [
 		message: 'Lock per key with keyedLock from @deslop/runtime/shared/keyed-lock.',
 		selector:
 			'CallExpression[callee.object.name="RcMap"][callee.property.name="make"] > ObjectExpression > Property[key.name="lookup"] > ArrowFunctionExpression > CallExpression.body[callee.object.name="Semaphore"][callee.property.name="make"][arguments.0.value=1]'
+	},
+	{
+		message:
+			"Format a date with inZone from @deslop/components/format: a new Intl.DateTimeFormat reads the device's locale, so a US device shows a 12-hour clock beside the 24-hour one.",
+		selector: 'NewExpression[callee.object.name="Intl"][callee.property.name="DateTimeFormat"]'
 	}
 ]
 

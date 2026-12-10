@@ -1,4 +1,6 @@
-import {Array, Number, pipe} from 'effect'
+import {Array, DateTime, Number, pipe} from 'effect'
+
+import {inZone} from '#src/shared/format.ts'
 
 // A moment's bar as bright as it was busy runs from this for an idle moment to full strength at the busiest.
 const FAINT = 0.22
@@ -28,16 +30,10 @@ export function bars(x: number, parts: readonly BarPart[], scale: number, load: 
 	})
 }
 
-// Ranges of days name dates, the others the time of day.
-export function timeFormat(range: string) {
-	if (range === '7d' || range === '30d') return new Intl.DateTimeFormat(undefined, {day: 'numeric', month: 'short'})
-	return new Intl.DateTimeFormat(undefined, {hour: '2-digit', minute: '2-digit'})
-}
-
-// A time as a slot of that length names it: slots under a minute name their seconds, or neighbours would read alike.
-export function momentOf(range: string, slot: number, time: number) {
-	if (slot >= 60_000) return timeFormat(range).format(time)
-	return new Intl.DateTimeFormat(undefined, {hour: '2-digit', minute: '2-digit', second: '2-digit'}).format(time)
+// A time as a slot of that length names it: ranges of days name dates, the others the time of day, and slots under a minute name their seconds, or neighbours would read alike.
+export function momentOf(range: string, slot: number, epochMs: number) {
+	const wholeSlot = range === '7d' || range === '30d' ? 'day' : 'minute'
+	return inZone(DateTime.makeUnsafe(epochMs), slot < 60_000 ? 'second' : wholeSlot)
 }
 
 // A board's time axis: the slot number of its first moment, counted in whole slots from the epoch, and one slot's length in milliseconds.

@@ -1,5 +1,6 @@
 import {Array, Function, Option} from 'effect'
 
+import {countFormat} from '@deslop/components/format'
 import type {PhoneVocabulary} from '@deslop/components/native/app'
 import {nativeComponents} from '@deslop/components/native/components'
 import {splitPane} from '@deslop/components/native/split'
@@ -7,7 +8,6 @@ import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
-import {countFormat} from '@deslop/runtime/shared/format'
 
 import {scopeApp} from '#app'
 import type {ScopeScreen} from '#app'

@@ -1,6 +1,6 @@
 import {Array, DateTime, Duration, Number, Option, String, pipe} from 'effect'
 
-import {clockIn} from '@deslop/runtime/shared/format'
+import {clockIn} from '@deslop/components/format'
 
 import type {AlertCategory} from './contract.ts'
 

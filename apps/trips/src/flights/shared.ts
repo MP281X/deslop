@@ -1,6 +1,6 @@
 import {Array, DateTime, Duration, Number, Option, Order, Record, Result, String, pipe} from 'effect'
 
-import {clockIn} from '@deslop/runtime/shared/format'
+import {clockIn} from '@deslop/components/format'
 
 import type {Flight, FlightList, FlightTracking, Place, Traveller} from './contract.ts'
 
