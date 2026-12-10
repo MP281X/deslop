@@ -77,7 +77,6 @@ it.effect(
 				endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'unconfirmed'} as const),
 				hasSession: Option.none(),
 				leavesForSignIn: false,
-				offline: Option.none(),
 				read: Effect.flatten(Queue.take(replies)),
 				recordFirstValue: Option.some(
 					Effect.fnUntraced(function* (value: FirstValue) {
@@ -114,7 +113,7 @@ it.effect(
 )
 
 it.effect(
-	'a departed generation cannot save a late account answer or repopulate a wiped cache',
+	'a departed generation cannot commit or show a late account answer',
 	Effect.fnUntraced(function* () {
 		const answers = yield* Queue.unbounded<Effect.Effect<typeof github, AuthError>>()
 		const reads = yield* Queue.unbounded<void>()
@@ -127,14 +126,6 @@ it.effect(
 				endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'unconfirmed'} as const),
 				hasSession: Option.none(),
 				leavesForSignIn: false,
-				offline: Option.some({
-					clear: Ref.set(cached, Option.none()),
-					read: Ref.get(cached),
-					save: Effect.fnUntraced(function* (account) {
-						yield* Ref.set(cached, Option.some(account))
-					}),
-					wipe: pipe(cached, Ref.set(Option.none()), Effect.as(Option.some('Offline cleanup was incomplete.')))
-				}),
 				read: pipe(reads, Queue.offer(undefined), Effect.andThen(Effect.flatten(Queue.take(answers)))),
 				recordFirstValue: Option.none(),
 				snapshot: Option.none()
@@ -163,15 +154,13 @@ it.effect(
 		yield* Deferred.succeed(write, undefined)
 		yield* Fiber.join(writing)
 		const ended = yield* Fiber.join(signingOut)
-		assert.deepStrictEqual(yield* Ref.get(cached), Option.none())
 		assert.deepStrictEqual(
 			signOutProblem(ended),
-			Option.some('Offline cleanup was incomplete. Auth did not confirm ending the shared session.')
+			Option.some('Signed out on this iPhone. Auth did not confirm ending the shared session.')
 		)
 		yield* Queue.offer(answers, Effect.succeed(tailnet))
 		yield* Deferred.succeed(late, github)
 		assert.deepStrictEqual(yield* AtomRegistry.getResult(app.registry, app.lifecycle.account), tailnet)
-		assert.deepStrictEqual(yield* Ref.get(cached), Option.some(tailnet))
 		assert.strictEqual(app.registry.get(app.lifecycle.credentials), generation + 1)
 		assert.deepStrictEqual(yield* Queue.clear(resets), [undefined])
 		assert.deepStrictEqual(yield* Queue.clear(reads), [undefined])
@@ -190,7 +179,6 @@ it.effect(
 				endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const),
 				hasSession: Option.none(),
 				leavesForSignIn: false,
-				offline: Option.none(),
 				read: Effect.succeed(tailnet),
 				recordFirstValue: Option.none(),
 				snapshot: Option.none()
@@ -215,7 +203,6 @@ it.effect(
 				endSession: Effect.succeed({cleanup: Option.none(), local: 'unconfirmed', remote: 'unconfirmed'} as const),
 				hasSession: Option.none(),
 				leavesForSignIn: false,
-				offline: Option.none(),
 				read: pipe(
 					identity,
 					Ref.get,
@@ -254,7 +241,6 @@ it.effect(
 				endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const),
 				hasSession: Option.some(Effect.succeed(true)),
 				leavesForSignIn: false,
-				offline: Option.none(),
 				read: Effect.flatten(Queue.take(replies)),
 				recordFirstValue: Option.none(),
 				snapshot: Option.none()
@@ -292,7 +278,6 @@ it.effect(
 				endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'unconfirmed'} as const),
 				hasSession: Option.none(),
 				leavesForSignIn: false,
-				offline: Option.none(),
 				read: Effect.flatten(Queue.take(replies)),
 				recordFirstValue: Option.none(),
 				snapshot: Option.none()
@@ -339,7 +324,6 @@ it.effect(
 			endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const),
 			hasSession: Option.none(),
 			leavesForSignIn: false,
-			offline: Option.none(),
 			read: Effect.succeed(github),
 			recordFirstValue: Option.none(),
 			snapshot: Option.some(fixture.host)
@@ -376,7 +360,6 @@ it.effect(
 			),
 			hasSession: Option.none(),
 			leavesForSignIn: false,
-			offline: Option.none(),
 			read: Effect.flatMap(Ref.get(revoked), out => {
 				if (out) {
 					return Effect.fail(
@@ -424,7 +407,6 @@ it.effect(
 			endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const),
 			hasSession: Option.none(),
 			leavesForSignIn: true,
-			offline: Option.none(),
 			read: Effect.succeed(github),
 			recordFirstValue: Option.none(),
 			snapshot: Option.some(fixture.host)
@@ -455,7 +437,6 @@ it.effect(
 			),
 			hasSession: Option.none(),
 			leavesForSignIn: false,
-			offline: Option.none(),
 			read: Effect.succeed(github),
 			recordFirstValue: Option.none(),
 			snapshot: Option.some(fixture.host)

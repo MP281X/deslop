@@ -59,7 +59,7 @@ export const noRenamedImport = defineRule({
 		},
 		ImportSpecifier: node => {
 			const imported = exportedName(node.imported)
-			if (imported === node.local.name || (imported === 'it' && node.local.name === 'test')) return
+			if (imported === node.local.name) return
 			if (Option.isSome(boundVariable({name: imported, scope: context.sourceCode.getScope(node)}))) return
 			context.report({
 				fix: fixer => {

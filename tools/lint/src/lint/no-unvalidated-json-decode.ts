@@ -85,11 +85,9 @@ function httpDecoder(context: Context, callee: ESTree.Node) {
 	) {
 		return false
 	}
-	return Array.some(
-		['HttpClientResponse', 'HttpIncomingMessage', 'HttpServerRequest'],
-		importedName =>
-			callee.object.type === 'Identifier' &&
-			isImportBinding({context, importedName, node: callee.object, source: 'effect/http'})
+	const object = callee.object
+	return Array.some(['HttpClientResponse', 'HttpIncomingMessage', 'HttpServerRequest'], importedName =>
+		isImportBinding({context, importedName, node: object, source: 'effect/http'})
 	)
 }
 

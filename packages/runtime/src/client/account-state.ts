@@ -13,20 +13,6 @@ import type {Account} from '#shared/schema.ts'
 
 type AccountResult = AsyncResult.AsyncResult<Account, AuthError>
 
-// The account kept for reopening offline; a host without one keeps and clears nothing.
-export type OfflineAccount = {
-	readonly clear: Effect.Effect<void>
-	readonly read: Effect.Effect<Option.Option<Account>>
-	readonly save: (account: Account) => Effect.Effect<void>
-	readonly wipe: Effect.Effect<Option.Option<string>>
-}
-const NO_OFFLINE: OfflineAccount = {
-	clear: Effect.void,
-	read: Effect.succeedNone,
-	save: () => Effect.void,
-	wipe: Effect.succeedNone
-}
-
 const notCurrent = AuthError.make({
 	cause: Option.none(),
 	message: 'The account changed; try again',
@@ -48,7 +34,6 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 	const blockedAtom = Atom.readable(get => get(changingAtom) || get(sealedAtom) || get(verifyingAtom))
 	const commits = Semaphore.makeUnsafe(1)
 	const snapshots = Option.map(host.snapshot, deviceSnapshots)
-	const offline = Option.getOrElse(host.offline, () => NO_OFFLINE)
 	const localSignOut = Option.map(snapshots, cache => cache.signOut(LocalSignOut))
 	const locallySignedOut = MutableRef.make(Option.none<boolean>())
 	const confirmed = MutableRef.make(Option.none<Account>())
@@ -62,14 +47,12 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 			return Option.liftPredicate('Could not clear offline data on this device.', () => !cleared)
 		})
 	)
-	const offlineAllowedAtom = Atom.keepAlive(Atom.make(true))
 	const checking = MutableRef.make(Option.none<number>())
 	const measured = MutableRef.make(Option.none<number>())
 	function advance() {
 		MutableRef.set(confirmed, Option.none())
 		MutableRef.set(copyAllowed, false)
 		Atom.batch(() => {
-			registry.set(offlineAllowedAtom, false)
 			registry.set(currentAtom, AsyncResult.initial(true))
 			registry.set(savedSessionAtom, false)
 			registry.update(credentialsAtom, version => version + 1)
@@ -84,11 +67,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 	)
 	const clearSignOut = Effect.ignore(forgetSignOut, {log: 'Warn', message: 'Could not clear the local sign-out'})
 
-	const keptAccount = Effect.suspend(() => {
-		const previous = AsyncResult.value(registry.get(currentAtom))
-		if (Option.isSome(previous) || !registry.get(offlineAllowedAtom)) return Effect.succeed(previous)
-		return offline.read
-	})
+	const keptAccount = Effect.sync(() => AsyncResult.value(registry.get(currentAtom)))
 
 	const refusedSession = Effect.map(
 		Effect.option(Option.getOrElse(host.hasSession, () => Effect.succeed(false))),
@@ -126,8 +105,6 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		localSignOut,
 		locallySignedOut,
 		measured,
-		offline,
-		offlineAllowedAtom,
 		outcomeAtom,
 		reachableAtom,
 		refusedSession,

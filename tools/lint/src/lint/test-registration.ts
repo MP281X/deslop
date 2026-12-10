@@ -80,7 +80,6 @@ export const testRegistration = defineRule({
 				}
 				if (
 					Array.some(node.arguments, isFunction) &&
-					Option.isSome(testChain(context, node.callee)) &&
 					Array.some(node.arguments, argument =>
 						Array.some(optionKeys(argument), key => Array.contains(['fails', 'only', 'skip', 'todo'], key))
 					)

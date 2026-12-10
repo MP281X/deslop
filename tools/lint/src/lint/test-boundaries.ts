@@ -31,7 +31,7 @@ function outside(source: string, names: string[]) {
 		matches(/(?:^|\/)(?:handlers|contracts|page|registry|view)\.[cm]?[jt]sx?$/u)(source) ||
 		(source === 'effect/http' && Array.some(names, name => !Array.contains(HTTP_STAND_INS, name))) ||
 		(source === 'effect/rpc' && Array.some(names, name => !Array.contains(RPC_STAND_INS, name))) ||
-		(matches(/^effect\/http\//u)(source) && source !== 'effect/http/Headers') ||
+		matches(/^effect\/http\//u)(source) ||
 		(source === '@effect/vitest' && Array.some(names, name => Array.contains(['expect', 'vi', 'vitest'], name))) ||
 		(source === '@effect/platform-node' && Array.some(names, matches(/^NodeHttp/u))) ||
 		matches(/^@effect\/platform-node\/(?:NodeHttp|Undici)/u)(source) ||
