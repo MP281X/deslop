@@ -1,4 +1,4 @@
-import {Array, Function, HashSet, Option, pipe} from 'effect'
+import {Array, Function, Option} from 'effect'
 
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
@@ -10,7 +10,7 @@ import {LogoTile} from '@deslop/components/web/tile'
 import type {TripsScreen} from '#app'
 
 import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
-import type {FlightRow, Itinerary} from '#itinerary/screen.ts'
+import type {Itinerary, Leg} from '#itinerary/screen.ts'
 import type {ProblemStatus} from '#itinerary/shared.ts'
 
 const ERROR = 'var(--design-error)'
@@ -27,48 +27,34 @@ export function stateColor(status: Option.Option<ProblemStatus>) {
 }
 
 // A leg as a quiet row: where it goes, its train or flight number, when it leaves, and colour only when something is wrong with it. It leads to its flight, and is chosen where the route opened it, shown where it is only the default beside the list.
-function legRow(h: WebHost, screen: TripsScreen, flight: FlightRow) {
+function legRow(h: WebHost, screen: TripsScreen, leg: Leg) {
 	const mark: RowMark = Option.isSome(screen.selection.id) ? 'chosen' : 'shown'
-	return Option.map(Option.all({leg: flight.leg, target: flight.target}), found =>
-		row(h, {
-			active: Option.contains(screen.defaultId, found.target) ? mark : undefined,
-			color: stateColor(Option.map(flight.item.problem, problem => problem.status)),
-			id: flight.item.id,
-			link: {
-				href: TripsRoute.print(flightRoute(found.target)),
-				open: (link: ReturnType<typeof RowLink<never>>) => screen.selection.select(link, ROW_OPEN, found.target)
-			},
-			mark: tile(h, found.leg.symbol),
-			name: found.leg.name,
-			subtitle: found.leg.number,
-			value: found.leg.clock
-		})
-	)
+	return row(h, {
+		active: Option.contains(screen.defaultId, leg.id) ? mark : undefined,
+		color: stateColor(leg.status),
+		id: leg.id,
+		link: {
+			href: TripsRoute.print(flightRoute(leg.id)),
+			open: (link: ReturnType<typeof RowLink<never>>) => screen.selection.select(link, ROW_OPEN, leg.id)
+		},
+		mark: tile(h, leg.symbol),
+		name: leg.name,
+		subtitle: leg.number,
+		value: leg.clock
+	})
 }
 
 // The trips list: what needs him first, then each day's legs and the past ones.
 export function directory(h: WebHost, screen: TripsScreen, flights: Itinerary) {
-	const needs = pipe(
-		flights.directory,
-		Array.flatMap(group => group.rows),
-		Array.filter(flight => !flight.muted && Option.isSome(flight.item.problem))
-	)
-	const asked = HashSet.fromIterable(Array.map(needs, flight => flight.item.id))
-	const answer = Array.getSomes(Array.map(needs, flight => legRow(h, screen, flight)))
-	const days = Array.flatMap(flights.directory, (group, index) => {
-		const rows = Array.getSomes(
-			pipe(
-				group.rows,
-				Array.filter(flight => !HashSet.has(asked, flight.item.id)),
-				Array.map(flight => legRow(h, screen, flight))
-			)
-		)
-		// A saved board says so on its first heading.
-		const title = screen.local && index === 0 ? `Not current · ${group.name}` : group.name
-		return Array.isReadonlyArrayNonEmpty(rows) ? [section(h, group.name, title, rows)] : []
-	})
 	return list(h, {
 		key: 'home',
-		rows: [Array.isReadonlyArrayNonEmpty(answer) && section(h, 'answer', '', answer), ...days]
+		rows: Array.map(flights.sections, part =>
+			section(
+				h,
+				part.key,
+				part.title,
+				Array.map(part.legs, leg => legRow(h, screen, leg))
+			)
+		)
 	})
 }

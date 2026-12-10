@@ -1,73 +1,26 @@
 import {Array, DateTime, Function, Option, Record, pipe} from 'effect'
 
 import {clockIn} from '@deslop/components/format'
-import type {SFSymbol} from '@deslop/components/model'
-import type {RowData} from '@deslop/components/row'
 
 import {troubleOf} from './shared.ts'
 
-import {comingOf, dateOf, journeyOf, pastOf} from '#connections/shared.ts'
-import type {Flight, FlightId, FlightList} from '#flights/contract.ts'
-import {departureOf, routeOf, shortRouteOf, titleOf} from '#flights/shared.ts'
+import {comingOf, journeyOf, pastOf} from '#connections/shared.ts'
+import type {Flight, FlightList} from '#flights/contract.ts'
+import {departureOf, line, routeOf, titleOf} from '#flights/shared.ts'
 import {MODE_SYMBOLS} from '#home/screen.ts'
 
-export type FlightRow = ReturnType<typeof row>
+export type Leg = ReturnType<typeof legOf>
 
-export type RowOptions = {
-	// A leg as the list names it: its cities, its flight or train number, the way it travels and when it leaves.
-	readonly leg?: {readonly clock: string; readonly name: string; readonly number: string; readonly symbol: SFSymbol}
-	readonly muted?: boolean
-	readonly problem?: RowData<string>['problem']
-	readonly target?: FlightId
-}
-
-export function row<Id extends string>(
-	id: Id,
-	title: string,
-	muted: string,
-	value: Option.Option<string>,
-	options: RowOptions = {}
-) {
-	return {
-		item: {
-			id,
-			line: muted,
-			overline: Option.none(),
-			problem: options.problem ?? Option.none(),
-			summary: Option.none<string>(),
-			title,
-			trailing: value
-		} satisfies RowData<Id>,
-		leg: Option.fromUndefinedOr(options.leg),
-		muted: options.muted === true,
-		target: Option.fromUndefinedOr(options.target)
-	}
-}
-
-function directoryFlight(flight: Flight, now: DateTime.Utc, options: {readonly isPast: boolean}) {
-	const route = shortRouteOf(flight)
+// A leg as the list names it: its cities, its number with why it is wrong when it is, the way it travels and when it leaves.
+function legOf(flight: Flight, now: DateTime.Utc) {
 	const problem = troubleOf(flight, now)
-	const number = titleOf(flight)
-	const entry = row(flight.id, number, route, Option.none(), {
-		leg: {
-			clock: clockIn(departureOf(flight), flight.from.timeZone),
-			name: routeOf(flight),
-			number,
-			symbol: MODE_SYMBOLS[flight.mode]
-		},
-		muted: options.isPast,
-		problem: Option.map(problem, issue => ({...issue, reason: route})),
-		target: flight.id
-	})
 	return {
-		...entry,
-		item: {
-			...entry.item,
-			summary:
-				!Option.exists(problem, issue => issue.status === 'error') && options.isPast
-					? Option.some(dateOf(flight))
-					: Option.map(problem, issue => issue.reason)
-		}
+		clock: clockIn(departureOf(flight), flight.from.timeZone),
+		id: flight.id,
+		name: routeOf(flight),
+		number: line([Option.some(titleOf(flight)), Option.map(problem, issue => issue.reason)]),
+		status: Option.map(problem, issue => issue.status),
+		symbol: MODE_SYMBOLS[flight.mode]
 	}
 }
 
@@ -84,33 +37,43 @@ export function onwardOf(flight: Flight, flights: FlightList) {
 
 export type Itinerary = ReturnType<typeof itinerary>
 
-export function itinerary(flights: FlightList, now: DateTime.Utc) {
-	return {
-		// The directory names services, not steps. Its heading uses the departure airport's date.
-		directory: [
-			...pipe(
-				comingOf(flights, now),
-				Array.groupBy(flight =>
-					DateTime.format(departureOf(flight), {
-						day: 'numeric',
-						locale: 'en-GB',
-						month: 'short',
-						timeZone: flight.from.timeZone,
-						weekday: 'short'
-					})
-				),
-				Record.toEntries,
-				Array.map(group => ({
-					name: group[0],
-					rows: Array.map(group[1], flight => directoryFlight(flight, now, {isPast: false}))
-				}))
-			),
-			...Array.match(pastOf(flights, now), {
-				onEmpty: Array.empty,
-				onNonEmpty: pastFlights => [
-					{name: 'Past', rows: Array.map(pastFlights, flight => directoryFlight(flight, now, {isPast: true}))}
-				]
+// The trips list: the coming legs that need him first, then each day's under the departure airport's date, then the past ones. A saved board says so on its first heading.
+export function itinerary(flights: FlightList, now: DateTime.Utc, options: {readonly local: boolean}) {
+	const coming = comingOf(flights, now)
+	const asked = Array.filter(coming, flight => Option.isSome(troubleOf(flight, now)))
+	const days = pipe(
+		Array.filter(coming, flight => Option.isNone(troubleOf(flight, now))),
+		Array.groupBy(flight =>
+			DateTime.format(departureOf(flight), {
+				day: 'numeric',
+				locale: 'en-GB',
+				month: 'short',
+				timeZone: flight.from.timeZone,
+				weekday: 'short'
 			})
-		]
-	}
+		),
+		Record.toEntries,
+		Array.map(day => ({key: day[0], legs: day[1], title: day[0]}))
+	)
+	const past = pastOf(flights, now)
+	const sections = Array.map(
+		[
+			...Option.toArray(
+				Option.liftPredicate({key: 'answer', legs: asked, title: ''}, () => Array.isArrayNonEmpty(asked))
+			),
+			...days,
+			...Option.toArray(
+				Option.liftPredicate({key: 'past', legs: past, title: 'Past'}, () => Array.isArrayNonEmpty(past))
+			)
+		],
+		(section, index) => ({
+			key: section.key,
+			legs: Array.map(section.legs, flight => legOf(flight, now)),
+			title:
+				options.local && index === 0
+					? line([Option.some('Not current'), Option.liftPredicate(section.title, title => title !== '')])
+					: section.title
+		})
+	)
+	return {count: coming.length + past.length, sections}
 }

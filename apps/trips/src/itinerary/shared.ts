@@ -61,8 +61,3 @@ export function troubleOf(flight: Flight, now: DateTime.Utc) {
 		)
 	})
 }
-
-// What a value that may be absent draws, as one element or none.
-export function present<A, B>(value: Option.Option<A>, draw: (found: A) => B) {
-	return Option.toArray(Option.map(value, draw))
-}

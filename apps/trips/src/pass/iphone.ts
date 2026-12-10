@@ -1,4 +1,4 @@
-import {Array, Function, Option} from 'effect'
+import {Array, Option} from 'effect'
 
 import {deleteItem} from '@deslop/components/components'
 import type {SFSymbol, ToolbarOptions} from '@deslop/components/model'
@@ -14,48 +14,30 @@ import type {Scheme} from '@deslop/components/styles'
 
 import type {TripsScreen} from '#app'
 
-import {endCity, splitPassFacts} from './screen.ts'
-import type {BoardingPass} from './screen.ts'
+import {endCity} from './screen.ts'
+import type {BoardingPass, PassRow} from './screen.ts'
 
-import type {FlightRow} from '#itinerary/screen.ts'
-import type {ProblemStatus} from '#itinerary/shared.ts'
+import {stateColor} from '#home/iphone.ts'
 
-// The colour of a state worth noticing, none for a calm one.
-function stateColor(scheme: Scheme, status: Option.Option<ProblemStatus>) {
-	return Option.match(status, {
-		onNone: Function.constant(undefined),
-		onSome: found => (found === 'error' ? palettes[scheme].error : palettes[scheme].warning)
-	})
-}
-
-// A flight as a row of a section: its name, its one number, and colour when it is wrong.
-function flightLine(scheme: Scheme, flight: FlightRow, name: string) {
-	return row<never>(system, {
-		color: stateColor(
-			scheme,
-			Option.map(flight.item.problem, problem => problem.status)
-		),
-		id: flight.item.id,
-		name,
-		value: Option.getOrUndefined(flight.item.trailing)
-	})
+// A row of the pass: its name, the line under it, its one number, and colour when it is wrong.
+function passRow(scheme: Scheme, item: PassRow) {
+	return {
+		color: stateColor(scheme, item.status),
+		id: item.id,
+		name: item.name,
+		subtitle: item.subtitle,
+		value: Option.getOrUndefined(item.value)
+	}
 }
 
 // The pass's page: boarding pass hero at top, saved tickets, remaining facts, then the calls, the onward leg and who sits where.
-function passList(screen: TripsScreen, scheme: Scheme, pass: BoardingPass) {
-	const parts = splitPassFacts(pass)
-	const facts = [
-		...Array.map(parts.rest, fact => row<never>(system, {id: fact.label, name: fact.label, value: fact.value})),
-		...Option.toArray(
-			Option.map(pass.aircraft, aircraft => row<never>(system, {id: 'aircraft', name: 'Aircraft', value: aircraft}))
-		)
-	]
+function passList(screen: TripsScreen, scheme: Scheme, id: string, pass: BoardingPass) {
 	return list<never>(system, {
-		key: `flight:${Option.getOrElse(screen.defaultId, () => pass.headline)}`,
+		key: `flight:${id}`,
 		rows: [
 			boardingPassHero<never>(system, {
 				carrier: pass.airline,
-				facts: parts.hero,
+				facts: pass.facts,
 				from: {city: endCity(pass, pass.from), code: pass.from.code, time: pass.from.time},
 				hue: palettes[scheme].accent.trips,
 				status: Option.getOrUndefined(
@@ -88,17 +70,29 @@ function passList(screen: TripsScreen, scheme: Scheme, pass: BoardingPass) {
 						)
 					)
 				),
-			Array.isReadonlyArrayNonEmpty(facts) && section<never>(system, 'facts', 'Details', facts),
+			Array.isReadonlyArrayNonEmpty(pass.details) &&
+				section<never>(
+					system,
+					'facts',
+					'Details',
+					Array.map(pass.details, fact => row<never>(system, {id: fact.label, name: fact.label, value: fact.value}))
+				),
 			Array.isReadonlyArrayNonEmpty(pass.stops) &&
 				section<never>(
 					system,
 					'stops',
 					'Stops',
-					Array.map(pass.stops, stop => flightLine(scheme, stop, stop.item.title))
+					Array.map(pass.stops, stop => row<never>(system, passRow(scheme, stop)))
 				),
 			...Option.toArray(
 				Option.map(pass.connection, found =>
-					section<never>(system, 'then', 'Then', flightLine(scheme, found, found.item.line))
+					section<never>(
+						system,
+						'then',
+						'Then',
+						// The onward leg opens over this one, so Back returns to it.
+						linkRow<never>(system, passRow(scheme, found), el => screen.connect(el, 'buttonPress', found.target))
+					)
 				)
 			),
 			Array.isReadonlyArrayNonEmpty(pass.travellers) &&
@@ -106,7 +100,7 @@ function passList(screen: TripsScreen, scheme: Scheme, pass: BoardingPass) {
 					system,
 					'travellers',
 					'Travellers',
-					Array.map(pass.travellers, traveller => flightLine(scheme, traveller, traveller.item.title))
+					Array.map(pass.travellers, traveller => row<never>(system, passRow(scheme, traveller)))
 				)
 		]
 	})
@@ -158,10 +152,10 @@ export function detail(screen: TripsScreen, scheme: Scheme) {
 			return unavailable('No Flights', 'airplane')
 		},
 		onSome: found => ({
-			content: () => passList(screen, scheme, found.board),
+			content: () => passList(screen, scheme, found.id, found.board),
 			read: READY,
 			subtitle: found.board.line,
-			title: found.board.headline,
+			title: found.board.title,
 			toolbar: toolbarOf(screen, found.id)
 		})
 	})

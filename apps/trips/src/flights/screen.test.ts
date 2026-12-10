@@ -21,7 +21,7 @@ it('opens a dropped booking in the Paste draft and refuses a second input until 
 })
 
 it('imports a dropped link without replacing the open Paste draft', () => {
-	const draft = {...emptyBooking, open: true, text: 'Flight details I was still editing'}
+	const draft = {...emptyBooking, open: true}
 	const input = ImportIntent.cases.Text.make({text: 'https://example.com/booking'})
 	assert.deepStrictEqual(
 		startBooking(draft, {dropped: true, input: Option.some(input)}),

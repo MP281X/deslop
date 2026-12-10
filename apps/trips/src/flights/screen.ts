@@ -1,4 +1,4 @@
-import {Cause, Effect, Fiber, Filter, Function, Option, Schema, Stream, String, pipe} from 'effect'
+import {Cause, Effect, Fiber, Filter, Function, Option, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 
@@ -28,24 +28,18 @@ export const BookingDraft = Schema.Struct({
 	error: Schema.OptionFromUndefinedOr(Schema.String),
 	open: Schema.Boolean,
 	selection: Schema.OptionFromUndefinedOr(TicketSelection),
-	state: Schema.Literals(['ready', 'importing', 'refused', 'retry']),
-	text: Schema.String
+	state: Schema.Literals(['ready', 'importing', 'refused', 'retry'])
 })
 
 export function importing(paste: BookingDraft) {
 	return paste.state === 'importing' || paste.state === 'refused'
 }
 
-export function hasDraft(draft: BookingDraft) {
-	return Option.isSome(draft.selection) || String.isNonEmpty(String.trim(draft.text))
-}
-
 export const emptyBooking = {
 	error: Option.none(),
 	open: false,
 	selection: Option.none(),
-	state: 'ready',
-	text: ''
+	state: 'ready'
 } satisfies BookingDraft
 
 export type ImportIntent = typeof ImportIntent.Type
@@ -69,12 +63,12 @@ function clipboardFile(read: Effect.Effect<TicketSource, FlightsError>, generati
 export function bookingPastes(
 	device: {
 		readonly clipboard: Option.Option<ClipboardOffers<TicketSource, FlightsError>>
-		readonly paste: Stream.Stream<TicketSelection>
+		readonly paste: Stream.Stream<ImportIntent>
 	},
 	state: readonly [boolean, boolean]
 ) {
 	if (state[0]) {
-		return Stream.map(device.paste, picked => ({dropped: false, input: Option.some(bookingFile(Option.some(picked)))}))
+		return Stream.map(device.paste, input => ({dropped: false, input: Option.some(input)}))
 	}
 	if (!state[1]) return Stream.empty
 	return Option.match(device.clipboard, {
@@ -116,21 +110,17 @@ export function bookingPastes(
 export type BookingStart = {readonly draft: BookingDraft; readonly intent: Option.Option<ImportIntent>}
 
 export function startBooking(paste: BookingDraft, request: BookingCapture) {
-	if ((!paste.open && !request.dropped) || (Option.isNone(request.input) && !hasDraft(paste))) {
+	if ((!paste.open && !request.dropped) || (Option.isNone(request.input) && Option.isNone(paste.selection))) {
 		return Option.none<BookingStart>()
 	}
 	if (importing(paste)) {
 		return Option.as(request.input, {draft: {...paste, state: 'refused' as const}, intent: Option.none<ImportIntent>()})
 	}
-	const intent = Option.getOrElse(request.input, () =>
-		Option.match(paste.selection, {
-			onNone: () => ImportIntent.cases.Text.make({text: paste.text}),
-			onSome: selection => bookingFile(Option.some(selection))
-		})
-	)
 	return Option.some<BookingStart>({
 		draft: {...paste, error: Option.none(), open: true, state: 'importing'},
-		intent: Option.some(intent)
+		intent: Option.orElse(request.input, () =>
+			Option.map(paste.selection, selection => bookingFile(Option.some(selection)))
+		)
 	})
 }
 

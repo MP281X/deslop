@@ -65,7 +65,7 @@ export const TicketSource = Schema.TaggedUnion({
 	text: {text: Schema.NonEmptyString.check(Schema.isMaxLength(60_000))}
 })
 
-// The picker's metadata rejects an unusable file early; only the bytes read from it make a ticket.
+// The picker's metadata rejects an empty file or an oversized PDF early; an image is shrunk before it is sent, so only the bytes read from it must fit.
 export const readTicketFile = Effect.fn('Flights.readTicketFile')(function* (
 	file: {readonly size: number; readonly type: string},
 	read: {
@@ -74,7 +74,7 @@ export const readTicketFile = Effect.fn('Flights.readTicketFile')(function* (
 		readonly pdf: Effect.Effect<Uint8Array, FlightsError>
 	}
 ) {
-	if (file.size === 0 || file.size > IMAGE_BYTES) {
+	if (file.size === 0 || (file.type === 'application/pdf' && file.size > IMAGE_BYTES)) {
 		return yield* FlightsError.make({cause: Option.none(), message: 'Choose an image or PDF up to 4 MB.'})
 	}
 	if (file.type === 'application/pdf') {

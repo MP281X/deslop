@@ -1,4 +1,4 @@
-import {Array, Effect, Option, Predicate, Queue, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Option, Predicate, Queue, Schema, Stream, String, pipe} from 'effect'
 
 import {HtmlFiles} from 'effect/ui/html'
 
@@ -23,7 +23,6 @@ function offer(file: File) {
 	return new PickedBooking(
 		readTicketFile(file, {
 			image: encodeJpeg(file, {
-				alpha: true,
 				canvasError: () => FlightsError.make({cause: Option.none(), message: 'The image canvas is not available.'}),
 				maxEdge: 1800,
 				quality: 0.88,
@@ -44,22 +43,23 @@ function offer(file: File) {
 type FileSelection = typeof FileSelection.Type
 const FileSelection = Schema.Struct({files: Schema.Array(Schema.instanceOf(File))})
 
-// The files the page was pasted.
-export const pastedFiles = Stream.map(
-	Stream.callback<File>(queue => {
-		function paste(event: ClipboardEvent) {
-			const file = event.clipboardData?.files.item(0)
-			if (Predicate.isNullish(file)) return
-			event.preventDefault()
-			Queue.offerUnsafe(queue, file)
-		}
-		return Effect.acquireRelease(
-			Effect.sync(() => document.addEventListener('paste', paste)),
-			() => Effect.sync(() => document.removeEventListener('paste', paste))
+// The file, else the booking text, the page was pasted.
+export const pastedBookings = Stream.callback<ImportIntent>(queue => {
+	function paste(event: ClipboardEvent) {
+		const file = event.clipboardData?.files.item(0)
+		const text = String.trim(event.clipboardData?.getData('text/plain') ?? '')
+		if (Predicate.isNullish(file) && String.isEmpty(text)) return
+		event.preventDefault()
+		Queue.offerUnsafe(
+			queue,
+			Predicate.isNullish(file) ? ImportIntent.cases.Text.make({text}) : bookingFile(Option.some(offer(file)))
 		)
-	}),
-	offer
-)
+	}
+	return Effect.acquireRelease(
+		Effect.sync(() => document.addEventListener('paste', paste)),
+		() => Effect.sync(() => document.removeEventListener('paste', paste))
+	)
+})
 
 // The text or file dropped on the page, as what to add.
 export function droppedBookings(options: {available: boolean}) {
@@ -69,7 +69,7 @@ export function droppedBookings(options: {available: boolean}) {
 	})
 }
 
-// The sheet that takes a booking as a form: pasted text, or an image or PDF chosen, then Add booking submits it.
+// The sheet that takes a booking as a form: text or a file pasted over it, or an image or PDF chosen, then Add booking submits it.
 export function bookingSheet(h: WebHost, screen: TripsScreen) {
 	const choose = screen.choose(
 		h.input,
@@ -102,9 +102,7 @@ export function bookingSheet(h: WebHost, screen: TripsScreen) {
 				h.p.class('split-caption').children(bookingInstructions),
 				...Option.toArray(Option.map(screen.error, text => h.p.attr('role', 'alert').children(text))),
 				screen.pasteRefused &&
-					h.p
-						.attr('role', 'alert')
-						.children('A booking was already being added. Paste this file again once it finishes.'),
+					h.p.attr('role', 'alert').children('A booking was already being added. Paste it again once it finishes.'),
 				h.label
 					.class('split-button split-file')
 					.children(

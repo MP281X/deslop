@@ -29,7 +29,7 @@ import {Message, ownerOf, definition, update, toolbarButton} from './workspace/s
 
 import {FlightId} from '#flights/contract.ts'
 import type {DocumentId} from '#flights/contract.ts'
-import {bookingFile, emptyBooking, hasDraft, shownBoard} from '#flights/screen.ts'
+import {bookingFile, emptyBooking, shownBoard} from '#flights/screen.ts'
 import type {TicketSelection} from '#flights/screen.ts'
 import {directionsTo, isBooked, nextGateExpiry} from '#flights/shared.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
@@ -156,7 +156,7 @@ const Screen = definition.make({
 			itinerary: pipe(
 				flights,
 				Option.filter(() => loaded),
-				Option.map(rows => itinerary(rows, now))
+				Option.map(rows => itinerary(rows, now, {local: read.local}))
 			),
 			loading: Option.isNone(read.problem) && Option.isNone(flights) && !notFound,
 			local: read.local,
@@ -169,7 +169,7 @@ const Screen = definition.make({
 			reads: notFound ? Array.empty<AsyncResult.AsyncResult<unknown, unknown>>() : [model.account, model.board],
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
 			requestDelete: p.part(chooseToolbar(FlightId, Message.OpenedDelete)),
-			retryImport: Boolean.every([Option.isSome(model.paste.error), hasDraft(model.paste)]),
+			retryImport: Boolean.every([Option.isSome(model.paste.error), Option.isSome(model.paste.selection)]),
 			routeMissing: notFound,
 			selection: selection(p, {
 				back: Message.Back(),
@@ -194,7 +194,7 @@ const Screen = definition.make({
 			submit: p.part((el, event: string) =>
 				el.on(event, Message.Import({dropped: false, input: Option.none()}), {preventDefault: true})
 			),
-			submitDisabled: pending || !hasDraft(model.paste),
+			submitDisabled: pending || Option.isNone(model.paste.selection),
 			toolbar: {
 				actions: Array.map(toolbar, item => item.action),
 				choose: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
@@ -288,7 +288,6 @@ export function TripsApp<V extends View.Elements, R>(
 		const toolbar = screen.toolbar
 		return view(h, {
 			...screen,
-			error: Option.orElse(screen.error, () => accountSignOut.problem),
 			reload: (el, event) => screen.retry(screen.reload(el, event), event),
 			toolbar: {
 				actions: screen.canSignOut

@@ -56,7 +56,7 @@ const EMPTY: ReadBoard = {cut: Option.none(), documents: [], flights: []}
 // A flight a notification opens.
 export type Tap = {readonly route: TripsRoute}
 
-// What each host does on its own: the iPhone keeps the board and registers for push, the web reads pasted files.
+// What each host does on its own: the iPhone keeps the board and registers for push, the web reads what is pasted.
 export class Handset extends Context.Service<
 	Handset,
 	{
@@ -67,7 +67,7 @@ export class Handset extends Context.Service<
 		readonly notifications: Stream.Stream<Tap>
 		readonly openDocument: (document: BookingDocument) => Effect.Effect<void, FlightsError>
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
-		readonly paste: Stream.Stream<TicketSelection>
+		readonly paste: Stream.Stream<ImportIntent>
 		readonly pick: Effect.Effect<Option.Option<TicketSelection>, FlightsError>
 		readonly push: Option.Option<Parameters<typeof registerPhone>[0]>
 	}

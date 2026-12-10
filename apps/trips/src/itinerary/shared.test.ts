@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Effect, Option, Schema, Struct} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -137,7 +137,7 @@ it('gives an interleaved connection one feeder on the pass and day', () => {
 	const afterLanding = at('11:05')
 	assert.strictEqual(openedFlight(all, {day: true, id: FIRST.id}, afterLanding), SECOND.id)
 	assert.deepStrictEqual(
-		Option.flatMap(boardingPass(FIRST, all, afterLanding, {privateDetails: true}).connection, found => found.target),
+		Option.map(boardingPass(FIRST, all, afterLanding, {privateDetails: true}).connection, found => found.target),
 		Option.some(SECOND.id)
 	)
 })
@@ -154,14 +154,8 @@ it.effect(
 		const expired = yield* DateTime.now
 		assert.deepStrictEqual(nextGateExpiry(all, expired), Option.none())
 		assert.isFalse(Array.some(alertsOf(gate, expired, {flights: all}), alert => alert.category === 'gate'))
-		assert.strictEqual(
-			pipe(
-				Array.findFirst(boardingPass(gate, all, expired, {privateDetails: true}).facts, fact => fact.label === 'Gate'),
-				Option.map(fact => fact.value),
-				Option.getOrUndefined
-			),
-			'—'
-		)
+		const pass = boardingPass(gate, all, expired, {privateDetails: true})
+		assert.isFalse(Array.some([...pass.facts, ...pass.details], fact => fact.label === 'Gate'))
 	})
 )
 
@@ -223,8 +217,8 @@ it('keeps the onward flight but stops quoting a change time after the inbound di
 	const now = at('10:00')
 	assert.strictEqual(openedFlight(all, {day: true, id: SECOND.id}, now), diverted.id)
 	assert.deepStrictEqual(
-		Option.map(boardingPass(diverted, all, now, {privateDetails: true}).connection, found => found.item.title),
-		Option.some('Connection at risk')
+		Option.map(boardingPass(diverted, all, now, {privateDetails: true}).connection, found => found.subtitle),
+		Option.some('Connection at risk · Inbound flight diverted')
 	)
 	assert.isFalse(Array.some(alertsOf(SECOND, now, {flights: all}), alert => alert.category === 'connection'))
 })

@@ -1,4 +1,4 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {Function, Option, pipe} from 'effect'
 
 import {destructiveConfirmation} from '@deslop/components/components'
 import type {SheetOptions} from '@deslop/components/model'
@@ -10,7 +10,7 @@ import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
-import {shellProblem} from '@deslop/components/shell'
+import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 
 import type {TripsScreen} from '#app'
@@ -92,7 +92,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 												Modifier.cases.ignoreSafeArea.make({})
 											]),
 									onSome: flights =>
-										Array.isReadonlyArrayEmpty(flights.directory)
+										flights.count === 0
 											? system
 													.Unavailable<never>()
 													.prop('title', 'No Bookings')
@@ -116,8 +116,8 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 							subtitle: Option.getOrUndefined(
 								Option.flatMap(screen.itinerary, flights =>
 									Option.liftPredicate(
-										`${flights.directory.length} ${flights.directory.length === 1 ? 'leg' : 'legs'}`,
-										() => Array.isReadonlyArrayNonEmpty(flights.directory)
+										`${flights.count} ${flights.count === 1 ? 'leg' : 'legs'}`,
+										() => flights.count > 0
 									)
 								)
 							),
@@ -126,7 +126,8 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 						},
 						retry: screen.reload
 					}),
-					overlay(host, system, {sheet})
+					overlay(host, system, {sheet}),
+					...Option.toArray(accountNotice(host, ui, screen.accountSignOut.problem))
 				)
 			},
 			onSome: Function.identity
