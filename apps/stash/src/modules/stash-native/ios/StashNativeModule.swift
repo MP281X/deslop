@@ -138,14 +138,14 @@ private actor PendingShares {
         do {
           answer = try await Self.send(body, route: route, store: store)
         } catch {
-          refused.append(Self.waiting(body))
+          refused.append(Self.waiting(body, message: ShareAnswer.unreachable))
           continue
         }
       }
       if answer.accepted || answer.final {
         Self.remove(body)
       } else {
-        refused.append(Self.waiting(body))
+        refused.append(Self.waiting(body, message: answer.reason))
       }
     }
     return refused
@@ -172,11 +172,11 @@ private actor PendingShares {
     let text: String
   }
 
-  private static func waiting(_ body: URL) -> [String: String] {
+  private static func waiting(_ body: URL, message: String) -> [String: String] {
     let text =
       body.pathExtension == "json"
       ? ((try? JSONDecoder().decode(Queued.self, from: Data(contentsOf: body)))?.text ?? "Shared text") : "Photo"
-    return ["id": body.deletingPathExtension().lastPathComponent, "text": text]
+    return ["id": body.deletingPathExtension().lastPathComponent, "message": message, "text": text]
   }
 
   private static func route(for body: URL) -> (path: String, type: String)? {

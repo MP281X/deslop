@@ -148,6 +148,16 @@ struct ShareAnswer: Codable {
 
   var accepted: Bool { (200..<300).contains(status) || status == 410 }
   var final: Bool { (400..<500).contains(status) && status != 401 && status != 403 }
+
+  static let unreachable = "Stash couldn’t be reached."
+
+  // Why the share isn't saved: a refusal in Stash's words, any other failure by what happened.
+  var reason: String {
+    let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
+    if final, !text.isEmpty { return text }
+    if status == 0 { return Self.unreachable }
+    return "Stash couldn’t save it (HTTP \(status))."
+  }
 }
 
 final class ShareUploadRecorder: StashRedirectGuard, URLSessionDataDelegate, @unchecked Sendable {
