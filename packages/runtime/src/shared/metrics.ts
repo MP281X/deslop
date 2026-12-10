@@ -23,8 +23,8 @@ export const sqlDuration = Metric.histogram('sql.duration', {
 	description: 'SQL statement duration in milliseconds'
 })
 
-// What an RPC or a call ended as: ok, the failure's own tag, interrupted, or defect for a crash.
-function outcomeOf(exit: Exit.Exit<unknown, unknown>) {
+// What an RPC, a call or a span's work ended as: ok, interrupted when only cancelled, the failure's own tag, or defect for a crash.
+export function outcomeOf(exit: Exit.Exit<unknown, unknown>) {
 	if (Exit.isSuccess(exit)) return 'ok'
 	if (Cause.hasInterruptsOnly(exit.cause)) return 'interrupted'
 	return Option.match(Cause.findErrorOption(exit.cause), {

@@ -24,16 +24,18 @@ function named(spans: MutableList.MutableList<Tracer.NativeSpan>, name: string) 
 	return Option.getOrThrow(Array.findFirst(MutableList.toArray(spans), span => span.name === name))
 }
 
-it.effect('marks the current span ok, or with the failure tag', () => {
+it.effect('marks the current span ok, interrupted, with the failure tag, or defect', () => {
 	const recorder = recording()
 	return Effect.provideService(
 		Effect.gen(function* () {
 			yield* Effect.withSpan(withOutcome(Effect.succeed(1)), 'Spec.ok')
 			yield* Effect.exit(Effect.withSpan(withOutcome(Effect.fail(RefusedError.make())), 'Spec.refused'))
 			yield* Effect.exit(Effect.withSpan(withOutcome(Effect.die('untagged')), 'Spec.untagged'))
+			yield* Effect.exit(Effect.withSpan(withOutcome(Effect.interrupt), 'Spec.interrupted'))
 			assert.strictEqual(named(recorder.spans, 'Spec.ok').attributes.get('outcome'), 'ok')
 			assert.strictEqual(named(recorder.spans, 'Spec.refused').attributes.get('outcome'), 'RefusedError')
-			assert.strictEqual(named(recorder.spans, 'Spec.untagged').attributes.get('outcome'), 'failed')
+			assert.strictEqual(named(recorder.spans, 'Spec.untagged').attributes.get('outcome'), 'defect')
+			assert.strictEqual(named(recorder.spans, 'Spec.interrupted').attributes.get('outcome'), 'interrupted')
 		}),
 		Tracer.Tracer,
 		recorder.tracer

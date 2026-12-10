@@ -14,7 +14,7 @@ import {appName, type AppName, type Attributes, type ServiceName} from '#telemet
 import {counterDelta, counterSteps, gaugeState, histogramDeltas, histogramState} from '#telemetry/metrics.ts'
 
 const FAILURE_KEYS = ['outcome', 'result', 'status']
-const OK_VALUES = ['accepted', 'allowed', 'ok', 'success', 'true', '200', '201', '204']
+const OK_VALUES = ['accepted', 'allowed', 'ok', 'interrupted', 'success', 'true', '200', '201', '204', '2xx', '3xx']
 
 // One stored point beside the series it belongs to, as the read query returns it.
 export type MetricRow = {
