@@ -24,10 +24,10 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
-import {chartOf, organizingOf, tagRows} from './screen.ts'
+import {chartOf, noteRow, organizingOf, tagRowId} from './screen.ts'
 
 import type {TagName} from '#notes/contract.ts'
-import {detail, noteRows} from '#rules/web.ts'
+import {detail, noteMark, noteRows} from '#rules/web.ts'
 
 const HUE = 'var(--design-accent-stash)'
 const ERROR = 'var(--design-error)'
@@ -50,13 +50,7 @@ function opening(screen: StashScreen, tag: TagName) {
 // A search shows the tags it names, then the notes it finds, in place of the home.
 function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<StashScreen['home']['results']>) {
 	const tags = Array.map(results.tags, match =>
-		row(h, {
-			...opening(screen, match.tag),
-			id: `tag:${match.tag}`,
-			mark: LogoTile(h, {symbol: 'note.text', tint: QUIET}),
-			name: match.tag,
-			value: match.line
-		})
+		row(h, {...opening(screen, match.tag), id: tagRowId(match.tag), name: match.tag, value: match.line})
 	)
 	const notes = noteRows(h, screen, 'note', results.rows)
 	return list(h, {
@@ -81,7 +75,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 	return Option.match(shellProblem(h, components, screen), {
 		onNone: () => {
 			const range = screen.home.range
-			const chart = chartOf(screen.home.notes, range, screen.now, Function.constant(HUE), HUE)
+			const chart = chartOf(screen.home.notes, range, screen.now, HUE)
 			// What needs him: a refused action and the notes whose read failed.
 			const answer = [
 				...Option.toArray(
@@ -122,12 +116,23 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					})
 				)
 			]
+			// Notes still being read, each saying so.
 			const reading = Array.map(organizingOf(screen.home.notes), note =>
 				row(h, {
 					color: QUIET,
 					id: `reading:${note.id}`,
-					mark: LogoTile(h, {symbol: 'link', tint: QUIET}),
-					name: note.title
+					mark: noteMark(h, noteRow(note)),
+					name: note.title,
+					value: 'Reading'
+				})
+			)
+			// Every tag with all its notes, the busiest first, as the iPhone and a tag's page count them.
+			const tags = Array.map(screen.home.tags, tag =>
+				row(h, {
+					...opening(screen, tag.name),
+					id: tagRowId(tag.name),
+					name: tag.name,
+					value: countFormat.format(tag.count)
 				})
 			)
 			return h.div.children(
@@ -163,19 +168,10 @@ export function Stash(h: WebHost, screen: StashScreen) {
 										key: 'home',
 										props: {first: 0, range},
 										view: state => {
-											// The slot a tap or the keys chose, else the whole range: every number follows it.
+											// The slot a tap or the keys chose, else the whole range: the total follows it.
 											const slot = Option.fromUndefinedOr(state.slot)
 											const at = Option.getOrElse(slot, () => chart.slots - 1)
 											const readout = chart.readouts[at] ?? ''
-											const tags = Array.map(tagRows(chart.saves, slot), tag =>
-												row(h, {
-													...opening(screen, tag.tag),
-													id: `tag:${tag.tag}`,
-													mark: LogoTile(h, {symbol: 'note.text', tint: QUIET}),
-													name: tag.tag,
-													value: tag.count === 0 ? '—' : countFormat.format(tag.count)
-												})
-											)
 											return list(h, {
 												key: 'home',
 												rows: [
@@ -206,8 +202,8 @@ export function Stash(h: WebHost, screen: StashScreen) {
 															)
 														})
 													}),
-													(Array.isReadonlyArrayNonEmpty(reading) || Array.isReadonlyArrayNonEmpty(tags)) &&
-														section(h, 'tags', '', [...reading, ...tags])
+													Array.isReadonlyArrayNonEmpty(reading) && section(h, 'reading', '', reading),
+													Array.isReadonlyArrayNonEmpty(tags) && section(h, 'tags', '', tags)
 												]
 											})
 										}

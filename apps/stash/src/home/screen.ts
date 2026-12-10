@@ -19,7 +19,7 @@ import {RpcClientError} from 'effect/rpc'
 import {UiSchema} from 'effect/ui'
 
 import {HEADROOM, bars, momentOf} from '@deslop/components/board'
-import {countFormat, dayOf, inZone} from '@deslop/components/format'
+import {countFormat} from '@deslop/components/format'
 import {blockingFailure} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -28,8 +28,8 @@ import {TIME_FRAME_DURATIONS, TimeFrame} from '@deslop/runtime/shared/time'
 import {Action, Refused, StashRoute} from '#reads'
 
 import {NoteItem, NotesError, Page, RuleChange, TagItem, TagName} from '#notes/contract.ts'
-import {CaptureOffer, Clipboard, coverPath, openTarget, sourceLabelOf} from '#notes/shared.ts'
-import {tagSpelling} from '#rules/shared.ts'
+import {CaptureOffer, Clipboard, coverPath, openTarget} from '#notes/shared.ts'
+import {tagLabel} from '#rules/shared.ts'
 
 // How many bars each range draws: a slot per minute, five minutes, hour or day.
 const SLOTS: Record<TimeFrame, {readonly count: number; readonly days: boolean}> = {
@@ -39,9 +39,6 @@ const SLOTS: Record<TimeFrame, {readonly count: number; readonly days: boolean}>
 	'24h': {count: 24, days: false},
 	'30d': {count: 30, days: true}
 }
-
-// The system colours tags are drawn in, in the order tags take them, neighbours far apart.
-const TAG_COLORS = [0, 3, 7, 2, 1, 10, 4, 6, 9, 5, 11, 8]
 
 type ReadFailure = typeof ReadFailure.Type
 const ReadFailure = Schema.Union([
@@ -116,161 +113,63 @@ export function valueOf<A>(read: AsyncResult.AsyncResult<readonly A[], unknown>)
 	return Option.getOrElse(AsyncResult.value(read), Array.empty<A>)
 }
 
-// The saves of a range as bars stacked by tag, each tag in its own colour and untagged saves in the neutral, the legend naming the colours from the busiest tag down, and the axis under them. The day ranges split into whole local days, the others into equal spans ending now.
-export function chartOf(
-	notes: readonly NoteItem[],
-	range: TimeFrame,
-	now: DateTime.Utc,
-	color: (index: number) => string,
-	neutral: string
-) {
+// A count with its noun: "1 note", "3 notes".
+export function countOf(count: number, singular: string, plural: string) {
+	return `${countFormat.format(count)} ${count === 1 ? singular : plural}`
+}
+
+// The saves of a range as bars, and the axis under them. The day ranges split into whole local days, so a day across a clock change keeps its own saves; the others into equal spans ending now.
+export function chartOf(notes: readonly NoteItem[], range: TimeFrame, now: DateTime.Utc, color: string) {
 	const shape = SLOTS[range]
 	const length = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / shape.count
-	const start =
-		-shape.count * length +
-		(shape.days
+	// Where each slot starts, then where the last one ends.
+	const edges = Array.makeBy(shape.count + 1, index =>
+		shape.days
 			? pipe(
 					DateTime.setZone(now, DateTime.zoneMakeLocal()),
 					DateTime.startOf('day'),
-					DateTime.add({days: 1}),
+					DateTime.add({days: index + 1 - shape.count}),
 					DateTime.toEpochMillis
 				)
-			: Math.ceil(DateTime.toEpochMillis(now) / length) * length)
-	function slotOf(note: NoteItem) {
-		return Option.liftPredicate(
-			Math.floor((DateTime.toEpochMillis(note.createdAt) - start) / length),
-			index => index >= 0 && index < shape.count
-		)
-	}
+			: (Math.ceil(DateTime.toEpochMillis(now) / length) + index - shape.count) * length
+	)
 	const placed = Array.filterMap(notes, note =>
 		pipe(
-			slotOf(note),
-			Option.map(slot => ({slot, tag: Option.getOrElse(Array.head(note.tags), Function.constant(''))})),
+			Array.findLastIndex(edges, edge => edge <= DateTime.toEpochMillis(note.createdAt)),
+			Option.filter(slot => slot < shape.count),
 			Result.fromOption(Function.constVoid)
 		)
 	)
-	// Each tag's system colour, by its name's place among every tag the notes carry, so a tag keeps its colour in every range.
-	const tags = pipe(
-		notes,
-		Array.flatMap(note => note.tags),
-		Array.dedupe,
-		Array.sort(Order.String)
-	)
-	const legend = pipe(
-		placed,
-		Array.groupBy(entry => entry.tag),
-		Record.toEntries,
-		Array.sort(
-			Order.combine(
-				Order.flip(Order.mapInput(Order.Number, (entry: readonly [string, readonly unknown[]]) => entry[1].length)),
-				Order.mapInput(Order.String, (entry: readonly [string, readonly unknown[]]) => entry[0])
-			)
-		),
-		Array.map(entry => ({
-			color: pipe(
-				tags,
-				Array.findFirstIndex(tag => tag === entry[0]),
-				Option.match({onNone: () => neutral, onSome: index => color(TAG_COLORS[index % TAG_COLORS.length] ?? 0)})
-			),
-			key: entry[0],
-			tag: String.isEmpty(entry[0]) ? 'untagged' : entry[0]
-		}))
-	)
-	const bySlot = Array.groupBy(placed, entry => `${entry.slot}`)
-	const counts = Array.makeBy(shape.count, index =>
-		pipe(
-			bySlot,
-			Record.get(`${index}`),
-			Option.match({onNone: () => ({}), onSome: entries => Array.groupBy(entries, entry => entry.tag)})
-		)
-	)
-	const totals = Array.map(counts, slot => Number.sumAll(Array.map(Record.values(slot), Array.length)))
+	const totals = Array.makeBy(shape.count, x => Array.length(Array.filter(placed, slot => slot === x)))
 	const most = Array.reduce(totals, 1, Number.max)
 	function moment(x: number) {
-		return momentOf(range, length, start + length * x)
+		return momentOf(range, length, edges[x] ?? 0)
 	}
 	return {
-		legend,
-		// What a finger on the iPhone's chart reads for each slot.
+		// What a finger on the chart reads for each slot.
 		readouts: Array.map(totals, (total, x) => `${moment(x)} · ${countFormat.format(total)} saved`),
 		saved: placed.length,
-		// Each save with every tag it carries, for the tags' own counts.
-		saves: Array.filterMap(notes, note =>
-			pipe(
-				slotOf(note),
-				Option.map(slot => ({slot, tags: note.tags})),
-				Result.fromOption(Function.constVoid)
-			)
-		),
 		slots: shape.count,
 		ticks: Array.map([0, Math.floor((shape.count - 1) / 2), shape.count - 1], x => ({label: moment(x), x})),
 		totals,
-		up: Array.flatMap(counts, (slot, x) =>
-			bars(
-				x,
-				Array.map(legend, entry => ({
-					color: entry.color,
-					value: pipe(Record.get(slot, entry.key), Option.map(Array.length), Option.getOrElse(Function.constant(0)))
-				})),
-				most * HEADROOM
-			)
-		)
+		up: Array.flatMap(totals, (total, x) => bars(x, [{color, value: total}], most * HEADROOM))
 	}
 }
 
-type FeedRow = {
-	readonly key: string
-	readonly kind: (typeof RuleChange.json.Type)['kind']
-	readonly rule: string
-	readonly tag: TagName
-	readonly text: string
-}
-
-// Each day's new and changed rules in the range, newest day first, each under its tag.
-export function feedOf(changes: readonly (typeof RuleChange.json.Type)[], range: TimeFrame, now: DateTime.Utc) {
-	const since = DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range])
-	const zone = DateTime.zoneMakeLocal()
-	return pipe(
-		changes,
-		Array.filter(change => change.kind !== 'removed' && DateTime.isGreaterThanOrEqualTo(change.createdAt, since)),
-		Array.sort(Order.flip(Order.mapInput(DateTime.Order, (change: typeof RuleChange.json.Type) => change.createdAt))),
-		Array.groupBy(change => DateTime.formatIsoDate(DateTime.setZone(change.createdAt, zone))),
-		Record.toEntries,
-		Array.map(entry => ({
-			key: entry[0],
-			rows: Array.map(
-				entry[1],
-				change =>
-					({
-						key: `${change.tag}:${change.revision}:${change.position}`,
-						kind: change.kind,
-						rule: `${change.heading}: ${change.rule}`,
-						tag: change.tag,
-						text: `${change.tag} · ${change.heading}: ${change.rule}`
-					}) satisfies FeedRow
-			),
-			title: inZone(Array.headNonEmpty(entry[1]).createdAt, 'weekday')
-		}))
-	)
-}
-
-// A note as a row: its picture, title, and where and when it was saved; it opens the original post.
-export function noteRow(note: NoteItem, now: DateTime.Utc) {
+// A note as a row: its picture, title, and the one-line description the organizer wrote for it; it opens the original post.
+export function noteRow(note: NoteItem) {
 	return {
-		// The one-line description the organizer wrote for it.
 		description: note.summary,
 		id: note.id,
-		line: `${sourceLabelOf(note)} · ${dayOf(note.createdAt, now)}`,
 		link: openTarget(note),
 		picture: Option.orElse(note.picture, () => Option.fromUndefinedOr(coverPath(note))),
-		status: note.status,
 		title: note.title
 	}
 }
 
-// The tags a search names, whose pages lead its results: `#engineering` and `engineering` both find engineering's page, the tag spelled as typed first, then the busiest.
+// The tags a search names, whose pages lead its results: `#engineering` and `engineering` both find engineering's page, and `c++` finds c++, the tag spelled as typed first, then the busiest.
 export function tagMatches(notes: readonly NoteItem[], query: string) {
-	const spelled = tagSpelling(query)
+	const spelled = tagLabel(query)
 	if (String.isEmpty(spelled)) return []
 	return pipe(
 		notes,
@@ -289,14 +188,8 @@ export function tagMatches(notes: readonly NoteItem[], query: string) {
 				Order.flip
 			)
 		),
-		Array.map(match => ({line: `${countFormat.format(match.count)} notes`, tag: match.tag}))
+		Array.map(match => ({line: countOf(match.count, 'note', 'notes'), tag: match.tag}))
 	)
-}
-
-// The share of notes read whole, which the rail's ring shows while the old notes are read again.
-export function readShare(notes: readonly NoteItem[]) {
-	if (Array.isReadonlyArrayEmpty(notes)) return 1
-	return Array.length(Array.filter(notes, note => note.read)) / notes.length
 }
 
 // Notes whose read failed, each waiting for Retry.
@@ -336,32 +229,5 @@ export function tagOfRowId(id: string) {
 		Option.liftPredicate(id, String.startsWith('tag:')),
 		Option.map(String.slice('tag:'.length)),
 		Option.filter(Schema.is(TagName))
-	)
-}
-
-// The tags the saves of a range carry, the busiest first, each with its saves over the range or, once a slot is chosen, in that slot.
-export function tagRows(
-	saves: readonly {readonly slot: number; readonly tags: readonly TagName[]}[],
-	slot: Option.Option<number>
-) {
-	return pipe(
-		saves,
-		Array.flatMap(save => Array.map(save.tags, tag => ({slot: save.slot, tag}))),
-		Array.groupBy(entry => entry.tag),
-		Record.values,
-		Array.map(found => ({
-			count: Option.match(slot, {
-				onNone: () => found.length,
-				onSome: at => Array.length(Array.filter(found, entry => entry.slot === at))
-			}),
-			tag: Array.headNonEmpty(found).tag,
-			total: found.length
-		})),
-		Array.sort(
-			Order.combine(
-				Order.flip(Order.mapInput(Order.Number, (row: {readonly tag: TagName; readonly total: number}) => row.total)),
-				Order.mapInput(Order.String, (row: {readonly tag: TagName; readonly total: number}) => row.tag)
-			)
-		)
 	)
 }

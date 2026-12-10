@@ -32,7 +32,7 @@ import {CaptureOffer, Clipboard} from '#notes/shared.ts'
 
 export type StashRoute = typeof StashRoute.Type
 export const StashRoute = Route.union({
-	// Each day's new rules over a range, under the chart of what was saved.
+	// The chart of what was saved over a range, above every tag.
 	Home: Route.make('/', {search: {range: Schema.OptionFromOptional(TimeFrame)}}),
 	NotFound: Route.make('/*'),
 	Tag: Route.make('/tags/:tag', {params: {tag: TagName}, search: {range: Schema.OptionFromOptional(TimeFrame)}})

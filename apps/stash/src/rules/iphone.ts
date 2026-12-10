@@ -1,6 +1,5 @@
 import {Array, Option, Schema, String, pipe} from 'effect'
 
-import {countFormat} from '@deslop/components/format'
 import type {SFSymbol} from '@deslop/components/model'
 import {text} from '@deslop/components/native/grouped'
 import {SECONDARY, Modifier} from '@deslop/components/native/modifiers'
@@ -15,6 +14,7 @@ import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import type {StashScreen} from '#app'
 
+import {countOf} from '#home/screen.ts'
 import type {noteRow} from '#home/screen.ts'
 import {TagSymbol, tagSymbolOf} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
@@ -296,10 +296,11 @@ function rules(
 	)
 }
 
-function unavailable(title: string, symbol: SFSymbol) {
+// The detail's one empty state, said only once the notes are read, as on the web.
+function unavailable(screen: StashScreen, title: string, symbol: SFSymbol) {
 	return {
 		content: () => system.Unavailable<never>().prop('title', title).prop('systemImage', symbol),
-		read: READY,
+		read: {...READY, loading: screen.notesRead.loading},
 		title: ''
 	} satisfies ColumnOptions<never>
 }
@@ -307,12 +308,12 @@ function unavailable(title: string, symbol: SFSymbol) {
 // The detail beside or over the list: the tag chosen, else the one the rules changed in last, its rules added and rewritten over the range, then the rest of its page.
 export function detail(screen: StashScreen, scheme: Scheme): ColumnOptions<never> {
 	return Option.match(screen.detail, {
-		onNone: () => unavailable('No Rules Yet', 'text.book.closed'),
+		onNone: () => unavailable(screen, 'No Rules Yet', 'text.book.closed'),
 		onSome: found => {
 			const tag = found.tag
 			// A tag in the route that no note carries.
-			if (!screen.home.loading && Array.isReadonlyArrayEmpty(found.notes) && Option.isSome(screen.selection.id)) {
-				return unavailable('Not Found', 'questionmark.folder')
+			if (Array.isReadonlyArrayEmpty(found.notes) && Option.isSome(screen.selection.id)) {
+				return unavailable(screen, 'Not Found', 'questionmark.folder')
 			}
 			return {
 				content: () =>
@@ -332,7 +333,7 @@ export function detail(screen: StashScreen, scheme: Scheme): ColumnOptions<never
 						]
 					}),
 				read: screen.pageRead,
-				subtitle: `${countFormat.format(found.notes.length)} notes`,
+				subtitle: countOf(found.notes.length, 'note', 'notes'),
 				title: tag
 			}
 		}

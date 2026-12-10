@@ -266,10 +266,7 @@ export class Organizer extends Context.Service<
 								{text: `${picture.label}:`, type: 'text' as const},
 								{data: picture.bytes, mediaType: picture.type, type: 'file' as const}
 							]),
-							{
-								text: `Tags in use:\n${tagsInUse(input.tags)}\n\nThe post:\n${fitText(input.document, '').content}`,
-								type: 'text'
-							}
+							{text: `Tags in use:\n${tagsInUse(input.tags)}\n\nThe post:\n${fitText(input.document)}`, type: 'text'}
 						],
 						instructions: ORGANIZE,
 						maxTokens: 4000,

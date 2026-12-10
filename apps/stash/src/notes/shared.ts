@@ -1,17 +1,7 @@
 import {Array, Effect, Match, Option, Random, Schema, String, pipe} from 'effect'
-import type {Record} from 'effect'
 
 import {NoteId, NotesError} from './contract.ts'
-import type {Kind, NoteItem} from './contract.ts'
-
-const KINDS = {
-	file: 'Photos, Videos and PDFs',
-	note: 'Notes',
-	tiktok: 'TikTok',
-	web: 'Web',
-	x: 'X',
-	youtube: 'YouTube'
-} as const satisfies Record<Kind, string>
+import type {NoteItem} from './contract.ts'
 
 const X_HOSTS = ['twitter.com', 'www.twitter.com', 'mobile.twitter.com', 'x.com', 'www.x.com', 'mobile.x.com']
 
@@ -114,30 +104,6 @@ export function canonical(url: URL) {
 
 export function isYouTube(url: string) {
 	return Option.isSome(String.match(new URL(url).hostname, /(?:^|\.)(?:youtube\.com|youtu\.be)$/u))
-}
-
-export function kindOf(note: {file: NoteItem['file']; source: NoteItem['source']; url: NoteItem['url']}): Kind {
-	if (Option.isSome(note.file)) return 'file'
-	if (note.source === 'TikTok') return 'tiktok'
-	if (note.source === 'X') return 'x'
-	if (note.source === 'Note') return 'note'
-	if (Option.exists(note.url, isYouTube)) return 'youtube'
-	return 'web'
-}
-
-export function sourceLabelOf(note: NoteItem) {
-	const kind = kindOf(note)
-	return pipe(
-		note.author,
-		Option.orElse(() =>
-			pipe(
-				note.url,
-				Option.filter(() => kind === 'web'),
-				Option.map(url => String.replace(new URL(url).hostname, /^www\./u, ''))
-			)
-		),
-		Option.getOrElse(() => KINDS[kind])
-	)
 }
 
 export function openTarget(note: {openUrl: Option.Option<string>; url: Option.Option<string>}) {

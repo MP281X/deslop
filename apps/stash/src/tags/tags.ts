@@ -3,17 +3,7 @@ import {Array, HashSet, Option, Record, Result, Schema, String, Struct, pipe} fr
 import {plainText} from '#notes/content.ts'
 import {Organization, TagSymbol, tagSymbolOf} from '#notes/contract.ts'
 import type {NoteId, TagName} from '#notes/contract.ts'
-
-function label(tag: string) {
-	return pipe(
-		tag,
-		String.toLowerCase,
-		String.normalize('NFC'),
-		plainText,
-		String.replace(/^#+/u, ''),
-		String.replaceAll(' ', '-')
-	)
-}
+import {tagLabel} from '#rules/shared.ts'
 
 // Keep Unicode words distinct. Strip an English-looking plural only from a plain ASCII word.
 function tagKey(tag: string) {
@@ -49,7 +39,7 @@ export function normalizeOrganization(found: ProviderOrganization) {
 		definitions: pipe(
 			found.definitions,
 			Array.map(item => {
-				const tag = label(item.tag)
+				const tag = tagLabel(item.tag)
 				return {definition: plainText(item.definition), symbol: symbolOf({symbol: item.symbol, tag}), tag}
 			}),
 			Array.filter(item => String.isNonEmpty(tagKey(item.tag)))
@@ -57,7 +47,7 @@ export function normalizeOrganization(found: ProviderOrganization) {
 		lessons: Array.take(found.lessons, 6),
 		tags: pipe(
 			found.tags,
-			Array.map(label),
+			Array.map(tagLabel),
 			Array.filter(tag => String.isNonEmpty(tagKey(tag))),
 			Array.dedupeWith((left, right) => tagKey(left) === tagKey(right))
 		)

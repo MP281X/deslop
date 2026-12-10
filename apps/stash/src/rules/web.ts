@@ -1,6 +1,5 @@
 import {Array, Function, Option, pipe} from 'effect'
 
-import {countFormat} from '@deslop/components/format'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -12,25 +11,33 @@ import type {StashScreen} from '#app'
 
 import type {ruleSections} from './screen.ts'
 
+import {countOf} from '#home/screen.ts'
 import type {noteRow} from '#home/screen.ts'
 
-// A note as a row: its thumbnail or link favicon, title, and one-line description, opening its original post in a new tab.
-export function noteRows(h: WebHost, screen: StashScreen, key: string, notes: readonly ReturnType<typeof noteRow>[]) {
-	return Array.map(notes, note => {
-		const favicon = pipe(
-			note.link,
-			Option.flatMap(link => Option.liftThrowable((found: string) => new URL(found))(link)),
-			Option.map(url => `https://www.google.com/s2/favicons?domain=${url.hostname}&sz=128`)
-		)
-		const mark = Option.match(note.picture, {
-			onNone: () =>
-				Option.match(favicon, {
+// A note's mark: its thumbnail, else its link's favicon.
+export function noteMark(h: WebHost, note: ReturnType<typeof noteRow>) {
+	return Option.match(note.picture, {
+		onNone: () =>
+			pipe(
+				note.link,
+				Option.flatMap(Option.liftThrowable((found: string) => new URL(found))),
+				Option.match({
 					onNone: () => LogoTile(h, {symbol: 'link', tint: 'var(--design-secondary)'}),
-					onSome: source => LogoTile(h, {source, tint: 'var(--design-secondary)'})
-				}),
-			onSome: src => h.img.class('split-thumb').attrs({alt: '', referrerpolicy: 'no-referrer', src})
-		})
-		return row(h, {
+					onSome: url =>
+						LogoTile(h, {
+							source: `https://www.google.com/s2/favicons?domain=${url.hostname}&sz=128`,
+							tint: 'var(--design-secondary)'
+						})
+				})
+			),
+		onSome: src => h.img.class('split-thumb').attrs({alt: '', referrerpolicy: 'no-referrer', src})
+	})
+}
+
+// A note as a row: its mark, title, and one-line description, opening its original post in a new tab.
+export function noteRows(h: WebHost, screen: StashScreen, key: string, notes: readonly ReturnType<typeof noteRow>[]) {
+	return Array.map(notes, note =>
+		row(h, {
 			id: `${key}:${note.id}`,
 			link: Option.getOrUndefined(
 				Option.map(note.link, href => ({
@@ -38,11 +45,11 @@ export function noteRows(h: WebHost, screen: StashScreen, key: string, notes: re
 					open: (link: ReturnType<typeof RowLink<never>>) => screen.openNote(link, ROW_OPEN, note.id)
 				}))
 			),
-			mark,
+			mark: noteMark(h, note),
 			name: note.title,
 			subtitle: note.description === '' ? undefined : note.description
 		})
-	})
+	)
 }
 
 // The detail's one centred line, said only once the notes are read; until then it waits, and a failed read says so once, in the list.
@@ -58,7 +65,7 @@ function unavailable(screen: StashScreen, line: string) {
 	} satisfies ColumnOptions<never>
 }
 
-// A rule as one uniform row: its heading, what it says, and a quiet source line; clicking opens its primary cited note.
+// A rule as one uniform row: its heading, what it says, and a quiet source line; clicking opens its primary cited note. Every rule would wear the same mark, so none does.
 function rules(
 	h: WebHost,
 	screen: StashScreen,
@@ -88,7 +95,6 @@ function rules(
 							}))
 						)
 					),
-					mark: LogoTile(h, {symbol: 'note.text', tint: 'var(--design-secondary)'}),
 					name: `${line.title}: ${line.rule}`,
 					subtitle: citedLine === '' ? undefined : citedLine,
 					wrap: true
@@ -120,7 +126,7 @@ export function detail(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 						]
 					}),
 				read: screen.pageRead,
-				subtitle: `${countFormat.format(found.notes.length)} notes`,
+				subtitle: countOf(found.notes.length, 'note', 'notes'),
 				title: found.tag
 			}
 		}

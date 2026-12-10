@@ -34,11 +34,9 @@ import {
 	Model,
 	changeSearch,
 	failedOf,
-	feedOf,
 	initialModel,
 	noteRow,
 	paneOf,
-	readShare,
 	tagMatches,
 	tagOfRowId,
 	tagRowId,
@@ -104,12 +102,6 @@ const Screen = Component.define({
 		const tag = tagOf(model.route)
 		const shown = shownTag(model)
 		const notFound = StashRoute.isAnyOf(['NotFound'])(model.route)
-		const loading = AsyncResult.isInitial(model.notes)
-		// A read the page stands on that failed with nothing to show: the notes, and the feed on the home or the rules on a tag's page.
-		const failed = Option.contains(
-			readState([model.notes, ...(Option.isNone(tag) ? [model.feed] : [model.page])]),
-			'failed'
-		)
 		return {
 			actionProblem: model.problem,
 			// The row a native list's selection opens, or none after Back.
@@ -124,22 +116,17 @@ const Screen = Component.define({
 				...ruleSections(AsyncResult.value(model.page), valueOf(model.feed), notes, found, range, p.props.now),
 				tag: found
 			})),
-			failed,
 			home: {
-				failed: Array.map(failedOf(notes), note => noteRow(note, p.props.now)),
-				feed: feedOf(valueOf(model.feed), range, p.props.now),
-				loading,
+				failed: Array.map(failedOf(notes), noteRow),
 				notes,
 				range,
-				// Unknown while the notes are read or failed to be, so the ring stays empty rather than claiming all of them.
-				read: loading || failed ? 0 : readShare(notes),
 				refused: model.refused,
 				results: String.isEmpty(query)
 					? Option.none()
 					: Option.some({
 							failed: Option.contains(readState([model.search.result]), 'failed'),
 							loading: AsyncResult.isInitial(model.search.result),
-							rows: Array.map(valueOf(model.search.result), note => noteRow(note, p.props.now)),
+							rows: Array.map(valueOf(model.search.result), noteRow),
 							tags: tagMatches(notes, query)
 						}),
 				// Every tag with its symbol, the busiest first.

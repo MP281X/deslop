@@ -44,7 +44,7 @@ export function ruleSections(
 				Record.get(citations, line.key),
 				Option.getOrElse(Array.empty<NoteItem['id']>),
 				Array.filterMap(id => pipe(byId, Record.get(id), Result.fromOption(Function.constVoid))),
-				Array.map(note => noteRow(note, now))
+				Array.map(noteRow)
 			)
 		}
 	}
@@ -54,7 +54,7 @@ export function ruleSections(
 		notes: pipe(
 			notes,
 			Array.filter(note => Array.contains(note.tags, tag)),
-			Array.map(note => noteRow(note, now))
+			Array.map(noteRow)
 		),
 		rest: pipe(
 			rules,
