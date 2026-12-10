@@ -3,7 +3,6 @@ import {
 	Cause,
 	DateTime,
 	Effect,
-	Equal,
 	Function,
 	MutableHashSet,
 	MutableRef,
@@ -229,7 +228,7 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 				Atom.toStream
 			)
 		),
-		Stream.changesWith((before, after) => Equal.equals(before, after)),
+		Stream.changes,
 		Stream.runForEach(
 			Effect.fnUntraced(function* (current) {
 				if (current === undefined || current.generation !== registry.get(shell.credentials)) return

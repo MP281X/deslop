@@ -1,9 +1,7 @@
-import {Array, Context, Duration, Effect, Exit, Layer, Metric, MutableRef, String} from 'effect'
+import {Array, Context, Duration, Effect, Exit, Layer, Metric, Option, String, pipe} from 'effect'
 
-import {HttpMiddleware, HttpRouter, HttpServerRequest} from 'effect/http'
+import {FindMyWay, HttpMiddleware, HttpRouter, HttpServerRequest} from 'effect/http'
 
-import type {NamedRoute} from '#server/route-name.ts'
-import {routeName} from '#server/route-name.ts'
 import {httpDuration, httpRequests} from '#shared/metrics.ts'
 import {MANIFEST_PATH, RPC_PATH} from '#shared/schema.ts'
 
@@ -32,13 +30,55 @@ export const httpMetrics = HttpMiddleware.make(app =>
 		const path = Array.headNonEmpty(String.split(request.url, '?'))
 		if (isStaticOrUpgrade(request) || Array.contains(OTLP_PATHS, path)) return yield* app
 		const routeLabel = (yield* HttpMiddleware.SpanNameGenerator)(request)
-		const [duration, exit] = yield* Effect.timed(Effect.exit(app))
-		const status = Exit.isSuccess(exit) ? statusClass(exit.value.status) : 'failed'
-		yield* Metric.update(Metric.withAttributes(httpRequests, {route: routeLabel, status}), 1)
-		yield* Metric.update(Metric.withAttributes(httpDuration, {route: routeLabel}), Duration.toMillis(duration))
-		return yield* Exit.isSuccess(exit) ? Effect.succeed(exit.value) : Effect.failCause(exit.cause)
+		return yield* app.pipe(
+			Effect.onExit(exit =>
+				Metric.update(
+					Metric.withAttributes(httpRequests, {
+						route: routeLabel,
+						status: Exit.isSuccess(exit) ? statusClass(exit.value.status) : 'failed'
+					}),
+					1
+				)
+			),
+			Effect.trackDuration(Metric.withAttributes(httpDuration, {route: routeLabel}), Duration.toMillis)
+		)
 	})
 )
+
+export type NamedRoute = {
+	readonly method: HttpRouter.Route<unknown, unknown>['method']
+	readonly path: FindMyWay.PathInput
+}
+
+// The templates routes are named after: the most specific match wins, a wildcard also names its bare base path, and a catch-all names nothing.
+export function routeNames() {
+	const matcher = FindMyWay.make<string>()
+	function register(route: NamedRoute, path: FindMyWay.PathInput) {
+		if (route.method === '*') matcher.all(path, route.path)
+		else matcher.on(route.method, path, route.path)
+	}
+	return {
+		add: (routes: readonly NamedRoute[]) => {
+			Array.forEach(routes, route => {
+				if (route.path === '*') return
+				register(route, route.path)
+				const stem = String.slice(route.path, 0, -2)
+				pipe(
+					Option.liftPredicate(String.isNonEmpty(stem) ? stem : '/', (path): path is FindMyWay.PathInput =>
+						String.startsWith(path, '/')
+					),
+					Option.filter(() => String.endsWith(route.path, '/*')),
+					Option.filter(path => !matcher.has(route.method === '*' ? 'GET' : route.method, path)),
+					Option.map(path => register(route, path))
+				)
+			})
+		},
+		name: (method: string, url: string) => {
+			const found = matcher.find(method, url) ?? (method === 'HEAD' ? matcher.find('GET', url) : undefined)
+			return found === undefined ? method : `${method} ${found.handler}`
+		}
+	}
+}
 
 // The router and the templates its request spans are named after: out of an app's reach, like the router itself.
 export class AppRouter extends Context.Service<
@@ -49,16 +89,9 @@ export class AppRouter extends Context.Service<
 export const layerAppRouter = Layer.effectContext(
 	Effect.gen(function* () {
 		const router = yield* HttpRouter.HttpRouter
-		const routes = MutableRef.make<readonly NamedRoute[]>([])
-		return Context.add(
-			Context.make(AppRouter, {
-				named: named => {
-					MutableRef.update(routes, current => [...current, ...named])
-				},
-				router
-			}),
-			HttpMiddleware.SpanNameGenerator,
-			request => routeName(MutableRef.get(routes), request.method, request.url)
+		const names = routeNames()
+		return Context.add(Context.make(AppRouter, {named: names.add, router}), HttpMiddleware.SpanNameGenerator, request =>
+			names.name(request.method, request.url)
 		)
 	})
 )

@@ -209,10 +209,7 @@ export function layerShell(
 						signIn,
 						registry
 					)
-					yield* Effect.acquireRelease(
-						Effect.sync(() => registry.mount(shell.account)),
-						unmount => Effect.sync(unmount)
-					)
+					yield* AtomRegistry.mount(registry, shell.account)
 					return shell
 				})
 			)

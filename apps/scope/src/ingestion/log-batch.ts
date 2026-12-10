@@ -28,11 +28,12 @@ export const logBatch = Effect.fn('LogBatch.logBatch')(function* (
 								const resource = yield* Effect.transposeOption(
 									Option.map(group.resource, Schema.encodeEffect(Resource))
 								)
+								const sender = senderOf(group.resource)
 								const skew = skewOf(
 									Array.flatMap(group.records, record => Option.toArray(logTimeOf(record))),
 									receivedAt
 								)
-								return Array.map(group.records, log => ({log, resource, sender: senderOf(group.resource), skew}))
+								return Array.map(group.records, log => ({log, resource, sender, skew}))
 							}),
 							{concurrency: 1}
 						),

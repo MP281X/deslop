@@ -24,12 +24,19 @@ import {AuthError, isDenied} from '#shared/auth.ts'
 import {ReadMethod} from '#shared/rpc.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 
+function isDeniedReason(reason: Cause.Reason<unknown>) {
+	return Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && isDenied(reason.error)
+}
+
+function denials<E>(cause: Cause.Cause<E>) {
+	const reasons = Array.filter(cause.reasons, isDeniedReason)
+	if (Array.isArrayEmpty(reasons)) return Option.none()
+	return Option.some(Cause.fromReasons(reasons))
+}
+
 // Whether a failure holds a refusal: a sign-in the server no longer accepts or access it does not grant.
 export function isDeniedCause(cause: Cause.Cause<unknown>) {
-	return Array.some(
-		cause.reasons,
-		reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && isDenied(reason.error)
-	)
+	return Option.isSome(denials(cause))
 }
 
 // Whether a failure holds the server asking for a sign-in, as opposed to refusing the account.
@@ -59,14 +66,6 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 	source: Stream.Stream<A, E, R>,
 	recover: (stream: Stream.Stream<A, E, R>) => Stream.Stream<A, E, R | R2> = Function.identity
 ) {
-	function denials(cause: Cause.Cause<E>) {
-		const reasons = Array.filter(
-			cause.reasons,
-			reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && isDenied(reason.error)
-		)
-		if (Array.isArrayEmpty(reasons)) return Option.none()
-		return Option.some(Cause.fromReasons(reasons))
-	}
 	const denied = MutableRef.make(
 		pipe(
 			get.self(),
@@ -78,13 +77,7 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 		return Option.match(MutableRef.get(denied), {
 			onNone: () => cause,
 			onSome: refusal =>
-				Cause.fromReasons([
-					...refusal.reasons,
-					...Array.filter(
-						cause.reasons,
-						reason => !Cause.isFailReason(reason) || !Schema.is(AuthError)(reason.error) || !isDenied(reason.error)
-					)
-				])
+				Cause.fromReasons([...refusal.reasons, ...Array.filter(cause.reasons, reason => !isDeniedReason(reason))])
 		})
 	}
 	// A dropped socket, as after a hidden tab or a suspended app, usually heals on the first retry; only a second miss in a row is an outage worth showing.

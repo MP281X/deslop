@@ -4,7 +4,6 @@ import {
 	Context,
 	Effect,
 	Equal,
-	Exit,
 	HashMap,
 	HashSet,
 	Layer,
@@ -24,7 +23,7 @@ import {Headers, HttpServerRequest} from 'effect/http'
 
 import {Auth} from '@deslop/runtime/server/auth'
 import {AuthError, AuthReason, ON_BEHALF_HEADER} from '@deslop/runtime/shared/auth'
-import {DURATION_BOUNDARIES, MILLISECONDS, outcomeOf} from '@deslop/runtime/shared/metrics'
+import {DURATION_BOUNDARIES, MILLISECONDS, counted} from '@deslop/runtime/shared/metrics'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {RemoteTool, RemoteTools, ToolArguments} from './contract.ts'
@@ -195,32 +194,26 @@ export const makeCatalogue = Effect.gen(function* () {
 			)
 			const args = yield* Schema.decodeUnknownEffect(ToolArguments)(input ?? {})
 			return yield* withOutcome(
-				Effect.flatMap(
-					Effect.timed(
-						Effect.exit(
-							withClient(
-								server,
-								request.headers,
-								Effect.fnUntraced(function* (client) {
-									const result = yield* client.callTool(tool, args)
-									yield* Effect.ignore(connections.called(server.id, server.generation), {
-										log: 'Warn',
-										message: 'Accepted MCP call could not be counted'
-									})
-									yield* Effect.annotateCurrentSpan({'mcp.is_error': result.isError === true})
-									return result
+				Effect.trackDuration(
+					counted(
+						MCP_CALLS,
+						outcome => ({outcome, server: server.name}),
+						withClient(
+							server,
+							request.headers,
+							Effect.fnUntraced(function* (client) {
+								const result = yield* client.callTool(tool, args)
+								yield* Effect.ignore(connections.called(server.id, server.generation), {
+									log: 'Warn',
+									message: 'Accepted MCP call could not be counted'
 								})
-							)
+								yield* Effect.annotateCurrentSpan({'mcp.is_error': result.isError === true})
+								return result
+							})
 						)
 					),
-					result =>
-						Effect.andThen(
-							Metric.update(Metric.withAttributes(MCP_CALLS, {outcome: outcomeOf(result[1]), server: server.name}), 1),
-							Effect.andThen(
-								Metric.update(Metric.withAttributes(MCP_DURATION, {server: server.name}), Duration.toMillis(result[0])),
-								Exit.isSuccess(result[1]) ? Effect.succeed(result[1].value) : Effect.failCause(result[1].cause)
-							)
-						)
+					Metric.withAttributes(MCP_DURATION, {server: server.name}),
+					Duration.toMillis
 				)
 			)
 		},

@@ -8,8 +8,10 @@ import {StoredMetric, StoredMetricPoint} from '#metrics/contract.ts'
 // Metric series and their points: a batch adds the new series, then the points it had not stored.
 export function metricStorage(
 	sql: SqlClient.SqlClient,
-	saveResources: (batch: string, path: string) => Effect.Effect<unknown, SqlError.SqlError>
+	saveResources: (batch: string, path: string) => Effect.Effect<unknown, SqlError.SqlError>,
+	deleteOrphanResources: (ids: readonly number[]) => Effect.Effect<unknown, SqlError.SqlError | Schema.SchemaError>
 ) {
+	const Resources = Schema.Array(Schema.Struct({resource: Schema.Int}))
 	// The stored sender an arriving row names; an absent run or release matches only another absence.
 	const sender = sql`
 		resources.service = arriving.value ->> 'service' AND resources.runtime = arriving.value ->> 'runtime'
@@ -19,13 +21,27 @@ export function metricStorage(
 		deleteMetrics: Effect.fnUntraced(function* (cutoff: Option.Option<DateTime.Utc>) {
 			if (Option.isNone(cutoff)) {
 				yield* sql`DELETE FROM ${sql(StoredMetricPoint.table)}`
-				yield* sql`DELETE FROM ${sql(StoredMetric.table)}`
+				yield* deleteOrphanResources(
+					Array.map(
+						yield* Schema.decodeUnknownEffect(Resources)(
+							yield* sql`DELETE FROM ${sql(StoredMetric.table)} RETURNING resource`
+						),
+						row => row.resource
+					)
+				)
 				return true
 			}
 			const deleted = yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({metric: Schema.Int})))(
 				yield* sql`DELETE FROM ${sql(StoredMetricPoint.table)} WHERE time < ${DateTime.toEpochMillis(cutoff.value)} RETURNING metric`
 			)
-			yield* sql`DELETE FROM ${sql(StoredMetric.table)} WHERE NOT EXISTS (SELECT 1 FROM metric_points WHERE metric_points.metric = metrics.id)`
+			yield* deleteOrphanResources(
+				Array.map(
+					yield* Schema.decodeUnknownEffect(Resources)(
+						yield* sql`DELETE FROM ${sql(StoredMetric.table)} WHERE NOT EXISTS (SELECT 1 FROM metric_points WHERE metric_points.metric = metrics.id) RETURNING resource`
+					),
+					row => row.resource
+				)
+			)
 			return Array.isReadonlyArrayNonEmpty(deleted)
 		}),
 		saveMetrics: SqlSchema.findOne({

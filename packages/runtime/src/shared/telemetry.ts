@@ -15,7 +15,7 @@ import {
 	Tracer
 } from 'effect'
 
-import {Headers, HttpClientRequest, HttpClientResponse, UrlParams} from 'effect/http'
+import {HttpClientRequest, HttpClientResponse, UrlParams} from 'effect/http'
 import {Otlp, OtlpExporter} from 'effect/observability'
 
 import {fetchDecoded} from '#shared/fetch.ts'
@@ -49,31 +49,26 @@ export const FirstValueSink = Context.Reference<(value: FirstValue) => Effect.Ef
 
 export const layerTelemetryRedaction = Layer.effectContext(
 	Effect.gen(function* () {
-		const headers = yield* Headers.CurrentRedactedNames
 		const query = yield* UrlParams.CurrentRedactedNames
-		return Context.add(
-			Context.make(
-				UrlParams.CurrentRedactedNames,
-				Array.dedupe([
-					...query,
-					'code',
-					'state',
-					'request',
-					'access_token',
-					'refresh_token',
-					'id_token',
-					'client_secret',
-					'client_assertion',
-					'code_verifier',
-					'session',
-					'token',
-					// A pasted MCP server URL can carry its credential in the query.
-					'api_key',
-					'key'
-				])
-			),
-			Headers.CurrentRedactedNames,
-			Array.dedupe([...headers, 'authorization', 'cookie', 'set-cookie', 'x-api-key'])
+		return Context.make(
+			UrlParams.CurrentRedactedNames,
+			Array.dedupe([
+				...query,
+				'code',
+				'state',
+				'request',
+				'access_token',
+				'refresh_token',
+				'id_token',
+				'client_secret',
+				'client_assertion',
+				'code_verifier',
+				'session',
+				'token',
+				// A pasted MCP server URL can carry its credential in the query.
+				'api_key',
+				'key'
+			])
 		)
 	})
 )
@@ -195,7 +190,7 @@ const flushOnLeave = Effect.fnUntraced(function* (
 				stop()
 				runFlush(drain)
 			})
-	).pipe(Effect.andThen(Effect.never), Effect.forkScoped)
+	)
 })
 
 // Late-bound client tracer and logger: starts local immediately, then forwards spans, logs and background flushes once `/api/runtime` answers.

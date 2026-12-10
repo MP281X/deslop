@@ -3,6 +3,7 @@ import {networkInterfaces} from 'node:os'
 import {Array, Cache, Context, Effect, Exit, Function, Layer, Option, Record, Schema, String} from 'effect'
 
 import type {Headers} from 'effect/http'
+import {ChildProcessSpawner} from 'effect/process'
 
 import {AppError, executeProcess} from '@deslop/runtime/server/process'
 import {AuthError, AuthReason, CLIENT_HEADER} from '@deslop/runtime/shared/auth'
@@ -52,17 +53,15 @@ export class Tailnet extends Context.Service<
 		Tailnet,
 		Effect.gen(function* () {
 			// An answer is kept a minute; a failure is asked again on the next request.
-			const status = yield* Cache.makeWith(
-				() =>
-					executeProcess('tailscale', ['status', '--json'], {timeout: '10 seconds'}).pipe(
-						Effect.flatMap(text => Effect.withSpan(Schema.decodeEffect(StatusJson)(text), 'Tailnet.decodeStatus')),
-						unavailable('Cannot read the tailnet owner'),
-						Effect.withSpan('Tailnet.status')
-					),
-				{
-					capacity: 1,
-					timeToLive: Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('1 minute')})
-				}
+			const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+			const status = yield* Effect.cachedWithTTL(
+				executeProcess('tailscale', ['status', '--json'], {timeout: '10 seconds'}).pipe(
+					Effect.flatMap(text => Effect.withSpan(Schema.decodeEffect(StatusJson)(text), 'Tailnet.decodeStatus')),
+					unavailable('Cannot read the tailnet owner'),
+					Effect.withSpan('Tailnet.status'),
+					Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)
+				),
+				Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('1 minute')})
 			)
 			const whois = yield* Cache.makeWith(
 				(address: string) =>
@@ -77,7 +76,7 @@ export class Tailnet extends Context.Service<
 				}
 			)
 
-			return Tailnet.of({status: Cache.get(status, 'self'), whois: address => Cache.get(whois, address)})
+			return Tailnet.of({status, whois: address => Cache.get(whois, address)})
 		})
 	)
 }

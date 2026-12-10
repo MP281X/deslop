@@ -320,6 +320,15 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			})}
 			ORDER BY receivedAt, id LIMIT 128`
 	})
+	// A sender stays while a trace, span, log or metric names it.
+	const deleteOrphanResources = Effect.fnUntraced(function* (ids: readonly number[]) {
+		yield* sql`DELETE FROM resources
+			WHERE id IN (SELECT value FROM json_each(${yield* encodeIds(ids)}))
+			AND NOT EXISTS (SELECT 1 FROM traces WHERE resource = resources.id)
+			AND NOT EXISTS (SELECT 1 FROM spans WHERE resource = resources.id)
+			AND NOT EXISTS (SELECT 1 FROM logs WHERE resource = resources.id)
+			AND NOT EXISTS (SELECT 1 FROM metrics WHERE resource = resources.id)`
+	})
 	const deleteTraces = Effect.fnUntraced(function* (cutoff: Option.Option<Trace['receivedAt']>) {
 		const rows = yield* findVictims(cutoff)
 		if (Array.isReadonlyArrayEmpty(rows)) return {changed: false, ids: []}
@@ -354,11 +363,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			candidates,
 			Filter.fromPredicate(row => !row.statement)
 		)
-		yield* sql`DELETE FROM resources
-			WHERE id IN (SELECT value FROM json_each(${yield* encodeIds(Array.map(resources, row => row.id))}))
-			AND NOT EXISTS (SELECT 1 FROM traces WHERE resource = resources.id)
-			AND NOT EXISTS (SELECT 1 FROM spans WHERE resource = resources.id)
-			AND NOT EXISTS (SELECT 1 FROM logs WHERE resource = resources.id)`
+		yield* deleteOrphanResources(Array.map(resources, row => row.id))
 		yield* sql`DELETE FROM statements
 			WHERE id IN (SELECT value FROM json_each(${yield* encodeIds(Array.map(statements, row => row.id))}))
 			AND id NOT IN (SELECT statement FROM spans WHERE statement IS NOT NULL)`
@@ -380,6 +385,6 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 		retainedSize,
 		saveExport,
 		saveLogs,
-		...metricStorage(sql, saveResources)
+		...metricStorage(sql, saveResources, deleteOrphanResources)
 	}
 }

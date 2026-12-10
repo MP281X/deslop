@@ -3,7 +3,21 @@ import {createServer} from 'node:http'
 
 import {NodeHttpServer} from '@effect/platform-node'
 
-import {Array, ByteSize, Config, Effect, FileSystem, Layer, Option, Path, Predicate, Result, String, pipe} from 'effect'
+import {
+	Array,
+	ByteSize,
+	Config,
+	Context,
+	Effect,
+	FileSystem,
+	Layer,
+	Option,
+	Path,
+	Predicate,
+	Result,
+	String,
+	pipe
+} from 'effect'
 import type {Scope} from 'effect'
 
 import {McpProtocol, McpSchema, McpServer} from 'effect/ai'
@@ -12,13 +26,13 @@ import {
 	HttpIncomingMessage,
 	HttpClientRequest,
 	FetchHttpClient,
+	HttpClient,
 	HttpMiddleware,
 	HttpRouter,
 	HttpServerRequest,
 	HttpServerResponse,
 	HttpStaticServer
 } from 'effect/http'
-import type {HttpClient} from 'effect/http'
 import {RpcSerialization, RpcServer} from 'effect/rpc'
 import type {Rpc, RpcGroup} from 'effect/rpc'
 
@@ -32,7 +46,7 @@ import {AppRouter, OTLP_PATHS, httpMetrics, isStaticOrUpgrade} from '#server/rou
 import {FRAME_HEADERS, failureOptions, isSignOutConfirmed, upgradeOnlyHeaders} from '#shared/auth.ts'
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
-import {RpcMetrics, RpcOutcome, RpcStream, layerRpcMetrics, layerRpcOutcome, layerRpcStream} from '#shared/rpc.ts'
+import {RpcMetrics, RpcStream, layerRpcMetrics, layerRpcStream} from '#shared/rpc.ts'
 import type {Unsafe} from '#shared/rpc.ts'
 import {
 	ACCOUNT_PATH,
@@ -163,7 +177,7 @@ export const layerRoutes = layerHttp(
 		const issuer = Option.map(origins.domain, domain => domain.auth.origin)
 		const traces = Option.map(origins.domain, domain => domain.traces.origin)
 		const metadata = yield* Effect.cached(packageMetadata)
-		const client = yield* Effect.context<HttpClient.HttpClient>()
+		const client = Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
 		// Sign-in and sign-out happen at Auth, whose cookie every app on its domain reads.
 		const signing = Array.flatMap(Option.toArray(issuer), origin => [
 			route.public(
@@ -177,7 +191,11 @@ export const layerRoutes = layerHttp(
 					)
 				)
 			),
-			route.public('POST', SIGN_OUT_PATH, Effect.provideContext(signOutAtAuth(origin, origins.app.origin), client))
+			route.public(
+				'POST',
+				SIGN_OUT_PATH,
+				Effect.provideService(signOutAtAuth(origin, origins.app.origin), HttpClient.HttpClient, client)
+			)
 		])
 		return [
 			...(yield* iphoneUpdateRoutes(origins.app.origin)),
@@ -268,14 +286,8 @@ const layerRpcProtocol = Layer.effect(
 		yield* router.router.add(
 			'GET',
 			RPC_PATH,
-			Effect.provideServiceEffect(
-				websocket.httpEffect,
-				HttpServerRequest.HttpServerRequest,
-				Effect.map(HttpServerRequest.HttpServerRequest, request =>
-					request.modify({
-						headers: pipe(request.headers, Headers.remove(FRAME_HEADERS), Headers.set(FRAME_HEADERS, ''))
-					})
-				)
+			Effect.updateService(websocket.httpEffect, HttpServerRequest.HttpServerRequest, request =>
+				request.modify({headers: pipe(request.headers, Headers.remove(FRAME_HEADERS), Headers.set(FRAME_HEADERS, ''))})
 			)
 		)
 		router.named([{method: 'GET', path: RPC_PATH}])
@@ -310,16 +322,11 @@ export function layerRpc<Rpcs extends Rpc.Any, E, R>(options: {
 	return Layer.provide(
 		RpcServer.layer(
 			// Marked for every server before its handler or auth check runs, so a subscription is never read as a failed call.
-			options.group.middleware(RpcStream).middleware(RpcOutcome).middleware(RpcMetrics),
+			options.group.middleware(RpcStream).middleware(RpcMetrics),
 			{disableTracing: options.disableTracing}
 		),
 		layerRpcProtocol
-	).pipe(
-		Layer.provide(options.handlers),
-		Layer.provide(layerRpcStream),
-		Layer.provide(layerRpcOutcome),
-		Layer.provide(layerRpcMetrics)
-	)
+	).pipe(Layer.provide(options.handlers), Layer.provide(layerRpcStream), Layer.provide(layerRpcMetrics))
 }
 
 // Codex speaks MCP's stateless 2026-07-28 revision; Claude still opens a session, which it ends with DELETE. Every tool is a member's: callers are named as on every route, by tailnet, Auth's cookie or an app's on-behalf claim, and an admin tool proves its caller with `requireAdmin`.

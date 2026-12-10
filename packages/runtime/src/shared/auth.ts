@@ -99,13 +99,10 @@ export function asAuthError(message: string) {
 // Only an AuthError refuses a caller; a slow, failing or unreadable answer is an outage, which clients keep retrying.
 export function outageUnlessRefused(message: string) {
 	return <A, E, R>(answer: Effect.Effect<A, E, R>) =>
-		answer.pipe(
-			Effect.timeout('10 seconds'),
-			Effect.mapError(cause => {
-				if (Schema.is(AuthError)(cause)) return cause
-				return AuthError.make({cause: Option.some(cause), message, reason: AuthReason.cases.Unavailable.make({})})
-			})
-		)
+		Effect.mapError(answer, cause => {
+			if (Schema.is(AuthError)(cause)) return cause
+			return AuthError.make({cause: Option.some(cause), message, reason: AuthReason.cases.Unavailable.make({})})
+		})
 }
 
 // An outage keeps clients retrying instead of looking like a permanent refusal.
