@@ -220,10 +220,27 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		yield* collect
 		// Registered before the collectors: their scoped fibers stop before the final commit.
 		yield* Effect.addFinalizer(() => flush)
-		yield* collect.pipe(Effect.schedule(Schedule.fixed(Duration.seconds(1))), Effect.forkScoped)
-		yield* flush.pipe(Effect.schedule(Schedule.fixed(Duration.seconds(10))), Effect.forkScoped)
-		yield* sampleProcesses.pipe(Effect.repeat(Schedule.spaced(Duration.seconds(5))), Effect.forkScoped)
-		yield* sampler.refreshStorage.pipe(Effect.repeat(Schedule.spaced(Duration.seconds(30))), Effect.forkScoped)
+		// The samplers run every few seconds for the life of the app: a trace each was nine in ten of every app's traces, so they report through their logs, metrics and the sources' problems instead.
+		yield* collect.pipe(
+			Effect.schedule(Schedule.fixed(Duration.seconds(1))),
+			Effect.withTracerEnabled(false),
+			Effect.forkScoped
+		)
+		yield* flush.pipe(
+			Effect.schedule(Schedule.fixed(Duration.seconds(10))),
+			Effect.withTracerEnabled(false),
+			Effect.forkScoped
+		)
+		yield* sampleProcesses.pipe(
+			Effect.repeat(Schedule.spaced(Duration.seconds(5))),
+			Effect.withTracerEnabled(false),
+			Effect.forkScoped
+		)
+		yield* sampler.refreshStorage.pipe(
+			Effect.repeat(Schedule.spaced(Duration.seconds(30))),
+			Effect.withTracerEnabled(false),
+			Effect.forkScoped
+		)
 		// Expired points go every minute.
 		yield* prune.pipe(
 			Effect.ignore({log: 'Error', message: 'Expired resource history could not be deleted'}),
