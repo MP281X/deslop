@@ -7,6 +7,8 @@ import {Array, Effect, FileSystem, Function, Option, Path, Record, Schema, Strin
 import {Command} from 'effect/cli'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
+import {checkManifests} from '#manifests.ts'
+
 type Manifest = typeof Manifest.Type
 const Manifest = Schema.fromJsonString(Schema.Struct({version: Schema.String}))
 
@@ -99,16 +101,11 @@ const checkAppFiles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const findings = yield* pipe(
 		yield* (yield* ChildProcessSpawner.ChildProcessSpawner).string(
-			ChildProcess.make('git', [
-				'ls-files',
-				'-z',
-				'--cached',
-				'--others',
-				'--exclude-standard',
-				'--',
-				'apps',
-				'tools/create/app/template'
-			])
+			ChildProcess.make(
+				'git',
+				['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'apps', 'tools/create/app/template'],
+				{forceKillAfter: '5 seconds'}
+			)
 		),
 		String.split('\0'),
 		Effect.forEach(
@@ -131,7 +128,9 @@ const checkAgentText = Effect.gen(function* () {
 		Array.groupBy(
 			yield* pipe(
 				yield* (yield* ChildProcessSpawner.ChildProcessSpawner).string(
-					ChildProcess.make('git', ['ls-files', '-z', '--', 'agents/*.md', 'AGENTS.md', '*/AGENTS.md'])
+					ChildProcess.make('git', ['ls-files', '-z', '--', 'agents/*.md', 'AGENTS.md', '*/AGENTS.md'], {
+						forceKillAfter: '5 seconds'
+					})
 				),
 				String.split('\0'),
 				Array.filter(String.isNonEmpty),
@@ -187,7 +186,8 @@ const command = pipe(
 	Command.withSubcommands([
 		Command.make('app-styles', {}, checkAppStyles),
 		Command.make('app-files', {}, () => checkAppFiles),
-		Command.make('agent-text', {}, () => checkAgentText)
+		Command.make('agent-text', {}, () => checkAgentText),
+		Command.make('manifests', {}, () => checkManifests)
 	])
 )
 

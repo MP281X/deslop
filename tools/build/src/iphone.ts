@@ -20,7 +20,7 @@ const NativeFingerprint = Schema.fromJsonString(Schema.Struct({hash: Schema.Stri
 
 const expo = Effect.fnUntraced(function* (args: readonly string[]) {
 	const code = yield* (yield* ChildProcessSpawner.ChildProcessSpawner).exitCode(
-		ChildProcess.make('expo', args, {stderr: 'inherit', stdout: 'inherit'})
+		ChildProcess.make('expo', args, {forceKillAfter: '5 seconds', stderr: 'inherit', stdout: 'inherit'})
 	)
 	if (code !== 0) return yield* ExpoError.make({message: `Expo ${args[0]} exited with ${code}`})
 })
@@ -37,7 +37,7 @@ const prepare = Effect.gen(function* () {
 // What Xcode compiles: native modules, targets, the generated config and the generator itself.
 const nativeFingerprint = Effect.gen(function* () {
 	const output = yield* (yield* ChildProcessSpawner.ChildProcessSpawner).string(
-		ChildProcess.make('fingerprint', ['fingerprint:generate', '--platform', 'ios'])
+		ChildProcess.make('fingerprint', ['fingerprint:generate', '--platform', 'ios'], {forceKillAfter: '5 seconds'})
 	)
 	return (yield* Schema.decodeEffect(NativeFingerprint)(output)).hash
 })

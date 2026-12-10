@@ -146,7 +146,22 @@ export const restrictedGlobals = {
 }
 
 export const restrictedImports = {
-	paths: [{importNames: RUNNERS, message: RUN_MESSAGE, name: 'effect/Effect'}],
+	paths: [
+		{importNames: RUNNERS, message: RUN_MESSAGE, name: 'effect/Effect'},
+		{
+			message: "Configure Node's HTTP client through NodeHttpClient, such as NodeHttpClient.makeDispatcherOptions.",
+			name: 'undici'
+		},
+		{
+			message: "Configure Node's HTTP client through NodeHttpClient, such as NodeHttpClient.makeDispatcherOptions.",
+			name: '@effect/platform-node/Undici'
+		},
+		{
+			message:
+				'A phone updates through TestFlight: Release uploads a build when its native fingerprint or JavaScript changes.',
+			name: 'expo-updates'
+		}
+	],
 	patterns: [
 		{group: ['@*/*/src', '@*/*/src/**'], message: 'Use public package exports.'},
 		// Components' Expo UI adapter is the one module that speaks Expo UI's wire format.
@@ -154,6 +169,18 @@ export const restrictedImports = {
 			group: ['@expo/ui', '@expo/ui/**', '@deslop/components/native/expo-ui'],
 			message:
 				'Draw SwiftUI with the views in @deslop/components/native/swift-ui and the Modifier union in @deslop/components/native/modifiers.'
+		},
+		// The root exports React Native's public API; a Libraries path is for a setup or module it does not export, each typed in a react-native.d.ts.
+		{
+			group: [
+				'react-native/Libraries/**',
+				'!react-native/Libraries/Core/setUpTimers',
+				'!react-native/Libraries/Core/setUpXHR',
+				'!react-native/Libraries/Components/Clipboard/Clipboard',
+				'!react-native/Libraries/NativeModules/specs/NativeSourceCode',
+				'!react-native/Libraries/WebSocket/WebSocket'
+			],
+			message: "Import React Native's public API from 'react-native'."
 		},
 		// A service folder's public face is its schema, service and lib/utils; its own files reach the rest with `./`.
 		{
@@ -177,7 +204,12 @@ export const appUiImports = {
 			allowImportNames: ['HtmlFiles'],
 			message: 'Type a web view with WebHost and mount it with mountWeb from @deslop/components/web/page.',
 			name: 'effect/ui/html'
-		}
+		},
+		...Array.map(['setUpTimers', 'setUpXHR'], setup => ({
+			message:
+				"React Native's setup runs once in @deslop/runtime's iPhone shell and @deslop/components; an app entry provides its layers.",
+			name: `react-native/Libraries/Core/${setup}`
+		}))
 	],
 	patterns: [
 		{
@@ -258,5 +290,12 @@ export const restrictedSyntax = [
 			'Fetch with fetchDecoded from @deslop/runtime/shared/fetch: one deadline covers the request, its status and its body, and only the decoded value leaves it.',
 		selector:
 			'MemberExpression[object.name="HttpClient"][property.name="HttpClient"]:not(CallExpression[callee.property.name=/^(?:effect|get|mock|provideService|provideServiceEffect|succeed|updateService)$/] > *), MemberExpression[object.name="HttpClient"][property.name=/^(?:get|post|put|patch|del|head|options|execute)$/]'
+	},
+	{
+		// The spawner sends SIGTERM on interrupt or timeout, then waits for exit with no bound.
+		message:
+			"Name forceKillAfter in the command's options, such as `forceKillAfter: '5 seconds'`, so a child that ignores SIGTERM cannot hold its scope open forever.",
+		selector:
+			'CallExpression[callee.object.name="ChildProcess"][callee.property.name="make"]:not(:has(Property[key.name="forceKillAfter"])), TaggedTemplateExpression[tag.object.name="ChildProcess"][tag.property.name="make"]'
 	}
 ]

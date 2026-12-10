@@ -4,7 +4,7 @@ import {AtomRegistry} from 'effect/reactivity'
 import {Mount} from 'effect/ui'
 import type {NativeModule} from 'expo'
 import {requireNativeModule} from 'expo'
-import AppState from 'react-native/Libraries/AppState/AppState'
+import {AppState} from 'react-native'
 
 import {observeVisibleActivityTargets} from '@deslop/runtime/client/push'
 

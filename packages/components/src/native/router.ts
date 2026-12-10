@@ -1,7 +1,7 @@
 import {Effect, FiberSet, Function, Layer, Option, String, pipe} from 'effect'
 
 import {Router} from 'effect/ui'
-import Linking from 'react-native/Libraries/Linking/Linking'
+import {Linking} from 'react-native'
 
 // Where a link opens and what to do once it has: an app's own link can mean more than a path.
 export type IPhoneLink = {readonly followed: Effect.Effect<void>; readonly path: string}

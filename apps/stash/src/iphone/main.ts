@@ -2,8 +2,7 @@ import {Effect, Layer, Option, Queue, Stream} from 'effect'
 
 import {Router} from 'effect/ui'
 import {notificationAsync, NotificationFeedbackType} from 'expo-haptics'
-import AppState from 'react-native/Libraries/AppState/AppState'
-import Linking from 'react-native/Libraries/Linking/Linking'
+import {AppState, Linking} from 'react-native'
 
 import {registerPhone} from '@deslop/components/native/app'
 import {clipboardOffers, clipboardRevision} from '@deslop/components/native/clipboard'

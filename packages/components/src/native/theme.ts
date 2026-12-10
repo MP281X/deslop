@@ -4,7 +4,7 @@ import {Effect, Option, Predicate, Queue, Record, Stream, pipe} from 'effect'
 
 import {Component, Subscription, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
-import {addChangeListener, getColorScheme} from 'react-native/Libraries/Utilities/Appearance'
+import {Appearance} from 'react-native'
 
 import {designVariables, palettes, Scheme, styles} from '#src/shared/styles.ts'
 
@@ -34,13 +34,13 @@ export const NATIVE_STYLES = Record.map(palettes, (_palette, scheme) => {
 	return resolved
 })
 
-function schemeOf(value: ReturnType<typeof getColorScheme>) {
+function schemeOf(value: ReturnType<typeof Appearance.getColorScheme>) {
 	if (value === 'dark') return 'dark'
 	return 'light'
 }
 
 function currentScheme() {
-	return schemeOf(getColorScheme())
+	return schemeOf(Appearance.getColorScheme())
 }
 
 const ThemeMessage = UiSchema.TaggedEnum({Changed: {scheme: Scheme}})
@@ -53,7 +53,7 @@ const Theme = Component.define({message: ThemeMessage, model: Scheme, name: 'Nat
 			Stream.callback<Scheme>(queue =>
 				Effect.acquireRelease(
 					Effect.sync(() => {
-						const listener = addChangeListener(event => {
+						const listener = Appearance.addChangeListener(event => {
 							Queue.offerUnsafe(queue, schemeOf(event.colorScheme))
 						})
 						Queue.offerUnsafe(queue, currentScheme())

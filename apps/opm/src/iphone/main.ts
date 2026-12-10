@@ -2,7 +2,7 @@ import {Effect, Layer} from 'effect'
 
 import {Router} from 'effect/ui'
 import {Directory, File, Paths} from 'expo-file-system'
-import Linking from 'react-native/Libraries/Linking/Linking'
+import {Linking} from 'react-native'
 
 import {registerPhone} from '@deslop/components/native/app'
 import {completedFiles} from '@deslop/runtime/iphone/completed-files'

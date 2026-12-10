@@ -3,7 +3,7 @@
 Personal apps with one user, who also develops them.
 
 - **No compatibility.** Any route, RPC, key, or stored shape may break: delete aliases and redirects.
-- **Data.** Service tables change only via a new numbered migration in that service, run on a copy of production with row counts compared (library tables come from the library's migrations). Data outside SQL is disposable.
+- **Data.** Service tables change only via a new numbered migration in that service, run on a copy of production with row counts compared (library tables come from the library's migrations). A schema that reads stored rows, JSON columns included, narrows only with a migration, proven by decoding every affected row on that copy. Data outside SQL is disposable.
 - **Access.** Only Auth identifies callers, by tailnet device or GitHub sign-in. Apps have no sign-in of their own.
 - **Dependencies.** New ones are the user's pick. Stay on `latest` except existing pins; no patches or forks.
 - **Proof.** Prove web views at 3440×1440, 1920×1080, 1512×982, and iPhone Duo folded (466×678), open (669×951), rotated, and half-open (Safari folded is 382 px). Prove iPhone views and native features (share extensions, push, Live Activities, Dynamic Island, widgets) in the Duo Simulator, not the browser. A blocked proof is a fault to fix, not a "Not proven" line.

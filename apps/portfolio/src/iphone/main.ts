@@ -1,6 +1,6 @@
 import {Effect, Layer} from 'effect'
 
-import Linking from 'react-native/Libraries/Linking/Linking'
+import {Linking} from 'react-native'
 
 import {registerPhone} from '@deslop/components/native/app'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'

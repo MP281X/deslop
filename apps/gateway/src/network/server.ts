@@ -1,7 +1,6 @@
 import {lookup} from 'node:dns'
 
 import {NodeHttpClient} from '@effect/platform-node'
-import {Agent} from '@effect/platform-node/Undici'
 
 import {Array, Effect, FiberSet, Layer, Match, Option, Result, String, pipe} from 'effect'
 import type {Context} from 'effect'
@@ -24,39 +23,33 @@ export function discoveryFetch(fetch: Context.Service.Shape<typeof FetchHttpClie
 }
 
 // Validate at socket lookup, not in a separate DNS preflight: a rebinding must never select a private address.
-const transport = Effect.acquireRelease(
-	Effect.sync(
-		() =>
-			new Agent({
-				connect: {
-					lookup: (hostname, options, callback) => {
-						lookup(hostname, {all: true}, (error, addresses) => {
-							if (
-								error !== null ||
-								Array.isArrayEmpty(addresses) ||
-								!Array.every(addresses, entry => isPublicAddress(entry.address))
-							) {
-								callback(
-									error ??
-										AuthError.make({
-											cause: Option.none(),
-											message: 'MCP endpoints must resolve to public addresses',
-											reason: AuthReason.cases.Failed.make({})
-										}),
-									'',
-									4
-								)
-								return
-							}
-							if (options.all === true) callback(error, addresses)
-							else callback(error, addresses[0]?.address ?? '', addresses[0]?.family ?? 4)
-						})
-					}
+const transport = NodeHttpClient.makeDispatcherOptions({
+	connect: {
+		lookup: (hostname, options, callback) => {
+			lookup(hostname, {all: true}, (error, addresses) => {
+				if (
+					error !== null ||
+					Array.isArrayEmpty(addresses) ||
+					!Array.every(addresses, entry => isPublicAddress(entry.address))
+				) {
+					callback(
+						error ??
+							AuthError.make({
+								cause: Option.none(),
+								message: 'MCP endpoints must resolve to public addresses',
+								reason: AuthReason.cases.Failed.make({})
+							}),
+						'',
+						4
+					)
+					return
 				}
+				if (options.all === true) callback(error, addresses)
+				else callback(error, addresses[0]?.address ?? '', addresses[0]?.family ?? 4)
 			})
-	),
-	agent => Effect.promise(() => agent.destroy())
-)
+		}
+	}
+})
 
 const layerPublicFetch = Layer.effect(
 	FetchHttpClient.Fetch,

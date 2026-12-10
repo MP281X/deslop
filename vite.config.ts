@@ -2,6 +2,31 @@ import {defineConfig} from 'vite-plus'
 
 import {lint} from './tools/lint/src/lint.ts'
 
+// The repository's own restrictions, after the preset's.
+const REPOSITORY_SYNTAX = [
+	{
+		message:
+			"Read this app's address and Auth's, Gateway's and Scope's from the runtime's Origins; runApp derives them from --domain and nothing configures them.",
+		selector: 'CallExpression[callee.object.name="Config"] > Literal[value=/^(?:APP|AUTH|GATEWAY|OTEL)_URL$/]'
+	},
+	{
+		message: "Name an RPC '<service folder>.<verb>', as in 'metrics.history'.",
+		selector:
+			'CallExpression[callee.object.name="Rpc"][callee.property.name="make"] > Literal.arguments:first-child:not([value=/^[a-z]+(?:-[a-z]+)*\\.[a-z][A-Za-z]*$/])'
+	},
+	{
+		message:
+			'Let the page zoom: a viewport that caps its maximum scale at 1 or turns user scaling off blocks pinch zoom.',
+		selector:
+			'Literal[value=/user-scalable\\s*=\\s*no|maximum-scale\\s*=\\s*1(?:\\.0)?(?![.\\d])/u], TemplateElement[value.raw=/user-scalable\\s*=\\s*no|maximum-scale\\s*=\\s*1(?:\\.0)?(?![.\\d])/u]'
+	},
+	{
+		message: 'Lock per key with keyedLock from @deslop/runtime/shared/keyed-lock.',
+		selector:
+			'CallExpression[callee.object.name="RcMap"][callee.property.name="make"] > ObjectExpression > Property[key.name="lookup"] > ArrowFunctionExpression > CallExpression.body[callee.object.name="Semaphore"][callee.property.name="make"][arguments.0.value=1]'
+	}
+]
+
 export default defineConfig({
 	create: {
 		templates: [
@@ -54,22 +79,27 @@ export default defineConfig({
 		extends: [lint],
 		// Skill scripts run inside an app's page through preview_evaluate, or in plain Node to cut a recording, outside the app stack the preset checks.
 		ignorePatterns: ['**/*.gen.ts', 'agents/**'],
+		overrides: [
+			{
+				files: ['apps/*/src/*/{iphone,web}.ts', 'tools/create/app/template/src/*/{iphone,web}.ts'],
+				rules: {
+					'@deslop/lint/no-restricted-syntax': [
+						...lint.rules['@deslop/lint/no-restricted-syntax'],
+						...REPOSITORY_SYNTAX,
+						{
+							message:
+								"Derive once in the feature's screen.ts, keyed by every input; a view keeps no module-level cache.",
+							selector:
+								':matches(Program, ExportNamedDeclaration) > VariableDeclaration > VariableDeclarator > :matches(NewExpression[callee.name="WeakMap"], CallExpression[callee.object.name=/^Mutable(?:HashMap|HashSet)$/])'
+						}
+					]
+				}
+			}
+		],
 		rules: {
 			'@deslop/lint/app-layout': 'error',
 			'@deslop/lint/feature-rpc': 'error',
-			'@deslop/lint/no-restricted-syntax': [
-				...lint.rules['@deslop/lint/no-restricted-syntax'],
-				{
-					message:
-						"Read this app's address and Auth's, Gateway's and Scope's from the runtime's Origins; runApp derives them from --domain and nothing configures them.",
-					selector: 'CallExpression[callee.object.name="Config"] > Literal[value=/^(?:APP|AUTH|GATEWAY|OTEL)_URL$/]'
-				},
-				{
-					message: "Name an RPC '<service folder>.<verb>', as in 'metrics.history'.",
-					selector:
-						'CallExpression[callee.object.name="Rpc"][callee.property.name="make"] > Literal.arguments:first-child:not([value=/^[a-z]+(?:-[a-z]+)*\\.[a-z][A-Za-z]*$/])'
-				}
-			]
+			'@deslop/lint/no-restricted-syntax': [...lint.rules['@deslop/lint/no-restricted-syntax'], ...REPOSITORY_SYNTAX]
 		}
 	},
 	run: {
@@ -83,6 +113,7 @@ export default defineConfig({
 					'vp fmt --list-different',
 					'deslop-lint app-styles',
 					'deslop-lint agent-text',
+					'deslop-lint manifests',
 					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --type-aware --type-check --ignore-pattern "tools/create/*/template/**"',
 					'vp lint tools/create/app/template tools/create/package/template --report-unused-disable-directives-severity=off',
 					'vp run fallow'
