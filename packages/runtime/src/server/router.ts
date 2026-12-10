@@ -1,4 +1,4 @@
-import {Array, Context, Duration, Effect, Exit, Layer, Metric, Option, String, pipe} from 'effect'
+import {Array, Cause, Context, Duration, Effect, Exit, Layer, Metric, Option, String, pipe} from 'effect'
 
 import {FindMyWay, HttpMiddleware, HttpRouter, HttpServerRequest} from 'effect/http'
 
@@ -23,6 +23,12 @@ function statusClass(status: number) {
 	return '2xx'
 }
 
+// A dropped request is interrupted, not failed.
+function statusOf(exit: Exit.Exit<{readonly status: number}, unknown>) {
+	if (Exit.isSuccess(exit)) return statusClass(exit.value.status)
+	return Cause.hasInterruptsOnly(exit.cause) ? 'interrupted' : 'failed'
+}
+
 // Counts and times non-static HTTP requests under their route template; OTLP ingestion stays excluded so Scope does not inflate its own traffic.
 export const httpMetrics = HttpMiddleware.make(app =>
 	Effect.gen(function* () {
@@ -35,7 +41,7 @@ export const httpMetrics = HttpMiddleware.make(app =>
 				Metric.update(
 					Metric.withAttributes(httpRequests, {
 						route: routeLabel,
-						status: Exit.isSuccess(exit) ? statusClass(exit.value.status) : 'failed'
+						status: statusOf(exit)
 					}),
 					1
 				)

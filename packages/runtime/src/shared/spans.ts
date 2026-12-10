@@ -14,6 +14,8 @@ export function detached<A, E, R>(
 	effect: Effect.Effect<A, E, R>,
 	options: {
 		readonly attributes?: Record<string, unknown> | undefined
+		// An unsampled trace still times its SQL into the metrics, but is never exported.
+		readonly sampled?: boolean | undefined
 		readonly trigger?: Tracer.AnySpan | undefined
 	} = {}
 ): Effect.Effect<A, E, R> {
@@ -24,7 +26,8 @@ export function detached<A, E, R>(
 				Effect.withSpan(name, {
 					attributes: options.attributes,
 					links: Option.toArray(Option.map(trigger, span => ({attributes: {'link.type': 'follows-from'}, span}))),
-					root: true
+					root: true,
+					sampled: options.sampled
 				}),
 				Effect.provideService(References.TracerSpanAnnotations, {}),
 				Effect.provideService(References.TracerSpanLinks, []),
