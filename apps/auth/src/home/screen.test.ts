@@ -34,7 +34,7 @@ function sent(id: string, hoursAgo: number, allowed: number, denied: number) {
 		allowed,
 		at: DateTime.makeUnsafe(DateTime.toEpochMillis(now) - (DateTime.toEpochMillis(now) % HOUR) - hoursAgo * HOUR),
 		denied,
-		session: id
+		session: SessionId.make(id)
 	})
 }
 
@@ -115,7 +115,7 @@ function minuteSent(id: string, minutesAgo: number, allowed: number) {
 		allowed,
 		at: DateTime.makeUnsafe(DateTime.toEpochMillis(now) - (DateTime.toEpochMillis(now) % MINUTE) - minutesAgo * MINUTE),
 		denied: 0,
-		session: id
+		session: SessionId.make(id)
 	})
 }
 

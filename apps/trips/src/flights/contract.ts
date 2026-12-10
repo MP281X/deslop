@@ -4,6 +4,7 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {RpcMember} from '@deslop/runtime/shared/auth'
+import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 export type DurationFromMinutes = typeof DurationFromMinutes.Type
@@ -21,7 +22,7 @@ export type ProviderFlightId = typeof ProviderFlightId.Type
 export const ProviderFlightId = pipe(Schema.String, Schema.brand('ProviderFlightId'))
 
 export class FlightsError extends Schema.TaggedError<FlightsError>()('FlightsError', {
-	cause: Schema.OptionFromOptional(Schema.Defect()),
+	cause: LocalCause,
 	message: Schema.String
 }) {}
 
@@ -33,7 +34,7 @@ const SegmentIssue = Schema.Struct({
 })
 
 export class ImportError extends Schema.TaggedError<ImportError>()('ImportError', {
-	cause: Schema.OptionFromOptional(Schema.Defect()),
+	cause: LocalCause,
 	issues: Schema.OptionFromOptionalKey(Schema.Array(SegmentIssue)),
 	message: Schema.String,
 	reason: Schema.Literals(['bare-url', 'no-flight', 'code-only', 'invalid-segments', 'preparation-timeout'])

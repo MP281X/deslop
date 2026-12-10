@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Deferred, Duration, Effect, Fiber, Layer, Number, Option, RcMap, Ref, Semaphore} from 'effect'
+import {Array, Context, Deferred, Duration, Effect, Fiber, Layer, Number, Option, RcMap, Ref} from 'effect'
 import type {Scope} from 'effect'
 
 import {McpClientError, McpSchema} from 'effect/ai'
@@ -8,6 +8,7 @@ import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
+import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
 import {Upstreams} from './server.ts'
 import type {Upstream} from './server.ts'
@@ -22,7 +23,7 @@ class Handshake extends Context.Service<Handshake, {connect: Effect.Effect<strin
 const makeBorrower = Effect.fnUntraced(function* (layer: Layer.Layer<Handshake>) {
 	const handshake = Context.get(yield* Layer.build(layer), Handshake)
 	const sessions = yield* RcMap.make({idleTimeToLive: '1 hour', lookup: (_url: string) => handshake.connect})
-	const lock = yield* Semaphore.make(1)
+	const lock = yield* keyedLock<string>()
 	return () => Effect.scoped(Upstreams.acquireSession(sessions, 'https://upstream.example.test/mcp', lock))
 })
 

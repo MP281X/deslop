@@ -1,17 +1,15 @@
-import {Array, Option, Schema, SchemaGetter, String, Struct, pipe} from 'effect'
+import {Array, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {RpcMember} from '@deslop/runtime/shared/auth'
+import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 export class TelemetryError extends Schema.TaggedError<TelemetryError>()('TelemetryError', {
-	// Keep the diagnostic on the server; neither RPC nor MCP encodes it.
-	cause: Schema.decodeTo<Schema.OptionFromOptionalKey<Schema.Unknown>, Schema.OptionFromOptionalKey<Schema.Never>>(
-		Schema.OptionFromOptionalKey(Schema.Unknown),
-		{decode: SchemaGetter.omit(), encode: SchemaGetter.omit()}
-	)(Schema.OptionFromOptionalKey(Schema.Never)),
+	// Neither RPC nor MCP encodes the diagnostic.
+	cause: LocalCause,
 	message: Schema.String
 }) {}
 

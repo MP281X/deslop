@@ -1,4 +1,4 @@
-import {Array, Effect, Option, pipe} from 'effect'
+import {Array, Effect, Option, Redacted, pipe} from 'effect'
 
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
@@ -87,7 +87,8 @@ export const signInsHttp = layerHttp(
 							result.session,
 							Option.match({
 								onNone: () => response,
-								onSome: secret => HttpServerResponse.setCookieUnsafe(response, SESSION_COOKIE, secret, sessionCookie)
+								onSome: secret =>
+									HttpServerResponse.setCookieUnsafe(response, SESSION_COOKIE, Redacted.value(secret), sessionCookie)
 							}),
 							HttpServerResponse.expireCookieUnsafe(loginCookie(result.state), COOKIE)
 						)

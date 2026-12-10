@@ -1,4 +1,4 @@
-import {Brand, Cache, Context, Effect, Exit, Function, Layer, Option, Result, Schema, pipe} from 'effect'
+import {Brand, Cache, Context, Effect, Exit, Function, Layer, Option, Redacted, Result, Schema, pipe} from 'effect'
 import type {Tracer} from 'effect'
 
 import {
@@ -55,7 +55,10 @@ export function identifyRequestOf(headers: Headers.Headers, purpose: IdentifyPur
 		address: Option.fromNullishOr(headers[CLIENT_HEADER]),
 		onBehalfOf: Option.flatMap(Option.fromNullishOr(headers[ON_BEHALF_HEADER]), Schema.decodeOption(UserId)),
 		purpose,
-		session: Option.fromNullishOr(Cookies.parseHeader(headers['cookie'] ?? '')[SESSION_COOKIE])
+		session: Option.map(
+			Option.fromNullishOr(Cookies.parseHeader(headers['cookie'] ?? '')[SESSION_COOKIE]),
+			Redacted.make
+		)
 	})
 }
 

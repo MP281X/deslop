@@ -20,6 +20,8 @@ import {McpClient, McpClientError, McpProtocol, McpSchema} from 'effect/ai'
 import {FetchHttpClient, Headers, HttpClient, HttpClientRequest} from 'effect/http'
 
 import type {AuthError} from '@deslop/runtime/shared/auth'
+import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
+import type {KeyedLock} from '@deslop/runtime/shared/keyed-lock'
 
 import {connectLegacy, legacyRefused} from './sdk.ts'
 
@@ -77,7 +79,7 @@ function unsupportedProtocol(error: McpClientError.McpClientError) {
 const acquireSession = Effect.fnUntraced(function* <A, E>(
 	sessions: RcMap.RcMap<string, A, E>,
 	url: string,
-	lock: Semaphore.Semaphore
+	lock: KeyedLock<string>
 ) {
 	const borrower = yield* Effect.scope
 	const acquisition = yield* Scope.fork(sessions.scope)
@@ -86,7 +88,7 @@ const acquireSession = Effect.fnUntraced(function* <A, E>(
 		Effect.timeout(SESSION_DEADLINE),
 		// The next borrower must not see the failed entry.
 		Effect.onExitIf(Exit.isFailure, () => RcMap.invalidate(sessions, url)),
-		Semaphore.withPermit(lock),
+		acquiring => lock(url, acquiring),
 		Effect.onExit(exit => {
 			if (Exit.isSuccess(exit)) return Scope.addFinalizerExit(borrower, ended => Scope.close(acquisition, ended))
 			// Start closing the abandoned lookup without waiting for its session DELETE.
@@ -153,8 +155,8 @@ const makeConnector = Effect.gen(function* () {
 const makeSessions = Effect.fnUntraced(function* (
 	connect: (url: string) => Effect.Effect<Upstream, ClientError, Scope.Scope>
 ) {
-	// Locks are resources, not an evictable cache: an active server can never acquire a second lock.
-	const locks = yield* RcMap.make({lookup: (_url: string) => Semaphore.make(1)})
+	// One lock per URL guards opening and invalidating its session, never the remote call.
+	const lock = yield* keyedLock<string>()
 	// How many requests one upstream runs at once; the rest wait their turn inside the deadline.
 	const slots = yield* RcMap.make({lookup: (_url: string) => Semaphore.make(8)})
 	// A session no borrower has used for an hour ends, including sessions started by a failed Add.
@@ -165,7 +167,6 @@ const makeSessions = Effect.fnUntraced(function* (
 	) {
 		// Removal, replacement and expiry are checked again before a rejected session is reopened.
 		const access = yield* authorize
-		const lock = yield* RcMap.get(locks, access.url)
 		const session = yield* acquireSession(sessions, access.url, lock).pipe(
 			Effect.provideService(accessHeaders, access.headers),
 			Effect.mapError(error => failureOf(error, {expired: false}))
@@ -181,8 +182,8 @@ const makeSessions = Effect.fnUntraced(function* (
 		if (Result.isSuccess(result)) return result.success
 		const failure = failureOf(result.failure, {expired: session.expired(result.failure)})
 		if (failure.expired || failure.unauthorized) {
-			yield* Semaphore.withPermit(
-				lock,
+			yield* lock(
+				access.url,
 				Effect.gen(function* () {
 					// A delayed failure from an old session must not invalidate a newer one.
 					if (Option.getOrUndefined(yield* RcMap.getOption(sessions, access.url)) === session) {
@@ -195,8 +196,8 @@ const makeSessions = Effect.fnUntraced(function* (
 	})
 	return {
 		forget: Effect.fn('Upstreams.forget')(function* (url: string) {
-			yield* Semaphore.withPermit(yield* RcMap.get(locks, url), RcMap.invalidate(sessions, url))
-		}, Effect.scoped),
+			yield* lock(url, RcMap.invalidate(sessions, url))
+		}),
 		use: Effect.fn('Upstreams.use')(function* <A>(
 			authorize: Effect.Effect<{headers: Headers.Headers; url: string}, AuthError>,
 			run: (upstream: Upstream) => Effect.Effect<A, ClientError>,

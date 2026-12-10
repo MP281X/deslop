@@ -1,18 +1,4 @@
-import {
-	Array,
-	Context,
-	Effect,
-	Layer,
-	Metric,
-	Option,
-	RcMap,
-	Record,
-	Result,
-	Schema,
-	Semaphore,
-	Stream,
-	String
-} from 'effect'
+import {Array, Context, Effect, Layer, Metric, Option, Record, Redacted, Result, Schema, Stream, String} from 'effect'
 
 import type {Headers} from 'effect/http'
 import {IpNetwork, NetAddress} from 'effect/net'
@@ -22,6 +8,7 @@ import {identifyRequestOf} from '@deslop/runtime/server/auth'
 import {Origins} from '@deslop/runtime/server/origins'
 import {asAuthError, AuthError, AuthReason, DEVELOPER, IdentifyRequest, UserId} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
+import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 import {counted} from '@deslop/runtime/shared/metrics'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
@@ -75,7 +62,7 @@ export class Identity extends Context.Service<
 			admit: Admittance
 		) => Effect.Effect<SignedAccount, AuthError>
 		// A browser by its session alone.
-		readonly session: (secret: string, purpose: IdentifyPurpose) => Effect.Effect<SignedAccount, AuthError>
+		readonly session: (secret: Redacted.Redacted, purpose: IdentifyPurpose) => Effect.Effect<SignedAccount, AuthError>
 	}
 >()('@deslop/auth/identity/server/Identity') {
 	static readonly layer = Layer.effect(
@@ -88,7 +75,7 @@ export class Identity extends Context.Service<
 			const admins = yield* adminIds
 			const owners = yield* Tailnet
 			// A tailnet user's first sightings resolve one at a time, so requests that arrive together for it ask GitHub once and are all the account that was bound; another user's never wait for it.
-			const sightings = yield* RcMap.make({lookup: (_id: TailnetUserId) => Semaphore.make(1)})
+			const sightings = yield* keyedLock<TailnetUserId>()
 			const sighted = Effect.fnUntraced(function* (profile: Profile) {
 				const user = yield* github.login(String.slice(profile.LoginName, 0, -7))
 				const member = yield* people.register({id: UserId.make(`github:${user.id}`), name: user.login}, user.name, true)
@@ -100,15 +87,11 @@ export class Identity extends Context.Service<
 					// GitHub is asked by login only the first time, so a login that later changes hands cannot become someone else.
 					const bound = yield* people.bound(profile.ID)
 					if (Option.isNone(bound)) {
-						return yield* Effect.scoped(
-							Effect.flatMap(RcMap.get(sightings, profile.ID), lock =>
-								Semaphore.withPermit(
-									lock,
-									Effect.flatMap(
-										people.bound(profile.ID),
-										Option.match({onNone: () => sighted(profile), onSome: Effect.succeed})
-									)
-								)
+						return yield* sightings(
+							profile.ID,
+							Effect.flatMap(
+								people.bound(profile.ID),
+								Option.match({onNone: () => sighted(profile), onSome: Effect.succeed})
 							)
 						)
 					}
@@ -132,7 +115,7 @@ export class Identity extends Context.Service<
 				}
 				const session = yield* Option.match(request.session, {
 					onNone: () => Effect.succeedNone,
-					onSome: secret => sessions.current(secret, request.purpose)
+					onSome: secret => sessions.current(Redacted.value(secret), request.purpose)
 				})
 				if (Option.isSome(session)) yield* Effect.annotateCurrentSpan('method', 'session')
 				const identified = yield* Option.match(session, {

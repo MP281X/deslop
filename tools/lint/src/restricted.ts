@@ -1,5 +1,8 @@
 import {Array, pipe} from 'effect'
 
+const SECRET_FIELD = 'Property[key.name=/(?:token|secret|password|verifier|session)$/i]'
+const RAW_STRING = 'MemberExpression[object.name="Schema"][property.name=/String$/]'
+
 const NUMBER_CHECK_MESSAGE =
 	'Model a missing number with Option and validate one with Schema.Finite; Number.parse reads one from text.'
 const RUN_MESSAGE =
@@ -217,9 +220,9 @@ export const restrictedSyntax = [
 	},
 	{
 		message:
-			'Decode a token, secret or password with Schema.RedactedFromValue, so it never prints in a log, a span or an error.',
-		selector:
-			'Property[key.name=/(?:token|secret|password)$/i][value.type="MemberExpression"][value.object.name="Schema"][value.property.name=/String$/]'
+			'Decode a token, secret, password, verifier or session secret with Schema.RedactedFromValue, so it never prints in a log, a span or an error.',
+		// A raw string field, directly or inside an Option schema.
+		selector: `${SECRET_FIELD} > ${RAW_STRING}.value, ${SECRET_FIELD} > CallExpression.value[callee.object.name="Schema"][callee.property.name=/^Option/] > ${RAW_STRING}.arguments`
 	},
 	{
 		// Providing a client, as a stand-in or a shell does, is not fetching with it.
