@@ -19,14 +19,13 @@ export const MetricTemporality = Schema.Literals([1, 2])
 // A metric series is one sender's name and label set; its points follow its temporality.
 export class StoredMetric extends Model.Class<StoredMetric>('StoredMetric')({
 	attributes: Model.JsonFromString(Attributes),
-	// An absent description or unit is stored as '', since a series is unique by row.
-	description: Schema.String,
 	id: Schema.Int,
 	kind: MetricKindNumber,
 	monotonic: Model.BooleanSqlite,
 	name: Schema.String,
 	resource: Schema.Int,
 	temporality: MetricTemporality,
+	// An absent unit is stored as ''.
 	unit: Schema.String
 }) {
 	static readonly table = 'metrics'
@@ -42,7 +41,6 @@ export class StoredMetricPoint extends Model.Class<StoredMetricPoint>('StoredMet
 	max: Model.FieldOption(Schema.Finite),
 	metric: Schema.Int,
 	min: Model.FieldOption(Schema.Finite),
-	start: Model.FieldOption(DateTimeUtcFromFiniteMillis),
 	sum: Model.FieldOption(Schema.Finite),
 	time: DateTimeUtcFromFiniteMillis,
 	// A sum's or gauge's cumulative value.

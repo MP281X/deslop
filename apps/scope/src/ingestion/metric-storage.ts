@@ -50,13 +50,12 @@ export function metricStorage(
 			execute: batch =>
 				Effect.gen(function* () {
 					yield* saveResources(batch, '$.metrics')
-					// A series is its sender, name and label set; the row keeps what every export of it repeats. The description column is never read, so it stays empty.
+					// A series is its sender, name and label set; the row keeps what every export of it repeats.
 					yield* sql`
-						INSERT INTO metrics (resource, name, description, unit, kind, monotonic, temporality, attributes)
+						INSERT INTO metrics (resource, name, unit, kind, monotonic, temporality, attributes)
 						SELECT DISTINCT
-							resources.id, arriving.value ->> 'name', '',
-							arriving.value ->> 'unit', arriving.value ->> 'kind', arriving.value ->> 'monotonic',
-							coalesce(arriving.value ->> 'temporality', 2), arriving.value ->> 'attributes'
+							resources.id, arriving.value ->> 'name', arriving.value ->> 'unit', arriving.value ->> 'kind',
+							arriving.value ->> 'monotonic', coalesce(arriving.value ->> 'temporality', 2), arriving.value ->> 'attributes'
 						FROM json_each(${batch}, '$.metrics') AS arriving
 						JOIN resources ON ${sender}
 						ON CONFLICT DO NOTHING

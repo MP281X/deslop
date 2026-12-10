@@ -171,14 +171,12 @@ export const MetricDataPoint = Schema.Struct({
 	explicitBounds: Schema.OptionFromOptionalKey(Schema.Array(OtlpNumber)),
 	max: Schema.OptionFromOptionalKey(OtlpNumber),
 	min: Schema.OptionFromOptionalKey(OtlpNumber),
-	startTimeUnixNano: Schema.OptionFromOptionalKey(Nano),
 	sum: Schema.OptionFromOptionalKey(OtlpNumber),
 	timeUnixNano: Schema.OptionFromOptionalKey(Nano)
 }).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 
 export type ExportedMetric = typeof ExportedMetric.Type
 export const ExportedMetric = Schema.Struct({
-	description: Schema.OptionFromOptionalKey(Schema.String),
 	gauge: Schema.OptionFromOptionalKey(
 		Schema.Struct({dataPoints: Schema.OptionFromOptionalKey(Schema.Array(record(MetricDataPoint)))})
 	),
