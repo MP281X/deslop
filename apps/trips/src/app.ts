@@ -25,13 +25,12 @@ import {
 import {boardOf, flightIndex, openedFlight} from './connections/shared.ts'
 import {boardingPass} from './pass/screen.ts'
 import {ImportBooking, OpenDocument, Run, navigation} from './reads.ts'
-import {Dialog, Message, ownerOf, definition, update, toolbarButton} from './workspace/screen.ts'
+import {Message, ownerOf, definition, update, toolbarButton} from './workspace/screen.ts'
 
 import type {DocumentId} from '#flights/contract.ts'
 import {bookingFile, emptyBooking, hasDraft, shownBoard} from '#flights/screen.ts'
 import type {TicketSelection} from '#flights/screen.ts'
 import {directionsTo, isBooked, nextGateExpiry} from '#flights/shared.ts'
-import {FLIGHTS, When, factsOf, homeOf} from '#home/screen.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {gateCutover} from '#tracking/screen.ts'
@@ -47,7 +46,6 @@ const Screen = definition.make({
 		paste: emptyBooking,
 		reachable: true,
 		route: $.props.route,
-		when: 'upcoming',
 		woke: Option.none()
 	}),
 	parts: (p, model) => {
@@ -91,9 +89,7 @@ const Screen = definition.make({
 		)
 		const detailToolbar = pipe(
 			flight,
-			Option.filter(
-				() => !read.local && Array.some(Option.getOrElse(flight, Function.constUndefined)?.travellers ?? [], isBooked)
-			),
+			Option.filter(found => !read.local && Array.some(found.travellers, isBooked)),
 			Option.map(found => {
 				const href = directionsTo(found.from)
 				return toolbarButton(
@@ -141,12 +137,6 @@ const Screen = definition.make({
 			dialog: model.dialog,
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
 			error: model.paste.open ? model.paste.error : model.error,
-			// The header's facts of the leg on show, or of the next one where none is.
-			facts: pipe(
-				flight,
-				Option.filter(() => loaded),
-				Option.map(found => factsOf(found, now, {privateDetails: !read.local}))
-			),
 			failure: pipe(
 				read.problem,
 				Option.filter(problem => !isDeniedCause(problem)),
@@ -157,11 +147,6 @@ const Screen = definition.make({
 					return 'Couldn’t load Trips'
 				})
 			),
-			home: pipe(
-				flights,
-				Option.filter(() => loaded),
-				Option.map(rows => homeOf(rows, now, {privateDetails: !read.local}))
-			),
 			itinerary: pipe(
 				flights,
 				Option.filter(() => loaded),
@@ -171,7 +156,6 @@ const Screen = definition.make({
 			local: read.local,
 			missing,
 			openDocument: p.part((el, event: string, docId: DocumentId) => el.on(event, Message.OpenDocument({id: docId}))),
-			paste: p.part((el, event: string) => el.on(event, Message.PasteVisibility({open: true}))),
 			pasteOpen: model.paste.open,
 			pasteRefused: model.paste.state === 'refused' || model.paste.state === 'retry',
 			pending,
@@ -210,22 +194,14 @@ const Screen = definition.make({
 				choose: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
 					el.on(event, payload => {
 						const actionId = idOf(payload)
-						if (Option.contains(actionId, FLIGHTS)) return Message.Flights()
-						if (Option.contains(actionId, 'close') && Option.exists(model.dialog, Dialog.isAnyOf(['Failure']))) {
-							return Message.ClosedDialog()
-						}
-						const pressed = Array.findFirst(presses, item => Option.contains(actionId, item.id))
 						return pipe(
-							actionId,
-							Option.filter(Schema.is(When)),
-							Option.map(when => Message.Chose({when})),
-							Option.orElse(() => Option.map(pressed, Struct.get('onPress'))),
+							Array.findFirst(presses, item => Option.contains(actionId, item.id)),
+							Option.map(Struct.get('onPress')),
 							Option.getOrUndefined
 						)
 					})
 				)
-			},
-			when: model.when
+			}
 		}
 	},
 	subscriptions: $ => {

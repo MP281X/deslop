@@ -14,11 +14,10 @@ import {
 	labelled,
 	line,
 	postOf,
-	routeOf,
 	titleOf,
 	travellersLine
 } from '#flights/shared.ts'
-import {dayAt, movedOf, row} from '#itinerary/screen.ts'
+import {onwardOf, row} from '#itinerary/screen.ts'
 import {changeWords, departureTimes, inSpan, movedFrom, present, troubleOf} from '#itinerary/shared.ts'
 import {boardsAt, delayOf, spanLabel, stepOf} from '#journey/shared.ts'
 
@@ -69,7 +68,7 @@ export function boardingPass(
 	now: DateTime.Utc,
 	options: {readonly documents?: readonly FlightDocument[]; readonly privateDetails: boolean}
 ) {
-	const day = dayAt(flight, flights, now)
+	const onward = onwardOf(flight, flights)
 	const train = flight.mode === 'train'
 	const ends = endsOf(flight)
 	const gate = gateAt(flight, now).current
@@ -82,7 +81,6 @@ export function boardingPass(
 	const boarded = Option.flatMap(flight.boardingAt, booked => movedFrom(booked, boarding, flight.from.timeZone))
 	const problem = troubleOf(flight, now)
 	const times = departureTimes(flight)
-	const lands = movedFrom(flight.arrives, arrivalOf(flight), flight.to.timeZone)
 	const number = titleOf(flight)
 	const facts = [
 		{label: train ? 'Train' : 'Flight', value: Option.some(number)},
@@ -131,7 +129,6 @@ export function boardingPass(
 	return {
 		aircraft,
 		airline: flight.airline,
-		airlineCode: flight.airlineCode,
 		// A train is boarded at its departure: it has no boarding time of its own.
 		boarding: Option.liftPredicate(
 			{
@@ -148,11 +145,10 @@ export function boardingPass(
 			},
 			() => !train
 		),
-		connection: Option.map(Option.fromUndefinedOr(day.next), to => {
+		connection: Option.map(onward, to => {
 			const change = changeWords(flight, to)
 			const target = `${titleOf(to)} to ${cityOf(to.to)}`
 			return row('connection', change.label, target, Option.some(clockIn(departureOf(to), to.from.timeZone)), {
-				glyph: 'clock',
 				problem: Option.liftPredicate(
 					{reason: line([Option.some(target), change.was]), status: 'warning' as const},
 					() => change.tight
@@ -160,14 +156,11 @@ export function boardingPass(
 				target: to.id
 			})
 		}),
-		date,
 		documents,
 		facts: Array.map(facts, fact => ({label: fact.label, value: Option.getOrElse(fact.value, Function.constant('—'))})),
-		flightNumber: number,
 		from: {
 			city: cityOf(flight.from),
 			code: ends.from,
-			moved: movedOf(times.was, times.value),
 			name: flight.from.name,
 			time: Option.getOrElse(times.value, Function.constant(''))
 		},
@@ -200,14 +193,7 @@ export function boardingPass(
 				row(`stop-${index}`, stop.name, '', Option.some(clockIn(stop.at, flight.from.timeZone)))
 			)
 		),
-		title: routeOf(flight),
-		to: {
-			city: cityOf(flight.to),
-			code: ends.to,
-			moved: movedOf(lands, Option.some(arrivalClockOf(flight))),
-			name: flight.to.name,
-			time: arrivalClockOf(flight)
-		},
+		to: {city: cityOf(flight.to), code: ends.to, name: flight.to.name, time: arrivalClockOf(flight)},
 		train,
 		travellers
 	}

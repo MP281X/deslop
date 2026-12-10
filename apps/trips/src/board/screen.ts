@@ -291,10 +291,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 							Option.match({onNone: () => Stream.empty, onSome: account => Atom.toStream(boardAtoms(account))})
 						),
 						Stream.filter(AsyncResult.isSuccess),
-						Stream.tap(result => {
-							if (Option.isNone(result.value.cut)) return Effect.void
-							return snapshot.save(generation, savedTrips(result.value))
-						}),
+						Stream.tap(result => snapshot.save(generation, savedTrips(result.value))),
 						Stream.drain
 					)
 				),
