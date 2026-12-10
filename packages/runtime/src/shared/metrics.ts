@@ -23,25 +23,21 @@ export const sqlDuration = Metric.histogram('sql.duration', {
 	description: 'SQL statement duration in milliseconds'
 })
 
-// What an RPC or a call ended as: ok, the failure's own tag, or defect for a crash.
-export function outcomeOf(exit: Exit.Exit<unknown, unknown>) {
+// What an RPC or a call ended as: ok, the failure's own tag, interrupted, or defect for a crash.
+function outcomeOf(exit: Exit.Exit<unknown, unknown>) {
 	if (Exit.isSuccess(exit)) return 'ok'
+	if (Cause.hasInterruptsOnly(exit.cause)) return 'interrupted'
 	return Option.match(Cause.findErrorOption(exit.cause), {
 		onNone: Function.constant('defect'),
 		onSome: error => (Predicate.hasProperty(error, '_tag') && Predicate.isString(error._tag) ? error._tag : 'failed')
 	})
 }
 
-// Runs work, counts its exit under a counter's fixed labels, and passes the exit through unchanged.
+// Runs work, counts its exit under a counter's fixed labels, and passes the exit through unchanged; an interrupted call counts too.
 export function counted<A, E, R>(
 	metric: Metric.Metric<number, unknown>,
 	attributes: (outcome: string) => Record<string, string>,
 	effect: Effect.Effect<A, E, R>
 ): Effect.Effect<A, E, R> {
-	return Effect.flatMap(Effect.exit(effect), exit =>
-		Effect.andThen(
-			Metric.update(Metric.withAttributes(metric, attributes(outcomeOf(exit))), 1),
-			Exit.isSuccess(exit) ? Effect.succeed(exit.value) : Effect.failCause(exit.cause)
-		)
-	)
+	return Effect.onExit(effect, exit => Metric.update(Metric.withAttributes(metric, attributes(outcomeOf(exit))), 1))
 }
