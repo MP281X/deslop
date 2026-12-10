@@ -22,9 +22,9 @@ export const layerRpcMetrics = Layer.succeed(
 				Effect.acquireRelease(
 					Effect.andThen(
 						Metric.update(Metric.withAttributes(rpcRequests, {method: options.rpc._tag, outcome: 'ok'}), 1),
-						Metric.update(active, 1)
+						Metric.modify(active, 1)
 					),
-					() => Metric.update(active, -1)
+					() => Metric.modify(active, -1)
 				),
 				effect
 			)

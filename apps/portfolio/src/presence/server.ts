@@ -25,7 +25,7 @@ import {hasMeaningfulMove} from './shared.ts'
 import {Color, PresenceError, Visitor, VisitorId} from '#presence/contract.ts'
 import type {GuestKey, JoinVisitor, MoveVisitor, Scene, Visitors} from '#presence/contract.ts'
 
-// The least time between two of a socket's moves: a cursor moves 20 times a second.
+// A socket's moves average one per 50 ms, 20 a second; one may arrive a whole spacing early, since the network bunches the browser's evenly throttled moves.
 const MOVE_SPACING = Duration.millis(50)
 
 const SERVER_BOTS = [
@@ -67,7 +67,7 @@ export class Presence extends Context.Service<
 			const start = yield* DateTime.now
 			const random = yield* SecureRandom.SecureRandom
 			// At most 128 visitors and 256 joined sockets; each socket owns one cursor identity and its own move budget.
-			const connections = MutableHashMap.empty<number, {id: VisitorId; last: Option.Option<DateTime.Utc>}>()
+			const connections = MutableHashMap.empty<number, {due: Option.Option<DateTime.Utc>; id: VisitorId}>()
 			// One cursor per guest key; a visitor remains until its last tab closes.
 			const room = yield* SubscriptionRef.make<{
 				bots: Visitors
@@ -124,10 +124,11 @@ export class Presence extends Context.Service<
 				const joined = Option.getOrUndefined(MutableHashMap.get(connections, connection))
 				if (joined === undefined) return yield* PresenceError.make({message: 'Join the room first'})
 				const now = yield* DateTime.now
-				if (Option.exists(joined.last, last => pipe(last, DateTime.distance(now), Duration.isLessThan(MOVE_SPACING)))) {
+				const due = Option.getOrElse(joined.due, () => now)
+				if (DateTime.isLessThan(now, DateTime.subtractDuration(due, MOVE_SPACING))) {
 					return yield* PresenceError.make({message: 'Cursor changes are arriving too fast'})
 				}
-				joined.last = Option.some(now)
+				joined.due = Option.some(pipe(due, DateTime.max(now), DateTime.addDuration(MOVE_SPACING)))
 				return joined.id
 			})
 
@@ -153,7 +154,7 @@ export class Presence extends Context.Service<
 											return [Option.none(), scene]
 										}
 										const id = Option.match(guest, {onNone: () => fresh, onSome: present => present.id})
-										MutableHashMap.set(connections, connection, {id, last: Option.none()})
+										MutableHashMap.set(connections, connection, {due: Option.none(), id})
 										return [
 											Option.some(id),
 											{

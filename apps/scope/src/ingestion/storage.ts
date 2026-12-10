@@ -366,7 +366,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 		yield* deleteOrphanResources(Array.map(resources, row => row.id))
 		yield* sql`DELETE FROM statements
 			WHERE id IN (SELECT value FROM json_each(${yield* encodeIds(Array.map(statements, row => row.id))}))
-			AND id NOT IN (SELECT statement FROM spans WHERE statement IS NOT NULL)`
+			AND NOT EXISTS (SELECT 1 FROM spans WHERE statement = statements.id)`
 		return keys
 	})
 	const retainedSize = SqlSchema.findOne({

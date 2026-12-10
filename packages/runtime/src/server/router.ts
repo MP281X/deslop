@@ -1,6 +1,6 @@
-import {Array, Context, Duration, Effect, Exit, Layer, Metric, Option, String, pipe} from 'effect'
+import {Array, Cause, Context, Duration, Effect, Exit, Layer, Metric, Option, String, pipe} from 'effect'
 
-import {FindMyWay, HttpMiddleware, HttpRouter, HttpServerRequest} from 'effect/http'
+import {FindMyWay, HttpMiddleware, HttpRouter, HttpServerError, HttpServerRequest} from 'effect/http'
 
 import {httpDuration, httpRequests} from '#shared/metrics.ts'
 import {MANIFEST_PATH, RPC_PATH} from '#shared/schema.ts'
@@ -23,6 +23,16 @@ function statusClass(status: number) {
 	return '2xx'
 }
 
+// A dropped request is interrupted, not failed: the server adds its 499 response to the interrupt, so that is set aside first.
+function statusOf(exit: Exit.Exit<{readonly status: number}, unknown>) {
+	if (Exit.isSuccess(exit)) return statusClass(exit.value.status)
+	const [response, rest] = HttpServerError.causeResponseStripped(exit.cause)
+	return Option.match(rest, {
+		onNone: () => statusClass(response.status),
+		onSome: cause => (Cause.hasInterruptsOnly(cause) ? 'interrupted' : 'failed')
+	})
+}
+
 // Counts and times non-static HTTP requests under their route template; OTLP ingestion stays excluded so Scope does not inflate its own traffic.
 export const httpMetrics = HttpMiddleware.make(app =>
 	Effect.gen(function* () {
@@ -32,13 +42,7 @@ export const httpMetrics = HttpMiddleware.make(app =>
 		const routeLabel = (yield* HttpMiddleware.SpanNameGenerator)(request)
 		return yield* app.pipe(
 			Effect.onExit(exit =>
-				Metric.update(
-					Metric.withAttributes(httpRequests, {
-						route: routeLabel,
-						status: Exit.isSuccess(exit) ? statusClass(exit.value.status) : 'failed'
-					}),
-					1
-				)
+				Metric.update(Metric.withAttributes(httpRequests, {route: routeLabel, status: statusOf(exit)}), 1)
 			),
 			Effect.trackDuration(Metric.withAttributes(httpDuration, {route: routeLabel}), Duration.toMillis)
 		)
