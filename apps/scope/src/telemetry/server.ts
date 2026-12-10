@@ -218,14 +218,12 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				FROM sample GROUP BY app, at
 			`
 		})
-		const OperationSlot = Schema.Struct({...OperationKey.fields, ...Count.fields, p50Ms: CountedOperation.fields.p50Ms})
 		const listOperationSlots = SqlSchema.findAll({
 			Request: ActivityQuery,
-			Result: OperationSlot,
+			Result: Schema.Struct({...OperationKey.fields, ...Count.fields}),
 			execute: query => sql`
 				WITH ${sample(query)}
-				SELECT app, runtime, name, CAST(start / ${query.slot} AS INTEGER) AS at, count(*) AS runs,
-					sum(failed) AS failures, ${percentiles}
+				SELECT app, runtime, name, CAST(start / ${query.slot} AS INTEGER) AS at, count(*) AS runs, sum(failed) AS failures
 				FROM sample GROUP BY app, runtime, name, at
 			`
 		})

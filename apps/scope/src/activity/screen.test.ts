@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Duration, Function, Option, pipe} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import {Activity, SLOTS} from './contract.ts'
 import {appColor, barsOf, boardOf, indexOf} from './screen.ts'
@@ -15,10 +15,6 @@ function count(at: number, runs: number, failures: number) {
 	return {at: FIRST + at, failures, runs}
 }
 
-function slot(at: number, runs: number, failures: number, p50Ms: number) {
-	return {...count(at, runs, failures), p50Ms: Duration.millis(p50Ms)}
-}
-
 const activity = Activity.make({
 	apps: [
 		{name: stash, slots: [count(10, 20, 0), count(30, 40, 4), count(59, 5, 0)]},
@@ -26,8 +22,8 @@ const activity = Activity.make({
 	],
 	first: FIRST,
 	operations: [
-		{app: stash, name: 'read', runtime: 'server', slots: [slot(10, 20, 0, 3), slot(30, 40, 4, 8)]},
-		{app: gateway, name: 'discover', runtime: 'server', slots: [slot(30, 10, 1, 250)]}
+		{app: stash, name: 'read', runtime: 'server', slots: [count(10, 20, 0), count(30, 40, 4)]},
+		{app: gateway, name: 'discover', runtime: 'server', slots: [count(30, 10, 1)]}
 	],
 	slot: 1000
 })

@@ -170,7 +170,7 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 			name: operation.title
 		}
 	}
-	function rows(chart: Option.Option<ReturnType<typeof chartCell<never>>>) {
+	function rows(chart: ReturnType<typeof chartCell<never>>) {
 		return [
 			Array.isReadonlyArrayNonEmpty(failed) &&
 				section(
@@ -187,7 +187,7 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 					)
 				),
 			// A search lists only the operations it finds, without the chart.
-			...(String.isEmpty(query) ? Option.toArray(chart) : []),
+			String.isEmpty(query) && chart,
 			...Array.map(groups, group =>
 				section(
 					h,
@@ -203,7 +203,7 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 		]
 	}
 	return Option.match(Option.fromUndefinedOr(screen.activity), {
-		onNone: () => list(h, {key: 'home', rows: rows(Option.none())}),
+		onNone: () => list(h, {key: 'home', rows: rows(false)}),
 		onSome: activity => {
 			const drawn = boardOfActivity(activity, 'web')
 			return picking(h, 'home', screen, drawn.board, (picked: Picked) => {
@@ -214,23 +214,21 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 				return list(h, {
 					key: 'home',
 					rows: rows(
-						Option.some(
-							chartCell(h, {
-								chart: boardChart(drawn.board, screen, picked, {
-									down: drawn.bars.total.down,
-									height: '140px',
-									label: 'Runs',
-									up: drawn.bars.total.up
+						chartCell(h, {
+							chart: boardChart(drawn.board, screen, picked, {
+								down: drawn.bars.total.down,
+								height: '140px',
+								label: 'Runs',
+								up: drawn.bars.total.up
+							}),
+							total: Option.some({
+								unit: Option.match(picked.at, {
+									onNone: () => runsUnit(runs),
+									onSome: index => `${runsUnit(runs)} at ${momentLabel(drawn.board, screen.activityRange, index)}`
 								}),
-								total: Option.some({
-									unit: Option.match(picked.at, {
-										onNone: () => runsUnit(runs),
-										onSome: index => `${runsUnit(runs)} at ${momentLabel(drawn.board, screen.activityRange, index)}`
-									}),
-									value: screen.activityUnread ? '—' : compactCountFormat.format(runs)
-								})
+								value: screen.activityUnread ? '—' : compactCountFormat.format(runs)
 							})
-						)
+						})
 					)
 				})
 			})
