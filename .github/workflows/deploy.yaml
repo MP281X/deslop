@@ -36,6 +36,7 @@ jobs:
       actions: write
       contents: read
       id-token: write
+      pull-requests: read
     outputs:
       app-store: ${{ steps.native.outputs.apps }}
       commit: ${{ steps.native.outputs.commit }}
@@ -63,9 +64,11 @@ jobs:
         run: vp run test
       - name: Mutants
         if: github.event_name == 'pull_request' && !github.event.pull_request.merged
+        # A stacked pull request's event names the stack's trunk as its base, so the base is read from the pull request itself.
         env:
-          BASE: ${{ github.base_ref }}
-        run: vp run mutants --base "origin/$BASE"
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: vp run mutants --base "origin/$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json baseRefName --jq .baseRefName)"
 
       # Phones change only by a TestFlight build, so the build writes a fingerprint of the native app and the JavaScript it embeds.
       # Apple's acceptance leaves a receipt named for the fingerprint that expires after 80 days, ten before TestFlight drops the build; a fingerprint without one builds on a Mac.
