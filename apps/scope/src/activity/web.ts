@@ -11,26 +11,12 @@ import {compactCountFormat} from '@deslop/runtime/shared/format'
 
 import type {ScopeScreen} from '#app'
 
-import type {Activity} from './contract.ts'
-import {appColor, appTextColor, barsOf, boardOf, indexOf, sourceMark} from './screen.ts'
+import {appTextColor, indexOf} from './screen.ts'
 import type {Board} from './screen.ts'
+import {sourceMark} from './shared.ts'
 
 // The moment a tap chose, and the chart's tap.
 export type Picked = {readonly at: Option.Option<number>; readonly watch: MirrorOptions['watch']}
-
-// The board and the bars of an activity read, drawn again only when a new read needs them; each app's bars in its colour in both schemes.
-const boards = new WeakMap<Activity, Board>()
-const drawings = new WeakMap<Board, ReturnType<typeof barsOf>>()
-
-export function boardOfActivity(activity: Activity) {
-	const board: Board = boards.get(activity) ?? boardOf(activity)
-	boards.set(activity, board)
-	const bars =
-		drawings.get(board) ??
-		barsOf(board, app => `light-dark(${appColor('light', app, board.apps)}, ${appColor('dark', app, board.apps)})`)
-	drawings.set(board, bars)
-	return {bars, board}
-}
 
 // An app's logo on the neutral tile every row shares, or a terminal glyph in the app's colour.
 export function appTile(h: Html.H<never>, app: string, apps: readonly string[]) {

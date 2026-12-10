@@ -1,10 +1,10 @@
-import {Array, Duration, Function, Number, Option, Order, Record, Stream, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Order, Record, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 
 import {HEADROOM, bars} from '@deslop/components/board'
-import type {Scheme} from '@deslop/components/styles'
+import {Scheme} from '@deslop/components/styles'
 import {systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
@@ -36,27 +36,6 @@ const APP_COLORS: Readonly<Record<string, {readonly dark: string; readonly index
 // The system colours no app above has, for any other app in the order of its name.
 const SPARE = [7, 4, 11, 9]
 const NONE = {failures: 0, runs: 0}
-
-const MARKS = {
-	auth: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAnUExURQAAAFZZYbS4xMjL1oaKldzf5kNNYbK+2cnR5ZyrynB9mRYWHYeVsjrhxtAAAAABdFJOUwBA5thmAAAAAWJLR0QAiAUdSAAAAAd0SU1FB+oLGw8nFq6OM8IAAACMSURBVDjLxc1JDsMwCEDRQFwG2/c/b4vtpJECdFGpZcHmP8G2/XYAIAeI+54RQMwJYClGHh9AKREga6b8J8SMhZleJ8DPE9h2AIlYW4AcoDLJukN3oCeZj+gO9HKFpZIDTiK1uqC1QSxHoNmVGgJtY38DNAa958BET8GVBOBNQnCQkd2+SJInSfM/5gnFjAqHEobgPwAAACV0RVh0ZGF0ZTpjcmVhdGUAMjAyNi0xMS0yN1QxNTozOToyMiswMDowMNVA5iQAAAAldEVYdGRhdGU6bW9kaWZ5ADIwMjYtMTEtMjdUMTU6Mzk6MjIrMDA6MDCkHV6YAAAAKHRFWHRkYXRlOnRpbWVzdGFtcAAyMDI2LTExLTI3VDE1OjM5OjIyKzAwOjAw8wh/RwAAAABJRU5ErkJggg==',
-	deploy:
-		'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAnUExURQAAAC1AZpeu41tbbLLB6EpKXn6c2CQkNVRvpRYWHfLZjLS4xGuHvs6PcYoAAAABdFJOUwBA5thmAAAAAWJLR0QAiAUdSAAAAAd0SU1FB+oLGw8nFq6OM8IAAACBSURBVDjL3dE7EoAgDEVRouGn7H+9EiIQBkKvKblnXoMxvzs4DthnOthnjXA+8y1Jz2sCiPRmrUbAYSFWI+DcSLynjgEaiDF24kvHECS4rthWapbA0UZbefMIMrlvXqlZgJSY8EqYAInUVxZAEgUI0gBMP/ISJXei5ko2mck2f/Qe0lcHdT1JQZkAAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTEtMjdUMTU6Mzk6MjIrMDA6MDDVQOYkAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTExLTI3VDE1OjM5OjIyKzAwOjAwpB1emAAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMS0yN1QxNTozOToyMiswMDowMPMIf0cAAAAASUVORK5CYII=',
-	gateway:
-		'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAhUExURQAAAB4eK1tbbG1seSQkNUpKXl8sRdJ+md+VqZxUczg4Sla3Ns4AAAABdFJOUwBA5thmAAAAAWJLR0QAiAUdSAAAAAd0SU1FB+oLGw8nFq6OM8IAAACSSURBVDjLzdBLDsQgCABQAUXr/Q9c0MRai3TRZDKsjLzwC+FfApDIyxPFGMEBSfKIuCcpJUL0SHolwPmFcM4+4VyOwyMNsNOogcIzAVhBkbiIHO/Z4iJ6OwNwJ7rRevwOQiftvYyJ+okqhXR8v2TVz16U2QCh1jqamkBqjL1t8Bz4AxgbbWLeyI55o10NcPO/jhP26gYCqnTVogAAACV0RVh0ZGF0ZTpjcmVhdGUAMjAyNi0xMS0yN1QxNTozOToyMiswMDowMNVA5iQAAAAldEVYdGRhdGU6bW9kaWZ5ADIwMjYtMTEtMjdUMTU6Mzk6MjIrMDA6MDCkHV6YAAAAKHRFWHRkYXRlOnRpbWVzdGFtcAAyMDI2LTExLTI3VDE1OjM5OjIyKzAwOjAw8wh/RwAAAABJRU5ErkJggg==',
-	opm: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAqUExURQAAAHpdTPPRt/7n1bONdOS8nvn15symiyohHMC9rf/88Kd0V8mEgYuJfMbPBo0AAAABdFJOUwBA5thmAAAAAWJLR0QAiAUdSAAAAAd0SU1FB+oLGw8nFq6OM8IAAACQSURBVDjLzdJBDsQgCAVQURAqev/rjhibaTLCbPu3vHxCQkqvCuQM4bggFZ/kjFgruwSISrV4ZAKiGpAFIrLBk/wCkQchhAOQu+W6DkBa24DQA20vOgMTpBIAi66aP0ACoDoXBUBE3St4gd7FAYnZSO/dA7PDiJALbhKAL5mA0fmsRXAMdp/TCI4UBRjSu/IBCNIIBENMR2MAAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTEtMjdUMTU6Mzk6MjIrMDA6MDDVQOYkAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTExLTI3VDE1OjM5OjIyKzAwOjAwpB1emAAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMS0yN1QxNTozOToyMiswMDowMPMIf0cAAAAASUVORK5CYII=',
-	portfolio:
-		'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAJUExURQAAAP1zVwUFBckRjCIAAAABdFJOUwBA5thmAAAAAWJLR0QAiAUdSAAAAAd0SU1FB+oLGw8nFq6OM8IAAABsSURBVDjLndFREoAgCARQlvsfusYoMVsC+NN9jqAiXwXoWcJrA7a8d0fcAbYL0sGMoR3g4gGi8xzMuAOu96MXrHEPAA5IHQAL2F0FzE5L4OU0HoU/Ve4vgvMpYO3z/4iAG18JCONf4Np/VA4cgRoCtKdBfDUAAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTEtMjdUMTU6Mzk6MjIrMDA6MDDVQOYkAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTExLTI3VDE1OjM5OjIyKzAwOjAwpB1emAAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMS0yN1QxNTozOToyMiswMDowMPMIf0cAAAAASUVORK5CYII=',
-	scope:
-		'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAnUExURQAAAE5vcrzm5qPU1dr39xYWHXekp1ZZYbS4xPLZjMjL1oaKlZ6irQv2SroAAAABdFJOUwBA5thmAAAAAWJLR0QAiAUdSAAAAAd0SU1FB+oLGw8nFq6OM8IAAACCSURBVDjLzc9RDoAwCANQGCqTef/zOnQmmkD91P72pQGiH4VLYdjLVCBhEUxY5hmSDgokvgDJARAZ4CLTwumCR5YMDIJAviBvCyKCFp4kBHeSACKtTtYUqNXanMRAzRw07SQC1QYw0xBs2yEcdBJecBJPa+EPF+lnKFFKUH0SWH+SHTHlBl8YUhIpAAAAJXRFWHRkYXRlOmNyZWF0ZQAyMDI2LTExLTI3VDE1OjM5OjIyKzAwOjAw1UDmJAAAACV0RVh0ZGF0ZTptb2RpZnkAMjAyNi0xMS0yN1QxNTozOToyMiswMDowMKQdXpgAAAAodEVYdGRhdGU6dGltZXN0YW1wADIwMjYtMTEtMjdUMTU6Mzk6MjIrMDA6MDDzCH9HAAAAAElFTkSuQmCC',
-	stash:
-		'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAhUExURQAAAH9hOvbXovj16v/tz+bDhLiSW9Csc8C9rZxUc9J+mVvd2yMAAAABdFJOUwBA5thmAAAAAWJLR0QAiAUdSAAAAAd0SU1FB+oLGw8nFq6OM8IAAAB3SURBVDjL5dJHEoAgDEBRQgnE+x9YkJZowL1m+x9lGIz54QDss80D+7wmI+tEZIXM4PI8CXjvR9YIhFCJk8IyIMlVPWLfA2LgpOeE44wYOWk5JcuuKUjORJTmETdSVh9EsnNSdseclfesBBd5kHVuBN9+xT5/dE7LnwQaoX9t7gAAACV0RVh0ZGF0ZTpjcmVhdGUAMjAyNi0xMS0yN1QxNTozOToyMiswMDowMNVA5iQAAAAldEVYdGRhdGU6bW9kaWZ5ADIwMjYtMTEtMjdUMTU6Mzk6MjIrMDA6MDCkHV6YAAAAKHRFWHRkYXRlOnRpbWVzdGFtcAAyMDI2LTExLTI3VDE1OjM5OjIyKzAwOjAw8wh/RwAAAABJRU5ErkJggg==',
-	trips:
-		'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAwUExURQAAAB4eK1tbbEpKXm1seYlFKrS4xP6+l4aKlSQkNf+gZv/ZwctxRR8eJkNDTllYZFPcmfIAAAABdFJOUwBA5thmAAAAAWJLR0QAiAUdSAAAAAd0SU1FB+oLGw8nFq6OM8IAAACESURBVDjLzdIxDsAgCAXQ2qpYBbz/bYvUdKkwy+DyX34wehx7TTiDD64YfZKySxJALsUkEisAEHIvQG1tglzuJahKZk1agkm05k9q/cjIoeEC4NfSEE0wCKID5MBdAUV+72CC3skFQuRJXfC+upbIMJv/RkFnssBYl4nsXNd14rnuXvMA51cL2IyqEO0AAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTEtMjdUMTU6Mzk6MjIrMDA6MDDVQOYkAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTExLTI3VDE1OjM5OjIyKzAwOjAwpB1emAAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMS0yN1QxNTozOToyMiswMDowMPMIf0cAAAAASUVORK5CYII='
-} satisfies Record<string, string>
-
-export function sourceMark(app: string) {
-	return Option.getOrUndefined(Record.get<string, string>(MARKS, app))
-}
 
 // The place of an app's colour in the palette of the scheme, and its dark colour.
 function paletteOf(name: string, apps: readonly string[]) {
@@ -272,6 +251,27 @@ export function barsOf(board: Board, colorOf: (app: string) => string) {
 			)
 		}
 	}
+}
+
+// Which colours an app's bars take: both schemes at once on the web, where the page picks one, or the native scheme's own.
+export type Variant = typeof Variant.Type
+const Variant = Schema.Literals(['web', ...Scheme.literals])
+
+type Drawn = {readonly board: Board; readonly drawings: Partial<Record<Variant, ReturnType<typeof barsOf>>>}
+const drawn = new WeakMap<Activity, Drawn>()
+
+// The board and bars of an activity read in one variant, drawn again only when a new read needs them.
+export function boardOfActivity(activity: Activity, variant: Variant) {
+	const saved: Drawn = drawn.get(activity) ?? {board: boardOf(activity), drawings: {}}
+	const drawing =
+		saved.drawings[variant] ??
+		barsOf(saved.board, app =>
+			variant === 'web'
+				? `light-dark(${appColor('light', app, saved.board.apps)}, ${appColor('dark', app, saved.board.apps)})`
+				: appColor(variant, app, saved.board.apps)
+		)
+	drawn.set(activity, {board: saved.board, drawings: {...saved.drawings, [variant]: drawing}})
+	return {bars: drawing, board: saved.board}
 }
 
 // What the figures beside the chart read at a moment, for each name the header or the rail gives them.
