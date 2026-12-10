@@ -145,7 +145,8 @@ export type AppOptions<A, E> = {
 
 function server<A, E>(app: AppOptions<A, E>) {
 	const frames = app.maxFrameSize ?? ByteSize.mebibytes(1)
-	const routes = Layer.provide(
+	// Keep `HttpMiddleware.SpanNameGenerator` in the built context so `HttpRouter.serve`'s outer tracer names every HTTP span by its route template.
+	const routes = Layer.provideMerge(
 		Layer.mergeAll(
 			app.routes,
 			layerRoutes,

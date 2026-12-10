@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, MutableList, Option, Schema, Tracer} from 'effect'
+import {Array, Effect, MutableList, Option, References, Schema, Tracer} from 'effect'
 
 import {detached, withOutcome} from './spans.ts'
 
@@ -40,27 +40,45 @@ it.effect('marks the current span ok, or with the failure tag', () => {
 	)
 })
 
-it.effect('runs work as a root span linked to its trigger without inherited annotations', () => {
+it.effect('runs work as a root span linked to its trigger without inherited annotations, links or log fields', () => {
 	const recorder = recording()
 	return Effect.withSpan(
 		Effect.gen(function* () {
 			yield* Effect.annotateCurrentSpan('inherited', 'yes')
 			const parent = yield* Effect.currentParentSpan
-			yield* detached('Usage.sweep', withOutcome(Effect.succeed(1)), {attributes: {app: 'gateway'}})
-			return parent
+			return {
+				parent,
+				seen: yield* detached(
+					'Usage.sweep',
+					withOutcome(
+						Effect.gen(function* () {
+							return {
+								logAnnotations: yield* References.CurrentLogAnnotations,
+								spanLinks: yield* References.TracerSpanLinks
+							}
+						})
+					),
+					{attributes: {app: 'gateway'}}
+				).pipe(
+					Effect.provideService(References.CurrentLogAnnotations, {request: 'outer'}),
+					Effect.provideService(References.TracerSpanLinks, [{attributes: {}, span: parent}])
+				)
+			}
 		}),
 		'Spec.trigger'
 	).pipe(
-		Effect.flatMap(parent =>
+		Effect.flatMap(result =>
 			Effect.sync(() => {
 				const span = named(recorder.spans, 'Usage.sweep')
 				assert.isTrue(Option.isNone(span.parent))
 				assert.strictEqual(span.links.length, 1)
-				assert.strictEqual(span.links[0]?.span.spanId, parent.spanId)
+				assert.strictEqual(span.links[0]?.span.spanId, result.parent.spanId)
 				assert.strictEqual(span.links[0]?.attributes['link.type'], 'follows-from')
 				assert.strictEqual(span.attributes.get('app'), 'gateway')
 				assert.strictEqual(span.attributes.get('outcome'), 'ok')
 				assert.isUndefined(span.attributes.get('inherited'))
+				assert.deepStrictEqual(result.seen.logAnnotations, {})
+				assert.deepStrictEqual(result.seen.spanLinks, [])
 				assert.strictEqual(named(recorder.spans, 'Spec.trigger').attributes.get('inherited'), 'yes')
 			})
 		),

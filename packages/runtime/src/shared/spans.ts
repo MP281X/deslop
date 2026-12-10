@@ -21,7 +21,7 @@ export function withOutcome<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Eff
 	)
 }
 
-// Runs background work as a trace of its own, linked to the span that started it; the trigger's inherited annotations would only repeat it.
+// Runs background work as a trace of its own, linked to the span that started it; the trigger's inherited annotations, links and log fields stay on the trigger.
 export function detached<A, E, R>(
 	name: string,
 	effect: Effect.Effect<A, E, R>,
@@ -39,7 +39,9 @@ export function detached<A, E, R>(
 					links: Option.toArray(Option.map(trigger, span => ({attributes: {'link.type': 'follows-from'}, span}))),
 					root: true
 				}),
-				Effect.provideService(References.TracerSpanAnnotations, {})
+				Effect.provideService(References.TracerSpanAnnotations, {}),
+				Effect.provideService(References.TracerSpanLinks, []),
+				Effect.provideService(References.CurrentLogAnnotations, {})
 			)
 	)
 }
