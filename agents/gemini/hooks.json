@@ -11,7 +11,7 @@
 	"t3-only-tools": {
 		"PreToolUse": [
 			{
-				"matcher": "invoke_subagent|define_subagent|manage_subagents|send_message|run_workflow|swarm|schedule|ask_question|update_steps",
+				"matcher": "invoke_subagent|define_subagent|manage_subagents|send_message|run_workflow|swarm|schedule|ask_question",
 				"hooks": [
 					{
 						"type": "command",

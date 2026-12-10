@@ -31,8 +31,6 @@ glab stack sync --skip-push --update-base
 glab stack sync
 ```
 
-Fetch failing check logs with `ci_logs`.
-
 ## Bodies
 
 - **Rewrite from the template on every push** (`.github/pull_request_template.md`; GitLab `.gitlab/merge_request_templates/Default.md`) for the current head — omit rounds, rebases, diffs the host already shows, tool names, and unactionable numbers.
