@@ -6,6 +6,7 @@ import {nativeComponents} from '@deslop/components/native/components'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
+import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 
@@ -17,9 +18,11 @@ import {toolbarOf} from '#directory/screen.ts'
 import {home} from '#list/iphone.ts'
 import {metricDetail} from '#metrics/iphone.ts'
 import {SourceBrowser} from '#search/screen.ts'
+import type {BrowserParts} from '#search/screen.ts'
 
-function listSubtitle(screen: ScopeScreen, options: {readonly metricsMode: boolean}) {
-	if (options.metricsMode) {
+function listSubtitle(screen: ScopeScreen, mode: BrowserParts['mode']) {
+	if (mode === 'logs') return undefined
+	if (mode === 'metrics') {
 		const metrics = screen.metrics?.metrics ?? []
 		if (Array.isReadonlyArrayEmpty(metrics)) return undefined
 		const failed = Array.countBy(metrics, metric => metric.failing)
@@ -44,25 +47,24 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 					const ui = nativeComponents<never>({hue: hues.scope, scheme})
 					return Option.match(shellProblem(h, ui, screen), {
 						onNone: () =>
-							h.view
-								.style(NATIVE_STYLES[scheme].frame)
-								.children(
-									splitPane<never>(h, system, {
-										detail: Option.match(screen.metric, {
-											onNone: () => detail(h, screen, scheme),
-											onSome: metric => metricDetail(h, metric, screen.range, scheme)
-										}),
-										list: {
-											content: () => home(h, screen, scheme, filter),
-											read: filter.metrics ? screen.metricsRead : screen.listRead,
-											subtitle: listSubtitle(screen, {metricsMode: filter.metrics}),
-											title: 'Scope',
-											toolbar: toolbarOf(screen)
-										},
-										retry: screen.retry
+							h.view.style(NATIVE_STYLES[scheme].frame).children(
+								splitPane<never>(h, system, {
+									detail: Option.match(screen.metric, {
+										onNone: () => detail(h, screen, scheme),
+										onSome: metric => metricDetail(h, metric, screen.range, scheme)
 									}),
-									...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
-								),
+									list: {
+										content: () => home(h, screen, scheme, filter),
+										// The log search draws its own state in the list, under the field.
+										read: {logs: READY, metrics: screen.metricsRead, operations: screen.listRead}[filter.mode],
+										subtitle: listSubtitle(screen, filter.mode),
+										title: 'Scope',
+										toolbar: toolbarOf(screen)
+									},
+									retry: screen.retry
+								}),
+								...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
+							),
 						onSome: Function.identity
 					})
 				})

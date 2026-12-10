@@ -16,11 +16,11 @@ const PLACEHOLDERS = {
 	operations: 'Search operations'
 } satisfies Record<BrowserMode, string>
 
-type ModeChoice = typeof ModeChoice.Type
-const ModeChoice = Schema.Struct({value: Schema.Literals(['operations', 'logs', 'metrics'])})
-
 type BrowserMode = typeof BrowserMode.Type
 const BrowserMode = Schema.Literals(['operations', 'logs', 'metrics'])
+
+type ModeChoice = typeof ModeChoice.Type
+const ModeChoice = Schema.Struct({value: BrowserMode})
 
 const LogRead = AsyncResult.Schema({error: ScopeReadFailure, success: Schema.Array(SourceLog)})
 const Message = UiSchema.TaggedEnum({
@@ -57,8 +57,6 @@ export const SourceBrowser = Component.define({
 		),
 		label: PLACEHOLDERS[model.mode],
 		loading: AsyncResult.isInitial(model.result),
-		logs: model.mode === 'logs',
-		metrics: model.mode === 'metrics',
 		mode: model.mode,
 		rows: Option.getOrElse(AsyncResult.value(model.result), Array.empty<SourceLog>),
 		value: model.value

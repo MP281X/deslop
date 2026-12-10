@@ -219,8 +219,6 @@ export function logRows(page: Option.Option<ReturnType<typeof diagnosticOf>>) {
 					}))
 			})
 		),
-		// A page is on its way: the first one, or one a click asked for.
-		loading: Option.exists(page, value => AsyncResult.isInitial(value.result)),
 		next: Option.exists(page, value => Option.isSome(value.next)),
 		previous: Option.exists(page, value => Array.isReadonlyArrayNonEmpty(value.history))
 	}

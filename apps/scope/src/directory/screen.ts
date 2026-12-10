@@ -6,10 +6,11 @@ import type {ScopeScreen} from '#app'
 import type {Search} from '#reads'
 import {ScopeRoute} from '#reads'
 
+import {metricSearch} from '#metrics/screen.ts'
 import {SIDES, logSearch, select} from '#operations/screen.ts'
 import type {ActiveOperation, OperationKey} from '#operations/screen.ts'
 import {TraceId} from '#telemetry/contract.ts'
-import type {SpanId} from '#telemetry/contract.ts'
+import type {AppName, SpanId} from '#telemetry/contract.ts'
 
 // The list's toolbar: the apps to read, in a menu with the chosen one checked, beside the account's.
 export function toolbarOf(screen: ScopeScreen) {
@@ -31,22 +32,25 @@ export function toolbarOf(screen: ScopeScreen) {
 	} satisfies ToolbarOptions
 }
 
-// The opened operation's heading over its runs: its app, name and figures.
+// The opened operation's heading over its runs: its app, name and the range's figures, of every run and not only the kept ones.
 export function operationHeading(active: Option.Option<ActiveOperation>) {
 	return Option.map(active, found => ({
 		app: found.app.name,
 		failures: found.operation.failures,
 		key: {app: found.app.name, name: found.operation.name, runtime: found.operation.runtime},
 		name: found.operation.name,
+		runs: found.operation.count,
 		side: SIDES[found.operation.runtime]
 	}))
 }
 
-// The URLs the web's rows link to: an operation, a run of the opened operation by its row's id, and the trace or span a log was written in.
+// The URLs the web's rows link to: an operation, a run of the opened operation by its row's id, the trace or span a log was written in, and a metric in the chosen range.
 export function linksOf(search: Search, active: Option.Option<OperationKey>) {
 	return {
 		log: (trace: TraceId, span: Option.Option<SpanId>) =>
 			ScopeRoute.print(ScopeRoute.Home({search: logSearch(search, {span, trace})})),
+		metric: (metric: {readonly app: AppName; readonly name: string}) =>
+			ScopeRoute.print(ScopeRoute.Home({search: metricSearch(search, metric)})),
 		operation: (key: OperationKey) =>
 			ScopeRoute.print(
 				ScopeRoute.Home({

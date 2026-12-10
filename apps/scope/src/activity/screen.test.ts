@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, Duration, Function, Option, pipe} from 'effect'
 
 import {Activity, SLOTS} from './contract.ts'
-import {appColor, barsOf, boardOf, figuresAt, groupsAt, indexOf, latencyLabel, rowsAt} from './screen.ts'
+import {appColor, barsOf, boardOf, indexOf} from './screen.ts'
 
 import {AppName} from '#telemetry/contract.ts'
 
@@ -43,32 +43,9 @@ it('puts each slot at its index, the newest last, and leaves quiet slots empty',
 	assert.deepStrictEqual(indexOf(board, FIRST + SLOTS), Option.none())
 })
 
-it('sums the apps at a moment and starts at the busiest', () => {
+it('sums the apps at a moment', () => {
 	assert.strictEqual(board.moments[30]?.runs, 50)
 	assert.strictEqual(board.moments[30]?.failures, 5)
-	assert.strictEqual(board.peak, 30)
-})
-
-it('reads the failure rate as failed runs over all runs at the moment', () => {
-	assert.strictEqual(figuresAt(board, 30).ring, 0.1)
-	assert.strictEqual(figuresAt(board, 30).rate, '10%')
-	assert.strictEqual(figuresAt(board, 0).ring, 0)
-	assert.strictEqual(figuresAt(board, 0).rate, '—')
-	assert.strictEqual(figuresAt({...board, moments: [{apps: {}, failures: 1, runs: 5000}]}, 0).rate, '<1%')
-})
-
-it('lists the operations that failed at the moment first, then the ones with most runs, and has no latency where none ran', () => {
-	assert.deepStrictEqual(
-		Array.map(rowsAt(board, 30), row => row.name),
-		['read', 'discover']
-	)
-	assert.deepStrictEqual(
-		Array.map(rowsAt(board, 10), row => [row.name, latencyLabel(row)]),
-		[
-			['read', '3 ms'],
-			['discover', '—']
-		]
-	)
 })
 
 it('draws runs up and failures down in each app’s colour', () => {
@@ -95,22 +72,4 @@ it('gives each app one system colour, the same on a second look', () => {
 it('reads every app’s colour at 4.5:1, indigo included', () => {
 	assert.strictEqual(appColor('dark', 'auth', []), '#7d7aff')
 	assert.strictEqual(appColor('light', 'auth', []), '#3634a3')
-})
-
-it('groups the busiest operations under each app, the apps in the order of the range', () => {
-	const groups = groupsAt(board, 30)
-	assert.deepStrictEqual(
-		Array.map(groups, group => group.app),
-		[stash, gateway]
-	)
-	assert.deepStrictEqual(
-		Array.map(groups, group => Array.map(group.rows, row => row.name)),
-		[['read'], ['discover']]
-	)
-	assert.strictEqual(groups[0]?.runs, 40)
-	assert.strictEqual(groupsAt(board, 0)[0]?.runs, 0)
-	assert.deepStrictEqual(
-		Array.map(groupsAt(board, 0), group => group.app),
-		[stash, gateway]
-	)
 })

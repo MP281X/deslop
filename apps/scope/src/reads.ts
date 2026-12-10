@@ -112,25 +112,6 @@ export function levelOf(search: Search) {
 	return 0
 }
 
-// The address of one metric of an app.
-export function metricPath(app: AppName, name: string) {
-	return ScopeRoute.print(
-		ScopeRoute.Home({
-			search: {
-				all: Option.none(),
-				metric: Option.some(name),
-				operation: Option.none(),
-				pane: Option.none(),
-				range: Option.none(),
-				side: Option.none(),
-				source: Option.some(app),
-				span: Option.none(),
-				trace: Option.none()
-			}
-		})
-	)
-}
-
 export function tracePath(id: TraceId) {
 	return ScopeRoute.print(
 		ScopeRoute.Home({

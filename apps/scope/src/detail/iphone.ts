@@ -181,13 +181,22 @@ function body(
 		Array.map(app => app.name),
 		Array.sort(Order.String)
 	)
-	const failed = Array.countBy(screen.runs, item => Option.isSome(item.problem))
 	return list<never>(system, {
 		key: `operation:${Option.match(screen.operationHeading, {onNone: () => ready.title, onSome: found => found.name})}`,
 		rows: [
 			heroMetrics<never>(system, 'kpis', [
-				{label: 'RUNS', value: countFormat.format(screen.runs.length)},
-				{color: failed > 0 ? palettes[scheme].error : undefined, label: 'FAILED', value: countFormat.format(failed)},
+				// Every run of the range, not only the kept ones listed below.
+				...Option.match(screen.operationHeading, {
+					onNone: Array.empty,
+					onSome: found => [
+						{label: 'RUNS', value: countFormat.format(found.runs)},
+						{
+							color: found.failures > 0 ? palettes[scheme].error : undefined,
+							label: 'FAILED',
+							value: countFormat.format(found.failures)
+						}
+					]
+				}),
 				{label: 'SPANS', value: countFormat.format(ready.chart.spans.length)}
 			]),
 			...Option.toArray(chart),
@@ -228,7 +237,7 @@ export function detail(h: PhoneHost, screen: ScopeScreen, scheme: Scheme): Colum
 									onSome: index =>
 										BoardState(h, {
 											key: `detail:${own.heading.name}`,
-											props: {first: drawn.board.first, span: Option.some(screen.range)},
+											props: {first: drawn.board.first, span: Option.some(screen.activityRange)},
 											view: state =>
 												body(
 													screen,
@@ -236,7 +245,7 @@ export function detail(h: PhoneHost, screen: ScopeScreen, scheme: Scheme): Colum
 													found,
 													Option.some(
 														chartCell<never>(system, {
-															chart: boardChart(drawn.board, screen.range, {
+															chart: boardChart(drawn.board, screen.activityRange, {
 																down: drawn.bars.rows[index]?.down ?? [],
 																up: drawn.bars.rows[index]?.up ?? []
 															}),

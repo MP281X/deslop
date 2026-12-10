@@ -3,10 +3,9 @@ import {Array, Equal, Option, Schema, String, pipe, DateTime, Order} from 'effec
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
 
-import {compactCountFormat, durationOf} from '@deslop/components/format'
+import {compactCountFormat} from '@deslop/components/format'
 import type {ToolbarActionOptions} from '@deslop/components/model'
 import type {PaneRead} from '@deslop/components/panes'
-import type {RowData} from '@deslop/components/row'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -195,7 +194,7 @@ export function problemDot(reason: string, options: {readonly failed: boolean}) 
 	return Option.none()
 }
 
-// One row per operation of the chosen app, with the id its selection carries and the failure a hover names.
+// One row per operation of the chosen app, with the id its selection carries and, on a failing one, the span its kept failure names.
 export function operationRows(overview: Option.Option<ListOverview>, source: Option.Option<AppName>) {
 	return pipe(
 		overview,
@@ -203,38 +202,24 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 		Option.getOrElse(Array.empty),
 		Array.map(entry => {
 			const key = {app: entry.app.name, name: entry.operation.name, runtime: entry.operation.runtime}
-			const side = SIDES[entry.operation.runtime]
-			const count = compactCountFormat.format(entry.operation.count)
-			const failure = pipe(
-				entry.operation.traces,
-				Array.findFirst(trace => Option.isSome(trace.failure)),
-				Option.flatMap(trace => trace.failure)
-			)
-			const reason = Option.match(failure, {
-				onNone: () => `${compactCountFormat.format(entry.operation.failures)} failed`,
-				onSome: error => `Failed in ${error.span}`
-			})
 			return {
-				count: `${compactCountFormat.format(entry.operation.failures)} / ${count}`,
 				failed: entry.operation.failures > 0,
 				failures: compactCountFormat.format(entry.operation.failures),
-				hint: Option.match(failure, {
-					onNone: () => reason,
-					onSome: error =>
-						Option.match(error.error, {onNone: () => reason, onSome: message => `${reason} · ${message}`})
-				}),
-				item: {
-					id: operationId(key),
-					line: entry.operation.failures > 0 ? reason : side,
-					overline: Option.none(),
-					problem: Option.none(),
-					summary: Option.none(),
-					title: entry.operation.name,
-					trailing: Option.none()
-				} satisfies RowData<ReturnType<typeof operationId>>,
+				hint: pipe(
+					entry.operation.traces,
+					Array.findFirst(trace => Option.isSome(trace.failure)),
+					Option.flatMap(trace => trace.failure),
+					Option.map(error =>
+						Option.match(error.error, {
+							onNone: () => `Failed in ${error.span}`,
+							onSome: message => `Failed in ${error.span} · ${message}`
+						})
+					)
+				),
+				id: operationId(key),
 				key,
-				latency: durationOf(entry.operation.p50Ms),
-				runs: count
+				runs: compactCountFormat.format(entry.operation.count),
+				title: entry.operation.name
 			}
 		})
 	)
@@ -263,7 +248,7 @@ export function listReadOf(read: AsyncResult.AsyncResult<unknown, unknown>) {
 export function chosenOperation(id: string, operations: ReturnType<typeof operationRows>) {
 	return pipe(
 		operations,
-		Array.findFirst(row => row.item.id === id),
+		Array.findFirst(row => row.id === id),
 		Option.map(row => Message.Operation({operation: row.key}))
 	)
 }

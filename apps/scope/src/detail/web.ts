@@ -132,15 +132,24 @@ function body(
 	chart: Option.Option<ReturnType<typeof chartCell<never>>>
 ) {
 	const key = Option.match(screen.operationHeading, {onNone: () => ready.title, onSome: found => found.name})
-	const failed = Array.countBy(screen.runs, item => Option.isSome(item.problem))
 	return h.div.key(`operation:${key}`).children(
 		list(h, {
 			columns: true,
 			key: `runs:${key}`,
 			rows: [
 				kpiStrip(h, 'kpis', [
-					{label: 'Runs', value: countFormat.format(screen.runs.length)},
-					{color: failed > 0 ? ERROR : undefined, label: 'Failed', value: countFormat.format(failed)},
+					// Every run of the range, not only the kept ones listed below.
+					...Option.match(screen.operationHeading, {
+						onNone: Array.empty,
+						onSome: found => [
+							{label: 'Runs', value: countFormat.format(found.runs)},
+							{
+								color: found.failures > 0 ? ERROR : undefined,
+								label: 'Failed',
+								value: countFormat.format(found.failures)
+							}
+						]
+					}),
 					{label: 'Spans', value: countFormat.format(ready.chart.spans.length)}
 				]),
 				...Option.toArray(chart),
