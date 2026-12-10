@@ -6,6 +6,7 @@ type Workspace = typeof Workspace.Type
 const Workspace = Schema.fromJsonString(
 	Schema.Struct({
 		dependencies: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
+		devDependencies: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		imports: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String))
 	})
 )
@@ -77,9 +78,13 @@ const offExpoLine = Effect.fnUntraced(function* (manifest: string, dependencies:
 const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
 	const workspace: Workspace = yield* readJson(Workspace, manifest)
 	const imports = yield* missingImports(manifest, Option.getOrElse(workspace.imports, Record.empty))
+	// Apps keep Expo and React Native in devDependencies; a package's own dependencies win. The app template is never installed.
 	const expo = yield* pipe(
-		workspace.dependencies,
-		Option.filter(dependencies => Record.has(dependencies, 'expo')),
+		{
+			...Option.getOrElse(workspace.devDependencies, Record.empty),
+			...Option.getOrElse(workspace.dependencies, Record.empty)
+		},
+		Option.liftPredicate(dependencies => String.startsWith(manifest, 'apps/') && Record.has(dependencies, 'expo')),
 		Option.match({
 			onNone: () => Effect.succeed(Array.empty<string>()),
 			onSome: dependencies => offExpoLine(manifest, dependencies)
