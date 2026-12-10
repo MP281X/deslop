@@ -125,7 +125,11 @@ function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow) {
 				open: link => screen.selection.select(link, ROW_OPEN, chapter.data.id)
 			}))
 		),
-		mark: chapter.fresh && h.span.class('split-dot').attr('aria-label', 'New').style({'--split-hue': HUE}),
+		// Every chapter keeps the dot's place, so the numbers line up whether or not it is new.
+		mark: h.span
+			.class('split-dot')
+			.attrs(chapter.fresh ? {'aria-label': 'New'} : {'aria-hidden': 'true'})
+			.style({'--split-hue': chapter.fresh ? HUE : 'transparent'}),
 		name: chapter.data.title,
 		value: chapter.progress?.text
 	})

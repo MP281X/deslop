@@ -225,17 +225,9 @@ function readState(result: AsyncResult.AsyncResult<unknown, unknown>, reader: Re
 	return {missing: Option.isNone(readValue(result)), notices: problem(result, reader)}
 }
 
-// The list's one state: it waits for the sessions, their requests and, for an admin, the people, and a failed read says so with Retry where asking again can help. A saved view reads no sessions, so it draws the saved people.
-function listRead(model: Model, viewer: Option.Option<SignedAccount>) {
-	const missing = Array.filter(
-		[
-			...(isSavedRead(model.account)
-				? []
-				: [readState(model.sessions, 'sessions'), readState(model.requests, 'requests')]),
-			...(Option.exists(viewer, found => found.role === 'Admin') ? [readState(model.people, 'people')] : [])
-		],
-		read => read.missing
-	)
+// One state over some reads: it waits for any without rows, and a failed one says so with Retry where asking again can help.
+function readOf(reads: readonly ReturnType<typeof readState>[]) {
+	const missing = Array.filter(reads, read => read.missing)
 	if (Array.isReadonlyArrayEmpty(missing)) return READY
 	return Option.match(Array.head(Array.flatMap(missing, read => read.notices)), {
 		onNone: () => ({...READY, loading: true}),
@@ -243,14 +235,33 @@ function listRead(model: Model, viewer: Option.Option<SignedAccount>) {
 	})
 }
 
-// What the home draws: the board of a signed-in person's sessions and what they asked for, and the list's state.
+// The home's states: the list waits for the sessions, their requests and, for an admin, the people; a session's page only for the first two, a person's only for the last. A saved view reads no sessions, so it draws the saved people.
+function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
+	const sessions = isSavedRead(model.account)
+		? []
+		: [readState(model.sessions, 'sessions'), readState(model.requests, 'requests')]
+	const people = Option.exists(viewer, found => found.role === 'Admin') ? [readState(model.people, 'people')] : []
+	return {
+		list: readOf([...sessions, ...people]),
+		pane: {Person: readOf(people), Session: readOf(sessions)} satisfies Record<Pane['_tag'], PaneRead>
+	}
+}
+
+// What the home draws: the board of a signed-in person's sessions and what they asked for, and the list's and each page's state.
 export function homeOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAccount>) {
+	const reads = readsOf(model, viewer)
 	return {
 		board: boardOf(model, now, viewer),
+		paneReads: reads.pane,
 		range: rangeOf(model.route),
-		read: listRead(model, viewer),
+		read: reads.list,
 		saved: isSavedRead(model.account)
 	}
+}
+
+// The detail's own state: what its item is read from, else, with none to show, the list's; a page that waits or failed draws nothing else.
+export function detailRead(screen: ListedScreen): PaneRead {
+	return Option.match(screen.shown, {onNone: () => screen.home.read, onSome: pane => screen.home.paneReads[pane._tag]})
 }
 
 // A shown item's own state: the answer or the end that failed on it, else ready.

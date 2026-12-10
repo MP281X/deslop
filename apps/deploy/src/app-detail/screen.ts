@@ -1,5 +1,7 @@
 import {Array, DateTime, Equal, HashMap, Option, String, pipe} from 'effect'
 
+import {AsyncResult} from 'effect/reactivity'
+
 import {inZone, durationOf} from '@deslop/components/format'
 import type {ToolbarActionOptions, ToolbarMenuItemOptions} from '@deslop/components/model'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -13,8 +15,9 @@ import type {InventoryItem} from '#inventory/contract.ts'
 import {host, shown, reasonOf, statusLine, ownerOf} from '#inventory/screen.ts'
 import {availablePorts, workloadName} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
-import type {AppHour, Sample} from '#metrics/contract.ts'
+import type {Sample} from '#metrics/contract.ts'
 import {appCpu, cpuPercentOf, restartReason} from '#metrics/screen.ts'
+import type {AppRead} from '#metrics/screen.ts'
 import {processRows} from '#processes/screen.ts'
 
 function endpointsOf(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
@@ -220,6 +223,16 @@ function appFacts(
 	]
 }
 
+// Why the hour's processes or restarts may be missing, on the section each belongs to: the read failed, or the server couldn't sample or follow the journal. A loaded hour without either is whole, so an empty one means none.
+function hourProblems(read: AppRead) {
+	const failed = AsyncResult.isFailure(read)
+	const hour = AsyncResult.value(read)
+	return {
+		processes: failed || Option.exists(hour, found => Option.isSome(found.processError)),
+		restarts: failed || Option.exists(hour, found => Option.isSome(found.restartError))
+	}
+}
+
 // The app's detail pane: its CPU, processes, facts and endpoints.
 export function appDetail(
 	row: Row,
@@ -230,8 +243,10 @@ export function appDetail(
 		// A Restart just sent, until the service's own state takes over.
 		readonly request: Option.Option<string>
 	},
-	app: Option.Option<AppHour>
+	read: AppRead
 ) {
+	const app = AsyncResult.value(read)
+	const problems = hourProblems(read)
 	const scheduled = Option.contains(row.item.scheduled, true)
 	const charted = !scheduled && (row.item.kind === 'service' || row.item.kind === 'container')
 	const endpoints = endpointsOf(row, context.free)
@@ -246,7 +261,9 @@ export function appDetail(
 		}),
 		item: row.item,
 		name: workloadName(row.item),
+		processProblem: charted && problems.processes ? Option.some('Couldn’t read process history') : Option.none(),
 		processes: charted ? processRows(row.item, context.now, app) : [],
+		restartProblem: problems.restarts ? Option.some('Couldn’t read restarts') : Option.none(),
 		scheduled,
 		// Only what the facts don't say: the state, why it needs a look when it does, and a Restart just sent. The address is the links' own row, and a restart is the restarts' fact.
 		subtitle: pipe(

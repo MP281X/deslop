@@ -18,6 +18,7 @@ import type {StashScreen} from '#app'
 import type {noteRow} from '#home/screen.ts'
 import {TagSymbol, tagSymbolOf} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
+import {absenceConfirmed} from '#rules/screen.ts'
 import type {ruleSections} from '#rules/screen.ts'
 
 const SEPARATOR_LEADING = Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
@@ -296,11 +297,11 @@ function rules(
 	)
 }
 
-// The detail's one empty state, said only once the notes are read, as on the web.
+// The detail's one empty state, said only once the notes are read, as on the web; until then it waits, or says their read failed with Retry.
 function unavailable(screen: StashScreen, title: string, symbol: SFSymbol) {
 	return {
 		content: () => system.Unavailable<never>().prop('title', title).prop('systemImage', symbol),
-		read: {...READY, loading: screen.notesRead.loading},
+		read: absenceConfirmed(screen.notesRead) ? READY : screen.notesRead,
 		title: ''
 	} satisfies ColumnOptions<never>
 }

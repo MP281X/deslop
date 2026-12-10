@@ -10,6 +10,8 @@ import type {MirrorOptions} from '@deslop/components/native/mirror'
 import {chartCell, list, rangeRow, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
+import {READY} from '@deslop/components/panes'
+import type {PaneRead} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -17,7 +19,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {GatewayScreen} from '#app'
 
-import {barsOf, callsOver, indexOf, keyOver, spanOf, spendLabel, tokensOver} from './screen.ts'
+import {barsOf, callsOver, indexOf, keyOver, lookupRead, spanOf, spendLabel, tokensOver} from './screen.ts'
 import type {Board} from './screen.ts'
 
 import {keyDetail, keyTile} from '#ai-proxy/iphone.ts'
@@ -160,22 +162,24 @@ export function home(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, direct
 	})
 }
 
-// A detail with nothing to show: a system notice once both lists answered and one was read; until then it waits, and a failed list says so once, in the list.
-function unavailable(screen: GatewayScreen, title: string, symbol: SFSymbol) {
-	const lists = screen.directory.lists
-	return {
-		content: () =>
-			lists.listed ? system.Unavailable<never>().prop('title', title).prop('systemImage', symbol) : undefined,
-		read: {loading: !lists.settled, problem: Option.none(), retry: false},
-		title: ''
-	} satisfies ColumnOptions<never>
+// A detail with nothing to show: a system notice once the lists it is looked up in answered; until then it waits, and a failed one says so with Retry.
+function unavailable(lists: readonly PaneRead[], title: string, symbol: SFSymbol) {
+	return Option.match(lookupRead(lists), {
+		onNone: () =>
+			({
+				content: () => system.Unavailable<never>().prop('title', title).prop('systemImage', symbol),
+				read: READY,
+				title: ''
+			}) satisfies ColumnOptions<never>,
+		onSome: read => ({content: Function.constUndefined, read, title: ''}) satisfies ColumnOptions<never>
+	})
 }
 
 // The detail beside or over the list: the chosen key or server, else the one saved last; its chart is the home's, cut to it.
 export function detail(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, directory: Directory) {
 	const period = screen.directory.usagePeriod
 	return Option.match(shownPane(screen.directory.pane, directory), {
-		onNone: () => unavailable(screen, 'No Keys or Servers', 'key'),
+		onNone: () => unavailable([screen.keys, screen.servers], 'No Keys or Servers', 'key'),
 		onSome: pane =>
 			Option.match(
 				DirectoryPane.match(pane, {
@@ -199,7 +203,12 @@ export function detail(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, dire
 						)
 				}),
 				{
-					onNone: () => unavailable(screen, 'Not Found', 'questionmark.folder'),
+					onNone: () =>
+						unavailable(
+							DirectoryPane.match(pane, {Key: () => [screen.keys], Server: () => [screen.servers]}),
+							'Not Found',
+							'questionmark.folder'
+						),
 					onSome: found =>
 						({
 							content: () =>

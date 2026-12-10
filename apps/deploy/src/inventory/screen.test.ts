@@ -109,7 +109,7 @@ it('shows one port and reaches its proxyable HTTP socket', () => {
 			appDetail(
 				container,
 				{free, latest: Option.none(), now: DateTime.makeUnsafe(0), request: Option.none()},
-				Option.none()
+				AsyncResult.initial()
 			).facts,
 			Array.findFirst(fact => fact.label === 'Port'),
 			Option.map(fact => fact.value)

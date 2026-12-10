@@ -4,6 +4,8 @@ import type {View} from 'effect/ui'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
 import {compactCountFormat, countFormat} from '@deslop/components/format'
+import {READY} from '@deslop/components/panes'
+import type {PaneRead} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {kpiStrip} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -16,7 +18,7 @@ import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
 
 import type {GatewayScreen} from '#app'
 
-import {barsOf, callsOver, indexOf, keyOver, spanOf, spendLabel, tokensOver} from './screen.ts'
+import {barsOf, callsOver, indexOf, keyOver, lookupRead, spanOf, spendLabel, tokensOver} from './screen.ts'
 import type {Board} from './screen.ts'
 
 import type {KeyRow} from '#ai-proxy/screen.ts'
@@ -205,16 +207,11 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 	})
 }
 
-// A detail with nothing to show: one centred line once both lists answered and one was read; until then it waits, and a failed list says so once, in the list.
-function unavailable(screen: GatewayScreen, line: string) {
-	const lists = screen.directory.lists
+// A detail with nothing to show: one centred line once the lists it is looked up in answered; until then it waits, and a failed one says so with Retry.
+function unavailable(lists: readonly PaneRead[], line: string) {
 	return {
 		content: Function.constUndefined,
-		read: {
-			loading: !lists.settled,
-			problem: Option.liftPredicate(line, () => lists.settled && lists.listed),
-			retry: false
-		},
+		read: Option.getOrElse(lookupRead(lists), () => ({...READY, problem: Option.some(line)})),
 		title: ''
 	} satisfies ColumnOptions<never>
 }
@@ -222,7 +219,7 @@ function unavailable(screen: GatewayScreen, line: string) {
 // The detail beside or over the list: the chosen key or server, else the one saved last; its chart is the list's, cut to it.
 export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) {
 	return Option.match(shownPane(screen.directory.pane, directory), {
-		onNone: () => unavailable(screen, 'No keys or servers'),
+		onNone: () => unavailable([screen.keys, screen.servers], 'No keys or servers'),
 		onSome: pane =>
 			Option.match(
 				DirectoryPane.match(pane, {
@@ -246,7 +243,11 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 						)
 				}),
 				{
-					onNone: () => unavailable(screen, 'Not found'),
+					onNone: () =>
+						unavailable(
+							DirectoryPane.match(pane, {Key: () => [screen.keys], Server: () => [screen.servers]}),
+							'Not found'
+						),
 					onSome: found =>
 						({
 							content: () =>

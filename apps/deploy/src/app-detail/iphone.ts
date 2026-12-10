@@ -14,7 +14,7 @@ import type {DeployScreen} from '#app'
 import {tracesSite} from './screen.ts'
 
 import {itemOwner} from '#inventory/shared.ts'
-import {machinePage, withChart} from '#machine/iphone.ts'
+import {machinePage, noticeSection, problemRow, withChart} from '#machine/iphone.ts'
 import type {Directory} from '#machine/iphone.ts'
 import {historyRead} from '#machine/screen.ts'
 
@@ -60,6 +60,7 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 					rows: [
 						!app.scheduled && heroMetrics<never>(system, 'kpis', [{label: 'CPU', value: app.cpu}]),
 						...(app.charted ? Option.toArray(chart) : []),
+						app.charted && Option.isSome(chart) && noticeSection(screen, directory, 'history', screen.historyNotice),
 						Array.isReadonlyArrayNonEmpty(links) &&
 							section<never>(
 								system,
@@ -76,22 +77,20 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 									})
 								)
 							),
-						Array.isReadonlyArrayNonEmpty(app.processes) &&
-							section<never>(
-								system,
-								'processes',
-								'Processes',
-								Array.map(app.processes, process =>
+						(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&
+							section<never>(system, 'processes', 'Processes', [
+								...Array.map(app.processes, process =>
 									row<never>(system, {id: process.key, name: process.label, value: process.memory})
+								),
+								problemRow(screen, directory, 'processes-problem', app.processProblem)
+							]),
+						(Array.isReadonlyArrayNonEmpty(app.facts) || Option.isSome(app.restartProblem)) &&
+							section<never>(system, 'facts', 'Details', [
+								problemRow(screen, directory, 'restarts-problem', app.restartProblem),
+								...Array.map(app.facts, fact =>
+									row<never>(system, {id: fact.label, name: fact.label, value: fact.value})
 								)
-							),
-						Array.isReadonlyArrayNonEmpty(app.facts) &&
-							section<never>(
-								system,
-								'facts',
-								'Details',
-								Array.map(app.facts, fact => row<never>(system, {id: fact.label, name: fact.label, value: fact.value}))
-							)
+							])
 					]
 				})
 			),

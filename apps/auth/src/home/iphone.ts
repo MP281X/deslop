@@ -19,6 +19,7 @@ import {
 	DENIED_COLOR,
 	Pane,
 	countOver,
+	detailRead,
 	indexOf,
 	itemRead,
 	paneId,
@@ -215,14 +216,11 @@ function sessionColumn(
 	} satisfies ColumnOptions<never>
 }
 
-// The detail beside or over the list: the person or session chosen, else this browser, else the first item; while the list waits or failed, it says so there and the detail waits with it.
+// The detail beside or over the list: the person or session chosen, else this browser, else the first item; while the reads it comes from wait or failed, it says so itself.
 export function detail(h: PhoneHost, screen: ListedScreen, directory: Directory) {
-	if (screen.home.read.loading || Option.isSome(screen.home.read.problem)) {
-		return {
-			content: Function.constUndefined,
-			read: {...screen.home.read, problem: Option.none()},
-			title: ''
-		} satisfies ColumnOptions<never>
+	const read = detailRead(screen)
+	if (read.loading || Option.isSome(read.problem)) {
+		return {content: Function.constUndefined, read, title: ''} satisfies ColumnOptions<never>
 	}
 	return Option.match(screen.shown, {
 		onNone: () => unavailable('No Sessions'),

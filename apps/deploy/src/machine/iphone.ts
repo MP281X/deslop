@@ -5,7 +5,7 @@ import type {PhoneHost} from '@deslop/components/native/grouped'
 import {heroMetrics} from '@deslop/components/native/hero'
 import {BoardState} from '@deslop/components/native/mirror'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
-import {chartCell, list, rangeRow, row, section} from '@deslop/components/native/pane'
+import {chartCell, list, rangeRow, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -27,7 +27,7 @@ import {
 	memoryBarsOf,
 	usedLabel
 } from './screen.ts'
-import type {Board} from './screen.ts'
+import type {Board, HistoryNotice} from './screen.ts'
 
 import type {AppId} from '#inventory/contract.ts'
 import {cover} from '#inventory/iphone.ts'
@@ -54,6 +54,38 @@ export function directoryOf(screen: DeployScreen, scheme: Scheme) {
 		range: screen.historyRange,
 		scheme
 	} satisfies Directory
+}
+
+// A history problem: red with Retry when asking again can help, else amber.
+function noticeRow(screen: DeployScreen, directory: Directory, id: string, notice: HistoryNotice) {
+	const palette = palettes[directory.scheme]
+	return row<never>(system, {
+		action: notice.retry
+			? rowAction<never>(system, {disabled: false, hue: directory.hue, label: 'Retry'}, el =>
+					screen.retry(el, 'buttonPress')
+				)
+			: undefined,
+		color: notice.retry ? palette.error : palette.warning,
+		id,
+		name: notice.line
+	})
+}
+
+// The machine's history notice in its own section under its chart.
+export function noticeSection(
+	screen: DeployScreen,
+	directory: Directory,
+	key: string,
+	notice: Option.Option<HistoryNotice>
+) {
+	return Option.getOrUndefined(
+		Option.map(notice, found => section<never>(system, key, '', noticeRow(screen, directory, key, found)))
+	)
+}
+
+// Why a section's history may be missing, with Retry, in the section it belongs to.
+export function problemRow(screen: DeployScreen, directory: Directory, id: string, problem: Option.Option<string>) {
+	return Option.getOrUndefined(Option.map(problem, line => noticeRow(screen, directory, id, {line, retry: true})))
 }
 
 // What the moment under a finger read, else the latest: every number follows it.
@@ -138,6 +170,7 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory) {
 							})
 						)
 					),
+					Option.isSome(directory.board) && noticeSection(screen, directory, 'history', screen.historyNotice),
 					...Option.toArray(
 						Option.map(screen.machine, machine =>
 							section<never>(
@@ -220,7 +253,8 @@ export function machinePage(h: PhoneHost, screen: DeployScreen, directory: Direc
 									{label: 'DISK', value: machine.disk},
 									...Option.toArray(Option.map(screen.load, value => ({label: 'LOAD', value})))
 								]),
-								...Option.toArray(chart)
+								...Option.toArray(chart),
+								Option.isSome(chart) && noticeSection(screen, directory, 'history', screen.historyNotice)
 							]
 						})
 					),

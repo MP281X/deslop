@@ -29,7 +29,7 @@ import {
 } from '#inventory/screen.ts'
 import type {InventoryRead} from '#inventory/screen.ts'
 import {workloadName} from '#inventory/shared.ts'
-import {MACHINE, loadAverages, machineDetail} from '#machine/screen.ts'
+import {MACHINE, historyNotice, loadAverages, machineDetail} from '#machine/screen.ts'
 import {metricsFields, metricsMessages} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
 
@@ -161,7 +161,6 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	// While a range just chosen loads, the history of the range left stays on the board.
 	const held = AsyncResult.isInitial(model.metrics) ? model.held : Option.none()
 	const history = Option.orElse(read, () => Option.map(held, found => found.history))
-	const app = AsyncResult.value(model.appHistory)
 	const rows = rowsOf(model.inventory)
 	const range = rangeOf(model.route)
 	const latest = Option.flatMap(history, found => Array.last(found.samples))
@@ -201,7 +200,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 							Option.map(ack => ack.text)
 						)
 					},
-					app
+					model.appHistory
 				)
 			)
 		),
@@ -233,6 +232,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		// The history failed with nothing kept to draw.
 		historyFailed: Option.contains(readState([model.metrics]), 'failed'),
 		historyLoading: AsyncResult.isInitial(model.metrics),
+		historyNotice: historyNotice(model.metrics),
 		historyRange: Option.isNone(read) ? Option.match(held, {onNone: () => range, onSome: found => found.range}) : range,
 		// The link a row opens: the route Select goes to.
 		href: (target: ItemId) =>

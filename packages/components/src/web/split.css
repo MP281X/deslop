@@ -1168,13 +1168,15 @@
 @media (pointer: coarse) {
 	.split-back,
 	.split-button,
-	.split-range > button {
+	.split-range > button,
+	.split-head .design-toolbar .design-control {
 		position: relative;
 	}
 
 	.split-back::after,
 	.split-button::after,
-	.split-range > button::after {
+	.split-range > button::after,
+	.split-head .design-toolbar .design-control::after {
 		content: '';
 		inset: -8px 0;
 		position: absolute;

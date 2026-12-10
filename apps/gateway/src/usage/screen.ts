@@ -4,6 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {bars} from '@deslop/components/board'
 import {usdOf} from '@deslop/components/format'
+import type {PaneRead} from '@deslop/components/panes'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -32,6 +33,15 @@ export function readPane<A>(read: AsyncResult.AsyncResult<A, unknown>, label: st
 		return {loading: false, problem: Option.some(`Couldn’t refresh ${label}`), retry: true, value}
 	}
 	return {loading: Option.isNone(value), problem: Option.none<string>(), retry: false, value}
+}
+
+// What keeps a detail from saying its item is missing: the first list it is looked up in that failed, with Retry where asking again can help, else one still on its way.
+export function lookupRead(lists: readonly PaneRead[]) {
+	return pipe(
+		Array.findFirst(lists, list => Option.isSome(list.problem)),
+		Option.orElse(() => Array.findFirst(lists, list => list.loading)),
+		Option.map(list => ({loading: list.loading, problem: list.problem, retry: list.retry}) satisfies PaneRead)
+	)
 }
 
 export type KeyUse = {readonly cost: number; readonly costUncertain: boolean; readonly tokens: number}

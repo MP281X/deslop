@@ -12,7 +12,7 @@ import {tracesSite} from './screen.ts'
 
 import {itemOwner} from '#inventory/shared.ts'
 import {historyRead} from '#machine/screen.ts'
-import {colorOf, machinePage, withChart} from '#machine/web.ts'
+import {colorOf, machinePage, noticeSection, problemRow, withChart} from '#machine/web.ts'
 import type {Directory} from '#machine/web.ts'
 
 // A detail with nothing to show: one centred line.
@@ -64,6 +64,7 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 						rows: [
 							!app.scheduled && kpiStrip(h, 'kpis', [{label: 'CPU', value: app.cpu}]),
 							app.charted && chart,
+							app.charted && chart !== false && noticeSection(h, screen, 'history', screen.historyNotice),
 							Array.isReadonlyArrayNonEmpty(links) &&
 								section(
 									h,
@@ -82,22 +83,18 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 										})
 									)
 								),
-							Array.isReadonlyArrayNonEmpty(app.processes) &&
-								section(
-									h,
-									'processes',
-									'Processes',
-									Array.map(app.processes, process =>
+							(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&
+								section(h, 'processes', 'Processes', [
+									...Array.map(app.processes, process =>
 										row(h, {id: process.key, name: process.label, value: process.memory})
-									)
-								),
-							Array.isReadonlyArrayNonEmpty(app.facts) &&
-								section(
-									h,
-									'facts',
-									'Details',
-									Array.map(app.facts, fact => row(h, {id: fact.label, name: fact.label, value: fact.value}))
-								)
+									),
+									problemRow(h, screen, 'processes-problem', app.processProblem)
+								]),
+							(Array.isReadonlyArrayNonEmpty(app.facts) || Option.isSome(app.restartProblem)) &&
+								section(h, 'facts', 'Details', [
+									problemRow(h, screen, 'restarts-problem', app.restartProblem),
+									...Array.map(app.facts, fact => row(h, {id: fact.label, name: fact.label, value: fact.value}))
+								])
 						]
 					})
 			),

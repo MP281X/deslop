@@ -1,5 +1,7 @@
 import {Array, DateTime, Duration, Function, Number, Option, Record, String, pipe} from 'effect'
 
+import {AsyncResult} from 'effect/reactivity'
+
 import {HEADROOM, SLOTS, bars} from '@deslop/components/board'
 import {READY} from '@deslop/components/panes'
 import type {PaneRead} from '@deslop/components/panes'
@@ -11,6 +13,7 @@ import type {AppId, Snapshot} from '#inventory/contract.ts'
 import {shown} from '#inventory/screen.ts'
 import type {AppSample, MachineHistory, Sample} from '#metrics/contract.ts'
 import {bytesLabel} from '#metrics/screen.ts'
+import type {MetricsRead} from '#metrics/screen.ts'
 
 export const MACHINE = ItemId.make('machine')
 
@@ -124,6 +127,19 @@ export function boardOfHistory(history: MachineHistory, range: TimeFrame) {
 	const board = saved?.range === range ? saved.board : boardOf(history, range)
 	boards.set(history, {board, range})
 	return board
+}
+
+// A line beside history that is drawn but may not be whole or current: red with Retry when asking again can help, else amber.
+export type HistoryNotice = {readonly line: string; readonly retry: boolean}
+
+// What the machine's history says of itself beside its board: a refresh that failed, readings the server couldn't take, or none taken lately.
+export function historyNotice(metrics: MetricsRead) {
+	return Option.flatMap(AsyncResult.value(metrics), history => {
+		if (AsyncResult.isFailure(metrics)) return Option.some({line: 'Couldn’t refresh history', retry: true})
+		if (Option.isSome(history.error)) return Option.some({line: 'Some readings failed', retry: false})
+		if (history.stale) return Option.some({line: 'History may be out of date', retry: false})
+		return Option.none()
+	})
 }
 
 // A page drawn from the history: its progress until the board arrives, or why it never did.

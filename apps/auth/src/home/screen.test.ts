@@ -161,13 +161,15 @@ it('finds the slot of a number', () => {
 	assert.isTrue(Option.isNone(indexOf(board, board.first - 1)))
 })
 
-it('keeps the list waiting until the requests have arrived, and says when an admin’s people could not be read', () => {
-	assert.isTrue(homeOf(modelOf([phone], AsyncResult.initial(), '24h'), now, Option.some(viewer)).read.loading)
+it('keeps the list waiting until the requests have arrived, and says when an admin’s people could not be read only on their pages', () => {
+	const waiting = homeOf(modelOf([phone], AsyncResult.initial(), '24h'), now, Option.some(viewer))
+	assert.isTrue(waiting.read.loading)
+	assert.isTrue(waiting.paneReads.Session.loading)
 	const ready = homeOf(modelOf([phone], AsyncResult.success([]), '24h'), now, Option.some(viewer)).read
 	assert.isFalse(ready.loading)
 	assert.isTrue(Option.isNone(ready.problem))
 	const admin = {...viewer, role: 'Admin'} as const
-	const failed = homeOf(
+	const home = homeOf(
 		{
 			...modelOf([phone], AsyncResult.success([]), '24h'),
 			account: AsyncResult.success(Option.some(admin)),
@@ -179,7 +181,10 @@ it('keeps the list waiting until the requests have arrived, and says when an adm
 		},
 		now,
 		Option.some(admin)
-	).read
-	assert.deepStrictEqual(failed.problem, Option.some('Couldn’t load people'))
-	assert.isTrue(failed.retry)
+	)
+	assert.deepStrictEqual(
+		[home.read.problem, home.paneReads.Person.problem, home.paneReads.Session.problem],
+		[Option.some('Couldn’t load people'), Option.some('Couldn’t load people'), Option.none()]
+	)
+	assert.isTrue(home.read.retry && home.paneReads.Person.retry)
 })

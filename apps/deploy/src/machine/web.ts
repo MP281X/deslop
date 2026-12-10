@@ -12,7 +12,7 @@ import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
-import {chartCell, list, row, section} from '@deslop/components/web/split'
+import {chartCell, list, row, rowAction, section} from '@deslop/components/web/split'
 import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
@@ -29,7 +29,7 @@ import {
 	memoryBarsOf,
 	usedLabel
 } from './screen.ts'
-import type {Board} from './screen.ts'
+import type {Board, HistoryNotice} from './screen.ts'
 
 import type {AppId, ItemId} from '#inventory/contract.ts'
 import {SECTIONS, shown} from '#inventory/screen.ts'
@@ -37,15 +37,35 @@ import {itemOwner} from '#inventory/shared.ts'
 import {cover} from '#inventory/web.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 
-export const HUE = 'var(--design-accent-deploy)'
 const ERROR = 'var(--design-error)'
 const WARNING = 'var(--design-warning)'
+export const HUE = 'var(--design-accent-deploy)'
 
 // Colour is for state only: a quiet row has none.
 export function colorOf(health: string) {
 	if (health === 'error') return ERROR
 	if (health === 'warning') return WARNING
 	return undefined
+}
+
+// A history problem: red with Retry when asking again can help, else amber.
+function noticeRow(h: WebHost, screen: DeployScreen, id: string, notice: HistoryNotice) {
+	return row(h, {
+		action: notice.retry ? rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, screen.retry) : undefined,
+		color: notice.retry ? ERROR : WARNING,
+		id,
+		name: notice.line
+	})
+}
+
+// The machine's history notice in its own section under its chart.
+export function noticeSection(h: WebHost, screen: DeployScreen, key: string, notice: Option.Option<HistoryNotice>) {
+	return Option.getOrUndefined(Option.map(notice, found => section(h, key, '', noticeRow(h, screen, key, found))))
+}
+
+// Why a section's history may be missing, with Retry, in the section it belongs to.
+export function problemRow(h: WebHost, screen: DeployScreen, id: string, problem: Option.Option<string>) {
+	return Option.getOrUndefined(Option.map(problem, line => noticeRow(h, screen, id, {line, retry: true})))
 }
 
 // The board and what a tap on its chart chose, which both columns draw from.
@@ -229,6 +249,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 					})
 				)
 			),
+			Option.isSome(found) && noticeSection(h, screen, 'history', screen.historyNotice),
 			...Option.toArray(
 				Option.map(screen.machine, machine =>
 					section(
@@ -290,7 +311,8 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 										{label: 'Disk', value: machine.disk},
 										...Option.toArray(Option.map(screen.load, value => ({label: 'Load', value})))
 									]),
-									chart
+									chart,
+									chart !== false && noticeSection(h, screen, 'history', screen.historyNotice)
 								]
 							})
 					),

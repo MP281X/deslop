@@ -220,9 +220,10 @@ export function home(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, filter: 
 		key: 'board',
 		props: {first: drawn.board.first, span: Option.some(screen.activityRange)},
 		view: state => {
-			// The moment a finger is on, else the whole range.
+			// The moment a finger is on, else the whole range; a held chart is a picture of the range left, as on the web, so it names neither.
+			const held = screen.activityUnread
 			const moment = pipe(
-				Option.fromUndefinedOr(state.slot),
+				Option.filter(Option.fromUndefinedOr(state.slot), () => !held),
 				Option.flatMap(slot => indexOf(drawn.board, slot)),
 				Option.match({
 					onNone: () => ({
@@ -232,20 +233,24 @@ export function home(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, filter: 
 					onSome: index => drawn.board.moments[index] ?? {failures: 0, runs: 0}
 				})
 			)
+			const chart = boardChart(drawn.board, screen.activityRange, drawn.bars.total)
+			const cell = chartCell<never>(system, {
+				chart: held ? {...chart, readouts: []} : chart,
+				detail:
+					!held && moment.failures > 0
+						? {color: palette.error, text: `${compactCountFormat.format(moment.failures)} failed`}
+						: undefined,
+				pick: state.pick,
+				total: Option.some({unit: runsUnit(moment.runs), value: held ? '—' : compactCountFormat.format(moment.runs)})
+			})
 			return rows(
 				Option.some(
-					chartCell<never>(system, {
-						chart: boardChart(drawn.board, screen.activityRange, drawn.bars.total),
-						detail:
-							moment.failures > 0
-								? {color: palette.error, text: `${compactCountFormat.format(moment.failures)} failed`}
-								: undefined,
-						pick: state.pick,
-						total: Option.some({
-							unit: runsUnit(moment.runs),
-							value: screen.activityUnread ? '—' : compactCountFormat.format(moment.runs)
-						})
-					})
+					held && cell !== false
+						? cell.prop('modifiers', [
+								Modifier.cases.disabled.make({disabled: true}),
+								Modifier.cases.opacity.make({value: 0.4})
+							])
+						: cell
 				)
 			)
 		}

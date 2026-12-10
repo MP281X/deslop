@@ -19,19 +19,16 @@ const connected: WatchedConnection = {
 }
 
 it('offers Reconnect only where the server needs it, and says why beside it', () => {
-	const [healthy] = serverRows([connected], Option.none())
+	const [healthy] = serverRows([connected], {})
 	assert.deepStrictEqual(healthy?.action, Option.none())
 	assert.deepStrictEqual(healthy?.problem, Option.none())
 	const failing = [{...connected, error: Option.some(FailureReason.cases.Timeout.make({}))}]
-	const [timedOut] = serverRows(failing, Option.none())
+	const [timedOut] = serverRows(failing, {})
 	assert.deepStrictEqual(timedOut?.action, Option.some('Reconnect'))
 	assert.deepStrictEqual(timedOut?.problem, Option.some('It did not answer in time'))
-	const [connecting] = serverRows(failing, Option.some({id: connected.id, text: 'Connecting…'}))
+	const [connecting] = serverRows(failing, {[connected.id]: 'Connecting…'})
 	assert.deepStrictEqual(connecting?.problem, Option.some('Connecting…'))
-	assert.deepStrictEqual(
-		serverRows([{...connected, status: 'Not connected'}], Option.none())[0]?.action,
-		Option.some('Sign In')
-	)
+	assert.deepStrictEqual(serverRows([{...connected, status: 'Not connected'}], {})[0]?.action, Option.some('Sign In'))
 })
 
 it('gives a logo only to the server that really is that app or service, whatever its short id', () => {

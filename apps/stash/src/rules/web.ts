@@ -1,6 +1,7 @@
 import {Array, Function, Option, pipe} from 'effect'
 
 import {countOf} from '@deslop/components/format'
+import {READY} from '@deslop/components/panes'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -10,6 +11,7 @@ import {LogoTile} from '@deslop/components/web/tile'
 
 import type {StashScreen} from '#app'
 
+import {absenceConfirmed} from './screen.ts'
 import type {ruleSections} from './screen.ts'
 
 import type {noteRow} from '#home/screen.ts'
@@ -52,15 +54,11 @@ export function noteRows(h: WebHost, screen: StashScreen, key: string, notes: re
 	)
 }
 
-// The detail's one centred line, said only once the notes are read; until then it waits, and a failed read says so once, in the list.
+// The detail's one centred line, said only once the notes are read; until then it waits, or says their read failed with Retry.
 function unavailable(screen: StashScreen, line: string) {
 	return {
 		content: Function.constUndefined,
-		read: {
-			loading: screen.notesRead.loading,
-			problem: Option.liftPredicate(line, () => !screen.notesRead.loading && Option.isNone(screen.notesRead.problem)),
-			retry: false
-		},
+		read: absenceConfirmed(screen.notesRead) ? {...READY, problem: Option.some(line)} : screen.notesRead,
 		title: ''
 	} satisfies ColumnOptions<never>
 }

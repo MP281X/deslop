@@ -44,6 +44,7 @@ const Screen = definition.make({
 		account: AsyncResult.initial(),
 		aiUsage: AsyncResult.initial(),
 		busy: false,
+		connectErrors: {},
 		connectFeedback: Option.none(),
 		entryDraft: Option.none(),
 		entrySheet: Option.none(),
@@ -113,9 +114,8 @@ const Screen = definition.make({
 							}
 						})
 					),
-				// The list waits until the keys or the servers are read; then a list that failed, or the saved view, says so under its title. A detail with nothing to show waits for both, and says so once one was read.
+				// The list waits until the keys or the servers are read; then a list that failed, or the saved view, says so under its title.
 				lists: {
-					listed,
 					note: pipe(
 						saved ? Option.some(SAVED_VIEW) : servers.problem,
 						Option.orElse(() => keys.problem),
@@ -127,8 +127,7 @@ const Screen = definition.make({
 								[keys, servers],
 								Array.findFirst(read => Option.isSome(read.problem)),
 								Option.getOrElse(() => ({...READY, loading: true}))
-							),
-					settled: !keys.loading && !servers.loading
+							)
 				},
 				open: p.part((el, event: string, item: DirectoryPane) => el.on(event, Message.DirectoryOpened({pane: item}))),
 				pane,

@@ -71,8 +71,10 @@ export function bookingPastes(
 		return Stream.map(device.paste, input => ({dropped: false, input: Option.some(input)}))
 	}
 	if (!state[1]) return Stream.empty
+	// With the sheet closed, a paste on the page adds its booking as a drop does.
+	const pastes = Stream.map(device.paste, input => ({dropped: true, input: Option.some(input)}))
 	return Option.match(device.clipboard, {
-		onNone: () => Stream.empty,
+		onNone: () => pastes,
 		onSome: readClipboard =>
 			Stream.unwrap(
 				Effect.gen(function* () {

@@ -56,9 +56,19 @@ export type ServerRow = {
 	readonly problem: Option.Option<string>
 }
 
+// Why a server needs him, as its read says: its authorization expired, its last failure, or it never connected.
+export function reasonOf(server: ConnectionItem) {
+	if (server.status === 'Expired') return Option.some('Authorization expired')
+	return pipe(
+		server.error,
+		Option.map(failureMessage),
+		Option.orElse(() => Option.liftPredicate<string>(server.status, status => status === 'Not connected'))
+	)
+}
+
 export function serverRows(
 	servers: readonly WatchedConnection[],
-	feedback: Option.Option<{readonly id: ServerId; readonly text: string}>
+	notes: Readonly<Record<ServerId, string>>
 ): readonly ServerRow[] {
 	return pipe(
 		servers,
@@ -70,19 +80,7 @@ export function serverRows(
 			})
 		),
 		Array.map(server => {
-			const problem: Option.Option<string> =
-				server.status === 'Expired'
-					? Option.some('Authorization expired')
-					: pipe(
-							server.error,
-							Option.map(failureMessage),
-							Option.orElse(() => Option.liftPredicate(server.status, status => status === 'Not connected'))
-						)
-			const note = pipe(
-				feedback,
-				Option.filter(found => found.id === server.id),
-				Option.map(found => found.text)
-			)
+			const problem = reasonOf(server)
 			return {
 				action: Option.map(problem, () => (server.status === 'Connected' ? 'Reconnect' : 'Sign In')),
 				addedAt: server.addedAt,
@@ -91,7 +89,13 @@ export function serverRows(
 				mark: markOf(Option.some(server)),
 				name: server.name,
 				names: server.names,
-				problem: Option.map(problem, reason => Option.getOrElse(note, () => reason))
+				problem: Option.map(problem, reason =>
+					pipe(
+						notes,
+						Record.get(server.id),
+						Option.getOrElse(() => reason)
+					)
+				)
 			}
 		})
 	)
