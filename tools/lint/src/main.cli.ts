@@ -4,7 +4,7 @@ import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
 import {Array, Effect, FileSystem, Function, Option, Path, Record, Schema, String, pipe} from 'effect'
 
-import {Command} from 'effect/cli'
+import {Command, Flag} from 'effect/cli'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 import {checkMutants} from '#mutants.ts'
@@ -187,7 +187,12 @@ const command = pipe(
 		Command.make('app-styles', {}, checkAppStyles),
 		Command.make('app-files', {}, () => checkAppFiles),
 		Command.make('agent-text', {}, () => checkAgentText),
-		Command.make('mutants', {}, () => checkMutants)
+		Command.make(
+			'mutants',
+			// A stacked pull request passes the layer it merges into, so each layer mutates only its own lines.
+			{base: Flag.String('base').pipe(Flag.withDefault('origin/main'))},
+			options => checkMutants(options.base)
+		)
 	])
 )
 

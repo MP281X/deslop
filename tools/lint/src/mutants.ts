@@ -1,18 +1,4 @@
-import {
-	Array,
-	Config,
-	Effect,
-	FileSystem,
-	Function,
-	Number,
-	Option,
-	Path,
-	Record,
-	Schema,
-	Stream,
-	String,
-	pipe
-} from 'effect'
+import {Array, Effect, FileSystem, Function, Number, Option, Path, Record, Schema, Stream, String, pipe} from 'effect'
 
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
@@ -106,13 +92,11 @@ const runPackage = Effect.fnUntraced(function* (directory: string, mutate: reado
 	)
 })
 
-// Mutates the lines this branch adds or changes in tested packages, and fails on every change their tests still pass.
-export const checkMutants = Effect.gen(function* () {
+// Mutates the lines this branch adds or changes since `base` in tested packages, and fails on every change their tests still pass.
+export const checkMutants = Effect.fn('Mutants.checkMutants')(function* (base: string) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-	// A stacked pull request diffs against the layer it merges into, so each layer mutates only its own lines.
-	const base = `origin/${yield* Config.withDefault(Config.String('GITHUB_BASE_REF'), 'main')}`
 	// Each changed source file's added line ranges, as Stryker's `file:start-end`, grouped by the package that tests it.
 	const changed = pipe(
 		yield* Effect.scoped(
