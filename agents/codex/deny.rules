@@ -1,6 +1,6 @@
 # Commands agents never run. Codex matches exact leading tokens, so `git -C <dir> push`, `git push origin <branch>:main`
-# and more than two push flags get through; the prompt forbids them (instructions.md, Defaults). Merges, API and cloud
-# writes run only after his one-word "allow" for that command (same section).
+# and more than two push flags get through; the prompt forbids them (preferences.md, Boundaries: Git safety). Merges, API
+# and cloud writes run only after the user's one-word "allow" for that command (same section: Approvals).
 # Codex checks each rule's examples when it loads the file.
 
 PROTECTED = [
