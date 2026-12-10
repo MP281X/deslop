@@ -358,7 +358,8 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			WHERE id IN (SELECT value FROM json_each(${yield* encodeIds(Array.map(resources, row => row.id))}))
 			AND NOT EXISTS (SELECT 1 FROM traces WHERE resource = resources.id)
 			AND NOT EXISTS (SELECT 1 FROM spans WHERE resource = resources.id)
-			AND NOT EXISTS (SELECT 1 FROM logs WHERE resource = resources.id)`
+			AND NOT EXISTS (SELECT 1 FROM logs WHERE resource = resources.id)
+			AND NOT EXISTS (SELECT 1 FROM metrics WHERE resource = resources.id)`
 		yield* sql`DELETE FROM statements
 			WHERE id IN (SELECT value FROM json_each(${yield* encodeIds(Array.map(statements, row => row.id))}))
 			AND id NOT IN (SELECT statement FROM spans WHERE statement IS NOT NULL)`

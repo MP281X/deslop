@@ -23,12 +23,11 @@ import {ingestionStore} from './storage.ts'
 
 import {appName, sideOf} from '#telemetry/contract.ts'
 import type {AppName, Span, SpanLink, TraceId} from '#telemetry/contract.ts'
-import {traceKey} from '#telemetry/diagnostics.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 
 function publish(change: {changed: boolean; ids: readonly TraceId[]}) {
 	if (!change.changed) return Effect.void
-	return Reactivity.invalidate(['telemetry', ...Array.map(change.ids, traceKey)])
+	return Reactivity.invalidate({telemetry: [], trace: change.ids})
 }
 
 export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/ingestion/server/Ingestion', {

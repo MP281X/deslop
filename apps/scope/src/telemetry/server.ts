@@ -1,7 +1,6 @@
 import type {Cause, Equivalence} from 'effect'
 import {
 	Array,
-	Cache,
 	Context,
 	DateTime,
 	Duration,
@@ -11,6 +10,7 @@ import {
 	Number,
 	Option,
 	Order,
+	RcMap,
 	Record,
 	Schema,
 	Stream,
@@ -22,7 +22,8 @@ import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {liveRead} from '@deslop/runtime/shared/live-read'
-import {TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
+import type {TimeFrame} from '@deslop/runtime/shared/time'
+import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import {
 	AppName,
@@ -295,8 +296,6 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		})
 		// A wake-up at that moment, checked at least once a minute since a write can bring an earlier one.
 
-		// Cache lookups may run in an RPC's scope; shared sources belong to this service instead.
-		const serviceScope = yield* Effect.scope
 		// What a range's watchers share: the read, run again on a write, when the oldest trace leaves the frame, or on a wake.
 		function sharedRead<A, E>(
 			range: TimeFrame,
@@ -335,11 +334,10 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				// liveRead owns buffering and the cooldown; the shared stream replays its latest answer.
 				Stream.merge(wakes),
 				liveRead(read),
-				sharedTail({range, same, scope: serviceScope, span})
+				sharedTail({range, same, span})
 			)
 		}
-		const overviews = yield* Cache.make({
-			capacity: TimeFrame.literals.length,
+		const overviews = yield* RcMap.make({
 			lookup: (range: TimeFrame) =>
 				sharedRead(
 					range,
@@ -348,8 +346,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					Schema.toEquivalence(Overview)
 				)
 		})
-		const activities = yield* Cache.make({
-			capacity: TimeFrame.literals.length,
+		const activities = yield* RcMap.make({
 			lookup: (range: TimeFrame) =>
 				sharedRead(
 					range,
@@ -364,8 +361,8 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			...diagnostics,
 			fragments: {...diagnostics.fragments, percentiles, traceFrom},
 			readOverview,
-			watch: (range: TimeFrame) => Stream.unwrap(Cache.get(overviews, range)),
-			watchActivity: (range: TimeFrame) => Stream.unwrap(Cache.get(activities, range))
+			watch: (range: TimeFrame) => Stream.unwrap(RcMap.get(overviews, range)),
+			watchActivity: (range: TimeFrame) => Stream.unwrap(RcMap.get(activities, range))
 		}
 	})
 }) {
