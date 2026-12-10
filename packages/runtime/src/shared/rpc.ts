@@ -17,16 +17,10 @@ export const layerRpcMetrics = Layer.succeed(
 	RpcMetrics.of((effect, options) => {
 		if (RpcSchema.isStreamSchema(options.rpc.successSchema)) {
 			const active = Metric.withAttributes(rpcStreamsActive, {method: options.rpc._tag})
-			// The request's scope outlives a subscription's stream, so the gauge falls when it closes.
+			// The request's scope outlives a subscription's stream, so the gauge falls when it closes; opening it counts with its outcome.
 			return Effect.andThen(
-				Effect.acquireRelease(
-					Effect.andThen(
-						Metric.update(Metric.withAttributes(rpcRequests, {method: options.rpc._tag, outcome: 'ok'}), 1),
-						Metric.modify(active, 1)
-					),
-					() => Metric.modify(active, -1)
-				),
-				effect
+				Effect.acquireRelease(Metric.modify(active, 1), () => Metric.modify(active, -1)),
+				counted(rpcRequests, outcome => ({method: options.rpc._tag, outcome}), effect)
 			)
 		}
 		return Effect.trackDuration(

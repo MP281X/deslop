@@ -148,7 +148,10 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	const restoreSignOut = Effect.fnUntraced(function* (expected: number) {
 		const store = Option.getOrUndefined(state.localSignOut)
 		if (expected !== 0 || Option.isSome(MutableRef.get(state.locallySignedOut)) || store === undefined) return
-		const marker = yield* Effect.map(store.read, Option.getOrUndefined)
+		// An unreadable marker leaves the account check to run; the next check reads it again.
+		const read = yield* Effect.result(store.read)
+		if (Result.isFailure(read)) return yield* Effect.logWarning('The sign-out marker could not be read', read.failure)
+		const marker = Option.getOrUndefined(read.success)
 		if (!state.isCurrent(expected)) return
 		MutableRef.set(state.locallySignedOut, Option.some(marker !== undefined))
 		if (marker === undefined) return

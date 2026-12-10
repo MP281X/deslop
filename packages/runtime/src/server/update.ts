@@ -68,7 +68,10 @@ export function runtimeUrl(host: string, port: string) {
 		Match.value(host),
 		Match.when('0.0.0.0', Function.constant('127.0.0.1')),
 		Match.when('::', Function.constant('[::1]')),
-		Match.when(String.includes(':'), value => `[${value}]`),
+		Match.when(
+			value => String.includes(value, ':') && !String.startsWith(value, '['),
+			value => `[${value}]`
+		),
 		Match.orElse((value: string) => value)
 	)
 	return pipe(

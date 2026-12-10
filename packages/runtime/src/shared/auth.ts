@@ -133,7 +133,7 @@ export function failureOptions(error: AuthError) {
 const IDENTITY_RECHECK = Duration.minutes(5)
 const IDENTITY_LEASE = Duration.minutes(15)
 
-// Fails once Auth refuses the caller or names someone else, or stays unreachable until its last answer is fifteen minutes old, counting the time an unanswered check is in flight.
+// Fails once Auth refuses the caller, names someone else or changes their access (a new display name is the same person), or stays unreachable until its last answer is fifteen minutes old, counting the time an unanswered check is in flight.
 export function recheckUser(current: Effect.Effect<User, AuthError>, found: User) {
 	return current.pipe(
 		Effect.retry({
@@ -154,7 +154,7 @@ export function recheckUser(current: Effect.Effect<User, AuthError>, found: User
 				)
 		}),
 		Effect.filterOrFail(
-			next => next.id === found.id && next.admin === found.admin && next.name === found.name,
+			next => next.id === found.id && next.admin === found.admin,
 			() =>
 				AuthError.make({
 					cause: Option.none(),

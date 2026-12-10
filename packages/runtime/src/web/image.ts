@@ -3,7 +3,6 @@ import {Effect, Number, Option, Predicate} from 'effect'
 export const encodeJpeg = Effect.fn('Image.encodeJpeg')(function* <E>(
 	image: Blob,
 	options: {
-		readonly alpha: boolean
 		readonly canvasError: () => E
 		readonly maxEdge?: number
 		readonly quality: number
@@ -18,8 +17,9 @@ export const encodeJpeg = Effect.fn('Image.encodeJpeg')(function* <E>(
 	const canvas = document.createElement('canvas')
 	canvas.width = Number.max(1, Number.round(size * bitmap.width, 0))
 	canvas.height = Number.max(1, Number.round(size * bitmap.height, 0))
-	const context = canvas.getContext('2d', {alpha: options.alpha})
+	const context = canvas.getContext('2d', {alpha: false})
 	if (Predicate.isNull(context)) return yield* Effect.fail(options.canvasError())
+	// JPEG has no transparency: what a PNG leaves clear turns white, not black.
 	context.fillStyle = '#fff'
 	context.fillRect(0, 0, canvas.width, canvas.height)
 	context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
