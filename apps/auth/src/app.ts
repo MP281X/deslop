@@ -63,7 +63,6 @@ const Screen = Component.define({
 		account: AsyncResult.initial(),
 		admission: Option.none(),
 		denying: Option.none(),
-		ended: Option.none(),
 		ending: Option.none(),
 		hasListBehind: false,
 		people: AsyncResult.initial(),
@@ -256,7 +255,6 @@ const Screen = Component.define({
 				account: message.result,
 				admission: Option.none(),
 				denying: Option.none(),
-				ended: Option.none(),
 				ending: Option.none(),
 				people: AsyncResult.initial(),
 				requests: AsyncResult.initial(),
@@ -318,10 +316,10 @@ const Screen = Component.define({
 				Option.match({
 					onNone: () => $.model,
 					onSome: viewer =>
-						$.evolve({ended: Option.some(message.id), ending: Option.none(), sessionError: Option.none()}).run(
+						$.evolve({ending: Option.none(), sessionError: Option.none()}).run(
 							Command.match(EndSession.make({id: message.id}), {
-								onFailure: () => Message.SessionEnded({failed: true, viewer: viewer.id}),
-								onSuccess: () => Message.SessionEnded({failed: false, viewer: viewer.id})
+								onFailure: () => Message.SessionEndFailed({viewer: viewer.id}),
+								onSuccess: Function.constant(Component.noop)
 							}),
 							...closeSession($.model.route, message.id)
 						)
@@ -359,14 +357,13 @@ const Screen = Component.define({
 				openItem($.model.route, isDetail, {pane: Option.some('detail'), person: Option.some(message.id)})
 			)
 		},
-		SessionEnded: ($, message) => {
-			if (!message.failed || !isViewer($.model.account, message.viewer)) return $.model
-			return $.evolve({ended: Option.none(), sessionError: Option.some('Couldn’t end session')})
+		SessionEndFailed: ($, message) => {
+			if (!isViewer($.model.account, message.viewer)) return $.model
+			return $.evolve({sessionError: Option.some('Couldn’t end session')})
 		},
 		Sessions: ($, message) => {
 			if (!isMember($.model.account, message.viewer)) return $.model
-			// The session whose end is under way stays on its row until a read no longer lists it.
-			return $.evolve({ended: Option.filter(id => isListed(message.result, id)), sessions: message.result})
+			return $.evolve({sessions: message.result})
 		},
 		SignIn: $ => {
 			if (!isHome($.model.route)) return $.model

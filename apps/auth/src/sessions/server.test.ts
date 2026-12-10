@@ -118,14 +118,6 @@ it.layer(layer)(test =>
 			const verified = yield* Effect.flatMap(sessions.current(first, 'verify'), Effect.fromOption)
 			assert.deepStrictEqual(verified.lastActivityAt, Option.some(DateTime.makeUnsafe(0)))
 			assert.deepStrictEqual(verified.lastSeenAt, DateTime.makeUnsafe(1001))
-			assert.deepStrictEqual(order(yield* Queue.take(a)), [
-				['Safari', false],
-				['Firefox', true]
-			])
-			assert.deepStrictEqual(order(yield* Queue.take(b)), [
-				['Safari', true],
-				['Firefox', false]
-			])
 
 			yield* TestClock.adjust('1 second')
 			yield* sessions.current(first, 'use')
@@ -144,7 +136,9 @@ it.layer(layer)(test =>
 			yield* sessions.forget(second)
 			assert.deepStrictEqual(order(yield* Queue.take(a)), [['Firefox', true]])
 			assert.deepStrictEqual(order(yield* Queue.take(b)), [['Firefox', false]])
-			yield* TestClock.setTime(DateTime.toEpochMillis(active.expiresAt) - 1)
+			yield* TestClock.setTime(
+				DateTime.toEpochMillis(Option.getOrThrow(active.lastActivityAt)) + Duration.toMillis(Duration.days(30)) - 1
+			)
 			assert.lengthOf(yield* sessions.list(user), 1)
 			yield* TestClock.adjust(Duration.millis(1))
 			assert.isTrue(Option.isNone(yield* sessions.current(first, 'use')))

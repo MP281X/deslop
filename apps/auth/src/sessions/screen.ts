@@ -52,8 +52,6 @@ function sessionDescription(session: SessionLabel, options: {readonly current: b
 
 // The browser sessions of whoever is signed in, the one they are asked to end, with the messages that fill them.
 export const sessionsFields = {
-	// The session whose end was confirmed, until a read no longer lists it.
-	ended: Schema.OptionFromOptional(Schema.String),
 	ending: Schema.OptionFromOptional(Ending),
 	requests: RequestsRead,
 	sessionError: Schema.OptionFromOptional(Schema.String),
@@ -64,7 +62,7 @@ export const sessionsMessages = {
 	CancelEndSession: {},
 	EndSession: {id: Schema.String},
 	Requests: {range: TimeFrame, result: RequestsRead, viewer: UserId},
-	SessionEnded: {failed: Schema.Boolean, viewer: UserId},
+	SessionEndFailed: {viewer: UserId},
 	Sessions: {result: SessionsRead, viewer: UserId}
 }
 
@@ -95,8 +93,8 @@ export function endingOf(ending: Option.Option<Ending>, sessions: SessionsRead, 
 	)
 }
 
-// A session leads with its browser and device, then its address; the one whose end is under way shows progress until a read no longer lists it.
-export function sessionEntries(sessions: SessionsRead, now: DateTime.Utc, ended: Option.Option<string>) {
+// A session leads with its browser and device, then its address.
+export function sessionEntries(sessions: SessionsRead, now: DateTime.Utc) {
 	return Option.match(readValue(sessions), {
 		onNone: () => (AsyncResult.isInitial(sessions) ? loading('sessions', 3) : problem(sessions, 'sessions')),
 		onSome: rows => {
@@ -106,7 +104,6 @@ export function sessionEntries(sessions: SessionsRead, now: DateTime.Utc, ended:
 				...Array.map(rows, session => {
 					const label = labelOf(session, now)
 					return row({
-						current: session.current,
 						item: {
 							id: session.id,
 							line: label.address,
@@ -127,8 +124,6 @@ export function sessionEntries(sessions: SessionsRead, now: DateTime.Utc, ended:
 									? 'phone'
 									: 'computer'
 						}),
-						pending: Option.contains(ended, session.id),
-						session: Option.some(label),
 						waiting: false
 					} satisfies AuthRow)
 				}),

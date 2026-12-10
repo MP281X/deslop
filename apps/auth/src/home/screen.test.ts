@@ -23,7 +23,6 @@ function session(id: string, browser: string) {
 		address: Option.some('10.0.0.1'),
 		browser,
 		current: false,
-		expiresAt: now,
 		id: SessionId.make(id),
 		lastActivityAt: Option.none()
 	})
@@ -56,7 +55,6 @@ function modelOf(
 		account: AsyncResult.success(Option.some(viewer)),
 		admission: Option.none(),
 		denying: Option.none(),
-		ended: Option.none(),
 		ending: Option.none(),
 		hasListBehind: false,
 		people: AsyncResult.initial(),

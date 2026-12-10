@@ -15,7 +15,6 @@ export class ListedSession extends Model.Class<ListedSession>('ListedSession')({
 	address: Model.FieldOption(Schema.String),
 	browser: Schema.String,
 	current: Schema.Boolean,
-	expiresAt: Schema.DateTimeUtcFromMillis,
 	id: SessionId,
 	lastActivityAt: Model.FieldOption(Schema.DateTimeUtcFromMillis)
 }) {}
