@@ -162,9 +162,7 @@ export function iphoneSession(
 			Effect.acquireRelease(
 				Effect.mapBoth(sessionHeaders, {
 					onFailure: (cause: unknown) =>
-						Socket.SocketError.make({
-							reason: Socket.SocketOpenError.make({cause: Option.some(cause), kind: 'Unknown'})
-						}),
+						Socket.SocketError.make({reason: Socket.SocketOpenError.make({cause, kind: 'Unknown'})}),
 					onSuccess: headers => {
 						const socket = Equal.byReferenceUnsafe(new WebSocket(socketUrl, [], {headers}))
 						MutableHashSet.add(sockets, socket)

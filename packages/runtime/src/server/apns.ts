@@ -1,5 +1,4 @@
 import {NodeHttpClient} from '@effect/platform-node'
-import Undici from '@effect/platform-node/Undici'
 
 import {
 	Cache,
@@ -58,11 +57,8 @@ function hostsOf(bundle: string) {
 export const layerApnsClient = Layer.effect(
 	HttpClient.HttpClient,
 	Effect.gen(function* () {
-		// APNs requires HTTP/2; the bundle exposes Undici's default export.
-		const dispatcher = yield* Effect.acquireRelease(
-			Effect.sync(() => new Undici.Agent({allowH2: true})),
-			agent => Effect.promise(() => agent.destroy())
-		)
+		// APNs requires HTTP/2.
+		const dispatcher = yield* NodeHttpClient.makeDispatcherOptions({allowH2: true})
 		return yield* Effect.provideService(NodeHttpClient.makeUndici, NodeHttpClient.Dispatcher, dispatcher)
 	})
 )
