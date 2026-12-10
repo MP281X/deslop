@@ -145,7 +145,13 @@ const SceneRead = AsyncResult.Schema({
 })
 
 export type PresenceModel = typeof PresenceModel.Type
-export const PresenceModel = Schema.Struct({color: Color, cursor: MoveVisitor, scene: SceneRead, viewport: Viewport})
+// No cursor until this tab's pointer first moves: the system pointer shows until then.
+export const PresenceModel = Schema.Struct({
+	color: Color,
+	cursor: Schema.Option(MoveVisitor),
+	scene: SceneRead,
+	viewport: Viewport
+})
 
 export const PresenceMessage = UiSchema.TaggedEnum({
 	ColorChanged: {color: Color},
@@ -161,7 +167,7 @@ export type PresenceHost = {
 }
 
 export function initialPresence(host: PresenceHost): PresenceModel {
-	return {color: Color.literals[0], cursor: {x: 0.5, y: 0.5}, scene: AsyncResult.initial(), viewport: host.viewport()}
+	return {color: Color.literals[0], cursor: Option.none(), scene: AsyncResult.initial(), viewport: host.viewport()}
 }
 
 export function presenceSubscriptions(host: PresenceHost) {

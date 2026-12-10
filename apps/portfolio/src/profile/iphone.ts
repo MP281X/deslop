@@ -149,14 +149,14 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 										list<never>(system, {
 											key: found.id,
 											rows: [
-												section<never>(
-													system,
-													'lines',
-													'',
-													Array.map(found.lines, (line, index) =>
+												section<never>(system, 'lines', '', [
+													// The period the list row shows stays in the detail.
+													Predicate.isNotUndefined(found.value) &&
+														row<never>(system, {id: 'period', mono: true, name: found.value}),
+													...Array.map(found.lines, (line, index) =>
 														row<never>(system, {id: `line:${index}`, name: line, wrap: true})
 													)
-												),
+												]),
 												Predicate.isNotUndefined(found.link) &&
 													section<never>(system, 'link', '', [
 														row<never>(system, {

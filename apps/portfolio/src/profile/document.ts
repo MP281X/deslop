@@ -107,7 +107,7 @@ const cvDocument = {
 					...Array.map(
 						CvScreen.projects,
 						project =>
-							`<li>${escaped(`${project.title}, ${Array.join(project.details, ', ')} (${project.aside})`)}: ${escaped(project.description)}</li>`
+							`<li>${escaped(`${project.title}, ${Array.join(project.details, ', ')}`)} (${link(project.repository)}): ${escaped(project.description)}</li>`
 					),
 					'</ul><h2>Education & Languages</h2><ul>',
 					...Array.map(

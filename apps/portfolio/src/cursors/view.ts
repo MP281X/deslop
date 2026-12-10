@@ -15,9 +15,10 @@ export function Cursor<M>(h: WebHost<M>, cursor: Visitor, options: {own: boolean
 	const at = cursor.x * size.width
 	// An 8px glyph plus 28px for the icon and padding.
 	const width = label.length * 8 + 28
-	const left = (size.width - 768) / 2
-	const right = (size.width + 768) / 2
-	const over = at < left ? at + width > left : at <= right || at - width < right
+	// The label sits right of the cursor, or left of it near the screen's edge, and hides where it would cover the 768px column.
+	const flipped = at + width > size.width - 8
+	const start = flipped ? at - width : at
+	const over = start < (size.width + 768) / 2 && start + width > (size.width - 768) / 2
 	const x = `${at}px`
 	const y = `${cursor.y * size.height}px`
 	const position = options.own
@@ -30,7 +31,7 @@ export function Cursor<M>(h: WebHost<M>, cursor: Visitor, options: {own: boolean
 		.style({'--cursor-color': cursor.color, '--cursor-transform': position.transform})
 		.children(
 			h.div
-				.class('flex items-center gap-1', at + width > size.width - 8 && '-translate-x-full flex-row-reverse')
+				.class('flex items-center gap-1', flipped && '-translate-x-full flex-row-reverse')
 				.children(
 					Icon(h, 'cursor', 'size-4 text-(--cursor-color)'),
 					!over &&
@@ -73,15 +74,11 @@ export function PresenceLayer<M>(draw: WebHost<M>, read: PresenceModel['scene'],
 						})
 				)
 			),
-		draw.div.class('contents').children(
-			draw.div.class('max-sm:contents mouse:contents hidden').children(
-				pipe(
-					scene.visitors,
-					Array.appendAll(scene.bots),
-					Array.filter(cursor => cursor.id !== scene.own),
-					Array.map(cursor => Cursor(draw, cursor, {own: false}, viewport))
-				)
-			)
+		pipe(
+			scene.visitors,
+			Array.appendAll(scene.bots),
+			Array.filter(cursor => cursor.id !== scene.own),
+			Array.map(cursor => Cursor(draw, cursor, {own: false}, viewport))
 		)
 	)
 }

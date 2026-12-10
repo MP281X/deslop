@@ -111,9 +111,8 @@ const EXPERIENCE = [
 	}
 ]
 
-const EDUCATION = [
-	{degree: 'Cloud Developer Diploma', grade: '95/100', period: '2022 – 2024', school: 'ITS Alto Adriatico'}
-]
+// The degree heads each study, then its school and grade, on every page.
+const EDUCATION = [{details: ['ITS Alto Adriatico', '95/100'], period: '2022 – 2024', title: 'Cloud Developer Diploma'}]
 
 const LANGUAGES = [
 	{language: 'Italian', level: 'Native'},
@@ -148,12 +147,12 @@ const ITEMS = [
 		value: undefined
 	})),
 	...Array.map(EDUCATION, study => ({
-		id: `education:${study.school}`,
-		lines: [study.degree, ...(Predicate.isNotUndefined(study.grade) ? [study.grade] : [])],
+		id: `education:${study.title}`,
+		lines: [],
 		link: undefined,
-		name: study.school,
+		name: study.title,
 		section: 'Education',
-		subtitle: '',
+		subtitle: Array.join(study.details, ' · '),
 		value: study.period
 	})),
 	...Array.map(SKILLS, skill => ({
