@@ -242,9 +242,7 @@ export function selectedDetail(
 				// Signing out is the account menu's, never an answer to a request.
 				actions: [],
 				detail: {
-					groups: isSavedRead(model.account)
-						? Array.empty()
-						: [group('Sessions', sessionEntries(model.sessions, now, model.ended))],
+					groups: isSavedRead(model.account) ? Array.empty() : [group('Sessions', sessionEntries(model.sessions, now))],
 					notes: [...account, ...Array.fromOption(Option.map(model.sessionError, text => notice(text)))],
 					person: Option.some(personRow(viewer, Option.none()))
 				}

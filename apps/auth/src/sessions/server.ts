@@ -12,6 +12,7 @@ import {
 	Schedule,
 	Schema,
 	Stream,
+	Struct,
 	Tuple,
 	pipe
 } from 'effect'
@@ -51,10 +52,6 @@ declare module 'effect/reactivity/Reactivity' {
 // The lease still ends at exactly thirty days after the last accepted check.
 function cutoff(now: DateTime.Utc) {
 	return DateTime.toEpochMillis(DateTime.subtract(now, {days: IDLE_DAYS}))
-}
-
-function expiresAt(row: CookieSession) {
-	return DateTime.add(row.lastSeenAt, {days: IDLE_DAYS})
 }
 
 function sessionRows(user: UserId) {
@@ -200,8 +197,13 @@ export class Sessions extends Context.Service<
 											yield* Effect.sleep(
 												Number.max(
 													0,
-													pipe(live, Array.map(expiresAt), Array.map(DateTime.toEpochMillis), Array.min(Number.Order)) -
-														DateTime.toEpochMillis(yield* DateTime.now)
+													pipe(
+														live,
+														Array.map(Struct.get('lastSeenAt')),
+														Array.min(DateTime.Order),
+														DateTime.add({days: IDLE_DAYS}),
+														DateTime.toEpochMillis
+													) - DateTime.toEpochMillis(yield* DateTime.now)
 												)
 											)
 											const next = yield* list(user)
@@ -292,7 +294,6 @@ export class Sessions extends Context.Service<
 												address: row.address,
 												browser: row.browser,
 												current: Option.contains(own, row.id),
-												expiresAt: expiresAt(row),
 												id: row.id,
 												lastActivityAt: row.lastActivityAt
 											})

@@ -16,8 +16,6 @@ import {AuthReadFailure, readValue} from '#reads'
 import {PeopleReadError, Person} from './contract.ts'
 import type {Account} from './contract.ts'
 
-import type {SessionLabel} from '#sessions/screen.ts'
-
 const PeopleRead = AsyncResult.Schema({
 	error: Schema.Union([AuthReadFailure, PeopleReadError]),
 	success: Schema.Array(Person)
@@ -51,20 +49,11 @@ export const peopleMessages = {
 export type Mark = typeof Mark.Type
 export const Mark = Schema.TaggedUnion({
 	Avatar: {initial: Schema.String, url: Schema.OptionFromOptional(Schema.String)},
-	Device: {device: Schema.Literals(['phone', 'computer'])},
-	Glyph: {symbol: Schema.Literals(['clock'] satisfies readonly SymbolName[])}
+	Device: {device: Schema.Literals(['phone', 'computer'])}
 })
 
 // A row, its mark and whether the person waits to join; the detail answers their request.
-export type AuthRow = {
-	current: boolean
-	item: RowData
-	mark: Mark
-	// Its answer is on its way: the row shows progress and takes no more.
-	pending: boolean
-	session: Option.Option<SessionLabel>
-	waiting: boolean
-}
+export type AuthRow = {item: RowData; mark: Mark; waiting: boolean}
 
 // A titled card of entries, or an untitled one.
 export type Group = {entries: readonly Entry[]; title: string}
@@ -127,7 +116,6 @@ export function personRow(
 	const username = Option.isSome(person.fullName) && `@${person.name}`
 	const waiting = person.role === 'Waiting'
 	return {
-		current: false,
 		item: {
 			id: person.id,
 			line: lineOf([
@@ -160,8 +148,6 @@ export function personRow(
 				Option.map(match => `https://avatars.githubusercontent.com/u/${match.groups?.['user']}?s=96`)
 			)
 		}),
-		pending: false,
-		session: Option.none(),
 		waiting
 	} satisfies AuthRow
 }
