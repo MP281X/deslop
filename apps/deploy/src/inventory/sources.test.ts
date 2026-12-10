@@ -10,7 +10,7 @@ import {attachProcesses} from '#processes/shared.ts'
 const PREVIOUS = {
 	records: [
 		{
-			owner: Option.none<AppId>(),
+			owner: AppId.make('service:user:fixture.service'),
 			process: Schema.decodeSync(Process)({
 				label: {detail: '', name: 'node'},
 				memory: 1024,

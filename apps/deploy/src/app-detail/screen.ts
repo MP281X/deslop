@@ -87,11 +87,8 @@ function targetsOf(ports: ReturnType<typeof endpointsOf>['ports']) {
 	return Array.getSomes(Array.map(ports, port => Option.map(port.target, target => ({label: port.label, target}))))
 }
 
-function reachActionName(kind: string, listener: Option.Option<ItemId>) {
-	return Option.match(listener, {
-		onNone: () => `reach-${kind}`,
-		onSome: id => `reach-${kind}.${encodeURIComponent(id)}`
-	})
+function reachActionName(kind: string, id: ItemId) {
+	return `reach-${kind}.${encodeURIComponent(id)}`
 }
 
 // What a Reach item asks for: its kind and the listener it named, if that listener is still free and can be reached that way.
@@ -103,8 +100,7 @@ export function reachRequest(name: string, row: Row, free: HashMap.HashMap<ItemI
 			pipe(
 				targetsOf(endpointsOf(row, free).ports),
 				Array.findFirst(
-					port =>
-						name === reachActionName(kind, Option.some(port.target.id)) && Array.contains(reachKinds(port.target), kind)
+					port => name === reachActionName(kind, port.target.id) && Array.contains(reachKinds(port.target), kind)
 				),
 				Option.map(port => ({kind, port: port.target}))
 			)
@@ -137,7 +133,7 @@ export function rowMenu(
 			return [
 				{
 					disabled: state.pending,
-					id: actionId(reachActionName(kind, Option.some(port.target.id)), row.item.id),
+					id: actionId(reachActionName(kind, port.target.id), row.item.id),
 					label,
 					symbol: 'link'
 				} satisfies ToolbarMenuItemOptions
