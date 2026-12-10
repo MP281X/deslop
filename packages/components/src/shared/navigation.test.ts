@@ -126,3 +126,17 @@ it('replaces a cold detail on Back, then reuses a known parent after Back and Fo
 	assert.strictEqual(popped.index, 0)
 	assert.strictEqual(back(move(popped, {action: 'pop', index: 1, seq: 4, url: '/detail/first'})), 'back')
 })
+
+it('appends a fragment move after a replace, which the Router reports with the replace action and the same seq', () => {
+	const opened = Array.reduce<AppLocation, AppHistory>(
+		[
+			{action: 'push', index: 1, seq: 1, url: '/flight/a'},
+			{action: 'replace', index: 1, seq: 2, url: '/flight/b'},
+			{action: 'replace', index: 2, seq: 2, url: '/flight/b'}
+		] as const satisfies readonly AppLocation[],
+		{base: 0, entries: ['/'], index: 0, seq: 0} satisfies AppHistory,
+		move
+	)
+	assert.deepStrictEqual(opened, {base: 0, entries: ['/', '/flight/b', '/flight/b'], index: 2, seq: 2})
+	assert.strictEqual(move(opened, {action: 'pop', index: 1, seq: 3, url: '/flight/b'}).index, 1)
+})

@@ -392,5 +392,9 @@ export const migrations = {
 			`
 		yield* sql`CREATE INDEX metric_points_by_metric_time ON metric_points (metric, time)`
 		yield* sql`CREATE INDEX metric_points_by_time ON metric_points (time)`
+	}),
+	// Pruning checks whether a trace still names each expired sender; spans, logs and metrics already index their resource.
+	'0011_traces_by_resource': Effect.gen(function* () {
+		yield* (yield* SqlClient.SqlClient)`CREATE INDEX traces_by_resource ON traces (resource)`
 	})
 }
