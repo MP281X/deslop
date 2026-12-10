@@ -381,6 +381,7 @@
 	letter-spacing: -0.02em;
 	line-height: 19px;
 	overflow-wrap: anywhere;
+	text-wrap: balance;
 	white-space: normal;
 }
 
