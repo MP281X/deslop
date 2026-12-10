@@ -1,13 +1,9 @@
-// oxlint-disable-next-line import/no-unassigned-import -- Effect UI native skips React Native's renderer, so iPhone code starts its XHR itself.
-import 'react-native/Libraries/Core/setUpXHR'
-
-import {NativeApp} from '@effect/ui-native'
-
 import {Effect, Layer, Option} from 'effect'
 
 import {Router} from 'effect/ui'
 import Clipboard from 'react-native/Libraries/Components/Clipboard/Clipboard'
 
+import {registerPhone} from '@deslop/components/native/app'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
@@ -23,9 +19,9 @@ const clipboard = CopyTrace.toLayer(request =>
 	})
 )
 
-NativeApp.register(
+registerPhone(ScopeIPhoneApp, Router.props(ScopeRoute), app =>
 	Layer.provide(
-		NativeApp.mount(ScopeIPhoneApp, Router.props(ScopeRoute)),
+		app,
 		Layer.provideMerge(
 			layerScope,
 			Layer.merge(

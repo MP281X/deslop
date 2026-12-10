@@ -1,67 +1,159 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {Array, Function, Option} from 'effect'
 
-import type {Html} from 'effect/ui/html'
-
-import type {PaneRead, Selection} from '@deslop/components/model'
-import {workspace} from '@deslop/components/shell'
-import type {webComponents} from '@deslop/components/web/components'
+import {READY} from '@deslop/components/panes'
+import {accountNotice, shellProblem} from '@deslop/components/shell'
+import {webComponents} from '@deslop/components/web/components'
+import {ROW_OPEN} from '@deslop/components/web/menu'
+import type {RowLink} from '@deslop/components/web/menu'
+import type {WebHost} from '@deslop/components/web/page'
+import {headerActions, list, row, rowAction, section, sheet, splitPane} from '@deslop/components/web/split'
+import type {ColumnOptions, Sheet} from '@deslop/components/web/split'
 
 import type {ItemsScreen} from '#app'
+import {AppRoute} from '#reads'
 
-import {Shown, addSheet, addToolbar, itemHeading, paneRead, shownDetail, titleField} from './screen.ts'
+import {STALE, Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
 
-// The items screen drawn for the web: its sheet keeps Cancel and Add as buttons.
-export function Workspace(host: Html.H<never>, screen: ItemsScreen, ui: ReturnType<typeof webComponents<never>>) {
-	const read = paneRead(screen)
-	return workspace(
-		host,
-		ui,
-		screen,
-		{
-			detail: Shown.match(shownDetail(screen, read), {
-				Item: shown => ({
-					content: ui.paragraph(host, shown.item.body, false),
-					heading: itemHeading(shown.item),
-					state: {state: 'ready'} satisfies PaneRead
+const ADD_FORM = 'add-item'
+const HUE = 'var(--design-accent-deploy)'
+
+// A detail with nothing to show says why in its place.
+function unavailable(line: string) {
+	return {
+		content: Function.constUndefined,
+		read: {...READY, problem: Option.some(line)},
+		title: ''
+	} satisfies ColumnOptions<never>
+}
+
+// The items screen drawn for the web: the items beside the one chosen, and Add's sheet over them.
+export function Workspace(h: WebHost, screen: ItemsScreen) {
+	const ui = webComponents<never>()
+	return Option.match(shellProblem(h, ui, screen), {
+		onNone: () => {
+			const read = paneRead(screen)
+			const stale = staleLine(screen)
+			// The row the detail shows is chosen where the route opened it, else only shown beside the list.
+			const mark = Option.isSome(screen.selection.id) ? 'chosen' : 'shown'
+			return h.div.children(
+				splitPane(h, {
+					back: Option.map(screen.selection.id, () => ({
+						href: AppRoute.print(AppRoute.Home({search: {item: Option.none(), pane: Option.some('items')}})),
+						press: screen.selection.back
+					})),
+					detail: Shown.match(shownDetail(screen, read), {
+						Item: found =>
+							({
+								content: () =>
+									list(h, {
+										key: `item:${found.item.id}`,
+										rows: section(h, 'body', '', row(h, {id: 'body', name: found.item.body, wrap: true}))
+									}),
+								read: READY,
+								subtitle: found.item.line,
+								title: found.item.title
+							}) satisfies ColumnOptions<never>,
+						Missing: () => unavailable('Item not found'),
+						Nothing: () => unavailable('No items'),
+						Read: () => ({content: Function.constUndefined, read, title: ''}) satisfies ColumnOptions<never>
+					}),
+					list: {
+						content: () =>
+							list(h, {
+								key: 'items',
+								rows: [
+									...Option.toArray(
+										Option.map(stale, text =>
+											row(h, {
+												action: rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, screen.retry),
+												id: STALE,
+												name: text,
+												wrap: true
+											})
+										)
+									),
+									...Array.map(screen.list, item =>
+										row(h, {
+											active: Option.contains(screen.id, item.id) ? mark : undefined,
+											id: item.id,
+											link: {
+												href: AppRoute.print(
+													AppRoute.Home({search: {item: Option.some(item.id), pane: Option.some('item')}})
+												),
+												open: (link: ReturnType<typeof RowLink<never>>) =>
+													screen.selection.select(link, ROW_OPEN, item.id)
+											},
+											name: item.title,
+											subtitle: item.line
+										})
+									)
+								]
+							}),
+						controls: headerActions(h, addToolbar(screen)),
+						// With nothing to list, and no stale line to show, the list says so in its place.
+						read:
+							Array.isReadonlyArrayEmpty(screen.list) &&
+							Option.isNone(stale) &&
+							!read.loading &&
+							Option.isNone(read.problem)
+								? {...READY, problem: Option.some('No items')}
+								: read,
+						title: 'Items'
+					},
+					retry: screen.retry
 				}),
-				Missing: () => ({
-					content: ui.notice(host, 'Item not found', Option.none()),
-					state: {state: 'ready'} satisfies PaneRead
-				}),
-				Nothing: Function.constUndefined,
-				Read: () => ({state: read})
-			}),
-			list: {
-				empty: ui.notice(host, 'No items', Option.none()),
-				rows: pipe(
-					screen.list,
-					Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
-					Option.map(
-						items => (active: Selection['id']) =>
-							Array.map(items, item =>
-								ui.row(host, {active: Option.contains(active, item.id), item, select: screen.selection.select})
-							)
-					),
-					Option.getOrUndefined
+				// Add's sheet: the title field, and Cancel and Add at its foot; closed, it stays drawn so it can fade out.
+				sheet(
+					h,
+					Option.match(screen.draft, {
+						onNone: () =>
+							({
+								actions: [],
+								body: [],
+								dismiss: screen.cancelAdd,
+								dismissible: true,
+								label: 'Add item',
+								open: false
+							}) satisfies Sheet<never>,
+						onSome: draft =>
+							({
+								actions: [
+									screen
+										.cancelAdd(h.button.class('split-button').attr('type', 'button').disabled(draft.pending), 'click')
+										.children('Cancel'),
+									h.button
+										.class('split-button')
+										.attrs({'data-prominent': '', form: ADD_FORM, type: 'submit'})
+										.style({'--split-hue': HUE})
+										.disabled(!screen.canSubmit)
+										.children(draft.pending ? 'Adding…' : 'Add')
+								],
+								body: [
+									screen
+										.add(h.form, 'submit')
+										.attr('id', ADD_FORM)
+										.class('split-add')
+										.children(
+											screen
+												.editTitle(h.input, 'input')
+												.attrs({'aria-label': 'Title', autocomplete: 'off', placeholder: 'Item title', type: 'text'})
+												.disabled(draft.pending)
+												.value(draft.title),
+											...Option.toArray(
+												Option.map(draft.problem, problem => h.p.attr('role', 'alert').children(problem))
+											)
+										)
+								],
+								dismiss: screen.cancelAdd,
+								dismissible: !draft.pending,
+								label: 'Add item',
+								open: true
+							}) satisfies Sheet<never>
+					})
 				),
-				state: read,
-				title: 'Items',
-				toolbar: addToolbar(screen)
-			},
-			sheet: Option.getOrUndefined(
-				Option.map(screen.draft, draft => ({
-					...addSheet(screen, draft),
-					actions: [
-						ui.button(host, {disabled: draft.pending, label: 'Cancel', press: screen.cancelAdd}),
-						ui.button(host, {disabled: !screen.canSubmit, form: 'add-item', label: 'Add', press: screen.add})
-					],
-					body: [
-						ui.form(host, 'add-item', screen.add, [ui.textField(host, titleField(screen, draft))]),
-						...Array.map(Option.toArray(draft.problem), problem => ui.paragraph(host, problem, true))
-					]
-				}))
+				...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
 			)
 		},
-		Option.none()
-	)
+		onSome: Function.identity
+	})
 }

@@ -1,19 +1,6 @@
-import {
-	Array,
-	Effect,
-	Equal,
-	Function,
-	MutableRef,
-	Number,
-	Option,
-	Predicate,
-	Schema,
-	Stream,
-	SubscriptionRef,
-	pipe
-} from 'effect'
+import {Array, Effect, Number, Option, Predicate, Schema, Stream, SubscriptionRef, pipe} from 'effect'
 
-import {Mount, Router} from 'effect/ui'
+import {Router} from 'effect/ui'
 
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
 
@@ -82,32 +69,13 @@ export const trackHistory = Effect.gen(function* () {
 export type RouteIntent = typeof RouteIntent.Type
 export const RouteIntent = Schema.Literals(['back', 'change', 'select'])
 
-type SelectionMotion = typeof SelectionMotion.Type
-export const SelectionMotion = Schema.Literals([
-	'design-selection-open',
-	'design-selection-back',
-	'design-selection-return',
-	'design-selection-change'
-])
-
-// The Router acknowledges the move before the browser host takes its old snapshot.
-const selectionHosts = new WeakMap<Document, (target: Option.Option<string>) => Option.Option<SelectionMotion>>()
-
-function supportsSelectionMotion(host: Document) {
-	return (
-		Predicate.hasProperty(host, 'activeViewTransition') &&
-		CSS.supports('selector(:active-view-transition-type(design-selection-open))')
-	)
-}
-
-export function selectionMotion(target: Option.Option<string>) {
-	if (typeof document === 'undefined') return Option.none<SelectionMotion>()
-	return Option.flatMap(Option.fromUndefinedOr(selectionHosts.get(document)), prepare => prepare(target))
-}
-
-// A missing selection replaces the workspace, so Back has no mounted row to prepare.
+// Leaving a selection that no longer exists replaces the workspace, so the page crossfades back to the list.
 export function missingSelectionMotion() {
-	if (typeof document === 'undefined' || selectionHosts.has(document) || !supportsSelectionMotion(document)) {
+	if (
+		typeof document === 'undefined' ||
+		!Predicate.hasProperty(document, 'activeViewTransition') ||
+		!CSS.supports('selector(:active-view-transition-type(design-selection-return))')
+	) {
 		return undefined
 	}
 	if (Predicate.isNotNullish(document.activeViewTransition)) {
@@ -117,105 +85,6 @@ export function missingSelectionMotion() {
 	if (matchMedia(REDUCED_MOTION).matches) return undefined
 	return 'design-selection-return' as const
 }
-
-function visibleAnchor(scroll: Option.Option<Element>, anchor: Option.Option<Element>) {
-	return Option.exists(Option.all({anchor, scroll}), found => {
-		const box = found.anchor.getBoundingClientRect()
-		const clip = found.scroll.getBoundingClientRect()
-		return (
-			box.width > 0 &&
-			box.height > 0 &&
-			box.top >= Number.max(0, clip.top) &&
-			box.bottom <= Number.min(innerHeight, clip.bottom) &&
-			box.left >= Number.max(0, clip.left) &&
-			box.right <= Number.min(innerWidth, clip.right)
-		)
-	})
-}
-
-function markVisibleRow(pane: HTMLElement, id: string) {
-	const scroll = pane.querySelector('.design-pane-scroll')
-	const row = scroll?.querySelector(`[data-motion-key="${CSS.escape(id)}"]`)
-	if (visibleAnchor(Option.fromNullishOr(scroll), Option.fromNullishOr(row?.firstElementChild))) {
-		row?.setAttribute('data-motion-anchor', '')
-	}
-}
-
-// Back measures the row inside the browser's update, once the hidden list is visible again.
-export const WatchSelectionMotion = Mount.makeStream(
-	'WatchDesignSelectionMotion',
-	{args: {id: Schema.OptionFromUndefinedOr(Schema.String)}, beforeCommit: true},
-	(pane: HTMLElement, initial, changes) =>
-		Stream.scoped(
-			Stream.unwrap(
-				Effect.gen(function* () {
-					const host = pane.ownerDocument
-					if (!supportsSelectionMotion(host)) return Stream.empty
-					const reduced = matchMedia(REDUCED_MOTION)
-					const committed = MutableRef.make(initial.id)
-					const pending = MutableRef.make(false)
-					function clearRow() {
-						pane.querySelector('[data-motion-anchor]')?.removeAttribute('data-motion-anchor')
-					}
-					function prepare(target: Option.Option<string>) {
-						const id = MutableRef.get(committed)
-						if (MutableRef.get(pending) || Predicate.isNotNullish(host.activeViewTransition)) {
-							MutableRef.set(pending, false)
-							pane.removeAttribute('data-motion-return')
-							clearRow()
-							host.activeViewTransition?.skipTransition()
-							return Option.none()
-						}
-						if (reduced.matches || Equal.equals(target, id)) return Option.none()
-						pane.removeAttribute('data-motion-opening')
-						clearRow()
-						MutableRef.set(pending, true)
-						return Option.match(target, {
-							onNone: () =>
-								Option.map(id, current => {
-									const detail = pane.parentElement?.querySelector('.design-detail .design-pane-scroll')
-									const title = detail?.querySelector('.design-pane-title > [aria-hidden]:first-child')
-									if (visibleAnchor(Option.fromNullishOr(detail), Option.fromNullishOr(title))) {
-										pane.setAttribute('data-motion-return', current)
-									}
-									return 'design-selection-back' as const
-								}),
-							onSome: opened => {
-								pane.setAttribute('data-motion-opening', '')
-								markVisibleRow(pane, opened)
-								return Option.some<SelectionMotion>(
-									Option.isNone(id) ? 'design-selection-open' : 'design-selection-change'
-								)
-							}
-						})
-					}
-					yield* Effect.acquireRelease(
-						Effect.sync(() => selectionHosts.set(host, prepare)),
-						Function.constant(
-							Effect.sync(() => {
-								if (selectionHosts.get(host) === prepare) selectionHosts.delete(host)
-							})
-						)
-					)
-					// A resize or a change of the motion preference skips the running transition, until the pane unmounts.
-					const signal = yield* Effect.abortSignal
-					addEventListener('resize', () => host.activeViewTransition?.skipTransition(), {signal})
-					reduced.addEventListener('change', () => host.activeViewTransition?.skipTransition(), {signal})
-					return Stream.drain(
-						Stream.map(changes, next => {
-							MutableRef.set(committed, next.id)
-							MutableRef.set(pending, false)
-							pane.removeAttribute('data-motion-opening')
-							clearRow()
-							const returning = pane.getAttribute('data-motion-return')
-							pane.removeAttribute('data-motion-return')
-							if (Option.isNone(next.id) && returning !== null) markVisibleRow(pane, returning)
-						})
-					)
-				})
-			)
-		)
-)
 
 // Only an acknowledged Router move records an entry. Resizing is not a navigation intent.
 export function routeDecision<Route>(

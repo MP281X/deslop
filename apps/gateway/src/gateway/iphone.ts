@@ -1,14 +1,14 @@
-import type {Native} from '@effect/ui-native'
-
 import {Array, Function, Option, pipe} from 'effect'
 
 import type {SheetOptions} from '@deslop/components/model'
-import {overlay, updateBar} from '@deslop/components/native'
+import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
+import {Modifier} from '@deslop/components/native/modifiers'
+import type {Content} from '@deslop/components/native/pane'
 import {systemText} from '@deslop/components/native/recycled'
 import {splitPane} from '@deslop/components/native/split'
+import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {formField} from '@deslop/components/native/writing-field'
 import {READY} from '@deslop/components/panes'
@@ -50,7 +50,7 @@ function entrySheet(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, sheet: 
 								.prop('name', 'content')
 								.children(
 									systemText<never>(system, text, 'footnote').prop('modifiers', [
-										{$type: 'foregroundStyle', style: {color: palettes[scheme].error, type: 'color'}}
+										Modifier.cases.foregroundStyle.make({style: palettes[scheme].error})
 									])
 								)
 						)
@@ -73,7 +73,7 @@ function entrySheet(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, sheet: 
 			],
 			choose: screen.toolbar(false).choose
 		}
-	} satisfies SheetOptions<Native.NoTextInput<never>>
+	} satisfies SheetOptions<Content<never>>
 }
 
 function countPart(count: number, singular: string, plural: string) {
@@ -84,8 +84,8 @@ function countPart(count: number, singular: string, plural: string) {
 // Gateway's one screen: the keys and servers over the range beside the one chosen.
 export function Directory(h: PhoneHost, screen: GatewayScreen) {
 	return NativeTheme(h, scheme => {
-		const ui = nativeComponents<never>({hue: hues.gateway, scheme, system})
-		return Option.match(shellProblem(h, ui, {...screen, selection: screen.directory.selection}, Option.none()), {
+		const ui = nativeComponents<never>({hue: hues.gateway, scheme})
+		return Option.match(shellProblem(h, ui, {...screen, selection: screen.directory.selection}), {
 			onNone: () => {
 				const directory = {
 					board: boardOf(screen.directory.usagePeriod, {
@@ -136,8 +136,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 							Option.map(screen.directory.entrySheet, sheet => entrySheet(h, screen, scheme, sheet))
 						)
 					}),
-					...Option.toArray(accountNotice(h, ui, screen.signOutProblem)),
-					updateBar(h, system)
+					...Option.toArray(accountNotice(h, ui, screen.signOutProblem))
 				)
 			},
 			onSome: Function.identity

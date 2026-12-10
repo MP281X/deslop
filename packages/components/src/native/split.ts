@@ -2,21 +2,20 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Option, Predicate} from 'effect'
 
-import {buttonStyle, font, foregroundStyle, frame, lineLimit} from '@expo/ui/swift-ui/modifiers'
-
 import {Beside} from './beside.ts'
-import type {ExpoUi} from './expo-ui.ts'
+import {Modifier} from './modifiers.ts'
 import {signOutOf, withProfile, withoutAccount} from './navigation.ts'
 import type {Leaf} from './pane.ts'
 import {rangeLayout} from './range.ts'
-import {packageView} from './swift-view.ts'
+import {packageView} from './swift-ui.ts'
+import type {SwiftUI} from './swift-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
 
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import type {PaneRead} from '#src/shared/panes.ts'
 
-const FILL = frame({maxHeight: Infinity, maxWidth: Infinity})
-const SECONDARY = foregroundStyle({style: 'secondary', type: 'hierarchical'})
+const FILL = Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)})
+const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
 
 // One column of the split: its title, its toolbar, and its read state or content.
 export type ColumnOptions<M> = {
@@ -29,7 +28,7 @@ export type ColumnOptions<M> = {
 }
 
 function column<M>(
-	ui: ExpoUi,
+	ui: SwiftUI,
 	pane: ColumnOptions<M>,
 	place: {
 		readonly extra?: Option.Option<ToolbarOptions> | undefined
@@ -61,7 +60,7 @@ function column<M>(
 									ui
 										.Button<M>()
 										.prop('label', 'Retry')
-										.prop('modifiers', [buttonStyle('glass')]),
+										.prop('modifiers', [Modifier.cases.buttonStyle.make({style: 'glass'})]),
 									'buttonPress'
 								)
 							)
@@ -77,9 +76,9 @@ function column<M>(
 	const titledContent = ui
 		.Group<M>()
 		.prop('modifiers', [
-			{$type: 'navigationTitle', title: pane.title},
-			...Option.toArray(Option.map(largeSubtitle, line => ({$type: 'navigationSubtitle', subtitle: line}))),
-			{$type: 'navigationBarTitleDisplayMode', displayMode: place.large ? 'large' : 'inline'}
+			Modifier.cases.navigationTitle.make({title: pane.title}),
+			...Option.toArray(Option.map(largeSubtitle, line => Modifier.cases.navigationSubtitle.make({subtitle: line}))),
+			Modifier.cases.navigationBarTitleDisplayMode.make({displayMode: place.large ? 'large' : 'inline'})
 		])
 		.children(content)
 	if (
@@ -112,11 +111,18 @@ function column<M>(
 										ui
 											.Text<M>()
 											.prop('text', pane.title)
-											.prop('modifiers', [font({textStyle: 'headline'}), lineLimit(1)]),
+											.prop('modifiers', [
+												Modifier.cases.font.make({textStyle: Option.some('headline')}),
+												Modifier.cases.lineLimit.make({limit: 1})
+											]),
 										ui
 											.Text<M>()
 											.prop('text', line)
-											.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY, lineLimit(1)])
+											.prop('modifiers', [
+												Modifier.cases.font.make({textStyle: Option.some('caption')}),
+												SECONDARY,
+												Modifier.cases.lineLimit.make({limit: 1})
+											])
 									)
 							)
 					)
@@ -171,7 +177,7 @@ const split = packageView('PaneSplitView', {
 // One SwiftUI tree for the whole screen: the system's split view, the list beside its detail when there is room and the detail pushed over the list when there is not. The split owns its columns, scroll, search, rotation and the fold; the screen gives only what each column shows.
 export function splitPane<M>(
 	h: Native.H<M>,
-	ui: ExpoUi,
+	ui: SwiftUI,
 	options: {readonly detail: ColumnOptions<M>; readonly list: ColumnOptions<M>; readonly retry: Press}
 ) {
 	const signOut = signOutOf(Option.fromUndefinedOr(options.list.toolbar))
@@ -208,7 +214,9 @@ export function splitPane<M>(
 								ui
 									.Group<M>()
 									.key('list')
-									.prop('modifiers', [{$type: 'navigationSplitViewColumnWidth', ideal: 320, max: 400, min: 280}])
+									.prop('modifiers', [
+										Modifier.cases.navigationSplitViewColumnWidth.make({ideal: 320, max: 400, min: 280})
+									])
 									.children(listColumn),
 								ui.Group<M>().key('detail').children(detailColumn)
 							)

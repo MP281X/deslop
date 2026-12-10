@@ -1,18 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Effect, Fiber, Function, Layer, Option, Stream, SubscriptionRef} from 'effect'
+import {Effect, Fiber, Function, Layer, Stream, SubscriptionRef} from 'effect'
 
-import {DetailPane, paneState, reportDetailPane} from './panes.ts'
-
-it('draws the default detail only with a split, and keeps a wide screen’s detail column while the app has one', () => {
-	const folded = {height: 678, web: Option.none(), width: 466}
-	const wide = {height: 982, web: Option.none(), width: 1512}
-	const board = {hasDetail: true, id: Option.none<string>()}
-	assert.isFalse(paneState(folded, board).detailVisible)
-	assert.isTrue(paneState(wide, board).detailVisible)
-	assert.isTrue(paneState(folded, {...board, id: Option.some('target')}).detailVisible)
-	assert.isFalse(paneState(wide, {...board, hasDetail: false}).detailVisible)
-})
+import {DetailPane, reportDetailPane} from './panes.ts'
 
 it.layer(Layer.effect(DetailPane, SubscriptionRef.make(false)))(test => {
 	test.effect(

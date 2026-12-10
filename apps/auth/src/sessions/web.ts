@@ -1,8 +1,7 @@
 import {Option, pipe} from 'effect'
 
-import type {Html} from 'effect/ui/html'
-
 import type {Press, ToolbarMenuItemOptions} from '@deslop/components/model'
+import type {WebHost} from '@deslop/components/web/page'
 import {row, section} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
@@ -13,8 +12,6 @@ import type {BoardRow} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
 const QUIET = 'var(--design-secondary)'
-
-export type WebHost = Html.H<never>
 
 // A session's logo on the neutral tile: its browser mark with the device symbol at its corner, or the device symbol alone when the browser has no mark; this browser is in the app's colour.
 export function SessionTile(h: WebHost, session: BoardRow) {

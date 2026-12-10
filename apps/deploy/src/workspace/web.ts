@@ -2,8 +2,8 @@ import {Function, Option} from 'effect'
 
 import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
-import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
+import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, rangeControl, splitPane} from '@deslop/components/web/split'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -13,12 +13,11 @@ import {DeployRoute} from '#reads'
 import {detail} from '#app-detail/web.ts'
 import {dialogSheet} from '#exposures/web.ts'
 import {accountToolbar, directoryOf, home} from '#machine/web.ts'
-import type {WebHost} from '#machine/web.ts'
 
 // Deploy's one screen: the machine's CPU over the range and every service beside the one chosen.
 export function DeployPage(h: WebHost, screen: DeployScreen) {
-	const ui = webComponents<never>({hue: hues.deploy})
-	return Option.match(shellProblem(h, ui, screen, Option.none()), {
+	const ui = webComponents<never>()
+	return Option.match(shellProblem(h, ui, screen), {
 		onNone: () => {
 			const directory = directoryOf(screen)
 			return h.div.children(

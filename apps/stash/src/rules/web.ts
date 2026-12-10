@@ -1,9 +1,8 @@
 import {Array, Function, Option, pipe} from 'effect'
 
-import type {Html} from 'effect/ui/html'
-
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
+import type {WebHost} from '@deslop/components/web/page'
 import {list, row, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
@@ -16,12 +15,7 @@ import type {ruleSections} from './screen.ts'
 import type {noteRow} from '#home/screen.ts'
 
 // A note as a row: its thumbnail or link favicon, title, and one-line description, opening its original post in a new tab.
-export function noteRows(
-	h: Html.H<never>,
-	screen: StashScreen,
-	key: string,
-	notes: readonly ReturnType<typeof noteRow>[]
-) {
+export function noteRows(h: WebHost, screen: StashScreen, key: string, notes: readonly ReturnType<typeof noteRow>[]) {
 	return Array.map(notes, note => {
 		const favicon = pipe(
 			note.link,
@@ -66,7 +60,7 @@ function unavailable(screen: StashScreen, line: string) {
 
 // A rule as one uniform row: its heading, what it says, and a quiet source line; clicking opens its primary cited note.
 function rules(
-	h: Html.H<never>,
+	h: WebHost,
 	screen: StashScreen,
 	place: {readonly key: string; readonly title: string},
 	lines: ReturnType<typeof ruleSections>['added']
@@ -105,7 +99,7 @@ function rules(
 }
 
 // The detail beside or over the list: the tag chosen, else the one the rules changed in last, its rules added and rewritten over the range, then the rest of its page and its notes.
-export function detail(h: Html.H<never>, screen: StashScreen): ColumnOptions<never> {
+export function detail(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 	return Option.match(screen.detail, {
 		onNone: () => unavailable(screen, 'No rules yet'),
 		onSome: found => {

@@ -66,7 +66,6 @@
 		"expo-notifications": "latest",
 		"expo-secure-store": "latest",
 		"expo-system-ui": "latest",
-		"expo-updates": "latest",
 		"expo-web-browser": "latest",
 		"react": "latest",
 		"react-native": "latest"
@@ -106,10 +105,7 @@
 				"label": "Loading Trips",
 				"busy": true,
 				"detail": "flight"
-			},
-			"styles": [
-				"boarding-pass"
-			]
+			}
 		}
 	},
 	"engines": {

@@ -1,13 +1,11 @@
 import {Array, HashSet, Number, Option, pipe} from 'effect'
 
-import {font, foregroundStyle, frame} from '@expo/ui/swift-ui/modifiers'
-
-import {command, contextMenu} from '@deslop/components/native/expo-ui'
-import {system} from '@deslop/components/native/grouped'
+import {command, contextMenu} from '@deslop/components/native/commands'
 import {seriesHero} from '@deslop/components/native/hero'
+import {Modifier} from '@deslop/components/native/modifiers'
 import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
-import {packageView} from '@deslop/components/native/swift-view'
+import {packageView, system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
 import type {PaneRead} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
@@ -26,7 +24,7 @@ import type {ChapterKey} from '#chapters/contract.ts'
 // A glyph for each series when it has no cover: a book for the manga and a globe for the web.
 const GLYPHS = {manga: 'book.closed.fill', webcomic: 'globe'} as const
 
-const SECONDARY = foregroundStyle({style: 'secondary', type: 'hierarchical'})
+const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
 
 // A series on the home: the cover of its newest chapter, how many chapters are new, and how many it has.
 type Shelf = {
@@ -70,8 +68,8 @@ export function home(screen: OpmScreen, scheme: Scheme) {
 				onSome: cover =>
 					screen.coverFailed(
 						system.sourceImage<never>(cover.src, [
-							{$type: 'frame', height: 42, width: 30},
-							{$type: 'cornerRadius', radius: 6}
+							Modifier.cases.frame.make({height: Option.some(42), width: Option.some(30)}),
+							Modifier.cases.cornerRadius.make({radius: 6})
 						]),
 						'error',
 						cover.id,
@@ -120,9 +118,9 @@ function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow) {
 		.Labeled<never>()
 		.key(chapter.data.id)
 		.prop('modifiers', [
-			{$type: 'tag', tag: chapter.data.id},
-			{$type: 'contentShape', shape: 'rectangle'},
-			{$type: 'alignmentGuide', guide: 'listRowSeparatorLeading', value: 0}
+			Modifier.cases.tag.make({tag: chapter.data.id}),
+			Modifier.cases.contentShape.make({shape: 'rectangle'}),
+			Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
 		])
 		.children(
 			system
@@ -142,8 +140,8 @@ function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow) {
 									onSome: found =>
 										screen.coverFailed(
 											system.sourceImage<never>(found, [
-												frame({height: 48, width: 34}),
-												{$type: 'cornerRadius', radius: 6}
+												Modifier.cases.frame.make({height: Option.some(48), width: Option.some(34)}),
+												Modifier.cases.cornerRadius.make({radius: 6})
 											]),
 											'error',
 											chapter.data.id,
@@ -160,14 +158,17 @@ function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow) {
 										.Text<never>()
 										.prop('text', chapter.data.title)
 										.prop('modifiers', [
-											font({textStyle: 'body'}),
-											...Option.match(color, {onNone: () => [], onSome: hue => [foregroundStyle(hue)]})
+											Modifier.cases.font.make({textStyle: Option.some('body')}),
+											...Option.match(color, {
+												onNone: () => [],
+												onSome: hue => [Modifier.cases.foregroundStyle.make({style: hue})]
+											})
 										]),
 									chapter.date !== '' &&
 										system
 											.Text<never>()
 											.prop('text', chapter.date)
-											.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY])
+											.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('caption')}), SECONDARY])
 								)
 						)
 				),
@@ -177,9 +178,9 @@ function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow) {
 	return system
 		.Swipe<never>()
 		.key(chapter.data.id)
-		.prop('modifiers', [{$type: 'tag', tag: chapter.data.id}])
+		.prop('modifiers', [Modifier.cases.tag.make({tag: chapter.data.id})])
 		.children(
-			contextMenu(system, labeled, [chapter.mark], screen.choose, Option.none()),
+			contextMenu(system, labeled, [chapter.mark], screen.choose),
 			system
 				.Slot<never>()
 				.prop('name', 'actions')
@@ -231,8 +232,8 @@ export function detail(screen: OpmScreen, scheme: Scheme, read: PaneRead) {
 							onSome: found =>
 								screen.coverFailed(
 									system.sourceImage<never>(found.src, [
-										frame({height: 76, width: 54}),
-										{$type: 'cornerRadius', radius: 8}
+										Modifier.cases.frame.make({height: Option.some(76), width: Option.some(54)}),
+										Modifier.cases.cornerRadius.make({radius: 8})
 									]),
 									'error',
 									found.id,

@@ -1,13 +1,9 @@
-// oxlint-disable-next-line import/no-unassigned-import -- Effect UI native skips React Native's renderer, so iPhone code starts its XHR itself.
-import 'react-native/Libraries/Core/setUpXHR'
-
-import {Native, NativeApp} from '@effect/ui-native'
-
 import {Effect, Layer, Option, pipe} from 'effect'
 
 import {Router} from 'effect/ui'
 import {WebBrowserResultType, openAuthSessionAsync} from 'expo-web-browser'
 
+import {registerPhone} from '@deslop/components/native/app'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
@@ -19,8 +15,6 @@ import {Directory} from '#gateway/iphone.ts'
 import {readNativeConnectReturn} from '#grants/contract.ts'
 
 const origins = iphoneOrigins('gateway')
-
-const App = GatewayApp(Native.vocabulary, (h, screen) => Directory(h, screen))
 
 // Use Gateway’s existing callback to finish the browser session on this row and range.
 const layerActions = Open.toLayer(request => {
@@ -62,12 +56,15 @@ const layerActions = Open.toLayer(request => {
 	})
 })
 
-NativeApp.register(
-	Layer.provide(
-		NativeApp.mount(App, Router.props(GatewayRoute)),
-		layerGateway.pipe(
-			Layer.provideMerge(layerActions),
-			Layer.provideMerge(layerIPhoneShell({keepView: true, name: 'gateway', route: GatewayRoute}))
+registerPhone(
+	elements => GatewayApp(elements, (h, screen) => Directory(h, screen)),
+	Router.props(GatewayRoute),
+	app =>
+		Layer.provide(
+			app,
+			layerGateway.pipe(
+				Layer.provideMerge(layerActions),
+				Layer.provideMerge(layerIPhoneShell({keepView: true, name: 'gateway', route: GatewayRoute}))
+			)
 		)
-	)
 )

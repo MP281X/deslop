@@ -3,7 +3,8 @@ import {Option, pipe} from 'effect'
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Component} from 'effect/ui'
 import type {Mount} from 'effect/ui'
-import {Html} from 'effect/ui/html'
+
+import type {WebVocabulary} from '@deslop/components/web/page'
 
 import {VisitorId} from './contract.ts'
 import {PresenceMessage, PresenceModel, initialPresence, presenceSubscriptions} from './screen.ts'
@@ -17,9 +18,13 @@ import {ReadingSections} from '#profile/view.ts'
 const LEGAL_LINE = `© 2026 ${ProfileScreen.name} · VAT ${ProfileScreen.profile.vat}`
 const LEGAL_LINE_NARROW = `© 2026 · VAT ${ProfileScreen.profile.vat}`
 
-export function ProfilePage(host: PresenceHost, keepContactCvVisible: Mount.Issued<never, never, HTMLElement>) {
+export function ProfilePage(
+	elements: WebVocabulary,
+	host: PresenceHost,
+	keepContactCvVisible: Mount.Issued<never, never, HTMLElement>
+) {
 	return pipe(
-		Html.component({message: PresenceMessage, model: PresenceModel, name: 'Portfolio'}).make({
+		Component.withElements(elements)({message: PresenceMessage, model: PresenceModel, name: 'Portfolio'}).make({
 			init: () => initialPresence(host),
 			subscriptions: () => presenceSubscriptions(host),
 			update: {

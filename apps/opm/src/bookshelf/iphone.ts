@@ -2,11 +2,10 @@ import {Array, Number, Option} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
-import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {splitPane} from '@deslop/components/native/split'
+import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import type {PaneRead} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
@@ -35,8 +34,8 @@ function listSubtitle(screen: OpmScreen) {
 // OPM's one screen: the series beside the chapters of the one chosen, and a chapter pushed over them, where the edge swipe goes back.
 export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 	return NativeTheme<never, AtomRegistry.AtomRegistry | OpmReads>(h, scheme => {
-		const ui = nativeComponents<never>({hue: hues.opm, scheme, system})
-		return Option.getOrElse(shellProblem(h, ui, screen, Option.none()), () => {
+		const ui = nativeComponents<never>({hue: hues.opm, scheme})
+		return Option.getOrElse(shellProblem(h, ui, screen), () => {
 			// Until the chapters are read there is nothing to list.
 			const read: PaneRead = {
 				loading: screen.waiting,
@@ -88,7 +87,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 							)
 			return sized
 				.style(NATIVE_STYLES[scheme].frame)
-				.children(stack, ...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem)), updateBar(h, system))
+				.children(stack, ...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem)))
 		})
 	})
 }

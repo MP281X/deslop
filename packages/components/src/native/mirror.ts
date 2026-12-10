@@ -3,29 +3,21 @@ import {Equal, Function, Option, Schema, Stream} from 'effect'
 import {Component, Subscription, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import {packageView} from './swift-view.ts'
+import {packageView} from './swift-ui.ts'
 
 import type {MirrorBar, MirrorTick} from '#src/shared/slots.ts'
 
 export type MirrorOptions = {
 	// Each half's bars, one slot apart, every stack in the order drawn outward from the centre line; `y` is a fraction of the half's height.
 	readonly down: readonly MirrorBar[]
-	// What the chart says when the range drew no bar.
-	readonly empty?: string
 	// What a finger dragging across names for each slot, such as its time; the chart itself moves the rule and shows it.
 	readonly readouts: readonly string[]
-	// The slots a red line marks.
-	readonly restarts?: readonly number[]
-	// A chart in a row only scrubs: a tap passes through to the row.
-	readonly scrubs?: boolean
 	readonly slots: number
 	// What the bars span, such as the range: a new span starts with no slot marked.
 	readonly span?: string
 	// Labels under chosen slots; none leaves the time axis out.
 	readonly ticks: readonly MirrorTick[]
 	readonly up: readonly MirrorBar[]
-	// A chart of one half filling the whole height.
-	readonly whole?: boolean
 }
 
 type SlotEvent = typeof SlotEvent.Type
@@ -48,11 +40,7 @@ export function MirrorChart<M>(options: MirrorOptions, pick: View.Part<string, [
 			.prop('slots', options.slots)
 			.prop('ticks', options.ticks)
 			.prop('readouts', options.readouts)
-			.prop('restarts', options.restarts ?? [])
-			.prop('scrubs', options.scrubs === true)
-			.prop('whole', options.whole === true)
-			.prop('span', options.span ?? '')
-			.prop('empty', options.empty ?? 'Nothing in this range'),
+			.prop('span', options.span ?? ''),
 		'select'
 	)
 }

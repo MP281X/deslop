@@ -1,14 +1,10 @@
-// oxlint-disable-next-line import/no-unassigned-import -- Effect UI native skips React Native's renderer, so iPhone code starts its XHR itself.
-import 'react-native/Libraries/Core/setUpXHR'
-
-import {Native, NativeApp} from '@effect/ui-native'
-
 import {Effect, Layer} from 'effect'
 
 import {Router} from 'effect/ui'
 import {Directory, File, Paths} from 'expo-file-system'
 import Linking from 'react-native/Libraries/Linking/Linking'
 
+import {registerPhone} from '@deslop/components/native/app'
 import {completedFiles} from '@deslop/runtime/iphone/completed-files'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
@@ -19,8 +15,6 @@ import {linkScheme, tokens} from '#activities/iphone.ts'
 import {OpmDirectory} from '#bookshelf/iphone.ts'
 import {layerPageFiles} from '#downloads/screen.ts'
 import {OpmRoute, chapterLink, targetOf} from '#library/screen.ts'
-
-const App = OpmApp(Native.vocabulary, OpmDirectory)
 
 const files = completedFiles(
 	{Directory, File, folder: 'pages', root: new Directory(Paths.cache, 'opm-offline')},
@@ -42,9 +36,12 @@ const layerShell = layerIPhoneShell({
 	snapshots: files.storage
 })
 
-NativeApp.register(
-	Layer.provide(
-		NativeApp.mount(App, Router.props(OpmRoute)),
-		Layer.provideMerge(layerOpm, Layer.mergeAll(Layer.succeed(ChapterTokens, tokens), layerShell, layerPages))
-	)
+registerPhone(
+	elements => OpmApp(elements, OpmDirectory),
+	Router.props(OpmRoute),
+	app =>
+		Layer.provide(
+			app,
+			Layer.provideMerge(layerOpm, Layer.mergeAll(Layer.succeed(ChapterTokens, tokens), layerShell, layerPages))
+		)
 )

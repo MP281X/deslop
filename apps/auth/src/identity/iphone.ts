@@ -3,13 +3,12 @@ import {Array, Function, Option, pipe} from 'effect'
 import type {View} from 'effect/ui'
 
 import {destructiveConfirmation} from '@deslop/components/components'
-import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {systemConfirmation} from '@deslop/components/native/confirmation'
-import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import type {Leaf} from '@deslop/components/native/pane'
 import {splitPane} from '@deslop/components/native/split'
+import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES} from '@deslop/components/native/theme'
 import {accountNotice, problemScreen} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
@@ -70,7 +69,7 @@ function countPart(count: number, singular: string, plural: string) {
 
 // Auth's one screen: the viewer's requests over the range, their sessions and the people, beside the one chosen. Someone not in yet sees why, and how to get in.
 export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): View.Content<never> {
-	const ui = nativeComponents<never>({hue: hues.auth, scheme, system})
+	const ui = nativeComponents<never>({hue: hues.auth, scheme})
 	if (screen.kind === 'not-found') return problemScreen(h, ui, {back: screen.back, text: 'Page not found'})
 	if (screen.kind === 'access') {
 		const signOut = Array.findFirst(screen.toolbar.actions, action => action.id === 'sign-out')
@@ -118,7 +117,6 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): Vie
 				ui,
 				Option.orElse(screen.accountSignOut.problem, () => Option.map(screen.problem, problem => problem.text))
 			)
-		),
-		updateBar(h, system)
+		)
 	)
 }

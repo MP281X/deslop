@@ -1,0 +1,141 @@
+import {Effect, Predicate, Schema} from 'effect'
+
+import type {NativeColorValue} from 'react-native'
+
+// A colour SwiftUI draws: a CSS-style string or a system colour from PlatformColor.
+export type Color = typeof Color.Type
+export const Color = Schema.Union([
+	Schema.String,
+	Schema.declare((input): input is NativeColorValue => Predicate.isObject(input))
+])
+
+type Hierarchy = typeof Hierarchy.Type
+const Hierarchy = Schema.Literals(['primary', 'secondary', 'tertiary'])
+
+// What fills a foreground, a tint or a background: a colour, or a level of the system's text hierarchy.
+export type ShapeStyle = typeof ShapeStyle.Type
+const ShapeStyle = Schema.Union([Color, Schema.Struct({hierarchical: Hierarchy})])
+
+type Shape = typeof Shape.Type
+const Shape = Schema.Literals(['capsule', 'circle', 'rectangle', 'roundedRectangle'])
+type Edges = typeof Edges.Type
+const Edges = Schema.Literals(['all', 'vertical'])
+export type TextStyle = typeof TextStyle.Type
+const TextStyle = Schema.Literals([
+	'body',
+	'callout',
+	'caption',
+	'caption2',
+	'footnote',
+	'headline',
+	'largeTitle',
+	'subheadline',
+	'title',
+	'title2',
+	'title3'
+])
+export type FontWeight = typeof FontWeight.Type
+const FontWeight = Schema.Literals([
+	'black',
+	'bold',
+	'heavy',
+	'light',
+	'medium',
+	'regular',
+	'semibold',
+	'thin',
+	'ultraLight'
+])
+type Detent = typeof Detent.Type
+const Detent = Schema.Union([Schema.Struct({fraction: Schema.Finite}), Schema.Literal('large')])
+type Choice = typeof Choice.Type
+const Choice = Schema.Struct({id: Schema.String, label: Schema.String})
+
+// A parameter Swift may go without: a constructor leaves it out unless given.
+function optional<S extends Schema.Top>(schema: S) {
+	return Schema.OptionFromOptionalKey(schema).pipe(Schema.withConstructorDefault(Effect.succeedNone))
+}
+
+// Every SwiftUI modifier a Deslop view applies, by the name and parameters Swift reads; build one with `Modifier.cases.<name>.make`.
+export type Modifier = typeof Modifier.Type
+export const Modifier = Schema.TaggedUnion({
+	accessibilityAddTraits: {traits: Schema.Array(Schema.Literal('isSelected'))},
+	accessibilityHidden: {hidden: Schema.Boolean},
+	accessibilityLabel: {label: Schema.String},
+	alignmentGuide: {guide: Schema.Literal('listRowSeparatorLeading'), value: Schema.Finite},
+	aspectRatio: {contentMode: Schema.Literals(['fill', 'fit'])},
+	autocorrectionDisabled: {disabled: Schema.Boolean},
+	background: {cornerRadius: optional(Schema.Finite), shape: optional(Shape), style: ShapeStyle},
+	border: {content: ShapeStyle, width: Schema.Finite},
+	buttonBorderShape: {shape: Shape},
+	buttonStyle: {style: Schema.Literals(['bordered', 'glass', 'glassProminent', 'plain'])},
+	clipShape: {shape: Shape},
+	clipped: {},
+	contentShape: {shape: Shape},
+	contentTransition: {transitionType: Schema.Literal('numericText')},
+	controlSize: {size: Schema.Literal('small')},
+	cornerRadius: {radius: Schema.Finite},
+	disabled: {disabled: Schema.Boolean},
+	dynamicTypeSize: {max: Schema.Literal('xxxLarge')},
+	fixedSize: {horizontal: Schema.Boolean},
+	font: {
+		design: optional(Schema.Literals(['default', 'monospaced'])),
+		size: optional(Schema.Finite),
+		textStyle: optional(TextStyle),
+		weight: optional(FontWeight)
+	},
+	foregroundStyle: {style: ShapeStyle},
+	frame: {
+		alignment: optional(Schema.Literals(['center', 'leading', 'trailing'])),
+		height: optional(Schema.Finite),
+		// oxlint-disable-next-line effecttsgo/schema-number -- Infinity is SwiftUI's .infinity: fill what the parent offers.
+		maxHeight: optional(Schema.Number),
+		// oxlint-disable-next-line effecttsgo/schema-number -- Infinity is SwiftUI's .infinity: fill what the parent offers.
+		maxWidth: optional(Schema.Number),
+		minWidth: optional(Schema.Finite),
+		width: optional(Schema.Finite)
+	},
+	ignoreSafeArea: {edges: optional(Edges)},
+	interactiveDismissDisabled: {isDisabled: Schema.Boolean},
+	keyboardDismiss: {},
+	keyboardType: {keyboardType: Schema.Literals(['decimal-pad', 'url'])},
+	labelStyle: {style: Schema.Literal('iconOnly')},
+	labelsHidden: {},
+	lineLimit: {limit: Schema.Finite},
+	listRowBackground: {color: Color},
+	listRowSeparator: {visibility: Schema.Literal('hidden')},
+	listStyle: {style: Schema.Literal('insetGrouped')},
+	monospacedDigit: {},
+	navigationBarTitleDisplayMode: {displayMode: Schema.Literals(['inline', 'large'])},
+	navigationSplitViewColumnWidth: {ideal: Schema.Finite, max: Schema.Finite, min: Schema.Finite},
+	navigationSubtitle: {subtitle: Schema.String},
+	navigationTitle: {title: Schema.String},
+	offset: {x: Schema.Finite, y: Schema.Finite},
+	// The view reports its size to its host as a `globalEvent` under `onGeometryChange`.
+	onGeometryChange: {},
+	// A tap anywhere in the view reaches its host as a `globalEvent`.
+	onTapGesture: {},
+	opacity: {value: Schema.Finite},
+	padding: {
+		all: optional(Schema.Finite),
+		bottom: optional(Schema.Finite),
+		leading: optional(Schema.Finite),
+		top: optional(Schema.Finite),
+		trailing: optional(Schema.Finite)
+	},
+	// Deslop's own: the paged reader's pages reach under the bars.
+	pagesIgnoreSafeArea: {},
+	pickerStyle: {style: Schema.Literals(['inline', 'segmented'])},
+	presentationDetents: {detents: Schema.Array(Detent)},
+	// Deslop's own: the reader hides the navigation bars and the home indicator.
+	readerChrome: {hidden: Schema.Boolean},
+	resizable: {},
+	scrollEdgeEffectStyle: {edges: Edges, style: Schema.Literal('soft')},
+	searchScopes: {scopes: Schema.Array(Choice), selected: Schema.String},
+	// The field's text is the id of the shared text object that holds it.
+	searchable: {placement: Schema.Literal('automatic'), prompt: Schema.String, text: Schema.Finite},
+	tabViewStyle: {indexDisplayMode: Schema.Literal('never'), type: Schema.Literal('page')},
+	tag: {tag: Schema.Union([Schema.String, Schema.Finite])},
+	textInputAutocapitalization: {autocapitalization: Schema.Literal('never')},
+	tint: {tint: ShapeStyle}
+})

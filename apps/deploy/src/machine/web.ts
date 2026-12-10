@@ -1,7 +1,6 @@
 import {Array, Function, Option, Predicate, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
-import type {Html} from 'effect/ui/html'
 
 import {SLOTS, momentLabel, ticksOf} from '@deslop/components/board'
 import type {ToolbarOptions} from '@deslop/components/model'
@@ -12,6 +11,7 @@ import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
+import type {WebHost} from '@deslop/components/web/page'
 import {chartCell, list, row, section} from '@deslop/components/web/split'
 import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
@@ -38,8 +38,6 @@ export function colorOf(health: string) {
 	if (health === 'warning') return WARNING
 	return undefined
 }
-
-export type WebHost = Html.H<never>
 
 // The board and what a tap on its chart chose, which both columns draw from.
 export type Directory = {readonly board: Option.Option<Board>}

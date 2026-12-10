@@ -2,8 +2,8 @@ import {Array, Function, Option, pipe} from 'effect'
 
 import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
-import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
+import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, sheet, splitPane} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
 
@@ -14,13 +14,12 @@ import {Dialog} from './screen.ts'
 import {bookingSheet} from '#capture/web.ts'
 import {directory} from '#home/web.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
-import type {WebHost} from '#itinerary/web.ts'
 import {detail} from '#pass/web.ts'
 
 // Trips' one screen: the legs beside the one open, and over them what is asked of him.
 export function TripsPage(h: WebHost, screen: TripsScreen) {
-	const ui = webComponents<never>({hue: hues.trips})
-	return Option.match(shellProblem(h, ui, screen, Option.none()), {
+	const ui = webComponents<never>()
+	return Option.match(shellProblem(h, ui, screen), {
 		onNone: () => {
 			// A sign-out the server did not confirm is told once, by the notice, not again as a failure.
 			const error = Option.filter(screen.error, text => !Option.contains(screen.accountSignOut.problem, text))

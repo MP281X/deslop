@@ -13,7 +13,7 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {AddItem, AppRoute, isDetail, itemOf, readItems} from './reads.ts'
 
-import {itemsFields, itemsMessages, listItem, rowsOf, titleToAdd} from '#items/screen.ts'
+import {ADD, SUBMIT, itemsFields, itemsMessages, rowsOf, titleToAdd} from '#items/screen.ts'
 
 const LIST_STATUS = {failed: 'Couldn’t load items', stale: 'Items may be out of date'} as const
 
@@ -43,6 +43,14 @@ const Screen = Component.define({
 			canSubmit:
 				AsyncResult.isSuccess(model.items) && Option.exists(model.draft, draft => Option.isSome(titleToAdd(draft))),
 			cancelAdd: p.part((el, event: string) => el.on(event, Message.CancelAdd())),
+			// The list's Add opens the sheet; the iPhone sheet's own Add submits it.
+			choose: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
+				el.on(event, payload => {
+					if (Option.contains(idOf(payload), ADD)) return Message.OpenAdd()
+					if (Option.contains(idOf(payload), SUBMIT)) return Message.Add()
+					return undefined
+				})
+			),
 			// The row a native list's selection opens, or none after Back.
 			chosen: p.part(chooseRow<Message>({back: Message.Back(), open: row => Option.some(Message.Select({id: row}))})),
 			detail: item,
@@ -56,16 +64,10 @@ const Screen = Component.define({
 				})
 			),
 			id,
-			list: Array.map(items, listItem),
+			list: items,
 			listProblem: Option.map(state, value => ({state: value, text: LIST_STATUS[value]})),
 			loading: AsyncResult.isInitial(model.items),
 			missing: Option.isSome(explicitId) && Option.isNone(item),
-			openAdd: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
-				el.on(event, payload => {
-					if (Option.contains(idOf(payload), 'add')) return Message.OpenAdd()
-					return undefined
-				})
-			),
 			reads: [model.items],
 			routeMissing: AppRoute.isAnyOf(['NotFound'])(model.route),
 			selection: selection(p, {

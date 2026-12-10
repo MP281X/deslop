@@ -1,13 +1,11 @@
 import {Array, Function, Option, String} from 'effect'
 
-import type {Html} from 'effect/ui/html'
-
 import {accountNotice, shellProblem} from '@deslop/components/shell'
-import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
+import type {WebHost} from '@deslop/components/web/page'
 import {
 	chartCell,
 	headerActions,
@@ -35,7 +33,7 @@ const HUE = 'var(--design-accent-stash)'
 const ERROR = 'var(--design-error)'
 const QUIET = 'var(--design-secondary)'
 
-const components = webComponents<never>({hue: hues.stash})
+const components = webComponents<never>()
 
 // Where a tag's row leads, and whether it is the page the detail shows.
 function opening(screen: StashScreen, tag: TagName) {
@@ -50,7 +48,7 @@ function opening(screen: StashScreen, tag: TagName) {
 }
 
 // A search shows the tags it names, then the notes it finds, in place of the home.
-function found(h: Html.H<never>, screen: StashScreen, results: Option.Option.Value<StashScreen['home']['results']>) {
+function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<StashScreen['home']['results']>) {
 	const tags = Array.map(results.tags, match =>
 		row(h, {
 			...opening(screen, match.tag),
@@ -79,8 +77,8 @@ function found(h: Html.H<never>, screen: StashScreen, results: Option.Option.Val
 }
 
 // A tag's rules sit beside the list of saves, so the home and a tag's page are one screen.
-export function Stash(h: Html.H<never>, screen: StashScreen) {
-	return Option.match(shellProblem(h, components, screen, Option.none()), {
+export function Stash(h: WebHost, screen: StashScreen) {
+	return Option.match(shellProblem(h, components, screen), {
 		onNone: () => {
 			const range = screen.home.range
 			const chart = chartOf(screen.home.notes, range, screen.now, Function.constant(HUE), HUE)

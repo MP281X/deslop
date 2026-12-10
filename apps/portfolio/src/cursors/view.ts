@@ -1,7 +1,8 @@
 import {Array, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import type {Html} from 'effect/ui/html'
+
+import type {WebHost} from '@deslop/components/web/page'
 
 import type {Visitor} from '#presence/contract.ts'
 import type {PresenceModel, Viewport} from '#presence/screen.ts'
@@ -9,7 +10,7 @@ import {trailCells} from '#presence/shared.ts'
 import {Icon} from '#profile/view.ts'
 
 // Visitors use server positions; the hidden system pointer's replacement follows local CSS variables above them.
-export function Cursor<M>(h: Html.H<M>, cursor: Visitor, options: {own: boolean}, size: Viewport) {
+export function Cursor<M>(h: WebHost<M>, cursor: Visitor, options: {own: boolean}, size: Viewport) {
 	const label = options.own ? 'You' : cursor.name
 	const at = cursor.x * size.width
 	// An 8px glyph plus 28px for the icon and padding.
@@ -43,7 +44,7 @@ export function Cursor<M>(h: Html.H<M>, cursor: Visitor, options: {own: boolean}
 }
 
 // Before the first scene and through an outage, show the HUD, never a stale room.
-export function PresenceLayer<M>(draw: Html.H<M>, read: PresenceModel['scene'], viewport: Viewport) {
+export function PresenceLayer<M>(draw: WebHost<M>, read: PresenceModel['scene'], viewport: Viewport) {
 	// Reduce Motion keeps the page still: no visitors' cursors or trails.
 	const stage = draw.div.class('contents print:hidden motion-reduce:hidden')
 	if (!AsyncResult.isSuccess(read)) return stage

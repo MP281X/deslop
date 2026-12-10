@@ -4,7 +4,6 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
 
 import type {Status, ToolbarActionOptions} from '@deslop/components/model'
-import {SelectionMotion} from '@deslop/components/navigation'
 import {readState} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {TIME_FRAME_DURATIONS, DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
@@ -89,7 +88,7 @@ export const Message = UiSchema.TaggedEnum({
 	Process: {track: Schema.String},
 	Range: {range: TimeFrame},
 	Restart: {id: ItemId},
-	Route: {motion: Schema.OptionFromUndefinedOr(SelectionMotion), route: DeployRoute},
+	Route: {route: DeployRoute},
 	Select: inventoryMessages.Select,
 	Services: {}
 })

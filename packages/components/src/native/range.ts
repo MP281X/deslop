@@ -2,12 +2,12 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Equal, Option, Predicate, Schema, Stream} from 'effect'
 
-import {labelsHidden, pickerStyle, tag} from '@expo/ui/swift-ui/modifiers'
 import {Atom, AtomRegistry} from 'effect/reactivity'
 import {Component, Subscription, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import type {ExpoUi} from './expo-ui.ts'
+import {Modifier} from './modifiers.ts'
+import type {SwiftUI} from './swift-ui.ts'
 
 import type {ToolbarOptions} from '#src/shared/model.ts'
 
@@ -57,7 +57,7 @@ const RangeModel = Component.define({
 // The split that follows the range: its list leaves the range as it renders, and the columns redraw the menu in the app's toolbar. The menu is the system's, the chosen range as its label over a stock inline picker that checks it.
 export function rangeLayout<M, R = never>(
 	h: Native.H<M>,
-	ui: ExpoUi,
+	ui: SwiftUI,
 	view: (menu: Option.Option<Native.NoTextInput<M>>) => View.Content<M, R>
 ) {
 	// RangeModel's own content carries the same requirements, which NoTextInput alone does not narrow to.
@@ -71,7 +71,10 @@ export function rangeLayout<M, R = never>(
 						.key('range')
 						.prop('label', 'Range')
 						.prop('selection', options.selected)
-						.prop('modifiers', [pickerStyle('inline'), labelsHidden()])
+						.prop('modifiers', [
+							Modifier.cases.pickerStyle.make({style: 'inline'}),
+							Modifier.cases.labelsHidden.make({})
+						])
 						.children(
 							ui
 								.Slot<M>()
@@ -82,7 +85,7 @@ export function rangeLayout<M, R = never>(
 											.Text<M>()
 											.key(range)
 											.prop('text', range)
-											.prop('modifiers', [tag(range)])
+											.prop('modifiers', [Modifier.cases.tag.make({tag: range})])
 									)
 								)
 						)
@@ -99,7 +102,7 @@ export function rangeLayout<M, R = never>(
 						.Menu<M>()
 						.prop('label', options.selected)
 						.prop('systemImage', 'clock')
-						.prop('modifiers', [{$type: 'accessibilityLabel', label: `Range: ${options.selected}`}])
+						.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: `Range: ${options.selected}`})])
 						.children(chosen)
 				})
 			)

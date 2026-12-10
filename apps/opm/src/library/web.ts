@@ -1,10 +1,9 @@
 import {Array, HashSet, Option, pipe} from 'effect'
 
-import type {Html} from 'effect/ui/html'
-
 import type {PaneRead} from '@deslop/components/panes'
 import {seriesHero} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
+import type {WebHost} from '@deslop/components/web/page'
 import {list, row, rowAction, section} from '@deslop/components/web/split'
 import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
@@ -38,7 +37,7 @@ type Shelf = {
 }
 
 // A series' row: its cover, or its glyph while the cover waits or failed, and in the app's colour with how many are new.
-function seriesRow(h: Html.H<never>, screen: OpmScreen, shelf: Shelf) {
+function seriesRow(h: WebHost, screen: OpmScreen, shelf: Shelf) {
 	const mark: RowMark = Option.isSome(screen.directory.selection) ? 'chosen' : 'shown'
 	return row(h, {
 		active: screen.series === shelf.series ? mark : undefined,
@@ -70,7 +69,7 @@ function seriesRow(h: Html.H<never>, screen: OpmScreen, shelf: Shelf) {
 }
 
 // The home: the series with something new first, then the other series.
-export function home(h: Html.H<never>, screen: OpmScreen) {
+export function home(h: WebHost, screen: OpmScreen) {
 	const shelves = pipe(
 		Series.literals,
 		Array.map(series => {
@@ -115,7 +114,7 @@ export function home(h: Html.H<never>, screen: OpmScreen) {
 }
 
 // A chapter: its number, a dot while it is new, and how far in you are.
-function chapterRow(h: Html.H<never>, screen: OpmScreen, chapter: ChapterRow) {
+function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow) {
 	const quiet = chapter.muted ? QUIET : undefined
 	return row(h, {
 		color: chapter.fresh ? HUE : quiet,
@@ -136,7 +135,7 @@ function chapterRow(h: Html.H<never>, screen: OpmScreen, chapter: ChapterRow) {
 }
 
 // The series chosen, else the one the home leaves beside it: series hero over every chapter, newest first.
-export function detail(h: Html.H<never>, screen: OpmScreen, read: PaneRead) {
+export function detail(h: WebHost, screen: OpmScreen, read: PaneRead) {
 	return {
 		content: () => {
 			const fresh = Array.countBy(screen.chapters.rows, chapter => chapter.fresh)

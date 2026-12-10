@@ -4,8 +4,6 @@ import {Array, Cause, DateTime, Duration, Option, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {detailPaneReport} from '@deslop/components/panes'
-
 import {listRoute, routeDepth, selectRoute} from './app-detail/screen.ts'
 import {DeployRoute, scopePath} from './reads.ts'
 import {acknowledge, selectHistory} from './workspace/screen.ts'
@@ -74,11 +72,9 @@ it('folded list keeps the default target without asking for its process history'
 
 it('returning from a folded detail never selects the implicit history', () => {
 	const result = inventory([first, second], {failed: false})
-	const visible =
-		detailPaneReport({height: 678, web: Option.none(), width: 466}, {hasDetail: true, id: Option.some(second)}) !==
-		false
+	// A folded detail is explicit, so it reports no implicit detail.
 	const detail = selectHistory(empty, DeployRoute.Home({search: {app: Option.some(second)}}), result, {
-		implicitDetailVisible: visible
+		implicitDetailVisible: false
 	})
 	assert.deepStrictEqual(detail.effectiveApp, Option.some(secondKey))
 	// The route reaches Deploy before the layout receives its new props.

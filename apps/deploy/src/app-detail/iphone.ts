@@ -1,13 +1,12 @@
-import type {Native} from '@effect/ui-native'
-
 import {Array, Function, Option, String, pipe} from 'effect'
 
 import type {SFSymbol} from '@deslop/components/model'
-import {system} from '@deslop/components/native/grouped'
+import type {PhoneHost} from '@deslop/components/native/grouped'
 import {heroMetrics} from '@deslop/components/native/hero'
 import type {HeroMetricOptions} from '@deslop/components/native/hero'
 import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
+import {system} from '@deslop/components/native/swift-ui'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 
@@ -29,7 +28,7 @@ function unavailable(title: string, symbol: SFSymbol) {
 }
 
 // The detail beside or over the list: the machine or the service chosen, else the first service. Its toolbar is what the service can do.
-export function detail(h: Native.H<never>, screen: DeployScreen, directory: Directory) {
+export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory) {
 	const toolbar = {actions: screen.actions, choose: screen.choose}
 	const hue = palettes[directory.scheme].accent.deploy
 	const app = screen.detail

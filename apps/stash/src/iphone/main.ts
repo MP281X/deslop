@@ -1,8 +1,3 @@
-// oxlint-disable-next-line import/no-unassigned-import -- Effect UI native skips React Native's renderer, so iPhone code starts its XHR itself.
-import 'react-native/Libraries/Core/setUpXHR'
-
-import {Native, NativeApp} from '@effect/ui-native'
-
 import {Effect, Layer, Option, Queue, Stream} from 'effect'
 
 import {Router} from 'effect/ui'
@@ -10,6 +5,7 @@ import {notificationAsync, NotificationFeedbackType} from 'expo-haptics'
 import AppState from 'react-native/Libraries/AppState/AppState'
 import Linking from 'react-native/Libraries/Linking/Linking'
 
+import {registerPhone} from '@deslop/components/native/app'
 import {clipboardOffers, clipboardRevision} from '@deslop/components/native/clipboard'
 import {nativeSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
@@ -21,8 +17,6 @@ import {StashPhone} from '#home/iphone.ts'
 import {StashNative} from '#media/iphone.ts'
 import type {NotesError} from '#notes/contract.ts'
 import {Clipboard, atDevice, copiedLink} from '#notes/shared.ts'
-
-const App = StashApp(Native.vocabulary, StashPhone)
 
 const activation = Stream.callback<void>(queue =>
 	Effect.acquireRelease(
@@ -80,9 +74,8 @@ const layerShell = layerIPhoneShell({
 	store: nativeSession(StashNative)
 })
 
-NativeApp.register(
-	Layer.provide(
-		NativeApp.mount(App, Router.props(StashRoute)),
-		Layer.provideMerge(layerStash, Layer.merge(layerDevice, layerShell))
-	)
+registerPhone(
+	elements => StashApp(elements, StashPhone),
+	Router.props(StashRoute),
+	app => Layer.provide(app, Layer.provideMerge(layerStash, Layer.merge(layerDevice, layerShell)))
 )

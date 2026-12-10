@@ -3,12 +3,12 @@ import {Array, Option, String} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
-import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {heroMetrics} from '@deslop/components/native/hero'
 import {BoardState} from '@deslop/components/native/mirror'
 import {chartCell, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
+import {system} from '@deslop/components/native/swift-ui'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -62,8 +62,7 @@ export function metricDetail(
 											slots: detail.points.length,
 											span: range,
 											ticks: ticksOf({first: detail.first, moments: detail.points, slot: detail.slot}, range),
-											up: chart.up,
-											whole: true
+											up: chart.up
 										},
 										height: 150,
 										pick: state.pick,

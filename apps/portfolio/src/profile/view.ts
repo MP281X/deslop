@@ -1,8 +1,8 @@
 import {Array, Predicate, Record, Schema, String, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
-import type {Html} from 'effect/ui/html'
 
+import type {WebHost} from '@deslop/components/web/page'
 import {ReadStatus} from '@deslop/components/web/status'
 
 import {ProfileScreen, SectionName, webIconPaths} from './screen.ts'
@@ -10,7 +10,7 @@ import {ProfileScreen, SectionName, webIconPaths} from './screen.ts'
 export type IconName = typeof IconName.Type
 const IconName = Schema.Literals(Record.keys(webIconPaths))
 
-export function Icon<M>(h: Html.H<M>, name: IconName, className: string) {
+export function Icon<M>(h: WebHost<M>, name: IconName, className: string) {
 	return h
 		.el('svg')
 		.attrs({'aria-hidden': 'true', class: className, fill: 'currentColor', viewBox: '0 0 256 256'})
@@ -18,16 +18,16 @@ export function Icon<M>(h: Html.H<M>, name: IconName, className: string) {
 }
 
 // The page's content over the trail grid: one opaque column, rows split by hairlines; its words select like a document's.
-function WebPanel<M>(h: Html.H<M>, className: string, ...body: View.Input<M>[]) {
+function WebPanel<M>(h: WebHost<M>, className: string, ...body: View.Input<M>[]) {
 	return h.div.class('panel-frosted border-border border select-text', className).children(...body)
 }
 
-function Section<M>(h: Html.H<M>, body: View.Input<M>) {
+function Section<M>(h: WebHost<M>, body: View.Input<M>) {
 	return h.section.class('flex flex-col items-center').children(body)
 }
 
 // A section of the column; its name stays for assistive technology, not on the card.
-function SectionBody<M>(h: Html.H<M>, title: string, body: View.Input<M>) {
+function SectionBody<M>(h: WebHost<M>, title: string, body: View.Input<M>) {
 	return WebPanel(h, 'flex w-full max-w-3xl flex-col p-4 sm:p-6', h.h2.class('sr-only').children(title), body)
 }
 
@@ -37,7 +37,7 @@ function SectionBody<M>(h: Html.H<M>, title: string, body: View.Input<M>) {
 export type ReadState = typeof ReadState.Type
 const ReadState = Schema.Literals(['current', 'stale'])
 
-export function ReadingSections<M>(h: Html.H<M>, read: ReadState) {
+export function ReadingSections<M>(h: WebHost<M>, read: ReadState) {
 	const sections = {
 		contact: () =>
 			Section(

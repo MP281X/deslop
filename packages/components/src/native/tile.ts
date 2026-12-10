@@ -1,6 +1,7 @@
 import {Option} from 'effect'
 
-import type {ExpoUi} from './expo-ui.ts'
+import {Modifier} from './modifiers.ts'
+import type {SwiftUI} from './swift-ui.ts'
 
 import type {SFSymbol} from '#src/shared/model.ts'
 import type {Scheme} from '#src/shared/styles.ts'
@@ -24,18 +25,17 @@ export type LogoOptions = {
 }
 
 // A logo on the neutral tile every row shares, or an SF Symbol in its colour.
-export function LogoTile<M>(ui: ExpoUi, options: LogoOptions) {
+export function LogoTile<M>(ui: SwiftUI, options: LogoOptions) {
 	const backed = options.pale === true && options.scheme === 'light'
 	const tile = ui
 		.Stack<M>()
 		.prop('modifiers', [
-			{$type: 'frame', height: SIZE, width: SIZE},
-			{
-				$type: 'background',
-				cornerRadius: 7,
-				shape: 'roundedRectangle',
-				style: {color: backed ? BACKED : TILES[options.scheme], type: 'color'}
-			}
+			Modifier.cases.frame.make({height: Option.some(SIZE), width: Option.some(SIZE)}),
+			Modifier.cases.background.make({
+				cornerRadius: Option.some(7),
+				shape: Option.some('roundedRectangle'),
+				style: backed ? BACKED : TILES[options.scheme]
+			})
 		])
 		.children(
 			Option.match(Option.fromUndefinedOr(options.source), {
@@ -47,8 +47,8 @@ export function LogoTile<M>(ui: ExpoUi, options: LogoOptions) {
 						.prop('systemName', options.symbol ?? 'questionmark'),
 				onSome: source =>
 					ui.sourceImage<M>(source, [
-						{$type: 'aspectRatio', contentMode: 'fit'},
-						{$type: 'frame', height: 17, width: 17}
+						Modifier.cases.aspectRatio.make({contentMode: 'fit'}),
+						Modifier.cases.frame.make({height: Option.some(17), width: Option.some(17)})
 					])
 			})
 		)
@@ -61,14 +61,13 @@ export function LogoTile<M>(ui: ExpoUi, options: LogoOptions) {
 			ui
 				.Stack<M>()
 				.prop('modifiers', [
-					{$type: 'frame', height: 14, width: 14},
-					{
-						$type: 'background',
-						cornerRadius: 4,
-						shape: 'roundedRectangle',
-						style: {color: palettes[options.scheme].surface, type: 'color'}
-					},
-					{$type: 'offset', x: 3, y: 3}
+					Modifier.cases.frame.make({height: Option.some(14), width: Option.some(14)}),
+					Modifier.cases.background.make({
+						cornerRadius: Option.some(4),
+						shape: Option.some('roundedRectangle'),
+						style: palettes[options.scheme].surface
+					}),
+					Modifier.cases.offset.make({x: 3, y: 3})
 				])
 				.children(ui.Image<M>().prop('color', options.tint).prop('size', 9).prop('systemName', options.badge))
 		)

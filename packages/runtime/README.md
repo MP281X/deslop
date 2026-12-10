@@ -16,7 +16,7 @@ Every app installs with `npm install --global @deslop/<app>` and runs as `<app> 
 
 ## iPhone builds
 
-On the Mac, in the app: `vp run iphone:prepare`, `pod install` in the generated `ios/`, then build its Release scheme in Xcode. `vp run build:iphone` exports an over-the-air update; run both with the same `.env` (`EXPO_PUBLIC_APP_URL`, `EXPO_PUBLIC_AUTH_URL`, any variant flag), or the update won't match the installed build's fingerprint. A native change needs a new signed build. Ship `dist/iphone` in the same package as `dist/server.js`.
+On the Mac, in the app: `vp run iphone:prepare`, `pod install` in the generated `ios/`, then build its Release scheme in Xcode; the build embeds the JavaScript, so every change reaches a phone only as a new signed build. `vp run build:iphone` bundles that JavaScript and writes `.expo/iphone-fingerprint`, which Release compares with its TestFlight receipts.
 
 ## APNs
 

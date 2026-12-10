@@ -1,15 +1,13 @@
 import {Array, Function, Option, Order, String, pipe} from 'effect'
 
-import {buttonStyle, font, foregroundStyle, monospacedDigit} from '@expo/ui/swift-ui/modifiers'
-
 import type {SFSymbol} from '@deslop/components/model'
-import {neutralTint} from '@deslop/components/native/expo-ui'
-import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {heroMetrics} from '@deslop/components/native/hero'
 import {BoardState} from '@deslop/components/native/mirror'
+import {Modifier} from '@deslop/components/native/modifiers'
 import {chartCell, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
+import {neutralTint, system} from '@deslop/components/native/swift-ui'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -25,7 +23,7 @@ import {spanRows} from '#traces/iphone.ts'
 
 type Ready = Extract<ScopeScreen['detail'], {state: 'ready'}>
 
-const SECONDARY = foregroundStyle({style: 'secondary', type: 'hierarchical'})
+const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
 
 function unavailable(title: string, symbol: SFSymbol) {
 	return {
@@ -47,18 +45,24 @@ function logs(screen: ScopeScreen, scheme: Scheme, scope: LogScope, title: strin
 					.key(log.id)
 					.prop('alignment', 'leading')
 					.prop('spacing', 2)
-					.prop('modifiers', [{$type: 'frame', alignment: 'leading', maxWidth: 10_000}])
+					.prop('modifiers', [
+						Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(10_000)})
+					])
 					.children(
 						system
 							.Text<never>()
 							.prop('text', log.time)
-							.prop('modifiers', [font({textStyle: 'caption'}), monospacedDigit(), SECONDARY]),
+							.prop('modifiers', [
+								Modifier.cases.font.make({textStyle: Option.some('caption')}),
+								Modifier.cases.monospacedDigit.make({}),
+								SECONDARY
+							]),
 						system
 							.Text<never>()
 							.prop('text', log.text)
 							.prop('modifiers', [
-								font({textStyle: 'footnote'}),
-								...(log.failed ? [foregroundStyle(palette.error)] : [])
+								Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+								...(log.failed ? [Modifier.cases.foregroundStyle.make({style: palette.error})] : [])
 							])
 					)
 			),
@@ -108,16 +112,21 @@ function span(screen: ScopeScreen, scheme: Scheme, ready: Ready) {
 								.key('failure')
 								.prop('alignment', 'leading')
 								.prop('spacing', 4)
-								.prop('modifiers', [{$type: 'frame', alignment: 'leading', maxWidth: 10_000}])
+								.prop('modifiers', [
+									Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(10_000)})
+								])
 								.children(
 									system
 										.Text<never>()
 										.prop('text', error.title)
-										.prop('modifiers', [font({textStyle: 'headline'}), foregroundStyle(palette.error)]),
+										.prop('modifiers', [
+											Modifier.cases.font.make({textStyle: Option.some('headline')}),
+											Modifier.cases.foregroundStyle.make({style: palette.error})
+										]),
 									system
 										.Text<never>()
 										.prop('text', error.message)
-										.prop('modifiers', [font({textStyle: 'body'})])
+										.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('body')})])
 								)
 						)
 					),
@@ -131,7 +140,7 @@ function span(screen: ScopeScreen, scheme: Scheme, ready: Ready) {
 											.Button<never>()
 											.prop('label', field.value)
 											.prop('systemImage', 'arrow.up.right')
-											.prop('modifiers', [buttonStyle('plain'), neutralTint]),
+											.prop('modifiers', [Modifier.cases.buttonStyle.make({style: 'plain'}), neutralTint]),
 										'buttonPress',
 										url
 									)

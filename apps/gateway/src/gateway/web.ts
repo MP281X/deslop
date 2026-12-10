@@ -1,11 +1,9 @@
 import {Array, Function, Option, Predicate, pipe} from 'effect'
 
-import type {Html} from 'effect/ui/html'
-
 import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
-import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
+import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, rangeControl, section, splitPane} from '@deslop/components/web/split'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -22,7 +20,7 @@ import {detail, home} from '#usage/web.ts'
 const ADD = 'gateway-add-entry'
 
 // The one field a key or a server's address is pasted into, with its submit button and why it was refused.
-function addField(h: Html.H<never>, screen: GatewayScreen) {
+function addField(h: WebHost, screen: GatewayScreen) {
 	return screen.directory
 		.submit(h.form, 'submit', (payload: unknown) => {
 			if (!Predicate.hasProperty(payload, 'fields') || !Predicate.hasProperty(payload.fields, 'entry')) {
@@ -64,9 +62,9 @@ function addField(h: Html.H<never>, screen: GatewayScreen) {
 }
 
 // Gateway's one screen: the keys and servers over the range beside the one chosen.
-export function Directory(h: Html.H<never>, screen: GatewayScreen) {
-	const ui = webComponents<never>({hue: hues.gateway})
-	return Option.match(shellProblem(h, ui, {...screen, selection: screen.directory.selection}, Option.none()), {
+export function Directory(h: WebHost, screen: GatewayScreen) {
+	const ui = webComponents<never>()
+	return Option.match(shellProblem(h, ui, {...screen, selection: screen.directory.selection}), {
 		onNone: () => {
 			const directory = {
 				board: boardOf(screen.directory.usagePeriod, {

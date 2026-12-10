@@ -29,7 +29,6 @@ import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {iphoneSession, secureSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
 import {layerIPhoneTelemetry} from '#iphone/telemetry.ts'
-import {layerUpdates} from '#iphone/updates.ts'
 
 class OpenUrlError extends Schema.TaggedError<OpenUrlError>()('OpenUrlError', {
 	cause: Schema.OptionFromOptional(Schema.Defect()),
@@ -114,7 +113,6 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 				}).pipe(Stream.runDrain, Effect.forkScoped)
 			})
 		).pipe(Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer)),
-		layerUpdates,
 		OpenUrl.toLayer(request =>
 			Effect.ignore(
 				Effect.tryPromise({

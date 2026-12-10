@@ -1,7 +1,6 @@
 import {Array, Option, String, pipe} from 'effect'
 
-import type {Html} from 'effect/ui/html'
-
+import type {WebHost} from '@deslop/components/web/page'
 import {row, section} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
@@ -16,7 +15,7 @@ import {markOf} from '#connections/screen.ts'
 const LOGOS = {anthropic, openai, opencode}
 
 // A provider's logo on the neutral tile.
-export function keyTile(h: Html.H<never>, provider: AiProvider) {
+export function keyTile(h: WebHost, provider: AiProvider) {
 	return LogoTile(h, {source: LOGOS[provider], tint: 'currentColor'})
 }
 
@@ -37,7 +36,7 @@ function namesOf(
 
 // A key's page under its chart: the apps that called through it and the models they used.
 export function keyDetail(
-	h: Html.H<never>,
+	h: WebHost,
 	options: {readonly provider: AiProvider; readonly usage: Option.Option<AiUsageWindow>}
 ) {
 	const apps = namesOf(options.usage, options.provider, bucket => bucket.app)

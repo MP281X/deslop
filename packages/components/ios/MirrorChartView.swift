@@ -29,12 +29,7 @@ final class MirrorChartProps: UIBaseViewProps {
   @Field var slots: Int = 60
   @Field var ticks: [MirrorTick] = []
   @Field var readouts: [String] = []
-  @Field var restarts: [Int] = []
-  @Field var whole: Bool = false
-  @Field var scrubs: Bool = false
   @Field var span: String = ""
-  @Field var empty: String = ""
-  @Field var gap: Color?
   var onSelect = EventDispatcher()
   var onScrub = EventDispatcher()
 }
@@ -53,12 +48,7 @@ struct MirrorChartView: ExpoSwiftUI.View {
       slots: props.slots,
       ticks: props.ticks.map(\.value),
       readouts: props.readouts,
-      restarts: props.restarts,
-      whole: props.whole,
-      scrubs: props.scrubs,
       span: props.span,
-      empty: props.empty,
-      gap: props.gap ?? Color(uiColor: .systemBackground),
       select: { slot in props.onSelect(["slot": slot]) },
       scrubbing: { slot in props.onScrub(["scrub": slot ?? -1]) }
     )

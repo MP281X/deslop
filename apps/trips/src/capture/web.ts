@@ -4,6 +4,7 @@ import {HtmlFiles} from 'effect/ui/html'
 
 import {colors} from '@deslop/components/styles'
 import {dropTarget} from '@deslop/components/web/drop'
+import type {WebHost} from '@deslop/components/web/page'
 import type {Sheet} from '@deslop/components/web/split'
 import {encodeJpeg} from '@deslop/runtime/web/image'
 
@@ -11,7 +12,6 @@ import type {TripsScreen} from '#app'
 
 import {FlightsError, bookingInstructions, readTicketFile} from '#flights/contract.ts'
 import {ImportIntent, PickedBooking, bookingFile, importButton} from '#flights/screen.ts'
-import type {WebHost} from '#itinerary/web.ts'
 
 const BOOKING = 'trips-booking'
 

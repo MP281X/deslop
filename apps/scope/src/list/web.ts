@@ -1,10 +1,9 @@
 import {Array, Filter, Function, Number, Option, Order, Record, String, pipe} from 'effect'
 
-import type {Html} from 'effect/ui/html'
-
 import {momentLabel} from '@deslop/components/board'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
+import type {WebHost} from '@deslop/components/web/page'
 import {chartCell, list, row, section} from '@deslop/components/web/split'
 import type {RowMark} from '@deslop/components/web/split'
 import {compactCountFormat, inZone} from '@deslop/runtime/shared/format'
@@ -27,12 +26,12 @@ const MODES = [
 ] as const
 
 // One line in the middle of the list, for what a search found nothing of.
-function none(h: Html.H<never>, text: string) {
+function none(h: WebHost, text: string) {
 	return h.div.key('none').class('split-state').children(h.p.children(text))
 }
 
 // The search field and what it searches: operations by name, or log entries by their text.
-export function searchField(h: Html.H<never>, filter: BrowserParts) {
+export function searchField(h: WebHost, filter: BrowserParts) {
 	return h.form
 		.key('search')
 		.class('split-add')
@@ -66,7 +65,7 @@ export function searchField(h: Html.H<never>, filter: BrowserParts) {
 }
 
 // What the log search found, newest first: an entry with a trace opens it; one without says all it has in its row.
-function logResults(h: Html.H<never>, screen: ScopeScreen, filter: BrowserParts) {
+function logResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	const query = String.trim(filter.value)
 	if (String.isEmpty(query)) return []
 	if (filter.failed) return [none(h, 'Couldn’t search logs')]
@@ -96,7 +95,7 @@ function logResults(h: Html.H<never>, screen: ScopeScreen, filter: BrowserParts)
 }
 
 // The metrics the range holds, grouped by app, the failing ones first; a row opens its chart, facts and labels.
-function metricResults(h: Html.H<never>, screen: ScopeScreen, filter: BrowserParts) {
+function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value)
 	if (Array.isReadonlyArrayEmpty(metrics)) {
 		return list(h, {key: 'home', rows: [none(h, 'No metrics in this time frame')]})
@@ -140,7 +139,7 @@ function metricResults(h: Html.H<never>, screen: ScopeScreen, filter: BrowserPar
 }
 
 // The list: the operations that failed, the chart of runs over the range, then every other operation of each app with its runs. The search finds operations by name, or log entries by their text.
-export function home(h: Html.H<never>, screen: ScopeScreen, filter: BrowserParts) {
+export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	if (filter.logs) return list(h, {key: 'home', rows: logResults(h, screen, filter)})
 	if (filter.metrics) return metricResults(h, screen, filter)
 	const apps = pipe(

@@ -1,11 +1,10 @@
-import {Array, Effect, Function, Layer, Option, Predicate, Record, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Function, Option, Predicate, Record, Schema, Stream, pipe} from 'effect'
 import type {Types} from 'effect'
 
 import {Command, Router} from 'effect/ui'
 import type {View, Component} from 'effect/ui'
 
 import {RouteIntent, routeDecision, trackHistory} from '@deslop/components/navigation'
-import {WorkspaceFrame} from '@deslop/components/panes'
 
 export type RouteValue = {readonly _tag: string}
 
@@ -28,44 +27,41 @@ export function workspaceNavigation<Route extends RouteValue & {readonly search:
 	return {
 		issue: (intent: RouteIntent, from: Route, to: Route) =>
 			Command.asNoop(NavigateWorkspace.make({from: routes.print(from), intent, to: routes.print(to)})),
-		// An app provides this around its root, which marks its page as a list-detail workspace too.
-		layer: Layer.merge(
-			NavigateWorkspace.toLayer(
-				Effect.gen(function* () {
-					const router = yield* Router.Router
-					const history = yield* trackHistory
-					return request =>
-						Stream.runForEachWhile(history, state =>
-							Option.match(Option.all({from: routes.parse(router.location().url), to: routes.parse(request.to)}), {
-								onNone: () => Effect.succeed(false),
-								onSome: route => {
-									if (routes.print(route.from) !== request.from) return Effect.succeed(false)
-									const decision = routeDecision(
-										request.intent,
-										route.from,
-										route.to,
-										pipe(state.entries, Array.get(state.index - 1), Option.flatMap(routes.parse)),
-										{depth, equal: (left, right) => routes.print(left) === routes.print(right), parent}
-									)
-									if (decision === undefined) return Effect.succeed(false)
-									if (decision === 'back') return Effect.as(router.back, false)
-									if (routes.printPath(route.from) !== routes.printPath(route.to)) {
-										return Effect.as(router.replace(route.to), false)
-									}
-									return Effect.as(
-										router.patchSearch(
-											route.from,
-											{...Record.map(route.from.search, Function.constUndefined), ...route.to.search},
-											{history: decision, scroll: false}
-										),
-										false
-									)
+		// An app provides this around its root.
+		layer: NavigateWorkspace.toLayer(
+			Effect.gen(function* () {
+				const router = yield* Router.Router
+				const history = yield* trackHistory
+				return request =>
+					Stream.runForEachWhile(history, state =>
+						Option.match(Option.all({from: routes.parse(router.location().url), to: routes.parse(request.to)}), {
+							onNone: () => Effect.succeed(false),
+							onSome: route => {
+								if (routes.print(route.from) !== request.from) return Effect.succeed(false)
+								const decision = routeDecision(
+									request.intent,
+									route.from,
+									route.to,
+									pipe(state.entries, Array.get(state.index - 1), Option.flatMap(routes.parse)),
+									{depth, equal: (left, right) => routes.print(left) === routes.print(right), parent}
+								)
+								if (decision === undefined) return Effect.succeed(false)
+								if (decision === 'back') return Effect.as(router.back, false)
+								if (routes.printPath(route.from) !== routes.printPath(route.to)) {
+									return Effect.as(router.replace(route.to), false)
 								}
-							})
-						)
-				})
-			),
-			Layer.succeed(WorkspaceFrame, true)
+								return Effect.as(
+									router.patchSearch(
+										route.from,
+										{...Record.map(route.from.search, Function.constUndefined), ...route.to.search},
+										{history: decision, scroll: false}
+									),
+									false
+								)
+							}
+						})
+					)
+			})
 		)
 	}
 }

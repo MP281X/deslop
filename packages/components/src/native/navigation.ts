@@ -2,12 +2,13 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Function, Option, Schema, Stream, String, pipe} from 'effect'
 
-import {clipShape, frame} from '@expo/ui/swift-ui/modifiers'
 import {Atom, AtomRegistry} from 'effect/reactivity'
 import {Component, Subscription, UiSchema} from 'effect/ui'
 
-import {command, iconModifiers, neutralTint} from './expo-ui.ts'
-import type {ExpoUi} from './expo-ui.ts'
+import {command, iconModifiers} from './commands.ts'
+import {Modifier} from './modifiers.ts'
+import {neutralTint} from './swift-ui.ts'
+import type {SwiftUI} from './swift-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
 
 import type {SheetOptions, ToolbarOptions} from '#src/shared/model.ts'
@@ -73,7 +74,7 @@ export function withoutAccount(toolbar: Option.Option<ToolbarOptions>) {
 // The GitHub picture of whoever is signed in, always at the foot of the sidebar, its menu the account and, where the account may end its session, Sign out.
 export function withProfile<M, R = never>(
 	h: Native.H<M>,
-	ui: ExpoUi,
+	ui: SwiftUI,
 	signOut: ReturnType<typeof signOutOf>,
 	view: (profile: Native.NoTextInput<M, R>) => ReturnType<Parameters<typeof ProfileModel<M, R>>[1]['view']>
 ) {
@@ -95,7 +96,7 @@ export function withProfile<M, R = never>(
 						.Menu<M>()
 						.key('profile')
 						.prop('label', Option.getOrElse(name, Function.constant('Account')))
-						.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Account'}, neutralTint])
+						.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: 'Account'}), neutralTint])
 						.children(
 							ui
 								.Slot<M>()
@@ -106,10 +107,13 @@ export function withProfile<M, R = never>(
 											ui
 												.Image<M>()
 												.prop('systemName', 'person.crop.circle')
-												.prop('modifiers', [{$type: 'font', size: 26}]),
+												.prop('modifiers', [Modifier.cases.font.make({size: Option.some(26)})]),
 										onSome: url =>
 											ui
-												.sourceImage<M>(url, [frame({height: 28, width: 28}), clipShape('circle')])
+												.sourceImage<M>(url, [
+													Modifier.cases.frame.make({height: Option.some(28), width: Option.some(28)}),
+													Modifier.cases.clipShape.make({shape: 'circle'})
+												])
 												.prop('placeholder', 'person.crop.circle')
 									})
 								),
@@ -119,7 +123,7 @@ export function withProfile<M, R = never>(
 										.Button<M>()
 										.key('account')
 										.prop('label', label)
-										.prop('modifiers', [{$type: 'disabled', disabled: true}])
+										.prop('modifiers', [Modifier.cases.disabled.make({disabled: true})])
 								)
 							),
 							Option.getOrUndefined(Option.map(signOut, action => command<M>(ui, action.item, action.choose)))
@@ -129,46 +133,8 @@ export function withProfile<M, R = never>(
 	})
 }
 
-export function placedToolbar<M, R = never>(
-	ui: ExpoUi,
-	content: Native.NoTextInput<M, R>,
-	options: {
-		readonly placement?: string
-		readonly profile?: Native.NoTextInput<M, R> | undefined
-		readonly toolbar: Option.Option<ToolbarOptions>
-	}
-) {
-	const placement = options.placement ?? 'bottomBar'
-	const toolbar = Option.getOrUndefined(options.toolbar)
-	if (toolbar === undefined && options.profile === undefined) return content
-	return ui.Toolbar<M>().children(
-		content,
-		ui
-			.Slot<M>()
-			.prop('name', 'content')
-			.children(
-				options.profile !== undefined &&
-					ui
-						.Slot<M>()
-						.key('profile')
-						.prop('name', 'item')
-						.prop('extraProps', {placement: 'topBarTrailing', visibilityPriority: 'high'})
-						.children(options.profile),
-				toolbar !== undefined &&
-					Array.map(toolbar.actions, action =>
-						ui
-							.Slot<M>()
-							.key(action.id)
-							.prop('name', 'item')
-							.prop('extraProps', {placement, visibilityPriority: 'low'})
-							.children(toolbarControl<M>(ui, action, toolbar.choose, {neutral: true}))
-					)
-			)
-	)
-}
-
 export function systemSheet<M, R = never>(
-	ui: ExpoUi,
+	ui: SwiftUI,
 	sheet: SheetOptions<Native.NoTextInput<M, R>>,
 	content: Native.NoTextInput<M, R>
 ) {
@@ -176,10 +142,10 @@ export function systemSheet<M, R = never>(
 	const sheetList = ui
 		.List<M>()
 		.prop('modifiers', [
-			{$type: 'listStyle', style: 'insetGrouped'},
-			{$type: 'navigationBarTitleDisplayMode', displayMode: 'inline'},
-			{$type: 'navigationTitle', title: sheet.label},
-			{$type: 'keyboardDismiss'}
+			Modifier.cases.listStyle.make({style: 'insetGrouped'}),
+			Modifier.cases.navigationBarTitleDisplayMode.make({displayMode: 'inline'}),
+			Modifier.cases.navigationTitle.make({title: sheet.label}),
+			Modifier.cases.keyboardDismiss.make({})
 		])
 		.children(content)
 	const toolbar = Option.fromUndefinedOr(sheet.toolbar)
@@ -200,8 +166,8 @@ export function systemSheet<M, R = never>(
 		ui
 			.Navigation<M>()
 			.prop('modifiers', [
-				{$type: 'presentationDetents', detents: [{fraction: sheet.height ?? 0.45}, 'large']},
-				{$type: 'interactiveDismissDisabled', isDisabled: sheet.pending === true}
+				Modifier.cases.presentationDetents.make({detents: [{fraction: sheet.height ?? 0.45}, 'large']}),
+				Modifier.cases.interactiveDismissDisabled.make({isDisabled: sheet.pending === true})
 			])
 			.children(
 				ui.Toolbar<M>().children(

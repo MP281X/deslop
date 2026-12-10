@@ -1,9 +1,8 @@
 import {Effect, Layer} from 'effect'
 
 import {Router} from 'effect/ui'
-import {BrowserHost, Html} from 'effect/ui/html'
 
-import {mountPage} from '@deslop/components/web/page'
+import {mountPage, mountWeb} from '@deslop/components/web/page'
 import {OpenUrl} from '@deslop/runtime/client/shell'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
@@ -12,11 +11,9 @@ import {DeployRoute, layerDeploy} from '#reads'
 
 import {DeployPage} from '#workspace/web.ts'
 
-const App = DeployApp(Html.vocabulary, DeployPage)
-
 mountPage(DeployRoute, root =>
 	Layer.provide(
-		BrowserHost.mount(App, Router.props(DeployRoute), root),
+		mountWeb(elements => DeployApp(elements, DeployPage), Router.props(DeployRoute), root),
 		Layer.provideMerge(
 			layerDeploy,
 			Layer.merge(

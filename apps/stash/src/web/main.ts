@@ -5,11 +5,10 @@ import {Base64} from 'effect/encoding'
 import {FetchHttpClient, HttpBody, HttpClientRequest} from 'effect/http'
 import type {HttpClient, HttpClientError} from 'effect/http'
 import {Router} from 'effect/ui'
-import {BrowserHost, Html} from 'effect/ui/html'
 
 import {colors} from '@deslop/components/styles'
 import {dropTarget} from '@deslop/components/web/drop'
-import {mountPage} from '@deslop/components/web/page'
+import {mountPage, mountWeb} from '@deslop/components/web/page'
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 import {encodeJpeg} from '@deslop/runtime/web/image'
 import {layerWebShell} from '@deslop/runtime/web/shell'
@@ -23,8 +22,6 @@ import type {NoteId} from '#notes/contract.ts'
 import {CaptureInput, Clipboard, atDevice, copiedLink} from '#notes/shared.ts'
 
 const IMAGE_READ_MESSAGE = 'The copied image could not be read.'
-
-const App = StashApp(Html.vocabulary, Stash)
 
 function imageReadError(cause: Option.Option<unknown>) {
 	return NotesError.make({cause, message: IMAGE_READ_MESSAGE, reason: Option.none()})
@@ -109,7 +106,7 @@ const layerDevice = Layer.provide(
 
 mountPage(StashRoute, root =>
 	Layer.provide(
-		BrowserHost.mount(App, Router.props(StashRoute), root),
+		mountWeb(elements => StashApp(elements, Stash), Router.props(StashRoute), root),
 		Layer.provideMerge(
 			layerStash,
 			Layer.merge(layerDevice, layerWebShell('stash', {signIn: 'manual', snapshots: ['/']}))
