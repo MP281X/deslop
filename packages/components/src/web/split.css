@@ -1157,3 +1157,20 @@
 		display: contents;
 	}
 }
+
+/* A finger needs 44px: the header's 28px controls reach that far above and below their drawn box. */
+@media (pointer: coarse) {
+	.split-back,
+	.split-button,
+	.split-range > button {
+		position: relative;
+	}
+
+	.split-back::after,
+	.split-button::after,
+	.split-range > button::after {
+		content: '';
+		inset: -8px 0;
+		position: absolute;
+	}
+}
