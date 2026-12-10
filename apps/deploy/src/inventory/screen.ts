@@ -13,9 +13,6 @@ import type {InventoryItem, Process, Snapshot} from './contract.ts'
 import {healthRank, itemOwner, rowUsageOrder, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
-import type {MachineHistory, Sample} from '#metrics/contract.ts'
-import {appFigures, appReadings, cpuPercentOf, memoryOf} from '#metrics/screen.ts'
-
 const ROW_SOURCES: Readonly<Record<string, string>> = {
 	docker: 'Docker',
 	exposure: 'Exposures',
@@ -79,46 +76,14 @@ export function statusLine(row: Row, now: DateTime.Utc, restart: Option.Option<s
 
 export const SECTIONS = ['Services', 'Apps', 'Previews', 'Containers', 'Jobs'] as const
 
-// The list section a row belongs to: its job, container, preview or app, else a service.
-export function listItem(
-	row: Row,
-	now: DateTime.Utc,
-	restart: Option.Option<string>,
-	history: Option.Option<MachineHistory>,
-	latest: Option.Option<Sample>
-) {
+// A row of the list: its section, and when a job runs next.
+export function listItem(row: Row) {
 	const job = Option.contains(row.item.scheduled, true)
-	const charted = !job && (row.item.kind === 'service' || row.item.kind === 'container')
-	const figures = appFigures(row.item, latest)
-	const status = row.item.health === 'warning' && Option.isNone(restart) ? ('warning' as const) : ('error' as const)
-	const address = pipe(
-		[row.item, ...row.exposures],
-		Array.findFirst(item => Option.isSome(item.url)),
-		Option.flatMap(item => item.url),
-		Option.map(host),
-		Option.orElse(() =>
-			pipe(
-				[row.item, ...row.listeners],
-				Array.findFirst(item => Option.isSome(item.port)),
-				Option.flatMap(item => item.port),
-				Option.map(value => `:${value}`)
-			)
-		),
-		Option.getOrElse(Function.constant(''))
-	)
-	const line =
-		row.item.kind === 'container'
-			? pipe([address, 'Container'], Array.filter(String.isNonEmpty), Array.join(' · '))
-			: address
-	const jobLine = row.item.running ? 'Job · running' : 'Job · next run'
 	return {
 		id: row.item.id,
 		item: row.item,
 		job,
-		line: job ? jobLine : line,
-		overline: Option.none(),
-		problem: Option.map(statusLine(row, now, restart), reason => ({reason, status})),
-		readings: charted ? appReadings(row.item, history) : [],
+		next: shown(row.item.next, at => inZone(at, 'minute')),
 		section: pipe(
 			Match.value(row.item),
 			Match.when(() => job, Function.constant('Jobs')),
@@ -127,13 +92,7 @@ export function listItem(
 			Match.when({name: String.startsWith('deslop-')}, Function.constant('Apps')),
 			Match.orElse(Function.constant('Services'))
 		),
-		summary: Option.none(),
-		title: workloadName(row.item),
-		trailing: Option.some(
-			job
-				? shown(row.item.next, at => inZone(at, 'minute'))
-				: `${shown(figures.memory, memoryOf)}\n${shown(figures.cpu, cpuPercentOf)}`
-		)
+		title: workloadName(row.item)
 	}
 }
 

@@ -5,7 +5,6 @@ import type {View} from 'effect/ui'
 import {SLOTS, momentLabel, ticksOf} from '@deslop/components/board'
 import {accountMenu, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
-import {READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {kpiStrip} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -19,15 +18,24 @@ import {LogoTile} from '@deslop/components/web/tile'
 
 import type {DeployScreen} from '#app'
 
-import {MACHINE, barsOf, boardOfHistory, cpuLabel, indexOf, memoryBarsOf, memoryLabel, ramLabel} from './screen.ts'
+import {
+	MACHINE,
+	boardOfHistory,
+	cpuBarsOf,
+	cpuLabel,
+	historyRead,
+	indexOf,
+	memoryAt,
+	memoryBarsOf,
+	usedLabel
+} from './screen.ts'
 import type {Board} from './screen.ts'
 
-import type {ItemId} from '#inventory/contract.ts'
-import {SECTIONS} from '#inventory/screen.ts'
+import type {AppId, ItemId} from '#inventory/contract.ts'
+import {SECTIONS, shown} from '#inventory/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import {cover} from '#inventory/web.ts'
-
-const MB = 1024
+import {bytesLabel} from '#metrics/screen.ts'
 
 export const HUE = 'var(--design-accent-deploy)'
 const ERROR = 'var(--design-error)'
@@ -100,6 +108,14 @@ function picking(
 	})
 }
 
+// A chart's unit, and the moment a tap chose when it chose one.
+function unitAt(unit: string, board: Board, screen: DeployScreen, picked: Picked) {
+	return Option.match(picked.at, {
+		onNone: () => unit,
+		onSome: at => `${unit} at ${momentLabel(board, screen.historyRange, at)}`
+	})
+}
+
 // Bars over a board's slots under round gridlines, time along the foot.
 function boardChart(
 	board: Board,
@@ -127,32 +143,34 @@ function boardChart(
 	} satisfies MirrorOptions
 }
 
-// A detail's chart, which waits for the board and follows a tap on it.
+// A detail's memory chart, the machine's or one service's, which waits for the board and follows a tap on it.
 export function withChart(
 	h: WebHost,
 	screen: DeployScreen,
 	directory: Directory,
 	key: string,
-	options: {readonly label: string; readonly up: (board: Board) => readonly MirrorBar[]},
-	rows: (chart: Option.Option<ReturnType<typeof chartCell<never>>>) => ReturnType<typeof list<never>>
+	options: {readonly id: Option.Option<AppId>; readonly label: string},
+	// The chart, or false while there is no board to draw.
+	rows: (chart: ReturnType<typeof chartCell<never>>) => ReturnType<typeof list<never>>
 ) {
 	return Option.match(directory.board, {
-		onNone: () => rows(Option.none()),
+		onNone: () => rows(false),
 		onSome: board =>
 			picking(h, key, screen, board, picked =>
 				rows(
-					Option.some(
-						chartCell(h, {
-							chart: boardChart(board, screen, picked, {
-								// The chart's steps never fall under one, so its bars are in MB and the steps read in GB from a gigabyte.
-								format: mb => memoryLabel(mb / MB),
-								height: 'clamp(160px, 28dvh, 320px)',
-								label: options.label,
-								up: Array.map(options.up(board), bar => ({...bar, value: bar.value * MB}))
-							}),
-							total: Option.none()
+					chartCell(h, {
+						chart: boardChart(board, screen, picked, {
+							// The base line needs no unit.
+							format: bytes => (bytes === 0 ? '0' : bytesLabel(bytes)),
+							height: 'clamp(160px, 28dvh, 320px)',
+							label: options.label,
+							up: memoryBarsOf(board, HUE, options.id)
+						}),
+						total: Option.some({
+							unit: unitAt('Memory', board, screen, picked),
+							value: shown(memoryAt(momentOf(board, picked).moment, options.id), bytesLabel)
 						})
-					)
+					})
 				)
 			)
 	})
@@ -171,11 +189,10 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 		function appRow(app: DeployScreen['list'][number], options: {readonly valued: boolean}) {
 			// A job reads when it runs next, any other service what it held in the moment.
 			const reading = app.job
-				? Option.getOrElse(app.trailing, Function.constant('—'))
-				: pipe(
-						found,
-						Option.flatMapNullishOr(entry => Option.getOrUndefined(entry.moment)?.apps[itemOwner(app.item)]),
-						Option.match({onNone: Function.constant('—'), onSome: use => memoryLabel(use.memory)})
+				? app.next
+				: shown(
+						Option.flatMap(found, entry => memoryAt(entry.moment, Option.some(itemOwner(app.item)))),
+						bytesLabel
 					)
 			return row(h, {
 				...opening(screen, app.id),
@@ -200,17 +217,13 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 							format: cpuLabel,
 							height: '140px',
 							label: 'Machine CPU',
-							up: barsOf(entry.board, Function.constant(HUE), HUE).machine.up
+							up: cpuBarsOf(entry.board, HUE)
 						}),
 						total: Option.some({
-							unit: Option.match(picked.at, {
-								onNone: Function.constant('CPU'),
-								onSome: at => `CPU at ${momentLabel(entry.board, screen.historyRange, at)}`
-							}),
-							value: pipe(
-								entry.moment,
-								Option.flatMap(read => read.cpu),
-								Option.match({onNone: Function.constant('—'), onSome: cpuLabel})
+							unit: unitAt('CPU', entry.board, screen, picked),
+							value: shown(
+								Option.flatMap(entry.moment, read => read.cpu),
+								cpuLabel
 							)
 						})
 					})
@@ -226,10 +239,9 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 							...opening(screen, MACHINE),
 							mark: LogoTile(h, {symbol: 'desktopcomputer', tint: 'currentColor'}),
 							name: machine.name,
-							value: pipe(
-								found,
-								Option.flatMap(entry => Option.flatMap(entry.moment, read => read.memory)),
-								Option.match({onNone: Function.constant('—'), onSome: used => ramLabel(used, machine.memoryTotal)})
+							value: shown(
+								Option.flatMap(found, entry => memoryAt(entry.moment, Option.none())),
+								used => usedLabel(used, machine.memoryTotal)
 							)
 						})
 					)
@@ -258,7 +270,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 // The machine's page: its memory over the range, its disk and its load.
 export function machinePage(h: WebHost, screen: DeployScreen, directory: Directory) {
 	return Option.match(screen.machine, {
-		onNone: () => ({content: Function.constUndefined, read: {...READY, loading: true}, title: ''}),
+		onNone: () => ({content: Function.constUndefined, read: screen.inventoryRead, title: ''}),
 		onSome: machine =>
 			({
 				content: () =>
@@ -267,7 +279,7 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 						screen,
 						directory,
 						`detail:${MACHINE}`,
-						{label: `${machine.name} memory`, up: board => memoryBarsOf(board, HUE, Option.none())},
+						{id: Option.none(), label: `${machine.name} memory`},
 						chart =>
 							list(h, {
 								columns: true,
@@ -278,11 +290,11 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 										{label: 'Disk', value: machine.disk},
 										...Option.toArray(Option.map(screen.load, value => ({label: 'Load', value})))
 									]),
-									...Option.toArray(chart)
+									chart
 								]
 							})
 					),
-				read: {...READY, loading: Option.isNone(directory.board) && screen.historyLoading},
+				read: historyRead(screen, directory.board),
 				title: machine.name
 			}) satisfies ColumnOptions<never>
 	})

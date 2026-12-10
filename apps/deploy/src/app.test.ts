@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, DateTime, Duration, Option, String} from 'effect'
+import {Array, Cause, DateTime, Option, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -12,8 +12,6 @@ import {AppId, InventoryItem, ItemId, UnitId} from '#inventory/contract.ts'
 import {rowsOf} from '#inventory/screen.ts'
 import {DeployError} from '#machine/contract.ts'
 import {MACHINE} from '#machine/screen.ts'
-import {Sample} from '#metrics/contract.ts'
-import {appReadings, machineReadings} from '#metrics/screen.ts'
 
 const now = DateTime.makeUnsafe(0)
 const first = ItemId.make('user:deslop-first.service')
@@ -154,45 +152,6 @@ it('acknowledges each exact target without replacing another request, and prunes
 		Array.map(acknowledge(next, run, DateTime.add(now, {seconds: 8})), ack => ack.id),
 		[second]
 	)
-})
-
-it('reuses chart projections until the history snapshot changes', () => {
-	const oneSecond = Duration.seconds(1)
-	const point = Sample.make({
-		apps: Option.some([{cpu: Option.some(7), cpuCoverage: Option.some(oneSecond), id: firstKey, memory: 10}]),
-		appsCoverage: oneSecond,
-		cpu: Option.some(20),
-		cpuCoverage: oneSecond,
-		memoryCoverage: oneSecond,
-		memoryTotal: 20,
-		memoryUsed: 15,
-		since: now,
-		step: oneSecond,
-		storageCoverage: Duration.zero,
-		storageUsed: Option.none(),
-		time: DateTime.add(now, {seconds: 1})
-	})
-	const snapshot = {
-		disks: [],
-		error: Option.none(),
-		latestCpu: Option.none(),
-		load: [],
-		samples: [point],
-		stale: false,
-		time: point.time
-	}
-	const item = unitItem(first)
-	const app = appReadings(item, Option.some(snapshot))
-	const machine = machineReadings(Option.some(snapshot))
-	assert.deepStrictEqual(
-		Array.map(app, reading => reading.value),
-		[Option.some(7)]
-	)
-	assert.strictEqual(appReadings(item, Option.some(snapshot)), app)
-	assert.strictEqual(machineReadings(Option.some(snapshot)), machine)
-	const expired = {...snapshot, samples: []}
-	assert.isEmpty(appReadings(item, Option.some(expired)))
-	assert.isEmpty(machineReadings(Option.some(expired)))
 })
 
 it('a job opened from its service goes back to that service, a service back to the list, and the worker opens its own detail', () => {

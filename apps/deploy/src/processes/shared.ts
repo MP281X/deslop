@@ -4,7 +4,7 @@ import {AppId} from '#inventory/contract.ts'
 import type {InventoryItem, Process, ProcessId, ProcessLabel} from '#inventory/contract.ts'
 import {itemOwner} from '#inventory/shared.ts'
 
-// The live tree's figures are per process; the summary's figures include the subtree.
+// A node's figures include its subtree.
 export type ProcessNode = {
 	children: readonly ProcessNode[]
 	cpu: Option.Option<number>
@@ -61,8 +61,8 @@ function fold(node: ProcessNode): ProcessNode {
 	return {...node, children: absorb(node.label, Array.map(node.children, fold))}
 }
 
-// The summary folds a child with its parent's label; the live tree keeps their actual parentage.
-export function processTree(rows: readonly Process[], options: {readonly live: boolean}) {
+// The processes as a tree, a child with its parent's label folded into the parent.
+export function processTree(rows: readonly Process[]) {
 	const pids = MutableHashSet.fromIterable(Array.map(rows, row => row.pid))
 	const children = Array.groupBy(rows, row => String.String(row.parent))
 	const visited = MutableHashSet.empty<ProcessId>()
@@ -82,25 +82,15 @@ export function processTree(rows: readonly Process[], options: {readonly live: b
 			pid: row.pid,
 			small: false
 		}
-		if (options.live) return {...self, children: below}
 		return {...self, ...usage([self, ...below]), children: below}
 	}
-	const roots = pipe(
+	const trees = pipe(
 		Array.filter(rows, row => !MutableHashSet.has(pids, row.parent)),
 		// A malformed source whose parents form a cycle has no root, so its first process starts the tree.
 		Array.match({onEmpty: () => Array.take(rows, 1), onNonEmpty: Function.identity}),
-		Array.map(build)
+		Array.map(row => fold(build(row)))
 	)
-	const trees = options.live
-		? [
-				...roots,
-				...Array.flatMap(rows, row => {
-					if (MutableHashSet.has(visited, row.pid)) return []
-					return [build(row)]
-				})
-			]
-		: Array.map(roots, fold)
-	const appMemory = options.live ? Number.sumAll(Array.map(rows, row => row.memory)) : usage(trees).memory
+	const appMemory = usage(trees).memory
 	function place(node: ProcessNode): ProcessNode {
 		return {...node, children: settle(Array.map(node.children, place), appMemory)}
 	}

@@ -1,9 +1,9 @@
+import type {Duration} from 'effect'
 import {
 	Predicate,
 	Array,
 	Boolean,
 	DateTime,
-	Duration,
 	Effect,
 	Equal,
 	Function,
@@ -18,15 +18,7 @@ import {
 	pipe
 } from 'effect'
 
-import type {
-	AppHistoryFrame,
-	AppHour,
-	BandId,
-	MachineHistory,
-	MachineHistoryFrame,
-	ProcessTracks,
-	Sample
-} from './contract.ts'
+import type {AppHistoryFrame, AppHour, BandId, MachineHistory, MachineHistoryFrame, ProcessTracks} from './contract.ts'
 
 import {EXECUTABLE_TRACK_PREFIX} from '#inventory/contract.ts'
 import type {AppId, Process, ProcessLabel} from '#inventory/contract.ts'
@@ -287,18 +279,4 @@ export function processTrackUsage(rows: readonly Process[]) {
 			}
 		})
 	) satisfies ProcessTracks
-}
-
-// Rollups don't locate their gaps; never paint the whole interval when only a fraction was measured.
-export function sampleSpan(samples: readonly Sample[], sample: Sample, index: number, coverage: Duration.Duration) {
-	const start = DateTime.toEpochMillis(sample.since)
-	const before = pipe(
-		samples,
-		Array.get(index - 1),
-		Option.match({onNone: () => start - 1000, onSome: previous => DateTime.toEpochMillis(previous.time)})
-	)
-	const joined = start - before < 1500 ? before : start - 1000
-	const measured = DateTime.toEpochMillis(sample.time) - Duration.toMillis(coverage)
-
-	return {from: DateTime.makeUnsafe(measured > joined + 500 ? measured : joined), time: sample.time}
 }

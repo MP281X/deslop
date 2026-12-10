@@ -64,7 +64,7 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 				'alert',
 				{
 					aps: {
-						alert: {body: 'The service stopped unexpectedly on worker.', title: `${stop.name} is still down`},
+						alert: {body: 'The service stopped unexpectedly.', title: `${stop.name} is still down`},
 						sound: 'default'
 					},
 					body: {item: stop.id}

@@ -1,8 +1,7 @@
-import {Array, Function, Option, String, pipe} from 'effect'
+import {Array, Function, Option} from 'effect'
 
 import {READY} from '@deslop/components/panes'
 import {kpiStrip} from '@deslop/components/web/hero'
-import type {KpiItemOptions} from '@deslop/components/web/hero'
 import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, list, row, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
@@ -12,8 +11,8 @@ import type {DeployScreen} from '#app'
 import {tracesSite} from './screen.ts'
 
 import {itemOwner} from '#inventory/shared.ts'
-import {memoryBarsOf} from '#machine/screen.ts'
-import {HUE, colorOf, machinePage, withChart} from '#machine/web.ts'
+import {historyRead} from '#machine/screen.ts'
+import {colorOf, machinePage, withChart} from '#machine/web.ts'
 import type {Directory} from '#machine/web.ts'
 
 // A detail with nothing to show: one centred line.
@@ -31,17 +30,10 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 	const app = screen.detail
 	if (screen.machineSelected) return {...machinePage(h, screen, directory), controls}
 	if (app === undefined) {
-		if (screen.loading) return {content: Function.constUndefined, read: {...READY, loading: true}, title: ''}
+		if (Option.isNone(screen.machine)) return {content: Function.constUndefined, read: screen.inventoryRead, title: ''}
 		if (Option.isSome(screen.id) && screen.routeMissing) return unavailable('Not found')
 		return unavailable('No apps')
 	}
-	const processes = Array.dedupeWith(app.processes, (left, right) => left.track === right.track)
-	const facts = app.facts
-	const metrics: readonly KpiItemOptions[] = [
-		...(app.scheduled ? [] : [{label: 'CPU', value: app.cpu}]),
-		...(Array.isReadonlyArrayNonEmpty(processes) ? [{label: 'Processes', value: `${processes.length}`}] : []),
-		...(Array.isReadonlyArrayNonEmpty(app.exposures) ? [{label: 'Exposures', value: `${app.exposures.length}`}] : [])
-	]
 	const links = [
 		...Option.toArray(
 			Option.map(tracesSite(app, screen.range, screen.scopeOrigin), site => ({
@@ -57,24 +49,21 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 		})
 	]
 	return {
-		// A service's page under its chart: the processes it runs by memory, then its facts and where to open it.
+		// A service's page: its CPU over its memory chart, where to open it, the processes it runs by memory, then its facts.
 		content: () =>
 			withChart(
 				h,
 				screen,
 				directory,
 				`detail:${app.item.id}`,
-				{
-					label: `${app.name} memory`,
-					up: board => (app.charted ? memoryBarsOf(board, HUE, Option.some(itemOwner(app.item))) : [])
-				},
+				{id: Option.some(itemOwner(app.item)), label: `${app.name} memory`},
 				chart =>
 					list(h, {
 						columns: true,
 						key: app.item.id,
 						rows: [
-							kpiStrip(h, 'kpis', metrics),
-							...(app.charted ? Option.toArray(chart) : []),
+							!app.scheduled && kpiStrip(h, 'kpis', [{label: 'CPU', value: app.cpu}]),
+							app.charted && chart,
 							Array.isReadonlyArrayNonEmpty(links) &&
 								section(
 									h,
@@ -93,32 +82,28 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 										})
 									)
 								),
-							Array.isReadonlyArrayNonEmpty(processes) &&
+							Array.isReadonlyArrayNonEmpty(app.processes) &&
 								section(
 									h,
 									'processes',
 									'Processes',
-									Array.map(processes, process => row(h, {id: process.key, name: process.label, value: process.memory}))
+									Array.map(app.processes, process =>
+										row(h, {id: process.key, name: process.label, value: process.memory})
+									)
 								),
-							Array.isReadonlyArrayNonEmpty(facts) &&
+							Array.isReadonlyArrayNonEmpty(app.facts) &&
 								section(
 									h,
 									'facts',
 									'Details',
-									Array.map(facts, fact => row(h, {id: fact.label, name: fact.label, value: fact.value}))
+									Array.map(app.facts, fact => row(h, {id: fact.label, name: fact.label, value: fact.value}))
 								)
 						]
 					})
 			),
 		controls,
-		read: {...READY, loading: app.charted && Option.isNone(directory.board) && screen.historyLoading},
-		subtitle: pipe(
-			[String.capitalize(app.state), app.subtitle ?? ''],
-			Array.filter(String.isNonEmpty),
-			Array.join(' · '),
-			Option.liftPredicate(String.isNonEmpty),
-			Option.getOrUndefined
-		),
+		read: app.charted ? historyRead(screen, directory.board) : READY,
+		subtitle: app.subtitle,
 		title: app.name
 	} satisfies ColumnOptions<never>
 }

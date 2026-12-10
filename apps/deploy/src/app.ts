@@ -54,7 +54,6 @@ const Screen = Component.define({
 		executing: false,
 		held: heldOnRoute(model, props.route),
 		metrics: metricsOnRoute(model, props.route),
-		process: Option.none(),
 		requested: [],
 		restart: Option.none(),
 		route: props.route
@@ -72,7 +71,6 @@ const Screen = Component.define({
 		implicitDetailVisible: false,
 		inventory: AsyncResult.initial(),
 		metrics: AsyncResult.initial(),
-		process: Option.none(),
 		requested: [],
 		restart: Option.none(),
 		route: $.props.route,
@@ -109,10 +107,6 @@ const Screen = Component.define({
 				chooseRow<Message>({back: Message.Back(), open: id => Option.some(Message.Select({id: ItemId.make(id)}))})
 			),
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
-			// Picks a process in the service's tree for the charts; picked again, the charts return to the whole service.
-			focusProcess: p.part((el, event: string, track: string) =>
-				el.on(event, Message.Process({track}), event === 'click' ? {preventDefault: 'always' as const} : undefined)
-			),
 			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
 			// The confirmation of a Restart: its one answer sends the operation.
 			restartCancel: p.part((el, event: string) => el.on(event, Message.CancelRestart())),
@@ -292,8 +286,6 @@ const Screen = Component.define({
 			}),
 		OperationFailed: ($, message) =>
 			$.evolve({dialog: Option.some(Dialog.cases.Failure.make({text: message.error})), executing: false}),
-		Process: ($, message) =>
-			$.evolve({process: Option.filter(Option.some(message.track), track => !Option.contains($.model.process, track))}),
 		Range: ($, message) => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route) || Option.contains($.model.route.search.range, message.range)) {
 				return $.model
@@ -309,8 +301,9 @@ const Screen = Component.define({
 				)
 			)
 		},
-		Restart: ($, message) =>
-			pipe(
+		Restart: ($, message) => {
+			if (!$.model.admin || $.model.executing) return $.evolve({restart: Option.none()})
+			return pipe(
 				rowsOf($.model.inventory),
 				Array.findFirst(candidate => candidate.item.id === message.id),
 				Option.flatMap(found => ownerOf(found.item)),
@@ -321,7 +314,8 @@ const Screen = Component.define({
 							execute(Operation.cases.Restart.make({id}), Option.some({id: message.id, text: 'Restart requested'}))
 						)
 				})
-			),
+			)
+		},
 		Route: ($, message) => {
 			const next = $.set({
 				...$.model,
@@ -331,7 +325,6 @@ const Screen = Component.define({
 				dialog: Option.none(),
 				held: heldOnRoute($.model, message.route),
 				metrics: metricsOnRoute($.model, message.route),
-				process: Option.filter($.model.process, () => Equal.equals(appOf(message.route), appOf($.model.route))),
 				restart: Option.none(),
 				route: message.route
 			})
@@ -342,8 +335,7 @@ const Screen = Component.define({
 		},
 		Select: ($, message) => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
-			// Picking the service again returns its charts from a picked process to the whole service.
-			return $.evolve({process: Option.none()}).run(
+			return $.run(
 				navigation.issue('select', $.model.route, selectRoute($.model.route, message.id, rowsOf($.model.inventory)))
 			)
 		},
