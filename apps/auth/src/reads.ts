@@ -37,7 +37,7 @@ export const AuthRoute = Route.union({
 			pane: Schema.OptionFromOptional(Schema.Literals(['list', 'detail'])),
 			person: Schema.OptionFromOptional(UserId),
 			range: Schema.OptionFromOptional(TimeFrame),
-			session: Schema.OptionFromOptional(Schema.String)
+			session: Schema.OptionFromOptional(SessionId)
 		}
 	}),
 	NotFound: Route.make('/*')

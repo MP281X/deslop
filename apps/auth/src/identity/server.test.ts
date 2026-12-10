@@ -1,6 +1,18 @@
 import {assert, it} from '@effect/vitest'
 
-import {ConfigProvider, DateTime, Effect, Layer, MutableHashMap, MutableRef, Option, Result, Schema, pipe} from 'effect'
+import {
+	ConfigProvider,
+	DateTime,
+	Effect,
+	Layer,
+	MutableHashMap,
+	MutableRef,
+	Option,
+	Redacted,
+	Result,
+	Schema,
+	pipe
+} from 'effect'
 
 import {Headers} from 'effect/http'
 
@@ -147,7 +159,7 @@ it.layer(layer([]))(test =>
 				address: Option.some('100.64.0.1'),
 				onBehalfOf: Option.some(UserId.make('github:4')),
 				purpose: 'use',
-				session: Option.some('valid')
+				session: Option.some(Redacted.make('valid'))
 			})
 			assert.deepStrictEqual(
 				[
@@ -252,7 +264,7 @@ it.layer(layer([], {lookups: waitingLookups, status: Option.some('Waiting')}))(t
 				address: Option.none(),
 				onBehalfOf: Option.none(),
 				purpose: 'use',
-				session: Option.some('valid')
+				session: Option.some(Redacted.make('valid'))
 			})
 			assert.isTrue(Result.isFailure(yield* Effect.result(identity.resolve(yield* machine, request, 'members'))))
 			assert.equal((yield* identity.resolve(yield* machine, request, 'waiting')).role, 'Waiting')
@@ -283,7 +295,7 @@ it.layer(layer([], {status: Option.some('Waiting'), tailnet: true}))(test =>
 				)).role,
 				'Member'
 			)
-			const browser = {...request, address: Option.none(), session: Option.some('valid')}
+			const browser = {...request, address: Option.none(), session: Option.some(Redacted.make('valid'))}
 			assert.isTrue(Result.isFailure(yield* Effect.result(identity.resolve(yield* machine, browser, 'members'))))
 			assert.equal((yield* identity.resolve(yield* machine, browser, 'waiting')).role, 'Waiting')
 		})

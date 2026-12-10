@@ -1,4 +1,4 @@
-import {Context, DateTime, Effect, Layer, Option, Record, Schema, pipe} from 'effect'
+import {Context, DateTime, Effect, Layer, Option, Record, Redacted, Schema, pipe} from 'effect'
 
 import {Cookies} from 'effect/http'
 import type {Headers} from 'effect/http'
@@ -35,7 +35,7 @@ export function loginCookie(state: string) {
 }
 
 type FinishedSignIn = {
-	session: Option.Option<string>
+	session: Option.Option<Redacted.Redacted>
 	state: GitHubOAuthState
 	target: string
 	waiting: Option.Option<string>
@@ -114,10 +114,12 @@ export class SignIns extends Context.Service<
 						Effect.flatMap(
 							Effect.fnUntraced(function* (profile) {
 								const person = UserId.make(`github:${profile.id}`)
-								const secret = yield* sessions.create(
-									(yield* people.register({id: person, name: profile.login}, profile.name, false)).id,
-									Option.fromNullishOr(headers[CLIENT_HEADER]),
-									headers['user-agent'] ?? 'Browser'
+								const secret = Redacted.make(
+									yield* sessions.create(
+										(yield* people.register({id: person, name: profile.login}, profile.name, false)).id,
+										Option.fromNullishOr(headers[CLIENT_HEADER]),
+										headers['user-agent'] ?? 'Browser'
+									)
 								)
 								return {role: (yield* identity.session(secret, 'use')).role, secret}
 							}, sql.withTransaction)
@@ -137,14 +139,14 @@ export class SignIns extends Context.Service<
 								// Auth can show its own live account while waiting. Other apps must not receive a session until admitted.
 								if (app === 'auth' || signed.role !== 'Waiting') {
 									return {
-										session: Option.none<string>(),
+										session: Option.none<Redacted.Redacted>(),
 										state,
-										target: nativeCallback(app, new URLSearchParams({session: signed.secret})),
+										target: nativeCallback(app, new URLSearchParams({session: Redacted.value(signed.secret)})),
 										waiting: Option.none<string>()
 									}
 								}
 								return {
-									session: Option.none<string>(),
+									session: Option.none<Redacted.Redacted>(),
 									state,
 									target: `/auth/github/wait?${new URLSearchParams({app, state})}`,
 									waiting: Option.some(
@@ -156,7 +158,7 @@ export class SignIns extends Context.Service<
 						// GitHub has spent the code by now, so the person lands where a new sign-in starts, told why this one failed.
 						Effect.catchTag('AuthError', error =>
 							Effect.succeed({
-								session: Option.none<string>(),
+								session: Option.none<Redacted.Redacted>(),
 								state,
 								target: Option.match(pending.app, {
 									onNone: () => `/?${new URLSearchParams({error: error.message, next: pending.next})}`,
@@ -228,13 +230,13 @@ export class SignIns extends Context.Service<
 								const account = yield* identity.session(pending.session, 'verify')
 								if (!DateTime.isGreaterThan(pending.expires, yield* DateTime.now)) {
 									// A second request near the deadline cannot remove an approved session already sent to the app.
-									if (account.role === 'Waiting') yield* sessions.forget(pending.session)
+									if (account.role === 'Waiting') yield* sessions.forget(Redacted.value(pending.session))
 									return ended('The sign-in expired; sign in again')
 								}
 								if (account.role === 'Waiting') return Option.none()
 								return Option.some({
 									state: flow.state,
-									target: nativeCallback(flow.app, new URLSearchParams({session: pending.session}))
+									target: nativeCallback(flow.app, new URLSearchParams({session: Redacted.value(pending.session)}))
 								})
 							})
 						),

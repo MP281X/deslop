@@ -73,7 +73,7 @@ export const IdentifyRequest = Schema.Struct({
 	address: Schema.OptionFromOptionalKey(Schema.NonEmptyString),
 	onBehalfOf: Schema.OptionFromOptionalKey(UserId),
 	purpose: IdentifyPurpose,
-	session: Schema.OptionFromOptionalKey(Schema.NonEmptyString)
+	session: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(Schema.NonEmptyString))
 })
 
 export const DEVELOPER = {admin: true, id: UserId.make('github:0'), name: 'dev'} satisfies User

@@ -8,6 +8,7 @@ import {
 	Layer,
 	Match,
 	Option,
+	Redacted,
 	Ref,
 	Result,
 	Semaphore,
@@ -40,7 +41,13 @@ export type CallbackFlow = {client: OAuthClient; id: ServerId; metadata: ServerM
 
 // A provider sign-in in progress, for ten minutes and in memory: a restart asks to connect again.
 type Pending = CallbackFlow &
-	Destination & {generation: ConnectionGeneration; issuer: string; scope: string; userId: UserId; verifier: string}
+	Destination & {
+		generation: ConnectionGeneration
+		issuer: string
+		scope: string
+		userId: UserId
+		verifier: Redacted.Redacted
+	}
 
 type Commit = (publish: Effect.Effect<void, AuthError>) => Effect.Effect<boolean, AuthError>
 type Discover = (target: ServerIdentity, commit: Commit) => Effect.Effect<boolean, AuthError>
@@ -270,7 +277,7 @@ export class Grants extends Context.Service<
 									generation: connection.generation,
 									metadata,
 									userId: user.id,
-									verifier: authorization.codeVerifier
+									verifier: Redacted.make(authorization.codeVerifier)
 								})
 							))
 						) {

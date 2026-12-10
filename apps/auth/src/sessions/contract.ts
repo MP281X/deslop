@@ -26,7 +26,7 @@ export const SlotRequests = Schema.Struct({
 	allowed: Schema.Int,
 	at: Schema.DateTimeUtcFromMillis,
 	denied: Schema.Int,
-	session: Schema.String
+	session: SessionId
 })
 
 export const SessionsRpcs = RpcGroup.make(

@@ -48,7 +48,7 @@ export class GitHub extends Context.Service<
 			const nonce = Effect.map((yield* SecureRandom.SecureRandom).randomBytes(32), Base64Url.encode)
 			const start = Effect.fnUntraced(function* (flow: SignInParams) {
 				const state = GitHubOAuthState.make(yield* nonce)
-				const verifier = yield* nonce
+				const verifier = Redacted.make(yield* nonce)
 				return {sealed: yield* sealing.seal(state, flow, verifier), state, verifier}
 			})
 			// Without an issuer there is no GitHub app: the GitHub step returns at once as the developer, an admin there.
@@ -91,7 +91,7 @@ export class GitHub extends Context.Service<
 								client_id: provider.clientId,
 								client_secret: Redacted.value(provider.secret),
 								code,
-								code_verifier: pending.verifier,
+								code_verifier: Redacted.value(pending.verifier),
 								redirect_uri: CALLBACK
 							})
 						),
@@ -128,7 +128,7 @@ export class GitHub extends Context.Service<
 				resume: sealing.open,
 				start: Effect.fn('GitHub.start')(function* (flow: SignInParams) {
 					const started = yield* start(flow)
-					const hash = yield* digest.digest(Digest.sha256, new TextEncoder().encode(started.verifier))
+					const hash = yield* digest.digest(Digest.sha256, new TextEncoder().encode(Redacted.value(started.verifier)))
 					const url = new URL('https://github.com/login/oauth/authorize')
 					url.search = UrlParams.toString(
 						UrlParams.fromInput({

@@ -1,4 +1,4 @@
-import {Array, Context, Effect, Layer, Metric, Option, Record, Result, Schema, Stream, String} from 'effect'
+import {Array, Context, Effect, Layer, Metric, Option, Record, Redacted, Result, Schema, Stream, String} from 'effect'
 
 import type {Headers} from 'effect/http'
 import {IpNetwork, NetAddress} from 'effect/net'
@@ -62,7 +62,7 @@ export class Identity extends Context.Service<
 			admit: Admittance
 		) => Effect.Effect<SignedAccount, AuthError>
 		// A browser by its session alone.
-		readonly session: (secret: string, purpose: IdentifyPurpose) => Effect.Effect<SignedAccount, AuthError>
+		readonly session: (secret: Redacted.Redacted, purpose: IdentifyPurpose) => Effect.Effect<SignedAccount, AuthError>
 	}
 >()('@deslop/auth/identity/server/Identity') {
 	static readonly layer = Layer.effect(
@@ -115,7 +115,7 @@ export class Identity extends Context.Service<
 				}
 				const session = yield* Option.match(request.session, {
 					onNone: () => Effect.succeedNone,
-					onSome: secret => sessions.current(secret, request.purpose)
+					onSome: secret => sessions.current(Redacted.value(secret), request.purpose)
 				})
 				if (Option.isSome(session)) yield* Effect.annotateCurrentSpan('method', 'session')
 				const identified = yield* Option.match(session, {

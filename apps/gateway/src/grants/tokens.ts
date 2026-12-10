@@ -95,10 +95,10 @@ export const makeTokens = Effect.gen(function* () {
 		const token = yield* Effect.provideContext(
 			fetchDecoded(
 				HttpClientRequest.bodyUrlParams(HttpClientRequest.post(issued.tokenEndpoint), {
-					// The refresh token leaves its Redacted only for the provider's form.
+					// Each credential leaves its Redacted only for the provider's form.
 					...(params.grant_type === 'refresh_token'
 						? {...params, refresh_token: Redacted.value(params.refresh_token)}
-						: params),
+						: {...params, code_verifier: Redacted.value(params.code_verifier)}),
 					client_id: issued.clientId,
 					resource: connection.url
 				}),

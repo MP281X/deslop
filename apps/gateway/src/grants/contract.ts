@@ -106,7 +106,7 @@ export type TokenExchange = typeof TokenExchange.Type
 export const TokenExchange = Schema.Union([
 	Schema.Struct({
 		code: OAuthCode,
-		code_verifier: Schema.String,
+		code_verifier: Schema.RedactedFromValue(Schema.String),
 		grant_type: Schema.Literal('authorization_code'),
 		redirect_uri: Schema.String
 	}),

@@ -1,4 +1,4 @@
-import {Effect, Schema, Stream} from 'effect'
+import {Effect, Option, Redacted, Schema, Stream} from 'effect'
 
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
@@ -42,7 +42,9 @@ export const sessionsHandlers = SessionsRpcs.toLayer(
 			Stream.unwrap(Effect.map(CurrentUser, user => sessions.requests(user.id, input.range))),
 		'sessions.watch': (_, options) =>
 			Stream.unwrap(
-				Effect.map(CurrentUser, user => sessions.watch(user.id, identifyRequestOf(options.headers, 'verify').session))
+				Effect.map(CurrentUser, user =>
+					sessions.watch(user.id, Option.map(identifyRequestOf(options.headers, 'verify').session, Redacted.value))
+				)
 			)
 	}))
 )

@@ -1,7 +1,7 @@
 import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, FileSystem, Layer, MutableRef, Option, Result, Schema} from 'effect'
+import {Array, DateTime, Effect, FileSystem, Layer, MutableRef, Option, Redacted, Result, Schema} from 'effect'
 
 import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
@@ -73,7 +73,7 @@ function layer(
 									app: Schema.decodeUnknownOption(AppSignIn)({app: state}),
 									expires: DateTime.add(now, {minutes: 10}),
 									next: 'https://stash.example.test/',
-									verifier: 'verifier'
+									verifier: Redacted.make('verifier')
 								}))
 							},
 							sealWaiting: pending.sealWaiting,
@@ -162,7 +162,10 @@ it.layer(layer())(test => {
 			const signIns = yield* SignIns
 			const cookie = Headers.fromInput({cookie: `${loginCookie('state')}=state`})
 			const signed = yield* signIns.finish(new URLSearchParams({code: 'code', state: 'state'}), cookie)
-			assert.deepStrictEqual([signed.target, signed.session], ['https://stash.example.test/', Option.some('secret')])
+			assert.deepStrictEqual(
+				[signed.target, Option.map(signed.session, Redacted.value)],
+				['https://stash.example.test/', Option.some('secret')]
+			)
 			const refused = yield* signIns.finish(new URLSearchParams({code: 'refused', state: 'state'}), cookie)
 			assert.deepStrictEqual(
 				[refused.target, refused.session],

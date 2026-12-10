@@ -1,4 +1,5 @@
 import {Cause, DateTime, Effect, Option, Schema} from 'effect'
+import type {Redacted} from 'effect'
 
 import {Aead, SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
@@ -51,7 +52,7 @@ export const pendingSignIns = Effect.gen(function* () {
 		openWaiting: Effect.fnUntraced(function* (state: GitHubOAuthState, sealed: string) {
 			return yield* Schema.decodeEffect(WaitingSignInJson)(yield* open(`waiting:${state}`, sealed))
 		}, Effect.mapError(expired)),
-		seal: Effect.fnUntraced(function* (state: GitHubOAuthState, flow: SignInParams, verifier: string) {
+		seal: Effect.fnUntraced(function* (state: GitHubOAuthState, flow: SignInParams, verifier: Redacted.Redacted) {
 			const expires = DateTime.add(yield* DateTime.now, {minutes: 10})
 			return yield* seal(`github:${state}`, yield* Schema.encodeEffect(PendingSignInJson)({...flow, expires, verifier}))
 		}),
