@@ -73,9 +73,7 @@ const ChaptersModel = Schema.Struct({
 
 export function markedChapter<Model extends ChaptersModel>(model: Model, id: string) {
 	if (!AsyncResult.isSuccess(model.progress)) return undefined
-	const progress = Option.getOrUndefined(AsyncResult.value(model.progress))
-	if (progress === undefined) return undefined
-	const turn = markTurn(model.library, model.places, progress, id)
+	const turn = markTurn(model.library, model.places, model.progress.value, id)
 	if (turn === undefined) return undefined
 	const key = keyOf(turn.position)
 	return Option.match(model.reader, {

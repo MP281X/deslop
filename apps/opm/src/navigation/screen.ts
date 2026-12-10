@@ -20,7 +20,7 @@ import {keyOf} from '#chapters/contract.ts'
 import {chaptersFields, chaptersMessages, emptyPositions, nextTargetOf} from '#chapters/screen.ts'
 import {SeriesResumes, bookOf} from '#chapters/shared.ts'
 import {NativeArt, PageLocation, downloadPage, nativeFile, pageAspect} from '#downloads/screen.ts'
-import {OpmRoute, libraryOf, listedOf, placeOf, targetOf} from '#library/screen.ts'
+import {OpmRoute, libraryOf, placeOf, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chaptersScreen, inChapterOf, readingWindow} from '#reader/screen.ts'
 
@@ -242,8 +242,6 @@ export function chapterParts(
 				),
 				Option.getOrUndefined
 			),
-		listed: listedOf(model.route),
-		native: model.native,
 		// The chapters on screen are the copy saved on this device, as the account cannot be reached.
 		offline: Option.isSome(model.offline),
 		// The reader's edge swipe, as the shared chrome reports it: a synthesized one never starts the system's, so this goes back.
@@ -329,25 +327,14 @@ export function chapterParts(
 	}
 }
 
-// Back where a chapter or the list of every chapter is open, and Sign out wherever it is available.
+// Sign out wherever it is available.
 export function toolbarOf(screen: {
 	readonly busy: boolean
-	readonly listed: boolean
-	readonly reader: unknown
 	readonly signOut: boolean
 }): readonly ToolbarActionOptions[] {
-	return Array.filter(
-		[
-			(screen.reader !== undefined || screen.listed) && {id: 'back', label: 'Back', symbol: 'chevron.left'},
-			screen.signOut && {
-				disabled: screen.busy,
-				id: 'sign-out',
-				label: 'Sign out',
-				symbol: 'rectangle.portrait.and.arrow.right'
-			}
-		] satisfies readonly (ToolbarActionOptions | boolean)[],
-		action => action !== false
-	)
+	return screen.signOut
+		? [{disabled: screen.busy, id: 'sign-out', label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right'}]
+		: []
 }
 
 // The page measures its own size, which decides how many panes it draws.

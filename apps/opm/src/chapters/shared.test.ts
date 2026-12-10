@@ -131,13 +131,11 @@ it('shows and opens the last page when a revision removes the saved page', () =>
 	assert.strictEqual(savedPage(revised), 19)
 	const revisedRow = Option.getOrThrow(rowFor(revised, 24))
 	assert.deepStrictEqual(revisedRow.progress, {ratio: 1, text: '20/20'})
-	assert.strictEqual(revisedRow.data.trailing, '20/20')
 
 	const single = {...item(240, 1), reading}
 	assert.strictEqual(savedPage(single), 0)
 	const singleRow = Option.getOrThrow(rowFor(single, 24))
 	assert.deepStrictEqual(singleRow.progress, {ratio: 1, text: '1/1'})
-	assert.strictEqual(singleRow.data.trailing, '1/1')
 })
 
 it('pairs only portrait interior pages within each chapter and finds the same page when it folds', () => {

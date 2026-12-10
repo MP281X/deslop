@@ -12,7 +12,7 @@ import {emptyPositions, nextTargetOf, opened} from '#chapters/screen.ts'
 import {basedTurn, bookOf, readerAfterReset, turnPage, turnsOf} from '#chapters/shared.ts'
 import {seriesOf, targetOf, coverOf, libraryRows} from '#library/screen.ts'
 
-type ReadingPages = readonly {chapter: ChapterKey; count: number; page: number; src: string}[]
+type ReadingPages = readonly {chapter: ChapterKey; page: number; src: string}[]
 
 const cachedStrips = new WeakMap<
 	readonly ReadingChapter[],
@@ -36,7 +36,7 @@ function stripView(model: ChaptersModel, strip: readonly ReadingChapter[], page:
 		pages:
 			cached?.pages ??
 			Array.flatMap(strip, chapter =>
-				Array.map(chapter.pages, (src, at) => ({chapter: keyOf(chapter), count: chapter.pages.length, page: at, src}))
+				Array.map(chapter.pages, (src, at) => ({chapter: keyOf(chapter), page: at, src}))
 			),
 		spread,
 		turns: turnsOf(strip, {spread}, model.widePages),
@@ -232,7 +232,6 @@ function pagesOf(
 				aspect: pipe(model.shapes, HashMap.get(page.src), Option.getOrElse(Function.constant(0.71))),
 				failed: HashSet.has(model.failed, page.src),
 				index,
-				loaded: HashSet.has(model.loaded, index),
 				side,
 				visible: options.visible
 			}))
@@ -343,7 +342,6 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 		stale: AsyncResult.isFailure(model.catalogue),
 		// Each turn of the strip is a slot of the pager; only the turns near the one shown hold their pages.
 		turns: Array.map(reading?.turns ?? [], (indexes, at) => ({
-			current: at === turn,
 			// While the shown turn decodes, the last page drawn whole stays under it.
 			held:
 				at === turn &&

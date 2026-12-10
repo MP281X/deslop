@@ -27,7 +27,7 @@ import {
 import type {Direction} from '#chapters/screen.ts'
 import {bookOf} from '#chapters/shared.ts'
 import {DecodedPage, nativeFile, newRenderer} from '#downloads/screen.ts'
-import {OpmRoute, libraryOf, listedOf, seriesOf, targetOf, coverOf, emptyLibrary} from '#library/screen.ts'
+import {OpmRoute, libraryOf, seriesOf, targetOf, coverOf, emptyLibrary} from '#library/screen.ts'
 import {LEAVE_SERIES, Model, Message, readyChapter, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
 import {NO_RESUMES, denied} from '#offline/screen.ts'
 import {imageOf, mountedPage, moved, replaced, rested, visibleSaves} from '#reader/screen.ts'
@@ -48,28 +48,23 @@ function coverShown(model: Model, cover: {readonly id: ChapterKey; readonly src:
 
 const HOME = OpmRoute.Library({params: {}, search: {}})
 
-// The home is the top level, the list of every chapter and a chapter below it.
+// The home is the top level and a chapter below it.
 function routeDepth(route: OpmRoute) {
 	if (!OpmRoute.isAnyOf(['Library'])(route)) return Option.none()
-	if (Option.isNone(route.search.pane) && Option.isNone(route.search.chapter)) return Option.some(0)
-	return Option.some(1)
+	return Option.some(Option.isNone(route.search.chapter) ? 0 : 1)
 }
 
-// Returning from the list or a chapter to the home goes back in history when the home is the page before it.
+// Returning from a chapter to the home goes back in history when the home is the page before it.
 const navigation = workspaceNavigation(
 	OpmRoute,
 	routeDepth,
 	(previous, target) => Option.contains(routeDepth(previous), 0) && seriesOf(previous) === seriesOf(target)
 )
 
-// Back closes the chapter, then the list of every chapter.
+// Back closes the chapter.
 function closeChapter($: Step) {
 	return $.run(
-		goBack(
-			{...$.model, hasListBehind: !$.model.native && $.model.hasListBehind},
-			HOME,
-			Option.isNone($.model.reader) ? {chapter: Option.none(), pane: Option.none()} : {chapter: Option.none()}
-		)
+		goBack({...$.model, hasListBehind: !$.model.native && $.model.hasListBehind}, HOME, {chapter: Option.none()})
 	)
 }
 
@@ -184,19 +179,6 @@ const Screen = Component.define({
 			if (mark !== undefined) return $.set(mark.model).run(saveProgress($.model, [mark.turn], Option.none()))
 			if (next.id === LEAVE_SERIES || Schema.is(Series)(next.id)) return chooseSeries($, next.id)
 			if (next.id === 'back') return closeChapter($)
-			// The logo or icon opens the list of every chapter from the home, and from there or from a chapter goes home.
-			if (next.id === 'chapters') {
-				if (listedOf($.model.route) || Option.isSome($.model.reader)) {
-					return $.run(
-						navigation.issue(
-							'back',
-							$.model.route,
-							OpmRoute.Library({params: {}, search: {series: libraryOf($.model.route).search.series}})
-						)
-					)
-				}
-				return $.run(openItem($.model.route, isChapter, {pane: Option.some('chapters')}))
-			}
 			if (next.id === 'next-page') return movePage($, 1)
 			if (next.id === 'previous-page') return movePage($, -1)
 			return $.model
