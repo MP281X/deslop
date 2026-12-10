@@ -79,7 +79,7 @@ export const Message = UiSchema.TaggedEnum({
 	Dropped: {offer: CaptureOffer},
 	Feed: {result: Model.fields.feed},
 	Notes: {result: Model.fields.notes},
-	Open: {id: Schema.String},
+	Open: {tag: TagName},
 	Page: {result: Model.fields.page, tag: Schema.String},
 	Pasted: {input: Schema.OptionFromOptional(Clipboard), problem: Schema.OptionFromOptional(Schema.String)},
 	Refused: {refused: Schema.Array(Refused)},

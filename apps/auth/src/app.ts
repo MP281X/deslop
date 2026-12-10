@@ -50,6 +50,7 @@ import {
 	type withSignOut
 } from '#identity/screen.ts'
 import {denialOf, peopleGroups, problem, type Detail} from '#people/screen.ts'
+import {SessionId} from '#sessions/contract.ts'
 import {endingOf, isListed} from '#sessions/screen.ts'
 
 const Screen = Component.define({
@@ -89,7 +90,9 @@ const Screen = Component.define({
 		const choose = p.part(chooseToolbar<Message>(choice => Message.Choose({id: choice.id})))
 		// A session row's menu and swipe name the session to end.
 		const chooseSession = p.part(
-			chooseToolbar<Message>(chosen => Message.AskEndSession({id: String.slice(chosen.id, 'end:'.length)}))
+			chooseToolbar<Message>(chosen =>
+				Message.AskEndSession({id: SessionId.make(String.slice(chosen.id, 'end:'.length))})
+			)
 		)
 		const ending = endingOf(model.ending, model.sessions, p.props.now)
 		const deny = {
@@ -109,7 +112,7 @@ const Screen = Component.define({
 				open: p.part((el, event: string, pane: Pane) => el.on(event, Message.Pick({id: paneId(pane)}))),
 				selected: Option.map(paneOfRoute(model.route), paneId)
 			},
-			endSession: p.part((el, event: string, id: string) => el.on(event, Message.EndSession({id}))),
+			endSession: p.part((el, event: string, id: SessionId) => el.on(event, Message.EndSession({id}))),
 			endingCancel: p.part((el, event: string) => el.on(event, Message.CancelEndSession())),
 			reads: [],
 			routeMissing: false,
