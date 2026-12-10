@@ -667,6 +667,30 @@ it('gives a rebooked flight on the old route everyone, whichever leg the itinera
 	assert.deepStrictEqual(seating(upsert(saved, [feeder, replacement])), expected)
 })
 
+it('a feeder that names its traveller frees them for the rebooked onward flight', () => {
+	// Ada flies BOS→JFK, then with Bob on BA 553; the rebooking names Ada on a JFK→LHR flight while her first leg is in the air, and prints BA 557 for the booking.
+	const ada = {...traveller('PNR', Option.some('Ada Byron'), Option.some('3A')), ticket: Option.some('1252222222222')}
+	const saved = [
+		leg([ada], '100', 'BOS', 'JFK', 0, 2),
+		leg([ada, traveller('PNR', Option.some('Bob Stone'), Option.some('3B'))], '553', 'LHR', 'FCO', 10, 3)
+	]
+	const feeder = leg([{...ada, seat: Option.none()}], '178', 'JFK', 'LHR', 1, 7)
+	const replacement = leg([traveller('PNR', Option.none(), Option.none())], '557', 'LHR', 'FCO', 12, 3)
+	const expected = [
+		['178', false, [['Ada Byron', '', 'PNR', 'confirmed']]],
+		[
+			'557',
+			false,
+			[
+				['Ada Byron', '', 'PNR', 'confirmed'],
+				['Bob Stone', '', 'PNR', 'confirmed']
+			]
+		]
+	]
+	assert.deepStrictEqual(seating(upsert(saved, [replacement, feeder])), expected)
+	assert.deepStrictEqual(seating(upsert(saved, [feeder, replacement])), expected)
+})
+
 it('moves only the traveller a rebooking identifies, and neither of two it could mean', () => {
 	const twins = upsert(
 		[],

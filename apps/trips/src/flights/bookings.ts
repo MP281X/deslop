@@ -90,7 +90,13 @@ const bySegment = pipe(
 )
 
 // A saved traveller a segment takes over: their flight and place there among the saved flights, and how many of that flight's airports the segment shares in the same role, none for a leg merely in the air at once at an airport they share.
-type Claim = {readonly flight: number; readonly index: number; readonly route: number; readonly segment: number}
+type Claim = {
+	readonly flight: number
+	readonly identified: boolean
+	readonly index: number
+	readonly route: number
+	readonly segment: number
+}
 
 // A traveller two segments could take goes with the one closer to their flight's route, then the earlier one.
 const byClaim = Order.combine(
@@ -102,58 +108,75 @@ const byClaim = Order.combine(
 export function mergeBooking(current: readonly SavedFlight[], incoming: readonly SavedFlight[]) {
 	const segments = Array.sort(incoming, bySegment)
 	const services = Array.map(segments, serviceOfFlight)
-	// Whom each segment takes off the saved flights, all read from them as saved, so no segment's turn changes whom another inherits.
-	const claims = Array.flatMap(segments, (item, segment) => {
-		// Repeated reads of the same traveller on a rebooking count once, regardless of seat.
-		const movers = pipe(
-			item.travellers,
-			Array.filter(isBooked),
-			Array.dedupeWith(
-				(left, right) =>
-					Equal.equals(ticketOf(left), ticketOf(right)) &&
-					Equal.equals(nameOf(left), nameOf(right)) &&
-					Equal.equals(printed(left.confirmation), printed(right.confirmation))
-			)
-		)
-		// The travellers a segment takes off each flight, by their places there: those it names or its whole reservation, still booked, from the flights it replaces outside the ticket's own.
-		const heldFlights = Array.map(current, flight => {
-			if (Array.contains(services, serviceOfFlight(flight))) return {flight, leavers: Array.empty<Leaver>()}
-			return {flight, leavers: leaversOf(flight.travellers, movers)} satisfies Held
-		})
-		// A traveller can move only when every segment of this ticket that overlaps a held flight permits the replacement.
-		const blocked = HashSet.fromIterable(
-			Array.flatMap(heldFlights, other => {
-				if (!Array.some(segments, next => within(other.flight, next))) return []
-				const identified = Array.some(segments, next => replaces(next, other.flight, {identified: true}))
-				const anonymous = Array.some(segments, next => replaces(next, other.flight, {identified: false}))
-				return pipe(
-					other.leavers,
-					Array.filter(leaver => !(anonymous || (leaver.identified && identified))),
-					Array.map(leaver => leaver.mover)
+	// Whom each segment takes off the saved flights, all read from them as saved, so no segment's turn changes whom another inherits. A saved place in `resolved` already goes to a segment that names its traveller, so it holds no one back.
+	function claimsOf(resolved: HashSet.HashSet<string>) {
+		return Array.flatMap(segments, (item, segment) => {
+			// Repeated reads of the same traveller on a rebooking count once, regardless of seat.
+			const movers = pipe(
+				item.travellers,
+				Array.filter(isBooked),
+				Array.dedupeWith(
+					(left, right) =>
+						Equal.equals(ticketOf(left), ticketOf(right)) &&
+						Equal.equals(nameOf(left), nameOf(right)) &&
+						Equal.equals(printed(left.confirmation), printed(right.confirmation))
 				)
+			)
+			// The travellers a segment takes off each flight, by their places there: those it names or its whole reservation, still booked, from the flights it replaces outside the ticket's own.
+			const heldFlights = Array.map(current, flight => {
+				if (Array.contains(services, serviceOfFlight(flight))) return {flight, leavers: Array.empty<Leaver>()}
+				return {flight, leavers: leaversOf(flight.travellers, movers)} satisfies Held
 			})
-		)
-		return Array.flatMap(heldFlights, (other, flight) =>
-			pipe(
-				other.leavers,
-				Array.filter(
-					leaver => !HashSet.has(blocked, leaver.mover) && replaces(item, other.flight, {identified: leaver.identified})
-				),
-				Array.map(
-					leaver =>
-						({
-							flight,
-							index: leaver.index,
-							route: Array.countBy(
-								[agree(other.flight.from.code, item.from.code), agree(other.flight.to.code, item.to.code)],
-								Function.identity
-							),
-							segment
-						}) satisfies Claim
+			// A traveller can move only when every segment of this ticket that overlaps a held flight permits the replacement.
+			const blocked = HashSet.fromIterable(
+				Array.flatMap(heldFlights, (other, flight) => {
+					if (!Array.some(segments, next => within(other.flight, next))) return []
+					const identified = Array.some(segments, next => replaces(next, other.flight, {identified: true}))
+					const anonymous = Array.some(segments, next => replaces(next, other.flight, {identified: false}))
+					return pipe(
+						other.leavers,
+						Array.filter(
+							leaver =>
+								!HashSet.has(resolved, `${flight}:${leaver.index}`) && !(anonymous || (leaver.identified && identified))
+						),
+						Array.map(leaver => leaver.mover)
+					)
+				})
+			)
+			return Array.flatMap(heldFlights, (other, flight) =>
+				pipe(
+					other.leavers,
+					Array.filter(
+						leaver =>
+							!HashSet.has(blocked, leaver.mover) && replaces(item, other.flight, {identified: leaver.identified})
+					),
+					Array.map(
+						leaver =>
+							({
+								flight,
+								identified: leaver.identified,
+								index: leaver.index,
+								route: Array.countBy(
+									[agree(other.flight.from.code, item.from.code), agree(other.flight.to.code, item.to.code)],
+									Function.identity
+								),
+								segment
+							}) satisfies Claim
+					)
 				)
 			)
+		})
+	}
+	// Named travellers settle first: the places they leave cannot then hold back a segment that takes a whole reservation.
+	const claims = claimsOf(
+		HashSet.fromIterable(
+			pipe(
+				claimsOf(HashSet.empty()),
+				Array.filter(claim => claim.identified),
+				Array.map(claim => `${claim.flight}:${claim.index}`)
+			)
 		)
-	})
+	)
 	const taken = Array.filter(claims, claim =>
 		Array.every(
 			claims,
