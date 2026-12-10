@@ -24,7 +24,6 @@ import type {Rpc, RpcGroup} from 'effect/rpc'
 
 import {Auth, HttpAuth, clientAddress, route} from '#server/auth.ts'
 import type {AccessRoute} from '#server/auth.ts'
-import {iphoneUpdateRoutes} from '#server/iphone-update.ts'
 import {McpStream, layerStructuredTools} from '#server/mcp.ts'
 import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata} from '#server/package.ts'
@@ -164,24 +163,22 @@ export const layerRoutes = layerHttp(
 		const traces = Option.map(origins.domain, domain => domain.traces.origin)
 		const metadata = yield* Effect.cached(packageMetadata)
 		const client = yield* Effect.context<HttpClient.HttpClient>()
-		// Sign-in and sign-out happen at Auth, whose cookie every app on its domain reads.
-		const signing = Array.flatMap(Option.toArray(issuer), origin => [
-			route.public(
-				'GET',
-				'/auth/sign-in',
-				Effect.map(HttpServerRequest.HttpServerRequest, request =>
-					HttpServerResponse.redirect(
-						`${new URL('/sign-in', origin).href}?${new URLSearchParams({
-							next: new URL(request.url, 'http://local').searchParams.get('next') ?? origins.app.origin
-						})}`
-					)
-				)
-			),
-			route.public('POST', SIGN_OUT_PATH, Effect.provideContext(signOutAtAuth(origin, origins.app.origin), client))
-		])
 		return [
-			...(yield* iphoneUpdateRoutes(origins.app.origin)),
-			...signing,
+			// Sign-in and sign-out happen at Auth, whose cookie every app on its domain reads.
+			...Array.flatMap(Option.toArray(issuer), origin => [
+				route.public(
+					'GET',
+					'/auth/sign-in',
+					Effect.map(HttpServerRequest.HttpServerRequest, request =>
+						HttpServerResponse.redirect(
+							`${new URL('/sign-in', origin).href}?${new URLSearchParams({
+								next: new URL(request.url, 'http://local').searchParams.get('next') ?? origins.app.origin
+							})}`
+						)
+					)
+				),
+				route.public('POST', SIGN_OUT_PATH, Effect.provideContext(signOutAtAuth(origin, origins.app.origin), client))
+			]),
 			route.public(
 				'GET',
 				RUNTIME_PATH,

@@ -1,7 +1,7 @@
 import {Array, Function, Option, Predicate} from 'effect'
 
 import {signOutChoice} from '@deslop/components/model'
-import {overlay, updateBar} from '@deslop/components/native'
+import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -105,8 +105,7 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 					}),
 					overlay(h, system, {sheet: dialogSheet(h, screen, scheme)}),
 					restartQuestion(screen),
-					...Option.toArray(accountNotice(h, ui, signOut.problem)),
-					updateBar(h, system)
+					...Option.toArray(accountNotice(h, ui, signOut.problem))
 				)
 			},
 			onSome: Function.identity

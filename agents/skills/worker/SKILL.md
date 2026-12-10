@@ -14,7 +14,7 @@ description: 'Load before host commands on worker, starting a preview, opening a
 - **Access & tools:** tailnet short names (`<name>.tailnet-8c4c.ts.net` has HTTPS). SSH as `mp281x@worker`, `matteopaludgnach@macbook-pro`. `worker` has `vp`, `vpx`, `gh`, `glab`, and the MCP gateway signed in.
 - **Git refs:** T3 checkpoints live under `refs/t3/`; search history with `--branches --remotes`.
 - **Project commands:** run checks, builds, tests, and servers through project scripts (`package.json`, `vite.config.ts`, T3 project scripts) or `vp` (e.g. `vp run check`), not direct global binaries like `effect-tsgo`, `fallow`, `tsc`, or `oxlint`.
-- **Scratch servers & builds:** scratch ports are `20000–29999` (`5101–5109` are production). Auxiliary services run as temporary containers. Scratch Simulator builds on the Mac set bundle id `xyz.mp281x.scratch.<app>` (extensions `<id>.<suffix>`), disable `EXUpdatesEnabled` in `Expo.plist`, and re-sign with `codesign -f -s -` (extensions first, then app) to drop restricted entitlements.
+- **Scratch servers & builds:** scratch ports are `20000–29999` (`5101–5109` are production). Auxiliary services run as temporary containers. Scratch Simulator builds on the Mac set bundle id `xyz.mp281x.scratch.<app>` (extensions `<id>.<suffix>`) and re-sign with `codesign -f -s -` (extensions first, then app) to drop restricted entitlements.
 - **Outside source:** read-only clones go in `/tmp/repos/<name>` (`git pull --ff-only`, else `git clone --depth 1`); prefer `llms.txt` or Markdown over HTML docs.
 
 | Reference                                | For                                                        |

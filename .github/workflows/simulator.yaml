@@ -51,7 +51,7 @@ jobs:
           recipe=$(git rev-parse HEAD:.github/workflows/simulator.yaml | sha256sum | cut -c1-12)
           # Every folder under apps is an app with an iPhone build.
           for app in $(cd apps && printf '%s\n' */ | tr -d /); do
-            native=$(cd "apps/$app" && vp exec deslop-iphone fingerprint | jq -er .runtimeVersion)
+            native=$(cd "apps/$app" && vp exec deslop-iphone fingerprint)
             # Simulator builds embed the branch's JavaScript as well as its native runtime.
             bundle=$(git rev-parse "HEAD:apps/$app" HEAD:packages HEAD:tools/build HEAD:package.json HEAD:pnpm-lock.yaml HEAD:pnpm-workspace.yaml HEAD:vite.config.ts)
             fingerprint=$(printf '%s\n' "$native" "$bundle" | sha256sum | cut -c1-64)

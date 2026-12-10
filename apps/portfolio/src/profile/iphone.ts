@@ -1,7 +1,6 @@
 import {Array, Option, Predicate, Record, pipe} from 'effect'
 
 import type {SFSymbol} from '@deslop/components/model'
-import {updateBar} from '@deslop/components/native'
 import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {glassAction, profileHero} from '@deslop/components/native/hero'
@@ -185,8 +184,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 					detail,
 					list: {content: () => home, read: READY, title: 'Portfolio', toolbar: screen.toolbar},
 					retry: screen.back
-				}),
-				updateBar(h, system)
+				})
 			)
 	})
 }

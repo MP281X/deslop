@@ -51,7 +51,6 @@
 					"expo-image-manipulator",
 					"expo-notifications",
 					"expo-secure-store",
-					"expo-updates",
 					"expo-web-browser",
 					"react-native",
 					"vite-plus",

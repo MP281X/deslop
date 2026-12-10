@@ -4,7 +4,7 @@ import {frame, ignoreSafeArea} from '@expo/ui/swift-ui/modifiers'
 
 import {destructiveConfirmation} from '@deslop/components/components'
 import type {SheetOptions} from '@deslop/components/model'
-import {overlay, updateBar} from '@deslop/components/native'
+import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {system} from '@deslop/components/native/grouped'
 import {splitPane} from '@deslop/components/native/split'
@@ -117,8 +117,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 						},
 						retry: screen.reload
 					}),
-					overlay(host, system, {sheet}),
-					updateBar(host, system)
+					overlay(host, system, {sheet})
 				)
 			},
 			onSome: Function.identity

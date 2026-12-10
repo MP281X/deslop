@@ -3,7 +3,7 @@ import type {Native} from '@effect/ui-native'
 import {Array, Function, Option, pipe} from 'effect'
 
 import type {SheetOptions} from '@deslop/components/model'
-import {overlay, updateBar} from '@deslop/components/native'
+import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -136,8 +136,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 							Option.map(screen.directory.entrySheet, sheet => entrySheet(h, screen, scheme, sheet))
 						)
 					}),
-					...Option.toArray(accountNotice(h, ui, screen.signOutProblem)),
-					updateBar(h, system)
+					...Option.toArray(accountNotice(h, ui, screen.signOutProblem))
 				)
 			},
 			onSome: Function.identity

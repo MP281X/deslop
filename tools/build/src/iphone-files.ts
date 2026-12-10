@@ -41,7 +41,6 @@ function expoConfig(
 ) {
 	const targetsPlugin = present.targets ? `[appleTargets, { root: './${TARGETS}' }],` : ''
 	return `import type { ExpoConfig } from 'expo/config'
-import { IPHONE_UPDATE_PATH } from '@deslop/runtime/shared/iphone-update-path'
 import { iphoneOrigins } from '@deslop/runtime/shared/origins'
 ${present.variant ? `import { iphoneVariant } from './${VARIANT_CONFIG}'` : ''}
 ${present.targets ? `import { appleTargets } from './${module}/plugins.ts'` : ''}
@@ -75,10 +74,8 @@ export default {
 	],`
 			: ''
 	}
-	runtimeVersion: { policy: 'fingerprint' },
 	scheme: variant.scheme ?? origins.scheme,
 	slug: ${encode(slug)},
-	updates: { checkAutomatically: 'ON_LOAD', fallbackToCacheTimeout: 3000, url: new URL(IPHONE_UPDATE_PATH, origins.appOrigin).href },
 	userInterfaceStyle: '${Option.getOrElse(options.style, Function.constant('automatic'))}'
 } satisfies ExpoConfig
 `

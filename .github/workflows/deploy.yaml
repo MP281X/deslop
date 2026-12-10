@@ -59,6 +59,7 @@ jobs:
       - name: Test
         run: vp run test
 
+      # Phones change only by a TestFlight build, so the build writes a fingerprint of the native app and the JavaScript it embeds.
       # Apple's acceptance leaves a receipt named for the fingerprint that expires after 80 days, ten before TestFlight drops the build; a fingerprint without one builds on a Mac.
       - name: Find iPhone builds without a TestFlight receipt
         id: native
@@ -69,7 +70,7 @@ jobs:
           builds=()
           # Every folder under apps is an app with an iPhone build.
           for app in $(cd apps && printf '%s\n' */ | tr -d /); do
-            fingerprint=$(jq -er .runtimeVersion "apps/$app/dist/iphone/update.json")
+            fingerprint=$(<"apps/$app/.expo/iphone-fingerprint")
             artifact="$app-testflight-$fingerprint"
             held=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$artifact" --jq '[.artifacts[] | select(.expired | not)] | length')
             if [[ $held == 0 ]]; then
@@ -79,7 +80,7 @@ jobs:
           done
           echo "apps=$(jq -sc . <<< "${builds[*]}")" >> "$GITHUB_OUTPUT"
 
-      # The fingerprint is the hash of the tarball packed before the version bump, so unchanged packages skip; checking 0.1.$RELEASE_NUMBER also skips packages already published on an earlier attempt when an uncached rebuild changes update.json.
+      # The fingerprint is the hash of the tarball packed before the version bump, so unchanged packages skip; checking 0.1.$RELEASE_NUMBER also skips packages already published on an earlier attempt.
       # An app bundles everything, so its manifest drops dependencies, scripts and its source entry; the standards CLI bundles its version, so it builds again after the bump.
       - name: Publish changed packages
         if: github.ref == 'refs/heads/main' || github.event.pull_request.merged
@@ -207,11 +208,6 @@ jobs:
             -archivePath "$RUNNER_TEMP/App.xcarchive" "DEVELOPMENT_TEAM=$APPLE_TEAM_ID" \
             CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES \
             "MARKETING_VERSION=0.1.$RELEASE_NUMBER" "CURRENT_PROJECT_VERSION=$RELEASE_NUMBER" archive
-          fingerprint=$(cat "$RUNNER_TEMP/App.xcarchive"/Products/Applications/*.app/EXUpdates.bundle/fingerprint)
-          if [[ $fingerprint != "$FINGERPRINT" ]]; then
-            echo "::error::The iPhone archive's runtime version ($fingerprint) differs from the server's ($FINGERPRINT)."
-            exit 1
-          fi
 
           cat > "$RUNNER_TEMP/export.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>

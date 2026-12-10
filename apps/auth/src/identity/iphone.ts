@@ -3,7 +3,6 @@ import {Array, Function, Option, pipe} from 'effect'
 import type {View} from 'effect/ui'
 
 import {destructiveConfirmation} from '@deslop/components/components'
-import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {systemConfirmation} from '@deslop/components/native/confirmation'
 import {system} from '@deslop/components/native/grouped'
@@ -118,7 +117,6 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): Vie
 				ui,
 				Option.orElse(screen.accountSignOut.problem, () => Option.map(screen.problem, problem => problem.text))
 			)
-		),
-		updateBar(h, system)
+		)
 	)
 }

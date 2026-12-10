@@ -2,7 +2,6 @@ import {Array, Number, Option} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
-import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -88,7 +87,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 							)
 			return sized
 				.style(NATIVE_STYLES[scheme].frame)
-				.children(stack, ...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem)), updateBar(h, system))
+				.children(stack, ...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem)))
 		})
 	})
 }
