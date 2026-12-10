@@ -121,7 +121,9 @@ it.effect(
 		yield* tab(presence, GUEST, 1)
 		assert.instanceOf(yield* Effect.flip(presence.move({x: 0.2, y: 0.2}, 2)), PresenceError)
 
+		// One move may come early; a second early one is refused until the average catches up.
 		yield* presence.move({x: 0.2, y: 0.2}, 1)
+		yield* presence.move({x: 0.25, y: 0.25}, 1)
 		assert.instanceOf(yield* Effect.flip(presence.move({x: 0.3, y: 0.3}, 1)), PresenceError)
 		yield* TestClock.adjust('50 millis')
 		yield* presence.move({x: 0.3, y: 0.3}, 1)

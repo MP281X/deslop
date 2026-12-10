@@ -18,13 +18,12 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
-import {MACHINE, barsOf, boardOf, cpuLabel, indexOf, memoryBarsOf, memoryLabel, ramLabel} from './screen.ts'
+import {MACHINE, barsOf, boardOfHistory, cpuLabel, indexOf, memoryBarsOf, memoryLabel, ramLabel} from './screen.ts'
 import type {Board} from './screen.ts'
 
 import {cover} from '#inventory/iphone.ts'
 import {SECTIONS} from '#inventory/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
-import type {MachineHistory} from '#metrics/contract.ts'
 
 // What both columns draw from: the history as a board over the range, the app's hue, and the scheme.
 export type Directory = {
@@ -34,19 +33,12 @@ export type Directory = {
 	readonly scheme: Scheme
 }
 
-const boards = new WeakMap<MachineHistory, Board>()
-
-// The history over the range as a board, kept for as long as the history is the one drawn.
 export function directoryOf(screen: DeployScreen, scheme: Scheme) {
 	return {
 		board: pipe(
 			screen.machine,
 			Option.flatMap(machine => machine.history),
-			Option.map(history => {
-				const board = boards.get(history) ?? boardOf(history, screen.historyRange)
-				boards.set(history, board)
-				return board
-			})
+			Option.map(history => boardOfHistory(history, screen.historyRange))
 		),
 		hue: palettes[scheme].accent.deploy,
 		range: screen.historyRange,

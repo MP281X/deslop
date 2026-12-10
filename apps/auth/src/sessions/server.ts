@@ -268,13 +268,16 @@ export class Sessions extends Context.Service<
 						yield* changed(user, {identity: true})
 					}, asAuthError('Cannot sign out the session; no changes committed')),
 					requests: (user, range) =>
-						sql
-							.reactive([sessionRows(user)], counted(user, range))
-							.pipe(
-								Stream.merge(Stream.mapEffect(Stream.tick(REFRESH), () => counted(user, range))),
-								Stream.changesWith(Schema.toEquivalence(Schema.Array(SlotRequests))),
-								Stream.buffer({capacity: 1, strategy: 'sliding'})
+						sql.reactive([sessionRows(user)], counted(user, range)).pipe(
+							Stream.merge(
+								Stream.tick(REFRESH).pipe(
+									Stream.drop(1),
+									Stream.mapEffect(() => counted(user, range))
+								)
 							),
+							Stream.changesWith(Schema.toEquivalence(Schema.Array(SlotRequests))),
+							Stream.buffer({capacity: 1, strategy: 'sliding'})
+						),
 					watch: (user, secret) =>
 						Stream.unwrap(
 							Effect.gen(function* () {

@@ -4,12 +4,14 @@ import type {Brand} from 'effect'
 import {HttpClient} from 'effect/http'
 import {RpcMiddleware} from 'effect/rpc'
 
+import {LocalCause} from '#shared/cause.ts'
+
 // Why there is no answer, each its own case: the caller must sign in, Auth named the caller and refused them, Auth or its storage cannot answer now, or the request failed on its own terms. Only `SignIn` asks for a sign-in.
 export type AuthReason = typeof AuthReason.Type
 export const AuthReason = Schema.TaggedUnion({Failed: {}, Refused: {}, SignIn: {}, Unavailable: {}})
 
 export class AuthError extends Schema.TaggedError<AuthError>()('AuthError', {
-	cause: Schema.OptionFromOptional(Schema.Defect()),
+	cause: LocalCause,
 	message: Schema.String,
 	reason: AuthReason
 }) {
@@ -71,7 +73,7 @@ export const IdentifyRequest = Schema.Struct({
 	address: Schema.OptionFromOptionalKey(Schema.NonEmptyString),
 	onBehalfOf: Schema.OptionFromOptionalKey(UserId),
 	purpose: IdentifyPurpose,
-	session: Schema.OptionFromOptionalKey(Schema.NonEmptyString)
+	session: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(Schema.NonEmptyString))
 })
 
 export const DEVELOPER = {admin: true, id: UserId.make('github:0'), name: 'dev'} satisfies User
@@ -99,13 +101,10 @@ export function asAuthError(message: string) {
 // Only an AuthError refuses a caller; a slow, failing or unreadable answer is an outage, which clients keep retrying.
 export function outageUnlessRefused(message: string) {
 	return <A, E, R>(answer: Effect.Effect<A, E, R>) =>
-		answer.pipe(
-			Effect.timeout('10 seconds'),
-			Effect.mapError(cause => {
-				if (Schema.is(AuthError)(cause)) return cause
-				return AuthError.make({cause: Option.some(cause), message, reason: AuthReason.cases.Unavailable.make({})})
-			})
-		)
+		Effect.mapError(answer, cause => {
+			if (Schema.is(AuthError)(cause)) return cause
+			return AuthError.make({cause: Option.some(cause), message, reason: AuthReason.cases.Unavailable.make({})})
+		})
 }
 
 // An outage keeps clients retrying instead of looking like a permanent refusal.

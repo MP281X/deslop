@@ -1,7 +1,7 @@
 import {NodeCrypto} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Effect, Option, Result} from 'effect'
+import {Effect, Option, Redacted, Result} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -14,8 +14,12 @@ it.layer(NodeCrypto.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const pending = yield* pendingSignIns
 			const state = GitHubOAuthState.make('state')
-			const sealed = yield* pending.seal(state, {app: Option.none(), next: 'https://auth.example.test/'}, 'verifier')
-			assert.equal((yield* pending.open(state, sealed)).verifier, 'verifier')
+			const sealed = yield* pending.seal(
+				state,
+				{app: Option.none(), next: 'https://auth.example.test/'},
+				Redacted.make('verifier')
+			)
+			assert.equal(Redacted.value((yield* pending.open(state, sealed)).verifier), 'verifier')
 			for (const opened of [
 				pending.open(GitHubOAuthState.make('other'), sealed),
 				pending.open(state, `${sealed}AAAA`),
@@ -33,14 +37,14 @@ it.layer(NodeCrypto.layer)(test => {
 			const first = GitHubOAuthState.make('first')
 			const second = GitHubOAuthState.make('second')
 			const flow = {app: Option.none(), next: 'https://auth.example.test/'}
-			const started = yield* pending.seal(first, flow, 'first verifier')
+			const started = yield* pending.seal(first, flow, Redacted.make('first verifier'))
 			yield* TestClock.adjust('1 minute')
-			const later = yield* pending.seal(second, flow, 'second verifier')
+			const later = yield* pending.seal(second, flow, Redacted.make('second verifier'))
 			yield* TestClock.adjust('539 seconds')
-			assert.equal((yield* pending.open(first, started)).verifier, 'first verifier')
+			assert.equal(Redacted.value((yield* pending.open(first, started)).verifier), 'first verifier')
 			yield* TestClock.adjust('1 second')
 			assert.isTrue(Result.isFailure(yield* Effect.result(pending.open(first, started))))
-			assert.equal((yield* pending.open(second, later)).verifier, 'second verifier')
+			assert.equal(Redacted.value((yield* pending.open(second, later)).verifier), 'second verifier')
 		})
 	)
 })

@@ -84,9 +84,7 @@ export const makeProviderRead = Effect.gen(function* () {
 						}),
 						Effect.flatten,
 						Effect.retry({schedule: Schedule.exponential('1 second'), times: 2, while: HttpClient.isTransientError}),
-						Effect.mapError(cause => ProviderReadError.make({cause, url})),
-						Effect.exit,
-						Effect.flatten
+						Effect.mapError(cause => ProviderReadError.make({cause, url}))
 					)
 				),
 				'Chapters.providerAttempt',

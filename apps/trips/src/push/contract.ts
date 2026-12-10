@@ -5,11 +5,12 @@ import {Model} from 'effect/schema'
 
 import {ApnsToken, Device as ApnsDevice} from '@deslop/runtime/shared/apns'
 import {RpcMember} from '@deslop/runtime/shared/auth'
+import {LocalCause} from '@deslop/runtime/shared/cause'
 
 import {FlightId} from '#flights/contract.ts'
 
 export class PushError extends Schema.TaggedError<PushError>()('PushError', {
-	cause: Schema.OptionFromOptional(Schema.Defect()),
+	cause: LocalCause,
 	message: Schema.String
 }) {}
 

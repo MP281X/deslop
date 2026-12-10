@@ -1,18 +1,15 @@
-import {Context, Duration, Effect, Exit, Layer, Metric, Option, Schema} from 'effect'
+import {Context, Duration, Effect, Layer, Metric, Option, Schema} from 'effect'
 
 import {RpcMiddleware, RpcSchema} from 'effect/rpc'
 import type {Rpc} from 'effect/rpc'
 
-import {outcomeOf, rpcDuration, rpcRequests, rpcStreamsActive} from '#shared/metrics.ts'
+import {counted, rpcDuration, rpcRequests, rpcStreamsActive} from '#shared/metrics.ts'
 import {withOutcome} from '#shared/spans.ts'
 
 // One tag marks every subscription's spans on both ends, so Scope never reads a stream as a failed call.
 export class RpcStream extends RpcMiddleware.Service<RpcStream>()('@deslop/runtime/shared/rpc/RpcStream') {}
 
-// How every unary call ended, on the span RpcServer opens around it: `ok`, or the failure's tag.
-export class RpcOutcome extends RpcMiddleware.Service<RpcOutcome>()('@deslop/runtime/shared/rpc/RpcOutcome') {}
-
-// Every call counts against its method, and its outcome names the failure; a subscription counts while it is open.
+// Every call counts against its method, and its outcome names the failure, on the span RpcServer opens around it too; a subscription counts while it is open.
 export class RpcMetrics extends RpcMiddleware.Service<RpcMetrics>()('@deslop/runtime/shared/rpc/RpcMetrics') {}
 
 export const layerRpcMetrics = Layer.succeed(
@@ -25,25 +22,18 @@ export const layerRpcMetrics = Layer.succeed(
 				Effect.acquireRelease(
 					Effect.andThen(
 						Metric.update(Metric.withAttributes(rpcRequests, {method: options.rpc._tag, outcome: 'ok'}), 1),
-						Metric.update(active, 1)
+						Metric.modify(active, 1)
 					),
-					() => Metric.update(active, -1)
+					() => Metric.modify(active, -1)
 				),
 				effect
 			)
 		}
-		return Effect.flatMap(Effect.timed(Effect.exit(effect)), timed => {
-			const [duration, exit] = timed
-			return Metric.update(
-				Metric.withAttributes(rpcRequests, {method: options.rpc._tag, outcome: outcomeOf(exit)}),
-				1
-			).pipe(
-				Effect.andThen(
-					Metric.update(Metric.withAttributes(rpcDuration, {method: options.rpc._tag}), Duration.toMillis(duration))
-				),
-				Effect.andThen(Exit.isSuccess(exit) ? Effect.succeed(exit.value) : Effect.failCause(exit.cause))
-			)
-		})
+		return Effect.trackDuration(
+			counted(rpcRequests, outcome => ({method: options.rpc._tag, outcome}), withOutcome(effect)),
+			Metric.withAttributes(rpcDuration, {method: options.rpc._tag}),
+			Duration.toMillis
+		)
 	})
 )
 
@@ -59,13 +49,6 @@ export const layerRpcStream = Layer.succeed(
 		if (!RpcSchema.isStreamSchema(options.rpc.successSchema)) return effect
 		return Effect.andThen(Effect.annotateCurrentSpan('rpc.stream', true), effect)
 	})
-)
-
-export const layerRpcOutcome = Layer.succeed(
-	RpcOutcome,
-	RpcOutcome.of((effect, options) =>
-		RpcSchema.isStreamSchema(options.rpc.successSchema) ? effect : withOutcome(effect)
-	)
 )
 
 export const layerRpcStreamClient = RpcMiddleware.layerClient(RpcStream, options =>

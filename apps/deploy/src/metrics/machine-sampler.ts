@@ -46,7 +46,7 @@ export const machineSampler = Effect.fn('MachineSampler.machineSampler')(functio
 		Effect.tap(disks => Effect.annotateCurrentSpan('disks', disks.length)),
 		Effect.flatMap(disks => Ref.set(storage, disks)),
 		Effect.andThen(report('disks', Option.none())),
-		Effect.withSpan('Metrics.refreshStorage'),
+		Effect.withSpan('Metrics.refreshStorage', {root: true, sampled: false}),
 		Effect.tapError(cause => report('disks', Option.some(cause.message))),
 		Effect.ignore({log: 'Warn', message: 'The disk sizes were not read'})
 	)

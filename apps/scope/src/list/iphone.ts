@@ -16,10 +16,8 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
 
-import type {Activity} from '#activity/contract.ts'
 import {appTile, boardChart} from '#activity/iphone.ts'
-import {appColor, barsOf, boardOf, indexOf, runsUnit} from '#activity/screen.ts'
-import type {Board} from '#activity/screen.ts'
+import {boardOfActivity, indexOf, runsUnit} from '#activity/screen.ts'
 import {metricRows} from '#metrics/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
@@ -40,19 +38,6 @@ const MODES = [
 ] as const
 
 const PROMPTS = {logs: 'Search Logs', metrics: 'Search Metrics', operations: 'Search Operations'} as const
-
-// The board and the bars of an activity read, drawn again only when a new read or colour scheme needs them.
-const boards = new WeakMap<Activity, Board>()
-const drawings = new WeakMap<Board, {readonly key: Scheme; readonly value: ReturnType<typeof barsOf>}>()
-
-export function boardOfActivity(activity: Activity, scheme: Scheme) {
-	const board: Board = boards.get(activity) ?? boardOf(activity)
-	boards.set(activity, board)
-	const saved = drawings.get(board)
-	const bars = saved?.key === scheme ? saved.value : barsOf(board, app => appColor(scheme, app, board.apps))
-	drawings.set(board, {key: scheme, value: bars})
-	return {bars, board}
-}
 
 // The colour of the levels that need him.
 function toneOf(scheme: Scheme, level: LogLevel) {

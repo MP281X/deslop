@@ -2518,12 +2518,12 @@ export function decode(input: unknown) { return Schema.decodeUnknownOption(State
 	)
 
 	testApi.effect(
-		'decodes a token, secret or password only to Redacted',
+		'decodes a token, secret, password, verifier or session only to Redacted',
 		Effect.fnUntraced(function* () {
 			const rejected = yield* lintSource(
 				{
 					'grant.ts': `import {Schema} from 'effect'
-export const Grant = Schema.Struct({access_token: Schema.NonEmptyString, clientSecret: Schema.String, scope: Schema.String})`
+export const Grant = Schema.Struct({access_token: Schema.NonEmptyString, clientSecret: Schema.String, code_verifier: Schema.String, scope: Schema.String, session: Schema.OptionFromOptionalKey(Schema.NonEmptyString)})`
 				},
 				[],
 				{presetOnly: true}
@@ -2533,13 +2533,13 @@ export const Grant = Schema.Struct({access_token: Schema.NonEmptyString, clientS
 					rejected.stdout.diagnostics,
 					diagnostic => diagnostic.code === '@deslop/lint(no-restricted-syntax)'
 				),
-				2
+				4
 			)
 			const accepted = yield* lintSource(
 				{
 					'grant.ts': `import {Schema} from 'effect'
 export type Grant = typeof Grant.Type
-export const Grant = Schema.Struct({access_token: Schema.RedactedFromValue(Schema.NonEmptyString), scope: Schema.String})`
+export const Grant = Schema.Struct({access_token: Schema.RedactedFromValue(Schema.NonEmptyString), scope: Schema.String, session: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(Schema.NonEmptyString))})`
 				},
 				[],
 				{presetOnly: true}

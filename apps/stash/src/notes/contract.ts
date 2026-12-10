@@ -4,9 +4,10 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {RpcMember, User, UserId} from '@deslop/runtime/shared/auth'
+import {LocalCause} from '@deslop/runtime/shared/cause'
 
 export class NotesError extends Schema.TaggedError<NotesError>()('NotesError', {
-	cause: Schema.OptionFromOptional(Schema.Defect()),
+	cause: LocalCause,
 	message: Schema.String,
 	// Invalid, TooLarge and Removed are final answers to a capture, so a sender never queues it again.
 	reason: Schema.OptionFromOptional(

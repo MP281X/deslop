@@ -96,7 +96,8 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 							})
 						)
 					})
-				)
+				),
+				{sampled: false}
 			),
 			error =>
 				Effect.andThen(
@@ -177,7 +178,8 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 						yield* Metric.update(Metric.withAttributes(flushes, {outcome: Exit.isSuccess(saved) ? 'ok' : 'failed'}), 1)
 						return yield* saved
 					})
-				)
+				),
+				{sampled: false}
 			),
 			writes.withPermits(1),
 			Effect.andThen(report('save', Option.none())),
@@ -220,7 +222,12 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		yield* collect
 		// Registered before the collectors: their scoped fibers stop before the final commit.
 		yield* Effect.addFinalizer(() => flush)
-		yield* collect.pipe(Effect.schedule(Schedule.fixed(Duration.seconds(1))), Effect.forkScoped)
+		// The samplers run every few seconds for the life of the app: a trace each was nine in ten of every app's traces, so their traces stay unsampled; their SQL still counts in the metrics, and failures still log.
+		yield* collect.pipe(
+			Effect.withSpan('Metrics.collect', {root: true, sampled: false}),
+			Effect.schedule(Schedule.fixed(Duration.seconds(1))),
+			Effect.forkScoped
+		)
 		yield* flush.pipe(Effect.schedule(Schedule.fixed(Duration.seconds(10))), Effect.forkScoped)
 		yield* sampleProcesses.pipe(Effect.repeat(Schedule.spaced(Duration.seconds(5))), Effect.forkScoped)
 		yield* sampler.refreshStorage.pipe(Effect.repeat(Schedule.spaced(Duration.seconds(30))), Effect.forkScoped)

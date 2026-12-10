@@ -14,6 +14,7 @@ import type {AuthRoute} from '#reads'
 import type {SignedAccount} from '#identity/contract.ts'
 import type {ListedScreen, Model} from '#identity/screen.ts'
 import {Mark, personRow, problem} from '#people/screen.ts'
+import {SessionId} from '#sessions/contract.ts'
 import {activityOf} from '#sessions/screen.ts'
 import {SLOTS, SLOT_MINUTES, browserOf, deviceOf} from '#sessions/shared.ts'
 
@@ -37,7 +38,7 @@ export type BoardRow = {
 	readonly counts: readonly Count[]
 	readonly current: boolean
 	readonly device: string
-	readonly id: string
+	readonly id: SessionId
 	readonly seen: Option.Option<string>
 }
 
@@ -158,7 +159,7 @@ export function requestBars(board: Board, color: (index: number) => string, deni
 
 // What a row of the list opens beside it: a person to answer, or a browser session.
 export type Pane = typeof Pane.Type
-export const Pane = Schema.TaggedUnion({Person: {id: UserId}, Session: {id: Schema.String}})
+export const Pane = Schema.TaggedUnion({Person: {id: UserId}, Session: {id: SessionId}})
 
 export function paneId(pane: Pane) {
 	return Pane.match(pane, {Person: person => `person:${person.id}`, Session: found => `session:${found.id}`})
@@ -172,7 +173,7 @@ export function paneFromId(id: string) {
 		)
 	}
 	if (String.startsWith(id, 'session:') && id.length > 'session:'.length) {
-		return Option.some(Pane.cases.Session.make({id: String.slice(id, 'session:'.length)}))
+		return Option.some(Pane.cases.Session.make({id: SessionId.make(String.slice(id, 'session:'.length))}))
 	}
 	return Option.none<Pane>()
 }

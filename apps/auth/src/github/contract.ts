@@ -17,7 +17,7 @@ export type PendingSignIn = typeof PendingSignIn.Type
 export const PendingSignIn = Schema.Struct({
 	...SignInParams.fields,
 	expires: Schema.DateTimeUtcFromMillis,
-	verifier: Schema.NonEmptyString
+	verifier: Schema.RedactedFromValue(Schema.NonEmptyString)
 })
 export type PendingSignInJson = typeof PendingSignInJson.Type
 export const PendingSignInJson = Schema.fromJsonString(PendingSignIn)
@@ -25,7 +25,7 @@ export type WaitingSignIn = typeof WaitingSignIn.Type
 export const WaitingSignIn = Schema.Struct({
 	...AppSignIn.fields,
 	expires: Schema.DateTimeUtcFromMillis,
-	session: Schema.NonEmptyString
+	session: Schema.RedactedFromValue(Schema.NonEmptyString)
 })
 export type WaitingSignInJson = typeof WaitingSignInJson.Type
 export const WaitingSignInJson = Schema.fromJsonString(WaitingSignIn)

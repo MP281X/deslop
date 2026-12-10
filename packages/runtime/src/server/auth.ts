@@ -1,10 +1,10 @@
-import {Brand, Cache, Context, Effect, Exit, Function, Layer, Option, Result, Schema, pipe} from 'effect'
+import {Brand, Cache, Context, Effect, Exit, Function, Layer, Option, Redacted, Result, Schema, pipe} from 'effect'
 import type {Tracer} from 'effect'
 
-import type {HttpClient} from 'effect/http'
 import {
 	Cookies,
 	Headers,
+	HttpClient,
 	HttpClientRequest,
 	HttpClientResponse,
 	HttpMiddleware,
@@ -55,7 +55,10 @@ export function identifyRequestOf(headers: Headers.Headers, purpose: IdentifyPur
 		address: Option.fromNullishOr(headers[CLIENT_HEADER]),
 		onBehalfOf: Option.flatMap(Option.fromNullishOr(headers[ON_BEHALF_HEADER]), Schema.decodeOption(UserId)),
 		purpose,
-		session: Option.fromNullishOr(Cookies.parseHeader(headers['cookie'] ?? '')[SESSION_COOKIE])
+		session: Option.map(
+			Option.fromNullishOr(Cookies.parseHeader(headers['cookie'] ?? '')[SESSION_COOKIE]),
+			Redacted.make
+		)
 	})
 }
 
@@ -151,7 +154,7 @@ export class Auth extends Context.Service<
 			const issuer = domain.value.auth
 			return Layer.effectContext(
 				Effect.gen(function* () {
-					const client = yield* Effect.context<HttpClient.HttpClient>()
+					const client = Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
 					const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
 						if (response.status === 401 || response.status === 403) {
 							const message = Option.getOrElse(yield* Effect.option(response.text), Function.constant('Sign in first'))
@@ -172,7 +175,7 @@ export class Auth extends Context.Service<
 							read,
 							'10 seconds'
 						).pipe(
-							Effect.provideContext(client),
+							Effect.provideService(HttpClient.HttpClient, client),
 							// Only Auth's 401 or 403 refuses a caller.
 							outageUnlessRefused('The authorization service is temporarily unavailable')
 						)

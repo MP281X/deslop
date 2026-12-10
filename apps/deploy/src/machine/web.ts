@@ -18,14 +18,13 @@ import {LogoTile} from '@deslop/components/web/tile'
 
 import type {DeployScreen} from '#app'
 
-import {MACHINE, barsOf, boardOf, cpuLabel, indexOf, memoryBarsOf, memoryLabel, ramLabel} from './screen.ts'
+import {MACHINE, barsOf, boardOfHistory, cpuLabel, indexOf, memoryBarsOf, memoryLabel, ramLabel} from './screen.ts'
 import type {Board} from './screen.ts'
 
 import type {ItemId} from '#inventory/contract.ts'
 import {SECTIONS} from '#inventory/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import {cover} from '#inventory/web.ts'
-import type {MachineHistory} from '#metrics/contract.ts'
 
 const MB = 1024
 
@@ -46,19 +45,12 @@ export type WebHost = Html.H<never>
 export type Directory = {readonly board: Option.Option<Board>}
 export type Picked = {readonly at: Option.Option<number>; readonly watch: MirrorOptions['watch']}
 
-const boards = new WeakMap<MachineHistory, Board>()
-
-// The history over the range as a board, kept for as long as the history is the one drawn.
 export function directoryOf(screen: DeployScreen) {
 	return {
 		board: pipe(
 			screen.machine,
 			Option.flatMap(machine => machine.history),
-			Option.map(history => {
-				const board = boards.get(history) ?? boardOf(history, screen.historyRange)
-				boards.set(history, board)
-				return board
-			})
+			Option.map(history => boardOfHistory(history, screen.historyRange))
 		)
 	} satisfies Directory
 }

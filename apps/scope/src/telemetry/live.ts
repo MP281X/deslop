@@ -1,5 +1,5 @@
 import type {Equivalence} from 'effect'
-import {DateTime, Duration, Effect, Option, Scope, Stream} from 'effect'
+import {DateTime, Duration, Effect, Option, Stream} from 'effect'
 
 import {TIME_FRAME_DURATIONS, type TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -18,11 +18,10 @@ export function slotWake(range: TimeFrame) {
 	)
 }
 
-// The tail every live telemetry read shares: only changed answers, as a span and one replaying stream owned by the service.
+// The tail every live telemetry read shares: only changed answers, as a span and one replaying stream.
 export function sharedTail<A, E>(options: {
 	readonly range: TimeFrame
 	readonly same: Equivalence.Equivalence<A>
-	readonly scope: Scope.Scope
 	readonly span: string
 }) {
 	return (stream: Stream.Stream<A, E>) =>
@@ -30,7 +29,6 @@ export function sharedTail<A, E>(options: {
 			Stream.changesWith(options.same),
 			Stream.mapError(cause => TelemetryError.make({cause: Option.some(cause), message: UNAVAILABLE})),
 			Stream.withSpan(options.span, {attributes: {range: options.range, 'rpc.stream': true}}),
-			Stream.share({capacity: 1, replay: 1, strategy: 'sliding'}),
-			Effect.provideService(Scope.Scope, options.scope)
+			Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
 		)
 }

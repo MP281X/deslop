@@ -30,13 +30,6 @@ declare module 'react-native/Libraries/AppState/AppState' {
 	export default AppState
 }
 
-declare module 'react-native/Libraries/Share/Share' {
-	import type * as ReactNative from 'react-native'
-
-	const Share: typeof ReactNative.Share
-	export default Share
-}
-
 declare module 'react-native/Libraries/Utilities/Dimensions' {
 	import type * as ReactNative from 'react-native'
 
