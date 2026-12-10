@@ -367,7 +367,6 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 					})()
 				)
 				.pipe(Stream.mapError(asStorageNotesError), Stream.withSpan('Pages.tags', {attributes: {'rpc.stream': true}})),
-			tags,
 			// A note was read whole, so its tags' pages have lessons to take.
 			touched: Effect.asVoid(Queue.offer(signals, undefined))
 		}

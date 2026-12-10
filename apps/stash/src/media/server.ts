@@ -35,7 +35,7 @@ import type {MediaBudget} from './contract.ts'
 import {sourceProxy, timeStills, withinDeadline} from './deadline.ts'
 import {LOCAL_ONLY, isBlocked, withoutProxy, ytDlpRun} from './media-text.ts'
 
-import {ModelImageBytes, publicUrl, sticky} from '#notes/content.ts'
+import {publicUrl, sticky} from '#notes/content.ts'
 import {NotesError} from '#notes/contract.ts'
 import {isYouTube} from '#notes/shared.ts'
 
@@ -218,14 +218,6 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 				'Media.budget'
 			),
 			fetch,
-			fileFrames: Effect.fn('Media.fileFrames')(
-				function* (budget: MediaBudget, file: string) {
-					return yield* sample(budget, file, yield* workspace(budget, 'deslop-media-'))
-				},
-				Effect.scoped,
-				withProcesses,
-				(effect, budget) => withinDeadline(budget)(effect)
-			),
 			frames: Effect.fn('Media.frames')(
 				function* (budget: MediaBudget, link: string) {
 					const work = yield* workspace(budget, 'deslop-media-')
@@ -346,42 +338,6 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			),
 			// What the transcripts reuse: the tools the media work runs with.
 			lengthOf,
-			photo: Effect.fn('Media.photo')(
-				function* (budget: MediaBudget, file: string) {
-					const result = yield* run(
-						budget,
-						'ffmpeg',
-						[
-							'-v',
-							'error',
-							...LOCAL_ONLY,
-							'-i',
-							file,
-							'-vf',
-							'scale=1600:1600:force_original_aspect_ratio=decrease',
-							'-frames:v',
-							'1',
-							'-q:v',
-							'5',
-							'-f',
-							'mjpeg',
-							'pipe:1'
-						],
-						{output: ByteSize.bytes(ModelImageBytes), stdin: Option.none()}
-					)
-					if (result.exitCode !== 0 || result.stdout.byteLength === 0) {
-						return yield* MediaError.make({
-							cause: Option.none(),
-							message: 'The saved photo could not be resized.',
-							reason: Option.none()
-						})
-					}
-					return result.stdout
-				},
-				withProcesses,
-				(effect, budget) => withinDeadline(budget)(effect),
-				timeStills('Media.resizePhoto')
-			),
 			probe,
 			run,
 			withProcesses,

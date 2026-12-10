@@ -75,31 +75,3 @@ it('starts a failed note over for whoever asked and publishes the note read whol
 		['ready', 'Soup', 'Lentil soup', Option.some('# Soup'), Option.none()]
 	)
 })
-
-function emptied(note: Note) {
-	const result = changeNote(note, NoteChange.cases.empty.make({}))
-	if (!NoteChangeResult.isAnyOf(['Changed'])(result)) return assert.fail('Expected a failed note')
-	return result.note
-}
-
-it('says a note with a file has nothing to read in the file, a link nothing at the link, and keeps a cause already found', () => {
-	const created = {createdAt: DateTime.makeUnsafe(0)}
-	const file = Note.make({
-		...newNote(USER, CAPTURE, Option.none(), Option.some('image/jpeg'), Option.none()),
-		...created
-	})
-	const link = Note.make({
-		...newNote(USER, CAPTURE, Option.some('https://example.com/article'), Option.none(), Option.none()),
-		...created
-	})
-	const explained = changeNote(file, NoteChange.cases.issue.make({issue: 'The photo could not be decoded'}))
-	if (!NoteChangeResult.isAnyOf(['Changed'])(explained)) return assert.fail('Expected an explained note')
-	assert.deepStrictEqual(
-		[emptied(file).issue, emptied(link).issue, emptied(Note.make(explained.note)).issue],
-		[
-			Option.some('Nothing to read in this file.'),
-			Option.some('Nothing to read at this link.'),
-			Option.some('The photo could not be decoded')
-		]
-	)
-})

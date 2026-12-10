@@ -28,7 +28,7 @@ import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {readNote} from './workflow.ts'
 
-import {Note, NoteChange, visibleStatus} from '#notes/contract.ts'
+import {Note, NoteChange} from '#notes/contract.ts'
 import type {NoteId} from '#notes/contract.ts'
 import {coverName} from '#notes/cover.ts'
 import {Runs} from '#notes/runs.ts'
@@ -91,7 +91,7 @@ export const layerOrganizing = Layer.effectDiscard(
 		const listOrganizing = SqlSchema.findAll({
 			Request: Schema.Void,
 			Result: Schema.Struct(Struct.pick(Note.fields, ['createdAt', 'id'])),
-			execute: () => sql`SELECT createdAt, id FROM notes WHERE status IN ('organizing', 'refreshing')`
+			execute: () => sql`SELECT createdAt, id FROM notes WHERE status = 'organizing'`
 		})
 		const claim = runs.claim(asNotesError(listOrganizing()))
 		// A commit that leaves a note organizing signals at once; the scan at start and each minute also claims a note whose signal was lost.
@@ -149,7 +149,7 @@ export const layerOrganizing = Layer.effectDiscard(
 										Option.match({
 											onNone: () => Effect.void,
 											onSome: note => {
-												if (visibleStatus(note.status) !== 'organizing') return Effect.void
+												if (note.status !== 'organizing') return Effect.void
 												return readNote(note).pipe(
 													Effect.trackSuccesses(notesProcessed, Function.constant(1)),
 													Effect.andThen(pages.touched),
@@ -174,9 +174,7 @@ export const layerOrganizing = Layer.effectDiscard(
 														Effect.interruptible,
 														Effect.ignore({log: 'Warn', message: 'A stopped tagging run could not be recorded'})
 													)
-									),
-									// A finished or cancelled capture must not keep its request's trace open; the pipeline links back to it instead.
-									Effect.ensuring(runs.untrack(id))
+									)
 								)
 							),
 							{attributes: {'note.id': id}, trigger: Option.getOrUndefined(request)}

@@ -115,7 +115,7 @@ export function longestSide(bytes: Uint8Array): Option.Option<number> {
 }
 
 // Pictures travel as base64 inside Gateway's 10 MiB request: they share 6 MiB in the order given, which puts the preview and the post's own images before video stills, and Anthropic takes at most 5 MB and 100 of them.
-export const ModelImageBytes = 5_000_000
+const ModelImageBytes = 5_000_000
 
 export function fitPictures(images: readonly Picture[]) {
 	return pipe(

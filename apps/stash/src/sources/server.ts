@@ -208,7 +208,6 @@ export class Sources extends Context.Service<
 	{
 		readonly extract: (url: string, captured: string) => Effect.Effect<Extraction, NotesError>
 		readonly image: (url: string) => Effect.Effect<Image, NotesError>
-		readonly resolve: (url: string) => Effect.Effect<string, NotesError>
 	}
 >()('@deslop/stash/sources/server/Sources') {
 	static readonly layer = Layer.effect(
@@ -284,13 +283,6 @@ export class Sources extends Context.Service<
 						return {bytes: image.body, type}
 					},
 					timeLimit('1 minute', 'Loading the picture took too long.', Option.none()),
-					through
-				),
-				resolve: Effect.fn('Sources.resolve')(
-					function* (link) {
-						return canonical(yield* resolve(new URL(link), 0))
-					},
-					timeLimit('15 seconds', 'The short link took too long to answer.', Option.none()),
 					through
 				)
 			})
