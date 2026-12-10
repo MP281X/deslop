@@ -146,7 +146,13 @@ export const restrictedGlobals = {
 }
 
 export const restrictedImports = {
-	paths: [{importNames: RUNNERS, message: RUN_MESSAGE, name: 'effect/Effect'}],
+	paths: [
+		{importNames: RUNNERS, message: RUN_MESSAGE, name: 'effect/Effect'},
+		{
+			message: "Configure Node's HTTP client through NodeHttpClient, such as NodeHttpClient.makeDispatcherOptions.",
+			name: 'undici'
+		}
+	],
 	patterns: [
 		{group: ['@*/*/src', '@*/*/src/**'], message: 'Use public package exports.'},
 		// Components' Expo UI adapter is the one module that speaks Expo UI's wire format.
@@ -154,6 +160,18 @@ export const restrictedImports = {
 			group: ['@expo/ui', '@expo/ui/**', '@deslop/components/native/expo-ui'],
 			message:
 				'Draw SwiftUI with the views in @deslop/components/native/swift-ui and the Modifier union in @deslop/components/native/modifiers.'
+		},
+		// The root exports React Native's public API; a Libraries path is for a setup or module it does not export, each typed in a react-native.d.ts.
+		{
+			group: [
+				'react-native/Libraries/**',
+				'!react-native/Libraries/Core/setUpTimers',
+				'!react-native/Libraries/Core/setUpXHR',
+				'!react-native/Libraries/Components/Clipboard/Clipboard',
+				'!react-native/Libraries/NativeModules/specs/NativeSourceCode',
+				'!react-native/Libraries/WebSocket/WebSocket'
+			],
+			message: "Import React Native's public API from 'react-native'."
 		},
 		// A service folder's public face is its schema, service and lib/utils; its own files reach the rest with `./`.
 		{

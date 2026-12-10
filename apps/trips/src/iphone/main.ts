@@ -14,8 +14,7 @@ import {
 } from 'expo-notifications'
 import type {NotificationResponse} from 'expo-notifications'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
-import AppState from 'react-native/Libraries/AppState/AppState'
-import Linking from 'react-native/Libraries/Linking/Linking'
+import {AppState, Linking} from 'react-native'
 
 import {registerPhone} from '@deslop/components/native/app'
 import {SnapshotError} from '@deslop/runtime/client/snapshot'

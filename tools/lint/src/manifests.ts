@@ -1,0 +1,104 @@
+import {Array, Effect, FileSystem, Option, Path, Record, Schema, String, pipe} from 'effect'
+
+import {ChildProcess, ChildProcessSpawner} from 'effect/process'
+
+type Workspace = typeof Workspace.Type
+const Workspace = Schema.fromJsonString(
+	Schema.Struct({
+		dependencies: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
+		imports: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String))
+	})
+)
+type Installed = typeof Installed.Type
+const Installed = Schema.fromJsonString(Schema.Struct({version: Schema.String}))
+type Bundled = typeof Bundled.Type
+const Bundled = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String))
+
+// `~1.2.3` and `1.2.3` keep the minor line; `^1.2.3` keeps the major, or the minor below 1.0.
+function line(version: string) {
+	const parts = pipe(version, String.replace(/^[~^]/u, ''), String.split('.'))
+	return String.startsWith(version, '^') && parts[0] !== '0' ? parts[0] : `${parts[0]}.${parts[1]}`
+}
+
+const readJson = Effect.fnUntraced(function* <A>(schema: Schema.Codec<A, string>, file: string) {
+	return yield* Schema.decodeEffect(schema)(yield* (yield* FileSystem.FileSystem).readFileString(file))
+})
+
+// A `*` target matches any name that starts with the text before it.
+const targetExists = Effect.fnUntraced(function* (manifest: string, target: string) {
+	const fs = yield* FileSystem.FileSystem
+	const path = yield* Path.Path
+	const prefix = path.join(path.dirname(manifest), String.split(target, '*')[0])
+	const folder = String.endsWith(prefix, '/') ? prefix : path.dirname(prefix)
+	const start = String.endsWith(prefix, '/') ? '' : path.basename(prefix)
+	if (!String.includes(target, '*')) return yield* fs.exists(prefix)
+	if (!(yield* fs.exists(folder))) return false
+	return Array.some(yield* fs.readDirectory(folder), String.startsWith(start))
+})
+
+// An alias whose target is gone outlives the folder it named.
+const missingImports = Effect.fnUntraced(function* (manifest: string, imports: Record<string, string>) {
+	return yield* pipe(
+		Record.toEntries(imports),
+		Effect.forEach(
+			entry =>
+				Effect.map(targetExists(manifest, entry[1]), exists =>
+					exists ? Option.none() : Option.some(`${manifest}: "${entry[0]}" points at ${entry[1]}, which is gone.`)
+				),
+			{concurrency: 1}
+		),
+		Effect.map(Array.getSomes)
+	)
+})
+
+// Expo's native code is built for one line of each module; `latest` can move a module past it on any install.
+const offExpoLine = Effect.fnUntraced(function* (manifest: string, dependencies: Record<string, string>) {
+	const path = yield* Path.Path
+	const modules = path.join(path.dirname(manifest), 'node_modules')
+	return yield* pipe(
+		yield* readJson(Bundled, path.join(modules, 'expo', 'bundledNativeModules.json')),
+		Record.toEntries,
+		Array.filter(entry => Record.has(dependencies, entry[0])),
+		Effect.forEach(
+			Effect.fnUntraced(function* (entry) {
+				const installed = (yield* readJson(Installed, path.join(modules, entry[0], 'package.json'))).version
+				return line(installed) === line(entry[1])
+					? Option.none()
+					: Option.some(
+							`${manifest}: ${entry[0]} ${installed} is outside Expo's ${entry[1]}; pin it in the pnpm-workspace.yaml catalog.`
+						)
+			}),
+			{concurrency: 1}
+		),
+		Effect.map(Array.getSomes)
+	)
+})
+
+const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
+	const workspace: Workspace = yield* readJson(Workspace, manifest)
+	const imports = yield* missingImports(manifest, Option.getOrElse(workspace.imports, Record.empty))
+	const expo = yield* pipe(
+		workspace.dependencies,
+		Option.filter(dependencies => Record.has(dependencies, 'expo')),
+		Option.match({
+			onNone: () => Effect.succeed(Array.empty<string>()),
+			onSome: dependencies => offExpoLine(manifest, dependencies)
+		})
+	)
+	return [...imports, ...expo]
+})
+
+export const checkManifests = Effect.gen(function* () {
+	const findings = yield* pipe(
+		yield* (yield* ChildProcessSpawner.ChildProcessSpawner).string(
+			ChildProcess.make('git', ['ls-files', '-z', '--', 'package.json', '*/package.json'], {
+				forceKillAfter: '5 seconds'
+			})
+		),
+		String.split('\0'),
+		Array.filter(String.isNonEmpty),
+		Effect.forEach(manifestFindings, {concurrency: 1}),
+		Effect.map(Array.flatten)
+	)
+	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
+})

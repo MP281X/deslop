@@ -83,6 +83,7 @@ export default defineConfig({
 					'vp fmt --list-different',
 					'deslop-lint app-styles',
 					'deslop-lint agent-text',
+					'deslop-lint manifests',
 					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --type-aware --type-check --ignore-pattern "tools/create/*/template/**"',
 					'vp lint tools/create/app/template tools/create/package/template --report-unused-disable-directives-severity=off',
 					'vp run fallow'
