@@ -183,10 +183,7 @@ export function iconModifiers(label: string) {
 
 export function command<M>(
 	ui: ExpoUi,
-	item: ToolbarMenuItemOptions & {
-		nativeSymbol?: ToolbarActionOptions['nativeSymbol']
-		selected?: ToolbarActionOptions['selected']
-	},
+	item: ToolbarMenuItemOptions & {nativeSymbol?: ToolbarActionOptions['nativeSymbol']},
 	choose: ToolbarOptions['choose'],
 	look: {icon?: boolean; neutral?: boolean; swiped?: boolean} = {}
 ) {
@@ -217,12 +214,6 @@ export function command<M>(
 				...(look.neutral === true ? [neutralTint] : Array.empty()),
 				...(look.swiped === true && item.destructive === true
 					? [{$type: 'tint', tint: {color: PlatformColor('systemRed'), type: 'color'}}]
-					: Array.empty()),
-				...(look.icon === true && item.selected === true
-					? [
-							{$type: 'buttonStyle', style: 'glassProminent'},
-							{$type: 'accessibilityAddTraits', traits: ['isSelected']}
-						]
 					: Array.empty()),
 				{$type: 'disabled', disabled: item.disabled === true}
 			]),
@@ -269,28 +260,11 @@ export function contextMenu<M, R>(
 	ui: ExpoUi,
 	content: Native.NoTextInput<M, R>,
 	items: readonly ToolbarMenuItemOptions[],
-	choose: ToolbarOptions['choose'],
-	preview: Option.Option<string>
+	choose: ToolbarOptions['choose']
 ) {
 	if (Array.isReadonlyArrayEmpty(items)) return content
 	return ui.ContextMenu<M>().children(
 		ui.Slot<M>().prop('name', 'trigger').children(content),
-		...Option.toArray(
-			Option.map(preview, title =>
-				ui
-					.Slot<M>()
-					.prop('name', 'preview')
-					.children(
-						ui
-							.Text<M>()
-							.prop('text', title)
-							.prop('modifiers', [
-								{$type: 'font', textStyle: 'headline'},
-								{$type: 'padding', all: 16}
-							])
-					)
-			)
-		),
 		ui
 			.Slot<M>()
 			.prop('name', 'items')

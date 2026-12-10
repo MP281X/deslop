@@ -6,8 +6,8 @@ import {Html} from 'effect/ui/html'
 import {palettes} from '#src/shared/styles.ts'
 
 export function actionLabel(label: string) {
-	if (label === 'Queue options' || label === 'People options' || label === 'Deploy controls') return 'More'
-	if (label === 'Dismiss' || label === 'Close') return 'Done'
+	if (label === 'Deploy controls') return 'More'
+	if (label === 'Close') return 'Done'
 	return label
 }
 

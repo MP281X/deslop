@@ -10,22 +10,14 @@ import type {MirrorBar, MirrorTick} from '#src/shared/slots.ts'
 export type MirrorOptions = {
 	// Each half's bars, one slot apart, every stack in the order drawn outward from the centre line; `y` is a fraction of the half's height.
 	readonly down: readonly MirrorBar[]
-	// What the chart says when the range drew no bar.
-	readonly empty?: string
 	// What a finger dragging across names for each slot, such as its time; the chart itself moves the rule and shows it.
 	readonly readouts: readonly string[]
-	// The slots a red line marks.
-	readonly restarts?: readonly number[]
-	// A chart in a row only scrubs: a tap passes through to the row.
-	readonly scrubs?: boolean
 	readonly slots: number
 	// What the bars span, such as the range: a new span starts with no slot marked.
 	readonly span?: string
 	// Labels under chosen slots; none leaves the time axis out.
 	readonly ticks: readonly MirrorTick[]
 	readonly up: readonly MirrorBar[]
-	// A chart of one half filling the whole height.
-	readonly whole?: boolean
 }
 
 type SlotEvent = typeof SlotEvent.Type
@@ -34,7 +26,15 @@ const SlotEvent = Schema.Struct({slot: Schema.Int})
 type ScrubEvent = typeof ScrubEvent.Type
 const ScrubEvent = Schema.Struct({scrub: Schema.Int})
 
-const chart = packageView<Required<MirrorOptions>>('MirrorChartView', {
+// The view also takes restart marks, a tap that passes through to its row, a split chart and the empty line; every chart fills its height, with no restarts, and answers a tap itself.
+const chart = packageView<
+	Required<MirrorOptions> & {
+		readonly empty: string
+		readonly restarts: readonly number[]
+		readonly scrubs: boolean
+		readonly whole: boolean
+	}
+>('MirrorChartView', {
 	topScrub: (node, payload: unknown, host) => host.fire(node, 'scrub', payload),
 	topSelect: (node, payload: unknown, host) => host.fire(node, 'select', payload)
 })
@@ -48,11 +48,11 @@ export function MirrorChart<M>(options: MirrorOptions, pick: View.Part<string, [
 			.prop('slots', options.slots)
 			.prop('ticks', options.ticks)
 			.prop('readouts', options.readouts)
-			.prop('restarts', options.restarts ?? [])
-			.prop('scrubs', options.scrubs === true)
-			.prop('whole', options.whole === true)
+			.prop('restarts', [])
+			.prop('scrubs', false)
+			.prop('whole', true)
 			.prop('span', options.span ?? '')
-			.prop('empty', options.empty ?? 'Nothing in this range'),
+			.prop('empty', 'Nothing in this range'),
 		'select'
 	)
 }

@@ -10,7 +10,6 @@ export function problemScreen<H, C, S>(
 	ui: Components<H, C, S>,
 	problem: {
 		readonly back?: Press
-		readonly header?: C | undefined
 		readonly retry?: Press
 		readonly signIn?: {readonly press: Press; readonly running: boolean}
 		readonly signOut?: {readonly pending: boolean; readonly press: Press} | undefined
@@ -44,11 +43,10 @@ export function problemScreen<H, C, S>(
 			),
 			...pipe(
 				Option.fromUndefinedOr(problem.signOutProblem),
-				Option.map(text => ui.notice(host, text, Option.none())),
+				Option.map(text => ui.notice(host, text)),
 				Option.toArray
 			)
-		]),
-		header: problem.header
+		])
 	})
 }
 
@@ -69,13 +67,11 @@ export function shellProblem<H, C, S>(
 		readonly problem: Option.Option<{readonly back: boolean; readonly signIn: boolean; readonly text: string}>
 		readonly selection: Pick<Selection, 'back'>
 		readonly signingIn: boolean
-	},
-	header: Option.Option<C>
+	}
 ) {
 	return Option.map(screen.problem, problem => {
 		const signOut = Option.fromUndefinedOr(screen.accountSignOut)
 		return problemScreen(host, ui, {
-			header: Option.getOrUndefined(header),
 			signOut: Option.getOrUndefined(
 				Option.filter(signOut, action => !problem.back && !problem.signIn && action.canEndRefusedSession)
 			),
@@ -109,7 +105,7 @@ export function accountNotice<H, C, S>(host: H, ui: Components<H, C, S>, notice:
 					zIndex: 1
 				}
 			},
-			[ui.notice(host, text, Option.none())]
+			[ui.notice(host, text)]
 		)
 	)
 }

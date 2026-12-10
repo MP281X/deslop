@@ -47,8 +47,7 @@ export function metricDetail(h: Html.H<never>, metric: ScopeMetric, range: TimeF
 									label: `${metric.name} over ${range}`,
 									slots: detail.points.length,
 									ticks: ticksOf({first: detail.first, moments: detail.points, slot: detail.slot}, range),
-									up: chart.up,
-									whole: true
+									up: chart.up
 								},
 								total: Option.some({unit: '', value: metricHeadline(detail)})
 							}),

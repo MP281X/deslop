@@ -1,19 +1,21 @@
 import './split.css'
 
-import {Array, Function, Option, Queue, Schema, Stream, String} from 'effect'
+import {Array, Function, Option, Queue, Schema, Stream, String, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
+import {Button} from 'effect/ui/kit'
 
+import {Menu} from './controls.ts'
 import {watch} from './layout.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
-import {FONT, Icon} from './style.ts'
-import {toolbarView} from './toolbar.ts'
+import {actionLabel} from './status.ts'
+import {FONT, ICON_SIZE, Icon} from './style.ts'
 
-import type {Press, ToolbarOptions} from '#src/shared/model.ts'
+import type {Press, ToolbarActionOptions, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
 import {reportDetailPane} from '#src/shared/panes.ts'
 import type {PaneRead} from '#src/shared/panes.ts'
 
@@ -252,9 +254,101 @@ export function rangeControl<M>(
 		)
 }
 
-// The column's own actions, such as the account menu.
+// A narrow header keeps its first action and folds the rest into one More menu, as the system toolbar does; an existing More gives up its items to it.
+function narrowOverflow(actions: readonly ToolbarActionOptions[]) {
+	const kept = Option.getOrUndefined(
+		Array.findFirst(actions, action => !(action.menu !== undefined && action.symbol === 'ellipsis'))
+	)
+	const folded =
+		actions.length < 3 ? Array.empty<ToolbarActionOptions>() : Array.filter(actions, action => action !== kept)
+	return {
+		folded,
+		id: encodeURIComponent(
+			pipe(
+				folded,
+				Array.map(action => action.id),
+				Array.join('-')
+			)
+		),
+		items: Array.flatMap(folded, action =>
+			Array.map(
+				action.menu ?? [
+					{
+						href: action.href,
+						id: action.id,
+						label: action.label,
+						symbol: action.symbol
+					} satisfies ToolbarMenuItemOptions
+				],
+				item => ({...item, disabled: action.disabled === true || item.disabled === true})
+			)
+		)
+	}
+}
+
+// The column's own actions, such as the account menu: each as its glyph where it has one, else as its label.
 export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
-	return toolbarView(h, Option.some(toolbar), 'split', 'Actions', {icons: true})
+	if (Array.isReadonlyArrayEmpty(toolbar.actions)) return undefined
+	const narrow = narrowOverflow(toolbar.actions)
+	const narrowId = `design-menu-split-${narrow.id}`
+	return h.div
+		.class('design-toolbar')
+		.attrs({'aria-label': 'Actions', role: 'group'})
+		.children(
+			// A named action either dispatches its existing binding or opens its own scoped popover.
+			Array.map(toolbar.actions, action => {
+				const past = Array.contains(narrow.folded, action) && 'design-toolbar-past'
+				const symbol = Option.fromUndefinedOr(action.symbol)
+				const content = Option.match(symbol, {
+					onNone: () => actionLabel(action.label),
+					onSome: name => Icon(h, name, ICON_SIZE)
+				})
+				if (action.href !== undefined && action.menu === undefined) {
+					return h.a
+						.key(action.id)
+						.class('design-control design-icon-control', Option.isSome(symbol) && 'design-toolbar-symbol', past)
+						.attrs({
+							'aria-label': actionLabel(action.label),
+							href: action.href,
+							rel: 'noreferrer',
+							target: '_blank',
+							title: actionLabel(action.label)
+						})
+						.children(content)
+				}
+				const button = Button(h, {props: {disabled: action.disabled}})
+					.class('design-control design-icon-control', Option.isSome(symbol) && 'design-toolbar-symbol')
+					.attrs({'aria-label': actionLabel(action.label), title: actionLabel(action.label)})
+					.children(content)
+				if (action.menu === undefined) {
+					return toolbar.choose(button.class(past).key(action.id), 'click', () =>
+						action.disabled === true || Array.countBy(toolbar.actions, other => other.id === action.id) !== 1
+							? Option.none()
+							: Option.some(action.id)
+					)
+				}
+				const id = `design-menu-split-${encodeURIComponent(action.id)}`
+				return h.div
+					.key(action.id)
+					.class(past)
+					.attr('data-action', action.id)
+					.children(
+						button.attrs({'aria-controls': id, popovertarget: id}),
+						Menu(h, {choose: toolbar.choose, id, items: action.menu, label: action.label}).attr('popover', 'auto')
+					)
+			}),
+			Array.isReadonlyArrayNonEmpty(narrow.items) &&
+				h.div
+					.key('narrow-more')
+					.class('design-toolbar-overflow')
+					.children(
+						Button(h, {props: {}})
+							.class('design-control design-icon-control design-toolbar-symbol')
+							.attrs({'aria-controls': narrowId, 'aria-label': 'More', popovertarget: narrowId, title: 'More'})
+							.children(Icon(h, 'ellipsis', ICON_SIZE)),
+						Menu(h, {choose: toolbar.choose, id: narrowId, items: narrow.items, label: 'More'}).attr('popover', 'auto')
+					)
+		)
 }
 
 // What is asked of him over the panes: a titled modal with its answers at the foot.
@@ -298,6 +392,6 @@ export function chartCell<M>(
 					h.p.class('split-total').children(h.b.children(total.value), ' ', h.span.children(total.unit))
 				)
 			),
-			MirrorChart(h, {...options.chart, whole: true})
+			MirrorChart(h, options.chart)
 		)
 }

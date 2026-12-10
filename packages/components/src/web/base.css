@@ -1,4 +1,3 @@
-/* The sheets every web drawing sits on, ahead of any component's own: the fonts, the design sheet and the search field's. */
+/* The sheets every web drawing sits on, ahead of any component's own: the fonts and the design sheet. */
 @import './fonts.css';
 @import './design.css';
-@import './search.css';

@@ -1,28 +1,21 @@
-import {Array, Effect, Function, MutableRef, Option, Predicate, pipe} from 'effect'
+import {Array, Function, MutableRef, Option, Predicate, pipe} from 'effect'
 
-import {Component, Mount} from 'effect/ui'
+import {Mount} from 'effect/ui'
 
 import {watch} from './layout.ts'
 
 // What the arrows walk: the menu's items.
 const MENU_STOPS = '.design-menu-item:not(:disabled)'
 
-// Takes focus when its element appears.
-export const FocusNode = Mount.make('FocusDesignNode', {}, (node: unknown) =>
-	Effect.sync(() => {
-		if (node instanceof HTMLElement) node.focus()
-		return Component.noop
-	})
-)
-
-export function focusedIndex(key: string, at: number, last: number, options: {vertical: boolean}) {
+// Where the arrows, Home and End move focus among a menu's items, wrapping at either end.
+function focusedIndex(key: string, at: number, last: number) {
 	if (key === 'Home') return 0
 	if (key === 'End') return last
-	if ((options.vertical && key === 'ArrowDown') || (!options.vertical && key === 'ArrowRight')) {
+	if (key === 'ArrowDown') {
 		if (at >= last) return 0
 		return at + 1
 	}
-	if ((options.vertical && key === 'ArrowUp') || (!options.vertical && key === 'ArrowLeft')) {
+	if (key === 'ArrowUp') {
 		if (at <= 0) return last
 		return at - 1
 	}
@@ -60,7 +53,7 @@ export const NavigateMenu = Mount.makeStream(
 					Option.getOrElse(Function.constant(-1))
 				)
 				const last = items.length - 1
-				const next = focusedIndex(event.key, at, last, {vertical: true})
+				const next = focusedIndex(event.key, at, last)
 				if (next === undefined) return
 				event.preventDefault()
 				items[next]?.focus()

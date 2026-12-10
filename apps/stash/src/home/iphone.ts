@@ -23,7 +23,7 @@ function countPart(count: number, singular: string, plural: string) {
 export function StashPhone(h: PhoneHost, screen: StashScreen) {
 	return NativeTheme(h, scheme => {
 		const ui = nativeComponents<never>({hue: hues.stash, scheme, system})
-		return Option.getOrElse(shellProblem(h, ui, screen, Option.none()), () =>
+		return Option.getOrElse(shellProblem(h, ui, screen), () =>
 			h.view.style(NATIVE_STYLES[scheme].frame).children(
 				splitPane<never>(h, system, {
 					detail: detail(screen, scheme),

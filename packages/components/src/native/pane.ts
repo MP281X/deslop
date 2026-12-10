@@ -262,8 +262,7 @@ export function chartCell<M>(
 							{
 								...options.chart,
 								down: painted(options.chart.down, chartInk.error),
-								up: painted(options.chart.up, chartInk.current),
-								whole: true
+								up: painted(options.chart.up, chartInk.current)
 							},
 							options.pick
 						)

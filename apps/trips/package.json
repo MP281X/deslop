@@ -106,10 +106,7 @@
 				"label": "Loading Trips",
 				"busy": true,
 				"detail": "flight"
-			},
-			"styles": [
-				"boarding-pass"
-			]
+			}
 		}
 	},
 	"engines": {

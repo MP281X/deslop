@@ -3,7 +3,6 @@ import {Array, Function, Option, String} from 'effect'
 import type {Html} from 'effect/ui/html'
 
 import {accountNotice, shellProblem} from '@deslop/components/shell'
-import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
@@ -35,7 +34,7 @@ const HUE = 'var(--design-accent-stash)'
 const ERROR = 'var(--design-error)'
 const QUIET = 'var(--design-secondary)'
 
-const components = webComponents<never>({hue: hues.stash})
+const components = webComponents<never>()
 
 // Where a tag's row leads, and whether it is the page the detail shows.
 function opening(screen: StashScreen, tag: TagName) {
@@ -80,7 +79,7 @@ function found(h: Html.H<never>, screen: StashScreen, results: Option.Option.Val
 
 // A tag's rules sit beside the list of saves, so the home and a tag's page are one screen.
 export function Stash(h: Html.H<never>, screen: StashScreen) {
-	return Option.match(shellProblem(h, components, screen, Option.none()), {
+	return Option.match(shellProblem(h, components, screen), {
 		onNone: () => {
 			const range = screen.home.range
 			const chart = chartOf(screen.home.notes, range, screen.now, Function.constant(HUE), HUE)

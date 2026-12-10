@@ -62,8 +62,7 @@ export function metricDetail(
 											slots: detail.points.length,
 											span: range,
 											ticks: ticksOf({first: detail.first, moments: detail.points, slot: detail.slot}, range),
-											up: chart.up,
-											whole: true
+											up: chart.up
 										},
 										height: 150,
 										pick: state.pick,

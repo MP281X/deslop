@@ -10,11 +10,11 @@ import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import {systemConfirmation} from './confirmation.ts'
 import {GLASS, defaultSystem, hosted, isSwiftUI} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
-import {placedToolbar, systemSheet} from './navigation.ts'
+import {systemSheet} from './navigation.ts'
 import {UpdateModel} from './update.ts'
 
 import {paneChildren} from '#src/shared/model.ts'
-import type {LayoutOptions, SheetOptions} from '#src/shared/model.ts'
+import type {SheetOptions} from '#src/shared/model.ts'
 import type {Scheme} from '#src/shared/styles.ts'
 
 // What an open sheet or confirmation presents over a screen that has no list beside it.
@@ -87,30 +87,22 @@ export function updateBar<M>(h: Native.H<M>, ui: ExpoUi) {
 	})
 }
 
-export function Layout<M, R>(
-	h: Native.H<M>,
-	options: LayoutOptions<Native.NoTextInput<M, R>> & {content: Native.NoTextInput<M, R>; portfolio?: boolean},
-	scheme: Scheme
-) {
+export function Layout<M, R>(h: Native.H<M>, options: {content: Native.NoTextInput<M, R>}, scheme: Scheme) {
 	const ui = defaultSystem(expoUiPackage)
 	return h.view.style({flex: 1}).children(
 		ui
 			.Host<M>()
 			.style({flex: 1})
-			.prop('colorScheme', options.portfolio === true ? 'dark' : scheme)
+			.prop('colorScheme', scheme)
 			.children(
 				ui.Navigation<M>().children(
-					placedToolbar(
-						ui,
-						// A SwiftUI message, such as a sign-in or a failure, fills the screen and centres itself.
-						isSwiftUI(options.content)
-							? hosted(h, ui, options.content)
-							: ui.RNHost<M>().children(h.view.style({flex: 1}).prop('collapsable', false).children(options.content)),
-						{toolbar: Option.fromUndefinedOr(options.toolbar)}
-					)
+					// A SwiftUI message, such as a sign-in or a failure, fills the screen and centres itself.
+					isSwiftUI(options.content)
+						? hosted(h, ui, options.content)
+						: ui.RNHost<M>().children(h.view.style({flex: 1}).prop('collapsable', false).children(options.content))
 				)
 			),
-		overlay(h, ui, {sheet: options.sheet}),
+		overlay<M, R>(h, ui, {}),
 		updateBar(h, ui)
 	)
 }

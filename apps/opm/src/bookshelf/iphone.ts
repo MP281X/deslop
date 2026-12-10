@@ -36,7 +36,7 @@ function listSubtitle(screen: OpmScreen) {
 export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 	return NativeTheme<never, AtomRegistry.AtomRegistry | OpmReads>(h, scheme => {
 		const ui = nativeComponents<never>({hue: hues.opm, scheme, system})
-		return Option.getOrElse(shellProblem(h, ui, screen, Option.none()), () => {
+		return Option.getOrElse(shellProblem(h, ui, screen), () => {
 			// Until the chapters are read there is nothing to list.
 			const read: PaneRead = {
 				loading: screen.waiting,

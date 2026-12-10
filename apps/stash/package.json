@@ -102,9 +102,6 @@
 				"label": "Loading Stash",
 				"detail": "note"
 			},
-			"styles": [
-				"article"
-			],
 			"viewport": "stash",
 			"tools": [
 				"src/media/ffmpeg-LICENSE.txt",

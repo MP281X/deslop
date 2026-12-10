@@ -62,7 +62,7 @@ function listSubtitle(screen: DeployScreen) {
 export function Workspace(h: PhoneHost, screen: DeployScreen) {
 	return NativeTheme(h, scheme => {
 		const ui = nativeComponents<never>({hue: hues.deploy, scheme, system})
-		return Option.match(shellProblem(h, ui, screen, Option.none()), {
+		return Option.match(shellProblem(h, ui, screen), {
 			onNone: () => {
 				const directory = directoryOf(screen, scheme)
 				const signOut = screen.accountSignOut
