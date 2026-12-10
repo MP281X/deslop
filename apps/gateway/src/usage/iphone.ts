@@ -101,11 +101,7 @@ export function home(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, direct
 				)
 			}))
 			// The range sits among the column's toolbar actions, never in the list.
-			rangeRow(system, {
-				choose: screen.toolbar(false).choose,
-				ranges: TimeFrame.literals,
-				selected: screen.directory.period
-			})
+			rangeRow(system, {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.directory.period})
 			return list<never>(system, {
 				key: 'home',
 				rows: [
@@ -273,7 +269,7 @@ export function detail(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, dire
 												symbol: 'arrow.clockwise' as const
 											}
 										],
-										choose: screen.toolbar(false).choose
+										choose: screen.toolbar.choose
 									}
 								: undefined
 						}) satisfies ColumnOptions<never>

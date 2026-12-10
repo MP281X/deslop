@@ -9,6 +9,7 @@ import {missingSelectionMotion} from '@deslop/components/navigation'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {OpenUrl, observeDetailPane, observeRead} from '@deslop/runtime/client/shell'
+import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {selection, workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -155,22 +156,12 @@ const Screen = Component.define({
 				'account',
 				Stream.unwrap(
 					DeployReads.useSync(reads =>
-						observeRead(reads.account, result => {
-							const account = AsyncResult.value(result)
-							return Message.Account({
-								admin: Option.exists(account, viewer => viewer.admin),
-								signOutAccount: pipe(
-									account,
-									Option.filter(viewer => viewer.signOut),
-									Option.map(viewer => viewer.name),
-									Option.orElse(() =>
-										reads.savedSignOut()
-											? Option.some<Option.Option.Value<Model['signOutAccount']>>(true)
-											: Option.none()
-									)
-								)
+						observeRead(reads.account, result =>
+							Message.Account({
+								admin: Option.exists(AsyncResult.value(result), viewer => viewer.admin),
+								signOutAccount: signOutAccount({account: result, saved: reads.savedSignOut()})
 							})
-						})
+						)
 					)
 				)
 			),

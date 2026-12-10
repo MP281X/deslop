@@ -1,7 +1,9 @@
-import {Array, Cause, Effect, Option, Schedule, Schema} from 'effect'
+import {Array, Cause, Effect, Option, Schedule, Schema, pipe} from 'effect'
 
 import {HttpClientError} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
+
+import type {SignOutAccount} from '@deslop/components/model'
 
 import type {AuthError} from '#shared/auth.ts'
 import type {Account} from '#shared/schema.ts'
@@ -54,4 +56,17 @@ export function signOutPresentation(
 	const text = Option.flatMap(outcome, signOutProblem)
 	if (AsyncResult.isSuccess(account)) return {problem: text, signOutGate: Option.none<string>()}
 	return {problem: Option.none<string>(), signOutGate: text}
+}
+
+// Who the account menu offers to sign out: the account read, when it may end its session, else a saved session's account, its name not read yet.
+export function signOutAccount(options: {
+	readonly account: AsyncResult.AsyncResult<Account, unknown>
+	readonly saved: boolean
+}) {
+	return pipe(
+		AsyncResult.value(options.account),
+		Option.filter(viewer => viewer.signOut),
+		Option.map(viewer => viewer.name),
+		Option.orElse(() => (options.saved ? Option.some<SignOutAccount>(true) : Option.none()))
+	)
 }

@@ -76,7 +76,6 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 				keys: Option.getOrElse(screen.keys.rows, Array.empty<KeyRow>),
 				servers: Option.getOrElse(screen.servers.rows, Array.empty<ServerRow>)
 			}
-			const toolbar = screen.toolbar(true)
 			return h.div.children(
 				splitPane(h, {
 					back: Option.map(screen.directory.pane, () => ({
@@ -87,8 +86,12 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 					list: {
 						content: () => [home(h, screen, directory), section(h, 'add', '', addField(h, screen))],
 						controls: [
-							rangeControl(h, {choose: toolbar.choose, ranges: TimeFrame.literals, selected: screen.directory.period}),
-							headerActions(h, toolbar)
+							rangeControl(h, {
+								choose: screen.toolbar.choose,
+								ranges: TimeFrame.literals,
+								selected: screen.directory.period
+							}),
+							headerActions(h, screen.toolbar)
 						],
 						// Until the keys or the servers are read there is nothing to list.
 						read:

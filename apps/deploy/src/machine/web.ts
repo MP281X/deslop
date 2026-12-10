@@ -1,8 +1,9 @@
-import {Array, Function, Option, Predicate, pipe} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {SLOTS, momentLabel, ticksOf} from '@deslop/components/board'
+import {accountMenu, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
@@ -55,34 +56,10 @@ export function directoryOf(screen: DeployScreen) {
 
 // The signed-in account's menu: who it is and how to sign out.
 export function accountToolbar(screen: DeployScreen) {
-	return Option.match(screen.signOutAccount, {
-		onNone: () => ({actions: [], choose: screen.choose}),
-		onSome: account => {
-			const signOut = screen.accountSignOut
-			return {
-				actions: [
-					{
-						id: 'options',
-						label: 'Deploy controls',
-						menu: [
-							...(Predicate.isString(account) ? [{disabled: true, id: 'account', label: `@${account}`}] : []),
-							{
-								disabled: signOut.pending,
-								id: 'sign-out',
-								label: 'Sign out',
-								symbol: 'rectangle.portrait.and.arrow.right'
-							}
-						],
-						symbol: 'ellipsis'
-					}
-				],
-				choose: (el, event, idOf) =>
-					signOut.pressWhen(screen.choose(el, event, idOf), event, payload =>
-						Option.contains(idOf(payload), 'sign-out')
-					)
-			} satisfies ToolbarOptions
-		}
-	})
+	return {
+		actions: accountMenu({account: screen.signOutAccount, app: 'Deploy', pending: screen.accountSignOut.pending}),
+		choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen)
+	} satisfies ToolbarOptions
 }
 
 // The row's address, and whether it is the one the detail shows.

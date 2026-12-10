@@ -1,6 +1,6 @@
-import {Array, Function, Option, Predicate} from 'effect'
+import {Array, Function, Option} from 'effect'
 
-import {signOutChoice} from '@deslop/components/model'
+import {accountMenu, signOutChoice} from '@deslop/components/model'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -65,7 +65,6 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 		return Option.match(shellProblem(h, ui, screen), {
 			onNone: () => {
 				const directory = directoryOf(screen, scheme)
-				const signOut = screen.accountSignOut
 				return h.view.style(NATIVE_STYLES[scheme].frame).children(
 					splitPane<never>(h, system, {
 						detail: detail(h, screen, directory),
@@ -79,33 +78,19 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 							title: 'Deploy',
 							// Who is signed in and the way out, which the list's profile picture takes over.
 							toolbar: {
-								actions: Option.match(screen.signOutAccount, {
-									onNone: Array.empty,
-									onSome: account => [
-										{
-											id: 'options',
-											label: 'Deploy controls',
-											menu: [
-												...(Predicate.isString(account) ? [{disabled: true, id: 'account', label: `@${account}`}] : []),
-												{
-													disabled: signOut.pending,
-													id: 'sign-out',
-													label: 'Sign out',
-													symbol: 'rectangle.portrait.and.arrow.right' as const
-												}
-											],
-											symbol: 'ellipsis' as const
-										}
-									]
+								actions: accountMenu({
+									account: screen.signOutAccount,
+									app: 'Deploy',
+									pending: screen.accountSignOut.pending
 								}),
-								choose: signOutChoice(screen.choose, signOut.pressWhen)
+								choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen)
 							}
 						},
 						retry: screen.retry
 					}),
 					overlay(h, system, {sheet: dialogSheet(h, screen, scheme)}),
 					restartQuestion(screen),
-					...Option.toArray(accountNotice(h, ui, signOut.problem))
+					...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
 				)
 			},
 			onSome: Function.identity

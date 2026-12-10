@@ -3,6 +3,7 @@ import {Array, DateTime, Equal, Function, Option, Schema, String, pipe} from 'ef
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
 
+import {SignOutAccount} from '@deslop/components/model'
 import type {Status, ToolbarActionOptions} from '@deslop/components/model'
 import {readState} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -64,7 +65,7 @@ export const Model = Schema.Struct({
 	// The service a Restart waits on him to confirm.
 	restart: Schema.Option(Schema.Struct({id: ItemId})),
 	route: DeployRoute,
-	signOutAccount: Schema.OptionFromUndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)]))
+	signOutAccount: Schema.OptionFromUndefinedOr(SignOutAccount)
 })
 
 export type Message = typeof Message.Type
@@ -72,10 +73,7 @@ export const Message = UiSchema.TaggedEnum({
 	...exposuresMessages,
 	...inventoryMessages,
 	...metricsMessages,
-	Account: {
-		admin: Schema.Boolean,
-		signOutAccount: Schema.OptionFromUndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)]))
-	},
+	Account: {admin: Schema.Boolean, signOutAccount: Schema.OptionFromUndefinedOr(SignOutAccount)},
 	AskRestart: {id: ItemId},
 	Back: {},
 	CancelRestart: {},

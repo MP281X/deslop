@@ -71,7 +71,7 @@ function entrySheet(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, sheet: 
 					symbol: 'checkmark' as const
 				}
 			],
-			choose: screen.toolbar(false).choose
+			choose: screen.toolbar.choose
 		}
 	} satisfies SheetOptions<Content<never>>
 }
@@ -98,7 +98,6 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 					keys: Option.getOrElse(screen.keys.rows, Array.empty<KeyRow>),
 					servers: Option.getOrElse(screen.servers.rows, Array.empty<ServerRow>)
 				}
-				const toolbar = screen.toolbar(false)
 				return h.view.style(NATIVE_STYLES[scheme].frame).children(
 					splitPane<never>(h, system, {
 						detail: detail(h, screen, scheme, directory),
@@ -125,8 +124,8 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 							),
 							title: 'Gateway',
 							toolbar: {
-								actions: [...toolbar.actions, {id: 'add', label: 'Add', symbol: 'plus'}],
-								choose: toolbar.choose
+								actions: [...screen.toolbar.actions, {id: 'add', label: 'Add', symbol: 'plus'}],
+								choose: screen.toolbar.choose
 							}
 						},
 						retry: screen.retry

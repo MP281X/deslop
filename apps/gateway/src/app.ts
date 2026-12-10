@@ -1,16 +1,17 @@
-import {Array, Function, Option, Redacted, Schema, Stream, String, pipe} from 'effect'
+import {Array, Function, Option, Redacted, Schema, Stream, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 import type {View, Component} from 'effect/ui'
 
-import {chooseRow, chooseToolbar, signOutChoice} from '@deslop/components/model'
-import type {ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
+import {accountMenu, chooseRow, chooseToolbar, signOutChoice} from '@deslop/components/model'
+import type {ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
 import {needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
+import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {selection} from '@deslop/runtime/client/workspace'
 
@@ -149,34 +150,8 @@ const Screen = definition.make({
 					})
 				)
 			},
-			toolbar: (accountCaption: boolean, signingOut: boolean) => {
-				const account =
-					Option.exists(AsyncResult.value(model.account), viewer => viewer.signOut) || model.savedSignOut
-						? [
-								...Option.toArray(
-									pipe(
-										AsyncResult.value(model.account),
-										Option.filter(() => accountCaption),
-										Option.map(viewer => ({disabled: true, id: 'account', label: `@${viewer.name}`}))
-									)
-								),
-								{
-									disabled: signingOut,
-									id: 'sign-out',
-									label: 'Sign out',
-									symbol: 'rectangle.portrait.and.arrow.right' as const
-								}
-							]
-						: Array.empty()
-				return {
-					actions: [
-						...(Array.isReadonlyArrayEmpty(account)
-							? Array.empty<ToolbarActionOptions>()
-							: [{id: 'options', label: 'Gateway controls', menu: account, symbol: 'ellipsis' as const}])
-					] satisfies readonly ToolbarActionOptions[],
-					choose
-				}
-			}
+			signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
+			toolbarChoose: choose
 		}
 	},
 	subscriptions: state => {
@@ -247,24 +222,23 @@ const app = shellApp({
 	workspace: navigation.layer
 })
 
-export type GatewayScreen = Omit<AppScreen<Component.Headless.Parts<typeof Screen>>, 'toolbar'> & {
+export type GatewayScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {
 	readonly signOutProblem: Option.Option<string>
-	readonly toolbar: (accountCaption: boolean) => ToolbarOptions
+	readonly toolbar: ToolbarOptions
 }
 
 export function GatewayApp<V extends View.Elements, R>(
 	elements: View.Vocabulary<V>,
 	view: (h: View.WithTags<never, unknown, V>, screen: GatewayScreen) => View.Content<never, R>
 ) {
-	return app(elements, (h, screen) => {
-		const accountSignOut = screen.accountSignOut
-		return view(h, {
+	return app(elements, (h, screen) =>
+		view(h, {
 			...screen,
-			signOutProblem: accountSignOut.problem,
-			toolbar: accountCaption => {
-				const toolbar = screen.toolbar(accountCaption, accountSignOut.pending)
-				return {actions: toolbar.actions, choose: signOutChoice(toolbar.choose, accountSignOut.pressWhen)}
+			signOutProblem: screen.accountSignOut.problem,
+			toolbar: {
+				actions: accountMenu({account: screen.signOutAccount, app: 'Gateway', pending: screen.accountSignOut.pending}),
+				choose: signOutChoice(screen.toolbarChoose, screen.accountSignOut.pressWhen)
 			}
 		})
-	})
+	)
 }
