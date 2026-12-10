@@ -206,6 +206,16 @@ export function boardOf(history: MachineHistory, range: TimeFrame) {
 	} satisfies Board
 }
 
+const boards = new WeakMap<MachineHistory, {readonly board: Board; readonly range: TimeFrame}>()
+
+// The history over the range as a board, kept for as long as the history and the range are the ones drawn.
+export function boardOfHistory(history: MachineHistory, range: TimeFrame) {
+	const saved = boards.get(history)
+	const board = saved?.range === range ? saved.board : boardOf(history, range)
+	boards.set(history, {board, range})
+	return board
+}
+
 // The index of a slot number; a slot that has left the window has none.
 export function indexOf(board: Board, slot: number) {
 	return Option.liftPredicate(slot - board.first, index => index >= 0 && index < SLOTS)
