@@ -24,7 +24,7 @@ export const sqlDuration = Metric.histogram('sql.duration', {
 })
 
 // What an RPC or a call ended as: ok, the failure's own tag, interrupted, or defect for a crash.
-function outcomeOf(exit: Exit.Exit<unknown, unknown>) {
+export function outcomeOf(exit: Exit.Exit<unknown, unknown>) {
 	if (Exit.isSuccess(exit)) return 'ok'
 	if (Cause.hasInterruptsOnly(exit.cause)) return 'interrupted'
 	return Option.match(Cause.findErrorOption(exit.cause), {
