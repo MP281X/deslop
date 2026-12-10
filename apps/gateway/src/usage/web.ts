@@ -16,10 +16,9 @@ import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
 
 import type {GatewayScreen} from '#app'
 
-import {barsOf, callsOver, indexOf, keyOver, spanOf, spendLabel, totalsOver} from './screen.ts'
+import {barsOf, callsOver, indexOf, keyOver, spanOf, spendLabel, tokensOver} from './screen.ts'
 import type {Board} from './screen.ts'
 
-import {PROVIDERS} from '#ai-proxy/screen.ts'
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import {keyDetail, keyTile} from '#ai-proxy/web.ts'
 import type {ServerRow} from '#connections/screen.ts'
@@ -103,32 +102,29 @@ function opening(screen: GatewayScreen, shown: Option.Option<DirectoryPane>, pan
 	}
 }
 
-// The list: what needs him, the chart of tokens over the range, then every other key and server with its one number.
+// The list: what needs him and why, the chart of tokens over the range, then every other key and server with its one number.
 export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 	const shown = shownPane(screen.directory.pane, directory)
 	const [calm, needs] = Array.partition(
 		directory.servers,
-		Filter.fromPredicate(server => Option.isNone(server.item.problem))
+		Filter.fromPredicate(server => Option.isNone(server.problem))
 	)
-	const [refused, keys] = Array.partition(
+	const [keys, refused] = Array.partition(
 		directory.keys,
-		Filter.fromPredicate(key => key.refused)
+		Filter.fromPredicate(key => Option.isNone(key.problem))
 	)
 	const answer = [
 		...Array.map(needs, server =>
 			row(h, {
 				...opening(screen, shown, serverPane(server.id)),
-				action: rowAction(
-					h,
-					{
-						disabled: screen.busy,
-						hue: HUE,
-						label: Option.contains(server.action, 'Reconnect') ? 'Reconnect' : 'Sign In'
-					},
-					(el, event) => screen.connect(el, event, server.id)
+				action: Option.getOrUndefined(
+					Option.map(server.action, label =>
+						rowAction(h, {disabled: screen.busy, hue: HUE, label}, (el, event) => screen.connect(el, event, server.id))
+					)
 				),
 				mark: serverTile(h, server),
-				name: server.item.title
+				name: server.name,
+				subtitle: Option.getOrUndefined(server.problem)
 			})
 		),
 		...Array.map(refused, key =>
@@ -136,29 +132,33 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 				...opening(screen, shown, keyPane(key.provider)),
 				color: ERROR,
 				mark: keyTile(h, key.provider),
-				name: key.item.title
+				name: key.name,
+				subtitle: Option.getOrUndefined(key.problem)
 			})
 		)
 	]
 	function rows(picked: Picked) {
 		const span = Option.map(directory.board, board => ({board, slots: spanOf(board, picked.at)}))
+		// Each figure is drawn only from its own read: an AI read that failed leaves the keys at —, not at nothing spent.
+		const spent = Option.filter(span, () => Option.isSome(screen.aiUsage.value))
+		const called = Option.filter(span, () => Option.isSome(screen.mcpUsage.value))
 		return [
 			Array.isReadonlyArrayNonEmpty(answer) && section(h, 'answer', '', answer),
 			...Option.toArray(
-				Option.map(span, found =>
+				Option.map(spent, found =>
 					chartCell(h, {
 						chart: boardChart(found.board, screen, picked, {
 							format: value => compactCountFormat.format(value),
 							height: '140px',
 							label: 'AI tokens',
-							up: barsOf(found.board, Function.constant(HUE), HUE).up
+							up: barsOf(found.board, HUE).up
 						}),
 						total: Option.some({
 							unit: Option.match(picked.at, {
 								onNone: Function.constant('tokens'),
 								onSome: at => `tokens at ${momentLabel(found.board, screen.directory.usagePeriod, at)}`
 							}),
-							value: compactCountFormat.format(totalsOver(found.board, found.slots).tokens)
+							value: compactCountFormat.format(tokensOver(found.board, found.slots))
 						})
 					})
 				)
@@ -172,8 +172,8 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 						row(h, {
 							...opening(screen, shown, keyPane(key.provider)),
 							mark: keyTile(h, key.provider),
-							name: key.item.title,
-							value: Option.match(span, {
+							name: key.name,
+							value: Option.match(spent, {
 								onNone: Function.constant('—'),
 								onSome: found => spendLabel(keyOver(found.board, found.slots, key.provider))
 							})
@@ -189,8 +189,8 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 						row(h, {
 							...opening(screen, shown, serverPane(server.id)),
 							mark: serverTile(h, server),
-							name: server.item.title,
-							value: Option.match(span, {
+							name: server.name,
+							value: Option.match(called, {
 								onNone: Function.constant('—'),
 								onSome: found => countFormat.format(callsOver(found.board, found.slots, server.id))
 							})
@@ -205,14 +205,14 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 	})
 }
 
-// A detail with nothing to show: one centred line, said only once both lists are read; until then it waits, and a failed list says so once, in the list.
+// A detail with nothing to show: one centred line once both lists answered and one was read; until then it waits, and a failed list says so once, in the list.
 function unavailable(screen: GatewayScreen, line: string) {
-	const read = Option.isSome(screen.keys.value) && Option.isSome(screen.servers.value)
+	const lists = screen.directory.lists
 	return {
 		content: Function.constUndefined,
 		read: {
-			loading: !read && Option.isNone(screen.keys.problem) && Option.isNone(screen.servers.problem),
-			problem: Option.liftPredicate(line, () => read),
+			loading: !lists.settled,
+			problem: Option.liftPredicate(line, () => lists.settled && lists.listed),
 			retry: false
 		},
 		title: ''
@@ -230,13 +230,19 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 						pipe(
 							directory.keys,
 							Array.findFirst(found => found.provider === key.provider),
-							Option.map(found => ({read: screen.aiUsage, subtitle: found.masked, title: PROVIDERS[key.provider].name}))
+							Option.map(found => ({names: [], read: screen.aiUsage, subtitle: found.masked, title: found.name}))
 						),
 					Server: server =>
 						pipe(
 							directory.servers,
 							Array.findFirst(found => found.id === server.id),
-							Option.map(found => ({read: screen.mcpUsage, subtitle: found.detail, title: found.item.title}))
+							// A server that needs him says why under its name, where a failed connect leaves its page.
+							Option.map(found => ({
+								names: found.names,
+								read: screen.mcpUsage,
+								subtitle: Option.getOrElse(found.problem, () => found.host),
+								title: found.name
+							}))
 						)
 				}),
 				{
@@ -248,7 +254,7 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 									onNone: Function.constUndefined,
 									onSome: board =>
 										picking(h, `detail:${paneId(pane)}`, screen, board, picked => {
-											const bars = barsOf(board, Function.constant(HUE), HUE)
+											const bars = barsOf(board, HUE)
 											const slots = spanOf(board, picked.at)
 											function chart(up: readonly MirrorBar[], format: (value: number) => string, label: string) {
 												return chartCell(h, {
@@ -281,38 +287,26 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 														]
 													})
 												},
-												Server: server => {
-													const names = pipe(
-														screen.servers.value,
-														Option.flatMap(Array.findFirst(item => item.id === server.id)),
-														Option.match({onNone: Function.constant<readonly string[]>([]), onSome: item => item.names})
-													)
-													return list(h, {
+												Server: server =>
+													list(h, {
 														columns: true,
 														key: `server:${server.id}`,
 														rows: [
 															kpiStrip(h, 'kpis', [
-																{label: 'Calls', value: countFormat.format(callsOver(board, slots, server.id))},
-																{label: 'Tools', value: countFormat.format(names.length)}
+																{label: 'Calls', value: countFormat.format(callsOver(board, slots, server.id))}
 															]),
 															chart(
 																bars.servers[server.id] ?? [],
 																value => countFormat.format(value),
 																`${found.title} calls`
 															),
-															...serverDetail(h, names)
+															...serverDetail(h, found.names)
 														]
 													})
-												}
 											})
 										})
 								}),
-							// Until the board is drawn the detail waits as the read does.
-							read: {
-								loading: Option.isNone(directory.board) && Option.isNone(found.read.problem),
-								problem: found.read.problem,
-								retry: found.read.retry
-							},
+							read: found.read,
 							subtitle: found.subtitle,
 							title: found.title
 						}) satisfies ColumnOptions<never>

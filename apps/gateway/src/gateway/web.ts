@@ -1,6 +1,5 @@
 import {Array, Function, Option, Predicate, pipe} from 'effect'
 
-import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
@@ -93,15 +92,8 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 							}),
 							headerActions(h, screen.toolbar)
 						],
-						// Until the keys or the servers are read there is nothing to list.
-						read:
-							Option.isSome(screen.keys.value) || Option.isSome(screen.servers.value)
-								? READY
-								: pipe(
-										[screen.keys, screen.servers],
-										Array.findFirst(read => Option.isSome(read.problem)),
-										Option.getOrElse(() => ({...READY, loading: true}))
-									),
+						read: screen.directory.lists.read,
+						subtitle: Option.getOrUndefined(screen.directory.lists.note),
 						title: 'Gateway'
 					},
 					retry: screen.retry

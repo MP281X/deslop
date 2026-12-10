@@ -11,7 +11,6 @@ import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {formField} from '@deslop/components/native/writing-field'
-import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues, palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -103,23 +102,20 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 						detail: detail(h, screen, scheme, directory),
 						list: {
 							content: () => home(h, screen, scheme, directory),
-							// Until the keys or the servers are read there is nothing to list.
-							read:
-								Option.isSome(screen.keys.value) || Option.isSome(screen.servers.value)
-									? READY
-									: pipe(
-											[screen.keys, screen.servers],
-											Array.findFirst(read => Option.isSome(read.problem)),
-											Option.getOrElse(() => ({...READY, loading: true}))
-										),
+							read: screen.directory.lists.read,
 							subtitle: pipe(
-								[
-									countPart(directory.keys.length, 'key', 'keys'),
-									countPart(directory.servers.length, 'server', 'servers')
-								],
-								Array.filter(part => part !== ''),
-								Array.join(' · '),
-								Option.liftPredicate(text => text !== ''),
+								screen.directory.lists.note,
+								Option.orElse(() =>
+									pipe(
+										[
+											countPart(directory.keys.length, 'key', 'keys'),
+											countPart(directory.servers.length, 'server', 'servers')
+										],
+										Array.filter(part => part !== ''),
+										Array.join(' · '),
+										Option.liftPredicate(text => text !== '')
+									)
+								),
 								Option.getOrUndefined
 							),
 							title: 'Gateway',

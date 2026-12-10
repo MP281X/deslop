@@ -10,12 +10,12 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 import type {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'
 import {uncertainCost} from '#ai-metering/shared.ts'
 import type {AiKeyItem, AiProvider} from '#ai-proxy/contract.ts'
+import {PROVIDER_ORDER} from '#ai-proxy/screen.ts'
 import type {McpUsageServer, McpUsageWindow, ServerId, WatchedConnection} from '#connections/contract.ts'
 
 // A slot holds this many of a range's buckets: the buckets of a day or a week would crowd a chart.
 const MERGED: Readonly<Record<TimeFrame, number>> = {'1h': 1, '7d': 3, '10m': 1, '24h': 4, '30d': 1}
-const PROVIDERS: readonly AiProvider[] = ['openai', 'anthropic', 'opencode']
-const NONE: KeyUse = {cost: 0, costUncertain: false, tokens: 0, tokensUncertain: false}
+const NONE: KeyUse = {cost: 0, costUncertain: false, tokens: 0}
 
 function unavailable<A>(problem: string, options: {readonly retry: boolean}) {
 	return {loading: false, problem: Option.some(problem), retry: options.retry, value: Option.none<A>()}
@@ -34,12 +34,7 @@ export function readPane<A>(read: AsyncResult.AsyncResult<A, unknown>, label: st
 	return {loading: Option.isNone(value), problem: Option.none<string>(), retry: false, value}
 }
 
-export type KeyUse = {
-	readonly cost: number
-	readonly costUncertain: boolean
-	readonly tokens: number
-	readonly tokensUncertain: boolean
-}
+export type KeyUse = {readonly cost: number; readonly costUncertain: boolean; readonly tokens: number}
 
 // One slot's readings: what each key spent and counted, what calls no known key made, and each server's calls.
 export type Moment = {
@@ -49,7 +44,6 @@ export type Moment = {
 }
 
 export type Board = {
-	readonly calls: number
 	// The slot number of index 0: slots are calendar boundaries, so a moment keeps its number as the window slides.
 	readonly first: number
 	readonly keys: readonly AiProvider[]
@@ -63,10 +57,6 @@ export type Board = {
 
 function tokensIn(moment: Moment) {
 	return moment.earlier + Number.sumAll(Array.map(Record.values(moment.keys), use => use.tokens))
-}
-
-function callsIn(moment: Moment) {
-	return Number.sumAll(Record.values(moment.calls))
 }
 
 // One slot's readings: the AI buckets and server calls grouped under its index.
@@ -95,8 +85,7 @@ function momentAt(
 			Record.map(entries => ({
 				cost: Number.sumAll(Array.map(entries, entry => entry.row.costUsd)),
 				costUncertain: Array.some(entries, entry => uncertainCost(entry.row)),
-				tokens: Number.sumAll(Array.map(entries, entry => Option.getOrElse(entry.row.tokens, Function.constant(0)))),
-				tokensUncertain: Array.some(entries, entry => entry.row.unknownTokenRows > 0)
+				tokens: Number.sumAll(Array.map(entries, entry => Option.getOrElse(entry.row.tokens, Function.constant(0))))
 			}))
 		)
 	} satisfies Moment
@@ -152,12 +141,9 @@ export function boardOf(
 				Array.flatMap(moment => Record.keys(moment.keys)),
 				Record.fromIterableWith(provider => [provider, true])
 			)
-			const tokens = Array.reduce(moments, 0, (peak, moment) => Number.max(peak, tokensIn(moment)))
-
 			return {
-				calls: Array.reduce(moments, 0, (peak, moment) => Number.max(peak, callsIn(moment))),
 				first,
-				keys: Array.filter(PROVIDERS, provider => Record.has(named, provider) || Record.has(seen, provider)),
+				keys: Array.filter(PROVIDER_ORDER, provider => Record.has(named, provider) || Record.has(seen, provider)),
 				length,
 				moments,
 				servers: pipe(
@@ -169,7 +155,7 @@ export function boardOf(
 					Array.sort(Order.String)
 				),
 				slot: slotMillis,
-				tokens
+				tokens: Array.reduce(moments, 0, (peak, moment) => Number.max(peak, tokensIn(moment)))
 			} satisfies Board
 		})
 	)
@@ -191,8 +177,7 @@ export function keyOver(board: Board, span: readonly number[], provider: AiProvi
 		return {
 			cost: sum.cost + use.cost,
 			costUncertain: sum.costUncertain || use.costUncertain,
-			tokens: sum.tokens + use.tokens,
-			tokensUncertain: sum.tokensUncertain || use.tokensUncertain
+			tokens: sum.tokens + use.tokens
 		} satisfies KeyUse
 	})
 }
@@ -201,54 +186,37 @@ export function callsOver(board: Board, span: readonly number[], id: ServerId) {
 	return Number.sumAll(Array.map(span, at => board.moments[at]?.calls[id] ?? 0))
 }
 
-export function totalsOver(board: Board, span: readonly number[]) {
-	const moments = Array.getSomes(Array.map(span, at => Option.fromUndefinedOr(board.moments[at])))
-	return {calls: Number.sumAll(Array.map(moments, callsIn)), tokens: Number.sumAll(Array.map(moments, tokensIn))}
+export function tokensOver(board: Board, span: readonly number[]) {
+	return pipe(
+		span,
+		Array.map(at => Option.fromUndefinedOr(board.moments[at])),
+		Array.getSomes,
+		Array.map(tokensIn),
+		Number.sumAll
+	)
 }
 
-// The bars of the home's chart, tokens up with each key in its colour and the rest in `rest`, calls down with each server in its colour, and of each key's and server's own, all on one scale per half.
-export function barsOf(board: Board, colorOf: (name: string) => string, rest: string) {
+// The bars of the home's tokens and of each key's and server's own, all on one scale per kind.
+export function barsOf(board: Board, color: string) {
 	const keyMost = Array.reduce(board.moments, 1e-6, (peak, moment) =>
 		Array.reduce(board.keys, peak, (most, provider) => Number.max(most, moment.keys[provider]?.tokens ?? 0))
 	)
 	const callsMost = Array.reduce(board.moments, 1e-6, (peak, moment) =>
 		Array.reduce(board.servers, peak, (most, id) => Number.max(most, moment.calls[id] ?? 0))
 	)
-	const tokenScale = Number.max(1, board.tokens)
-	const callScale = Number.max(1, board.calls)
 	return {
-		calls: callScale,
-		down: Array.flatMap(board.moments, (moment, at) =>
-			bars(
-				at,
-				Array.map(board.servers, id => ({color: colorOf(id), value: moment.calls[id] ?? 0})),
-				callScale
-			)
-		),
 		keys: Record.fromIterableWith(board.keys, provider => [
 			provider,
-			Array.flatMap(board.moments, (moment, at) => {
-				const tokens = moment.keys[provider]?.tokens ?? 0
-				return bars(at, [{color: colorOf(provider), value: tokens}], keyMost)
-			})
+			Array.flatMap(board.moments, (moment, at) =>
+				bars(at, [{color, value: moment.keys[provider]?.tokens ?? 0}], keyMost)
+			)
 		]),
 		servers: Record.fromIterableWith(board.servers, id => [
 			id,
-			Array.flatMap(board.moments, (moment, at) => {
-				const calls = moment.calls[id] ?? 0
-				return bars(at, [{color: colorOf(id), value: calls}], callsMost)
-			})
+			Array.flatMap(board.moments, (moment, at) => bars(at, [{color, value: moment.calls[id] ?? 0}], callsMost))
 		]),
-		tokens: tokenScale,
 		up: Array.flatMap(board.moments, (moment, at) =>
-			bars(
-				at,
-				[
-					...Array.map(board.keys, provider => ({color: colorOf(provider), value: moment.keys[provider]?.tokens ?? 0})),
-					{color: rest, value: moment.earlier}
-				],
-				tokenScale
-			)
+			bars(at, [{color, value: tokensIn(moment)}], Number.max(1, board.tokens))
 		)
 	}
 }

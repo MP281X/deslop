@@ -18,20 +18,19 @@ const connected: WatchedConnection = {
 	tools: 1
 }
 
-it('offers Reconnect only where the server needs it, and says where it answers', () => {
+it('offers Reconnect only where the server needs it, and says why beside it', () => {
 	const [healthy] = serverRows([connected], Option.none())
 	assert.deepStrictEqual(healthy?.action, Option.none())
-	assert.strictEqual(healthy?.state, 'Connected')
-	assert.strictEqual(healthy?.detail, 'other.fixture.invalid')
-	const [failing] = serverRows(
-		[{...connected, error: Option.some(FailureReason.cases.Timeout.make({}))}],
-		Option.none()
-	)
-	assert.deepStrictEqual(failing?.action, Option.some('Reconnect'))
-	assert.strictEqual(failing?.state, 'It did not answer in time')
+	assert.deepStrictEqual(healthy?.problem, Option.none())
+	const failing = [{...connected, error: Option.some(FailureReason.cases.Timeout.make({}))}]
+	const [timedOut] = serverRows(failing, Option.none())
+	assert.deepStrictEqual(timedOut?.action, Option.some('Reconnect'))
+	assert.deepStrictEqual(timedOut?.problem, Option.some('It did not answer in time'))
+	const [connecting] = serverRows(failing, Option.some({id: connected.id, text: 'Connecting…'}))
+	assert.deepStrictEqual(connecting?.problem, Option.some('Connecting…'))
 	assert.deepStrictEqual(
 		serverRows([{...connected, status: 'Not connected'}], Option.none())[0]?.action,
-		Option.some('Connect')
+		Option.some('Sign In')
 	)
 })
 

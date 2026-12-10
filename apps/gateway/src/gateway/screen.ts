@@ -145,11 +145,12 @@ function runAction(action: Action) {
 
 export function connectionFeedback(model: Model) {
 	return Option.flatMap(model.connectFeedback, feedback => {
+		// A failed connect leaves the server's own reason beside it.
+		if (feedback.outcome === 'failed') return Option.none()
 		if (feedback.outcome !== 'connected') {
 			return Option.some({
-				failed: feedback.outcome === 'failed',
 				id: feedback.id,
-				text: {cancelled: 'Connect cancelled', connecting: 'Connecting…', failed: 'Couldn’t connect'}[feedback.outcome]
+				text: {cancelled: 'Connect cancelled', connecting: 'Connecting…'}[feedback.outcome]
 			})
 		}
 		if (!AsyncResult.isSuccess(model.servers) || model.servers.waiting) return Option.none()
@@ -159,7 +160,7 @@ export function connectionFeedback(model: Model) {
 				server => server.id === feedback.id && server.status === 'Connected' && Option.isNone(server.error)
 			)
 		) {
-			return Option.some({failed: false, id: feedback.id, text: 'Connected'})
+			return Option.some({id: feedback.id, text: 'Connected'})
 		}
 		return Option.none()
 	})
@@ -272,6 +273,7 @@ export const update = definition.update({
 	},
 	DirectoryBack: $ =>
 		$.run(Command.asNoop(Router.patchSearch(GatewayRoute, $.model.route, {key: undefined, server: undefined}))),
+	// Opening from the list pushes a page; from another key or server it replaces the page, so Back leads to the list.
 	DirectoryOpened: ($, message) =>
 		$.run(
 			Command.asNoop(
@@ -282,7 +284,7 @@ export const update = definition.update({
 						Key: pane => ({key: Option.some(pane.provider), server: undefined}),
 						Server: pane => ({key: undefined, server: Option.some(pane.id)})
 					}),
-					{history: 'push'}
+					{history: Option.isSome(paneOf($.model.route)) ? 'replace' : 'push'}
 				)
 			)
 		),

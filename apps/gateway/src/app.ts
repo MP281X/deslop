@@ -1,4 +1,4 @@
-import {Array, Function, Option, Redacted, Schema, Stream, String} from 'effect'
+import {Array, Function, Option, Redacted, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
@@ -6,6 +6,7 @@ import type {View, Component} from 'effect/ui'
 
 import {accountMenu, chooseRow, chooseToolbar, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
+import {READY} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
@@ -68,6 +69,8 @@ const Screen = definition.make({
 			})
 		)
 		const pane = paneOf(model.route)
+		const saved = isSavedRead(model.servers)
+		const listed = Option.isSome(keys.value) || Option.isSome(servers.value)
 
 		return {
 			adding: model.busy && !Option.exists(model.connectFeedback, feedback => feedback.outcome === 'connecting'),
@@ -110,6 +113,23 @@ const Screen = definition.make({
 							}
 						})
 					),
+				// The list waits until the keys or the servers are read; then a list that failed, or the saved view, says so under its title. A detail with nothing to show waits for both, and says so once one was read.
+				lists: {
+					listed,
+					note: pipe(
+						saved ? Option.some(SAVED_VIEW) : servers.problem,
+						Option.orElse(() => keys.problem),
+						Option.filter(() => listed)
+					),
+					read: listed
+						? READY
+						: pipe(
+								[keys, servers],
+								Array.findFirst(read => Option.isSome(read.problem)),
+								Option.getOrElse(() => ({...READY, loading: true}))
+							),
+					settled: !keys.loading && !servers.loading
+				},
 				open: p.part((el, event: string, item: DirectoryPane) => el.on(event, Message.DirectoryOpened({pane: item}))),
 				pane,
 				period: range,
@@ -142,13 +162,11 @@ const Screen = definition.make({
 			routeMissing: !GatewayRoute.isAnyOf(['Home'])(model.route),
 			servers: {
 				...servers,
-				problem: isSavedRead(model.servers) ? Option.some(SAVED_VIEW) : servers.problem,
-				rows: Option.map(servers.value, items =>
-					Array.map(serverRows(items, connectionFeedback(model)), row => {
-						if (isSavedRead(model.servers)) return {...row, action: Option.none<string>()}
-						return row
-					})
-				)
+				rows: Option.map(servers.value, items => {
+					const rows = serverRows(items, connectionFeedback(model))
+					// A saved view's servers cannot be signed in to from here.
+					return saved ? Array.map(rows, row => ({...row, action: Option.none()})) : rows
+				})
 			},
 			signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
 			toolbarChoose: choose
