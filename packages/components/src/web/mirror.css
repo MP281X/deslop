@@ -33,6 +33,8 @@
 }
 
 .design-mirror-half > svg {
+	/* Positioned, the bars paint over the gridlines behind them. */
+	position: relative;
 	display: block;
 	flex: 1 1 0;
 	height: 100%;

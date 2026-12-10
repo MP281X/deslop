@@ -35,8 +35,8 @@
 	font-family: var(--lyra-sans);
 	font-size: 13px;
 	grid-template-columns: minmax(0, 1fr);
-	/* The root is the viewport less its safe areas. */
-	height: 100%;
+	/* The root pads the viewport by its safe areas. */
+	height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 	line-height: 19px;
 	overflow: hidden;
 }
@@ -320,16 +320,22 @@
 	padding-block-end: 20px;
 }
 
+/* Sections share a row at 340px or more each and the last ones in a row widen to fill it, so no empty column trails them. */
 .split-list[data-columns] {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+	align-content: flex-start;
+	flex-flow: row wrap;
+}
+
+.split-list[data-columns] > * {
+	flex: 1 1 340px;
+	min-width: 0;
 }
 
 .split-list[data-columns] > .split-chart,
 .split-list[data-columns] > .split-kpis,
 .split-list[data-columns] > .split-pass,
 .split-list[data-columns] > .split-hero {
-	grid-column: 1 / -1;
+	flex-basis: 100%;
 }
 
 /* Sharp Lyra KPI metric strip: 1px hairline cells directly on the flat canvas. */
@@ -1008,8 +1014,8 @@
 	flex-direction: column;
 	font-family: var(--lyra-sans);
 	font-size: 13px;
-	/* The root is the viewport less its safe areas. */
-	height: 100%;
+	/* The root pads the viewport by its safe areas. */
+	height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 	line-height: 19px;
 	overflow: hidden;
 }

@@ -78,7 +78,7 @@ it.effect(
 			'/proc/42/cgroup': 'owned',
 			'/proc/42/cmdline': '/usr/bin/node\0--model=INLINE_MARKER\0--target\0FLAG_MARKER\0POSITION_MARKER\0',
 			'/proc/42/stat': '42 (name ) with spaces) S 0 0 0 0 0 0 0 0 0 0 11 12 0 0 0 0 0 0 19',
-			'/proc/42/status': 'Name:\tTITLE_MARKER\nPid:\t42\nPPid:\t1\nVmRSS:\t9 kB',
+			'/proc/42/status': 'Name:\tTITLE_MARKER\nPid:\t42\nPPid:\t1\nRssAnon:\t9 kB',
 			'/proc/87/cgroup': 'owned',
 			'/proc/87/cmdline': '',
 			'/proc/87/stat': '87 (broken) S',
