@@ -4,7 +4,7 @@ import {Array, DateTime, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {UserId} from '@deslop/runtime/shared/auth'
+import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AuthRoute} from '#reads'
@@ -12,7 +12,7 @@ import {AuthRoute} from '#reads'
 import {bucketOf, figureOf, homeOf, indexOf, momentAt, shareOf, totalOf} from './screen.ts'
 
 import {SignedAccount} from '#identity/contract.ts'
-import {ListedSession, SessionId, SlotRequests} from '#sessions/contract.ts'
+import {ListedSession, SlotRequests} from '#sessions/contract.ts'
 
 const HOUR = 3_600_000
 const MINUTE = 60_000

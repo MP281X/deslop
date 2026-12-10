@@ -82,7 +82,7 @@ export const Message = UiSchema.TaggedEnum({
 	Board: {result: BoardRead},
 	ClosedDialog: {},
 	ConfirmedDelete: {},
-	Connect: {id: Schema.String},
+	Connect: {id: FlightId},
 	Deleted: {error: Schema.OptionFromUndefinedOr(WriteCause), saved: Schema.Boolean},
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
 	Import: BookingCapture.fields,
@@ -90,14 +90,14 @@ export const Message = UiSchema.TaggedEnum({
 	OpenDocument: {id: DocumentId},
 	OpenUrl: {url: Schema.String},
 	Opened: {route: TripsRoute},
-	OpenedDelete: {id: Schema.String},
+	OpenedDelete: {id: FlightId},
 	PasteVisibility: {open: Schema.Boolean},
 	Reachable: {reachable: Schema.Boolean},
 	Reopened: {copy: Schema.OptionFromUndefinedOr(LocalBoard)},
 	Reported: {error: WriteCause},
 	Reread: {foreground: Schema.Boolean},
 	Route: {route: TripsRoute},
-	Select: {id: Schema.String}
+	Select: {id: FlightId}
 })
 
 export type Message = typeof Message.Type
@@ -181,10 +181,7 @@ export const update = {
 				}
 			})
 		),
-	Connect: ($, message) => {
-		if (!Schema.is(FlightId)(message.id)) return $.model
-		return $.run(Command.asNoop(Router.push(TripsRoute, flightRoute(message.id))))
-	},
+	Connect: ($, message) => $.run(Command.asNoop(Router.push(TripsRoute, flightRoute(message.id)))),
 	Deleted: ($, message) =>
 		pipe(
 			deleting($.model.dialog),
@@ -287,10 +284,7 @@ export const update = {
 			$.model.route,
 			message.route
 		),
-	Select: ($, message) => {
-		if (!Schema.is(FlightId)(message.id)) return $.model
-		return $.run(navigateTo($.model.route, flightRoute(message.id)))
-	}
+	Select: ($, message) => $.run(navigateTo($.model.route, flightRoute(message.id)))
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>
 
 type ToolbarItem<M> = {action: ToolbarActionOptions; messages: readonly {id: string; onPress: M}[]}

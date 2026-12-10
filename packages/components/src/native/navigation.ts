@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Function, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, Function, Option, Schema, Stream, pipe} from 'effect'
 
 import {Atom, AtomRegistry} from 'effect/reactivity'
 import {Component, Subscription, UiSchema} from 'effect/ui'
@@ -16,7 +16,8 @@ import type {SheetOptions, ToolbarOptions} from '#src/shared/model.ts'
 const SIGN_OUT = 'sign-out'
 
 export type Profile = typeof Profile.Type
-const Profile = Schema.Struct({id: Schema.String, name: Schema.String})
+// The signed-in account as the sidebar draws it: its name, and its GitHub picture where it has one.
+const Profile = Schema.Struct({avatar: Schema.Option(Schema.String), name: Schema.String})
 
 // The device's one registry for the signed-in account: the iPhone shell sets the account it has admitted, or none while there is none, and the foot of every sidebar draws it.
 export const profileRegistry = AtomRegistry.make()
@@ -82,13 +83,7 @@ export function withProfile<M, R = never>(
 		key: 'profile',
 		view: account => {
 			const name = Option.map(account.profile, profile => profile.name)
-			const source = pipe(
-				account.profile,
-				Option.filter(profile => String.startsWith(profile.id, 'github:')),
-				Option.map(
-					profile => `https://avatars.githubusercontent.com/u/${String.slice(profile.id, 'github:'.length)}?s=96`
-				)
-			)
+			const source = Option.flatMap(account.profile, profile => profile.avatar)
 			// Only once the account is known, so the button is placed once with its final picture: a label that changes under a toolbar item sends it to the bottom bar for a moment.
 			return view(
 				Option.isSome(account.profile) &&

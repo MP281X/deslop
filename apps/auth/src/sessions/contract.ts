@@ -3,12 +3,8 @@ import {Schema} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {AuthError, RpcMember, UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, RpcMember, SessionId, UserId} from '@deslop/runtime/shared/auth'
 import {TimeFrame} from '@deslop/runtime/shared/time'
-
-// A browser session at Auth, named by the hash of the secret its cookie holds.
-export type SessionId = typeof SessionId.Type
-export const SessionId = Schema.String.pipe(Schema.brand('SessionId'))
 
 // A row of the sessions page; `current` marks the browser asking.
 export class ListedSession extends Model.Class<ListedSession>('ListedSession')({

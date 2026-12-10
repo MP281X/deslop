@@ -190,13 +190,7 @@ const Screen = Component.define({
 				actions: [
 					{disabled: model.pending, id: 'sign-out', label: 'Sign out'}
 				] satisfies readonly ToolbarActionOptions[],
-				choose: p.part(
-					chooseToolbar<Message>(choice =>
-						Option.getOrUndefined(
-							Option.map(Schema.decodeUnknownOption(TimeFrame)(choice.id), id => Message.Choose({id}))
-						)
-					)
-				)
+				choose: p.part(chooseToolbar(TimeFrame, Message.Choose))
 			}
 		}
 	},

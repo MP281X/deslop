@@ -8,7 +8,7 @@ import {blockingFailure, isDropped, keepValueThroughOutages, liveAtom} from '@de
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
-import {AuthError, UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, SessionId, UserId} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -16,7 +16,6 @@ import {RpcContracts} from '#contracts'
 
 import {SignedAccount} from '#identity/contract.ts'
 import {AdmitParams, PeopleReadError, Person} from '#people/contract.ts'
-import {SessionId} from '#sessions/contract.ts'
 
 type AuthReadFailure = typeof AuthReadFailure.Type
 export const AuthReadFailure = Schema.Union([
@@ -74,8 +73,12 @@ export const navigation = workspaceNavigation(
 	(previous, target) => Option.contains(routeDepth(previous), 0) && rangeOf(previous) === rangeOf(target)
 )
 
+// A step the home's toolbar names: a range, or the list or the requests beside the detail.
+export type HomeChoice = typeof HomeChoice.Type
+export const HomeChoice = Schema.Union([TimeFrame, Schema.Literals(['list', 'requests'])])
+
 // What choosing a home control does to the route: a range changes in place, `list` opens the people and sessions list over the home, and `requests` goes back to the home.
-export function homeStep(route: AuthRoute, id: string) {
+export function homeStep(route: AuthRoute, id: HomeChoice) {
 	if (Schema.is(TimeFrame)(id)) {
 		return Command.asNoop(
 			Router.PatchSearch.make({history: 'replace', patch: {range: Option.some(id)}, route, scroll: false})
@@ -91,11 +94,8 @@ export function homeStep(route: AuthRoute, id: string) {
 			})
 		)
 	}
-	if (id === 'requests') {
-		// The home over the range on screen.
-		return navigation.issue('back', route, AuthRoute.Home({search: {range: Option.some(rangeOf(route))}}))
-	}
-	return undefined
+	// The home over the range on screen.
+	return navigation.issue('back', route, AuthRoute.Home({search: {range: Option.some(rangeOf(route))}}))
 }
 
 export function selectedOf(route: AuthRoute) {

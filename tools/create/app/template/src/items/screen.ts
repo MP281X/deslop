@@ -8,7 +8,7 @@ import type {PaneRead} from '@deslop/components/panes'
 import type {ReadState} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
-import {CreateItem, Item, ItemsError} from './contract.ts'
+import {CreateItem, Item, ItemId, ItemsError} from './contract.ts'
 
 const ItemsRead = AsyncResult.Schema({
 	error: Schema.Union([
@@ -36,7 +36,7 @@ export const itemsMessages = {
 	EditTitle: {title: Schema.String},
 	Items: {result: ItemsRead},
 	OpenAdd: {},
-	Select: {id: Schema.String}
+	Select: {id: ItemId}
 }
 
 export function titleToAdd(draft: Draft) {

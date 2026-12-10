@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Effect, Array, Equal, Function, HashMap, Number, Option, Order, Schema, String, pipe} from 'effect'
+import {Effect, Array, Equal, Function, HashMap, Number, Option, Order, Schema, SchemaGetter, pipe} from 'effect'
 
 import {Route} from 'effect/ui'
 
@@ -145,20 +145,31 @@ function canMark(chapter: ChapterEntry, state: Selection) {
 	)
 }
 
-export function markTurn(library: Library, places: Places, progress: Progress, id: string) {
-	const prefix = String.startsWith(id, 'unread:') ? 'unread:' : 'read:'
-	if (!String.startsWith(id, prefix)) return undefined
-	const key = ChapterKey.make(String.slice(id, prefix.length))
-	const chapter = Option.getOrUndefined(HashMap.get(library.entries, key))
+// A chapter's Read or Unread item, as its id names it: `read:<chapter>` or `unread:<chapter>`.
+export type MarkChoice = typeof MarkChoice.Type
+export const MarkChoice = pipe(
+	Schema.TemplateLiteralParser([Schema.Literals(['read', 'unread']), ':', ChapterKey]),
+	Schema.decodeTo(Schema.toType(Schema.Struct({done: Schema.Boolean, key: ChapterKey})), {
+		decode: SchemaGetter.transform(parts => ({done: parts[0] === 'read', key: parts[2]})),
+		encode: SchemaGetter.transform(mark => [mark.done ? 'read' : 'unread', ':', mark.key] as const)
+	})
+)
+
+export function markTurn(library: Library, places: Places, progress: Progress, mark: MarkChoice) {
+	const chapter = Option.getOrUndefined(HashMap.get(library.entries, mark.key))
 	const state = {canMark: true, current: Option.none(), places, positions: progress.positions}
 	if (chapter === undefined || !canMark(chapter, state)) return undefined
-	const done = prefix === 'read:'
-	const point = Option.getOrUndefined(HashMap.get(progress.positions, key))
-	if (Option.exists(positionOf(chapter, state), position => position.done) === done) return undefined
+	const point = Option.getOrUndefined(HashMap.get(progress.positions, mark.key))
+	if (Option.exists(positionOf(chapter, state), position => position.done) === mark.done) return undefined
 	return {
 		base: {epoch: progress.epoch, version: point?.version ?? 0},
 		mark: Option.some<true>(true),
-		position: {done, number: chapter.number, page: done ? chapter.pageCount - 1 : 0, series: chapter.series}
+		position: {
+			done: mark.done,
+			number: chapter.number,
+			page: mark.done ? chapter.pageCount - 1 : 0,
+			series: chapter.series
+		}
 	} satisfies ReadingTurn
 }
 

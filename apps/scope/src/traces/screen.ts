@@ -48,7 +48,7 @@ export function runRow(trace: OperationTrace, now: DateTime.Utc) {
 		summary: Option.none(),
 		title: age === 'now' ? 'Just now' : `${age} ago`,
 		trailing: Option.some(durationOf(trace.duration))
-	} satisfies RowData
+	} satisfies RowData<`trace:${TraceId}`>
 }
 
 export type Chart = {
@@ -162,13 +162,17 @@ type Range = {end: number; start: number}
 type Track = typeof Track.Type
 const Track = Schema.Struct({left: Schema.Finite, width: Schema.Finite})
 
+// The key the waterfall draws a row by, and a span's row by its span's key.
+type RowKey = typeof RowKey.Type
+const RowKey = Schema.String.pipe(Schema.brand('RowKey'))
+
 export type TimelineRow = typeof TimelineRow.Type
 export const TimelineRow = Schema.TaggedUnion({
-	Heading: {id: Schema.String, label: Schema.String},
-	Scale: {end: Schema.Finite, id: Schema.String, start: Schema.Finite},
+	Heading: {id: RowKey, label: Schema.String},
+	Scale: {end: Schema.Finite, id: RowKey, start: Schema.Finite},
 	Track: {
 		app: Schema.String,
-		id: Schema.String,
+		id: RowKey,
 		label: Schema.String,
 		ms: Schema.Finite,
 		side: Schema.OptionFromUndefinedOr(Side),
@@ -272,7 +276,7 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 				const span = source.server || source.rows.length !== 1 ? Option.none() : Option.some(source.rows[0].span)
 				return TimelineRow.cases.Track.make({
 					app: source.app,
-					id: Option.match(span, {onNone: () => source.id, onSome: spanKey}),
+					id: RowKey.make(Option.match(span, {onNone: () => source.id, onSome: spanKey})),
 					label: source.name,
 					ms: pipe(
 						source.ranges,
@@ -289,12 +293,12 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 	const serverDetail =
 		multi && Array.isReadonlyArrayNonEmpty(servers)
 			? [
-					TimelineRow.cases.Heading.make({id: 'server', label: 'Server detail'}),
-					TimelineRow.cases.Scale.make({...zoom, id: 'server-scale'})
+					TimelineRow.cases.Heading.make({id: RowKey.make('server'), label: 'Server detail'}),
+					TimelineRow.cases.Scale.make({...zoom, id: RowKey.make('server-scale')})
 				]
 			: Array.empty<TimelineRow>()
 	return [
-		TimelineRow.cases.Scale.make({...whole, id: 'scale'}),
+		TimelineRow.cases.Scale.make({...whole, id: RowKey.make('scale')}),
 		...summary,
 		...serverDetail,
 		...pipe(
@@ -303,11 +307,13 @@ export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Durat
 			Array.flatMap(source => {
 				const zoomed = multi && source.server
 				return [
-					...(multi && !zoomed ? [TimelineRow.cases.Scale.make({...whole, id: `scale:${source.id}`})] : []),
+					...(multi && !zoomed
+						? [TimelineRow.cases.Scale.make({...whole, id: RowKey.make(`scale:${source.id}`)})]
+						: []),
 					...Array.map(source.rows, row =>
 						TimelineRow.cases.Track.make({
 							app: source.app,
-							id: spanKey(row.span),
+							id: RowKey.make(spanKey(row.span)),
 							label: row.span.name,
 							ms: Duration.toMillis(row.span.durationMs),
 							side: source.side,

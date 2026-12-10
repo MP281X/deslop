@@ -1,4 +1,4 @@
-import {Array, Equal, Function, Option, Schema, String, pipe} from 'effect'
+import {Array, Equal, Function, Option, Predicate, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -9,7 +9,7 @@ import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {goBack, listBehind, openItem, selection, slide} from '@deslop/runtime/client/workspace'
-import {UserId} from '@deslop/runtime/shared/auth'
+import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {
@@ -25,7 +25,7 @@ import {
 	selectedOf
 } from './reads.ts'
 
-import {homeOf, paneId, paneOfRoute} from '#home/screen.ts'
+import {homeOf, paneFromId, paneId, paneOfRoute} from '#home/screen.ts'
 import type {Pane} from '#home/screen.ts'
 import {
 	Message,
@@ -49,8 +49,7 @@ import {
 	sameAccount,
 	type withSignOut
 } from '#identity/screen.ts'
-import {denialOf, peopleGroups, problem, type Detail} from '#people/screen.ts'
-import {SessionId} from '#sessions/contract.ts'
+import {Choice, denialOf, peopleGroups, problem, type Detail} from '#people/screen.ts'
 import {endingOf, isListed} from '#sessions/screen.ts'
 
 const Screen = Component.define({
@@ -86,11 +85,15 @@ const Screen = Component.define({
 			open: isDetail(model.route),
 			select: id => Message.Select({id: UserId.make(id)})
 		})
-		const choose = p.part(chooseToolbar<Message>(choice => Message.Choose({id: choice.id})))
-		// A session row's menu and swipe name the session to end.
+		const choose = p.part(
+			chooseToolbar(Choice, choice =>
+				Predicate.isString(choice.id) ? Message.Choose({id: choice.id}) : Message.Answer({answer: choice.id})
+			)
+		)
+		// A session row's menu and swipe name the session to end: `end:<session>`.
 		const chooseSession = p.part(
-			chooseToolbar<Message>(chosen =>
-				Message.AskEndSession({id: SessionId.make(String.slice(chosen.id, 'end:'.length))})
+			chooseToolbar(Schema.TemplateLiteralParser(['end:', SessionId]), chosen =>
+				Message.AskEndSession({id: chosen.id[1]})
 			)
 		)
 		const ending = endingOf(model.ending, model.sessions, p.props.now)
@@ -105,10 +108,15 @@ const Screen = Component.define({
 			// The row a native list's selection opens, or none after Back.
 			directory: {
 				// The web's Back to the list, in place.
-				back: p.part((el, event: string) => el.on(event, Message.Pick({id: ''}))),
-				chosen: p.part(chooseRow<Message>({back: Message.Pick({id: ''}), open: id => Option.some(Message.Pick({id}))})),
+				back: p.part((el, event: string) => el.on(event, Message.Pick({pane: Option.none()}))),
+				chosen: p.part(
+					chooseRow<Message>({
+						back: Message.Pick({pane: Option.none()}),
+						open: id => Option.some(Message.Pick({pane: paneFromId(id)}))
+					})
+				),
 				// The web's row link opens its person or session in place.
-				open: p.part((el, event: string, pane: Pane) => el.on(event, Message.Pick({id: paneId(pane)}))),
+				open: p.part((el, event: string, pane: Pane) => el.on(event, Message.Pick({pane: Option.some(pane)}))),
 				selected: Option.map(paneOfRoute(model.route), paneId)
 			},
 			endSession: p.part((el, event: string, id: SessionId) => el.on(event, Message.EndSession({id}))),
@@ -279,30 +287,24 @@ const Screen = Component.define({
 				)
 			})
 		},
+		Answer: ($, message) =>
+			Option.match(answerOf($.model, message.answer), {
+				onNone: () => $.model,
+				onSome: found => {
+					// Approving acts at once; denying removes the request, so the admin confirms it first.
+					const target = {id: found.answer.id}
+					if (!found.answer.allow) return $.evolve({denying: Option.some(target)})
+					return $.evolve({admission: Option.some({...target, error: Option.none(), pending: true})}).run(
+						admit(found.admin.id, found.answer)
+					)
+				}
+			}),
 		AskEndSession: ($, message) => $.evolve({ending: Option.some({id: message.id})}),
 		Back: $ => $.run(goBack($.model, AuthRoute.Home({search: {}}), {pane: Option.some('list'), person: Option.none()})),
 		CancelDeny: $ => $.evolve({denying: Option.none()}),
 		CancelEndSession: $ => $.evolve({ending: Option.none()}),
 		Choose: ($, message) =>
-			pipe(
-				Option.fromUndefinedOr(homeStep($.model.route, message.id)),
-				Option.filter(() => Option.isSome(memberOf($.model.account))),
-				Option.match({
-					onNone: () =>
-						Option.match(answerOf($.model, message.id), {
-							onNone: () => $.model,
-							onSome: found => {
-								// Approving acts at once; denying removes the request, so the admin confirms it first.
-								const target = {id: found.answer.id}
-								if (!found.answer.allow) return $.evolve({denying: Option.some(target)})
-								return $.evolve({admission: Option.some({...target, error: Option.none(), pending: true})}).run(
-									admit(found.admin.id, found.answer)
-								)
-							}
-						}),
-					onSome: step => $.run(step)
-				})
-			),
+			Option.isSome(memberOf($.model.account)) ? $.run(homeStep($.model.route, message.id)) : $.model,
 		ConfirmDeny: $ =>
 			Option.match(denialToConfirm($.model), {
 				onNone: () => $.evolve({denying: Option.none()}),
@@ -336,7 +338,7 @@ const Screen = Component.define({
 			})
 		},
 		Pick: ($, message) =>
-			Option.match(pickStep($.model, message.id), {onNone: () => $.model, onSome: step => $.run(step)}),
+			Option.match(pickStep($.model, message.pane), {onNone: () => $.model, onSome: step => $.run(step)}),
 		Requests: ($, message) => {
 			if (!isMember($.model.account, message.viewer) || message.range !== rangeOf($.model.route)) return $.model
 			return $.evolve({requests: message.result})

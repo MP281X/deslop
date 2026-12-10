@@ -10,9 +10,12 @@ export class ItemsError extends Schema.TaggedError<ItemsError>()('ItemsError', {
 	message: Schema.String
 }) {}
 
+export type ItemId = typeof ItemId.Type
+export const ItemId = Schema.String.pipe(Schema.brand('ItemId'))
+
 export class Item extends Model.Class<Item>('Item')({
 	body: Schema.String,
-	id: Schema.String,
+	id: ItemId,
 	line: Schema.String,
 	title: Schema.String
 }) {

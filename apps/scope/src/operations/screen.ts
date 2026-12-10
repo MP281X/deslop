@@ -14,7 +14,7 @@ import {Account} from '@deslop/runtime/shared/schema'
 import {TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import type {Search} from '#reads'
-import {ScopeRoute, levelOf, openingApp, rangeOf, ListOverview, ScopeReadFailure} from '#reads'
+import {Action, ScopeRoute, levelOf, openingApp, rangeOf, ListOverview, ScopeReadFailure} from '#reads'
 
 import {Activity} from '#activity/contract.ts'
 import {MetricDetail, MetricList} from '#metrics/contract.ts'
@@ -187,7 +187,7 @@ export function selectionOf(overview: Option.Option<ListOverview>, search: Searc
 }
 
 export function operationId(key: OperationKey) {
-	return `operation:${key.app}:${key.runtime}:${key.name}`
+	return `operation:${key.app}:${key.runtime}:${key.name}` as const
 }
 
 export function problemDot(reason: string, options: {readonly failed: boolean}) {
@@ -231,7 +231,7 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 					summary: Option.none(),
 					title: entry.operation.name,
 					trailing: Option.none()
-				} satisfies RowData,
+				} satisfies RowData<ReturnType<typeof operationId>>,
 				key,
 				latency: durationOf(entry.operation.p50Ms),
 				runs: count
@@ -314,7 +314,7 @@ export const Model = Schema.Struct({
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead, savedSignOut: Schema.Boolean},
-	Action: {id: Schema.String},
+	Action: {id: Action},
 	Activity: {range: TimeFrame, result: ActivityRead},
 	Back: {},
 	Diagnostic: DiagnosticUpdate.fields,

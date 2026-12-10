@@ -113,19 +113,19 @@ export function listBehind<Route extends RouteValue>(
 	return model.hasListBehind || !isOpen(model.route)
 }
 
-// The parts that select an item in a list and go back from it.
-export function selection<Msg, Props, V extends View.Elements>(
+// The parts that select an item in a list and go back from it; a row's link sends the app's own id for the item.
+export function selection<Msg, Props, V extends View.Elements, Id extends string>(
 	p: Component.PartsHelper<Msg, Props, V>,
 	input: {
 		readonly back: Msg
 		readonly id: Option.Option<string>
 		readonly open: boolean
-		readonly select: (id: string) => Msg
+		readonly select: (id: Id) => Msg
 	}
 ) {
 	return {
 		back: p.part((el, event: string) => el.on(event, input.back)),
 		id: Option.filter(input.id, () => input.open),
-		select: p.part((el, event: string, id: string) => el.on(event, input.select(id)))
+		select: p.part((el, event: string, id: Id) => el.on(event, input.select(id)))
 	}
 }

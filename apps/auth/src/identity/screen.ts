@@ -16,10 +16,9 @@ import type {AuthScreen, ShellScreen} from '#app'
 import {Admit, AuthReadFailure, AuthReads, AuthRoute, ReturnTo, isHome, readValue} from '#reads'
 import type {Reader} from '#reads'
 
-import {Pane, paneFromId} from '#home/screen.ts'
+import {Pane} from '#home/screen.ts'
 import {SignedAccount} from '#identity/contract.ts'
 import {
-	admissionOf,
 	denialOf,
 	group,
 	isPending,
@@ -29,7 +28,7 @@ import {
 	personDetail,
 	personRow
 } from '#people/screen.ts'
-import type {Found, Notice} from '#people/screen.ts'
+import type {Answer, Found, Notice} from '#people/screen.ts'
 import {sessionEntries, sessionsFields, sessionsMessages} from '#sessions/screen.ts'
 
 const SIGN_OUT_ACTION = {
@@ -60,7 +59,7 @@ export const Message = UiSchema.TaggedEnum({
 	...peopleMessages,
 	...sessionsMessages,
 	Back: {},
-	Pick: {id: Schema.String},
+	Pick: {pane: Schema.Option(Pane)},
 	Route: {route: AuthRoute}
 })
 
@@ -128,15 +127,15 @@ export function isMember(account: AccountRead, viewer: UserId) {
 }
 
 // The answer a choice gives an admin to send, while no other is on its way and the person still waits.
-export function answerOf(model: Model, id: string) {
+export function answerOf(model: Model, answer: Answer) {
 	return Option.all({
 		admin: adminOf(model.account),
-		answer: Option.filter(
-			admissionOf(id),
-			answer =>
+		answer: Option.liftPredicate(
+			answer,
+			found =>
 				!isPending(model.admission) &&
 				Option.exists(readValue(model.people), rows =>
-					Array.some(rows, person => person.id === answer.id && person.role === 'Waiting')
+					Array.some(rows, person => person.id === found.id && person.role === 'Waiting')
 				)
 		)
 	})
@@ -292,11 +291,11 @@ export function accessProblem(screen: AccessScreen) {
 	} satisfies AccessProblemOptions
 }
 
-// What choosing a row of the list does to the route: a person (for an admin) or a session opens beside it, anything else is Back and leaves none open.
-export function pickStep(model: Model, id: string) {
+// What choosing a row of the list does to the route: a person (for an admin) or a session opens beside it, none is Back and leaves none open.
+export function pickStep(model: Model, picked: Option.Option<Pane>) {
 	const route = model.route
 	if (!isHome(route)) return Option.none()
-	return Option.match(paneFromId(id), {
+	return Option.match(picked, {
 		onNone: () =>
 			Option.some(Command.asNoop(Router.patchSearch(AuthRoute, route, {person: undefined, session: undefined}))),
 		onSome: pane =>

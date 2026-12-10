@@ -4,7 +4,7 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {ApnsToken, Device as ApnsDevice} from '@deslop/runtime/shared/apns'
-import {RpcMember} from '@deslop/runtime/shared/auth'
+import {RpcMember, SessionId} from '@deslop/runtime/shared/auth'
 import {bundleIds} from '@deslop/runtime/shared/bundle-id'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 
@@ -30,7 +30,7 @@ export class Device extends Model.Class<Device>('Device')({...Model.fields(ApnsD
 export class RegisteredDevice extends Model.Class<RegisteredDevice>('RegisteredDevice')({
 	...Model.fields(Device),
 	registeredAt: Model.FieldOption(Schema.Int),
-	sessionId: Model.FieldOption(Schema.String)
+	sessionId: Model.FieldOption(SessionId)
 }) {
 	static readonly table = 'devices'
 }

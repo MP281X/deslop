@@ -13,6 +13,7 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {AddItem, AppRoute, isDetail, itemOf, readItems} from './reads.ts'
 
+import {ItemId} from '#items/contract.ts'
 import {ADD, SUBMIT, itemsFields, itemsMessages, rowsOf, titleToAdd} from '#items/screen.ts'
 
 const LIST_STATUS = {failed: 'Couldn’t load items', stale: 'Items may be out of date'} as const
@@ -52,7 +53,9 @@ const Screen = Component.define({
 				})
 			),
 			// The row a native list's selection opens, or none after Back.
-			chosen: p.part(chooseRow<Message>({back: Message.Back(), open: row => Option.some(Message.Select({id: row}))})),
+			chosen: p.part(
+				chooseRow<Message>({back: Message.Back(), open: row => Option.some(Message.Select({id: ItemId.make(row)}))})
+			),
 			detail: item,
 			draft: model.draft,
 			editTitle: p.part((el, event: string) =>
@@ -74,7 +77,7 @@ const Screen = Component.define({
 				back: Message.Back(),
 				id: explicitId,
 				open: isDetail(model.route),
-				select: selected => Message.Select({id: selected})
+				select: (selected: ItemId) => Message.Select({id: selected})
 			})
 		}
 	},

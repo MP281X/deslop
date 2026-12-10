@@ -1,8 +1,10 @@
 import {Schema} from 'effect'
 
-export type RowData = typeof RowData.Type
-const RowData = Schema.Struct({
-	id: Schema.String,
+// A row as every list draws it, keyed by the id type the app's list gives its rows.
+export type RowData<Id extends string> = RowFields & {readonly id: Id}
+
+export type RowFields = typeof RowFields.Type
+const RowFields = Schema.Struct({
 	line: Schema.String,
 	overline: Schema.OptionFromOptional(
 		Schema.Struct({text: Schema.String, time: Schema.OptionFromOptional(Schema.String)})

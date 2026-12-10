@@ -14,6 +14,10 @@ export const AiKeySecret = Schema.String.check(
 	Schema.isPattern(/^(?:oc_sk_|sk-)[A-Za-z0-9_-]+$/u, {message: KEY_MESSAGE})
 )
 
+// One saved key, which the calls made with it name; a replaced key gets a new one.
+export type AiKeyId = typeof AiKeyId.Type
+export const AiKeyId = Schema.NonEmptyString.pipe(Schema.brand('AiKeyId'))
+
 export function keyProvider(secret: AiKeySecret): AiProvider {
 	if (String.startsWith(secret, 'oc_sk_')) return 'opencode'
 	if (String.startsWith(secret, 'sk-ant-')) return 'anthropic'
@@ -42,7 +46,7 @@ export const AiProxyRpcs = RpcGroup.make(
 // One person's provider credential; the secret never returns to the page.
 export class AiKey extends Model.Class<AiKey>('AiKey')({
 	addedAt: Model.DateTimeInsertFromNumber,
-	keyId: Schema.NonEmptyString,
+	keyId: AiKeyId,
 	last4: Schema.String,
 	lastStatus: Model.FieldOption(Schema.Int),
 	owner: Model.Sensitive(User.fields.id),

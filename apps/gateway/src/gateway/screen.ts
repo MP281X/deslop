@@ -57,6 +57,10 @@ export function shownPane(
 export type EntrySheet = typeof EntrySheet.Type
 const EntrySheet = Schema.Literals(['add', 'replace'])
 
+// What Gateway's toolbar names: a sheet to open, a range, or the open sheet's submit.
+export type GatewayChoice = typeof GatewayChoice.Type
+export const GatewayChoice = Schema.Union([EntrySheet, TimeFrame, Schema.Literal('submit-entry')])
+
 const directoryFields = {
 	entryDraft: Schema.OptionFromUndefinedOr(Entry),
 	// The sheet open over the page, if any.
@@ -124,7 +128,7 @@ export const Message = UiSchema.TaggedEnum({
 	ActionFailed: {action: Schema.Literals(ACTION_NAMES), error: Schema.String},
 	ActionFinished: {action: Schema.Literals(ACTION_NAMES), result: Schema.OptionFromUndefinedOr(ConnectReturn)},
 	Back: {},
-	Chosen: {id: Schema.String},
+	Chosen: {id: Schema.Union([EntrySheet, TimeFrame])},
 	ConsumeConnectReturn: {},
 	Route: {route: GatewayRoute},
 	SavedSignOut: {value: Schema.Boolean},
@@ -225,13 +229,7 @@ export const update = definition.update({
 				fieldVersion: $.model.fieldVersion + 1
 			})
 		}
-		if (
-			!Schema.is(TimeFrame)(message.id) ||
-			!GatewayRoute.isAnyOf(['Home'])($.model.route) ||
-			message.id === periodOf($.model.route)
-		) {
-			return $.model
-		}
+		if (!GatewayRoute.isAnyOf(['Home'])($.model.route) || message.id === periodOf($.model.route)) return $.model
 		return $.run(
 			Command.asNoop(
 				Router.patchSearch(GatewayRoute, $.model.route, {period: Option.some(message.id)}, {history: 'replace'})

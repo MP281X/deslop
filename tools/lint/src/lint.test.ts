@@ -1953,7 +1953,7 @@ export class Admit`
 						'type Step = CallStep | CodeStep',
 						'const Step = Schema.Union([CallStep, CodeStep])',
 						'type LinearIssue = typeof LinearIssue.Type',
-						'const LinearIssue = Schema.Struct({id: Schema.String})',
+						'const LinearIssue = Schema.Struct({title: Schema.String})',
 						'export type Exported = typeof Exported.Type',
 						'export const Exported = Schema.Struct({name: Schema.String})',
 						'type Listed = typeof Listed.Type',
@@ -2920,7 +2920,7 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 
 							"// The user's record.",
 							'export const User = Schema.Struct({name: Schema.String})',
-							'const Local = Schema.Struct({id: Schema.String})',
+							'const Local = Schema.Struct({title: Schema.String})',
 							'export const locals = [Local]',
 							'export const present = loose !== null && loose !== undefined',
 							'export const absent = flag || loose === null || loose === undefined',
@@ -2962,7 +2962,7 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 						"// The user's record.",
 						'export const User = Schema.Struct({name: Schema.String})',
 						'type Local = typeof Local.Type',
-						'const Local = Schema.Struct({id: Schema.String})',
+						'const Local = Schema.Struct({title: Schema.String})',
 						'export const locals = [Local]',
 						'export const present = Predicate.isNotNullish(loose)',
 						'export const absent = flag || Predicate.isNullish(loose)',
@@ -4742,6 +4742,37 @@ export type Unknown = 'ready' | unknown`
 					Array.every(diagnostic => String.includes(diagnostic.message, 'DateTime.now'))
 				)
 			)
+		})
+	)
+
+	testApi.effect(
+		'typed-id reports an id field held as a plain string, bare or wrapped, except in a schema of old stored rows',
+		Effect.fnUntraced(function* () {
+			const lines = reportedLines(
+				yield* lintSource({
+					'ids.ts': Array.join(
+						[
+							"import {Schema} from 'effect'",
+							"import {Model} from 'effect/schema'",
+							"import {UiSchema} from 'effect/ui'",
+							"export const NoteId = Schema.String.pipe(Schema.brand('NoteId'))",
+							'export const Note = Schema.Struct({id: Schema.String}) // reported',
+							'export const Tagged = Schema.TaggedStruct("Tagged", {noteId: Schema.NonEmptyString}) // reported',
+							'export const Listed = Schema.Struct({noteIds: Schema.Array(Schema.String)}) // reported',
+							'export const Kept = Schema.Struct({sessionId: Schema.OptionFromNullOr(Schema.String)}) // reported',
+							'export class Row extends Model.Class<Row>("Row")({keyId: Model.FieldOption(Schema.String)}) {} // reported',
+							'export const Message = UiSchema.TaggedEnum({Pick: {id: Schema.String}}) // reported',
+							'export const Event = Schema.TaggedUnion({Opened: {ids: Schema.Array(Schema.Trimmed)}}) // reported',
+							"export const Branded = Schema.Struct({id: NoteId, range: Schema.Literals(['day', 'week'])})",
+							'export const Named = Schema.Struct({android: Schema.String, paid: Schema.String, title: Schema.String})',
+							'export const LegacyNote = Schema.Struct({id: Schema.String})'
+						],
+						'\n'
+					)
+				}),
+				'typed-id'
+			)
+			assert.deepStrictEqual(lines.reported, lines.marked)
 		})
 	)
 

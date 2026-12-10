@@ -3,16 +3,20 @@ import {Effect, Option, Schema} from 'effect'
 export type ClipboardKind = typeof ClipboardKind.Type
 const ClipboardKind = Schema.Literals(['image', 'link', 'text'])
 
+// The id iOS gives one copy on the clipboard, which changes with each new copy.
+export type CopyId = typeof CopyId.Type
+export const CopyId = Schema.String.pipe(Schema.brand('CopyId'))
+
 export type ClipboardMetadata = typeof ClipboardMetadata.Type
 export const ClipboardMetadata = Schema.Struct({
 	answered: Schema.Boolean,
-	id: Schema.String,
+	id: CopyId,
 	kind: Schema.OptionFromOptionalKey(ClipboardKind)
 })
 
 export type ClipboardRevision = (
 	classify: boolean,
-	answered: Option.Option<string>
+	answered: Option.Option<CopyId>
 ) => Effect.Effect<ClipboardMetadata, ClipboardCheckError>
 
 export class ClipboardCheckError extends Schema.TaggedError<ClipboardCheckError>()('ClipboardCheckError', {
@@ -29,7 +33,7 @@ export type ClipboardOffer<A, E> = {
 const readApprovedCopy = Effect.fnUntraced(function* <A, E>(
 	offer: ClipboardOffer<A, E>,
 	active: () => boolean,
-	id: string,
+	id: CopyId,
 	kind: ClipboardKind
 ) {
 	if (!active()) return {changed: false}

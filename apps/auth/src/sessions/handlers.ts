@@ -4,7 +4,7 @@ import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {identifyRequestOf, route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
-import {CurrentUser} from '@deslop/runtime/shared/auth'
+import {CurrentUser, SessionId} from '@deslop/runtime/shared/auth'
 
 import {SessionsRpcs} from './contract.ts'
 import {Sessions} from './server.ts'
@@ -13,7 +13,7 @@ import {authResponse} from '#identity/handlers.ts'
 import {machineCaller} from '#tailnet/server.ts'
 
 type SessionIds = typeof SessionIds.Type
-const SessionIds = Schema.Array(Schema.String)
+const SessionIds = Schema.Array(SessionId)
 
 // A background delivery may check a session id without its cookie or extending its lease.
 export const sessionsHttp = layerHttp(

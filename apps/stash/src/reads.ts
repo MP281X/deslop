@@ -54,9 +54,13 @@ export function tagOf(route: StashRoute) {
 	})
 }
 
+// A save the share extension queued, named by the file it waits in.
+type ShareId = typeof ShareId.Type
+const ShareId = Schema.String.pipe(Schema.brand('ShareId'))
+
 // A save the share extension sent that Stash refused or couldn’t take, waiting for Retry.
 export type Refused = typeof Refused.Type
-export const Refused = Schema.Struct({id: Schema.String, text: Schema.String})
+export const Refused = Schema.Struct({id: ShareId, text: Schema.String})
 
 const newestFirst = listReducer(
 	pipe(
