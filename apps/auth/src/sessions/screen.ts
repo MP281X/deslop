@@ -9,7 +9,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AuthReadFailure, readValue} from '#reads'
 
-import {ListedSession, SlotRequests} from './contract.ts'
+import {ListedSession, SessionId, SlotRequests} from './contract.ts'
 import {browserOf, deviceOf} from './shared.ts'
 
 import {Mark, empty, loading, problem, row} from '#people/screen.ts'
@@ -28,7 +28,7 @@ export type SessionLabel = {
 
 export type Ending = typeof Ending.Type
 // The session a person is asked to end.
-const Ending = Schema.Struct({id: Schema.String})
+const Ending = Schema.Struct({id: SessionId})
 
 // How long ago a session did something a person would notice.
 export function activityOf(at: DateTime.Utc, now: DateTime.Utc) {
@@ -60,9 +60,9 @@ export const sessionsFields = {
 	sessions: SessionsRead
 }
 export const sessionsMessages = {
-	AskEndSession: {id: Schema.String},
+	AskEndSession: {id: SessionId},
 	CancelEndSession: {},
-	EndSession: {id: Schema.String},
+	EndSession: {id: SessionId},
 	Requests: {range: TimeFrame, result: RequestsRead, viewer: UserId},
 	SessionEnded: {failed: Schema.Boolean, viewer: UserId},
 	Sessions: {result: SessionsRead, viewer: UserId}

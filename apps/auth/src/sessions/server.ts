@@ -220,7 +220,7 @@ export class Sessions extends Context.Service<
 						return Array.map(
 							yield* SqlSchema.findAll({
 								Request: Schema.Void,
-								Result: Schema.Struct({id: Schema.String}),
+								Result: Schema.Struct({id: SessionId}),
 								execute: () => sql`SELECT id FROM ${table} WHERE id IN ${sql.in(ids)} AND lastSeenAt > ${since}`
 							})(),
 							row => row.id

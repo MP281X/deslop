@@ -58,7 +58,7 @@ export class RequestCount extends Model.Class<RequestCount>('RequestCount')({
 	allowed: Schema.Int,
 	denied: Schema.Int,
 	minute: Schema.Int,
-	sessionId: Schema.String
+	sessionId: SessionId
 }) {
 	static readonly table = 'session_requests'
 }
