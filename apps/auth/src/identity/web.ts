@@ -7,13 +7,13 @@ import {accountNotice, problemScreen} from '@deslop/components/shell'
 import {webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, rangeControl, sheet, splitPane} from '@deslop/components/web/split'
+import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {AuthScreen} from '#app'
 
-import {accessProblem, othersOf} from './screen.ts'
+import {accessProblem} from './screen.ts'
 
-import {readOf} from '#home/screen.ts'
 import {detail, home, listHref} from '#home/web.ts'
 import type {Directory} from '#home/web.ts'
 import {DenySheet} from '#people/web.ts'
@@ -41,7 +41,7 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 			)
 		})
 	}
-	const directory = {board: screen.home.board, people: othersOf(screen)} satisfies Directory
+	const directory = {board: screen.home.board, people: screen.people} satisfies Directory
 	return h.div.children(
 		splitPane(h, {
 			back: Option.map(screen.directory.selected, () => ({href: listHref(screen), press: screen.directory.back})),
@@ -52,7 +52,8 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 					rangeControl(h, {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.home.range}),
 					headerActions(h, screen.toolbar)
 				],
-				read: readOf(screen),
+				read: screen.home.read,
+				subtitle: screen.home.saved ? SAVED_VIEW : undefined,
 				title: 'Auth'
 			},
 			retry: screen.retry

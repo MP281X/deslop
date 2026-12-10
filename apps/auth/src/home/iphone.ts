@@ -2,7 +2,6 @@ import {Array, Filter, Function, Option, pipe} from 'effect'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
 import {compactCountFormat, countFormat} from '@deslop/components/format'
-import type {SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {heroMetrics} from '@deslop/components/native/hero'
 import {BoardState} from '@deslop/components/native/mirror'
@@ -21,12 +20,11 @@ import {
 	Pane,
 	countOver,
 	indexOf,
+	itemRead,
 	paneId,
-	readOf,
 	requestBars,
 	sessionLine,
 	sessionName,
-	shownPane,
 	spanOf,
 	totalOf
 } from './screen.ts'
@@ -157,21 +155,77 @@ export function home(h: PhoneHost, screen: ListedScreen, directory: Directory) {
 	})
 }
 
-function unavailable(title: string, symbol: SFSymbol) {
+function unavailable(title: string) {
 	return {
-		content: () => system.Unavailable<never>().prop('title', title).prop('systemImage', symbol),
+		content: () => system.Unavailable<never>().prop('title', title).prop('systemImage', 'questionmark.folder'),
 		read: READY,
 		title: ''
 	} satisfies ColumnOptions<never>
 }
 
-// The detail beside or over the list: the person or session chosen, else this browser.
+// A session's page: its numbers and chart over the range, and End session unless it is this browser.
+function sessionColumn(
+	h: PhoneHost,
+	screen: ListedScreen,
+	scheme: Scheme,
+	pane: Pane,
+	board: Board,
+	session: BoardRow
+) {
+	return {
+		content: () =>
+			BoardState(h, {
+				key: `detail:${session.id}`,
+				props: {first: board.first, span: Option.some(screen.home.range)},
+				view: state => {
+					const palette = colors(scheme)
+					const slots = spanOf(
+						board,
+						Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot))
+					)
+					const sent = countOver(session.counts, slots)
+					return sessionDetail({
+						chart: chartCell<never>(system, {
+							chart: boardChart(
+								board,
+								screen,
+								requestBars(board, palette.device, palette.denied).rows[session.id] ?? {down: [], up: []}
+							),
+							height: 110,
+							pick: state.pick,
+							total: Option.none()
+						}),
+						hero: heroMetrics<never>(system, 'kpis', [
+							{label: 'REQUESTS', value: compactCountFormat.format(totalOf(sent))},
+							{
+								color: sent.denied > 0 ? palettes[scheme].error : undefined,
+								label: 'DENIED',
+								value: compactCountFormat.format(sent.denied)
+							},
+							{label: 'LAST ACTIVE', value: Option.getOrElse(session.seen, Function.constant('—'))}
+						]),
+						session
+					})
+				}
+			}),
+		read: itemRead(screen, pane),
+		subtitle: session.address,
+		title: sessionName(session),
+		toolbar: session.current ? undefined : {actions: [endAction(session)], choose: screen.chooseSession}
+	} satisfies ColumnOptions<never>
+}
+
+// The detail beside or over the list: the person or session chosen, else this browser, else the first item; while the list waits or failed, it says so there and the detail waits with it.
 export function detail(h: PhoneHost, screen: ListedScreen, directory: Directory) {
-	const read = readOf(screen)
-	const rows = Option.match(directory.board, {onNone: Array.empty<BoardRow>, onSome: board => board.rows})
-	return Option.match(shownPane(screen, directory.board), {
-		onNone: () =>
-			read.loading ? {...unavailable('', 'desktopcomputer'), read} : unavailable('No Sessions', 'desktopcomputer'),
+	if (screen.home.read.loading || Option.isSome(screen.home.read.problem)) {
+		return {
+			content: Function.constUndefined,
+			read: {...screen.home.read, problem: Option.none()},
+			title: ''
+		} satisfies ColumnOptions<never>
+	}
+	return Option.match(screen.shown, {
+		onNone: () => unavailable('No Sessions'),
 		onSome: pane =>
 			Pane.match(pane, {
 				Person: found =>
@@ -179,15 +233,11 @@ export function detail(h: PhoneHost, screen: ListedScreen, directory: Directory)
 						directory.people,
 						Array.findFirst(person => person.item.id === found.id),
 						Option.match({
-							// An id the people no longer hold, or the viewer's own, has nothing to show.
-							onNone: () =>
-								screen.kind === 'directory' && screen.loading
-									? {...unavailable('', 'questionmark.folder'), read: {...READY, loading: true}}
-									: unavailable('Not Found', 'questionmark.folder'),
+							onNone: () => unavailable('Not Found'),
 							onSome: person =>
 								({
 									content: () => personPage(person),
-									read: READY,
+									read: itemRead(screen, pane),
 									subtitle: person.item.line,
 									title: person.item.title,
 									toolbar:
@@ -198,64 +248,17 @@ export function detail(h: PhoneHost, screen: ListedScreen, directory: Directory)
 						})
 					),
 				Session: found =>
-					pipe(
-						rows,
-						Array.findFirst(session => session.id === found.id),
-						Option.match({
-							onNone: () =>
-								read.loading
-									? {...unavailable('', 'questionmark.folder'), read}
-									: unavailable('Not Found', 'questionmark.folder'),
-							onSome: session =>
-								({
-									content: () =>
-										Option.getOrUndefined(
-											Option.map(directory.board, board =>
-												BoardState(h, {
-													key: `detail:${session.id}`,
-													props: {first: board.first, span: Option.some(screen.home.range)},
-													view: state => {
-														const palette = colors(directory.scheme)
-														const slots = spanOf(
-															board,
-															Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot))
-														)
-														const sent = countOver(session.counts, slots)
-														return sessionDetail({
-															chart: chartCell<never>(system, {
-																chart: boardChart(
-																	board,
-																	screen,
-																	requestBars(board, palette.device, palette.denied).rows[session.id] ?? {
-																		down: [],
-																		up: []
-																	}
-																),
-																height: 110,
-																pick: state.pick,
-																total: Option.none()
-															}),
-															hero: heroMetrics<never>(system, 'kpis', [
-																{label: 'REQUESTS', value: compactCountFormat.format(totalOf(sent))},
-																{
-																	color: sent.denied > 0 ? palettes[directory.scheme].error : undefined,
-																	label: 'DENIED',
-																	value: compactCountFormat.format(sent.denied)
-																},
-																{label: 'LAST ACTIVE', value: Option.getOrElse(session.seen, Function.constant('—'))}
-															]),
-															session
-														})
-													}
-												})
-											)
-										),
-									read,
-									subtitle: session.address,
-									title: sessionName(session),
-									toolbar: session.current ? undefined : {actions: [endAction(session)], choose: screen.chooseSession}
-								}) satisfies ColumnOptions<never>
-						})
+					Option.match(
+						Option.all({
+							board: directory.board,
+							session: Option.flatMap(directory.board, board =>
+								Array.findFirst(board.rows, session => session.id === found.id)
+							)
+						}),
+						{
+							onNone: () => unavailable('Not Found'),
+							onSome: shown => sessionColumn(h, screen, directory.scheme, pane, shown.board, shown.session)
+						}
 					)
 			})
 	})

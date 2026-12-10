@@ -13,9 +13,8 @@ import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
-import {chartCell, headerActions, list, row, section} from '@deslop/components/web/split'
+import {avatar, chartCell, headerActions, list, row, section} from '@deslop/components/web/split'
 import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
-import {UserId} from '@deslop/runtime/shared/auth'
 
 import {AuthRoute} from '#reads'
 
@@ -24,21 +23,21 @@ import {
 	Pane,
 	countOver,
 	indexOf,
+	itemRead,
 	paneId,
-	readOf,
 	requestBars,
 	sessionLine,
 	sessionName,
-	shownPane,
 	spanOf,
 	totalOf
 } from './screen.ts'
 import type {Board, BoardRow} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
+import {waitingLine} from '#people/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
-import {personMark, personPage} from '#people/web.ts'
-import {SessionTile, endAction, sessionDetail} from '#sessions/web.ts'
+import {personPage} from '#people/web.ts'
+import {SessionTile, endAction} from '#sessions/web.ts'
 
 const ERROR = 'var(--design-error)'
 const WARNING = 'var(--design-warning)'
@@ -58,11 +57,11 @@ export function listHref(screen: ListedScreen) {
 }
 
 // Where a person's or session's row leads, and whether it is the one the detail shows.
-function opening(screen: ListedScreen, shown: Option.Option<Pane>, pane: Pane) {
+function opening(screen: ListedScreen, pane: Pane) {
 	const id = paneId(pane)
 	const mark: RowMark = Option.isSome(screen.directory.selected) ? 'chosen' : 'shown'
 	return {
-		active: Option.exists(shown, found => paneId(found) === id) ? mark : undefined,
+		active: Option.exists(screen.shown, found => paneId(found) === id) ? mark : undefined,
 		id,
 		link: {
 			href: AuthRoute.Home.href({
@@ -122,27 +121,23 @@ function boardChart(
 	} satisfies MirrorOptions
 }
 
-function personRow(h: WebHost, screen: ListedScreen, shown: Option.Option<Pane>, person: AuthRow) {
+// A person's row: their picture and name, and for someone waiting that they ask to join and for how long, in the warning colour.
+function personRow(h: WebHost, screen: ListedScreen, person: AuthRow) {
 	return row(h, {
-		...opening(screen, shown, Pane.cases.Person.make({id: UserId.make(person.item.id)})),
+		...opening(screen, Pane.cases.Person.make({id: person.item.id})),
 		color: person.waiting ? WARNING : undefined,
-		mark: personMark(h, person),
+		mark: avatar(h, person.mark),
 		name: person.item.title,
+		subtitle: waitingLine(person),
 		value: person.waiting ? Option.getOrUndefined(person.item.trailing) : undefined
 	})
 }
 
 // A session's row: its name, and how many requests it sent over what is on the chart; refused ones colour the name.
-function sessionRow(
-	h: WebHost,
-	screen: ListedScreen,
-	shown: Option.Option<Pane>,
-	session: BoardRow,
-	span: readonly number[]
-) {
+function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow, span: readonly number[]) {
 	const sent = countOver(session.counts, span)
 	return row(h, {
-		...opening(screen, shown, Pane.cases.Session.make({id: session.id})),
+		...opening(screen, Pane.cases.Session.make({id: session.id})),
 		color: sent.denied > 0 ? ERROR : undefined,
 		mark: SessionTile(h, session),
 		name: sessionName(session),
@@ -153,7 +148,6 @@ function sessionRow(
 
 // The list: who is waiting for an answer, the chart of requests over the range, then every browser session and every other person.
 export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
-	const shown = shownPane(screen, directory.board)
 	const [members, waiting] = Array.partition(
 		directory.people,
 		Filter.fromPredicate((person: AuthRow) => !person.waiting)
@@ -166,7 +160,7 @@ export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
 					h,
 					'answer',
 					'',
-					Array.map(waiting, person => personRow(h, screen, shown, person))
+					Array.map(waiting, person => personRow(h, screen, person))
 				),
 			...Option.toArray(
 				Option.map(span, found =>
@@ -196,7 +190,7 @@ export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
 								h,
 								'sessions',
 								'Sessions',
-								Array.map(sessions, session => sessionRow(h, screen, shown, session, found.slots))
+								Array.map(sessions, session => sessionRow(h, screen, session, found.slots))
 							)
 						)
 					)
@@ -207,7 +201,7 @@ export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
 					h,
 					'people',
 					'People',
-					Array.map(members, person => personRow(h, screen, shown, person))
+					Array.map(members, person => personRow(h, screen, person))
 				)
 		]
 	}
@@ -217,21 +211,65 @@ export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
 	})
 }
 
-// A detail with nothing to show: one centred line, or its wait while the lists are read.
-function unavailable(line: string, options: {readonly loading: boolean}) {
+// A detail with nothing to show: one centred line.
+function unavailable(line: string) {
 	return {
 		content: Function.constUndefined,
-		read: {loading: options.loading, problem: Option.liftPredicate(line, () => !options.loading), retry: false},
+		read: {...READY, problem: Option.some(line)},
 		title: ''
 	} satisfies ColumnOptions<never>
 }
 
-// The detail beside or over the list: the person or session chosen, else this browser.
+// A session's page: its numbers and chart over the range, and End session unless it is this browser.
+function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Board, session: BoardRow) {
+	return {
+		content: () =>
+			picking(h, `detail:${session.id}`, screen, board, picked => {
+				const sent = countOver(session.counts, spanOf(board, picked.at))
+				return list(h, {
+					columns: true,
+					key: `session:${session.id}`,
+					rows: [
+						kpiStrip(h, 'kpis', [
+							{label: 'Requests', value: compactCountFormat.format(totalOf(sent))},
+							{
+								color: sent.denied > 0 ? ERROR : undefined,
+								label: 'Denied',
+								value: compactCountFormat.format(sent.denied)
+							},
+							{label: 'Last active', value: Option.getOrElse(session.seen, Function.constant('—'))}
+						]),
+						chartCell(h, {
+							chart: boardChart(board, screen, picked, {
+								...(requestBars(board, colorOf, colorOf(DENIED_COLOR)).rows[session.id] ?? {down: [], up: []}),
+								height: 'clamp(160px, 28dvh, 320px)',
+								label: `${sessionName(session)} requests`
+							}),
+							total: Option.none()
+						})
+					]
+				})
+			}),
+		controls: session.current
+			? undefined
+			: headerActions(h, {actions: [endAction(session)], choose: screen.chooseSession}),
+		read: itemRead(screen, pane),
+		subtitle: session.address,
+		title: sessionName(session)
+	} satisfies ColumnOptions<never>
+}
+
+// The detail beside or over the list: the person or session chosen, else this browser, else the first item; while the list waits or failed, it says so there and the detail waits with it.
 export function detail(h: WebHost, screen: ListedScreen, directory: Directory) {
-	const read = readOf(screen)
-	return Option.match(shownPane(screen, directory.board), {
-		onNone: () =>
-			read.loading ? {...unavailable('', {loading: true}), read} : unavailable('No sessions', {loading: false}),
+	if (screen.home.read.loading || Option.isSome(screen.home.read.problem)) {
+		return {
+			content: Function.constUndefined,
+			read: {...screen.home.read, problem: Option.none()},
+			title: ''
+		} satisfies ColumnOptions<never>
+	}
+	return Option.match(screen.shown, {
+		onNone: () => unavailable('No sessions'),
 		onSome: pane =>
 			Pane.match(pane, {
 				Person: found =>
@@ -239,8 +277,7 @@ export function detail(h: WebHost, screen: ListedScreen, directory: Directory) {
 						directory.people,
 						Array.findFirst(person => person.item.id === found.id),
 						Option.match({
-							// An id the people no longer hold, or the viewer's own, has nothing to show; while they load it waits.
-							onNone: () => unavailable('Not found', {loading: screen.kind === 'directory' && screen.loading}),
+							onNone: () => unavailable('Not found'),
 							onSome: person =>
 								({
 									content: () => list(h, {columns: true, key: `person:${person.item.id}`, rows: personPage(h, person)}),
@@ -248,63 +285,24 @@ export function detail(h: WebHost, screen: ListedScreen, directory: Directory) {
 										screen.kind === 'directory'
 											? headerActions(h, {actions: screen.detailToolbar, choose: screen.toolbar.choose})
 											: undefined,
-									read: READY,
+									read: itemRead(screen, pane),
 									subtitle: person.item.line,
 									title: person.item.title
 								}) satisfies ColumnOptions<never>
 						})
 					),
 				Session: found =>
-					pipe(
-						Option.match(directory.board, {onNone: Array.empty<BoardRow>, onSome: board => board.rows}),
-						Array.findFirst(session => session.id === found.id),
-						Option.match({
-							onNone: () => unavailable('Not found', {loading: read.loading}),
-							onSome: session =>
-								({
-									content: () =>
-										Option.match(directory.board, {
-											onNone: Function.constUndefined,
-											onSome: board =>
-												picking(h, `detail:${session.id}`, screen, board, picked => {
-													const sent = countOver(session.counts, spanOf(board, picked.at))
-													return list(h, {
-														columns: true,
-														key: `session:${session.id}`,
-														rows: [
-															kpiStrip(h, 'kpis', [
-																{label: 'Requests', value: compactCountFormat.format(totalOf(sent))},
-																{
-																	color: sent.denied > 0 ? ERROR : undefined,
-																	label: 'Denied',
-																	value: compactCountFormat.format(sent.denied)
-																},
-																{label: 'Last active', value: Option.getOrElse(session.seen, Function.constant('—'))}
-															]),
-															chartCell(h, {
-																chart: boardChart(board, screen, picked, {
-																	...(requestBars(board, colorOf, colorOf(DENIED_COLOR)).rows[session.id] ?? {
-																		down: [],
-																		up: []
-																	}),
-																	height: 'clamp(160px, 28dvh, 320px)',
-																	label: `${sessionName(session)} requests`
-																}),
-																total: Option.none()
-															}),
-															sessionDetail(h, session)
-														]
-													})
-												})
-										}),
-									controls: session.current
-										? undefined
-										: headerActions(h, {actions: [endAction(session)], choose: screen.chooseSession}),
-									read,
-									subtitle: session.address,
-									title: sessionName(session)
-								}) satisfies ColumnOptions<never>
-						})
+					Option.match(
+						Option.all({
+							board: directory.board,
+							session: Option.flatMap(directory.board, board =>
+								Array.findFirst(board.rows, session => session.id === found.id)
+							)
+						}),
+						{
+							onNone: () => unavailable('Not found'),
+							onSome: shown => sessionColumn(h, screen, pane, shown.board, shown.session)
+						}
 					)
 			})
 	})

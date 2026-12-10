@@ -1,15 +1,15 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option} from 'effect'
+import {Array, Cause, DateTime, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {SessionId, UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason, SessionId, UserId} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AuthRoute} from '#reads'
 
-import {bucketOf, figureOf, homeOf, indexOf, momentAt, shareOf, totalOf} from './screen.ts'
+import {homeOf, indexOf, totalOf} from './screen.ts'
 
 import {SignedAccount} from '#identity/contract.ts'
 import {ListedSession, SlotRequests} from '#sessions/contract.ts'
@@ -55,12 +55,11 @@ function modelOf(
 		account: AsyncResult.success(Option.some(viewer)),
 		admission: Option.none(),
 		denying: Option.none(),
+		endFailed: Option.none(),
 		ending: Option.none(),
-		hasListBehind: false,
 		people: AsyncResult.initial(),
 		requests,
 		route: AuthRoute.Home({search: {range: Option.some(range)}}),
-		sessionError: Option.none(),
 		sessions: AsyncResult.success(sessions),
 		signInError: Option.none()
 	}
@@ -84,9 +83,9 @@ const mac = session('mac', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chro
 it('puts each hour in its slot, the current hour last, and leaves hours without requests at zero', () => {
 	const board = boardOf([phone], [sent('phone', 0, 4, 0), sent('phone', 2, 1, 1)], '24h', now)
 	assert.strictEqual(board.slots, 24)
-	assert.deepStrictEqual(momentAt(board, 23), {allowed: 4, denied: 0})
-	assert.deepStrictEqual(momentAt(board, 21), {allowed: 1, denied: 1})
-	assert.deepStrictEqual(momentAt(board, 22), {allowed: 0, denied: 0})
+	assert.deepStrictEqual(board.moments[23], {allowed: 4, denied: 0})
+	assert.deepStrictEqual(board.moments[21], {allowed: 1, denied: 1})
+	assert.deepStrictEqual(board.moments[22], {allowed: 0, denied: 0})
 })
 
 it('groups the hours of a longer range into slots of a few hours, and drops requests older than the range', () => {
@@ -125,18 +124,14 @@ it('draws one slot per minute over the last hour and ten over the last ten minut
 		now
 	)
 	assert.strictEqual(hour.slots, 60)
-	assert.deepStrictEqual(momentAt(hour, 59), {allowed: 4, denied: 0})
-	assert.deepStrictEqual(momentAt(hour, 0), {allowed: 2, denied: 0})
+	assert.deepStrictEqual(hour.moments[59], {allowed: 4, denied: 0})
+	assert.deepStrictEqual(hour.moments[0], {allowed: 2, denied: 0})
 	const ten = boardOf([phone], [minuteSent('phone', 3, 7), minuteSent('phone', 10, 9)], '10m', now)
 	assert.strictEqual(ten.slots, 10)
-	assert.deepStrictEqual(momentAt(ten, 6), {allowed: 7, denied: 0})
-	assert.strictEqual(ten.peak, 6)
-	assert.strictEqual(bucketOf('10m').words, 'minute')
-	assert.strictEqual(bucketOf('1h').short, '1m')
-	assert.strictEqual(bucketOf('7d').words, '3 hours')
+	assert.deepStrictEqual(ten.moments[6], {allowed: 7, denied: 0})
 })
 
-it('splits the requests by session and device, ignores sessions that are gone, and names the busiest moment', () => {
+it('splits the requests by session and device, and ignores sessions that are gone', () => {
 	const board = boardOf(
 		[phone, mac],
 		[sent('phone', 3, 5, 0), sent('mac', 3, 2, 3), sent('mac', 1, 1, 0), sent('gone', 1, 99, 0)],
@@ -151,29 +146,40 @@ it('splits the requests by session and device, ignores sessions that are gone, a
 		]
 	)
 	assert.deepStrictEqual(
-		Array.map(board.devices, device => [device.name, device.allowed[20]]),
+		Array.map(board.devices, device => [device.color, device.allowed[20]]),
 		[
-			['iPhone', 5],
-			['Mac', 2]
+			[0, 5],
+			[3, 2]
 		]
 	)
-	assert.strictEqual(board.peak, 20)
-	assert.strictEqual(shareOf(momentAt(board, 20)), 3 / 10)
+	assert.deepStrictEqual(board.moments[20], {allowed: 7, denied: 3})
 })
 
-it('names the newest moment busiest when nothing was requested, and finds the slot of a number', () => {
+it('finds the slot of a number', () => {
 	const board = boardOf([phone], [], '24h', now)
-	assert.strictEqual(board.peak, 23)
 	assert.deepStrictEqual(indexOf(board, board.first + 5), Option.some(5))
 	assert.isTrue(Option.isNone(indexOf(board, board.first - 1)))
 })
 
-it('keeps the request count unknown until the history has arrived', () => {
-	assert.isFalse(homeOf(modelOf([phone], AsyncResult.initial(), '24h'), now, Option.some(viewer)).requested)
-	assert.isTrue(homeOf(modelOf([phone], AsyncResult.success([]), '24h'), now, Option.some(viewer)).requested)
-})
-
-it('writes a count whole up to the millions and shortened beyond', () => {
-	assert.strictEqual(figureOf(9_999_999), '9,999,999')
-	assert.strictEqual(figureOf(150_004_578_887), '150B')
+it('keeps the list waiting until the requests have arrived, and says when an admin’s people could not be read', () => {
+	assert.isTrue(homeOf(modelOf([phone], AsyncResult.initial(), '24h'), now, Option.some(viewer)).read.loading)
+	const ready = homeOf(modelOf([phone], AsyncResult.success([]), '24h'), now, Option.some(viewer)).read
+	assert.isFalse(ready.loading)
+	assert.isTrue(Option.isNone(ready.problem))
+	const admin = {...viewer, role: 'Admin'} as const
+	const failed = homeOf(
+		{
+			...modelOf([phone], AsyncResult.success([]), '24h'),
+			account: AsyncResult.success(Option.some(admin)),
+			people: AsyncResult.failure(
+				Cause.fail(
+					AuthError.make({cause: Option.none(), message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})})
+				)
+			)
+		},
+		now,
+		Option.some(admin)
+	).read
+	assert.deepStrictEqual(failed.problem, Option.some('Couldn’t load people'))
+	assert.isTrue(failed.retry)
 })
