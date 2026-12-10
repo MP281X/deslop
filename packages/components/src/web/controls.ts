@@ -7,7 +7,7 @@ import {NavigateMenu} from './focus.ts'
 import {actionLabel} from './status.ts'
 import {FONT, ICON_SIZE, Icon, webStyle} from './style.ts'
 
-import type {Press, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
+import type {ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
 import {colors, workbenchStyles} from '#src/shared/styles.ts'
 
 const control = {
@@ -61,8 +61,7 @@ export function Menu<M>(
 											Option.fromUndefinedOr(item.checked),
 											Option.map(checked => `${checked}` as const),
 											Option.getOrUndefined
-										),
-										...(item.overflow === true && {'data-overflow': ''})
+										)
 									})
 									.style({...look, color: item.destructive === true ? colors.error : colors.ink})
 									.children(...content, item.checked === true && Icon(h, 'checkmark', ICON_SIZE)),
@@ -102,7 +101,7 @@ export function ControlButton<M>(
 		.style({...webStyle(workbenchStyles.control), ...(options.destructive === true && {color: colors.error})})
 }
 
-export function Notice<M>(h: Html.H<M>, text: string, retry: Option.Option<Press>) {
+export function Notice<M>(h: Html.H<M>, text: string) {
 	return h.div
 		.class('design-notice')
 		.style({padding: '8px 12px'})
@@ -110,35 +109,6 @@ export function Notice<M>(h: Html.H<M>, text: string, retry: Option.Option<Press
 			h.p
 				.attr('role', 'status')
 				.style({...webStyle(workbenchStyles.line), margin: '0'})
-				.children(text),
-			Option.getOrUndefined(
-				Option.map(retry, press => press(ControlButton(h, {disabled: false}), 'click').children('Retry'))
-			)
-		)
-}
-
-export function Segmented<M>(
-	h: Html.H<M>,
-	label: string,
-	items: readonly ToolbarMenuItemOptions[],
-	choose: ToolbarOptions['choose']
-) {
-	return h.div
-		.class('design-segmented')
-		.attrs({'aria-label': label, role: 'group'})
-		.children(
-			Array.map(items, item =>
-				choose(
-					ControlButton(h, {destructive: item.destructive, disabled: item.disabled})
-						.key(item.id)
-						.attr(
-							'aria-pressed',
-							Option.getOrUndefined(Option.map(Option.fromUndefinedOr(item.checked), value => `${value}` as const))
-						)
-						.children(item.label),
-					'click',
-					() => Option.some(item.id)
-				)
-			)
+				.children(text)
 		)
 }

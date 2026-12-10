@@ -5,7 +5,7 @@ import {Command, Component, Router, Subscription} from 'effect/ui'
 
 import {chooseRow} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
-import {missingSelectionMotion, selectionMotion} from '@deslop/components/navigation'
+import {missingSelectionMotion} from '@deslop/components/navigation'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {OpenUrl, observeDetailPane, observeRead} from '@deslop/runtime/client/shell'
@@ -130,12 +130,7 @@ const Screen = Component.define({
 	},
 	subscriptions: $ => [
 		serviceNotifications,
-		Router.subscription(DeployRoute, $.model.route, route => {
-			if (!isDetail(route) || (isDetail($.model.route) && Equal.equals(appOf(route), appOf($.model.route)))) {
-				return Message.Route({motion: Option.none(), route})
-			}
-			return Message.Route({motion: selectionMotion(appOf(route)), route})
-		}),
+		Router.subscription(DeployRoute, $.model.route, route => Message.Route({route})),
 		Subscription.make(
 			'detail-pane',
 			observeDetailPane(visible => Message.ImplicitDetailVisibility({visible}))
@@ -349,15 +344,10 @@ const Screen = Component.define({
 				restart: Option.none(),
 				route: message.route
 			})
-			return Option.match(message.motion, {
-				onNone: () => {
-					if (!Option.contains(routeDepth(message.route), 0) || !isDetail($.model.route)) return next
-					const fade = missingApp($.model.route, $.model.inventory) && missingSelectionMotion()
-					if (fade === false || fade === undefined) return next
-					return next.viewTransition([fade])
-				},
-				onSome: motion => next.viewTransition([motion])
-			})
+			if (!Option.contains(routeDepth(message.route), 0) || !isDetail($.model.route)) return next
+			const fade = missingApp($.model.route, $.model.inventory) && missingSelectionMotion()
+			if (fade === false || fade === undefined) return next
+			return next.viewTransition([fade])
 		},
 		Select: ($, message) => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model

@@ -26,7 +26,7 @@ import {detail} from '#pass/iphone.ts'
 export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 	return NativeTheme(host, scheme => {
 		const ui = nativeComponents<never>({hue: hues.trips, scheme, system})
-		return Option.match(shellProblem(host, ui, screen, Option.none()), {
+		return Option.match(shellProblem(host, ui, screen), {
 			onNone: () => {
 				function failureSheet(text: string, dismiss: SheetOptions<PhoneLeaf>['dismiss']) {
 					return {

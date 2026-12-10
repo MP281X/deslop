@@ -10,11 +10,7 @@ export function iphoneRouter(
 	routes: Router.Routes,
 	appOrigin: string,
 	scheme: string,
-	options: {
-		link?: (url: string) => Option.Option<IPhoneLink>
-		replace?: (location: Router.Location) => boolean
-		validateInitial?: boolean
-	} = {}
+	options: {link?: (url: string) => Option.Option<IPhoneLink>; replace?: (location: Router.Location) => boolean} = {}
 ) {
 	function linkOf(url: string) {
 		const custom = options.link?.(url)
@@ -62,7 +58,6 @@ export function iphoneRouter(
 					url: pipe(
 						initial,
 						Option.map(link => link.path),
-						Option.filter(path => options.validateInitial !== true || Option.isSome(routes.parse(path))),
 						Option.getOrElse(Function.constant('/'))
 					)
 				})

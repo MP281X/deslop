@@ -129,44 +129,6 @@ export function withProfile<M, R = never>(
 	})
 }
 
-export function placedToolbar<M, R = never>(
-	ui: ExpoUi,
-	content: Native.NoTextInput<M, R>,
-	options: {
-		readonly placement?: string
-		readonly profile?: Native.NoTextInput<M, R> | undefined
-		readonly toolbar: Option.Option<ToolbarOptions>
-	}
-) {
-	const placement = options.placement ?? 'bottomBar'
-	const toolbar = Option.getOrUndefined(options.toolbar)
-	if (toolbar === undefined && options.profile === undefined) return content
-	return ui.Toolbar<M>().children(
-		content,
-		ui
-			.Slot<M>()
-			.prop('name', 'content')
-			.children(
-				options.profile !== undefined &&
-					ui
-						.Slot<M>()
-						.key('profile')
-						.prop('name', 'item')
-						.prop('extraProps', {placement: 'topBarTrailing', visibilityPriority: 'high'})
-						.children(options.profile),
-				toolbar !== undefined &&
-					Array.map(toolbar.actions, action =>
-						ui
-							.Slot<M>()
-							.key(action.id)
-							.prop('name', 'item')
-							.prop('extraProps', {placement, visibilityPriority: 'low'})
-							.children(toolbarControl<M>(ui, action, toolbar.choose, {neutral: true}))
-					)
-			)
-	)
-}
-
 export function systemSheet<M, R = never>(
 	ui: ExpoUi,
 	sheet: SheetOptions<Native.NoTextInput<M, R>>,

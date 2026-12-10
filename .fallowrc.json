@@ -10,7 +10,7 @@
 		"tools/create/src/{app,package}.cli.ts",
 		"apps/portfolio/src/profile/document.ts",
 		// The app manifests select these sheets for the generated first-load HTML.
-		"packages/components/src/web/{article,boarding-pass,key-list,startup,waterfall}.css"
+		"packages/components/src/web/{key-list,startup,waterfall}.css"
 	],
 	"includeEntryExports": true,
 	// A type an exported signature names is exported with it.

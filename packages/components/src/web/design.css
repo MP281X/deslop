@@ -1,90 +1,11 @@
-.design-row {
-	--design-row-background: transparent;
-	container: design-row / inline-size;
-}
-
-/* The text keeps its room: a trend leaves a row too narrow for it. */
-@container design-row (width < 360px) {
-	.design-metric > .design-spark {
-		display: none;
-	}
-}
-
-.design-row[aria-current='true'] {
-	--design-row-background: color-mix(in srgb, var(--design-row-hue) 15%, var(--design-surface));
-}
-
-/* Hairlines beside a selected row are clear: its own, and the next row's, which a menu or an action may wrap. */
-.design-row[aria-current='true'],
-.design-row[aria-current='true'] + .design-row,
-.design-action-row:has(> .design-row[aria-current='true']),
-.design-action-row:has(> .design-row[aria-current='true']) + .design-action-row {
-	--design-row-rule: transparent;
-}
-
 @media (hover: hover) {
 	.design-control:hover {
 		filter: brightness(1.15);
 	}
-	.design-row[data-interactive]:hover:not([aria-current]) {
-		--design-row-background: color-mix(in srgb, var(--design-row-hue) 8%, var(--design-surface));
-	}
-}
-
-.design-row[data-interactive]:active {
-	--design-row-background: color-mix(in srgb, var(--design-row-hue) 18%, var(--design-surface));
 }
 
 .design-control:active {
 	filter: brightness(1.35);
-}
-
-.design-sheet[open] {
-	display: flex;
-}
-
-.design-sheet::backdrop {
-	background: rgb(0 0 0 / 40%);
-}
-
-/* A sheet rises as it opens and sinks as it closes: the dialog and its backdrop stay in the top layer and shown until the transition ends. */
-@media (prefers-reduced-motion: no-preference) {
-	.design-sheet {
-		transition:
-			display 220ms allow-discrete,
-			opacity 220ms ease-out,
-			overlay 220ms allow-discrete,
-			translate 220ms ease-out;
-	}
-
-	.design-sheet:not([open]) {
-		opacity: 0;
-		translate: 0 100%;
-	}
-
-	@starting-style {
-		.design-sheet[open] {
-			opacity: 0;
-			translate: 0 100%;
-		}
-	}
-
-	.design-sheet::backdrop {
-		transition:
-			background-color 220ms,
-			display 220ms allow-discrete,
-			overlay 220ms allow-discrete;
-	}
-
-	.design-sheet:not([open])::backdrop {
-		background-color: transparent;
-	}
-
-	@starting-style {
-		.design-sheet[open]::backdrop {
-			background-color: transparent;
-		}
-	}
 }
 
 /* A page swapped for another, or for a problem, cross-fades quickly. */
@@ -96,45 +17,14 @@
 	}
 }
 
-/* Whatever view transition runs, each row moves, enters and leaves by its own element: new rows fade in, removed ones fade out. */
+/* Whatever view transition runs, what enters fades in and what leaves fades out. */
 :active-view-transition {
-	.design-action-row,
-	.design-row:not(.design-action-row > .design-row) {
-		view-transition-name: match-element;
-	}
 	&::view-transition-new(*):only-child {
 		animation: 160ms ease-out both design-fade-in;
 	}
 	&::view-transition-old(*):only-child {
 		animation: 160ms ease-out both design-fade-out;
 	}
-}
-
-/* A row inserted outside a transition still eases in. */
-@media (prefers-reduced-motion: no-preference) {
-	.design-action-row,
-	.design-row:not(.design-action-row > .design-row) {
-		transition:
-			opacity 160ms ease-out,
-			translate 160ms ease-out;
-		@starting-style {
-			opacity: 0;
-			translate: 0 -6px;
-		}
-	}
-}
-
-/* A placeholder holds invisible for 300 ms, so a quick load never flashes it. */
-.design-delayed {
-	animation: 1ms linear 300ms backwards design-fade-in;
-}
-
-[data-design-first-pending] > .design-delayed {
-	animation: none;
-}
-
-html[data-design-first-load='waiting'] [data-design-first-pending] > .design-delayed {
-	visibility: hidden;
 }
 
 @keyframes design-fade-in {
@@ -149,129 +39,26 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 	}
 }
 
-@media (width < 640px), (640px <= width < 800px) and (height < 600px) {
-	:is(:active-view-transition-type(design-detail-in), :active-view-transition-type(design-detail-out)) .design-detail {
-		view-transition-name: design-detail;
-	}
-
-	:active-view-transition-type(design-detail-in) ::view-transition-new(design-detail) {
-		animation: 220ms ease-out both design-enter;
-	}
-
-	:active-view-transition-type(design-detail-out) ::view-transition-old(design-detail) {
-		animation: 220ms ease-out both design-leave;
-	}
-}
-
-@keyframes design-enter {
-	from {
-		transform: translateX(100%);
-	}
-}
-
-@keyframes design-leave {
-	to {
-		transform: translateX(100%);
-	}
-}
-
-:is(
-	:active-view-transition-type(design-selection-open),
-	:active-view-transition-type(design-selection-back),
-	:active-view-transition-type(design-selection-return),
-	:active-view-transition-type(design-selection-change)
-) {
+/* Leaving a selection that no longer exists crossfades the workspace quickly, without the page's own crossfade. */
+:active-view-transition-type(design-selection-return) {
 	view-transition-name: none;
-	--design-selection-duration: 240ms;
-	--design-selection-fade-delay: 35ms;
-
-	& .design-detail {
-		view-transition-name: design-selection-detail;
-	}
-	& .design-panes:not(.design-split) .design-list-pane,
-	&:active-view-transition-type(design-selection-return) .design-list-pane {
-		view-transition-name: design-selection-list;
-	}
 	&::view-transition {
 		pointer-events: none;
 	}
 	&::view-transition-group(*) {
 		animation-duration: 120ms;
 	}
-	&::view-transition-group(design-selection-anchor) {
-		animation-duration: var(--design-selection-duration);
-		animation-timing-function: cubic-bezier(0.22, 0.82, 0.22, 1);
-		z-index: 1;
-	}
 	&::view-transition-old(*),
 	&::view-transition-new(*) {
-		animation-delay: var(--design-selection-fade-delay);
+		animation-delay: 0ms;
 		animation-duration: 120ms;
 	}
-}
-
-:is(:active-view-transition-type(design-selection-back), :active-view-transition-type(design-selection-return)) {
-	--design-selection-duration: 120ms;
-	--design-selection-fade-delay: 0ms;
-}
-
-:is(
-		:active-view-transition-type(design-selection-open),
-		:active-view-transition-type(design-selection-change),
-		:active-view-transition-type(design-selection-back)
-	)
-	.design-row[data-motion-anchor]
-	> :first-child,
-:is(:active-view-transition-type(design-selection-open), :active-view-transition-type(design-selection-change))
-	.design-panes:not(:has(.design-list-pane[data-motion-opening]))
-	.design-explicit-detail
-	.design-detail-body
-	> .design-pane-title
-	> [aria-hidden]:first-child,
-:active-view-transition-type(design-selection-back)
-	.design-explicit-detail
-	.design-detail-body
-	> .design-pane-title
-	> [aria-hidden]:first-child {
-	view-transition-name: design-selection-anchor;
 }
 
 @media (prefers-reduced-motion: reduce) {
 	::view-transition-group(*) {
 		animation-duration: 110ms;
 	}
-	:active-view-transition-type(design-detail-in) ::view-transition-new(design-detail) {
-		animation: 110ms ease both design-fade-in;
-	}
-	:active-view-transition-type(design-detail-out) ::view-transition-old(design-detail) {
-		animation: 110ms ease both design-fade-out;
-	}
-}
-
-/* A row's menu opens at the pointer, or under the row when a key opened it; either way it flips inside the viewport. */
-.design-menu.design-context-menu {
-	margin: 0;
-	position-anchor: --design-row-menu;
-	position-area: block-end span-inline-end;
-	position-try-fallbacks:
-		flip-block,
-		flip-inline,
-		flip-block flip-inline;
-}
-
-.design-menu-point {
-	anchor-name: --design-row-menu;
-	height: 0;
-	position: fixed;
-	width: 0;
-}
-
-.design-row[data-menu-open] {
-	box-shadow: inset 0 0 0 2px var(--design-outline);
-}
-
-.design-action-row:has(> .design-row[data-menu-keyed]) > .design-row-menu-trigger {
-	anchor-name: --design-row-menu;
 }
 
 .design-menu-item:hover,
@@ -285,36 +72,6 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 	margin: 0;
 }
 
-.design-plot-data {
-	display: flex;
-	gap: 16px;
-	flex-wrap: wrap;
-	font-variant-numeric: tabular-nums;
-}
-.design-plot-data strong {
-	display: block;
-	font-size: 19px;
-	font-weight: 600;
-}
-.design-facts {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
-	gap: 6px 16px;
-	margin: 4px 0;
-	font-variant-numeric: tabular-nums;
-}
-.design-facts div {
-	display: flex;
-	justify-content: space-between;
-	gap: 8px;
-	font-size: 13px;
-}
-.design-facts dd {
-	margin: 0;
-	text-align: end;
-	overflow-wrap: anywhere;
-}
-
 .design-button {
 	border: 0;
 	color: inherit;
@@ -324,61 +81,6 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 .design-button:disabled {
 	opacity: 0.45;
 	cursor: default;
-}
-.design-metric {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	flex: none;
-}
-.design-spark {
-	display: inline-block;
-	width: 44px;
-	height: 20px;
-	overflow: hidden;
-}
-.design-spark .design-line {
-	stroke: var(--hue);
-	stroke-width: 1.25px;
-}
-.design-spark-marked {
-	width: 64px;
-}
-.design-spark-restart {
-	stroke: var(--design-error);
-	stroke-width: 1px;
-}
-.design-history {
-	background: var(--design-surface);
-	border: 1px solid var(--design-rule);
-	box-sizing: border-box;
-	margin: 0;
-	padding: 14px 16px 10px;
-	width: 100%;
-}
-.design-history-head {
-	align-items: baseline;
-	display: flex;
-	gap: 12px;
-	justify-content: space-between;
-}
-.design-history-title {
-	font-size: 15px;
-	font-weight: 600;
-	overflow-wrap: anywhere;
-}
-.design-history-head > .design-caption {
-	text-align: end;
-	overflow-wrap: anywhere;
-}
-.design-axis {
-	margin-top: 10px;
-	padding-inline-end: 64px;
-}
-/* The plot is 200 tall, and in landscape never over 22% of the window's height. */
-.design-grid {
-	height: 200px;
-	position: relative;
 }
 /* A chart's scrubber is a native range laid over its plot: it takes the pointer and the arrow keys, and the plot draws the sample it holds. */
 .design-scrub {
@@ -394,81 +96,10 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 	touch-action: pan-y;
 	z-index: 2;
 }
-:is(.design-grid, .design-stacked > div, .design-mirror-plot):has(> .design-scrub:focus-visible) {
+.design-mirror-plot:has(> .design-scrub:focus-visible) {
 	outline: 2px solid var(--design-ink);
 	outline-offset: 2px;
 }
-@media (orientation: landscape) {
-	.design-grid {
-		height: min(200px, 22vh);
-	}
-}
-.design-trace {
-	display: block;
-	height: 100%;
-	overflow: visible;
-	width: 100%;
-}
-.design-fill-top {
-	stop-color: var(--hue);
-	stop-opacity: 0.32;
-}
-.design-fill-bottom {
-	stop-color: var(--hue);
-	stop-opacity: 0;
-}
-.design-line {
-	fill: none;
-	stroke: var(--hue);
-	stroke-linejoin: round;
-	stroke-width: 2px;
-}
-.design-gridline,
-.design-restart,
-.design-peak,
-.design-end,
-.design-level,
-.design-end-label {
-	pointer-events: none;
-	position: absolute;
-}
-.design-gridline {
-	background: var(--design-rule);
-	height: 1px;
-	inset-inline: 0;
-}
-.design-restart {
-	background: var(--design-error);
-	inset-block: 0;
-	width: 1px;
-}
-.design-peak,
-.design-end {
-	border-radius: 50%;
-	transform: translate(-50%, -50%);
-}
-.design-peak {
-	background: var(--design-ink);
-	height: 7px;
-	width: 7px;
-}
-.design-end {
-	background: var(--hue);
-	border: 2px solid var(--design-surface);
-	box-sizing: border-box;
-	height: 10px;
-	width: 10px;
-}
-.design-level {
-	inset-inline-start: calc(100% + 16px);
-}
-.design-level,
-.design-end-label {
-	transform: translateY(-50%);
-	white-space: nowrap;
-}
-.design-level,
-.design-ruler,
 .design-logs {
 	color: var(--design-quiet);
 	font:
@@ -476,132 +107,13 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 		'Geist Mono Variable',
 		monospace;
 }
-.design-end-label {
-	color: var(--hue);
-	margin-inline-start: 14px;
-	font-size: 12px;
-	font-weight: 600;
-}
-.design-ruler {
-	display: flex;
-	justify-content: space-between;
-	margin-top: 8px;
-}
-.design-bar {
-	flex-shrink: 0;
-	width: 70px;
-	height: 4px;
-	background: var(--design-control);
-	border-radius: 2px;
-}
-.design-bar > span {
-	display: block;
-	height: 100%;
-	background: var(--design-secondary);
-	border-radius: inherit;
-}
 .design-logs {
 	font-size: 12px;
 	color: inherit;
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
 }
-.design-field {
-	display: block;
-	box-sizing: border-box;
-	width: 100%;
-	margin-top: 4px;
-	border-style: solid;
-	background: var(--design-raised);
-	color: inherit;
-	font: inherit;
-}
 
-/* Each pane owns its scroll and controls. The dock has its own track, so the last
-   row and the currently focused item can never disappear beneath it. */
-.design-panes {
-	display: flex;
-	flex: 1;
-	min-height: 0;
-}
-.design-region {
-	flex: 1;
-	min-height: 0;
-	min-width: 0;
-}
-.design-panes.design-bounded {
-	margin-inline: auto;
-	max-inline-size: none;
-	width: 100%;
-}
-.design-bounded > .design-list-pane {
-	box-sizing: border-box;
-}
-.design-panes[data-seam] {
-	display: grid;
-	max-inline-size: none;
-}
-.design-panes[data-seam='columns'] {
-	grid-template-columns: var(--design-tracks);
-	grid-template-rows: minmax(0, 1fr);
-}
-.design-panes[data-seam='rows'] {
-	grid-template-columns: minmax(0, 1fr);
-	grid-template-rows: var(--design-tracks);
-}
-.design-panes[data-seam='columns'] > :is(.design-detail, .design-region) {
-	grid-column: 3;
-}
-.design-panes[data-seam='rows'] > :is(.design-detail, .design-region) {
-	grid-row: 3;
-}
-.design-panes.design-split:not([data-seam='rows']) > .design-list-pane {
-	border-inline-end: 1px solid var(--design-rule);
-}
-.design-panes[data-seam='rows'] > .design-list-pane {
-	border-block-end: 1px solid var(--design-rule);
-}
-/* The window can change its segments without changing its size or segment count. */
-.design-seam-measure {
-	height: var(--design-segment-start, 0px);
-	pointer-events: none;
-	position: absolute;
-	visibility: hidden;
-	width: var(--design-segment-end, 0px);
-}
-@media (horizontal-viewport-segments: 2) {
-	.design-workspace-frame {
-		--design-segment-end: env(viewport-segment-right 0 0);
-		--design-segment-start: env(viewport-segment-left 1 0);
-	}
-}
-@media (vertical-viewport-segments: 2) {
-	.design-workspace-frame {
-		--design-segment-end: env(viewport-segment-bottom 0 0);
-		--design-segment-start: env(viewport-segment-top 0 1);
-	}
-}
-.design-dock-pane {
-	display: flex;
-	flex-direction: column;
-	position: relative;
-}
-.design-dock-pane[hidden] {
-	display: none;
-}
-.design-pane-scroll {
-	display: flex;
-	flex: 1;
-	flex-direction: column;
-	min-block-size: 0;
-	min-inline-size: 0;
-	overflow-y: auto;
-	width: 100%;
-}
-.design-bounded .design-pane-scroll,
-.design-regions .design-list-pane .design-pane-scroll {
-	overflow-anchor: none;
-}
 .design-pane-title {
 	align-items: center;
 	display: flex;
@@ -609,77 +121,13 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
-.design-pane-scroll > .design-pane-title {
-	min-height: 44px;
-	box-sizing: border-box;
-	border-bottom: 1px solid var(--design-rule);
-	padding: 4px 12px;
-}
-.design-dock-pane {
-	--design-pane-inset: 16px;
-}
-.design-list-body,
-.design-detail-body {
-	padding: 8px var(--design-pane-inset) 16px;
-}
-.design-detail-body {
-	align-self: center;
-	box-sizing: border-box;
-	display: flex;
-	flex-direction: column;
-	gap: 12px;
-	max-width: 1000px;
-	width: 100%;
-}
-/* A list footer that moves into the detail keeps the detail's own column. */
-.design-detail > .design-list-footer {
-	align-self: center;
-	box-sizing: border-box;
-	max-width: 1000px;
-	width: 100%;
-}
-/* A list that spans because it has no detail keeps its rows, search and empty state in a readable column. */
-@media (width >= 800px), (640px <= width < 800px) and (height >= 600px) {
-	.design-panes:not(.design-split) > .design-list-pane > .design-pane-scroll > .design-list-body,
-	.design-panes:not(.design-split) > .design-list-pane > .design-list-footer {
-		box-sizing: border-box;
-		inline-size: 100%;
-		margin-inline: auto;
-		max-inline-size: 720px;
-	}
-}
-.design-workspace-title,
-.design-detail-title,
-.design-sheet-heading h2 {
+.design-workspace-title {
 	margin: 0;
 }
 .design-workspace-title {
 	font-size: 14px;
 	line-height: 20px;
 }
-.design-detail-title {
-	font-size: 22px;
-	line-height: 28px;
-}
-@media (width >= 1024px) {
-	.design-dock-pane {
-		--design-pane-inset: 24px;
-	}
-}
-.design-back-bar {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	align-self: center;
-	box-sizing: border-box;
-	max-width: 1000px;
-	padding: 4px var(--design-pane-inset) 0;
-	width: 100%;
-}
-.design-back-folded:not(:focus-within) {
-	display: none;
-}
-.design-back,
 .design-icon-control {
 	background: transparent;
 	border: 0;
@@ -693,12 +141,6 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 	min-width: 44px;
 	min-height: 44px;
 	padding: 0;
-}
-.design-back {
-	color: var(--design-ink);
-	font-weight: 600;
-	gap: 6px;
-	padding-inline: 8px;
 }
 .design-icon-control:disabled {
 	opacity: 0.45;
@@ -719,15 +161,9 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 .design-list-dock > .design-pane-title {
 	margin-inline-end: auto;
 }
-/* A tight list header keeps its actions beside the title and drops the sidebar toggle below them. */
 .design-list-dock {
 	container-type: inline-size;
 	container-name: design-dock;
-}
-@container design-dock (width < 296px) {
-	.design-list-dock > .design-pane-title + .design-toolbar {
-		order: 1;
-	}
 }
 .design-toolbar {
 	display: flex;
@@ -735,18 +171,6 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 	flex-wrap: wrap;
 	gap: 4px;
 	min-width: 0;
-}
-/* A narrow screen keeps the toolbar on its row and folds the range and its neighbours into the menu. */
-@media (width < 640px), (640px <= width < 800px) and (height < 600px) {
-	.design-toolbar .design-toolbar-folded {
-		display: none;
-	}
-}
-@media (width >= 800px), (640px <= width < 800px) and (height >= 600px) {
-	/* Menu items carry their own inline flex display; only the wide menu must hide the folded copies. */
-	.design-menu [data-overflow] {
-		display: none !important;
-	}
 }
 .design-toolbar .design-control {
 	padding-inline: 8px;
@@ -756,66 +180,7 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 	background: var(--design-control);
 	font-size: 13px;
 }
-/* A row's menu is its … glyph, shown while the row is hovered or focused. */
-.design-row-menu-trigger {
-	align-items: center;
-	background: transparent;
-	border: 0;
-	border-radius: 0;
-	color: var(--design-secondary);
-	cursor: pointer;
-	display: inline-flex;
-	justify-content: center;
-	min-height: 44px;
-	min-width: 44px;
-	padding: 0;
-}
-.design-row-menu-trigger:focus-visible {
-	outline: 2px solid var(--design-ink);
-	outline-offset: -2px;
-}
-.design-metric-value,
-.design-plot-data strong,
-.design-number-tile strong,
-.design-pane-title time {
-	font-family: 'SF Mono', 'Geist Mono Variable', monospace;
-	font-variant-numeric: tabular-nums;
-}
-.design-sheet-heading {
-	align-items: center;
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-	justify-content: space-between;
-}
-.design-sheet-heading h2 {
-	font-size: 20px;
-	overflow-wrap: anywhere;
-}
-.design-sheet textarea {
-	background: var(--design-canvas);
-	border: 1px solid var(--design-rule);
-	border-radius: 8px;
-	box-sizing: border-box;
-	color: inherit;
-	display: block;
-	font: inherit;
-	font-size: max(16px, 1em);
-	line-height: 1.5;
-	margin-block: 12px;
-	min-height: 8rem;
-	padding: 12px;
-	resize: vertical;
-	width: 100%;
-}
-.design-sheet textarea::placeholder {
-	color: var(--design-quiet);
-	opacity: 1;
-}
-.design-sheet :is(input, button, textarea):focus-visible,
 .design-menu-item:focus-visible,
-.design-row:focus-visible,
-.design-empty:focus-visible,
 .design-control:focus-visible {
 	outline: 2px solid var(--design-ink);
 	outline-offset: -2px;
@@ -844,429 +209,11 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 		flip-inline,
 		flip-block flip-inline;
 }
-.design-action-row {
-	align-items: center;
-	display: flex;
-	position: relative;
-}
-.design-action-row > .design-row {
-	min-width: 0;
-}
-/* A touch row keeps the trigger in its flow beside the date; a hover row overlays it instead. */
-.design-action-row > .design-row-menu-trigger {
-	color: var(--design-secondary);
-}
-@media (hover: hover) and (pointer: fine) {
-	/* The trigger lies over the row's trailing edge, so a hidden one leaves the row its whole width. */
-	.design-action-row > .design-row-menu-trigger {
-		inset-block-start: 50%;
-		inset-inline-end: 4px;
-		position: absolute;
-		transform: translateY(-50%);
-	}
-	/* While the trigger shows it replaces the date or trailing text under it, so the two never paint over each other. */
-	.design-action-row:hover > .design-row :is(.design-row-date, .design-row-trailing),
-	.design-action-row:focus-within > .design-row :is(.design-row-date, .design-row-trailing),
-	.design-action-row:has([data-menu-open]) > .design-row :is(.design-row-date, .design-row-trailing) {
-		visibility: hidden;
-	}
-}
-.design-action-row::before,
-.design-row:not(.design-action-row > .design-row)::before {
-	background: var(--design-row-rule, var(--design-rule));
-	content: '';
-	height: 1px;
-	inset-block-start: 0;
-	inset-inline: 0;
-	position: absolute;
-}
-.design-row {
-	position: relative;
-}
-.design-row-body {
-	flex-wrap: wrap;
-}
-.design-row-body > :first-child {
-	flex-basis: min(100%, 112px) !important;
-}
-.design-row-text {
-	overflow-wrap: anywhere;
-}
-.design-row[data-interactive] .design-row-text {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-.design-row-trailing {
-	margin-inline-start: auto;
-	max-width: 100%;
-	min-width: 0;
-	overflow-wrap: anywhere;
-	text-align: end;
-}
-.design-metric {
-	justify-content: flex-end;
-	flex-wrap: wrap;
-}
-.design-metric-value {
-	font-variant-numeric: tabular-nums;
-	overflow-wrap: anywhere;
-}
-.design-row-trailing .design-fit-trend {
-	display: none;
-}
-/* In a very narrow row the figure can wrap below. Otherwise reserve the full label and figure before the trend. */
-@container design-row (width >= 200px) {
-	.design-row-body:has(> .design-row-trailing > .design-fit-metric) {
-		display: grid !important;
-		grid-template-columns: minmax(0, max-content) minmax(0, 1fr) max-content;
-		column-gap: 0 !important;
-	}
-	.design-row-body:has(> .design-row-trailing > .design-fit-metric) > :first-child {
-		padding-inline-end: 10px;
-	}
-	.design-row-trailing:has(> .design-fit-metric),
-	.design-row-trailing > .design-fit-metric {
-		display: contents;
-	}
-	.design-row-trailing .design-fit-trend {
-		container: design-fit-trend / inline-size;
-		display: block;
-	}
-	.design-row-trailing .design-fit-trend > .design-spark {
-		display: none;
-	}
-}
-@container design-fit-trend (width >= 52px) {
-	.design-row-trailing .design-fit-trend > .design-spark {
-		display: block;
-		margin-inline: auto 8px;
-	}
-}
-.design-number-tile {
-	box-sizing: border-box;
-	display: flex;
-	flex-direction: column;
-	flex: 1 1 0;
-	min-width: min(128px, 100%);
-}
-.design-number-tile strong {
-	font-variant-numeric: tabular-nums;
-	overflow-wrap: anywhere;
-}
-.design-tile-unit {
-	font-size: 12px;
-	margin-inline-start: 3px;
-}
-.design-status {
-	align-items: center;
-	align-self: flex-start;
-	display: inline-flex;
-	font-size: 13px;
-	gap: 6px;
-	overflow-wrap: anywhere;
-}
-.design-status-pill {
-	background: color-mix(in srgb, var(--design-status-tone) 12%, transparent);
-	border-radius: 0;
-	color: var(--design-status-tone);
-	min-height: 24px;
-	padding-inline: 8px;
-}
-
-.design-metric-value {
-	white-space: pre-line;
-}
 .design-menu-item {
 	min-height: 44px;
 }
-/* The detail dock's chooser stays in its own segment, even when it needs to scroll. */
-.design-panes[data-seam='columns'] > .design-detail {
-	--design-menu-start: calc(var(--design-segment-start) + 12px);
-	--design-menu-width: env(viewport-segment-width 1 0);
-}
-.design-panes[data-seam='rows'] > .design-detail {
-	--design-menu-height: env(viewport-segment-height 0 1);
-}
-.design-panes[data-seam] > .design-detail > .design-dock .design-menu {
-	inset: auto 12px calc(66px + env(safe-area-inset-bottom, 0px)) var(--design-menu-start, 12px);
-	margin: 0 auto;
-	max-block-size: calc(var(--design-menu-height, 100dvh) - 78px);
-	max-inline-size: calc(var(--design-menu-width, 100dvw) - 24px);
-	min-inline-size: min(160px, calc(var(--design-menu-width, 100dvw) - 24px));
-	position-area: none;
-	position-try-fallbacks: none;
-}
-/* A dock's menu opens under its button, in the room the window leaves below the dock. */
-@media (orientation: landscape) and (height < 560px) {
-	.design-dock .design-menu {
-		max-block-size: calc(100dvh - 80px);
-		position-area: block-end span-inline-start;
-		position-try-fallbacks: none;
-	}
-}
-
-.design-action-set {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px;
-}
-.design-port {
-	align-self: flex-start;
-	border: 1px solid var(--design-rule);
-	padding-inline: 5px;
-	font:
-		12px/18px 'SF Mono',
-		'Geist Mono Variable',
-		monospace;
-	font-variant-numeric: tabular-nums;
-}
-.design-row-title {
-	display: -webkit-box;
-	overflow: hidden;
-	-webkit-line-clamp: 2;
-	-webkit-box-orient: vertical;
-}
-.design-row[data-interactive] .design-row-title {
-	white-space: normal;
-}
-
-.design-site-link {
-	color: inherit;
-}
-.design-site-error {
-	color: var(--design-error);
-}
-.design-site-warning {
-	color: var(--design-warning);
-}
-
-.design-avatar,
-.design-brand-chip {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	flex: none;
-	width: var(--size);
-	height: var(--size);
-	overflow: hidden;
-	background: var(--design-control);
-}
-.design-avatar {
-	position: relative;
-	border-radius: 50%;
-	font-size: calc(var(--size) * 0.4);
-	font-weight: 700;
-}
-.design-avatar img {
-	height: 100%;
-	width: 100%;
-	position: absolute;
-	inset: 0;
-	object-fit: cover;
-}
-.design-brand-chip {
-	border: 1px solid var(--design-rule);
-	box-sizing: border-box;
-}
-.design-mask {
-	width: var(--size);
-	height: var(--size);
-	flex: none;
-	mask: var(--mark) center / contain no-repeat;
-	background: currentColor;
-}
-.design-button:has(.design-mask) {
-	flex-direction: row;
-	gap: 8px;
-}
-.design-log-workspace {
-	display: flex;
-	height: 100%;
-	min-width: 0;
-}
-.design-log-workspace > main {
-	flex: 1;
-	min-width: 0;
-}
-.design-range .design-button[aria-pressed='true'] {
-	background: var(--design-ink) !important;
-	color: var(--design-canvas);
-}
-.design-range .design-button {
-	font-variant-numeric: tabular-nums;
-	min-width: 32px !important;
-}
-.design-segmented,
-.design-range {
-	display: inline-flex;
-	border: 1px solid var(--design-rule);
-	gap: 0;
-	flex-wrap: wrap;
-}
-:is(.design-segmented, .design-range) > .design-button {
-	border: 0 !important;
-	min-height: 24px !important;
-}
-:is(.design-segmented, .design-range) > .design-button + .design-button {
-	border-inline-start: 1px solid var(--design-rule) !important;
-}
-.design-segmented .design-button[aria-pressed='true'] {
-	background: var(--design-ink) !important;
-	color: var(--design-canvas);
-}
-.design-metric-value > span {
-	display: block;
-}
-.design-log-workspace:not(.design-compact-workspace):has(.design-detail:not([hidden])) .design-list-dock .design-range,
-.design-log-workspace .design-detail .design-toolbar[aria-label$='list actions'] .design-range {
-	display: none;
-}
-@media (width >= 1024px) {
-	.design-log-workspace:not(.design-compact-workspace) {
-		--design-initial-list: calc(100% - 440px);
-	}
-	.design-log-workspace {
-		--workload-grid: 22px minmax(0, 1.4fr) minmax(120px, 1fr) 126px 84px minmax(52px, 0.7fr);
-	}
-	.design-log-workspace .design-dock-pane {
-		--design-pane-inset: 0px;
-	}
-	.design-log-workspace .design-list-body {
-		container: workload-list / inline-size;
-	}
-	.design-log-workspace .design-detail-body {
-		padding: 8px 12px;
-	}
-	.design-log-workspace .design-detail .design-grid {
-		height: 110px;
-	}
-	.design-log-workspace .design-detail .design-history {
-		padding: 8px;
-	}
-	.design-log-workspace .design-list-body > div > :first-child:empty {
-		height: 0 !important;
-	}
-}
-@media (width >= 1700px) {
-	.design-log-workspace:not(.design-compact-workspace) {
-		--design-initial-list: calc(100% - 520px);
-	}
-}
-@media (width >= 3000px) {
-	.design-log-workspace:not(.design-compact-workspace) {
-		--design-initial-list: 56.4vw;
-	}
-}
-@container workload-list (width >= 580px) {
-	.design-list-body .design-row {
-		display: grid !important;
-		grid-template-columns: var(--workload-grid);
-		grid-auto-flow: column;
-		align-items: center;
-		column-gap: 8px !important;
-		padding: 0 46px 0 8px !important;
-	}
-	.design-list-body
-		.design-row
-		:is(.design-row-body, .design-row-lead, .design-row-trailing, .design-fit-metric, .design-metric-value) {
-		display: contents !important;
-	}
-	.design-list-body .design-row {
-		min-height: 32px !important;
-	}
-	.design-list-body .design-row > .design-chip {
-		grid-column: 1;
-		grid-row: 1;
-	}
-	.design-list-body .design-row-lead > :first-child {
-		grid-area: 1 / 2;
-		min-width: 0;
-	}
-	.design-list-body .design-row-lead > .design-row-text {
-		grid-area: 1 / 3;
-		min-width: 0;
-		justify-self: start;
-		max-width: 100%;
-		overflow: hidden;
-		white-space: nowrap;
-		text-overflow: ellipsis;
-	}
-	.design-list-body .design-row .design-row-title {
-		display: block;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-	.design-list-body .design-row-trailing > :only-child:not(.design-fit-metric),
-	.design-list-body .design-metric-value > span {
-		grid-row: 1;
-		text-align: end;
-		white-space: nowrap;
-	}
-	.design-list-body .design-metric-value > span:first-child {
-		grid-column: 4;
-	}
-	.design-list-body .design-row-trailing > :only-child:not(.design-fit-metric),
-	.design-list-body .design-metric-value > span:last-child {
-		grid-column: 5;
-	}
-	.design-list-body .design-row-trailing .design-fit-trend {
-		grid-area: 1 / 6;
-		display: block;
-		container: none;
-		min-width: 0;
-	}
-	.design-list-body .design-fit-trend > .design-spark {
-		display: block;
-		width: 100%;
-		height: 18px;
-		margin: 0;
-	}
-	.design-list-body .design-action-row > .design-row-menu-trigger {
-		position: absolute;
-		inset-inline-end: 0;
-		top: 50%;
-		transform: translateY(-50%);
-	}
-}
-.design-row > .design-chip {
-	width: 22px !important;
-	height: 22px !important;
-}
-.design-row > .design-chip :is(img, svg) {
-	max-width: 18px;
-	max-height: 18px;
-}
-.design-port {
-	white-space: nowrap;
-}
-.design-source-mark {
-	flex: none;
-	object-fit: contain;
-}
-.design-row-description {
-	font-size: 12px;
-	line-height: 17px;
-	color: var(--design-secondary);
-	min-width: 0;
-}
-.design-row-date {
-	color: var(--design-secondary);
-	font:
-		12px/16px 'SF Mono',
-		monospace;
-	white-space: nowrap;
-	flex: none;
-	font-variant-numeric: tabular-nums;
-}
 .design-toolbar button:has(svg) {
 	gap: 5px;
-}
-@media (hover: hover) and (pointer: fine) {
-	.design-action-row:not(:hover, :focus-within, :has([data-menu-open])) > .design-row-menu-trigger {
-		opacity: 0;
-	}
 }
 .design-workspace-bar {
 	min-height: 44px;
@@ -1275,79 +222,7 @@ html[data-design-first-load='waiting'] [data-design-first-pending] > .design-del
 .design-workspace-bar > .design-pane-title {
 	margin-inline-end: 0;
 }
-.design-workspace-bar > .design-toolbar:last-child {
-	margin-inline-start: auto;
-}
-/* The search keeps room for its placeholder and text beside a crowded toolbar. */
-.design-workspace-bar > .design-search {
-	flex: 1 1 168px;
-	max-width: min(440px, 42vw);
-	min-width: min(168px, 100%);
-}
-.design-dock > .design-pane-title .design-chip {
-	font-size: 9px !important;
-	line-height: 1;
-	width: 22px !important;
-	height: 22px !important;
-}
-.design-dock > .design-pane-title .design-chip > * {
-	max-width: 18px;
-	max-height: 18px;
-}
-.design-dock > .design-pane-title :is(.design-detail-title, .design-workspace-title) {
+.design-dock > .design-pane-title .design-workspace-title {
 	font-size: 14px;
 	line-height: 20px;
-}
-.design-dock > .design-pane-title .design-caption {
-	font-size: 12px;
-	margin: 0;
-}
-.design-detail > .design-dock:has(> .design-pane-title) {
-	justify-content: space-between;
-}
-.design-log-workspace .design-pane-title .design-site-link {
-	font-size: 13px;
-	font-weight: normal;
-}
-@media (width >= 1024px) {
-	.design-log-workspace .design-detail > .design-dock:has(.design-range) {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) repeat(3, auto);
-		padding-block: 4px;
-	}
-	.design-log-workspace .design-detail > .design-dock > .design-pane-title {
-		grid-area: 2 / 1;
-	}
-	.design-log-workspace .design-toolbar:has(> .design-range):not(.design-workspace-bar > .design-toolbar) {
-		display: contents;
-	}
-	.design-log-workspace .design-detail .design-toolbar > * {
-		grid-row: 2;
-	}
-	.design-log-workspace .design-detail .design-toolbar > .design-range {
-		grid-area: 1 / 1 / 2 / -1;
-		justify-self: end;
-	}
-}
-@container workload-list (width >= 580px) {
-	.design-list-body [data-motion-key='machine'] .design-row-lead > .design-row-text {
-		grid-column: 4;
-		justify-self: end;
-	}
-}
-.design-log-workspace .design-dock > div > .design-site-link {
-	display: inline-flex;
-	align-items: center;
-	box-sizing: border-box;
-	min-height: 28px;
-	padding-inline: 8px;
-	border: 1px solid var(--design-rule);
-	background: var(--design-control);
-	font-size: 13px;
-	text-decoration: none;
-}
-
-a.design-row {
-	color: inherit;
-	text-decoration: none;
 }

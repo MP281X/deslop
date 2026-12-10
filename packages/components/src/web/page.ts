@@ -1,4 +1,4 @@
-import {Array, Effect, Layer, MutableRef, Option, Predicate, pipe} from 'effect'
+import {Effect, Layer, Predicate} from 'effect'
 
 import type {Router} from 'effect/ui'
 import {BrowserRouter} from 'effect/ui/html'
@@ -13,32 +13,6 @@ export function mountPage(
 	root.style.boxSizing = 'border-box'
 	root.style.padding =
 		'env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'
-
-	const page = root.ownerDocument.documentElement
-	if (page.hasAttribute('data-design-first-load')) {
-		// Only the pending panes present at the first mount inherit navigation's deadline.
-		const panes = MutableRef.make(Option.none<readonly Element[]>())
-		const initial = new MutationObserver(() => {
-			if (root.firstElementChild === null) return
-			if (
-				pipe(
-					MutableRef.get(panes),
-					Option.getOrElse(() => {
-						const first = Array.fromIterable(root.querySelectorAll('[data-design-pending]'))
-						for (const pane of first) pane.setAttribute('data-design-first-pending', '')
-						MutableRef.set(panes, Option.some(first))
-						return first
-					}),
-					Array.some(pane => root.contains(pane))
-				)
-			) {
-				return
-			}
-			page.removeAttribute('data-design-first-load')
-			initial.disconnect()
-		})
-		initial.observe(root, {childList: true, subtree: true})
-	}
 
 	mount(root).pipe(Layer.provide(BrowserRouter.layer({routes})), Layer.launch, Effect.runFork)
 }

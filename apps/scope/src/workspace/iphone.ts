@@ -42,7 +42,7 @@ export const ScopeIPhoneApp = scopeApp()(Native.vocabulary, (h, screen) =>
 		view: filter =>
 			NativeTheme(h, scheme => {
 				const ui = nativeComponents<never>({hue: hues.scope, scheme, system})
-				return Option.match(shellProblem(h, ui, screen, Option.none()), {
+				return Option.match(shellProblem(h, ui, screen), {
 					onNone: () =>
 						h.view
 							.style(NATIVE_STYLES[scheme].frame)

@@ -85,7 +85,7 @@ function countPart(count: number, singular: string, plural: string) {
 export function Directory(h: PhoneHost, screen: GatewayScreen) {
 	return NativeTheme(h, scheme => {
 		const ui = nativeComponents<never>({hue: hues.gateway, scheme, system})
-		return Option.match(shellProblem(h, ui, {...screen, selection: screen.directory.selection}, Option.none()), {
+		return Option.match(shellProblem(h, ui, {...screen, selection: screen.directory.selection}), {
 			onNone: () => {
 				const directory = {
 					board: boardOf(screen.directory.usagePeriod, {

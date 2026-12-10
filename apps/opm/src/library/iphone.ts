@@ -179,7 +179,7 @@ function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow) {
 		.key(chapter.data.id)
 		.prop('modifiers', [{$type: 'tag', tag: chapter.data.id}])
 		.children(
-			contextMenu(system, labeled, [chapter.mark], screen.choose, Option.none()),
+			contextMenu(system, labeled, [chapter.mark], screen.choose),
 			system
 				.Slot<never>()
 				.prop('name', 'actions')

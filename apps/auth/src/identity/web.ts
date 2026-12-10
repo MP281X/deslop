@@ -4,7 +4,6 @@ import type {View} from 'effect/ui'
 
 import type {PaneLeaf} from '@deslop/components/model'
 import {accountNotice, problemScreen} from '@deslop/components/shell'
-import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
 import {headerActions, rangeControl, sheet, splitPane} from '@deslop/components/web/split'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -23,7 +22,7 @@ import type {WebHost} from '#sessions/web.ts'
 type WebLeaf = PaneLeaf<View.Input<never>>
 
 // The shared drawing the screen's problem and the account's notice are made of.
-const ui = webComponents<never>({hue: hues.auth})
+const ui = webComponents<never>()
 
 // Auth's one screen: the viewer's requests over the range, their sessions and the people, beside the one chosen. Someone not in yet sees why, and how to get in.
 export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {

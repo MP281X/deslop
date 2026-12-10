@@ -4,7 +4,6 @@ import {Html} from 'effect/ui/html'
 
 import type {ToolbarOptions} from '@deslop/components/model'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
-import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
 import {headerActions, rangeControl, splitPane} from '@deslop/components/web/split'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -38,7 +37,7 @@ function listHref(screen: ScopeScreen) {
 	)
 }
 
-const ui = webComponents<never>({hue: hues.scope})
+const ui = webComponents<never>()
 
 // Scope's one screen: the operations and the runs over the range beside the one chosen.
 export const ScopeWebApp = scopeApp()(Html.vocabulary, (h, screen) =>
@@ -46,7 +45,7 @@ export const ScopeWebApp = scopeApp()(Html.vocabulary, (h, screen) =>
 		key: 'source',
 		props: {app: screen.directorySource, range: screen.range},
 		view: filter =>
-			Option.match(shellProblem(h, ui, screen, Option.none()), {
+			Option.match(shellProblem(h, ui, screen), {
 				onNone: () =>
 					h.div.children(
 						splitPane(h, {

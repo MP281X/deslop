@@ -69,25 +69,16 @@ export type MirrorOptions = {
 	// Data that is no longer current: the chart is dimmed and answers no tap or key.
 	readonly held?: boolean
 	readonly label: string
-	// What each colour stands for, under the axis; none leaves it out.
-	readonly legend?: readonly {readonly color: string; readonly label: string}[]
 	// The moment the chart shows: its slot and what it reads there. Given, the chart is one slider the arrow keys move; none leaves it a picture.
 	readonly moment?: {readonly index: number; readonly text: string}
 	// The slot a tap chose, marked behind its bar.
 	readonly picked?: number | undefined
-	// What the gutter beside the plot names: each half and its scale; none leaves the gutter out.
-	readonly scale?: {
-		readonly down: {readonly name: string; readonly scale: string}
-		readonly up: {readonly name: string; readonly scale: string}
-	}
 	readonly slots: number
 	// Labels under chosen slots; none leaves the time axis out.
 	readonly ticks: readonly MirrorTick[]
 	readonly up: readonly MirrorBar[]
 	// The chart's tap, from a component's part.
 	readonly watch?: View.Part<string, [mount: Mount.Issued<MirrorTap, never, unknown, MirrorTap>]>
-	// A chart of one half filling the whole height.
-	readonly whole?: boolean
 }
 
 function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, options: {readonly up: boolean}) {
@@ -152,8 +143,8 @@ function gridOf(bars: readonly MirrorBar[], format: (value: number) => string, m
 
 // Two stacked bar charts back to back, such as CPU above and memory below one centre line. Every chart drawn with the same slots lines up with the others.
 export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
+	// The chart fills its height with one half, and mirrors about the centre line once the lower half carries bars.
 	const hasDown = Array.some(options.down, bar => bar.y > 0)
-	const showDown = options.whole !== true || hasDown
 	const grid = Option.map(Option.fromUndefinedOr(options.grid), format => gridOf(options.up, format, 3))
 	const downGrid = Option.flatMap(Option.fromUndefinedOr(options.grid), format =>
 		hasDown ? Option.some(gridOf(options.down, format, 1)) : Option.none()
@@ -187,7 +178,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 		half(h, up, options.slots, {up: true})
 	)
 	const lowerHalf =
-		showDown &&
+		hasDown &&
 		h.div.class('design-mirror-half design-mirror-lower').children(
 			...Option.toArray(
 				Option.map(downGrid, found =>
@@ -239,24 +230,10 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 		)
 	return h.div
 		.class('design-mirror')
-		.attr('data-scale', options.scale === undefined ? undefined : '')
 		.attr('data-held', options.held === true ? '' : undefined)
 		.attr('data-grid', Option.isSome(grid) ? '' : undefined)
 		.style({'--mirror-height': options.height})
 		.children(
-			options.scale !== undefined && [
-				h.div
-					.key('scale')
-					.class('design-mirror-scale')
-					.attr('aria-hidden', 'true')
-					.children(
-						h.span
-							.class('design-mirror-up-name')
-							.children(h.span.children(options.scale.up.name), options.scale.up.scale),
-						h.span.class('design-mirror-middle').children(options.scale.down.name),
-						h.span.class('design-mirror-down-scale').children(options.scale.down.scale)
-					)
-			],
 			Option.match(Option.fromUndefinedOr(options.watch), {
 				onNone: Function.constant(plot),
 				onSome: watching => watching(plot, Tap({}))
@@ -283,18 +260,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 								.children(tick.label)
 						)
 					)
-			],
-			options.legend !== undefined &&
-				!Array.isReadonlyArrayEmpty(options.legend) &&
-				h.ul
-					.key('legend')
-					.class('design-mirror-legend')
-					.attr('aria-hidden', 'true')
-					.children(
-						Array.map(options.legend, entry =>
-							h.li.key(entry.label).style({'--legend-color': entry.color}).children(entry.label)
-						)
-					)
+			]
 		)
 }
 

@@ -1,21 +1,24 @@
+import type {Native} from '@effect/ui-native'
+
 import {Array, Function, Option} from 'effect'
 
+import type {SheetOptions} from '@deslop/components/model'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {list, row, section} from '@deslop/components/native/pane'
-import type {ColumnOptions} from '@deslop/components/native/pane'
+import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import {splitPane} from '@deslop/components/native/split'
+import type {ColumnOptions} from '@deslop/components/native/split'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
+import {formField} from '@deslop/components/native/writing-field'
 import {READY} from '@deslop/components/panes'
-import type {PaneRead} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
-import {hues} from '@deslop/components/styles'
+import {hues, palettes} from '@deslop/components/styles'
 
 import type {ItemsScreen} from '#app'
 
-import {Shown, addSheet, addToolbar, paneRead, shownDetail, titleField} from './screen.ts'
+import {STALE, SUBMIT, Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
 
 function unavailable(title: string) {
 	return {
@@ -29,35 +32,23 @@ function unavailable(title: string) {
 export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 	return NativeTheme(h, scheme => {
 		const ui = nativeComponents<never>({hue: hues.deploy, scheme, system})
-		const shown = paneRead(screen)
-		// Until the items are read there is nothing to list; a failed read says so, and reopens by itself.
-		const read: PaneRead = {
-			loading: shown.state === 'loading',
-			problem: shown.state === 'failed' ? Option.some(shown.text) : Option.none(),
-			retry: true
-		}
-		// Add's sheet: the title, and Add in its bar.
-		const sheet = Option.getOrUndefined(
-			Option.map(screen.draft, draft => ({
-				...addSheet(screen, draft),
-				actions: ui.button(h, {disabled: !screen.canSubmit, form: 'add-item', label: 'Add', press: screen.add}),
-				body: [
-					ui.form(h, 'add-item', screen.add, [ui.textField(h, titleField(screen, draft))]),
-					...Array.map(Option.toArray(draft.problem), problem => ui.paragraph(h, problem, true))
-				]
-			}))
-		)
-		return Option.getOrElse(shellProblem(h, ui, screen, Option.none()), () =>
-			h.view
-				.style(NATIVE_STYLES[scheme].frame)
-				.children(
+		return Option.match(shellProblem(h, ui, screen), {
+			onNone: () => {
+				const read = paneRead(screen)
+				const stale = staleLine(screen)
+				return h.view.style(NATIVE_STYLES[scheme].frame).children(
 					splitPane<never>(h, system, {
-						detail: Shown.match(shownDetail(screen, shown), {
+						detail: Shown.match(shownDetail(screen, read), {
 							Item: found => ({
 								content: () =>
 									list<never>(system, {
 										key: `item:${found.item.id}`,
-										rows: section<never>(system, 'body', '', system.Text<never>().prop('text', found.item.body))
+										rows: section<never>(
+											system,
+											'body',
+											'',
+											row<never>(system, {id: 'body', name: found.item.body, wrap: true})
+										)
 									}),
 								read: READY,
 								subtitle: found.item.line,
@@ -69,11 +60,30 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 						}),
 						list: {
 							content: () =>
-								Array.isReadonlyArrayEmpty(screen.list)
+								Array.isReadonlyArrayEmpty(screen.list) && Option.isNone(stale)
 									? system.Unavailable<never>().prop('title', 'No Items').prop('systemImage', 'tray')
 									: list<never>(system, {
 											key: 'items',
-											rows: Array.map(screen.list, item => row<never>(system, {id: item.id, name: item.title})),
+											rows: [
+												...Option.toArray(
+													// A section, not a row: a row carries a selection tag, and the list must not highlight the stale line.
+													Option.map(stale, text =>
+														section<never>(
+															system,
+															STALE,
+															text,
+															rowAction<never>(
+																system,
+																{disabled: false, hue: palettes[scheme].accent.deploy, label: 'Retry'},
+																el => screen.retry(el, 'buttonPress')
+															)
+														)
+													)
+												),
+												...Array.map(screen.list, item =>
+													row<never>(system, {id: item.id, name: item.title, subtitle: item.line})
+												)
+											],
 											selection: {id: screen.selection.id, select: screen.chosen}
 										}),
 							read,
@@ -82,9 +92,46 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 						},
 						retry: screen.retry
 					}),
-					overlay(h, system, {sheet}),
+					overlay(h, system, {
+						// Add's sheet: the title field, its problem under it, and Add in its bar.
+						sheet: Option.getOrUndefined(
+							Option.map(
+								screen.draft,
+								draft =>
+									({
+										body: system
+											.Group<never>()
+											.children(
+												formField(h, system, {
+													disabled: draft.pending,
+													input: screen.editTitle,
+													key: 'title',
+													label: 'Title',
+													placeholder: 'Item title',
+													value: draft.title
+												}),
+												...Option.toArray(
+													Option.map(draft.problem, problem =>
+														section<never>(system, 'problem', '', system.Text<never>().prop('text', problem))
+													)
+												)
+											),
+										dismiss: screen.cancelAdd,
+										label: 'Add Item',
+										open: true,
+										pending: draft.pending,
+										toolbar: {
+											actions: [{disabled: !screen.canSubmit, id: SUBMIT, label: 'Add', symbol: 'checkmark'}],
+											choose: screen.choose
+										}
+									}) satisfies SheetOptions<Native.NoTextInput<never>>
+							)
+						)
+					}),
 					...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
 				)
-		)
+			},
+			onSome: Function.identity
+		})
 	})
 }
