@@ -48,7 +48,7 @@ export type ServerRow = {
 	// Why the last connect failed, for the server's page to say beside Retry.
 	readonly failure: Option.Option<string>
 	readonly id: ServerId
-	readonly item: RowData
+	readonly item: RowData<ServerId>
 	readonly mark: ReturnType<typeof markOf>
 	// The tools its last discovery listed, in its order.
 	readonly names: readonly string[]

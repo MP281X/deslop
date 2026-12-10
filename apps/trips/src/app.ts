@@ -27,6 +27,7 @@ import {boardingPass} from './pass/screen.ts'
 import {ImportBooking, OpenDocument, Run, navigation} from './reads.ts'
 import {Message, ownerOf, definition, update, toolbarButton} from './workspace/screen.ts'
 
+import {FlightId} from '#flights/contract.ts'
 import type {DocumentId} from '#flights/contract.ts'
 import {bookingFile, emptyBooking, hasDraft, shownBoard} from '#flights/screen.ts'
 import type {TicketSelection} from '#flights/screen.ts'
@@ -129,9 +130,14 @@ const Screen = definition.make({
 				)
 			),
 			// The row a native list's selection opens, or none after Back.
-			chosen: p.part(chooseRow<Message>({back: Message.Back(), open: row => Option.some(Message.Select({id: row}))})),
+			chosen: p.part(
+				chooseRow<Message>({
+					back: Message.Back(),
+					open: row => Option.map(Schema.decodeOption(FlightId)(row), chosen => Message.Select({id: chosen}))
+				})
+			),
 			confirm: p.part((el, event: string) => el.on(event, Message.ConfirmedDelete())),
-			connect: p.part((el, event: string, flightId: string) => el.on(event, Message.Connect({id: flightId}))),
+			connect: p.part((el, event: string, flightId: FlightId) => el.on(event, Message.Connect({id: flightId}))),
 			defaultId: Option.map(flight, found => found.id),
 			detailToolbar: Array.map(detailToolbar, item => item.action),
 			dialog: model.dialog,
@@ -162,7 +168,7 @@ const Screen = definition.make({
 			// A route the page does not answer comes before whatever failed to load.
 			reads: notFound ? Array.empty<AsyncResult.AsyncResult<unknown, unknown>>() : [model.account, model.board],
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
-			requestDelete: p.part(chooseToolbar<Message>(Message.OpenedDelete)),
+			requestDelete: p.part(chooseToolbar(FlightId, Message.OpenedDelete)),
 			retryImport: Boolean.every([Option.isSome(model.paste.error), hasDraft(model.paste)]),
 			routeMissing: notFound,
 			selection: selection(p, {
@@ -183,7 +189,7 @@ const Screen = definition.make({
 										)
 						}),
 				open: true,
-				select: rowId => Message.Select({id: rowId})
+				select: (rowId: FlightId) => Message.Select({id: rowId})
 			}),
 			submit: p.part((el, event: string) =>
 				el.on(event, Message.Import({dropped: false, input: Option.none()}), {preventDefault: true})

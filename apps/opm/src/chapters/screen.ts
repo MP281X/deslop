@@ -9,6 +9,7 @@ import {ChapterIdentity, ChapterKey, ChapterNumber, Manifest, ReadingChapter, Re
 import {Places, openedPlace, savedPage} from './shared.ts'
 
 import {OpmRoute, targetOf, Library, emptyLibrary, indexLibrary, markTurn} from '#library/screen.ts'
+import type {MarkChoice} from '#library/screen.ts'
 import {denied} from '#offline/screen.ts'
 
 export const emptyPositions = HashMap.empty<ChapterKey, ProgressPoint>()
@@ -65,9 +66,9 @@ export const chaptersMessages = {
 export type ChaptersModel = typeof ChaptersModel.Type
 const ChaptersModel = Schema.Struct({...chaptersFields, native: Schema.Boolean, route: OpmRoute})
 
-export function markedChapter<Model extends ChaptersModel>(model: Model, id: string) {
+export function markedChapter<Model extends ChaptersModel>(model: Model, mark: MarkChoice) {
 	if (!AsyncResult.isSuccess(model.progress)) return undefined
-	const turn = markTurn(model.library, model.places, model.progress.value, id)
+	const turn = markTurn(model.library, model.places, model.progress.value, mark)
 	if (turn === undefined) return undefined
 	const key = keyOf(turn.position)
 	return Option.match(model.reader, {

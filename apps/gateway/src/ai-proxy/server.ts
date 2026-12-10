@@ -43,7 +43,16 @@ import type {User, UserId} from '@deslop/runtime/shared/auth'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {admit} from './admission.ts'
-import {AiKey, AiKeyEntry, AiKeyIdentity, AiProvider, AiRefusalError, JsonBody, keyProvider} from './contract.ts'
+import {
+	AiKey,
+	AiKeyEntry,
+	AiKeyId,
+	AiKeyIdentity,
+	AiProvider,
+	AiRefusalError,
+	JsonBody,
+	keyProvider
+} from './contract.ts'
 import type {AiSetKey} from './contract.ts'
 import {prepareInference} from './inference.ts'
 import {migrations} from './migrations.ts'
@@ -305,7 +314,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 				return yield* pipe(
 					saveKey({
 						addedAt: Model.Override(yield* DateTime.now),
-						keyId: yield* random.uuidV4(),
+						keyId: AiKeyId.make(yield* random.uuidV4()),
 						last4: String.slice(Redacted.value(input.secret), -4),
 						lastStatus: Option.none(),
 						owner: id,

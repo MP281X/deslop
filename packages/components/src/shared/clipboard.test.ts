@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Context, Effect, Function, Layer, MutableRef, Option} from 'effect'
 
-import {inspectClipboard} from './clipboard.ts'
+import {CopyId, inspectClipboard} from './clipboard.ts'
 import type {ClipboardKind, ClipboardOffer} from './clipboard.ts'
 
 class Board extends Context.Service<Board, ClipboardOffer<string, never>>()(
@@ -10,8 +10,8 @@ class Board extends Context.Service<Board, ClipboardOffer<string, never>>()(
 ) {}
 
 function fixture() {
-	const answered = MutableRef.make('')
-	const id = MutableRef.make('boot:1')
+	const answered = MutableRef.make(CopyId.make(''))
+	const id = MutableRef.make(CopyId.make('boot:1'))
 	const kind = MutableRef.make(Option.some<ClipboardKind>('image'))
 	const account = MutableRef.make(true)
 	const approve = MutableRef.make(true)
@@ -75,7 +75,7 @@ it.effect(
 		assert.strictEqual(MutableRef.get(board.asks), 1)
 		assert.strictEqual(MutableRef.get(board.reads), 0)
 
-		MutableRef.set(board.id, 'boot:2')
+		MutableRef.set(board.id, CopyId.make('boot:2'))
 		MutableRef.set(board.approve, true)
 		assert.deepStrictEqual(yield* (yield* board.inspect()).result ?? Effect.succeedNone, Option.some('original'))
 		assert.strictEqual(MutableRef.get(board.asks), 2)
@@ -102,7 +102,7 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const board = fixture()
 		MutableRef.set(board.onAsk, () => {
-			MutableRef.set(board.id, 'boot:2')
+			MutableRef.set(board.id, CopyId.make('boot:2'))
 		})
 		assert.deepStrictEqual(yield* board.inspect(), {changed: true})
 		assert.strictEqual(MutableRef.get(board.reads), 0)
@@ -116,7 +116,7 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const board = fixture()
 		MutableRef.set(board.onRead, () => {
-			MutableRef.set(board.id, 'boot:2')
+			MutableRef.set(board.id, CopyId.make('boot:2'))
 		})
 		assert.deepStrictEqual(yield* board.inspect(), {changed: true})
 		assert.strictEqual(MutableRef.get(board.reads), 1)

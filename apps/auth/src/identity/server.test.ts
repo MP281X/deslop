@@ -17,14 +17,14 @@ import {
 import {Headers} from 'effect/http'
 
 import {Origins} from '@deslop/runtime/server/origins'
-import {CLIENT_HEADER, GitHubId, IdentifyRequest, UserId, asAuthError} from '@deslop/runtime/shared/auth'
+import {CLIENT_HEADER, GitHubId, IdentifyRequest, SessionId, UserId, asAuthError} from '@deslop/runtime/shared/auth'
 
 import {Identity} from './server.ts'
 
 import {GitHub} from '#github/server.ts'
 import {Member} from '#people/contract.ts'
 import {People} from '#people/server.ts'
-import {CookieSession, SessionId} from '#sessions/contract.ts'
+import {CookieSession} from '#sessions/contract.ts'
 import {Sessions} from '#sessions/server.ts'
 import {StatusJson, WhoisJson} from '#tailnet/contract.ts'
 import {Tailnet, machineCaller} from '#tailnet/server.ts'

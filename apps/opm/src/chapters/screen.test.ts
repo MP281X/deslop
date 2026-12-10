@@ -340,7 +340,7 @@ it('marks a chapter without moving the open art or saving a superseded turn when
 		...moved(catalogued(open(first), AsyncResult.success(Array.map([second, first], entry))), 1),
 		progress: AsyncResult.success({epoch: 'server', positions: HashMap.empty(), version: 0})
 	}
-	const other = markedChapter(model, 'read:manga:254')
+	const other = markedChapter(model, {done: true, key: keyOf(second)})
 	assert.deepStrictEqual(other?.turn, {
 		base: {epoch: 'server', version: 0},
 		mark: Option.some<true>(true),
@@ -348,7 +348,7 @@ it('marks a chapter without moving the open art or saving a superseded turn when
 	})
 	assert.deepStrictEqual(other?.model.reader, model.reader)
 	const marked = pipe(
-		markedChapter(model, 'read:manga:253'),
+		markedChapter(model, {done: true, key: keyOf(first)}),
 		Option.fromUndefinedOr,
 		Option.getOrThrow,
 		result => result.model

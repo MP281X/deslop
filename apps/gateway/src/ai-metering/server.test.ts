@@ -11,6 +11,7 @@ import {UserId} from '@deslop/runtime/shared/auth'
 import type {AiUsageBucket} from './contract.ts'
 import {AiMetering} from './server.ts'
 
+import {AiKeyId} from '#ai-proxy/contract.ts'
 import type {AiProvider} from '#ai-proxy/contract.ts'
 import {AiProxy} from '#ai-proxy/server.ts'
 
@@ -46,7 +47,7 @@ it.layer(layer)(test =>
 			const metering = yield* AiMetering
 			const record = Effect.fnUntraced(function* (owner: UserId, at: DateTime.Utc, body: string, provider: AiProvider) {
 				const metered = yield* metering.observe(
-					{keyId: 'earlier-key', owner, provider},
+					{keyId: AiKeyId.make('earlier-key'), owner, provider},
 					{app: Option.none(), at, model: Option.none()},
 					{accepted: true, sse: false}
 				)

@@ -24,6 +24,7 @@ import {
 	connectionFeedback,
 	definition,
 	DirectoryPane,
+	GatewayChoice,
 	Message,
 	paneFromId,
 	paneId,
@@ -60,12 +61,9 @@ const Screen = definition.make({
 		const mcpUsage = readPane(model.mcpUsage, 'MCP usage')
 		const range = periodOf(model.route)
 		const choose = p.part(
-			chooseToolbar<Message>(request => {
-				if (request.id !== 'submit-entry') return Message.Chosen(request)
-				return Option.match(model.entryDraft, {
-					onNone: () => Message.Chosen(request),
-					onSome: entry => Message.SubmitField({entry})
-				})
+			chooseToolbar(GatewayChoice, choice => {
+				if (choice.id !== 'submit-entry') return Message.Chosen({id: choice.id})
+				return Option.getOrUndefined(Option.map(model.entryDraft, entry => Message.SubmitField({entry})))
 			})
 		)
 		const pane = paneOf(model.route)

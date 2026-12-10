@@ -25,7 +25,7 @@ export const aiProxyMessages = {Keys: {result: KeysRead}}
 
 export type KeyRow = {
 	readonly addedAt: DateTime.Utc
-	readonly item: RowData
+	readonly item: RowData<`key:${AiProvider}`>
 	// The key as shown anywhere: its provider's prefix and last four characters.
 	readonly masked: string
 	readonly provider: AiProvider

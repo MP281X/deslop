@@ -49,6 +49,7 @@ const FontWeight = Schema.Literals([
 type Detent = typeof Detent.Type
 const Detent = Schema.Union([Schema.Struct({fraction: Schema.Finite}), Schema.Literal('large')])
 type Choice = typeof Choice.Type
+// oxlint-disable-next-line @deslop/lint/typed-id -- Swift's wire: it echoes the id back as the `searchScope` event, which the screen decodes into its own scope union.
 const Choice = Schema.Struct({id: Schema.String, label: Schema.String})
 
 // A parameter Swift may go without: a constructor leaves it out unless given.

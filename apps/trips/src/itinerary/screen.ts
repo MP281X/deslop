@@ -17,11 +17,17 @@ export type RowOptions = {
 	// A leg as the list names it: its cities, its flight or train number, the way it travels and when it leaves.
 	readonly leg?: {readonly clock: string; readonly name: string; readonly number: string; readonly symbol: SFSymbol}
 	readonly muted?: boolean
-	readonly problem?: RowData['problem']
+	readonly problem?: RowData<string>['problem']
 	readonly target?: FlightId
 }
 
-export function row(id: string, title: string, muted: string, value: Option.Option<string>, options: RowOptions = {}) {
+export function row<Id extends string>(
+	id: Id,
+	title: string,
+	muted: string,
+	value: Option.Option<string>,
+	options: RowOptions = {}
+) {
 	return {
 		item: {
 			id,
@@ -31,7 +37,7 @@ export function row(id: string, title: string, muted: string, value: Option.Opti
 			summary: Option.none<string>(),
 			title,
 			trailing: value
-		} satisfies RowData,
+		} satisfies RowData<Id>,
 		leg: Option.fromUndefinedOr(options.leg),
 		muted: options.muted === true,
 		target: Option.fromUndefinedOr(options.target)

@@ -15,12 +15,11 @@ import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {OpmReads, watchManifest} from '#reads'
 
-import type {ChapterKey} from '#chapters/contract.ts'
-import {keyOf} from '#chapters/contract.ts'
+import {ChapterKey, Series, keyOf} from '#chapters/contract.ts'
 import {ReaderSize, chaptersFields, chaptersMessages, emptyPositions, nextTargetOf} from '#chapters/screen.ts'
 import {SeriesResumes} from '#chapters/shared.ts'
 import {NativeArt, PageLocation, downloadPage, nativeFile, pageAspect} from '#downloads/screen.ts'
-import {OpmRoute, libraryOf, placeOf, targetOf} from '#library/screen.ts'
+import {MarkChoice, OpmRoute, libraryOf, placeOf, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chaptersScreen, inChapterOf, readingWindow} from '#reader/screen.ts'
 
@@ -41,6 +40,13 @@ export const Model = Schema.Struct({
 	route: OpmRoute
 })
 
+// What a series' Back chooses: the home again.
+export const LEAVE_SERIES = 'leave-series'
+
+// What OPM's controls name besides a chapter's Read or Unread: a series or the way back from one, Back out of a chapter, or a page turn.
+type Step = typeof Step.Type
+const Step = Schema.Union([Series, Schema.Literals([LEAVE_SERIES, 'back', 'next-page', 'previous-page'])])
+
 export const Message = UiSchema.TaggedEnum({
 	...chaptersMessages,
 	Account: {
@@ -51,22 +57,20 @@ export const Message = UiSchema.TaggedEnum({
 		resumes: SeriesResumes
 	},
 	Back: {},
-	Chosen: {id: Schema.String},
+	Chosen: {id: Step},
 	Image: {
 		...chaptersMessages.Image,
 		renderer: Schema.OptionFromOptionalKey(Schema.Natural),
 		uri: Schema.OptionFromOptionalKey(Schema.String)
 	},
+	Mark: {mark: MarkChoice},
 	PageFile: {...PageLocation, network: Schema.Boolean, uri: Schema.OptionFromUndefinedOr(Schema.String)},
 	ReaderLayout: {size: ReaderSize},
 	Route: {route: OpmRoute},
-	Select: {id: Schema.String}
+	Select: {id: ChapterKey}
 })
 
 export type Message = typeof Message.Type
-
-// What a series' Back chooses: the home again.
-export const LEAVE_SERIES = 'leave-series'
 
 type Dimensions = typeof Dimensions.Type
 // What a native picture reports once it loads: the size of its source.
@@ -204,15 +208,22 @@ export function chapterParts(
 	return {
 		...chapters,
 		// The chapter a native list's selection opens.
-		chapterChosen: p.part(chooseRow<Message>({open: id => Option.some(Message.Select({id}))})),
-		choose: p.part(chooseToolbar<Message>(Message.Chosen)),
+		chapterChosen: p.part(chooseRow<Message>({open: id => Option.some(Message.Select({id: ChapterKey.make(id)}))})),
+		choose: p.part(
+			chooseToolbar(Schema.Union([Step, MarkChoice]), choice =>
+				Predicate.isString(choice.id) ? Message.Chosen({id: choice.id}) : Message.Mark({mark: choice.id})
+			)
+		),
 		coverFailed: p.part((el, event: string, id: ChapterKey, src: string) =>
 			el.on(event, Message.CoverFailed({id, src}))
 		),
 		// The series a native list's selection opens, or the way back from one.
 		directory: {
 			chosen: p.part(
-				chooseRow<Message>({back: Message.Chosen({id: LEAVE_SERIES}), open: id => Option.some(Message.Chosen({id}))})
+				chooseRow<Message>({
+					back: Message.Chosen({id: LEAVE_SERIES}),
+					open: id => Option.map(Schema.decodeUnknownOption(Series)(id), series => Message.Chosen({id: series}))
+				})
 			),
 			selection: Option.filter(libraryOf(model.route).search.series, () => target === undefined)
 		},
@@ -269,7 +280,7 @@ export function chapterParts(
 			back: Message.Back(),
 			id: Option.map(Option.fromUndefinedOr(target), keyOf),
 			open: target !== undefined,
-			select: id => Message.Select({id})
+			select: id => Message.Select({id: ChapterKey.make(id)})
 		}),
 		shape: p.part((el, event: string, index: number, src: string, renderer: number, uri: string) =>
 			el.on(event, payload => {

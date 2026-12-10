@@ -12,7 +12,8 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {RepairChapter, saveProgress} from '#reads'
 import type {Save} from '#reads'
 
-import {ChapterKey, Series, keyOf} from '#chapters/contract.ts'
+import type {Series} from '#chapters/contract.ts'
+import {keyOf} from '#chapters/contract.ts'
 import {
 	catalogued,
 	forgetChapters,
@@ -164,13 +165,10 @@ const Screen = Component.define({
 			return step.viewTransition(['design-layout'])
 		},
 		Chosen: ($, next) => {
-			const mark = markedChapter($.model, next.id)
-			if (mark !== undefined) return $.set(mark.model).run(saveProgress($.model, [mark.turn], Option.none()))
-			if (next.id === LEAVE_SERIES || Schema.is(Series)(next.id)) return chooseSeries($, next.id)
 			if (next.id === 'back') return closeChapter($)
 			if (next.id === 'next-page') return movePage($, 1)
 			if (next.id === 'previous-page') return movePage($, -1)
-			return $.model
+			return chooseSeries($, next.id)
 		},
 		CoverFailed: ($, next) => {
 			// Only the cover the row shows now is repaired; a late error from a replaced source is not.
@@ -221,6 +219,11 @@ const Screen = Component.define({
 			}
 			return $.set(model)
 		},
+		Mark: ($, next) => {
+			const mark = markedChapter($.model, next.mark)
+			if (mark === undefined) return $.model
+			return $.set(mark.model).run(saveProgress($.model, [mark.turn], Option.none()))
+		},
 		PageFile: ($, next) => {
 			if (next.renderer !== $.model.renderer || !mountedPage($.model, next.index, next.src)) return $.model
 			// A page that did not download stays in the window: its stream asks again by itself.
@@ -264,7 +267,7 @@ const Screen = Component.define({
 			if (!OpmRoute.isAnyOf(['Library'])($.model.route)) return $.model
 			return pipe(
 				$.model.library.entries,
-				HashMap.get(ChapterKey.make(next.id)),
+				HashMap.get(next.id),
 				Option.match({
 					onNone: () => $.model,
 					onSome: chapter =>

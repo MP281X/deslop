@@ -14,6 +14,7 @@ import {UserId} from '@deslop/runtime/shared/auth'
 import {Usage} from './server.ts'
 
 import {AiMetering} from '#ai-metering/server.ts'
+import {AiKeyId} from '#ai-proxy/contract.ts'
 import {Connections} from '#connections/server.ts'
 import {layerUpstream} from '#network/server.ts'
 import {Upstreams} from '#upstreams/server.ts'
@@ -84,7 +85,7 @@ it.layer(layer)(test =>
 				yield* TestClock.setTime(daysAgo(age))
 				yield* connections.called(added.id, generation)
 				yield* (yield* metering.observe(
-					{keyId: 'test-key', owner: UserId.make('github:2'), provider: 'anthropic'},
+					{keyId: AiKeyId.make('test-key'), owner: UserId.make('github:2'), provider: 'anthropic'},
 					{app: Option.none(), at: yield* DateTime.now, model: Option.none()},
 					{accepted: true, sse: false}
 				)).save

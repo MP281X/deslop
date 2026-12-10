@@ -10,6 +10,7 @@ import {Apns, layerApnsClient} from '@deslop/runtime/server/apns'
 import {Origins} from '@deslop/runtime/server/origins'
 import {dataDirectory} from '@deslop/runtime/server/store'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
+import {SessionId} from '@deslop/runtime/shared/auth'
 import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 
 import {AlertDevice} from './contract.ts'
@@ -21,7 +22,7 @@ import {liveHostControls} from '#machine/controls.ts'
 import {Machine} from '#machine/server.ts'
 
 type Registered = typeof Registered.Type
-const Registered = Schema.Struct({...AlertDevice.fields, sessionId: Schema.OptionFromNullOr(Schema.String)})
+const Registered = Schema.Struct({...AlertDevice.fields, sessionId: Schema.OptionFromNullOr(SessionId)})
 export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/deploy/push/server/ServiceAlerts', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
@@ -41,13 +42,13 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 			execute: row =>
 				sql`INSERT INTO alert_devices ${sql.insert(row)} ON CONFLICT(token) DO UPDATE SET sessionId = excluded.sessionId`
 		})
-		const active = Effect.fnUntraced(function* (id: string) {
+		const active = Effect.fnUntraced(function* (id: SessionId) {
 			const request = yield* HttpClientRequest.bodyJson(
 				HttpClientRequest.post(new URL('/api/sessions/active', yield* Effect.fromOption(issuer))),
 				[id]
 			)
 			return Array.contains(
-				yield* Effect.provideContext(fetchDecoded(request, okJson(Schema.Array(Schema.String)), '10 seconds'), http),
+				yield* Effect.provideContext(fetchDecoded(request, okJson(Schema.Array(SessionId)), '10 seconds'), http),
 				id
 			)
 		})
@@ -103,7 +104,7 @@ export class ServiceAlerts extends Context.Service<ServiceAlerts>()('@deslop/dep
 						onNone: () => Effect.succeedNone,
 						onSome: value =>
 							Effect.map(digest.digest(Digest.sha256, new TextEncoder().encode(value)), hash =>
-								Option.some(Base64Url.encode(hash))
+								Option.some(SessionId.make(Base64Url.encode(hash)))
 							)
 					})
 					const id = Option.getOrUndefined(sessionId)

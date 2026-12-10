@@ -1,4 +1,4 @@
-import {Array, Option, Schema, String, pipe} from 'effect'
+import {Array, Option, Schema, SchemaGetter, String, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -8,10 +8,11 @@ import type {SymbolName, ToolbarActionOptions, ToolbarMenuItemOptions} from '@de
 import type {RowData} from '@deslop/components/row'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
-import {UserId} from '@deslop/runtime/shared/auth'
+import {UserId, avatarOf} from '@deslop/runtime/shared/auth'
+import type {SessionId} from '@deslop/runtime/shared/auth'
 
 import type {Reader} from '#reads'
-import {AuthReadFailure, readValue} from '#reads'
+import {AuthReadFailure, HomeChoice, readValue} from '#reads'
 
 import {PeopleReadError, Person} from './contract.ts'
 import type {Account} from './contract.ts'
@@ -31,6 +32,20 @@ const Admission = Schema.Struct({
 	pending: Schema.Boolean
 })
 
+// An admin's answer to a person waiting to join, as its toolbar item names it: `approve:<user>` or `deny:<user>`.
+export type Answer = typeof Answer.Type
+const Answer = pipe(
+	Schema.TemplateLiteralParser([Schema.Literals(['approve', 'deny']), ':', UserId]),
+	Schema.decodeTo(Schema.toType(Schema.Struct({allow: Schema.Boolean, id: UserId})), {
+		decode: SchemaGetter.transform(parts => ({allow: parts[0] === 'approve', id: parts[2]})),
+		encode: SchemaGetter.transform(answer => [answer.allow ? 'approve' : 'deny', ':', answer.id] as const)
+	})
+)
+
+// What Auth's toolbar names: a step on the home, or an answer to a person waiting.
+export type Choice = typeof Choice.Type
+export const Choice = Schema.Union([HomeChoice, Answer])
+
 // The people an admin sees, the answer to a request for access and the person they are asked to confirm denying, with the messages that fill them.
 export const peopleFields = {
 	admission: Schema.OptionFromOptional(Admission),
@@ -39,8 +54,9 @@ export const peopleFields = {
 }
 export const peopleMessages = {
 	Admission: {error: Schema.OptionFromOptionalKey(Schema.String), id: UserId, viewer: UserId},
+	Answer: {answer: Answer},
 	CancelDeny: {},
-	Choose: {id: Schema.String},
+	Choose: {id: HomeChoice},
 	ConfirmDeny: {},
 	People: {result: PeopleRead, viewer: UserId},
 	Select: {id: UserId}
@@ -53,7 +69,7 @@ export const Mark = Schema.TaggedUnion({
 })
 
 // A row, its mark and whether the person waits to join; the detail answers their request.
-export type AuthRow = {item: RowData; mark: Mark; waiting: boolean}
+export type AuthRow = {item: RowData<SessionId | UserId>; mark: Mark; waiting: boolean}
 
 // A titled card of entries, or an untitled one.
 export type Group = {entries: readonly Entry[]; title: string}
@@ -142,30 +158,13 @@ export function personRow(
 		},
 		mark: Mark.cases.Avatar.make({
 			initial: String.toUpperCase(String.slice(person.name, 0, 1)),
-			url: pipe(
-				person.id,
-				String.match(/^github:(?<user>[1-9]\d*)$/u),
-				Option.map(match => `https://avatars.githubusercontent.com/u/${match.groups?.['user']}?s=96`)
-			)
+			url: avatarOf(person.id)
 		}),
 		waiting
 	} satisfies AuthRow
 }
 
 export type AdmissionItem = ToolbarMenuItemOptions & {symbol: SymbolName}
-
-export function admissionOf(id: string) {
-	return pipe(
-		id,
-		String.match(/^(?<decision>approve|deny):(?<user>.+)$/u),
-		Option.flatMap(found =>
-			Option.map(Schema.decodeUnknownOption(UserId)(found.groups?.['user']), user => ({
-				allow: found.groups?.['decision'] === 'approve',
-				id: user
-			}))
-		)
-	)
-}
 
 // The sheet that asks before a waiting person is denied, for as long as they are still waiting.
 export function denialOf(people: PeopleRead, target: Option.Option<AdmissionTarget>) {

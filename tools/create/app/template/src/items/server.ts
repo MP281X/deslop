@@ -4,7 +4,7 @@ import {SecureRandom} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
-import {CreateItem, Item, ItemsError} from './contract.ts'
+import {CreateItem, Item, ItemId, ItemsError} from './contract.ts'
 import {migrations} from './migrations.ts'
 
 export class Items extends Context.Service<Items>()('@deslop/template-app/items/server/Items', {
@@ -12,7 +12,7 @@ export class Items extends Context.Service<Items>()('@deslop/template-app/items/
 		const sql = yield* SqlClient.SqlClient
 		const random = yield* SecureRandom.SecureRandom
 		const insert = SqlSchema.void({
-			Request: Schema.Struct({...CreateItem.fields, id: Schema.String}),
+			Request: Schema.Struct({...CreateItem.fields, id: ItemId}),
 			execute: item =>
 				sql`INSERT INTO ${sql(Item.table)} (id, title, line, body) VALUES (${item.id}, ${item.title}, 'Added item', '')`
 		})
@@ -27,7 +27,7 @@ export class Items extends Context.Service<Items>()('@deslop/template-app/items/
 		return {
 			create: Effect.fn('Items.create')(
 				function* (input: CreateItem) {
-					yield* insert({...input, id: yield* random.uuidV4()})
+					yield* insert({...input, id: ItemId.make(yield* random.uuidV4())})
 				},
 				Reactivity.mutation(['items']),
 				sql.withTransaction,

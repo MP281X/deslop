@@ -4,12 +4,12 @@ import type {DateTime} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {ageOf} from '@deslop/components/format'
-import {UserId} from '@deslop/runtime/shared/auth'
+import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AuthReadFailure, readValue} from '#reads'
 
-import {ListedSession, SessionId, SlotRequests} from './contract.ts'
+import {ListedSession, SlotRequests} from './contract.ts'
 import {browserOf, deviceOf} from './shared.ts'
 
 import {Mark, empty, loading, problem, row} from '#people/screen.ts'

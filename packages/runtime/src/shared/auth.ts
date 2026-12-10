@@ -26,6 +26,19 @@ export class AuthError extends Schema.TaggedError<AuthError>()('AuthError', {
 export type UserId = typeof UserId.Type
 export const UserId = pipe(Schema.NonEmptyString, Schema.brand('UserId'))
 
+// The GitHub picture of a GitHub account; a tailnet login has none.
+export function avatarOf(id: UserId) {
+	return pipe(
+		id,
+		String.match(/^github:(?<user>[1-9]\d*)$/u),
+		Option.map(match => `https://avatars.githubusercontent.com/u/${match.groups?.['user']}?s=96`)
+	)
+}
+
+// A browser session at Auth, named by the hash of the secret its cookie holds; an app that pushes to a phone keeps it to ask Auth whether the session still stands.
+export type SessionId = typeof SessionId.Type
+export const SessionId = Schema.String.pipe(Schema.brand('SessionId'))
+
 export type GitHubId = typeof GitHubId.Type
 export const GitHubId = pipe(Schema.Int, Schema.brand('GitHubId'))
 

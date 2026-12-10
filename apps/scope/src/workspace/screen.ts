@@ -1,4 +1,4 @@
-import {Array, Function, Option, Schema, String, pipe} from 'effect'
+import {Array, Function, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component} from 'effect/ui'
@@ -8,9 +8,9 @@ import type {RouteIntent} from '@deslop/components/navigation'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {OpenUrl} from '@deslop/runtime/client/shell'
 import {slide} from '@deslop/runtime/client/workspace'
-import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
+import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {CopyTrace, ScopeRoute, listedOf, rangeOf, tracePath, type Search} from '#reads'
+import {Action, CopyTrace, ScopeRoute, listedOf, rangeOf, tracePath, type Search} from '#reads'
 
 import {activityRead, readsOnRoute, subscriptionsOf} from '#activity/screen.ts'
 import {linksOf, operationHeading} from '#directory/screen.ts'
@@ -209,7 +209,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					Option.filter(viewer => viewer.signOut),
 					Option.match({onNone: () => model.savedSignOut || undefined, onSome: viewer => viewer.name})
 				),
-				toolbar: {actions: [], choose: p.part(chooseToolbar<Message>(Message.Action))}
+				toolbar: {actions: [], choose: p.part(chooseToolbar(Action, Message.Action))}
 			}
 		},
 		subscriptions: $ => subscriptionsOf($.model),
@@ -236,31 +236,12 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				if (message.id === 'all-apps') {
 					return navigate($, sourceSearch($.model.route.search, Option.none()))
 				}
-				if (String.startsWith(message.id, 'app:')) {
-					return pipe(
-						[...$.model.knownSources, ...Option.toArray($.model.route.search.source)],
-						Array.findFirst(app => message.id === `app:${app}`),
-						Option.match({
-							onNone: () => $.model,
-							onSome: app => navigate($, sourceSearch($.model.route.search, Option.some(app)))
-						})
-					)
-				}
-				if (String.startsWith(message.id, 'range:')) {
-					return pipe(
-						TimeFrame.literals,
-						Array.findFirst(frame => message.id === `range:${frame}`),
-						Option.match({
-							onNone: () => $.model,
-							onSome: value => navigate($, searchForRange($.model, value, $.props.now))
-						})
-					)
-				}
+				const chosen = message.id
+				if (chosen[0] === 'app:') return navigate($, sourceSearch($.model.route.search, Option.some(chosen[1])))
+				if (chosen[0] === 'range:') return navigate($, searchForRange($.model, chosen[1], $.props.now))
 				return pipe(
 					selectionFor($.model).activeOperation,
-					Option.flatMap(active =>
-						Array.findFirst(active.operation.traces, current => message.id === `trace:${current.id}`)
-					),
+					Option.flatMap(active => Array.findFirst(active.operation.traces, current => current.id === chosen[1])),
 					Option.match({onNone: () => $.model, onSome: item => selectTrace($, item.id, Option.none())})
 				)
 			},

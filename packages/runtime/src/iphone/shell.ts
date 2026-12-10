@@ -16,6 +16,7 @@ import WebSocket from 'react-native/Libraries/WebSocket/WebSocket'
 import {profileAtom, profileRegistry} from '@deslop/components/native/navigation'
 import {iphoneRouter} from '@deslop/components/native/router'
 import type {IPhoneLink} from '@deslop/components/native/router'
+import {avatarOf} from '@deslop/runtime/shared/auth'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import {observe} from '#client/atom.ts'
@@ -106,7 +107,10 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 				// The sidebar's profile shows whoever the shell has admitted.
 				yield* observe(account.account, result => {
 					if (!AsyncResult.isSuccess(result)) return profileRegistry.set(profileAtom, Option.none())
-					return profileRegistry.set(profileAtom, Option.some({id: result.value.id, name: result.value.name}))
+					return profileRegistry.set(
+						profileAtom,
+						Option.some({avatar: avatarOf(result.value.id), name: result.value.name})
+					)
 				}).pipe(Stream.runDrain, Effect.forkScoped)
 			})
 		).pipe(Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer)),

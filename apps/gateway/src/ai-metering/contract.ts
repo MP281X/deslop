@@ -7,7 +7,7 @@ import {AiApp, AiModelId} from '@deslop/runtime/shared/ai'
 import {AuthError, RpcMember, User} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {AiProvider} from '#ai-proxy/contract.ts'
+import {AiKeyId, AiProvider} from '#ai-proxy/contract.ts'
 import {UsageRange} from '#usage/contract.ts'
 
 export type SpendSource = typeof SpendSource.Type
@@ -48,7 +48,7 @@ export class AiCall extends Model.Class<AiCall>('AiCall')({
 	costKnown: Schema.BooleanFromBit,
 	costUsd: Schema.Finite,
 	estimated: Schema.BooleanFromBit,
-	keyId: Model.FieldOption(Schema.NonEmptyString),
+	keyId: Model.FieldOption(AiKeyId),
 	model: Model.FieldOption(AiModelId),
 	owner: Model.Sensitive(User.fields.id),
 	provider: Model.FieldOption(AiProvider),

@@ -50,6 +50,15 @@ export const ScopeReadFailure = Schema.Union([
 	Schema.declare(Cause.isNoSuchElementError)
 ])
 
+// What Scope's toolbar and Back name: copying the trace's link, Back from a detail, all apps or one, a range, or a run of the operation.
+export type Action = typeof Action.Type
+export const Action = Schema.Union([
+	Schema.Literals(['copy-trace', 'dismissed', 'all-apps']),
+	Schema.TemplateLiteralParser(['app:', AppName]),
+	Schema.TemplateLiteralParser(['range:', TimeFrame]),
+	Schema.TemplateLiteralParser(['trace:', TraceId])
+])
+
 type RouteSpan = typeof RouteSpan.Type
 const RouteSpan = pipe(
 	Schema.TemplateLiteralParser([TraceId, ':', SpanId]),

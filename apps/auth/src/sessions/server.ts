@@ -22,11 +22,11 @@ import {Base64Url} from 'effect/encoding'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {UserId, asAuthError} from '@deslop/runtime/shared/auth'
+import {SessionId, UserId, asAuthError} from '@deslop/runtime/shared/auth'
 import type {AuthError, IdentifyPurpose} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {CookieSession, ListedSession, RequestCount, SessionId, SlotRequests} from './contract.ts'
+import {CookieSession, ListedSession, RequestCount, SlotRequests} from './contract.ts'
 import {sessionsMigrations} from './migrations.ts'
 import {SLOTS, SLOT_MINUTES} from './shared.ts'
 
@@ -62,7 +62,7 @@ export class Sessions extends Context.Service<
 	Sessions,
 	{
 		// Which sessions are still live, answered only to an app on this machine.
-		readonly active: (machine: Machine, ids: readonly string[]) => Effect.Effect<readonly string[], AuthError>
+		readonly active: (machine: Machine, ids: readonly SessionId[]) => Effect.Effect<readonly SessionId[], AuthError>
 		// Counts one request a session sent: allowed, or denied when its person may not enter.
 		readonly count: (id: string, allowed: boolean) => Effect.Effect<void, AuthError>
 		readonly create: (user: UserId, address: Option.Option<string>, browser: string) => Effect.Effect<string, AuthError>

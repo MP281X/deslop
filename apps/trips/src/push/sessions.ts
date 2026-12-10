@@ -7,12 +7,13 @@ import type {HttpClient} from 'effect/http'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {Origins} from '@deslop/runtime/server/origins'
+import {SessionId} from '@deslop/runtime/shared/auth'
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import {PushError} from './contract.ts'
 
 type SessionIds = typeof SessionIds.Type
-const SessionIds = Schema.Array(Schema.String)
+const SessionIds = Schema.Array(SessionId)
 
 export const pushSessions = Effect.gen(function* () {
 	const issuer = Option.map((yield* Origins).domain, domain => domain.auth)
@@ -21,11 +22,11 @@ export const pushSessions = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
 	const sessions = SqlSchema.findAll({
 		Request: Schema.Void,
-		Result: Schema.Struct({sessionId: Schema.String}),
+		Result: Schema.Struct({sessionId: SessionId}),
 		execute: () => sql`SELECT DISTINCT sessionId FROM devices WHERE sessionId IS NOT NULL`
 	})
 	const active = Effect.fnUntraced(
-		function* (ids: readonly string[]) {
+		function* (ids: readonly SessionId[]) {
 			const url = Option.getOrUndefined(Option.map(issuer, origin => new URL('/api/sessions/active', origin).href))
 			if (url === undefined || Array.isReadonlyArrayEmpty(ids)) return ids
 			return yield* Effect.provideContext(
@@ -46,8 +47,10 @@ export const pushSessions = Effect.gen(function* () {
 	return {
 		bind: Effect.fnUntraced(function* (secret: Option.Option<string>) {
 			const credential = Option.getOrUndefined(secret)
-			if (Option.isNone(issuer) || credential === undefined) return Option.none<string>()
-			const id = Base64Url.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(credential)))
+			if (Option.isNone(issuer) || credential === undefined) return Option.none<SessionId>()
+			const id = SessionId.make(
+				Base64Url.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(credential)))
+			)
 			if (!Array.contains(yield* active([id]), id)) {
 				return yield* PushError.make({cause: Option.none(), message: 'Sign in again to register this device.'})
 			}

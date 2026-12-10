@@ -44,6 +44,7 @@ import {testBoundaries} from '#lint/test-boundaries.ts'
 import {testRegistration} from '#lint/test-registration.ts'
 import {testSynchronization} from '#lint/test-synchronization.ts'
 import {timeAsDateTime} from '#lint/time-as-datetime.ts'
+import {typedId} from '#lint/typed-id.ts'
 import {typedCommandFailure, typedRpcReadFailure} from '#lint/typed-ui-failure.ts'
 import {valueChoice} from '#lint/value-choice.ts'
 
@@ -97,6 +98,7 @@ export const RULES = {
 	'test-synchronization': testSynchronization,
 	'time-as-datetime': timeAsDateTime,
 	'typed-command-failure': typedCommandFailure,
+	'typed-id': typedId,
 	'typed-rpc-read-failure': typedRpcReadFailure,
 	'value-choice': valueChoice
 }
