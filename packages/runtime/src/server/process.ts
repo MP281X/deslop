@@ -38,7 +38,7 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 	options: {readonly timeout?: Duration.Input} = {}
 ) {
 	yield* Effect.annotateCurrentSpan({command, 'command.arguments': args.length})
-	const process = yield* ChildProcess.make(command, args, {stderr: 'pipe', stdout: 'pipe'})
+	const process = yield* ChildProcess.make(command, args, {forceKillAfter: '5 seconds', stderr: 'pipe', stdout: 'pipe'})
 	function text(stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, name: string) {
 		return stream.pipe(
 			Stream.limitBytes<PlatformError.PlatformError | AppError, never>(ByteSize.mebibytes(4), () =>

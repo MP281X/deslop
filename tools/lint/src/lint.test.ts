@@ -116,7 +116,7 @@ const lintSource = Effect.fnUntraced(function* (
 					...(options.presetOnly === true ? ['--config', config] : []),
 					...flags
 				],
-				{cwd: root, stderr: 'pipe', stdout: 'pipe'}
+				{cwd: root, forceKillAfter: '5 seconds', stderr: 'pipe', stdout: 'pipe'}
 			),
 			child =>
 				Effect.all(
@@ -146,7 +146,10 @@ const lintSource = Effect.fnUntraced(function* (
 	if (Array.contains(flags, '--fix')) {
 		assert.strictEqual(
 			yield* Effect.scoped(
-				Effect.flatMap(ChildProcess.make('vp', ['fmt', ...files], {cwd: root}), formatter => formatter.exitCode)
+				Effect.flatMap(
+					ChildProcess.make('vp', ['fmt', ...files], {cwd: root, forceKillAfter: '5 seconds'}),
+					formatter => formatter.exitCode
+				)
 			),
 			ChildProcessSpawner.ExitCode(0),
 			'the formatter accepts the fixed sources'
@@ -294,6 +297,7 @@ it.layer(NodeServices.layer, {concurrent: true})('deslop Oxlint plugin', testApi
 				Effect.flatMap(
 					ChildProcess.make('vp', ['lint', '--rules', '--format=json'], {
 						cwd: path.resolve(import.meta.dirname, '../../..'),
+						forceKillAfter: '5 seconds',
 						stdout: 'pipe'
 					}),
 					child => Stream.mkString(Stream.decodeText(child.stdout))

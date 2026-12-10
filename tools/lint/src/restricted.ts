@@ -227,5 +227,12 @@ export const restrictedSyntax = [
 			'Fetch with fetchDecoded from @deslop/runtime/shared/fetch: one deadline covers the request, its status and its body, and only the decoded value leaves it.',
 		selector:
 			'MemberExpression[object.name="HttpClient"][property.name="HttpClient"]:not(CallExpression[callee.property.name=/^(?:effect|get|mock|provideService|provideServiceEffect|succeed|updateService)$/] > *), MemberExpression[object.name="HttpClient"][property.name=/^(?:get|post|put|patch|del|head|options|execute)$/]'
+	},
+	{
+		// The spawner sends SIGTERM on interrupt or timeout, then waits for exit with no bound.
+		message:
+			"Name forceKillAfter in the command's options, such as `forceKillAfter: '5 seconds'`, so a child that ignores SIGTERM cannot hold its scope open forever.",
+		selector:
+			'CallExpression[callee.object.name="ChildProcess"][callee.property.name="make"]:not(:has(Property[key.name="forceKillAfter"])), TaggedTemplateExpression[tag.object.name="ChildProcess"][tag.property.name="make"]'
 	}
 ]

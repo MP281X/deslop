@@ -17,7 +17,7 @@ class ExpoError extends Schema.TaggedError<ExpoError>()('ExpoError', {message: S
 
 const expo = Effect.fnUntraced(function* (args: readonly string[]) {
 	const code = yield* (yield* ChildProcessSpawner.ChildProcessSpawner).exitCode(
-		ChildProcess.make('expo', args, {stderr: 'inherit', stdout: 'inherit'})
+		ChildProcess.make('expo', args, {forceKillAfter: '5 seconds', stderr: 'inherit', stdout: 'inherit'})
 	)
 	if (code !== 0) return yield* ExpoError.make({message: `Expo ${args[0]} exited with ${code}`})
 })
@@ -33,7 +33,7 @@ const prepare = Effect.gen(function* () {
 
 const resolveRuntime = Effect.gen(function* () {
 	return yield* (yield* ChildProcessSpawner.ChildProcessSpawner).string(
-		ChildProcess.make('expo-updates', ['runtimeversion:resolve', '--platform', 'ios'])
+		ChildProcess.make('expo-updates', ['runtimeversion:resolve', '--platform', 'ios'], {forceKillAfter: '5 seconds'})
 	)
 })
 
@@ -42,7 +42,9 @@ const build = Effect.gen(function* () {
 	yield* expo(['export', '--platform', 'ios', '--output-dir', IPHONE_EXPORT_DIRECTORY])
 	yield* writeIPhoneExport(
 		yield* resolveRuntime,
-		yield* spawner.string(ChildProcess.make('expo', ['config', '--type', 'public', '--json']))
+		yield* spawner.string(
+			ChildProcess.make('expo', ['config', '--type', 'public', '--json'], {forceKillAfter: '5 seconds'})
+		)
 	)
 })
 
