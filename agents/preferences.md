@@ -28,7 +28,7 @@ Use T3's `delegate_task` when delegation is actually worthwhile — cross-provid
 | Adversarial verification & reviews | GPT-6.2 Sol / Astra, Sonnet 5.5                    | Strong defect hunting; cap at 1 review + 1 re-check on changed lines      |
 | Parallel wide reads & swarms       | DeepSeek V4.1 Flash, Hy4 Flash (OpenCode Go)       | Cheap parallel fan-out; write reports to file, avoid `beam`/`muse`/`subq` |
 
-- **One completion check on finished work:** instead of repeated intermediate reviews or scratch walks, run one async diff/architecture check for normal-use defects and one short-seller adversarial UI pass against a production DB copy and hostile stress data before merge. Send specific failures back once.
+- **One completion check on finished work:** instead of repeated intermediate reviews or scratch walks, run one async diff/architecture check for normal-use defects (reading the whole repo, it also traces each changed recovery or decoder for a required failure shown as success or normal absence, and each committed write for a watched query it leaves stale) and one short-seller adversarial UI pass against a production DB copy and hostile stress data before merge. Send specific failures back once.
 - **Side chats and threads:** side chats read only the main-thread delta and hand off settled outcomes plus the approved prototype crop. Keep threads short per layer (`t3_thread_handoff`), unlink merged/closed PRs, and keep draft PR bodies current (`prs` skill).
 - **Compaction:** retain only decisions in force, verified findings, open question numbers, and running finish lines.
 - **Antigravity:** ignore built-in artifact, slash-command, and `file://` rules; use T3's `html_render` and absolute paths.
