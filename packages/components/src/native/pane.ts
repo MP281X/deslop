@@ -7,7 +7,7 @@ import type {View} from 'effect/ui'
 import {chartInk} from './drawing.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
-import {Modifier} from './modifiers.ts'
+import {Modifier, SECONDARY} from './modifiers.ts'
 import {placeRange} from './range.ts'
 import type {RangeOptions} from './range.ts'
 import {searchable} from './search-binding.ts'
@@ -15,6 +15,7 @@ import type {SearchOptions} from './search-binding.ts'
 import type {SwiftUI, SwiftUIViewEncoded} from './swift-ui.ts'
 
 import type {Press} from '#src/shared/model.ts'
+import {drawsChart} from '#src/shared/slots.ts'
 
 export type Content<M> = Native.NoTextInput<M>
 export type Leaf<M> = Exclude<Content<M>, readonly unknown[]>
@@ -25,8 +26,6 @@ export type ButtonElement<M> = Native.ViewElement<
 	string,
 	SwiftUIViewEncoded<'Button'>
 >
-
-const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
 
 // A cell that is not drawn: false is no child at all. Named, so a cell is one type rather than a choice the schemas own.
 export type NotDrawn = false
@@ -74,6 +73,7 @@ export function row<M>(
 					.Text<M>()
 					.prop('text', options.value)
 					.prop('modifiers', [
+						SECONDARY,
 						Modifier.cases.monospacedDigit.make({}),
 						Modifier.cases.lineLimit.make({limit: 1}),
 						Modifier.cases.fixedSize.make({horizontal: true})
@@ -216,12 +216,7 @@ export function chartCell<M>(
 		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
 	}
 ): NotDrawn | SectionElement<M> {
-	if (
-		Array.dedupe(Array.flatMap([...options.chart.up, ...options.chart.down], bar => (bar.y > 0 ? [bar.x] : [])))
-			.length < 3
-	) {
-		return false
-	}
+	if (!drawsChart(options.chart)) return false
 	return section<M>(
 		ui,
 		'chart',

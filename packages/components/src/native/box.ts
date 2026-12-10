@@ -84,6 +84,7 @@ export function box<M>(
 				marginBottom: style.marginBottom,
 				marginLeft: style.marginLeft,
 				marginTop: style.marginTop,
+				pointerEvents: style.pointerEvents,
 				position: style.position,
 				right: style.right,
 				top: style.top,

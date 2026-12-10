@@ -1,7 +1,7 @@
 .design-tile {
 	align-items: center;
-	background: light-dark(#f4f4f5, #18181b);
-	border: 1px solid light-dark(#e4e4e7, #27272a);
+	background: var(--design-control);
+	border: 1px solid var(--design-rule);
 	box-sizing: border-box;
 	color: var(--tile-tint);
 	display: inline-flex;
@@ -13,8 +13,8 @@
 }
 
 .design-tile[data-pale] {
-	background: light-dark(#18181b, #18181b);
-	border-color: light-dark(#27272a, #27272a);
+	background: #18181b;
+	border-color: #27272a;
 }
 
 .design-tile > img {

@@ -50,15 +50,3 @@ html[data-design-first-load='waiting'] .design-startup {
 		display: block;
 	}
 }
-
-@media (prefers-color-scheme: dark) {
-	:root[data-design='house'] {
-		--design-canvas: #09090b;
-		--design-surface: #121216;
-		--design-control: #18181b;
-		--design-raised: #18181b;
-		--design-rule: #27272a;
-		--design-ink: #f4f4f5;
-		--design-secondary: #a1a1aa;
-	}
-}

@@ -2,7 +2,7 @@ import {Array, Effect, Option, Redacted, pipe} from 'effect'
 
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {palettes, styles} from '@deslop/components/styles'
+import {webPalettes, styles} from '@deslop/components/styles'
 import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {Origins} from '@deslop/runtime/server/origins'
@@ -22,11 +22,11 @@ function waitingPage(options: {readonly unavailable: boolean}) {
 	return HttpServerResponse.html(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="${palettes.light.canvas}">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="${palettes.dark.canvas}">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="${webPalettes.light.canvas}">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="${webPalettes.dark.canvas}">
 <meta http-equiv="refresh" content="5"><title>Auth</title></head>
 <body style="display:grid;place-items:center;min-height:100dvh;margin:0;
-background:light-dark(${palettes.light.canvas},${palettes.dark.canvas});color:light-dark(${palettes.light.secondary},${palettes.dark.secondary});
+background:light-dark(${webPalettes.light.canvas},${webPalettes.dark.canvas});color:light-dark(${webPalettes.light.secondary},${webPalettes.dark.secondary});
 font:${styles.line.fontSize}px/${styles.line.lineHeight}px system-ui"><p role="status">${text}</p></body></html>`)
 }
 

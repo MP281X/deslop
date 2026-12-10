@@ -18,24 +18,11 @@ export const hues = {
 export type Hue = typeof Hue.Type
 const Hue = Schema.Literals(Record.keys(hues))
 
-export type Tone = typeof Tone.Type
-const Tone = Schema.Literals(['success', 'warning', 'error', 'info'])
+type Tone = typeof Tone.Type
+const Tone = Schema.Literals(['warning', 'error'])
 
 type Role = typeof Role.Type
-const Role = Schema.Literals([
-	'canvas',
-	'surface',
-	'raised',
-	'control',
-	'ink',
-	'secondary',
-	'quiet',
-	'rule',
-	'outline',
-	'glass',
-	'glassEdge',
-	'glassHighlight'
-])
+const Role = Schema.Literals(['canvas', 'surface', 'raised', 'control', 'ink', 'secondary', 'rule', 'outline', 'glass'])
 type Palette = Record<Role | Tone, string> & {accent: Record<Hue, string>}
 
 export const palettes = {
@@ -53,18 +40,13 @@ export const palettes = {
 		control: '#303035',
 		error: '#ff817a',
 		glass: 'rgba(44,44,47,.90)',
-		glassEdge: 'rgba(255,255,255,.20)',
-		glassHighlight: 'rgba(255,255,255,.07)',
-		info: '#9cbaff',
 		ink: '#f4f4f4',
 		outline: '#72727d',
-		quiet: '#a6a6af',
 		raised: '#252527',
 		rule: '#3c3c41',
 		secondary: '#aaaab1',
-		success: '#5bd879',
 		surface: '#1c1c1e',
-		warning: '#ffd20a'
+		warning: '#ff9f0a'
 	},
 	light: {
 		accent: {
@@ -80,18 +62,37 @@ export const palettes = {
 		control: '#e7e7ed',
 		error: '#a62132',
 		glass: 'rgba(255,255,255,.92)',
-		glassEdge: 'rgba(0,0,0,.13)',
-		glassHighlight: '#ffffff',
-		info: '#365e9f',
 		ink: '#17171b',
 		outline: '#85858f',
-		quiet: '#5e5e6a',
 		raised: '#f7f7fa',
 		rule: '#d8d8df',
 		secondary: '#575761',
-		success: '#1d6b3b',
 		surface: '#ffffff',
 		warning: '#7f5200'
+	}
+} satisfies Record<Scheme, Palette>
+
+// The web draws its own neutrals, shadcn Lyra's zinc; the iPhone keeps Apple's grouped backgrounds above.
+export const webPalettes = {
+	dark: {
+		...palettes.dark,
+		canvas: '#09090b',
+		control: '#18181b',
+		ink: '#f4f4f5',
+		raised: '#18181b',
+		rule: '#27272a',
+		secondary: '#a1a1aa',
+		surface: '#121216'
+	},
+	light: {
+		...palettes.light,
+		canvas: '#ffffff',
+		control: '#f4f4f5',
+		ink: '#09090b',
+		raised: '#f4f4f5',
+		rule: '#e4e4e7',
+		secondary: '#63636b',
+		surface: '#f4f4f5'
 	}
 } satisfies Record<Scheme, Palette>
 
@@ -105,8 +106,7 @@ export const colors = {
 	...Record.map(roles, (_value, role) => `var(${variable(role)})`)
 } satisfies Palette
 
-export function designVariables(scheme: Scheme) {
-	const palette = palettes[scheme]
+export function designVariables(palette: Palette) {
 	return [
 		...Array.map([...Tone.literals, ...Role.literals], role => [variable(role), palette[role]] as const),
 		...Array.map(Hue.literals, hue => [variable(`accent-${hue}`), palette.accent[hue]] as const)

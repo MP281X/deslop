@@ -122,11 +122,11 @@ function gridOf(bars: readonly MirrorBar[], format: (value: number) => string, m
 		)
 	)
 	const power = 10 ** Math.floor(Math.log10(most / minSteps))
-	// Counts never step by a fraction.
+	// Counts never step by a fraction, so 2.5 is no step below 10.
 	const step = Number.max(
 		1,
 		pipe(
-			Array.findFirst(STEPS, size => size * power >= most / minSteps),
+			Array.findFirst(STEPS, size => (size * power) % 1 === 0 && size * power >= most / minSteps),
 			Option.getOrElse(Function.constant(10)),
 			size => size * power
 		)
@@ -208,7 +208,9 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 					.style({'--at': String.String(options.picked / options.slots), '--width': String.String(1 / options.slots)}),
 			upperHalf,
 			lowerHalf,
+			// A held chart is a picture: it takes no key either.
 			options.moment !== undefined &&
+				options.held !== true &&
 				h.input
 					.key('scrub')
 					.class('design-scrub')

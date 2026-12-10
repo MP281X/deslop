@@ -6,13 +6,14 @@
 	.split-sheet,
 	.split-reader {
 		color-scheme: light dark;
-		--lyra-canvas: light-dark(#ffffff, #09090b);
+		/* The neutrals are the web palette's (shared/styles.ts); only the rail and the faint inner rule are the split's own. */
+		--lyra-canvas: var(--design-canvas);
 		--lyra-rail: light-dark(#fafafa, #0c0c0f);
-		--lyra-surface: light-dark(#f4f4f5, #121216);
-		--lyra-border: light-dark(#e4e4e7, #27272a);
+		--lyra-surface: var(--design-surface);
+		--lyra-border: var(--design-rule);
 		--lyra-border-subtle: light-dark(#f0f0f2, #1c1c20);
-		--lyra-ink: light-dark(#09090b, #f4f4f5);
-		--lyra-muted: light-dark(#63636b, #a1a1aa);
+		--lyra-ink: var(--design-ink);
+		--lyra-muted: var(--design-secondary);
 		--lyra-mono: 'Geist Mono Variable', 'SF Mono', ui-monospace, monospace;
 		--lyra-sans: 'Geist Variable', -apple-system, system-ui, sans-serif;
 	}
@@ -22,11 +23,6 @@
 	.split,
 	.split-sheet,
 	.split-reader {
-		--design-canvas: var(--lyra-canvas);
-		--design-surface: var(--lyra-surface);
-		--design-rule: var(--lyra-border);
-		--design-ink: var(--lyra-ink);
-		--design-secondary: var(--lyra-muted);
 		--split-hover: color-mix(in oklch, var(--lyra-ink) 5%, transparent);
 		--split-selected: color-mix(in oklch, var(--lyra-ink) 9%, transparent);
 	}
@@ -39,7 +35,8 @@
 	font-family: var(--lyra-sans);
 	font-size: 13px;
 	grid-template-columns: minmax(0, 1fr);
-	height: 100dvh;
+	/* The root is the viewport less its safe areas. */
+	height: 100%;
 	line-height: 19px;
 	overflow: hidden;
 }
@@ -757,7 +754,7 @@
 
 .split-add > input {
 	background: var(--lyra-canvas);
-	border: 1px solid var(--lyra-border);
+	border: 1px solid var(--design-outline);
 	border-radius: 0;
 	color: var(--lyra-ink);
 	flex: 1;
@@ -888,7 +885,7 @@
 
 .split-field > select {
 	background: var(--lyra-canvas);
-	border: 1px solid var(--lyra-border);
+	border: 1px solid var(--design-outline);
 	border-radius: 0;
 	color: var(--lyra-ink);
 	font-family: var(--lyra-mono);
@@ -1011,7 +1008,8 @@
 	flex-direction: column;
 	font-family: var(--lyra-sans);
 	font-size: 13px;
-	height: 100dvh;
+	/* The root is the viewport less its safe areas. */
+	height: 100%;
 	line-height: 19px;
 	overflow: hidden;
 }

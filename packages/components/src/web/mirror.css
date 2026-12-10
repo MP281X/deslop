@@ -48,7 +48,7 @@
 }
 
 .design-mirror-ticks > span {
-	color: var(--design-quiet);
+	color: var(--design-secondary);
 	left: calc(var(--at) * 100%);
 	padding-top: 6px;
 	position: absolute;
@@ -109,7 +109,7 @@
 }
 
 .design-mirror-grid > span > span {
-	color: var(--design-quiet);
+	color: var(--design-secondary);
 	font-variant-numeric: tabular-nums;
 	left: 100%;
 	padding-inline-start: 6px;

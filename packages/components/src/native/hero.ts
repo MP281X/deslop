@@ -1,6 +1,6 @@
 import {Array, Option} from 'effect'
 
-import {Modifier} from './modifiers.ts'
+import {Modifier, SECONDARY} from './modifiers.ts'
 import {section} from './pane.ts'
 import type {ButtonElement, Leaf, NotDrawn, SectionElement} from './pane.ts'
 import type {SwiftUI} from './swift-ui.ts'
@@ -12,8 +12,6 @@ const HERO_FRAME = [
 	Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
 	Modifier.cases.padding.make({bottom: Option.some(4), top: Option.some(4)})
 ]
-
-const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
 
 export type HeroMetricOptions = {readonly color?: string | undefined; readonly label: string; readonly value: string}
 

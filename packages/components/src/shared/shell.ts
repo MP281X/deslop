@@ -96,7 +96,9 @@ export function accountNotice<H, C, S>(host: H, ui: Components<H, C, S>, notice:
 			{
 				style: {
 					backgroundColor: colors.surface,
+					borderColor: colors.rule,
 					borderRadius: 8,
+					borderWidth: 1,
 					bottom: 40,
 					left: 12,
 					pointerEvents: 'none',

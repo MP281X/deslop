@@ -20,3 +20,8 @@ export function mirrorSpans(slots: readonly MirrorBar[]) {
 		] as const
 	})[1]
 }
+
+// A range with fewer than three slots that carry a bar is no chart at all, on either platform.
+export function drawsChart(halves: {readonly down: readonly MirrorBar[]; readonly up: readonly MirrorBar[]}) {
+	return Array.dedupe(Array.flatMap([...halves.up, ...halves.down], bar => (bar.y > 0 ? [bar.x] : []))).length >= 3
+}

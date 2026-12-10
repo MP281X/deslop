@@ -18,6 +18,7 @@ import {FONT, ICON_SIZE, Icon} from './style.ts'
 import type {Press, ToolbarActionOptions, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
 import {reportDetailPane} from '#src/shared/panes.ts'
 import type {PaneRead} from '#src/shared/panes.ts'
+import {drawsChart} from '#src/shared/slots.ts'
 
 // While the detail column is drawn, beside the list or alone, the runtime hears the detail pane shown, so its reads load before a tap.
 const DetailDrawn = Mount.makeStream('SplitDetailDrawn', {args: {}}, (node: unknown) =>
@@ -375,7 +376,7 @@ export function sheet<M>(h: Html.H<M>, options: Sheet<M>) {
 		.children(h.h2.children(options.label), options.body, h.div.class('split-sheet-actions').children(options.actions))
 }
 
-// The one chart over the range, under its total when it has one, such as `7.1M tokens`.
+// The one chart over the range, under its total when it has one, such as `7.1M tokens`; a range with fewer than three bars is no chart at all.
 export function chartCell<M>(
 	h: Html.H<M>,
 	options: {
@@ -383,6 +384,7 @@ export function chartCell<M>(
 		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
 	}
 ) {
+	if (!drawsChart(options.chart)) return false
 	return h.div
 		.key('chart')
 		.class('split-chart')
