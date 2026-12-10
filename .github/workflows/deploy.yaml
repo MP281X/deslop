@@ -38,6 +38,7 @@ jobs:
       id-token: write
     outputs:
       app-store: ${{ steps.native.outputs.apps }}
+      commit: ${{ steps.native.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -79,6 +80,8 @@ jobs:
             fi
           done
           echo "apps=$(jq -sc . <<< "${builds[*]}")" >> "$GITHUB_OUTPUT"
+          # The fingerprints are this commit's, so the archive builds this commit even after main moves on.
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       # The fingerprint is the hash of the tarball packed before the version bump, so unchanged packages skip; checking 0.1.$RELEASE_NUMBER also skips packages already published on an earlier attempt.
       # An app bundles everything, so its manifest drops dependencies, scripts and its source entry; the standards CLI bundles its version, so it builds again after the bump.
@@ -160,7 +163,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.merged && 'main' || '' }}
+          ref: ${{ needs.verify.outputs.commit }}
       - uses: voidzero-dev/setup-vp@v1.22.0
         with:
           node-version: '26'
@@ -181,6 +184,7 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          COMMIT: ${{ needs.verify.outputs.commit }}
           FINGERPRINT: ${{ matrix.fingerprint }}
         run: |
           key="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
@@ -225,7 +229,7 @@ jobs:
           TIMEFORMAT='Xcode sign and upload: %3Rs'
           time sign_with_xcode -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export"
-          jq -n --arg app "$APP" --arg build "$RELEASE_NUMBER" --arg fingerprint "$FINGERPRINT" --arg commit "$GITHUB_SHA" \
+          jq -n --arg app "$APP" --arg build "$RELEASE_NUMBER" --arg fingerprint "$FINGERPRINT" --arg commit "$COMMIT" \
             '{app: $app, version: "0.1.\($build)", build: $build, fingerprint: $fingerprint, commit: $commit}' > "$RUNNER_TEMP/receipt.json"
           echo "- $APP uploaded to TestFlight" >> "$GITHUB_STEP_SUMMARY"
       # Recorded right after Apple accepts, even when the run is cancelled: the receipt, while it has not expired, is what keeps the next release from uploading this fingerprint again. A run that fails or dies between the two steps, or whose receipt upload fails, leaves none.

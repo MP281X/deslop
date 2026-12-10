@@ -57,6 +57,9 @@ const build = Effect.scoped(
 			path.resolve('.expo/entry.ts'),
 			'--dev',
 			'false',
+			// Xcode bundles unminified for Hermes, so a change the minifier would drop still reaches the phone.
+			'--minify',
+			'false',
 			'--bundle-output',
 			bundle
 		])
