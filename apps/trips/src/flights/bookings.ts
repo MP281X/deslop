@@ -1,9 +1,9 @@
-import {Array, DateTime, Duration, Equal, HashSet, Option, Result, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Equal, Function, HashSet, Option, Order, Result, String, Struct, pipe} from 'effect'
 
 import type {Flight, LocalTime} from './contract.ts'
 import {SavedFlight} from './saved.ts'
 import type {SavedTraveller} from './saved.ts'
-import {printed, ticketOf, nameOf, newer, agree, leaversOf, among, seatTicket} from './seating.ts'
+import {printed, ticketOf, nameOf, newer, agree, leaversOf, seatTicket} from './seating.ts'
 import type {Leaver} from './seating.ts'
 import {HOUR, isBooked, localDate} from './shared.ts'
 
@@ -82,18 +82,35 @@ function replaces(incoming: SavedFlight, held: SavedFlight, options: {readonly i
 	)
 }
 
+// A ticket's segments merge by departure, then id, so the order a document lists them in never picks which one's schedule and id a shared service keeps.
+const bySegment = pipe(
+	DateTime.Order,
+	Order.mapInput((segment: SavedFlight) => segment.departs),
+	Order.combine(Order.mapInput(Order.String, (segment: SavedFlight) => segment.id))
+)
+
+// A saved traveller a segment takes over: their flight and place there among the saved flights, and how many of that flight's airports the segment shares in the same role, none for a leg merely in the air at once at an airport they share.
+type Claim = {
+	readonly flight: number
+	readonly identified: boolean
+	readonly index: number
+	readonly route: number
+	readonly segment: number
+}
+
+// A traveller two segments could take goes with the one closer to their flight's route, then the earlier one.
+const byClaim = Order.combine(
+	Order.flip(Order.mapInput(Order.Number, (claim: Claim) => claim.route)),
+	Order.mapInput(Order.Number, (claim: Claim) => claim.segment)
+)
+
 // All segments of one ticket stand together: none replaces another, as an itinerary's two flights on one route never do.
 export function mergeBooking(current: readonly SavedFlight[], incoming: readonly SavedFlight[]) {
-	return Array.reduce(
-		incoming,
-		{
-			cancelled: Array.empty<Flight['id']>(),
-			flights: current,
-			touched: Array.empty<Flight['id']>(),
-			unmatchedCancellations: 0
-		},
-		(merge, item) => {
-			const services = Array.map(incoming, serviceOfFlight)
+	const segments = Array.sort(incoming, bySegment)
+	const services = Array.map(segments, serviceOfFlight)
+	// Whom each segment takes off the saved flights, all read from them as saved, so no segment's turn changes whom another inherits. A saved place in `resolved` already goes to a segment that names its traveller, so it holds no one back.
+	function claimsOf(resolved: HashSet.HashSet<string>) {
+		return Array.flatMap(segments, (item, segment) => {
 			// Repeated reads of the same traveller on a rebooking count once, regardless of seat.
 			const movers = pipe(
 				item.travellers,
@@ -106,40 +123,93 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 				)
 			)
 			// The travellers a segment takes off each flight, by their places there: those it names or its whole reservation, still booked, from the flights it replaces outside the ticket's own.
-			const heldFlights = Array.map(merge.flights, flight => {
+			const heldFlights = Array.map(current, flight => {
 				if (Array.contains(services, serviceOfFlight(flight))) return {flight, leavers: Array.empty<Leaver>()}
 				return {flight, leavers: leaversOf(flight.travellers, movers)} satisfies Held
 			})
 			// A traveller can move only when every segment of this ticket that overlaps a held flight permits the replacement.
 			const blocked = HashSet.fromIterable(
-				Array.flatMap(heldFlights, other => {
-					if (!Array.some(incoming, segment => within(other.flight, segment))) return []
-					const identified = Array.some(incoming, segment => replaces(segment, other.flight, {identified: true}))
-					const anonymous = Array.some(incoming, segment => replaces(segment, other.flight, {identified: false}))
+				Array.flatMap(heldFlights, (other, flight) => {
+					if (!Array.some(segments, next => within(other.flight, next))) return []
+					const identified = Array.some(segments, next => replaces(next, other.flight, {identified: true}))
+					const anonymous = Array.some(segments, next => replaces(next, other.flight, {identified: false}))
 					return pipe(
 						other.leavers,
-						Array.filter(leaver => !(anonymous || (leaver.identified && identified))),
+						Array.filter(
+							leaver =>
+								!HashSet.has(resolved, `${flight}:${leaver.index}`) && !(anonymous || (leaver.identified && identified))
+						),
 						Array.map(leaver => leaver.mover)
 					)
 				})
 			)
-
-			const leaving = Array.map(
-				heldFlights,
-				other =>
-					({
-						...other,
-						leavers: Array.filter(
-							other.leavers,
-							leaver =>
-								!HashSet.has(blocked, leaver.mover) && replaces(item, other.flight, {identified: leaver.identified})
-						)
-					}) satisfies Held
-			)
-			const arrivals = Array.map(leaving, other =>
+			return Array.flatMap(heldFlights, (other, flight) =>
 				pipe(
-					other.flight.travellers,
-					Array.filter((_, index) => among(other.leavers)(index)),
+					other.leavers,
+					Array.filter(
+						leaver =>
+							!HashSet.has(blocked, leaver.mover) && replaces(item, other.flight, {identified: leaver.identified})
+					),
+					Array.map(
+						leaver =>
+							({
+								flight,
+								identified: leaver.identified,
+								index: leaver.index,
+								route: Array.countBy(
+									[agree(other.flight.from.code, item.from.code), agree(other.flight.to.code, item.to.code)],
+									Function.identity
+								),
+								segment
+							}) satisfies Claim
+					)
+				)
+			)
+		})
+	}
+	// Named travellers settle first: the places they leave cannot then hold back a segment that takes a whole reservation.
+	const claims = claimsOf(
+		HashSet.fromIterable(
+			pipe(
+				claimsOf(HashSet.empty()),
+				Array.filter(claim => claim.identified),
+				Array.map(claim => `${claim.flight}:${claim.index}`)
+			)
+		)
+	)
+	const taken = Array.filter(claims, claim =>
+		Array.every(
+			claims,
+			other => other.flight !== claim.flight || other.index !== claim.index || byClaim(claim, other) <= 0
+		)
+	)
+	// The segment a saved traveller leaves their flight for, if any.
+	function takerOf(flight: number, index: number) {
+		return pipe(
+			taken,
+			Array.findFirst(claim => claim.flight === flight && claim.index === index),
+			Option.map(claim => claim.segment)
+		)
+	}
+	// The saved flights without the travellers leaving them, or nothing once nobody is left on one.
+	const kept = Array.filterMap(current, (flight, at) => {
+		const left = Array.filter(flight.travellers, (_, index) => Option.isNone(takerOf(at, index)))
+		if (left.length === flight.travellers.length) return Result.succeed(flight)
+		return Array.isReadonlyArrayNonEmpty(left) ? Result.succeed(withTravellers(flight, left)) : Result.failVoid
+	})
+	return Array.reduce(
+		segments,
+		{
+			cancelled: Array.empty<Flight['id']>(),
+			flights: kept,
+			touched: Array.empty<Flight['id']>(),
+			unmatchedCancellations: 0
+		},
+		(merge, item, segment) => {
+			const arrivals = Array.map(current, (flight, at) =>
+				pipe(
+					flight.travellers,
+					Array.filter((_, index) => Equal.equals(takerOf(at, index), Option.some(segment))),
 					Array.map(traveller => ({
 						...traveller,
 						boardingGroup: Option.none(),
@@ -192,19 +262,7 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 					})
 				}
 			})
-			// A flight without the travellers leaving it, or nothing once nobody is left on it.
-			const rest = Array.filterMap(leaving, other => {
-				if (sameService(other.flight, item)) return Result.succeed(merged)
-				if (Array.isReadonlyArrayEmpty(other.leavers)) return Result.succeed(other.flight)
-				return pipe(
-					Array.filter(other.flight.travellers, (_, index) => !among(other.leavers)(index)),
-					Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
-					Option.match({
-						onNone: () => Result.failVoid,
-						onSome: left => Result.succeed(withTravellers(other.flight, left))
-					})
-				)
-			})
+			const rest = Array.map(merge.flights, flight => (sameService(flight, item) ? merged : flight))
 			const next = {
 				cancelled: seating.matchedCancellations > 0,
 				flights: Option.isNone(target) && Array.isReadonlyArrayNonEmpty(merged.travellers) ? [...rest, merged] : rest,

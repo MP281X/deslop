@@ -199,14 +199,12 @@ export function seatTicket(existing: readonly SavedTraveller[], entries: readonl
 
 // A traveller a segment would take off another flight, by their place there, and which of the segment's travellers takes them; identified when one e-ticket says they are the same person.
 export type Leaver = {readonly identified: boolean; readonly index: number; readonly mover: number}
-export function among(leavers: readonly Leaver[]) {
-	return (index: number) => Array.some(leavers, leaver => leaver.index === index)
-}
 export function leaversOf(travellers: readonly Traveller[], movers: readonly Traveller[]) {
 	return Array.flatten(
 		Array.mapAccum(movers, Array.empty<Leaver>(), (taken, mover, at) => {
+			const places = HashSet.fromIterable(Array.map(taken, leaver => leaver.index))
 			const available = Array.filterMap(travellers, (held, index) => {
-				if (!isBooked(held) || among(taken)(index)) return Result.failVoid
+				if (!isBooked(held) || HashSet.has(places, index)) return Result.failVoid
 				return Result.succeed({evidence: evidenceBetween(held, mover), held, index})
 			})
 			const found = wholeBooking(mover)
