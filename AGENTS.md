@@ -8,7 +8,7 @@ Personal apps with one user, who also develops them.
 - **Dependencies.** New ones are the user's pick. Stay on `latest` except existing pins; no patches or forks.
 - **Proof.** Prove web views at 3440×1440, 1512×982, and iPhone Duo folded (466×678; Safari folded is 382 px) and open (669×951). Prove iPhone views and native features (share extensions, push, Live Activities, Dynamic Island, widgets) in the Duo Simulator, not the browser. A blocked proof is a fault to fix, not a "Not proven" line.
 - **Not wanted.** AI wrapper packages; stdio bridges, containers, or OpenTelemetry Collectors (apps send telemetry straight to Scope); MCP tools for apps agents don't need (Trips, OPM, Portfolio).
-- **Pull requests.** Mark ready once the walk, main-thread pass, and Verify pass on the head rebased onto latest `main`.
+- **Pull requests.** Stacks merge whole, so the walk, main-thread pass, and Simulator builds run only on the top layer; every layer needs Verify. Mark ready once all pass on heads rebased onto latest `main`.
 - **Input & tests.** Apps are mostly view-only (data arrives by share or paste). Test only our own logic with Effect layer stand-ins — no UI, request, or regression tests.
 - **Measured claims.** Any performance, size, token, or cost claim carries before/after numbers from real runs in its PR.
 

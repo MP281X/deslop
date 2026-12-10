@@ -46,7 +46,7 @@ Public TestFlight and App Store release are separate outward actions.
 
 ## Simulator builds
 
-`simulator.yaml` builds only a stack's top branch: it skips a branch that an open PR targets. The app bundles the JavaScript of the commit that built it. From that commit's worktree, with nothing uncommitted under the app or `packages`, download the matching build:
+`simulator.yaml` builds only a stack's top commit: it skips a commit that another branch builds on or a newer push replaced (`.github/stack-top.sh`), and a queued build whose commit was replaced that way stops when it starts. The app bundles the JavaScript of the commit that built it. From that commit's worktree, with nothing uncommitted under the app or `packages`, download the matching build:
 
 ```bash
 native=$(cd apps/stash && vp exec deslop-iphone fingerprint)
