@@ -7,7 +7,7 @@ import {AiApp, AiModelId} from '@deslop/runtime/shared/ai'
 import {AuthError, RpcMember, User} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {AiKeyItem, AiProvider} from '#ai-proxy/contract.ts'
+import {AiProvider} from '#ai-proxy/contract.ts'
 import {UsageRange} from '#usage/contract.ts'
 
 export type SpendSource = typeof SpendSource.Type
@@ -37,22 +37,7 @@ export const AiUsageReport = Schema.Struct({series: Schema.Array(AiUsageBucket)}
 export type AiUsageWindow = typeof AiUsageWindow.Type
 export const AiUsageWindow = Schema.Struct({range: UsageRange, report: AiUsageReport})
 
-export type AiKeyUsageRequest = typeof AiKeyUsageRequest.Type
-export const AiKeyUsageRequest = Schema.Struct({period: TimeFrame, provider: AiProvider})
-
-export type AiKeyUsageWindow = typeof AiKeyUsageWindow.Type
-export const AiKeyUsageWindow = Schema.Struct({
-	range: UsageRange,
-	report: Schema.Struct({key: Schema.OptionFromNullOr(AiKeyItem), series: Schema.Array(AiUsageBucket)})
-})
-
 export const AiMeteringRpcs = RpcGroup.make(
-	Rpc.make('ai-metering.keyUsage', {
-		error: AuthError,
-		payload: AiKeyUsageRequest,
-		stream: true,
-		success: AiKeyUsageWindow
-	}),
 	Rpc.make('ai-metering.usage', {error: AuthError, payload: TimeFrame, stream: true, success: AiUsageWindow})
 ).middleware(RpcMember)
 

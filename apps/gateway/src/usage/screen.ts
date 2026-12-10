@@ -7,8 +7,6 @@ import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/
 import {usdOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import type {UsageRange} from './contract.ts'
-
 import type {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'
 import {uncertainCost} from '#ai-metering/shared.ts'
 import type {AiKeyItem, AiProvider} from '#ai-proxy/contract.ts'
@@ -16,8 +14,6 @@ import type {McpUsageServer, McpUsageWindow, ServerId, WatchedConnection} from '
 
 // A slot holds this many of a range's buckets: the buckets of a day or a week would crowd a chart.
 const MERGED: Readonly<Record<TimeFrame, number>> = {'1h': 1, '7d': 3, '10m': 1, '24h': 4, '30d': 1}
-// Gateway's own colour is the second of the system colours, so no key or server takes it.
-const OWN_COLOR = 1
 const PROVIDERS: readonly AiProvider[] = ['openai', 'anthropic', 'opencode']
 const NONE: KeyUse = {cost: 0, costUncertain: false, tokens: 0, tokensUncertain: false}
 
@@ -36,43 +32,6 @@ export function readPane<A>(read: AsyncResult.AsyncResult<A, unknown>, label: st
 		return {loading: false, problem: Option.some(`Couldn’t refresh ${label}`), retry: true, value}
 	}
 	return {loading: Option.isNone(value), problem: Option.none<string>(), retry: false, value}
-}
-
-// Use the shared skeleton only while neither directory can show a row or a notice.
-export function listWaits(
-	first: ReturnType<typeof readPane<readonly unknown[]>>,
-	second: ReturnType<typeof readPane<readonly unknown[]>>
-) {
-	return (
-		(first.loading || second.loading) &&
-		!Array.some(
-			[first, second],
-			group => Option.isSome(group.problem) || Option.exists(group.value, Array.isReadonlyArrayNonEmpty)
-		)
-	)
-}
-
-function startOf(range: UsageRange, index: number) {
-	return DateTime.addDuration(range.from, Duration.times(range.size, index))
-}
-
-// One value per source bucket, never unequal sums masquerading as equal slots.
-export function seriesOf<A>(range: UsageRange, value: (at: DateTime.Utc) => A) {
-	return Array.makeBy(range.count, index => value(startOf(range, index)))
-}
-
-export function usageWindow(range: UsageRange) {
-	return {
-		duration: Duration.max(Duration.millis(1), DateTime.distance(range.from, range.sampledAt)),
-		now: range.sampledAt
-	}
-}
-
-export function bucketReadings(range: UsageRange, values: readonly Option.Option<number>[]) {
-	return Array.map(values, (value, index) => {
-		const at = startOf(range, index)
-		return {at, bucket: true, from: at, time: DateTime.min(range.sampledAt, startOf(range, index + 1)), value}
-	})
 }
 
 export type KeyUse = {
@@ -96,8 +55,6 @@ export type Board = {
 	readonly keys: readonly AiProvider[]
 	readonly length: number
 	readonly moments: readonly Moment[]
-	// The index of the moment with the most tokens and calls.
-	readonly peak: number
 	readonly servers: readonly ServerId[]
 	// One slot's length in milliseconds.
 	readonly slot: number
@@ -196,22 +153,13 @@ export function boardOf(
 				Record.fromIterableWith(provider => [provider, true])
 			)
 			const tokens = Array.reduce(moments, 0, (peak, moment) => Number.max(peak, tokensIn(moment)))
-			const peakCalls = Array.reduce(moments, 0, (peak, moment) => Number.max(peak, callsIn(moment)))
+
 			return {
-				calls: peakCalls,
+				calls: Array.reduce(moments, 0, (peak, moment) => Number.max(peak, callsIn(moment))),
 				first,
 				keys: Array.filter(PROVIDERS, provider => Record.has(named, provider) || Record.has(seen, provider)),
 				length,
 				moments,
-				peak: pipe(
-					moments,
-					Array.map((moment, at) => ({
-						at,
-						score: (tokens > 0 ? tokensIn(moment) / tokens : 0) + (peakCalls > 0 ? callsIn(moment) / peakCalls : 0)
-					})),
-					Array.reduce({at: length - 1, score: 0}, (best, next) => (next.score > best.score ? next : best)),
-					found => found.at
-				),
 				servers: pipe(
 					Option.match(reads.servers, {
 						onNone: () => Array.map(report, server => server.id),
@@ -256,13 +204,6 @@ export function callsOver(board: Board, span: readonly number[], id: ServerId) {
 export function totalsOver(board: Board, span: readonly number[]) {
 	const moments = Array.getSomes(Array.map(span, at => Option.fromUndefinedOr(board.moments[at])))
 	return {calls: Number.sumAll(Array.map(moments, callsIn)), tokens: Number.sumAll(Array.map(moments, tokensIn))}
-}
-
-// The order the keys and servers take their colours in: keys first, then servers by id, whatever the range.
-export function colorIndexes(board: Board) {
-	return Record.fromEntries(
-		Array.map([...board.keys, ...board.servers], (name, index) => [name, index >= OWN_COLOR ? index + 1 : index])
-	)
 }
 
 // The bars of the home's chart, tokens up with each key in its colour and the rest in `rest`, calls down with each server in its colour, and of each key's and server's own, all on one scale per half.

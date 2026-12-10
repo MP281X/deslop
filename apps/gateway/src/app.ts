@@ -15,9 +15,8 @@ import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {selection} from '@deslop/runtime/client/workspace'
 
 import type {Entry} from './reads.ts'
-import {GatewayReads, GatewayRoute, navigation, periodOf, selectedProvider} from './reads.ts'
+import {GatewayReads, GatewayRoute, navigation, periodOf} from './reads.ts'
 
-import {keyChart, spendRows} from '#ai-metering/screen.ts'
 import {keyRows} from '#ai-proxy/screen.ts'
 import type {ServerId} from '#connections/contract.ts'
 import {serverRows} from '#connections/screen.ts'
@@ -31,7 +30,7 @@ import {
 	paneOf,
 	update
 } from '#gateway/screen.ts'
-import {listWaits, readPane} from '#usage/screen.ts'
+import {readPane} from '#usage/screen.ts'
 
 function readEntry(text: Parameters<ToolbarOptions['choose']>[2], message: (entry: Entry) => Message) {
 	return (payload: unknown) => Option.getOrUndefined(Option.map(text(payload), value => message(Redacted.make(value))))
@@ -44,11 +43,9 @@ const Screen = definition.make({
 		busy: false,
 		connectFeedback: Option.none(),
 		entryDraft: Option.none(),
-		entryFocused: false,
 		entrySheet: Option.none(),
 		fieldError: Option.none(),
 		fieldVersion: 0,
-		keyUsage: AsyncResult.initial(),
 		keys: AsyncResult.initial(),
 		mcpUsage: AsyncResult.initial(),
 		route: initial.props.route,
@@ -61,9 +58,7 @@ const Screen = definition.make({
 		const servers = readPane(model.servers, 'MCP servers')
 		const aiUsage = readPane(model.aiUsage, 'AI spend')
 		const mcpUsage = readPane(model.mcpUsage, 'MCP usage')
-		const waiting = listWaits(keys, servers)
 		const range = periodOf(model.route)
-		const keyUsage = readPane(model.keyUsage, 'key usage')
 		const choose = p.part(
 			chooseToolbar<Message>(request => {
 				if (request.id !== 'submit-entry') return Message.Chosen(request)
@@ -77,7 +72,7 @@ const Screen = definition.make({
 
 		return {
 			adding: model.busy && !Option.exists(model.connectFeedback, feedback => feedback.outcome === 'connecting'),
-			aiUsage: {...aiUsage, spend: Option.map(aiUsage.value, spendRows)},
+			aiUsage,
 			back: p.part((el, event: string) => el.on(event, Message.Back())),
 			busy: model.busy,
 			connect: p.part((el, event: string, id: ServerId) => el.on(event, Message.Perform({id}))),
@@ -104,8 +99,6 @@ const Screen = definition.make({
 					)
 				),
 				entrySheet: model.entrySheet,
-				focus: p.part((el, event: string, focused: boolean) => el.on(event, Message.EntryFocused({focused}))),
-				focused: model.entryFocused,
 				// Where each key or server opens from here, for the web's links: the full list stays behind it when it is open.
 				href: (item: DirectoryPane) =>
 					GatewayRoute.print(
@@ -114,16 +107,10 @@ const Screen = definition.make({
 								...DirectoryPane.match(item, {
 									Key: key => ({key: Option.some(key.provider), period: Option.some(range)}),
 									Server: server => ({period: Option.some(range), server: Option.some(server.id)})
-								}),
-								list: pipe(
-									model.route,
-									Option.liftPredicate(GatewayRoute.isAnyOf(['Home'])),
-									Option.flatMap(route => route.search.list)
-								)
+								})
 							}
 						})
 					),
-				key: {...keyUsage, report: Option.map(keyUsage.value, value => keyChart(value, range))},
 				open: p.part((el, event: string, item: DirectoryPane) => el.on(event, Message.DirectoryOpened({pane: item}))),
 				pane,
 				period: range,
@@ -144,24 +131,18 @@ const Screen = definition.make({
 			},
 			fieldError: model.fieldError,
 			fieldVersion: String.String(model.fieldVersion),
-			// The home draws the keys and servers over time; a chosen key or server, or the full list, leaves it.
-			home: {
-				open:
-					GatewayRoute.isAnyOf(['Home'])(model.route) && Option.isNone(pane) && Option.isNone(model.route.search.list)
-			},
-			keys: {...keys, loading: waiting && keys.loading, rows: Option.map(keys.value, keyRows)},
+			keys: {...keys, rows: Option.map(keys.value, keyRows)},
 			mcpUsage,
 			// A sign-in gates the whole page; an RPC's access denial belongs to its pane.
 			reads: [
 				model.account,
-				...Array.filter([model.keys, model.servers, model.aiUsage, model.mcpUsage, model.keyUsage], read =>
+				...Array.filter([model.keys, model.servers, model.aiUsage, model.mcpUsage], read =>
 					Option.exists(AsyncResult.cause<unknown, unknown>(read), needsSignInCause)
 				)
 			],
 			routeMissing: !GatewayRoute.isAnyOf(['Home'])(model.route),
 			servers: {
 				...servers,
-				loading: waiting && servers.loading,
 				problem: isSavedRead(model.servers) ? Option.some(SAVED_VIEW) : servers.problem,
 				rows: Option.map(servers.value, items =>
 					Array.map(serverRows(items, connectionFeedback(model)), row => {
@@ -203,7 +184,6 @@ const Screen = definition.make({
 	subscriptions: state => {
 		const period = periodOf(state.model.route)
 		const home = GatewayRoute.isAnyOf(['Home'])(state.model.route)
-		const provider = selectedProvider(state.model.route)
 		return [
 			Router.subscription(GatewayRoute, state.model.route, route => Message.Route({route})),
 			home &&
@@ -239,17 +219,6 @@ const Screen = definition.make({
 					observeRead(
 						GatewayReads.useSync(reads => reads.servers),
 						result => Message.Servers({result})
-					)
-				),
-			home &&
-				Option.getOrUndefined(
-					Option.map(provider, selected =>
-						Subscription.make('key-usage', [period, selected], key =>
-							observeRead(
-								GatewayReads.useSync(reads => reads.keyUsage({period: key[0], provider: key[1]})),
-								result => Message.KeyUsage({period: key[0], provider: key[1], result})
-							)
-						)
 					)
 				),
 			home &&

@@ -9,8 +9,6 @@ export const aiMeteringHandlers = AiMeteringRpcs.toLayer(
 	Effect.gen(function* () {
 		const metering = yield* AiMetering
 		return AiMeteringRpcs.of({
-			'ai-metering.keyUsage': input =>
-				Stream.unwrap(Effect.map(CurrentUser, user => metering.keyUsage(user.id, input))),
 			'ai-metering.usage': period => Stream.unwrap(Effect.map(CurrentUser, user => metering.usage(user.id, period)))
 		})
 	})

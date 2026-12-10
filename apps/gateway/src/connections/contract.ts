@@ -81,7 +81,6 @@ export type ConnectionItem = typeof ConnectionItem.Type
 export const ConnectionItem = Schema.Struct({
 	error: Model.optionalOption(FailureReason),
 	host: ServerHost,
-	icons: Schema.Array(ServerIcon),
 	id: ServerId,
 	name: Schema.NonEmptyString,
 	// The tools the last discovery listed, in its order.
@@ -101,11 +100,7 @@ export const WatchedConnection = Schema.Struct({
 type McpUsageBucket = typeof McpUsageBucket.Type
 const McpUsageBucket = Schema.Struct({at: DateTimeUtcFromFiniteMillis, calls: Schema.Int})
 export type McpUsageServer = typeof McpUsageServer.Type
-export const McpUsageServer = Schema.Struct({
-	generation: ConnectionGeneration,
-	id: ServerId,
-	series: Schema.Array(McpUsageBucket)
-})
+export const McpUsageServer = Schema.Struct({id: ServerId, series: Schema.Array(McpUsageBucket)})
 export type McpUsageReport = typeof McpUsageReport.Type
 export const McpUsageReport = Schema.Array(McpUsageServer)
 export type McpUsageWindow = typeof McpUsageWindow.Type

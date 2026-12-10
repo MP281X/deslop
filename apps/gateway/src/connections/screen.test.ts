@@ -11,7 +11,6 @@ const connected: WatchedConnection = {
 	error: Option.none(),
 	generation: ConnectionGeneration.make('current'),
 	host: ServerHost.make('other.fixture.invalid'),
-	icons: [],
 	id: ServerId.make('other'),
 	name: 'Other',
 	names: ['search'],

@@ -34,27 +34,12 @@ export function usageWindow<A, E, R>(
 				const size = BUCKETS[frame]
 				const millis = Duration.toMillis(size)
 				const to = DateTime.mapEpochMillis(now, value => Math.floor(value / millis) * millis + millis)
-				const range = {
-					count: Duration.toMillis(duration) / millis,
-					from: DateTime.subtractDuration(to, duration),
-					sampledAt: now,
-					size,
-					to
-				} satisfies UsageRange
+				const range = {from: DateTime.subtractDuration(to, duration), size, to} satisfies UsageRange
 
 				return [range, Option.some(range.to)] as const
 			})
 		),
-		range =>
-			pipe(
-				Reactivity.stream(Effect.void, keys),
-				liveRead(
-					Effect.gen(function* () {
-						const report = yield* read(range)
-						return {range: {...range, sampledAt: DateTime.min(yield* DateTime.now, range.to)}, report}
-					})
-				)
-			)
+		range => pipe(Reactivity.stream(Effect.void, keys), liveRead(Effect.map(read(range), report => ({range, report}))))
 	)
 }
 

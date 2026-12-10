@@ -23,15 +23,13 @@ function atMinute(minute: number) {
 
 it.layer(Reactivity.layer)(test => {
 	test.effect(
-		'uses aligned bucket edges, including the elapsed part of this bucket',
+		'uses aligned bucket edges',
 		Effect.fnUntraced(function* () {
 			yield* TestClock.setTime(90_000)
 			const window = Option.getOrThrow(yield* Stream.runHead(usageWindow('10m', [], () => Effect.succeed('report'))))
 			assert.strictEqual(window.report, 'report')
 			assert.strictEqual(DateTime.toEpochMillis(window.range.to), atMinute(2))
-			assert.strictEqual(DateTime.toEpochMillis(window.range.sampledAt), 90_000)
 			assert.strictEqual(DateTime.toEpochMillis(window.range.from), atMinute(-8))
-			assert.strictEqual(window.range.count, 10)
 			assert.isTrue(Duration.equals(window.range.size, Duration.minutes(1)))
 		})
 	)
