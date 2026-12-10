@@ -21,7 +21,6 @@ import {
 	Run,
 	WriteCause,
 	type WriteFailure,
-	navigation,
 	writeProblem
 } from '#reads'
 
@@ -37,7 +36,6 @@ import {
 	startBooking
 } from '#flights/screen.ts'
 import {titleOf} from '#flights/shared.ts'
-import {When} from '#home/screen.ts'
 import {
 	LocalBoard,
 	TripsRoute,
@@ -74,7 +72,6 @@ const Model = Schema.Struct({
 	// Whether the latest attempt to reach the server got an answer.
 	reachable: Schema.Boolean,
 	route: TripsRoute,
-	when: When,
 	// A foreground wake or an exact gate cutover; the shell clock catches up within a minute.
 	woke: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis)
 })
@@ -83,12 +80,10 @@ export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead},
 	Back: {},
 	Board: {result: BoardRead},
-	Chose: {when: When},
 	ClosedDialog: {},
 	ConfirmedDelete: {},
 	Connect: {id: Schema.String},
 	Deleted: {error: Schema.OptionFromUndefinedOr(WriteCause), saved: Schema.Boolean},
-	Flights: {},
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
 	Import: BookingCapture.fields,
 	Imported: {outcome: ImportOutcome},
@@ -99,7 +94,7 @@ export const Message = UiSchema.TaggedEnum({
 	PasteVisibility: {open: Schema.Boolean},
 	Reachable: {reachable: Schema.Boolean},
 	Reopened: {copy: Schema.OptionFromUndefinedOr(LocalBoard)},
-	Reported: {error: Schema.OptionFromUndefinedOr(WriteCause), saved: Schema.Boolean},
+	Reported: {error: WriteCause},
 	Reread: {foreground: Schema.Boolean},
 	Route: {route: TripsRoute},
 	Select: {id: Schema.String}
@@ -133,7 +128,7 @@ export const definition = Component.define({
 })
 
 function openFailure(error: WriteFailure) {
-	return Message.Reported({error: Option.some(Cause.fail(error)), saved: false})
+	return Message.Reported({error: Cause.fail(error)})
 }
 
 export const update = {
@@ -163,7 +158,6 @@ export const update = {
 		}
 		return next.run(Command.asNoop(Router.replace(TripsRoute, home)))
 	},
-	Chose: ($, message) => $.evolve({when: message.when}),
 	ClosedDialog: $ => {
 		if (Option.exists(deleting($.model.dialog), dialog => dialog.pending)) return $.model
 		return $.evolve({dialog: Option.none()})
@@ -204,13 +198,6 @@ export const update = {
 					})
 			})
 		),
-	// Every flight opens over the home, so Back returns to the home as it was; asked again, it closes. A flight's own page goes to the list.
-	Flights: $ => {
-		const list = TripsRoute.Home({search: {pane: Option.some('list' as const)}})
-		if (!TripsRoute.isAnyOf(['Home'])($.model.route)) return $.run(navigation.issue('change', $.model.route, list))
-		if (Option.contains($.model.route.search.pane, 'list')) return $.run(navigation.issue('back', $.model.route, home))
-		return $.run(Command.asNoop(Router.push(TripsRoute, list)))
-	},
 	GateExpired: ($, message) =>
 		$.evolve({
 			woke: Option.some(
@@ -284,14 +271,7 @@ export const update = {
 	},
 	Reachable: ($, message) => $.evolve({reachable: message.reachable}),
 	Reopened: ($, message) => $.evolve({copy: message.copy, copyReady: true}),
-	Reported: ($, message) =>
-		Option.match(message.error, {
-			onNone: () => {
-				if (!message.saved) return $.model
-				return $.evolve({error: Option.none(), ...(!importing($.model.paste) && {paste: emptyBooking})})
-			},
-			onSome: error => $.evolve({error: Option.some(writeProblem(error))})
-		}),
+	Reported: ($, message) => $.evolve({error: Option.some(writeProblem(message.error))}),
 	Reread: ($, message) => {
 		const step = $.evolve({error: Option.none(), woke: Option.some(DateTime.nowUnsafe())})
 		if (message.foreground) return step.run(Command.asNoop(Reload.make({})))

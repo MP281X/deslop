@@ -1,53 +1,28 @@
-import {Array, DateTime, Function, HashSet, MutableHashMap, Option, Record, pipe} from 'effect'
+import {Array, DateTime, Function, Option, Record, pipe} from 'effect'
 
-import type {SFSymbol, SymbolName} from '@deslop/components/model'
+import type {SFSymbol} from '@deslop/components/model'
 import type {RowData} from '@deslop/components/row'
-import {clockIn, isSameDay} from '@deslop/runtime/shared/format'
+import {clockIn} from '@deslop/runtime/shared/format'
 
-import {changeHero, changeWords, departureTimes, heroOf, inSpan, nextHero, troubleOf} from './shared.ts'
-import type {Hero} from './shared.ts'
+import {troubleOf} from './shared.ts'
 
-import {dateOf, flightIndex, journeyOf, pastOf, tripsOf} from '#connections/shared.ts'
+import {comingOf, dateOf, journeyOf, pastOf} from '#connections/shared.ts'
 import type {Flight, FlightId, FlightList} from '#flights/contract.ts'
-import {
-	airborneReportExpired,
-	arrivalClockOf,
-	arrivalOf,
-	cityOf,
-	departureOf,
-	gateAt,
-	labelled,
-	line,
-	routeOf,
-	shortRouteOf,
-	titleOf
-} from '#flights/shared.ts'
+import {departureOf, routeOf, shortRouteOf, titleOf} from '#flights/shared.ts'
 import {MODE_SYMBOLS} from '#home/screen.ts'
-import {spanLabel, stepOf} from '#journey/shared.ts'
-
-const rowDates = MutableHashMap.empty<string, Intl.DateTimeFormat>()
 
 export type FlightRow = ReturnType<typeof row>
 
-// A time that moved: what it was, struck through, and what it is now.
-export function movedOf(was: Option.Option<string>, current: Option.Option<string>) {
-	return Option.map(Option.all({current, was}), times => ({current: times.current, was: times.was}))
-}
-
 export type RowOptions = {
-	readonly glyph?: SymbolName
 	// A leg as the list names it: its cities, its flight or train number, the way it travels and when it leaves.
 	readonly leg?: {readonly clock: string; readonly name: string; readonly number: string; readonly symbol: SFSymbol}
-	readonly moved?: Option.Option<{current: string; was: string}>
 	readonly muted?: boolean
 	readonly problem?: RowData['problem']
-	readonly short?: string
 	readonly target?: FlightId
 }
 
 export function row(id: string, title: string, muted: string, value: Option.Option<string>, options: RowOptions = {}) {
 	return {
-		glyph: Option.fromUndefinedOr(options.glyph),
 		item: {
 			id,
 			line: muted,
@@ -58,61 +33,9 @@ export function row(id: string, title: string, muted: string, value: Option.Opti
 			trailing: value
 		} satisfies RowData,
 		leg: Option.fromUndefinedOr(options.leg),
-		moved: options.moved ?? Option.none(),
 		muted: options.muted === true,
-		short: Option.fromUndefinedOr(options.short),
 		target: Option.fromUndefinedOr(options.target)
 	}
-}
-
-// A flight as a row: its route and, muted, the flight, the date and the time; at the trailing edge how long until it leaves, for the next one, or how long it flies.
-function bookedRow(flight: Flight, now: DateTime.Utc, options: {glyph: SymbolName; past?: boolean; soon?: boolean}) {
-	const times = departureTimes(flight)
-	const key = `${flight.from.timeZone}/${options.past === true}`
-	const flies = spanLabel(DateTime.distance(departureOf(flight), arrivalOf(flight)))
-	const leaves =
-		options.soon === true && DateTime.isGreaterThan(departureOf(flight), now)
-			? inSpan(DateTime.distance(now, departureOf(flight)))
-			: flies
-	// The weekday goes with the date of a flight still to come.
-	const dated = pipe(
-		rowDates,
-		MutableHashMap.get(key),
-		Option.getOrElse(() => {
-			const format = new Intl.DateTimeFormat('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				timeZone: flight.from.timeZone,
-				...(options.past !== true && {weekday: 'short'})
-			})
-			MutableHashMap.set(rowDates, key, format)
-			return format
-		}),
-		format => DateTime.formatIntl(departureOf(flight), format)
-	)
-	const today =
-		options.past !== true &&
-		isSameDay(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: flight.from.timeZone}), now)
-
-	return row(
-		flight.id,
-		routeOf(flight),
-		line([
-			Option.some(titleOf(flight)),
-			Option.filter(labelled('gate', gateAt(flight, now).current), () => options.past !== true),
-			Option.some(today ? 'Today' : dated),
-			Option.filter(times.value, () => options.past !== true && Option.isNone(times.was))
-		]),
-		Option.some(leaves),
-		{
-			glyph: options.glyph,
-			moved: options.past === true ? Option.none() : movedOf(times.was, times.value),
-			muted: options.past === true,
-			problem: troubleOf(flight, now),
-			short: shortRouteOf(flight),
-			target: flight.id
-		}
-	)
 }
 
 function directoryFlight(flight: Flight, now: DateTime.Utc, options: {readonly isPast: boolean}) {
@@ -142,54 +65,25 @@ function directoryFlight(flight: Flight, now: DateTime.Utc, options: {readonly i
 	}
 }
 
-export function dayAt(flight: Flight, flights: FlightList, now: DateTime.Utc) {
+// The flight the day goes on to after this one.
+export function onwardOf(flight: Flight, flights: FlightList) {
 	const journey = Option.getOrElse(journeyOf(flights, flight), () => [flight] as const)
-	const index = pipe(
+	return pipe(
 		journey,
 		Array.findFirstIndex(item => item.id === flight.id),
-		Option.getOrElse(Function.constant(0))
+		Option.getOrElse(Function.constant(0)),
+		index => Array.get(journey, index + 1)
 	)
-	const current = stepOf(journey, now)
-	const feeder = Option.getOrUndefined(Array.get(journey, index - 1))
-
-	const common = {next: Option.getOrUndefined(Array.get(journey, index + 1))}
-	if (feeder !== undefined && index > current.index) return {...common, hero: changeHero(feeder, flight)}
-	if (index >= current.index) return {...common, hero: heroOf(journey, current, now)}
-	if (airborneReportExpired(flight, now)) {
-		return {...common, hero: heroOf([flight], stepOf([flight], now), now)}
-	}
-	return {
-		...common,
-		hero: {
-			label: 'Landed in',
-			pending: false,
-			problem: Option.none(),
-			right: `at ${arrivalClockOf(flight)}`,
-			value: cityOf(flight.to),
-			was: Option.none()
-		} satisfies Hero
-	}
 }
 
 export type Itinerary = ReturnType<typeof itinerary>
 
 export function itinerary(flights: FlightList, now: DateTime.Utc) {
-	const trips = tripsOf(flights, now)
-	const coming = Array.isReadonlyArrayNonEmpty(trips)
-	const past = pastOf(flights, now)
-	const first = Option.getOrUndefined(Option.flatMap(Array.head(trips), trip => Array.head(trip.rows)))
-	const next = nextHero(flights, now)
-	// Whether a flight ends its day of flying, which is where it arrives.
-	const journeyEnds = coming
-		? HashSet.fromIterable(Array.map(flightIndex(flights).journeys, journey => Array.lastNonEmpty(journey).id))
-		: HashSet.empty<FlightId>()
 	return {
-		coming,
 		// The directory names services, not steps. Its heading uses the departure airport's date.
 		directory: [
 			...pipe(
-				trips,
-				Array.flatMap(trip => Array.map(trip.rows, leg => leg.flight)),
+				comingOf(flights, now),
 				Array.groupBy(flight =>
 					DateTime.format(departureOf(flight), {
 						day: 'numeric',
@@ -205,35 +99,12 @@ export function itinerary(flights: FlightList, now: DateTime.Utc) {
 					rows: Array.map(group[1], flight => directoryFlight(flight, now, {isPast: false}))
 				}))
 			),
-			...Array.match(past, {
+			...Array.match(pastOf(flights, now), {
 				onEmpty: Array.empty,
 				onNonEmpty: pastFlights => [
 					{name: 'Past', rows: Array.map(pastFlights, flight => directoryFlight(flight, now, {isPast: true}))}
 				]
 			})
-		],
-		hero: next,
-		past: Array.map(past, flight => bookedRow(flight, now, {glyph: 'airplane', past: true})),
-		trips: Array.map(trips, trip => ({
-			name: trip.name,
-			rows: Array.flatMap(trip.rows, found => [
-				...Option.toArray(
-					Option.map(found.feeder, from => {
-						const change = changeWords(from, found.flight)
-
-						return row(`${found.flight.id}-change`, change.label, '', Option.none(), {
-							glyph: 'clock',
-							problem: Option.all({reason: change.was, status: Option.some('warning' as const)})
-						})
-					})
-				),
-				bookedRow(found.flight, now, {
-					glyph: HashSet.has(journeyEnds, found.flight.id)
-						? ('airplane.arrival' as const)
-						: ('airplane.departure' as const),
-					soon: first?.flight.id === found.flight.id
-				})
-			])
-		}))
+		]
 	}
 }

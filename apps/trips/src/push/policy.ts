@@ -12,7 +12,6 @@ import {
 	cancelledOf,
 	departureOf,
 	gateAt,
-	HOUR,
 	labelled,
 	line,
 	postOf,
@@ -34,7 +33,7 @@ function delayStep(delay: number) {
 // The news worth a notification, each under a key sent once: disruptions, boarding, and a train's platform and delay, as the provider reports them; a cancellation is the only news a cancelled leg gets, from two days out.
 export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContext): Alert[] {
 	if (
-		afterArrival(flight, now, HOUR) ||
+		afterArrival(flight, now) ||
 		(cancelledOf(flight) && DateTime.isLessThan(now, DateTime.subtractDuration(flight.departs, Duration.hours(48))))
 	) {
 		return Array.empty<Alert>()

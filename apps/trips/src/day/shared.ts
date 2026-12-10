@@ -3,7 +3,6 @@ import {Array, DateTime, Duration, Function, Option, String, pipe} from 'effect'
 import {clockIn} from '@deslop/runtime/shared/format'
 
 import type {Glyph} from '#activities/contract.ts'
-import type {Flight} from '#flights/contract.ts'
 import {
 	arrivalOf,
 	cancelledOf,
@@ -13,8 +12,7 @@ import {
 	gateAt,
 	isBooked,
 	postOf,
-	titleOf,
-	travellersLine
+	titleOf
 } from '#flights/shared.ts'
 import {boardsAt, changeOf, delayOf, divertedOf, landingDelayOf, spanLabel} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
@@ -27,15 +25,10 @@ export type DayStep = {
 	// The top right of the countdown: the moment, or the gate or platform once posted.
 	corner: string
 	cornerWarn: boolean
-	flight: Flight
 	glyph: Glyph
-	// The day's list draws a leg's departure as the leg, not the walk to it.
-	listGlyph: Glyph
-	listText: string
 	problem: Option.Option<string>
 	// Beside the countdown, a line or two of what to know on the way.
 	side: string
-	timeZone: string
 	verb: string
 }
 
@@ -46,38 +39,6 @@ type DayLine = {
 	parts: readonly {from: DateTime.Utc; moving: boolean; to: DateTime.Utc}[]
 	start: DateTime.Utc
 	ticks: readonly DateTime.Utc[]
-}
-
-// The seats still booked, a train's told apart from the coaches they are saved after: "7 9A" and "7 9B" are coach 7, seats 9A and 9B.
-function seatingOf(flight: Flight) {
-	const parts = pipe(
-		flight.travellers,
-		Array.filter(isBooked),
-		Array.flatMap(traveller => Option.toArray(traveller.seat)),
-		Array.dedupe,
-		Array.map(seat => (flight.mode === 'train' ? String.split(seat, ' ') : [seat]))
-	)
-	return {
-		coaches: pipe(
-			parts,
-			Array.map(part => pipe(part, Array.dropRight(1), Array.join(' '))),
-			Array.filter(String.isNonEmpty),
-			Array.dedupe
-		),
-		seats: Array.flatMap(parts, part => Array.takeRight(part, 1))
-	}
-}
-
-// Every seat on one line: a flight's "14C, 14D", a train's "7 · 9A 9B".
-export function seatLine(flight: Flight) {
-	if (flight.mode !== 'train') return travellersLine(flight, traveller => traveller.seat)
-	const seating = seatingOf(flight)
-	return pipe(
-		[Array.join(seating.coaches, ', '), Array.join(seating.seats, ' ')],
-		Array.filter(String.isNonEmpty),
-		Array.join(' · '),
-		Option.liftPredicate(String.isNonEmpty)
-	)
 }
 
 function lines(parts: readonly string[]) {
@@ -95,7 +56,23 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 		const train = flight.mode === 'train'
 		const first = index === 0
 		const title = titleOf(flight)
-		const seating = seatingOf(flight)
+		// The seats still booked, a train's told apart from the coaches they are saved after: "7 9A" and "7 9B" are coach 7, seats 9A and 9B.
+		const booked = pipe(
+			flight.travellers,
+			Array.filter(isBooked),
+			Array.flatMap(traveller => Option.toArray(traveller.seat)),
+			Array.dedupe,
+			Array.map(seat => (train ? String.split(seat, ' ') : [seat]))
+		)
+		const seating = {
+			coaches: pipe(
+				booked,
+				Array.map(part => pipe(part, Array.dropRight(1), Array.join(' '))),
+				Array.filter(String.isNonEmpty),
+				Array.dedupe
+			),
+			seats: Array.flatMap(booked, part => Array.takeRight(part, 1))
+		}
 		const seats = Array.join(seating.seats, ' ')
 		const coach = Option.liftPredicate(`Coach ${Array.join(seating.coaches, ', ')}`, () =>
 			Array.isReadonlyArrayNonEmpty(seating.coaches)
@@ -113,15 +90,11 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 		])
 		const departs = departureOf(flight)
 		const arrives = arrivalOf(flight)
-		const base = {flight, timeZone: flight.from.timeZone}
 		const boards = {
-			...base,
 			at: boardsAt(flight),
 			corner: Option.getOrElse(where, () => clockIn(boardsAt(flight), flight.from.timeZone)),
 			cornerWarn: Option.isSome(moved),
 			glyph: 'door.left.hand.open',
-			listGlyph: 'door.left.hand.open',
-			listText: first ? joined(['Boards', seats]) : `${title} boards`,
 			problem: Option.orElse(trouble, () => moved),
 			side: first
 				? lines([
@@ -135,25 +108,19 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 			verb: first ? 'Boarding in' : `${title} boards in`
 		} satisfies DayStep
 		const flies = {
-			...base,
 			at: departs,
 			corner: Option.getOrElse(where, () => clockIn(departs, flight.from.timeZone)),
 			cornerWarn: false,
 			glyph: 'figure.walk',
-			listGlyph: 'airplane.departure',
-			listText: `${title} to ${cityOf(flight.to)}`,
 			problem: trouble,
 			side: lines([clockIn(departs, flight.from.timeZone), seats]),
 			verb: 'Departs in'
 		} satisfies DayStep
 		const rides = {
-			...base,
 			at: departs,
 			corner: Option.getOrElse(where, () => clockIn(departs, flight.from.timeZone)),
 			cornerWarn: Option.isSome(where),
 			glyph: TRAIN_GLYPH,
-			listGlyph: TRAIN_GLYPH,
-			listText: joined([`${title} to ${cityOf(flight.to)}`, Option.getOrElse(where, Function.constant('')), seats]),
 			problem: Option.firstSomeOf([
 				trouble,
 				moved,
@@ -182,10 +149,7 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 					? clockIn(arrives, flight.to.timeZone)
 					: `${clockIn(arrives, flight.to.timeZone)} ${cityOf(flight.to)}`,
 			cornerWarn: train && landing >= 5,
-			flight,
 			glyph: train ? TRAIN_GLYPH : 'airplane',
-			listGlyph: train ? TRAIN_GLYPH : 'airplane.arrival',
-			listText: String.replace(flight.to.name, / (?:International )?Airport$/u, ''),
 			problem: Option.firstSomeOf([
 				trouble,
 				change,
@@ -195,7 +159,6 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 				onNone: () => (train ? lines([title, joined([Option.getOrElse(coach, Function.constant('')), seats])]) : seats),
 				onSome: found => lines([titleOf(found), clockIn(departureOf(found), found.from.timeZone)])
 			}),
-			timeZone: flight.to.timeZone,
 			verb: train ? `${String.replace(flight.to.name, / (?:International )?Airport$/u, '')} in` : 'Lands in'
 		} satisfies DayStep
 		return [...(train ? [rides] : [boards, flies]), arrival] satisfies DayStep[]

@@ -40,7 +40,8 @@ import {PushPhone} from '#push/screen.ts'
 import {scheme, sessionKey, sessionService} from '#push/shared.ts'
 import {nativeWorkspace} from '#workspace/iphone.ts'
 
-function snapshotFile(name: string) {
+function snapshotFileFor(entry: SnapshotEntry) {
+	const name = `trips.snapshot.${entry}`
 	function access<A>(use: (file: File) => A) {
 		return Effect.try({catch: cause => SnapshotError.make({cause}), try: () => use(new File(Paths.document, name))})
 	}
@@ -60,25 +61,11 @@ function snapshotFile(name: string) {
 	}
 }
 
-function snapshotFileFor(entry: SnapshotEntry) {
-	return snapshotFile(`trips.snapshot.${entry}`)
-}
-
 const snapshots = {
 	read: entry => Effect.map(Effect.option(snapshotFileFor(entry).read), Option.flatten),
 	remove: entry => snapshotFileFor(entry).remove,
 	write: (entry, text) => snapshotFileFor(entry).write(text)
 } satisfies SnapshotStorage
-
-// The older files held the full account and passenger records. They are never read.
-const removeOldCopy = Layer.effectDiscard(
-	Effect.asVoid(
-		Effect.all([snapshotFile('account.json').remove, snapshotFile('flights.json').remove], {
-			concurrency: 1,
-			mode: 'result'
-		})
-	)
-)
 
 function listen(attach: () => {remove: () => void}) {
 	return Effect.acquireRelease(Effect.sync(attach), subscription => Effect.sync(() => subscription.remove()))
@@ -230,6 +217,6 @@ const layerActions = Layer.succeed(Handset, {
 NativeApp.register(
 	Layer.provide(
 		NativeApp.mount(App, Router.props(TripsRoute)),
-		Layer.provideMerge(layerTrips, Layer.provideMerge(layerActions, Layer.mergeAll(layerShell, removeOldCopy)))
+		Layer.provideMerge(layerTrips, Layer.provideMerge(layerActions, layerShell))
 	)
 )
