@@ -1,8 +1,8 @@
 import {Array, Option} from 'effect'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
-import type {ExpoUi} from '@deslop/components/native/expo-ui'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
+import type {SwiftUI} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
 import type {MirrorBar} from '@deslop/components/slots'
 import type {Scheme} from '@deslop/components/styles'
@@ -13,7 +13,7 @@ import type {Board} from './screen.ts'
 import {sourceMark} from './shared.ts'
 
 // An app's logo on the neutral tile every row shares, or a terminal glyph in the app's colour.
-export function appTile(system: ExpoUi, scheme: Scheme, app: string, apps: readonly string[]) {
+export function appTile(system: SwiftUI, scheme: Scheme, app: string, apps: readonly string[]) {
 	return LogoTile<never>(system, {
 		...Option.match(Option.fromUndefinedOr(sourceMark(app)), {onNone: () => ({}), onSome: source => ({source})}),
 		scheme,

@@ -2,13 +2,13 @@ import type {Native} from '@effect/ui-native'
 
 import {Option, pipe} from 'effect'
 
-import type {ExpoUi} from './expo-ui.ts'
+import type {SwiftUI} from './swift-ui.ts'
 
 import type {SheetOptions} from '#src/shared/model.ts'
 
 // A sheet's destructive action asks first, as the system's alert over it: Cancel, then the action in red.
 function confirmationAlert<M, R>(
-	ui: ExpoUi,
+	ui: SwiftUI,
 	sheet: SheetOptions<Native.NoTextInput<M, R>>,
 	confirmation: NonNullable<SheetOptions<Native.NoTextInput<M, R>>['confirmation']>
 ) {
@@ -39,7 +39,7 @@ function confirmationAlert<M, R>(
 		)
 }
 
-export function systemConfirmation<M, R>(ui: ExpoUi, sheet: Option.Option<SheetOptions<Native.NoTextInput<M, R>>>) {
+export function systemConfirmation<M, R>(ui: SwiftUI, sheet: Option.Option<SheetOptions<Native.NoTextInput<M, R>>>) {
 	return pipe(
 		sheet,
 		Option.filter(open => open.open && open.pending !== true),

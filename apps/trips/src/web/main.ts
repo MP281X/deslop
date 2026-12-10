@@ -1,9 +1,8 @@
 import {Effect, Layer, Option, Stream} from 'effect'
 
 import {Router} from 'effect/ui'
-import {BrowserHost, Html} from 'effect/ui/html'
 
-import {mountPage} from '@deslop/components/web/page'
+import {mountPage, mountWeb} from '@deslop/components/web/page'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {TripsApp} from '#app'
@@ -13,8 +12,6 @@ import {Handset} from '#board/screen.ts'
 import {droppedBookings, pastedFiles} from '#capture/web.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
 import {TripsPage} from '#workspace/web.ts'
-
-const App = TripsApp(Html.vocabulary, TripsPage)
 
 // The page opens a link by leaving for it and reads the pasted file itself.
 const layerActions = Layer.succeed(Handset, {
@@ -36,7 +33,7 @@ const layerActions = Layer.succeed(Handset, {
 
 mountPage(TripsRoute, root =>
 	Layer.provide(
-		BrowserHost.mount(App, Router.props(TripsRoute), root),
+		mountWeb(elements => TripsApp(elements, TripsPage), Router.props(TripsRoute), root),
 		Layer.provideMerge(
 			layerTrips,
 			Layer.merge(layerWebShell('trips', {signIn: 'manual', snapshots: ['/', '/day/', '/flight/']}), layerActions)

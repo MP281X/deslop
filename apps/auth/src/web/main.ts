@@ -1,22 +1,19 @@
 import {Effect, Function, Layer, Option, Stream} from 'effect'
 
 import {Router} from 'effect/ui'
-import {BrowserHost, Html} from 'effect/ui/html'
 
-import {mountPage} from '@deslop/components/web/page'
+import {mountPage, mountWeb} from '@deslop/components/web/page'
 import {observe} from '@deslop/runtime/client/atom'
 import {Shell} from '@deslop/runtime/client/shell'
 import {leaveForSignIn} from '@deslop/runtime/web/client'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
-import {App as AuthShell} from '#app'
+import {App} from '#app'
 import {ReturnTo, StartSignIn, AuthRoute, layerAuth} from '#reads'
 
 import {withSignOut} from '#identity/screen.ts'
 import {Workspace} from '#identity/web.ts'
 import {returnTarget} from '#sign-ins/shared.ts'
-
-const App = AuthShell(Html.vocabulary, (h, screen) => Workspace(h, withSignOut(screen)))
 
 // Auth starts directly at GitHub for the app that sent it here.
 const layerActions = Layer.mergeAll(
@@ -54,4 +51,13 @@ const layerPage = layerAuth.pipe(
 	Layer.provideMerge(layerWebShell('auth', {signIn: 'manual', snapshots: ['/']}))
 )
 
-mountPage(AuthRoute, root => Layer.provide(BrowserHost.mount(App, Router.props(AuthRoute), root), layerPage))
+mountPage(AuthRoute, root =>
+	Layer.provide(
+		mountWeb(
+			elements => App(elements, (h, screen) => Workspace(h, withSignOut(screen))),
+			Router.props(AuthRoute),
+			root
+		),
+		layerPage
+	)
+)

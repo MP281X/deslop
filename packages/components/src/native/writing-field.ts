@@ -2,15 +2,16 @@ import type {Native} from '@effect/ui-native'
 
 import {Option} from 'effect'
 
-import type {ExpoUi} from './expo-ui.ts'
+import {Modifier} from './modifiers.ts'
 import {NativeField} from './search-binding.ts'
+import type {SwiftUI} from './swift-ui.ts'
 
 import type {Press} from '#src/shared/model.ts'
 
 // A field in a form section of its own, as Settings draws one: its text binds to the screen's value.
 export function formField<M>(
 	h: Native.H<M>,
-	system: ExpoUi,
+	system: SwiftUI,
 	options: {
 		disabled?: boolean
 		input: Press
@@ -31,8 +32,8 @@ export function formField<M>(
 				// Expo's field takes the shared text object's numeric id, absent until the field attaches.
 				.prop('text', Option.getOrUndefined(field.id))
 				.prop('modifiers', [
-					{$type: 'accessibilityLabel', label: options.label},
-					{$type: 'disabled', disabled: options.disabled === true}
+					Modifier.cases.accessibilityLabel.make({label: options.label}),
+					Modifier.cases.disabled.make({disabled: options.disabled === true})
 				])
 			return system
 				.Section<M>()

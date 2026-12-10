@@ -1,15 +1,14 @@
-import type {Native} from '@effect/ui-native'
-
 import {Array, Function, Option} from 'effect'
 
 import type {SheetOptions} from '@deslop/components/model'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {list, row, rowAction, section} from '@deslop/components/native/pane'
+import type {Content} from '@deslop/components/native/pane'
 import {splitPane} from '@deslop/components/native/split'
 import type {ColumnOptions} from '@deslop/components/native/split'
+import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {formField} from '@deslop/components/native/writing-field'
 import {READY} from '@deslop/components/panes'
@@ -31,7 +30,7 @@ function unavailable(title: string) {
 // The items screen drawn for the iPhone: the items beside the one chosen, and Add's sheet over them.
 export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 	return NativeTheme(h, scheme => {
-		const ui = nativeComponents<never>({hue: hues.deploy, scheme, system})
+		const ui = nativeComponents<never>({hue: hues.deploy, scheme})
 		return Option.match(shellProblem(h, ui, screen), {
 			onNone: () => {
 				const read = paneRead(screen)
@@ -124,7 +123,7 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 											actions: [{disabled: !screen.canSubmit, id: SUBMIT, label: 'Add', symbol: 'checkmark'}],
 											choose: screen.choose
 										}
-									}) satisfies SheetOptions<Native.NoTextInput<never>>
+									}) satisfies SheetOptions<Content<never>>
 							)
 						)
 					}),

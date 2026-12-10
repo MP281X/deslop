@@ -1,12 +1,11 @@
 import {Array, Function, Option} from 'effect'
 
-import type {Html} from 'effect/ui/html'
-
 import {deleteItem} from '@deslop/components/components'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import {boardingPassHero} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
+import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, list, row, rowAction, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
@@ -21,7 +20,7 @@ import type {FlightRow} from '#itinerary/screen.ts'
 
 // A flight as a row of a section: its name, its one number, and colour when it is wrong.
 function flightLine(
-	h: Html.H<never>,
+	h: WebHost,
 	flight: FlightRow,
 	name: string,
 	link: Option.Option<NonNullable<Parameters<typeof row<never>>[1]['link']>>
@@ -36,7 +35,7 @@ function flightLine(
 }
 
 // The pass's page: boarding pass hero at top, saved tickets, remaining facts, then the calls, the onward leg and who sits where.
-function passList(h: Html.H<never>, screen: TripsScreen, pass: BoardingPass) {
+function passList(h: WebHost, screen: TripsScreen, pass: BoardingPass) {
 	const parts = splitPassFacts(pass)
 	const facts = [
 		...Array.map(parts.rest, fact => row(h, {id: fact.label, name: fact.label, value: fact.value})),
@@ -150,7 +149,7 @@ function unavailable(options: {readonly line: string; readonly loading: boolean}
 }
 
 // The leg open beside or over the list: the one chosen, else the next one.
-export function detail(h: Html.H<never>, screen: TripsScreen) {
+export function detail(h: WebHost, screen: TripsScreen) {
 	return Option.match(Option.all({board: screen.board, id: screen.defaultId}), {
 		onNone: () => {
 			if (screen.loading) return unavailable({line: '', loading: true})

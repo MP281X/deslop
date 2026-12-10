@@ -1,14 +1,13 @@
-import type {Native} from '@effect/ui-native'
-
 import {Array, Function, Match, Option, pipe} from 'effect'
 
 import {SLOTS, momentLabel, ticksOf} from '@deslop/components/board'
-import {system} from '@deslop/components/native/grouped'
+import type {PhoneHost} from '@deslop/components/native/grouped'
 import {heroMetrics} from '@deslop/components/native/hero'
 import {BoardState} from '@deslop/components/native/mirror'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
 import {chartCell, list, rangeRow, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
+import {system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
@@ -59,7 +58,7 @@ function boardChart(board: Board, range: Directory['range'], up: readonly Mirror
 }
 
 // The home: what needs him, the range, the machine's CPU over it, then the machine and every service with its memory.
-export function home(h: Native.H<never>, screen: DeployScreen, directory: Directory) {
+export function home(h: PhoneHost, screen: DeployScreen, directory: Directory) {
 	const scheme = directory.scheme
 	const needs = Array.filter(screen.list, app => app.item.health === 'error')
 	const sections = pipe(
@@ -178,7 +177,7 @@ export function home(h: Native.H<never>, screen: DeployScreen, directory: Direct
 
 // A detail's list under its chart, which waits for the board and lets a finger across it name each moment.
 export function withChart(
-	h: Native.H<never>,
+	h: PhoneHost,
 	directory: Directory,
 	key: string,
 	up: (board: Board) => readonly MirrorBar[],
@@ -206,7 +205,7 @@ export function withChart(
 }
 
 // The machine's page: its memory over the range, its disk and its load.
-export function machinePage(h: Native.H<never>, screen: DeployScreen, directory: Directory) {
+export function machinePage(h: PhoneHost, screen: DeployScreen, directory: Directory) {
 	return Option.match(screen.machine, {
 		onNone: () => ({content: Function.constUndefined, read: {...READY, loading: true}, title: ''}),
 		onSome: machine =>

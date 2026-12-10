@@ -1,10 +1,9 @@
 import {Array, Function, Option, String, pipe} from 'effect'
 
-import type {Html} from 'effect/ui/html'
-
 import {READY} from '@deslop/components/panes'
 import {kpiStrip} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
+import type {WebHost} from '@deslop/components/web/page'
 import {chartCell, headerActions, list, row, rowAction, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 import {countFormat} from '@deslop/runtime/shared/format'
@@ -32,7 +31,7 @@ function unavailable(line: string) {
 }
 
 // A page of log entries, newest first, with its pager beneath.
-function logs(h: Html.H<never>, screen: ScopeScreen, scope: LogScope, title: string, page: ReturnType<typeof logRows>) {
+function logs(h: WebHost, screen: ScopeScreen, scope: LogScope, title: string, page: ReturnType<typeof logRows>) {
 	if (!Array.isReadonlyArrayNonEmpty(page.entries)) return []
 	return [
 		section(h, `logs:${scope}`, title, [
@@ -66,7 +65,7 @@ function logs(h: Html.H<never>, screen: ScopeScreen, scope: LogScope, title: str
 }
 
 // The runs of the operation, the one under the waterfall marked.
-function runs(h: Html.H<never>, screen: ScopeScreen) {
+function runs(h: WebHost, screen: ScopeScreen) {
 	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) return false
 	return section(
 		h,
@@ -86,7 +85,7 @@ function runs(h: Html.H<never>, screen: ScopeScreen) {
 }
 
 // The chosen span's failure and attributes under its name, and its logs.
-function span(h: Html.H<never>, screen: ScopeScreen, ready: Ready) {
+function span(h: WebHost, screen: ScopeScreen, ready: Ready) {
 	const found = Option.getOrUndefined(ready.span)
 	const rows =
 		found === undefined
@@ -127,7 +126,7 @@ function span(h: Html.H<never>, screen: ScopeScreen, ready: Ready) {
 
 // The chosen operation: its own chart over its runs, the chosen run's spans along time at full width, then the chosen span.
 function body(
-	h: Html.H<never>,
+	h: WebHost,
 	screen: ScopeScreen,
 	ready: Ready,
 	chart: Option.Option<ReturnType<typeof chartCell<never>>>
@@ -161,7 +160,7 @@ function body(
 }
 
 // The detail beside or over the list: the chosen operation, else the first of the list.
-export function detail(h: Html.H<never>, screen: ScopeScreen): ColumnOptions<never> {
+export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
 	const heading = Option.getOrUndefined(screen.operationHeading)
 	const found = screen.detail
 	if (found.state === 'ready') {

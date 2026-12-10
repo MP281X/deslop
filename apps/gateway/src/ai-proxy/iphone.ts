@@ -1,9 +1,9 @@
 import {Array, Option, String, pipe} from 'effect'
 
-import {system} from '@deslop/components/native/grouped'
 import type {heroMetrics} from '@deslop/components/native/hero'
 import type {chartCell} from '@deslop/components/native/pane'
 import {list, row, section} from '@deslop/components/native/pane'
+import {system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'

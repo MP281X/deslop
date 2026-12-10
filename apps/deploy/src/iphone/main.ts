@@ -1,5 +1,3 @@
-import {Native, NativeApp} from '@effect/ui-native'
-
 import {Effect, Layer, Option, Queue, Schema, Stream} from 'effect'
 
 import {Router} from 'effect/ui'
@@ -13,6 +11,7 @@ import {
 } from 'expo-notifications'
 import type {NotificationResponse} from 'expo-notifications'
 
+import {registerPhone} from '@deslop/components/native/app'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {DeployApp} from '#app'
@@ -79,17 +78,18 @@ const notificationPhone = Layer.succeed(NotificationPhone, {
 	)
 })
 
-const App = DeployApp(Native.vocabulary, (h, screen) => Workspace(h, screen))
-
-NativeApp.register(
-	Layer.provide(
-		NativeApp.mount(App, Router.props(DeployRoute)),
-		Layer.provideMerge(
-			layerDeploy,
-			Layer.merge(
-				notificationPhone,
-				layerIPhoneShell({keepView: true, name: 'deploy', replace: isDetail, route: DeployRoute})
+registerPhone(
+	elements => DeployApp(elements, (h, screen) => Workspace(h, screen)),
+	Router.props(DeployRoute),
+	app =>
+		Layer.provide(
+			app,
+			Layer.provideMerge(
+				layerDeploy,
+				Layer.merge(
+					notificationPhone,
+					layerIPhoneShell({keepView: true, name: 'deploy', replace: isDetail, route: DeployRoute})
+				)
 			)
 		)
-	)
 )

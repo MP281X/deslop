@@ -1,12 +1,12 @@
 import {Array, Option, Predicate, Record, pipe} from 'effect'
 
 import type {SFSymbol} from '@deslop/components/model'
-import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {glassAction, profileHero} from '@deslop/components/native/hero'
 import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {splitPane} from '@deslop/components/native/split'
+import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'

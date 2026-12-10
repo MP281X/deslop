@@ -2,10 +2,10 @@ import './styles.css'
 
 import {Effect, Filter, Function, Layer, MutableRef, Number, Option, Predicate, Schema, Stream} from 'effect'
 
-import {Command, Head, Mount} from 'effect/ui'
-import {BrowserHost, Html} from 'effect/ui/html'
+import {Command, Component, Head, Mount} from 'effect/ui'
 
 import '@deslop/components/web/fonts.css'
+import {mountWeb} from '@deslop/components/web/page'
 import {enableOfflineShell} from '@deslop/runtime/web/client'
 
 import {PortfolioRoute} from '#app'
@@ -86,27 +86,39 @@ Effect.gen(function* () {
 			[Effect.promise(() => import('#cv/view.ts')), Effect.promise(() => import('./cv-fonts.css'))],
 			{concurrency: 'unbounded'}
 		)
-		const Cv = Html.component({message: Schema.Literal('Print'), model: Schema.Void, name: 'PortfolioCV'}).make({
-			head: () => [Head.title(CvScreen.title)],
-			init: Function.constUndefined,
-			update: $ => $.run(Command.asNoop(Print.make({}))),
-			view: drawing.WebCv
-		})
-		return yield* Layer.launch(BrowserHost.mount(Cv, {}, root))
+		return yield* Layer.launch(
+			mountWeb(
+				elements =>
+					Component.withElements(elements)({
+						message: Schema.Literal('Print'),
+						model: Schema.Void,
+						name: 'PortfolioCV'
+					}).make({
+						head: () => [Head.title(CvScreen.title)],
+						init: Function.constUndefined,
+						update: $ => $.run(Command.asNoop(Print.make({}))),
+						view: drawing.WebCv
+					}),
+				{},
+				root
+			)
+		)
 	}
 	return yield* Effect.flatMap(
 		Effect.promise(() => import('#presence/view.ts')),
 		view =>
 			Layer.launch(
-				BrowserHost.mount(
-					view.ProfilePage(
-						{
-							pointer: pointerPositions,
-							resize: Stream.map(Stream.fromEventListener(window, 'resize'), readViewport),
-							viewport: readViewport
-						},
-						KeepContactCvVisible({})
-					),
+				mountWeb(
+					elements =>
+						view.ProfilePage(
+							elements,
+							{
+								pointer: pointerPositions,
+								resize: Stream.map(Stream.fromEventListener(window, 'resize'), readViewport),
+								viewport: readViewport
+							},
+							KeepContactCvVisible({})
+						),
 					{},
 					root
 				)

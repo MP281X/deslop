@@ -1,10 +1,9 @@
 import {Array, Option, String} from 'effect'
 
-import {listRowBackground} from '@expo/ui/swift-ui/modifiers'
-
-import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
+import {Modifier} from '@deslop/components/native/modifiers'
 import {list, row, section} from '@deslop/components/native/pane'
+import {system} from '@deslop/components/native/swift-ui'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {countFormat} from '@deslop/runtime/shared/format'
@@ -82,7 +81,7 @@ export function saved(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
 							.key('none')
 							.prop('title', `No Results for “${String.trim(screen.searchText)}”`)
 							.prop('systemImage', 'magnifyingglass')
-							.prop('modifiers', [listRowBackground('#00000000')])
+							.prop('modifiers', [Modifier.cases.listRowBackground.make({color: '#00000000'})])
 				]
 			}
 		}),

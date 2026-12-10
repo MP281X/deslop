@@ -1,7 +1,6 @@
 import {Option} from 'effect'
 
-import type {Html} from 'effect/ui/html'
-
+import type {WebHost} from '@deslop/components/web/page'
 import {LogoTile} from '@deslop/components/web/tile'
 
 import type {InventoryItem} from './contract.ts'
@@ -9,7 +8,7 @@ import {markOf, symbolOf} from './screen.ts'
 import {workloadName} from './shared.ts'
 
 // A workload's logo on the neutral tile: our own app's icon, else the brand of the program it runs, else a symbol.
-export function cover(h: Html.H<never>, item: InventoryItem) {
+export function cover(h: WebHost, item: InventoryItem) {
 	const name = workloadName(item)
 	const mark = markOf(name, Option.some(item))
 	return LogoTile(h, {

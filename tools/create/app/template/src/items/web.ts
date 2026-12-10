@@ -1,12 +1,11 @@
 import {Array, Function, Option} from 'effect'
 
-import type {Html} from 'effect/ui/html'
-
 import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {webComponents} from '@deslop/components/web/components'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
+import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, list, row, rowAction, section, sheet, splitPane} from '@deslop/components/web/split'
 import type {ColumnOptions, Sheet} from '@deslop/components/web/split'
 
@@ -28,7 +27,7 @@ function unavailable(line: string) {
 }
 
 // The items screen drawn for the web: the items beside the one chosen, and Add's sheet over them.
-export function Workspace(h: Html.H<never>, screen: ItemsScreen) {
+export function Workspace(h: WebHost, screen: ItemsScreen) {
 	const ui = webComponents<never>()
 	return Option.match(shellProblem(h, ui, screen), {
 		onNone: () => {

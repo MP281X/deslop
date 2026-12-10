@@ -1,7 +1,8 @@
 import {Array} from 'effect'
 
 import type {View} from 'effect/ui'
-import type {Html} from 'effect/ui/html'
+
+import type {WebHost} from '@deslop/components/web/page'
 
 import {CvScreen} from './screen.ts'
 
@@ -31,11 +32,11 @@ export function cvSections<C>(draw: {
 	]
 }
 
-function WebLink(h: Html.H<'Print'>, contact: {href: string; value: string}) {
+function WebLink(h: WebHost<'Print'>, contact: {href: string; value: string}) {
 	return h.a.class('hover:underline').attr('href', contact.href).children(contact.value)
 }
 
-function WebSection(h: Html.H<'Print'>, title: string, body: View.Input<'Print'>) {
+function WebSection(h: WebHost<'Print'>, title: string, body: View.Input<'Print'>) {
 	return h.section
 		.class('flex flex-col gap-1')
 		.children(h.h2.class('text-foreground text-label tracking-label font-bold uppercase').children(title), body)
@@ -43,7 +44,7 @@ function WebSection(h: Html.H<'Print'>, title: string, body: View.Input<'Print'>
 
 // ATS parsers read the PDF's text, not its layout: the title and details share a heading split by visible dots, never by a gap alone; the aside is a separate, right-aligned span.
 function Entry(
-	h: Html.H<'Print'>,
+	h: WebHost<'Print'>,
 	input: {aside: string; body?: View.Input<'Print'>; details: string[]; period?: boolean; title: string}
 ) {
 	return h.div
@@ -68,7 +69,7 @@ function Entry(
 
 // Drawn line by line: PDF viewers render a tiled background unevenly and drop some of its lines.
 
-export function WebCv(h: Html.H<'Print'>) {
+export function WebCv(h: WebHost<'Print'>) {
 	return h.main
 		.attrs({tabindex: '0'})
 		.class(

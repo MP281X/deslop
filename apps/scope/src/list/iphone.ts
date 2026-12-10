@@ -1,13 +1,12 @@
 import {Array, Filter, Number, Option, Order, Record, Schema, String, pipe} from 'effect'
 
-import {listRowBackground} from '@expo/ui/swift-ui/modifiers'
-
 import type {SFSymbol} from '@deslop/components/model'
-import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
+import {Modifier} from '@deslop/components/native/modifiers'
 import {chartCell, linkRow, list, rangeRow, row, section} from '@deslop/components/native/pane'
 import type {Content} from '@deslop/components/native/pane'
+import {system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -57,7 +56,7 @@ function logResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
 				.key('none')
 				.prop('title', `No Logs for “${String.trim(filter.value)}”`)
 				.prop('systemImage', 'magnifyingglass')
-				.prop('modifiers', [listRowBackground('#00000000')])
+				.prop('modifiers', [Modifier.cases.listRowBackground.make({color: '#00000000'})])
 		]
 	}
 	return [

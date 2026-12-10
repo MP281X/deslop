@@ -3,6 +3,7 @@ import {Array, Function, Option, String, pipe} from 'effect'
 import {READY} from '@deslop/components/panes'
 import {kpiStrip} from '@deslop/components/web/hero'
 import type {KpiItemOptions} from '@deslop/components/web/hero'
+import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, list, row, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 
@@ -13,7 +14,7 @@ import {tracesSite} from './screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import {memoryBarsOf} from '#machine/screen.ts'
 import {HUE, colorOf, machinePage, withChart} from '#machine/web.ts'
-import type {Directory, WebHost} from '#machine/web.ts'
+import type {Directory} from '#machine/web.ts'
 
 // A detail with nothing to show: one centred line.
 function unavailable(line: string) {

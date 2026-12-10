@@ -1,11 +1,11 @@
 import {Option} from 'effect'
 
 import type {View} from 'effect/ui'
-import type {Html} from 'effect/ui/html'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
+import type {WebHost} from '@deslop/components/web/page'
 import {LogoTile} from '@deslop/components/web/tile'
 import {compactCountFormat} from '@deslop/runtime/shared/format'
 
@@ -19,7 +19,7 @@ import {sourceMark} from './shared.ts'
 export type Picked = {readonly at: Option.Option<number>; readonly watch: MirrorOptions['watch']}
 
 // An app's logo on the neutral tile every row shares, or a terminal glyph in the app's colour.
-export function appTile(h: Html.H<never>, app: string, apps: readonly string[]) {
+export function appTile(h: WebHost, app: string, apps: readonly string[]) {
 	return LogoTile(h, {
 		...Option.match(Option.fromUndefinedOr(sourceMark(app)), {onNone: () => ({}), onSome: source => ({source})}),
 		symbol: 'terminal',
@@ -29,7 +29,7 @@ export function appTile(h: Html.H<never>, app: string, apps: readonly string[]) 
 
 // The slot a tap chose, kept by the chart's state, around a column's content.
 export function picking(
-	h: Html.H<never>,
+	h: WebHost,
 	key: string,
 	screen: ScopeScreen,
 	board: Board,

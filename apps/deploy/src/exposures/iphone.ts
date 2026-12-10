@@ -2,9 +2,10 @@ import {Array, Option, Predicate, String, pipe} from 'effect'
 
 import type {SheetOptions} from '@deslop/components/model'
 import {nativeComponents} from '@deslop/components/native/components'
-import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
+import {Modifier} from '@deslop/components/native/modifiers'
 import {systemText} from '@deslop/components/native/recycled'
+import {system} from '@deslop/components/native/swift-ui'
 import {hues} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
@@ -43,8 +44,8 @@ function exposeSheet(
 				.prop('label', 'Who can reach it')
 				.prop('selection', dialog.kind)
 				.prop('modifiers', [
-					{$type: 'pickerStyle', style: 'segmented'},
-					{$type: 'disabled', disabled: dialog.pending}
+					Modifier.cases.pickerStyle.make({style: 'segmented'}),
+					Modifier.cases.disabled.make({disabled: dialog.pending})
 				]),
 			'selectionChange',
 			event => {
@@ -60,7 +61,9 @@ function exposeSheet(
 				.prop('name', 'content')
 				.children(
 					Array.map(dialog.kinds, kind =>
-						systemText<never>(system, String.capitalize(kind), 'body').prop('modifiers', [{$type: 'tag', tag: kind}])
+						systemText<never>(system, String.capitalize(kind), 'body').prop('modifiers', [
+							Modifier.cases.tag.make({tag: kind})
+						])
 					)
 				)
 		)
@@ -76,8 +79,8 @@ function exposeSheet(
 						.Button<never>()
 						.prop('label', dialog.pending ? 'Exposing…' : 'Expose')
 						.prop('modifiers', [
-							{$type: 'buttonStyle', style: 'bordered'},
-							{$type: 'disabled', disabled: dialog.disabled}
+							Modifier.cases.buttonStyle.make({style: 'bordered'}),
+							Modifier.cases.disabled.make({disabled: dialog.disabled})
 						]),
 					'buttonPress'
 				),
@@ -100,7 +103,7 @@ export function dialogSheet(h: PhoneHost, screen: DeployScreen, scheme: Scheme) 
 				pending: dialog.pending
 			} satisfies SheetCommon
 			if (Predicate.isTagged(dialog, 'Expose')) return exposeSheet(screen, dialog, common)
-			return actionSheet(h, nativeComponents<never>({hue: hues.deploy, scheme, system}), dialog, common)
+			return actionSheet(h, nativeComponents<never>({hue: hues.deploy, scheme}), dialog, common)
 		}),
 		Option.getOrUndefined
 	)

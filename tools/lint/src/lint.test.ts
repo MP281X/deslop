@@ -2549,6 +2549,39 @@ export const Grant = Schema.Struct({access_token: Schema.RedactedFromValue(Schem
 	)
 
 	testApi.effect(
+		'builds SwiftUI modifiers from the Modifier union, never as $type records',
+		Effect.fnUntraced(function* () {
+			const rejected = yield* lintSource(
+				{
+					'modifiers.ts': `export const padded = [{$type: 'padding', all: 8}]
+export const quoted = [{'$type': 'opacity', value: 0.5}]`
+				},
+				[],
+				{presetOnly: true}
+			)
+			assert.lengthOf(
+				Array.filter(
+					rejected.stdout.diagnostics,
+					diagnostic => diagnostic.code === '@deslop/lint(no-restricted-syntax)'
+				),
+				2
+			)
+			const accepted = yield* lintSource(
+				{'modifiers.ts': `export const padded = [Modifier.cases.padding.make({all: Option.some(8)})]`},
+				[],
+				{presetOnly: true}
+			)
+			assert.deepStrictEqual(
+				Array.filter(
+					accepted.stdout.diagnostics,
+					diagnostic => diagnostic.code === '@deslop/lint(no-restricted-syntax)'
+				),
+				[]
+			)
+		})
+	)
+
+	testApi.effect(
 		'fetches only through the one deadline that covers the body, while stand-ins still provide a client',
 		Effect.fnUntraced(function* () {
 			const rejected = yield* lintSource(

@@ -1,5 +1,6 @@
 import {Function, Option} from 'effect'
 
+import type {WebHost} from '@deslop/components/web/page'
 import {avatar, row, section} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
 
@@ -7,7 +8,6 @@ import {Mark} from './screen.ts'
 import type {AuthRow} from './screen.ts'
 
 import type {DirectoryScreen} from '#identity/screen.ts'
-import type {WebHost} from '#sessions/web.ts'
 
 // A person's picture in a circle, or their initial where they have none.
 export function personMark(h: WebHost, person: AuthRow) {

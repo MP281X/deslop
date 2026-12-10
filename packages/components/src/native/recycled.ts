@@ -1,8 +1,12 @@
-import type {ExpoUi} from './expo-ui.ts'
+import {Option} from 'effect'
 
-export function systemText<M>(ui: ExpoUi, text: string, textStyle: string) {
+import {Modifier} from './modifiers.ts'
+import type {TextStyle} from './modifiers.ts'
+import type {SwiftUI} from './swift-ui.ts'
+
+export function systemText<M>(ui: SwiftUI, text: string, textStyle: TextStyle) {
 	return ui
 		.Text<M>()
 		.prop('text', text)
-		.prop('modifiers', [{$type: 'font', textStyle}])
+		.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some(textStyle)})])
 }

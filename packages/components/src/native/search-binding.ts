@@ -2,21 +2,14 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Effect, Equal, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
-import {listStyle, scrollEdgeEffectStyle} from '@expo/ui/swift-ui/modifiers'
 import {Component, Mount, UiSchema} from 'effect/ui'
 
-import type {SwiftUIPropsEncoded} from './host.ts'
-import type {SwiftUIViewsEncoded} from './view-props.ts'
+import {Modifier} from './modifiers.ts'
+import type {SwiftUIViewEncoded} from './swift-ui.ts'
 
 import type {Press} from '#src/shared/model.ts'
 
-export type ListElement<M> = Native.ViewElement<
-	M,
-	never,
-	Record<string, unknown>,
-	string,
-	SwiftUIPropsEncoded<SwiftUIViewsEncoded['List']>
->
+export type ListElement<M> = Native.ViewElement<M, never, Record<string, unknown>, string, SwiftUIViewEncoded<'List'>>
 
 type QueryState = {
 	readonly __expo_shared_object_id__: number
@@ -110,15 +103,16 @@ export function searchable<M>(list: ListElement<M>, search: SearchOptions<M>, ro
 				// The field takes the shared text object's numeric id, absent until it attaches.
 				onSome: text =>
 					list.prop('modifiers', [
-						listStyle('insetGrouped'),
-						scrollEdgeEffectStyle('soft', 'vertical'),
-						{$type: 'searchable', placement: 'automatic', prompt: search.prompt, text},
+						Modifier.cases.listStyle.make({style: 'insetGrouped'}),
+						Modifier.cases.scrollEdgeEffectStyle.make({edges: 'vertical', style: 'soft'}),
+						Modifier.cases.searchable.make({placement: 'automatic', prompt: search.prompt, text}),
 						...Option.toArray(
-							Option.map(scopes, found => ({
-								$type: 'searchScopes',
-								scopes: Array.map(found.options, option => ({id: option.id, label: option.label})),
-								selected: found.selected
-							}))
+							Option.map(scopes, found =>
+								Modifier.cases.searchScopes.make({
+									scopes: Array.map(found.options, option => ({id: option.id, label: option.label})),
+									selected: found.selected
+								})
+							)
 						)
 					])
 			})

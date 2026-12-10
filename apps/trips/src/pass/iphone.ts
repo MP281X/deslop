@@ -1,13 +1,12 @@
 import {Array, Function, Option} from 'effect'
 
-import {frame, ignoreSafeArea} from '@expo/ui/swift-ui/modifiers'
-
 import {deleteItem} from '@deslop/components/components'
 import type {SFSymbol, ToolbarOptions} from '@deslop/components/model'
-import {system} from '@deslop/components/native/grouped'
 import {boardingPassHero} from '@deslop/components/native/hero'
+import {Modifier} from '@deslop/components/native/modifiers'
 import {linkRow, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
+import {system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
@@ -141,7 +140,10 @@ function unavailable(title: string, symbol: SFSymbol) {
 				.Unavailable<never>()
 				.prop('title', title)
 				.prop('systemImage', symbol)
-				.prop('modifiers', [frame({maxHeight: Infinity, maxWidth: Infinity}), ignoreSafeArea()]),
+				.prop('modifiers', [
+					Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)}),
+					Modifier.cases.ignoreSafeArea.make({})
+				]),
 		read: READY,
 		title: ''
 	} satisfies ColumnOptions<never>

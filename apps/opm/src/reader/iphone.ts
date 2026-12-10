@@ -1,14 +1,13 @@
 import {Array, Function, Option} from 'effect'
 
-import {buttonStyle, font, frame} from '@expo/ui/swift-ui/modifiers'
-
-import {system} from '@deslop/components/native/grouped'
+import {Modifier} from '@deslop/components/native/modifiers'
+import {system} from '@deslop/components/native/swift-ui'
 
 import type {OpmScreen} from '#app'
 
 import {spreadFrame} from './screen.ts'
 
-const FILL = frame({maxHeight: Infinity, maxWidth: Infinity})
+const FILL = Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)})
 
 type Pages = OpmScreen['turns'][number]['pages']
 
@@ -17,8 +16,8 @@ function placed(screen: OpmScreen, pages: Pages, side: Pages[number]['side']) {
 	const place = {...spreadFrame(pages, screen.readerSize), single: undefined}[side]
 	if (place === undefined) return [FILL]
 	return [
-		frame({height: place.height, width: place.width}),
-		{$type: 'offset', x: place.left + place.width / 2 - screen.readerSize.width / 2, y: 0}
+		Modifier.cases.frame.make({height: Option.some(place.height), width: Option.some(place.width)}),
+		Modifier.cases.offset.make({x: place.left + place.width / 2 - screen.readerSize.width / 2, y: 0})
 	]
 }
 
@@ -39,9 +38,9 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 				.key(`pager:${reader.placed}`)
 				.prop('selection', reader.selection)
 				.prop('modifiers', [
-					{$type: 'tabViewStyle', indexDisplayMode: 'never', type: 'page'},
-					{$type: 'ignoreSafeArea', edges: 'all'},
-					{$type: 'pagesIgnoreSafeArea'}
+					Modifier.cases.tabViewStyle.make({indexDisplayMode: 'never', type: 'page'}),
+					Modifier.cases.ignoreSafeArea.make({edges: Option.some('all')}),
+					Modifier.cases.pagesIgnoreSafeArea.make({})
 				]),
 			'selectionChange'
 		)
@@ -64,7 +63,7 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 										system
 											.Text<never>()
 											.prop('text', `Chapter ${screen.edge.number}`)
-											.prop('modifiers', [font({textStyle: 'headline'})])
+											.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('headline')})])
 									)
 					),
 			// A slot for each turn: a page, or the two of a spread, with only the turns near the shown one holding art.
@@ -79,7 +78,10 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 								.Overlay<never>()
 								.prop('modifiers', [
 									turn.pages.length > 1
-										? frame({height: screen.readerSize.height, width: screen.readerSize.width})
+										? Modifier.cases.frame.make({
+												height: Option.some(screen.readerSize.height),
+												width: Option.some(screen.readerSize.width)
+											})
 										: FILL
 								])
 								.children(
@@ -91,7 +93,7 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 												system
 													.sourceImage<never>(file, [
 														...placed(screen, turn.held, page.side),
-														{$type: 'accessibilityHidden', hidden: true}
+														Modifier.cases.accessibilityHidden.make({hidden: true})
 													])
 													.key(`held:${page.index}`)
 										})
@@ -114,9 +116,9 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 														screen.shape(
 															system.sourceImage<never>(file, [
 																...place,
-																{$type: 'opacity', value: Array.isReadonlyArrayNonEmpty(turn.held) ? 0 : 1},
-																{$type: 'accessibilityHidden', hidden: !page.visible},
-																{$type: 'accessibilityLabel', label: `Page ${page.index + 1}`}
+																Modifier.cases.opacity.make({value: Array.isReadonlyArrayNonEmpty(turn.held) ? 0 : 1}),
+																Modifier.cases.accessibilityHidden.make({hidden: !page.visible}),
+																Modifier.cases.accessibilityLabel.make({label: `Page ${page.index + 1}`})
 															]),
 															'error',
 															...location
@@ -136,7 +138,7 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 										system
 											.Progress<never>()
 											.key('progress')
-											.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Loading page'}])
+											.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: 'Loading page'})])
 								)
 					)
 			)
@@ -159,7 +161,7 @@ function body(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 					system
 						.Button<never>()
 						.prop('label', 'Retry')
-						.prop('modifiers', [buttonStyle('glass')]),
+						.prop('modifiers', [Modifier.cases.buttonStyle.make({style: 'glass'})]),
 					'buttonPress'
 				)
 			)
@@ -172,8 +174,8 @@ export function Reader(screen: OpmScreen, reader: NonNullable<OpmScreen['reader'
 		system
 			.Group<never>()
 			.prop('modifiers', [
-				{$type: 'readerChrome', hidden: true},
-				{$type: 'ignoreSafeArea', edges: 'all'}
+				Modifier.cases.readerChrome.make({hidden: true}),
+				Modifier.cases.ignoreSafeArea.make({edges: Option.some('all')})
 			])
 			.children(body(screen, reader)),
 		'globalEvent'

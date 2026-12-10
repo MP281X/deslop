@@ -1,11 +1,11 @@
 import {Array, Option, Schema, String, pipe} from 'effect'
 
-import {font, foregroundStyle, frame, lineLimit} from '@expo/ui/swift-ui/modifiers'
-
 import type {SFSymbol} from '@deslop/components/model'
-import {SECONDARY, system, text} from '@deslop/components/native/grouped'
+import {SECONDARY, text} from '@deslop/components/native/grouped'
+import {Modifier} from '@deslop/components/native/modifiers'
 import {list, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
+import {system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
@@ -20,7 +20,7 @@ import {TagSymbol, tagSymbolOf} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
 import type {ruleSections} from '#rules/screen.ts'
 
-const SEPARATOR_LEADING = {$type: 'alignmentGuide', guide: 'listRowSeparatorLeading', value: 0} as const
+const SEPARATOR_LEADING = Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
 const ORIGIN = iphoneOrigins('stash').appOrigin
 
 // A note's row label: its picture or its link's favicon, the generated title, and the one-line description under it.
@@ -40,9 +40,14 @@ function noteLabel(scheme: Scheme, note: ReturnType<typeof noteRow>, color: Opti
 					onSome: source => LogoTile<never>(system, {scheme, source, tint: palettes[scheme].secondary})
 				}),
 			onSome: source =>
-				system.sourceImage<never>(source, [frame({height: 36, width: 36}), {$type: 'cornerRadius', radius: 8}], {
-					fill: true
-				})
+				system.sourceImage<never>(
+					source,
+					[
+						Modifier.cases.frame.make({height: Option.some(36), width: Option.some(36)}),
+						Modifier.cases.cornerRadius.make({radius: 8})
+					],
+					{fill: true}
+				)
 		})
 	)
 	return system
@@ -59,15 +64,22 @@ function noteLabel(scheme: Scheme, note: ReturnType<typeof noteRow>, color: Opti
 						.Text<never>()
 						.prop('text', note.title)
 						.prop('modifiers', [
-							font({textStyle: 'body'}),
-							lineLimit(1),
-							...Option.match(color, {onNone: () => [], onSome: hue => [foregroundStyle(hue)]})
+							Modifier.cases.font.make({textStyle: Option.some('body')}),
+							Modifier.cases.lineLimit.make({limit: 1}),
+							...Option.match(color, {
+								onNone: () => [],
+								onSome: hue => [Modifier.cases.foregroundStyle.make({style: hue})]
+							})
 						]),
 					note.description !== '' &&
 						system
 							.Text<never>()
 							.prop('text', note.description)
-							.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY, lineLimit(1)])
+							.prop('modifiers', [
+								Modifier.cases.font.make({textStyle: Option.some('caption')}),
+								SECONDARY,
+								Modifier.cases.lineLimit.make({limit: 1})
+							])
 				)
 		)
 }
@@ -78,11 +90,11 @@ export function noteLink(screen: StashScreen, scheme: Scheme, note: ReturnType<t
 		system
 			.Button<never>()
 			.key(key)
-			.prop('modifiers', [foregroundStyle({style: 'primary', type: 'hierarchical'}), SEPARATOR_LEADING])
+			.prop('modifiers', [Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}), SEPARATOR_LEADING])
 			.children(
 				system
 					.Labeled<never>()
-					.prop('modifiers', [{$type: 'contentShape', shape: 'rectangle'}])
+					.prop('modifiers', [Modifier.cases.contentShape.make({shape: 'rectangle'})])
 					.children(
 						system
 							.Slot<never>()
@@ -118,7 +130,11 @@ export function noteState(
 					system
 						.Text<never>()
 						.prop('text', state)
-						.prop('modifiers', [font({textStyle: 'footnote'}), lineLimit(1), {$type: 'fixedSize', horizontal: true}])
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+							Modifier.cases.lineLimit.make({limit: 1}),
+							Modifier.cases.fixedSize.make({horizontal: true})
+						])
 				)
 		)
 }
@@ -128,7 +144,7 @@ export function failedNoteRow(screen: StashScreen, scheme: Scheme, note: ReturnT
 	const error = palettes[scheme].error
 	const rowContent = system
 		.Labeled<never>()
-		.prop('modifiers', [{$type: 'contentShape', shape: 'rectangle'}])
+		.prop('modifiers', [Modifier.cases.contentShape.make({shape: 'rectangle'})])
 		.children(
 			system
 				.Slot<never>()
@@ -138,7 +154,7 @@ export function failedNoteRow(screen: StashScreen, scheme: Scheme, note: ReturnT
 						? screen.openNote(
 								system
 									.Button<never>()
-									.prop('modifiers', [foregroundStyle({style: 'primary', type: 'hierarchical'})])
+									.prop('modifiers', [Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}})])
 									.children(noteLabel(scheme, note, Option.some(error))),
 								'buttonPress',
 								note.id
@@ -152,7 +168,10 @@ export function failedNoteRow(screen: StashScreen, scheme: Scheme, note: ReturnT
 					system
 						.Menu<never>()
 						.prop('label', 'Couldn’t read')
-						.prop('modifiers', [font({textStyle: 'footnote'}), {$type: 'fixedSize', horizontal: true}])
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+							Modifier.cases.fixedSize.make({horizontal: true})
+						])
 						.children(
 							screen.retryNote(
 								system
@@ -160,7 +179,7 @@ export function failedNoteRow(screen: StashScreen, scheme: Scheme, note: ReturnT
 									.key('retry')
 									.prop('label', 'Retry')
 									.prop('systemImage', 'arrow.clockwise')
-									.prop('modifiers', [{$type: 'disabled', disabled: screen.pending}]),
+									.prop('modifiers', [Modifier.cases.disabled.make({disabled: screen.pending})]),
 								'buttonPress',
 								note.id
 							),
@@ -177,7 +196,7 @@ export function failedNoteRow(screen: StashScreen, scheme: Scheme, note: ReturnT
 									.prop('buttonRole', 'destructive')
 									.prop('label', 'Delete')
 									.prop('systemImage', 'trash')
-									.prop('modifiers', [{$type: 'disabled', disabled: screen.pending}]),
+									.prop('modifiers', [Modifier.cases.disabled.make({disabled: screen.pending})]),
 								'buttonPress',
 								note.id
 							)
@@ -202,8 +221,8 @@ export function failedNoteRow(screen: StashScreen, scheme: Scheme, note: ReturnT
 							.prop('label', 'Delete')
 							.prop('systemImage', 'trash')
 							.prop('modifiers', [
-								{$type: 'tint', tint: {color: error, type: 'color'}},
-								{$type: 'disabled', disabled: screen.pending}
+								Modifier.cases.tint.make({tint: error}),
+								Modifier.cases.disabled.make({disabled: screen.pending})
 							]),
 						'buttonPress',
 						note.id
@@ -236,17 +255,24 @@ function rules(
 					.prop('alignment', 'leading')
 					.prop('spacing', 3)
 					.prop('modifiers', [
-						frame({alignment: 'leading', maxWidth: Infinity}),
-						{$type: 'contentShape', shape: 'rectangle'}
+						Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
+						Modifier.cases.contentShape.make({shape: 'rectangle'})
 					])
 					.children(
-						text(line.title, [font({textStyle: 'headline'}), lineLimit(1)]),
-						text(line.rule, [font({textStyle: 'subheadline'}), SECONDARY]),
+						text(line.title, [
+							Modifier.cases.font.make({textStyle: Option.some('headline')}),
+							Modifier.cases.lineLimit.make({limit: 1})
+						]),
+						text(line.rule, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
 						citedLine !== '' &&
 							system
 								.Text<never>()
 								.prop('text', citedLine)
-								.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY, lineLimit(1)])
+								.prop('modifiers', [
+									Modifier.cases.font.make({textStyle: Option.some('caption')}),
+									SECONDARY,
+									Modifier.cases.lineLimit.make({limit: 1})
+								])
 					)
 				return Option.match(source, {
 					onNone: () =>
@@ -256,7 +282,10 @@ function rules(
 							system
 								.Button<never>()
 								.key(`${place.key}:${line.key}`)
-								.prop('modifiers', [foregroundStyle({style: 'primary', type: 'hierarchical'}), SEPARATOR_LEADING])
+								.prop('modifiers', [
+									Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
+									SEPARATOR_LEADING
+								])
 								.children(body),
 							'buttonPress',
 							primary.id

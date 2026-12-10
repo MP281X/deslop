@@ -1,10 +1,9 @@
-import {Native} from '@effect/ui-native'
-
 import {Array, Function, Option} from 'effect'
 
+import type {PhoneVocabulary} from '@deslop/components/native/app'
 import {nativeComponents} from '@deslop/components/native/components'
-import {system} from '@deslop/components/native/grouped'
 import {splitPane} from '@deslop/components/native/split'
+import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
@@ -35,36 +34,38 @@ function listSubtitle(screen: ScopeScreen, options: {readonly metricsMode: boole
 }
 
 // Scope's one screen: the operations and the runs over the range beside the one chosen.
-export const ScopeIPhoneApp = scopeApp()(Native.vocabulary, (h, screen) =>
-	SourceBrowser(h, {
-		key: 'source',
-		props: {app: screen.directorySource, range: screen.range},
-		view: filter =>
-			NativeTheme(h, scheme => {
-				const ui = nativeComponents<never>({hue: hues.scope, scheme, system})
-				return Option.match(shellProblem(h, ui, screen), {
-					onNone: () =>
-						h.view
-							.style(NATIVE_STYLES[scheme].frame)
-							.children(
-								splitPane<never>(h, system, {
-									detail: Option.match(screen.metric, {
-										onNone: () => detail(h, screen, scheme),
-										onSome: metric => metricDetail(h, metric, screen.range, scheme)
+export function ScopeIPhoneApp(elements: PhoneVocabulary) {
+	return scopeApp()(elements, (h, screen) =>
+		SourceBrowser(h, {
+			key: 'source',
+			props: {app: screen.directorySource, range: screen.range},
+			view: filter =>
+				NativeTheme(h, scheme => {
+					const ui = nativeComponents<never>({hue: hues.scope, scheme})
+					return Option.match(shellProblem(h, ui, screen), {
+						onNone: () =>
+							h.view
+								.style(NATIVE_STYLES[scheme].frame)
+								.children(
+									splitPane<never>(h, system, {
+										detail: Option.match(screen.metric, {
+											onNone: () => detail(h, screen, scheme),
+											onSome: metric => metricDetail(h, metric, screen.range, scheme)
+										}),
+										list: {
+											content: () => home(h, screen, scheme, filter),
+											read: filter.metrics ? screen.metricsRead : screen.listRead,
+											subtitle: listSubtitle(screen, {metricsMode: filter.metrics}),
+											title: 'Scope',
+											toolbar: toolbarOf(screen)
+										},
+										retry: screen.retry
 									}),
-									list: {
-										content: () => home(h, screen, scheme, filter),
-										read: filter.metrics ? screen.metricsRead : screen.listRead,
-										subtitle: listSubtitle(screen, {metricsMode: filter.metrics}),
-										title: 'Scope',
-										toolbar: toolbarOf(screen)
-									},
-									retry: screen.retry
-								}),
-								...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
-							),
-					onSome: Function.identity
+									...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
+								),
+						onSome: Function.identity
+					})
 				})
-			})
-	})
-)
+		})
+	)
+}

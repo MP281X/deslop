@@ -1,15 +1,7 @@
 import {Array, Duration, Number, Option} from 'effect'
 
-import {
-	buttonStyle,
-	font,
-	foregroundStyle,
-	lineLimit,
-	listRowBackground,
-	monospacedDigit
-} from '@expo/ui/swift-ui/modifiers'
-
-import {system} from '@deslop/components/native/grouped'
+import {Modifier} from '@deslop/components/native/modifiers'
+import {system} from '@deslop/components/native/swift-ui'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
@@ -34,10 +26,16 @@ const TICKS = {
 } as const
 
 function rule(length: number, color: string) {
-	return system.Spacer<never>().prop('modifiers', [
-		{$type: 'frame', height: TRACK, width: length},
-		{$type: 'background', cornerRadius: TRACK / 2, shape: 'roundedRectangle', style: {color, type: 'color'}}
-	])
+	return system
+		.Spacer<never>()
+		.prop('modifiers', [
+			Modifier.cases.frame.make({height: Option.some(TRACK), width: Option.some(length)}),
+			Modifier.cases.background.make({
+				cornerRadius: Option.some(TRACK / 2),
+				shape: Option.some('roundedRectangle'),
+				style: color
+			})
+		])
 }
 
 // A span's row: its name, how long it ran, and where in the trace it ran as a bar.
@@ -60,50 +58,56 @@ function spanRow(
 		.prop('alignment', 'leading')
 		.prop('spacing', 6)
 		.prop('modifiers', [
-			{$type: 'frame', alignment: 'leading', maxWidth: 10_000, minWidth: 0},
-			{$type: 'contentShape', shape: 'rectangle'},
-			...(look.first ? [{$type: 'onGeometryChange'}] : Array.empty())
+			Modifier.cases.frame.make({
+				alignment: Option.some('leading'),
+				maxWidth: Option.some(10_000),
+				minWidth: Option.some(0)
+			}),
+			Modifier.cases.contentShape.make({shape: 'rectangle'}),
+			...(look.first ? [Modifier.cases.onGeometryChange.make({})] : Array.empty())
 		])
 	// The first row tells the screen how wide a bar may run.
 	const content = (look.first ? screen.resize(column, 'globalEvent') : column).children(
 		system
 			.Stack<never>()
 			.prop('spacing', 6)
-			.prop('modifiers', [{$type: 'padding', leading: Number.min(span.depth, 4) * INDENT}])
+			.prop('modifiers', [Modifier.cases.padding.make({leading: Option.some(Number.min(span.depth, 4) * INDENT)})])
 			.children(
 				failed &&
 					system
 						.Image<never>()
 						.prop('color', palette.error)
 						.prop('systemName', 'exclamationmark.circle')
-						.prop('modifiers', [{$type: 'accessibilityLabel', label: 'Failed'}]),
+						.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: 'Failed'})]),
 				system
 					.Text<never>()
 					.prop('text', span.name)
 					.prop('modifiers', [
-						font({textStyle: 'subheadline'}),
-						lineLimit(2),
-						...(failed ? [foregroundStyle(palette.error)] : Array.empty())
+						Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+						Modifier.cases.lineLimit.make({limit: 2}),
+						...(failed ? [Modifier.cases.foregroundStyle.make({style: palette.error})] : Array.empty())
 					]),
 				system.Spacer<never>().prop('minLength', 0),
 				system
 					.Text<never>()
 					.prop('text', value)
 					.prop('modifiers', [
-						font({textStyle: 'subheadline'}),
-						monospacedDigit(),
-						foregroundStyle({style: 'secondary', type: 'hierarchical'})
+						Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+						Modifier.cases.monospacedDigit.make({}),
+						Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
 					])
 			),
 		system
 			.Overlay<never>()
 			.prop('alignment', 'leading')
-			.prop('modifiers', [{$type: 'accessibilityHidden', hidden: true}])
+			.prop('modifiers', [Modifier.cases.accessibilityHidden.make({hidden: true})])
 			.children(
 				rule(width, palette.raised),
 				system
 					.Group<never>()
-					.prop('modifiers', [{$type: 'offset', x: (Duration.toMillis(span.offsetMs) / total) * width, y: 0}])
+					.prop('modifiers', [
+						Modifier.cases.offset.make({x: (Duration.toMillis(span.offsetMs) / total) * width, y: 0})
+					])
 					.children(rule(Number.max(2, (Duration.toMillis(span.durationMs) / total) * width), fill))
 			)
 	)
@@ -117,9 +121,14 @@ function spanRow(
 		.selectSpan(system.Button<never>(), 'buttonPress', locatorOf(span))
 		.key(spanKey(span))
 		.prop('modifiers', [
-			buttonStyle('plain'),
-			{$type: 'accessibilityLabel', label},
-			...(active ? [listRowBackground(palette.raised), {$type: 'accessibilityAddTraits', traits: ['isSelected']}] : [])
+			Modifier.cases.buttonStyle.make({style: 'plain'}),
+			Modifier.cases.accessibilityLabel.make({label}),
+			...(active
+				? [
+						Modifier.cases.listRowBackground.make({color: palette.raised}),
+						Modifier.cases.accessibilityAddTraits.make({traits: ['isSelected']})
+					]
+				: [])
 		])
 		.children(content)
 }
@@ -139,12 +148,12 @@ function tick(layout: Chart, at: number, place: ReturnType<typeof placement>) {
 		.key(`tick:${at}`)
 		.prop('text', place.last ? `${unit.show(at)} ${unit.label}` : unit.show(at))
 		.prop('modifiers', [
-			font({textStyle: 'caption'}),
-			monospacedDigit(),
-			lineLimit(1),
-			foregroundStyle({style: 'secondary', type: 'hierarchical'}),
-			{$type: 'frame', alignment: place.alignment, width: TICK},
-			{$type: 'offset', x: x + place.shift * TICK, y: 0}
+			Modifier.cases.font.make({textStyle: Option.some('caption')}),
+			Modifier.cases.monospacedDigit.make({}),
+			Modifier.cases.lineLimit.make({limit: 1}),
+			Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}}),
+			Modifier.cases.frame.make({alignment: Option.some(place.alignment), width: Option.some(TICK)}),
+			Modifier.cases.offset.make({x: x + place.shift * TICK, y: 0})
 		])
 }
 
@@ -161,7 +170,13 @@ export function spanRows(
 			.Overlay<never>()
 			.key('scale')
 			.prop('alignment', 'leading')
-			.prop('modifiers', [{$type: 'frame', alignment: 'leading', maxWidth: 10_000, minWidth: 0}])
+			.prop('modifiers', [
+				Modifier.cases.frame.make({
+					alignment: Option.some('leading'),
+					maxWidth: Option.some(10_000),
+					minWidth: Option.some(0)
+				})
+			])
 			.children(Array.map(ticks, (at, index) => tick(layout, at, placement(index, ticks.length))))
 	]
 }

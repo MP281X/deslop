@@ -1,11 +1,11 @@
 import {Array, Function, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import type {Html} from 'effect/ui/html'
 
 import {ticksOf} from '@deslop/components/board'
 import {READY} from '@deslop/components/panes'
 import {kpiStrip} from '@deslop/components/web/hero'
+import type {WebHost} from '@deslop/components/web/page'
 import {chartCell, list, row, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 import {compactCountFormat} from '@deslop/runtime/shared/format'
@@ -18,7 +18,7 @@ const ERROR = 'var(--design-error)'
 const HUE = 'var(--design-accent-scope)'
 
 // A metric's detail beside or over the list: its chart over the range, its facts, then one row per label value.
-export function metricDetail(h: Html.H<never>, metric: ScopeMetric, range: TimeFrame): ColumnOptions<never> {
+export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame): ColumnOptions<never> {
 	const heading = {subtitle: metric.app, title: metric.name}
 	return Option.match(AsyncResult.value(metric.result), {
 		onNone: () => ({

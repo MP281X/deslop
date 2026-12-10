@@ -5,12 +5,10 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Option, pipe} from 'effect'
 
-import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
-
 import {systemConfirmation} from './confirmation.ts'
-import {defaultSystem, hosted, isSwiftUI} from './expo-ui.ts'
-import type {ExpoUi} from './expo-ui.ts'
 import {systemSheet} from './navigation.ts'
+import {hosted, isSwiftUI, system} from './swift-ui.ts'
+import type {SwiftUI} from './swift-ui.ts'
 
 import {paneChildren} from '#src/shared/model.ts'
 import type {SheetOptions} from '#src/shared/model.ts'
@@ -19,7 +17,7 @@ import type {Scheme} from '#src/shared/styles.ts'
 // What an open sheet or confirmation presents over a screen that has no list beside it.
 export function overlay<M, R>(
 	h: Native.H<M>,
-	ui: ExpoUi,
+	ui: SwiftUI,
 	options: {readonly sheet?: SheetOptions<Native.NoTextInput<M, R>> | undefined}
 ) {
 	const sheet = Option.fromUndefinedOr(options.sheet)
@@ -49,7 +47,7 @@ export function overlay<M, R>(
 }
 
 export function Layout<M, R>(h: Native.H<M>, options: {content: Native.NoTextInput<M, R>}, scheme: Scheme) {
-	const ui = defaultSystem(expoUiPackage)
+	const ui = system
 	return h.view.style({flex: 1}).children(
 		ui
 			.Host<M>()
