@@ -145,15 +145,14 @@ export function workloads(items: readonly InventoryItem[]) {
 				Array.map(binding => ({
 					...item,
 					...pipe(
+						bySocket,
 						HashMap.get(
-							bySocket,
 							socket({
 								address: Option.some(binding.address),
 								port: Option.some(binding.port),
 								protocol: Option.some(binding.protocol)
 							})
 						),
-						Option.filter(() => binding.address !== 'container'),
 						Option.getOrElse(() => ({}))
 					),
 					address: Option.some(binding.address),

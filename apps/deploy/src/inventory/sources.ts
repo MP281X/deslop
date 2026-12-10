@@ -216,7 +216,7 @@ const ResidentMemoryFromKiB = pipe(
 const PROCESS_INTERVAL = Duration.seconds(2)
 
 export type ProcessReading = {
-	owner: Option.Option<AppId>
+	owner: AppId
 	process: Process
 	// Time since boot.
 	start: Duration.Duration
@@ -304,11 +304,7 @@ export const processes = Effect.fn('Sources.processes')(function* (ownerOf: (cgr
 						parent: field('PPid'),
 						pid: field('Pid')
 					})
-					return {
-						owner: Option.some(owner),
-						process: Process.make({...parsed, cpu: Option.none(), label, name: label.name}),
-						...counters
-					}
+					return {owner, process: Process.make({...parsed, cpu: Option.none(), label, name: label.name}), ...counters}
 				}, Effect.option),
 				{concurrency: 16}
 			),

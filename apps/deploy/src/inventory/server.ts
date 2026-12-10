@@ -100,16 +100,12 @@ export class Inventory extends Context.Service<
 				)
 
 				return {
-					readings: Array.flatMap(
+					readings: Array.map(
 						(yield* Ref.modify(previousAppProcesses, previous => {
 							const reading = processReadings(current, previous)
 							return [reading, Option.some(reading)]
 						})).readings,
-						reading => {
-							const app = Option.getOrUndefined(reading.owner)
-							if (app === undefined) return []
-							return [{app, process: reading.process}]
-						}
+						reading => ({app: reading.owner, process: reading.process})
 					),
 					time: current.time
 				}

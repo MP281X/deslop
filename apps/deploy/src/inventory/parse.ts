@@ -161,7 +161,7 @@ export function socketLine(line: string) {
 	const fields = String.split(String.trim(line), /\s+/u)
 	const address = fields[4] ?? ''
 	const state = fields[1] ?? ''
-	if (!Array.contains(['tcp', 'udp'], fields[0]) || !String.isNonEmpty(state) || !String.isNonEmpty(address)) {
+	if (!String.isNonEmpty(state) || !String.isNonEmpty(address)) {
 		return Option.none()
 	}
 	return Option.map(Number.parse(Array.lastNonEmpty(String.split(address, ':'))), port => ({

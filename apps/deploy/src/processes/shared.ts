@@ -141,14 +141,8 @@ export function processOwner(cgroup: string) {
 	)
 }
 
-export function attachProcesses(
-	items: readonly InventoryItem[],
-	records: readonly {owner: Option.Option<AppId>; process: Process}[]
-) {
-	const owners = Array.groupBy(
-		Array.getSomes(Array.map(records, record => Option.map(record.owner, owner => ({owner, process: record.process})))),
-		record => record.owner
-	)
+export function attachProcesses(items: readonly InventoryItem[], records: readonly {owner: AppId; process: Process}[]) {
+	const owners = Array.groupBy(records, record => record.owner)
 	return Array.map(items, item => ({
 		...item,
 		processes: Option.some(
