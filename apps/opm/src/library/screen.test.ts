@@ -60,12 +60,7 @@ it('marks no chapter new before any is opened', () => {
 
 it('puts the ring on the chapter named, else the newest opened, empty when none was', () => {
 	const state = saved([{done: false, number: 244, page: 3}])
-	assert.deepStrictEqual(Option.getOrThrow(placeOf(library, 'manga', state, Option.none())), {
-		count: 10,
-		fill: 0.4,
-		number: 244,
-		page: 4
-	})
-	assert.strictEqual(Option.getOrThrow(placeOf(library, 'manga', state, Option.some(ChapterNumber.make(245)))).fill, 0)
+	assert.deepStrictEqual(Option.getOrThrow(placeOf(library, 'manga', state, Option.none())), {count: 10, page: 4})
+	assert.strictEqual(Option.getOrThrow(placeOf(library, 'manga', state, Option.some(ChapterNumber.make(245)))).page, 0)
 	assert.isTrue(Option.isNone(placeOf(library, 'manga', saved([]), Option.none())))
 })

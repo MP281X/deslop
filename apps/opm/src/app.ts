@@ -1,10 +1,9 @@
-import {Array, Equal, Function, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
+import {Array, Equal, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import {isWide} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {goBack, openItem, slide, workspaceNavigation} from '@deslop/runtime/client/workspace'
@@ -27,7 +26,7 @@ import {
 import type {Direction} from '#chapters/screen.ts'
 import {bookOf} from '#chapters/shared.ts'
 import {DecodedPage, nativeFile, newRenderer} from '#downloads/screen.ts'
-import {OpmRoute, libraryOf, listedOf, seriesOf, targetOf, coverOf, emptyLibrary} from '#library/screen.ts'
+import {OpmRoute, libraryOf, seriesOf, targetOf, coverOf, emptyLibrary} from '#library/screen.ts'
 import {LEAVE_SERIES, Model, Message, readyChapter, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
 import {NO_RESUMES, denied} from '#offline/screen.ts'
 import {imageOf, mountedPage, moved, replaced, rested, visibleSaves} from '#reader/screen.ts'
@@ -35,41 +34,25 @@ import {imageOf, mountedPage, moved, replaced, rested, visibleSaves} from '#read
 const SCROLL = {scroll: false} as const
 type Step = Component.Step<Model, Message, never, RepairChapter | Save>
 
-// A cover's load settles only while its row is visible and still shows that source.
-function coverShown(model: Model, cover: {readonly id: ChapterKey; readonly src: string}) {
-	return (
-		// Only the web reports which rows are on screen; the iPhone draws only the covers it shows.
-		Option.match(model.coverWindow, {
-			onNone: Function.constTrue,
-			onSome: window => Array.contains(window.visible, cover.id)
-		}) && Option.contains(coverOf(model, cover.id), cover.src)
-	)
-}
-
 const HOME = OpmRoute.Library({params: {}, search: {}})
 
-// The home is the top level, the list of every chapter and a chapter below it.
+// The home is the top level and a chapter below it.
 function routeDepth(route: OpmRoute) {
 	if (!OpmRoute.isAnyOf(['Library'])(route)) return Option.none()
-	if (Option.isNone(route.search.pane) && Option.isNone(route.search.chapter)) return Option.some(0)
-	return Option.some(1)
+	return Option.some(Option.isNone(route.search.chapter) ? 0 : 1)
 }
 
-// Returning from the list or a chapter to the home goes back in history when the home is the page before it.
+// Returning from a chapter to the home goes back in history when the home is the page before it.
 const navigation = workspaceNavigation(
 	OpmRoute,
 	routeDepth,
 	(previous, target) => Option.contains(routeDepth(previous), 0) && seriesOf(previous) === seriesOf(target)
 )
 
-// Back closes the chapter, then the list of every chapter.
+// Back closes the chapter.
 function closeChapter($: Step) {
 	return $.run(
-		goBack(
-			{...$.model, hasListBehind: !$.model.native && $.model.hasListBehind},
-			HOME,
-			Option.isNone($.model.reader) ? {chapter: Option.none(), pane: Option.none()} : {chapter: Option.none()}
-		)
+		goBack({...$.model, hasListBehind: !$.model.native && $.model.hasListBehind}, HOME, {chapter: Option.none()})
 	)
 }
 
@@ -82,8 +65,9 @@ function chooseSeries($: Step, id: Series | typeof LEAVE_SERIES) {
 		)
 	}
 	if (Option.contains(route.search.series, id)) return $.model
-	const chapter = isWide($.model) ? $.model.resumes[id] : Option.none()
-	return $.run(Command.asNoop(Router.patchSearch(OpmRoute, route, {chapter, series: Option.some(id)}, SCROLL)))
+	return $.run(
+		Command.asNoop(Router.patchSearch(OpmRoute, route, {chapter: Option.none(), series: Option.some(id)}, SCROLL))
+	)
 }
 
 function recordPage($: Step, model: Model) {
@@ -184,46 +168,19 @@ const Screen = Component.define({
 			if (mark !== undefined) return $.set(mark.model).run(saveProgress($.model, [mark.turn], Option.none()))
 			if (next.id === LEAVE_SERIES || Schema.is(Series)(next.id)) return chooseSeries($, next.id)
 			if (next.id === 'back') return closeChapter($)
-			// The logo or icon opens the list of every chapter from the home, and from there or from a chapter goes home.
-			if (next.id === 'chapters') {
-				if (listedOf($.model.route) || Option.isSome($.model.reader)) {
-					return $.run(
-						navigation.issue(
-							'back',
-							$.model.route,
-							OpmRoute.Library({params: {}, search: {series: libraryOf($.model.route).search.series}})
-						)
-					)
-				}
-				return $.run(openItem($.model.route, isChapter, {pane: Option.some('chapters')}))
-			}
 			if (next.id === 'next-page') return movePage($, 1)
 			if (next.id === 'previous-page') return movePage($, -1)
 			return $.model
 		},
 		CoverFailed: ($, next) => {
-			if (!coverShown($.model, next)) return $.model
-			const failed = $.evolve({
-				covers: HashMap.set($.model.covers, next.id, next.src),
-				failed: HashSet.add($.model.failed, next.src)
-			})
+			// Only the cover the row shows now is repaired; a late error from a replaced source is not.
+			if (!Option.contains(coverOf($.model, next.id), next.src)) return $.model
+			const failed = $.evolve({failed: HashSet.add($.model.failed, next.src)})
 			const entry = Option.getOrUndefined(HashMap.get($.model.library.entries, next.id))
 			if (entry === undefined) return failed
 			return failed.run(
 				Command.asNoop(RepairChapter.make({chapter: {number: entry.number, series: entry.series}, src: next.src}))
 			)
-		},
-		CoverSettled: ($, next) => {
-			if (!coverShown($.model, next)) return $.model
-			return $.evolve({covers: HashMap.set($.model.covers, next.id, next.src)})
-		},
-		CoversVisible: ($, next) => {
-			const coverWindow = {id: next.id, visible: next.visible}
-			if (Equal.equals($.model.coverWindow, Option.some(coverWindow))) return $.model
-			return $.evolve({
-				coverWindow: Option.some(coverWindow),
-				covers: HashMap.filter($.model.covers, (_src, id) => Array.contains(next.visible, id))
-			})
 		},
 		Expired: ($, next) => {
 			const target = targetOf($.model.route)
@@ -251,22 +208,6 @@ const Screen = Component.define({
 				}
 			})
 		},
-		Layout: ($, message) => {
-			if (message.width === $.model.width && message.height === $.model.height) return $.model
-			// Only the web re-lays out for a wider window; the iPhone's covers ignore it.
-			const wide = !$.model.native && isWide($.model) !== isWide(message)
-			const laidOut = {
-				...$.model,
-				...(wide && {coverWindow: Option.none(), covers: HashMap.empty()}),
-				height: message.height,
-				width: message.width
-			}
-			const next = recordPage($, wide ? newRenderer(laidOut) : laidOut)
-			if (wide || bookOf($.model) !== bookOf(next.model)) {
-				return next.viewTransition(['design-layout'])
-			}
-			return next
-		},
 		Manifest: ($, next) => {
 			const model = manifested($.model, next.key, next.result)
 			if (model !== $.model && denied(next.result)) return $.set(newRenderer(model))
@@ -291,24 +232,20 @@ const Screen = Component.define({
 			return $.set(model)
 		},
 		ReaderLayout: ($, next) => {
-			const model = {...$.model, readerSize: next.size, spread: next.spread}
-			if ($.model.spread !== next.spread) return recordPage($, replaced(model))
 			if (Equal.equals($.model.readerSize, next.size)) return $.model
 			// The turns reflow with the pane, so the pager comes back to the turn shown.
-			return $.set(replaced(model))
+			const model = replaced({...$.model, readerSize: next.size})
+			if (bookOf($.model.readerSize) !== bookOf(next.size)) return recordPage($, model)
+			return $.set(model)
 		},
 		Route: ($, next) => {
 			const previous = targetOf($.model.route)
 			const target = targetOf(next.route)
 			const changedSeries = seriesOf($.model.route) !== seriesOf(next.route)
 			if (previous?.number === target?.number && previous?.series === target?.series) {
-				return $.evolve({
-					...(changedSeries && {coverWindow: Option.none(), covers: HashMap.empty()}),
-					route: next.route
-				})
+				return $.evolve({route: next.route})
 			}
 			const result = $.evolve({
-				...(changedSeries && {coverWindow: Option.none(), covers: HashMap.empty()}),
 				hasListBehind: target !== undefined && !changedSeries && (previous === undefined || $.model.hasListBehind),
 				loaded: HashSet.empty(),
 				manifest: AsyncResult.initial(),

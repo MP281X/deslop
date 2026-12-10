@@ -17,15 +17,15 @@ import {OpmReads, watchManifest} from '#reads'
 
 import type {ChapterKey} from '#chapters/contract.ts'
 import {keyOf} from '#chapters/contract.ts'
-import {chaptersFields, chaptersMessages, emptyPositions, nextTargetOf} from '#chapters/screen.ts'
-import {SeriesResumes, bookOf} from '#chapters/shared.ts'
+import {ReaderSize, chaptersFields, chaptersMessages, emptyPositions, nextTargetOf} from '#chapters/screen.ts'
+import {SeriesResumes} from '#chapters/shared.ts'
 import {NativeArt, PageLocation, downloadPage, nativeFile, pageAspect} from '#downloads/screen.ts'
-import {OpmRoute, libraryOf, listedOf, placeOf, targetOf} from '#library/screen.ts'
+import {OpmRoute, libraryOf, placeOf, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
 import {chaptersScreen, inChapterOf, readingWindow} from '#reader/screen.ts'
 
 type Layout = typeof Layout.Type
-const Layout = Schema.Struct({layout: Schema.Struct({height: Schema.Finite, width: Schema.Finite})})
+const Layout = Schema.Struct({layout: ReaderSize})
 
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 // The screen's model and messages: the chapters' part, and the page's own. The shell owns the clock and the sign-in.
@@ -35,13 +35,10 @@ export const Model = Schema.Struct({
 	account: AccountRead,
 	generation: Schema.Natural,
 	hasListBehind: Schema.Boolean,
-	height: Schema.Finite,
 	...NativeArt.fields,
 	offline: Schema.OptionFromUndefinedOr(Schema.Boolean),
-	readerSize: Layout.fields.layout,
 	resumes: SeriesResumes,
-	route: OpmRoute,
-	width: Schema.Finite
+	route: OpmRoute
 })
 
 export const Message = UiSchema.TaggedEnum({
@@ -60,9 +57,8 @@ export const Message = UiSchema.TaggedEnum({
 		renderer: Schema.OptionFromOptionalKey(Schema.Natural),
 		uri: Schema.OptionFromOptionalKey(Schema.String)
 	},
-	Layout: {height: Schema.Finite, width: Schema.Finite},
 	PageFile: {...PageLocation, network: Schema.Boolean, uri: Schema.OptionFromUndefinedOr(Schema.String)},
-	ReaderLayout: {size: Layout.fields.layout, spread: Schema.Boolean},
+	ReaderLayout: {size: ReaderSize},
 	Route: {route: OpmRoute},
 	Select: {id: Schema.String}
 })
@@ -242,8 +238,6 @@ export function chapterParts(
 				),
 				Option.getOrUndefined
 			),
-		listed: listedOf(model.route),
-		native: model.native,
 		// The chapters on screen are the copy saved on this device, as the account cannot be reached.
 		offline: Option.isSome(model.offline),
 		// The reader's edge swipe, as the shared chrome reports it: a synthesized one never starts the system's, so this goes back.
@@ -254,7 +248,7 @@ export function chapterParts(
 		readerLayout: p.part((el, event: string) =>
 			el.on(event, payload => {
 				if (!Schema.is(Layout)(payload)) return undefined
-				return Message.ReaderLayout({size: payload.layout, spread: bookOf(payload.layout)})
+				return Message.ReaderLayout({size: payload.layout})
 			})
 		),
 		// The reader's page in the navigation stack: the system's edge swipe pops it, which goes back.
@@ -269,15 +263,6 @@ export function chapterParts(
 		reads,
 		readyChapter: readyChapter(model),
 		renderer: model.renderer,
-		resize: p.part((el, event: string) =>
-			el.on(event, payload =>
-				pipe(
-					Schema.decodeUnknownOption(Layout)(payload),
-					Option.map(found => Message.Layout(found.layout)),
-					Option.getOrUndefined
-				)
-			)
-		),
 		// A chapters read that failed is what the page shows, before a route it does not answer.
 		routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
 		selection: selection(p, {
@@ -286,7 +271,6 @@ export function chapterParts(
 			open: target !== undefined,
 			select: id => Message.Select({id})
 		}),
-		settle: p.part((el, event: string, id: ChapterKey, src: string) => el.on(event, Message.CoverSettled({id, src}))),
 		shape: p.part((el, event: string, index: number, src: string, renderer: number, uri: string) =>
 			el.on(event, payload => {
 				if (event === 'error') {
@@ -329,30 +313,19 @@ export function chapterParts(
 	}
 }
 
-// Back where a chapter or the list of every chapter is open, and Sign out wherever it is available.
+// Sign out wherever it is available.
 export function toolbarOf(screen: {
 	readonly busy: boolean
-	readonly listed: boolean
-	readonly reader: unknown
 	readonly signOut: boolean
 }): readonly ToolbarActionOptions[] {
-	return Array.filter(
-		[
-			(screen.reader !== undefined || screen.listed) && {id: 'back', label: 'Back', symbol: 'chevron.left'},
-			screen.signOut && {
-				disabled: screen.busy,
-				id: 'sign-out',
-				label: 'Sign out',
-				symbol: 'rectangle.portrait.and.arrow.right'
-			}
-		] satisfies readonly (ToolbarActionOptions | boolean)[],
-		action => action !== false
-	)
+	return screen.signOut
+		? [{disabled: screen.busy, id: 'sign-out', label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right'}]
+		: []
 }
 
-// The page measures its own size, which decides how many panes it draws.
+// The reader measures its own size, which decides whether it pairs pages into spreads.
 export function readerSized(size: {readonly height: number; readonly width: number}) {
-	return Message.ReaderLayout({size, spread: false})
+	return Message.ReaderLayout({size})
 }
 
 // The pager of the web page rests on the turn that starts at this page.
