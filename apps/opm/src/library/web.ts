@@ -51,7 +51,7 @@ function seriesRow(h: Html.H<never>, screen: OpmScreen, shelf: Shelf) {
 		mark: Option.match(shelf.cover, {
 			onNone: () =>
 				h.span
-					.class('design-tile split-glyph')
+					.class('split-glyph')
 					.attr('aria-hidden', 'true')
 					.style({'--split-glyph': GLYPHS[shelf.series], '--tile-tint': QUIET})
 					.children(h.i),
@@ -174,7 +174,7 @@ export function detail(h: Html.H<never>, screen: OpmScreen, read: PaneRead) {
 							cover: Option.match(cover, {
 								onNone: () =>
 									h.span
-										.class('design-tile split-glyph')
+										.class('split-glyph')
 										.attr('aria-hidden', 'true')
 										.style({'--split-glyph': GLYPHS[screen.series], '--tile-tint': QUIET})
 										.children(h.i),
