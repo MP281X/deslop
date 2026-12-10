@@ -3,6 +3,7 @@ import {Order, Schema, SchemaTransformation, Struct, pipe} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
+import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DateTimeUtcFromFiniteMillis, DateTimeUtcFromFiniteSeconds} from '@deslop/runtime/shared/time'
 
 export type ChapterNumber = typeof ChapterNumber.Type
@@ -19,7 +20,7 @@ export type ChapterKey = typeof ChapterKey.Type
 export const ChapterKey = pipe(Schema.String, Schema.brand('ChapterKey'))
 
 export class ChaptersError extends Schema.TaggedError<ChaptersError>()('ChaptersError', {
-	cause: Schema.OptionFromOptional(Schema.Defect()),
+	cause: LocalCause,
 	message: Schema.String
 }) {}
 
@@ -41,7 +42,7 @@ export function keyOf(chapter: ChapterIdentity) {
 export const SERIES_NAMES = {manga: 'Manga', webcomic: 'Webcomic'}
 
 export class ReadingError extends Schema.TaggedError<ReadingError>()('ReadingError', {
-	cause: Schema.OptionFromOptional(Schema.Defect()),
+	cause: LocalCause,
 	message: Schema.String
 }) {}
 

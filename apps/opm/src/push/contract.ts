@@ -4,6 +4,7 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {ApnsToken, Device} from '@deslop/runtime/shared/apns'
+import {LocalCause} from '@deslop/runtime/shared/cause'
 
 import {ChapterIdentity} from '#chapters/contract.ts'
 
@@ -12,7 +13,7 @@ export type ChapterBundle = typeof ChapterBundle.Type
 export const ChapterBundle = Schema.Literals(['xyz.mp281x.opm', 'xyz.mp281x.opm.dev', 'xyz.mp281x.opm.dev.dev'])
 
 export class PushError extends Schema.TaggedError<PushError>()('PushError', {
-	cause: Schema.OptionFromOptional(Schema.Defect()),
+	cause: LocalCause,
 	message: Schema.String
 }) {}
 

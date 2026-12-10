@@ -4,6 +4,7 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {AuthError, RpcAdmin, RpcMember, User, UserId} from '@deslop/runtime/shared/auth'
+import {LocalCause} from '@deslop/runtime/shared/cause'
 
 import {TailnetUserId} from '#tailnet/contract.ts'
 
@@ -29,7 +30,7 @@ export type AdmitParams = typeof AdmitParams.Type
 export const AdmitParams = Schema.Struct({allow: Schema.Boolean, id: UserId})
 
 export class PeopleReadError extends Schema.TaggedError<PeopleReadError>()('PeopleReadError', {
-	cause: Schema.OptionFromOptional(Schema.Defect()),
+	cause: LocalCause,
 	message: Schema.String
 }) {}
 
