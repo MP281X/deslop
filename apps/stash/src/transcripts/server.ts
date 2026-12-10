@@ -223,14 +223,6 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 		})
 
 		return {
-			fileTranscript: Effect.fn('Transcripts.fileTranscript')(
-				function* (budget: MediaBudget, userId: UserId, file: string) {
-					return yield* listen(budget, userId, {file, seconds: Option.none()})
-				},
-				Effect.scoped,
-				tools.withProcesses,
-				(effect, budget) => withinDeadline(budget)(effect)
-			),
 			read: Effect.fn('Transcripts.read')(
 				function* (budget: MediaBudget, userId: UserId, link: string, video: Option.Option<string>) {
 					const found = yield* tools.inspect(budget, link, video)

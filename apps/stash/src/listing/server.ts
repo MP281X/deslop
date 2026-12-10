@@ -7,8 +7,7 @@ import {listingQueries} from './queries.ts'
 
 import {queryWords} from '#notes/content.ts'
 import {NotesCursor} from '#notes/contract.ts'
-import type {NotesEvent, NoteChangeVersion, NoteId} from '#notes/contract.ts'
-import {missing} from '#notes/server.ts'
+import type {NotesEvent, NoteChangeVersion} from '#notes/contract.ts'
 import {asNotesError, asStorageNotesError} from '#notes/writes.ts'
 
 function cut(version: Option.Option<number>, ...events: NotesEvent[]) {
@@ -62,13 +61,6 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 
 		return {
 			events: events(Option.none()),
-			// The note just saved, or the one it joined, as the list shows it.
-			item: Effect.fn('Listing.item')((id: NoteId) =>
-				Effect.flatMap(
-					asNotesError(queries.findItem(id)),
-					Option.match({onNone: () => Effect.fail(missing), onSome: Effect.succeed})
-				)
-			),
 			// A page of the notes matching a query, newest first, and how many match in all.
 			list: Effect.fn('Listing.list')(function* (input: {
 				cursor: Option.Option<NotesCursor>

@@ -275,7 +275,6 @@ const Screen = Component.define({
 				$.model.hasListBehind ? Command.asNoop(Router.Back.make({})) : homeOf($.model.route)
 			),
 		Choose: ($, input) => {
-			if (input.id === 'home') return $.evolve({hasListBehind: false}).run(homeOf($.model.route))
 			if (!Schema.is(TimeFrame)(input.id)) return $.model
 			// The list behind a tag was read over the old range, so Back opens the list over the new one.
 			return $.evolve({hasListBehind: false}).run(

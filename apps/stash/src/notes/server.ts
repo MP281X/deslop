@@ -17,15 +17,14 @@ import {
 	pipe
 } from 'effect'
 
-import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 
 import {dataDirectory} from '@deslop/runtime/server/store'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
-import {captureLocation, newNote, savedLocation} from './changes.ts'
-import {Note, NoteChange, NoteDestination, NotesError, visibleStatus} from './contract.ts'
+import {captureLocation, newNote} from './changes.ts'
+import {Note, NoteChange, NoteDestination, NotesError} from './contract.ts'
 import type {Capture, CoverRevision, FileType, Image, NoteId} from './contract.ts'
 import {coverFiles} from './cover.ts'
 import {migrations} from './migrations.ts'
@@ -40,7 +39,6 @@ declare module 'effect/reactivity/Reactivity' {
 		readonly noteRetirements: never
 		readonly notes: never
 		readonly stashGallery: string
-		readonly stashProgress: never
 	}
 }
 
@@ -146,10 +144,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				writes.findNote(id),
 				Option.match({
 					onNone: () => Effect.fail(missing),
-					onSome: note =>
-						Effect.succeed(
-							Note.make({...Struct.pick(note, Struct.keys(Note.fields)), status: visibleStatus(note.status)})
-						)
+					onSome: note => Effect.succeed(Note.make(Struct.pick(note, Struct.keys(Note.fields))))
 				})
 			)
 		}
@@ -201,8 +196,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				if (Option.isSome(yield* writes.findNote(input.id))) return false
 				return yield* Effect.scoped(receive(userId, input))
 			}, withReactivity),
-			change: writes.change,
-			destination: writes.retired.destination,
 			directories: {images, pictures, root: directory},
 			findNote: writes.findNote,
 			get,
@@ -226,7 +219,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					)
 				)
 			),
-			problem: (id: NoteId) => Option.liftPredicate('The result could not be saved.', () => runs.isUnrecorded(id)),
 			// The note read whole: its pictures are written beside the old ones, which they replace once the rows commit.
 			read: Effect.fn('Notes.read')(function* (
 				id: NoteId,
@@ -283,28 +275,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				yield* Effect.forEach(Option.toArray(outcome.removed), forgetFiles, {concurrency: 1, discard: true})
 				return Option.isSome(outcome.removed)
 			}, withReactivity),
-			// Once the link is resolved: the note takes its canonical link, or joins the note already saved under it, which leaves it with no files; none says it is gone.
-			resolved: Effect.fnUntraced(function* (id: NoteId, url: string) {
-				const result = yield* pipe(
-					Effect.gen(function* () {
-						const current = Option.getOrUndefined(yield* writes.findNote(id))
-						if (current === undefined) return {kept: Option.none<Note>(), retired: Option.none<Note>()}
-						const saved = Option.getOrUndefined(yield* writes.findResolved({id, url}))
-						if (saved === undefined) {
-							yield* writes.storeChange(current, NoteChange.cases.resolve.make({url}))
-							return {kept: yield* writes.findNote(id), retired: Option.none<Note>()}
-						}
-						yield* writes.share(saved, {id, text: current.text}, current.requester, savedLocation(current))
-						yield* writes.storeChange(current, NoteChange.cases.remove.make({into: Option.some(saved.id)}))
-						return {kept: Option.none<Note>(), retired: Option.some(current)}
-					}),
-					sql.withTransaction,
-					runs.exclusive,
-					asNotesError
-				)
-				yield* Effect.forEach(Option.toArray(result.retired), forgetFiles, {concurrency: 1, discard: true})
-				return result.kept
-			}),
 			// A note whose read failed is read again on behalf of whoever asked; any other is left as it is.
 			retry: Effect.fn('Notes.retry')(function* (userId: UserId, id: NoteId) {
 				if ((yield* get(id)).status !== 'failed') return
@@ -333,7 +303,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 }) {
 	static readonly migrations = migrations
 	static readonly layer = (directory: string) =>
-		Layer.provide(Layer.effect(this, this.make(directory)), [this.migrations, Digest.layerWebCrypto])
+		Layer.provide(Layer.effect(this, this.make(directory)), this.migrations)
 }
 
 export const layerNotes = Layer.unwrap(

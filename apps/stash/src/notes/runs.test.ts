@@ -14,9 +14,9 @@ const OLD = {createdAt: DateTime.makeUnsafe(1_700_000_000_000), id: A}
 const MIDDLE = {createdAt: DateTime.makeUnsafe(1_700_000_060_000), id: B}
 const NEW = {createdAt: DateTime.makeUnsafe(1_700_000_120_000), id: C}
 
-// Claims, starts, stops, retries and removals interleave: each note waits in one place, runs once, and only starts again after a claim.
+// Claims, starts and retries interleave: each note waits in one place and runs once.
 it.effect(
-	'keeps each note in one place through claims, starts, stops, retries and removals',
+	'keeps each note in one place through claims, starts and retries',
 	Effect.fnUntraced(function* () {
 		const runs = Context.get(yield* Layer.build(Runs.layer), Runs)
 		const gate = Deferred.makeUnsafe<void>()
@@ -51,19 +51,6 @@ it.effect(
 		// Claiming a note already running adds nothing.
 		yield* runs.claim(Effect.succeed([OLD, MIDDLE]))
 		assert.isTrue(Option.isNone(yield* start))
-
-		// A stopped note is claimed again; a running note is not.
-		yield* runs.stop(A)
-		yield* runs.claim(Effect.succeed([OLD, MIDDLE]))
-		assert.isTrue(Option.isSome(yield* start))
-		assert.deepStrictEqual(yield* lastStarted, Option.some(A))
-
-		// A removal takes the note out of the queue, so no worker starts it.
-		yield* runs.stop(B)
-		yield* runs.claim(Effect.succeed([MIDDLE]))
-		yield* runs.forget(B)
-		assert.isTrue(Option.isNone(yield* start))
-		assert.deepStrictEqual(yield* lastStarted, Option.some(A))
 
 		// A note a run could not record waits for a request, which lets a claim take it again.
 		yield* runs.unrecord(C)

@@ -81,8 +81,7 @@ export class Note extends Model.Class<Note>('Note')({
 	rereadIssue: Model.FieldOption(Schema.String),
 	screenText: Model.FieldOption(Schema.String),
 	source: Source,
-	// A retry can ask for fresh speech without removing the currently saved transcript.
-	status: Schema.Literals([...NoteStatus.literals, 'refreshing']),
+	status: NoteStatus,
 	summary: Schema.String,
 	text: Schema.String,
 	title: Schema.String,
@@ -91,11 +90,6 @@ export class Note extends Model.Class<Note>('Note')({
 	url: Model.FieldOption(Schema.String)
 }) {
 	static readonly table = 'notes'
-}
-
-export function visibleStatus(status: Note['status']) {
-	if (status === 'refreshing') return 'organizing' as const
-	return status satisfies NoteStatus
 }
 
 // What the list shows per note: the note without its long texts and requester, and its tags in the order the AI gave them.
@@ -283,10 +277,7 @@ export const Organization = Schema.Struct({
 
 export type NoteChange = typeof NoteChange.Type
 export const NoteChange = Schema.TaggedUnion({
-	empty: {},
 	fail: {issue: Schema.String},
-	image: {image: ImageType, revision: CoverRevision},
-	issue: {issue: Schema.String},
 	// The note read whole: its document replaces what an older read left, which it keeps until then.
 	read: {
 		author: Schema.Option(Schema.String),
@@ -299,7 +290,6 @@ export const NoteChange = Schema.TaggedUnion({
 	remove: {into: Schema.Option(NoteId)},
 	// A note saved before documents whose post could not be read again.
 	reread: {issue: Schema.String},
-	resolve: {url: Schema.String},
 	// Organizing again on behalf of whoever asked, whose keys pay for it.
 	retry: {requester: UserId},
 	share: {capture: Capture, location: Schema.OptionFromOptional(CaptureLocation)},

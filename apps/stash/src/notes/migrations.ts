@@ -296,7 +296,12 @@ export const migrations = Layer.effectDiscard(
 					row => sql`UPDATE tags SET symbol = ${tagSymbolOf(row.name)} WHERE name = ${row.name}`,
 					{concurrency: 1, discard: true}
 				)
-			})
+			}),
+			// The list already showed a refreshing note as organizing, and nothing writes the status any more.
+			'0010_refreshing_status': Effect.flatMap(
+				SqlClient.SqlClient,
+				sql => sql`UPDATE notes SET status = 'organizing' WHERE status = 'refreshing'`
+			)
 		}),
 		table: 'notes_migrations'
 	})
