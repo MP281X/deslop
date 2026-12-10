@@ -115,7 +115,7 @@ export const connectionStorage = Effect.gen(function* () {
 		Request: UsageRange,
 		Result: Schema.Struct({...McpUsageServer.fields, series: Schema.fromJsonString(McpUsageServer.fields.series)}),
 		execute: range => sql`
-					SELECT id, generation, (
+					SELECT id, (
 						SELECT json_group_array(json_object('at', at, 'calls', calls)) FROM (
 							SELECT at - at % ${range.size} AS at, count(*) AS calls FROM ${sql(McpCall.table)}
 							WHERE serverId = ${sql(Connection.table)}.id AND at >= ${range.from} AND at < ${range.to}

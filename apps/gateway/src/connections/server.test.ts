@@ -24,7 +24,6 @@ it('projects only a hostname from the connector address', () => {
 	})
 	assert.deepStrictEqual(Schema.encodeSync(ConnectionItem)(projected), {
 		host: 'mcp.example.test',
-		icons: [],
 		id: 'sample',
 		name: 'Sample',
 		names: [],

@@ -71,7 +71,7 @@ function existing<A, E extends ConnectionFailure>(found: Effect.Effect<Option.Op
 
 export function connectionItem(row: ConnectionState): ConnectionItem {
 	return {
-		...Struct.pick(row, ['error', 'icons', 'id', 'name', 'names', 'status', 'tools']),
+		...Struct.pick(row, ['error', 'id', 'name', 'names', 'status', 'tools']),
 		host: ServerHost.make(new URL(row.url).hostname)
 	}
 }

@@ -1,4 +1,4 @@
-import {Array, Cause, Context, Effect, Function, Layer, Option, Redacted, Schema, Struct, pipe} from 'effect'
+import {Cause, Context, Effect, Function, Layer, Option, Redacted, Schema, pipe} from 'effect'
 
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -15,7 +15,6 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
-import type {AiKeyUsageRequest} from '#ai-metering/contract.ts'
 import {AiUsageWindow} from '#ai-metering/contract.ts'
 import {AiProvider, AiSetKey} from '#ai-proxy/contract.ts'
 import {McpUsageWindow, ServerId, ServerUrl, WatchedConnection} from '#connections/contract.ts'
@@ -33,8 +32,6 @@ export const GatewayRoute = Route.union({
 		search: {
 			connection: Schema.OptionFromOptional(ServerId),
 			key: Schema.OptionFromOptional(AiProvider),
-			// Every key and server, which the home's icon opens.
-			list: Schema.OptionFromOptional(Schema.Literal('all')),
 			outcome: Schema.OptionFromOptional(ConnectOutcome),
 			period: Schema.OptionFromOptional(TimeFrame),
 			server: Schema.OptionFromOptional(ServerId)
@@ -50,22 +47,16 @@ export function periodOf(route: GatewayRoute): TimeFrame {
 	return Option.getOrElse(route.search.period, Function.constant('24h' as const))
 }
 
-// The home is one level, the list of every key and server and a key's or server's page another.
+// The home is one level, a key's or server's page another.
 function routeDepth(route: GatewayRoute) {
 	if (!GatewayRoute.isAnyOf(['Home'])(route)) return Option.none<number>()
-	if (Option.isNone(route.search.key) && Option.isNone(route.search.list) && Option.isNone(route.search.server)) {
+	if (Option.isNone(route.search.key) && Option.isNone(route.search.server)) {
 		return Option.some(0)
 	}
 	return Option.some(1)
 }
 
-// What returning from the list lands on: the home over the period on screen.
-export function homeRoute(route: GatewayRoute) {
-	if (!GatewayRoute.isAnyOf(['Home'])(route)) return GatewayRoute.Home({search: {}})
-	return GatewayRoute.Home({search: {period: route.search.period}})
-}
-
-// Returning from the list to the home goes back in history when the home is the page before it.
+// Returning from a key's or server's page to the home goes back in history when the home is the page before it.
 export const navigation = workspaceNavigation(
 	GatewayRoute,
 	routeDepth,
@@ -129,7 +120,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			const items = read(servers)
 			const ai = read(aiUsageAtoms(period))
 			const mcp = read(mcpUsageAtoms(period))
-			return Option.map(items, found => ({ai, mcp, period, servers: Array.map(found, Struct.assign({icons: []}))}))
+			return Option.map(items, found => ({ai, mcp, period, servers: found}))
 		},
 		{admin: true}
 	)
@@ -139,7 +130,6 @@ const makeReads = Effect.fnUntraced(function* () {
 			saved.read(aiUsageAtoms(period), copy => (copy.period === period ? copy.ai : Option.none()))
 		),
 		client: Client,
-		keyUsage: Atom.family((request: AiKeyUsageRequest) => liveAtom(Client, 'ai-metering.keyUsage', request)),
 		keys: liveAtom(Client, 'ai-proxy.key'),
 		mcpUsage: Atom.family((period: TimeFrame) =>
 			saved.read(mcpUsageAtoms(period), copy => (copy.period === period ? copy.mcp : Option.none()))
