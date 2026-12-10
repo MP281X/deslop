@@ -10,8 +10,6 @@ import {
 	Layer,
 	Option,
 	Path,
-	RcMap,
-	Semaphore,
 	String,
 	Struct,
 	pipe
@@ -23,6 +21,7 @@ import {SqlClient} from 'effect/sql'
 
 import {dataDirectory} from '@deslop/runtime/server/store'
 import type {UserId} from '@deslop/runtime/shared/auth'
+import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
 import {captureLocation, newNote, savedLocation} from './changes.ts'
 import {Note, NoteChange, NoteDestination, NotesError, visibleStatus} from './contract.ts'
@@ -83,7 +82,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				})
 			)
 		)
-		const publications = yield* RcMap.make({lookup: (_id: NoteId) => Semaphore.make(1)})
+		const publication = yield* keyedLock<NoteId>()
 		const runs = yield* Runs
 		// Writes tell this Reactivity of their commits, so callers need none of their own.
 		const reactivity = yield* Reactivity.Reactivity
@@ -110,7 +109,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		) {
 			const partial = path.join(yield* asNotesError(fs.makeTempDirectoryScoped({directory, prefix: 'upload-'})), 'body')
 			yield* asNotesError(stageUpload(fs, partial, input.body))
-			const publication = yield* RcMap.get(publications, input.id)
 			return yield* pipe(
 				Effect.gen(function* () {
 					// Removal holds the same permit, so an upload either lands before it or finds its id retired.
@@ -135,7 +133,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					return true
 				}),
 				sql.withTransaction,
-				Semaphore.withPermit(publication),
+				stored => publication(input.id, stored),
 				asNotesError
 			)
 		})

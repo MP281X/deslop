@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Effect, Match, Option, RcMap, Redacted, Schema, Semaphore, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Match, Option, Redacted, Schema, pipe} from 'effect'
 
 import {HttpClientRequest} from 'effect/http'
 import type {HttpClient, HttpClientResponse} from 'effect/http'
@@ -7,6 +7,7 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
+import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
 import type {ConnectionIssuer, TokenExchange} from './contract.ts'
 import {ConnectionAddress, ConnectionGrant, Token} from './contract.ts'
@@ -66,7 +67,7 @@ export const makeTokens = Effect.gen(function* () {
 	)
 
 	// Each server's token is read and refreshed one call at a time, so concurrent calls never spend its refresh token twice.
-	const locks = yield* RcMap.make({lookup: (_id: ServerId) => Semaphore.make(1)})
+	const lock = yield* keyedLock<ServerId>()
 	const http = yield* Effect.context<HttpClient.HttpClient>()
 	const exchange = Effect.fnUntraced(function* (
 		connection: ConnectionAddress,
@@ -121,12 +122,12 @@ export const makeTokens = Effect.gen(function* () {
 	})
 	return {
 		exchange,
-		locks,
+		lock,
 		token: Effect.fn('Grants.token')(
 			function* (id: ServerId, generation: ConnectionGeneration, rejectedToken: Option.Option<string>) {
 				// The grant is read under its server's lock, so a call that waited sees the token the one before it saved.
-				return yield* Semaphore.withPermit(
-					yield* RcMap.get(locks, id),
+				return yield* lock(
+					id,
 					Effect.timeout(
 						Effect.gen(function* () {
 							const connection = yield* connections.target(id)
@@ -174,7 +175,6 @@ export const makeTokens = Effect.gen(function* () {
 					)
 				)
 			},
-			Effect.scoped,
 			Effect.mapError(connectionFailure('Cannot refresh this MCP; reconnect it from the MCP page'))
 		)
 	}

@@ -8,7 +8,6 @@ import {
 	Layer,
 	Match,
 	Option,
-	RcMap,
 	Ref,
 	Result,
 	Semaphore,
@@ -21,6 +20,7 @@ import type {HttpClient} from 'effect/http'
 
 import type {Admin, UserId} from '@deslop/runtime/shared/auth'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
+import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
 import type {Callback, ConnectParams, ConnectionOAuthState, OAuthCode, ServerMetadata} from './contract.ts'
 import {OAuthClient} from './contract.ts'
@@ -71,10 +71,7 @@ export class Grants extends Context.Service<
 	// Publishing a newer sign-in cannot slip between the callback's final check and credential commit.
 	static readonly makeSignIns = Effect.gen(function* () {
 		const newest = yield* Ref.make(HashMap.empty<ServerId, ConnectionOAuthState>())
-		const locks = yield* RcMap.make({lookup: (_id: ServerId) => Semaphore.make(1)})
-		function withGuard<A, E, R>(id: ServerId, action: Effect.Effect<A, E, R>) {
-			return Effect.scoped(Effect.flatMap(RcMap.get(locks, id), lock => Semaphore.withPermit(lock, action)))
-		}
+		const withGuard = yield* keyedLock<ServerId>()
 		function latest(id: ServerId) {
 			return Effect.map(Ref.get(newest), HashMap.get(id))
 		}
@@ -316,31 +313,34 @@ export class Grants extends Context.Service<
 					}
 					const commit = commitFor(connection, params.state)
 					const grant = yield* Effect.result(
-						Grants.finishCallback(
-							params,
-							route,
-							flow,
-							Effect.fnUntraced(function* (code) {
-								const renewed = yield* tokens.exchange(
-									connection,
-									{clientId: clientIdOf(flow.client), tokenEndpoint: flow.metadata.token_endpoint},
-									{
-										code,
-										code_verifier: flow.verifier,
-										grant_type: 'authorization_code',
-										redirect_uri: Match.valueTags(flow.client, {
-											Document: () => callback,
-											Registered: () => `${callback}/${connection.id}`
-										})
-									}
-								)
-								// A refresh already in flight cannot land after these new tokens.
-								return yield* Semaphore.withPermit(
-									yield* RcMap.get(tokens.locks, connection.id),
-									commit(connections.authorize(connection.generation, renewed, {awaitingDiscovery: true}))
-								)
-							})
-						).pipe(Effect.scoped, Effect.timeout(Duration.seconds(30)))
+						Effect.timeout(
+							Grants.finishCallback(
+								params,
+								route,
+								flow,
+								Effect.fnUntraced(function* (code) {
+									const renewed = yield* tokens.exchange(
+										connection,
+										{clientId: clientIdOf(flow.client), tokenEndpoint: flow.metadata.token_endpoint},
+										{
+											code,
+											code_verifier: flow.verifier,
+											grant_type: 'authorization_code',
+											redirect_uri: Match.valueTags(flow.client, {
+												Document: () => callback,
+												Registered: () => `${callback}/${connection.id}`
+											})
+										}
+									)
+									// A refresh already in flight cannot land after these new tokens.
+									return yield* tokens.lock(
+										connection.id,
+										commit(connections.authorize(connection.generation, renewed, {awaitingDiscovery: true}))
+									)
+								})
+							),
+							Duration.seconds(30)
+						)
 					)
 					if (Result.isFailure(grant)) {
 						return destination(flow, yield* failAttempt(connection, commit, grant.failure))
