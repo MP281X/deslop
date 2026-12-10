@@ -3,6 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, Option, String} from 'effect'
 
 import {move, routeDecision} from '#src/shared/navigation.ts'
+import type {AppHistory, AppLocation} from '#src/shared/navigation.ts'
 
 const decision = {
 	depth: (path: string) => {
@@ -64,6 +65,38 @@ it('counts entries from where a reloaded history started and starts over before 
 		index: 0,
 		seq: 1
 	})
+})
+
+it('follows the Router index through in-page fragment moves that keep seq', () => {
+	const back = Array.reduce<AppLocation, AppHistory>(
+		[
+			{action: 'push', index: 1, seq: 1, url: '/flight/a'},
+			{action: 'push', index: 2, seq: 1, url: '/flight/a#one'},
+			{action: 'push', index: 3, seq: 1, url: '/flight/a#two'},
+			{action: 'push', index: 4, seq: 2, url: '/flight/b'},
+			{action: 'push', index: 5, seq: 3, url: '/flight/c'},
+			{action: 'pop', index: 4, seq: 4, url: '/flight/b'}
+		] as const satisfies readonly AppLocation[],
+		{base: 0, entries: ['/'], index: 0, seq: 0} satisfies AppHistory,
+		move
+	)
+	assert.deepStrictEqual(back, {
+		base: 0,
+		entries: ['/', '/flight/a', '/flight/a#one', '/flight/a#two', '/flight/b', '/flight/c'],
+		index: 4,
+		seq: 4
+	})
+	const fragment = move(back, {action: 'pop', index: 3, seq: 4, url: '/flight/a#two'})
+	assert.strictEqual(fragment.index, 3)
+	const replaced = move(fragment, {action: 'replace', index: 3, seq: 4, url: '/flight/a#three'})
+	assert.deepStrictEqual(replaced.entries, [
+		'/',
+		'/flight/a',
+		'/flight/a#one',
+		'/flight/a#three',
+		'/flight/b',
+		'/flight/c'
+	])
 })
 
 it('pushes only a new selection level and does not navigate from an unhandled URL', () => {

@@ -44,8 +44,12 @@ export const UNAVAILABLE = 'The telemetry storage could not be read or written.'
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
 		readonly telemetry: never
-		readonly trace: TraceId
+		readonly [trace: `trace:${string}`]: never
 	}
+}
+
+export function traceKey(id: TraceId) {
+	return `trace:${id}` as const
 }
 
 function normalizeId(id: TraceId) {
@@ -283,7 +287,7 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 			Effect.map(SubscriptionRef.make<readonly TraceId[]>([id]), shown =>
 				SubscriptionRef.changes(shown).pipe(
 					Stream.changesWith(Schema.toEquivalence(Schema.Array(TraceId))),
-					Stream.switchMap(ids => sql.reactive({trace: ids}, Effect.void)),
+					Stream.switchMap(ids => sql.reactive(Array.map(ids, traceKey), Effect.void)),
 					liveRead(
 						Effect.gen(function* () {
 							const ids = yield* linkedIds(id)

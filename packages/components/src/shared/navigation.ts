@@ -31,13 +31,19 @@ export type AppLocation = {
 	readonly url: string
 }
 
+// The Router keeps `seq` on fragment-only moves, so every event is placed by its own history index.
 export function move(history: AppHistory, location: AppLocation): AppHistory {
-	if (location.seq <= history.seq) return history
+	if (location.seq < history.seq) return history
+	const index = location.index - history.base
+	// An event outside the entries seen so far, such as a pop before this session's first one, starts over from there.
+	if (!Number.between(index, {maximum: history.entries.length - (location.action === 'push' ? 0 : 1), minimum: 0})) {
+		return {base: location.index, entries: [location.url], index: 0, seq: location.seq}
+	}
 	if (location.action === 'push') {
 		return {
 			base: history.base,
-			entries: pipe(history.entries, Array.take(history.index + 1), Array.append(location.url)),
-			index: history.index + 1,
+			entries: pipe(history.entries, Array.take(index), Array.append(location.url)),
+			index,
 			seq: location.seq
 		}
 	}
@@ -45,17 +51,12 @@ export function move(history: AppHistory, location: AppLocation): AppHistory {
 		return {
 			base: history.base,
 			entries: Array.map(history.entries, (entry, at) => {
-				if (at === history.index) return location.url
+				if (at === index) return location.url
 				return entry
 			}),
-			index: history.index,
+			index,
 			seq: location.seq
 		}
-	}
-	// A pop outside the entries seen so far, such as before this session's first one, starts over from there.
-	const index = location.index - history.base
-	if (index < 0 || index >= history.entries.length) {
-		return {base: location.index, entries: [location.url], index: 0, seq: location.seq}
 	}
 	return {base: history.base, entries: history.entries, index, seq: location.seq}
 }
