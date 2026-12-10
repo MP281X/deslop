@@ -101,15 +101,10 @@
 	outline-offset: 2px;
 }
 .design-logs {
-	color: var(--design-quiet);
 	font:
-		11px / 1.4 'SF Mono',
+		12px / 1.4 'SF Mono',
 		'Geist Mono Variable',
 		monospace;
-}
-.design-logs {
-	font-size: 12px;
-	color: inherit;
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
 }
@@ -122,11 +117,9 @@
 	overflow-wrap: anywhere;
 }
 .design-workspace-title {
-	margin: 0;
-}
-.design-workspace-title {
 	font-size: 14px;
 	line-height: 20px;
+	margin: 0;
 }
 .design-icon-control {
 	background: transparent;
@@ -221,8 +214,4 @@
 }
 .design-workspace-bar > .design-pane-title {
 	margin-inline-end: 0;
-}
-.design-dock > .design-pane-title .design-workspace-title {
-	font-size: 14px;
-	line-height: 20px;
 }

@@ -222,22 +222,21 @@ export function barsOf(board: Board, colorOf: (name: string) => string, rest: st
 			bars(
 				at,
 				Array.map(board.servers, id => ({color: colorOf(id), value: moment.calls[id] ?? 0})),
-				callScale,
-				callsIn(moment) / callScale
+				callScale
 			)
 		),
 		keys: Record.fromIterableWith(board.keys, provider => [
 			provider,
 			Array.flatMap(board.moments, (moment, at) => {
 				const tokens = moment.keys[provider]?.tokens ?? 0
-				return bars(at, [{color: colorOf(provider), value: tokens}], keyMost, tokens / keyMost)
+				return bars(at, [{color: colorOf(provider), value: tokens}], keyMost)
 			})
 		]),
 		servers: Record.fromIterableWith(board.servers, id => [
 			id,
 			Array.flatMap(board.moments, (moment, at) => {
 				const calls = moment.calls[id] ?? 0
-				return bars(at, [{color: colorOf(id), value: calls}], callsMost, calls / callsMost)
+				return bars(at, [{color: colorOf(id), value: calls}], callsMost)
 			})
 		]),
 		tokens: tokenScale,
@@ -248,8 +247,7 @@ export function barsOf(board: Board, colorOf: (name: string) => string, rest: st
 					...Array.map(board.keys, provider => ({color: colorOf(provider), value: moment.keys[provider]?.tokens ?? 0})),
 					{color: rest, value: moment.earlier}
 				],
-				tokenScale,
-				tokensIn(moment) / tokenScale
+				tokenScale
 			)
 		)
 	}

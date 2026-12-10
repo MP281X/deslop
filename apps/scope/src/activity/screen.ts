@@ -6,7 +6,7 @@ import {Router, Subscription} from 'effect/ui'
 import {HEADROOM, bars} from '@deslop/components/board'
 import {compactCountFormat, durationOf} from '@deslop/components/format'
 import {Scheme} from '@deslop/components/styles'
-import {systemColor, systemTextColor} from '@deslop/components/system-colors'
+import {systemColor} from '@deslop/components/system-colors'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -21,56 +21,37 @@ import type {Model} from '#operations/screen.ts'
 import type {AppName, Runtime} from '#telemetry/contract.ts'
 import {diagnosticSubscriptions} from '#telemetry/screen.ts'
 
-// The system colour each app takes, as its dark one and the place of its light one in the palette.
-const APP_COLORS: Readonly<Record<string, {readonly dark: string; readonly index: number}>> = {
-	auth: {dark: '#5e5ce6', index: 6},
-	deploy: {dark: '#0a84ff', index: 0},
-	gateway: {dark: '#ff375f', index: 1},
-	opm: {dark: '#ffd60a', index: 10},
-	portfolio: {dark: '#66d4cf', index: 5},
-	scope: {dark: '#ff9f0a', index: 2},
-	stash: {dark: '#bf5af2', index: 3},
-	trips: {dark: '#64d2ff', index: 8}
+// The place of each app's colour in the system palette.
+const APP_COLORS: Readonly<Record<string, number>> = {
+	auth: 6,
+	deploy: 0,
+	gateway: 1,
+	opm: 10,
+	portfolio: 5,
+	scope: 2,
+	stash: 3,
+	trips: 8
 }
 // The system colours no app above has, for any other app in the order of its name.
 const SPARE = [7, 4, 11, 9]
 const NONE = {failures: 0, runs: 0}
 
-// The place of an app's colour in the palette of the scheme, and its dark colour.
-function paletteOf(name: string, apps: readonly string[]) {
-	return pipe(
+// An app's system colour, for bars, marks and text; any other app takes a spare one in the order of its name.
+export function appColor(scheme: Scheme, name: string, apps: readonly string[]) {
+	const index = pipe(
 		APP_COLORS,
 		Record.get(name),
-		Option.match({
-			onNone: () => ({
-				dark: undefined,
-				index: pipe(
-					Array.filter(apps, app => !Record.has(APP_COLORS, app)),
-					Array.sort(Order.String),
-					Array.findFirstIndex(app => app === name),
-					Option.getOrElse(Function.constant(0)),
-					spare => SPARE[spare % SPARE.length] ?? 7
-				)
-			}),
-			onSome: own => ({dark: own.dark, index: own.index})
-		})
+		Option.getOrElse(() =>
+			pipe(
+				Array.filter(apps, app => !Record.has(APP_COLORS, app)),
+				Array.sort(Order.String),
+				Array.findFirstIndex(app => app === name),
+				Option.getOrElse(Function.constant(0)),
+				spare => SPARE[spare % SPARE.length] ?? 7
+			)
+		)
 	)
-}
-
-// An app's system colour, for bars and marks.
-export function appColor(scheme: Scheme, name: string, apps: readonly string[]) {
-	const palette = paletteOf(name, apps)
-	if (scheme === 'dark' && palette.dark !== undefined) return palette.dark
-	return systemColor(scheme, palette.index)
-}
-
-// An app's colour for text, its accessible variant of the system colour.
-export function appTextColor(scheme: Scheme, name: string, apps: readonly string[]) {
-	const palette = paletteOf(name, apps)
-	if (scheme === 'dark' && palette.dark !== undefined && palette.dark !== systemColor('dark', palette.index)) {
-		return palette.dark
-	}
-	return systemTextColor(scheme, palette.index)
+	return systemColor(scheme, index)
 }
 
 // The unit under a count of runs, one run or several.
@@ -222,11 +203,9 @@ export function barsOf(board: Board, colorOf: (app: string) => string) {
 			const color = colorOf(row.app)
 			return {
 				down: Array.flatMap(row.slots, (slot, at) =>
-					bars(at, [{color, value: slot.failures}], Number.max(1, failures), slot.failures / Number.max(1, failures))
+					bars(at, [{color, value: slot.failures}], Number.max(1, failures))
 				),
-				up: Array.flatMap(row.slots, (slot, at) =>
-					bars(at, [{color, value: slot.runs}], Number.max(1, runs), slot.runs / Number.max(1, runs))
-				)
+				up: Array.flatMap(row.slots, (slot, at) => bars(at, [{color, value: slot.runs}], Number.max(1, runs)))
 			}
 		}),
 		runsPeak,
@@ -236,16 +215,14 @@ export function barsOf(board: Board, colorOf: (app: string) => string) {
 				bars(
 					at,
 					parts(moment, use => use.failures),
-					Number.max(1, failuresPeak * HEADROOM),
-					moment.failures / Number.max(1, failuresPeak)
+					Number.max(1, failuresPeak * HEADROOM)
 				)
 			),
 			up: Array.flatMap(board.moments, (moment, at) =>
 				bars(
 					at,
 					parts(moment, use => use.runs),
-					Number.max(1, runsPeak * HEADROOM),
-					moment.runs / Number.max(1, runsPeak)
+					Number.max(1, runsPeak * HEADROOM)
 				)
 			)
 		}

@@ -185,7 +185,7 @@ export function rangeRow(_ui: SwiftUI, options: RangeOptions): false {
 	return false
 }
 
-// Collapse stacked parts within each slot into one bar of one tint, so semi-transparent parts never double-blend into bands.
+// Collapse stacked parts within each slot into one bar of the app's tint.
 function painted(drawn: readonly MirrorOptions['up'][number][], color: string) {
 	return pipe(
 		drawn,
@@ -196,7 +196,6 @@ function painted(drawn: readonly MirrorOptions['up'][number][], color: string) {
 			const head = Array.headNonEmpty(slot)
 			return {
 				color,
-				opacity: Array.reduce(slot, head.opacity, (best, bar) => Number.max(best, bar.opacity)),
 				value: Number.sumAll(Array.map(slot, bar => bar.value)),
 				x: head.x,
 				y: Number.sumAll(Array.map(slot, bar => bar.y))

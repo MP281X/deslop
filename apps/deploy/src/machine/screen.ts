@@ -262,16 +262,6 @@ function stacked(total: number, named: readonly BarPart[], rest: string) {
 
 // The bars of the machine's chart, CPU up and memory down with each service in its colour and the rest in `rest`, and of each busy service's, all on one scale per half.
 export function barsOf(board: Board, colorOf: (id: AppId) => string, rest: string) {
-	const cpuPeak = Array.reduce(board.moments, 1, (peak, moment) =>
-		Number.max(
-			peak,
-			pipe(
-				moment,
-				Option.flatMap(found => found.cpu),
-				Option.getOrElse(Function.constant(0))
-			)
-		)
-	)
 	const memoryScale = Number.max(1, board.memoryPeak * HEADROOM)
 	const cpuMax = Array.reduce(board.moments, 1e-6, (peak, moment) =>
 		Array.reduce(board.services, peak, (most, id) => Number.max(most, useOf(moment, id).cpu))
@@ -298,8 +288,7 @@ export function barsOf(board: Board, colorOf: (id: AppId) => string, rest: strin
 									named(use => use.memory, moment),
 									rest
 								),
-								memoryScale,
-								memory / board.memoryPeak
+								memoryScale
 							)
 					})
 				)
@@ -319,8 +308,7 @@ export function barsOf(board: Board, colorOf: (id: AppId) => string, rest: strin
 									named(use => use.cpu, moment),
 									rest
 								),
-								100,
-								cpu / cpuPeak
+								100
 							)
 					})
 				)
@@ -331,11 +319,11 @@ export function barsOf(board: Board, colorOf: (id: AppId) => string, rest: strin
 			{
 				down: Array.flatMap(board.moments, (moment, at) => {
 					const memory = useOf(moment, id).memory
-					return bars(at, [{color: colorOf(id), value: memory}], memoryMax, memory / memoryMax)
+					return bars(at, [{color: colorOf(id), value: memory}], memoryMax)
 				}),
 				up: Array.flatMap(board.moments, (moment, at) => {
 					const cpu = useOf(moment, id).cpu
-					return bars(at, [{color: colorOf(id), value: cpu}], cpuMax, cpu / cpuMax)
+					return bars(at, [{color: colorOf(id), value: cpu}], cpuMax)
 				})
 			}
 		])
@@ -353,11 +341,10 @@ export function memoryBarsOf(board: Board, color: string, id: Option.Option<AppI
 	const peak = Array.reduce(readings, 1e-6, (most, reading) =>
 		Number.max(most, Option.getOrElse(reading, Function.constant(0)))
 	)
-	const scale = peak * HEADROOM
 	return Array.flatMap(readings, (reading, at) =>
 		Option.match(reading, {
 			onNone: Array.empty<ReturnType<typeof bars>[number]>,
-			onSome: memory => bars(at, [{color, value: memory}], scale, memory / peak)
+			onSome: memory => bars(at, [{color, value: memory}], peak * HEADROOM)
 		})
 	)
 }

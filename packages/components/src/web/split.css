@@ -12,7 +12,7 @@
 		--lyra-border: light-dark(#e4e4e7, #27272a);
 		--lyra-border-subtle: light-dark(#f0f0f2, #1c1c20);
 		--lyra-ink: light-dark(#09090b, #f4f4f5);
-		--lyra-muted: light-dark(#71717a, #a1a1aa);
+		--lyra-muted: light-dark(#63636b, #a1a1aa);
 		--lyra-mono: 'Geist Mono Variable', 'SF Mono', ui-monospace, monospace;
 		--lyra-sans: 'Geist Variable', -apple-system, system-ui, sans-serif;
 	}
@@ -147,7 +147,7 @@
 	gap: 4px;
 }
 
-.split-head .design-toolbar .design-control:not(.design-toolbar-folded):not(.design-toolbar-past) {
+.split-head .design-toolbar .design-control:not(.design-toolbar-past) {
 	align-items: center;
 	background: transparent;
 	border: 1px solid var(--lyra-border);

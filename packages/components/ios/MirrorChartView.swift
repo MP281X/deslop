@@ -6,11 +6,10 @@ struct MirrorBar: Record {
   @Field var x: Int = 0
   @Field var y: Double = 0
   @Field var color: Color?
-  @Field var opacity: Double = 1
   @Field var value: Double?
 
   var bar: MirrorBarValue {
-    MirrorBarValue(x: Double(x), y: y, color: color ?? .gray, opacity: opacity, value: value)
+    MirrorBarValue(x: Double(x), y: y, color: color ?? .gray, value: value)
   }
 }
 

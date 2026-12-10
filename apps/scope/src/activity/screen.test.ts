@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, Duration, Function, Option, pipe} from 'effect'
 
 import {Activity, SLOTS} from './contract.ts'
-import {appColor, appTextColor, barsOf, boardOf, figuresAt, groupsAt, indexOf, latencyLabel, rowsAt} from './screen.ts'
+import {appColor, barsOf, boardOf, figuresAt, groupsAt, indexOf, latencyLabel, rowsAt} from './screen.ts'
 
 import {AppName} from '#telemetry/contract.ts'
 
@@ -71,7 +71,7 @@ it('lists the operations that failed at the moment first, then the ones with mos
 	)
 })
 
-it('draws runs up and failures down in each app’s colour, brightest at the busiest moment', () => {
+it('draws runs up and failures down in each app’s colour', () => {
 	const chart = barsOf(board, Function.identity)
 	assert.deepStrictEqual(
 		pipe(
@@ -82,25 +82,19 @@ it('draws runs up and failures down in each app’s colour, brightest at the bus
 		['gateway', 'stash']
 	)
 	assert.deepStrictEqual(Array.dedupe(Array.map(chart.total.down, bar => bar.x)), [30])
-	const busiest = Array.filter(chart.total.up, bar => bar.x === 30)
-	const quieter = Array.filter(chart.total.up, bar => bar.x === 10)
-	assert.strictEqual(busiest[0]?.opacity, 1)
-	assert.strictEqual((quieter[0]?.opacity ?? 1) < 1, true)
 })
 
-it('gives each app one full system colour, the same on a second look', () => {
+it('gives each app one system colour, the same on a second look', () => {
 	assert.strictEqual(appColor('dark', 'scope', []), '#ff9f0a')
-	assert.strictEqual(appColor('light', 'auth', []), '#5856d6')
 	assert.strictEqual(
 		appColor('dark', 'dualos-api', ['dualos-api', 'scope']),
 		appColor('dark', 'dualos-api', ['dualos-api'])
 	)
 })
 
-it('reads every app’s text colour at 4.5:1, indigo included', () => {
-	assert.strictEqual(appTextColor('dark', 'auth', []), '#7d7aff')
-	assert.strictEqual(appTextColor('light', 'auth', []), '#3634a3')
-	assert.strictEqual(appTextColor('dark', 'portfolio', []), '#66d4cf')
+it('reads every app’s colour at 4.5:1, indigo included', () => {
+	assert.strictEqual(appColor('dark', 'auth', []), '#7d7aff')
+	assert.strictEqual(appColor('light', 'auth', []), '#3634a3')
 })
 
 it('groups the busiest operations under each app, the apps in the order of the range', () => {

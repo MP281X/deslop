@@ -212,8 +212,7 @@ export function chartOf(
 					color: entry.color,
 					value: pipe(Record.get(slot, entry.key), Option.map(Array.length), Option.getOrElse(Function.constant(0)))
 				})),
-				most * HEADROOM,
-				(totals[x] ?? 0) / most
+				most * HEADROOM
 			)
 		)
 	}

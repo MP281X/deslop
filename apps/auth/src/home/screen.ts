@@ -131,14 +131,13 @@ export function requestBars(board: Board, color: (index: number) => string, deni
 	return {
 		all: {
 			down: Array.flatMap(board.moments, (moment, at) =>
-				bars(at, [{color: denied, value: moment.denied}], mostDenied * HEADROOM, moment.denied / mostDenied)
+				bars(at, [{color: denied, value: moment.denied}], mostDenied * HEADROOM)
 			),
-			up: Array.flatMap(board.moments, (moment, at) =>
+			up: Array.flatMap(board.moments, (_moment, at) =>
 				bars(
 					at,
 					Array.map(board.devices, device => ({color: color(device.color), value: device.allowed[at] ?? 0})),
-					mostAllowed * HEADROOM,
-					moment.allowed / mostAllowed
+					mostAllowed * HEADROOM
 				)
 			)
 		},
@@ -146,10 +145,10 @@ export function requestBars(board: Board, color: (index: number) => string, deni
 			row.id,
 			{
 				down: Array.flatMap(row.counts, (count, at) =>
-					bars(at, [{color: denied, value: count.denied}], rowDenied * HEADROOM, count.denied / rowDenied)
+					bars(at, [{color: denied, value: count.denied}], rowDenied * HEADROOM)
 				),
 				up: Array.flatMap(row.counts, (count, at) =>
-					bars(at, [{color: color(row.color), value: count.allowed}], rowAllowed * HEADROOM, count.allowed / rowAllowed)
+					bars(at, [{color: color(row.color), value: count.allowed}], rowAllowed * HEADROOM)
 				)
 			}
 		])

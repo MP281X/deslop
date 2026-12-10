@@ -92,7 +92,7 @@ it('keeps a chosen moment by its calendar slot, which leaves the window when it 
 	assert.deepStrictEqual(indexOf(board, board.first + 59 + 1), Option.none())
 })
 
-it('draws the busiest moment at full strength and every row on one scale', () => {
+it('draws every row on one scale', () => {
 	const bars = barsOf(
 		board,
 		id =>
@@ -104,7 +104,6 @@ it('draws the busiest moment at full strength and every row on one scale', () =>
 		'grey'
 	)
 	const busiest = Array.filter(bars.machine.up, bar => bar.x === 49)
-	assert.strictEqual(busiest[0]?.opacity, 1)
 	assert.strictEqual(Number.sumAll(Array.map(busiest, bar => bar.y)), 0.8)
 	assert.strictEqual(bars.machine.memoryScale, 16 * 1.06)
 	assert.deepStrictEqual(

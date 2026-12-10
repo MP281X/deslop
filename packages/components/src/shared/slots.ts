@@ -2,7 +2,6 @@ import {Array, Number} from 'effect'
 
 export type MirrorBar = {
 	readonly color: string
-	readonly opacity: number
 	// The count the bar stands for, which the iPhone's count scale reads.
 	readonly value: number
 	readonly x: number
@@ -17,7 +16,7 @@ export function mirrorSpans(slots: readonly MirrorBar[]) {
 		const to = Number.min(1, from + bar.y)
 		return [
 			{top: to, x: bar.x},
-			{color: bar.color, from, opacity: bar.opacity, to, x: bar.x}
+			{color: bar.color, from, to, x: bar.x}
 		] as const
 	})[1]
 }

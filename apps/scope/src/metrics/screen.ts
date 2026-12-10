@@ -109,12 +109,7 @@ export function metricFacts(detail: MetricDetail) {
 export function chartBars(detail: MetricDetail, color: string) {
 	const peak = Array.reduce(detail.points, 0, (most, point) => Number.max(most, point.value))
 	const scale = Number.max(1, peak * HEADROOM)
-	return {
-		peak,
-		up: Array.flatMap(detail.points, (point, index) =>
-			bars(index, [{color, value: point.value}], scale, point.value / Number.max(1, peak))
-		)
-	}
+	return {peak, up: Array.flatMap(detail.points, (point, index) => bars(index, [{color, value: point.value}], scale))}
 }
 
 // The URL a metric's row opens.
