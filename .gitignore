@@ -3,6 +3,8 @@
 **/.env
 **/.env.*
 .fallow
+# Stryker's backup of the sources it mutates in place
+**/.stryker-tmp
 
 # Data of apps run from this checkout
 /.deslop
