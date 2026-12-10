@@ -2,11 +2,11 @@ import {Array, Function, Option} from 'effect'
 
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/pane'
 import {splitPane} from '@deslop/components/native/split'
+import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
 import type {PaneRead} from '@deslop/components/panes'
@@ -28,7 +28,7 @@ function unavailable(title: string) {
 // The items screen drawn for the iPhone: the items beside the one chosen, and Add's sheet over them.
 export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 	return NativeTheme(h, scheme => {
-		const ui = nativeComponents<never>({hue: hues.deploy, scheme, system})
+		const ui = nativeComponents<never>({hue: hues.deploy, scheme})
 		const shown = paneRead(screen)
 		// Until the items are read there is nothing to list; a failed read says so, and reopens by itself.
 		const read: PaneRead = {

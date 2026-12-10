@@ -2,21 +2,11 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Number, Option, String, pipe} from 'effect'
 
-import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
-import {
-	contentTransition,
-	font,
-	foregroundStyle,
-	frame,
-	lineLimit,
-	monospacedDigit,
-	opacity
-} from '@expo/ui/swift-ui/modifiers'
 import Dimensions from 'react-native/Libraries/Utilities/Dimensions'
 
-import {defaultSystem} from './expo-ui.ts'
 import {BoardState, MirrorChart} from './mirror.ts'
-import {NO_SEPARATOR} from './row-action.ts'
+import {Modifier} from './modifiers.ts'
+import {NO_SEPARATOR, system} from './swift-ui.ts'
 import {nativeColor} from './theme.ts'
 
 import {SLOTS} from '#src/shared/board.ts'
@@ -29,9 +19,9 @@ import {palettes} from '#src/shared/styles.ts'
 import type {Scheme} from '#src/shared/styles.ts'
 
 const POSITION = 'absolute'
-const SECONDARY = foregroundStyle({style: 'secondary', type: 'hierarchical'})
-const NUMERIC = contentTransition('numericText')
-const ONE_LINE = lineLimit(1, {reservesSpace: false})
+const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
+const NUMERIC = Modifier.cases.contentTransition.make({transitionType: 'numericText'})
+const ONE_LINE = Modifier.cases.lineLimit.make({limit: 1})
 // The legend's items to a line.
 const LEGEND_ROW = 3
 
@@ -112,7 +102,6 @@ export type TimelineOptions = {
 
 // A flat chart under its title. The figure beside the title starts at the busiest moment, one tap on the chart moves it and a second returns; a finger dragging across moves only the chart's own rule and readout.
 function Timeline<M>(h: Native.H<M>, options: TimelineOptions) {
-	const system = defaultSystem(expoUiPackage)
 	// A folded Duo is the only screen under 600 wide. The plot is 200 tall, 150 on a narrower window and 110 on the folded screen, and in landscape never over 22% of the window's height.
 	const window = Dimensions.get('window')
 	const unfolded = window.width < 400 ? 150 : 200
@@ -143,27 +132,34 @@ function Timeline<M>(h: Native.H<M>, options: TimelineOptions) {
 									system
 										.Text<M>()
 										.prop('text', options.title)
-										.prop('modifiers', [font({size: 15, weight: 'semibold'}), ONE_LINE]),
+										.prop('modifiers', [
+											Modifier.cases.font.make({size: Option.some(15), weight: Option.some('semibold')}),
+											ONE_LINE
+										]),
 									system.Spacer<M>(),
 									!empty &&
 										system
 											.Text<M>()
 											.prop('text', options.plot.figures[slot] ?? '')
-											.prop('modifiers', [monospacedDigit(), ONE_LINE, SECONDARY, NUMERIC])
+											.prop('modifiers', [Modifier.cases.monospacedDigit.make({}), ONE_LINE, SECONDARY, NUMERIC])
 								),
 							options.caption !== undefined &&
 								system
 									.Text<M>()
 									.prop('text', options.caption)
-									.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY, ONE_LINE]),
+									.prop('modifiers', [
+										Modifier.cases.font.make({textStyle: Option.some('caption')}),
+										SECONDARY,
+										ONE_LINE
+									]),
 							empty
 								? system
 										.Text<M>()
 										.prop('text', options.empty ?? '')
-										.prop('modifiers', [font({textStyle: 'subheadline'}), SECONDARY])
+										.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY])
 								: system
 										.Stack<M>()
-										.prop('modifiers', [frame({height})])
+										.prop('modifiers', [Modifier.cases.frame.make({height: Option.some(height)})])
 										.children(
 											MirrorChart<M>(
 												{
@@ -203,14 +199,18 @@ function Timeline<M>(h: Native.H<M>, options: TimelineOptions) {
 															.Image<M>()
 															.prop('systemName', 'circle.fill')
 															.prop('modifiers', [
-																font({size: 7}),
-																foregroundStyle({color: item.color, type: 'color'}),
-																opacity(item.opacity ?? 1)
+																Modifier.cases.font.make({size: Option.some(7)}),
+																Modifier.cases.foregroundStyle.make({style: item.color}),
+																Modifier.cases.opacity.make({value: item.opacity ?? 1})
 															]),
 														system
 															.Text<M>()
 															.prop('text', item.label)
-															.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY, ONE_LINE])
+															.prop('modifiers', [
+																Modifier.cases.font.make({textStyle: Option.some('caption')}),
+																SECONDARY,
+																ONE_LINE
+															])
 													)
 											)
 										)

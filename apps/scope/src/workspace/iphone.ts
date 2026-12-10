@@ -3,8 +3,8 @@ import {Native} from '@effect/ui-native'
 import {Array, Function, Option} from 'effect'
 
 import {nativeComponents} from '@deslop/components/native/components'
-import {system} from '@deslop/components/native/grouped'
 import {splitPane} from '@deslop/components/native/split'
+import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
@@ -41,7 +41,7 @@ export const ScopeIPhoneApp = scopeApp()(Native.vocabulary, (h, screen) =>
 		props: {app: screen.directorySource, range: screen.range},
 		view: filter =>
 			NativeTheme(h, scheme => {
-				const ui = nativeComponents<never>({hue: hues.scope, scheme, system})
+				const ui = nativeComponents<never>({hue: hues.scope, scheme})
 				return Option.match(shellProblem(h, ui, screen, Option.none()), {
 					onNone: () =>
 						h.view

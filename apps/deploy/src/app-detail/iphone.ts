@@ -3,11 +3,11 @@ import type {Native} from '@effect/ui-native'
 import {Array, Function, Option, String, pipe} from 'effect'
 
 import type {SFSymbol} from '@deslop/components/model'
-import {system} from '@deslop/components/native/grouped'
 import {heroMetrics} from '@deslop/components/native/hero'
 import type {HeroMetricOptions} from '@deslop/components/native/hero'
 import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
+import {system} from '@deslop/components/native/swift-ui'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 

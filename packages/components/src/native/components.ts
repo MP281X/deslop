@@ -2,18 +2,17 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Match, Function, Option, Predicate, String, pipe} from 'effect'
 
-import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 import type {View} from 'effect/ui'
 
 import {box} from './box.ts'
 import {History, Sparkline, Stacked} from './chart.ts'
 import {Layout} from './design.ts'
 import {drawAs} from './drawing.ts'
-import {defaultSystem, hosted} from './expo-ui.ts'
-import type {ExpoUi} from './expo-ui.ts'
+import {Modifier} from './modifiers.ts'
+import type {FontWeight, TextStyle} from './modifiers.ts'
 import {row} from './pane.ts'
 import {systemText} from './recycled.ts'
-import {NO_SEPARATOR} from './row-action.ts'
+import {NO_SEPARATOR, hosted, system} from './swift-ui.ts'
 import {nativeColor} from './theme.ts'
 import {formField} from './writing-field.ts'
 
@@ -23,7 +22,7 @@ import type {PaneLeaf} from '#src/shared/model.ts'
 import {palettes} from '#src/shared/styles.ts'
 import type {Hue, Scheme} from '#src/shared/styles.ts'
 
-const WEIGHTS: Readonly<Record<string, string>> = {
+const WEIGHTS: Readonly<Record<string, FontWeight>> = {
 	'100': 'ultraLight',
 	'200': 'thin',
 	'300': 'light',
@@ -41,15 +40,13 @@ const WEIGHTS: Readonly<Record<string, string>> = {
 export function nativeComponents<M>(appearance: {
 	hue: Hue
 	scheme: Scheme
-	system?: ExpoUi
 }): Components<Native.H<M>, PaneLeaf<Native.NoTextInput<M>>, View.Content<M>> {
 	const scheme = appearance.scheme
 	const palette = palettes[scheme]
 	// Charts draw in the app's own tint, whichever screen builds them.
 	drawAs(appearance.hue, scheme)
 	// The app's hue, on the marks that carry its identity: a progress bar's fill.
-	const hueTint = {$type: 'tint', tint: {color: palette.accent[appearance.hue], type: 'color'}}
-	const system = appearance.system ?? defaultSystem(expoUiPackage)
+	const hueTint = Modifier.cases.tint.make({tint: palette.accent[appearance.hue]})
 	function mount(child: Native.NoTextInput<M>) {
 		return system.Host<M>().prop('matchContentsVertical', true).prop('modifiers', [NO_SEPARATOR]).children(child)
 	}
@@ -61,7 +58,7 @@ export function nativeComponents<M>(appearance: {
 					system
 						.Progress<M>()
 						.prop('value', proportion)
-						.prop('modifiers', [{$type: 'frame', width: 40}, hueTint])
+						.prop('modifiers', [Modifier.cases.frame.make({width: Option.some(40)}), hueTint])
 				),
 			button: (_h, options) => {
 				const button = options
@@ -69,9 +66,9 @@ export function nativeComponents<M>(appearance: {
 					.prop('label', options.label)
 					.prop('buttonRole', options.destructive === true ? 'destructive' : undefined)
 					.prop('modifiers', [
-						{$type: 'buttonStyle', style: 'glass'},
-						{$type: 'disabled', disabled: options.disabled === true},
-						{$type: 'accessibilityLabel', label: options.description ?? options.label}
+						Modifier.cases.buttonStyle.make({style: 'glass'}),
+						Modifier.cases.disabled.make({disabled: options.disabled === true}),
+						Modifier.cases.accessibilityLabel.make({label: options.description ?? options.label})
 					])
 				return keyed(mount(button), Option.fromUndefinedOr(options.key))
 			},
@@ -89,7 +86,7 @@ export function nativeComponents<M>(appearance: {
 								.prop('size', size / 2)
 								.prop('color', options.problem === true ? palette.error : color),
 						options.image !== undefined &&
-							system.sourceImage<M>(options.image.source, [{$type: 'aspectRatio', contentMode: 'fit'}]),
+							system.sourceImage<M>(options.image.source, [Modifier.cases.aspectRatio.make({contentMode: 'fit'})]),
 						options.text !== undefined && systemText<M>(system, options.text, 'headline')
 					)
 			},
@@ -101,7 +98,10 @@ export function nativeComponents<M>(appearance: {
 				if (options.press === undefined) return mount(empty)
 				return mount(
 					options.press(
-						empty.prop('modifiers', [{$type: 'contentShape', shape: 'rectangle'}, {$type: 'onTapGesture'}]),
+						empty.prop('modifiers', [
+							Modifier.cases.contentShape.make({shape: 'rectangle'}),
+							Modifier.cases.onTapGesture.make({})
+						]),
 						'globalEvent'
 					)
 				)
@@ -142,8 +142,8 @@ export function nativeComponents<M>(appearance: {
 																	.key(item.id)
 																	.prop('label', item.label)
 																	.prop('modifiers', [
-																		{$type: 'disabled', disabled: item.disabled === true},
-																		{$type: 'accessibilityLabel', label: item.description ?? item.label}
+																		Modifier.cases.disabled.make({disabled: item.disabled === true}),
+																		Modifier.cases.accessibilityLabel.make({label: item.description ?? item.label})
 																	]),
 																'buttonPress'
 															)
@@ -177,7 +177,7 @@ export function nativeComponents<M>(appearance: {
 							system
 								.Image<M>()
 								.prop('systemName', 'circle.fill')
-								.prop('modifiers', [{$type: 'foregroundStyle', style: {color: palette[options.dot], type: 'color'}}]),
+								.prop('modifiers', [Modifier.cases.foregroundStyle.make({style: palette[options.dot]})]),
 						system
 							.Column<M>()
 							.prop('alignment', 'leading')
@@ -192,12 +192,12 @@ export function nativeComponents<M>(appearance: {
 				system
 					.Host<M>()
 					.style({height: options.size, width: options.size})
-					.children(system.sourceImage<M>(options.source, [{$type: 'aspectRatio', contentMode: 'fit'}])),
+					.children(system.sourceImage<M>(options.source, [Modifier.cases.aspectRatio.make({contentMode: 'fit'})])),
 			layout: (h, options) => Layout(h, options, scheme),
 			logs: (_h, text) =>
 				mount(
 					systemText<M>(system, text, 'caption').prop('modifiers', [
-						{$type: 'font', design: 'monospaced', textStyle: 'caption'}
+						Modifier.cases.font.make({design: Option.some('monospaced'), textStyle: Option.some('caption')})
 					])
 				),
 			message: (h, text, actions) =>
@@ -298,8 +298,8 @@ export function nativeComponents<M>(appearance: {
 							.Image<M>()
 							.prop('systemName', 'circle.fill')
 							.prop('modifiers', [
-								{$type: 'font', size: 7},
-								{$type: 'foregroundStyle', style: {color, type: 'color'}}
+								Modifier.cases.font.make({size: Option.some(7)}),
+								Modifier.cases.foregroundStyle.make({style: color})
 							]),
 						systemText<M>(system, options.label, 'caption')
 					)
@@ -311,26 +311,24 @@ export function nativeComponents<M>(appearance: {
 						.Text<M>()
 						.prop('text', text)
 						.prop('modifiers', [
-							{
-								$type: 'font',
-								textStyle: pipe(
-									Match.value(style.fontSize ?? 16),
-									Match.when(size => size >= 32, Function.constant('largeTitle')),
-									Match.when(size => size >= 26, Function.constant('title')),
-									Match.when(size => size >= 20, Function.constant('title3')),
-									Match.when(size => size >= 15, Function.constant('body')),
-									Match.when(size => size >= 13, Function.constant('subheadline')),
-									Match.orElse(Function.constant('caption'))
+							Modifier.cases.font.make({
+								textStyle: Option.some(
+									pipe(
+										Match.value(style.fontSize ?? 16),
+										Match.when(size => size >= 32, Function.constant<TextStyle>('largeTitle')),
+										Match.when(size => size >= 26, Function.constant<TextStyle>('title')),
+										Match.when(size => size >= 20, Function.constant<TextStyle>('title3')),
+										Match.when(size => size >= 15, Function.constant<TextStyle>('body')),
+										Match.when(size => size >= 13, Function.constant<TextStyle>('subheadline')),
+										Match.orElse(Function.constant<TextStyle>('caption'))
+									)
 								),
-								weight: WEIGHTS[style.fontWeight ?? 'normal']
-							},
+								weight: Option.fromUndefinedOr(WEIGHTS[style.fontWeight ?? 'normal'])
+							}),
 							...pipe(
 								style.color,
 								Option.liftPredicate(Predicate.isString),
-								Option.map(color => ({
-									$type: 'foregroundStyle',
-									style: {color: nativeColor(scheme, color), type: 'color'}
-								})),
+								Option.map(color => Modifier.cases.foregroundStyle.make({style: nativeColor(scheme, color)})),
 								Array.fromOption
 							)
 						])

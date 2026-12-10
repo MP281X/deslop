@@ -1,21 +1,25 @@
-import {Array} from 'effect'
+import {Array, Option} from 'effect'
 
-import {buttonStyle, font, foregroundStyle, frame, lineLimit, monospacedDigit, tint} from '@expo/ui/swift-ui/modifiers'
-
-import type {ExpoUi} from './expo-ui.ts'
-import type {Modifier} from './host.ts'
+import {Modifier} from './modifiers.ts'
 import {section} from './pane.ts'
 import type {ButtonElement, Leaf, NotDrawn, SectionElement} from './pane.ts'
+import type {SwiftUI} from './swift-ui.ts'
 
 import type {SFSymbol} from '#src/shared/model.ts'
 
-const SECONDARY = foregroundStyle({style: 'secondary', type: 'hierarchical'})
+// A hero spans the list's width, inset a little above and below.
+const HERO_FRAME = [
+	Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
+	Modifier.cases.padding.make({bottom: Option.some(4), top: Option.some(4)})
+]
+
+const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
 
 export type HeroMetricOptions = {readonly color?: string | undefined; readonly label: string; readonly value: string}
 
 // Compact horizontal KPI strip inside an insetGrouped card: uppercase caption over a monospaced figure.
 export function heroMetrics<M>(
-	ui: ExpoUi,
+	ui: SwiftUI,
 	key: string,
 	items: readonly HeroMetricOptions[]
 ): NotDrawn | SectionElement<M> {
@@ -28,7 +32,10 @@ export function heroMetrics<M>(
 			.Stack<M>()
 			.key(key)
 			.prop('spacing', 12)
-			.prop('modifiers', [frame({maxWidth: Infinity}), {$type: 'padding', bottom: 4, top: 4}])
+			.prop('modifiers', [
+				Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
+				Modifier.cases.padding.make({bottom: Option.some(4), top: Option.some(4)})
+			])
 			.children(
 				Array.map(items, item =>
 					ui
@@ -36,20 +43,28 @@ export function heroMetrics<M>(
 						.key(item.label)
 						.prop('alignment', 'leading')
 						.prop('spacing', 2)
-						.prop('modifiers', [frame({alignment: 'leading', maxWidth: Infinity})])
+						.prop('modifiers', [
+							Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
+						])
 						.children(
 							ui
 								.Text<M>()
 								.prop('text', item.label)
-								.prop('modifiers', [font({textStyle: 'caption2', weight: 'semibold'}), SECONDARY, lineLimit(1)]),
+								.prop('modifiers', [
+									Modifier.cases.font.make({textStyle: Option.some('caption2'), weight: Option.some('semibold')}),
+									SECONDARY,
+									Modifier.cases.lineLimit.make({limit: 1})
+								]),
 							ui
 								.Text<M>()
 								.prop('text', item.value)
 								.prop('modifiers', [
-									font({textStyle: 'headline', weight: 'semibold'}),
-									monospacedDigit(),
-									lineLimit(2),
-									...(item.color === undefined ? Array.empty<Modifier>() : [foregroundStyle(item.color)])
+									Modifier.cases.font.make({textStyle: Option.some('headline'), weight: Option.some('semibold')}),
+									Modifier.cases.monospacedDigit.make({}),
+									Modifier.cases.lineLimit.make({limit: 2}),
+									...(item.color === undefined
+										? Array.empty<Modifier>()
+										: [Modifier.cases.foregroundStyle.make({style: item.color})])
 								])
 						)
 				)
@@ -61,7 +76,7 @@ export type PassStatusOptions = {readonly color?: string | undefined; readonly t
 
 // Apple Wallet-style boarding pass card: carrier/status bar, large IATA route codes, and key facts strip.
 export function boardingPassHero<M>(
-	ui: ExpoUi,
+	ui: SwiftUI,
 	options: {
 		readonly carrier: string
 		readonly facts: readonly HeroMetricOptions[]
@@ -81,7 +96,7 @@ export function boardingPassHero<M>(
 			.key('pass-hero')
 			.prop('alignment', 'leading')
 			.prop('spacing', 14)
-			.prop('modifiers', [frame({alignment: 'leading', maxWidth: Infinity}), {$type: 'padding', bottom: 4, top: 4}])
+			.prop('modifiers', HERO_FRAME)
 			.children(
 				ui
 					.Stack<M>()
@@ -90,15 +105,20 @@ export function boardingPassHero<M>(
 						ui
 							.Text<M>()
 							.prop('text', options.carrier)
-							.prop('modifiers', [font({textStyle: 'caption', weight: 'semibold'}), foregroundStyle(options.hue)]),
+							.prop('modifiers', [
+								Modifier.cases.font.make({textStyle: Option.some('caption'), weight: Option.some('semibold')}),
+								Modifier.cases.foregroundStyle.make({style: options.hue})
+							]),
 						ui.Spacer<M>(),
 						options.status !== undefined &&
 							ui
 								.Text<M>()
 								.prop('text', options.status.text)
 								.prop('modifiers', [
-									font({textStyle: 'caption', weight: 'semibold'}),
-									...(options.status.color === undefined ? [SECONDARY] : [foregroundStyle(options.status.color)])
+									Modifier.cases.font.make({textStyle: Option.some('caption'), weight: Option.some('semibold')}),
+									...(options.status.color === undefined
+										? [SECONDARY]
+										: [Modifier.cases.foregroundStyle.make({style: options.status.color})])
 								])
 					),
 				ui
@@ -113,17 +133,27 @@ export function boardingPassHero<M>(
 								ui
 									.Text<M>()
 									.prop('text', options.from.code)
-									.prop('modifiers', [font({textStyle: 'largeTitle', weight: 'bold'}), lineLimit(1)]),
+									.prop('modifiers', [
+										Modifier.cases.font.make({textStyle: Option.some('largeTitle'), weight: Option.some('bold')}),
+										Modifier.cases.lineLimit.make({limit: 1})
+									]),
 								options.from.city !== '' &&
 									ui
 										.Text<M>()
 										.prop('text', options.from.city)
-										.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY, lineLimit(1)]),
+										.prop('modifiers', [
+											Modifier.cases.font.make({textStyle: Option.some('caption')}),
+											SECONDARY,
+											Modifier.cases.lineLimit.make({limit: 1})
+										]),
 								options.from.time !== '' &&
 									ui
 										.Text<M>()
 										.prop('text', options.from.time)
-										.prop('modifiers', [font({textStyle: 'footnote', weight: 'medium'}), monospacedDigit()])
+										.prop('modifiers', [
+											Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('medium')}),
+											Modifier.cases.monospacedDigit.make({})
+										])
 							),
 						ui.Spacer<M>(),
 						ui.Image<M>().prop('color', options.hue).prop('size', 22).prop('systemName', options.symbol),
@@ -136,17 +166,27 @@ export function boardingPassHero<M>(
 								ui
 									.Text<M>()
 									.prop('text', options.to.code)
-									.prop('modifiers', [font({textStyle: 'largeTitle', weight: 'bold'}), lineLimit(1)]),
+									.prop('modifiers', [
+										Modifier.cases.font.make({textStyle: Option.some('largeTitle'), weight: Option.some('bold')}),
+										Modifier.cases.lineLimit.make({limit: 1})
+									]),
 								options.to.city !== '' &&
 									ui
 										.Text<M>()
 										.prop('text', options.to.city)
-										.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY, lineLimit(1)]),
+										.prop('modifiers', [
+											Modifier.cases.font.make({textStyle: Option.some('caption')}),
+											SECONDARY,
+											Modifier.cases.lineLimit.make({limit: 1})
+										]),
 								options.to.time !== '' &&
 									ui
 										.Text<M>()
 										.prop('text', options.to.time)
-										.prop('modifiers', [font({textStyle: 'footnote', weight: 'medium'}), monospacedDigit()])
+										.prop('modifiers', [
+											Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('medium')}),
+											Modifier.cases.monospacedDigit.make({})
+										])
 							)
 					),
 				Array.isReadonlyArrayNonEmpty(options.facts) &&
@@ -160,19 +200,28 @@ export function boardingPassHero<M>(
 									.key(fact.label)
 									.prop('alignment', 'leading')
 									.prop('spacing', 2)
-									.prop('modifiers', [frame({alignment: 'leading', maxWidth: Infinity})])
+									.prop('modifiers', [
+										Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
+									])
 									.children(
 										ui
 											.Text<M>()
 											.prop('text', fact.label)
-											.prop('modifiers', [font({textStyle: 'caption2', weight: 'semibold'}), SECONDARY, lineLimit(1)]),
+											.prop('modifiers', [
+												Modifier.cases.font.make({textStyle: Option.some('caption2'), weight: Option.some('semibold')}),
+												SECONDARY,
+												Modifier.cases.lineLimit.make({limit: 1})
+											]),
 										ui
 											.Text<M>()
 											.prop('text', fact.value)
 											.prop('modifiers', [
-												font({textStyle: 'subheadline', weight: 'semibold'}),
-												monospacedDigit(),
-												lineLimit(1)
+												Modifier.cases.font.make({
+													textStyle: Option.some('subheadline'),
+													weight: Option.some('semibold')
+												}),
+												Modifier.cases.monospacedDigit.make({}),
+												Modifier.cases.lineLimit.make({limit: 1})
 											])
 									)
 							)
@@ -183,7 +232,7 @@ export function boardingPassHero<M>(
 
 // Apple Books-style series hero card: cover artwork beside the title, chapter summary, and glassProminent CTA.
 export function seriesHero<M>(
-	ui: ExpoUi,
+	ui: SwiftUI,
 	options: {
 		readonly action?: Leaf<M> | undefined
 		readonly cover?: Leaf<M> | undefined
@@ -199,7 +248,7 @@ export function seriesHero<M>(
 			.Stack<M>()
 			.key('series-hero')
 			.prop('spacing', 14)
-			.prop('modifiers', [frame({alignment: 'leading', maxWidth: Infinity}), {$type: 'padding', bottom: 4, top: 4}])
+			.prop('modifiers', HERO_FRAME)
 			.children(
 				options.cover,
 				ui
@@ -210,11 +259,18 @@ export function seriesHero<M>(
 						ui
 							.Text<M>()
 							.prop('text', options.title)
-							.prop('modifiers', [font({textStyle: 'title3', weight: 'bold'}), lineLimit(2)]),
+							.prop('modifiers', [
+								Modifier.cases.font.make({textStyle: Option.some('title3'), weight: Option.some('bold')}),
+								Modifier.cases.lineLimit.make({limit: 2})
+							]),
 						ui
 							.Text<M>()
 							.prop('text', options.subtitle)
-							.prop('modifiers', [font({textStyle: 'footnote'}), SECONDARY, lineLimit(1)]),
+							.prop('modifiers', [
+								Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+								SECONDARY,
+								Modifier.cases.lineLimit.make({limit: 1})
+							]),
 						options.action
 					)
 			)
@@ -223,7 +279,7 @@ export function seriesHero<M>(
 
 // A secondary Liquid Glass capsule action button with an optional SF Symbol, such as quick profile links.
 export function glassAction<M>(
-	ui: ExpoUi,
+	ui: SwiftUI,
 	options: {readonly hue: string; readonly key: string; readonly label: string; readonly symbol: SFSymbol},
 	press: (el: ButtonElement<M>) => Leaf<M>
 ) {
@@ -234,17 +290,17 @@ export function glassAction<M>(
 			.prop('label', options.label)
 			.prop('systemImage', options.symbol)
 			.prop('modifiers', [
-				buttonStyle('glass'),
-				{$type: 'buttonBorderShape', shape: 'capsule'},
-				{$type: 'controlSize', size: 'small'},
-				tint(options.hue)
+				Modifier.cases.buttonStyle.make({style: 'glass'}),
+				Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
+				Modifier.cases.controlSize.make({size: 'small'}),
+				Modifier.cases.tint.make({tint: options.hue})
 			])
 	)
 }
 
 // Profile header card: name, role, location, and horizontal Liquid Glass quick-action pills.
 export function profileHero<M>(
-	ui: ExpoUi,
+	ui: SwiftUI,
 	options: {
 		readonly actions: readonly Leaf<M>[]
 		readonly location: string
@@ -261,16 +317,18 @@ export function profileHero<M>(
 			.key('profile-hero')
 			.prop('alignment', 'leading')
 			.prop('spacing', 6)
-			.prop('modifiers', [frame({alignment: 'leading', maxWidth: Infinity}), {$type: 'padding', bottom: 4, top: 4}])
+			.prop('modifiers', HERO_FRAME)
 			.children(
 				ui
 					.Text<M>()
 					.prop('text', options.name)
-					.prop('modifiers', [font({textStyle: 'title2', weight: 'bold'})]),
+					.prop('modifiers', [
+						Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('bold')})
+					]),
 				ui
 					.Text<M>()
 					.prop('text', options.role)
-					.prop('modifiers', [font({textStyle: 'subheadline'}), SECONDARY]),
+					.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
 				ui
 					.Stack<M>()
 					.prop('spacing', 4)
@@ -279,13 +337,13 @@ export function profileHero<M>(
 						ui
 							.Text<M>()
 							.prop('text', options.location)
-							.prop('modifiers', [font({textStyle: 'caption'}), SECONDARY])
+							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('caption')}), SECONDARY])
 					),
 				Array.isReadonlyArrayNonEmpty(options.actions) &&
 					ui
 						.Stack<M>()
 						.prop('spacing', 8)
-						.prop('modifiers', [{$type: 'padding', top: 4}])
+						.prop('modifiers', [Modifier.cases.padding.make({top: Option.some(4)})])
 						.children(options.actions)
 			)
 	)

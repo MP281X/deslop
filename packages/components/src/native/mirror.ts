@@ -3,7 +3,7 @@ import {Equal, Function, Option, Schema, Stream} from 'effect'
 import {Component, Subscription, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import {packageView} from './swift-view.ts'
+import {packageView} from './swift-ui.ts'
 
 import type {MirrorBar, MirrorTick} from '#src/shared/slots.ts'
 

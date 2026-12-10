@@ -1,9 +1,8 @@
 import {Function, Option, pipe} from 'effect'
 
-import {frame, font} from '@expo/ui/swift-ui/modifiers'
-
-import {system} from '@deslop/components/native/grouped'
+import {Modifier} from '@deslop/components/native/modifiers'
 import {list, row, section} from '@deslop/components/native/pane'
+import {system} from '@deslop/components/native/swift-ui'
 import type {Scheme} from '@deslop/components/styles'
 import {palettes} from '@deslop/components/styles'
 import {UserId} from '@deslop/runtime/shared/auth'
@@ -26,9 +25,9 @@ export function personEntry(scheme: Scheme, person: AuthRow) {
 		mark: system
 			.Stack<never>()
 			.prop('modifiers', [
-				frame({height: SIZE, width: SIZE}),
-				{$type: 'background', style: {color: PORTRAITS[scheme], type: 'color'}},
-				{$type: 'clipShape', shape: 'circle'}
+				Modifier.cases.frame.make({height: Option.some(SIZE), width: Option.some(SIZE)}),
+				Modifier.cases.background.make({style: PORTRAITS[scheme]}),
+				Modifier.cases.clipShape.make({shape: 'circle'})
 			])
 			.children(
 				pipe(
@@ -39,8 +38,10 @@ export function personEntry(scheme: Scheme, person: AuthRow) {
 							system
 								.Text<never>()
 								.prop('text', Option.match(avatar, {onNone: Function.constant(''), onSome: found => found.initial}))
-								.prop('modifiers', [font({textStyle: 'footnote', weight: 'bold'})]),
-						onSome: url => system.sourceImage<never>(url, [{$type: 'aspectRatio', contentMode: 'fill'}])
+								.prop('modifiers', [
+									Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('bold')})
+								]),
+						onSome: url => system.sourceImage<never>(url, [Modifier.cases.aspectRatio.make({contentMode: 'fill'})])
 					})
 				)
 			),

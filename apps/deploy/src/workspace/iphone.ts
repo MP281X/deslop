@@ -3,9 +3,9 @@ import {Array, Function, Option, Predicate} from 'effect'
 import {signOutChoice} from '@deslop/components/model'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {splitPane} from '@deslop/components/native/split'
+import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
@@ -61,7 +61,7 @@ function listSubtitle(screen: DeployScreen) {
 // Deploy's one screen: the machine's CPU over the range and every service beside the one chosen.
 export function Workspace(h: PhoneHost, screen: DeployScreen) {
 	return NativeTheme(h, scheme => {
-		const ui = nativeComponents<never>({hue: hues.deploy, scheme, system})
+		const ui = nativeComponents<never>({hue: hues.deploy, scheme})
 		return Option.match(shellProblem(h, ui, screen, Option.none()), {
 			onNone: () => {
 				const directory = directoryOf(screen, scheme)

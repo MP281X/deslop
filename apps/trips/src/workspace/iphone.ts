@@ -1,13 +1,12 @@
 import {Array, Function, Option, pipe} from 'effect'
 
-import {frame, ignoreSafeArea} from '@expo/ui/swift-ui/modifiers'
-
 import {destructiveConfirmation} from '@deslop/components/components'
 import type {SheetOptions} from '@deslop/components/model'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {system} from '@deslop/components/native/grouped'
+import {Modifier} from '@deslop/components/native/modifiers'
 import {splitPane} from '@deslop/components/native/split'
+import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
@@ -25,7 +24,7 @@ import {detail} from '#pass/iphone.ts'
 // Trips' one screen: the legs beside the one open, and over them what is asked of him: the delete question, the time to an airport, a failure, else the booking sheet.
 export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 	return NativeTheme(host, scheme => {
-		const ui = nativeComponents<never>({hue: hues.trips, scheme, system})
+		const ui = nativeComponents<never>({hue: hues.trips, scheme})
 		return Option.match(shellProblem(host, ui, screen, Option.none()), {
 			onNone: () => {
 				function failureSheet(text: string, dismiss: SheetOptions<PhoneLeaf>['dismiss']) {
@@ -87,14 +86,23 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 											.Unavailable<never>()
 											.prop('title', 'No Flights')
 											.prop('systemImage', 'airplane')
-											.prop('modifiers', [frame({maxHeight: Infinity, maxWidth: Infinity}), ignoreSafeArea()]),
+											.prop('modifiers', [
+												Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)}),
+												Modifier.cases.ignoreSafeArea.make({})
+											]),
 									onSome: flights =>
 										Array.isReadonlyArrayEmpty(flights.directory)
 											? system
 													.Unavailable<never>()
 													.prop('title', 'No Bookings')
 													.prop('systemImage', 'ticket')
-													.prop('modifiers', [frame({maxHeight: Infinity, maxWidth: Infinity}), ignoreSafeArea()])
+													.prop('modifiers', [
+														Modifier.cases.frame.make({
+															maxHeight: Option.some(Infinity),
+															maxWidth: Option.some(Infinity)
+														}),
+														Modifier.cases.ignoreSafeArea.make({})
+													])
 											: home(screen, scheme, flights)
 								}),
 							// Waiting for the board, or the board failed with nothing saved to show.
