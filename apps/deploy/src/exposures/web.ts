@@ -2,12 +2,12 @@ import {Array, Effect, Match, Option, Predicate, String, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 
+import type {WebHost} from '@deslop/components/web/page'
 import {sheet} from '@deslop/components/web/split'
 
 import type {DeployScreen} from '#app'
 
 import {HUE} from '#machine/web.ts'
-import type {WebHost} from '#machine/web.ts'
 
 const EXPOSURE = 'deploy-exposure'
 

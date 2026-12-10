@@ -4,6 +4,7 @@ import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
+import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, sheet, splitPane} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
 
@@ -14,7 +15,6 @@ import {Dialog} from './screen.ts'
 import {bookingSheet} from '#capture/web.ts'
 import {directory} from '#home/web.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
-import type {WebHost} from '#itinerary/web.ts'
 import {detail} from '#pass/web.ts'
 
 // Trips' one screen: the legs beside the one open, and over them what is asked of him.

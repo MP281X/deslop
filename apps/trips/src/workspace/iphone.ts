@@ -4,6 +4,7 @@ import {destructiveConfirmation} from '@deslop/components/components'
 import type {SheetOptions} from '@deslop/components/model'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import type {PhoneHost} from '@deslop/components/native/grouped'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
@@ -18,7 +19,7 @@ import {Dialog} from './screen.ts'
 
 import {bookingSheet} from '#capture/iphone.ts'
 import {home} from '#home/iphone.ts'
-import type {PhoneHost, PhoneLeaf} from '#itinerary/iphone.ts'
+import type {PhoneLeaf} from '#itinerary/iphone.ts'
 import {detail} from '#pass/iphone.ts'
 
 // Trips' one screen: the legs beside the one open, and over them what is asked of him: the delete question, the time to an airport, a failure, else the booking sheet.

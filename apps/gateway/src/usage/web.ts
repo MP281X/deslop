@@ -1,7 +1,6 @@
 import {Array, Filter, Function, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
-import type {Html} from 'effect/ui/html'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
 import type {MirrorBar} from '@deslop/components/slots'
@@ -10,6 +9,7 @@ import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
+import type {WebHost} from '@deslop/components/web/page'
 import {chartCell, list, row, rowAction, section} from '@deslop/components/web/split'
 import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
 import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
@@ -40,7 +40,7 @@ type Picked = {readonly at: Option.Option<number>; readonly watch: MirrorOptions
 
 // The board's slot a tap chose, kept by the chart's state, around a column's content.
 function picking(
-	h: Html.H<never>,
+	h: WebHost,
 	key: string,
 	screen: GatewayScreen,
 	board: Board,
@@ -104,7 +104,7 @@ function opening(screen: GatewayScreen, shown: Option.Option<DirectoryPane>, pan
 }
 
 // The list: what needs him, the chart of tokens over the range, then every other key and server with its one number.
-export function home(h: Html.H<never>, screen: GatewayScreen, directory: Directory) {
+export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 	const shown = shownPane(screen.directory.pane, directory)
 	const [calm, needs] = Array.partition(
 		directory.servers,
@@ -220,7 +220,7 @@ function unavailable(screen: GatewayScreen, line: string) {
 }
 
 // The detail beside or over the list: the chosen key or server, else the one saved last; its chart is the list's, cut to it.
-export function detail(h: Html.H<never>, screen: GatewayScreen, directory: Directory) {
+export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) {
 	return Option.match(shownPane(screen.directory.pane, directory), {
 		onNone: () => unavailable(screen, 'No keys or servers'),
 		onSome: pane =>

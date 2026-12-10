@@ -146,6 +146,12 @@ export const restrictedImports = {
 	paths: [{importNames: RUNNERS, message: RUN_MESSAGE, name: 'effect/Effect'}],
 	patterns: [
 		{group: ['@*/*/src', '@*/*/src/**'], message: 'Use public package exports.'},
+		// Components' Expo UI adapter is the one module that speaks Expo UI's wire format.
+		{
+			group: ['@expo/ui', '@expo/ui/**', '@deslop/components/native/expo-ui'],
+			message:
+				'Draw SwiftUI with the views in @deslop/components/native/swift-ui and the Modifier union in @deslop/components/native/modifiers.'
+		},
 		// A service folder's public face is its schema, service and lib/utils; its own files reach the rest with `./`.
 		{
 			group: [
@@ -161,7 +167,29 @@ export const restrictedImports = {
 	]
 }
 
+// An app draws with @deslop/components and mounts through it; Effect UI's components, commands and routing stay open.
+export const appUiImports = {
+	paths: [
+		{
+			allowImportNames: ['HtmlFiles'],
+			message: 'Type a web view with WebHost and mount it with mountWeb from @deslop/components/web/page.',
+			name: 'effect/ui/html'
+		}
+	],
+	patterns: [
+		{
+			group: ['effect/ui/html/*', 'effect/ui/kit', 'effect/ui/kit/*', '@effect/ui-native', '@effect/ui-native/**'],
+			message:
+				'Type an iPhone view with PhoneHost or Content and register it with registerPhone from @deslop/components/native/app.'
+		}
+	]
+}
+
 export const restrictedSyntax = [
+	{
+		message: 'Build a SwiftUI modifier with Modifier.cases.<name>.make from @deslop/components/native/modifiers.',
+		selector: 'Property[key.name="$type"], Property[key.value="$type"]'
+	},
 	{
 		message:
 			'Discriminate typed unions with isAnyOf or match; schema guards validate the entire value, including model identity.',

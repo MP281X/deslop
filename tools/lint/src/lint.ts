@@ -6,7 +6,13 @@ import type {Plugin} from 'vite-plus/lint/plugins'
 
 import {DECLINED} from '#declined.ts'
 import {effectRules} from '#effect-rules.ts'
-import {RESTRICTED_PROPERTIES, restrictedGlobals, restrictedImports, restrictedSyntax} from '#restricted.ts'
+import {
+	RESTRICTED_PROPERTIES,
+	appUiImports,
+	restrictedGlobals,
+	restrictedImports,
+	restrictedSyntax
+} from '#restricted.ts'
 import {RULES} from '#rules.ts'
 import {typescriptRules} from '#typescript-rules.ts'
 import {vitestRules} from '#vitest-rules.ts'
@@ -47,6 +53,18 @@ export const lint: OxlintConfig & {
 						message: 'Use a non-empty type or findFirstWithIndex; do not assert an index exists.',
 						object: 'Array',
 						property: 'getUnsafe'
+					}
+				]
+			}
+		},
+		{
+			files: ['**/apps/*/src/**', '**/tools/create/app/template/src/**'],
+			rules: {
+				'eslint/no-restricted-imports': [
+					'error',
+					{
+						paths: [...restrictedImports.paths, ...appUiImports.paths],
+						patterns: [...restrictedImports.patterns, ...appUiImports.patterns]
 					}
 				]
 			}

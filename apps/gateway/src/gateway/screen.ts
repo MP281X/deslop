@@ -1,5 +1,3 @@
-import {Dismiss} from '@effect/ui-native/kit/Keyboard'
-
 import {Array, DateTime, Equal, Option, Redacted, Result, Schema, String, pipe} from 'effect'
 
 import {Url} from 'effect/http'
@@ -263,7 +261,6 @@ export const update = definition.update({
 				)
 			)
 		}
-		if (message.id === 'dismiss-entry') return $.run(Command.asNoop(Dismiss.make()))
 		if (
 			!Schema.is(TimeFrame)(message.id) ||
 			!GatewayRoute.isAnyOf(['Home'])($.model.route) ||

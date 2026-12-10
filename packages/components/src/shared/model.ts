@@ -1,5 +1,6 @@
 import {Array, Function, Option, Predicate, Schema, pipe} from 'effect'
 
+// oxlint-disable-next-line eslint/no-restricted-imports -- Expo UI ships the SF Symbol names, which the web and iPhone share
 import type {ImageProps} from '@expo/ui/swift-ui'
 import type {View} from 'effect/ui'
 

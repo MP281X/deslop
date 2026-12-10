@@ -1,8 +1,7 @@
-import type {Native} from '@effect/ui-native'
-
 import {Array, Function, Match, Option, pipe} from 'effect'
 
 import {SLOTS, momentLabel, ticksOf} from '@deslop/components/board'
+import type {PhoneHost} from '@deslop/components/native/grouped'
 import {heroMetrics} from '@deslop/components/native/hero'
 import {BoardState} from '@deslop/components/native/mirror'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
@@ -67,7 +66,7 @@ function boardChart(board: Board, range: Directory['range'], up: readonly Mirror
 }
 
 // The home: what needs him, the range, the machine's CPU over it, then the machine and every service with its memory.
-export function home(h: Native.H<never>, screen: DeployScreen, directory: Directory) {
+export function home(h: PhoneHost, screen: DeployScreen, directory: Directory) {
 	const scheme = directory.scheme
 	const needs = Array.filter(screen.list, app => app.item.health === 'error')
 	const sections = pipe(
@@ -186,7 +185,7 @@ export function home(h: Native.H<never>, screen: DeployScreen, directory: Direct
 
 // A detail's list under its chart, which waits for the board and lets a finger across it name each moment.
 export function withChart(
-	h: Native.H<never>,
+	h: PhoneHost,
 	directory: Directory,
 	key: string,
 	up: (board: Board) => readonly MirrorBar[],
@@ -214,7 +213,7 @@ export function withChart(
 }
 
 // The machine's page: its memory over the range, its disk and its load.
-export function machinePage(h: Native.H<never>, screen: DeployScreen, directory: Directory) {
+export function machinePage(h: PhoneHost, screen: DeployScreen, directory: Directory) {
 	return Option.match(screen.machine, {
 		onNone: () => ({content: Function.constUndefined, read: {...READY, loading: true}, title: ''}),
 		onSome: machine =>

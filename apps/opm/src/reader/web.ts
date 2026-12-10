@@ -1,11 +1,11 @@
 import {Array, Effect, Exit, Filter, Function, Number, Option, Predicate, Schema, String, Stream, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
-import type {Html} from 'effect/ui/html'
 
 import {Icon} from '@deslop/components/web'
 import {WatchLayout} from '@deslop/components/web/layout'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
+import type {WebHost} from '@deslop/components/web/page'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
 import type {OpmScreen} from '#app'
@@ -116,7 +116,7 @@ const ReaderFocus = Mount.make('Opm/ReaderFocus', {}, (node: unknown) =>
 )
 
 // A turn's pages laid out as a spread, or alone.
-function paper<M>(h: Html.H<M>, screen: OpmScreen, pages: readonly {aspect: number}[]) {
+function paper<M>(h: WebHost<M>, screen: OpmScreen, pages: readonly {aspect: number}[]) {
 	return h.div.class('split-paper').style({
 		'--spread-columns': Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(spreadFrame(pages, screen.readerSize)), found => {
@@ -129,7 +129,7 @@ function paper<M>(h: Html.H<M>, screen: OpmScreen, pages: readonly {aspect: numb
 }
 
 // The chapter's pages in a strip, one page or the two of a spread to a slot, turned by swipe and by the arrow keys.
-function strip<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
+function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	return screen
 		.watch(
 			screen.choose(h.div, 'keydown', event => {
@@ -220,7 +220,7 @@ function strip<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScreen
 }
 
 // The reader fills the screen: Back, the chapter and where you are in it over the pages.
-export function ReaderPage<M>(h: Html.H<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
+export function ReaderPage<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	const place = pipe(
 		Option.fromUndefinedOr(screen.reading),
 		Option.flatMap(found =>

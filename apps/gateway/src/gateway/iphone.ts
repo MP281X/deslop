@@ -1,5 +1,3 @@
-import type {Native} from '@effect/ui-native'
-
 import {Array, Function, Option, pipe} from 'effect'
 
 import type {SheetOptions} from '@deslop/components/model'
@@ -7,6 +5,7 @@ import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {Modifier} from '@deslop/components/native/modifiers'
+import type {Content} from '@deslop/components/native/pane'
 import {systemText} from '@deslop/components/native/recycled'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
@@ -74,7 +73,7 @@ function entrySheet(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, sheet: 
 			],
 			choose: screen.toolbar(false).choose
 		}
-	} satisfies SheetOptions<Native.NoTextInput<never>>
+	} satisfies SheetOptions<Content<never>>
 }
 
 function countPart(count: number, singular: string, plural: string) {

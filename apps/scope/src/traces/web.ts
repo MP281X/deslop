@@ -1,9 +1,9 @@
 import {Array, Effect, Function, MutableRef, Option, Schema, Stream} from 'effect'
 
 import {Mount} from 'effect/ui'
-import type {Html} from 'effect/ui/html'
 
 import {Icon} from '@deslop/components/web'
+import type {WebHost} from '@deslop/components/web/page'
 
 import type {ScopeScreen} from '#app'
 
@@ -43,7 +43,7 @@ const NavigateSpans = Mount.makeStream(
 )
 
 // The chosen trace's waterfall, its spans reachable by the arrow keys.
-export function spanChart(host: Html.H<never>, screen: ScopeScreen, chart: Chart) {
+export function spanChart(host: WebHost, screen: ScopeScreen, chart: Chart) {
 	const unit = unitOf(chart.duration)
 	const apps = Array.map(screen.apps, app => app.name)
 	return host.div

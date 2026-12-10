@@ -1,5 +1,3 @@
-import type {Native} from '@effect/ui-native'
-
 import {Match, Option, Predicate, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
@@ -7,6 +5,7 @@ import type {View} from 'effect/ui'
 import type {Components} from '@deslop/components/components'
 import type {PaneLeaf, SheetOptions} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
+import type {Content} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
@@ -18,7 +17,7 @@ import type {InventoryItem} from './contract.ts'
 import {markOf, symbolOf} from './screen.ts'
 import {workloadName} from './shared.ts'
 
-export type PhoneLeaf = PaneLeaf<Native.NoTextInput<never>>
+export type PhoneLeaf = PaneLeaf<Content<never>>
 
 // What every sheet shares: it closes by swipe, so it has no button of its own.
 export type SheetCommon = {

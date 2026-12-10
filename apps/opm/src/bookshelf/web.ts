@@ -1,11 +1,10 @@
 import {Array, Function, Option} from 'effect'
 
-import type {Html} from 'effect/ui/html'
-
 import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
+import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, splitPane} from '@deslop/components/web/split'
 
 import type {OpmScreen} from '#app'
@@ -26,7 +25,7 @@ function chaptersRead(screen: OpmScreen) {
 }
 
 // OPM's one screen: the series beside the chapters of the one chosen, and a chapter filling the screen once opened.
-export function OpmPage(h: Html.H<never>, screen: OpmScreen) {
+export function OpmPage(h: WebHost, screen: OpmScreen) {
 	const ui = webComponents<never>({hue: hues.opm})
 	return Option.match(shellProblem(h, ui, screen, Option.none()), {
 		onNone: () => {

@@ -6,6 +6,7 @@ import type {PaneLeaf} from '@deslop/components/model'
 import {accountNotice, problemScreen} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import {webComponents} from '@deslop/components/web/components'
+import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, rangeControl, sheet, splitPane} from '@deslop/components/web/split'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -18,7 +19,6 @@ import {detail, home, listHref} from '#home/web.ts'
 import type {Directory} from '#home/web.ts'
 import {DenySheet} from '#people/web.ts'
 import {EndingSheet} from '#sessions/web.ts'
-import type {WebHost} from '#sessions/web.ts'
 
 type WebLeaf = PaneLeaf<View.Input<never>>
 

@@ -1,7 +1,21 @@
 import {Array, Effect, Layer, MutableRef, Option, Predicate, pipe} from 'effect'
 
-import type {Router} from 'effect/ui'
-import {BrowserRouter} from 'effect/ui/html'
+import type {Component, Router, View} from 'effect/ui'
+import {BrowserHost, BrowserRouter, Html} from 'effect/ui/html'
+
+export type WebHost<M = never> = Html.H<M>
+export type WebVocabulary = View.Vocabulary<Html.Elements>
+
+// Shows the component `app` builds from the HTML elements in `root`.
+export function mountWeb<Name extends string, Props, Model, Msg, Events, R, V extends View.Elements, RP = never>(
+	app: (
+		elements: WebVocabulary
+	) => Component.Members<Name, Props, Model, Msg, Events, R, V, unknown> & BrowserHost.HtmlRoot<V>,
+	props: Component.PropsInput<Props, never, RP>,
+	root: HTMLElement
+) {
+	return BrowserHost.mount(app(Html.vocabulary), props, root)
+}
 
 export function mountPage(
 	routes: Router.Routes,

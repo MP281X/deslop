@@ -2,6 +2,7 @@ import {Native} from '@effect/ui-native'
 
 import {Array, Function, Match, Option, Predicate, Record, Schema, Struct, pipe} from 'effect'
 
+// oxlint-disable-next-line eslint/no-restricted-imports -- the adapter names the Expo UI release it needs
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 
 import type {Modifier} from './modifiers.ts'
@@ -76,6 +77,7 @@ export function registeredView<Known extends object>(
 										Struct.omit(['_tag']),
 										Record.map(field => (Option.isOption(field) ? Option.getOrUndefined(field) : field))
 									),
+									// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- this adapter is where a Modifier becomes Expo UI's wire record
 									$type: modifier._tag
 								}
 								return pipe(

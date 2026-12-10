@@ -1,13 +1,14 @@
 import {Array, Option} from 'effect'
 
 import type {SheetOptions} from '@deslop/components/model'
+import type {PhoneHost} from '@deslop/components/native/grouped'
 import {Modifier} from '@deslop/components/native/modifiers'
 import type {SwiftUI} from '@deslop/components/native/swift-ui'
 
 import type {TripsScreen} from '#app'
 
 import {bookingInstructions} from '#flights/contract.ts'
-import type {PhoneHost, PhoneLeaf, PhoneUi} from '#itinerary/iphone.ts'
+import type {PhoneLeaf, PhoneUi} from '#itinerary/iphone.ts'
 
 // The sheet that takes a booking: an image or PDF chosen, with a progress line while it is read; copied text is offered on the home.
 export function bookingSheet(h: PhoneHost, ui: PhoneUi, system: SwiftUI, screen: TripsScreen) {

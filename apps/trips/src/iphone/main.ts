@@ -1,8 +1,6 @@
 // oxlint-disable-next-line import/no-unassigned-import -- Effect UI native skips React Native's renderer, so iPhone code starts its XHR itself.
 import 'react-native/Libraries/Core/setUpXHR'
 
-import {Native, NativeApp} from '@effect/ui-native'
-
 import {Effect, Filter, Layer, MutableRef, Option, Queue, Schema, Stream, String} from 'effect'
 
 import {Router} from 'effect/ui'
@@ -22,6 +20,7 @@ import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setI
 import AppState from 'react-native/Libraries/AppState/AppState'
 import Linking from 'react-native/Libraries/Linking/Linking'
 
+import {registerPhone} from '@deslop/components/native/app'
 import {SnapshotError} from '@deslop/runtime/client/snapshot'
 import type {SnapshotEntry, SnapshotStorage} from '@deslop/runtime/client/snapshot'
 import {secureSession} from '@deslop/runtime/iphone/session'
@@ -172,8 +171,6 @@ const notifications = Stream.callback<Tap>(
 	})
 )
 
-const App = TripsApp(Native.vocabulary, nativeWorkspace)
-
 const layerShell = layerIPhoneShell({
 	link: (url: string) => {
 		const app = `${scheme}://`
@@ -227,9 +224,12 @@ const layerActions = Layer.succeed(Handset, {
 	})
 })
 
-NativeApp.register(
-	Layer.provide(
-		NativeApp.mount(App, Router.props(TripsRoute)),
-		Layer.provideMerge(layerTrips, Layer.provideMerge(layerActions, Layer.mergeAll(layerShell, removeOldCopy)))
-	)
+registerPhone(
+	elements => TripsApp(elements, nativeWorkspace),
+	Router.props(TripsRoute),
+	app =>
+		Layer.provide(
+			app,
+			Layer.provideMerge(layerTrips, Layer.provideMerge(layerActions, Layer.mergeAll(layerShell, removeOldCopy)))
+		)
 )

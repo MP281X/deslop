@@ -1,17 +1,16 @@
 import {Array, Function, Option, pipe} from 'effect'
 
-import type {Html} from 'effect/ui/html'
-
 import type {PaneRead, Selection} from '@deslop/components/model'
 import {workspace} from '@deslop/components/shell'
 import type {webComponents} from '@deslop/components/web/components'
+import type {WebHost} from '@deslop/components/web/page'
 
 import type {ItemsScreen} from '#app'
 
 import {Shown, addSheet, addToolbar, itemHeading, paneRead, shownDetail, titleField} from './screen.ts'
 
 // The items screen drawn for the web: its sheet keeps Cancel and Add as buttons.
-export function Workspace(host: Html.H<never>, screen: ItemsScreen, ui: ReturnType<typeof webComponents<never>>) {
+export function Workspace(host: WebHost, screen: ItemsScreen, ui: ReturnType<typeof webComponents<never>>) {
 	const read = paneRead(screen)
 	return workspace(
 		host,

@@ -1,9 +1,8 @@
 import {Array, Function, HashSet, Option, pipe} from 'effect'
 
-import type {Html} from 'effect/ui/html'
-
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
+import type {WebHost} from '@deslop/components/web/page'
 import {list, row, section} from '@deslop/components/web/split'
 import type {RowMark} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
@@ -18,7 +17,7 @@ const ERROR = 'var(--design-error)'
 const WARNING = 'var(--design-warning)'
 
 // The tile of a leg or a place: its glyph in the quiet colour.
-export function tile(h: Html.H<never>, symbol: string) {
+export function tile(h: WebHost, symbol: string) {
 	return LogoTile(h, {symbol, tint: 'var(--design-secondary)'})
 }
 
@@ -28,7 +27,7 @@ export function stateColor(status: Option.Option<ProblemStatus>) {
 }
 
 // A leg as a quiet row: where it goes, its train or flight number, when it leaves, and colour only when something is wrong with it. It leads to its flight, and is chosen where the route opened it, shown where it is only the default beside the list.
-function legRow(h: Html.H<never>, screen: TripsScreen, flight: FlightRow) {
+function legRow(h: WebHost, screen: TripsScreen, flight: FlightRow) {
 	const mark: RowMark = Option.isSome(screen.selection.id) ? 'chosen' : 'shown'
 	return Option.map(Option.all({leg: flight.leg, target: flight.target}), found =>
 		row(h, {
@@ -48,7 +47,7 @@ function legRow(h: Html.H<never>, screen: TripsScreen, flight: FlightRow) {
 }
 
 // The trips list: what needs him first, then each day's legs and the past ones.
-export function directory(h: Html.H<never>, screen: TripsScreen, flights: Itinerary) {
+export function directory(h: WebHost, screen: TripsScreen, flights: Itinerary) {
 	const needs = pipe(
 		flights.directory,
 		Array.flatMap(group => group.rows),
