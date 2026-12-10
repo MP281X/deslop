@@ -7,6 +7,8 @@ import {Array, Effect, FileSystem, Function, Option, Path, Record, Schema, Strin
 import {Command} from 'effect/cli'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
+import {checkMutants} from '#mutants.ts'
+
 type Manifest = typeof Manifest.Type
 const Manifest = Schema.fromJsonString(Schema.Struct({version: Schema.String}))
 
@@ -187,7 +189,8 @@ const command = pipe(
 	Command.withSubcommands([
 		Command.make('app-styles', {}, checkAppStyles),
 		Command.make('app-files', {}, () => checkAppFiles),
-		Command.make('agent-text', {}, () => checkAgentText)
+		Command.make('agent-text', {}, () => checkAgentText),
+		Command.make('mutants', {}, () => checkMutants)
 	])
 )
 

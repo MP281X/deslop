@@ -42,6 +42,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.merged && 'main' || '' }}
+          # Mutants diffs a pull request against main's history.
+          fetch-depth: ${{ github.event_name == 'pull_request' && !github.event.pull_request.merged && '0' || '1' }}
       - uses: voidzero-dev/setup-vp@v1.22.0
         with:
           node-version: '26'
@@ -58,6 +60,9 @@ jobs:
         run: vp run build
       - name: Test
         run: vp run test
+      - name: Mutants
+        if: github.event_name == 'pull_request' && !github.event.pull_request.merged
+        run: vp run mutants
 
       # Apple's acceptance leaves a receipt named for the fingerprint that expires after 80 days, ten before TestFlight drops the build; a fingerprint without one builds on a Mac.
       - name: Find iPhone builds without a TestFlight receipt

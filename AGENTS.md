@@ -14,7 +14,7 @@ Personal apps with one user, who also develops them.
 
 ## Commands and layout
 
-- **Checks & generators:** `vp run fix`, `vp run check`, `vp run test`. New apps/packages use `vp create app -- --name <name>` or `vp create package -- --name <name>` (never copy); prove generator changes by creating and building an app and a package.
+- **Checks & generators:** `vp run fix`, `vp run check`, `vp run test`, then `vp run mutants` on a committed branch (fails on each mutation of a changed line that its package's tests run but don't catch; untested lines pass). New apps/packages use `vp create app -- --name <name>` or `vp create package -- --name <name>` (never copy); prove generator changes by creating and building an app and a package.
 - **Contract changes:** after `vp run build`, prove by starting `node apps/<app>/dist/server.js` on scratch data and serving the changed RPCs or MCP tools (`vp run check` doesn't).
 - **App layout:** every app has web + iPhone clients over Effect RPC and SQL. Model, messages, and queries live once in `screen.ts`, with one web view in `web.ts` and one iPhone view in `iphone.ts`. Follow Deploy's lint-enforced layout (`reads.ts`/`contracts.ts` only for cycles; `shared` beside `contract`). Keep app roots to `package.json`, `src`, `AGENTS.md`, and `README.md`; put local env instructions in the app's `AGENTS.md`, binaries/notices in their owning feature, and native modules/targets under `src/modules` and `src/targets`.
 - **Distribution:** web apps install from Safari on PC; iPhone Duo uses the native iPhone apps built with Expo's local tools (no EAS) and updated via `expo-updates` (TestFlight only for native changes; push via `expo-notifications`).

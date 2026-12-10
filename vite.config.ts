@@ -127,6 +127,7 @@ export default defineConfig({
 					'vp run fallow'
 				]
 			},
+			mutants: {cache: false, command: 'deslop-lint mutants'},
 			'prepare:web': {
 				cache: false,
 				command: ['deslop-lint app-files', 'vp run --no-cache --filter "./apps/*" configure:web']
