@@ -4,14 +4,16 @@ packages:
   - tools/*
 
 catalog:
-  # Update Vite+, its Vite core, and Vitest together so the workspace uses the bundled toolchain.
+  # Update Vite+, its Vite core, and Vitest together so the workspace uses the bundled toolchain. Vite+ 1.10 bundles tsrs 7.1.0-rc.1, which @effect/tsgo 0.76.2 cannot patch (it takes beta.tsrs7 or rc.2); move when either side meets.
   vite-plus: 1.9.0
   # Match the tsrs Vite+ bundles, so @effect/tsgo patches the same compiler the toolchain runs.
   tsrs: 7.1.0-beta.tsrs7
-  # npm's latest tag points back at 0.74.2, which cannot patch Vite+ 1.9's oxlint 1.96. Return to latest when the tag passes 0.76.0.
+  # 0.76.2 reports `@effect-diagnostics` text inside a string literal as a directive with no effect (the lint scenarios hold such strings). Return to latest when a release stops.
   '@effect/tsgo': 0.76.0
   vite: npm:@voidzero-dev/vite-plus-core@8.4.0
   vitest: 5.1.2
+  # Expo SDK 58's native template builds against React Native 0.88; move it with the Expo SDK (deslop-lint manifests fails when they part).
+  react-native: ~0.88.2
 
 overrides:
   # Use Vite+'s core for plugins and peers as well as direct imports.

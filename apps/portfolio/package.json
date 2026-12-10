@@ -47,7 +47,7 @@
 		"expo": "latest",
 		"expo-system-ui": "latest",
 		"react": "latest",
-		"react-native": "latest",
+		"react-native": "catalog:",
 		"tailwindcss": "latest"
 	},
 	"config": {

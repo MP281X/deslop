@@ -47,7 +47,7 @@
 		"expo-system-ui": "latest",
 		"expo-web-browser": "latest",
 		"react": "latest",
-		"react-native": "latest"
+		"react-native": "catalog:"
 	},
 	"config": {
 		"iphone": {

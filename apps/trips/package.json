@@ -56,7 +56,7 @@
 		"@deslop/runtime": "workspace:*",
 		"@effect/platform-node": "latest",
 		"@effect/ui-native": "latest",
-		"@expo/ui": "~58.1.0",
+		"@expo/ui": "~58.1.1",
 		"effect": "latest",
 		"expo": "latest",
 		"expo-clipboard": "latest",
@@ -68,7 +68,7 @@
 		"expo-system-ui": "latest",
 		"expo-web-browser": "latest",
 		"react": "latest",
-		"react-native": "latest"
+		"react-native": "catalog:"
 	},
 	"config": {
 		"iphone": {
