@@ -1,5 +1,6 @@
 import {Array, Function, Option, pipe} from 'effect'
 
+import {countPart} from '@deslop/components/format'
 import type {SheetOptions} from '@deslop/components/model'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
@@ -73,11 +74,6 @@ function entrySheet(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, sheet: 
 			choose: screen.toolbar.choose
 		}
 	} satisfies SheetOptions<Content<never>>
-}
-
-function countPart(count: number, singular: string, plural: string) {
-	if (count === 0) return ''
-	return `${count} ${count === 1 ? singular : plural}`
 }
 
 // Gateway's one screen: the keys and servers over the range beside the one chosen.

@@ -105,14 +105,6 @@ export function slide<Route extends RouteValue, Step extends {viewTransition: (t
 	return step
 }
 
-// Whether the list stays one step behind the item: it does once the item opened from it.
-export function listBehind<Route extends RouteValue>(
-	model: {readonly hasListBehind: boolean; readonly route: Route},
-	isOpen: (route: Route) => boolean
-) {
-	return model.hasListBehind || !isOpen(model.route)
-}
-
 // The parts that select an item in a list and go back from it; a row's link sends the app's own id for the item.
 export function selection<Msg, Props, V extends View.Elements, Id extends string>(
 	p: Component.PartsHelper<Msg, Props, V>,

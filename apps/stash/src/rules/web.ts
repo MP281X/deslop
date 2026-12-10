@@ -1,5 +1,6 @@
 import {Array, Function, Option, pipe} from 'effect'
 
+import {countOf} from '@deslop/components/format'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -11,7 +12,6 @@ import type {StashScreen} from '#app'
 
 import type {ruleSections} from './screen.ts'
 
-import {countOf} from '#home/screen.ts'
 import type {noteRow} from '#home/screen.ts'
 
 // A note's mark: its thumbnail, else its link's favicon.

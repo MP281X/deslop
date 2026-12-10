@@ -205,7 +205,7 @@ function painted(drawn: readonly MirrorOptions['up'][number][], color: string) {
 	)
 }
 
-// The one chart over the range, under its total when it has one, such as `7.1M tokens`. Upward bars carry the app's tint and downward bars the error colour; a range with fewer than three bars is no chart at all.
+// The one chart over the range, under its total when it has one, such as `7.1M tokens`. Upward bars carry the app's tint and downward bars the error colour; a range with fewer than three bars keeps the total and draws no chart.
 export function chartCell<M>(
 	ui: SwiftUI,
 	options: {
@@ -216,7 +216,8 @@ export function chartCell<M>(
 		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
 	}
 ): NotDrawn | SectionElement<M> {
-	if (!drawsChart(options.chart)) return false
+	const drawn = drawsChart(options.chart)
+	if (!drawn && Option.isNone(options.total)) return false
 	return section<M>(
 		ui,
 		'chart',
@@ -256,23 +257,24 @@ export function chartCell<M>(
 							)
 					)
 				),
-				ui
-					.Column<M>()
-					// The axis labels stop growing where they would overlap.
-					.prop('modifiers', [
-						Modifier.cases.frame.make({height: Option.some(options.height ?? 150)}),
-						Modifier.cases.dynamicTypeSize.make({max: 'xxxLarge'})
-					])
-					.children(
-						MirrorChart<M>(
-							{
-								...options.chart,
-								down: painted(options.chart.down, chartInk.error),
-								up: painted(options.chart.up, chartInk.current)
-							},
-							options.pick
+				drawn &&
+					ui
+						.Column<M>()
+						// The axis labels stop growing where they would overlap.
+						.prop('modifiers', [
+							Modifier.cases.frame.make({height: Option.some(options.height ?? 150)}),
+							Modifier.cases.dynamicTypeSize.make({max: 'xxxLarge'})
+						])
+						.children(
+							MirrorChart<M>(
+								{
+									...options.chart,
+									down: painted(options.chart.down, chartInk.error),
+									up: painted(options.chart.up, chartInk.current)
+								},
+								options.pick
+							)
 						)
-					)
 			)
 	)
 }

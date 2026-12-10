@@ -19,7 +19,7 @@ import {RpcClientError} from 'effect/rpc'
 import {UiSchema} from 'effect/ui'
 
 import {HEADROOM, bars, momentOf} from '@deslop/components/board'
-import {countFormat} from '@deslop/components/format'
+import {countFormat, countOf} from '@deslop/components/format'
 import {blockingFailure} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -111,11 +111,6 @@ export function changeSearch(model: Model, text: string): Model {
 
 export function valueOf<A>(read: AsyncResult.AsyncResult<readonly A[], unknown>) {
 	return Option.getOrElse(AsyncResult.value(read), Array.empty<A>)
-}
-
-// A count with its noun: "1 note", "3 notes".
-export function countOf(count: number, singular: string, plural: string) {
-	return `${countFormat.format(count)} ${count === 1 ? singular : plural}`
 }
 
 // The saves of a range as bars, and the axis under them. The day ranges split into whole local days, so a day across a clock change keeps its own saves; the others into equal spans ending now.

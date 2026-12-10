@@ -1,5 +1,6 @@
 import {Array, Option, Schema, String, pipe} from 'effect'
 
+import {countOf} from '@deslop/components/format'
 import type {SFSymbol} from '@deslop/components/model'
 import {text} from '@deslop/components/native/grouped'
 import {SECONDARY, Modifier} from '@deslop/components/native/modifiers'
@@ -14,7 +15,6 @@ import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import type {StashScreen} from '#app'
 
-import {countOf} from '#home/screen.ts'
 import type {noteRow} from '#home/screen.ts'
 import {TagSymbol, tagSymbolOf} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'

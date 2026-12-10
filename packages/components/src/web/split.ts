@@ -376,7 +376,7 @@ export function sheet<M>(h: Html.H<M>, options: Sheet<M>) {
 		.children(h.h2.children(options.label), options.body, h.div.class('split-sheet-actions').children(options.actions))
 }
 
-// The one chart over the range, under its total when it has one, such as `7.1M tokens`; a range with fewer than three bars is no chart at all.
+// The one chart over the range, under its total when it has one, such as `7.1M tokens`; a range with fewer than three bars keeps the total and draws no chart.
 export function chartCell<M>(
 	h: Html.H<M>,
 	options: {
@@ -384,7 +384,8 @@ export function chartCell<M>(
 		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
 	}
 ) {
-	if (!drawsChart(options.chart)) return false
+	const drawn = drawsChart(options.chart)
+	if (!drawn && Option.isNone(options.total)) return false
 	return h.div
 		.key('chart')
 		.class('split-chart')
@@ -394,6 +395,6 @@ export function chartCell<M>(
 					h.p.class('split-total').children(h.b.children(total.value), ' ', h.span.children(total.unit))
 				)
 			),
-			MirrorChart(h, options.chart)
+			drawn && MirrorChart(h, options.chart)
 		)
 }

@@ -29,6 +29,16 @@ export type DateKind = typeof DateKind.Type
 const DateKind = Schema.Union([ClockUnit, Schema.Literals(['day', 'dayWithYear', 'month', 'weekday', 'year'])])
 
 export const countFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 0})
+
+// A count with its noun, such as `1 note` or `1,204 notes`.
+export function countOf(count: number, singular: string, plural: string) {
+	return `${countFormat.format(count)} ${count === 1 ? singular : plural}`
+}
+
+// A count for a line of several, such as a list's subtitle: none leaves it out.
+export function countPart(count: number, singular: string, plural: string) {
+	return count === 0 ? '' : countOf(count, singular, plural)
+}
 export const fractionFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 1})
 // A count that may run large: "980", "1.2K", "3.4M". Hermes has no compact notation, so the step is chosen here; a count that rounds up to the next step takes it, as "1M" for 999,990.
 export const compactCountFormat = {
