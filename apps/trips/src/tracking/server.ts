@@ -4,7 +4,6 @@ import {
 	DateTime,
 	Duration,
 	Effect,
-	Equal,
 	FiberSet,
 	Function,
 	HashSet,
@@ -267,7 +266,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 
 		yield* flights.watch.pipe(
 			Stream.map(board => pipe(board.flights, Array.map(trackingIdentity), Array.sort(String.Order))),
-			Stream.changesWith(Equal.equals),
+			Stream.changes,
 			retryBoard,
 			Stream.catch(error =>
 				Stream.fromEffectDrain(Effect.logWarning('Tracking could not follow committed flights', error))

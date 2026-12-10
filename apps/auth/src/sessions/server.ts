@@ -43,8 +43,8 @@ function minuteOf(at: DateTime.Utc) {
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
+		readonly sessionRows: UserId
 		readonly sessions: never
-		readonly [key: `sessionRows:${string}`]: never
 	}
 }
 
@@ -55,10 +55,6 @@ function cutoff(now: DateTime.Utc) {
 
 function expiresAt(row: CookieSession) {
 	return DateTime.add(row.lastSeenAt, {days: IDLE_DAYS})
-}
-
-function sessionRows(user: UserId) {
-	return `sessionRows:${user}` as const
 }
 
 export class Sessions extends Context.Service<
@@ -97,7 +93,7 @@ export class Sessions extends Context.Service<
 				const table = sql(CookieSession.table)
 				const counts = sql(RequestCount.table)
 				function changed(user: UserId, options: {readonly identity: boolean}) {
-					const keys = options.identity ? ['sessions', sessionRows(user)] : [sessionRows(user)]
+					const keys = options.identity ? {sessionRows: [user], sessions: []} : {sessionRows: [user]}
 					return sql.afterCommit(Effect.sync(() => reactivity.invalidateUnsafe(keys)))
 				}
 				const insert = SqlSchema.void({
@@ -188,7 +184,7 @@ export class Sessions extends Context.Service<
 				}, asAuthError('Cannot list requests'))
 				const liveRows = yield* RcMap.make({
 					lookup: (user: UserId) =>
-						sql.reactive([sessionRows(user)], list(user)).pipe(
+						sql.reactive({sessionRows: [user]}, list(user)).pipe(
 							Stream.switchMap(rows =>
 								Stream.concat(
 									Stream.succeed(rows),
@@ -268,13 +264,16 @@ export class Sessions extends Context.Service<
 						yield* changed(user, {identity: true})
 					}, asAuthError('Cannot sign out the session; no changes committed')),
 					requests: (user, range) =>
-						sql
-							.reactive([sessionRows(user)], counted(user, range))
-							.pipe(
-								Stream.merge(Stream.mapEffect(Stream.tick(REFRESH), () => counted(user, range))),
-								Stream.changesWith(Schema.toEquivalence(Schema.Array(SlotRequests))),
-								Stream.buffer({capacity: 1, strategy: 'sliding'})
+						sql.reactive({sessionRows: [user]}, counted(user, range)).pipe(
+							Stream.merge(
+								Stream.tick(REFRESH).pipe(
+									Stream.drop(1),
+									Stream.mapEffect(() => counted(user, range))
+								)
 							),
+							Stream.changesWith(Schema.toEquivalence(Schema.Array(SlotRequests))),
+							Stream.buffer({capacity: 1, strategy: 'sliding'})
+						),
 					watch: (user, secret) =>
 						Stream.unwrap(
 							Effect.gen(function* () {
