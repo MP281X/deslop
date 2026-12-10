@@ -926,3 +926,17 @@ it.prop(
 		return true
 	}
 )
+
+it('two travellers’ segments of one ticket on the same service merge the same in either order', () => {
+	const incoming = Array.map(
+		[
+			{confirmation: 'C3', name: 'Ada', number: '801', offset: 1, origin: 'FCO', seat: '2B', status: 'confirmed'},
+			{confirmation: 'C3', name: 'Bob', number: '801', offset: 2, origin: 'FCO', seat: '1A', status: 'confirmed'}
+		] satisfies BookingLeg[],
+		(segment, index) => legFlight(segment, flightId('incoming', index))
+	)
+	assert.deepStrictEqual(
+		byId(mergeBooking([], Array.reverse(incoming)).flights),
+		byId(mergeBooking([], incoming).flights)
+	)
+})
