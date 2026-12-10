@@ -106,7 +106,7 @@ export const colors = {
 	...Record.map(roles, (_value, role) => `var(${variable(role)})`)
 } satisfies Palette
 
-export function designVariables(palette: Palette) {
+export function designVariables(palette: typeof palettes.light) {
 	return [
 		...Array.map([...Tone.literals, ...Role.literals], role => [variable(role), palette[role]] as const),
 		...Array.map(Hue.literals, hue => [variable(`accent-${hue}`), palette.accent[hue]] as const)

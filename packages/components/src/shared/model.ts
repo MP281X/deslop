@@ -4,8 +4,6 @@ import {Array, Function, Option, Predicate, Schema, pipe} from 'effect'
 import type {ImageProps} from '@expo/ui/swift-ui'
 import type {View} from 'effect/ui'
 
-import type {RowData} from '#src/shared/row.ts'
-
 export type Selection = {
 	back: View.Part<string, [event: string]>
 	id: Option.Option<string>
@@ -14,8 +12,6 @@ export type Selection = {
 
 // An event binding with its message arguments already given.
 export type Press = Selection['back']
-
-export type Status = Option.Option.Value<RowData<string>['problem']>['status']
 
 // The name of a symbol SF Symbols ships, so a misspelt one does not compile.
 export type SFSymbol = NonNullable<ImageProps['systemName']>
