@@ -3,7 +3,7 @@ import {Schema} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 
 import {RpcMember} from '@deslop/runtime/shared/auth'
-import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
+import {DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AppName, Runtime, TelemetryError} from '#telemetry/contract.ts'
 
@@ -18,7 +18,6 @@ export const Count = Schema.Struct({at: Schema.Int, failures: Schema.Int, runs: 
 export type Activity = typeof Activity.Type
 export const Activity = Schema.Struct({
 	apps: Schema.Array(Schema.Struct({name: AppName, slots: Schema.Array(Count)})),
-	end: DateTimeUtcFromFiniteMillis,
 	// The number of the slot the range starts in.
 	first: Schema.Int,
 	operations: Schema.Array(

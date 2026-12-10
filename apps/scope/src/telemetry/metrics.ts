@@ -17,7 +17,7 @@ export type HistogramSnapshot = {
 export function counterSteps(
 	points: readonly NumberSnapshot[],
 	cutoff: number,
-	temporality: MetricTemporality = 2
+	temporality: MetricTemporality
 ): readonly NumberSnapshot[] {
 	if (temporality === 1) {
 		return Array.filter(points, point => point.time > cutoff)
@@ -36,7 +36,7 @@ export function counterSteps(
 }
 
 // A counter's total change over `(cutoff, now]`, whether its sender exported delta intervals or cumulative totals.
-export function counterDelta(points: readonly NumberSnapshot[], cutoff: number, temporality: MetricTemporality = 2) {
+export function counterDelta(points: readonly NumberSnapshot[], cutoff: number, temporality: MetricTemporality) {
 	return Number.sumAll(Array.map(counterSteps(points, cutoff, temporality), step => step.value))
 }
 
@@ -48,7 +48,7 @@ function sameBounds(left: readonly number[], right: readonly number[]) {
 export function histogramDeltas(
 	points: readonly HistogramSnapshot[],
 	cutoff: number,
-	temporality: MetricTemporality = 2
+	temporality: MetricTemporality
 ): readonly HistogramSnapshot[] {
 	if (temporality === 1) {
 		return Array.filter(points, point => point.time > cutoff && point.count > 0)
@@ -110,23 +110,6 @@ export function gaugeState(points: readonly NumberSnapshot[], cutoff: number) {
 
 type Cumulative = {readonly bounds: readonly number[]; readonly count: number; readonly cumulative: readonly number[]}
 
-// The count under a bound in one histogram, read from the cumulative counts at its own bounds.
-function cumulativeAt(histogram: Cumulative, bound: number) {
-	if (histogram.count === 0) return 0
-	return pipe(
-		histogram.bounds,
-		Array.findLastIndex(named => named <= bound),
-		Option.match({
-			onNone: Function.constant(0),
-			onSome: index =>
-				Option.match(Array.last(histogram.bounds), {
-					onNone: Function.constant(histogram.count),
-					onSome: last => (bound > last ? histogram.count : (histogram.cumulative[index] ?? 0))
-				})
-		})
-	)
-}
-
 // The nearest-rank percentile of merged buckets: the first bound at or above the rank, else the greatest observation.
 function bucketPercentile(
 	histograms: readonly Cumulative[],
@@ -135,10 +118,27 @@ function bucketPercentile(
 	quantile: number,
 	max: number
 ) {
-	if (count <= 0) return 0
 	const rank = Number.max(0, Math.ceil(quantile * count) - 1)
 	return pipe(
-		Array.map(bounds, bound => Number.sumAll(Array.map(histograms, histogram => cumulativeAt(histogram, bound)))),
+		// Each histogram's count under a bound, read from its cumulative counts at its own bounds.
+		Array.map(bounds, bound =>
+			Number.sumAll(
+				Array.map(histograms, histogram =>
+					pipe(
+						histogram.bounds,
+						Array.findLastIndex(named => named <= bound),
+						Option.match({
+							onNone: Function.constant(0),
+							onSome: index =>
+								Option.match(Array.last(histogram.bounds), {
+									onNone: Function.constant(histogram.count),
+									onSome: last => (bound > last ? histogram.count : (histogram.cumulative[index] ?? 0))
+								})
+						})
+					)
+				)
+			)
+		),
 		Array.findFirstIndex(cumulative => cumulative > rank),
 		Option.match({onNone: Function.constant(max), onSome: at => bounds[at] ?? max})
 	)
