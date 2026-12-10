@@ -68,7 +68,6 @@
 			"auth": true,
 			"ios": {
 				"appleTeamId": "99K7MQUK7F",
-				"bundleIdentifier": "xyz.mp281x.stash",
 				"deploymentTarget": "26.0",
 				"entitlements": {
 					"com.apple.security.application-groups": [
@@ -97,11 +96,11 @@
 			"icon": "src/web/apple-touch-icon.png",
 			"title": "Stash",
 			"heap": 1024,
+			"interactiveWidget": "default",
 			"startup": {
 				"label": "Loading Stash",
 				"detail": "note"
 			},
-			"viewport": "stash",
 			"tools": [
 				"src/media/ffmpeg-LICENSE.txt",
 				"src/media/ffmpeg.zst",

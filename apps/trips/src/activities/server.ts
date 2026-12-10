@@ -40,11 +40,7 @@ import {PushError} from '#push/contract.ts'
 import {payloadFingerprints} from '#push/payload.ts'
 import type {Alert} from '#push/policy.ts'
 import {Push, asPushReadError, asPushSaveError} from '#push/server.ts'
-
-const SCHEMES: Record.ReadonlyRecord<string, string> = {
-	'xyz.mp281x.trips': 'trips',
-	'xyz.mp281x.trips.dev': 'trips-dev'
-}
+import {schemeOf} from '#push/shared.ts'
 
 // A channel written down before its start is sent was never retired, so it carries the epoch where a retired one carries the time it was; that tells it from a started channel whose end Apple took, whose activity may be gone.
 
@@ -209,7 +205,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				aps: {
 					alert: startAlert(showing.flight, showing.now),
 					// The day's link: the phone opens the flight the day is at when it is tapped, since an activity's attributes never change.
-					attributes: {url: `${SCHEMES[target.bundle]}://day/${Array.headNonEmpty(showing.journey).id}`},
+					attributes: {url: `${schemeOf(target.bundle)}://day/${Array.headNonEmpty(showing.journey).id}`},
 					'attributes-type': 'LiveActivityAttributes',
 					'content-state': {name: ACTIVITY_NAME, props: yield* Schema.encodeEffect(ActivityPropsJson)(showing.props)},
 					event: 'start',

@@ -1,7 +1,8 @@
-import {Effect, Function, Schema, Stream, pipe} from 'effect'
+import {Effect, Function, Option, Schema, Stream, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
+import {Origins} from '@deslop/runtime/server/origins'
 import {CurrentAdmin} from '@deslop/runtime/shared/auth'
 
 import {AppList, InventoryCursor, InventoryQuery, InventoryRpcs, ManagedApp} from './contract.ts'
@@ -61,10 +62,12 @@ export const inventoryHandlers = InventoryRpcs.toLayer(
 	Effect.gen(function* () {
 		const inventory = yield* Inventory
 		const machine = yield* Machine
+		const scopeOrigin = Option.map((yield* Origins).domain, domain => domain.traces.origin)
+		const watch = Stream.map(machine.watch, snapshot => ({...snapshot, scopeOrigin}))
 		return InventoryRpcs.of({
 			'inventory.logs': input => Stream.unwrap(Effect.map(CurrentAdmin, admin => inventory.logs(input, admin))),
 			'inventory.restart': input => Effect.flatMap(CurrentAdmin, admin => inventory.restart(input, admin)),
-			'inventory.watch': Function.constant(machine.watch)
+			'inventory.watch': Function.constant(watch)
 		})
 	})
 )

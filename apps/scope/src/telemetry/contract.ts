@@ -3,6 +3,7 @@ import {Array, Option, Schema, String, Struct, pipe} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
+import {APP_NAMES} from '@deslop/runtime/shared/apps.gen'
 import {RpcMember} from '@deslop/runtime/shared/auth'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
@@ -270,11 +271,9 @@ export function appName(service: ServiceName) {
 }
 
 // The apps under apps/: telemetry from any other program is neither stored nor shown.
-export const OUR_APPS = ['auth', 'deploy', 'gateway', 'opm', 'portfolio', 'scope', 'stash', 'trips'] as const
-
 export function ourService(service: ServiceName) {
 	const name: string = appName(service)
-	return Array.some(OUR_APPS, app => app === name)
+	return Array.some(APP_NAMES, app => app === name)
 }
 
 // The retained senders of our apps alone.

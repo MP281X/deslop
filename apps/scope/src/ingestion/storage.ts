@@ -3,12 +3,13 @@ import {Array, Effect, Filter, Option, Schema, pipe} from 'effect'
 import type {SqlClient, Statement} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
+import {APP_NAMES} from '@deslop/runtime/shared/apps.gen'
+
 import {metricStorage} from './metric-storage.ts'
 import {serviceRuns} from './service-runs.ts'
 
 import {
 	Log,
-	OUR_APPS,
 	Span,
 	SpanLink,
 	StoredLog,
@@ -78,7 +79,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			INSERT INTO ${sql(StoredResource.table)} (service, runtime, run, version)
 			SELECT DISTINCT ${service}, value ->> 'runtime', value ->> 'run', value ->> 'version'
 			FROM json_each(${batch}, ${path})
-			WHERE (${app}) IN ${sql.in(OUR_APPS)}
+			WHERE (${app}) IN ${sql.in(APP_NAMES)}
 			ON CONFLICT DO NOTHING
 		`
 	}

@@ -8,8 +8,8 @@ import type {ToolbarActionOptions} from '@deslop/components/model'
 import {DeployReadFailure} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
-import {AppId, ItemId, Snapshot} from './contract.ts'
-import type {InventoryItem, Process} from './contract.ts'
+import {AppId, InventoryWatch, ItemId} from './contract.ts'
+import type {InventoryItem, Process, Snapshot} from './contract.ts'
 import {healthRank, itemOwner, rowUsageOrder, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
@@ -26,7 +26,7 @@ const ROW_SOURCES: Readonly<Record<string, string>> = {
 	user: 'User services'
 }
 
-const InventoryRead = AsyncResult.Schema({error: DeployReadFailure, success: Snapshot})
+const InventoryRead = AsyncResult.Schema({error: DeployReadFailure, success: InventoryWatch})
 
 export type InventoryRead = typeof InventoryRead.Type
 

@@ -1,3 +1,5 @@
+import {bundleIds} from '@deslop/runtime/shared/bundle-id'
+
 declare const process: {readonly env: {readonly EXPO_PUBLIC_TRIPS_DEV?: string}}
 
 // Expo inlines a direct EXPO_PUBLIC_* reference at bundle time.
@@ -10,8 +12,15 @@ export function tripsVariant<A>(release: A, sandbox: A) {
 }
 
 export const scheme = tripsVariant('trips', 'trips-dev')
+
+// The link scheme a bundle's Live Activity opens: the Simulator build's is its own.
+export function schemeOf(bundle: string) {
+	if (bundle === bundleIds('trips').dev) return 'trips-dev'
+	return 'trips'
+}
+
 // One bundle id on the Simulator and the iPhone; the Simulator tells its sandbox tokens apart itself.
-export const bundle = 'xyz.mp281x.trips'
+export const bundle = bundleIds('trips').release
 export const sessionService = 'trips-auth'
 export const sessionKey = 'auth.session'
 export const keychainGroup = `99K7MQUK7F.group.${bundle}`

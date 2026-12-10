@@ -164,6 +164,7 @@ it('only confirms a missing or filtered row after its collector succeeds', () =>
 	const filtered = {...SERVICE, active: false, state: 'inactive'}
 	const snapshot = {
 		items: [filtered],
+		scopeOrigin: Option.none<string>(),
 		sources: [{error: Option.none<string>(), name: 'User services'}],
 		time: DateTime.makeUnsafe(0)
 	}

@@ -1,0 +1,82 @@
+import {Array, Effect, FileSystem, Option, Order, Path, Predicate, Schema, pipe} from 'effect'
+
+export const APP_CATALOG = 'packages/runtime/src/shared/apps.gen.ts'
+
+export type Port = typeof Port.Type
+export const Port = Schema.Int.check(Schema.isBetween({maximum: 65_535, minimum: 1024}))
+
+type AppManifest = typeof AppManifest.Type
+const AppManifest = Schema.fromJsonString(
+	Schema.Struct({
+		config: Schema.Struct({iphone: Schema.Struct({auth: Schema.OptionFromOptionalKey(Schema.Boolean)}), port: Port}),
+		name: Schema.String
+	})
+)
+
+// An app folder without a manifest holds nothing but leftovers; a manifest that does not decode, or names another app, fails.
+const appManifest = Effect.fnUntraced(function* (apps: string, app: string) {
+	const fs = yield* FileSystem.FileSystem
+	const file = (yield* Path.Path).join(apps, app, 'package.json')
+	const content = yield* fs.readFileString(file).pipe(
+		Effect.asSome,
+		Effect.catchTag('PlatformError', cause => {
+			if (Predicate.isTagged(cause.reason, 'NotFound')) return Effect.succeedNone
+			return Effect.fail(cause)
+		})
+	)
+	if (Option.isNone(content)) return Option.none()
+	const manifest = yield* Effect.mapError(
+		Schema.decodeEffect(AppManifest)(content.value),
+		cause => `${file}: ${cause.message}`
+	)
+	if (manifest.name !== `@deslop/${app}`) {
+		return yield* Effect.fail(`${file}: name it @deslop/${app}, after its folder.`)
+	}
+	return Option.some({app, port: manifest.config.port, signIn: Option.contains(manifest.config.iphone.auth, true)})
+})
+
+// Every top-level apps/*/package.json, in name order.
+export const appManifests = Effect.fn('AppCatalog.appManifests')(function* (root: string) {
+	const apps = (yield* Path.Path).join(root, 'apps')
+	return Array.getSomes(
+		yield* pipe(
+			yield* (yield* FileSystem.FileSystem).readDirectory(apps),
+			Array.sort(Order.String),
+			Effect.forEach(app => appManifest(apps, app), {concurrency: 'unbounded'})
+		)
+	)
+})
+
+function tuple(names: readonly string[]) {
+	return `[${pipe(
+		names,
+		Array.map(name => `'${name}'`),
+		Array.join(', ')
+	)}] as const`
+}
+
+// The catalog's text, from the app manifests.
+export const appCatalog = Effect.fn('AppCatalog.appCatalog')(function* (root: string) {
+	const entries = yield* appManifests(root)
+	return `// Written from apps/*/package.json by tools/create/src/app-catalog.ts; \`vp create app\` and \`deslop-lint manifests --fix\` rewrite it.
+
+// Every app under apps/.
+export const APP_NAMES = ${tuple(Array.map(entries, entry => entry.app))}
+
+// The apps whose iPhone app signs in through Auth: \`config.iphone.auth\` in their manifest.
+export const SIGN_IN_APPS = ${tuple(
+		pipe(
+			entries,
+			Array.filter(entry => entry.signIn),
+			Array.map(entry => entry.app)
+		)
+	)}
+`
+})
+
+export const writeAppCatalog = Effect.fn('AppCatalog.writeAppCatalog')(function* (root: string) {
+	yield* (yield* FileSystem.FileSystem).writeFileString(
+		(yield* Path.Path).join(root, APP_CATALOG),
+		yield* appCatalog(root)
+	)
+})

@@ -3,6 +3,7 @@ import {Effect, Function, Option, Schema, SchemaGetter, String, pipe} from 'effe
 import {Rpc, RpcGroup} from 'effect/rpc'
 
 import {AuthError, RpcAdmin, RpcMember} from '@deslop/runtime/shared/auth'
+import {RuntimeConfig} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {DeployError} from '#machine/contract.ts'
@@ -181,11 +182,15 @@ export const Snapshot = Schema.Struct({
 	time: DateTimeUtcFromFiniteMillis
 })
 
+export type InventoryWatch = typeof InventoryWatch.Type
+// The snapshot with where Scope answers, which a server run without a domain has none of.
+export const InventoryWatch = Schema.Struct({...Snapshot.fields, scopeOrigin: RuntimeConfig.fields.traces})
+
 export type AppRequest = typeof AppRequest.Type
 export const AppRequest = Schema.Struct({id: AppId})
 
 export const InventoryRpcs = RpcGroup.make(
-	Rpc.make('inventory.watch', {error: Schema.Union([AuthError, DeployError]), stream: true, success: Snapshot}),
+	Rpc.make('inventory.watch', {error: Schema.Union([AuthError, DeployError]), stream: true, success: InventoryWatch}),
 	Rpc.make('inventory.logs', {
 		error: Schema.Union([AuthError, DeployError]),
 		payload: AppRequest,

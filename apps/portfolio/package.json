@@ -53,7 +53,6 @@
 	"config": {
 		"iphone": {
 			"ios": {
-				"bundleIdentifier": "xyz.mp281x.portfolio",
 				"deploymentTarget": "26.0",
 				"icon": "./src/web/apple-touch-icon.png",
 				"supportsTablet": true

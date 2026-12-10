@@ -333,15 +333,15 @@ export function listRoute(route: DeployRoute, state: {readonly missing: boolean}
 	return DeployRoute.Home({search: {app: route.search.app, pane: Option.some('apps'), range: route.search.range}})
 }
 
-// The link to an app's traces in Scope, over the range on screen.
-export function tracesSite(app: {readonly item: InventoryItem}, range: TimeFrame) {
-	return Option.map(scopePath(app.item, range), path => ({
+// The link to an app's traces in Scope, over the range on screen; none while the server names no Scope.
+export function tracesSite(app: {readonly item: InventoryItem}, range: TimeFrame, scopeOrigin: Option.Option<string>) {
+	return Option.map(Option.all({origin: scopeOrigin, path: scopePath(app.item, range)}), found => ({
 		id: ItemId.make('traces'),
 		label: 'Traces',
 		line: undefined,
-		path,
+		path: found.path,
 		status: undefined,
-		url: `https://scope.mp281x.xyz${path}`
+		url: new URL(found.path, found.origin).href
 	}))
 }
 

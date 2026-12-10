@@ -32,6 +32,15 @@ const REPOSITORY_SYNTAX = [
 	}
 ]
 
+// Apps reach one another through the runtime's origins, so a copy run under another domain or none never leaves for production.
+const ORIGIN_SYNTAX = {
+	message:
+		"Take another app's origin from Origins on the server or iphoneOrigins on the iPhone; a hard-coded production address breaks every other domain.",
+	selector:
+		// esquery ends a pattern at its first slash, so the scheme's slashes are written \x2F.
+		':matches(Literal[value=/https?:\\x2F\\x2F(?:[\\w-]+\\.)*mp281x\\.xyz/u], TemplateElement[value.raw=/https?:\\x2F\\x2F(?:[\\w-]+\\.)*mp281x\\.xyz/u]), TemplateElement[value.raw=/https?:\\x2F\\x2F[\\w.-]*$/u] + TemplateElement[value.raw=/^\\.(?:[\\w-]+\\.)*mp281x\\.xyz/u]'
+}
+
 export default defineConfig({
 	create: {
 		templates: [
@@ -86,11 +95,23 @@ export default defineConfig({
 		ignorePatterns: ['**/*.gen.ts', 'agents/**'],
 		overrides: [
 			{
+				excludeFiles: ['**/*.test.ts', 'packages/runtime/src/{shared,server}/origins.ts'],
+				files: ['**/*'],
+				rules: {
+					'@deslop/lint/no-restricted-syntax': [
+						...lint.rules['@deslop/lint/no-restricted-syntax'],
+						...REPOSITORY_SYNTAX,
+						ORIGIN_SYNTAX
+					]
+				}
+			},
+			{
 				files: ['apps/*/src/*/{iphone,web}.ts', 'tools/create/app/template/src/*/{iphone,web}.ts'],
 				rules: {
 					'@deslop/lint/no-restricted-syntax': [
 						...lint.rules['@deslop/lint/no-restricted-syntax'],
 						...REPOSITORY_SYNTAX,
+						ORIGIN_SYNTAX,
 						{
 							message:
 								"Derive once in the feature's screen.ts, keyed by every input; a view keeps no module-level cache.",
@@ -154,6 +175,7 @@ export default defineConfig({
 					'vp install',
 					'vp run prepare:web',
 					'deslop-lint app-styles',
+					'deslop-lint manifests --fix',
 					// Before the lint too, so a lint error that stops the run still leaves every file formatted.
 					'vp fmt',
 					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --fix --type-aware --type-check --ignore-pattern "tools/create/*/template/**"',

@@ -295,6 +295,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		restart: restartAsk,
 		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),
 		row,
-		rows
+		rows,
+		scopeOrigin: Option.flatMap(snapshot, value => value.scopeOrigin)
 	}
 }
