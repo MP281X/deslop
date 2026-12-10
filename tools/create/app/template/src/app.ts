@@ -13,7 +13,7 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {AddItem, AppRoute, isDetail, itemOf, readItems} from './reads.ts'
 
-import {ADD, STALE, SUBMIT, itemsFields, itemsMessages, rowsOf, titleToAdd} from '#items/screen.ts'
+import {ADD, SUBMIT, itemsFields, itemsMessages, rowsOf, titleToAdd} from '#items/screen.ts'
 
 const LIST_STATUS = {failed: 'Couldn’t load items', stale: 'Items may be out of date'} as const
 
@@ -51,13 +51,8 @@ const Screen = Component.define({
 					return undefined
 				})
 			),
-			// The row a native list's selection opens, or none after Back; the stale line opens nothing.
-			chosen: p.part(
-				chooseRow<Message>({
-					back: Message.Back(),
-					open: row => Option.liftPredicate(Message.Select({id: row}), () => row !== STALE)
-				})
-			),
+			// The row a native list's selection opens, or none after Back.
+			chosen: p.part(chooseRow<Message>({back: Message.Back(), open: row => Option.some(Message.Select({id: row}))})),
 			detail: item,
 			draft: model.draft,
 			editTitle: p.part((el, event: string) =>

@@ -64,7 +64,7 @@ export function paneRead(screen: {readonly listProblem: ListProblem; readonly lo
 	} satisfies PaneRead
 }
 
-// The list's first row after a failed refresh: the line that says so, beside Retry. No item has its id.
+// The key of the line a failed refresh puts above the list, beside Retry. No item has its id.
 export const STALE = 'stale'
 
 export function staleLine(screen: {readonly listProblem: ListProblem}) {

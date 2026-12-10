@@ -66,17 +66,18 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 											key: 'items',
 											rows: [
 												...Option.toArray(
+													// A section, not a row: a row carries a selection tag, and the list must not highlight the stale line.
 													Option.map(stale, text =>
-														row<never>(system, {
-															action: rowAction<never>(
+														section<never>(
+															system,
+															STALE,
+															text,
+															rowAction<never>(
 																system,
 																{disabled: false, hue: palettes[scheme].accent.deploy, label: 'Retry'},
 																el => screen.retry(el, 'buttonPress')
-															),
-															id: STALE,
-															name: text,
-															wrap: true
-														})
+															)
+														)
 													)
 												),
 												...Array.map(screen.list, item =>
