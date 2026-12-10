@@ -7,6 +7,7 @@ import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import {chartCell, linkRow, list, rangeRow, row, section} from '@deslop/components/native/pane'
+import type {Content} from '@deslop/components/native/pane'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -19,6 +20,7 @@ import type {Activity} from '#activity/contract.ts'
 import {appTile, boardChart} from '#activity/iphone.ts'
 import {appColor, barsOf, boardOf, indexOf, runsUnit} from '#activity/screen.ts'
 import type {Board} from '#activity/screen.ts'
+import {metricRows} from '#metrics/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
 
@@ -33,8 +35,11 @@ const LEVELS = {
 
 const MODES = [
 	{id: 'operations', label: 'Operations'},
+	{id: 'metrics', label: 'Metrics'},
 	{id: 'logs', label: 'Logs'}
-]
+] as const
+
+const PROMPTS = {logs: 'Search Logs', metrics: 'Search Metrics', operations: 'Search Operations'} as const
 
 // The board and the bars of an activity read, drawn again only when a new read or colour scheme needs them.
 const boards = new WeakMap<Activity, Board>()
@@ -91,6 +96,52 @@ function logResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
 			})
 		)
 	]
+}
+
+// The metrics the range holds, grouped by app, the failing ones first; a row opens its chart, facts and labels.
+function metricResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
+	const palette = palettes[scheme]
+	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value)
+	if (Array.isReadonlyArrayEmpty(metrics)) return []
+	const apps = pipe(
+		screen.metrics?.metrics ?? [],
+		Array.map(metric => metric.app),
+		Array.dedupe,
+		Array.sort(Order.String)
+	)
+	return pipe(
+		metrics,
+		Array.groupBy(metric => metric.app),
+		Record.toEntries,
+		Array.map(group =>
+			section<never>(
+				system,
+				`metric:${group[0]}`,
+				String.capitalize(group[0]),
+				Array.map(group[1], metric =>
+					linkRow<never>(
+						system,
+						{
+							color: metric.failing ? palette.error : undefined,
+							id: `metric:${metric.app}:${metric.name}`,
+							mark: appTile(system, scheme, metric.app, apps),
+							name: metric.name,
+							subtitle: metric.series > 1 ? `${metric.series} label sets` : undefined,
+							value: metric.value
+						},
+						el => screen.openMetric(el, 'buttonPress', {app: metric.app, name: metric.name})
+					)
+				)
+			)
+		)
+	)
+}
+
+// The search's prompt and rows follow the chosen mode; the operations are what it shows when it names no other.
+function resultsOf(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts, operations: Content<never>) {
+	if (filter.mode === 'logs') return logResults(screen, scheme, filter)
+	if (filter.mode === 'metrics') return metricResults(screen, scheme, filter)
+	return operations
 }
 
 // The home: the operations that failed, the range, the runs over it as one chart, then every other operation of each app with its runs. Its search finds operations by name, or log entries by their text.
@@ -157,13 +208,13 @@ export function home(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, filter: 
 		]
 		return list<never>(system, {
 			key: 'home',
-			rows: filter.logs ? logResults(screen, scheme, filter) : operations,
+			rows: resultsOf(screen, scheme, filter, operations),
 			search: {
 				host: h,
 				input: filter.input,
-				prompt: filter.logs ? 'Search Logs' : 'Search Operations',
+				prompt: PROMPTS[filter.mode],
 				query: filter.value,
-				scopes: {choose: filter.chooseMode, options: MODES, selected: filter.logs ? 'logs' : 'operations'}
+				scopes: {choose: filter.chooseMode, options: MODES, selected: filter.mode}
 			},
 			selection: {id: screen.selection.id, select: screen.chosen}
 		})

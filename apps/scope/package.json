@@ -26,6 +26,7 @@
 		"#ingestion/*": "./src/ingestion/*",
 		"#inspector/*": "./src/inspector/*",
 		"#list/*": "./src/list/*",
+		"#metrics/*": "./src/metrics/*",
 		"#operations/*": "./src/operations/*",
 		"#reads": "./src/reads.ts",
 		"#search/*": "./src/search/*",

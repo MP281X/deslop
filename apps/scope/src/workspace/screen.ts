@@ -16,6 +16,7 @@ import {CopyTrace, ScopeRoute, listedOf, rangeOf, tracePath, type Search} from '
 
 import {activityRead, homeSearch, listSearch, readsOnRoute, subscriptionsOf} from '#activity/screen.ts'
 import {linksOf, operationHeading} from '#directory/screen.ts'
+import {metricReadOf, metricSearch, metricStateOf, metricsUpdate} from '#metrics/screen.ts'
 import {
 	logSearch,
 	appChoices,
@@ -41,7 +42,14 @@ import {
 	traceReadOf,
 	type scopeNavigation
 } from '#operations/screen.ts'
-import {TraceRead, type OperationTrace, type SpanId, type SpanLocator, type TraceId} from '#telemetry/contract.ts'
+import {
+	TraceRead,
+	type AppName,
+	type OperationTrace,
+	type SpanId,
+	type SpanLocator,
+	type TraceId
+} from '#telemetry/contract.ts'
 import type {LogDirection, LogScope} from '#telemetry/screen.ts'
 import {changePage, diagnosticReads, recordDiagnostic, traceReadState} from '#telemetry/screen.ts'
 import {detailOf, detailReadOf, resize, runRow} from '#traces/screen.ts'
@@ -103,6 +111,8 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			chartWidth: 0,
 			diagnostics: {span: Option.none(), trace: Option.none()},
 			knownSources: [],
+			metric: Option.none(),
+			metrics: AsyncResult.initial(),
 			opened: Option.none(),
 			overview: AsyncResult.initial(),
 			route: $.props.route,
@@ -193,7 +203,11 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				logTarget: p.part((el, event: string, id: TraceId, span: Option.Option<SpanId>) =>
 					el.on(event, Message.LogTarget({span, trace: id}))
 				),
+				...metricStateOf(model),
 				openLink: p.part((el, event: string, url: string) => el.on(event, Message.OpenLink({url}))),
+				openMetric: p.part((el, event: string, key: {app: AppName; name: string}) =>
+					el.on(event, Message.Metric({app: key.app, name: key.name}))
+				),
 				openOperation: p.part((el, event: string, key: OperationKey) =>
 					el.on(event, Message.Operation({operation: key}))
 				),
@@ -317,6 +331,15 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					onSome: diagnostics => $.evolve({diagnostics})
 				}),
 			LogTarget: ($, message) => navigate($, logSearch($.model.route.search, message), 'select'),
+			Metric: ($, message) => navigate($, metricSearch($.model.route.search, message), 'select'),
+			MetricRead: ($, message) => {
+				const next = metricReadOf($.model, message)
+				return next === undefined ? $.model : $.evolve(next)
+			},
+			Metrics: ($, message) => {
+				const next = metricsUpdate($.model, message.range, message.result)
+				return next === undefined ? $.model : $.evolve(next)
+			},
 			OpenLink: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
 			Operation: ($, message) =>
 				navigate(

@@ -5,7 +5,6 @@ import {Native, NativeApp} from '@effect/ui-native'
 
 import {Effect, Filter, Layer, MutableRef, Option, Queue, Schema, Stream, String} from 'effect'
 
-import {Atom} from 'effect/reactivity'
 import {Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
 import {File, Paths} from 'expo-file-system'
@@ -27,8 +26,6 @@ import {SnapshotError} from '@deslop/runtime/client/snapshot'
 import type {SnapshotEntry, SnapshotStorage} from '@deslop/runtime/client/snapshot'
 import {secureSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
-import {iphoneOrigins} from '@deslop/runtime/shared/origins'
-import {layerOtlp} from '@deslop/runtime/shared/telemetry'
 
 import {TripsApp} from '#app'
 import {layerTrips} from '#reads'
@@ -42,14 +39,6 @@ import {TripsRoute, flightRoute, targetOf} from '#itinerary/contract.ts'
 import {PushPhone} from '#push/screen.ts'
 import {scheme, sessionKey, sessionService} from '#push/shared.ts'
 import {nativeWorkspace} from '#workspace/iphone.ts'
-
-const origins = iphoneOrigins('trips')
-
-if (new URL(origins.appOrigin).hostname === 'trips.mp281x.xyz') {
-	Atom.runtime.addGlobalLayer(
-		layerOtlp('@deslop/trips-ios', 'https://scope.mp281x.xyz', 'mobile', '0.1.0', Option.none())
-	)
-}
 
 function snapshotFile(name: string) {
 	function access<A>(use: (file: File) => A) {

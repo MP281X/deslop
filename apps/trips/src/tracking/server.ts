@@ -9,6 +9,7 @@ import {
 	Function,
 	HashSet,
 	Layer,
+	Metric,
 	Option,
 	Record,
 	Ref,
@@ -24,6 +25,7 @@ import {HttpClient, HttpClientRequest} from 'effect/http'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {fetchDecoded, okJson, okText} from '@deslop/runtime/shared/fetch'
+import {counted} from '@deslop/runtime/shared/metrics'
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {Lookups} from './contract.ts'
@@ -40,6 +42,10 @@ import {checkEvery} from '#flights/shared.ts'
 
 // FlightAware's personal plan includes $5 a month, a thousand lookups.
 const MONTHLY_LOOKUPS = 1000
+// Live lookups by the provider asked and how they ended.
+const trackingLookups = Metric.counter('trips.tracking.lookups', {
+	description: 'Tracking lookups by provider and outcome'
+})
 
 class TrackingRefusalError extends Schema.TaggedError<TrackingRefusalError>()('TrackingRefusalError', {
 	message: Schema.String,
@@ -144,10 +150,14 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			)
 			return yield* Effect.withSpan(
 				withOutcome(
-					ask(
-						Option.some(byDesignator(designatorOf(flight), flight.departs, now)),
-						now,
-						`${flight.airlineCode} ${flight.number}`
+					counted(
+						trackingLookups,
+						outcome => ({outcome, provider: 'flightaware'}),
+						ask(
+							Option.some(byDesignator(designatorOf(flight), flight.departs, now)),
+							now,
+							`${flight.airlineCode} ${flight.number}`
+						)
 					)
 				),
 				'Tracking.lookup',
@@ -323,22 +333,26 @@ export class Trains extends Context.Service<Trains>()('@deslop/trips/tracking/se
 			const provider = train.airline === 'Italo' ? 'italo' : 'trenitalia'
 			const live = yield* Effect.withSpan(
 				withOutcome(
-					// The operators are not callers of ours: their requests carry no trace context.
-					Effect.provideService(
-						train.airline === 'Italo'
-							? Effect.map(
-									fetchDecoded(
-										trainRequest(
-											`https://italoinviaggio.italotreno.com/api/RicercaTrenoService?TrainNumber=${train.number}`
+					counted(
+						trackingLookups,
+						outcome => ({outcome, provider}),
+						// The operators are not callers of ours: their requests carry no trace context.
+						Effect.provideService(
+							train.airline === 'Italo'
+								? Effect.map(
+										fetchDecoded(
+											trainRequest(
+												`https://italoinviaggio.italotreno.com/api/RicercaTrenoService?TrainNumber=${train.number}`
+											),
+											okJson(Italo),
+											'20 seconds'
 										),
-										okJson(Italo),
-										'20 seconds'
-									),
-									answer => italoTracking(answer, train, now)
-								)
-							: trenitalia(train, now),
-						HttpClient.TracerPropagationEnabled,
-						false
+										answer => italoTracking(answer, train, now)
+									)
+								: trenitalia(train, now),
+							HttpClient.TracerPropagationEnabled,
+							false
+						)
 					)
 				),
 				'Trains.lookup',

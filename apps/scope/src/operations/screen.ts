@@ -17,6 +17,7 @@ import type {Search} from '#reads'
 import {ScopeRoute, levelOf, openingApp, rangeOf, ListOverview, ScopeReadFailure} from '#reads'
 
 import {Activity} from '#activity/contract.ts'
+import {MetricDetail, MetricList} from '#metrics/contract.ts'
 import {AppName, Operation, Runtime, SpanId, TraceId, SpanLocator, TraceRead} from '#telemetry/contract.ts'
 import {DiagnosticStates, DiagnosticUpdate, LogDirection, LogScope, diagnosticReads} from '#telemetry/screen.ts'
 
@@ -35,6 +36,7 @@ export function directorySource(search: Search) {
 export function select(search: Search, selection: Selection, pane: Option.Option.Value<Search['pane']>) {
 	return {
 		all: Option.isNone(directorySource(search)) ? Option.some('1' as const) : Option.none(),
+		metric: Option.none(),
 		operation: Option.some(selection.operation.name),
 		pane: Option.some(pane),
 		range: search.range,
@@ -48,6 +50,7 @@ export function select(search: Search, selection: Selection, pane: Option.Option
 export function logSearch(search: Search, target: {span: Option.Option<SpanId>; trace: TraceId}): Search {
 	return {
 		...search,
+		metric: Option.none(),
 		operation: Option.none(),
 		pane: Option.some(Option.isSome(target.span) ? ('Span' as const) : ('Trace' as const)),
 		side: Option.none(),
@@ -61,6 +64,7 @@ export function sourceSearch(search: Search, source: Option.Option<AppName>) {
 	if (Equal.equals(directorySource(search), source)) return search
 	return {
 		all: Option.isNone(source) ? Option.some('1' as const) : Option.none(),
+		metric: Option.none(),
 		operation: Option.none(),
 		pane: Option.some('Operations' as const),
 		range: search.range,
@@ -83,6 +87,7 @@ export function parentSearch(search: Search, options: {readonly dismissed: boole
 	}
 	return {
 		...search,
+		metric: Option.none(),
 		operation: Option.none(),
 		pane: Option.some('Operations' as const),
 		side: Option.none(),
@@ -284,6 +289,8 @@ export const ACTIVITY_NOTICE = {failed: 'Couldn’t load activity', stale: 'Coul
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 const ActivityRead = AsyncResult.Schema({error: ScopeReadFailure, success: Activity})
 const OverviewRead = AsyncResult.Schema({error: ScopeReadFailure, success: ListOverview})
+const MetricDetailRead = AsyncResult.Schema({error: ScopeReadFailure, success: MetricDetail})
+const MetricListRead = AsyncResult.Schema({error: ScopeReadFailure, success: MetricList})
 const TimelineResult = AsyncResult.Schema({error: ScopeReadFailure, success: TraceRead})
 
 export type Model = typeof Model.Type
@@ -295,6 +302,11 @@ export const Model = Schema.Struct({
 	chartWidth: Schema.Finite,
 	diagnostics: DiagnosticStates,
 	knownSources: Schema.Array(AppName),
+	// The metric the URL names, with the range it was read for.
+	metric: Schema.OptionFromOptionalKey(
+		Schema.Struct({app: AppName, name: Schema.String, range: TimeFrame, result: MetricDetailRead})
+	),
+	metrics: MetricListRead,
 	opened: Schema.Option(AppName),
 	overview: OverviewRead,
 	route: ScopeRoute,
@@ -311,6 +323,9 @@ export const Message = UiSchema.TaggedEnum({
 	Diagnostic: DiagnosticUpdate.fields,
 	LogPage: {direction: LogDirection, scope: LogScope},
 	LogTarget: {span: Schema.Option(SpanId), trace: TraceId},
+	Metric: {app: AppName, name: Schema.String},
+	MetricRead: {app: AppName, name: Schema.String, range: TimeFrame, result: MetricDetailRead},
+	Metrics: {range: TimeFrame, result: MetricListRead},
 	OpenLink: {url: Schema.String},
 	Operation: {operation: OperationKey},
 	Overview: {range: TimeFrame, result: OverviewRead},
@@ -373,6 +388,7 @@ export function scopeNavigation() {
 			routeDepth(previous) === routeDepth(target) &&
 			rangeOf(previous.search) === rangeOf(target.search) &&
 			Equal.equals(previous.search.all, target.search.all) &&
+			Equal.equals(previous.search.metric, target.search.metric) &&
 			(Option.isNone(previous.search.source) || Equal.equals(previous.search.source, target.search.source)) &&
 			Equal.equals(previous.search.operation, target.search.operation) &&
 			Equal.equals(previous.search.side, target.search.side) &&

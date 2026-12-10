@@ -176,6 +176,12 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 						requestAnimationFrame(callback)
 					})
 				},
+				onBackground: callback => {
+					const subscription = AppState.addEventListener('change', state => {
+						if (state !== 'active') callback()
+					})
+					return () => subscription.remove()
+				},
 				// The Simulator runs the app from a folder of its own.
 				simulator: String.includes(NativeSourceCode.getConstants().scriptURL ?? '', 'CoreSimulator'),
 				window: () => Dimensions.get('window')

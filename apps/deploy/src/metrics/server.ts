@@ -11,6 +11,7 @@ import {
 	Function,
 	HashMap,
 	Layer,
+	Metric,
 	Option,
 	Order,
 	Predicate,
@@ -35,6 +36,7 @@ import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 import {HistoryQuery, ProcessSample} from './contract.ts'
 import type {AppSample, Disk, HistoryMinutes, MachineHistory, MetricSource, Sample, Counters} from './contract.ts'
 import {SERIES, alignedSamples, expired, EMPTY_HISTORY, historySamples, rollup, updateHistory} from './history.ts'
+import {flushes} from './instruments.ts'
 import {watchJournal} from './journal.ts'
 import {machineSampler} from './machine-sampler.ts'
 import {migrations} from './migrations.ts'
@@ -172,6 +174,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 							pending,
 							Array.filter(rows, row => (Exit.isSuccess(saved) ? sameBucket(row, time) : !expired(row, time)))
 						)
+						yield* Metric.update(Metric.withAttributes(flushes, {outcome: Exit.isSuccess(saved) ? 'ok' : 'failed'}), 1)
 						return yield* saved
 					})
 				)

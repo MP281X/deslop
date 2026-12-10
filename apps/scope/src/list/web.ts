@@ -10,18 +10,21 @@ import type {RowMark} from '@deslop/components/web/split'
 import {compactCountFormat, inZone} from '@deslop/runtime/shared/format'
 
 import type {ScopeScreen} from '#app'
+import {metricPath} from '#reads'
 
 import {runsUnit} from '#activity/screen.ts'
 import {appTile, boardChart, boardOfActivity, picking} from '#activity/web.ts'
 import type {Picked} from '#activity/web.ts'
+import {metricRows} from '#metrics/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 
 const ERROR = 'var(--design-error)'
 
 const MODES = [
 	{id: 'operations', label: 'Operations'},
+	{id: 'metrics', label: 'Metrics'},
 	{id: 'logs', label: 'Logs'}
-]
+] as const
 
 // One line in the middle of the list, for what a search found nothing of.
 function none(h: Html.H<never>, text: string) {
@@ -54,8 +57,8 @@ export function searchField(h: Html.H<never>, filter: BrowserParts) {
 				.children(
 					Array.map(MODES, mode =>
 						filter
-							.changeMode(h.button.key(mode.id).attr('type', 'button'), 'click', mode.id === 'logs')
-							.attr('aria-pressed', filter.logs === (mode.id === 'logs') ? 'true' : 'false')
+							.changeMode(h.button.key(mode.id).attr('type', 'button'), 'click', mode.id)
+							.attr('aria-pressed', filter.mode === mode.id ? 'true' : 'false')
 							.children(mode.label)
 					)
 				)
@@ -92,9 +95,54 @@ function logResults(h: Html.H<never>, screen: ScopeScreen, filter: BrowserParts)
 	]
 }
 
+// The metrics the range holds, grouped by app, the failing ones first; a row opens its chart, facts and labels.
+function metricResults(h: Html.H<never>, screen: ScopeScreen, filter: BrowserParts) {
+	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value)
+	if (Array.isReadonlyArrayEmpty(metrics)) {
+		return list(h, {key: 'home', rows: [none(h, 'No metrics in this time frame')]})
+	}
+	const apps = pipe(
+		screen.metrics?.metrics ?? [],
+		Array.map(metric => metric.app),
+		Array.dedupe,
+		Array.sort(Order.String)
+	)
+	return list(h, {
+		key: 'home',
+		rows: pipe(
+			metrics,
+			Array.groupBy(metric => metric.app),
+			Record.toEntries,
+			Array.map(group =>
+				section(
+					h,
+					`metric:${group[0]}`,
+					String.capitalize(group[0]),
+					Array.map(group[1], metric =>
+						row(h, {
+							color: metric.failing ? ERROR : undefined,
+							id: `metric:${metric.app}:${metric.name}`,
+							link: {
+								href: metricPath(metric.app, metric.name),
+								open: (link: ReturnType<typeof RowLink<never>>) =>
+									screen.openMetric(link, ROW_OPEN, {app: metric.app, name: metric.name})
+							},
+							mark: appTile(h, metric.app, apps),
+							name: metric.name,
+							subtitle: metric.series > 1 ? `${metric.series} label sets` : undefined,
+							value: metric.value
+						})
+					)
+				)
+			)
+		)
+	})
+}
+
 // The list: the operations that failed, the chart of runs over the range, then every other operation of each app with its runs. The search finds operations by name, or log entries by their text.
 export function home(h: Html.H<never>, screen: ScopeScreen, filter: BrowserParts) {
 	if (filter.logs) return list(h, {key: 'home', rows: logResults(h, screen, filter)})
+	if (filter.metrics) return metricResults(h, screen, filter)
 	const apps = pipe(
 		screen.apps,
 		Array.map(app => app.name),

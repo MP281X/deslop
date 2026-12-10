@@ -299,6 +299,7 @@ export function figuresAt(board: Board, index: number) {
 export function homeSearch(search: Search) {
 	return {
 		all: Option.none(),
+		metric: Option.none(),
 		operation: Option.none(),
 		pane: Option.none(),
 		range: search.range,
@@ -364,6 +365,24 @@ export function subscriptionsOf(model: Model) {
 					result => Message.Activity({range, result})
 				)
 			),
+		routeDepth(model.route) !== undefined &&
+			Subscription.make('Scope/Metrics', rangeOf(model.route.search), range =>
+				observeRead(
+					ScopeReads.useSync(reads => reads.metrics(range)),
+					result => Message.Metrics({range, result})
+				)
+			),
+		...Option.toArray(
+			Option.map(Option.all({app: model.route.search.source, name: model.route.search.metric}), query => {
+				const range = rangeOf(model.route.search)
+				return Subscription.make('Scope/Metric', `${range}:${query.app}:${query.name}`, () =>
+					observeRead(
+						ScopeReads.useSync(reads => reads.metric({app: query.app, name: query.name, range})),
+						result => Message.MetricRead({app: query.app, name: query.name, range, result})
+					)
+				)
+			})
+		),
 		trace !== undefined &&
 			Subscription.make('Scope/Trace', trace, id =>
 				observeRead(

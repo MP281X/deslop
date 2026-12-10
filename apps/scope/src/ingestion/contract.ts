@@ -1,4 +1,4 @@
-import {Effect, Function, Option, Schema, SchemaGetter, Struct, pipe} from 'effect'
+import {Effect, Function, Number, Option, Predicate, Schema, SchemaGetter, Struct, pipe} from 'effect'
 
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -110,6 +110,15 @@ export class MalformedExportError extends Schema.TaggedError<MalformedExportErro
 
 export type RejectedRecords = {readonly malformed: number}
 
+// One signal's instrumentation scope: the library that exported it, and the records it carried under the signal's own key.
+function scoped<F extends Schema.Struct.Fields>(fields: F) {
+	return Schema.Struct({
+		schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
+		scope: Schema.OptionFromOptionalKey(Resource),
+		...fields
+	}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
+}
+
 export type TracesRequest = typeof TracesRequest.Type
 export const TracesRequest = Schema.Struct({
 	resourceSpans: Schema.OptionFromOptionalKey(
@@ -118,13 +127,7 @@ export const TracesRequest = Schema.Struct({
 				resource: Schema.OptionFromOptionalKey(Resource),
 				schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
 				scopeSpans: Schema.OptionFromOptionalKey(
-					Schema.Array(
-						Schema.Struct({
-							schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
-							scope: Schema.OptionFromOptionalKey(Resource),
-							spans: Schema.OptionFromOptionalKey(Schema.Array(record(ExportedSpan)))
-						}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
-					)
+					Schema.Array(scoped({spans: Schema.OptionFromOptionalKey(Schema.Array(record(ExportedSpan)))}))
 				)
 			}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 		)
@@ -139,13 +142,72 @@ export const LogsRequest = Schema.Struct({
 				resource: Schema.OptionFromOptionalKey(Resource),
 				schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
 				scopeLogs: Schema.OptionFromOptionalKey(
-					Schema.Array(
-						Schema.Struct({
-							logRecords: Schema.OptionFromOptionalKey(Schema.Array(record(ExportedLog))),
-							schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
-							scope: Schema.OptionFromOptionalKey(Resource)
-						}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
-					)
+					Schema.Array(scoped({logRecords: Schema.OptionFromOptionalKey(Schema.Array(record(ExportedLog)))}))
+				)
+			}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
+		)
+	)
+})
+
+type OtlpNumber = typeof OtlpNumber.Type
+// OTLP's number encodings: a double, or an int that may arrive as a decimal string.
+const OtlpNumber = Schema.Union([Schema.Finite, Schema.String]).pipe(
+	Schema.decodeTo(Schema.Finite, {
+		decode: SchemaGetter.transform(value =>
+			Predicate.isNumber(value) ? value : Option.getOrElse(Number.parse(value), Function.constant(0))
+		),
+		encode: SchemaGetter.transform(value => `${value}`)
+	})
+)
+
+export type MetricDataPoint = typeof MetricDataPoint.Type
+export const MetricDataPoint = Schema.Struct({
+	asDouble: Schema.OptionFromOptionalKey(OtlpNumber),
+	asInt: Schema.OptionFromOptionalKey(OtlpNumber),
+	attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)),
+	// A histogram's own shape: explicit upper bounds and one count per bucket, the last of them unbounded.
+	bucketCounts: Schema.OptionFromOptionalKey(Schema.Array(OtlpNumber)),
+	count: Schema.OptionFromOptionalKey(OtlpNumber),
+	explicitBounds: Schema.OptionFromOptionalKey(Schema.Array(OtlpNumber)),
+	max: Schema.OptionFromOptionalKey(OtlpNumber),
+	min: Schema.OptionFromOptionalKey(OtlpNumber),
+	startTimeUnixNano: Schema.OptionFromOptionalKey(Nano),
+	sum: Schema.OptionFromOptionalKey(OtlpNumber),
+	timeUnixNano: Schema.OptionFromOptionalKey(Nano)
+}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
+
+export type ExportedMetric = typeof ExportedMetric.Type
+export const ExportedMetric = Schema.Struct({
+	description: Schema.OptionFromOptionalKey(Schema.String),
+	gauge: Schema.OptionFromOptionalKey(
+		Schema.Struct({dataPoints: Schema.OptionFromOptionalKey(Schema.Array(record(MetricDataPoint)))})
+	),
+	histogram: Schema.OptionFromOptionalKey(
+		Schema.Struct({
+			aggregationTemporality: Schema.OptionFromOptionalKey(Schema.Int),
+			dataPoints: Schema.OptionFromOptionalKey(Schema.Array(record(MetricDataPoint)))
+		}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
+	),
+	name: Schema.String,
+	sum: Schema.OptionFromOptionalKey(
+		Schema.Struct({
+			aggregationTemporality: Schema.OptionFromOptionalKey(Schema.Int),
+			dataPoints: Schema.OptionFromOptionalKey(Schema.Array(record(MetricDataPoint))),
+			isMonotonic: Schema.OptionFromOptionalKey(Schema.Boolean)
+		}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
+	),
+	unit: Schema.OptionFromOptionalKey(Schema.String)
+}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
+
+export type MetricsRequest = typeof MetricsRequest.Type
+export const MetricsRequest = Schema.Struct({
+	resourceMetrics: Schema.OptionFromOptionalKey(
+		Schema.Array(
+			Schema.Struct({
+				resource: Schema.OptionFromOptionalKey(Resource),
+				schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
+				scopeMetrics: Schema.OptionFromOptionalKey(
+					Schema.Array(scoped({metrics: Schema.OptionFromOptionalKey(Schema.Array(record(ExportedMetric)))}))
 				)
 			}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 		)
@@ -169,7 +231,7 @@ export const Rejection = Schema.Struct({
 	count: Schema.Natural,
 	credential: Schema.Literals(['authorization', 'cookie', 'none']),
 	lastAt: DateTimeUtcFromFiniteMillis,
-	route: Schema.Literals(['/v1/traces', '/v1/logs']),
+	route: Schema.Literals(['/v1/traces', '/v1/logs', '/v1/metrics']),
 	status: Schema.Int
 })
 
@@ -191,7 +253,7 @@ export const IngestionRejection = Schema.Struct({
 	count: Schema.Int,
 	credential: Schema.Literals(['authorization', 'cookie', 'none']),
 	lastAt: Schema.DateTimeUtcFromString,
-	route: Schema.Literals(['/v1/traces', '/v1/logs']),
+	route: Schema.Literals(['/v1/traces', '/v1/logs', '/v1/metrics']),
 	status: Schema.Int
 })
 

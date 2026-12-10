@@ -112,6 +112,7 @@ it('gives each app one full system colour, the same on a second look', () => {
 it('opens the full list of every app from the home', () => {
 	const search = listSearch({
 		all: Option.none(),
+		metric: Option.none(),
 		operation: Option.none(),
 		pane: Option.none(),
 		range: Option.some('7d'),
@@ -128,6 +129,7 @@ it('opens the full list of every app from the home', () => {
 it('keeps the app a list is opened for', () => {
 	const search = listSearch({
 		all: Option.none(),
+		metric: Option.none(),
 		operation: Option.none(),
 		pane: Option.none(),
 		range: Option.none(),

@@ -13,7 +13,6 @@ import {
 	Order,
 	Record,
 	Schema,
-	Scope,
 	Stream,
 	Struct,
 	pipe
@@ -39,6 +38,7 @@ import {
 	ourServices
 } from './contract.ts'
 import {diagnosticReads, UNAVAILABLE} from './diagnostics.ts'
+import {sharedTail, slotWake} from './live.ts'
 import {migrations} from './migrations.ts'
 import {effectiveRuntime} from './senders.ts'
 import {diagnosis} from './shared.ts'
@@ -283,7 +283,6 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				slot
 			} satisfies Activity
 		})
-		// When a quiet frame's overview next changes without a write: its oldest trace leaves the frame, or a trace without a root settles a minute after it started.
 		const listChanges = SqlSchema.findOne({
 			Request: Schema.Struct(Struct.pick(OverviewRange.fields, ['cutoff', 'settledBefore'])),
 			Result: Schema.Struct({
@@ -336,11 +335,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				// liveRead owns buffering and the cooldown; the shared stream replays its latest answer.
 				Stream.merge(wakes),
 				liveRead(read),
-				Stream.changesWith(same),
-				Stream.mapError(cause => TelemetryError.make({cause: Option.some(cause), message: UNAVAILABLE})),
-				Stream.withSpan(span, {attributes: {range, 'rpc.stream': true}}),
-				Stream.share({capacity: 1, replay: 1, strategy: 'sliding'}),
-				Effect.provideService(Scope.Scope, serviceScope)
+				sharedTail({range, same, scope: serviceScope, span})
 			)
 		}
 		const overviews = yield* Cache.make({
@@ -361,13 +356,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					'Telemetry.watchActivity',
 					readActivity(range),
 					Schema.toEquivalence(Activity),
-					// The 60 slots move on as each one passes, though nothing was written.
-					Stream.fromEffectRepeat(
-						Effect.gen(function* () {
-							const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
-							yield* Effect.sleep(Duration.millis(slot - (DateTime.toEpochMillis(yield* DateTime.now) % slot) + 1))
-						})
-					)
+					slotWake(range)
 				)
 		})
 		const diagnostics = yield* diagnosticReads(sql)

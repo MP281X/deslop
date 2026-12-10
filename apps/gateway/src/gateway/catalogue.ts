@@ -4,9 +4,11 @@ import {
 	Context,
 	Effect,
 	Equal,
+	Exit,
 	HashMap,
 	HashSet,
 	Layer,
+	Metric,
 	Option,
 	Ref,
 	Schema,
@@ -22,6 +24,7 @@ import {Headers, HttpServerRequest} from 'effect/http'
 
 import {Auth} from '@deslop/runtime/server/auth'
 import {AuthError, AuthReason, ON_BEHALF_HEADER} from '@deslop/runtime/shared/auth'
+import {DURATION_BOUNDARIES, MILLISECONDS, outcomeOf} from '@deslop/runtime/shared/metrics'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {RemoteTool, RemoteTools, ToolArguments} from './contract.ts'
@@ -34,6 +37,14 @@ import {serverIcons} from '#connections/metadata.ts'
 import {Connections, gatewayUrl} from '#connections/server.ts'
 import {Grants} from '#grants/server.ts'
 import {Upstreams} from '#upstreams/server.ts'
+
+// Upstream MCP calls by the server they name, how they ended, and how long they took.
+const MCP_CALLS = Metric.counter('gateway.mcp.calls', {description: 'Upstream MCP tool calls by server and outcome'})
+const MCP_DURATION = Metric.histogram('gateway.mcp.duration', {
+	attributes: MILLISECONDS,
+	boundaries: DURATION_BOUNDARIES,
+	description: 'Upstream MCP tool call duration in milliseconds'
+})
 
 type ToolTarget = Omit<ConnectionAccess, 'status'>
 // Every tool on a list checks the same authorized snapshot by owner.
@@ -184,18 +195,32 @@ export const makeCatalogue = Effect.gen(function* () {
 			)
 			const args = yield* Schema.decodeUnknownEffect(ToolArguments)(input ?? {})
 			return yield* withOutcome(
-				withClient(
-					server,
-					request.headers,
-					Effect.fnUntraced(function* (client) {
-						const result = yield* client.callTool(tool, args)
-						yield* Effect.ignore(connections.called(server.id, server.generation), {
-							log: 'Warn',
-							message: 'Accepted MCP call could not be counted'
-						})
-						yield* Effect.annotateCurrentSpan({'mcp.is_error': result.isError === true})
-						return result
-					})
+				Effect.flatMap(
+					Effect.timed(
+						Effect.exit(
+							withClient(
+								server,
+								request.headers,
+								Effect.fnUntraced(function* (client) {
+									const result = yield* client.callTool(tool, args)
+									yield* Effect.ignore(connections.called(server.id, server.generation), {
+										log: 'Warn',
+										message: 'Accepted MCP call could not be counted'
+									})
+									yield* Effect.annotateCurrentSpan({'mcp.is_error': result.isError === true})
+									return result
+								})
+							)
+						)
+					),
+					result =>
+						Effect.andThen(
+							Metric.update(Metric.withAttributes(MCP_CALLS, {outcome: outcomeOf(result[1]), server: server.name}), 1),
+							Effect.andThen(
+								Metric.update(Metric.withAttributes(MCP_DURATION, {server: server.name}), Duration.toMillis(result[0])),
+								Exit.isSuccess(result[1]) ? Effect.succeed(result[1].value) : Effect.failCause(result[1].cause)
+							)
+						)
 				)
 			)
 		},

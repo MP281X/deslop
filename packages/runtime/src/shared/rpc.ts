@@ -1,8 +1,9 @@
-import {Context, Effect, Layer, Option, Schema} from 'effect'
+import {Context, Duration, Effect, Exit, Layer, Metric, Option, Schema} from 'effect'
 
 import {RpcMiddleware, RpcSchema} from 'effect/rpc'
 import type {Rpc} from 'effect/rpc'
 
+import {outcomeOf, rpcDuration, rpcRequests, rpcStreamsActive} from '#shared/metrics.ts'
 import {withOutcome} from '#shared/spans.ts'
 
 // One tag marks every subscription's spans on both ends, so Scope never reads a stream as a failed call.
@@ -10,6 +11,41 @@ export class RpcStream extends RpcMiddleware.Service<RpcStream>()('@deslop/runti
 
 // How every unary call ended, on the span RpcServer opens around it: `ok`, or the failure's tag.
 export class RpcOutcome extends RpcMiddleware.Service<RpcOutcome>()('@deslop/runtime/shared/rpc/RpcOutcome') {}
+
+// Every call counts against its method, and its outcome names the failure; a subscription counts while it is open.
+export class RpcMetrics extends RpcMiddleware.Service<RpcMetrics>()('@deslop/runtime/shared/rpc/RpcMetrics') {}
+
+export const layerRpcMetrics = Layer.succeed(
+	RpcMetrics,
+	RpcMetrics.of((effect, options) => {
+		if (RpcSchema.isStreamSchema(options.rpc.successSchema)) {
+			const active = Metric.withAttributes(rpcStreamsActive, {method: options.rpc._tag})
+			// The request's scope outlives a subscription's stream, so the gauge falls when it closes.
+			return Effect.andThen(
+				Effect.acquireRelease(
+					Effect.andThen(
+						Metric.update(Metric.withAttributes(rpcRequests, {method: options.rpc._tag, outcome: 'ok'}), 1),
+						Metric.update(active, 1)
+					),
+					() => Metric.update(active, -1)
+				),
+				effect
+			)
+		}
+		return Effect.flatMap(Effect.timed(Effect.exit(effect)), timed => {
+			const [duration, exit] = timed
+			return Metric.update(
+				Metric.withAttributes(rpcRequests, {method: options.rpc._tag, outcome: outcomeOf(exit)}),
+				1
+			).pipe(
+				Effect.andThen(
+					Metric.update(Metric.withAttributes(rpcDuration, {method: options.rpc._tag}), Duration.toMillis(duration))
+				),
+				Effect.andThen(Exit.isSuccess(exit) ? Effect.succeed(exit.value) : Effect.failCause(exit.cause))
+			)
+		})
+	})
+)
 
 // Set only while consuming a read. The tag is from the contract, never from its payload.
 export const ReadMethod = Context.Reference<Option.Option<(tag: string) => void>>(

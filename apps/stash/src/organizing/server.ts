@@ -10,6 +10,7 @@ import {
 	Function,
 	HashSet,
 	Layer,
+	Metric,
 	MutableHashMap,
 	Option,
 	Result,
@@ -34,6 +35,10 @@ import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {asNotesError} from '#notes/writes.ts'
 import {Pages} from '#rules/server.ts'
+
+// Notes that finished and failed an organizing run.
+const notesProcessed = Metric.counter('stash.notes.processed', {description: 'Notes read and organized'})
+const notesFailed = Metric.counter('stash.notes.failed', {description: 'Notes whose read failed'})
 
 type FailedNote = typeof FailedNote.Type
 const FailedNote = Schema.Struct(Struct.pick(Note.fields, ['id', 'requester']))
@@ -146,10 +151,14 @@ export const layerOrganizing = Layer.effectDiscard(
 											onSome: note => {
 												if (visibleStatus(note.status) !== 'organizing') return Effect.void
 												return readNote(note).pipe(
+													Effect.trackSuccesses(notesProcessed, Function.constant(1)),
 													Effect.andThen(pages.touched),
 													// The reader's message is safe to show, and some, such as a missing key, say what to do.
 													Effect.catchTag('NotesError', error =>
-														notes.persist(id, NoteChange.cases.fail.make({issue: error.message}))
+														Effect.andThen(
+															Metric.update(notesFailed, 1),
+															notes.persist(id, NoteChange.cases.fail.make({issue: error.message}))
+														)
 													)
 												)
 											}
