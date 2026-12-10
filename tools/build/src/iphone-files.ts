@@ -1,5 +1,7 @@
 import {Array, Effect, FileSystem, Function, Option, Path, Schema, String, pipe} from 'effect'
 
+import {bundleIds} from '@deslop/runtime/shared/bundle-id'
+
 const TARGETS = '.expo/targets'
 const TARGET_SOURCES = 'src/targets'
 const MODULE_SOURCES = 'src/modules'
@@ -53,6 +55,7 @@ export default {
 	${Option.match(options.icon, {onNone: Function.constant(''), onSome: icon => `icon: ${encode(icon)},`})}
 	ios: {
 		${Option.contains(options.auth, true) ? 'associatedDomains: [`webcredentials:${new URL(origins.authOrigin).hostname}`],' : ''}
+		bundleIdentifier: ${encode(bundleIds(slug).release)},
 		...ios,
 		...variant.ios,
 		infoPlist: {

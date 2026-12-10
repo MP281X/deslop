@@ -2,6 +2,8 @@ import {Array, Effect, FileSystem, Option, Path, Record, Schema, String, pipe} f
 
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
+import {APP_CATALOG, appCatalog, writeAppCatalog} from '@deslop/create/app-catalog'
+
 type Workspace = typeof Workspace.Type
 const Workspace = Schema.fromJsonString(
 	Schema.Struct({
@@ -93,8 +95,19 @@ const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
 	return [...imports, ...expo]
 })
 
-export const checkManifests = Effect.gen(function* () {
-	const findings = yield* pipe(
+// The checked-in catalog matches what the manifests write.
+const catalogFindings = Effect.gen(function* () {
+	if ((yield* (yield* FileSystem.FileSystem).readFileString(APP_CATALOG)) === (yield* appCatalog('.'))) {
+		return Array.empty<string>()
+	}
+	return [`${APP_CATALOG}: stale against apps/*/package.json; run \`deslop-lint manifests --fix\`.`]
+})
+
+// With fix, the catalog is written first, so only what it cannot settle is reported.
+export const checkManifests = Effect.fn('Manifests.checkManifests')(function* (options: {readonly fix: boolean}) {
+	if (options.fix) yield* writeAppCatalog('.')
+	const catalog = yield* catalogFindings
+	const manifests = yield* pipe(
 		yield* (yield* ChildProcessSpawner.ChildProcessSpawner).string(
 			ChildProcess.make('git', ['ls-files', '-z', '--', 'package.json', '*/package.json'], {
 				forceKillAfter: '5 seconds'
@@ -105,5 +118,6 @@ export const checkManifests = Effect.gen(function* () {
 		Effect.forEach(manifestFindings, {concurrency: 1}),
 		Effect.map(Array.flatten)
 	)
+	const findings = [...catalog, ...manifests]
 	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
 })

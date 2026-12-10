@@ -4,13 +4,19 @@ import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
 import {Array, Effect, FileSystem, Function, Option, Path, Record, Schema, String, pipe} from 'effect'
 
-import {Command} from 'effect/cli'
+import {Command, Flag} from 'effect/cli'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 import {checkManifests} from '#manifests.ts'
 
 type Manifest = typeof Manifest.Type
 const Manifest = Schema.fromJsonString(Schema.Struct({version: Schema.String}))
+type StyledManifest = typeof StyledManifest.Type
+const StyledManifest = Schema.fromJsonString(
+	Schema.Struct({
+		config: Schema.Struct({web: Schema.Struct({document: Schema.OptionFromOptionalKey(Schema.Literal('profile'))})})
+	})
+)
 
 const checkAppStyle = Effect.fnUntraced(function* (app: string) {
 	const fs = yield* FileSystem.FileSystem
@@ -39,11 +45,22 @@ const checkAppStyle = Effect.fnUntraced(function* (app: string) {
 	}
 })
 
+// A profile document brings its own styles; every other app draws with the shared ones.
 const checkAppStyles = Effect.fnUntraced(function* () {
+	const fs = yield* FileSystem.FileSystem
+	const path = yield* Path.Path
 	yield* pipe(
-		yield* (yield* FileSystem.FileSystem).readDirectory('apps'),
-		Array.filter(app => app !== 'portfolio'),
-		Effect.forEach(checkAppStyle, {concurrency: 1})
+		yield* fs.readDirectory('apps'),
+		Effect.filter(
+			Effect.fnUntraced(function* (app) {
+				return !Option.contains(
+					(yield* Schema.decodeEffect(StyledManifest)(yield* fs.readFileString(path.join('apps', app, 'package.json'))))
+						.config.web.document,
+					'profile'
+				)
+			})
+		),
+		Effect.flatMap(Effect.forEach(checkAppStyle, {concurrency: 1}))
 	)
 })
 
@@ -187,7 +204,17 @@ const command = pipe(
 		Command.make('app-styles', {}, checkAppStyles),
 		Command.make('app-files', {}, () => checkAppFiles),
 		Command.make('agent-text', {}, () => checkAgentText),
-		Command.make('manifests', {}, () => checkManifests)
+		Command.make(
+			'manifests',
+			{
+				fix: pipe(
+					Flag.Boolean('fix'),
+					Flag.withDefault(false),
+					Flag.withDescription('Rewrite the app catalog from the manifests first.')
+				)
+			},
+			checkManifests
+		)
 	])
 )
 

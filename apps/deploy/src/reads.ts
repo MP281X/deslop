@@ -24,13 +24,14 @@ import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
 import type {ApnsToken} from '@deslop/runtime/shared/apns'
 import {AuthError} from '@deslop/runtime/shared/auth'
+import {bundleIds} from '@deslop/runtime/shared/bundle-id'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
 import {ReachInput} from '#exposures/contract.ts'
-import {AppId, ItemId, Snapshot} from '#inventory/contract.ts'
+import {AppId, InventoryWatch, ItemId} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 import {MachineHistory} from '#metrics/contract.ts'
@@ -86,7 +87,7 @@ export function rangeOf(route: DeployRoute): TimeFrame {
 
 type SavedDeploy = typeof SavedDeploy.Type
 const SavedDeploy = Schema.Struct({
-	inventory: Snapshot,
+	inventory: InventoryWatch,
 	machine: Schema.OptionFromOptionalKey(MachineHistory),
 	range: TimeFrame
 })
@@ -153,7 +154,9 @@ const makeReads = Effect.fnUntraced(function* () {
 			const context = yield* AtomRegistry.getResult(registry, Client.runtime)
 			if (!Option.contains(registry.get(signedInAtom), generation)) return
 			yield* Client.pipe(
-				Effect.flatMap(call => call('push.register', {bundle: 'xyz.mp281x.deploy', token: Redacted.make(token)})),
+				Effect.flatMap(call =>
+					call('push.register', {bundle: bundleIds('deploy').release, token: Redacted.make(token)})
+				),
 				Effect.provideContext(context)
 			)
 		}),

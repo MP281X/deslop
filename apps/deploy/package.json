@@ -71,7 +71,6 @@
 		"iphone": {
 			"auth": true,
 			"ios": {
-				"bundleIdentifier": "xyz.mp281x.deploy",
 				"deploymentTarget": "26.0",
 				"icon": "./src/iphone/app.icon",
 				"supportsTablet": true

@@ -4,13 +4,14 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {ApnsToken, Device} from '@deslop/runtime/shared/apns'
+import {bundleIds} from '@deslop/runtime/shared/bundle-id'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 
 import {ChapterIdentity} from '#chapters/contract.ts'
 
 // The release app on the iPhone, the release app on the Simulator, and the development variant on the Simulator: the Simulator adds `.dev`, which the APNs sender reads as Apple's sandbox.
 export type ChapterBundle = typeof ChapterBundle.Type
-export const ChapterBundle = Schema.Literals(['xyz.mp281x.opm', 'xyz.mp281x.opm.dev', 'xyz.mp281x.opm.dev.dev'])
+export const ChapterBundle = Schema.Literals([bundleIds('opm').release, bundleIds('opm').dev, bundleIds('opm').devDev])
 
 export class PushError extends Schema.TaggedError<PushError>()('PushError', {
 	cause: LocalCause,

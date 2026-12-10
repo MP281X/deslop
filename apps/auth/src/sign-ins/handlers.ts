@@ -7,6 +7,7 @@ import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {Origins} from '@deslop/runtime/server/origins'
 import {SESSION_COOKIE} from '@deslop/runtime/shared/auth'
+import {bundleIds} from '@deslop/runtime/shared/bundle-id'
 
 import {SignIns, loginCookie} from './server.ts'
 import {parentDomain} from './shared.ts'
@@ -31,9 +32,10 @@ font:${styles.line.fontSize}px/${styles.line.lineHeight}px system-ui"><p role="s
 
 const association = {
 	webcredentials: {
-		apps: Array.flatMap(AppSignIn.fields.app.literals, slug =>
-			Array.map(['', '.dev'], suffix => `99K7MQUK7F.xyz.mp281x.${slug}${suffix}`)
-		)
+		apps: Array.flatMap(AppSignIn.fields.app.literals, app => {
+			const ids = bundleIds(app)
+			return Array.map([ids.release, ids.dev], id => `99K7MQUK7F.${id}`)
+		})
 	}
 }
 

@@ -39,6 +39,7 @@ function unitItem(id: ItemId) {
 function inventory(ids: readonly ItemId[], options: {readonly failed: boolean}) {
 	return AsyncResult.success({
 		items: Array.map(ids, unitItem),
+		scopeOrigin: Option.none(),
 		sources: [{error: Option.liftPredicate('unavailable', () => options.failed), name: 'User services'}],
 		time: now
 	})
@@ -199,6 +200,7 @@ it('a job opened from its service goes back to that service, a service back to t
 	const rows = rowsOf(
 		AsyncResult.success({
 			items: [unitItem(first), {...unitItem(job), scheduled: Option.some(true)}],
+			scopeOrigin: Option.none(),
 			sources: [],
 			time: now
 		})

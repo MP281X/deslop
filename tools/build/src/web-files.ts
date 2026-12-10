@@ -43,6 +43,8 @@ const Web = Schema.Struct({
 	document: Schema.OptionFromOptional(Schema.Literal('profile')),
 	heap: Schema.OptionFromOptional(Schema.Int),
 	icon: Schema.String,
+	// `default` leaves the on-screen keyboard over the page instead of resizing it.
+	interactiveWidget: Schema.OptionFromOptional(Schema.Literal('default')),
 	preload: Schema.OptionFromOptional(Schema.Array(Schema.Literals(['account', 'runtime']))),
 	startup: Schema.OptionFromOptional(
 		Schema.Struct({
@@ -53,8 +55,7 @@ const Web = Schema.Struct({
 	),
 	styles: Schema.OptionFromOptional(Schema.Array(Schema.Literals(['waterfall']))),
 	title: Schema.String,
-	tools: Schema.OptionFromOptional(Schema.Array(Schema.String)),
-	viewport: Schema.OptionFromOptional(Schema.Literal('stash'))
+	tools: Schema.OptionFromOptional(Schema.Array(Schema.String))
 })
 
 export type WebManifest = typeof WebManifest.Type
@@ -72,10 +73,8 @@ function escaped(value: string) {
 function houseHead(web: Web) {
 	return [
 		'<meta charset="UTF-8" />',
-		`<meta name="viewport" content="${
-			Option.contains(web.viewport, 'stash')
-				? 'width=device-width, initial-scale=1, viewport-fit=cover'
-				: 'width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content'
+		`<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover${
+			Option.contains(web.interactiveWidget, 'default') ? '' : ', interactive-widget=resizes-content'
 		}" />`,
 		...ICON_LINKS,
 		...pipe(

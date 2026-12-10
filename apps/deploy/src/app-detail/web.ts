@@ -44,7 +44,12 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 	]
 	const links = [
 		...Option.toArray(
-			Option.map(tracesSite(app, screen.range), site => ({color: undefined, id: 'scope', name: 'Scope', url: site.url}))
+			Option.map(tracesSite(app, screen.range, screen.scopeOrigin), site => ({
+				color: undefined,
+				id: 'scope',
+				name: 'Scope',
+				url: site.url
+			}))
 		),
 		...Array.flatMap(app.exposures, site => {
 			const color = site.status === undefined ? undefined : colorOf(site.status)

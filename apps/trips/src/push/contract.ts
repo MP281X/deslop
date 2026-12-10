@@ -5,6 +5,7 @@ import {Model} from 'effect/schema'
 
 import {ApnsToken, Device as ApnsDevice} from '@deslop/runtime/shared/apns'
 import {RpcMember} from '@deslop/runtime/shared/auth'
+import {bundleIds} from '@deslop/runtime/shared/bundle-id'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 
 import {FlightId} from '#flights/contract.ts'
@@ -16,7 +17,7 @@ export class PushError extends Schema.TaggedError<PushError>()('PushError', {
 
 export type PushBundle = typeof PushBundle.Type
 // The release app, on Apple's production push service, and the Simulator build, on its sandbox; the server pushes to no other app.
-export const PushBundle = Schema.Literals(['xyz.mp281x.trips', 'xyz.mp281x.trips.dev'])
+export const PushBundle = Schema.Literals([bundleIds('trips').release, bundleIds('trips').dev])
 
 export type PhoneId = typeof PhoneId.Type
 // The iPhone a token belongs to, as iOS names it for this developer's apps: a Live Activity tells its changes only to the phone it runs on.
