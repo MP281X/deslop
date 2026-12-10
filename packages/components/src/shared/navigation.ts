@@ -17,13 +17,25 @@ import {Mount, Router} from 'effect/ui'
 
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
 
-export type AppHistory = {readonly entries: readonly string[]; readonly index: number; readonly seq: number}
-export type AppLocation = {readonly action: Router.Action; readonly seq: number; readonly url: string}
+// `base` is the Router's history index of `entries[0]`.
+export type AppHistory = {
+	readonly base: number
+	readonly entries: readonly string[]
+	readonly index: number
+	readonly seq: number
+}
+export type AppLocation = {
+	readonly action: Router.Action
+	readonly index: number
+	readonly seq: number
+	readonly url: string
+}
 
-export function move(history: AppHistory, location: AppLocation) {
+export function move(history: AppHistory, location: AppLocation): AppHistory {
 	if (location.seq <= history.seq) return history
 	if (location.action === 'push') {
 		return {
+			base: history.base,
 			entries: pipe(history.entries, Array.take(history.index + 1), Array.append(location.url)),
 			index: history.index + 1,
 			seq: location.seq
@@ -31,6 +43,7 @@ export function move(history: AppHistory, location: AppLocation) {
 	}
 	if (location.action === 'replace') {
 		return {
+			base: history.base,
 			entries: Array.map(history.entries, (entry, at) => {
 				if (at === history.index) return location.url
 				return entry
@@ -39,25 +52,23 @@ export function move(history: AppHistory, location: AppLocation) {
 			seq: location.seq
 		}
 	}
-	// The Router doesn't expose the browser's history index. Only trust a pop to a known, unambiguous entry.
-	function matches(entry: string) {
-		return entry === location.url
+	// A pop outside the entries seen so far, such as before this session's first one, starts over from there.
+	const index = location.index - history.base
+	if (index < 0 || index >= history.entries.length) {
+		return {base: location.index, entries: [location.url], index: 0, seq: location.seq}
 	}
-	return pipe(
-		history.entries,
-		Array.findFirstIndex(matches),
-		Option.filter(index => pipe(history.entries, Array.findLastIndex(matches), Option.contains(index))),
-		Option.match({
-			onNone: () => ({entries: [location.url], index: 0, seq: location.seq}),
-			onSome: index => ({entries: history.entries, index, seq: location.seq})
-		})
-	)
+	return {base: history.base, entries: history.entries, index, seq: location.seq}
 }
 
 export const trackHistory = Effect.gen(function* () {
 	const router = yield* Router.Router
 	const initial = router.location()
-	const history = yield* SubscriptionRef.make<AppHistory>({entries: [initial.url], index: 0, seq: initial.seq})
+	const history = yield* SubscriptionRef.make<AppHistory>({
+		base: initial.index,
+		entries: [initial.url],
+		index: 0,
+		seq: initial.seq
+	})
 	yield* router.changes.pipe(
 		Stream.runForEach(location => SubscriptionRef.update(history, state => move(state, location))),
 		Effect.forkScoped({startImmediately: true})
