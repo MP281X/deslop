@@ -1,6 +1,5 @@
 import {Array, Option, pipe} from 'effect'
 
-import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -42,8 +41,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 					},
 					retry: screen.retry
 				}),
-				...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem)),
-				updateBar(h, system)
+				...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
 			)
 		)
 	})

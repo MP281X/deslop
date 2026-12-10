@@ -2,7 +2,6 @@ import {Native} from '@effect/ui-native'
 
 import {Array, Function, Option} from 'effect'
 
-import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {system} from '@deslop/components/native/grouped'
 import {splitPane} from '@deslop/components/native/split'
@@ -62,8 +61,7 @@ export const ScopeIPhoneApp = scopeApp()(Native.vocabulary, (h, screen) =>
 									},
 									retry: screen.retry
 								}),
-								...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem)),
-								updateBar(h, system)
+								...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
 							),
 					onSome: Function.identity
 				})

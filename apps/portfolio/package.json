@@ -46,7 +46,6 @@
 		"effect": "latest",
 		"expo": "latest",
 		"expo-system-ui": "latest",
-		"expo-updates": "latest",
 		"react": "latest",
 		"react-native": "latest",
 		"tailwindcss": "latest"

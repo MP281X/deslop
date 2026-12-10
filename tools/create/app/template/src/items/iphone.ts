@@ -1,11 +1,12 @@
 import {Array, Function, Option} from 'effect'
 
-import {overlay, updateBar} from '@deslop/components/native'
+import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {list, row, section, splitPane} from '@deslop/components/native/pane'
+import {list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/pane'
+import {splitPane} from '@deslop/components/native/split'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
 import type {PaneRead} from '@deslop/components/panes'
@@ -82,8 +83,7 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 						retry: screen.retry
 					}),
 					overlay(h, system, {sheet}),
-					...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem)),
-					updateBar(h, system)
+					...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
 				)
 		)
 	})

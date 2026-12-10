@@ -49,7 +49,7 @@ Public TestFlight and App Store release are separate outward actions.
 `simulator.yaml` builds only a stack's top branch: it skips a branch that an open PR targets. The app bundles the JavaScript of the commit that built it. From that commit's worktree, with nothing uncommitted under the app or `packages`, download the matching build:
 
 ```bash
-native=$(cd apps/stash && vp exec deslop-iphone fingerprint | jq -er .runtimeVersion)
+native=$(cd apps/stash && vp exec deslop-iphone fingerprint)
 bundle=$(git rev-parse HEAD:apps/stash HEAD:packages HEAD:tools/build HEAD:package.json HEAD:pnpm-lock.yaml HEAD:pnpm-workspace.yaml HEAD:vite.config.ts)
 fingerprint=$(printf '%s\n' "$native" "$bundle" | sha256sum | cut -c1-64)
 recipe=$(git rev-parse HEAD:.github/workflows/simulator.yaml | sha256sum | cut -c1-12)
@@ -60,7 +60,7 @@ tar -xzf /tmp/stash-sim/simulator.tar.gz -C /tmp/stash-sim
 
 The other iPhone apps build the same way.
 
-For RPCs not yet in production, run `vp install` and the T3 project's `preview` script with `APP=<app>` in a uniquely named detached worktree of the build's commit, with a copy of `.deslop/<app>`, and give its port a tailnet address with Deploy's `create_exposure`, never Funnel; the preview admits the simulator as the local developer without Auth sign-in. From `apps/<app>` in that worktree, run `vp exec deslop-iphone configure`, then `EXPO_PUBLIC_APP_URL=<origin> vp exec expo export:embed --platform ios --entry-file "$PWD/.expo/entry.ts" --dev false --bytecode --bundle-output /tmp/main.jsbundle`. Replace `main.jsbundle` in a copy of the downloaded `.app`. On the Mac, run `plutil -replace EXUpdatesEnabled -bool NO <app>.app/Expo.plist` so Expo can't load a production update, then `codesign --force --sign - <app>.app` before installing it on the simulator. Afterwards run the project's `stop` script, `remove_exposure`, and remove the scratch worktree.
+For RPCs not yet in production, run `vp install` and the T3 project's `preview` script with `APP=<app>` in a uniquely named detached worktree of the build's commit, with a copy of `.deslop/<app>`, and give its port a tailnet address with Deploy's `create_exposure`, never Funnel; the preview admits the simulator as the local developer without Auth sign-in. From `apps/<app>` in that worktree, run `vp exec deslop-iphone configure`, then `EXPO_PUBLIC_APP_URL=<origin> vp exec expo export:embed --platform ios --entry-file "$PWD/.expo/entry.ts" --dev false --bytecode --bundle-output /tmp/main.jsbundle`. Replace `main.jsbundle` in a copy of the downloaded `.app`. On the Mac, run `codesign --force --sign - <app>.app` before installing it on the simulator. Afterwards run the project's `stop` script, `remove_exposure`, and remove the scratch worktree.
 
 ## Native tools
 

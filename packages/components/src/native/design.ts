@@ -8,10 +8,9 @@ import {Array, Option, pipe} from 'effect'
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 
 import {systemConfirmation} from './confirmation.ts'
-import {GLASS, defaultSystem, hosted, isSwiftUI} from './expo-ui.ts'
+import {defaultSystem, hosted, isSwiftUI} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
 import {placedToolbar, systemSheet} from './navigation.ts'
-import {UpdateModel} from './update.ts'
 
 import {paneChildren} from '#src/shared/model.ts'
 import type {LayoutOptions, SheetOptions} from '#src/shared/model.ts'
@@ -49,44 +48,6 @@ export function overlay<M, R>(
 	)
 }
 
-export function updateBar<M>(h: Native.H<M>, ui: ExpoUi) {
-	return UpdateModel(h, {
-		key: 'update',
-		view: update =>
-			h.view
-				.style({bottom: 12, left: 0, position: 'absolute', right: 0})
-				.prop('pointerEvents', 'box-none')
-				.children(
-					update.ready &&
-						ui
-							.Host<M>()
-							.style({alignSelf: 'center'})
-							.prop('matchContentsHorizontal', true)
-							.prop('matchContentsVertical', true)
-							.children(
-								ui
-									.Stack<M>()
-									.prop('spacing', 16)
-									.prop('modifiers', [{$type: 'padding', bottom: 5, leading: 16, top: 5, trailing: 5}, GLASS])
-									.children(
-										ui.Text<M>().prop('text', 'New version ready'),
-										update.restart(
-											ui
-												.Button<M>()
-												.prop('label', 'Restart')
-												.prop('modifiers', [
-													{$type: 'buttonStyle', style: 'borderedProminent'},
-													{$type: 'buttonBorderShape', shape: 'capsule'},
-													{$type: 'controlSize', size: 'small'}
-												]),
-											'buttonPress'
-										)
-									)
-							)
-				)
-	})
-}
-
 export function Layout<M, R>(
 	h: Native.H<M>,
 	options: LayoutOptions<Native.NoTextInput<M, R>> & {content: Native.NoTextInput<M, R>; portfolio?: boolean},
@@ -110,7 +71,6 @@ export function Layout<M, R>(
 					)
 				)
 			),
-		overlay(h, ui, {sheet: options.sheet}),
-		updateBar(h, ui)
+		overlay(h, ui, {sheet: options.sheet})
 	)
 }
