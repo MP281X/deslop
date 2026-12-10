@@ -3,6 +3,7 @@ import {Array, Filter, Function, Option, pipe} from 'effect'
 import type {View} from 'effect/ui'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
+import {compactCountFormat, countFormat} from '@deslop/components/format'
 import type {MirrorBar} from '@deslop/components/slots'
 import {kpiStrip} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -12,7 +13,6 @@ import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
 import {chartCell, list, row, rowAction, section} from '@deslop/components/web/split'
 import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
-import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
 
 import type {GatewayScreen} from '#app'
 

@@ -2,7 +2,7 @@ import {Array, DateTime, Function, HashSet, MutableHashMap, Number, Option, Orde
 
 import {axisPosition, restartPositions} from '@deslop/components/chart'
 import type {ReadingOptions} from '@deslop/components/chart'
-import {inZone} from '@deslop/runtime/shared/format'
+import {inZone} from '@deslop/components/format'
 
 import {processTree} from './shared.ts'
 import type {ProcessNode} from './shared.ts'

@@ -15,6 +15,7 @@
 		"./board": "./src/shared/board.ts",
 		"./chart": "./src/shared/chart.ts",
 		"./components": "./src/shared/components.ts",
+		"./format": "./src/shared/format.ts",
 		"./navigation": "./src/shared/navigation.ts",
 		"./shell": "./src/shared/shell.ts",
 		"./slots": "./src/shared/slots.ts",

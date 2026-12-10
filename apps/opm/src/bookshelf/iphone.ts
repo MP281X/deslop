@@ -2,6 +2,7 @@ import {Array, Number, Option} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
+import {compactCountFormat} from '@deslop/components/format'
 import {nativeComponents} from '@deslop/components/native/components'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {splitPane} from '@deslop/components/native/split'
@@ -10,7 +11,6 @@ import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import type {PaneRead} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
-import {compactCountFormat} from '@deslop/runtime/shared/format'
 
 import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'

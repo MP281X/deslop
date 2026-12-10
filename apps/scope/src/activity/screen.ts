@@ -4,11 +4,11 @@ import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 
 import {HEADROOM, bars} from '@deslop/components/board'
+import {compactCountFormat, durationOf} from '@deslop/components/format'
 import {Scheme} from '@deslop/components/styles'
 import {systemColor, systemTextColor} from '@deslop/components/system-colors'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
-import {compactCountFormat, durationOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {ScopeReads, ScopeRoute, rangeOf} from '#reads'

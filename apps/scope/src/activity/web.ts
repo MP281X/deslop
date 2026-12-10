@@ -3,11 +3,11 @@ import {Option} from 'effect'
 import type {View} from 'effect/ui'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
+import {compactCountFormat} from '@deslop/components/format'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
 import {LogoTile} from '@deslop/components/web/tile'
-import {compactCountFormat} from '@deslop/runtime/shared/format'
 
 import type {ScopeScreen} from '#app'
 

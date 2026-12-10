@@ -3,8 +3,8 @@ import {Array, DateTime, Duration, Function, Number, Option, Order, Record, Stri
 import {AsyncResult} from 'effect/reactivity'
 
 import {bars} from '@deslop/components/board'
+import {usdOf} from '@deslop/components/format'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
-import {usdOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'

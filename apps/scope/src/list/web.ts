@@ -1,12 +1,12 @@
 import {Array, Filter, Function, Number, Option, Order, Record, String, pipe} from 'effect'
 
 import {momentLabel} from '@deslop/components/board'
+import {compactCountFormat, inZone} from '@deslop/components/format'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {chartCell, list, row, section} from '@deslop/components/web/split'
 import type {RowMark} from '@deslop/components/web/split'
-import {compactCountFormat, inZone} from '@deslop/runtime/shared/format'
 
 import type {ScopeScreen} from '#app'
 import {metricPath} from '#reads'

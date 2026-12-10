@@ -1,5 +1,6 @@
 import {Array, HashSet, Option, pipe} from 'effect'
 
+import {compactCountFormat} from '@deslop/components/format'
 import type {PaneRead} from '@deslop/components/panes'
 import {seriesHero} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -7,7 +8,6 @@ import type {WebHost} from '@deslop/components/web/page'
 import {list, row, rowAction, section} from '@deslop/components/web/split'
 import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
-import {compactCountFormat} from '@deslop/runtime/shared/format'
 
 import type {OpmScreen} from '#app'
 

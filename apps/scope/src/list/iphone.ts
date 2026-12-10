@@ -1,5 +1,6 @@
 import {Array, Filter, Number, Option, Order, Record, Schema, String, pipe} from 'effect'
 
+import {compactCountFormat} from '@deslop/components/format'
 import type {SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
@@ -10,7 +11,6 @@ import {system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import {compactCountFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'

@@ -3,6 +3,7 @@ import {Array, Filter, Function, Option, pipe} from 'effect'
 import type {View} from 'effect/ui'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
+import {compactCountFormat, countFormat} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {systemColor} from '@deslop/components/system-colors'
@@ -15,7 +16,6 @@ import type {WebHost} from '@deslop/components/web/page'
 import {chartCell, headerActions, list, row, section} from '@deslop/components/web/split'
 import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
 import {UserId} from '@deslop/runtime/shared/auth'
-import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
 
 import {AuthRoute} from '#reads'
 

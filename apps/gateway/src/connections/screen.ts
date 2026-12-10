@@ -3,8 +3,8 @@ import {Array, Option, Order, Record, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {countFormat} from '@deslop/components/format'
 import type {RowData} from '@deslop/components/row'
-import {countFormat} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {GatewayReadFailure} from '#reads'

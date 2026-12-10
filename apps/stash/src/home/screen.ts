@@ -18,10 +18,10 @@ import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {UiSchema} from 'effect/ui'
 
-import {HEADROOM, bars, timeFormat} from '@deslop/components/board'
+import {HEADROOM, bars, momentOf} from '@deslop/components/board'
+import {countFormat, dayOf, inZone} from '@deslop/components/format'
 import {blockingFailure} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
-import {countFormat, dayOf} from '@deslop/runtime/shared/format'
 import {Account} from '@deslop/runtime/shared/schema'
 import {TIME_FRAME_DURATIONS, TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -186,14 +186,13 @@ export function chartOf(
 	)
 	const totals = Array.map(counts, slot => Number.sumAll(Array.map(Record.values(slot), Array.length)))
 	const most = Array.reduce(totals, 1, Number.max)
-	const format = timeFormat(range)
+	function moment(x: number) {
+		return momentOf(range, length, start + length * x)
+	}
 	return {
 		legend,
 		// What a finger on the iPhone's chart reads for each slot.
-		readouts: Array.map(
-			totals,
-			(total, x) => `${format.format(start + length * x)} · ${countFormat.format(total)} saved`
-		),
+		readouts: Array.map(totals, (total, x) => `${moment(x)} · ${countFormat.format(total)} saved`),
 		saved: placed.length,
 		// Each save with every tag it carries, for the tags' own counts.
 		saves: Array.filterMap(notes, note =>
@@ -204,10 +203,7 @@ export function chartOf(
 			)
 		),
 		slots: shape.count,
-		ticks: Array.map([0, Math.floor((shape.count - 1) / 2), shape.count - 1], x => ({
-			label: format.format(start + length * x),
-			x
-		})),
+		ticks: Array.map([0, Math.floor((shape.count - 1) / 2), shape.count - 1], x => ({label: moment(x), x})),
 		totals,
 		up: Array.flatMap(counts, (slot, x) =>
 			bars(
@@ -235,7 +231,6 @@ type FeedRow = {
 export function feedOf(changes: readonly (typeof RuleChange.json.Type)[], range: TimeFrame, now: DateTime.Utc) {
 	const since = DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range])
 	const zone = DateTime.zoneMakeLocal()
-	const title = new Intl.DateTimeFormat(undefined, {day: 'numeric', month: 'short', weekday: 'short'})
 	return pipe(
 		changes,
 		Array.filter(change => change.kind !== 'removed' && DateTime.isGreaterThanOrEqualTo(change.createdAt, since)),
@@ -255,7 +250,7 @@ export function feedOf(changes: readonly (typeof RuleChange.json.Type)[], range:
 						text: `${change.tag} · ${change.heading}: ${change.rule}`
 					}) satisfies FeedRow
 			),
-			title: title.format(DateTime.toEpochMillis(Array.headNonEmpty(entry[1]).createdAt))
+			title: inZone(Array.headNonEmpty(entry[1]).createdAt, 'weekday')
 		}))
 	)
 }

@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime} from 'effect'
 
-import {clockIn, compactCountFormat, isSameDay} from './format.ts'
+import {clockIn, compactCountFormat, isSameDay} from '#src/shared/format.ts'
 
 it('reads a 24-hour clock in the zone given, not this device’s', () => {
 	const at = DateTime.makeUnsafe('2026-11-29T23:05:00Z')

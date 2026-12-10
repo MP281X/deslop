@@ -1,5 +1,6 @@
 import {Array, HashSet, Number, Option, pipe} from 'effect'
 
+import {compactCountFormat} from '@deslop/components/format'
 import {command, contextMenu} from '@deslop/components/native/commands'
 import {seriesHero} from '@deslop/components/native/hero'
 import {Modifier} from '@deslop/components/native/modifiers'
@@ -11,7 +12,6 @@ import type {PaneRead} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
-import {compactCountFormat} from '@deslop/runtime/shared/format'
 
 import type {OpmScreen} from '#app'
 

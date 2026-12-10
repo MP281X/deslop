@@ -1,8 +1,8 @@
 import {Array, DateTime, Function, Option, Record, pipe} from 'effect'
 
+import {clockIn} from '@deslop/components/format'
 import type {SFSymbol} from '@deslop/components/model'
 import type {RowData} from '@deslop/components/row'
-import {clockIn} from '@deslop/runtime/shared/format'
 
 import {troubleOf} from './shared.ts'
 

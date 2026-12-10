@@ -1,7 +1,7 @@
 import {Array, DateTime, Equal, Function, HashMap, Option, String, pipe} from 'effect'
 
+import {ageOf, inZone, durationOf} from '@deslop/components/format'
 import type {ToolbarActionOptions, ToolbarMenuItemOptions} from '@deslop/components/model'
-import {ageOf, inZone, durationOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployRoute, isDetail, scopePath} from '#reads'

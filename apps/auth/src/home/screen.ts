@@ -3,9 +3,9 @@ import {Array, DateTime, Function, Number, Option, Order, Record, Schema, String
 import {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, bars} from '@deslop/components/board'
+import {compactCountFormat, countFormat} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
 import {UserId} from '@deslop/runtime/shared/auth'
-import {compactCountFormat, countFormat} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {isBoard, isHome, rangeOf, readValue} from '#reads'

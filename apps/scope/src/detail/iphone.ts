@@ -1,5 +1,6 @@
 import {Array, Function, Option, Order, String, pipe} from 'effect'
 
+import {countFormat} from '@deslop/components/format'
 import type {SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {heroMetrics} from '@deslop/components/native/hero'
@@ -11,7 +12,6 @@ import {neutralTint, system} from '@deslop/components/native/swift-ui'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import {countFormat} from '@deslop/runtime/shared/format'
 
 import type {ScopeScreen} from '#app'
 

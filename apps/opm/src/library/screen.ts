@@ -3,8 +3,8 @@ import {Effect, Array, Equal, Function, HashMap, Number, Option, Order, Schema, 
 
 import {Route} from 'effect/ui'
 
+import {dayOf, isSameDay} from '@deslop/components/format'
 import type {ToolbarMenuItemOptions} from '@deslop/components/model'
-import {dayOf, isSameDay} from '@deslop/runtime/shared/format'
 
 import {ChapterNumberFromString, Series, ChapterEntry, ChapterKey, keyOf} from '#chapters/contract.ts'
 import type {ChapterIdentity, ChapterNumber, Position, ReadingTurn} from '#chapters/contract.ts'

@@ -4,8 +4,8 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {axisPosition} from '@deslop/components/chart'
 import type {ReadingOptions} from '@deslop/components/chart'
+import {countFormat, fractionFormat, percentOf} from '@deslop/components/format'
 import {readState} from '@deslop/runtime/client/shell'
-import {countFormat, fractionFormat, percentOf} from '@deslop/runtime/shared/format'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployReadFailure, rangeOf} from '#reads'

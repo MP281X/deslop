@@ -1,12 +1,12 @@
 import {Array, Function, Option, String, pipe} from 'effect'
 
+import {countFormat} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
 import {kpiStrip} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {chartCell, headerActions, list, row, rowAction, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
-import {countFormat} from '@deslop/runtime/shared/format'
 
 import type {ScopeScreen} from '#app'
 
