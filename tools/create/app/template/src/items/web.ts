@@ -7,15 +7,16 @@ import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {webComponents} from '@deslop/components/web/components'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
-import {headerActions, list, row, section, sheet, splitPane} from '@deslop/components/web/split'
+import {headerActions, list, row, rowAction, section, sheet, splitPane} from '@deslop/components/web/split'
 import type {ColumnOptions, Sheet} from '@deslop/components/web/split'
 
 import type {ItemsScreen} from '#app'
 import {AppRoute} from '#reads'
 
-import {Shown, addToolbar, paneRead, shownDetail} from './screen.ts'
+import {STALE, Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
 
 const ADD_FORM = 'add-item'
+const HUE = 'var(--design-accent-deploy)'
 
 // A detail with nothing to show says why in its place.
 function unavailable(line: string) {
@@ -32,6 +33,7 @@ export function Workspace(h: Html.H<never>, screen: ItemsScreen) {
 	return Option.match(shellProblem(h, ui, screen), {
 		onNone: () => {
 			const read = paneRead(screen)
+			const stale = staleLine(screen)
 			// The row the detail shows is chosen where the route opened it, else only shown beside the list.
 			const mark = Option.isSome(screen.selection.id) ? 'chosen' : 'shown'
 			return h.div.children(
@@ -60,26 +62,41 @@ export function Workspace(h: Html.H<never>, screen: ItemsScreen) {
 						content: () =>
 							list(h, {
 								key: 'items',
-								rows: Array.map(screen.list, item =>
-									row(h, {
-										active: Option.contains(screen.id, item.id) ? mark : undefined,
-										id: item.id,
-										link: {
-											href: AppRoute.print(
-												AppRoute.Home({search: {item: Option.some(item.id), pane: Option.some('item')}})
-											),
-											open: (link: ReturnType<typeof RowLink<never>>) =>
-												screen.selection.select(link, ROW_OPEN, item.id)
-										},
-										name: item.title,
-										subtitle: item.line
-									})
-								)
+								rows: [
+									...Option.toArray(
+										Option.map(stale, text =>
+											row(h, {
+												action: rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, screen.retry),
+												id: STALE,
+												name: text,
+												wrap: true
+											})
+										)
+									),
+									...Array.map(screen.list, item =>
+										row(h, {
+											active: Option.contains(screen.id, item.id) ? mark : undefined,
+											id: item.id,
+											link: {
+												href: AppRoute.print(
+													AppRoute.Home({search: {item: Option.some(item.id), pane: Option.some('item')}})
+												),
+												open: (link: ReturnType<typeof RowLink<never>>) =>
+													screen.selection.select(link, ROW_OPEN, item.id)
+											},
+											name: item.title,
+											subtitle: item.line
+										})
+									)
+								]
 							}),
 						controls: headerActions(h, addToolbar(screen)),
-						// With nothing to list the list says so in its place.
+						// With nothing to list, and no stale line to show, the list says so in its place.
 						read:
-							Array.isReadonlyArrayEmpty(screen.list) && !read.loading && Option.isNone(read.problem)
+							Array.isReadonlyArrayEmpty(screen.list) &&
+							Option.isNone(stale) &&
+							!read.loading &&
+							Option.isNone(read.problem)
 								? {...READY, problem: Option.some('No items')}
 								: read,
 						title: 'Items'
@@ -108,7 +125,7 @@ export function Workspace(h: Html.H<never>, screen: ItemsScreen) {
 									h.button
 										.class('split-button')
 										.attrs({'data-prominent': '', form: ADD_FORM, type: 'submit'})
-										.style({'--split-hue': 'var(--design-accent-deploy)'})
+										.style({'--split-hue': HUE})
 										.disabled(!screen.canSubmit)
 										.children(draft.pending ? 'Adding…' : 'Add')
 								],

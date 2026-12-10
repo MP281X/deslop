@@ -7,18 +7,18 @@ import {overlay, updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {list, row, section} from '@deslop/components/native/pane'
+import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import {splitPane} from '@deslop/components/native/split'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {formField} from '@deslop/components/native/writing-field'
 import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
-import {hues} from '@deslop/components/styles'
+import {hues, palettes} from '@deslop/components/styles'
 
 import type {ItemsScreen} from '#app'
 
-import {SUBMIT, Shown, addToolbar, paneRead, shownDetail} from './screen.ts'
+import {STALE, SUBMIT, Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
 
 function unavailable(title: string) {
 	return {
@@ -35,6 +35,7 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 		return Option.match(shellProblem(h, ui, screen), {
 			onNone: () => {
 				const read = paneRead(screen)
+				const stale = staleLine(screen)
 				return h.view.style(NATIVE_STYLES[scheme].frame).children(
 					splitPane<never>(h, system, {
 						detail: Shown.match(shownDetail(screen, read), {
@@ -59,13 +60,29 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 						}),
 						list: {
 							content: () =>
-								Array.isReadonlyArrayEmpty(screen.list)
+								Array.isReadonlyArrayEmpty(screen.list) && Option.isNone(stale)
 									? system.Unavailable<never>().prop('title', 'No Items').prop('systemImage', 'tray')
 									: list<never>(system, {
 											key: 'items',
-											rows: Array.map(screen.list, item =>
-												row<never>(system, {id: item.id, name: item.title, subtitle: item.line})
-											),
+											rows: [
+												...Option.toArray(
+													Option.map(stale, text =>
+														row<never>(system, {
+															action: rowAction<never>(
+																system,
+																{disabled: false, hue: palettes[scheme].accent.deploy, label: 'Retry'},
+																el => screen.retry(el, 'buttonPress')
+															),
+															id: STALE,
+															name: text,
+															wrap: true
+														})
+													)
+												),
+												...Array.map(screen.list, item =>
+													row<never>(system, {id: item.id, name: item.title, subtitle: item.line})
+												)
+											],
 											selection: {id: screen.selection.id, select: screen.chosen}
 										}),
 							read,

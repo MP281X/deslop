@@ -49,11 +49,10 @@ export function rowsOf(items: ItemsRead) {
 	return Option.getOrElse(AsyncResult.value(items), Array.empty<Item>)
 }
 
-// What the list and detail panes show while the read loads or fails; a failed refresh keeps the items shown.
-export function paneRead(screen: {
-	readonly listProblem: Option.Option<{readonly state: ReadState; readonly text: string}>
-	readonly loading: boolean
-}) {
+type ListProblem = Option.Option<{readonly state: ReadState; readonly text: string}>
+
+// What the list and detail panes show while the read loads or fails; a failed refresh keeps the items shown, under its stale line.
+export function paneRead(screen: {readonly listProblem: ListProblem; readonly loading: boolean}) {
 	return {
 		loading: screen.loading,
 		problem: pipe(
@@ -63,6 +62,17 @@ export function paneRead(screen: {
 		),
 		retry: true
 	} satisfies PaneRead
+}
+
+// The list's first row after a failed refresh: the line that says so, beside Retry. No item has its id.
+export const STALE = 'stale'
+
+export function staleLine(screen: {readonly listProblem: ListProblem}) {
+	return pipe(
+		screen.listProblem,
+		Option.filter(problem => problem.state === 'stale'),
+		Option.map(problem => problem.text)
+	)
 }
 
 // What the detail pane shows: the read in flight, the chosen item, a link that leads to no item, or nothing.
