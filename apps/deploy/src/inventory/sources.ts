@@ -8,6 +8,7 @@ import {
 	Function,
 	HashMap,
 	HashSet,
+	Metric,
 	Number,
 	Option,
 	Record,
@@ -28,6 +29,7 @@ import {statFields} from './listeners.ts'
 import {appUnitName, jobUnit, ownedUnits, packagedUnits, unitFailures} from './parse.ts'
 
 import {DeployError} from '#machine/contract.ts'
+import {failedUnits} from '#metrics/instruments.ts'
 
 // A command that hangs is killed within its source's ten seconds; optional metadata names a shorter wait so a stall drops only itself.
 export function commandRunner(spawner: ChildProcessSpawner.ChildProcessSpawner['Service']) {
@@ -125,6 +127,7 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 		Array.filter(row => row.active === 'failed'),
 		Array.map(row => row.unit)
 	)
+	yield* Metric.update(Metric.withAttributes(failedUnits, {scope}), Array.length(failed))
 	const names = pipe(
 		listed.rows,
 		Array.map(row => row.unit),
@@ -135,7 +138,7 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 			// A diagnostic failure doesn't make an otherwise readable service disappear.
 			failures: Array.match(failed, {
 				onEmpty: () => Effect.succeed(unitFailures('')),
-				onNonEmpty: Effect.fnUntraced(function* (failedUnits) {
+				onNonEmpty: Effect.fnUntraced(function* (failedNames) {
 					return yield* command(
 						'systemctl',
 						[
@@ -145,7 +148,7 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 							'Id,ActiveState,Result,ExecMainCode,ExecMainStatus,StateChangeTimestamp',
 							'--timestamp=unix',
 							'--',
-							...failedUnits
+							...failedNames
 						],
 						'3 seconds'
 					).pipe(

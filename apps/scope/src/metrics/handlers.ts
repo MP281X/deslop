@@ -1,4 +1,4 @@
-import {Effect, Function, Option, Stream} from 'effect'
+import {Effect, Function, Option, Schema, Stream} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -14,7 +14,7 @@ export const metricTools = Toolkit.make(
 		description:
 			'List the metrics our apps export for a rolling range, grouped by app: a counter’s delta, a gauge’s latest value or a histogram’s p95, failing outcomes first. Call query_metric(app, name, range) for its chart, facts and breakdown by label.',
 		failure: TelemetryError,
-		parameters: TimeFrame,
+		parameters: Schema.Struct({range: TimeFrame}),
 		success: MetricList
 	})
 		.annotate(Tool.Readonly, true)
@@ -34,8 +34,8 @@ export const metricToolHandlers = metricTools.toLayer(
 	Effect.gen(function* () {
 		const metrics = yield* MetricReads
 		return metricTools.of({
-			list_metrics: range =>
-				Effect.map(Stream.runHead(metrics.metrics(range)), Option.getOrElse(Function.constant({metrics: []}))),
+			list_metrics: input =>
+				Effect.map(Stream.runHead(metrics.metrics(input.range)), Option.getOrElse(Function.constant({metrics: []}))),
 			query_metric: query =>
 				Effect.gen(function* () {
 					const head = yield* Stream.runHead(metrics.metric(query))

@@ -22,6 +22,7 @@ import {Apns} from '@deslop/runtime/server/apns'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 import type {Delivered} from '@deslop/runtime/shared/apns'
 
+import {refreshActiveActivities} from './active.ts'
 import {Activity, ActivityProps, ActivityPropsJson, ChannelId, ShowAction} from './contract.ts'
 import type {Leg} from './contract.ts'
 import {ACTIVITY_CATEGORIES, activityPhones, holds, ridingAlerts, showPlan, startAlert, urgencyOf} from './policy.ts'
@@ -115,7 +116,6 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		const channels = yield* retirements
 		// Channels Apple answered it no longer has, until the activity of each is forgotten; known in memory only, so a restart asks Apple once more.
 		const lost = yield* Ref.make(HashSet.empty<ChannelId>())
-
 		// Apple has no such channel, so nothing is owed for it: the activity is forgotten and the next round starts its leg afresh, one start per round at most, as after a start that failed. The channel stays known as gone until the write succeeds, so a failed one is tried again without asking Apple.
 		const forget = Effect.fnUntraced(function* (activity: Activity) {
 			yield* Ref.update(lost, HashSet.add(activity.channel))
@@ -142,7 +142,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				sql.withTransaction,
 				asPushSaveError
 			)
-			yield* channels.wake
+			yield* Effect.andThen(refreshActiveActivities(sql), channels.wake)
 		})
 
 		// A channel is written down as owed before its start is sent, so a crash or a refused start leaves it for the worker to delete; the transaction that saves the started activity removes that row, and the one it replaces is retired in it.
@@ -187,6 +187,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 								})
 							),
 							Effect.andThen(startActivity(row)),
+							Effect.andThen(refreshActiveActivities(sql)),
 							sql.withTransaction,
 							asPushSaveError
 						)

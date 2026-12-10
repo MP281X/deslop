@@ -1,4 +1,4 @@
-import {Array, Cause, Clock, Context, Effect, Exit, Layer, Option, Schema} from 'effect'
+import {Array, Cause, Clock, Context, Duration, Effect, Exit, Layer, Option, Schema} from 'effect'
 import type {Tracer} from 'effect'
 
 import {FetchHttpClient, Headers, UrlParams} from 'effect/http'
@@ -82,11 +82,14 @@ export function layerOtlp(
 				Layer.mergeAll(
 					OtlpTracer.layer({resource, url: new URL('/v1/traces', url).href}),
 					OtlpLogger.layer({resource, url: new URL('/v1/logs', url).href}),
-					OtlpMetrics.layer({resource, url: new URL('/v1/metrics', url).href})
+					OtlpMetrics.layer({
+						exportInterval: runtime === 'web' ? Duration.infinity : undefined,
+						resource,
+						url: new URL('/v1/metrics', url).href
+					})
 				),
 				Layer.mergeAll(
 					OtlpSerialization.layerJson,
-					FetchHttpClient.layer,
 					...(options.keepalive === true ? [Layer.succeed(FetchHttpClient.RequestInit, {keepalive: true})] : [])
 				)
 			)

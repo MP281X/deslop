@@ -380,7 +380,7 @@ export const migrations = {
 					start REAL,
 					time REAL NOT NULL,
 					value REAL,
-					count INTEGER,
+					count REAL,
 					sum REAL,
 					min REAL,
 					max REAL,

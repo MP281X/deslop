@@ -1,4 +1,4 @@
-import {Array, Context, DateTime, Effect, Layer, Option, Redacted, Schema, pipe} from 'effect'
+import {Array, Context, DateTime, Effect, Layer, Metric, Option, Redacted, Schema, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {FetchHttpClient} from 'effect/http'
@@ -21,6 +21,17 @@ import {pushSessions} from './sessions.ts'
 import {announced, perDevice, unannouncedDevices} from '#activities/policy.ts'
 import type {FlightsError} from '#flights/contract.ts'
 import {FlightId} from '#flights/contract.ts'
+// Each APNs answer as the delivery counter names it.
+const DELIVERY_OUTCOMES = {
+	Accepted: 'accepted',
+	ChannelGone: 'channel-gone',
+	DeadToken: 'dead-token',
+	Refused: 'refused',
+	Retry: 'retry',
+	TooLarge: 'too-large'
+} as const satisfies Record<ApnsAnswer['_tag'], string>
+// Alert pushes Apple answered, by how it answered.
+const pushDeliveries = Metric.counter('trips.push.deliveries', {description: 'Push deliveries by APNs answer'})
 
 export function asPushError(message: string) {
 	return Effect.mapError(
@@ -182,6 +193,7 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 				),
 				() => retries.defer(key)
 			)
+			yield* Metric.update(Metric.withAttributes(pushDeliveries, {outcome: DELIVERY_OUTCOMES[answer._tag]}), 1)
 			yield* ApnsAnswer.match(answer, {
 				Accepted: proof => recordAccepted([receipt], proof),
 				ChannelGone: () => retries.defer(key),

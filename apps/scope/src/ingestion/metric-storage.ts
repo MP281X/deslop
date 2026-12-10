@@ -3,6 +3,8 @@ import {Array, DateTime, Effect, Option, Schema} from 'effect'
 import type {SqlClient, SqlError} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
+import {StoredMetric, StoredMetricPoint} from '#metrics/contract.ts'
+
 // Metric series and their points: a batch adds the new series, then the points it had not stored.
 export function metricStorage(
 	sql: SqlClient.SqlClient,
@@ -16,14 +18,14 @@ export function metricStorage(
 	return {
 		deleteMetrics: Effect.fnUntraced(function* (cutoff: Option.Option<DateTime.Utc>) {
 			if (Option.isNone(cutoff)) {
-				yield* sql`DELETE FROM metric_points`
-				yield* sql`DELETE FROM metrics`
+				yield* sql`DELETE FROM ${sql(StoredMetricPoint.table)}`
+				yield* sql`DELETE FROM ${sql(StoredMetric.table)}`
 				return true
 			}
 			const deleted = yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({metric: Schema.Int})))(
-				yield* sql`DELETE FROM metric_points WHERE time < ${DateTime.toEpochMillis(cutoff.value)} RETURNING metric`
+				yield* sql`DELETE FROM ${sql(StoredMetricPoint.table)} WHERE time < ${DateTime.toEpochMillis(cutoff.value)} RETURNING metric`
 			)
-			yield* sql`DELETE FROM metrics WHERE NOT EXISTS (SELECT 1 FROM metric_points WHERE metric_points.metric = metrics.id)`
+			yield* sql`DELETE FROM ${sql(StoredMetric.table)} WHERE NOT EXISTS (SELECT 1 FROM metric_points WHERE metric_points.metric = metrics.id)`
 			return Array.isReadonlyArrayNonEmpty(deleted)
 		}),
 		saveMetrics: SqlSchema.findOne({

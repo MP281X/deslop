@@ -11,6 +11,7 @@ import {
 	HashSet,
 	Layer,
 	Match,
+	Metric,
 	Option,
 	Predicate,
 	Redacted,
@@ -63,6 +64,11 @@ const RESPONSE_HEADERS = HashSet.make('content-type', 'request-id', 'retry-after
 const ANSWER_DEADLINE = Duration.minutes(10)
 type BodyOutcome = typeof BodyOutcome.Type
 const BodyOutcome = Schema.Literals(['complete', 'cancelled', 'failed', 'not_streamed'])
+
+// Inference requests by provider and the HTTP status it answered.
+const AI_REQUESTS = Metric.counter('gateway.ai.requests', {
+	description: 'Provider inference requests by provider and status'
+})
 
 function kept(headers: Headers.Headers, names: HashSet.HashSet<string>, prefixes: readonly string[]) {
 	return Headers.removeMany(
@@ -233,6 +239,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						'AiProxy.headers',
 						{attributes: {provider}}
 					)
+					yield* Metric.update(Metric.withAttributes(AI_REQUESTS, {provider, status: `${response.status}`}), 1)
 					// Key bookkeeping cannot turn an upstream action that committed into a failed forwarding request.
 					yield* Effect.ignore(
 						markKey({...key, lastStatus: Option.some(response.status)}).pipe(

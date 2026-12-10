@@ -23,7 +23,9 @@ export class StoredMetric extends Model.Class<StoredMetric>('StoredMetric')({
 	name: Schema.String,
 	resource: Schema.Int,
 	unit: Schema.String
-}) {}
+}) {
+	static readonly table = 'metrics'
+}
 
 // One OTLP data point of a series: its time, and the state it reported then.
 export class StoredMetricPoint extends Model.Class<StoredMetricPoint>('StoredMetricPoint')({
@@ -40,7 +42,9 @@ export class StoredMetricPoint extends Model.Class<StoredMetricPoint>('StoredMet
 	time: DateTimeUtcFromFiniteMillis,
 	// A sum's or gauge's cumulative value.
 	value: Model.FieldOption(Schema.Finite)
-}) {}
+}) {
+	static readonly table = 'metric_points'
+}
 
 // One metric of one app as the list shows it: a counter's delta over the range, a gauge's latest value, or a histogram's p95.
 export type MetricKind = typeof MetricKind.Type

@@ -5,6 +5,7 @@ import {
 	Effect,
 	FiberMap,
 	Layer,
+	Metric,
 	MutableHashMap,
 	MutableHashSet,
 	Option,
@@ -17,6 +18,9 @@ import {
 import type {Tracer} from 'effect'
 
 import type {NoteId} from './contract.ts'
+
+// Notes queued for a worker.
+const notesQueued = Metric.counter('stash.notes.queued', {description: 'Notes queued for a worker'})
 
 type Pending = {readonly createdAt: DateTime.Utc; readonly id: NoteId}
 
@@ -67,7 +71,10 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 							Effect.forEach(
 								note => {
 									MutableHashMap.set(queued, note.id, note)
-									return Queue.offer(ready, undefined)
+									return Queue.offer(ready, undefined).pipe(
+										Effect.andThen(Metric.update(notesQueued, 1)),
+										Effect.asVoid
+									)
 								},
 								{concurrency: 1, discard: true}
 							)

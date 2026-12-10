@@ -1,4 +1,18 @@
-import {Array, Context, Effect, Layer, Option, RcMap, Record, Result, Schema, Semaphore, Stream, String} from 'effect'
+import {
+	Array,
+	Context,
+	Effect,
+	Layer,
+	Metric,
+	Option,
+	RcMap,
+	Record,
+	Result,
+	Schema,
+	Semaphore,
+	Stream,
+	String
+} from 'effect'
 
 import type {Headers} from 'effect/http'
 import {IpNetwork, NetAddress} from 'effect/net'
@@ -8,6 +22,7 @@ import {identifyRequestOf} from '@deslop/runtime/server/auth'
 import {Origins} from '@deslop/runtime/server/origins'
 import {asAuthError, AuthError, AuthReason, DEVELOPER, IdentifyRequest, UserId} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
+import {counted} from '@deslop/runtime/shared/metrics'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {GitHub} from '#github/server.ts'
@@ -18,6 +33,14 @@ import {Sessions} from '#sessions/server.ts'
 import type {Profile, TailnetUserId} from '#tailnet/contract.ts'
 import {Tailnet, isMachine} from '#tailnet/server.ts'
 import type {Machine} from '#tailnet/server.ts'
+
+// How a check named its caller: its session, an app acting for someone, or the tailnet.
+function methodOf(request: IdentifyRequest) {
+	if (Option.isSome(request.session)) return 'session'
+	if (Option.isSome(request.onBehalfOf)) return 'on-behalf'
+	if (Option.isSome(request.address)) return 'tailnet'
+	return 'none'
+}
 
 // Whether a waiting browser resolves as the person it is, or only a member does.
 type Admittance = typeof Admittance.Type
@@ -101,6 +124,7 @@ export class Identity extends Context.Service<
 				)
 			})
 
+			const checks = Metric.counter('auth.checks', {description: 'Caller checks by method and result'})
 			const identify = Effect.fnUntraced(function* (request: IdentifyRequest, admit: Admittance) {
 				if (local) {
 					yield* Effect.annotateCurrentSpan({method: 'developer', result: 'allowed'})
@@ -188,21 +212,30 @@ export class Identity extends Context.Service<
 			}, asAuthError('Cannot identify the caller'))
 			return Identity.of({
 				caller: Effect.fn('Identity.caller')(function* (headers, purpose, admit) {
-					return yield* withOutcome(identify(identifyRequestOf(headers, purpose), admit))
+					const request = identifyRequestOf(headers, purpose)
+					return yield* withOutcome(
+						counted(checks, outcome => ({method: methodOf(request), outcome}), identify(request, admit))
+					)
 				}),
 				resolve: Effect.fn('Identity.resolve')(function* (_machine, request, admit) {
-					return yield* withOutcome(identify(request, admit))
+					return yield* withOutcome(
+						counted(checks, outcome => ({method: methodOf(request), outcome}), identify(request, admit))
+					)
 				}),
 				session: Effect.fn('Identity.session')(function* (secret, purpose) {
 					return yield* withOutcome(
-						identify(
-							IdentifyRequest.make({
-								address: Option.none(),
-								onBehalfOf: Option.none(),
-								purpose,
-								session: Option.some(secret)
-							}),
-							'waiting'
+						counted(
+							checks,
+							outcome => ({method: 'session', outcome}),
+							identify(
+								IdentifyRequest.make({
+									address: Option.none(),
+									onBehalfOf: Option.none(),
+									purpose,
+									session: Option.some(secret)
+								}),
+								'waiting'
+							)
 						)
 					)
 				})

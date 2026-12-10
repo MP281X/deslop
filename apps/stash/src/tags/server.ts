@@ -1,4 +1,18 @@
-import {Array, Cause, Context, Effect, Function, Layer, Option, Predicate, Redacted, Result, Schema, pipe} from 'effect'
+import {
+	Array,
+	Cause,
+	Context,
+	Effect,
+	Function,
+	Layer,
+	Metric,
+	Option,
+	Predicate,
+	Redacted,
+	Result,
+	Schema,
+	pipe
+} from 'effect'
 
 import type {AiError, Prompt} from 'effect/ai'
 import type {HttpClient} from 'effect/http'
@@ -140,6 +154,7 @@ export class Organizer extends Context.Service<
 		this,
 		Effect.gen(function* () {
 			const modelContext = yield* Effect.context<AiGateway | HttpClient.HttpClient>()
+			const aiTokens = Metric.counter('stash.ai.tokens', {description: 'AI tokens by kind'})
 
 			// One structured answer on the person's own key, and the tokens it spent.
 			const ask = Effect.fnUntraced(function* <A, I extends Record<string, unknown>>(
@@ -175,7 +190,13 @@ export class Organizer extends Context.Service<
 								!Cause.isTimeoutError(cause) && !Schema.is(NotesError)(cause) && !Schema.is(AiUnavailableError)(cause)
 						}),
 						Effect.tap(answer =>
-							Effect.annotateCurrentSpan({inputTokens: answer.spent.input, outputTokens: answer.spent.output})
+							Effect.andThen(
+								Effect.annotateCurrentSpan({inputTokens: answer.spent.input, outputTokens: answer.spent.output}),
+								Effect.andThen(
+									Metric.update(Metric.withAttributes(aiTokens, {kind: 'input'}), answer.spent.input),
+									Metric.update(Metric.withAttributes(aiTokens, {kind: 'output'}), answer.spent.output)
+								)
+							)
 						),
 						Effect.mapError(failure)
 					)

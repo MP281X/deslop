@@ -1,9 +1,10 @@
-import {Array, Context, Effect, Layer, Option, Order, Queue, Schema, Struct, pipe} from 'effect'
+import {Array, Context, Effect, Layer, Metric, Option, Order, Queue, Schema, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
+import {counted} from '@deslop/runtime/shared/metrics'
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {makeCatalogue, manifestKey} from './catalogue.ts'
@@ -34,6 +35,8 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 		const repairs = yield* Queue.sliding<void>(1)
 		const push = yield* Push
 		const catalogueReads = yield* makeCatalogue
+		const syncs = Metric.counter('opm.syncs', {description: 'Chapter sync rounds by outcome'})
+		const newChapters = Metric.counter('opm.chapters.new', {description: 'New chapters by series'})
 
 		const listStates = SqlSchema.findAll({
 			Request: Schema.Void,
@@ -65,71 +68,80 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 		})
 		const states = Effect.mapError(listStates(), asStorageChaptersError)
 
-		const sync = Effect.gen(function* () {
-			const round = yield* discovery.round(states)
-			const inserts = [...round.fresh, ...round.backfilled]
-			const changed = Array.isReadonlyArrayNonEmpty(inserts) || Array.isReadonlyArrayNonEmpty(round.revisions)
-			const changes = Effect.gen(function* () {
-				for (const chapter of inserts) {
-					yield* insertChapter(chapter)
-					if (!chapter.notified) yield* push.takeRecipients(chapter)
+		const sync = counted(
+			syncs,
+			outcome => ({outcome}),
+			Effect.gen(function* () {
+				const round = yield* discovery.round(states)
+				const inserts = [...round.fresh, ...round.backfilled]
+				yield* Effect.forEach(
+					inserts,
+					chapter => Metric.update(Metric.withAttributes(newChapters, {series: chapter.series}), 1),
+					{concurrency: 1, discard: true}
+				)
+				const changed = Array.isReadonlyArrayNonEmpty(inserts) || Array.isReadonlyArrayNonEmpty(round.revisions)
+				const changes = Effect.gen(function* () {
+					for (const chapter of inserts) {
+						yield* insertChapter(chapter)
+						if (!chapter.notified) yield* push.takeRecipients(chapter)
+					}
+					for (const chapter of round.revisions) {
+						yield* revise({
+							number: chapter.number,
+							pages: chapter.pages,
+							revisedAt: chapter.postedAt,
+							series: chapter.series,
+							source: chapter.source
+						})
+					}
+				})
+				const saved = yield* Effect.withSpan(
+					Effect.gen(function* () {
+						if (changed) {
+							yield* pipe(
+								changes,
+								Reactivity.mutation(['chapters', ...Array.map([...inserts, ...round.revisions], manifestKey)]),
+								sql.withTransaction,
+								Effect.mapError(asStorageChaptersError)
+							)
+						}
+						if (Array.isReadonlyArrayNonEmpty(round.backfilled)) {
+							yield* Effect.logInfo(`Backfilled ${round.backfilled.length} chapters from the community indexes`)
+						}
+						const catalogue = yield* changed ? states : Effect.succeed(round.current)
+						yield* Effect.annotateCurrentSpan({
+							backfilled: round.backfilled.length,
+							committed: changed,
+							fresh: round.fresh.length,
+							revised: round.revisions.length,
+							rows: catalogue.length
+						})
+						for (const series of Series.literals) {
+							const numbers = numbersOf(catalogue, series)
+							if (Array.isReadonlyArrayNonEmpty(numbers)) {
+								yield* Effect.annotateCurrentSpan({
+									[`${series}.first`]: Array.min(numbers, Order.Number),
+									[`${series}.last`]: Array.max(numbers, Order.Number)
+								})
+							}
+						}
+						return catalogue
+					}),
+					'Chapters.catalogue'
+				)
+				const unreadable = [
+					...Array.flatMap(Series.literals, kind => Array.map(missingRanges(saved, kind), rangeLabel(kind))),
+					...round.unreadable
+				]
+				if (Array.isReadonlyArrayNonEmpty(unreadable)) {
+					yield* Effect.logWarning('No readable source for chapters', unreadable)
 				}
-				for (const chapter of round.revisions) {
-					yield* revise({
-						number: chapter.number,
-						pages: chapter.pages,
-						revisedAt: chapter.postedAt,
-						series: chapter.series,
-						source: chapter.source
-					})
+				// The archive and the indexes were still read; the round reports the outage.
+				if (round.readerOutage) {
+					return yield* ChaptersError.make({cause: Option.none(), message: 'Neither chapter reader could be read.'})
 				}
 			})
-			const saved = yield* Effect.withSpan(
-				Effect.gen(function* () {
-					if (changed) {
-						yield* pipe(
-							changes,
-							Reactivity.mutation(['chapters', ...Array.map([...inserts, ...round.revisions], manifestKey)]),
-							sql.withTransaction,
-							Effect.mapError(asStorageChaptersError)
-						)
-					}
-					if (Array.isReadonlyArrayNonEmpty(round.backfilled)) {
-						yield* Effect.logInfo(`Backfilled ${round.backfilled.length} chapters from the community indexes`)
-					}
-					const catalogue = yield* changed ? states : Effect.succeed(round.current)
-					yield* Effect.annotateCurrentSpan({
-						backfilled: round.backfilled.length,
-						committed: changed,
-						fresh: round.fresh.length,
-						revised: round.revisions.length,
-						rows: catalogue.length
-					})
-					for (const series of Series.literals) {
-						const numbers = numbersOf(catalogue, series)
-						if (Array.isReadonlyArrayNonEmpty(numbers)) {
-							yield* Effect.annotateCurrentSpan({
-								[`${series}.first`]: Array.min(numbers, Order.Number),
-								[`${series}.last`]: Array.max(numbers, Order.Number)
-							})
-						}
-					}
-					return catalogue
-				}),
-				'Chapters.catalogue'
-			)
-			const unreadable = [
-				...Array.flatMap(Series.literals, kind => Array.map(missingRanges(saved, kind), rangeLabel(kind))),
-				...round.unreadable
-			]
-			if (Array.isReadonlyArrayNonEmpty(unreadable)) {
-				yield* Effect.logWarning('No readable source for chapters', unreadable)
-			}
-			// The archive and the indexes were still read; the round reports the outage.
-			if (round.readerOutage) {
-				return yield* ChaptersError.make({cause: Option.none(), message: 'Neither chapter reader could be read.'})
-			}
-		})
+		)
 
 		// Discovery has no say in what the iPhone sees, so marking a chapter announced tells no subscriber.
 		const notify = Effect.ignore(

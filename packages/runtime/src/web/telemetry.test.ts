@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Duration, Effect, Fiber, Layer, Number, Ref} from 'effect'
+import {Array, Context, Duration, Effect, Fiber, Layer, Number, Ref, String} from 'effect'
 
 import {HttpClient, HttpClientResponse, HttpServerResponse, UrlParams} from 'effect/http'
 import type {HttpClientError, HttpClientRequest} from 'effect/http'
@@ -20,7 +20,8 @@ function telemetry(config: Effect.Effect<void>, requests: Ref.Ref<number>) {
 					) {
 						const request = yield* prepared
 						yield* Ref.update(requests, Number.increment)
-						yield* config
+						// Only the runtime config waits; an OTLP export at teardown answers at once, since the test clock is frozen then.
+						if (String.includes(request.url, '/api/runtime')) yield* config
 						return HttpClientResponse.fromWeb(
 							request,
 							HttpServerResponse.toWeb(

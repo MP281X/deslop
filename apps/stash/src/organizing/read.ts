@@ -28,6 +28,7 @@ import {coverName} from '#notes/cover.ts'
 import {Notes} from '#notes/server.ts'
 import {canonical, captureTarget, sourceOf} from '#notes/shared.ts'
 import {asNotesError} from '#notes/writes.ts'
+import {timedRead} from '#organizing/timed-read.ts'
 import {Linked, PictureSource, appended, canonicalOf, linksOf, renumberPictures, section} from '#sources/document.ts'
 import type {Draft, Found} from '#sources/document.ts'
 import {timeLimit} from '#sources/http.ts'
@@ -116,7 +117,7 @@ function* makeReader() {
 		captured: string,
 		options: {readonly watching: Option.Option<Step>}
 	) {
-		const extraction = yield* Effect.result(sources.extract(link, captured))
+		const extraction = yield* timedRead(link, Effect.result(sources.extract(link, captured)))
 		const watched = yield* pipe(
 			Result.match(extraction, {
 				onFailure: () => Option.liftPredicate(link, hasVideo),

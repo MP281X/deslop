@@ -1,4 +1,4 @@
-import {ByteSize, Effect, Match, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import {ByteSize, Effect, Match, Metric, Option, Record, Schema, String, Struct, pipe} from 'effect'
 import type {SchemaIssue} from 'effect'
 
 import {HttpIncomingMessage, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -6,11 +6,15 @@ import {HttpIncomingMessage, HttpServerRequest, HttpServerResponse} from 'effect
 import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
+import {counted} from '@deslop/runtime/shared/metrics'
 
 import {FlightsError, FlightsRpcs, IMAGE_BYTES, ImportError, ImportReceipt, TicketSource} from './contract.ts'
 import {BookingSource} from './import.ts'
 import {passBooking} from './pkpass.ts'
 import {Flights} from './server.ts'
+
+// Booking imports by channel and how they ended.
+const imports = Metric.counter('trips.imports', {description: 'Booking imports by channel and outcome'})
 
 export const flightsHandlers = FlightsRpcs.toLayer(
 	Effect.map(Flights, flights => ({
@@ -18,11 +22,15 @@ export const flightsHandlers = FlightsRpcs.toLayer(
 		'flights.events': () => flights.events,
 		'flights.remove': request => flights.remove(request.id),
 		'flights.save': request =>
-			Effect.flatMap(CurrentUser, user =>
-				flights.save(
-					user.id,
-					Effect.succeed(BookingSource.cases.read.make({source: request, walletPass: false})),
-					'foreground'
+			counted(
+				imports,
+				outcome => ({channel: 'foreground', outcome}),
+				Effect.flatMap(CurrentUser, user =>
+					flights.save(
+						user.id,
+						Effect.succeed(BookingSource.cases.read.make({source: request, walletPass: false})),
+						'foreground'
+					)
 				)
 			)
 	}))
@@ -64,13 +72,17 @@ export const flightsHttp = layerHttp(
 					return HttpServerResponse.text('Share booking text, an image, a PDF or a Wallet pass.', {status: 415})
 				}
 
-				const result = yield* flights.save(
-					(yield* CurrentUser).id,
-					request.arrayBuffer.pipe(
-						Effect.map(buffer => new Uint8Array(buffer)),
-						Effect.flatMap(source)
-					),
-					'share'
+				const result = yield* counted(
+					imports,
+					outcome => ({channel: 'share', outcome}),
+					flights.save(
+						(yield* CurrentUser).id,
+						request.arrayBuffer.pipe(
+							Effect.map(buffer => new Uint8Array(buffer)),
+							Effect.flatMap(source)
+						),
+						'share'
+					)
 				)
 				return yield* HttpServerResponse.schemaJson(ImportReceipt)(result.receipt)
 			}).pipe(

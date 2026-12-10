@@ -5,6 +5,7 @@ import {Native, NativeApp} from '@effect/ui-native'
 
 import {Effect, Filter, Layer, MutableRef, Option, Queue, Schema, Stream, String} from 'effect'
 
+import {FetchHttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
 import {Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
@@ -47,7 +48,10 @@ const origins = iphoneOrigins('trips')
 
 if (new URL(origins.appOrigin).hostname === 'trips.mp281x.xyz') {
 	Atom.runtime.addGlobalLayer(
-		layerOtlp('@deslop/trips-ios', 'https://scope.mp281x.xyz', 'mobile', '0.1.0', Option.none())
+		Layer.provide(
+			layerOtlp('@deslop/trips-ios', 'https://scope.mp281x.xyz', 'mobile', '0.1.0', Option.none()),
+			FetchHttpClient.layer
+		)
 	)
 }
 
