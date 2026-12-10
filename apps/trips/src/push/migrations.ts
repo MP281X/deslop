@@ -187,5 +187,21 @@ export const migrations = {
 			table => sql`DELETE FROM ${sql(table)} WHERE category IN ('checkin', 'closing', 'plan', 'leave')`,
 			{concurrency: 1, discard: true}
 		)
+	}),
+	// The day lost its leave step, and a frame that drew it no longer decodes: its channel is deleted and the day starts afresh.
+	'0015_no_leave_step': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		const now = DateTime.toEpochMillis(yield* DateTime.now)
+		yield* sql`
+			UPDATE retirements SET props = NULL
+			WHERE EXISTS (SELECT 1 FROM json_tree(retirements.props) WHERE value = 'car.fill')
+		`
+		yield* sql`
+			INSERT INTO retirements (bundle, channel, props, retiredAt)
+			SELECT bundle, channel, NULL, ${now} FROM activities
+			WHERE endedAt IS NULL AND EXISTS (SELECT 1 FROM json_tree(activities.props) WHERE value = 'car.fill')
+			ON CONFLICT (channel) DO NOTHING
+		`
+		yield* sql`DELETE FROM activities WHERE EXISTS (SELECT 1 FROM json_tree(activities.props) WHERE value = 'car.fill')`
 	})
 }

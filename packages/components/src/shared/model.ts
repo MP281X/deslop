@@ -267,7 +267,8 @@ export function signOutChoice(
 		)) satisfies ToolbarOptions['choose']
 }
 
-export function chooseToolbar<M>(message: (input: {id: string}) => M) {
+// oxlint-disable-next-line @deslop/lint/absence-is-option -- an effect/ui event handler drops the event when it answers undefined, so a rejected choice answers that.
+export function chooseToolbar<M>(message: (input: {id: string}) => M | undefined) {
 	return (el: View.ContainerBuilder<M>, event: string, identify: Parameters<ToolbarOptions['choose']>[2]) =>
 		el.on(event, payload => Option.getOrUndefined(Option.map(identify(payload), id => message({id}))))
 }

@@ -26,7 +26,6 @@ const PROFILE = 'profile'
 
 const SYMBOLS = {
 	arrowUpRight: 'arrow.up.right',
-	close: 'xmark',
 	cursor: 'cursorarrow',
 	envelope: 'envelope',
 	fileText: 'doc.text',

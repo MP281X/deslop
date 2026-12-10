@@ -981,14 +981,27 @@
 	width: 20px;
 }
 
-.split-row .design-tile.split-glyph {
-	border-radius: 0;
+/* A series' glyph where its cover would be, in the cover's box, while the cover waits or after it failed. */
+.split-glyph {
+	align-items: center;
+	border: 1px solid var(--lyra-border);
+	box-sizing: border-box;
+	color: var(--tile-tint);
+	display: inline-flex;
+	flex: none;
 	height: 28px;
+	justify-content: center;
 	width: 20px;
+}
+
+.split-hero > .split-glyph {
+	height: 62px;
+	width: 44px;
 }
 
 .split-glyph > i {
 	background: currentColor;
+	display: block;
 	height: 13px;
 	mask: var(--split-glyph) center / contain no-repeat;
 	width: 13px;

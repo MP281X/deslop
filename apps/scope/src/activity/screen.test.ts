@@ -1,20 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Function, Option, pipe} from 'effect'
+import {Array, Duration, Function, Option, pipe} from 'effect'
 
 import {Activity, SLOTS} from './contract.ts'
-import {
-	appColor,
-	appTextColor,
-	barsOf,
-	boardOf,
-	figuresAt,
-	groupsAt,
-	indexOf,
-	latencyLabel,
-	listSearch,
-	rowsAt
-} from './screen.ts'
+import {appColor, appTextColor, barsOf, boardOf, figuresAt, groupsAt, indexOf, latencyLabel, rowsAt} from './screen.ts'
 
 import {AppName} from '#telemetry/contract.ts'
 
@@ -35,7 +24,6 @@ const activity = Activity.make({
 		{name: stash, slots: [count(10, 20, 0), count(30, 40, 4), count(59, 5, 0)]},
 		{name: gateway, slots: [count(30, 10, 1)]}
 	],
-	end: DateTime.makeUnsafe(0),
 	first: FIRST,
 	operations: [
 		{app: stash, name: 'read', runtime: 'server', slots: [slot(10, 20, 0, 3), slot(30, 40, 4, 8)]},
@@ -107,39 +95,6 @@ it('gives each app one full system colour, the same on a second look', () => {
 		appColor('dark', 'dualos-api', ['dualos-api', 'scope']),
 		appColor('dark', 'dualos-api', ['dualos-api'])
 	)
-})
-
-it('opens the full list of every app from the home', () => {
-	const search = listSearch({
-		all: Option.none(),
-		metric: Option.none(),
-		operation: Option.none(),
-		pane: Option.none(),
-		range: Option.some('7d'),
-		side: Option.none(),
-		source: Option.none(),
-		span: Option.none(),
-		trace: Option.none()
-	})
-	assert.deepStrictEqual(search.all, Option.some('1'))
-	assert.deepStrictEqual(search.pane, Option.some('Operations'))
-	assert.deepStrictEqual(search.range, Option.some('7d'))
-})
-
-it('keeps the app a list is opened for', () => {
-	const search = listSearch({
-		all: Option.none(),
-		metric: Option.none(),
-		operation: Option.none(),
-		pane: Option.none(),
-		range: Option.none(),
-		side: Option.none(),
-		source: Option.some(stash),
-		span: Option.none(),
-		trace: Option.none()
-	})
-	assert.deepStrictEqual(search.all, Option.none())
-	assert.deepStrictEqual(search.source, Option.some(stash))
 })
 
 it('reads every app’s text colour at 4.5:1, indigo included', () => {

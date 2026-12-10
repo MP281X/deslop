@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, String, pipe} from 'effect'
+import {Array, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
@@ -12,13 +12,13 @@ const FLAG_MESSAGE =
 	'Make the flag a required boolean; `?:` marks only a key a caller may omit from a parameter’s options object (inline, or a type named …Options).'
 
 // Each schema whose decoded value can be missing, and the Option schema with the same encoded side.
-const SCHEMAS: Record<string, string> = {
+const SCHEMAS = {
 	NullOr: 'OptionFromNullOr',
 	NullishOr: 'OptionFromNullishOr',
 	UndefinedOr: 'OptionFromUndefinedOr',
 	optional: 'OptionFromOptional',
 	optionalKey: 'OptionFromOptionalKey'
-}
+} as const satisfies Record<AbsentSchema, string>
 
 // An optional key around a nullable schema, keyed `outer(inner)`, and the one Option schema with the same encoded side.
 const NESTED: Record<string, string> = {
@@ -29,11 +29,15 @@ const NESTED: Record<string, string> = {
 	'optionalKey(UndefinedOr)': 'OptionFromOptional'
 }
 
+// The schemas whose decoded value can be missing.
+type AbsentSchema = typeof AbsentSchema.Type
+const AbsentSchema = Schema.Literals(['NullOr', 'NullishOr', 'UndefinedOr', 'optional', 'optionalKey'])
+
 function schemaName(context: Context, node: ESTree.Node) {
 	if (node.type !== 'MemberExpression' || !importedMember({context, importedName: 'Schema', node})) {
-		return Option.none<string>()
+		return Option.none<AbsentSchema>()
 	}
-	return Option.filter(memberName(node), name => Predicate.hasProperty(SCHEMAS, name))
+	return Option.filter(memberName(node), Schema.is(AbsentSchema))
 }
 
 function innerSchema(context: Context, node: ESTree.CallExpression) {
@@ -51,7 +55,7 @@ function nestedArgument(context: Context, node: ESTree.CallExpression) {
 	)
 }
 
-function reportSchema(context: Context, node: ESTree.CallExpression, name: string) {
+function reportSchema(context: Context, node: ESTree.CallExpression, name: AbsentSchema) {
 	if (node.callee.type !== 'MemberExpression') return
 	const callee = node.callee
 	// One schema decodes the key and its nullable value together; an unpaired nesting is decoded inside the key.
@@ -61,7 +65,7 @@ function reportSchema(context: Context, node: ESTree.CallExpression, name: strin
 				Option.match(Option.fromUndefinedOr(NESTED[`${name}(${inner.name})`]), {
 					onNone: () =>
 						context.report({
-							message: `Decode it with Schema.${SCHEMAS[inner.name] ?? 'OptionFromOptionalKey'}(…) inside the key, so the decoded value is an Option.`,
+							message: `Decode it with Schema.${SCHEMAS[inner.name]}(…) inside the key, so the decoded value is an Option.`,
 							node: callee
 						}),
 					onSome: target =>
@@ -84,7 +88,7 @@ function reportSchema(context: Context, node: ESTree.CallExpression, name: strin
 	) {
 		return
 	}
-	const target = SCHEMAS[name] ?? 'OptionFromOptionalKey'
+	const target = SCHEMAS[name]
 	context.report({
 		fix: fixer => fixer.replaceText(callee, `${context.sourceCode.getText(callee.object)}.${target}`),
 		message: `Decode it with Schema.${target}(…), so the decoded value is an Option.`,

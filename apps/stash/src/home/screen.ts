@@ -23,8 +23,7 @@ import {blockingFailure} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {countFormat, dayOf} from '@deslop/runtime/shared/format'
 import {Account} from '@deslop/runtime/shared/schema'
-import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
-import type {TimeFrame} from '@deslop/runtime/shared/time'
+import {TIME_FRAME_DURATIONS, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {Action, Refused, StashRoute} from '#reads'
 
@@ -74,12 +73,12 @@ export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: Model.fields.account},
 	Back: {},
-	Choose: {id: Schema.String},
+	Choose: {id: TimeFrame},
 	ClipboardAccepted: {input: Clipboard},
 	Dropped: {offer: CaptureOffer},
 	Feed: {result: Model.fields.feed},
 	Notes: {result: Model.fields.notes},
-	Open: {id: Schema.String},
+	Open: {tag: TagName},
 	Page: {result: Model.fields.page, tag: Schema.String},
 	Pasted: {input: Schema.OptionFromOptional(Clipboard), problem: Schema.OptionFromOptional(Schema.String)},
 	Refused: {refused: Schema.Array(Refused)},

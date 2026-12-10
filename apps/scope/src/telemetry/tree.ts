@@ -62,7 +62,6 @@ export function traceTree(id: TraceId, spans: readonly SpanMetadata[], at: DateT
 					pipe(
 						linksOf,
 						Record.get(spanKey(span)),
-						Option.flatMap(Option.fromUndefinedOr),
 						Option.getOrElse(Array.empty<SpanLink>),
 						Array.findFirst(link => HashSet.has(ids, spanKey({spanId: link.linkedSpanId, traceId: link.linkedTraceId})))
 					)

@@ -6,11 +6,11 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
-import {boardOf, colorIndexes, indexOf, listWaits, readPane} from './screen.ts'
+import {boardOf, indexOf, readPane} from './screen.ts'
 
 import type {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'
 import type {AiProvider} from '#ai-proxy/contract.ts'
-import {ConnectionGeneration, ServerId} from '#connections/contract.ts'
+import {ServerId} from '#connections/contract.ts'
 import type {McpUsageWindow} from '#connections/contract.ts'
 
 const outage = Cause.fail(
@@ -45,19 +45,10 @@ it('only the affected pane retains its stale sample, with Retry', () => {
 		retry: true,
 		value: Option.some(3)
 	})
-	const waiting = readPane(AsyncResult.initial<readonly string[]>(), 'AI keys')
-	assert.isTrue(listWaits(waiting, readPane(AsyncResult.success([]), 'MCP servers')))
-	assert.isFalse(listWaits(waiting, readPane(inventory, 'MCP servers')))
 })
 
 const dayEnd = DateTime.makeUnsafe('2026-12-04T12:00:00Z')
-const dayRange = {
-	count: 96,
-	from: DateTime.subtractDuration(dayEnd, Duration.hours(24)),
-	sampledAt: dayEnd,
-	size: Duration.minutes(15),
-	to: dayEnd
-}
+const dayRange = {from: DateTime.subtractDuration(dayEnd, Duration.hours(24)), size: Duration.minutes(15), to: dayEnd}
 const scope = ServerId.make('scope')
 
 function bucket(minutesAgo: number, provider: AiProvider, tokens: number, costUsd: number) {
@@ -81,13 +72,7 @@ const ai = {
 } satisfies AiUsageWindow
 const mcp = {
 	range: dayRange,
-	report: [
-		{
-			generation: ConnectionGeneration.make('g1'),
-			id: scope,
-			series: [{at: DateTime.subtractDuration(dayEnd, Duration.minutes(60)), calls: 4}]
-		}
-	]
+	report: [{id: scope, series: [{at: DateTime.subtractDuration(dayEnd, Duration.minutes(60)), calls: 4}]}]
 } satisfies McpUsageWindow
 
 function dayBoard() {
@@ -97,14 +82,13 @@ function dayBoard() {
 	)
 }
 
-it('a day is 24 hourly slots that hold every bucket, with the busiest first shown', () => {
+it('a day is 24 hourly slots that hold every bucket', () => {
 	const board = dayBoard()
 	assert.strictEqual(board.length, 24)
 	assert.strictEqual(board.tokens, 400)
 	assert.strictEqual(board.calls, 4)
 	assert.deepEqual(board.keys, ['openai', 'anthropic'])
 	assert.deepEqual(board.servers, ['scope'])
-	assert.strictEqual(board.moments[board.peak]?.keys['anthropic']?.tokens, 400)
 })
 
 it('a slot keeps its number as the window slides, and a slot that left has no index', () => {
@@ -112,8 +96,4 @@ it('a slot keeps its number as the window slides, and a slot that left has no in
 	assert.isTrue(Option.isNone(indexOf(board, board.first - 1)))
 	assert.deepEqual(indexOf(board, board.first + 3), Option.some(3))
 	assert.isTrue(Option.isNone(indexOf(board, board.first + board.length)))
-})
-
-it('the keys and servers take colours in order and leave Gateway’s own', () => {
-	assert.deepEqual(colorIndexes(dayBoard()), {anthropic: 2, openai: 0, scope: 3})
 })

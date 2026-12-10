@@ -10,8 +10,7 @@ export type Query = typeof Query.Type
 const Query = Schema.Struct({tags: Schema.Array(Schema.String), terms: Schema.Array(Schema.String)})
 export function listingQueries(sql: SqlClient.SqlClient) {
 	// The list's columns, named by the model, and the note's tags in the order the AI gave them as one JSON array.
-	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['picture', 'read', 'status'])))},
-			CASE WHEN status = 'refreshing' THEN 'organizing' ELSE status END AS status,
+	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['picture', 'read'])))},
 			document IS NOT NULL AS read,
 			CASE WHEN EXISTS (SELECT 1 FROM note_pictures WHERE noteId = notes.id AND position = 0)
 				THEN '/api/notes/' || id || '/pictures/0' END AS picture, (
@@ -46,11 +45,6 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		Result: NoteItem,
 		execute: query =>
 			sql`SELECT ${itemColumns} FROM notes WHERE ${searchCondition(query)} ORDER BY createdAt DESC, id DESC`
-	})
-	const findItem = SqlSchema.findOneOption({
-		Request: NoteId,
-		Result: NoteItem,
-		execute: id => sql`SELECT ${itemColumns} FROM notes WHERE id = ${id}`
 	})
 	const latestVersion = SqlSchema.findOne({
 		Request: Schema.Void,
@@ -97,7 +91,6 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 			Result: Schema.Struct({count: Schema.Int}),
 			execute: query => sql`SELECT count(*) AS count FROM notes WHERE ${matching(query)}`
 		}),
-		findItem,
 		latestVersion,
 		listChanges,
 		listItems,

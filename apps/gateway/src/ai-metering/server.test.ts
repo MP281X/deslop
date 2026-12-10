@@ -1,14 +1,14 @@
 import {NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, FileSystem, Layer, Option, Stream, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, FileSystem, Layer, Option, Order, Stream, pipe} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import {spendRows} from './screen.ts'
+import type {AiUsageBucket} from './contract.ts'
 import {AiMetering} from './server.ts'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
@@ -16,6 +16,14 @@ import {AiProxy} from '#ai-proxy/server.ts'
 
 const OWNER = UserId.make('github:1')
 const DAY = Duration.toMillis(Duration.days(1))
+
+function spend(window: {readonly report: {readonly series: readonly AiUsageBucket[]}}) {
+	return pipe(
+		window.report.series,
+		Array.sortBy(Order.mapInput(Order.flip(Order.Number), row => row.costUsd)),
+		Array.map(row => [row.spendSource, row.costUsd, row.estimatedCalls])
+	)
+}
 
 const layer = Layer.mergeAll(AiMetering.layer, AiProxy.migrations).pipe(
 	Layer.provideMerge(
@@ -72,26 +80,19 @@ it.layer(layer)(test =>
 				'{"usage":{"cost":10,"opencode":{"billing_source":"openai"}}}',
 				'opencode'
 			)
-			assert.deepStrictEqual(
-				pipe(
-					spendRows(Option.getOrThrow(yield* Stream.runHead(metering.usage(OWNER, '7d')))),
-					Array.filter(row => row.kind === 'payer'),
-					Array.map(row => [row.name, row.cost])
-				),
-				[
-					['OpenAI', '~$2.50'],
-					['BYOK', '~$1.25'],
-					['Go Plus', '$1.00'],
-					['OpenCode balance', '$0.75'],
-					['Go', '$0.50'],
-					['Free', '$0.25']
-				]
-			)
-			const latest = Option.getOrThrow(yield* Stream.runHead(metering.usage(OWNER, '10m')))
-			assert.deepStrictEqual(
-				Array.map(spendRows(latest), row => [row.id, row.cost]),
-				[['payer:openai', '~$2.50']]
-			)
+			assert.deepStrictEqual(spend(Option.getOrThrow(yield* Stream.runHead(metering.usage(OWNER, '7d')))), [
+				['openai', 2.5, 1],
+				['byok', 1.25, 0],
+				['go-plus', 1, 0],
+				['balance', 0.75, 0],
+				['go', 0.5, 0],
+				['free', 0.25, 0],
+				['openai', 0, 0]
+			])
+			assert.deepStrictEqual(spend(Option.getOrThrow(yield* Stream.runHead(metering.usage(OWNER, '10m')))), [
+				['openai', 2.5, 1],
+				['openai', 0, 0]
+			])
 		})
 	)
 )

@@ -3,7 +3,7 @@ import {Array, DateTime, Function, HashSet, Match, Option, Order, String, Struct
 import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {commentOf} from './content.ts'
-import {Note, NoteChangeResult, visibleStatus} from './contract.ts'
+import {Note, NoteChangeResult} from './contract.ts'
 import type {Capture, CaptureLocation, FileType, NoteChange} from './contract.ts'
 import {captureTarget, sourceOf} from './shared.ts'
 
@@ -14,14 +14,6 @@ export function captureLocation(capture: Capture, receivedAt: DateTime.Utc) {
 		Option.fromUndefinedOr(captureTarget(capture.text)),
 		url => ({order: [receivedAt, capture.id], url}) satisfies CaptureLocation
 	)
-}
-
-function locationOrder(note: Note) {
-	return Option.getOrElse(note.openUrlOrder, () => [note.createdAt, note.id] as const)
-}
-
-export function savedLocation(note: Note) {
-	return Option.map(note.openUrl, url => ({order: locationOrder(note), url}))
 }
 
 // Decide the change without writes so the caller can apply it to the latest note in its transaction.
@@ -39,7 +31,12 @@ export function changeNote(note: Note, update: NoteChange) {
 				Array.filter(word => String.isNonEmpty(word) && !HashSet.has(known, String.toLowerCase(word))),
 				Array.join(' ')
 			)
-			const location = Option.filter(change.location, candidate => earlier(candidate.order, locationOrder(note)))
+			const location = Option.filter(change.location, candidate =>
+				earlier(
+					candidate.order,
+					Option.getOrElse(note.openUrlOrder, () => [note.createdAt, note.id] as const)
+				)
+			)
 			if (String.isEmpty(words) && Option.isNone(location)) return NoteChangeResult.cases.Unchanged.make({})
 			return NoteChangeResult.cases.Changed.make({
 				note: {
@@ -58,26 +55,6 @@ export function changeNote(note: Note, update: NoteChange) {
 				}
 			})
 		}),
-		Match.tag('image', change =>
-			Option.contains(note.coverRevision, change.revision)
-				? NoteChangeResult.cases.Unchanged.make({})
-				: NoteChangeResult.cases.Changed.make({
-						note: {...fields, coverRevision: Option.some(change.revision), image: Option.some(change.image)}
-					})
-		),
-		Match.tag('resolve', change =>
-			NoteChangeResult.cases.Changed.make({
-				note: {
-					...fields,
-					source: sourceOf(change.url),
-					title: Option.contains(note.url, note.title) ? change.url : note.title,
-					url: Option.some(change.url)
-				}
-			})
-		),
-		Match.tag('issue', change =>
-			NoteChangeResult.cases.Changed.make({note: {...fields, issue: Option.some(change.issue)}})
-		),
 		Match.tag('read', change =>
 			NoteChangeResult.cases.Changed.make({
 				note: {
@@ -107,19 +84,8 @@ export function changeNote(note: Note, update: NoteChange) {
 				note: {...fields, issue: Option.some(change.issue), status: 'failed' as const}
 			})
 		),
-		Match.tag('empty', () =>
-			NoteChangeResult.cases.Changed.make({
-				note: {
-					...fields,
-					issue: Option.orElse(note.issue, () =>
-						Option.some(Option.isSome(note.file) ? 'Nothing to read in this file.' : 'Nothing to read at this link.')
-					),
-					status: 'failed' as const
-				}
-			})
-		),
 		Match.tag('stop', () =>
-			visibleStatus(note.status) === 'organizing'
+			note.status === 'organizing'
 				? NoteChangeResult.cases.Changed.make({
 						note: {...fields, issue: Option.some('Tagging stopped before it finished.'), status: 'failed' as const}
 					})

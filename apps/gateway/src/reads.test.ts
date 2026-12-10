@@ -20,7 +20,6 @@ it('keeps the original range and server on a native return, but never publishes 
 	assert.deepStrictEqual(route.search, {
 		connection: Option.some(connection),
 		key: Option.none(),
-		list: Option.none(),
 		outcome: Option.some('connected' as const),
 		period: Option.some('7d' as const),
 		server: Option.none()

@@ -6,7 +6,6 @@ import {AsyncResult, Atom} from 'effect/reactivity'
 import type {AtomRegistry} from 'effect/reactivity'
 
 import {accountState} from '#client/account-state.ts'
-import type {OfflineAccount} from '#client/account-state.ts'
 import {isOutOfReach} from '#client/live-stream.ts'
 import {ENDING} from '#client/sign-out.ts'
 import type {SignOutOutcome} from '#client/sign-out.ts'
@@ -50,7 +49,6 @@ export type AccountHost<R = never> = {
 	readonly endSession: Effect.Effect<SignOutOutcome, never, R>
 	readonly hasSession: Option.Option<Effect.Effect<boolean, AuthError>>
 	readonly leavesForSignIn: boolean
-	readonly offline: Option.Option<OfflineAccount>
 	readonly read: Effect.Effect<Account, AuthError, R>
 	readonly recordFirstValue: Option.Option<(value: FirstValue) => Effect.Effect<void>>
 	readonly snapshot: Option.Option<SnapshotHost>
@@ -87,11 +85,9 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			)
 			return
 		}
-		const clear = registry.get(state.offlineAllowedAtom)
 		const clearSnapshot = Option.isSome(state.snapshots)
 		if (Option.isSome(kept) || (clearSnapshot && MutableRef.get(state.copyAllowed))) state.verify()
 		const expected = registry.get(state.credentialsAtom)
-		if (clear) yield* state.offline.clear
 		if (clearSnapshot) yield* state.clearCopy
 		const outcome = Option.getOrUndefined(registry.get(state.outcomeAtom))
 		if (Predicate.isTagged(error.reason, 'SignIn') && registry.get(state.sealedAtom) && outcome !== undefined) {
@@ -99,7 +95,6 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		}
 		if (!state.isCurrent(expected)) return
 		Atom.batch(() => {
-			registry.set(state.offlineAllowedAtom, false)
 			registry.set(state.savedSessionAtom, options.saved)
 			registry.set(state.verifyingAtom, false)
 			if (Predicate.isTagged(error.reason, 'SignIn')) registry.set(state.sealedAtom, false)
@@ -117,17 +112,13 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		const admitted = Option.exists(AsyncResult.error(registry.get(state.currentAtom)), isDenied)
 		if (replaces || admitted || differentCopy) state.verify()
 		const expected = registry.get(state.credentialsAtom)
-		if (replaces) yield* state.offline.clear
 		if (replaces || differentCopy) yield* state.clearCopy
 		yield* state.clearSignOut
-		if (!state.isCurrent(expected)) return
-		yield* state.offline.save(answer)
 		if (!state.isCurrent(expected)) return
 		Atom.batch(() => {
 			MutableRef.set(state.confirmed, Option.some(answer))
 			if (Option.isSome(state.snapshots)) MutableRef.set(state.copiedFrom, Option.some(answer.id))
 			registry.set(state.currentAtom, AsyncResult.success(answer))
-			registry.set(state.offlineAllowedAtom, true)
 			registry.set(state.savedSessionAtom, false)
 			registry.set(state.sealedAtom, false)
 			registry.set(state.verifyingAtom, false)
@@ -238,9 +229,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	}
 
 	const retireForSignIn = Effect.gen(function* () {
-		const copyProblem = yield* state.clearCopy
-		const legacyProblem = yield* state.offline.wipe
-		if (Option.isSome(copyProblem) || Option.isSome(legacyProblem)) {
+		if (Option.isSome(yield* state.clearCopy)) {
 			return yield* AuthError.make({
 				cause: Option.none(),
 				message: 'Could not clear offline data before signing in.',
@@ -339,11 +328,10 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 							const ended = yield* host.endSession
 							const sealed =
 								ended.local === 'unconfirmed' || (Option.isSome(state.localSignOut) && ended.local === 'sealed')
-							const result = pipe(
-								yield* state.offline.wipe,
-								Option.orElse(() => copyProblem),
-								Option.match({onNone: () => ended, onSome: problem => ({...ended, cleanup: Option.some(problem)})})
-							)
+							const result = Option.match(copyProblem, {
+								onNone: () => ended,
+								onSome: problem => ({...ended, cleanup: Option.some(problem)})
+							})
 							const outcome = Option.match(yield* state.rememberSignOut(result, {sealed}), {
 								onNone: () => result,
 								onSome: cleanup => ({...result, cleanup: Option.orElse(result.cleanup, () => Option.some(cleanup))})

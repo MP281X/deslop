@@ -11,8 +11,8 @@ const activeActivities = Metric.gauge('trips.activities.active', {description: '
 export const refreshActiveActivities = Effect.fn('Active.refreshActiveActivities')(function* (
 	sql: SqlClient.SqlClient
 ) {
-	const rows = yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({total: Schema.Int})))(
+	const rows = yield* Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({total: Schema.Int})))(
 		yield* sql`SELECT count(*) AS total FROM ${sql(Activity.table)} WHERE endedAt IS NULL`
 	)
-	yield* Metric.update(activeActivities, rows[0]?.total ?? 0)
+	yield* Metric.update(activeActivities, rows[0].total)
 })

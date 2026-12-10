@@ -40,7 +40,6 @@ export function layerWebShell(
 					endSession: endPageSession,
 					hasSession: Option.none(),
 					leavesForSignIn: true,
-					offline: Option.none(),
 					read: readPageAccount,
 					recordFirstValue: Option.some(Context.get(telemetry, FirstValueSink)),
 					snapshot: Option.map(Option.fromUndefinedOr(options.snapshots), () => pageSnapshots(name))

@@ -1,18 +1,16 @@
 import type {DateTime} from 'effect'
-import {Array, Filter, Function, HashMap, HashSet, Number, Option, String, pipe} from 'effect'
+import {Array, Function, HashMap, HashSet, Number, Option, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-
-import {isWide} from '@deslop/components/panes'
 
 import type {ChapterKey, ReadingChapter} from '#chapters/contract.ts'
 import {SERIES_NAMES, Series, keyOf} from '#chapters/contract.ts'
 import type {Direction, ChaptersModel} from '#chapters/screen.ts'
 import {emptyPositions, nextTargetOf, opened} from '#chapters/screen.ts'
 import {basedTurn, bookOf, readerAfterReset, turnPage, turnsOf} from '#chapters/shared.ts'
-import {seriesOf, targetOf, coverOf, libraryRows} from '#library/screen.ts'
+import {seriesOf, targetOf, libraryRows} from '#library/screen.ts'
 
-type ReadingPages = readonly {chapter: ChapterKey; count: number; page: number; src: string}[]
+type ReadingPages = readonly {chapter: ChapterKey; page: number; src: string}[]
 
 const cachedStrips = new WeakMap<
 	readonly ReadingChapter[],
@@ -29,14 +27,14 @@ function viewOf(found: {pages: ReadingPages; turns: ReturnType<typeof turnsOf>},
 }
 
 function stripView(model: ChaptersModel, strip: readonly ReadingChapter[], page: number) {
-	const spread = model.native ? model.spread : bookOf(model)
+	const spread = bookOf(model.readerSize)
 	const cached = cachedStrips.get(strip)
 	if (cached?.spread === spread && cached.wide === model.widePages) return viewOf(cached, page)
 	const entry = {
 		pages:
 			cached?.pages ??
 			Array.flatMap(strip, chapter =>
-				Array.map(chapter.pages, (src, at) => ({chapter: keyOf(chapter), count: chapter.pages.length, page: at, src}))
+				Array.map(chapter.pages, (src, at) => ({chapter: keyOf(chapter), page: at, src}))
 			),
 		spread,
 		turns: turnsOf(strip, {spread}, model.widePages),
@@ -232,7 +230,6 @@ function pagesOf(
 				aspect: pipe(model.shapes, HashMap.get(page.src), Option.getOrElse(Function.constant(0.71))),
 				failed: HashSet.has(model.failed, page.src),
 				index,
-				loaded: HashSet.has(model.loaded, index),
 				side,
 				visible: options.visible
 			}))
@@ -255,33 +252,10 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 	const waiting = !options.viewer || Option.isNone(AsyncResult.value(model.catalogue))
 	const reading = options.viewer ? chapterView(model) : undefined
 	const current = inChapterOf(model)
-	const wide = isWide(model)
-
-	const covers = Option.match(model.coverWindow, {
-		onNone: () => ({loading: HashSet.empty<ChapterKey>(), settled: HashSet.empty<ChapterKey>()}),
-		onSome: window => {
-			if (!String.startsWith(window.id, `${series}:`) || (target !== undefined && !model.native && !wide)) {
-				return {loading: HashSet.empty<ChapterKey>(), settled: HashSet.empty<ChapterKey>()}
-			}
-			const [settled, pending] = pipe(
-				window.visible,
-				Array.filter(key => Option.isSome(coverOf(model, key))),
-				Array.partition(
-					Filter.fromPredicate(
-						key => Option.getOrUndefined(coverOf(model, key)) === Option.getOrUndefined(HashMap.get(model.covers, key))
-					)
-				)
-			)
-			return {
-				loading: HashSet.fromIterable([...settled, ...Array.take(pending, 4)]),
-				settled: HashSet.fromIterable(settled)
-			}
-		}
-	})
 	const progress = AsyncResult.value(model.progress)
 	const saved = {
 		canMark: options.viewer && AsyncResult.isSuccess(model.progress),
-		current: wide ? current : Option.none(),
+		current: Option.none(),
 		places: model.places,
 		positions: Option.getOrUndefined(progress)?.positions ?? emptyPositions
 	}
@@ -300,8 +274,6 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 	return {
 		chapters: {empty: Array.isReadonlyArrayEmpty(chapters), rows: chapters},
 		edge,
-		listWidth: Number.clamp(model.width / 4, {maximum: 318, minimum: 192}),
-		loadCovers: covers.loading,
 		reader: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(target), chapter => ({
 				id: keyOf(chapter),
@@ -332,7 +304,6 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 			series: choice,
 			title: SERIES_NAMES[choice]
 		})),
-		settledCovers: covers.settled,
 		// Every chapter of the series.
 		shelf: chapters,
 		// Every series' chapters, for the home's counts of what is new.
@@ -343,7 +314,6 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 		stale: AsyncResult.isFailure(model.catalogue),
 		// Each turn of the strip is a slot of the pager; only the turns near the one shown hold their pages.
 		turns: Array.map(reading?.turns ?? [], (indexes, at) => ({
-			current: at === turn,
 			// While the shown turn decodes, the last page drawn whole stays under it.
 			held:
 				at === turn &&
@@ -364,8 +334,6 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 				? pagesOf(model, reading, indexes, {visible: at === turn})
 				: Array.empty()
 		})),
-		waiting,
-		wide,
-		width: model.width
+		waiting
 	}
 }

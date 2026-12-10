@@ -1,31 +1,10 @@
-import type {Record} from 'effect'
-import {Array, DateTime, Duration, Function, HashSet, Number, Option, Schema, String, pipe} from 'effect'
+import {DateTime, Duration, Number, Option, Schema, pipe} from 'effect'
 
 import {clockIn} from '@deslop/runtime/shared/format'
 
-import {flightWords} from '#activities/shared.ts'
-import {upcomingOf, nextJourney} from '#connections/shared.ts'
-import type {Flight, FlightList} from '#flights/contract.ts'
-import {
-	arrivalClockOf,
-	arrivalOf,
-	cancelledOf,
-	cityOf,
-	departureOf,
-	gateAt,
-	labelled,
-	line,
-	titleOf,
-	travellersLine
-} from '#flights/shared.ts'
-import {boardsAt, changeOf, divertedOf, legIndexOf, spanLabel, stepOf} from '#journey/shared.ts'
-import type {Journey, Step} from '#journey/shared.ts'
-
-const HERO_PROBLEMS = {error: 'bad', warning: 'warn'} satisfies Record.ReadonlyRecord<ProblemStatus, RowProblem>
-
-export type RowProblem = typeof RowProblem.Type
-
-const RowProblem = Schema.Literals(['bad', 'warn'])
+import type {Flight} from '#flights/contract.ts'
+import {cancelledOf, departureOf, gateAt} from '#flights/shared.ts'
+import {changeOf, spanLabel} from '#journey/shared.ts'
 
 export type ProblemStatus = typeof ProblemStatus.Type
 
@@ -56,66 +35,6 @@ export function changeWords(feeder: Flight, flight: Flight) {
 	})
 }
 
-// The next step large, as the Live Activity words it.
-export function heroOf(journey: Journey, current: Step, now: DateTime.Utc) {
-	const props = flightWords(journey, current)
-	return {
-		label: props.label,
-		pending: props.pending,
-		problem: Option.liftPredicate<RowProblem>('bad', () => props.phase === 'cancelled' || props.phase === 'diverted'),
-		right: Option.match(props.deadline, {
-			onNone: () => String.trim(`${String.toLowerCase(props.until)} ${props.untilValue}`),
-			onSome: at => {
-				const left = inSpan(DateTime.distance(now, at))
-				if (props.phase === 'gate') return `boards ${left}`
-				if (props.phase === 'boarding') return `departs ${left}`
-				return left
-			}
-		}),
-		value: props.value,
-		was: props.was
-	} satisfies Hero
-}
-
-// A step said large: its label, its value with what it was struck through, and how long is left.
-export type Hero = {
-	label: string
-	pending: boolean
-	problem: Option.Option<RowProblem>
-	right: string
-	value: string
-	was: Option.Option<string>
-}
-
-// The change to a connection still ahead, said large: "To change in London", "1h 15m", "was 2h 05m".
-export function changeHero(feeder: Flight, flight: Flight) {
-	return Option.match(changeOf(feeder, flight), {
-		onNone: () =>
-			({
-				label: 'Connection at risk',
-				pending: false,
-				problem: Option.some('warn'),
-				right: 'Inbound flight diverted',
-				value: 'Unknown',
-				was: Option.none()
-			}) satisfies Hero,
-		onSome: change =>
-			({
-				label: `To change in ${cityOf(feeder.to)}`,
-				pending: false,
-				problem: Option.liftPredicate<RowProblem>('warn', () => change.tight),
-				right: change.tight ? `was ${spanLabel(change.booked)}` : '',
-				value: spanLabel(change.now),
-				was: Option.none()
-			}) satisfies Hero
-	})
-}
-
-// The next step of the day the first coming flight belongs to.
-export function nextHero(flights: FlightList, now: DateTime.Utc) {
-	return Option.map(nextJourney(flights, now), journey => heroOf(journey, stepOf(journey, now), now))
-}
-
 // A time worth striking through: it moved five minutes or more from the one booked.
 export function movedFrom(booked: DateTime.Utc, now: DateTime.Utc, timeZone: string) {
 	return Option.liftPredicate(clockIn(booked, timeZone), () =>
@@ -141,132 +60,6 @@ export function troubleOf(flight: Flight, now: DateTime.Utc) {
 			() => gateAt(flight, now).stale
 		)
 	})
-}
-
-// A step of the day: what happens and when. At the gate its `gate` and `brief` lead above a laptop's fold.
-type TripStep = {
-	at: DateTime.Utc
-	brief: Option.Option<string>
-	gate: Option.Option<string>
-	problem: Option.Option<ListProblem>
-	time: string
-	title: string
-	was: Option.Option<string>
-}
-
-// The next step said large with its small print under it.
-export type NextBoard = {hero: Hero; line: Option.Option<string>}
-
-// The next step above a laptop's fold in place of the change: its label large, its time with the gate for boarding, and its small print under it. Only a trip with a change to come has one.
-export function nextBoardOf(flights: FlightList, now: DateTime.Utc) {
-	const change = pipe(
-		nextJourney(flights, now),
-		Option.flatMap(journey => {
-			const index = legIndexOf(journey, now)
-			return Option.all({feeder: Array.get(journey, index), next: Array.get(journey, index + 1)})
-		}),
-		Option.getOrUndefined
-	)
-	if (change === undefined) return Option.none<NextBoard>()
-	if (divertedOf(change.feeder)) {
-		return Option.some({hero: changeHero(change.feeder, change.next), line: Option.none()})
-	}
-	// The steps of the day the first coming flight belongs to, boarding, departing and landing for each flight still ahead, in order.
-	const coming = HashSet.fromIterable(Array.map(upcomingOf(flights, now), flight => flight.id))
-	const journey = Option.getOrElse(nextJourney(flights, now), Array.empty<Flight>)
-	// A flight's boarding, departure and landing, with the change to the flight after it on its landing.
-	const steps = Array.flatMap(journey, (flight, index) => {
-		if (!HashSet.has(coming, flight.id)) return []
-		const next = Array.get(journey, index + 1)
-		const terminal = labelled(
-			'Terminal',
-			Option.flatMap(flight.live, live => live.departureTerminal)
-		)
-		const gate = gateAt(flight, now).current
-		const seat = labelled(
-			'seat',
-			travellersLine(flight, traveller => traveller.seat)
-		)
-		const group = labelled(
-			'group',
-			travellersLine(flight, traveller => traveller.boardingGroup)
-		)
-		const connection = Option.map(next, found => ({
-			...changeWords(flight, found),
-			terminal: labelled(
-				'Terminal',
-				Option.flatMap(found.live, live => live.departureTerminal)
-			)
-		}))
-		const train = flight.mode === 'train'
-		return [
-			// A train is boarded as it departs.
-			...(train
-				? []
-				: [
-						{
-							at: boardsAt(flight),
-							brief: pipe(line([terminal, seat, group]), String.capitalize, Option.liftPredicate(String.isNonEmpty)),
-							gate,
-							problem: Option.none<ListProblem>(),
-							time: clockIn(boardsAt(flight), flight.from.timeZone),
-							title: `${titleOf(flight)} boards`,
-							was: Option.flatMap(flight.boardingAt, booked =>
-								movedFrom(booked, boardsAt(flight), flight.from.timeZone)
-							)
-						}
-					]),
-			{
-				at: departureOf(flight),
-				brief: Option.none<string>(),
-				gate: Option.none<string>(),
-				problem: troubleOf(flight, now),
-				time: clockIn(departureOf(flight), flight.from.timeZone),
-				title: `${titleOf(flight)} departs ${cityOf(flight.from)}`,
-				was: movedFrom(flight.departs, departureOf(flight), flight.from.timeZone)
-			},
-			{
-				at: arrivalOf(flight),
-				brief: Option.none<string>(),
-				gate: Option.none<string>(),
-				problem: Option.flatMap(connection, found =>
-					Option.liftPredicate<ListProblem>(
-						{reason: line([found.terminal, Option.some(found.label), found.was]), status: 'warning'},
-						() => found.tight
-					)
-				),
-				time: arrivalClockOf(flight),
-				title: `${train ? 'Arrives' : 'Lands'} in ${cityOf(flight.to)}`,
-				was: movedFrom(flight.arrives, arrivalOf(flight), flight.to.timeZone)
-			}
-		] satisfies TripStep[]
-	})
-	return pipe(
-		Array.findFirst(steps, step => DateTime.isGreaterThanOrEqualTo(step.at, now)),
-		Option.orElse(() => Array.last(steps)),
-		Option.map(
-			step =>
-				({
-					hero: {
-						label: step.title,
-						pending: false,
-						problem: Option.map(step.problem, found => HERO_PROBLEMS[found.status]),
-						right: pipe(
-							step.at,
-							Option.liftPredicate(at => DateTime.isGreaterThan(at, now)),
-							Option.match({onNone: Function.constant(''), onSome: at => inSpan(DateTime.distance(now, at))})
-						),
-						value: Option.match(step.gate, {onNone: () => step.time, onSome: gate => `${gate} · ${step.time}`}),
-						was: step.was
-					},
-					line: pipe(
-						step.problem,
-						Option.map(found => found.reason),
-						Option.orElse(() => step.brief)
-					)
-				}) satisfies NextBoard
-		)
-	)
 }
 
 // What a value that may be absent draws, as one element or none.

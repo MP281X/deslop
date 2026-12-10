@@ -15,7 +15,6 @@ export class ListedSession extends Model.Class<ListedSession>('ListedSession')({
 	address: Model.FieldOption(Schema.String),
 	browser: Schema.String,
 	current: Schema.Boolean,
-	expiresAt: Schema.DateTimeUtcFromMillis,
 	id: SessionId,
 	lastActivityAt: Model.FieldOption(Schema.DateTimeUtcFromMillis)
 }) {}
@@ -58,7 +57,7 @@ export class RequestCount extends Model.Class<RequestCount>('RequestCount')({
 	allowed: Schema.Int,
 	denied: Schema.Int,
 	minute: Schema.Int,
-	sessionId: Schema.String
+	sessionId: SessionId
 }) {
 	static readonly table = 'session_requests'
 }

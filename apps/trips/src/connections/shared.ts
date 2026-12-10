@@ -1,35 +1,17 @@
-import {
-	Array,
-	DateTime,
-	Duration,
-	Function,
-	MutableHashSet,
-	MutableList,
-	HashMap,
-	Option,
-	Order,
-	Result,
-	String,
-	pipe
-} from 'effect'
+import {Array, DateTime, Duration, Function, MutableHashSet, HashMap, Option, Order, Result, String, pipe} from 'effect'
 
-import type {Flight, FlightId, FlightList, Place} from '#flights/contract.ts'
+import type {Flight, FlightId, FlightList} from '#flights/contract.ts'
 import {
 	afterArrival,
 	airborneReportExpired,
 	arrivalOf,
 	byDeparture,
 	cancelledOf,
-	cityOf,
 	departureOf,
-	HOUR,
-	daysBetween,
-	localDate
+	daysBetween
 } from '#flights/shared.ts'
 import {currentLegIndexOf, legIndexOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
-
-const SHORT_MONTH = new Intl.DateTimeFormat('en-GB', {month: 'short', timeZone: 'UTC'})
 
 const CONNECTION_LIMIT = Duration.hours(12)
 
@@ -153,8 +135,8 @@ export function journeyOf(flights: FlightList, flight: Flight) {
 }
 
 // Flights not yet an hour past their landing, soonest first.
-export function upcomingOf(flights: FlightList, now: DateTime.Utc) {
-	return Array.filter(flightIndex(flights).ordered, flight => !afterArrival(flight, now, HOUR))
+function upcomingOf(flights: FlightList, now: DateTime.Utc) {
+	return Array.filter(flightIndex(flights).ordered, flight => !afterArrival(flight, now))
 }
 
 // Flights that landed in the last thirty days, latest first.
@@ -163,7 +145,7 @@ export function pastOf(flights: FlightList, now: DateTime.Utc) {
 		flightIndex(flights).ordered,
 		Array.filter(
 			flight =>
-				afterArrival(flight, now, HOUR) &&
+				afterArrival(flight, now) &&
 				DateTime.isGreaterThan(arrivalOf(flight), DateTime.subtractDuration(now, Duration.days(30)))
 		),
 		Array.reverse
@@ -181,105 +163,27 @@ export function dateOf(flight: Flight) {
 	})
 }
 
-// Where a place counts as the same: its code, else its name.
-function placeOf(place: Place) {
-	return Option.getOrElse(place.code, () => place.name)
-}
-
-function dayOf(at: DateTime.Utc) {
-	return `${DateTime.toParts(at).day}`
-}
-
-// The coming flights as trips, soonest first, each with the name and dates it is told by; a connection follows the change to it, found among every flight saved so it keeps its row across a date and after the flight before it left the list.
-export function tripsOf(flights: FlightList, now: DateTime.Utc) {
+// The coming flights, soonest day first, each day whole: a connection follows the change to it, found among every flight saved so it keeps its row across a date and after the flight before it left the list.
+export function comingOf(flights: FlightList, now: DateTime.Utc) {
 	const seen = MutableHashSet.empty<FlightId>()
-
-	const days = Array.filterMap(upcomingOf(flights, now), flight =>
-		pipe(
-			journeyOf(flights, flight),
-			Option.filter(day => !MutableHashSet.has(seen, Array.headNonEmpty(day).id)),
-			Option.map(day => {
-				MutableHashSet.add(seen, Array.headNonEmpty(day).id)
-				return Array.filter(day, leg => !afterArrival(leg, now, HOUR))
-			}),
-			Option.filter(Array.isArrayNonEmpty),
-			Option.match({onNone: () => Result.failVoid, onSome: Result.succeed})
-		)
-	)
-
-	// The coming flights split into trips: each runs until the flight that lands where its first one left from, or until two weeks pass before the next one leaves.
-	const trips = MutableList.make<MutableList.MutableList<Flight>>()
-	Array.reduce(
-		days,
-		Option.none<{home: string; last: Flight; trip: MutableList.MutableList<Flight>}>(),
-		(previous, day) => {
-			const first = Array.headNonEmpty(day)
-			const current = pipe(
-				previous,
-				Option.filter(
-					found =>
-						placeOf(found.last.to) !== found.home &&
-						Duration.toDays(DateTime.distance(arrivalOf(found.last), departureOf(first))) < 14
-				),
-				Option.getOrElse(() => {
-					const trip = MutableList.make<Flight>()
-					MutableList.append(trips, trip)
-					return {home: placeOf(first.from), last: first, trip}
-				})
+	return Array.flatten(
+		Array.filterMap(upcomingOf(flights, now), flight =>
+			pipe(
+				journeyOf(flights, flight),
+				Option.filter(day => !MutableHashSet.has(seen, Array.headNonEmpty(day).id)),
+				Option.map(day => {
+					MutableHashSet.add(seen, Array.headNonEmpty(day).id)
+					return Array.filter(day, leg => !afterArrival(leg, now))
+				}),
+				Option.filter(Array.isArrayNonEmpty),
+				Option.match({onNone: () => Result.failVoid, onSome: Result.succeed})
 			)
-			MutableList.appendAll(current.trip, day)
-			return Option.some({...current, last: Array.lastNonEmpty(day)})
-		}
-	)
-	return Array.map(
-		pipe(MutableList.toArray(trips), Array.map(MutableList.toArray), Array.filter(Array.isArrayNonEmpty)),
-		trip => {
-			const last = Array.lastNonEmpty(trip)
-			const first = Array.headNonEmpty(trip)
-			const start = localDate(departureOf(first), first.from.timeZone)
-			const end = localDate(arrivalOf(last), last.to.timeZone)
-			// "4–16 Dec", "28 Nov – 3 Dec" or "4 Dec": the local dates of the first departure and the last landing.
-			const from = `${dayOf(start)} ${DateTime.formatIntl(start, SHORT_MONTH)}`
-			const to = `${dayOf(end)} ${DateTime.formatIntl(end, SHORT_MONTH)}`
-			const range =
-				DateTime.toParts(start).year === DateTime.toParts(end).year &&
-				DateTime.formatIntl(start, SHORT_MONTH) === DateTime.formatIntl(end, SHORT_MONTH)
-					? `${dayOf(start)}–${to}`
-					: `${from} – ${to}`
-			return {
-				// A trip is named for where it ends, or for where the stay is longest when it comes back home.
-				name: `${
-					placeOf(last.to) === placeOf(first.from)
-						? pipe(
-								trip,
-								Array.filterMap((flight, index) =>
-									pipe(
-										trip,
-										Array.get(index + 1),
-										Option.match({
-											onNone: () => Result.failVoid,
-											onSome: next =>
-												Result.succeed({
-													place: flight.to,
-													stay: DateTime.distance(arrivalOf(flight), departureOf(next))
-												})
-										})
-									)
-								),
-								Array.sort(Order.mapInput(Duration.Order, (found: {stay: Duration.Duration}) => found.stay)),
-								Array.last,
-								Option.match({onNone: () => cityOf(last.to), onSome: found => cityOf(found.place)})
-							)
-						: cityOf(last.to)
-				} · ${DateTime.toEpochMillis(start) === DateTime.toEpochMillis(end) ? from : range}`,
-				rows: Array.map(trip, flight => ({feeder: feederOf(flight, flights), flight}))
-			}
-		}
+		)
 	)
 }
 
 // The next current flight's whole day, so a connection still has the flight before it.
-export function nextJourney(flights: FlightList, now: DateTime.Utc) {
+function nextJourney(flights: FlightList, now: DateTime.Utc) {
 	const coming = upcomingOf(flights, now)
 	const first = coming[0]
 	if (first === undefined) return Option.none<Journey>()

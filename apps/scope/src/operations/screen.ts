@@ -283,9 +283,6 @@ export const COPY_MENU = {
 	symbol: 'ellipsis'
 } satisfies ToolbarActionOptions
 
-export const OVERVIEW_NOTICE = {failed: 'Couldn’t load operations', stale: 'Couldn’t refresh operations'}
-export const ACTIVITY_NOTICE = {failed: 'Couldn’t load activity', stale: 'Couldn’t refresh activity'}
-
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 const ActivityRead = AsyncResult.Schema({error: ScopeReadFailure, success: Activity})
 const OverviewRead = AsyncResult.Schema({error: ScopeReadFailure, success: ListOverview})

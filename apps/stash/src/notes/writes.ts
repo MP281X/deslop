@@ -97,14 +97,6 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 				LIMIT 1
 			`
 	})
-	const findResolved = SqlSchema.findOneOption({
-		Request: Schema.Struct({id: NoteId, url: Schema.String}),
-		Result: Note,
-		execute: request => sql`
-				SELECT * FROM notes WHERE id != ${request.id} AND url = ${request.url}
-				ORDER BY createdAt, id LIMIT 1
-			`
-	})
 	const retired = retirement(sql)
 	const retire = SqlSchema.void({
 		Request: RetiredNote.insert,
@@ -198,9 +190,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 	// Called in the transaction that leaves the note organizing: once it commits, the person has asked again, the claim looks at once and the run links back to this request.
 	function organizeLater(id: NoteId) {
 		return Effect.flatMap(Effect.option(Effect.currentSpan), request =>
-			sql.afterCommit(
-				Effect.andThen(runs.requested(id, request), reactivity.invalidate({noteDetail: [id], stashProgress: []}))
-			)
+			sql.afterCommit(Effect.andThen(runs.requested(id, request), reactivity.invalidate({noteDetail: [id]})))
 		)
 	}
 
@@ -266,12 +256,8 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 	})
 
 	return {
-		// A change a run stores.
-		change: (id: NoteId, update: NoteChange) =>
-			pipe(changeIn(id, update), sql.withTransaction, runs.exclusive, asNotesError),
 		changeIn,
 		findNote,
-		findResolved,
 		findSaved,
 		// A new note is searchable and waits for a claim from the transaction that saves it.
 		insertNote: Effect.fnUntraced(function* (note: ReturnType<typeof newNote>) {
@@ -292,7 +278,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 				// A share must see an unrecorded run as soon as its final write fails for good.
 				Effect.tapError(error => {
 					if (!NoteChange.isAnyOf(['stop'])(update) || busy(error)) return Effect.void
-					return Effect.andThen(runs.unrecord(id), reactivity.invalidate({noteDetail: [id], stashProgress: []}))
+					return Effect.andThen(runs.unrecord(id), reactivity.invalidate({noteDetail: [id]}))
 				}),
 				runs.exclusive,
 				untilStored,

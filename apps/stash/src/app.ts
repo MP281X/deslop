@@ -43,7 +43,8 @@ import {
 	tagRowId,
 	valueOf
 } from '#home/screen.ts'
-import {NoteId, TagName} from '#notes/contract.ts'
+import {NoteId} from '#notes/contract.ts'
+import type {TagName} from '#notes/contract.ts'
 import {captureId, openTarget} from '#notes/shared.ts'
 import {ruleSections} from '#rules/screen.ts'
 
@@ -114,7 +115,7 @@ const Screen = Component.define({
 			chosen: p.part(
 				chooseRow<Message>({
 					back: Message.Back(),
-					open: id => Option.map(tagOfRowId(id), found => Message.Open({id: found}))
+					open: id => Option.map(tagOfRowId(id), found => Message.Open({tag: found}))
 				})
 			),
 			// The tag the detail shows, the chosen one or the newest, with its rules over the range.
@@ -157,7 +158,7 @@ const Screen = Component.define({
 					)
 				)
 			),
-			openTag: p.part((el, event: string, id: string) => el.on(event, Message.Open({id}))),
+			openTag: p.part((el, event: string, found: TagName) => el.on(event, Message.Open({tag: found}))),
 			pageRead: paneOf(model.page, 'Rules'),
 			pending: model.pending,
 			// A refusal or outage on the account or the notes is what the shell judges; a route that is not one comes first.
@@ -182,13 +183,20 @@ const Screen = Component.define({
 				back: Message.Back(),
 				id: Option.map(tag, tagRowId),
 				open: isTag(model.route),
-				select: id => Message.Open({id})
+				select: id =>
+					Option.match(tagOfRowId(id), {onNone: () => Message.Back(), onSome: found => Message.Open({tag: found})})
 			}),
 			toolbar: {
 				actions: [
 					{disabled: model.pending, id: 'sign-out', label: 'Sign out'}
 				] satisfies readonly ToolbarActionOptions[],
-				choose: p.part(chooseToolbar<Message>(Message.Choose))
+				choose: p.part(
+					chooseToolbar<Message>(choice =>
+						Option.getOrUndefined(
+							Option.map(Schema.decodeUnknownOption(TimeFrame)(choice.id), id => Message.Choose({id}))
+						)
+					)
+				)
 			}
 		}
 	},
@@ -282,11 +290,9 @@ const Screen = Component.define({
 			$.evolve({hasListBehind: false}).run(
 				$.model.hasListBehind ? Command.asNoop(Router.Back.make({})) : homeOf($.model.route)
 			),
-		Choose: ($, input) => {
-			if (input.id === 'home') return $.evolve({hasListBehind: false}).run(homeOf($.model.route))
-			if (!Schema.is(TimeFrame)(input.id)) return $.model
-			// The list behind a tag was read over the old range, so Back opens the list over the new one.
-			return $.evolve({hasListBehind: false}).run(
+		// The list behind a tag was read over the old range, so Back opens the list over the new one.
+		Choose: ($, input) =>
+			$.evolve({hasListBehind: false}).run(
 				Command.asNoop(
 					Router.PatchSearch.make({
 						history: 'replace',
@@ -295,17 +301,15 @@ const Screen = Component.define({
 						scroll: false
 					})
 				)
-			)
-		},
+			),
 		ClipboardAccepted: ($, input) =>
 			start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: input.input})),
 		Dropped: ($, input) => $.run(Command.map(ReadPaste.make({offer: input.offer}), Message.Pasted)),
 		Feed: ($, input) => $.set(showing($.model, {...$.model, feed: input.result})),
 		Notes: ($, input) => $.set(showing($.model, {...$.model, notes: input.result})),
 		Open: ($, input) => {
-			if (!Schema.is(TagName)(input.id)) return $.model
-			if (Option.contains(tagOf($.model.route), input.id)) return $.model
-			const route = StashRoute.Tag({params: {tag: input.id}, search: {range: Option.some(rangeOf($.model.route))}})
+			if (Option.contains(tagOf($.model.route), input.tag)) return $.model
+			const route = StashRoute.Tag({params: {tag: input.tag}, search: {range: Option.some(rangeOf($.model.route))}})
 			return $.evolve({hasListBehind: $.model.hasListBehind || !isTag($.model.route)}).run(
 				Command.asNoop(isTag($.model.route) ? Router.replace(StashRoute, route) : Router.push(StashRoute, route))
 			)

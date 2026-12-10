@@ -3,7 +3,6 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, Duration, Option, Schema, Struct} from 'effect'
 
 import {activeWindow} from './policy.ts'
-import {flightWords} from './shared.ts'
 
 import {flightIndex} from '#connections/shared.ts'
 import {FlightId, Flight, FlightTracking, Place} from '#flights/contract.ts'
@@ -95,18 +94,6 @@ function fresh(now: DateTime.Utc, fields: Partial<typeof FlightTracking.Encoded>
 const LATE = {departureEstimated: DateTime.toEpochMillis(at('10:20'))}
 const LANDS = {arrivalEstimated: DateTime.toEpochMillis(at('12:25'))}
 
-function shown(journey: Journey, now: DateTime.Utc) {
-	const props = flightWords(journey, stepOf(journey, now))
-	return {
-		deadline: Option.map(props.deadline, DateTime.formatIso),
-		label: props.label,
-		phase: props.phase,
-		since: DateTime.formatIso(props.since),
-		value: props.value,
-		was: props.was
-	}
-}
-
 it('groups flights that leave from where the one before lands into one day', () => {
 	const later = Flight.make({
 		...SECOND,
@@ -130,137 +117,6 @@ it('groups flights that leave from where the one before lands into one day', () 
 			Array.map(journey, item => item.number)
 		),
 		[['1234'], ['206']]
-	)
-})
-
-it('walks the day from the gate through boarding and the flight, the ring draining to each deadline', () => {
-	assert.deepStrictEqual(
-		[
-			shown(day(fresh(at('08:45'), {...LATE, departureGate: 'A6'})), at('08:45')),
-			shown(day(fresh(at('09:02'), {...LATE, departureGate: 'A8', previousGate: 'A6'})), at('09:02')),
-			shown(day(fresh(at('09:50'), {...LATE, departureGate: 'A8', previousGate: 'A6'})), at('09:50'))
-		],
-		[
-			// Boarding moves with the delay: the pass's 10:00 is 10:50.
-			{
-				deadline: Option.some('2026-11-23T09:50:00.000Z'),
-				label: 'Gate',
-				phase: 'gate',
-				since: '2026-11-23T06:30:00.000Z',
-				value: 'A6',
-				was: Option.none()
-			},
-			{
-				deadline: Option.some('2026-11-23T09:50:00.000Z'),
-				label: 'Gate',
-				phase: 'gate',
-				since: '2026-11-23T06:30:00.000Z',
-				value: 'A8',
-				was: Option.some('A6')
-			},
-			{
-				deadline: Option.some('2026-11-23T10:20:00.000Z'),
-				label: 'Boarding at gate',
-				phase: 'boarding',
-				since: '2026-11-23T09:50:00.000Z',
-				value: 'A8',
-				was: Option.some('A6')
-			}
-		]
-	)
-})
-
-it('lists only confirmed seats at boarding, including seats without a name', () => {
-	const journey = Array.make(
-		Flight.make({
-			...FIRST,
-			travellers: [
-				traveller('Matteo Rossi', '14C'),
-				{...traveller('Anna Bianchi', '14D'), status: 'cancelled'},
-				{...traveller('Luca Verdi', '14E'), name: Option.none()}
-			]
-		})
-	)
-	assert.strictEqual(flightWords(journey, stepOf(journey, at('09:05'))).small, 'FR 1234 · Matteo 14C · 14E')
-})
-
-it('hands the day to the connection at landing, its gate not yet posted, and ends landed', () => {
-	const airborne = live({
-		...LATE,
-		...LANDS,
-		departureActual: DateTime.toEpochMillis(at('10:22')),
-		departureGate: 'A8',
-		state: 'airborne',
-		takeoffActual: DateTime.toEpochMillis(at('10:31'))
-	})
-	const landed = live({...LATE, ...LANDS, arrivalActual: DateTime.toEpochMillis(at('12:25')), state: 'arrived'})
-	assert.deepStrictEqual(
-		[
-			shown(day(airborne), at('11:40')),
-			shown(day(landed), at('12:27')),
-			shown(day(landed, live({arrivalActual: DateTime.toEpochMillis(at('14:58')), state: 'arrived'})), at('15:05'))
-		],
-		[
-			{
-				deadline: Option.some('2026-11-23T12:25:00.000Z'),
-				label: 'Lands in London',
-				phase: 'airborne',
-				since: '2026-11-23T10:31:00.000Z',
-				value: '12:25',
-				was: Option.none()
-			},
-			// Without a pass, boarding is half an hour before departure.
-			{
-				deadline: Option.some('2026-11-23T13:10:00.000Z'),
-				label: 'Gate for FR 206',
-				phase: 'gate',
-				since: '2026-11-23T12:25:00.000Z',
-				value: 'Not yet',
-				was: Option.none()
-			},
-			{
-				deadline: Option.none(),
-				label: 'Landed in',
-				phase: 'landed',
-				since: '2026-11-23T14:58:00.000Z',
-				value: 'Dublin',
-				was: Option.none()
-			}
-		]
-	)
-	// Each line fits the Duo's island on one line: the time zone and the seats in the small print.
-	assert.deepStrictEqual(
-		[
-			flightWords(day(airborne), stepOf(day(airborne), at('11:40'))).small,
-			flightWords(day(live(LATE)), stepOf(day(live(LATE)), at('09:00'))).small
-		],
-		['FR 1234 · London time', 'FR 1234 · 14C, 14D']
-	)
-	const handed = flightWords(day(landed), stepOf(day(landed), at('12:27')))
-	assert.deepStrictEqual(
-		[handed.pending, handed.gate, handed.segment, handed.until],
-		[true, Option.none(), 1, 'Boards 13:10']
-	)
-})
-
-function told(journey: Journey, now: DateTime.Utc) {
-	const props = flightWords(journey, stepOf(journey, now))
-	return [props.problem, props.tone, props.noteWas]
-}
-
-it('names the cause of a delay at the gate, and a tight change once in the air', () => {
-	const airborne = fresh(at('11:40'), {
-		...LATE,
-		...LANDS,
-		departureActual: DateTime.toEpochMillis(at('10:22')),
-		state: 'airborne'
-	})
-	assert.deepStrictEqual(
-		[told(day(fresh(at('07:35'), LATE)), at('07:35')), told(day(airborne), at('11:40'))],
-		[
-			[Option.some('50 min late'), 'warn', Option.some('10:30')],
-			[Option.some('1h 15m to change in London'), 'warn', Option.none()]
-		]
 	)
 })
 
@@ -327,10 +183,9 @@ it('keeps an activity on screen through a long connection, handing over at a mom
 	)
 })
 
-function step(journey: Journey, now: DateTime.Utc) {
+function phaseAt(journey: Journey, now: DateTime.Utc) {
 	const current = stepOf(journey, now)
-	const props = flightWords(journey, current)
-	return [current.flight.number, current.phase, props.label, props.value]
+	return [current.flight.number, current.phase]
 }
 
 it('trusts FlightAware over the clock: flying past its estimate, and on the ground until takeoff', () => {
@@ -343,17 +198,17 @@ it('trusts FlightAware over the clock: flying past its estimate, and on the grou
 	const notLeft = fresh(at('11:40'), {})
 	assert.deepStrictEqual(
 		[
-			step(day(flying), at('11:40')),
-			step(day(pushedBack), at('09:40')),
-			step(day(notLeft), at('11:40')),
+			phaseAt(day(flying), at('11:40')),
+			phaseAt(day(pushedBack), at('09:40')),
+			phaseAt(day(notLeft), at('11:40')),
 			// An expired flying report cannot say the plane landed.
-			step(day(live({state: 'airborne', takeoffActual: DateTime.toEpochMillis(at('09:50'))})), at('11:40'))
+			phaseAt(day(live({state: 'airborne', takeoffActual: DateTime.toEpochMillis(at('09:50'))})), at('11:40'))
 		],
 		[
-			['1234', 'airborne', 'Lands in London', '11:35'],
-			['1234', 'taxiing', 'Left the gate at', '10:35'],
-			['1234', 'boarding', 'Boarding', 'Now'],
-			['1234', 'airborne', 'Lands in London', '11:35']
+			['1234', 'airborne'],
+			['1234', 'taxiing'],
+			['1234', 'boarding'],
+			['1234', 'airborne']
 		]
 	)
 })

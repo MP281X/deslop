@@ -257,7 +257,6 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					Record.toEntries,
 					Array.map(entry => ({name: AppName.make(entry[0]), slots: entry[1]}))
 				),
-				end: now,
 				first,
 				operations: pipe(
 					yield* listOperationSlots(query),

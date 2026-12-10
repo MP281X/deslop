@@ -1,6 +1,4 @@
-import {Dismiss} from '@effect/ui-native/kit/Keyboard'
-
-import {Array, DateTime, Equal, Option, Redacted, Result, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Option, Redacted, Result, Schema, String, pipe} from 'effect'
 
 import {Url} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
@@ -10,20 +8,8 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {
-	Action,
-	Entry,
-	Execute,
-	GatewayReadFailure,
-	GatewayRoute,
-	completeConnect,
-	homeRoute,
-	navigation,
-	periodOf,
-	selectedProvider
-} from '#reads'
+import {Action, Entry, Execute, GatewayRoute, completeConnect, periodOf, selectedProvider} from '#reads'
 
-import {AiKeyUsageRequest, AiKeyUsageWindow} from '#ai-metering/contract.ts'
 import {aiMeteringFields, aiMeteringMessages} from '#ai-metering/screen.ts'
 import {AiKeySecret, AiProvider} from '#ai-proxy/contract.ts'
 import {aiProxyFields, aiProxyMessages} from '#ai-proxy/screen.ts'
@@ -67,27 +53,21 @@ export function shownPane(
 	)
 }
 
-const KeyUsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiKeyUsageWindow})
-
 // The sheet a key or a server is pasted into: the list's Add, or a key's Replace.
 export type EntrySheet = typeof EntrySheet.Type
 const EntrySheet = Schema.Literals(['add', 'replace'])
 
 const directoryFields = {
 	entryDraft: Schema.OptionFromUndefinedOr(Entry),
-	entryFocused: Schema.Boolean,
 	// The sheet open over the page, if any.
-	entrySheet: Schema.OptionFromUndefinedOr(EntrySheet),
-	keyUsage: KeyUsageRead
+	entrySheet: Schema.OptionFromUndefinedOr(EntrySheet)
 }
 
 const directoryMessages = {
 	DirectoryBack: {},
 	DirectoryOpened: {pane: DirectoryPane},
 	EntryEdited: {entry: Entry},
-	EntryFocused: {focused: Schema.Boolean},
-	EntrySheet: {sheet: Schema.OptionFromUndefinedOr(EntrySheet)},
-	KeyUsage: {...AiKeyUsageRequest.fields, result: KeyUsageRead}
+	EntrySheet: {sheet: Schema.OptionFromUndefinedOr(EntrySheet)}
 }
 
 export function paneId(pane: DirectoryPane) {
@@ -201,7 +181,7 @@ export const definition = Component.define({
 export const update = definition.update({
 	Account: ($, message) => $.evolve({account: message.result}),
 	ActionFailed: ($, message) => {
-		if (message.action === 'Connect' && Option.isSome($.model.connectFeedback)) {
+		if (message.action === 'Connect') {
 			return $.evolve({
 				busy: false,
 				connectFeedback: Option.map($.model.connectFeedback, feedback => ({...feedback, outcome: 'failed' as const}))
@@ -214,7 +194,6 @@ export const update = definition.update({
 			return $.evolve({
 				busy: false,
 				entryDraft: Option.none(),
-				entryFocused: false,
 				entrySheet: Option.none(),
 				fieldVersion: $.model.fieldVersion + 1
 			})
@@ -223,7 +202,6 @@ export const update = definition.update({
 		const done = $.evolve({
 			...completion.state,
 			entryDraft: message.action === 'AddServer' ? Option.none() : $.model.entryDraft,
-			entryFocused: message.action !== 'AddServer' && $.model.entryFocused,
 			...(message.action === 'AddServer' && {entrySheet: Option.none()}),
 			fieldVersion: message.action === 'AddServer' ? $.model.fieldVersion + 1 : $.model.fieldVersion
 		})
@@ -242,28 +220,11 @@ export const update = definition.update({
 		if (Schema.is(EntrySheet)(message.id)) {
 			return $.evolve({
 				entryDraft: Option.none(),
-				entryFocused: false,
 				entrySheet: Option.some(message.id),
 				fieldError: Option.none(),
 				fieldVersion: $.model.fieldVersion + 1
 			})
 		}
-		if (message.id === 'board' && GatewayRoute.isAnyOf(['Home'])($.model.route)) {
-			return $.run(navigation.issue('back', $.model.route, homeRoute($.model.route)))
-		}
-		if (message.id === 'all' && GatewayRoute.isAnyOf(['Home'])($.model.route)) {
-			return $.run(
-				Command.asNoop(
-					Router.patchSearch(
-						GatewayRoute,
-						$.model.route,
-						{key: undefined, list: Option.some('all' as const), server: undefined},
-						{history: 'push'}
-					)
-				)
-			)
-		}
-		if (message.id === 'dismiss-entry') return $.run(Command.asNoop(Dismiss.make()))
 		if (
 			!Schema.is(TimeFrame)(message.id) ||
 			!GatewayRoute.isAnyOf(['Home'])($.model.route) ||
@@ -331,17 +292,7 @@ export const update = definition.update({
 		if ($.model.busy) return $.model
 		return $.evolve({entryDraft: Option.some(message.entry), fieldError: Option.none()})
 	},
-	EntryFocused: ($, message) => $.evolve({entryFocused: message.focused}),
 	EntrySheet: ($, message) => $.evolve({entrySheet: message.sheet}),
-	KeyUsage: ($, message) => {
-		if (
-			!Option.contains(selectedProvider($.model.route), message.provider) ||
-			message.period !== periodOf($.model.route)
-		) {
-			return $.model
-		}
-		return $.evolve({keyUsage: message.result})
-	},
 	Keys: ($, message) => $.evolve({keys: message.result}),
 	McpUsage: ($, message) => {
 		if (!usageArrives($.model, message)) return $.model
@@ -362,9 +313,6 @@ export const update = definition.update({
 			...(periodChanged && {
 				aiUsage: AsyncResult.waiting($.model.aiUsage),
 				mcpUsage: AsyncResult.waiting($.model.mcpUsage)
-			}),
-			...((periodChanged || !Equal.equals(selectedProvider(message.route), selectedProvider($.model.route))) && {
-				keyUsage: AsyncResult.initial()
 			}),
 			route: message.route
 		})

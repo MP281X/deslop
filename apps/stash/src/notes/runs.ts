@@ -24,10 +24,7 @@ const notesQueued = Metric.counter('stash.notes.queued', {description: 'Notes qu
 
 type Pending = {readonly createdAt: DateTime.Utc; readonly id: NoteId}
 
-// What a run has read of a video so far, as the save activity shows it.
-type Progress = {elapsed: number; title: string; total: number}
-
-// The state that lets organizing runs and the requests that change a note take turns: which notes wait for a worker, which run, which a run could not record, and what a run has made of its note so far.
+// The state that lets organizing runs and the requests that change a note take turns: which notes wait for a worker, which run, and which a run could not record.
 export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 	make: Effect.gen(function* () {
 		const running = yield* FiberMap.make<NoteId>()
@@ -42,7 +39,6 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 		const unrecorded = MutableHashSet.empty<NoteId>()
 		// Organizing notes waiting for a worker.
 		const queued = MutableHashMap.empty<NoteId, Pending>()
-		const progress = MutableHashMap.empty<NoteId, Progress>()
 		return {
 			// Request cancellation before giving up the turn, but keep the fiber registered until cleanup ends.
 			cancel: Effect.fn('Runs.cancel')(function* (id: NoteId) {
@@ -83,14 +79,6 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 				),
 			// Takes the turn of whatever writes while a run could be starting or stopping.
 			exclusive: <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(dispatch, effect),
-			// A removal forgets what the notes' runs kept of it.
-			forget: Effect.fn('Runs.forget')((id: NoteId) =>
-				Effect.sync(() => {
-					MutableHashMap.remove(queued, id)
-					MutableHashMap.remove(requests, id)
-					MutableHashSet.remove(unrecorded, id)
-				})
-			),
 			isUnrecorded: (id: NoteId) => MutableHashSet.has(unrecorded, id),
 			// A commit that leaves a note organizing: the claim looks at once and the run links back to the request.
 			requested: Effect.fn('Runs.requested')(function* (id: NoteId, request: Option.Option<Tracer.Span>) {
@@ -114,7 +102,6 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 						})
 					)
 				),
-			stop: (id: NoteId) => FiberMap.remove(running, id),
 			takeRequest: Effect.fn('Runs.takeRequest')((id: NoteId) =>
 				Effect.sync(() => {
 					const request = MutableHashMap.get(requests, id)
@@ -122,13 +109,8 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 					return request
 				})
 			),
-			track: Effect.fn('Runs.track')((id: NoteId, update: Progress) =>
-				Effect.sync(() => MutableHashMap.set(progress, id, update))
-			),
-			trackedOf: (id: NoteId) => MutableHashMap.get(progress, id),
 			// The run ended without recording its outcome.
 			unrecord: Effect.fn('Runs.unrecord')((id: NoteId) => Effect.sync(() => MutableHashSet.add(unrecorded, id))),
-			untrack: Effect.fn('Runs.untrack')((id: NoteId) => Effect.sync(() => MutableHashMap.remove(progress, id))),
 			// A worker waits here for a queued note.
 			waiting: Queue.take(ready)
 		}

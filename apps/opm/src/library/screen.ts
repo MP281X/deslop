@@ -52,7 +52,6 @@ function rowOf(
 	options: {readonly active: boolean; readonly fresh: boolean; readonly mark: boolean}
 ) {
 	const done = Option.exists(reading, position => position.done)
-	const pages = `${entry.pageCount} p`
 	const progress = pipe(
 		reading,
 		Option.filter(position => entry.pageCount !== 0 && !position.done && position.page > 0),
@@ -71,32 +70,18 @@ function rowOf(
 		: ({id: `read:${keyOf(entry)}`, label: 'Read', symbol: 'checkmark'} satisfies ToolbarMenuItemOptions)
 	return {
 		active: options.active,
-		arc: entry.title,
 		cover: Option.getOrUndefined(entry.cover),
-		data: {
-			id: keyOf(entry),
-			line: entry.title,
-			summary: date,
-			title: `Chapter ${entry.number}`,
-			trailing: progress?.text ?? pages
-		},
+		data: {id: keyOf(entry), title: `Chapter ${entry.number}`},
 		date,
 		// A chapter newer than any opened and not opened itself.
 		fresh: options.fresh,
 		mark: options.mark ? toggle : undefined,
 		muted: done,
-		note: pipe([date, progress?.text ?? pages], Array.filter(String.isNonEmpty), Array.join(' · ')),
 		number: `${entry.number}`,
 		progress,
 		// How far into the chapter the saved page is: none before it was opened, all of it once read.
 		ratio: done ? 1 : (progress?.ratio ?? 0),
-		series: entry.series,
-		state: done
-			? 'Read'
-			: Option.match(Option.fromUndefinedOr(progress), {
-					onNone: () => `${entry.pageCount} pages`,
-					onSome: point => `Page ${String.replace(point.text, '/', ' of ')}`
-				})
+		series: entry.series
 	}
 }
 
@@ -223,14 +208,8 @@ export function placeOf(library: Library, series: Series, saved: Selection, numb
 		Option.filter(chapter => chapter.pageCount > 0),
 		Option.map(chapter => {
 			const position = Option.getOrUndefined(positionOf(chapter, saved))
-			if (position === undefined) return {count: chapter.pageCount, fill: 0, number: chapter.number, page: 0}
-			const page = Number.min(position.page + 1, chapter.pageCount)
-			return {
-				count: chapter.pageCount,
-				fill: position.done ? 1 : page / chapter.pageCount,
-				number: chapter.number,
-				page
-			}
+			if (position === undefined) return {count: chapter.pageCount, page: 0}
+			return {count: chapter.pageCount, page: Number.min(position.page + 1, chapter.pageCount)}
 		})
 	)
 }
@@ -238,11 +217,7 @@ export function placeOf(library: Library, series: Series, saved: Selection, numb
 export type OpmRoute = typeof OpmRoute.Type
 export const OpmRoute = Route.union({
 	Library: Route.make('/', {
-		search: {
-			chapter: Schema.OptionFromOptional(ChapterNumberFromString),
-			pane: Schema.OptionFromOptional(Schema.Literal('chapters')),
-			series: Schema.OptionFromOptional(Series)
-		}
+		search: {chapter: Schema.OptionFromOptional(ChapterNumberFromString), series: Schema.OptionFromOptional(Series)}
 	}),
 	NotFound: Route.make('/*')
 })
@@ -250,11 +225,6 @@ export const OpmRoute = Route.union({
 export function libraryOf(route: OpmRoute) {
 	if (OpmRoute.isAnyOf(['Library'])(route)) return route
 	return OpmRoute.Library({params: {}, search: {}})
-}
-
-// Whether the list of every chapter was asked for, rather than the home of covers.
-export function listedOf(route: OpmRoute) {
-	return Option.contains(libraryOf(route).search.pane, 'chapters')
 }
 
 export function seriesOf(route: OpmRoute) {

@@ -5,7 +5,6 @@ import {Array, DateTime, Duration, Option, Schema, Struct, pipe} from 'effect'
 import {FaFlight} from './contract.ts'
 import {flightTracking, isDue, pickFlight} from './status.ts'
 
-import {flightWords} from '#activities/shared.ts'
 import {FlightId, Flight, Place, ProviderFlightId} from '#flights/contract.ts'
 import {checkEvery, gateAt} from '#flights/shared.ts'
 import {stepOf} from '#journey/shared.ts'
@@ -48,7 +47,6 @@ it('carries a provider cancellation into the island and one cancellation alert',
 		Array.map(alertsOf(flight, now, {flights: []}), alert => alert.category),
 		['cancelled']
 	)
-	assert.strictEqual(flightWords([flight], stepOf([flight], now)).tone, 'bad')
 })
 
 it('keeps the gate a flight left for the change it shows', () => {

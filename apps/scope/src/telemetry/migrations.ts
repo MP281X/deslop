@@ -181,5 +181,11 @@ export const migrations = {
 	// Pruning asks whether any span still names each expired statement; without this each batch scanned every span.
 	'0012_spans_by_statement': Effect.gen(function* () {
 		yield* (yield* SqlClient.SqlClient)`CREATE INDEX spans_by_statement ON spans (statement) WHERE statement IS NOT NULL`
+	}),
+	// No read showed a series' description or a point's start time.
+	'0013_metric_fields': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE metrics DROP COLUMN description`
+		yield* sql`ALTER TABLE metric_points DROP COLUMN start`
 	})
 }

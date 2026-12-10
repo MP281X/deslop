@@ -24,7 +24,6 @@
 		"#detail/*": "./src/detail/*",
 		"#directory/*": "./src/directory/*",
 		"#ingestion/*": "./src/ingestion/*",
-		"#inspector/*": "./src/inspector/*",
 		"#list/*": "./src/list/*",
 		"#metrics/*": "./src/metrics/*",
 		"#operations/*": "./src/operations/*",

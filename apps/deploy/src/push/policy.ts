@@ -1,4 +1,4 @@
-import {Array, DateTime, Function, Option, pipe} from 'effect'
+import {Array, DateTime, Option, pipe} from 'effect'
 
 import type {Snapshot} from '#inventory/contract.ts'
 import {workloadName} from '#inventory/shared.ts'
@@ -9,10 +9,7 @@ export function persistentStops(snapshot: Snapshot) {
 		if (item.kind !== 'service' || item.running || item.health !== 'error' || Option.contains(item.scheduled, true)) {
 			return []
 		}
-		const source = Option.match(item.scope, {
-			onNone: Function.constant(''),
-			onSome: scope => (scope === 'system' ? 'System services' : 'User services')
-		})
+		const source = Option.contains(item.scope, 'system') ? 'System services' : 'User services'
 		if (!Array.some(snapshot.sources, row => row.name === source && Option.isNone(row.error))) return []
 		const at = pipe(
 			item.failure,

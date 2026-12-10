@@ -364,9 +364,7 @@ export const SourceLog = Schema.Struct({
 	id: LogId,
 	level: LogLevel,
 	message: Schema.String,
-	operation: Schema.String,
 	span: Schema.OptionFromNullOr(SpanId),
-	spanName: Schema.OptionFromNullOr(Schema.String),
 	time: StoredLog.fields.time,
 	trace: Schema.OptionFromNullOr(TraceId)
 })

@@ -233,34 +233,6 @@ export function listOf(series: readonly MetricSeries[], cutoff: number): MetricL
 
 type LabelFigure = {readonly failing: boolean; readonly figure: number}
 
-// One label's values, each with the figure of its series.
-function labelOf(key: string, series: readonly MetricSeries[], kind: MetricKindNumber, cutoff: number) {
-	const values = Array.map(
-		Record.toEntries(Array.groupBy(series, item => labelTextOf(item.attributes[key]))),
-		entry => {
-			const figure = figureOf(kind, entry[1], cutoff)
-			return {
-				count: figure.count,
-				failing: figure.failing,
-				figure: figure.value,
-				value: entry[0] === '' ? '—' : entry[0]
-			}
-		}
-	)
-	if (Array.isArrayEmpty(values)) return {key, values: []}
-	return {
-		key,
-		values: Array.sort(
-			values,
-			pipe(
-				Order.flip(Order.Boolean),
-				Order.mapInput((found: LabelFigure) => found.failing),
-				Order.combine(Order.mapInput(Order.flip(Order.Number), (found: LabelFigure) => found.figure))
-			)
-		)
-	}
-}
-
 // One metric's detail over the range: its chart, the figures its kind reports, and each label's values.
 export function detailOf(
 	series: readonly MetricSeries[],
@@ -335,7 +307,29 @@ export function detailOf(
 		...figures,
 		first,
 		kind: kindName(kind),
-		labels: Array.map(labelKeys, key => labelOf(key, series, kind, cutoff)),
+		// Each label's values, each with the figure of its series.
+		labels: Array.map(labelKeys, key => ({
+			key,
+			values: pipe(
+				Record.toEntries(Array.groupBy(series, item => labelTextOf(item.attributes[key]))),
+				Array.map(entry => {
+					const figure = figureOf(kind, entry[1], cutoff)
+					return {
+						count: figure.count,
+						failing: figure.failing,
+						figure: figure.value,
+						value: entry[0] === '' ? '—' : entry[0]
+					}
+				}),
+				Array.sort(
+					pipe(
+						Order.flip(Order.Boolean),
+						Order.mapInput((found: LabelFigure) => found.failing),
+						Order.combine(Order.mapInput(Order.flip(Order.Number), (found: LabelFigure) => found.figure))
+					)
+				)
+			)
+		})),
 		monotonic: initial.monotonic,
 		name: initial.name,
 		points: chartPoints,

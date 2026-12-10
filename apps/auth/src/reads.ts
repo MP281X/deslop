@@ -170,10 +170,10 @@ const makeReads = Effect.fnUntraced(function* () {
 				args
 			)
 		}),
-		endSession: Effect.fnUntraced(function* (registry: AtomRegistry.AtomRegistry, id: string) {
+		endSession: Effect.fnUntraced(function* (registry: AtomRegistry.AtomRegistry, id: SessionId) {
 			yield* Context.get(yield* AtomRegistry.getResult(registry, Client.runtime, {suspendOnWaiting: true}), Client)(
 				'sessions.end',
-				{id: SessionId.make(id)}
+				{id}
 			)
 		}),
 		people: Atom.family((viewer: UserId) =>
@@ -210,7 +210,7 @@ export class Admit extends Command.Service<Admit>()('Auth/Admit', {
 }
 
 export class EndSession extends Command.Service<EndSession>()('Auth/EndSession', {
-	args: {id: Schema.String},
+	args: {id: SessionId},
 	error: AuthReadFailure
 }) {
 	static readonly layer = this.toLayer(

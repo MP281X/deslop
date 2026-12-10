@@ -90,15 +90,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 
 		// A request holds its turn through the answer and a six-second gap, for FlightAware's ten requests a minute; every request counts against the month.
 		const turns = yield* Semaphore.make(1)
-		const ask = Effect.fnUntraced(function* <E>(
-			request: Option.Option<Effect.Effect<FaFlights, E>>,
-			now: DateTime.Utc,
-			what: string
-		) {
-			const found = yield* Option.match(request, {
-				onNone: () => FlightsError.make({cause: Option.none(), message: 'The server has no FlightAware key.'}),
-				onSome: Effect.succeed
-			})
+		const ask = Effect.fnUntraced(function* <E>(request: Effect.Effect<FaFlights, E>, now: DateTime.Utc, what: string) {
 			if (yield* flightsPaused(now)) {
 				return yield* TrackingRefusalError.make({
 					message: 'FlightAware is not answering; Trips asks again in a few minutes.',
@@ -126,7 +118,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 					Effect.fail(FlightsError.make({cause: Option.some(cause), message: 'The lookup count could not be saved.'}))
 				)
 			)
-			return yield* found.pipe(
+			return yield* request.pipe(
 				Effect.timeout('20 seconds'),
 				Effect.ensuring(Effect.sleep('6 seconds')),
 				Effect.tapError(
@@ -152,11 +144,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 					counted(
 						trackingLookups,
 						outcome => ({outcome, provider: 'flightaware'}),
-						ask(
-							Option.some(byDesignator(designatorOf(flight), flight.departs, now)),
-							now,
-							`${flight.airlineCode} ${flight.number}`
-						)
+						ask(byDesignator(designatorOf(flight), flight.departs, now), now, `${flight.airlineCode} ${flight.number}`)
 					)
 				),
 				'Tracking.lookup',

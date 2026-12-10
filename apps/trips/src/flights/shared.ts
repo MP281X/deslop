@@ -312,9 +312,9 @@ export function arrived(flight: Flight, now: DateTime.Utc) {
 }
 
 // A ticket without a live arrival retains the booked/estimated cutover, except when the provider saw it take off.
-export function afterArrival(flight: Flight, now: DateTime.Utc, grace: Duration.Duration) {
+export function afterArrival(flight: Flight, now: DateTime.Utc) {
 	return (
-		DateTime.isGreaterThan(now, DateTime.addDuration(arrivalOf(flight), grace)) &&
+		DateTime.isGreaterThan(now, DateTime.addDuration(arrivalOf(flight), HOUR)) &&
 		(arrived(flight, now) || cancelledOf(flight) || Option.exists(flight.live, live => live.state === 'diverted'))
 	)
 }

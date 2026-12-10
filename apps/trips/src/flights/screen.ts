@@ -150,15 +150,13 @@ export function shownBoard(model: {
 	copy: Option.Option<LocalBoard>
 	reachable: boolean
 }) {
-	const accountFailure = blockingFailure(model.account)
-	const problem = Option.orElse(accountFailure, () => blockingFailure(model.board))
+	const problem = Option.orElse(blockingFailure(model.account), () => blockingFailure(model.board))
 	const live = AsyncResult.value(model.board)
 	const local = Option.filter(
 		model.copy,
 		() => Option.isNone(live) && !model.reachable && !isDeniedCause(Option.getOrElse(problem, () => Cause.empty))
 	)
 	return {
-		accountFailure,
 		local: Option.isSome(local),
 		problem: Option.filter(problem, () => Option.isNone(local)),
 		signOut: Option.exists(local, copy => copy.signOut),
