@@ -165,6 +165,8 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 			const reply = yield* client
 				.execute(HttpClientRequest.setHeader(request, 'authorization', `bearer ${token}`))
 				.pipe(
+					// Apple is not a caller of ours: its request carries no trace context.
+					Effect.provideService(HttpClient.TracerPropagationEnabled, false),
 					Effect.provideService(HttpClient.TracerDisabledWhen, outgoing => String.includes(outgoing.url, '/3/device/')),
 					Effect.map(response => ({
 						channel: Option.fromNullishOr(response.headers['apns-channel-id']),

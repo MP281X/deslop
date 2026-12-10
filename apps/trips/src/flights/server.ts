@@ -31,6 +31,7 @@ import {Migrator, SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 
 import type {UserId} from '@deslop/runtime/shared/auth'
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
+import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {boardEvents} from './board.ts'
 import {mergeBooking} from './bookings.ts'
@@ -61,7 +62,6 @@ import {byDeparture} from './shared.ts'
 
 import {trackingIdentity} from '#tracking/status.ts'
 
-// Airports come from an open dataset with their zone and coordinates.
 export class Places extends Context.Service<
 	Places,
 	{readonly airport: (code: string) => Effect.Effect<Place, FlightsError>}
@@ -69,7 +69,7 @@ export class Places extends Context.Service<
 	static readonly layer = Layer.effect(
 		this,
 		Effect.gen(function* () {
-			// Only a save reads the dataset, and a save already needs the network, so it is fetched again rather than stored: once per start, then monthly.
+			// Only a save reads the open airport dataset with its zone and coordinates, and a save already needs the network, so it is fetched again rather than stored: once per start, then monthly.
 			const index = yield* Effect.cachedWithTTL(
 				fetchDecoded(
 					HttpClientRequest.get('https://raw.githubusercontent.com/mwgg/Airports/master/airports.json'),
@@ -80,6 +80,7 @@ export class Places extends Context.Service<
 						),
 					'60 seconds'
 				).pipe(
+					Effect.provideService(HttpClient.TracerPropagationEnabled, false),
 					Effect.provideContext(yield* Effect.context<HttpClient.HttpClient>()),
 					Effect.retry({
 						schedule: Schedule.exponential('2 seconds'),
@@ -302,6 +303,28 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			} satisfies BookingImport
 		})
 
+		const saveBooking = Effect.fnUntraced(function* <E, R>(
+			userId: UserId,
+			source: Effect.Effect<BookingSource, E, R>,
+			channel: ImportChannel
+		) {
+			const prepared = yield* prepare(source, booking => extractor.read(userId, booking), places.airport).pipe(
+				Effect.provideService(SecureRandom.SecureRandom, random),
+				Effect.timeoutOrElse({
+					duration: channel === 'share' ? '210 seconds' : '45 seconds',
+					orElse: () =>
+						ImportError.make({
+							cause: Option.none(),
+							issues: Option.none(),
+							message: 'Reading the booking took too long. No segments were saved.',
+							reason: 'preparation-timeout'
+						})
+				})
+			)
+			return yield* Effect.mapError(sql.withTransaction(merge(prepared.flights, prepared.attachment)), cause =>
+				FlightsError.make({cause: Option.some(Redacted.make(cause)), message: 'The booking could not be saved.'})
+			)
+		})
 		return {
 			document: Effect.fn('Flights.document')(function* (id: DocumentId) {
 				yield* Effect.annotateCurrentSpan('documentId', id)
@@ -361,23 +384,8 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				source: Effect.Effect<BookingSource, E, R>,
 				channel: ImportChannel
 			) {
-				yield* Effect.annotateCurrentSpan('userId', userId)
-				const prepared = yield* prepare(source, booking => extractor.read(userId, booking), places.airport).pipe(
-					Effect.provideService(SecureRandom.SecureRandom, random),
-					Effect.timeoutOrElse({
-						duration: channel === 'share' ? '210 seconds' : '45 seconds',
-						orElse: () =>
-							ImportError.make({
-								cause: Option.none(),
-								issues: Option.none(),
-								message: 'Reading the booking took too long. No segments were saved.',
-								reason: 'preparation-timeout'
-							})
-					})
-				)
-				return yield* Effect.mapError(sql.withTransaction(merge(prepared.flights, prepared.attachment)), cause =>
-					FlightsError.make({cause: Option.some(Redacted.make(cause)), message: 'The booking could not be saved.'})
-				)
+				yield* Effect.annotateCurrentSpan({channel, userId})
+				return yield* withOutcome(saveBooking(userId, source, channel))
 			}),
 			watch: Function.identity<Stream.Stream<Board, FlightsError>>(watch)
 		}

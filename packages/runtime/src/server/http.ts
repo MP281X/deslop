@@ -3,21 +3,7 @@ import {createServer} from 'node:http'
 
 import {NodeHttpServer} from '@effect/platform-node'
 
-import {
-	Array,
-	ByteSize,
-	Config,
-	Context,
-	Effect,
-	FileSystem,
-	Layer,
-	Option,
-	Path,
-	Predicate,
-	Result,
-	String,
-	pipe
-} from 'effect'
+import {Array, ByteSize, Config, Effect, FileSystem, Layer, Option, Path, Predicate, Result, String, pipe} from 'effect'
 import type {Scope} from 'effect'
 
 import {McpProtocol, McpSchema, McpServer} from 'effect/ai'
@@ -42,10 +28,11 @@ import {iphoneUpdateRoutes} from '#server/iphone-update.ts'
 import {McpStream, layerStructuredTools} from '#server/mcp.ts'
 import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata} from '#server/package.ts'
+import {AppRouter} from '#server/router.ts'
 import {FRAME_HEADERS, failureOptions, isSignOutConfirmed, upgradeOnlyHeaders} from '#shared/auth.ts'
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
-import {RpcStream, layerRpcStream} from '#shared/rpc.ts'
+import {RpcOutcome, RpcStream, layerRpcOutcome, layerRpcStream} from '#shared/rpc.ts'
 import type {Unsafe} from '#shared/rpc.ts'
 import {
 	ACCOUNT_PATH,
@@ -63,15 +50,6 @@ const LOOPBACK = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[\da-f:.]+\])$/iu
 const OTLP = ['/v1/traces', '/v1/logs']
 
 // The router, out of an app's reach: an app serves only through `layerHttp`, `layerRpc` and `layerMcp`, each of which names who may call.
-class AppRouter extends Context.Service<AppRouter, {readonly router: HttpRouter.HttpRouter}>()(
-	'@deslop/runtime/server/http/AppRouter'
-) {}
-export type {AppRouter}
-
-export const layerAppRouter = Layer.effect(
-	AppRouter,
-	Effect.map(HttpRouter.HttpRouter, router => ({router}))
-)
 
 export function layerHttp<const Routes extends readonly AccessRoute<unknown, unknown>[], EX = never, RX = never>(
 	routes: Routes | Effect.Effect<Routes, EX, RX>
@@ -85,7 +63,10 @@ export function layerHttp<const Routes extends readonly AccessRoute<unknown, unk
 > {
 	return Layer.effectDiscard(
 		Effect.gen(function* () {
-			yield* (yield* AppRouter).router.addAll(yield* Effect.isEffect(routes) ? routes : Effect.succeed(routes))
+			const router = yield* AppRouter
+			const registered = yield* Effect.isEffect(routes) ? routes : Effect.succeed(routes)
+			yield* router.router.addAll(registered)
+			router.named(registered)
 		})
 	)
 }
@@ -286,7 +267,8 @@ const layerRpcProtocol = Layer.effect(
 	RpcServer.Protocol,
 	Effect.gen(function* () {
 		const websocket = yield* RpcServer.makeProtocolWithHttpEffectWebsocket
-		yield* (yield* AppRouter).router.add(
+		const router = yield* AppRouter
+		yield* router.router.add(
 			'GET',
 			RPC_PATH,
 			Effect.provideServiceEffect(
@@ -299,6 +281,7 @@ const layerRpcProtocol = Layer.effect(
 				)
 			)
 		)
+		router.named([{method: 'GET', path: RPC_PATH}])
 		return RpcServer.Protocol.of({
 			...websocket.protocol,
 			run: receive =>
@@ -330,11 +313,11 @@ export function layerRpc<Rpcs extends Rpc.Any, E, R>(options: {
 	return Layer.provide(
 		RpcServer.layer(
 			// Marked for every server before its handler or auth check runs, so a subscription is never read as a failed call.
-			options.group.middleware(RpcStream),
+			options.group.middleware(RpcStream).middleware(RpcOutcome),
 			{disableTracing: options.disableTracing}
 		),
 		layerRpcProtocol
-	).pipe(Layer.provide(options.handlers), Layer.provide(layerRpcStream))
+	).pipe(Layer.provide(options.handlers), Layer.provide(layerRpcStream), Layer.provide(layerRpcOutcome))
 }
 
 // Codex speaks MCP's stateless 2026-07-28 revision; Claude still opens a session, which it ends with DELETE. Every tool is a member's: callers are named as on every route, by tailnet, Auth's cookie or an app's on-behalf claim, and an admin tool proves its caller with `requireAdmin`.
@@ -342,6 +325,7 @@ export function layerMcp<E, R>(options: {instructions: string; registrations: La
 	return Layer.unwrap(
 		Effect.gen(function* () {
 			const metadata = yield* packageMetadata
+			;(yield* AppRouter).named([{method: '*', path: MCP_PATH}])
 			return Layer.provide(
 				McpServer.layerHttp({
 					allowSessionTermination: true,

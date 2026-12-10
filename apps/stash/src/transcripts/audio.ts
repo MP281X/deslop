@@ -20,6 +20,7 @@ import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 import type {AiGateway} from '@deslop/runtime/server/ai'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
+import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {filterSpeech, recoverSpeech} from './speech.ts'
 import type {TranscriptionProgress} from './speech.ts'
@@ -235,9 +236,11 @@ export function audioReader(
 							responseMimeType: 'application/json'
 						}
 					}),
-					Effect.flatMap(request => fetchDecoded(request, transcriptionAnswer, '1 minute')),
+					Effect.flatMap(request => withOutcome(fetchDecoded(request, transcriptionAnswer, '1 minute'))),
 					Effect.updateService(HttpClient.HttpClient, speech.authorize),
 					Effect.provideContext(http),
+					// OpenCode Zen is not a caller of ours: its request carries no trace context.
+					Effect.provideService(HttpClient.TracerPropagationEnabled, false),
 					Effect.mapError(cause => {
 						if (Schema.is(MediaError)(cause)) return cause
 						return MediaError.make({
@@ -247,7 +250,7 @@ export function audioReader(
 						})
 					}),
 					Effect.flatMap(response => transcriptOf(response, duration, index)),
-					Effect.withSpan('Media.transcribeAudio')
+					Effect.withSpan('Media.transcribeAudio', {attributes: {kind: 'transcribe'}})
 				)
 			}),
 			Option.fromUndefinedOr(input.progress)

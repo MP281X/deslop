@@ -9,6 +9,7 @@ import type {Dns} from 'effect/net'
 import {NetAddress} from 'effect/net'
 
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
+import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {sourceSpanAttributes} from './telemetry.ts'
 
@@ -118,6 +119,8 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 			)
 		),
 		Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
+		// The source is not a caller of ours: its request carries no trace context, whether or not this attempt keeps a span.
+		Effect.provideService(HttpClient.TracerPropagationEnabled, false),
 		Effect.mapError(cause =>
 			pipe(
 				cause,
@@ -138,9 +141,10 @@ export function attempt<A, E>(
 	target: PublicUrl,
 	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>
 ) {
-	return readSource(target, read).pipe(
-		Effect.tap(found => Effect.annotateCurrentSpan('status', found.status)),
-		Effect.withSpan('Sources.fetch', {attributes: sourceSpanAttributes(target.url)})
+	return Effect.withSpan(
+		withOutcome(Effect.tap(readSource(target, read), found => Effect.annotateCurrentSpan('status', found.status))),
+		'Sources.fetch',
+		{attributes: sourceSpanAttributes(target.url)}
 	)
 }
 

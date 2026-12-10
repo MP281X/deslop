@@ -1,9 +1,9 @@
 import {Config, Context, DateTime, Duration, Effect, Layer, Option, Redacted, pipe} from 'effect'
 
-import {HttpClientRequest} from 'effect/http'
-import type {HttpClient} from 'effect/http'
+import {HttpClient, HttpClientRequest} from 'effect/http'
 
 import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
+import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {FaFlights} from './contract.ts'
 
@@ -17,7 +17,8 @@ export class FlightAware extends Context.Service<FlightAware>()('@deslop/trips/t
 			// The operations flying under a designator such as BA553 around the booked departure; none on a server without a key.
 			flights: Option.map(apiKey, key =>
 				Effect.fn('FlightAware.flights')(function* (designator: string, departs: DateTime.Utc, now: DateTime.Utc) {
-					return yield* Effect.provideContext(
+					yield* Effect.annotateCurrentSpan('provider', 'flightaware')
+					return yield* withOutcome(
 						fetchDecoded(
 							HttpClientRequest.get(
 								`https://aeroapi.flightaware.com/aeroapi/flights/${encodeURIComponent(designator)}`,
@@ -40,9 +41,8 @@ export class FlightAware extends Context.Service<FlightAware>()('@deslop/trips/t
 							),
 							okJson(FaFlights),
 							'20 seconds'
-						),
-						client
-					)
+						)
+					).pipe(Effect.provideService(HttpClient.TracerPropagationEnabled, false), Effect.provideContext(client))
 				})
 			)
 		}

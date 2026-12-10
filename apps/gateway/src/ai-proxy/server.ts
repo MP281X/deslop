@@ -39,6 +39,7 @@ import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 import {AI_APP_HEADER, AiApp} from '@deslop/runtime/shared/ai'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import type {User, UserId} from '@deslop/runtime/shared/auth'
+import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {admit} from './admission.ts'
 import {AiKey, AiKeyEntry, AiKeyIdentity, AiProvider, AiRefusalError, JsonBody, keyProvider} from './contract.ts'
@@ -204,27 +205,33 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					yield* admit(admission)
 					const sent = yield* prepareInference(request, rest)
 					const forwarded = kept(request.headers, REQUEST_HEADERS, REQUEST_PREFIXES[provider])
-					const response = yield* pipe(
-						HttpClientRequest.make(sent.method)(sent.url, {
-							headers:
-								provider === 'anthropic'
-									? Headers.set(forwarded, 'x-api-key', Redacted.value(foundKey.secret))
-									: Headers.set(forwarded, 'authorization', `Bearer ${Redacted.value(foundKey.secret)}`)
-						}),
-						outgoing =>
-							Option.match(sent.body, {
-								onNone: () => Effect.succeed(outgoing),
-								onSome: body => HttpClientRequest.schemaBodyJson(JsonBody)(body)(outgoing)
-							}),
-						Effect.flatMap(outgoing => client.execute(outgoing)),
-						Effect.timeout(ANSWER_DEADLINE),
-						Effect.catchTags({
-							HttpClientError: () =>
-								AiRefusalError.make({message: 'The AI provider could not be reached', status: 502}),
-							TimeoutError: () => AiRefusalError.make({message: 'The AI provider did not answer in time', status: 504})
-						}),
-						Effect.tap(answer => Effect.annotateCurrentSpan({status: answer.status})),
-						Effect.withSpan('AiProxy.headers', {attributes: {provider}})
+					const response = yield* Effect.withSpan(
+						withOutcome(
+							pipe(
+								HttpClientRequest.make(sent.method)(sent.url, {
+									headers:
+										provider === 'anthropic'
+											? Headers.set(forwarded, 'x-api-key', Redacted.value(foundKey.secret))
+											: Headers.set(forwarded, 'authorization', `Bearer ${Redacted.value(foundKey.secret)}`)
+								}),
+								outgoing =>
+									Option.match(sent.body, {
+										onNone: () => Effect.succeed(outgoing),
+										onSome: body => HttpClientRequest.schemaBodyJson(JsonBody)(body)(outgoing)
+									}),
+								Effect.flatMap(outgoing => client.execute(outgoing)),
+								Effect.timeout(ANSWER_DEADLINE),
+								Effect.catchTags({
+									HttpClientError: () =>
+										AiRefusalError.make({message: 'The AI provider could not be reached', status: 502}),
+									TimeoutError: () =>
+										AiRefusalError.make({message: 'The AI provider did not answer in time', status: 504})
+								}),
+								Effect.tap(answer => Effect.annotateCurrentSpan({status: answer.status}))
+							)
+						),
+						'AiProxy.headers',
+						{attributes: {provider}}
 					)
 					// Key bookkeeping cannot turn an upstream action that committed into a failed forwarding request.
 					yield* Effect.ignore(

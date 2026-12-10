@@ -2,6 +2,7 @@ import {Context, DateTime, Duration, Effect, Layer, Option, Schedule, Schema, St
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {AiCall} from '#ai-metering/contract.ts'
@@ -41,18 +42,24 @@ export class Usage extends Context.Service<Usage>()('@deslop/gateway/usage/serve
 				)
 			)
 		}
-		const sweep = DateTime.now.pipe(
-			Effect.flatMap(now => {
-				const before = DateTime.subtractDuration(now, Duration.days(30))
-				return Effect.all(
-					{aiCalls: expire(deleteAiCalls, before), mcpCalls: expire(deleteMcpCalls, before)},
-					{concurrency: 1}
+		const sweep = detached(
+			'Usage.sweep',
+			withOutcome(
+				DateTime.now.pipe(
+					Effect.flatMap(now => {
+						const before = DateTime.subtractDuration(now, Duration.days(30))
+						return Effect.all(
+							{aiCalls: expire(deleteAiCalls, before), mcpCalls: expire(deleteMcpCalls, before)},
+							{concurrency: 1}
+						)
+					}),
+					Effect.tap(deleted =>
+						Effect.logInfo(
+							`Deleted usage older than 30 days: ${deleted.aiCalls} AI calls, ${deleted.mcpCalls} MCP calls`
+						)
+					)
 				)
-			}),
-			Effect.tap(deleted =>
-				Effect.logInfo(`Deleted usage older than 30 days: ${deleted.aiCalls} AI calls, ${deleted.mcpCalls} MCP calls`)
-			),
-			Effect.withSpan('Usage.sweep')
+			)
 		)
 		// At start, then hourly, so an owner or server that stopped calling is cleaned too; a failed sweep is tried again next hour.
 		yield* sweep.pipe(

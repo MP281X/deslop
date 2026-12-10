@@ -27,10 +27,8 @@ import type {HttpServerRequest, HttpServerResponse} from 'effect/http'
 import {HttpRouter} from 'effect/http'
 
 import {Auth} from '#server/auth.ts'
-import type {AppRouter} from '#server/http.ts'
 import {
 	serverMiddleware,
-	layerAppRouter,
 	layerIcon,
 	layerNodeHttpServer,
 	layerServerProtocol,
@@ -41,6 +39,8 @@ import {
 import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata, packageRoot} from '#server/package.ts'
 import {executeProcess} from '#server/process.ts'
+import type {AppRouter} from '#server/router.ts'
+import {layerAppRouter} from '#server/router.ts'
 import {installService, installUpdateService, serviceStatus, uninstallService} from '#server/services.ts'
 import {dataDirectory, layerDataStore, layerMemoryStore} from '#server/store.ts'
 import {confirmRelease, linkRelease, runtimeUrl, updateRelease, updaterNpm, withLifecycleLock} from '#server/update.ts'
@@ -145,7 +145,8 @@ export type AppOptions<A, E> = {
 
 function server<A, E>(app: AppOptions<A, E>) {
 	const frames = app.maxFrameSize ?? ByteSize.mebibytes(1)
-	const routes = Layer.provide(
+	// Keep `HttpMiddleware.SpanNameGenerator` in the built context so `HttpRouter.serve`'s outer tracer names every HTTP span by its route template.
+	const routes = Layer.provideMerge(
 		Layer.mergeAll(
 			app.routes,
 			layerRoutes,
