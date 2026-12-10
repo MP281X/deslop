@@ -12,8 +12,8 @@ import {compactCountFormat, inZone} from '@deslop/runtime/shared/format'
 import type {ScopeScreen} from '#app'
 import {metricPath} from '#reads'
 
-import {runsUnit} from '#activity/screen.ts'
-import {appTile, boardChart, boardOfActivity, picking} from '#activity/web.ts'
+import {boardOfActivity, runsUnit} from '#activity/screen.ts'
+import {appTile, boardChart, picking} from '#activity/web.ts'
 import type {Picked} from '#activity/web.ts'
 import {metricRows} from '#metrics/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
@@ -200,7 +200,7 @@ export function home(h: Html.H<never>, screen: ScopeScreen, filter: BrowserParts
 	return Option.match(Option.fromUndefinedOr(screen.activity), {
 		onNone: () => list(h, {key: 'home', rows: rows(Option.none())}),
 		onSome: activity => {
-			const drawn = boardOfActivity(activity)
+			const drawn = boardOfActivity(activity, 'web')
 			return picking(h, 'home', screen, drawn.board, (picked: Picked) => {
 				const runs = Option.match(picked.at, {
 					onNone: () => Number.sumAll(Array.map(drawn.board.moments, moment => moment.runs)),

@@ -18,8 +18,8 @@ import {countFormat} from '@deslop/runtime/shared/format'
 import type {ScopeScreen} from '#app'
 
 import {boardChart} from '#activity/iphone.ts'
+import {boardOfActivity} from '#activity/screen.ts'
 import type {Row} from '#activity/screen.ts'
-import {boardOfActivity} from '#list/iphone.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
 import {spanRows} from '#traces/iphone.ts'
 

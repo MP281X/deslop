@@ -11,8 +11,9 @@ import {countFormat} from '@deslop/runtime/shared/format'
 
 import type {ScopeScreen} from '#app'
 
+import {boardOfActivity} from '#activity/screen.ts'
 import type {Row} from '#activity/screen.ts'
-import {boardChart, boardOfActivity, picking} from '#activity/web.ts'
+import {boardChart, picking} from '#activity/web.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
 import {spanChart} from '#traces/web.ts'
 
@@ -172,7 +173,7 @@ export function detail(h: Html.H<never>, screen: ScopeScreen): ColumnOptions<nev
 					{
 						onNone: () => body(h, screen, found, Option.none()),
 						onSome: own => {
-							const drawn = boardOfActivity(own.activity)
+							const drawn = boardOfActivity(own.activity, 'web')
 							return pipe(
 								drawn.board.rows,
 								Array.findFirstIndex(

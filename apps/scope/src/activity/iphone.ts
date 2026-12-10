@@ -8,8 +8,9 @@ import type {MirrorBar} from '@deslop/components/slots'
 import type {Scheme} from '@deslop/components/styles'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {appTextColor, sourceMark} from './screen.ts'
+import {appTextColor} from './screen.ts'
 import type {Board} from './screen.ts'
+import {sourceMark} from './shared.ts'
 
 // An app's logo on the neutral tile every row shares, or a terminal glyph in the app's colour.
 export function appTile(system: ExpoUi, scheme: Scheme, app: string, apps: readonly string[]) {
