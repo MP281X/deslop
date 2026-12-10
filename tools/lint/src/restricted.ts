@@ -155,6 +155,11 @@ export const restrictedImports = {
 		{
 			message: "Configure Node's HTTP client through NodeHttpClient, such as NodeHttpClient.makeDispatcherOptions.",
 			name: '@effect/platform-node/Undici'
+		},
+		{
+			message:
+				'A phone updates through TestFlight: Release uploads a build when its native fingerprint or JavaScript changes.',
+			name: 'expo-updates'
 		}
 	],
 	patterns: [
