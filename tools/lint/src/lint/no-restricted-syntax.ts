@@ -1,16 +1,21 @@
-import {Record, Schema} from 'effect'
+import {Array, Record, Schema, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {ESTree} from 'vite-plus/lint/plugins'
 
 // ESLint's no-restricted-syntax, which oxlint lacks: each option reports the nodes its selector matches with its message.
 export const noRestrictedSyntax = defineRule({
+	// Restrictions that share a selector each report, rather than the last one replacing the others.
 	create: context =>
-		Record.fromIterableWith(
+		pipe(
 			Schema.decodeUnknownSync(Schema.Array(Schema.Struct({message: Schema.String, selector: Schema.String})))(
 				context.options
 			),
-			restriction => [restriction.selector, (node: ESTree.Node) => context.report({message: restriction.message, node})]
+			Array.groupBy(restriction => restriction.selector),
+			Record.map(
+				restrictions => (node: ESTree.Node) =>
+					Array.forEach(restrictions, restriction => context.report({message: restriction.message, node}))
+			)
 		),
 	meta: {
 		docs: {
