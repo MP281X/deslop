@@ -1,6 +1,19 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, DateTime, Effect, Fiber, MutableRef, Option, Predicate, Result, Schema, Tracer} from 'effect'
+import {
+	Array,
+	Cause,
+	DateTime,
+	Effect,
+	Fiber,
+	HashSet,
+	MutableRef,
+	Option,
+	Predicate,
+	Result,
+	Schema,
+	Tracer
+} from 'effect'
 
 import {HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 import {TestClock} from 'effect/testing'
@@ -23,19 +36,12 @@ const ARCHIVE_BODY = Schema.encodeSync(IndexBody)({
 	chapters: {'160': {groups: {English: ['https://example.com/archive.png']}, title: 'Chapter 160: Archive'}}
 })
 
-function releasePost(
-	number: number,
-	options: {readonly revised: boolean},
-	at: string,
-	link: string,
-	series: Series = 'manga'
-) {
+function releasePost(number: number, at: string, link: string) {
 	return Post.make({
 		links: [link],
 		number: ChapterNumber.make(number),
 		postedAt: DateTime.makeUnsafe(at),
-		revised: options.revised,
-		series
+		series: 'manga'
 	})
 }
 
@@ -64,18 +70,20 @@ it('reports each run of missing whole numbers once, however far apart its neighb
 	assert.deepStrictEqual(missingRanges([chapter('manga', 243.5)], 'manga'), [])
 })
 
-it('tries the first post of a new chapter and the newest revision of a known one first', () => {
+it('tries the first post of a new chapter and the newest post of a repaired one first, and leaves other saved chapters', () => {
 	assert.deepStrictEqual(
 		Array.map(
 			revisionCandidates(
 				[
-					releasePost(244, {revised: false}, '2026-11-18T09:00:00Z', 'https://cubari.moe/read/imgchest/first/'),
-					releasePost(244, {revised: false}, '2026-11-18T10:00:00Z', 'https://cubari.moe/read/imgchest/repost/'),
-					releasePost(243, {revised: true}, '2026-11-18T09:01:00Z', 'https://cubari.moe/read/imgchest/older/'),
-					releasePost(243, {revised: true}, '2026-11-18T09:02:00Z', 'https://cubari.moe/read/imgchest/newer/')
+					releasePost(244, '2026-11-18T09:00:00Z', 'https://cubari.moe/read/imgchest/first/'),
+					releasePost(244, '2026-11-18T10:00:00Z', 'https://cubari.moe/read/imgchest/repost/'),
+					releasePost(243, '2026-11-18T09:01:00Z', 'https://cubari.moe/read/imgchest/older/'),
+					releasePost(243, '2026-11-18T09:02:00Z', 'https://cubari.moe/read/imgchest/newer/'),
+					releasePost(242, '2026-11-18T09:03:00Z', 'https://cubari.moe/read/imgchest/repost-242/')
 				],
-				[chapter('manga', 243, Option.some(DateTime.makeUnsafe('2026-11-01T00:00:00Z')))],
-				[]
+				[chapter('manga', 243), chapter('manga', 242)],
+				[],
+				HashSet.make(keyOf({number: ChapterNumber.make(243), series: 'manga'}))
 			),
 			group => [group[0], Array.map(group[1], candidate => candidate.links[0])]
 		),

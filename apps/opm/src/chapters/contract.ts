@@ -172,7 +172,6 @@ export const Post = Schema.Struct({
 	links: Schema.NonEmptyArray(Schema.String),
 	number: ChapterNumber,
 	postedAt: DateTimeUtcFromFiniteMillis,
-	revised: Schema.Boolean,
 	series: Series
 })
 

@@ -229,6 +229,11 @@ const Screen = Component.define({
 			// A page that did not download stays in the window: its stream asks again by itself.
 			return $.set({...$.model, nativeFiles: HashMap.set($.model.nativeFiles, next.index, next)})
 		},
+		// A web page that failed draws again from a fresh request.
+		PageRetry: ($, next) => {
+			if (!HashSet.has($.model.failed, next.src)) return $.model
+			return $.evolve({failed: HashSet.remove($.model.failed, next.src)})
+		},
 		Progress: ($, next) => {
 			const model = {...$.model, places: next.places, progress: next.progress}
 			if (denied(next.progress)) return $.set(newRenderer(forgetChapters(model)))

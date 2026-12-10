@@ -18,10 +18,10 @@ import {OpmReads, watchManifest} from '#reads'
 import {ChapterKey, Series, keyOf} from '#chapters/contract.ts'
 import {ReaderSize, chaptersFields, chaptersMessages, emptyPositions, nextTargetOf} from '#chapters/screen.ts'
 import {SeriesResumes} from '#chapters/shared.ts'
-import {NativeArt, PageLocation, downloadPage, nativeFile, pageAspect} from '#downloads/screen.ts'
+import {NativeArt, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
 import {MarkChoice, OpmRoute, libraryOf, placeOf, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
-import {chaptersScreen, inChapterOf, readingWindow} from '#reader/screen.ts'
+import {chaptersScreen, inChapterOf, readingWindow, undrawnPages} from '#reader/screen.ts'
 
 type Layout = typeof Layout.Type
 const Layout = Schema.Struct({layout: ReaderSize})
@@ -65,6 +65,7 @@ export const Message = UiSchema.TaggedEnum({
 	},
 	Mark: {mark: MarkChoice},
 	PageFile: {...PageLocation, network: Schema.Boolean, uri: Schema.OptionFromUndefinedOr(Schema.String)},
+	PageRetry: {src: Schema.String},
 	ReaderLayout: {size: ReaderSize},
 	Route: {route: OpmRoute},
 	Select: {id: ChapterKey}
@@ -149,6 +150,10 @@ export function chapterSubscriptions(model: Model) {
 				Stream.map(downloadPage({...page, renderer: deps[0], src: deps[1]}), Message.PageFile)
 			)
 		),
+		// A web page that failed asks again by itself, as the iPhone's downloads do.
+		...Array.map(undrawnPages(model), page =>
+			Subscription.make(`retry:${page.index}`, page.src, src => Stream.as(pageRetries, Message.PageRetry({src})))
+		),
 		Subscription.make('push-registration', registerChapters),
 		target !== undefined &&
 			// A manifest still on its way is not an unknown chapter.
@@ -196,7 +201,6 @@ export function chapterParts(
 				chapters.series,
 				{
 					canMark: false,
-					current: Option.none(),
 					places: model.places,
 					positions: Option.getOrUndefined(AsyncResult.value(model.progress))?.positions ?? emptyPositions
 				},

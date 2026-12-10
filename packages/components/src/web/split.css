@@ -958,17 +958,13 @@
 	width: 100%;
 }
 
-/* Row marks beside the tile: a dot in the app's hue while an item is new (every row keeps its place, so the numbers line up), a portrait cover, or a glyph on a portrait tile until the cover comes. */
+/* Row marks beside the tile: a dot in the app's hue while an item is new, a portrait cover, or a glyph on a portrait tile until the cover comes. */
 .split-dot {
 	background: var(--split-hue);
 	border-radius: 50%;
 	flex: none;
 	height: 7px;
 	width: 7px;
-}
-
-.split-dot[data-quiet] {
-	visibility: hidden;
 }
 
 .split-cover {

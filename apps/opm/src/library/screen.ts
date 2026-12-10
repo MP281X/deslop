@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Effect, Array, Equal, Function, HashMap, Number, Option, Order, Schema, SchemaGetter, pipe} from 'effect'
+import {Effect, Array, Function, HashMap, Number, Option, Order, Schema, SchemaGetter, pipe} from 'effect'
 
 import {Route} from 'effect/ui'
 
@@ -49,7 +49,7 @@ function rowOf(
 	entry: ChapterEntry,
 	now: DateTime.Utc,
 	reading: Option.Option<Position>,
-	options: {readonly active: boolean; readonly fresh: boolean; readonly mark: boolean}
+	options: {readonly fresh: boolean; readonly mark: boolean}
 ) {
 	const done = Option.exists(reading, position => position.done)
 	const progress = pipe(
@@ -69,7 +69,6 @@ function rowOf(
 		? ({id: `unread:${keyOf(entry)}`, label: 'Unread', symbol: 'xmark'} satisfies ToolbarMenuItemOptions)
 		: ({id: `read:${keyOf(entry)}`, label: 'Read', symbol: 'checkmark'} satisfies ToolbarMenuItemOptions)
 	return {
-		active: options.active,
 		cover: Option.getOrUndefined(entry.cover),
 		data: {id: keyOf(entry), title: `Chapter ${entry.number}`},
 		date,
@@ -96,12 +95,7 @@ export function resumeTarget(rows: readonly ChapterRow[]) {
 	)
 }
 
-export type Selection = {
-	readonly canMark: boolean
-	readonly current: Option.Option<ChapterNumber>
-	readonly places: Places
-	readonly positions: Progress['positions']
-}
+export type Selection = {readonly canMark: boolean; readonly places: Places; readonly positions: Progress['positions']}
 function positionOf(chapter: ChapterEntry, state: Selection) {
 	const key = keyOf(chapter)
 	return Option.orElse(
@@ -157,7 +151,7 @@ export const MarkChoice = pipe(
 
 export function markTurn(library: Library, places: Places, progress: Progress, mark: MarkChoice) {
 	const chapter = Option.getOrUndefined(HashMap.get(library.entries, mark.key))
-	const state = {canMark: true, current: Option.none(), places, positions: progress.positions}
+	const state = {canMark: true, places, positions: progress.positions}
 	if (chapter === undefined || !canMark(chapter, state)) return undefined
 	const point = Option.getOrUndefined(HashMap.get(progress.positions, mark.key))
 	if (Option.exists(positionOf(chapter, state), position => position.done) === mark.done) return undefined
@@ -182,7 +176,6 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 	const previous = cachedRows.get(entries)
 	if (
 		previous?.now === now &&
-		Equal.equals(previous.current, saved.current) &&
 		previous.canMark === saved.canMark &&
 		previous.places === saved.places &&
 		previous.positions === saved.positions
@@ -192,20 +185,18 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 	const latest = newestOpened(entries, saved)
 	const rows = Array.map(entries, (chapter, index) => {
 		const progress = positionOf(chapter, saved)
-		const active = Option.contains(saved.current, chapter.number)
 		const cached = previous?.rows[index]
 		const mark = canMark(chapter, saved)
 		const fresh = Option.isNone(progress) && Option.exists(latest, number => chapter.number > number)
 		if (
 			cached !== undefined &&
 			previous?.now === now &&
-			cached.active === active &&
 			cached.fresh === fresh &&
 			(cached.mark !== undefined) === mark
 		) {
 			if (Option.getOrUndefined(positionOf(chapter, previous)) === Option.getOrUndefined(progress)) return cached
 		}
-		return rowOf(chapter, now, progress, {active, fresh, mark})
+		return rowOf(chapter, now, progress, {fresh, mark})
 	})
 	cachedRows.set(entries, {...saved, now, rows})
 	return rows

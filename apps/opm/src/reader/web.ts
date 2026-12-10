@@ -148,7 +148,12 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 			!reader.ready &&
 				(reader.waiting
 					? h.div.class('split-page-wait').attrs({'aria-busy': 'true', 'aria-label': 'Loading', role: 'status'})
-					: h.p.class('split-page-status').attr('role', 'status').children('Chapter unavailable')),
+					: h.div
+							.class('split-state')
+							.children(
+								h.p.attr('role', 'status').children('Chapter unavailable'),
+								screen.retry(h.button.class('split-button').attr('type', 'button'), 'click').children('Retry')
+							)),
 			reader.ready &&
 				screen
 					.watch(h.div, Mount.map(Pager({placed: reader.placed, selection: reader.selection}), turned))

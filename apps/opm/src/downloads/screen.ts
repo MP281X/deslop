@@ -78,6 +78,12 @@ function downloaded(
 	)
 }
 
+// The web's ticks to ask again for a page that has not drawn, at the same waits.
+export const pageRetries = Stream.mapEffect(
+	Stream.iterate(FIRST_RETRY, wait => pipe(wait, Duration.times(2), Duration.min(LONGEST_RETRY))),
+	Effect.sleep
+)
+
 export function downloadPage(page: PageAddress & {index: number; renderer: number}) {
 	return Stream.unwrap(
 		Effect.map(

@@ -103,7 +103,8 @@ const ring = packageView<{label: string; size: number; tint: string; value: numb
 function chapterRing(scheme: Scheme, chapter: ChapterRow) {
 	const percent = Number.round(chapter.ratio * 100, 0)
 	const filling = chapter.ratio >= 1 ? 'Read' : `${percent}% read`
-	const label = chapter.ratio > 0 ? filling : 'Unread'
+	const unread = chapter.fresh ? 'New' : 'Unread'
+	const label = chapter.ratio > 0 ? filling : unread
 	const hue = chapter.muted ? palettes[scheme].secondary : palettes[scheme].accent.opm
 	// OPM's own smooth ring, at the size of a row's mark.
 	return ring<never>().key('ring').prop('value', chapter.ratio).prop('tint', hue).prop('size', 22).prop('label', label)
@@ -255,6 +256,7 @@ export function detail(screen: OpmScreen, scheme: Scheme, read: PaneRead) {
 		},
 		read,
 		subtitle: screen.offline ? SAVED_VIEW : undefined,
-		title: SERIES_NAMES[screen.series]
+		// The hero names the series; without chapters the bar does.
+		title: screen.chapters.empty ? SERIES_NAMES[screen.series] : ''
 	} satisfies ColumnOptions<never>
 }
