@@ -15,6 +15,12 @@ const REPOSITORY_SYNTAX = [
 			'CallExpression[callee.object.name="Rpc"][callee.property.name="make"] > Literal.arguments:first-child:not([value=/^[a-z]+(?:-[a-z]+)*\\.[a-z][A-Za-z]*$/])'
 	},
 	{
+		message:
+			'Let the page zoom: a viewport that caps its maximum scale at 1 or turns user scaling off blocks pinch zoom.',
+		selector:
+			'Literal[value=/user-scalable\\s*=\\s*no|maximum-scale\\s*=\\s*1(?:\\.0)?(?![.\\d])/u], TemplateElement[value.raw=/user-scalable\\s*=\\s*no|maximum-scale\\s*=\\s*1(?:\\.0)?(?![.\\d])/u]'
+	},
+	{
 		message: 'Lock per key with keyedLock from @deslop/runtime/shared/keyed-lock.',
 		selector:
 			'CallExpression[callee.object.name="RcMap"][callee.property.name="make"] > ObjectExpression > Property[key.name="lookup"] > ArrowFunctionExpression > CallExpression.body[callee.object.name="Semaphore"][callee.property.name="make"][arguments.0.value=1]'
