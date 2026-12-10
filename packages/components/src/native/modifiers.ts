@@ -66,7 +66,7 @@ export const Modifier = Schema.TaggedUnion({
 	aspectRatio: {contentMode: Schema.Literals(['fill', 'fit'])},
 	autocorrectionDisabled: {disabled: Schema.Boolean},
 	background: {cornerRadius: optional(Schema.Finite), shape: optional(Shape), style: ShapeStyle},
-	border: {color: Color, width: Schema.Finite},
+	border: {content: ShapeStyle, width: Schema.Finite},
 	buttonBorderShape: {shape: Shape},
 	buttonStyle: {style: Schema.Literals(['bordered', 'glass', 'glassProminent', 'plain'])},
 	clipShape: {shape: Shape},

@@ -61,7 +61,7 @@ export function box<M>(
 					style.borderColor,
 					Option.liftPredicate(Predicate.isString),
 					Option.map(color =>
-						Modifier.cases.border.make({color: nativeColor(scheme, color), width: style.borderWidth ?? 1})
+						Modifier.cases.border.make({content: nativeColor(scheme, color), width: style.borderWidth ?? 1})
 					)
 				)
 			),

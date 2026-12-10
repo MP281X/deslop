@@ -82,6 +82,7 @@ export function registeredView<Known extends object>(
 								}
 								return pipe(
 									Match.value(modifier),
+									Match.tag('border', bordered => ({...fields, content: expoStyle(bordered.content)})),
 									Match.tag('tint', tinted => ({...fields, tint: expoStyle(tinted.tint)})),
 									Match.tag('foregroundStyle', 'background', styled => ({...fields, style: expoStyle(styled.style)})),
 									Match.orElse(Function.constant(fields))

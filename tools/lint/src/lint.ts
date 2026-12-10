@@ -77,6 +77,7 @@ export const lint: OxlintConfig & {
 					{
 						paths: [
 							...restrictedImports.paths,
+							...appUiImports.paths,
 							{
 								importNames: ['Reactivity'],
 								message:
@@ -86,6 +87,7 @@ export const lint: OxlintConfig & {
 						],
 						patterns: [
 							...restrictedImports.patterns,
+							...appUiImports.patterns,
 							{
 								group: ['effect/sql', 'effect/sql/**'],
 								message: 'Put SQL queries and reactive snapshots in the feature server.ts; handlers call the service.'
