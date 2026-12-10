@@ -103,22 +103,6 @@ function makeShell(
 				)
 			).pipe(Layer.provideMerge(transport), Layer.fresh)
 		},
-		// Reads every observed read again and finishes once each has answered with a new result, or after five seconds. A live read stays `waiting` for good, so only a new result tells.
-		pull: Effect.suspend(() => {
-			lifecycle.check()
-			const pending = Array.map(Array.fromIterable(MutableHashMap.keys(observers)), read => ({
-				before: registry.get(read),
-				read
-			}))
-			Array.forEach(pending, item => registry.refresh(item.read))
-			function answered(): Effect.Effect<void> {
-				return Effect.suspend(() => {
-					if (!Array.some(pending, item => registry.get(item.read) === item.before)) return Effect.void
-					return Effect.andThen(Effect.sleep('100 millis'), answered())
-				})
-			}
-			return Effect.timeoutOrElse(answered(), {duration: '5 seconds', orElse: () => Effect.void})
-		}),
 		retry: () => {
 			lifecycle.check()
 			reads.refresh()
@@ -130,20 +114,6 @@ function makeShell(
 }
 
 export class Shell extends Context.Service<Shell, ReturnType<typeof makeShell>>()('@deslop/runtime/client/shell') {}
-
-// Only the iPhone host starts this clock; opening a pane or restoring its data never restarts it.
-export class NativeFirstRead extends Context.Service<NativeFirstRead, SubscriptionRef.SubscriptionRef<boolean>>()(
-	'@deslop/runtime/client/shell/NativeFirstRead'
-) {
-	static readonly layer = Layer.effect(
-		this,
-		Effect.gen(function* () {
-			const elapsed = yield* SubscriptionRef.make(false)
-			yield* Effect.sleep('300 millis').pipe(Effect.andThen(SubscriptionRef.set(elapsed, true)), Effect.forkScoped)
-			return elapsed
-		})
-	)
-}
 
 export class Authenticate extends Command.Service<Authenticate>()('Shell/Authenticate', {
 	args: {},
@@ -157,9 +127,6 @@ export class SignOut extends Command.Service<SignOut>()('Shell/SignOut', {
 	error: AuthError,
 	success: Schema.Boolean
 }) {}
-
-// Reads the live data again and keeps running until it has arrived.
-export class Pull extends Command.Service<Pull>()('Shell/Pull', {args: {}}) {}
 
 export class OpenUrl extends Command.Service<OpenUrl>()('Shell/OpenUrl', {args: {url: Schema.String}}) {}
 
@@ -176,7 +143,6 @@ export function layerShell(
 ) {
 	return Layer.mergeAll(
 		Refresh.layer,
-		Pull.toLayer(Effect.map(Shell, shell => () => shell.pull)),
 		Authenticate.toLayer(Effect.map(Shell, shell => () => shell.authenticate)),
 		SignOut.toLayer(
 			Effect.map(

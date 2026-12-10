@@ -23,31 +23,18 @@ import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import {observe} from '#client/atom.ts'
 import {layerSocketProtocol} from '#client/protocol.ts'
-import {NativeFirstRead, OpenUrl, Shell, layerShell} from '#client/shell.ts'
+import {OpenUrl, Shell, layerShell} from '#client/shell.ts'
 import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {iphoneSession, secureSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
 import {layerIPhoneTelemetry} from '#iphone/telemetry.ts'
 import {layerUpdates} from '#iphone/updates.ts'
-import {Account} from '#shared/schema.ts'
 
 class OpenUrlError extends Schema.TaggedError<OpenUrlError>()('OpenUrlError', {
 	cause: Schema.OptionFromOptional(Schema.Defect()),
 	message: Schema.String
 }) {}
-
-// The account an iPhone keeps for a start without a network, with whatever else the app keeps for it: `clear` drops it all when Auth refuses the account, `wipe` when the person signs out, and says whether everything went, and `failure` is what the app says when it did not.
-export type IPhoneOffline = {
-	readonly clear: Effect.Effect<void>
-	readonly failure: string
-	readonly read: Effect.Effect<Option.Option<string>>
-	readonly wipe: Effect.Effect<boolean>
-	readonly write: (text: string) => Effect.Effect<void>
-}
-
-type AccountText = typeof AccountText.Type
-const AccountText = Schema.fromJsonString(Account)
 
 function snapshotKey(entry: SnapshotEntry) {
 	return `deslop.snapshot.${entry}`
@@ -74,7 +61,6 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	readonly link?: (url: string) => Option.Option<IPhoneLink>
 	readonly linkScheme?: string
 	readonly name: string
-	readonly offline?: IPhoneOffline
 	readonly replace?: (route: Routes['Type']) => boolean
 	readonly route: Routes
 	readonly snapshots?: SnapshotStorage
@@ -88,31 +74,6 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 		openAuthSessionAsync,
 		WebSocket
 	)
-	const offline = Option.map(Option.fromUndefinedOr(options.offline), kept => ({
-		clear: kept.clear,
-		read: kept.read.pipe(
-			Effect.map(Option.flatMap(Schema.decodeOption(AccountText))),
-			Effect.flatMap(found =>
-				Option.match(found, {
-					onNone: () => Effect.succeedNone,
-					onSome: account => {
-						if (!account.signOut) return Effect.succeed(found)
-						return Effect.map(Effect.option(session.hasSession), checked => {
-							if (Option.contains(checked, true)) return found
-							return Option.none()
-						})
-					}
-				})
-			)
-		),
-		save: Effect.fnUntraced(function* (account: Account) {
-			yield* Schema.encodeEffect(AccountText)(account).pipe(
-				Effect.flatMap(kept.write),
-				Effect.ignore({log: 'Warn', message: 'The offline account could not be saved'})
-			)
-		}),
-		wipe: Effect.map(kept.wipe, wiped => Option.liftPredicate(kept.failure, () => !wiped))
-	}))
 	const shell = layerShell(
 		layerSocketProtocol(session.layerIPhoneSocket),
 		{
@@ -120,7 +81,6 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 			endSession: session.signOut(fetch),
 			hasSession: Option.some(session.hasSession),
 			leavesForSignIn: false,
-			offline,
 			read: session.readIPhoneAccount(fetch),
 			recordFirstValue: Option.none(),
 			snapshot: Option.map(Option.fromUndefinedOr(snapshots), storage => ({
@@ -136,7 +96,6 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	)
 
 	return Layer.mergeAll(
-		NativeFirstRead.layer,
 		Layer.effectDiscard(
 			Effect.gen(function* () {
 				const account = yield* Shell

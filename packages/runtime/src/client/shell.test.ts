@@ -60,7 +60,6 @@ function testHost(read: Effect.Effect<Account, AuthError>) {
 				endSession: Effect.succeed({cleanup: Option.none(), local: 'ended', remote: 'confirmed'} as const),
 				hasSession: Option.none(),
 				leavesForSignIn: false,
-				offline: Option.none(),
 				read,
 				recordFirstValue: Option.none(),
 				snapshot: Option.none()
