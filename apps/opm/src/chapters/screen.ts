@@ -32,10 +32,11 @@ const ReadingState = Schema.Struct({
 	strip: Schema.Array(ReadingChapter)
 })
 
+export type ReaderSize = typeof ReaderSize.Type
+export const ReaderSize = Schema.Struct({height: Schema.Finite, width: Schema.Finite})
+
 export const chaptersFields = {
 	catalogue: CatalogueRead,
-	coverWindow: Schema.OptionFromUndefinedOr(Schema.Struct({id: Schema.String, visible: Schema.Array(ChapterKey)})),
-	covers: Schema.HashMap(ChapterKey, Schema.String),
 	failed: Schema.HashSet(Schema.String),
 	library: Library,
 	loaded: Schema.HashSet(Schema.Natural),
@@ -44,17 +45,16 @@ export const chaptersFields = {
 	places: Places,
 	progress: ProgressRead,
 	reader: Schema.OptionFromUndefinedOr(ReadingState),
+	// The reader's own size, measured on both hosts; landscape and wide enough, it pairs pages into spreads.
+	readerSize: ReaderSize,
 	readerVisit: Schema.Natural,
 	shapes: Schema.HashMap(Schema.String, Schema.Finite),
-	spread: Schema.Boolean,
 	widePages: Schema.HashSet(Schema.String)
 }
 
 export const chaptersMessages = {
 	Catalogue: {catalogue: CatalogueRead},
 	CoverFailed: {id: ChapterKey, src: Schema.String},
-	CoverSettled: {id: ChapterKey, src: Schema.String},
-	CoversVisible: {id: Schema.String, visible: Schema.Array(ChapterKey)},
 	Expired: {chapter: ChapterIdentity},
 	Image: {aspect: Schema.Finite, index: Schema.Natural, src: Schema.String},
 	Manifest: {key: ChapterKey, result: ManifestRead},
@@ -63,13 +63,7 @@ export const chaptersMessages = {
 }
 
 export type ChaptersModel = typeof ChaptersModel.Type
-const ChaptersModel = Schema.Struct({
-	...chaptersFields,
-	height: Schema.Finite,
-	native: Schema.Boolean,
-	route: OpmRoute,
-	width: Schema.Finite
-})
+const ChaptersModel = Schema.Struct({...chaptersFields, native: Schema.Boolean, route: OpmRoute})
 
 export function markedChapter<Model extends ChaptersModel>(model: Model, id: string) {
 	if (!AsyncResult.isSuccess(model.progress)) return undefined
@@ -162,7 +156,6 @@ export function readerFor(route: OpmRoute) {
 export function forgetChapters<Model extends ChaptersModel>(model: Model): Model {
 	return {
 		...model,
-		covers: HashMap.empty(),
 		failed: HashSet.empty(),
 		loaded: HashSet.empty(),
 		reader: Option.map(model.reader, Function.constant(initialReader)),

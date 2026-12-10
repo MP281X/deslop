@@ -44,10 +44,7 @@ function empty() {
 	const route = OpmRoute.Library({params: {}, search: {chapter: Option.some(TARGET.number)}})
 	return {
 		catalogue: AsyncResult.initial(),
-		coverWindow: Option.none(),
-		covers: HashMap.empty(),
 		failed: HashSet.empty(),
-		height: 951,
 		library: emptyLibrary,
 		loaded: HashSet.empty(),
 		manifest: AsyncResult.initial(),
@@ -56,12 +53,11 @@ function empty() {
 		places: HashMap.empty(),
 		progress: AsyncResult.initial(),
 		reader: readerFor(route),
+		readerSize: {height: 951, width: 669},
 		readerVisit: 0,
 		route,
 		shapes: HashMap.empty(),
-		spread: false,
-		widePages: HashSet.empty(),
-		width: 669
+		widePages: HashSet.empty()
 	} satisfies ChaptersModel
 }
 
@@ -220,11 +216,10 @@ it('keeps the saved place until visible art loads, and disregards a late load af
 })
 
 it('does not save a closing spread until both visible pages have loaded', () => {
-	const one = imageOf(moved({...open(manga(253, ['253/1', '253/2', '253/3'])), height: 669, width: 951}, 1), {
-		aspect: 0.71,
-		index: 2,
-		src: '253/3'
-	})
+	const one = imageOf(
+		moved({...open(manga(253, ['253/1', '253/2', '253/3'])), readerSize: {height: 669, width: 951}}, 1),
+		{aspect: 0.71, index: 2, src: '253/3'}
+	)
 	assert.isEmpty(visibleSaves(one).updates)
 	assert.strictEqual(pageOf(one), 2)
 	assert.deepStrictEqual(visibleSaves(imageOf(one, {aspect: 0.71, index: 1, src: '253/2'})).updates, [
@@ -234,31 +229,6 @@ it('does not save a closing spread until both visible pages have loaded', () => 
 			position: {done: true, number: TARGET.number, page: 2, series: 'manga'}
 		}
 	])
-})
-
-it('limits cover eligibility to visible chapters and starts the next cover when a slot clears', () => {
-	const chapters = Array.makeBy(10, i => entry(manga(253 - i, [i === 9 ? 'cover/0' : `cover/${i}`])))
-	const model = catalogued<ChaptersModel>(
-		{...empty(), reader: Option.none(), route: OpmRoute.Library({params: {}, search: {}})},
-		AsyncResult.success(chapters)
-	)
-	const now = DateTime.makeUnsafe(0)
-	const window = {
-		...model,
-		coverWindow: Option.some({id: 'manga:library', visible: pipe(chapters, Array.take(6), Array.map(keyOf))})
-	}
-	const visible = chaptersScreen(window, now, {viewer: true})
-	assert.strictEqual(HashSet.size(visible.loadCovers), 4)
-	const first = keyOf(TARGET)
-	const fifth = keyOf({...TARGET, number: ChapterNumber.make(249)})
-	const offscreen = keyOf({...TARGET, number: ChapterNumber.make(244)})
-	assert.isTrue(HashSet.has(visible.loadCovers, first))
-	assert.isFalse(HashSet.has(visible.loadCovers, fifth))
-	assert.isFalse(HashSet.has(visible.loadCovers, offscreen))
-	const advanced = chaptersScreen({...window, covers: HashMap.make([first, 'cover/0'])}, now, {viewer: true})
-	assert.isTrue(HashSet.has(advanced.loadCovers, fifth))
-	assert.isFalse(HashSet.has(advanced.loadCovers, offscreen))
-	assert.strictEqual(visible.chapters.rows, advanced.chapters.rows)
 })
 
 it('opens at the newer saved place when a delayed manifest was sampled before the progress update', () => {
