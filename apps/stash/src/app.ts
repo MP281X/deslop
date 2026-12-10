@@ -190,7 +190,13 @@ const Screen = Component.define({
 				actions: [
 					{disabled: model.pending, id: 'sign-out', label: 'Sign out'}
 				] satisfies readonly ToolbarActionOptions[],
-				choose: p.part(chooseToolbar<Message>(Message.Choose))
+				choose: p.part(
+					chooseToolbar<Message>(choice =>
+						Option.getOrUndefined(
+							Option.map(Schema.decodeUnknownOption(TimeFrame)(choice.id), id => Message.Choose({id}))
+						)
+					)
+				)
 			}
 		}
 	},
@@ -284,10 +290,9 @@ const Screen = Component.define({
 			$.evolve({hasListBehind: false}).run(
 				$.model.hasListBehind ? Command.asNoop(Router.Back.make({})) : homeOf($.model.route)
 			),
-		Choose: ($, input) => {
-			if (!Schema.is(TimeFrame)(input.id)) return $.model
-			// The list behind a tag was read over the old range, so Back opens the list over the new one.
-			return $.evolve({hasListBehind: false}).run(
+		// The list behind a tag was read over the old range, so Back opens the list over the new one.
+		Choose: ($, input) =>
+			$.evolve({hasListBehind: false}).run(
 				Command.asNoop(
 					Router.PatchSearch.make({
 						history: 'replace',
@@ -296,8 +301,7 @@ const Screen = Component.define({
 						scroll: false
 					})
 				)
-			)
-		},
+			),
 		ClipboardAccepted: ($, input) =>
 			start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: input.input})),
 		Dropped: ($, input) => $.run(Command.map(ReadPaste.make({offer: input.offer}), Message.Pasted)),
