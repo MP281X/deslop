@@ -3,9 +3,11 @@ import {Array, Function, Option, String, pipe} from 'effect'
 import type {Html} from 'effect/ui/html'
 
 import {READY} from '@deslop/components/panes'
+import {kpiStrip} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import {chartCell, headerActions, list, row, rowAction, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
+import {countFormat} from '@deslop/runtime/shared/format'
 
 import type {ScopeScreen} from '#app'
 
@@ -130,20 +132,31 @@ function body(
 	chart: Option.Option<ReturnType<typeof chartCell<never>>>
 ) {
 	const key = Option.match(screen.operationHeading, {onNone: () => ready.title, onSome: found => found.name})
-	return h.div
-		.key(`operation:${key}`)
-		.children(
-			list(h, {columns: true, key: `runs:${key}`, rows: [...Option.toArray(chart), runs(h, screen)]}),
-			...(Array.isReadonlyArrayNonEmpty(ready.chart.spans)
-				? [
-						list(h, {
-							key: `waterfall:${key}`,
-							rows: section(h, 'waterfall', ready.line, spanChart(h, screen, ready.chart))
-						})
-					]
-				: []),
-			list(h, {columns: true, key: `span:${key}`, rows: span(h, screen, ready)})
-		)
+	const failed = Array.countBy(screen.runs, item => Option.isSome(item.problem))
+	return h.div.key(`operation:${key}`).children(
+		list(h, {
+			columns: true,
+			key: `runs:${key}`,
+			rows: [
+				kpiStrip(h, 'kpis', [
+					{label: 'Runs', value: countFormat.format(screen.runs.length)},
+					{color: failed > 0 ? ERROR : undefined, label: 'Failed', value: countFormat.format(failed)},
+					{label: 'Spans', value: countFormat.format(ready.chart.spans.length)}
+				]),
+				...Option.toArray(chart),
+				runs(h, screen)
+			]
+		}),
+		...(Array.isReadonlyArrayNonEmpty(ready.chart.spans)
+			? [
+					list(h, {
+						key: `waterfall:${key}`,
+						rows: section(h, 'waterfall', ready.line, spanChart(h, screen, ready.chart))
+					})
+				]
+			: []),
+		list(h, {columns: true, key: `span:${key}`, rows: span(h, screen, ready)})
+	)
 }
 
 // The detail beside or over the list: the chosen operation, else the first of the list.

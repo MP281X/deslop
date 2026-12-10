@@ -4,7 +4,8 @@ import {font, foregroundStyle, frame} from '@expo/ui/swift-ui/modifiers'
 
 import {command, contextMenu} from '@deslop/components/native/expo-ui'
 import {system} from '@deslop/components/native/grouped'
-import {list, row, section} from '@deslop/components/native/pane'
+import {seriesHero} from '@deslop/components/native/hero'
+import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {packageView} from '@deslop/components/native/swift-view'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -16,6 +17,7 @@ import {compactCountFormat} from '@deslop/runtime/shared/format'
 
 import type {OpmScreen} from '#app'
 
+import {resumeTarget} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 import {SERIES_NAMES, Series} from '#chapters/contract.ts'
@@ -140,7 +142,7 @@ function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow) {
 									onSome: found =>
 										screen.coverFailed(
 											system.sourceImage<never>(found, [
-												frame({height: 42, width: 30}),
+												frame({height: 48, width: 34}),
 												{$type: 'cornerRadius', radius: 6}
 											]),
 											'error',
@@ -186,24 +188,70 @@ function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow) {
 		)
 }
 
-// The series chosen, else the one the home leaves beside it: every chapter, newest first.
+// The series chosen, else the one the home leaves beside it: series hero over every chapter, newest first.
 export function detail(screen: OpmScreen, scheme: Scheme, read: PaneRead) {
+	const hue = palettes[scheme].accent.opm
 	return {
-		content: () =>
-			screen.chapters.empty
-				? system.Unavailable<never>().prop('title', 'No Chapters')
-				: list<never>(system, {
-						key: `chapters:${screen.series}`,
-						rows: [
-							section<never>(
-								system,
-								'chapters',
-								'',
-								Array.map(screen.chapters.rows, chapter => chapterRow(screen, scheme, chapter))
+		content: () => {
+			if (screen.chapters.empty) return system.Unavailable<never>().prop('title', 'No Chapters')
+			const fresh = Array.countBy(screen.chapters.rows, chapter => chapter.fresh)
+			const target = resumeTarget(screen.chapters.rows)
+			const cover = Option.flatMap(Array.head(screen.chapters.rows), chapter =>
+				pipe(
+					Option.fromUndefinedOr(chapter.cover),
+					Option.filter(src => !HashSet.has(screen.failedArt, src)),
+					Option.map(src => ({id: chapter.data.id, src}))
+				)
+			)
+			const summary =
+				fresh > 0
+					? `${compactCountFormat.format(fresh)} new · ${compactCountFormat.format(screen.chapters.rows.length)} chapters`
+					: `${compactCountFormat.format(screen.chapters.rows.length)} chapters`
+			return list<never>(system, {
+				key: `chapters:${screen.series}`,
+				rows: [
+					seriesHero<never>(system, {
+						action: Option.getOrUndefined(
+							Option.map(target, chapter =>
+								rowAction<never>(
+									system,
+									{
+										disabled: false,
+										hue,
+										label:
+											chapter.progress === undefined ? `Read Ch. ${chapter.number}` : `Continue Ch. ${chapter.number}`
+									},
+									el => screen.selection.select(el, 'buttonPress', chapter.data.id)
+								)
 							)
-						],
-						selection: {id: Option.none(), select: screen.chapterChosen}
+						),
+						cover: Option.match(cover, {
+							onNone: () =>
+								LogoTile<never>(system, {scheme, symbol: GLYPHS[screen.series], tint: palettes[scheme].secondary}),
+							onSome: found =>
+								screen.coverFailed(
+									system.sourceImage<never>(found.src, [
+										frame({height: 76, width: 54}),
+										{$type: 'cornerRadius', radius: 8}
+									]),
+									'error',
+									found.id,
+									found.src
+								)
+						}),
+						subtitle: summary,
+						title: SERIES_NAMES[screen.series]
 					}),
+					section<never>(
+						system,
+						'chapters',
+						'Chapters',
+						Array.map(screen.chapters.rows, chapter => chapterRow(screen, scheme, chapter))
+					)
+				],
+				selection: {id: Option.none(), select: screen.chapterChosen}
+			})
+		},
 		read,
 		subtitle: screen.offline ? SAVED_VIEW : undefined,
 		title: SERIES_NAMES[screen.series]

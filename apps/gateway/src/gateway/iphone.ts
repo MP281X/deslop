@@ -76,6 +76,11 @@ function entrySheet(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, sheet: 
 	} satisfies SheetOptions<Native.NoTextInput<never>>
 }
 
+function countPart(count: number, singular: string, plural: string) {
+	if (count === 0) return ''
+	return `${count} ${count === 1 ? singular : plural}`
+}
+
 // Gateway's one screen: the keys and servers over the range beside the one chosen.
 export function Directory(h: PhoneHost, screen: GatewayScreen) {
 	return NativeTheme(h, scheme => {
@@ -108,6 +113,16 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 											Array.findFirst(read => Option.isSome(read.problem)),
 											Option.getOrElse(() => ({...READY, loading: true}))
 										),
+							subtitle: pipe(
+								[
+									countPart(directory.keys.length, 'key', 'keys'),
+									countPart(directory.servers.length, 'server', 'servers')
+								],
+								Array.filter(part => part !== ''),
+								Array.join(' · '),
+								Option.liftPredicate(text => text !== ''),
+								Option.getOrUndefined
+							),
 							title: 'Gateway',
 							toolbar: {
 								actions: [...toolbar.actions, {id: 'add', label: 'Add', symbol: 'plus'}],

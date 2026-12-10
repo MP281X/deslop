@@ -1,4 +1,4 @@
-import {Array, Option} from 'effect'
+import {Array, Number, Option} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
@@ -11,14 +11,26 @@ import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import type {PaneRead} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
+import {compactCountFormat} from '@deslop/runtime/shared/format'
 
 import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
 
 import {ReaderReady} from '#activities/iphone.ts'
+import {Series} from '#chapters/contract.ts'
 import {detail, home} from '#library/iphone.ts'
 import {toolbarOf} from '#navigation/screen.ts'
 import {Reader} from '#reader/iphone.ts'
+
+function listSubtitle(screen: OpmScreen) {
+	const freshChapters = Number.sumAll(
+		Array.map(Series.literals, series => Array.countBy(screen.shelves[series], chapter => chapter.fresh))
+	)
+	if (freshChapters > 0) return `${compactCountFormat.format(freshChapters)} new`
+	const totalChapters = Number.sumAll(Array.map(Series.literals, series => screen.shelves[series].length))
+	if (totalChapters > 0) return `${compactCountFormat.format(totalChapters)} chapters`
+	return undefined
+}
 
 // OPM's one screen: the series beside the chapters of the one chosen, and a chapter pushed over them, where the edge swipe goes back.
 export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
@@ -40,6 +52,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 				list: {
 					content: () => home(screen, scheme),
 					read,
+					subtitle: listSubtitle(screen),
 					title: 'OPM',
 					toolbar: {actions: Array.filter(toolbarOf(screen), action => action.id === 'sign-out'), choose: screen.choose}
 				},

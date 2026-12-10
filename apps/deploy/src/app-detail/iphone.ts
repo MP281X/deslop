@@ -4,6 +4,8 @@ import {Array, Function, Option, String, pipe} from 'effect'
 
 import type {SFSymbol} from '@deslop/components/model'
 import {system} from '@deslop/components/native/grouped'
+import {heroMetrics} from '@deslop/components/native/hero'
+import type {HeroMetricOptions} from '@deslop/components/native/hero'
 import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {READY} from '@deslop/components/panes'
@@ -38,7 +40,12 @@ export function detail(h: Native.H<never>, screen: DeployScreen, directory: Dire
 		return unavailable('No Apps', 'tray')
 	}
 	const processes = Array.dedupeWith(app.processes, (left, right) => left.track === right.track)
-	const facts = [...(app.scheduled ? [] : [{label: 'CPU', value: app.cpu}]), ...app.facts]
+	const facts = app.facts
+	const metrics: readonly HeroMetricOptions[] = [
+		...(app.scheduled ? [] : [{label: 'CPU', value: app.cpu}]),
+		...(Array.isReadonlyArrayNonEmpty(processes) ? [{label: 'PROCESSES', value: `${processes.length}`}] : []),
+		...(Array.isReadonlyArrayNonEmpty(app.exposures) ? [{label: 'EXPOSURES', value: `${app.exposures.length}`}] : [])
+	]
 	const links = [
 		...Option.toArray(
 			Option.map(tracesSite(app, screen.range), site => ({
@@ -65,6 +72,7 @@ export function detail(h: Native.H<never>, screen: DeployScreen, directory: Dire
 					list<never>(system, {
 						key: app.item.id,
 						rows: [
+							heroMetrics<never>(system, 'kpis', metrics),
 							...(app.charted ? Option.toArray(chart) : []),
 							Array.isReadonlyArrayNonEmpty(links) &&
 								section<never>(
@@ -95,7 +103,7 @@ export function detail(h: Native.H<never>, screen: DeployScreen, directory: Dire
 								section<never>(
 									system,
 									'facts',
-									'',
+									'Details',
 									Array.map(facts, fact => row<never>(system, {id: fact.label, name: fact.label, value: fact.value}))
 								)
 						]

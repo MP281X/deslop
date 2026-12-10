@@ -1,4 +1,4 @@
-import {Function, Option, pipe} from 'effect'
+import {Option, pipe} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
@@ -39,12 +39,9 @@ export function endAction(session: BoardRow) {
 	} satisfies ToolbarMenuItemOptions
 }
 
-// A session's page under its chart: where it is from and when it last did anything.
+// A session's page under its chart: where it is from.
 export function sessionDetail(h: WebHost, session: BoardRow) {
-	return section(h, 'session', '', [
-		row(h, {id: 'address', name: 'Address', value: session.address}),
-		row(h, {id: 'active', name: 'Last active', value: Option.getOrElse(session.seen, Function.constant('—'))})
-	])
+	return section(h, 'session', '', [row(h, {id: 'address', name: 'Address', value: session.address})])
 }
 
 // The question before a browser session ends; it stays drawn while closed, and only its answers close it.

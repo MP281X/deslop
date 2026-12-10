@@ -1,6 +1,7 @@
 import {Array, Option} from 'effect'
 
 import {system} from '@deslop/components/native/grouped'
+import type {heroMetrics} from '@deslop/components/native/hero'
 import type {chartCell} from '@deslop/components/native/pane'
 import {list, row, section} from '@deslop/components/native/pane'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -23,12 +24,14 @@ export function serverTile(scheme: Scheme, server: ServerRow) {
 // A server's page under its chart: each tool it lists, by the name its discovery gave.
 export function serverDetail(options: {
 	readonly chart: ReturnType<typeof chartCell<never>>
+	readonly hero: ReturnType<typeof heroMetrics<never>>
 	readonly id: ServerId
 	readonly names: readonly string[]
 }) {
 	return list<never>(system, {
 		key: `server:${options.id}`,
 		rows: [
+			options.hero,
 			options.chart,
 			Array.isReadonlyArrayNonEmpty(options.names) &&
 				section<never>(

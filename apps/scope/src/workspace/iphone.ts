@@ -1,6 +1,6 @@
 import {Native} from '@effect/ui-native'
 
-import {Function, Option} from 'effect'
+import {Array, Function, Option} from 'effect'
 
 import {updateBar} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
@@ -9,13 +9,23 @@ import {splitPane} from '@deslop/components/native/split'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
+import {countFormat} from '@deslop/runtime/shared/format'
 
 import {scopeApp} from '#app'
+import type {ScopeScreen} from '#app'
 
 import {detail} from '#detail/iphone.ts'
 import {toolbarOf} from '#directory/screen.ts'
 import {home} from '#list/iphone.ts'
 import {SourceBrowser} from '#search/screen.ts'
+
+function listSubtitle(screen: ScopeScreen) {
+	if (Array.isReadonlyArrayEmpty(screen.operations)) return undefined
+	const failed = Array.countBy(screen.operations, operation => operation.failed)
+	const total = `${countFormat.format(screen.operations.length)} ${screen.operations.length === 1 ? 'operation' : 'operations'}`
+	if (failed > 0) return `${countFormat.format(failed)} failed · ${total}`
+	return total
+}
 
 // Scope's one screen: the operations and the runs over the range beside the one chosen.
 export const ScopeIPhoneApp = scopeApp()(Native.vocabulary, (h, screen) =>
@@ -35,6 +45,7 @@ export const ScopeIPhoneApp = scopeApp()(Native.vocabulary, (h, screen) =>
 									list: {
 										content: () => home(h, screen, scheme, filter),
 										read: screen.listRead,
+										subtitle: listSubtitle(screen),
 										title: 'Scope',
 										toolbar: toolbarOf(screen)
 									},

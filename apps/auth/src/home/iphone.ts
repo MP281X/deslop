@@ -4,6 +4,7 @@ import {momentLabel, ticksOf} from '@deslop/components/board'
 import type {SFSymbol} from '@deslop/components/model'
 import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
+import {heroMetrics} from '@deslop/components/native/hero'
 import {BoardState} from '@deslop/components/native/mirror'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
 import {chartCell, list, rangeRow, row, section} from '@deslop/components/native/pane'
@@ -215,6 +216,11 @@ export function detail(h: PhoneHost, screen: ListedScreen, directory: Directory)
 													props: {first: board.first, span: Option.some(screen.home.range)},
 													view: state => {
 														const palette = colors(directory.scheme)
+														const slots = spanOf(
+															board,
+															Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot))
+														)
+														const sent = countOver(session.counts, slots)
 														return sessionDetail({
 															chart: chartCell<never>(system, {
 																chart: boardChart(
@@ -229,6 +235,15 @@ export function detail(h: PhoneHost, screen: ListedScreen, directory: Directory)
 																pick: state.pick,
 																total: Option.none()
 															}),
+															hero: heroMetrics<never>(system, 'kpis', [
+																{label: 'REQUESTS', value: compactCountFormat.format(totalOf(sent))},
+																{
+																	color: sent.denied > 0 ? palettes[directory.scheme].error : undefined,
+																	label: 'DENIED',
+																	value: compactCountFormat.format(sent.denied)
+																},
+																{label: 'LAST ACTIVE', value: Option.getOrElse(session.seen, Function.constant('—'))}
+															]),
 															session
 														})
 													}

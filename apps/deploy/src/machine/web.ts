@@ -7,6 +7,7 @@ import {SLOTS, momentLabel, ticksOf} from '@deslop/components/board'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
+import {kpiStrip} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
@@ -305,14 +306,12 @@ export function machinePage(h: WebHost, screen: DeployScreen, directory: Directo
 								columns: true,
 								key: MACHINE,
 								rows: [
-									...Option.toArray(chart),
-									section(h, 'details', '', [
-										row(h, {id: 'memory', name: 'Memory used', value: machine.memory}),
-										row(h, {id: 'disk', name: 'Disk used', value: machine.disk}),
-										...Option.toArray(
-											Option.map(screen.load, value => row(h, {id: 'load', name: 'Load average', value}))
-										)
-									])
+									kpiStrip(h, 'details', [
+										{label: 'Memory', value: machine.memory},
+										{label: 'Disk', value: machine.disk},
+										...Option.toArray(Option.map(screen.load, value => ({label: 'Load', value})))
+									]),
+									...Option.toArray(chart)
 								]
 							})
 					),

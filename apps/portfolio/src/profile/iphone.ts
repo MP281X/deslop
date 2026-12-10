@@ -4,6 +4,7 @@ import type {SFSymbol} from '@deslop/components/model'
 import {updateBar} from '@deslop/components/native'
 import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
+import {glassAction, profileHero} from '@deslop/components/native/hero'
 import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {splitPane} from '@deslop/components/native/split'
@@ -67,23 +68,43 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 			],
 			selection: {id: screen.picked, select: screen.chosen}
 		})
+		const contacts = Array.filter(ProfileScreen.contactRows, contact => contact.href !== ProfileScreen.cvPath)
+		const extraContacts = Array.drop(contacts, 3)
 		const person = {
 			content: () =>
 				list<never>(system, {
 					key: PROFILE,
 					rows: [
-						section<never>(system, 'about', '', [
-							row<never>(system, {id: 'summary', name: ProfileScreen.summary, wrap: true}),
-							row<never>(system, {id: 'location', name: ProfileScreen.profile.location})
-						]),
-						section<never>(
-							system,
-							'contact',
-							'Contact',
-							pipe(
-								ProfileScreen.contactRows,
-								Array.filter(contact => contact.href !== ProfileScreen.cvPath),
+						profileHero<never>(system, {
+							actions: pipe(
+								contacts,
+								Array.take(3),
 								Array.map(contact =>
+									glassAction<never>(
+										system,
+										{
+											hue: ACCENTS[scheme],
+											key: `hero:${contact.label}`,
+											label: contact.label,
+											symbol: SYMBOLS[contact.icon]
+										},
+										el => screen.open(el, 'buttonPress', contact.href)
+									)
+								)
+							),
+							location: ProfileScreen.profile.location,
+							name: ProfileScreen.name,
+							role: ProfileScreen.profile.title
+						}),
+						section<never>(system, 'about', '', [
+							row<never>(system, {id: 'summary', name: ProfileScreen.summary, wrap: true})
+						]),
+						Array.isReadonlyArrayNonEmpty(extraContacts) &&
+							section<never>(
+								system,
+								'contact',
+								'Contact',
+								Array.map(extraContacts, contact =>
 									row<never>(system, {
 										action: open(screen, scheme, contact.href),
 										id: contact.label,
@@ -91,8 +112,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 										name: contact.value
 									})
 								)
-							)
-						),
+							),
 						section<never>(
 							system,
 							'languages',

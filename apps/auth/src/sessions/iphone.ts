@@ -1,7 +1,8 @@
-import {Function, Option, pipe} from 'effect'
+import {Option, pipe} from 'effect'
 
 import type {ToolbarActionOptions} from '@deslop/components/model'
 import {system} from '@deslop/components/native/grouped'
+import type {heroMetrics} from '@deslop/components/native/hero'
 import type {chartCell} from '@deslop/components/native/pane'
 import {list, row, section} from '@deslop/components/native/pane'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -31,22 +32,19 @@ export function endAction(session: BoardRow) {
 	return {id: `end:${session.id}`, label: 'End session', nativeSymbol: 'trash'} satisfies ToolbarActionOptions
 }
 
-// A session's page under its chart: where it is from and when it last did anything.
+// A session's page: KPI strip over its chart and where it is from.
 export function sessionDetail(options: {
 	readonly chart: ReturnType<typeof chartCell<never>>
+	readonly hero: ReturnType<typeof heroMetrics<never>>
 	readonly session: BoardRow
 }) {
 	return list<never>(system, {
 		key: `session:${options.session.id}`,
 		rows: [
+			options.hero,
 			options.chart,
 			section<never>(system, 'session', '', [
-				row<never>(system, {id: 'address', name: 'Address', value: options.session.address}),
-				row<never>(system, {
-					id: 'active',
-					name: 'Last active',
-					value: Option.getOrElse(options.session.seen, Function.constant('—'))
-				})
+				row<never>(system, {id: 'address', name: 'Address', value: options.session.address})
 			])
 		]
 	})

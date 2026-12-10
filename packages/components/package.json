@@ -25,6 +25,7 @@
 		"./web/components": "./src/web/components.ts",
 		"./web/controls": "./src/web/controls.ts",
 		"./web/drop": "./src/web/drop.ts",
+		"./web/hero": "./src/web/hero.ts",
 		"./web/layout": "./src/web/layout.ts",
 		"./web/list-detail": "./src/web/list-detail.ts",
 		"./web/menu": "./src/web/menu.ts",

@@ -1,4 +1,4 @@
-import {Array, Option, pipe} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -63,6 +63,11 @@ function question(h: PhoneHost, ui: ReturnType<typeof nativeComponents<never>>, 
 	)
 }
 
+function countPart(count: number, singular: string, plural: string) {
+	if (count === 0) return ''
+	return `${count} ${count === 1 ? singular : plural}`
+}
+
 // Auth's one screen: the viewer's requests over the range, their sessions and the people, beside the one chosen. Someone not in yet sees why, and how to get in.
 export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): View.Content<never> {
 	const ui = nativeComponents<never>({hue: hues.auth, scheme, system})
@@ -80,10 +85,30 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): Vie
 		})
 	}
 	const directory = {board: screen.home.board, people: othersOf(screen), scheme} satisfies Directory
+	const listSubtitle = pipe(
+		[
+			countPart(
+				Option.match(directory.board, {onNone: Function.constant(0), onSome: board => board.rows.length}),
+				'session',
+				'sessions'
+			),
+			countPart(directory.people.length, 'person', 'people')
+		],
+		Array.filter(part => part !== ''),
+		Array.join(' · '),
+		Option.liftPredicate(text => text !== ''),
+		Option.getOrUndefined
+	)
 	return h.view.style(NATIVE_STYLES[scheme].frame).children(
 		splitPane<never>(h, system, {
 			detail: detail(h, screen, directory),
-			list: {content: () => home(h, screen, directory), read: readOf(screen), title: 'Auth', toolbar: screen.toolbar},
+			list: {
+				content: () => home(h, screen, directory),
+				read: readOf(screen),
+				subtitle: listSubtitle,
+				title: 'Auth',
+				toolbar: screen.toolbar
+			},
 			retry: screen.retry
 		}),
 		question(h, ui, screen),

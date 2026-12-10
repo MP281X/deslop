@@ -6,6 +6,7 @@ import {momentLabel, ticksOf} from '@deslop/components/board'
 import {READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {systemColor} from '@deslop/components/system-colors'
+import {kpiStrip} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import {BoardState} from '@deslop/components/web/mirror'
@@ -265,11 +266,21 @@ export function detail(h: WebHost, screen: ListedScreen, directory: Directory) {
 										Option.match(directory.board, {
 											onNone: Function.constUndefined,
 											onSome: board =>
-												picking(h, `detail:${session.id}`, screen, board, picked =>
-													list(h, {
+												picking(h, `detail:${session.id}`, screen, board, picked => {
+													const sent = countOver(session.counts, spanOf(board, picked.at))
+													return list(h, {
 														columns: true,
 														key: `session:${session.id}`,
 														rows: [
+															kpiStrip(h, 'kpis', [
+																{label: 'Requests', value: compactCountFormat.format(totalOf(sent))},
+																{
+																	color: sent.denied > 0 ? ERROR : undefined,
+																	label: 'Denied',
+																	value: compactCountFormat.format(sent.denied)
+																},
+																{label: 'Last active', value: Option.getOrElse(session.seen, Function.constant('—'))}
+															]),
 															chartCell(h, {
 																chart: boardChart(board, screen, picked, {
 																	...(requestBars(board, colorOf, colorOf(DENIED_COLOR)).rows[session.id] ?? {
@@ -284,7 +295,7 @@ export function detail(h: WebHost, screen: ListedScreen, directory: Directory) {
 															sessionDetail(h, session)
 														]
 													})
-												)
+												})
 										}),
 									controls: session.current
 										? undefined

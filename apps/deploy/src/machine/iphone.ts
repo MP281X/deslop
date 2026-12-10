@@ -4,6 +4,7 @@ import {Array, Function, Match, Option, pipe} from 'effect'
 
 import {SLOTS, momentLabel, ticksOf} from '@deslop/components/board'
 import {system} from '@deslop/components/native/grouped'
+import {heroMetrics} from '@deslop/components/native/hero'
 import {BoardState} from '@deslop/components/native/mirror'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
 import {chartCell, list, rangeRow, row, section} from '@deslop/components/native/pane'
@@ -228,14 +229,12 @@ export function machinePage(h: Native.H<never>, screen: DeployScreen, directory:
 							list<never>(system, {
 								key: MACHINE,
 								rows: [
-									...Option.toArray(chart),
-									section<never>(system, 'details', '', [
-										row<never>(system, {id: 'memory', name: 'Memory used', value: machine.memory}),
-										row<never>(system, {id: 'disk', name: 'Disk used', value: machine.disk}),
-										...Option.toArray(
-											Option.map(screen.load, value => row<never>(system, {id: 'load', name: 'Load average', value}))
-										)
-									])
+									heroMetrics<never>(system, 'details', [
+										{label: 'MEMORY', value: machine.memory},
+										{label: 'DISK', value: machine.disk},
+										...Option.toArray(Option.map(screen.load, value => ({label: 'LOAD', value})))
+									]),
+									...Option.toArray(chart)
 								]
 							})
 					),

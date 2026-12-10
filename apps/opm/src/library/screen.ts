@@ -102,6 +102,15 @@ function rowOf(
 
 export type ChapterRow = ReturnType<typeof rowOf>
 
+// The chapter a Continue/Read CTA opens: the chapter currently in progress, else the oldest fresh chapter, else the newest chapter.
+export function resumeTarget(rows: readonly ChapterRow[]) {
+	return pipe(
+		Array.findFirst(rows, chapter => chapter.progress !== undefined),
+		Option.orElse(() => Array.findLast(rows, chapter => chapter.fresh)),
+		Option.orElse(() => Array.head(rows))
+	)
+}
+
 export type Selection = {
 	readonly canMark: boolean
 	readonly current: Option.Option<ChapterNumber>

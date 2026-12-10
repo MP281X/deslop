@@ -40,7 +40,7 @@ function noteLabel(scheme: Scheme, note: ReturnType<typeof noteRow>, color: Opti
 					onSome: source => LogoTile<never>(system, {scheme, source, tint: palettes[scheme].secondary})
 				}),
 			onSome: source =>
-				system.sourceImage<never>(source, [frame({height: 30, width: 30}), {$type: 'cornerRadius', radius: 7}], {
+				system.sourceImage<never>(source, [frame({height: 36, width: 36}), {$type: 'cornerRadius', radius: 8}], {
 					fill: true
 				})
 		})

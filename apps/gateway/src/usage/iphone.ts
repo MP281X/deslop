@@ -4,6 +4,7 @@ import {momentLabel, ticksOf} from '@deslop/components/board'
 import type {SFSymbol} from '@deslop/components/model'
 import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
+import {heroMetrics} from '@deslop/components/native/hero'
 import {BoardState} from '@deslop/components/native/mirror'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
 import {chartCell, list, rangeRow, row, rowAction, section} from '@deslop/components/native/pane'
@@ -207,6 +208,10 @@ export function detail(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, dire
 											props: {first: board.first, span: Option.some(period)},
 											view: state => {
 												const bars = barsOf(board, Function.constant(directory.hue), directory.hue)
+												const slots = spanOf(
+													board,
+													Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot))
+												)
 												function chart(up: readonly MirrorBar[]) {
 													return chartCell<never>(system, {
 														chart: boardChart(board, period, up),
@@ -216,26 +221,38 @@ export function detail(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, dire
 													})
 												}
 												return DirectoryPane.match(pane, {
-													Key: key =>
-														keyDetail({
+													Key: key => {
+														const use = keyOver(board, slots, key.provider)
+														return keyDetail({
 															chart: chart(bars.keys[key.provider] ?? []),
+															hero: heroMetrics<never>(system, 'kpis', [
+																{label: 'SPEND', value: spendLabel(use)},
+																{label: 'TOKENS', value: compactCountFormat.format(use.tokens)}
+															]),
 															provider: key.provider,
 															scheme,
 															usage: screen.aiUsage.value
-														}),
-													Server: server =>
-														serverDetail({
-															chart: chart(bars.servers[server.id] ?? []),
-															id: server.id,
-															names: pipe(
-																screen.servers.value,
-																Option.flatMap(Array.findFirst(item => item.id === server.id)),
-																Option.match({
-																	onNone: Function.constant<readonly string[]>([]),
-																	onSome: item => item.names
-																})
-															)
 														})
+													},
+													Server: server => {
+														const names = pipe(
+															screen.servers.value,
+															Option.flatMap(Array.findFirst(item => item.id === server.id)),
+															Option.match({
+																onNone: Function.constant<readonly string[]>([]),
+																onSome: item => item.names
+															})
+														)
+														return serverDetail({
+															chart: chart(bars.servers[server.id] ?? []),
+															hero: heroMetrics<never>(system, 'kpis', [
+																{label: 'CALLS', value: countFormat.format(callsOver(board, slots, server.id))},
+																{label: 'TOOLS', value: countFormat.format(names.length)}
+															]),
+															id: server.id,
+															names
+														})
+													}
 												})
 											}
 										})

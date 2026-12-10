@@ -328,8 +328,217 @@
 	grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
 }
 
-.split-list[data-columns] > .split-chart {
+.split-list[data-columns] > .split-chart,
+.split-list[data-columns] > .split-kpis,
+.split-list[data-columns] > .split-pass,
+.split-list[data-columns] > .split-hero {
 	grid-column: 1 / -1;
+}
+
+/* Sharp Lyra KPI metric strip: 1px hairline cells directly on the flat canvas. */
+.split-kpis {
+	background: var(--lyra-canvas);
+	border-block-end: 1px solid var(--lyra-border);
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 116px), 1fr));
+	overflow: hidden;
+}
+
+.split-kpi {
+	background: var(--lyra-canvas);
+	border-block-end: 1px solid var(--lyra-border-subtle);
+	border-inline-end: 1px solid var(--lyra-border-subtle);
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	margin-block-end: -1px;
+	margin-inline-end: -1px;
+	min-width: 0;
+	padding: 10px 14px;
+}
+
+.split-kpi > small {
+	color: var(--lyra-muted);
+	font-family: var(--lyra-mono);
+	font-size: 10px;
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	line-height: 14px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	text-transform: uppercase;
+	white-space: nowrap;
+}
+
+.split-kpi > strong {
+	font-family: var(--lyra-mono);
+	font-size: 14px;
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+	letter-spacing: -0.02em;
+	line-height: 19px;
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
+/* Sharp Lyra status micro-badge. */
+.split-badge {
+	border: 1px solid color-mix(in oklch, var(--badge-tone, var(--lyra-border)) 45%, var(--lyra-border));
+	background: color-mix(in oklch, var(--badge-tone, var(--lyra-muted)) 10%, transparent);
+	color: var(--badge-tone, var(--lyra-muted));
+	display: inline-flex;
+	flex: none;
+	font-family: var(--lyra-mono);
+	font-size: 10px;
+	font-weight: 600;
+	letter-spacing: 0.05em;
+	line-height: 14px;
+	padding: 2px 6px;
+	text-transform: uppercase;
+}
+
+/* Trips Lyra boarding-pass hero: display IATA route over a hairline metadata strip. */
+.split-pass {
+	border-block-end: 1px solid var(--lyra-border);
+	display: flex;
+	flex-direction: column;
+}
+
+.split-pass-head {
+	align-items: center;
+	border-block-end: 1px solid var(--lyra-border-subtle);
+	display: flex;
+	gap: 8px;
+	justify-content: space-between;
+	padding: 10px 14px;
+}
+
+.split-pass-carrier {
+	color: var(--lyra-muted);
+	font-family: var(--lyra-mono);
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.05em;
+	text-transform: uppercase;
+}
+
+.split-pass-route {
+	align-items: center;
+	display: grid;
+	gap: 12px;
+	grid-template-columns: minmax(0, auto) minmax(44px, 1fr) minmax(0, auto);
+	padding: 14px;
+}
+
+.split-pass-end {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.split-pass-end[data-align='end'] {
+	align-items: flex-end;
+	text-align: end;
+}
+
+.split-pass-code {
+	font-family: var(--lyra-mono);
+	font-size: 24px;
+	font-weight: 700;
+	letter-spacing: -0.03em;
+	line-height: 28px;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.split-pass-city {
+	color: var(--lyra-muted);
+	font-size: 12px;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.split-pass-time {
+	font-family: var(--lyra-mono);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	font-weight: 500;
+}
+
+.split-pass-mid {
+	align-items: center;
+	color: var(--split-hue, var(--lyra-muted));
+	display: flex;
+	gap: 10px;
+	min-width: 0;
+}
+
+.split-pass-mid::before,
+.split-pass-mid::after {
+	background: var(--lyra-border);
+	content: '';
+	flex: 1;
+	height: 1px;
+}
+
+.split-pass-strip {
+	background: var(--lyra-canvas);
+	border-block-start: 1px solid var(--lyra-border-subtle);
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr));
+	overflow: hidden;
+}
+
+.split-thumb {
+	border: 1px solid var(--lyra-border);
+	flex: none;
+	height: 28px;
+	object-fit: cover;
+	width: 28px;
+}
+
+/* OPM Lyra series hero banner: cover thumbnail, title/meta, and primary Continue action. */
+.split-hero {
+	align-items: center;
+	border-block-end: 1px solid var(--lyra-border);
+	display: flex;
+	flex-wrap: wrap;
+	gap: 14px;
+	padding: 14px;
+}
+
+.split-hero-cover {
+	border: 1px solid var(--lyra-border);
+	flex: none;
+	height: 62px;
+	object-fit: cover;
+	object-position: center top;
+	width: 44px;
+}
+
+.split-hero-body {
+	display: flex;
+	flex: 1 1 180px;
+	flex-direction: column;
+	gap: 3px;
+	min-width: 0;
+}
+
+.split-hero-body > strong {
+	font-size: 15px;
+	font-weight: 600;
+	line-height: 20px;
+}
+
+.split-hero-body > span {
+	color: var(--lyra-muted);
+	font-family: var(--lyra-mono);
+	font-size: 11.5px;
 }
 
 .split-section {

@@ -15,15 +15,28 @@ import type {ruleSections} from './screen.ts'
 
 import type {noteRow} from '#home/screen.ts'
 
-// A note as a row: its title, opening its original post in a new tab.
+// A note as a row: its thumbnail or link favicon, title, and one-line description, opening its original post in a new tab.
 export function noteRows(
 	h: Html.H<never>,
 	screen: StashScreen,
 	key: string,
 	notes: readonly ReturnType<typeof noteRow>[]
 ) {
-	return Array.map(notes, note =>
-		row(h, {
+	return Array.map(notes, note => {
+		const favicon = pipe(
+			note.link,
+			Option.flatMap(link => Option.liftThrowable((found: string) => new URL(found))(link)),
+			Option.map(url => `https://www.google.com/s2/favicons?domain=${url.hostname}&sz=128`)
+		)
+		const mark = Option.match(note.picture, {
+			onNone: () =>
+				Option.match(favicon, {
+					onNone: () => LogoTile(h, {symbol: 'link', tint: 'var(--design-secondary)'}),
+					onSome: source => LogoTile(h, {source, tint: 'var(--design-secondary)'})
+				}),
+			onSome: src => h.img.class('split-thumb').attrs({alt: '', referrerpolicy: 'no-referrer', src})
+		})
+		return row(h, {
 			id: `${key}:${note.id}`,
 			link: Option.getOrUndefined(
 				Option.map(note.link, href => ({
@@ -31,10 +44,11 @@ export function noteRows(
 					open: (link: ReturnType<typeof RowLink<never>>) => screen.openNote(link, ROW_OPEN, note.id)
 				}))
 			),
-			mark: LogoTile(h, {symbol: 'link', tint: 'var(--design-secondary)'}),
-			name: note.title
+			mark,
+			name: note.title,
+			subtitle: note.description === '' ? undefined : note.description
 		})
-	)
+	})
 }
 
 // The detail's one centred line, said only once the notes are read; until then it waits, and a failed read says so once, in the list.
