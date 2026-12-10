@@ -1,4 +1,4 @@
-import {Array, DateTime, Equal, Layer, Option, Order, Schema, Stream, String, pipe} from 'effect'
+import {Array, DateTime, Effect, Equal, Layer, Option, Order, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -48,6 +48,9 @@ import {captureId, openTarget} from '#notes/shared.ts'
 import {ruleSections} from '#rules/screen.ts'
 
 type Step = Component.Step<Model, Message, never>
+
+// Typing keeps replacing the search subscription, so the read starts once the text has rested this long.
+const SEARCH_PAUSE = '150 millis'
 
 const isTag = StashRoute.isAnyOf(['Tag'])
 
@@ -242,9 +245,14 @@ const Screen = Component.define({
 			admitted &&
 				String.isNonEmpty(query) &&
 				Subscription.make('search', $.model.search.revision, revision =>
-					observeRead(
-						StashReads.useSync(reads => reads.search(query)),
-						result => Message.Search({result, revision})
+					Stream.unwrap(
+						Effect.as(
+							Effect.sleep(SEARCH_PAUSE),
+							observeRead(
+								StashReads.useSync(reads => reads.search(query)),
+								result => Message.Search({result, revision})
+							)
+						)
 					)
 				),
 			admitted &&
