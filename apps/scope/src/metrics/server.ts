@@ -132,7 +132,7 @@ export class MetricReads extends Context.Service<MetricReads>()('@deslop/scope/m
 								seriesOf(
 									Array.filter(
 										rowsOf(yield* detailRows({app: query.app, cutoff, name: query.name, now})),
-										row => appName(row.service) === query.app
+										row => row.name === query.name && appName(row.service) === query.app
 									)
 								),
 								{app: query.app, name: query.name},
