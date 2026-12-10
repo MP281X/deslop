@@ -12,12 +12,11 @@ import {compactCountFormat, durationOf} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {ScopeReads, ScopeRoute, rangeOf} from '#reads'
-import type {Search} from '#reads'
 
 import {SLOTS} from './contract.ts'
 import type {Activity} from './contract.ts'
 
-import {Message, diagnosticsFor, directorySource, pickedTraceOf, routeDepth} from '#operations/screen.ts'
+import {Message, diagnosticsFor, pickedTraceOf, routeDepth} from '#operations/screen.ts'
 import type {Model} from '#operations/screen.ts'
 import type {AppName, Runtime} from '#telemetry/contract.ts'
 import {diagnosticSubscriptions} from '#telemetry/screen.ts'
@@ -292,32 +291,6 @@ export function figuresAt(board: Board, index: number) {
 		),
 		ring,
 		runs: compactCountFormat.format(moment.runs)
-	}
-}
-
-// The URL of the home, which shows what the apps did: no app, operation or trace chosen.
-export function homeSearch(search: Search) {
-	return {
-		all: Option.none(),
-		metric: Option.none(),
-		operation: Option.none(),
-		pane: Option.none(),
-		range: search.range,
-		side: Option.none(),
-		source: Option.none(),
-		span: Option.none(),
-		trace: Option.none()
-	} satisfies Search
-}
-
-// The URL of the full list of operations, quiet ones included, which the home's icon opens: of every app, or of the one the URL names.
-export function listSearch(search: Search): Search {
-	const source = directorySource(search)
-	return {
-		...homeSearch(search),
-		all: Option.isNone(source) ? Option.some('1' as const) : Option.none(),
-		pane: Option.some('Operations' as const),
-		source
 	}
 }
 

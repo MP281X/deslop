@@ -14,7 +14,6 @@ export type ParsedMetricPoint = {
 	readonly count: Option.Option<number>
 	readonly max: Option.Option<number>
 	readonly min: Option.Option<number>
-	readonly start: Option.Option<number>
 	readonly sum: Option.Option<number>
 	readonly time: number
 	readonly value: Option.Option<number>
@@ -22,7 +21,6 @@ export type ParsedMetricPoint = {
 
 export type ParsedMetric = {
 	readonly attributes: Attributes
-	readonly description: string
 	readonly kind: MetricKind
 	readonly monotonic: boolean
 	readonly name: string
@@ -39,7 +37,6 @@ type ParsedMetricPointEncoded = {
 	readonly count: number | null
 	readonly max: number | null
 	readonly min: number | null
-	readonly start: number | null
 	readonly sum: number | null
 	readonly time: number
 	readonly value: number | null
@@ -70,7 +67,6 @@ function kindNumber(kind: MetricKind) {
 
 // What a metric's own data points carry differs by kind: a sum or gauge reports a cumulative value, a histogram its buckets.
 function parsedPointOf(point: MetricDataPoint, skew: Duration.Duration, options: {readonly histogram: boolean}) {
-	const start = Option.map(point.startTimeUnixNano, begun => DateTime.toEpochMillis(instantOf(shifted(begun, skew))))
 	if (options.histogram) {
 		return Option.map(point.timeUnixNano, time => ({
 			bounds: Option.getOrElse(point.explicitBounds, Function.constant(Array.empty<number>())),
@@ -78,7 +74,6 @@ function parsedPointOf(point: MetricDataPoint, skew: Duration.Duration, options:
 			count: Option.orElse(point.count, Function.constant(Option.map(point.bucketCounts, Number.sumAll))),
 			max: point.max,
 			min: point.min,
-			start,
 			sum: point.sum,
 			time: DateTime.toEpochMillis(instantOf(shifted(time, skew))),
 			value: Option.none<number>()
@@ -90,7 +85,6 @@ function parsedPointOf(point: MetricDataPoint, skew: Duration.Duration, options:
 		count: Option.none<number>(),
 		max: Option.none<number>(),
 		min: Option.none<number>(),
-		start,
 		sum: Option.none<number>(),
 		time: DateTime.toEpochMillis(instantOf(shifted(time, skew))),
 		value: Option.orElse(point.asDouble, Function.constant(point.asInt))
@@ -139,7 +133,6 @@ function parsedOf(metric: ExportedMetric, group: MetricGroup) {
 			return [
 				{
 					attributes: attributesOf(Option.getOrElse(first.attributes, Array.empty)),
-					description: Option.getOrElse(metric.description, Function.constant('')),
 					kind,
 					monotonic: Option.match(metric.sum, {
 						onNone: Function.constFalse,
@@ -198,7 +191,6 @@ export function metricsOf(payload: MetricsRequest, receivedAt: DateTime.Utc) {
 export function storedMetrics(parsed: readonly ParsedMetric[]) {
 	return Array.map(parsed, metric => ({
 		attributes: Schema.encodeSync(Schema.fromJsonString(Attributes))(metric.attributes),
-		description: metric.description,
 		kind: kindNumber(metric.kind),
 		monotonic: metric.monotonic,
 		name: metric.name,
@@ -211,7 +203,6 @@ export function storedMetrics(parsed: readonly ParsedMetric[]) {
 					count: Option.getOrElse(point.count, Function.constNull),
 					max: Option.getOrElse(point.max, Function.constNull),
 					min: Option.getOrElse(point.min, Function.constNull),
-					start: Option.getOrElse(point.start, Function.constNull),
 					sum: Option.getOrElse(point.sum, Function.constNull),
 					time: point.time,
 					value: Option.getOrElse(point.value, Function.constNull)

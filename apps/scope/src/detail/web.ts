@@ -115,7 +115,7 @@ function span(h: Html.H<never>, screen: ScopeScreen, ready: Ready) {
 					)
 				]
 	return [
-		...(Array.isReadonlyArrayNonEmpty(rows) ? [section(h, 'span', found?.row.title ?? '', rows)] : []),
+		...(found !== undefined && Array.isReadonlyArrayNonEmpty(rows) ? [section(h, 'span', found.title, rows)] : []),
 		...(ready.spanMissing
 			? [section(h, 'missing', '', row(h, {id: 'missing', name: 'No kept span has this locator'}))]
 			: []),

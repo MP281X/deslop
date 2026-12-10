@@ -100,7 +100,7 @@ function span(screen: ScopeScreen, scheme: Scheme, ready: Ready) {
 	return [
 		...Option.toArray(
 			Option.map(ready.span, found =>
-				section<never>(system, 'span', found.row.title, [
+				section<never>(system, 'span', found.title, [
 					...Option.toArray(
 						Option.map(found.failure, error =>
 							system

@@ -50,11 +50,11 @@ export function metricStorage(
 			execute: batch =>
 				Effect.gen(function* () {
 					yield* saveResources(batch, '$.metrics')
-					// A series is its sender, name and label set; the row keeps what every export of it repeats.
+					// A series is its sender, name and label set; the row keeps what every export of it repeats. The description column is never read, so it stays empty.
 					yield* sql`
 						INSERT INTO metrics (resource, name, description, unit, kind, monotonic, temporality, attributes)
 						SELECT DISTINCT
-							resources.id, arriving.value ->> 'name', arriving.value ->> 'description',
+							resources.id, arriving.value ->> 'name', '',
 							arriving.value ->> 'unit', arriving.value ->> 'kind', arriving.value ->> 'monotonic',
 							coalesce(arriving.value ->> 'temporality', 2), arriving.value ->> 'attributes'
 						FROM json_each(${batch}, '$.metrics') AS arriving
@@ -67,9 +67,9 @@ export function metricStorage(
 							changed: Array.isReadonlyArrayNonEmpty(
 								yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({metric: Schema.Int})))(
 									yield* sql`
-										INSERT INTO metric_points (metric, start, time, value, count, sum, min, max, bounds, buckets)
+										INSERT INTO metric_points (metric, time, value, count, sum, min, max, bounds, buckets)
 										SELECT
-											metrics.id, point.value ->> 'start', point.value ->> 'time', point.value ->> 'value',
+											metrics.id, point.value ->> 'time', point.value ->> 'value',
 											point.value ->> 'count', point.value ->> 'sum', point.value ->> 'min', point.value ->> 'max',
 											coalesce(point.value ->> 'bounds', '[]'), coalesce(point.value ->> 'buckets', '[]')
 										FROM json_each(${batch}, '$.metrics') AS arriving

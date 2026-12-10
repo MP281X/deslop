@@ -3,14 +3,13 @@ import {Array, Formatter, Function, Option, Predicate, Record, Schema, String, p
 import {AsyncResult} from 'effect/reactivity'
 import {Subscription} from 'effect/ui'
 
-import type {RowData} from '@deslop/components/row'
 import {needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
-import {inZone, durationOf} from '@deslop/runtime/shared/format'
+import {inZone} from '@deslop/runtime/shared/format'
 
 import {ScopeReadFailure, ScopeReads, encodeDiagnostic} from '#reads'
 
-import {DiagnosticRead, LogCursor, TraceRead, appName, locatorOf, spanKey} from './contract.ts'
+import {DiagnosticRead, LogCursor, TraceRead, locatorOf, spanKey} from './contract.ts'
 import type {Attributes, SpanLocator, TraceId, TraceSpan, TraceTree} from './contract.ts'
 
 // The HTTP attributes a failed span's error line already reads, so its details do not repeat them.
@@ -291,38 +290,30 @@ export function spanDetail(span: TraceSpan, values: Attributes) {
 			}
 		})
 	)
-	const status = Array.findFirst(attributes, attribute => attribute.key === 'http.response.status_code')
-
-	const fields = pipe(
-		attributes,
-		Array.filter(
-			attribute =>
-				attribute.value !== span.name &&
-				attribute.key !== 'trace.label' &&
-				!(failing && Array.contains(HTTP_ATTRIBUTES, attribute.key)) &&
-				(attribute.key !== 'error.type' || !Option.exists(status, code => code.value === attribute.value))
-		),
-		Array.map(attribute => {
-			if (attribute.key === 'url.full') {
-				const url = httpUrl(attribute.value)
-				if (url !== undefined) return {id: 'attribute:url.full', label: 'URL', url: url.href, value: urlLabel(url)}
-			}
-			return {id: `attribute:${attribute.key}`, label: attribute.key, url: undefined, value: attribute.value}
-		})
-	)
-
 	return {
-		failed: span.status === 'failed',
 		failure,
-		fields,
-		row: {
-			id: 'span',
-			line: `${appName(span.service)} · at ${durationOf(span.offsetMs)}`,
-			overline: Option.none(),
-			problem: Option.none(),
-			summary: Option.none(),
-			title: span.name,
-			trailing: Option.some(durationOf(span.durationMs))
-		} satisfies RowData
+		fields: pipe(
+			attributes,
+			Array.filter(
+				attribute =>
+					attribute.value !== span.name &&
+					attribute.key !== 'trace.label' &&
+					!(failing && Array.contains(HTTP_ATTRIBUTES, attribute.key)) &&
+					(attribute.key !== 'error.type' ||
+						!pipe(
+							attributes,
+							Array.findFirst(found => found.key === 'http.response.status_code'),
+							Option.exists(code => code.value === attribute.value)
+						))
+			),
+			Array.map(attribute => {
+				if (attribute.key === 'url.full') {
+					const url = httpUrl(attribute.value)
+					if (url !== undefined) return {id: 'attribute:url.full', label: 'URL', url: url.href, value: urlLabel(url)}
+				}
+				return {id: `attribute:${attribute.key}`, label: attribute.key, url: undefined, value: attribute.value}
+			})
+		),
+		title: span.name
 	}
 }

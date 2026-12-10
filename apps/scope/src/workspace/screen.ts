@@ -1,20 +1,18 @@
 import {Array, Function, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {Command, Component, Router} from 'effect/ui'
-import type {Mount} from 'effect/ui'
+import {Command, Component} from 'effect/ui'
 
 import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import type {RouteIntent} from '@deslop/components/navigation'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {OpenUrl, readState} from '@deslop/runtime/client/shell'
-import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
+import {OpenUrl} from '@deslop/runtime/client/shell'
 import {slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {CopyTrace, ScopeRoute, listedOf, rangeOf, tracePath, type Search} from '#reads'
 
-import {activityRead, homeSearch, listSearch, readsOnRoute, subscriptionsOf} from '#activity/screen.ts'
+import {activityRead, readsOnRoute, subscriptionsOf} from '#activity/screen.ts'
 import {linksOf, operationHeading} from '#directory/screen.ts'
 import {metricReadOf, metricSearch, metricStateOf, metricsUpdate} from '#metrics/screen.ts'
 import {
@@ -29,11 +27,9 @@ import {
 	routeDepth,
 	select,
 	sourceSearch,
-	ACTIVITY_NOTICE,
 	COPY_MENU,
 	Message,
 	Model,
-	OVERVIEW_NOTICE,
 	type OperationKey,
 	diagnosticsFor,
 	pickedTraceOf,
@@ -63,19 +59,6 @@ function readsOf(
 	if (route.notFound) return []
 	if (route.home) return [model.account, model.activity]
 	return [model.account, model.overview, ...traceReads.signInReads]
-}
-
-function traceOutOfDateOf(
-	model: Model,
-	overviewState: ReturnType<typeof readState>,
-	traceReads: ReturnType<typeof traceReadState>
-) {
-	if (isSavedRead(model.overview)) return SAVED_VIEW
-	if (Option.isSome(overviewState)) return undefined
-	if (Option.contains(traceReads.traceState, 'stale') || Option.contains(traceReads.diagnosticState, 'stale')) {
-		return 'Couldn’t refresh this trace'
-	}
-	return undefined
 }
 
 export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
@@ -134,8 +117,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			const read = traceReadOf(model)
 			const timeline = AsyncResult.value(read)
 			const diagnostics = diagnosticReads(timeline, selected.pickedSpan, model.diagnostics)
-			const source = Option.orElse(selected.source, () => model.route.search.source)
-			const overviewState = readState([model.overview])
 			const traceReads = traceReadState(read, diagnostics)
 			const notFound = depth === undefined
 			const listed = listedOf(model.route.search)
@@ -151,17 +132,10 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				pickedSpan: selected.pickedSpan,
 				read
 			})
-			// The home draws from its own read and never waits on the operations'.
-			const failure = Option.filter(
-				overviewState,
-				state => state === 'failed' && !home && Option.isNone(model.route.search.trace) && Option.isNone(timeline)
-			)
 			return {
 				activeTrace: Option.getOrUndefined(trace),
 				activity: Option.getOrUndefined(AsyncResult.value(model.activity)),
-				activityLoading: AsyncResult.isInitial(model.activity),
 				activityRange: model.activityRange,
-				activityStatus: Option.getOrUndefined(Option.map(readState([model.activity]), state => ACTIVITY_NOTICE[state])),
 				activityUnread: model.activityRange !== rangeOf(model.route.search) || !AsyncResult.isSuccess(model.activity),
 				apps: appChoices(model.knownSources, directory),
 				// The row a native list's selection opens, or none after Back.
@@ -189,14 +163,10 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					Option.map(() => COPY_MENU),
 					Option.toArray
 				),
-				diagnosticFailure: Option.contains(traceReads.diagnosticState, 'failed'),
 				directorySource: directory,
-				failure,
 				inspecting: Option.isSome(selected.pickedSpan),
 				links: linksOf(model.route.search, selected.activeKey),
 				listRead: listReadOf(model.overview),
-				listed,
-				loading: AsyncResult.isInitial(model.overview),
 				logPage: p.part((el, event: string, scope: LogScope, direction: LogDirection) =>
 					el.on(event, Message.LogPage({direction, scope}))
 				),
@@ -213,35 +183,25 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				),
 				operationHeading: operationHeading(selected.activeOperation),
 				operations,
-				outOfDate: isSavedRead(model.overview)
-					? SAVED_VIEW
-					: Option.getOrUndefined(Option.map(overviewState, state => OVERVIEW_NOTICE[state])),
 				range: rangeOf(model.route.search),
 				reads: readsOf(model, {home, notFound}, traceReads),
 				resize: p.part((el, event: string) =>
-					el.on(event, payload =>
-						Option.getOrUndefined(Option.map(resize(event, payload), width => Message.Resize({width})))
-					)
+					el.on(event, payload => Option.getOrUndefined(Option.map(resize(payload), width => Message.Resize({width}))))
 				),
 				routeMissing: notFound || Option.exists(timeline, TraceRead.isAnyOf(['Missing'])),
 				runs: Array.map(traces, item => runRow(item, p.props.now)),
 				selectSpan: p.part((el, event: string, locator: SpanLocator) => el.on(event, Message.Span({locator}))),
 				selection: {
-					back: p.part((el, event: string) =>
-						el.on(event, event === 'dismissed' ? Message.Action({id: 'dismissed'}) : Message.Back())
-					),
+					back: p.part((el, event: string) => el.on(event, Message.Back())),
 					id: opened ? Option.orElseSome(active, Function.constant('trace')) : Option.none(),
 					select: p.part((el, event: string, id: string) =>
-						el.on(event, () => {
-							if (String.startsWith(id, 'trace:')) {
-								return pipe(
-									Array.findFirst(traces, item => `trace:${item.id}` === id),
-									Option.map(item => Message.Trace({id: item.id})),
-									Option.getOrUndefined
-								)
-							}
-							return Option.getOrUndefined(chosenOperation(id, operations))
-						})
+						el.on(event, () =>
+							pipe(
+								Array.findFirst(traces, item => `trace:${item.id}` === id),
+								Option.map(item => Message.Trace({id: item.id})),
+								Option.getOrUndefined
+							)
+						)
 					)
 				},
 				signOutAccount: pipe(
@@ -249,11 +209,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					Option.filter(viewer => viewer.signOut),
 					Option.match({onNone: () => model.savedSignOut || undefined, onSome: viewer => viewer.name})
 				),
-				source: Option.getOrUndefined(source),
-				toolbar: {actions: [], choose: p.part(chooseToolbar<Message>(Message.Action))},
-				// The operations' Retry reaches the trace as well.
-				traceOutOfDate: traceOutOfDateOf(model, overviewState, traceReads),
-				watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
+				toolbar: {actions: [], choose: p.part(chooseToolbar<Message>(Message.Action))}
 			}
 		},
 		subscriptions: $ => subscriptionsOf($.model),
@@ -276,14 +232,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 						})
 					)
 				}
-				// The list opens over the home, so the overview goes back to the home as it was.
-				if (message.id === 'operations') {
-					return $.run(
-						Command.asNoop(Router.push(ScopeRoute, ScopeRoute.Home({search: listSearch($.model.route.search)})))
-					)
-				}
-				if (message.id === 'overview') return navigate($, homeSearch($.model.route.search), 'back')
-				if (message.id === 'back' || message.id === 'dismissed') return back($, {dismissed: message.id === 'dismissed'})
+				if (message.id === 'dismissed') return back($, {dismissed: true})
 				if (message.id === 'all-apps') {
 					return navigate($, sourceSearch($.model.route.search, Option.none()))
 				}

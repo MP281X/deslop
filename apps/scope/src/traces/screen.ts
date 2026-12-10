@@ -4,7 +4,6 @@ import {
 	Array,
 	Duration,
 	Function,
-	MutableHashMap,
 	MutableList,
 	Number,
 	Option,
@@ -74,13 +73,7 @@ export function detailOf(options: {
 	const active = Option.getOrUndefined(options.activeTrace)
 	if (active === undefined) {
 		if (options.loading) return {state: 'loading' as const}
-		return {
-			state: 'empty' as const,
-			text: Option.match(options.operation, {
-				onNone: Function.constant('Select an operation'),
-				onSome: Function.constant('No traces in this time frame')
-			})
-		}
+		return {state: 'empty' as const}
 	}
 	if (options.failed) return {state: 'problem' as const}
 	const result = Option.getOrUndefined(AsyncResult.value(options.read))
@@ -114,7 +107,6 @@ export function detailOf(options: {
 		spanMissing: Option.exists(spanRead, read =>
 			Option.exists(AsyncResult.value(read), DiagnosticRead.isAnyOf(['Missing']))
 		),
-		started: Option.some(inZone(start, 'second')),
 		state: 'ready' as const,
 		title: pipe(
 			options.operation,
@@ -157,12 +149,10 @@ export function spanLabel(span: TraceSpan, value: string, error: Option.Option<s
 	return `${span.name}, ${appName(span.service)}${runtime}, ${value} ms at ${milliseconds(Duration.toMillis(span.offsetMs))} ms${reason}`
 }
 
-export function resize(event: string, payload: unknown) {
-	const key = event === 'globalEvent' ? ('onGeometryChange' as const) : ('layout' as const)
-	if (!Predicate.hasProperty(payload, key)) return Option.none<number>()
-	const measured = payload[key]
-	if (Predicate.hasProperty(measured, 'width') && Predicate.isNumber(measured.width)) {
-		return Option.some(measured.width)
+export function resize(payload: unknown) {
+	if (!Predicate.hasProperty(payload, 'onGeometryChange')) return Option.none<number>()
+	if (Predicate.hasProperty(payload.onGeometryChange, 'width') && Predicate.isNumber(payload.onGeometryChange.width)) {
+		return Option.some(payload.onGeometryChange.width)
 	}
 	return Option.none<number>()
 }
@@ -174,23 +164,16 @@ const Track = Schema.Struct({left: Schema.Finite, width: Schema.Finite})
 
 export type TimelineRow = typeof TimelineRow.Type
 export const TimelineRow = Schema.TaggedUnion({
-	Heading: {
-		app: Schema.OptionFromOptionalKey(Schema.String),
-		caption: Schema.OptionFromOptionalKey(Schema.String),
-		id: Schema.String,
-		label: Schema.String
-	},
+	Heading: {id: Schema.String, label: Schema.String},
 	Scale: {end: Schema.Finite, id: Schema.String, start: Schema.Finite},
 	Track: {
 		app: Schema.String,
 		id: Schema.String,
 		label: Schema.String,
 		ms: Schema.Finite,
-		overview: Schema.Boolean,
 		side: Schema.OptionFromUndefinedOr(Side),
 		span: Schema.OptionFromUndefinedOr(TraceSpan),
-		tracks: Schema.Array(Track),
-		wide: Schema.Boolean
+		tracks: Schema.Array(Track)
 	}
 })
 
@@ -228,11 +211,7 @@ export function waterfallTicks(total: number) {
 	return Array.makeBy(Math.floor(total / step) + 1, index => index * step)
 }
 
-export function timelineOf(
-	spans: readonly TraceSpan[],
-	duration: Duration.Duration,
-	options: {readonly flat: boolean}
-) {
+export function timelineOf(spans: readonly TraceSpan[], duration: Duration.Duration) {
 	const whole = {end: Duration.toMillis(duration), start: 0}
 	const sources = pipe(
 		spans,
@@ -265,23 +244,12 @@ export function timelineOf(
 					})
 				)
 			)
-			const depths = MutableHashMap.empty<string, number>()
 			return {
 				app,
 				id: entry[0],
-				label: Option.match(side, {onNone: () => name, onSome: value => `${name} · ${SIDE[value]}`}),
 				name,
 				ranges: pipe(ranges, MutableList.takeAll, Array.appendAll(Option.toArray(trailing))),
-				rows: Array.map(group, span => {
-					// Indent only through a group's parents; a handoff starts at the group's margin.
-					const depth = Option.match(span.parent, {
-						onNone: Function.constant(0),
-						onSome: parent =>
-							pipe(depths, MutableHashMap.get(spanKey(parent)), Option.getOrElse(Function.constant(-1))) + 1
-					})
-					MutableHashMap.set(depths, spanKey(span), depth)
-					return {depth, range: rangeOf(span), span}
-				}),
+				rows: Array.map(group, span => ({range: rangeOf(span), span})),
 				server: Option.contains(side, 'server'),
 				side
 			}
@@ -305,81 +273,46 @@ export function timelineOf(
 				return TimelineRow.cases.Track.make({
 					app: source.app,
 					id: Option.match(span, {onNone: () => source.id, onSome: spanKey}),
-					label: options.flat ? source.name : source.label,
+					label: source.name,
 					ms: pipe(
 						source.ranges,
 						Array.map(range => range.end - range.start),
 						Number.sumAll
 					),
-					overview: true,
 					side: source.side,
 					span,
-					tracks: Array.map(source.ranges, range => trackOf(range, whole)),
-					wide: !options.flat
+					tracks: Array.map(source.ranges, range => trackOf(range, whole))
 				})
 			})
 		: Array.empty<TimelineRow>()
 	const details = Array.filter(sources, source => !multi || source.server || source.rows.length !== 1)
-	const spanWord = spans.length === 1 ? 'span' : 'spans'
-	const overview = options.flat
-		? [TimelineRow.cases.Scale.make({...whole, id: 'scale'}), ...summary]
-		: [
-				TimelineRow.cases.Heading.make({
-					app: Option.none(),
-					caption: Option.some(`${spans.length} ${spanWord}`),
-					id: 'request',
-					label: 'Whole request'
-				}),
-				...summary,
-				TimelineRow.cases.Scale.make({...whole, id: 'scale'})
-			]
-	const serverCaption = options.flat ? Option.none() : Option.some(`${zoom.start}–${zoom.end} ms`)
-	const serverScale = options.flat
-		? [TimelineRow.cases.Scale.make({...zoom, id: 'server-scale'})]
-		: Array.empty<TimelineRow>()
 	const serverDetail =
 		multi && Array.isReadonlyArrayNonEmpty(servers)
 			? [
-					TimelineRow.cases.Heading.make({
-						app: Option.none(),
-						caption: serverCaption,
-						id: 'server',
-						label: 'Server detail'
-					}),
-					...serverScale
+					TimelineRow.cases.Heading.make({id: 'server', label: 'Server detail'}),
+					TimelineRow.cases.Scale.make({...zoom, id: 'server-scale'})
 				]
 			: Array.empty<TimelineRow>()
 	return [
-		...overview,
+		TimelineRow.cases.Scale.make({...whole, id: 'scale'}),
+		...summary,
 		...serverDetail,
 		...pipe(
 			details,
 			Array.sortWith(source => source.server, Order.flip(Order.Boolean)),
 			Array.flatMap(source => {
 				const zoomed = multi && source.server
-				const scale = multi && !zoomed ? [TimelineRow.cases.Scale.make({...whole, id: `scale:${source.id}`})] : []
-				const heading = TimelineRow.cases.Heading.make({
-					app: Option.some(source.app),
-					caption: Option.none(),
-					id: `heading:${source.id}`,
-					label: zoomed ? source.name : source.label
-				})
 				return [
-					...(options.flat ? scale : [heading]),
+					...(multi && !zoomed ? [TimelineRow.cases.Scale.make({...whole, id: `scale:${source.id}`})] : []),
 					...Array.map(source.rows, row =>
 						TimelineRow.cases.Track.make({
 							app: source.app,
 							id: spanKey(row.span),
-							label:
-								options.flat || row.depth === 0
-									? row.span.name
-									: `${String.repeat(' ', Number.min(row.depth, 4))}└ ${row.span.name}`,
+							label: row.span.name,
 							ms: Duration.toMillis(row.span.durationMs),
-							overview: false,
 							side: source.side,
 							span: Option.some(row.span),
-							tracks: [trackOf(row.range, zoomed ? zoom : whole)],
-							wide: !options.flat && !multi
+							tracks: [trackOf(row.range, zoomed ? zoom : whole)]
 						})
 					)
 				]
