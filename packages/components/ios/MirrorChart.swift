@@ -39,20 +39,14 @@ struct MirrorTickValue {
   let label: String
 }
 
-// Two stacked bar charts back to back: the upper half stacks up from the centre line, the lower half stacks down, with `gap` between them. Bars are 0...1 of their half's height, one slot apart. A finger dragging across moves a rule and the readout of its slot, and names each slot it reaches and its lift, so figures beside the chart follow it; `whole` lets a chart fill the height, one series growing up from zero and two mirrored about it; `scrubs` leaves a tap to the row around the chart; a new `span`, such as another range, starts with no slot marked.
+// Two stacked bar charts back to back: the upper half stacks up from the centre line, the lower half stacks down. Bars are 0...1 of their half's height, one slot apart. A finger dragging across moves a rule and the readout of its slot, and names each slot it reaches and its lift, so figures beside the chart follow it; the chart fills the height, one series growing up from zero and two mirrored about it; a new `span`, such as another range, starts with no slot marked.
 struct MirrorChart: View {
   let up: [MirrorBarValue]
   let down: [MirrorBarValue]
   let slots: Int
   let ticks: [MirrorTickValue]
   let readouts: [String]
-  let restarts: [Int]
-  let whole: Bool
-  let scrubs: Bool
   let span: String
-  // What the chart says when no bar has a height.
-  let empty: String
-  let gap: Color
   let select: (Int) -> Void
   // The slot under the finger, nil when it lifts.
   let scrubbing: (Int?) -> Void
@@ -99,9 +93,8 @@ struct MirrorChart: View {
     return bar.opacity * 0.3
   }
 
-  // A whole chart grows up from zero, or mirrors about it once both halves carry bars; the split chart always mirrors.
+  // The chart grows up from zero, or mirrors about it once both halves carry bars.
   private var domain: ClosedRange<Double> {
-    guard whole else { return -1...1 }
     if up.isEmpty { return -1...0 }
     if down.isEmpty { return 0...1 }
     return -1...1
@@ -131,13 +124,8 @@ struct MirrorChart: View {
             .foregroundStyle(bar.color.opacity(shade(bar)))
             .cornerRadius(2)
         }
-        if !whole {
-          RuleMark(y: .value("Centre", 0)).foregroundStyle(gap).lineStyle(StrokeStyle(lineWidth: 3))
-        } else if !up.isEmpty && !down.isEmpty {
+        if !up.isEmpty && !down.isEmpty {
           RuleMark(y: .value("Zero", 0)).foregroundStyle(.quaternary).lineStyle(StrokeStyle(lineWidth: 1))
-        }
-        ForEach(restarts, id: \.self) { restart in
-          RuleMark(x: .value("Restart", Double(restart))).foregroundStyle(.red).lineStyle(StrokeStyle(lineWidth: 1))
         }
         if let slot {
           RuleMark(x: .value("Selected", Double(slot)))
@@ -165,7 +153,7 @@ struct MirrorChart: View {
       .chartLegend(.hidden)
       .overlay {
         if isEmpty {
-          Text(empty).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+          Text("Nothing in this range").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
       }
       .chartXAxis {

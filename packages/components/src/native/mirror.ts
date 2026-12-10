@@ -26,15 +26,7 @@ const SlotEvent = Schema.Struct({slot: Schema.Int})
 type ScrubEvent = typeof ScrubEvent.Type
 const ScrubEvent = Schema.Struct({scrub: Schema.Int})
 
-// The view also takes restart marks, a tap that passes through to its row, a split chart and the empty line; every chart fills its height, with no restarts, and answers a tap itself.
-const chart = packageView<
-	Required<MirrorOptions> & {
-		readonly empty: string
-		readonly restarts: readonly number[]
-		readonly scrubs: boolean
-		readonly whole: boolean
-	}
->('MirrorChartView', {
+const chart = packageView<Required<MirrorOptions>>('MirrorChartView', {
 	topScrub: (node, payload: unknown, host) => host.fire(node, 'scrub', payload),
 	topSelect: (node, payload: unknown, host) => host.fire(node, 'select', payload)
 })
@@ -48,11 +40,7 @@ export function MirrorChart<M>(options: MirrorOptions, pick: View.Part<string, [
 			.prop('slots', options.slots)
 			.prop('ticks', options.ticks)
 			.prop('readouts', options.readouts)
-			.prop('restarts', [])
-			.prop('scrubs', false)
-			.prop('whole', true)
-			.prop('span', options.span ?? '')
-			.prop('empty', 'Nothing in this range'),
+			.prop('span', options.span ?? ''),
 		'select'
 	)
 }
