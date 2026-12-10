@@ -6,7 +6,7 @@ import {clipShape, frame} from '@expo/ui/swift-ui/modifiers'
 import {Atom, AtomRegistry} from 'effect/reactivity'
 import {Component, Subscription, UiSchema} from 'effect/ui'
 
-import {command, neutralTint} from './expo-ui.ts'
+import {command, iconModifiers, neutralTint} from './expo-ui.ts'
 import type {ExpoUi} from './expo-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
 
@@ -173,26 +173,63 @@ export function systemSheet<M, R = never>(
 	content: Native.NoTextInput<M, R>
 ) {
 	if (!sheet.open) return undefined
+	const sheetList = ui
+		.List<M>()
+		.prop('modifiers', [
+			{$type: 'listStyle', style: 'insetGrouped'},
+			{$type: 'navigationBarTitleDisplayMode', displayMode: 'inline'},
+			{$type: 'navigationTitle', title: sheet.label},
+			{$type: 'keyboardDismiss'}
+		])
+		.children(content)
+	const toolbar = Option.fromUndefinedOr(sheet.toolbar)
+	const dismissButton =
+		sheet.pending === true
+			? undefined
+			: sheet.dismiss(
+					ui
+						.Button<M>()
+						.key('close')
+						.prop('buttonRole', 'cancel')
+						.prop('label', 'Close')
+						.prop('systemImage', 'xmark')
+						.prop('modifiers', [...iconModifiers('Close'), neutralTint]),
+					'buttonPress'
+				)
 	return sheet.dismiss(ui.Sheet<M>().key('sheet').prop('isPresented', true), 'dismiss').children(
 		ui
 			.Navigation<M>()
 			.prop('modifiers', [
-				{$type: 'presentationDetents', detents: [{fraction: sheet.height ?? 0.4}, 'large']},
+				{$type: 'presentationDetents', detents: [{fraction: sheet.height ?? 0.45}, 'large']},
 				{$type: 'interactiveDismissDisabled', isDisabled: sheet.pending === true}
 			])
 			.children(
-				placedToolbar(
-					ui,
+				ui.Toolbar<M>().children(
+					sheetList,
 					ui
-						.List<M>()
-						.prop('modifiers', [
-							{$type: 'listStyle', style: 'plain'},
-							{$type: 'navigationBarTitleDisplayMode', displayMode: 'inline'},
-							{$type: 'navigationTitle', title: sheet.label},
-							{$type: 'keyboardDismiss'}
-						])
-						.children(content),
-					{placement: 'topBarTrailing', toolbar: Option.fromUndefinedOr(sheet.toolbar)}
+						.Slot<M>()
+						.prop('name', 'content')
+						.children(
+							dismissButton !== undefined &&
+								ui
+									.Slot<M>()
+									.key('close')
+									.prop('name', 'item')
+									.prop('extraProps', {placement: 'cancellationAction'})
+									.children(dismissButton),
+							...Option.match(toolbar, {
+								onNone: Array.empty,
+								onSome: found =>
+									Array.map(found.actions, action =>
+										ui
+											.Slot<M>()
+											.key(action.id)
+											.prop('name', 'item')
+											.prop('extraProps', {placement: 'confirmationAction'})
+											.children(toolbarControl<M>(ui, action, found.choose, {neutral: true}))
+									)
+							})
+						)
 				)
 			)
 	)

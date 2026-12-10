@@ -189,10 +189,11 @@ export function failedNoteRow(screen: StashScreen, scheme: Scheme, note: ReturnT
 		.key(`failed:${note.id}`)
 		.prop('modifiers', [SEPARATOR_LEADING])
 		.children(
-			system.Slot<never>().prop('name', 'content').children(rowContent),
+			rowContent,
 			system
 				.Slot<never>()
-				.prop('name', 'trailing')
+				.prop('name', 'actions')
+				.prop('extraProps', {allowsFullSwipe: true, edge: 'trailing'})
 				.children(
 					screen.removeNote(
 						system
@@ -200,7 +201,10 @@ export function failedNoteRow(screen: StashScreen, scheme: Scheme, note: ReturnT
 							.key('swipe-delete')
 							.prop('label', 'Delete')
 							.prop('systemImage', 'trash')
-							.prop('modifiers', [{$type: 'disabled', disabled: screen.pending}]),
+							.prop('modifiers', [
+								{$type: 'tint', tint: {color: error, type: 'color'}},
+								{$type: 'disabled', disabled: screen.pending}
+							]),
 						'buttonPress',
 						note.id
 					)

@@ -179,6 +179,7 @@ export function detail(h: Html.H<never>, screen: ScopeScreen): ColumnOptions<nev
 												Option.some(
 													chartCell(h, {
 														chart: boardChart(drawn.board, screen, picked, {
+															down: drawn.bars.rows[index]?.down ?? [],
 															height: 'clamp(160px, 28dvh, 320px)',
 															label: `${own.heading.name} runs`,
 															up: drawn.bars.rows[index]?.up ?? []

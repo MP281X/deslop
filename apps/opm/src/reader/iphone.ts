@@ -159,7 +159,7 @@ function body(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 					system
 						.Button<never>()
 						.prop('label', 'Retry')
-						.prop('modifiers', [buttonStyle('bordered')]),
+						.prop('modifiers', [buttonStyle('glass')]),
 					'buttonPress'
 				)
 			)

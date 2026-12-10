@@ -26,6 +26,27 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("pagesIgnoreSafeArea") { params, appContext, _ in
         try PagesIgnoreSafeArea(from: params, appContext: appContext)
       }
+      ViewModifierRegistry.register("navigationSubtitle") { params, appContext, _ in
+        try NavigationSubtitle(from: params, appContext: appContext)
+      }
+    }
+  }
+}
+
+// Native iOS 26 large-title subtitle directly beneath the navigation title, as in Mail and Notes.
+struct NavigationSubtitle: ViewModifier, Record {
+  @Field var subtitle: String = ""
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if #available(iOS 26.0, *), !subtitle.isEmpty {
+#if compiler(>=6.2)
+      content.navigationSubtitle(subtitle)
+#else
+      content
+#endif
+    } else {
+      content
     }
   }
 }

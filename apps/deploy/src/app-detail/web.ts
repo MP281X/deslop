@@ -72,7 +72,6 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 											action: h.a
 												.class('split-button')
 												.attrs({href: link.url, rel: 'noreferrer', target: '_blank'})
-												.style({alignItems: 'center', display: 'inline-flex', textDecoration: 'none'})
 												.children('Open'),
 											color: link.color,
 											id: link.id,

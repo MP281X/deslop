@@ -74,7 +74,11 @@ export function updateBar<M>(h: Native.H<M>, ui: ExpoUi) {
 											ui
 												.Button<M>()
 												.prop('label', 'Restart')
-												.prop('modifiers', [{$type: 'buttonStyle', style: 'bordered'}]),
+												.prop('modifiers', [
+													{$type: 'buttonStyle', style: 'borderedProminent'},
+													{$type: 'buttonBorderShape', shape: 'capsule'},
+													{$type: 'controlSize', size: 'small'}
+												]),
 											'buttonPress'
 										)
 									)
