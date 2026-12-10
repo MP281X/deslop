@@ -5,6 +5,7 @@ export type KeyedLock<K> = <A, E, R>(key: K, effect: Effect.Effect<A, E, R>) => 
 
 // A key's permit lives while anyone holds or awaits it, so every concurrent caller of one key shares it; the lock's own scope ends them all.
 export const keyedLock = Effect.fn('KeyedLock.make')(function* <K>() {
+	// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- this is the keyed lock.
 	const locks = yield* RcMap.make({lookup: (_key: K) => Semaphore.make(1)})
 	return <A, E, R>(key: K, effect: Effect.Effect<A, E, R>) =>
 		Effect.scopedWith(scope =>

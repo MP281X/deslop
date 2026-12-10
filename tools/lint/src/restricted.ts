@@ -151,6 +151,10 @@ export const restrictedImports = {
 		{
 			message: "Configure Node's HTTP client through NodeHttpClient, such as NodeHttpClient.makeDispatcherOptions.",
 			name: 'undici'
+		},
+		{
+			message: "Configure Node's HTTP client through NodeHttpClient, such as NodeHttpClient.makeDispatcherOptions.",
+			name: '@effect/platform-node/Undici'
 		}
 	],
 	patterns: [
@@ -195,7 +199,12 @@ export const appUiImports = {
 			allowImportNames: ['HtmlFiles'],
 			message: 'Type a web view with WebHost and mount it with mountWeb from @deslop/components/web/page.',
 			name: 'effect/ui/html'
-		}
+		},
+		...Array.map(['setUpTimers', 'setUpXHR'], setup => ({
+			message:
+				"React Native's setup runs once in @deslop/runtime's iPhone shell and @deslop/components; an app entry provides its layers.",
+			name: `react-native/Libraries/Core/${setup}`
+		}))
 	],
 	patterns: [
 		{
