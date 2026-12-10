@@ -5,12 +5,13 @@ import type {Html} from 'effect/ui/html'
 
 import {ticksOf} from '@deslop/components/board'
 import {READY} from '@deslop/components/panes'
+import {kpiStrip} from '@deslop/components/web/hero'
 import {chartCell, list, row, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
 import {compactCountFormat} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {chartBars, metricFacts, metricValue} from './screen.ts'
+import {chartBars, metricFacts, metricHeadline, metricKpis, metricValue} from './screen.ts'
 import type {ScopeMetric} from './screen.ts'
 
 const ERROR = 'var(--design-error)'
@@ -37,6 +38,7 @@ export function metricDetail(h: Html.H<never>, metric: ScopeMetric, range: TimeF
 						columns: true,
 						key: `metric:${metric.app}:${metric.name}`,
 						rows: [
+							kpiStrip(h, 'kpis', metricKpis(detail)),
 							chartCell(h, {
 								chart: {
 									down: [],
@@ -48,10 +50,7 @@ export function metricDetail(h: Html.H<never>, metric: ScopeMetric, range: TimeF
 									up: chart.up,
 									whole: true
 								},
-								total: Option.some({
-									unit: '',
-									value: metricValue(detail.kind === 'gauge' ? detail.latest : detail.total, detail.unit)
-								})
+								total: Option.some({unit: '', value: metricHeadline(detail)})
 							}),
 							section(
 								h,

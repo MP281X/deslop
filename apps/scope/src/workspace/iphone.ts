@@ -20,8 +20,8 @@ import {home} from '#list/iphone.ts'
 import {metricDetail} from '#metrics/iphone.ts'
 import {SourceBrowser} from '#search/screen.ts'
 
-function listSubtitle(screen: ScopeScreen, metricsMode: boolean) {
-	if (metricsMode) {
+function listSubtitle(screen: ScopeScreen, options: {readonly metricsMode: boolean}) {
+	if (options.metricsMode) {
 		const metrics = screen.metrics?.metrics ?? []
 		if (Array.isReadonlyArrayEmpty(metrics)) return undefined
 		const failed = Array.countBy(metrics, metric => metric.failing)
@@ -56,7 +56,7 @@ export const ScopeIPhoneApp = scopeApp()(Native.vocabulary, (h, screen) =>
 									list: {
 										content: () => home(h, screen, scheme, filter),
 										read: filter.metrics ? screen.metricsRead : screen.listRead,
-										subtitle: listSubtitle(screen, filter.metrics),
+										subtitle: listSubtitle(screen, {metricsMode: filter.metrics}),
 										title: 'Scope',
 										toolbar: toolbarOf(screen)
 									},

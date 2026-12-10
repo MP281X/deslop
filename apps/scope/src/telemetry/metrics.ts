@@ -1,5 +1,7 @@
 import {Array, Function, Number, Option, pipe} from 'effect'
 
+import type {MetricTemporality} from '#metrics/contract.ts'
+
 export type NumberSnapshot = {readonly time: number; readonly value: number}
 export type HistogramSnapshot = {
 	readonly bounds: readonly number[]
@@ -11,15 +13,78 @@ export type HistogramSnapshot = {
 	readonly time: number
 }
 
-// A counter only ever rises: a lower value is a restarted process, whose whole value counts then.
-export function counterDelta(points: readonly NumberSnapshot[], cutoff: number) {
+// Each counter snapshot's contribution after `cutoff`: delta points count as reported, cumulative points count their rise (or full value after a restart).
+export function counterSteps(
+	points: readonly NumberSnapshot[],
+	cutoff: number,
+	temporality: MetricTemporality = 2
+): readonly NumberSnapshot[] {
+	if (temporality === 1) {
+		return Array.filter(points, point => point.time > cutoff)
+	}
 	return pipe(
 		points,
 		Array.mapAccum(0, (previous, point) => {
-			if (point.time <= cutoff) return [point.value, 0] as const
-			return [point.value, point.value >= previous ? point.value - previous : point.value] as const
+			if (point.time <= cutoff) return [point.value, {time: point.time, value: 0}] as const
+			return [
+				point.value,
+				{time: point.time, value: point.value >= previous ? point.value - previous : point.value}
+			] as const
 		}),
-		steps => Number.sumAll(steps[1])
+		steps => Array.filter(steps[1], step => step.time > cutoff)
+	)
+}
+
+// A counter's total change over `(cutoff, now]`, whether its sender exported delta intervals or cumulative totals.
+export function counterDelta(points: readonly NumberSnapshot[], cutoff: number, temporality: MetricTemporality = 2) {
+	return Number.sumAll(Array.map(counterSteps(points, cutoff, temporality), step => step.value))
+}
+
+function sameBounds(left: readonly number[], right: readonly number[]) {
+	return left.length === right.length && Array.every(left, (value, index) => value === right[index])
+}
+
+// Turns one series' histogram snapshots into non-empty per-interval deltas after `cutoff`, avoiding cumulative double-counting.
+export function histogramDeltas(
+	points: readonly HistogramSnapshot[],
+	cutoff: number,
+	temporality: MetricTemporality = 2
+): readonly HistogramSnapshot[] {
+	if (temporality === 1) {
+		return Array.filter(points, point => point.time > cutoff && point.count > 0)
+	}
+	return pipe(
+		points,
+		Array.mapAccum(Option.none<HistogramSnapshot>(), (previous, point) => {
+			if (point.time <= cutoff) return [Option.some(point), Option.none<HistogramSnapshot>()] as const
+			return [
+				Option.some(point),
+				Option.match(previous, {
+					onNone: () => (point.count > 0 ? Option.some(point) : Option.none<HistogramSnapshot>()),
+					onSome: prior => {
+						if (
+							point.count < prior.count ||
+							!sameBounds(prior.bounds, point.bounds) ||
+							point.buckets.length !== prior.buckets.length
+						) {
+							return point.count > 0 ? Option.some(point) : Option.none<HistogramSnapshot>()
+						}
+						const count = point.count - prior.count
+						if (count <= 0) return Option.none<HistogramSnapshot>()
+						return Option.some({
+							bounds: point.bounds,
+							buckets: Array.map(point.buckets, (value, index) => Number.max(0, value - (prior.buckets[index] ?? 0))),
+							count,
+							max: point.max,
+							min: point.min,
+							sum: Number.max(0, point.sum - prior.sum),
+							time: point.time
+						})
+					}
+				})
+			] as const
+		}),
+		result => Array.getSomes(result[1])
 	)
 }
 
@@ -90,7 +155,11 @@ export type HistogramState = {
 
 // The observations over the range as one histogram: their counts add, and the percentiles rest on merged buckets at every bound any snapshot names, so series with different boundaries still add up.
 export function histogramState(snapshots: readonly HistogramSnapshot[], cutoff: number) {
-	const over = Array.filter(snapshots, snapshot => snapshot.time > cutoff)
+	const over = Array.filter(snapshots, snapshot => snapshot.time > cutoff && snapshot.count > 0)
+	const first = over[0]
+	if (first === undefined) {
+		return {count: 0, max: 0, min: 0, p50: 0, p95: 0, sum: 0} satisfies HistogramState
+	}
 	const own = Array.map(over, snapshot => ({
 		bounds: snapshot.bounds,
 		count: snapshot.count,
@@ -105,11 +174,11 @@ export function histogramState(snapshots: readonly HistogramSnapshot[], cutoff: 
 		Array.sort(Number.Order)
 	)
 	const count = Number.sumAll(Array.map(over, snapshot => snapshot.count))
-	const max = Array.reduce(over, 0, (most, snapshot) => Number.max(most, snapshot.max))
+	const max = Array.reduce(over, first.max, (most, snapshot) => Number.max(most, snapshot.max))
 	return {
 		count,
 		max,
-		min: Array.reduce(over, 0, (least, snapshot) => Number.min(least, snapshot.min)),
+		min: Array.reduce(over, first.min, (least, snapshot) => Number.min(least, snapshot.min)),
 		p50: bucketPercentile(own, count, bounds, 0.5, max),
 		p95: bucketPercentile(own, count, bounds, 0.95, max),
 		sum: Number.sumAll(Array.map(over, snapshot => snapshot.sum))

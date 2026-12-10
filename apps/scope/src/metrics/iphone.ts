@@ -1,10 +1,11 @@
-import {Array, Option} from 'effect'
+import {Array, Option, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
 import {system} from '@deslop/components/native/grouped'
 import type {PhoneHost} from '@deslop/components/native/grouped'
+import {heroMetrics} from '@deslop/components/native/hero'
 import {BoardState} from '@deslop/components/native/mirror'
 import {chartCell, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
@@ -14,7 +15,7 @@ import type {Scheme} from '@deslop/components/styles'
 import {compactCountFormat} from '@deslop/runtime/shared/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {chartBars, metricFacts, metricValue} from './screen.ts'
+import {chartBars, metricFacts, metricHeadline, metricKpis, metricValue} from './screen.ts'
 import type {ScopeMetric} from './screen.ts'
 
 // A metric's detail on the iPhone: its chart over the range, its facts, then one row per label value.
@@ -49,6 +50,11 @@ export function metricDetail(
 							list<never>(system, {
 								key: `metric:${metric.app}:${metric.name}`,
 								rows: [
+									heroMetrics<never>(
+										system,
+										'kpis',
+										Array.map(metricKpis(detail), kpi => ({label: String.toUpperCase(kpi.label), value: kpi.value}))
+									),
 									chartCell<never>(system, {
 										chart: {
 											down: [],
@@ -61,10 +67,7 @@ export function metricDetail(
 										},
 										height: 150,
 										pick: state.pick,
-										total: Option.some({
-											unit: '',
-											value: metricValue(detail.kind === 'gauge' ? detail.latest : detail.total, detail.unit)
-										})
+										total: Option.some({unit: '', value: metricHeadline(detail)})
 									}),
 									section<never>(
 										system,

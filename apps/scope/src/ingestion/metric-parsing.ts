@@ -4,7 +4,7 @@ import {Array, DateTime, Function, Number, Option, Record, Schema, pipe} from 'e
 import type {ExportedMetric, MetricDataPoint, MetricsRequest} from './contract.ts'
 import {attributesOf, instantOf, readRecords, senderOf, shifted, skewOf} from './otlp.ts'
 
-import type {MetricKind} from '#metrics/contract.ts'
+import type {MetricKind, MetricTemporality} from '#metrics/contract.ts'
 import {Attributes} from '#telemetry/contract.ts'
 
 // One point of a metric series, read from OTLP once on arrival; a figure its kind does not report is absent.
@@ -28,6 +28,7 @@ export type ParsedMetric = {
 	readonly name: string
 	readonly points: readonly ParsedMetricPoint[]
 	readonly sender: ReturnType<typeof senderOf>
+	readonly temporality: MetricTemporality
 	readonly unit: string
 }
 
@@ -108,6 +109,15 @@ function parsedOf(metric: ExportedMetric, group: MetricGroup) {
 			}),
 		onSome: Function.constant('counter' as const)
 	})
+	const temporality: MetricTemporality = Option.contains(
+		Option.firstSomeOf([
+			Option.flatMap(metric.sum, sum => sum.aggregationTemporality),
+			Option.flatMap(metric.histogram, histogram => histogram.aggregationTemporality)
+		]),
+		1
+	)
+		? 1
+		: 2
 	return Array.flatMap(
 		pipe(
 			dataPoints,
@@ -138,6 +148,7 @@ function parsedOf(metric: ExportedMetric, group: MetricGroup) {
 					name: metric.name,
 					points,
 					sender: group.sender,
+					temporality,
 					unit: Option.getOrElse(metric.unit, Function.constant(''))
 				} satisfies ParsedMetric
 			]
@@ -209,6 +220,7 @@ export function storedMetrics(parsed: readonly ParsedMetric[]) {
 		run: pipe(metric.sender.run, Option.map(DateTime.toEpochMillis), Option.getOrElse(Function.constNull)),
 		runtime: metric.sender.runtime,
 		service: metric.sender.service,
+		temporality: metric.temporality,
 		unit: metric.unit,
 		version: Option.getOrElse(metric.sender.version, Function.constNull)
 	}))

@@ -1,25 +1,12 @@
 import {SqliteClient} from '@effect/sql-sqlite-node'
 
-import {
-	Config,
-	Duration,
-	Effect,
-	FileSystem,
-	Layer,
-	MutableRef,
-	Option,
-	Path,
-	Predicate,
-	Schedule,
-	Schema
-} from 'effect'
+import {Config, Duration, Effect, FileSystem, Layer, Option, Path, Schedule, Schema} from 'effect'
 import type {PlatformError} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {appName, packageRoot} from '#server/package.ts'
-import {sqlDuration} from '#shared/metrics.ts'
 
 // A checkout holds `pnpm-workspace.yaml` at its root; an npm installation has none above it.
 const checkoutRoot = Effect.fnUntraced(function* (
@@ -102,46 +89,7 @@ export function layerDataStore(directory: string) {
 			}
 			return Layer.provideMerge(
 				retiredSessions,
-				Layer.provideMerge(
-					tuned,
-					Layer.provideMerge(
-						// A statement reports the time it ran: its evaluation is timed, while the driver still sees its own statement.
-						Layer.effect(
-							SqlClient.SqlClient,
-							Effect.map(
-								SqlClient.SqlClient,
-								client =>
-									new Proxy(client, {
-										apply: (
-											target: SqlClient.SqlClient,
-											_thisArg: unknown,
-											args: [strings: TemplateStringsArray, ...rest: readonly unknown[]]
-										) => {
-											const statement = target(...args)
-											if (Predicate.isString(args[0])) return statement
-											// Evaluating the statement runs it once more through the proxy, which then reports the driver's own evaluate.
-											const timing = MutableRef.make(false)
-											return new Proxy(statement, {
-												get: (timed: typeof statement, property: string | symbol, receiver: typeof statement) => {
-													const value = Predicate.hasProperty(timed, property) ? timed[property] : undefined
-													if (property !== `${Effect.TypeId}/evaluate` || MutableRef.get(timing)) return value
-													return () =>
-														Effect.suspend(() => {
-															MutableRef.set(timing, true)
-															return receiver
-														}).pipe(
-															Effect.ensuring(Effect.sync(() => MutableRef.set(timing, false))),
-															Effect.trackDuration(sqlDuration, Duration.toMillis)
-														)
-												}
-											})
-										}
-									})
-							)
-						),
-						Layer.provideMerge(SqliteClient.layer({filename}), Reactivity.layer)
-					)
-				)
+				Layer.provideMerge(tuned, Layer.provideMerge(SqliteClient.layer({filename}), Reactivity.layer))
 			)
 		})
 	)

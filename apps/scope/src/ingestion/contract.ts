@@ -183,14 +183,18 @@ export const ExportedMetric = Schema.Struct({
 		Schema.Struct({dataPoints: Schema.OptionFromOptionalKey(Schema.Array(record(MetricDataPoint)))})
 	),
 	histogram: Schema.OptionFromOptionalKey(
-		Schema.Struct({dataPoints: Schema.OptionFromOptionalKey(Schema.Array(record(MetricDataPoint)))})
+		Schema.Struct({
+			aggregationTemporality: Schema.OptionFromOptionalKey(Schema.Int),
+			dataPoints: Schema.OptionFromOptionalKey(Schema.Array(record(MetricDataPoint)))
+		}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 	),
 	name: Schema.String,
 	sum: Schema.OptionFromOptionalKey(
 		Schema.Struct({
+			aggregationTemporality: Schema.OptionFromOptionalKey(Schema.Int),
 			dataPoints: Schema.OptionFromOptionalKey(Schema.Array(record(MetricDataPoint))),
 			isMonotonic: Schema.OptionFromOptionalKey(Schema.Boolean)
-		})
+		}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
 	),
 	unit: Schema.OptionFromOptionalKey(Schema.String)
 }).annotate({parseOptions: {onExcessProperty: 'preserve'}})

@@ -61,22 +61,47 @@ export function metricRows(metrics: Option.Option<MetricList>, query: string) {
 	)
 }
 
+// The headline figure beside the chart: latest for gauges, p95 for histograms, total delta for counters.
+export function metricHeadline(detail: MetricDetail) {
+	if (detail.kind === 'gauge') return metricValue(detail.latest, detail.unit)
+	if (detail.kind === 'histogram') return metricValue(detail.p95, detail.unit)
+	return metricValue(detail.total, detail.unit)
+}
+
+// The three headline figures at the top of a metric's detail, matching Operations' KPI strip.
+export function metricKpis(detail: MetricDetail) {
+	if (detail.kind === 'histogram') {
+		return [
+			{label: 'p50', value: metricValue(detail.p50, detail.unit)},
+			{label: 'p95', value: metricValue(detail.p95, detail.unit)},
+			{label: 'Observations', value: compactCountFormat.format(detail.count)}
+		] as const
+	}
+	if (detail.kind === 'gauge') {
+		return [
+			{label: 'Latest', value: metricValue(detail.latest, detail.unit)},
+			{label: 'Min', value: metricValue(detail.min, detail.unit)},
+			{label: 'Max', value: metricValue(detail.max, detail.unit)}
+		] as const
+	}
+	return [
+		{label: 'Total', value: metricValue(detail.total, detail.unit)},
+		{label: 'Latest', value: metricValue(detail.latest, detail.unit)},
+		{label: 'Samples', value: compactCountFormat.format(detail.count)}
+	] as const
+}
+
 // The figures under a metric's chart: what its kind reports over the range.
 export function metricFacts(detail: MetricDetail) {
 	return [
 		{label: 'Kind', value: kindOf(detail.kind)},
 		...(detail.unit === '' ? [] : [{label: 'Unit', value: detail.unit}]),
-		...(detail.kind === 'gauge'
-			? [{label: 'Latest', value: metricValue(detail.latest, detail.unit)}]
-			: [{label: 'Total', value: metricValue(detail.total, detail.unit)}]),
 		...(detail.kind === 'histogram'
 			? [
-					{label: 'p50', value: metricValue(detail.p50, detail.unit)},
-					{label: 'p95', value: metricValue(detail.p95, detail.unit)},
+					{label: 'Fastest', value: metricValue(detail.min, detail.unit)},
 					{label: 'Slowest', value: metricValue(detail.max, detail.unit)}
 				]
-			: []),
-		...(detail.count > 0 ? [{label: 'Observations', value: compactCountFormat.format(detail.count)}] : [])
+			: [])
 	]
 }
 

@@ -17,7 +17,7 @@ import {asTelemetryError} from '#telemetry/server.ts'
 type MetricRowSchema = typeof MetricRowSchema.Type
 // A metrics read takes the range and the last snapshot before it, since a counter's delta counts from where it stood.
 const MetricRowSchema = Schema.Struct({
-	...Struct.pick(StoredMetric.fields, ['attributes', 'kind', 'monotonic', 'name', 'unit']),
+	...Struct.pick(StoredMetric.fields, ['attributes', 'kind', 'monotonic', 'name', 'temporality', 'unit']),
 	...Struct.pick(StoredMetricPoint.fields, ['bounds', 'buckets', 'count', 'max', 'min', 'sum', 'time', 'value']),
 	metric: Schema.Int,
 	service: ServiceName
@@ -39,14 +39,14 @@ export class MetricReads extends Context.Service<MetricReads>()('@deslop/scope/m
 					WHERE time <= ${query.cutoff} GROUP BY metric
 				)
 				SELECT metrics.id AS metric, metrics.name, metrics.unit, metrics.kind, metrics.monotonic,
-					metrics.attributes, resources.service, point.time, point.value, point.count, point.sum,
+					metrics.temporality, metrics.attributes, resources.service, point.time, point.value, point.count, point.sum,
 					point.min, point.max, point.bounds, point.buckets
 				FROM metrics JOIN resources ON resources.id = metrics.resource
 				JOIN metric_points AS point ON point.metric = metrics.id
 				WHERE point.time > ${query.cutoff} AND point.time <= ${query.now}
 				UNION ALL
 				SELECT metrics.id AS metric, metrics.name, metrics.unit, metrics.kind, metrics.monotonic,
-					metrics.attributes, resources.service, point.time, point.value, point.count, point.sum,
+					metrics.temporality, metrics.attributes, resources.service, point.time, point.value, point.count, point.sum,
 					point.min, point.max, point.bounds, point.buckets
 				FROM metrics JOIN resources ON resources.id = metrics.resource
 				JOIN baseline ON baseline.metric = metrics.id

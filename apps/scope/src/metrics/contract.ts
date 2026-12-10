@@ -12,7 +12,11 @@ import {AppName, Attributes, TelemetryError} from '#telemetry/contract.ts'
 export type MetricKindNumber = typeof MetricKindNumber.Type
 export const MetricKindNumber = Schema.Literals([0, 1, 2])
 
-// A metric series is one sender's name and label set; its points are the cumulative snapshots the exporter sent.
+// OTLP aggregation temporality: 1 delta (change since previous export), 2 cumulative (since start).
+export type MetricTemporality = typeof MetricTemporality.Type
+export const MetricTemporality = Schema.Literals([1, 2])
+
+// A metric series is one sender's name and label set; its points follow its temporality.
 export class StoredMetric extends Model.Class<StoredMetric>('StoredMetric')({
 	attributes: Model.JsonFromString(Attributes),
 	// An absent description or unit is stored as '', since a series is unique by row.
@@ -22,6 +26,7 @@ export class StoredMetric extends Model.Class<StoredMetric>('StoredMetric')({
 	monotonic: Model.BooleanSqlite,
 	name: Schema.String,
 	resource: Schema.Int,
+	temporality: MetricTemporality,
 	unit: Schema.String
 }) {
 	static readonly table = 'metrics'

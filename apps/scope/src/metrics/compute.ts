@@ -1,10 +1,17 @@
 import {Array, DateTime, Function, Number, Option, Order, Predicate, Record, pipe} from 'effect'
 
-import type {MetricDetail, MetricKindNumber, MetricList, MetricPoint, MetricSummary} from './contract.ts'
+import type {
+	MetricDetail,
+	MetricKindNumber,
+	MetricList,
+	MetricPoint,
+	MetricSummary,
+	MetricTemporality
+} from './contract.ts'
 
 import {SLOTS} from '#activity/contract.ts'
 import {appName, type AppName, type Attributes, type ServiceName} from '#telemetry/contract.ts'
-import {counterDelta, gaugeState, histogramState} from '#telemetry/metrics.ts'
+import {counterDelta, counterSteps, gaugeState, histogramDeltas, histogramState} from '#telemetry/metrics.ts'
 
 const FAILURE_KEYS = ['outcome', 'result', 'status']
 const OK_VALUES = ['accepted', 'allowed', 'ok', 'success', 'true', '200', '201', '204']
@@ -23,6 +30,7 @@ export type MetricRow = {
 	readonly name: string
 	readonly service: ServiceName
 	readonly sum: Option.Option<number>
+	readonly temporality: MetricTemporality
 	readonly time: DateTime.Utc
 	readonly unit: string
 	readonly value: Option.Option<number>
@@ -48,6 +56,7 @@ export type MetricSeries = {
 	readonly name: string
 	readonly points: readonly MetricSnapshot[]
 	readonly service: ServiceName
+	readonly temporality: MetricTemporality
 	readonly unit: string
 }
 
@@ -89,6 +98,7 @@ export function seriesOf(rows: readonly MetricRow[]) {
 					value: Option.getOrElse(row.value, Function.constant(0))
 				})),
 				service: first.service,
+				temporality: first.temporality,
 				unit: first.unit
 			}))
 		),
@@ -119,7 +129,7 @@ function figureOf(kind: MetricKindNumber, series: readonly MetricSeries[], cutof
 		return {
 			count: inRange(points, cutoff),
 			failing,
-			value: Number.sumAll(Array.map(series, item => counterDelta(item.points, cutoff)))
+			value: Number.sumAll(Array.map(series, item => counterDelta(item.points, cutoff, item.temporality)))
 		} satisfies Figure
 	}
 	if (kind === 1) {
@@ -129,7 +139,10 @@ function figureOf(kind: MetricKindNumber, series: readonly MetricSeries[], cutof
 			value: Number.sumAll(Array.map(series, item => gaugeState(item.points, cutoff).latest))
 		} satisfies Figure
 	}
-	const state = histogramState(points, cutoff)
+	const state = histogramState(
+		Array.flatMap(series, item => histogramDeltas(item.points, cutoff, item.temporality)),
+		cutoff
+	)
 	return {count: state.count, failing, value: state.p95} satisfies Figure
 }
 
@@ -142,19 +155,7 @@ function slotOf(time: number, first: number, slot: number) {
 // How a kind fills its slots: a counter its deltas, a gauge the value it stood at, a histogram its observations' p95.
 function chartOf(kind: MetricKindNumber, series: readonly MetricSeries[], cutoff: number, first: number, slot: number) {
 	if (kind === 0) {
-		const steps = Array.flatMap(series, item =>
-			pipe(
-				item.points,
-				Array.mapAccum(0, (previous, point) => {
-					if (point.time <= cutoff) return [point.value, {time: point.time, value: 0}] as const
-					return [
-						point.value,
-						{time: point.time, value: point.value >= previous ? point.value - previous : point.value}
-					] as const
-				}),
-				found => found[1]
-			)
-		)
+		const steps = Array.flatMap(series, item => counterSteps(item.points, cutoff, item.temporality))
 		return Array.makeBy(SLOTS, index =>
 			Number.sumAll(
 				pipe(
@@ -179,13 +180,12 @@ function chartOf(kind: MetricKindNumber, series: readonly MetricSeries[], cutoff
 			)
 		})
 	}
+	const deltas = Array.flatMap(series, item => histogramDeltas(item.points, cutoff, item.temporality))
 	return Array.makeBy(
 		SLOTS,
 		index =>
 			histogramState(
-				Array.flatMap(series, item =>
-					Array.filter(item.points, point => Option.contains(slotOf(point.time, first, slot), index))
-				),
+				Array.filter(deltas, point => Option.contains(slotOf(point.time, first, slot), index)),
 				0
 			).p95
 	)
@@ -292,7 +292,10 @@ export function detailOf(
 	}
 	const kind = initial.kind
 	const points = Array.flatMap(series, item => item.points)
-	const histogram = histogramState(points, cutoff)
+	const histogram = histogramState(
+		Array.flatMap(series, item => histogramDeltas(item.points, cutoff, item.temporality)),
+		cutoff
+	)
 	const gauge = gaugeState(points, cutoff)
 	const figures = {
 		0: {
@@ -310,7 +313,7 @@ export function detailOf(
 			min: 0,
 			p50: 0,
 			p95: 0,
-			total: Number.sumAll(Array.map(series, item => counterDelta(item.points, cutoff)))
+			total: Number.sumAll(Array.map(series, item => counterDelta(item.points, cutoff, item.temporality)))
 		},
 		1: {count: gauge.count, latest: gauge.latest, max: gauge.max, min: gauge.min, p50: 0, p95: 0, total: gauge.latest},
 		2: {

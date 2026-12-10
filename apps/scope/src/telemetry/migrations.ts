@@ -357,7 +357,7 @@ export const migrations = {
 			`
 		yield* sql`DELETE FROM resources WHERE runtime = 'ci'`
 	}),
-	// A metric series is one sender's name and label set; its points are the cumulative snapshots the exporter sent.
+	// A metric series is one sender's name and label set; temporality records whether its points are delta (1) or cumulative (2).
 	'0010_metrics': Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`
@@ -369,6 +369,7 @@ export const migrations = {
 					unit TEXT NOT NULL,
 					kind INTEGER NOT NULL,
 					monotonic INTEGER NOT NULL,
+					temporality INTEGER NOT NULL,
 					attributes TEXT NOT NULL,
 					UNIQUE (resource, name, attributes)
 				) STRICT

@@ -36,11 +36,11 @@ export function metricStorage(
 					yield* saveResources(batch, '$.metrics')
 					// A series is its sender, name and label set; the row keeps what every export of it repeats.
 					yield* sql`
-						INSERT INTO metrics (resource, name, description, unit, kind, monotonic, attributes)
+						INSERT INTO metrics (resource, name, description, unit, kind, monotonic, temporality, attributes)
 						SELECT DISTINCT
 							resources.id, arriving.value ->> 'name', arriving.value ->> 'description',
 							arriving.value ->> 'unit', arriving.value ->> 'kind', arriving.value ->> 'monotonic',
-							arriving.value ->> 'attributes'
+							coalesce(arriving.value ->> 'temporality', 2), arriving.value ->> 'attributes'
 						FROM json_each(${batch}, '$.metrics') AS arriving
 						JOIN resources ON ${sender}
 						ON CONFLICT DO NOTHING

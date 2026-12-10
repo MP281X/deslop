@@ -13,17 +13,15 @@ import {
 	Order,
 	Record,
 	Stream,
-	Tracer,
 	pipe
 } from 'effect'
+import type {Tracer} from 'effect'
 
-import {HttpClientRequest, HttpClientResponse} from 'effect/http'
 import {Atom} from 'effect/reactivity'
 import {Renderer, Router} from 'effect/ui'
 
-import {fetchDecoded} from '#shared/fetch.ts'
-import {RUNTIME_PATH, RuntimeConfig} from '#shared/schema.ts'
-import {FirstValueSink, layerOtlp} from '#shared/telemetry.ts'
+import {RUNTIME_PATH} from '#shared/schema.ts'
+import {FirstValueSink, layerOtlp, makeClientTelemetry, readRuntimeConfig} from '#shared/telemetry.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
 
 export type IPhoneDevice = {
@@ -31,6 +29,8 @@ export type IPhoneDevice = {
 	readonly active: () => boolean
 	// Calls back once the next frame is on screen.
 	readonly frame: (callback: () => void) => void
+	// Calls back when the app leaves the foreground so buffered telemetry flushes before suspension.
+	readonly onBackground: (callback: () => void) => () => void
 	readonly simulator: boolean
 	// The window's size, from which the fold pose follows.
 	readonly window: () => {readonly height: number; readonly width: number}
@@ -248,7 +248,7 @@ const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string
 	}
 })
 
-// What an iPhone app tells Scope about where a screen's time goes: its read, the render until the native commit is issued, the commit until a frame shows it, and each stall of the JS thread over 50 ms. A visit to a screen is one trace, from the navigation to the first frame after its first read arrives (10 s at most); later frames report only when slow. The exporter batches the spans.
+// What an iPhone app tells Scope about where a screen's time goes: its read, the render until the native commit is issued, the commit until a frame shows it, and each stall of the JS thread over 50 ms. The same OTLP exporter carries app and atom spans, logs, and metrics, and flushes when the app leaves the foreground.
 export function layerIPhoneTelemetry(options: {
 	readonly app: string
 	readonly appOrigin: string
@@ -256,24 +256,22 @@ export function layerIPhoneTelemetry(options: {
 }) {
 	return Layer.unwrap(
 		Effect.gen(function* () {
+			const scope = yield* Effect.scope
 			const started = yield* Clock.currentTimeNanos
+			const client = yield* makeClientTelemetry()
 			const record = yield* makeRecorder({app: options.app, device: options.device})
 
-			const connect = fetchDecoded(
-				HttpClientRequest.get(new URL(RUNTIME_PATH, options.appOrigin).href),
-				response =>
-					Effect.flatMap(HttpClientResponse.filterStatusOk(response), HttpClientResponse.schemaBodyJson(RuntimeConfig)),
-				'3 seconds'
-			).pipe(
+			const connect = readRuntimeConfig(new URL(RUNTIME_PATH, options.appOrigin).href).pipe(
 				Effect.flatMap(
 					Effect.fnUntraced(function* (config) {
 						const url = Option.getOrUndefined(config.traces)
 						if (url === undefined) return
-						yield* Layer.build(
-							layerOtlp(`${options.app}-ios`, url, 'mobile', config.version, Option.some(started))
-						).pipe(
-							Effect.map(exported => Context.getOption(exported, Tracer.Tracer)),
-							Effect.map(Option.map(active => record.connect(active)))
+						const exported = yield* Layer.buildWithScope(
+							layerOtlp(`${options.app}-ios`, url, 'mobile', config.version, Option.some(started)),
+							scope
+						)
+						Option.map(yield* client.connect(exported, Option.some(options.device.onBackground)), active =>
+							record.connect(active)
 						)
 					})
 				),
@@ -281,12 +279,15 @@ export function layerIPhoneTelemetry(options: {
 				Effect.ensuring(Effect.sync(() => record.settle())),
 				Effect.interruptible
 			)
-			const sink = Layer.succeed(FirstValueSink, value => Effect.sync(() => record.read(value)))
+			const forwarded = Layer.mergeAll(
+				client.layer,
+				Layer.succeed(FirstValueSink, value => Effect.sync(() => record.read(value)))
+			)
 			// The atoms' RPC reads run in a runtime of their own, which takes global layers.
-			yield* Effect.sync(() => Atom.runtime.addGlobalLayer(sink))
+			yield* Effect.sync(() => Atom.runtime.addGlobalLayer(forwarded))
 			return Layer.mergeAll(
 				Renderer.slowPhases({flush: 0, onSlow: slow => record.phase(slow), update: 0}),
-				sink,
+				forwarded,
 				Layer.effectDiscard(
 					Effect.gen(function* () {
 						yield* Effect.forkScoped(connect)

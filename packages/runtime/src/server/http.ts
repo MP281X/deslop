@@ -28,7 +28,7 @@ import {iphoneUpdateRoutes} from '#server/iphone-update.ts'
 import {McpStream, layerStructuredTools} from '#server/mcp.ts'
 import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata} from '#server/package.ts'
-import {AppRouter} from '#server/router.ts'
+import {AppRouter, OTLP_PATHS, httpMetrics, isStaticOrUpgrade} from '#server/router.ts'
 import {FRAME_HEADERS, failureOptions, isSignOutConfirmed, upgradeOnlyHeaders} from '#shared/auth.ts'
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
@@ -44,10 +44,9 @@ import {
 	RuntimeConfig,
 	SIGN_OUT_PATH
 } from '#shared/schema.ts'
-import {layerOtlp} from '#shared/telemetry.ts'
+import {layerOtlp, layerSqlDuration} from '#shared/telemetry.ts'
 
 const LOOPBACK = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[\da-f:.]+\])$/iu
-const OTLP = ['/v1/traces', '/v1/logs', '/v1/metrics']
 
 // The router, out of an app's reach: an app serves only through `layerHttp`, `layerRpc` and `layerMcp`, each of which names who may call.
 
@@ -94,7 +93,7 @@ const crossSiteGuard = HttpMiddleware.make(app =>
 			origin !== undefined &&
 			!Option.contains(Option.liftThrowable(() => new URL(origin).host)(), host) &&
 			request.headers['sec-fetch-site'] !== 'same-origin' &&
-			!Array.contains(OTLP, Array.headNonEmpty(String.split(request.url, '?')))
+			!Array.contains(OTLP_PATHS, Array.headNonEmpty(String.split(request.url, '?')))
 		) {
 			return HttpServerResponse.empty({status: 403})
 		}
@@ -102,7 +101,7 @@ const crossSiteGuard = HttpMiddleware.make(app =>
 	})
 )
 
-export const serverMiddleware = HttpMiddleware.make(app => clientAddress(crossSiteGuard(app)))
+export const serverMiddleware = HttpMiddleware.make(app => clientAddress(httpMetrics(crossSiteGuard(app))))
 
 // Binary RPC frames for every client; public endpoints such as client registration read their body before any sign-in, and streamed uploads keep their own limit.
 export const layerServerProtocol = Layer.mergeAll(
@@ -110,25 +109,23 @@ export const layerServerProtocol = Layer.mergeAll(
 	Layer.succeed(HttpIncomingMessage.MaxBodySize, ByteSize.mebibytes(10)),
 	Layer.effect(
 		HttpMiddleware.TracerDisabledWhen,
-		Effect.map(HttpMiddleware.TracerDisabledWhen, previous => request => {
-			const path = Array.headNonEmpty(String.split(request.url, '?'))
-			return (
-				previous(request) ||
-				(path === RPC_PATH && String.toLowerCase(request.headers['upgrade'] ?? '') === 'websocket') ||
-				String.startsWith(path, '/assets/') ||
-				Array.contains(['/icon', '/favicon.ico', '/apple-touch-icon.png', MANIFEST_PATH], path)
-			)
-		})
+		Effect.map(
+			HttpMiddleware.TracerDisabledWhen,
+			previous => request => previous(request) || isStaticOrUpgrade(request)
+		)
 	)
 )
 
-// With a domain, traces and logs go to Scope under the package name its web and iOS clients also use.
+// With a domain, traces, logs and metrics go to Scope under the package name its web and iOS clients also use.
 export const layerTelemetry = Layer.unwrap(
 	Effect.gen(function* () {
 		const metadata = yield* packageMetadata
 		const domain = (yield* Origins).domain
 		if (Option.isNone(domain)) return Layer.empty
-		return layerOtlp(`${metadata.name}-server`, domain.value.traces.origin, 'server', metadata.version, Option.none())
+		return Layer.provideMerge(
+			layerSqlDuration,
+			layerOtlp(`${metadata.name}-server`, domain.value.traces.origin, 'server', metadata.version, Option.none())
+		)
 	})
 )
 

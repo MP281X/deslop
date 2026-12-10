@@ -24,7 +24,7 @@ import {Headers, HttpServerRequest} from 'effect/http'
 
 import {Auth} from '@deslop/runtime/server/auth'
 import {AuthError, AuthReason, ON_BEHALF_HEADER} from '@deslop/runtime/shared/auth'
-import {DURATION_BOUNDARIES, outcomeOf} from '@deslop/runtime/shared/metrics'
+import {DURATION_BOUNDARIES, MILLISECONDS, outcomeOf} from '@deslop/runtime/shared/metrics'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {RemoteTool, RemoteTools, ToolArguments} from './contract.ts'
@@ -41,6 +41,7 @@ import {Upstreams} from '#upstreams/server.ts'
 // Upstream MCP calls by the server they name, how they ended, and how long they took.
 const MCP_CALLS = Metric.counter('gateway.mcp.calls', {description: 'Upstream MCP tool calls by server and outcome'})
 const MCP_DURATION = Metric.histogram('gateway.mcp.duration', {
+	attributes: MILLISECONDS,
 	boundaries: DURATION_BOUNDARIES,
 	description: 'Upstream MCP tool call duration in milliseconds'
 })
