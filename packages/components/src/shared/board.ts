@@ -2,8 +2,6 @@ import {Array, DateTime, Number, pipe} from 'effect'
 
 import {inZone} from '#src/shared/format.ts'
 
-// A moment's bar as bright as it was busy runs from this for an idle moment to full strength at the busiest.
-const FAINT = 0.22
 // How many slots the time axis names, the last one "now".
 const TICKS = 5
 
@@ -14,19 +12,11 @@ export const HEADROOM = 1.06
 
 export type BarPart = {readonly color: string; readonly value: number}
 
-// One slot's bars, stacked outward in the order of the parts, each with the count it stands for; `load` is how busy the slot was, 0...1.
-export function bars(x: number, parts: readonly BarPart[], scale: number, load: number) {
+// One slot's bars, stacked outward in the order of the parts, each with the count it stands for.
+export function bars(x: number, parts: readonly BarPart[], scale: number) {
 	return Array.flatMap(parts, part => {
 		if (part.value <= 0) return []
-		return [
-			{
-				color: part.color,
-				opacity: FAINT + (1 - FAINT) * Number.min(1, load),
-				value: part.value,
-				x,
-				y: part.value / scale
-			}
-		]
+		return [{color: part.color, value: part.value, x, y: part.value / scale}]
 	})
 }
 

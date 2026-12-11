@@ -4,7 +4,7 @@ import {Array, Function, HashMap, HashSet, Number, Option, pipe} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import type {ChapterKey, ReadingChapter} from '#chapters/contract.ts'
-import {SERIES_NAMES, Series, keyOf} from '#chapters/contract.ts'
+import {keyOf} from '#chapters/contract.ts'
 import type {Direction, ChaptersModel} from '#chapters/screen.ts'
 import {emptyPositions, nextTargetOf, opened} from '#chapters/screen.ts'
 import {basedTurn, bookOf, readerAfterReset, turnPage, turnsOf} from '#chapters/shared.ts'
@@ -76,6 +76,17 @@ export function readingWindow(model: ChaptersModel) {
 		const page = strip.pages[index]
 		if (page === undefined || HashSet.has(model.failed, page.src)) return []
 		return [{...page, index}]
+	})
+}
+
+// The web's pages in the strip that have not drawn yet, each asked for again while it failed.
+export function undrawnPages(model: ChaptersModel) {
+	const strip = chapterView(model)
+	if (model.native || strip === undefined) return []
+	return Array.flatMap(stripesOf(strip), index => {
+		const page = strip.pages[index]
+		if (page === undefined || HashSet.has(model.loaded, index)) return []
+		return [{index, src: page.src}]
 	})
 }
 
@@ -255,7 +266,6 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 	const progress = AsyncResult.value(model.progress)
 	const saved = {
 		canMark: options.viewer && AsyncResult.isSuccess(model.progress),
-		current: Option.none(),
 		places: model.places,
 		positions: Option.getOrUndefined(progress)?.positions ?? emptyPositions
 	}
@@ -299,19 +309,11 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 			)
 		),
 		series,
-		seriesChoices: Array.map(Series.literals, choice => ({
-			checked: choice === series,
-			series: choice,
-			title: SERIES_NAMES[choice]
-		})),
-		// Every chapter of the series.
-		shelf: chapters,
 		// Every series' chapters, for the home's counts of what is new.
 		shelves: {
 			manga: libraryRows(model.library, 'manga', now, saved),
 			webcomic: libraryRows(model.library, 'webcomic', now, saved)
 		},
-		stale: AsyncResult.isFailure(model.catalogue),
 		// Each turn of the strip is a slot of the pager; only the turns near the one shown hold their pages.
 		turns: Array.map(reading?.turns ?? [], (indexes, at) => ({
 			// While the shown turn decodes, the last page drawn whole stays under it.

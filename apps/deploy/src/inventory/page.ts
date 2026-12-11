@@ -112,7 +112,7 @@ export function inventoryPage(
 				processes: pipe(
 					row.item.processes,
 					Option.filter(processes => Option.isSome(app) && Array.isReadonlyArrayNonEmpty(processes)),
-					Option.map(processes => Array.map(processTree(processes, {live: false}), summaryOf))
+					Option.map(processes => Array.map(processTree(processes), summaryOf))
 				),
 				state: row.item.state,
 				url

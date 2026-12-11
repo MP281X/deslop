@@ -8,30 +8,6 @@ import {CvScreen} from './screen.ts'
 
 import {Icon} from '#profile/view.ts'
 
-export type CvRows = typeof CvScreen
-
-export function cvSections<C>(draw: {
-	education: (row: CvRows['education'][number]) => C
-	experience: (row: CvRows['experience'][number]) => C
-	languages: (text: string) => C
-	project: (row: CvRows['projects'][number]) => C
-	projects: (label: string, rows: readonly C[]) => C
-	skill: (row: CvRows['skills'][number]) => C
-	skills: (label: string, rows: readonly C[]) => C
-	studies: (label: string, rows: readonly C[]) => C
-	work: (label: string, rows: readonly C[]) => C
-}) {
-	return [
-		draw.skills('Technical Skills', Array.map(CvScreen.skills, draw.skill)),
-		draw.work('Work Experience', Array.map(CvScreen.experience, draw.experience)),
-		draw.projects('Projects', Array.map(CvScreen.projects, draw.project)),
-		draw.studies('Education & Languages', [
-			...Array.map(CvScreen.education, draw.education),
-			draw.languages(CvScreen.languages)
-		])
-	]
-}
-
 function WebLink(h: WebHost<'Print'>, contact: {href: string; value: string}) {
 	return h.a.class('hover:underline').attr('href', contact.href).children(contact.value)
 }
@@ -45,7 +21,13 @@ function WebSection(h: WebHost<'Print'>, title: string, body: View.Input<'Print'
 // ATS parsers read the PDF's text, not its layout: the title and details share a heading split by visible dots, never by a gap alone; the aside is a separate, right-aligned span.
 function Entry(
 	h: WebHost<'Print'>,
-	input: {aside: string; body?: View.Input<'Print'>; details: string[]; period?: boolean; title: string}
+	input: {
+		aside: View.Input<'Print'>
+		body?: View.Input<'Print'>
+		details: readonly string[]
+		period?: boolean
+		title: string
+	}
 ) {
 	return h.div
 		.key(input.title)
@@ -77,7 +59,8 @@ export function WebCv(h: WebHost<'Print'>) {
 		)
 		.children(
 			h.header.class('portfolio-cv-bar print:hidden').children(
-				h.a.attr('href', CvScreen.homePath).children('← Portfolio'),
+				// The whole bar's height is the link's target.
+				h.a.attr('href', CvScreen.homePath).class('flex h-full items-center').children('← Portfolio'),
 				h.button
 					.class('portfolio-button cv-print')
 					.attrs({'aria-label': 'Print or save as PDF', type: 'button'})
@@ -129,7 +112,7 @@ export function WebCv(h: WebHost<'Print'>) {
 									)
 								),
 							h.h1
-								.class('tracking-name text-2xl leading-none font-extrabold uppercase')
+								.class('tracking-name text-2xl leading-none font-bold uppercase')
 								.children(
 									`${CvScreen.profile.firstName} `,
 									h.span
@@ -169,44 +152,70 @@ export function WebCv(h: WebHost<'Print'>) {
 										)
 								)
 						),
-					cvSections<View.Content<'Print'>>({
-						education: entry => Entry(h, {...entry, period: true}),
-						experience: job =>
-							Entry(h, {
-								...job,
-								body: h.ul
-									.class('flex flex-col gap-0.5')
+					WebSection(
+						h,
+						'Technical Skills',
+						h.dl.class('flex flex-col gap-0.5').children(
+							Array.map(CvScreen.skills, skill =>
+								h.div
+									.key(skill.area)
+									.class('flex')
 									.children(
-										Array.map(job.highlights, item =>
-											h.li
-												.key(item)
-												.class('flex gap-2.5')
-												.children(
-													h.span
-														.attr('aria-hidden', 'true')
-														.class('border-foreground/75 mt-1.75 size-1 shrink-0 border-2'),
-													h.span.children(item)
+										h.dt.class('w-32 shrink-0 font-semibold').children(`${skill.area}:`),
+										h.dd.children(skill.items)
+									)
+							)
+						)
+					),
+					WebSection(
+						h,
+						'Work Experience',
+						h.div
+							.class('flex flex-col gap-1.5')
+							.children(
+								Array.map(CvScreen.experience, job =>
+									Entry(h, {
+										...job,
+										body: h.ul
+											.class('flex flex-col gap-0.5')
+											.children(
+												Array.map(job.highlights, item =>
+													h.li
+														.key(item)
+														.class('flex gap-2.5')
+														.children(
+															h.span
+																.attr('aria-hidden', 'true')
+																.class('border-foreground/75 mt-1.75 size-1 shrink-0 border-2'),
+															h.span.children(item)
+														)
 												)
-										)
-									),
-								period: true
-							}),
-						languages: languages =>
-							h.p.children(h.strong.class('font-semibold').children('Languages:'), ' ', languages),
-						project: project => Entry(h, {...project, body: h.p.children(project.description)}),
-						projects: (label, rows) => WebSection(h, label, h.div.class('flex flex-col gap-1.5').children(rows)),
-						skill: skill =>
-							h.div
-								.key(skill.area)
-								.class('flex')
-								.children(
-									h.dt.class('w-32 shrink-0 font-semibold').children(`${skill.area}:`),
-									h.dd.children(skill.items)
-								),
-						skills: (label, rows) => WebSection(h, label, h.dl.class('flex flex-col gap-0.5').children(rows)),
-						studies: (label, rows) => WebSection(h, label, rows),
-						work: (label, rows) => WebSection(h, label, h.div.class('flex flex-col gap-1.5').children(rows))
-					})
+											),
+										period: true
+									})
+								)
+							)
+					),
+					WebSection(
+						h,
+						'Projects',
+						h.div
+							.class('flex flex-col gap-1.5')
+							.children(
+								Array.map(CvScreen.projects, project =>
+									Entry(h, {
+										aside: WebLink(h, project.repository),
+										body: h.p.children(project.description),
+										details: project.details,
+										title: project.title
+									})
+								)
+							)
+					),
+					WebSection(h, 'Education & Languages', [
+						...Array.map(CvScreen.education, entry => Entry(h, {...entry, period: true})),
+						h.p.children(h.strong.class('font-semibold').children('Languages:'), ' ', CvScreen.languages)
+					])
 				)
 		)
 }

@@ -4,12 +4,13 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import {chooseRow, chooseToolbar} from '@deslop/components/model'
-import type {ToolbarActionOptions} from '@deslop/components/model'
+import {accountMenu, chooseRow, chooseToolbar, signOutChoice} from '@deslop/components/model'
+import type {ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
+import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {selection, slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -33,11 +34,9 @@ import {
 	Model,
 	changeSearch,
 	failedOf,
-	feedOf,
 	initialModel,
 	noteRow,
 	paneOf,
-	readShare,
 	tagMatches,
 	tagOfRowId,
 	tagRowId,
@@ -103,12 +102,6 @@ const Screen = Component.define({
 		const tag = tagOf(model.route)
 		const shown = shownTag(model)
 		const notFound = StashRoute.isAnyOf(['NotFound'])(model.route)
-		const loading = AsyncResult.isInitial(model.notes)
-		// A read the page stands on that failed with nothing to show: the notes, and the feed on the home or the rules on a tag's page.
-		const failed = Option.contains(
-			readState([model.notes, ...(Option.isNone(tag) ? [model.feed] : [model.page])]),
-			'failed'
-		)
 		return {
 			actionProblem: model.problem,
 			// The row a native list's selection opens, or none after Back.
@@ -123,22 +116,17 @@ const Screen = Component.define({
 				...ruleSections(AsyncResult.value(model.page), valueOf(model.feed), notes, found, range, p.props.now),
 				tag: found
 			})),
-			failed,
 			home: {
-				failed: Array.map(failedOf(notes), note => noteRow(note, p.props.now)),
-				feed: feedOf(valueOf(model.feed), range, p.props.now),
-				loading,
+				failed: Array.map(failedOf(notes), noteRow),
 				notes,
 				range,
-				// Unknown while the notes are read or failed to be, so the ring stays empty rather than claiming all of them.
-				read: loading || failed ? 0 : readShare(notes),
 				refused: model.refused,
 				results: String.isEmpty(query)
 					? Option.none()
 					: Option.some({
 							failed: Option.contains(readState([model.search.result]), 'failed'),
 							loading: AsyncResult.isInitial(model.search.result),
-							rows: Array.map(valueOf(model.search.result), note => noteRow(note, p.props.now)),
+							rows: Array.map(valueOf(model.search.result), noteRow),
 							tags: tagMatches(notes, query)
 						}),
 				// Every tag with its symbol, the busiest first.
@@ -186,12 +174,8 @@ const Screen = Component.define({
 				select: id =>
 					Option.match(tagOfRowId(id), {onNone: () => Message.Back(), onSome: found => Message.Open({tag: found})})
 			}),
-			toolbar: {
-				actions: [
-					{disabled: model.pending, id: 'sign-out', label: 'Sign out'}
-				] satisfies readonly ToolbarActionOptions[],
-				choose: p.part(chooseToolbar(TimeFrame, Message.Choose))
-			}
+			signOutAccount: signOutAccount({account: model.account, saved: false}),
+			toolbarChoose: p.part(chooseToolbar(TimeFrame, Message.Choose))
 		}
 	},
 	subscriptions: $ => {
@@ -334,7 +318,7 @@ const Screen = Component.define({
 	}
 })
 
-export type StashScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
+export type StashScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {readonly toolbar: ToolbarOptions}
 
 const app = shellApp({
 	every: '1 minute',
@@ -345,7 +329,7 @@ const app = shellApp({
 	workspace: Layer.empty
 })
 
-// Sign out is the shell's: the toolbar's choice of it signs out rather than reaching the screen.
+// Sign out is the shell's: the toolbar's choice of it signs out rather than reaching the screen, and waits for a pending write.
 export function StashApp<V extends View.Elements, R>(
 	elements: View.Vocabulary<V>,
 	view: (h: View.WithTags<never, unknown, V>, screen: StashScreen) => View.Content<never, R>
@@ -354,13 +338,12 @@ export function StashApp<V extends View.Elements, R>(
 		view(h, {
 			...screen,
 			toolbar: {
-				...screen.toolbar,
-				choose: (el, event, idOf) =>
-					screen.accountSignOut.pressWhen(
-						screen.toolbar.choose(el, event, idOf),
-						event,
-						payload => !screen.pending && Option.contains(idOf(payload), 'sign-out')
-					)
+				actions: accountMenu({
+					account: screen.signOutAccount,
+					app: 'Stash',
+					pending: screen.pending || screen.accountSignOut.pending
+				}),
+				choose: signOutChoice(screen.toolbarChoose, screen.accountSignOut.pressWhen)
 			}
 		})
 	)

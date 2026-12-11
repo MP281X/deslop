@@ -9,6 +9,7 @@ import {missingSelectionMotion} from '@deslop/components/navigation'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {OpenUrl, observeDetailPane, observeRead} from '@deslop/runtime/client/shell'
+import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {selection, workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -53,7 +54,6 @@ const Screen = Component.define({
 		executing: false,
 		held: heldOnRoute(model, props.route),
 		metrics: metricsOnRoute(model, props.route),
-		process: Option.none(),
 		requested: [],
 		restart: Option.none(),
 		route: props.route
@@ -71,7 +71,6 @@ const Screen = Component.define({
 		implicitDetailVisible: false,
 		inventory: AsyncResult.initial(),
 		metrics: AsyncResult.initial(),
-		process: Option.none(),
 		requested: [],
 		restart: Option.none(),
 		route: $.props.route,
@@ -108,10 +107,6 @@ const Screen = Component.define({
 				chooseRow<Message>({back: Message.Back(), open: id => Option.some(Message.Select({id: ItemId.make(id)}))})
 			),
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
-			// Picks a process in the service's tree for the charts; picked again, the charts return to the whole service.
-			focusProcess: p.part((el, event: string, track: string) =>
-				el.on(event, Message.Process({track}), event === 'click' ? {preventDefault: 'always' as const} : undefined)
-			),
 			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
 			// The confirmation of a Restart: its one answer sends the operation.
 			restartCancel: p.part((el, event: string) => el.on(event, Message.CancelRestart())),
@@ -155,22 +150,12 @@ const Screen = Component.define({
 				'account',
 				Stream.unwrap(
 					DeployReads.useSync(reads =>
-						observeRead(reads.account, result => {
-							const account = AsyncResult.value(result)
-							return Message.Account({
-								admin: Option.exists(account, viewer => viewer.admin),
-								signOutAccount: pipe(
-									account,
-									Option.filter(viewer => viewer.signOut),
-									Option.map(viewer => viewer.name),
-									Option.orElse(() =>
-										reads.savedSignOut()
-											? Option.some<Option.Option.Value<Model['signOutAccount']>>(true)
-											: Option.none()
-									)
-								)
+						observeRead(reads.account, result =>
+							Message.Account({
+								admin: Option.exists(AsyncResult.value(result), viewer => viewer.admin),
+								signOutAccount: signOutAccount({account: result, saved: reads.savedSignOut()})
 							})
-						})
+						)
 					)
 				)
 			),
@@ -301,8 +286,6 @@ const Screen = Component.define({
 			}),
 		OperationFailed: ($, message) =>
 			$.evolve({dialog: Option.some(Dialog.cases.Failure.make({text: message.error})), executing: false}),
-		Process: ($, message) =>
-			$.evolve({process: Option.filter(Option.some(message.track), track => !Option.contains($.model.process, track))}),
 		Range: ($, message) => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route) || Option.contains($.model.route.search.range, message.range)) {
 				return $.model
@@ -318,8 +301,9 @@ const Screen = Component.define({
 				)
 			)
 		},
-		Restart: ($, message) =>
-			pipe(
+		Restart: ($, message) => {
+			if (!$.model.admin || $.model.executing) return $.evolve({restart: Option.none()})
+			return pipe(
 				rowsOf($.model.inventory),
 				Array.findFirst(candidate => candidate.item.id === message.id),
 				Option.flatMap(found => ownerOf(found.item)),
@@ -330,7 +314,8 @@ const Screen = Component.define({
 							execute(Operation.cases.Restart.make({id}), Option.some({id: message.id, text: 'Restart requested'}))
 						)
 				})
-			),
+			)
+		},
 		Route: ($, message) => {
 			const next = $.set({
 				...$.model,
@@ -340,7 +325,6 @@ const Screen = Component.define({
 				dialog: Option.none(),
 				held: heldOnRoute($.model, message.route),
 				metrics: metricsOnRoute($.model, message.route),
-				process: Option.filter($.model.process, () => Equal.equals(appOf(message.route), appOf($.model.route))),
 				restart: Option.none(),
 				route: message.route
 			})
@@ -351,8 +335,7 @@ const Screen = Component.define({
 		},
 		Select: ($, message) => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route)) return $.model
-			// Picking the service again returns its charts from a picked process to the whole service.
-			return $.evolve({process: Option.none()}).run(
+			return $.run(
 				navigation.issue('select', $.model.route, selectRoute($.model.route, message.id, rowsOf($.model.inventory)))
 			)
 		},

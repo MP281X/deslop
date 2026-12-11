@@ -6,7 +6,6 @@ struct MirrorBarValue {
   let x: Double
   let y: Double
   let color: Color
-  let opacity: Double
   // What the bar counts, when known; the count scale is read from it.
   let value: Double?
 }
@@ -89,8 +88,8 @@ struct MirrorChart: View {
 
   // While a finger scrubs, the bars of every other slot fade, so the one it reads stands out.
   private func shade(_ bar: MirrorBarValue) -> Double {
-    guard let slot, Int(bar.x) != slot else { return bar.opacity }
-    return bar.opacity * 0.3
+    guard let slot, Int(bar.x) != slot else { return 1 }
+    return 0.3
   }
 
   // The chart grows up from zero, or mirrors about it once both halves carry bars.

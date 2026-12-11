@@ -1,35 +1,24 @@
 import {Option, Schema, Stream, pipe, Array, Function} from 'effect'
-import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {Command, Router, Subscription, UiSchema} from 'effect/ui'
-import type {View} from 'effect/ui'
+import {Command, Subscription, UiSchema} from 'effect/ui'
 
 import type {Press, ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
-import type {UserId} from '@deslop/runtime/shared/auth'
+import type {SessionId, UserId} from '@deslop/runtime/shared/auth'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
 import type {AuthScreen, ShellScreen} from '#app'
-import {Admit, AuthReadFailure, AuthReads, AuthRoute, ReturnTo, isHome, readValue} from '#reads'
-import type {Reader} from '#reads'
+import {Admit, AuthReadFailure, AuthReads, AuthRoute, ReturnTo, isHome, navigation, readValue} from '#reads'
 
-import {Pane} from '#home/screen.ts'
+import {Pane, paneId, paneOfRoute} from '#home/screen.ts'
 import {SignedAccount} from '#identity/contract.ts'
-import {
-	denialOf,
-	group,
-	isPending,
-	notice,
-	peopleFields,
-	peopleMessages,
-	personDetail,
-	personRow
-} from '#people/screen.ts'
-import type {Answer, Found, Notice} from '#people/screen.ts'
-import {sessionEntries, sessionsFields, sessionsMessages} from '#sessions/screen.ts'
+import {denialOf, isPending, peopleFields, peopleMessages} from '#people/screen.ts'
+import type {Answer, PeopleRead} from '#people/screen.ts'
+import {sessionsFields, sessionsMessages} from '#sessions/screen.ts'
+import type {SessionsRead} from '#sessions/screen.ts'
 
 const SIGN_OUT_ACTION = {
 	id: 'sign-out',
@@ -45,13 +34,7 @@ const identityFields = {account: AccountRead, signInError: Schema.OptionFromOpti
 const identityMessages = {Account: {result: AccountRead}, SignIn: {}, SignInFailed: {error: AuthError}}
 
 export type Model = typeof Model.Type
-export const Model = Schema.Struct({
-	...identityFields,
-	...peopleFields,
-	...sessionsFields,
-	hasListBehind: Schema.Boolean,
-	route: AuthRoute
-})
+export const Model = Schema.Struct({...identityFields, ...peopleFields, ...sessionsFields, route: AuthRoute})
 
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
@@ -67,18 +50,6 @@ export const Message = UiSchema.TaggedEnum({
 export type DirectoryScreen = Extract<AuthScreen, {kind: 'directory'}>
 export type ListedScreen = DirectoryScreen | Extract<AuthScreen, {kind: 'sessions'}>
 export type AccessScreen = Extract<AuthScreen, {kind: 'access'}>
-
-// The people an admin lists beside the viewer's sessions: everyone but the viewer.
-export function othersOf(screen: ListedScreen) {
-	if (screen.kind !== 'directory') return []
-	return pipe(
-		screen.groups,
-		Array.flatMap(found => found.entries),
-		Array.flatMap(entry =>
-			entry.kind === 'row' && Option.getOrUndefined(screen.id) !== entry.row.item.id ? [entry.row] : []
-		)
-	)
-}
 
 export function signed(result: AccountRead) {
 	return Option.flatten(readValue(result))
@@ -185,76 +156,30 @@ export function withSignOut(screen: ShellScreen) {
 			return item
 		})
 	}
-	const runs = {
+	const toolbar = {
+		actions: actions(baseToolbar.actions),
 		choose: (el, event, identify) =>
 			signOut.pressWhen(
 				baseToolbar.choose(el, event, payload => Option.filter(identify(payload), id => id !== 'sign-out')),
 				event,
 				payload => Option.contains(identify(payload), 'sign-out')
-			),
-		reload: (el, event, _target) => screen.retry(el, event)
-	} satisfies {choose: ToolbarOptions['choose']; reload: View.Part<string, [event: string, target: Reader]>}
-	const toolbar = {actions: actions(baseToolbar.actions), choose: runs.choose}
-	// Auth draws its own access screen. With no other shell reads or missing route, a shell gate is a sign-out notice; the runtime retries an unconfirmed sign-out itself.
-	const notices = pipe(
-		signOut.problem,
-		Option.orElse(() => Option.map(screen.problem, problem => problem.text)),
-		Option.map(text => notice(text)),
-		Option.toArray
-	)
+			)
+	} satisfies ToolbarOptions
 	if (screen.kind === 'access') {
+		// Auth draws its own access screen. With no other shell reads or missing route, a shell gate is a sign-out notice; the runtime retries an unconfirmed sign-out itself.
+		const notices = pipe(
+			signOut.problem,
+			Option.orElse(() => Option.map(screen.problem, problem => problem.text)),
+			Option.map(text => ({retry: false, text})),
+			Option.toArray
+		)
 		const accessToolbar =
 			signOut.canEndRefusedSession && Array.isReadonlyArrayEmpty(toolbar.actions)
-				? {actions: actions([SIGN_OUT_ACTION]), choose: runs.choose}
+				? {actions: actions([SIGN_OUT_ACTION]), choose: toolbar.choose}
 				: toolbar
-		return {...screen, entries: [...notices, ...screen.entries], reload: runs.reload, toolbar: accessToolbar}
+		return {...screen, entries: [...notices, ...screen.entries], toolbar: accessToolbar}
 	}
-	if (screen.kind === 'sessions') {
-		return {
-			...screen,
-			detail: {...screen.detail, notes: [...notices, ...screen.detail.notes]},
-			reload: runs.reload,
-			toolbar
-		}
-	}
-	return {
-		...screen,
-		detail: Option.map(screen.detail, detail => ({...detail, notes: [...notices, ...detail.notes]})),
-		detailToolbar: actions(screen.detailToolbar),
-		reload: runs.reload,
-		toolbar
-	}
-}
-
-export function selectedDetail(
-	model: Model,
-	viewer: SignedAccount,
-	selected: Option.Option<UserId>,
-	account: readonly Notice[],
-	now: DateTime.Utc
-): Found {
-	return pipe(
-		selected,
-		Option.filter(id => id !== viewer.id && viewer.role === 'Admin'),
-		Option.match({
-			onNone: () => ({
-				// Signing out is the account menu's, never an answer to a request.
-				actions: [],
-				detail: {
-					groups: isSavedRead(model.account) ? Array.empty() : [group('Sessions', sessionEntries(model.sessions, now))],
-					notes: [...account, ...Array.fromOption(Option.map(model.sessionError, text => notice(text)))],
-					person: Option.some(personRow(viewer, Option.none()))
-				}
-			}),
-			onSome: id =>
-				personDetail(
-					model.people,
-					id,
-					{account: isSavedRead(model.account) ? Array.empty() : account, signOut: []},
-					model.admission
-				)
-		})
-	)
+	return {...screen, toolbar}
 }
 
 // What the access screen hands the shell's problem screen.
@@ -276,11 +201,8 @@ export function accessProblem(screen: AccessScreen) {
 		text: screen.state === 'waiting' ? 'Waiting for an admin' : unwaiting,
 		...pipe(
 			screen.entries,
-			Array.findFirst(entry => entry.retry),
-			Option.match({
-				onNone: Function.constant({}),
-				onSome: target => ({retry: (el, event) => screen.reload(el, event, target)})
-			})
+			Array.some(entry => entry.retry),
+			retry => (retry ? {retry: screen.retry} : {})
 		),
 		...(screen.state === 'sign-in' && {signIn: {press: screen.signIn, running: screen.startingSignIn}}),
 		...pipe(
@@ -291,45 +213,75 @@ export function accessProblem(screen: AccessScreen) {
 	} satisfies AccessProblemOptions
 }
 
-// What choosing a row of the list does to the route: a person (for an admin) or a session opens beside it, none is Back and leaves none open.
+// The home with one item open, or none for the list.
+function homeWith(route: Extract<AuthRoute, {_tag: 'Home'}>, item: Option.Option<Pane>) {
+	const none = {person: Option.none<UserId>(), session: Option.none<SessionId>()}
+	return AuthRoute.Home({
+		search: {
+			...route.search,
+			...Option.match(item, {
+				onNone: () => none,
+				onSome: pane =>
+					Pane.match(pane, {
+						Person: found => ({...none, person: Option.some(found.id)}),
+						Session: found => ({...none, session: Option.some(found.id)})
+					})
+			})
+		}
+	})
+}
+
+// What choosing a row of the list does to the route: a person (for an admin) or a session opens beside it, none is Back to the list.
 export function pickStep(model: Model, picked: Option.Option<Pane>) {
 	const route = model.route
 	if (!isHome(route)) return Option.none()
 	return Option.match(picked, {
-		onNone: () =>
-			Option.some(Command.asNoop(Router.patchSearch(AuthRoute, route, {person: undefined, session: undefined}))),
+		onNone: () => Option.some(navigation.issue('back', route, homeWith(route, Option.none()))),
 		onSome: pane =>
-			Pane.match(pane, {
-				Person: found =>
-					Option.map(adminOf(model.account), () =>
-						Command.asNoop(
-							Router.patchSearch(
-								AuthRoute,
-								route,
-								{person: Option.some(found.id), session: undefined},
-								{history: 'push'}
-							)
-						)
-					),
-				Session: found =>
-					Option.map(memberOf(model.account), () =>
-						Command.asNoop(
-							Router.patchSearch(
-								AuthRoute,
-								route,
-								{person: undefined, session: Option.some(found.id)},
-								{history: 'push'}
-							)
-						)
-					)
-			})
+			Option.map(Pane.match(pane, {Person: () => adminOf(model.account), Session: () => memberOf(model.account)}), () =>
+				navigation.issue('select', route, homeWith(route, Option.some(pane)))
+			)
 	})
 }
 
-// The session that ends leaves nothing for its page to show.
-export function closeSession(route: AuthRoute, id: string) {
-	if (!isHome(route) || !Option.contains(route.search.session, id)) return []
-	return [Command.asNoop(Router.patchSearch(AuthRoute, route, {session: undefined}))]
+// The open item a read no longer holds, removed, denied or ended anywhere, leaves its page for the list.
+export function leaveGone(
+	route: AuthRoute,
+	reads: {readonly people?: PeopleRead; readonly sessions?: SessionsRead},
+	viewer: UserId
+) {
+	if (!isHome(route)) return []
+	return Option.exists(paneOfRoute(route), pane =>
+		Pane.match(pane, {
+			Person: found =>
+				pipe(
+					Option.fromUndefinedOr(reads.people),
+					Option.flatMap(readValue),
+					Option.exists(rows => !Array.some(rows, person => person.id === found.id && person.id !== viewer))
+				),
+			Session: found =>
+				pipe(
+					Option.fromUndefinedOr(reads.sessions),
+					Option.flatMap(readValue),
+					Option.exists(rows => !Array.some(rows, session => session.id === found.id))
+				)
+		})
+	)
+		? [navigation.issue('back', route, homeWith(route, Option.none()))]
+		: []
+}
+
+// What failed on an item, said on its page: the answer to a person, or the end of a session.
+export function failureOf(model: Model) {
+	return pipe(
+		model.endFailed,
+		Option.map(id => ({id: paneId(Pane.cases.Session.make({id})), text: 'Couldn’t end session'})),
+		Option.orElse(() =>
+			Option.flatMap(model.admission, found =>
+				Option.map(found.error, text => ({id: paneId(Pane.cases.Person.make({id: found.id})), text}))
+			)
+		)
+	)
 }
 
 // Once sign-out settles, a sealed host cannot read its own account to show the sign-in screen.

@@ -1,4 +1,4 @@
-import {Array, Equal, Function, Option, Predicate, Schema, pipe} from 'effect'
+import {Equal, Function, Option, Predicate, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -8,38 +8,26 @@ import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
-import {goBack, listBehind, openItem, selection, slide} from '@deslop/runtime/client/workspace'
-import {SessionId, UserId} from '@deslop/runtime/shared/auth'
+import {slide} from '@deslop/runtime/client/workspace'
+import {SessionId} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {
-	AuthReads,
-	AuthRoute,
-	EndSession,
-	StartSignIn,
-	homeStep,
-	navigation,
-	isDetail,
-	isHome,
-	rangeOf,
-	selectedOf
-} from './reads.ts'
+import {AuthReads, AuthRoute, EndSession, StartSignIn, navigation, isDetail, isHome, rangeOf} from './reads.ts'
 
-import {homeOf, paneFromId, paneId, paneOfRoute} from '#home/screen.ts'
-import type {Pane} from '#home/screen.ts'
+import {Pane, homeOf, openId, paneFromId, shownPane} from '#home/screen.ts'
 import {
 	Message,
 	accessState,
 	admit,
+	failureOf,
+	leaveGone,
 	returnAfter,
 	sameSessionOwner,
-	selectedDetail,
 	showSignOut,
 	signed,
 	Model,
 	adminOf,
 	answerOf,
-	closeSession,
 	denialToConfirm,
 	isMember,
 	isViewer,
@@ -49,7 +37,8 @@ import {
 	sameAccount,
 	type withSignOut
 } from '#identity/screen.ts'
-import {Choice, denialOf, peopleGroups, problem, type Detail} from '#people/screen.ts'
+import {Choice, answersTo, denialOf, othersOf, problem} from '#people/screen.ts'
+import type {AuthRow} from '#people/screen.ts'
 import {endingOf, isListed} from '#sessions/screen.ts'
 
 const Screen = Component.define({
@@ -63,28 +52,16 @@ const Screen = Component.define({
 		account: AsyncResult.initial(),
 		admission: Option.none(),
 		denying: Option.none(),
+		endFailed: Option.none(),
 		ending: Option.none(),
-		hasListBehind: false,
 		people: AsyncResult.initial(),
 		requests: AsyncResult.initial(),
 		route: $.props.route,
-		sessionError: Option.none(),
 		sessions: AsyncResult.initial(),
 		signInError: Option.none()
 	}),
 	parts: (p, model) => {
 		const viewer = signed(model.account)
-		const selected = selectedOf(model.route)
-		const open = selection(p, {
-			back: Message.Back(),
-			id: pipe(
-				selected,
-				Option.orElse(() => Option.map(viewer, found => found.id)),
-				Option.orElse(() => Option.some('account-loading'))
-			),
-			open: isDetail(model.route),
-			select: id => Message.Select({id: UserId.make(id)})
-		})
 		const choose = p.part(
 			chooseToolbar(Choice, choice =>
 				Predicate.isString(choice.id) ? Message.Choose({id: choice.id}) : Message.Answer({answer: choice.id})
@@ -97,11 +74,6 @@ const Screen = Component.define({
 			)
 		)
 		const ending = endingOf(model.ending, model.sessions, p.props.now)
-		const deny = {
-			cancel: p.part((el, event: string) => el.on(event, Message.CancelDeny())),
-			confirm: p.part((el, event: string) => el.on(event, Message.ConfirmDeny())),
-			prompt: denialOf(model.people, model.denying)
-		}
 		// Auth draws its own refusals and its own missing page, so the shell has none to put in their place.
 		const answered = {
 			chooseSession,
@@ -117,35 +89,41 @@ const Screen = Component.define({
 				),
 				// The web's row link opens its person or session in place.
 				open: p.part((el, event: string, pane: Pane) => el.on(event, Message.Pick({pane: Option.some(pane)}))),
-				selected: Option.map(paneOfRoute(model.route), paneId)
+				selected: openId(model.route)
 			},
 			endSession: p.part((el, event: string, id: SessionId) => el.on(event, Message.EndSession({id}))),
 			endingCancel: p.part((el, event: string) => el.on(event, Message.CancelEndSession())),
+			failure: failureOf(model),
 			reads: [],
-			routeMissing: false,
-			stale: Array.some(
-				[model.account, model.people, model.sessions],
-				(read: AsyncResult.AsyncResult<unknown, unknown>) =>
-					AsyncResult.isFailure(read) && Option.isSome(AsyncResult.value(read))
-			)
+			routeMissing: false
 		} as const
-		if (!isHome(model.route)) return {...answered, back: open.back, kind: 'not-found'} as const
-		if (AsyncResult.isInitial(model.account)) {
+		const route = model.route
+		if (!isHome(route)) {
 			return {
 				...answered,
-				accountNotes: [],
-				deny: Option.none<typeof deny>(),
-				detail: Option.none<Detail>(),
-				detailToolbar: [],
-				ending: Option.none<Option.Option.Value<typeof ending>>(),
-				groups: [],
-				home: homeOf(model, p.props.now, viewer),
-				id: Option.none<UserId>(),
-				kind: 'directory',
-				loading: true,
-				selection: open,
-				toolbar: {actions: [], choose}
+				back: p.part((el, event: string) => el.on(event, Message.Back())),
+				kind: 'not-found'
 			} as const
+		}
+		const deny = {
+			cancel: p.part((el, event: string) => el.on(event, Message.CancelDeny())),
+			confirm: p.part((el, event: string) => el.on(event, Message.ConfirmDeny())),
+			prompt: denialOf(model.people, model.denying)
+		}
+		const home = homeOf(model, p.props.now, viewer)
+		// The list's rows beside the viewer's own sessions, and the item the detail shows.
+		function listedWith(people: readonly AuthRow[]) {
+			return {
+				...answered,
+				ending,
+				home,
+				people,
+				shown: shownPane(answered.directory.selected, home.board, people),
+				toolbar: {actions: showSignOut(viewer), choose}
+			}
+		}
+		if (AsyncResult.isInitial(model.account)) {
+			return {...listedWith([]), deny: Option.none<typeof deny>(), detailToolbar: [], kind: 'directory'} as const
 		}
 		return Option.match(memberOf(model.account), {
 			onNone: () => {
@@ -153,13 +131,7 @@ const Screen = Component.define({
 				return {
 					...answered,
 					entries: state === 'sign-in' ? [] : problem(model.account, 'account'),
-					error: Option.orElse(model.signInError, () =>
-						pipe(
-							model.route,
-							Option.liftPredicate(isHome),
-							Option.flatMap(home => home.search.error)
-						)
-					),
+					error: Option.orElse(model.signInError, () => route.search.error),
 					kind: 'access',
 					signIn: p.part((el, event: string) => el.on(event, Message.SignIn())),
 					startingSignIn: p.isRunning(StartSignIn),
@@ -168,35 +140,18 @@ const Screen = Component.define({
 				} as const
 			},
 			onSome: signedIn => {
-				const selectedPerson = selectedDetail(model, signedIn, selected, problem(model.account, 'account'), p.props.now)
-				if (signedIn.role !== 'Admin') {
-					return {
-						...answered,
-						detail: selectedPerson.detail,
-						ending,
-						home: homeOf(model, p.props.now, viewer),
-						kind: 'sessions',
-						selection: {...open, id: Option.none()},
-						toolbar: {actions: showSignOut(viewer), choose}
-					} as const
-				}
-				const peopleNotes = Option.exists(selected, id => id !== signedIn.id) ? [] : problem(model.people, 'people')
+				if (signedIn.role !== 'Admin') return {...listedWith([]), kind: 'sessions'} as const
+				const listed = listedWith(othersOf(model.people, signedIn.id, p.props.now))
 				return {
-					...answered,
-					accountNotes: isSavedRead(model.account) ? Array.empty() : problem(model.account, 'account'),
+					...listed,
 					deny: Option.some(deny),
-					detail: Option.some(selectedPerson.detail),
-					detailToolbar: selectedPerson.actions,
-					ending,
-					groups: AsyncResult.isInitial(model.people)
-						? []
-						: peopleGroups(model.people, signedIn, p.props.now, peopleNotes),
-					home: homeOf(model, p.props.now, viewer),
-					id: Option.some(signedIn.id),
-					kind: 'directory',
-					loading: AsyncResult.isInitial(model.people),
-					selection: open,
-					toolbar: {actions: showSignOut(viewer), choose}
+					// A person shown waiting is answered from the detail's header.
+					detailToolbar: Option.match(listed.shown, {
+						onNone: () => [],
+						onSome: pane =>
+							Pane.match(pane, {Person: found => answersTo(model.people, found.id, model.admission), Session: () => []})
+					}),
+					kind: 'directory'
 				} as const
 			}
 		})
@@ -266,10 +221,10 @@ const Screen = Component.define({
 				account: message.result,
 				admission: Option.none(),
 				denying: Option.none(),
+				endFailed: Option.none(),
 				ending: Option.none(),
 				people: AsyncResult.initial(),
 				requests: AsyncResult.initial(),
-				sessionError: Option.none(),
 				sessions: sameSessionOwner(previous, next) ? $.model.sessions : AsyncResult.initial(),
 				signInError: Option.none()
 			}).run(...returning)
@@ -300,11 +255,23 @@ const Screen = Component.define({
 				}
 			}),
 		AskEndSession: ($, message) => $.evolve({ending: Option.some({id: message.id})}),
-		Back: $ => $.run(goBack($.model, AuthRoute.Home({search: {}}), {pane: Option.some('list'), person: Option.none()})),
+		// Only the missing page has a Back, which leads to the home.
+		Back: $ => $.run(Command.asNoop(Router.Replace.make({route: AuthRoute.Home({search: {}})}))),
 		CancelDeny: $ => $.evolve({denying: Option.none()}),
 		CancelEndSession: $ => $.evolve({ending: Option.none()}),
-		Choose: ($, message) =>
-			Option.isSome(memberOf($.model.account)) ? $.run(homeStep($.model.route, message.id)) : $.model,
+		Choose: ($, message) => {
+			if (!isHome($.model.route) || Option.isNone(memberOf($.model.account))) return $.model
+			return $.run(
+				Command.asNoop(
+					Router.patchSearch(
+						AuthRoute,
+						$.model.route,
+						{range: Option.some(message.id)},
+						{history: 'replace', scroll: false}
+					)
+				)
+			)
+		},
 		ConfirmDeny: $ =>
 			Option.match(denialToConfirm($.model), {
 				onNone: () => $.evolve({denying: Option.none()}),
@@ -320,13 +287,13 @@ const Screen = Component.define({
 				Option.filter(() => isListed($.model.sessions, message.id)),
 				Option.match({
 					onNone: () => $.model,
+					// The session's page stays until the sessions read no longer lists it.
 					onSome: viewer =>
-						$.evolve({ending: Option.none(), sessionError: Option.none()}).run(
+						$.evolve({endFailed: Option.none(), ending: Option.none()}).run(
 							Command.match(EndSession.make({id: message.id}), {
-								onFailure: () => Message.SessionEndFailed({viewer: viewer.id}),
+								onFailure: () => Message.SessionEndFailed({id: message.id, viewer: viewer.id}),
 								onSuccess: Function.constant(Component.noop)
-							}),
-							...closeSession($.model.route, message.id)
+							})
 						)
 				})
 			),
@@ -335,7 +302,7 @@ const Screen = Component.define({
 			return $.evolve({
 				denying: Option.filter(target => Option.isSome(denialOf(message.result, Option.some(target)))),
 				people: message.result
-			})
+			}).run(...leaveGone($.model.route, {people: message.result}, message.viewer))
 		},
 		Pick: ($, message) =>
 			Option.match(pickStep($.model, message.pane), {onNone: () => $.model, onSome: step => $.run(step)}),
@@ -344,31 +311,29 @@ const Screen = Component.define({
 			return $.evolve({requests: message.result})
 		},
 		Route: ($, message) => {
+			const moved = !Equal.equals(openId($.model.route), openId(message.route))
 			const next = $.evolve({
+				// What failed on an item is said on its page until another opens.
+				admission: moved ? Option.filter($.model.admission, found => found.pending) : $.model.admission,
+				endFailed: moved ? Option.none() : $.model.endFailed,
 				requests: rangeOf(message.route) === rangeOf($.model.route) ? $.model.requests : AsyncResult.initial(),
 				route: message.route
 			})
 			if (isDetail($.model.route) !== isDetail(message.route)) {
 				return slide(next, isDetail, $.model.route, message.route)
 			}
-			if (!Equal.equals(selectedOf($.model.route), selectedOf(message.route))) {
-				return next.viewTransition(['design-layout'])
-			}
+			if (moved) return next.viewTransition(['design-layout'])
 			return next
-		},
-		Select: ($, message) => {
-			if (!isHome($.model.route) || Option.isNone(adminOf($.model.account))) return $.model
-			return $.evolve({hasListBehind: listBehind($.model, isDetail)}).run(
-				openItem($.model.route, isDetail, {pane: Option.some('detail'), person: Option.some(message.id)})
-			)
 		},
 		SessionEndFailed: ($, message) => {
 			if (!isViewer($.model.account, message.viewer)) return $.model
-			return $.evolve({sessionError: Option.some('Couldn’t end session')})
+			return $.evolve({endFailed: Option.some(message.id)})
 		},
 		Sessions: ($, message) => {
 			if (!isMember($.model.account, message.viewer)) return $.model
-			return $.evolve({sessions: message.result})
+			return $.evolve({sessions: message.result}).run(
+				...leaveGone($.model.route, {sessions: message.result}, message.viewer)
+			)
 		},
 		SignIn: $ => {
 			if (!isHome($.model.route)) return $.model

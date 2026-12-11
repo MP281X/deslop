@@ -140,3 +140,6 @@ export const Modifier = Schema.TaggedUnion({
 	textInputAutocapitalization: {autocapitalization: Schema.Literal('never')},
 	tint: {tint: ShapeStyle}
 })
+
+// Text in the system's secondary label colour.
+export const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})

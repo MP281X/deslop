@@ -29,9 +29,6 @@ export const TagName = pipe(Schema.NonEmptyString.check(Schema.isMaxLength(40)),
 export type Source = typeof Source.Type
 export const Source = Schema.Literals(['TikTok', 'X', 'Website', 'Note'])
 
-export type Kind = typeof Kind.Type
-export const Kind = Schema.Literals(['tiktok', 'x', 'youtube', 'web', 'note', 'file'])
-
 export type ImageType = typeof ImageType.Type
 export const ImageType = Schema.Literals(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
 

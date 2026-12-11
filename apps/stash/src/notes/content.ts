@@ -50,25 +50,13 @@ export function queryWords(query: string) {
 	}
 }
 
-function tokensOf(text: string) {
+// The post's document, its transcript included, cut to about 100,000 tokens, so with the pictures, the prompt and 32,000 output tokens one request stays inside the model's window. A token is about four ASCII characters or one other.
+export function fitText(text: string) {
+	const tokens = 100_000
 	const other = String.length(text) - String.length(String.replaceAll(text, /[\u0080-\u{10ffff}]/gu, ''))
-	return (String.length(text) - other) / 4 + other
-}
-
-function cut(text: string, tokens: number) {
-	const estimate = tokensOf(text)
+	const estimate = (String.length(text) - other) / 4 + other
 	if (estimate <= tokens) return text
 	return `${String.slice(text, 0, Math.floor((String.length(text) * tokens) / estimate))}\n[cut here]`
-}
-
-// The content and the transcript share one budget of about 100,000 tokens, so with the pictures, the prompt and 32,000 output tokens one request stays inside the model's window; a short one leaves its share to the other.
-export function fitText(content: string, transcript: string) {
-	const budget = 100_000
-	const half = budget / 2
-	return {
-		content: cut(content, Number.max(half, budget - tokensOf(transcript))),
-		transcript: cut(transcript, Number.max(half, budget - tokensOf(content)))
-	}
 }
 
 // Anthropic refuses a request of many images when one is wider or taller than this.

@@ -31,13 +31,14 @@ function SectionBody<M>(h: WebHost<M>, title: string, body: View.Input<M>) {
 	return WebPanel(h, 'flex w-full max-w-3xl flex-col p-4 sm:p-6', h.h2.class('sr-only').children(title), body)
 }
 
-// The masthead is the first panel: role and place set the stage, the name is the one display statement.
+// A heading's details follow its title after a space, so assistive technology reads them apart.
+function Heading<M>(h: WebHost<M>, title: string, details: string) {
+	return h.h3
+		.class('text-sm font-medium')
+		.children(title, ' ', h.span.class('text-muted-foreground ml-1 font-normal').children(details))
+}
 
-// Whether the page shows what it last read after a failed refresh.
-export type ReadState = typeof ReadState.Type
-const ReadState = Schema.Literals(['current', 'stale'])
-
-export function ReadingSections<M>(h: WebHost<M>, read: ReadState) {
+export function ReadingSections<M>(h: WebHost<M>) {
 	const sections = {
 		contact: () =>
 			Section(
@@ -50,9 +51,10 @@ export function ReadingSections<M>(h: WebHost<M>, read: ReadState) {
 							.key(item.label)
 							.attrs({
 								href: item.href,
-								...(String.startsWith(item.href, '/') ? {} : {rel: 'noopener noreferrer', target: '_blank'})
+								// Mail, phone and the CV open in place; only web pages get a new tab.
+								...(String.startsWith(item.href, 'https://') ? {rel: 'noopener noreferrer', target: '_blank'} : {})
 							})
-							.class('hover:text-primary flex h-7 items-center gap-2 text-sm')
+							.class('hover:text-primary pointer-coarse:h-11 flex h-7 items-center gap-2 text-sm')
 							.children(
 								Icon(h, item.icon, 'text-primary size-4 shrink-0'),
 								h.span.class('text-muted-foreground').children(item.label),
@@ -67,17 +69,10 @@ export function ReadingSections<M>(h: WebHost<M>, read: ReadState) {
 				SectionBody(h, 'education and languages', [
 					...Array.map(ProfileScreen.education, entry =>
 						h.div
-							.key(entry.school)
+							.key(entry.title)
 							.class('flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3')
 							.children(
-								h.h3
-									.class('text-sm font-medium')
-									.children(
-										entry.school,
-										h.span
-											.class('text-muted-foreground ml-2 font-normal')
-											.children(entry.degree, Predicate.isNotUndefined(entry.grade) && ` (${entry.grade})`)
-									),
+								Heading(h, entry.title, Array.join(entry.details, ' · ')),
 								h.span.class('text-muted-foreground font-mono text-xs tabular-nums').children(entry.period)
 							)
 					),
@@ -110,20 +105,15 @@ export function ReadingSections<M>(h: WebHost<M>, read: ReadState) {
 								h.div
 									.class('flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between')
 									.children(
-										h.h3
-											.class('text-sm font-medium')
-											.children(
-												job.company,
-												h.span
-													.class('text-muted-foreground ml-2 font-normal')
-													.children(
-														pipe(
-															[job.role, job.note, job.location],
-															Array.filter(Predicate.isNotUndefined),
-															Array.join(' · ')
-														)
-													)
-											),
+										Heading(
+											h,
+											job.company,
+											pipe(
+												[job.role, job.note, job.location],
+												Array.filter(Predicate.isNotUndefined),
+												Array.join(' · ')
+											)
+										),
 										h.p
 											.class('text-muted-foreground font-mono text-xs tabular-nums whitespace-nowrap sm:text-right')
 											.children(job.period)
@@ -147,6 +137,7 @@ export function ReadingSections<M>(h: WebHost<M>, read: ReadState) {
 					)
 				)
 			),
+		// The masthead is the first panel: role and place set the stage, the name is the one display statement.
 		profile: () =>
 			Section(
 				h,
@@ -155,7 +146,7 @@ export function ReadingSections<M>(h: WebHost<M>, read: ReadState) {
 					'flex w-full max-w-3xl flex-col gap-3 px-4 py-6 sm:px-6',
 					h.h1
 						.class('text-foreground text-4xl font-semibold tracking-tight sm:text-5xl')
-						.children(ProfileScreen.name, ReadStatus(h, {props: {stale: read === 'stale'}})),
+						.children(ProfileScreen.name, ReadStatus(h, {})),
 					h.p.class('text-primary text-sm').children(ProfileScreen.profile.title),
 					h.p.class('text-foreground/90 text-base').children(ProfileScreen.summary),
 					h.p.class('text-muted-foreground text-xs').children(ProfileScreen.profile.location)
@@ -173,12 +164,7 @@ export function ReadingSections<M>(h: WebHost<M>, read: ReadState) {
 							.class('flex flex-col gap-1 py-3')
 							.children(
 								h.div.class('flex items-center justify-between gap-3').children(
-									h.h3
-										.class('text-sm font-medium')
-										.children(
-											project.name,
-											h.span.class('text-muted-foreground ml-2 font-normal').children(project.role)
-										),
+									Heading(h, project.name, project.role),
 									// The arrow keeps a 44px phone target without making its line taller than the title.
 									h.a
 										.attrs({

@@ -37,6 +37,14 @@ it.effect(
 		const image = yield* Effect.result(readTicketFile({size: 4, type: 'image/png'}, readWrongSize))
 		assert.strictEqual(Result.isFailure(pdf) && pdf.failure.message, 'The booking PDF could not be read.')
 		assert.strictEqual(Result.isFailure(image) && image.failure.message, IMAGE_ERROR)
+		const shrunk = new Uint8Array([255, 216, 255])
+		assert.deepStrictEqual(
+			yield* readTicketFile(
+				{size: IMAGE_BYTES + 1, type: 'image/jpeg'},
+				{...readWrongSize, image: Effect.succeed(shrunk)}
+			),
+			TicketSource.cases.image.make({image: shrunk})
+		)
 	})
 )
 

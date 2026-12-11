@@ -1,22 +1,12 @@
 import {Function, Option} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
-import {avatar, row, section} from '@deslop/components/web/split'
+import {row, section} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
 
-import {Mark} from './screen.ts'
 import type {AuthRow} from './screen.ts'
 
 import type {DirectoryScreen} from '#identity/screen.ts'
-
-// A person's picture in a circle, or their initial where they have none.
-export function personMark(h: WebHost, person: AuthRow) {
-	const found = Option.liftPredicate(person.mark, Mark.isAnyOf(['Avatar']))
-	return avatar(h, {
-		initial: Option.match(found, {onNone: Function.constant(''), onSome: mark => mark.initial}),
-		url: Option.flatMap(found, mark => mark.url)
-	})
-}
 
 // A person's page: when they asked to join, or since when they have been in. Approve and Deny are its header menu's.
 export function personPage(h: WebHost, person: AuthRow) {

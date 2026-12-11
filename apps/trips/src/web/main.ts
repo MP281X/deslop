@@ -9,11 +9,11 @@ import {TripsApp} from '#app'
 import {layerTrips} from '#reads'
 
 import {Handset} from '#board/screen.ts'
-import {droppedBookings, pastedFiles} from '#capture/web.ts'
+import {droppedBookings, pastedBookings} from '#capture/web.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
 import {TripsPage} from '#workspace/web.ts'
 
-// The page opens a link by leaving for it and reads the pasted file itself.
+// The page opens a link by leaving for it and reads what is pasted itself.
 const layerActions = Layer.succeed(Handset, {
 	activation: Stream.empty,
 	clipboard: Option.none(),
@@ -21,12 +21,14 @@ const layerActions = Layer.succeed(Handset, {
 	drop: Option.some(droppedBookings),
 	notifications: Stream.empty,
 	openDocument: document =>
-		Effect.sync(() => {
+		Effect.gen(function* () {
 			const url = URL.createObjectURL(new Blob([new Uint8Array(document.data)], {type: document.mime}))
 			window.open(url, '_blank', 'noopener')
+			// The tab has read the ticket long before then; the page keeps no copy of it.
+			yield* Effect.sync(() => URL.revokeObjectURL(url)).pipe(Effect.delay('1 minute'), Effect.forkDetach)
 		}),
 	openUrl: url => Effect.sync(() => location.assign(url)),
-	paste: pastedFiles,
+	paste: pastedBookings,
 	pick: Effect.succeedNone,
 	push: Option.none()
 })

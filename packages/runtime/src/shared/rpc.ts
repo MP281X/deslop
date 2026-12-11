@@ -9,7 +9,7 @@ import {withOutcome} from '#shared/spans.ts'
 // One tag marks every subscription's spans on both ends, so Scope never reads a stream as a failed call.
 export class RpcStream extends RpcMiddleware.Service<RpcStream>()('@deslop/runtime/shared/rpc/RpcStream') {}
 
-// Every call counts against its method, and its outcome names the failure, on the span RpcServer opens around it too; a subscription counts while it is open.
+// Every call counts against its method, and its outcome names the failure, on the span RpcServer opens around it too; a subscription counts when it ends and in rpc.streams.active while it is open.
 export class RpcMetrics extends RpcMiddleware.Service<RpcMetrics>()('@deslop/runtime/shared/rpc/RpcMetrics') {}
 
 export const layerRpcMetrics = Layer.succeed(
@@ -19,14 +19,8 @@ export const layerRpcMetrics = Layer.succeed(
 			const active = Metric.withAttributes(rpcStreamsActive, {method: options.rpc._tag})
 			// The request's scope outlives a subscription's stream, so the gauge falls when it closes.
 			return Effect.andThen(
-				Effect.acquireRelease(
-					Effect.andThen(
-						Metric.update(Metric.withAttributes(rpcRequests, {method: options.rpc._tag, outcome: 'ok'}), 1),
-						Metric.modify(active, 1)
-					),
-					() => Metric.modify(active, -1)
-				),
-				effect
+				Effect.acquireRelease(Metric.modify(active, 1), () => Metric.modify(active, -1)),
+				counted(rpcRequests, outcome => ({method: options.rpc._tag, outcome}), effect)
 			)
 		}
 		return Effect.trackDuration(

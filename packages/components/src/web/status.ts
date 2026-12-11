@@ -1,12 +1,13 @@
-import {Function, Schema, Stream} from 'effect'
+import {Function, Schema, Stream, String} from 'effect'
 
 import {Subscription} from 'effect/ui'
 import {Html} from 'effect/ui/html'
 
-import {palettes} from '#src/shared/styles.ts'
+import {webPalettes} from '#src/shared/styles.ts'
 
 export function actionLabel(label: string) {
-	if (label === 'Deploy controls') return 'More'
+	// Every app's account menu, `<App> controls`, reads as More.
+	if (String.endsWith(label, ' controls')) return 'More'
 	if (label === 'Close') return 'Done'
 	return label
 }
@@ -24,9 +25,10 @@ export const ReadStatus = Html.component({message: Schema.Boolean, model: Schema
 			.class('design-read-status')
 			.style({
 				alignSelf: 'center',
-				border: `1px solid light-dark(${palettes.light.rule}, ${palettes.dark.rule})`,
-				color: `light-dark(${palettes.light.warning}, ${palettes.dark.warning})`,
-				display: online && 'none',
+				// Portfolio has no house palette variables, so the badge carries its own colours.
+				border: `1px solid light-dark(${webPalettes.light.rule}, ${webPalettes.dark.rule})`,
+				color: `light-dark(${webPalettes.light.warning}, ${webPalettes.dark.warning})`,
+				display: online ? 'none' : undefined,
 				font: '500 12px/16px system-ui, sans-serif',
 				letterSpacing: 'normal',
 				marginInlineStart: '4px',

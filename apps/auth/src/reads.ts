@@ -2,7 +2,7 @@ import {Array, Cause, Context, Effect, Function, Layer, Option, Schedule, Schema
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
-import {Command, Route, Router} from 'effect/ui'
+import {Command, Route} from 'effect/ui'
 
 import {blockingFailure, isDropped, keepValueThroughOutages, liveAtom} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
@@ -33,7 +33,6 @@ export const AuthRoute = Route.union({
 		search: {
 			error: Schema.OptionFromOptional(Schema.String),
 			next: Schema.OptionFromOptional(Schema.String),
-			pane: Schema.OptionFromOptional(Schema.Literals(['list', 'detail'])),
 			person: Schema.OptionFromOptional(UserId),
 			range: Schema.OptionFromOptional(TimeFrame),
 			session: Schema.OptionFromOptional(SessionId)
@@ -49,68 +48,22 @@ export function rangeOf(route: AuthRoute): TimeFrame {
 	return Option.getOrElse(route.search.range, Function.constant('24h'))
 }
 
-// The home draws requests over time; the people and sessions list is `pane=list`, and a person opens as a detail.
-export function isBoard(route: AuthRoute) {
-	return (
-		isHome(route) &&
-		Option.isNone(route.search.pane) &&
-		Option.isNone(route.search.person) &&
-		Option.isNone(route.search.session)
-	)
+export function isDetail(route: AuthRoute) {
+	return isHome(route) && (Option.isSome(route.search.person) || Option.isSome(route.search.session))
 }
 
-// The home is one level, the people and sessions list and a person's page another.
+// The home with the list is one level, a person's or session's page over it another.
 function routeDepth(route: AuthRoute) {
 	if (!isHome(route)) return Option.none<number>()
-	if (isBoard(route)) return Option.some(0)
-	return Option.some(1)
+	return Option.some(isDetail(route) ? 1 : 0)
 }
 
-// Returning from the list to the home goes back in history when the home is the page before it.
+// Returning from an item to the list goes back in history when the list is the page before it.
 export const navigation = workspaceNavigation(
 	AuthRoute,
 	routeDepth,
 	(previous, target) => Option.contains(routeDepth(previous), 0) && rangeOf(previous) === rangeOf(target)
 )
-
-// A step the home's toolbar names: a range, or the list or the requests beside the detail.
-export type HomeChoice = typeof HomeChoice.Type
-export const HomeChoice = Schema.Union([TimeFrame, Schema.Literals(['list', 'requests'])])
-
-// What choosing a home control does to the route: a range changes in place, `list` opens the people and sessions list over the home, and `requests` goes back to the home.
-export function homeStep(route: AuthRoute, id: HomeChoice) {
-	if (Schema.is(TimeFrame)(id)) {
-		return Command.asNoop(
-			Router.PatchSearch.make({history: 'replace', patch: {range: Option.some(id)}, route, scroll: false})
-		)
-	}
-	if (id === 'list') {
-		return Command.asNoop(
-			Router.PatchSearch.make({
-				history: 'push',
-				patch: {pane: Option.some('list'), person: Option.none()},
-				route,
-				scroll: false
-			})
-		)
-	}
-	// The home over the range on screen.
-	return navigation.issue('back', route, AuthRoute.Home({search: {range: Option.some(rangeOf(route))}}))
-}
-
-export function selectedOf(route: AuthRoute) {
-	if (!isHome(route) || Option.contains(route.search.pane, 'list')) return Option.none<UserId>()
-	return route.search.person
-}
-
-export function isDetail(route: AuthRoute) {
-	return (
-		isHome(route) &&
-		(Option.contains(route.search.pane, 'detail') ||
-			Option.isSome(selectedOf(route)) ||
-			Option.isSome(route.search.session))
-	)
-}
 
 // What a read shows: nothing while it holds a refusal, or an outage with nothing kept.
 export function readValue<A, E>(result: AsyncResult.AsyncResult<A, E>) {

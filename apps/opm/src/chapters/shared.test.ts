@@ -114,7 +114,6 @@ function rowFor(chapter: ReadingChapter, page: number) {
 			DateTime.makeUnsafe(0),
 			{
 				canMark: false,
-				current: Option.none(),
 				places: HashMap.empty(),
 				positions: HashMap.make([
 					keyOf(chapter),

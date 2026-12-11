@@ -1,12 +1,15 @@
-import {Array, DateTime, Equal, Function, Option, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Equal, Function, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
 
-import type {Status, ToolbarActionOptions} from '@deslop/components/model'
+import {SignOutAccount} from '@deslop/components/model'
+import type {ToolbarActionOptions} from '@deslop/components/model'
+import {READY} from '@deslop/components/panes'
+import type {PaneRead} from '@deslop/components/panes'
 import {readState} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
-import {TIME_FRAME_DURATIONS, DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
+import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployRoute, Execute, appOf, isDetail, rangeOf, Operation} from '#reads'
 
@@ -25,10 +28,9 @@ import {
 	inventoryMessages
 } from '#inventory/screen.ts'
 import type {InventoryRead} from '#inventory/screen.ts'
-import type {Row} from '#inventory/shared.ts'
 import {workloadName} from '#inventory/shared.ts'
-import {MACHINE, loadAverages, machineDetail} from '#machine/screen.ts'
-import {historyStatus, restartReason, metricsFields, metricsMessages} from '#metrics/screen.ts'
+import {MACHINE, historyNotice, loadAverages, machineDetail} from '#machine/screen.ts'
+import {metricsFields, metricsMessages} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
 
 const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Apps may be out of date'} as const
@@ -58,13 +60,11 @@ export const Model = Schema.Struct({
 	effectiveApp: Schema.Option(AppId),
 	executing: Schema.Boolean,
 	implicitDetailVisible: Schema.Boolean,
-	// The process picked in the service's tree, whose readings the charts show instead of the whole service's.
-	process: Schema.Option(Schema.String),
 	requested: Schema.Array(Acknowledgment),
 	// The service a Restart waits on him to confirm.
 	restart: Schema.Option(Schema.Struct({id: ItemId})),
 	route: DeployRoute,
-	signOutAccount: Schema.OptionFromUndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)]))
+	signOutAccount: Schema.OptionFromUndefinedOr(SignOutAccount)
 })
 
 export type Message = typeof Message.Type
@@ -72,10 +72,7 @@ export const Message = UiSchema.TaggedEnum({
 	...exposuresMessages,
 	...inventoryMessages,
 	...metricsMessages,
-	Account: {
-		admin: Schema.Boolean,
-		signOutAccount: Schema.OptionFromUndefinedOr(Schema.Union([Schema.String, Schema.Literal(true)]))
-	},
+	Account: {admin: Schema.Boolean, signOutAccount: Schema.OptionFromUndefinedOr(SignOutAccount)},
 	AskRestart: {id: ItemId},
 	Back: {},
 	CancelRestart: {},
@@ -85,7 +82,6 @@ export const Message = UiSchema.TaggedEnum({
 	Operation: {operation: Operation, requested: Requested},
 	OperationDone: {requested: Schema.Option(Requested)},
 	OperationFailed: {error: Schema.String},
-	Process: {track: Schema.String},
 	Range: {range: TimeFrame},
 	Restart: {id: ItemId},
 	Route: {route: DeployRoute},
@@ -108,10 +104,6 @@ export function execute(operation: Operation, requested: Option.Option<Requested
 			onSuccess: () => Message.OperationDone({requested})
 		})
 	)
-}
-
-function withRequest(line: string, request: string) {
-	return pipe([line, request], Array.filter(String.isNonEmpty), Array.join(' · '))
 }
 
 export function missingApp(route: DeployRoute, inventory: InventoryRead) {
@@ -169,59 +161,13 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	// While a range just chosen loads, the history of the range left stays on the board.
 	const held = AsyncResult.isInitial(model.metrics) ? model.held : Option.none()
 	const history = Option.orElse(read, () => Option.map(held, found => found.history))
-	const app = AsyncResult.value(model.appHistory)
 	const rows = rowsOf(model.inventory)
 	const range = rangeOf(model.route)
 	const latest = Option.flatMap(history, found => Array.last(found.samples))
 	const id = Option.orElse(appOf(model.route), () => model.defaultApp)
-	const row = Option.getOrUndefined(Array.findFirst(rows, candidate => Option.contains(id, candidate.item.id)))
-	const machine = Option.map(snapshot, value => machineDetail(value, history))
-	const loading = AsyncResult.isInitial(model.inventory)
-	const historyLoading = AsyncResult.isInitial(model.metrics)
-	const restart = Option.fromUndefinedOr(
-		restartReason(Option.match(app, {onNone: Array.empty<DateTime.Utc>, onSome: found => found.restarts}), now)
-	)
+	const row = Array.findFirst(rows, candidate => Option.contains(id, candidate.item.id))
 	const free = freePorts(rows)
 	const home = Option.liftPredicate(model.route, DeployRoute.isAnyOf(['Home']))
-	function requested(item: Row['item']) {
-		return pipe(
-			model.requested,
-			Array.findFirst(ack => model.admin && ack.id === item.id && DateTime.isLessThan(now, ack.until)),
-			Option.map(ack => ack.text)
-		)
-	}
-	function annotate<
-		T extends {
-			readonly item: Row['item']
-			readonly line: string
-			readonly problem: Option.Option<{readonly reason: string; readonly status: Status}>
-		}
-	>(entry: T) {
-		return Option.match(requested(entry.item), {
-			onNone: () => entry,
-			onSome: request => ({
-				...entry,
-				line: withRequest(entry.line, request),
-				problem: Option.map(entry.problem, problem => ({
-					reason: withRequest(problem.reason, request),
-					status: problem.status
-				}))
-			})
-		})
-	}
-	function menu(entry: Row) {
-		return rowMenu({admin: model.admin && !isSavedRead(model.inventory), pending: model.executing}, entry, free)
-	}
-	const list = Array.map(rows, entry => ({
-		...annotate(listItem(entry, now, entry.item.id === row?.item.id ? restart : Option.none(), history, latest)),
-		menu: menu(entry)
-	}))
-	const detail = Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(row), value => {
-			const panel = appDetail(value, rows, {free, menu, process: model.process}, now, history, app)
-			return {...panel, jobs: Array.map(panel.jobs, annotate), request: requested(value.item)}
-		})
-	)
 	const restartAsk = Option.map(model.restart, asked => ({
 		...asked,
 		name: pipe(
@@ -231,12 +177,33 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		)
 	}))
 	const inventoryState = readState([model.inventory])
+	const listStatus = isSavedRead(model.inventory)
+		? Option.some(SAVED_VIEW)
+		: Option.map(inventoryState, state => LIST_STATUS[state])
 	return {
-		actions: actionsOf(Option.flatMap(Option.fromUndefinedOr(row), menu)),
-		admin: model.admin,
-		appFailed: AsyncResult.isFailure(model.appHistory),
-		appLoading: Option.isSome(model.effectiveApp) && AsyncResult.isInitial(model.appHistory),
-		detail,
+		actions: actionsOf(
+			Option.flatMap(row, entry =>
+				rowMenu({admin: model.admin && !isSavedRead(model.inventory), pending: model.executing}, entry, free)
+			)
+		),
+		detail: Option.getOrUndefined(
+			Option.map(row, value =>
+				appDetail(
+					value,
+					{
+						free,
+						latest,
+						now,
+						request: pipe(
+							model.requested,
+							Array.findFirst(ack => model.admin && ack.id === value.item.id && DateTime.isLessThan(now, ack.until)),
+							Option.map(ack => ack.text)
+						)
+					},
+					model.appHistory
+				)
+			)
+		),
 		dialog: pipe(
 			model.dialog,
 			Option.orElse(() => model.closed),
@@ -262,39 +229,29 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			}),
 			Option.getOrUndefined
 		),
-		duration: TIME_FRAME_DURATIONS[range],
-		historyLoading,
+		// The history failed with nothing kept to draw.
+		historyFailed: Option.contains(readState([model.metrics]), 'failed'),
+		historyLoading: AsyncResult.isInitial(model.metrics),
+		historyNotice: historyNotice(model.metrics),
 		historyRange: Option.isNone(read) ? Option.match(held, {onNone: () => range, onSome: found => found.range}) : range,
-		historyStatus: pipe(
-			snapshot,
-			Option.filter(() => !isSavedRead(model.inventory)),
-			Option.flatMap(value => Option.fromUndefinedOr(historyStatus(model, value))),
-			Option.getOrUndefined
-		),
 		// The link a row opens: the route Select goes to.
 		href: (target: ItemId) =>
 			Option.getOrUndefined(
 				Option.map(home, route => DeployRoute.Home.href({search: selectRoute(route, target, rows).search}))
 			),
 		id,
-		inventoryFailed: Option.contains(inventoryState, 'failed'),
-		list,
-		listStatus: isSavedRead(model.inventory)
-			? Option.some(SAVED_VIEW)
-			: Option.map(inventoryState, state => LIST_STATUS[state]),
-		// The full inventory list, which the iPhone's rail opens from the home.
-		listed: DeployRoute.isAnyOf(['Home'])(model.route) && Option.contains(model.route.search.pane, 'apps'),
+		// Until the inventory is read there is nothing to show: its progress, or why it failed.
+		inventoryRead: Option.isSome(snapshot)
+			? READY
+			: ({loading: !Option.contains(inventoryState, 'failed'), problem: listStatus, retry: true} satisfies PaneRead),
+		list: Array.map(rows, listItem),
 		load: loadAverages(history),
-		loading,
-		machine,
+		machine: Option.map(snapshot, value => machineDetail(value, history)),
 		machineSelected: Option.contains(id, MACHINE),
-		now,
-		pending: model.executing,
 		range,
 		reads: [model.inventory, model.metrics, model.appHistory],
 		restart: restartAsk,
 		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),
-		row,
 		rows,
 		scopeOrigin: Option.flatMap(snapshot, value => value.scopeOrigin)
 	}

@@ -57,7 +57,6 @@ export const ARCHIVE_POSTS = Array.map(
 			links: [`https://cubari.moe/read/imgchest/${release.slug}/1/1/`],
 			number: ChapterNumber.make(release.number),
 			postedAt: DateTime.makeUnsafe(release.postedAt),
-			revised: false,
 			series: release.series
 		})
 )
@@ -67,7 +66,7 @@ const JsonString = Schema.fromJsonString(Schema.String)
 type JsonPages = typeof JsonPages.Type
 const JsonPages = Schema.fromJsonString(Schema.Array(Schema.String))
 
-// A new chapter tries the primary reader first, then the oldest fallback. A saved chapter takes the newest explicit revision that reads. A repair takes the newest other link, since its saved pages are gone.
+// A new chapter tries the primary reader first, then the oldest fallback. A saved chapter is read again only for a repair, which takes the newest other link, since its saved pages are gone.
 export function revisionCandidates(
 	posts: readonly Post[],
 	current: readonly ChapterState[],
@@ -80,38 +79,20 @@ export function revisionCandidates(
 		DateTime.Order,
 		(candidate: {links: Post['links']; post: Post}) => candidate.post.postedAt
 	)
-	const newestOther = pipe(
-		Boolean.Order,
-		Order.mapInput((candidate: {links: Post['links']; post: Post}) => CUBARI.test(candidate.links[0])),
-		Order.combine(Order.flip(byPosted))
+	const primaryFirst = Order.mapInput(Boolean.Order, (candidate: {links: Post['links']; post: Post}) =>
+		CUBARI.test(candidate.links[0])
 	)
 	return pipe(
 		posts,
 		Array.filterMap(post => {
 			const key = keyOf(post)
 			const saved = Option.getOrUndefined(HashMap.get(known, key))
-			const repairingKey = saved !== undefined && HashSet.has(repairing, key)
 			return pipe(
 				post.links,
 				Array.filter(
 					link =>
 						!HashSet.has(dead, `${key}\u0000${link}`) &&
-						Option.match(Option.fromUndefinedOr(saved), {
-							onNone: Function.constTrue,
-							onSome: item =>
-								repairingKey
-									? link !== item.source
-									: post.revised &&
-										pipe(
-											item.revisedAt,
-											Option.orElse(() => item.postedAt),
-											Option.match({
-												onNone: Function.constTrue,
-												onSome: at => DateTime.isGreaterThan(post.postedAt, at)
-											})
-										) &&
-										link !== item.source
-						})
+						(saved === undefined || (HashSet.has(repairing, key) && link !== saved.source))
 				),
 				Array.match({onEmpty: () => Result.failVoid, onNonEmpty: links => Result.succeed({links, post})})
 			)
@@ -124,22 +105,7 @@ export function revisionCandidates(
 					ChapterKey.make(group[0]),
 					Array.sort(
 						group[1],
-						pipe(
-							known,
-							HashMap.get(group[0]),
-							Option.match({
-								onNone: () =>
-									pipe(
-										Boolean.Order,
-										Order.mapInput((candidate: {links: Post['links']; post: Post}) => CUBARI.test(candidate.links[0])),
-										Order.combine(byPosted)
-									),
-								onSome: () => {
-									if (HashSet.has(repairing, group[0])) return newestOther
-									return Order.flip(byPosted)
-								}
-							})
-						)
+						Order.combine(primaryFirst, HashMap.has(known, group[0]) ? Order.flip(byPosted) : byPosted)
 					)
 				] as const
 		)
@@ -167,7 +133,7 @@ export function missingRanges(chapters: readonly ChapterIdentity[], kind: Series
 	)
 }
 
-// Weigh both sources against the catalogue at the start of the round. A release both bring keeps the reader's pages, and only an explicit revision can replace pages already saved.
+// Weigh both sources against the catalogue at the start of the round. A release both bring keeps the reader's pages, and only a repair can replace pages already saved.
 export function roundChapters(
 	current: readonly ChapterState[],
 	fromReaders: readonly Chapter[],
@@ -309,7 +275,7 @@ export function postsFromReader(kind: Series) {
 						number: Schema.decodeUnknownOption(ChapterNumberFromString)(match.groups?.['number']),
 						postedAt: DateTime.make(manga ? `${date} UTC` : date)
 					}),
-					found => Post.make({...found, links: [new URL(link, READERS[kind]).href], revised: false, series: kind})
+					found => Post.make({...found, links: [new URL(link, READERS[kind]).href], series: kind})
 				)
 			}),
 			Array.getSomes

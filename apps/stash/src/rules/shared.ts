@@ -74,6 +74,18 @@ export function pageMarkdown(
 	)
 }
 
+// A tag as the organizer writes it: lowercase, without a leading #, words joined by hyphens, and c++ or c# keeping its marks.
+export function tagLabel(tag: string) {
+	return pipe(
+		tag,
+		String.toLowerCase,
+		String.normalize('NFC'),
+		String.trim,
+		String.replace(/^#+/u, ''),
+		String.replaceAll(/\s+/gu, '-')
+	)
+}
+
 // A tag's name as the AI may spell it, made a tag: lowercase words joined by hyphens.
 export function tagSpelling(name: string) {
 	return pipe(

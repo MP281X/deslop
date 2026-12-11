@@ -1,4 +1,4 @@
-import {Array, DateTime, Option, Redacted, Result, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Equivalence, Option, Record, Redacted, Result, Schema, String, pipe} from 'effect'
 
 import {Url} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
@@ -14,7 +14,7 @@ import {aiMeteringFields, aiMeteringMessages} from '#ai-metering/screen.ts'
 import {AiKeySecret, AiProvider} from '#ai-proxy/contract.ts'
 import {aiProxyFields, aiProxyMessages} from '#ai-proxy/screen.ts'
 import {ServerId} from '#connections/contract.ts'
-import {connectionsFields, connectionsMessages} from '#connections/screen.ts'
+import {connectionsFields, connectionsMessages, reasonOf} from '#connections/screen.ts'
 import {ConnectReturn} from '#grants/contract.ts'
 
 const ACTION_NAMES = ['AddServer', 'Connect', 'SaveKey'] as const
@@ -108,6 +108,8 @@ const Model = Schema.Struct({
 	...directoryFields,
 	account: AccountRead,
 	busy: Schema.Boolean,
+	// Why each server's last connect failed before it reached the server, until the server's read says something newer.
+	connectErrors: Schema.Record(ServerId, Schema.String),
 	connectFeedback: Schema.OptionFromUndefinedOr(
 		Schema.Struct({id: ServerId, outcome: Schema.Literals(['cancelled', 'connected', 'connecting', 'failed'])})
 	),
@@ -143,27 +145,47 @@ function runAction(action: Action) {
 	})
 }
 
+// What each server's row says over its reason: the connect on its way or just done, else the error of one that never reached it.
 export function connectionFeedback(model: Model) {
-	return Option.flatMap(model.connectFeedback, feedback => {
-		if (feedback.outcome !== 'connected') {
-			return Option.some({
-				failed: feedback.outcome === 'failed',
-				id: feedback.id,
-				text: {cancelled: 'Connect cancelled', connecting: 'Connecting…', failed: 'Couldn’t connect'}[feedback.outcome]
-			})
-		}
-		if (!AsyncResult.isSuccess(model.servers) || model.servers.waiting) return Option.none()
-		if (
-			Array.some(
-				model.servers.value,
-				server => server.id === feedback.id && server.status === 'Connected' && Option.isNone(server.error)
-			)
-		) {
-			return Option.some({failed: false, id: feedback.id, text: 'Connected'})
-		}
-		return Option.none()
-	})
+	return pipe(
+		model.connectFeedback,
+		Option.flatMap(feedback => {
+			// A failed connect leaves the server's own reason beside it, or the error it never got past.
+			if (feedback.outcome === 'failed') return Option.none()
+			if (feedback.outcome !== 'connected') {
+				return Option.some({
+					id: feedback.id,
+					text: {cancelled: 'Connect cancelled', connecting: 'Connecting…'}[feedback.outcome]
+				})
+			}
+			if (!AsyncResult.isSuccess(model.servers) || model.servers.waiting) return Option.none()
+			if (
+				Array.some(
+					model.servers.value,
+					server => server.id === feedback.id && server.status === 'Connected' && Option.isNone(server.error)
+				)
+			) {
+				return Option.some({id: feedback.id, text: 'Connected'})
+			}
+			return Option.none()
+		}),
+		Option.match({
+			onNone: () => model.connectErrors,
+			onSome: found => Record.set(model.connectErrors, found.id, found.text)
+		})
+	)
 }
+
+// What a servers read says about one server, to tell when it has a newer reason than the one a connect failed beside.
+function serverReason(read: Model['servers'], id: ServerId) {
+	return pipe(
+		AsyncResult.value(read),
+		Option.flatMap(Array.findFirst(server => server.id === id)),
+		Option.map(reasonOf)
+	)
+}
+
+const sameReason = Option.makeEquivalence(Option.makeEquivalence(Equivalence.String))
 
 // A read of the range shown replaces its usage. Until a new range's first answer, the last range's usage stays drawn; that answer replaces both reads, the other waiting for its own.
 function usageArrives(
@@ -188,6 +210,10 @@ export const update = definition.update({
 		if (message.action === 'Connect') {
 			return $.evolve({
 				busy: false,
+				connectErrors: Option.match($.model.connectFeedback, {
+					onNone: () => $.model.connectErrors,
+					onSome: feedback => Record.set($.model.connectErrors, feedback.id, message.error)
+				}),
 				connectFeedback: Option.map($.model.connectFeedback, feedback => ({...feedback, outcome: 'failed' as const}))
 			})
 		}
@@ -272,6 +298,7 @@ export const update = definition.update({
 	},
 	DirectoryBack: $ =>
 		$.run(Command.asNoop(Router.patchSearch(GatewayRoute, $.model.route, {key: undefined, server: undefined}))),
+	// Opening from the list pushes a page; from another key or server it replaces the page, so Back leads to the list.
 	DirectoryOpened: ($, message) =>
 		$.run(
 			Command.asNoop(
@@ -282,7 +309,7 @@ export const update = definition.update({
 						Key: pane => ({key: Option.some(pane.provider), server: undefined}),
 						Server: pane => ({key: undefined, server: Option.some(pane.id)})
 					}),
-					{history: 'push'}
+					{history: Option.isSome(paneOf($.model.route)) ? 'replace' : 'push'}
 				)
 			)
 		),
@@ -301,6 +328,7 @@ export const update = definition.update({
 		if ($.model.busy) return $.model
 		return $.evolve({
 			busy: true,
+			connectErrors: Record.remove($.model.connectErrors, message.id),
 			connectFeedback: Option.some({id: message.id, outcome: 'connecting' as const}),
 			fieldError: Option.none()
 		}).run(runAction(Action.cases.Connect.make({id: message.id, period: periodOf($.model.route)})))
@@ -316,7 +344,13 @@ export const update = definition.update({
 		})
 	},
 	SavedSignOut: ($, message) => $.evolve({savedSignOut: message.value}),
-	Servers: ($, message) => $.evolve({servers: message.result}),
+	Servers: ($, message) =>
+		$.evolve({
+			connectErrors: Record.filter($.model.connectErrors, (_error, id) =>
+				sameReason(serverReason($.model.servers, id), serverReason(message.result, id))
+			),
+			servers: message.result
+		}),
 	SubmitField: ($, message) => {
 		if ($.model.busy) return $.model
 		const value = String.trim(Redacted.value(message.entry))

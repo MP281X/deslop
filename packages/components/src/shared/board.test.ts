@@ -22,20 +22,19 @@ it('names the time axis from the range, ending at now', () => {
 	)
 })
 
-it('draws a slot as bars from the busiest to the faintest, leaving out empty parts', () => {
+it("stacks a slot's parts in order, leaving out empty ones", () => {
 	const stack = [
 		{color: 'red', value: 2},
 		{color: 'blue', value: 0},
 		{color: 'green', value: 1}
 	]
 	assert.deepStrictEqual(
-		Array.map(bars(3, stack, 4, 1), bar => ({color: bar.color, opacity: bar.opacity, x: bar.x, y: bar.y})),
+		Array.map(bars(3, stack, 4), bar => ({color: bar.color, x: bar.x, y: bar.y})),
 		[
-			{color: 'red', opacity: 1, x: 3, y: 0.5},
-			{color: 'green', opacity: 1, x: 3, y: 0.25}
+			{color: 'red', x: 3, y: 0.5},
+			{color: 'green', x: 3, y: 0.25}
 		]
 	)
-	assert.strictEqual(bars(0, stack, 4, 0)[0]?.opacity, 0.22)
 })
 
 function epochMillis(iso: string) {

@@ -6,13 +6,14 @@
 	.split-sheet,
 	.split-reader {
 		color-scheme: light dark;
-		--lyra-canvas: light-dark(#ffffff, #09090b);
+		/* The neutrals are the web palette's (shared/styles.ts); only the rail and the faint inner rule are the split's own. */
+		--lyra-canvas: var(--design-canvas);
 		--lyra-rail: light-dark(#fafafa, #0c0c0f);
-		--lyra-surface: light-dark(#f4f4f5, #121216);
-		--lyra-border: light-dark(#e4e4e7, #27272a);
+		--lyra-surface: var(--design-surface);
+		--lyra-border: var(--design-rule);
 		--lyra-border-subtle: light-dark(#f0f0f2, #1c1c20);
-		--lyra-ink: light-dark(#09090b, #f4f4f5);
-		--lyra-muted: light-dark(#71717a, #a1a1aa);
+		--lyra-ink: var(--design-ink);
+		--lyra-muted: var(--design-secondary);
 		--lyra-mono: 'Geist Mono Variable', 'SF Mono', ui-monospace, monospace;
 		--lyra-sans: 'Geist Variable', -apple-system, system-ui, sans-serif;
 	}
@@ -22,11 +23,6 @@
 	.split,
 	.split-sheet,
 	.split-reader {
-		--design-canvas: var(--lyra-canvas);
-		--design-surface: var(--lyra-surface);
-		--design-rule: var(--lyra-border);
-		--design-ink: var(--lyra-ink);
-		--design-secondary: var(--lyra-muted);
 		--split-hover: color-mix(in oklch, var(--lyra-ink) 5%, transparent);
 		--split-selected: color-mix(in oklch, var(--lyra-ink) 9%, transparent);
 	}
@@ -39,7 +35,8 @@
 	font-family: var(--lyra-sans);
 	font-size: 13px;
 	grid-template-columns: minmax(0, 1fr);
-	height: 100dvh;
+	/* The root pads the viewport by its safe areas. */
+	height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 	line-height: 19px;
 	overflow: hidden;
 }
@@ -147,7 +144,7 @@
 	gap: 4px;
 }
 
-.split-head .design-toolbar .design-control:not(.design-toolbar-folded):not(.design-toolbar-past) {
+.split-head .design-toolbar .design-control:not(.design-toolbar-past) {
 	align-items: center;
 	background: transparent;
 	border: 1px solid var(--lyra-border);
@@ -323,16 +320,22 @@
 	padding-block-end: 20px;
 }
 
+/* Sections share a row at 340px or more each and the last ones in a row widen to fill it, so no empty column trails them. */
 .split-list[data-columns] {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+	align-content: flex-start;
+	flex-flow: row wrap;
+}
+
+.split-list[data-columns] > * {
+	flex: 1 1 340px;
+	min-width: 0;
 }
 
 .split-list[data-columns] > .split-chart,
 .split-list[data-columns] > .split-kpis,
 .split-list[data-columns] > .split-pass,
 .split-list[data-columns] > .split-hero {
-	grid-column: 1 / -1;
+	flex-basis: 100%;
 }
 
 /* Sharp Lyra KPI metric strip: 1px hairline cells directly on the flat canvas. */
@@ -378,6 +381,7 @@
 	letter-spacing: -0.02em;
 	line-height: 19px;
 	overflow-wrap: anywhere;
+	text-wrap: balance;
 	white-space: normal;
 }
 
@@ -757,7 +761,7 @@
 
 .split-add > input {
 	background: var(--lyra-canvas);
-	border: 1px solid var(--lyra-border);
+	border: 1px solid var(--design-outline);
 	border-radius: 0;
 	color: var(--lyra-ink);
 	flex: 1;
@@ -888,7 +892,7 @@
 
 .split-field > select {
 	background: var(--lyra-canvas);
-	border: 1px solid var(--lyra-border);
+	border: 1px solid var(--design-outline);
 	border-radius: 0;
 	color: var(--lyra-ink);
 	font-family: var(--lyra-mono);
@@ -958,17 +962,13 @@
 	width: 100%;
 }
 
-/* Row marks beside the tile: a dot in the app's hue while an item is new (every row keeps its place, so the numbers line up), a portrait cover, or a glyph on a portrait tile until the cover comes. */
+/* Row marks beside the tile: a dot in the app's hue while an item is new, a portrait cover, or a glyph on a portrait tile until the cover comes. */
 .split-dot {
 	background: var(--split-hue);
 	border-radius: 50%;
 	flex: none;
 	height: 7px;
 	width: 7px;
-}
-
-.split-dot[data-quiet] {
-	visibility: hidden;
 }
 
 .split-cover {
@@ -1015,7 +1015,8 @@
 	flex-direction: column;
 	font-family: var(--lyra-sans);
 	font-size: 13px;
-	height: 100dvh;
+	/* The root pads the viewport by its safe areas. */
+	height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 	line-height: 19px;
 	overflow: hidden;
 }
@@ -1161,5 +1162,24 @@
 
 	.split-head .design-toolbar-overflow {
 		display: contents;
+	}
+}
+
+/* A finger needs 44px: the header's 28px controls reach that far above and below their drawn box. */
+@media (pointer: coarse) {
+	.split-back,
+	.split-button,
+	.split-range > button,
+	.split-head .design-toolbar .design-control {
+		position: relative;
+	}
+
+	.split-back::after,
+	.split-button::after,
+	.split-range > button::after,
+	.split-head .design-toolbar .design-control::after {
+		content: '';
+		inset: -8px 0;
+		position: absolute;
 	}
 }

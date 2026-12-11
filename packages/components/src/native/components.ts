@@ -7,12 +7,14 @@ import type {View} from 'effect/ui'
 import {box} from './box.ts'
 import {Layout} from './design.ts'
 import {drawAs} from './drawing.ts'
-import {Modifier} from './modifiers.ts'
+import {Modifier, SECONDARY} from './modifiers.ts'
+import type {TextStyle} from './modifiers.ts'
 import {systemText} from './recycled.ts'
 import {NO_SEPARATOR, hosted, system} from './swift-ui.ts'
 
 import type {Components} from '#src/shared/components.ts'
 import type {PaneLeaf} from '#src/shared/model.ts'
+import {palettes} from '#src/shared/styles.ts'
 import type {Hue, Scheme} from '#src/shared/styles.ts'
 
 // The drawing for one app: its hue tints the chart.
@@ -23,6 +25,13 @@ export function nativeComponents<M>(appearance: {
 	const scheme = appearance.scheme
 	// Charts draw in the app's own tint, whichever screen builds them.
 	drawAs(appearance.hue, scheme)
+	// Metadata and notices read in the secondary colour, as on the web.
+	function quietText(text: string, textStyle: TextStyle) {
+		return systemText<M>(system, text, textStyle).prop('modifiers', [
+			Modifier.cases.font.make({textStyle: Option.some(textStyle)}),
+			SECONDARY
+		])
+	}
 	function mount(child: Native.NoTextInput<M>) {
 		return system.Host<M>().prop('matchContentsVertical', true).prop('modifiers', [NO_SEPARATOR]).children(child)
 	}
@@ -40,7 +49,7 @@ export function nativeComponents<M>(appearance: {
 						Modifier.cases.accessibilityLabel.make({label: options.label})
 					])
 			),
-		caption: (_h, text) => mount(systemText<M>(system, text, 'caption')),
+		caption: (_h, text) => mount(quietText(text, 'caption')),
 		layout: (h, options) => Layout<M, never>(h, options, scheme),
 		logs: (_h, text) =>
 			mount(
@@ -66,8 +75,14 @@ export function nativeComponents<M>(appearance: {
 							)
 					)
 			),
-		notice: (_h, text) => mount(system.Column<M>().children(systemText<M>(system, text, 'callout'))),
-		paragraph: (_h, text) => mount(systemText<M>(system, text, 'body')),
+		notice: (_h, text) => mount(system.Column<M>().children(quietText(text, 'callout'))),
+		paragraph: (_h, text, alert) =>
+			mount(
+				systemText<M>(system, text, 'body').prop('modifiers', [
+					Modifier.cases.font.make({textStyle: Option.some('body')}),
+					...(alert ? [Modifier.cases.foregroundStyle.make({style: palettes[scheme].error})] : [])
+				])
+			),
 		regularSheetHeight: Option.some(0.58),
 		view: (h, options, children) => box(h, system, scheme, options, children)
 	}

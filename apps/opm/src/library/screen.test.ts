@@ -19,7 +19,6 @@ const library = indexLibrary(
 function saved(opened: readonly {done: boolean; number: number; page: number}[]) {
 	return {
 		canMark: false,
-		current: Option.none(),
 		places: HashMap.empty(),
 		positions: HashMap.fromIterable(
 			Array.map(opened, point => {

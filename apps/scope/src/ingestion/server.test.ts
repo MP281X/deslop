@@ -6,10 +6,14 @@ import {Array, DateTime, Duration, Effect, Fiber, Layer, Option, Order, Schema, 
 
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- the disk guard fires only past 4 GiB, so the eviction test drives the store's batch directly.
+import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
 import {LogsRequest, TracesRequest} from './contract.ts'
+import {EVICTED_POINTS} from './metric-storage.ts'
 import {Ingestion} from './server.ts'
+import {ingestionStore} from './storage.ts'
 
 import {FindTracesParams, SearchLogsParams} from '#search/contract.ts'
 import {Search} from '#search/server.ts'
@@ -586,6 +590,37 @@ it.layer(layer)(test =>
 				]),
 				[[1, Option.some(3_600_000)]]
 			)
+		})
+	)
+)
+
+// The store alone over the migrated tables, which the eviction test seeds itself.
+const storeLayer = Layer.provideMerge(Telemetry.migrations, SqliteClient.layer({filename: ':memory:'}))
+
+it.layer(storeLayer)(test =>
+	test.effect(
+		'evicts the oldest metric points first, one bounded batch at a time, and a series with its last point',
+		Effect.fnUntraced(function* () {
+			const sql = yield* SqlClient.SqlClient
+			const store = ingestionStore(sql)
+			yield* sql`
+				INSERT INTO metrics (id, resource, name, unit, kind, monotonic, temporality, attributes)
+				VALUES (1, 1, 'rpc.requests', '', 0, 1, 2, '{}')
+			`
+			// Stored newest first, so the order is the points' time and not their arrival.
+			yield* sql`
+				WITH RECURSIVE point(time) AS (SELECT ${EVICTED_POINTS + 10} UNION ALL SELECT time - 1 FROM point WHERE time > 1)
+				INSERT INTO metric_points (metric, time, bounds, buckets) SELECT 1, time, '[]', '[]' FROM point
+			`
+			const left = sql`SELECT count(*) AS points, coalesce(min(time), 0) AS oldest, (SELECT count(*) FROM metrics) AS series FROM metric_points`
+
+			assert.isTrue(yield* store.deleteMetrics(Option.none()))
+			assert.deepStrictEqual(yield* left, [{oldest: EVICTED_POINTS + 1, points: 10, series: 1}])
+			assert.isTrue(yield* store.deleteMetrics(Option.some(DateTime.makeUnsafe(EVICTED_POINTS + 5))))
+			assert.deepStrictEqual(yield* left, [{oldest: EVICTED_POINTS + 5, points: 6, series: 1}])
+			assert.isTrue(yield* store.deleteMetrics(Option.none()))
+			assert.deepStrictEqual(yield* left, [{oldest: 0, points: 0, series: 0}])
+			assert.isFalse(yield* store.deleteMetrics(Option.none()))
 		})
 	)
 )

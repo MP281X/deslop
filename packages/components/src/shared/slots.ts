@@ -2,7 +2,6 @@ import {Array, Number} from 'effect'
 
 export type MirrorBar = {
 	readonly color: string
-	readonly opacity: number
 	// The count the bar stands for, which the iPhone's count scale reads.
 	readonly value: number
 	readonly x: number
@@ -17,7 +16,12 @@ export function mirrorSpans(slots: readonly MirrorBar[]) {
 		const to = Number.min(1, from + bar.y)
 		return [
 			{top: to, x: bar.x},
-			{color: bar.color, from, opacity: bar.opacity, to, x: bar.x}
+			{color: bar.color, from, to, x: bar.x}
 		] as const
 	})[1]
+}
+
+// A range with fewer than three slots that carry a bar draws no chart, on either platform.
+export function drawsChart(halves: {readonly down: readonly MirrorBar[]; readonly up: readonly MirrorBar[]}) {
+	return Array.dedupe(Array.flatMap([...halves.up, ...halves.down], bar => (bar.y > 0 ? [bar.x] : []))).length >= 3
 }

@@ -3,7 +3,7 @@ import {Schema} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 
 import {RpcMember} from '@deslop/runtime/shared/auth'
-import {DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AppName, Runtime, TelemetryError} from '#telemetry/contract.ts'
 
@@ -21,12 +21,7 @@ export const Activity = Schema.Struct({
 	// The number of the slot the range starts in.
 	first: Schema.Int,
 	operations: Schema.Array(
-		Schema.Struct({
-			app: AppName,
-			name: Schema.String,
-			runtime: Runtime,
-			slots: Schema.Array(Schema.Struct({...Count.fields, p50Ms: DurationFromFiniteMillis}))
-		})
+		Schema.Struct({app: AppName, name: Schema.String, runtime: Runtime, slots: Schema.Array(Count)})
 	),
 	// One slot's length in milliseconds.
 	slot: Schema.Finite

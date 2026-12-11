@@ -30,7 +30,8 @@ const ResourceSummary = ResourceHistory.mapFields(fields => ({
 function metricSummary(points: readonly Option.Option<number>[]) {
 	const values = Array.getSomes(points)
 	return {
-		last: Option.flatten(Array.last(points)),
+		// The newest reading, even when the newest slot has none.
+		last: Array.last(values),
 		max: Array.match(values, {
 			onEmpty: () => Option.none(),
 			onNonEmpty: measured => Option.some(Array.max(measured, Order.Number))

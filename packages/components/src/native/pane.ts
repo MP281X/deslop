@@ -7,7 +7,7 @@ import type {View} from 'effect/ui'
 import {chartInk} from './drawing.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
-import {Modifier} from './modifiers.ts'
+import {Modifier, SECONDARY} from './modifiers.ts'
 import {placeRange} from './range.ts'
 import type {RangeOptions} from './range.ts'
 import {searchable} from './search-binding.ts'
@@ -15,6 +15,7 @@ import type {SearchOptions} from './search-binding.ts'
 import type {SwiftUI, SwiftUIViewEncoded} from './swift-ui.ts'
 
 import type {Press} from '#src/shared/model.ts'
+import {drawsChart} from '#src/shared/slots.ts'
 
 export type Content<M> = Native.NoTextInput<M>
 export type Leaf<M> = Exclude<Content<M>, readonly unknown[]>
@@ -25,8 +26,6 @@ export type ButtonElement<M> = Native.ViewElement<
 	string,
 	SwiftUIViewEncoded<'Button'>
 >
-
-const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
 
 // A cell that is not drawn: false is no child at all. Named, so a cell is one type rather than a choice the schemas own.
 export type NotDrawn = false
@@ -74,6 +73,7 @@ export function row<M>(
 					.Text<M>()
 					.prop('text', options.value)
 					.prop('modifiers', [
+						SECONDARY,
 						Modifier.cases.monospacedDigit.make({}),
 						Modifier.cases.lineLimit.make({limit: 1}),
 						Modifier.cases.fixedSize.make({horizontal: true})
@@ -185,7 +185,7 @@ export function rangeRow(_ui: SwiftUI, options: RangeOptions): false {
 	return false
 }
 
-// Collapse stacked parts within each slot into one bar of one tint, so semi-transparent parts never double-blend into bands.
+// Collapse stacked parts within each slot into one bar of the app's tint.
 function painted(drawn: readonly MirrorOptions['up'][number][], color: string) {
 	return pipe(
 		drawn,
@@ -196,7 +196,6 @@ function painted(drawn: readonly MirrorOptions['up'][number][], color: string) {
 			const head = Array.headNonEmpty(slot)
 			return {
 				color,
-				opacity: Array.reduce(slot, head.opacity, (best, bar) => Number.max(best, bar.opacity)),
 				value: Number.sumAll(Array.map(slot, bar => bar.value)),
 				x: head.x,
 				y: Number.sumAll(Array.map(slot, bar => bar.y))
@@ -206,7 +205,7 @@ function painted(drawn: readonly MirrorOptions['up'][number][], color: string) {
 	)
 }
 
-// The one chart over the range, under its total when it has one, such as `7.1M tokens`. Upward bars carry the app's tint and downward bars the error colour; a range with fewer than three bars is no chart at all.
+// The one chart over the range, under its total when it has one, such as `7.1M tokens`. Upward bars carry the app's tint and downward bars the error colour; a range with fewer than three bars keeps the total and draws no chart.
 export function chartCell<M>(
 	ui: SwiftUI,
 	options: {
@@ -217,12 +216,8 @@ export function chartCell<M>(
 		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
 	}
 ): NotDrawn | SectionElement<M> {
-	if (
-		Array.dedupe(Array.flatMap([...options.chart.up, ...options.chart.down], bar => (bar.y > 0 ? [bar.x] : [])))
-			.length < 3
-	) {
-		return false
-	}
+	const drawn = drawsChart(options.chart)
+	if (!drawn && Option.isNone(options.total)) return false
 	return section<M>(
 		ui,
 		'chart',
@@ -262,23 +257,24 @@ export function chartCell<M>(
 							)
 					)
 				),
-				ui
-					.Column<M>()
-					// The axis labels stop growing where they would overlap.
-					.prop('modifiers', [
-						Modifier.cases.frame.make({height: Option.some(options.height ?? 150)}),
-						Modifier.cases.dynamicTypeSize.make({max: 'xxxLarge'})
-					])
-					.children(
-						MirrorChart<M>(
-							{
-								...options.chart,
-								down: painted(options.chart.down, chartInk.error),
-								up: painted(options.chart.up, chartInk.current)
-							},
-							options.pick
+				drawn &&
+					ui
+						.Column<M>()
+						// The axis labels stop growing where they would overlap.
+						.prop('modifiers', [
+							Modifier.cases.frame.make({height: Option.some(options.height ?? 150)}),
+							Modifier.cases.dynamicTypeSize.make({max: 'xxxLarge'})
+						])
+						.children(
+							MirrorChart<M>(
+								{
+									...options.chart,
+									down: painted(options.chart.down, chartInk.error),
+									up: painted(options.chart.up, chartInk.current)
+								},
+								options.pick
+							)
 						)
-					)
 			)
 	)
 }

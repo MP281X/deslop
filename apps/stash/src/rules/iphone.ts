@@ -1,9 +1,9 @@
 import {Array, Option, Schema, String, pipe} from 'effect'
 
-import {countFormat} from '@deslop/components/format'
+import {countOf} from '@deslop/components/format'
 import type {SFSymbol} from '@deslop/components/model'
-import {SECONDARY, text} from '@deslop/components/native/grouped'
-import {Modifier} from '@deslop/components/native/modifiers'
+import {text} from '@deslop/components/native/grouped'
+import {SECONDARY, Modifier} from '@deslop/components/native/modifiers'
 import {list, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
@@ -18,6 +18,7 @@ import type {StashScreen} from '#app'
 import type {noteRow} from '#home/screen.ts'
 import {TagSymbol, tagSymbolOf} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
+import {absenceConfirmed} from '#rules/screen.ts'
 import type {ruleSections} from '#rules/screen.ts'
 
 const SEPARATOR_LEADING = Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
@@ -296,10 +297,11 @@ function rules(
 	)
 }
 
-function unavailable(title: string, symbol: SFSymbol) {
+// The detail's one empty state, said only once the notes are read, as on the web; until then it waits, or says their read failed with Retry.
+function unavailable(screen: StashScreen, title: string, symbol: SFSymbol) {
 	return {
 		content: () => system.Unavailable<never>().prop('title', title).prop('systemImage', symbol),
-		read: READY,
+		read: absenceConfirmed(screen.notesRead) ? READY : screen.notesRead,
 		title: ''
 	} satisfies ColumnOptions<never>
 }
@@ -307,12 +309,12 @@ function unavailable(title: string, symbol: SFSymbol) {
 // The detail beside or over the list: the tag chosen, else the one the rules changed in last, its rules added and rewritten over the range, then the rest of its page.
 export function detail(screen: StashScreen, scheme: Scheme): ColumnOptions<never> {
 	return Option.match(screen.detail, {
-		onNone: () => unavailable('No Rules Yet', 'text.book.closed'),
+		onNone: () => unavailable(screen, 'No Rules Yet', 'text.book.closed'),
 		onSome: found => {
 			const tag = found.tag
 			// A tag in the route that no note carries.
-			if (!screen.home.loading && Array.isReadonlyArrayEmpty(found.notes) && Option.isSome(screen.selection.id)) {
-				return unavailable('Not Found', 'questionmark.folder')
+			if (Array.isReadonlyArrayEmpty(found.notes) && Option.isSome(screen.selection.id)) {
+				return unavailable(screen, 'Not Found', 'questionmark.folder')
 			}
 			return {
 				content: () =>
@@ -332,7 +334,7 @@ export function detail(screen: StashScreen, scheme: Scheme): ColumnOptions<never
 						]
 					}),
 				read: screen.pageRead,
-				subtitle: `${countFormat.format(found.notes.length)} notes`,
+				subtitle: countOf(found.notes.length, 'note', 'notes'),
 				title: tag
 			}
 		}

@@ -11,45 +11,37 @@ import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {TripsScreen} from '#app'
 
-import {endCity, splitPassFacts} from './screen.ts'
-import type {BoardingPass} from './screen.ts'
+import {endCity} from './screen.ts'
+import type {BoardingPass, PassRow} from './screen.ts'
 
 import {stateColor, tile} from '#home/web.ts'
 import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
-import type {FlightRow} from '#itinerary/screen.ts'
 
-// A flight as a row of a section: its name, its one number, and colour when it is wrong.
-function flightLine(
+// A row of the pass: its name, the line under it, its one number, and colour when it is wrong.
+function passRow(
 	h: WebHost,
-	flight: FlightRow,
-	name: string,
+	item: PassRow,
 	link: Option.Option<NonNullable<Parameters<typeof row<never>>[1]['link']>>
 ) {
 	return row(h, {
-		color: stateColor(Option.map(flight.item.problem, problem => problem.status)),
-		id: flight.item.id,
+		color: stateColor(item.status),
+		id: item.id,
 		link: Option.getOrUndefined(link),
-		name,
-		value: Option.getOrUndefined(flight.item.trailing)
+		name: item.name,
+		subtitle: item.subtitle,
+		value: Option.getOrUndefined(item.value)
 	})
 }
 
 // The pass's page: boarding pass hero at top, saved tickets, remaining facts, then the calls, the onward leg and who sits where.
-function passList(h: WebHost, screen: TripsScreen, pass: BoardingPass) {
-	const parts = splitPassFacts(pass)
-	const facts = [
-		...Array.map(parts.rest, fact => row(h, {id: fact.label, name: fact.label, value: fact.value})),
-		...Option.toArray(
-			Option.map(pass.aircraft, aircraft => row(h, {id: 'aircraft', name: 'Aircraft', value: aircraft}))
-		)
-	]
+function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPass) {
 	return list(h, {
 		columns: true,
-		key: `flight:${Option.getOrElse(screen.defaultId, () => pass.headline)}`,
+		key: `flight:${id}`,
 		rows: [
 			boardingPassHero(h, {
 				carrier: pass.airline,
-				facts: parts.hero,
+				facts: pass.facts,
 				from: {city: endCity(pass, pass.from), code: pass.from.code, time: pass.from.time},
 				hue: 'var(--design-accent-trips)',
 				mark: tile(h, pass.train ? 'train.side.front.car' : 'airplane'),
@@ -77,13 +69,19 @@ function passList(h: WebHost, screen: TripsScreen, pass: BoardingPass) {
 						})
 					)
 				),
-			Array.isReadonlyArrayNonEmpty(facts) && section(h, 'facts', 'Details', facts),
+			Array.isReadonlyArrayNonEmpty(pass.details) &&
+				section(
+					h,
+					'facts',
+					'Details',
+					Array.map(pass.details, fact => row(h, {id: fact.label, name: fact.label, value: fact.value}))
+				),
 			Array.isReadonlyArrayNonEmpty(pass.stops) &&
 				section(
 					h,
 					'stops',
 					'Stops',
-					Array.map(pass.stops, stop => flightLine(h, stop, stop.item.title, Option.none()))
+					Array.map(pass.stops, stop => passRow(h, stop, Option.none()))
 				),
 			...Option.toArray(
 				Option.map(pass.connection, found =>
@@ -92,14 +90,13 @@ function passList(h: WebHost, screen: TripsScreen, pass: BoardingPass) {
 						'then',
 						'Then',
 						// The onward leg opens over this one, so Back returns to it.
-						flightLine(
+						passRow(
 							h,
 							found,
-							found.item.line,
-							Option.map(found.target, target => ({
-								href: TripsRoute.print(flightRoute(target)),
-								open: link => screen.connect(link, ROW_OPEN, target)
-							}))
+							Option.some({
+								href: TripsRoute.print(flightRoute(found.target)),
+								open: link => screen.connect(link, ROW_OPEN, found.target)
+							})
 						)
 					)
 				)
@@ -109,7 +106,7 @@ function passList(h: WebHost, screen: TripsScreen, pass: BoardingPass) {
 					h,
 					'travellers',
 					'Travellers',
-					Array.map(pass.travellers, traveller => flightLine(h, traveller, traveller.item.title, Option.none()))
+					Array.map(pass.travellers, traveller => passRow(h, traveller, Option.none()))
 				)
 		]
 	})
@@ -139,11 +136,7 @@ function toolbarOf(screen: TripsScreen, id: string) {
 function unavailable(options: {readonly line: string; readonly loading: boolean}) {
 	return {
 		content: Function.constUndefined,
-		read: {
-			loading: options.loading,
-			problem: Option.liftPredicate(options.line, line => line !== '' && !options.loading),
-			retry: false
-		},
+		read: {loading: options.loading, problem: Option.liftPredicate(options.line, () => !options.loading), retry: false},
 		title: ''
 	} satisfies ColumnOptions<never>
 }
@@ -154,15 +147,15 @@ export function detail(h: WebHost, screen: TripsScreen) {
 		onNone: () => {
 			if (screen.loading) return unavailable({line: '', loading: true})
 			if (screen.missing) return unavailable({line: 'Not found', loading: false})
-			return unavailable({line: '', loading: false})
+			return unavailable({line: 'No flights', loading: false})
 		},
 		onSome: found =>
 			({
-				content: () => passList(h, screen, found.board),
+				content: () => passList(h, screen, found.id, found.board),
 				controls: headerActions(h, toolbarOf(screen, found.id)),
 				read: READY,
 				subtitle: found.board.line,
-				title: found.board.headline
+				title: found.board.title
 			}) satisfies ColumnOptions<never>
 	})
 }

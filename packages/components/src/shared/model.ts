@@ -4,8 +4,6 @@ import {Array, Function, Option, Predicate, Schema, pipe} from 'effect'
 import type {ImageProps} from '@expo/ui/swift-ui'
 import type {View} from 'effect/ui'
 
-import type {RowData} from '#src/shared/row.ts'
-
 export type Selection = {
 	back: View.Part<string, [event: string]>
 	id: Option.Option<string>
@@ -14,8 +12,6 @@ export type Selection = {
 
 // An event binding with its message arguments already given.
 export type Press = Selection['back']
-
-export type Status = Option.Option.Value<RowData<string>['problem']>['status']
 
 // The name of a symbol SF Symbols ships, so a misspelt one does not compile.
 export type SFSymbol = NonNullable<ImageProps['systemName']>
@@ -108,6 +104,32 @@ export type ToolbarActionOptions = {
 export type ToolbarOptions = {
 	actions: readonly ToolbarActionOptions[]
 	choose: View.Part<string, [event: string, id: (payload: unknown) => Selection['id']]>
+}
+
+// Who may sign out: the GitHub name signed in, or `true` for a saved session whose name is not read yet.
+export type SignOutAccount = typeof SignOutAccount.Type
+export const SignOutAccount = Schema.Union([Schema.String, Schema.Literal(true)])
+
+// Every app's account menu in its list toolbar: the name signed in, when known, and Sign out; none for an account that cannot end its session.
+export function accountMenu(options: {
+	readonly account: Option.Option<SignOutAccount>
+	readonly app: string
+	readonly pending: boolean
+}) {
+	return Option.match(options.account, {
+		onNone: Array.empty<ToolbarActionOptions>,
+		onSome: signedIn => [
+			{
+				id: 'options',
+				label: `${options.app} controls`,
+				menu: [
+					...(Predicate.isString(signedIn) ? [{disabled: true, id: 'account', label: `@${signedIn}`}] : []),
+					{disabled: options.pending, id: 'sign-out', label: 'Sign out', symbol: 'rectangle.portrait.and.arrow.right'}
+				],
+				symbol: 'ellipsis'
+			} satisfies ToolbarActionOptions
+		]
+	})
 }
 
 // A toolbar whose 'sign-out' choice reaches only the shell's `pressWhen`; every other choice reaches the screen's `choose`.

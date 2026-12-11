@@ -3,7 +3,7 @@ import {Option, pipe} from 'effect'
 import type {ToolbarActionOptions} from '@deslop/components/model'
 import type {heroMetrics} from '@deslop/components/native/hero'
 import type {chartCell} from '@deslop/components/native/pane'
-import {list, row, section} from '@deslop/components/native/pane'
+import {list} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
@@ -32,20 +32,11 @@ export function endAction(session: BoardRow) {
 	return {id: `end:${session.id}`, label: 'End session', nativeSymbol: 'trash'} satisfies ToolbarActionOptions
 }
 
-// A session's page: KPI strip over its chart and where it is from.
+// A session's page: KPI strip over its chart; where it is from is the page's subtitle.
 export function sessionDetail(options: {
 	readonly chart: ReturnType<typeof chartCell<never>>
 	readonly hero: ReturnType<typeof heroMetrics<never>>
 	readonly session: BoardRow
 }) {
-	return list<never>(system, {
-		key: `session:${options.session.id}`,
-		rows: [
-			options.hero,
-			options.chart,
-			section<never>(system, 'session', '', [
-				row<never>(system, {id: 'address', name: 'Address', value: options.session.address})
-			])
-		]
-	})
+	return list<never>(system, {key: `session:${options.session.id}`, rows: [options.hero, options.chart]})
 }

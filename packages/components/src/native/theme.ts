@@ -9,7 +9,7 @@ import {Appearance} from 'react-native'
 import {designVariables, palettes, Scheme, styles} from '#src/shared/styles.ts'
 
 const REFERENCES: Record<Scheme, Record<string, string>> = Record.map(palettes, (_palette, scheme) =>
-	Record.fromIterableWith(designVariables(scheme), entry => [`var(${entry[0]})`, entry[1]])
+	Record.fromIterableWith(designVariables(palettes[scheme]), entry => [`var(${entry[0]})`, entry[1]])
 )
 
 export function nativeColor(scheme: Scheme, color: string) {

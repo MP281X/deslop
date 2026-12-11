@@ -1,6 +1,6 @@
 import {Array, Option, pipe} from 'effect'
 
-import {countFormat} from '@deslop/components/format'
+import {countPart} from '@deslop/components/format'
 import {nativeComponents} from '@deslop/components/native/components'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {splitPane} from '@deslop/components/native/split'
@@ -13,11 +13,6 @@ import type {StashScreen} from '#app'
 
 import {detail} from '#rules/iphone.ts'
 import {saved} from '#saved/iphone.ts'
-
-function countPart(count: number, singular: string, plural: string) {
-	if (count === 0) return ''
-	return `${countFormat.format(count)} ${count === 1 ? singular : plural}`
-}
 
 export function StashPhone(h: PhoneHost, screen: StashScreen) {
 	return NativeTheme(h, scheme => {

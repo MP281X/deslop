@@ -132,7 +132,7 @@ export const layerAnswerDeadline = Layer.effect(
 // The one RPC transport of the web and iOS clients: binary frames over a socket that reopens after a drop; iOS supplies its guarded session handshake. A socket that cannot open fails every waiting request and read, so a cold start without a network says so instead of waiting for one.
 export function layerSocketProtocol(socket: Layer.Layer<Socket.Socket>) {
 	return layerAnswerDeadline.pipe(
-		// The default ping timeout equals the 5-second ping interval, so any pong delay closes the socket.
+		// Effect's default ping timeout equals the 5-second ping interval, so any pong delay would close the socket; a pong gets 15 seconds.
 		Layer.provide(RpcClient.layerProtocolSocket({pingTimeout: '15 seconds'})),
 		Layer.provide(socket),
 		Layer.provideMerge(RpcSerialization.layerSchemaBinary()),

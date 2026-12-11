@@ -1,6 +1,8 @@
-import {Array, DateTime, Equal, Function, HashMap, Option, String, pipe} from 'effect'
+import {Array, DateTime, Equal, HashMap, Option, String, pipe} from 'effect'
 
-import {ageOf, inZone, durationOf} from '@deslop/components/format'
+import {AsyncResult} from 'effect/reactivity'
+
+import {inZone, durationOf} from '@deslop/components/format'
 import type {ToolbarActionOptions, ToolbarMenuItemOptions} from '@deslop/components/model'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -10,12 +12,13 @@ import {ReachInput} from '#exposures/contract.ts'
 import {reachKinds} from '#exposures/screen.ts'
 import {ItemId} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
-import {host, shown, reasonOf, statusLine, listItem, ownerOf} from '#inventory/screen.ts'
+import {host, shown, reasonOf, statusLine, ownerOf} from '#inventory/screen.ts'
 import {availablePorts, workloadName} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
-import type {AppHour, MachineHistory} from '#metrics/contract.ts'
-import {appFigures, appReadings, cpuPercentOf, memoryOf, restartReason} from '#metrics/screen.ts'
-import {processRows, trendOf} from '#processes/screen.ts'
+import type {Sample} from '#metrics/contract.ts'
+import {appCpu, cpuPercentOf, restartReason} from '#metrics/screen.ts'
+import type {AppRead} from '#metrics/screen.ts'
+import {processRows} from '#processes/screen.ts'
 
 function endpointsOf(row: Row, free: HashMap.HashMap<ItemId, InventoryItem>) {
 	const listeners = Array.filter(
@@ -71,11 +74,6 @@ export type RowMenu = {
 	readonly rest: readonly ToolbarMenuItemOptions[]
 	// The detail's icon buttons: Restart, which only the detail offers, and Logs.
 	readonly restart: readonly ToolbarActionOptions[]
-}
-
-// A row's own menu: everything the detail offers but Restart.
-export function menuItems(menu: RowMenu) {
-	return [...menu.lead, ...menu.rest]
 }
 
 export function freePorts(rows: readonly Row[]) {
@@ -225,91 +223,60 @@ function appFacts(
 	]
 }
 
-// A warning stays a warning until a restart is recorded; an error or a restart marks the app.
-function appStatus(
-	item: InventoryItem,
-	context: {readonly now: DateTime.Utc; readonly restarts: readonly DateTime.Utc[]}
-) {
-	const restart = restartReason(context.restarts, context.now)
-	if (item.health === 'warning' && restart === undefined) return 'warning' as const
-	if (item.health === 'error' || restart !== undefined) return 'error' as const
-	return undefined
+// Why the hour's processes or restarts may be missing, on the section each belongs to: the read failed, or the server couldn't sample or follow the journal. A loaded hour without either is whole, so an empty one means none.
+function hourProblems(read: AppRead) {
+	const failed = AsyncResult.isFailure(read)
+	const hour = AsyncResult.value(read)
+	return {
+		processes: failed || Option.exists(hour, found => Option.isSome(found.processError)),
+		restarts: failed || Option.exists(hour, found => Option.isSome(found.restartError))
+	}
 }
 
-// The app's detail pane: its figures, facts, endpoints, processes and jobs.
+// The app's detail pane: its CPU, processes, facts and endpoints.
 export function appDetail(
 	row: Row,
-	rows: readonly Row[],
 	context: {
 		readonly free: HashMap.HashMap<ItemId, InventoryItem>
-		readonly menu: (row: Row) => Option.Option<RowMenu>
-		// The process picked in the tree, whose readings the charts show instead of the whole service's.
-		readonly process: Option.Option<string>
+		readonly latest: Option.Option<Sample>
+		readonly now: DateTime.Utc
+		// A Restart just sent, until the service's own state takes over.
+		readonly request: Option.Option<string>
 	},
-	now: DateTime.Utc,
-	history: Option.Option<MachineHistory>,
-	app: Option.Option<AppHour>
+	read: AppRead
 ) {
-	const item = row.item
-	const scheduled = Option.contains(item.scheduled, true)
-	const charted = !scheduled && (item.kind === 'service' || item.kind === 'container')
-	const readings = appReadings(item, history)
-	const figures = appFigures(
-		item,
-		Option.flatMap(history, found => Array.last(found.samples))
-	)
-	const restarts = Option.match(app, {onNone: Array.empty<DateTime.Utc>, onSome: found => found.restarts})
-
-	const state = item.kind === 'service' || item.kind === 'container' ? item.state : ''
-	// Only what the facts don't say: the state above, and why it needs a look when it does. The address is the links' own row, and a restart is the restarts' fact.
-	const subtitle = Option.getOrUndefined(statusLine(row, now, Option.none()))
-	const jobs = Array.filter(
-		rows,
-		candidate =>
-			item.kind === 'service' &&
-			Option.contains(candidate.item.scheduled, true) &&
-			candidate.item.name === String.replace(item.name, /\.service$/u, '-update.service')
-	)
+	const app = AsyncResult.value(read)
+	const problems = hourProblems(read)
+	const scheduled = Option.contains(row.item.scheduled, true)
+	const charted = !scheduled && (row.item.kind === 'service' || row.item.kind === 'container')
 	const endpoints = endpointsOf(row, context.free)
-	const processes = Array.map(charted ? processRows(item, now, app) : [], process => ({
-		...process,
-		trend: trendOf(now, app, process.readings)
-	}))
 	return {
-		...endpoints,
 		charted,
-		cpu: shown(figures.cpu, cpuPercentOf),
-		facts: appFacts(row, {endpoints, now, restarts}),
-		focus: Option.getOrUndefined(
-			Array.findFirst(processes, process => Option.contains(context.process, process.track))
-		),
-		item,
-		jobs: Array.map(jobs, job => ({
-			...listItem(job, now, Option.none(), Option.none(), Option.none()),
-			menu: context.menu(job)
-		})),
-		lastRestart: Option.getOrUndefined(
-			Option.map(app, () =>
-				Option.match(Array.last(restarts), {
-					onNone: Function.constant('No restart in the last hour'),
-					onSome: at => {
-						const age = ageOf(at, now)
-						if (age === 'now') return 'Restarted just now'
-						return `Restarted ${age} ago`
-					}
-				})
-			)
-		),
-		memory: shown(figures.memory, memoryOf),
-		name: workloadName(item),
-		processHistory: app,
-		processes,
-		readings,
-		restarts,
+		cpu: shown(appCpu(row.item, context.latest), cpuPercentOf),
+		exposures: endpoints.exposures,
+		facts: appFacts(row, {
+			endpoints,
+			now: context.now,
+			restarts: Option.match(app, {onNone: Array.empty<DateTime.Utc>, onSome: found => found.restarts})
+		}),
+		item: row.item,
+		name: workloadName(row.item),
+		processProblem: charted && problems.processes ? Option.some('Couldn’t read process history') : Option.none(),
+		processes: charted ? processRows(row.item, context.now, app) : [],
+		restartProblem: problems.restarts ? Option.some('Couldn’t read restarts') : Option.none(),
 		scheduled,
-		state,
-		status: appStatus(item, {now, restarts}),
-		subtitle
+		// Only what the facts don't say: the state, why it needs a look when it does, and a Restart just sent. The address is the links' own row, and a restart is the restarts' fact.
+		subtitle: pipe(
+			[
+				String.capitalize(row.item.kind === 'service' || row.item.kind === 'container' ? row.item.state : ''),
+				...Option.toArray(statusLine(row, context.now, Option.none())),
+				...Option.toArray(context.request)
+			],
+			Array.filter(String.isNonEmpty),
+			Array.join(' · '),
+			Option.liftPredicate(String.isNonEmpty),
+			Option.getOrUndefined
+		)
 	}
 }
 

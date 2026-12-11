@@ -110,12 +110,6 @@ export function endsOf(flight: Flight) {
 	}
 }
 
-// "MI → RM", "Milano Rogoredo → Milano Centrale".
-export function shortRouteOf(flight: Flight) {
-	const ends = endsOf(flight)
-	return `${ends.from} → ${ends.to}`
-}
-
 // A field the newer ticket leaves out keeps what the older one printed.
 export const HORIZON = Duration.hours(47)
 

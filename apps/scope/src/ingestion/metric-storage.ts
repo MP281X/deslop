@@ -5,6 +5,9 @@ import {SqlSchema} from 'effect/sql'
 
 import {StoredMetric, StoredMetricPoint} from '#metrics/contract.ts'
 
+// How many points one eviction batch deletes.
+export const EVICTED_POINTS = 1024
+
 // Metric series and their points: a batch adds the new series, then the points it had not stored.
 export function metricStorage(
 	sql: SqlClient.SqlClient,
@@ -18,22 +21,24 @@ export function metricStorage(
 		AND resources.run IS arriving.value ->> 'run' AND resources.version IS arriving.value ->> 'version'
 	`
 	return {
+		// The oldest points go first, a bounded batch at a time, as traces do; a series goes with its last point.
 		deleteMetrics: Effect.fnUntraced(function* (cutoff: Option.Option<DateTime.Utc>) {
-			if (Option.isNone(cutoff)) {
-				yield* sql`DELETE FROM ${sql(StoredMetricPoint.table)}`
-				yield* deleteOrphanResources(
-					Array.map(
-						yield* Schema.decodeUnknownEffect(Resources)(
-							yield* sql`DELETE FROM ${sql(StoredMetric.table)} RETURNING resource`
-						),
-						row => row.resource
+			if (
+				Array.isReadonlyArrayEmpty(
+					yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({metric: Schema.Int})))(
+						yield* sql`DELETE FROM ${sql(StoredMetricPoint.table)} WHERE id IN (
+							SELECT id FROM metric_points
+							${Option.match(cutoff, {
+								onNone: () => sql``,
+								onSome: before => sql`WHERE time < ${DateTime.toEpochMillis(before)}`
+							})}
+							ORDER BY time, id LIMIT ${EVICTED_POINTS}
+						) RETURNING metric`
 					)
 				)
-				return true
+			) {
+				return false
 			}
-			const deleted = yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({metric: Schema.Int})))(
-				yield* sql`DELETE FROM ${sql(StoredMetricPoint.table)} WHERE time < ${DateTime.toEpochMillis(cutoff.value)} RETURNING metric`
-			)
 			yield* deleteOrphanResources(
 				Array.map(
 					yield* Schema.decodeUnknownEffect(Resources)(
@@ -42,7 +47,7 @@ export function metricStorage(
 					row => row.resource
 				)
 			)
-			return Array.isReadonlyArrayNonEmpty(deleted)
+			return true
 		}),
 		saveMetrics: SqlSchema.findOne({
 			Request: Schema.fromJsonString(Schema.Struct({identified: Schema.Boolean, metrics: Schema.Array(Schema.Json)})),

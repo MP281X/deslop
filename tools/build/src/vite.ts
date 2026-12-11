@@ -2,7 +2,7 @@ import {Array, Function, Hash, Option, Record, Schema, String, pipe} from 'effec
 
 import type {PluginOption, UserConfig} from 'vite-plus'
 
-import {designVariables, palettes, Scheme} from '@deslop/components/styles'
+import {designVariables, Scheme, webPalettes} from '@deslop/components/styles'
 import {offlineWorker} from '@deslop/runtime/web/offline'
 
 import {WebManifest} from './web-files.ts'
@@ -14,7 +14,7 @@ function preference(scheme: Scheme) {
 
 function tokens(scheme: Scheme) {
 	return pipe(
-		designVariables(scheme),
+		designVariables(webPalettes[scheme]),
 		Array.map(entry => `${entry[0]}:${entry[1]}`),
 		Array.join(';')
 	)
@@ -82,7 +82,7 @@ export function appBuild(manifest: unknown, plugins: readonly PluginOption[] = [
 					return [
 						{children: FIRST_PAINT, injectTo: 'head', tag: 'style'},
 						...Array.map(Scheme.literals, scheme => ({
-							attrs: {content: palettes[scheme].canvas, media: preference(scheme), name: 'theme-color'},
+							attrs: {content: webPalettes[scheme].canvas, media: preference(scheme), name: 'theme-color'},
 							injectTo: 'head' as const,
 							tag: 'meta'
 						}))

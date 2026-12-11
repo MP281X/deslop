@@ -11,7 +11,7 @@ import {LogoTile} from '@deslop/components/web/tile'
 
 import type {ScopeScreen} from '#app'
 
-import {appTextColor, indexOf} from './screen.ts'
+import {appColor, indexOf} from './screen.ts'
 import type {Board} from './screen.ts'
 import {sourceMark} from './shared.ts'
 
@@ -23,7 +23,7 @@ export function appTile(h: WebHost, app: string, apps: readonly string[]) {
 	return LogoTile(h, {
 		...Option.match(Option.fromUndefinedOr(sourceMark(app)), {onNone: () => ({}), onSome: source => ({source})}),
 		symbol: 'terminal',
-		tint: `light-dark(${appTextColor('light', app, apps)}, ${appTextColor('dark', app, apps)})`
+		tint: `light-dark(${appColor('light', app, apps)}, ${appColor('dark', app, apps)})`
 	})
 }
 

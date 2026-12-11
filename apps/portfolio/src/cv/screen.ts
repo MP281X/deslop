@@ -11,8 +11,8 @@ export const CvScreen = {
 	contacts: ProfileScreen.contacts,
 	education: Array.map(ProfileScreen.education, entry => ({
 		aside: entry.period,
-		details: Array.filter([entry.school, entry.grade], Predicate.isNotUndefined),
-		title: entry.degree
+		details: entry.details,
+		title: entry.title
 	})),
 	experience: Array.map(ProfileScreen.experience, job => ({
 		aside: job.period,
@@ -28,9 +28,9 @@ export const CvScreen = {
 	),
 	profile: ProfileScreen.profile,
 	projects: Array.map(ProfileScreen.projects, project => ({
-		aside: String.replace(project.href, 'https://', ''),
 		description: project.description,
 		details: [project.role],
+		repository: {href: project.href, value: String.replace(project.href, 'https://', '')},
 		title: project.name
 	})),
 	skills: ProfileScreen.skills,

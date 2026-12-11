@@ -7,7 +7,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {InventoryItem, ItemId, UnitId} from './contract.ts'
 import {absenceConfirmed} from './screen.ts'
 
-import {actionsOf, appDetail, freePorts, menuItems, reachRequest, rowMenu, splitAction} from '#app-detail/screen.ts'
+import {actionsOf, appDetail, freePorts, reachRequest, rowMenu, splitAction} from '#app-detail/screen.ts'
 
 const SERVICE = InventoryItem.make({
 	active: true,
@@ -105,18 +105,16 @@ it('shows one port and reaches its proxyable HTTP socket', () => {
 	const rows = [container]
 	const free = freePorts(rows)
 	assert.deepStrictEqual(
-		Array.map(
+		pipe(
 			appDetail(
 				container,
-				rows,
-				{free, menu: Option.none, process: Option.none()},
-				DateTime.makeUnsafe(0),
-				Option.none(),
-				Option.none()
-			).ports,
-			port => port.label
+				{free, latest: Option.none(), now: DateTime.makeUnsafe(0), request: Option.none()},
+				AsyncResult.initial()
+			).facts,
+			Array.findFirst(fact => fact.label === 'Port'),
+			Option.map(fact => fact.value)
 		),
-		[':5173']
+		Option.some(':5173')
 	)
 	const action = pipe(
 		rowMenu({admin: true, pending: false}, container, free),
@@ -131,16 +129,13 @@ it('shows one port and reaches its proxyable HTTP socket', () => {
 	)
 })
 
-it('offers Restart in the detail’s menu, named, never in a row’s own menu', () => {
+it('offers Restart in the detail’s More menu, named', () => {
 	const owned = {exposures: [], item: {...SERVICE, owned: Option.some(true)}, listeners: []}
 	const menu = rowMenu({admin: true, pending: false}, owned, HashMap.empty())
 	assert.isTrue(
 		Array.some(actionsOf(menu), action =>
 			Array.some(action.menu ?? [], item => splitAction(item.id).action === 'restart')
 		)
-	)
-	assert.isFalse(
-		Option.exists(menu, found => Array.some(menuItems(found), action => splitAction(action.id).action === 'restart'))
 	)
 })
 

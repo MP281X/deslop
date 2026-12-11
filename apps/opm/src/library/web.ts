@@ -113,7 +113,7 @@ export function home(h: WebHost, screen: OpmScreen) {
 	})
 }
 
-// A chapter: its number, a dot while it is new, and how far in you are.
+// A chapter: a dot while it is new, its number, and how far in you are.
 function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow) {
 	const quiet = chapter.muted ? QUIET : undefined
 	return row(h, {
@@ -125,16 +125,17 @@ function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow) {
 				open: link => screen.selection.select(link, ROW_OPEN, chapter.data.id)
 			}))
 		),
+		// Every chapter keeps the dot's place, so the numbers line up whether or not it is new.
 		mark: h.span
 			.class('split-dot')
-			.attrs({'aria-label': chapter.fresh ? 'New' : undefined, 'data-quiet': chapter.fresh ? undefined : ''})
-			.style({'--split-hue': HUE}),
+			.attrs(chapter.fresh ? {'aria-label': 'New'} : {'aria-hidden': 'true'})
+			.style({'--split-hue': chapter.fresh ? HUE : 'transparent'}),
 		name: chapter.data.title,
 		value: chapter.progress?.text
 	})
 }
 
-// The series chosen, else the one the home leaves beside it: series hero over every chapter, newest first.
+// The series chosen, else the one the home leaves beside it: series hero, which names it, over every chapter, newest first.
 export function detail(h: WebHost, screen: OpmScreen, read: PaneRead) {
 	return {
 		content: () => {
@@ -154,43 +155,42 @@ export function detail(h: WebHost, screen: OpmScreen, read: PaneRead) {
 			return list(h, {
 				key: `chapters:${screen.series}`,
 				rows: [
-					Array.isReadonlyArrayNonEmpty(screen.chapters.rows) &&
-						seriesHero(h, {
-							action: Option.getOrUndefined(
-								Option.map(target, chapter =>
-									rowAction(
-										h,
-										{
-											disabled: false,
-											hue: HUE,
-											label:
-												chapter.progress === undefined ? `Read Ch. ${chapter.number}` : `Continue Ch. ${chapter.number}`
-										},
-										(el, event) => screen.selection.select(el, event, chapter.data.id)
-									)
+					seriesHero(h, {
+						action: Option.getOrUndefined(
+							Option.map(target, chapter =>
+								rowAction(
+									h,
+									{
+										disabled: false,
+										hue: HUE,
+										label:
+											chapter.progress === undefined ? `Read Ch. ${chapter.number}` : `Continue Ch. ${chapter.number}`
+									},
+									(el, event) => screen.selection.select(el, event, chapter.data.id)
 								)
-							),
-							cover: Option.match(cover, {
-								onNone: () =>
-									h.span
-										.class('split-glyph')
-										.attr('aria-hidden', 'true')
-										.style({'--split-glyph': GLYPHS[screen.series], '--tile-tint': QUIET})
-										.children(h.i),
-								onSome: found =>
-									screen.coverFailed(
-										h.img
-											.key(found.src)
-											.class('split-hero-cover')
-											.attrs({alt: '', referrerpolicy: 'no-referrer', src: found.src}),
-										'error',
-										found.id,
-										found.src
-									)
-							}),
-							subtitle: summary,
-							title: SERIES_NAMES[screen.series]
+							)
+						),
+						cover: Option.match(cover, {
+							onNone: () =>
+								h.span
+									.class('split-glyph')
+									.attr('aria-hidden', 'true')
+									.style({'--split-glyph': GLYPHS[screen.series], '--tile-tint': QUIET})
+									.children(h.i),
+							onSome: found =>
+								screen.coverFailed(
+									h.img
+										.key(found.src)
+										.class('split-hero-cover')
+										.attrs({alt: '', referrerpolicy: 'no-referrer', src: found.src}),
+									'error',
+									found.id,
+									found.src
+								)
 						}),
+						subtitle: summary,
+						title: SERIES_NAMES[screen.series]
+					}),
 					section(
 						h,
 						'chapters',
@@ -202,6 +202,6 @@ export function detail(h: WebHost, screen: OpmScreen, read: PaneRead) {
 		},
 		read,
 		subtitle: screen.offline ? SAVED_VIEW : undefined,
-		title: SERIES_NAMES[screen.series]
+		title: ''
 	} satisfies ColumnOptions<never>
 }

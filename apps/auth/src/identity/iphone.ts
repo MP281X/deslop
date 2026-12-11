@@ -3,6 +3,7 @@ import {Array, Function, Option, pipe} from 'effect'
 import type {View} from 'effect/ui'
 
 import {destructiveConfirmation} from '@deslop/components/components'
+import {countPart} from '@deslop/components/format'
 import {nativeComponents} from '@deslop/components/native/components'
 import {systemConfirmation} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -13,15 +14,15 @@ import {NATIVE_STYLES} from '@deslop/components/native/theme'
 import {accountNotice, problemScreen} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
+import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
 import type {AuthScreen} from '#app'
 
-import {accessProblem, othersOf} from './screen.ts'
+import {accessProblem} from './screen.ts'
 import type {ListedScreen} from './screen.ts'
 
 import {detail, home} from '#home/iphone.ts'
 import type {Directory} from '#home/iphone.ts'
-import {readOf} from '#home/screen.ts'
 
 // The question asked before an answer is final, as the system's own alert: denying a person, or ending a session.
 function question(h: PhoneHost, ui: ReturnType<typeof nativeComponents<never>>, screen: ListedScreen) {
@@ -62,11 +63,6 @@ function question(h: PhoneHost, ui: ReturnType<typeof nativeComponents<never>>, 
 	)
 }
 
-function countPart(count: number, singular: string, plural: string) {
-	if (count === 0) return ''
-	return `${count} ${count === 1 ? singular : plural}`
-}
-
 // Auth's one screen: the viewer's requests over the range, their sessions and the people, beside the one chosen. Someone not in yet sees why, and how to get in.
 export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): View.Content<never> {
 	const ui = nativeComponents<never>({hue: hues.auth, scheme})
@@ -83,8 +79,8 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): Vie
 			)
 		})
 	}
-	const directory = {board: screen.home.board, people: othersOf(screen), scheme} satisfies Directory
-	const listSubtitle = pipe(
+	const directory = {board: screen.home.board, people: screen.people, scheme} satisfies Directory
+	const counts = pipe(
 		[
 			countPart(
 				Option.match(directory.board, {onNone: Function.constant(0), onSome: board => board.rows.length}),
@@ -103,8 +99,8 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): Vie
 			detail: detail(h, screen, directory),
 			list: {
 				content: () => home(h, screen, directory),
-				read: readOf(screen),
-				subtitle: listSubtitle,
+				read: screen.home.read,
+				subtitle: screen.home.saved ? SAVED_VIEW : counts,
 				title: 'Auth',
 				toolbar: screen.toolbar
 			},

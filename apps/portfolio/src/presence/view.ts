@@ -1,4 +1,4 @@
-import {Option, pipe} from 'effect'
+import {DateTime, Function, Option, pipe} from 'effect'
 
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Component} from 'effect/ui'
@@ -15,8 +15,9 @@ import {ProfileScreen} from '#profile/screen.ts'
 import {ReadingSections} from '#profile/view.ts'
 
 // Italian law asks a VAT holder's website to show the number on its home page.
-const LEGAL_LINE = `© 2026 ${ProfileScreen.name} · VAT ${ProfileScreen.profile.vat}`
-const LEGAL_LINE_NARROW = `© 2026 · VAT ${ProfileScreen.profile.vat}`
+const YEAR = DateTime.getPartUtc(DateTime.nowUnsafe(), 'year')
+const LEGAL_LINE = `© ${YEAR} ${ProfileScreen.name} · VAT ${ProfileScreen.profile.vat}`
+const LEGAL_LINE_NARROW = `© ${YEAR} · VAT ${ProfileScreen.profile.vat}`
 
 export function ProfilePage(
 	elements: WebVocabulary,
@@ -29,7 +30,7 @@ export function ProfilePage(
 			subscriptions: () => presenceSubscriptions(host),
 			update: {
 				ColorChanged: ($, message) => $.evolve({color: message.color}),
-				CursorMoved: ($, message) => $.evolve({cursor: message.cursor}),
+				CursorMoved: ($, message) => $.evolve({cursor: Option.some(message.cursor)}),
 				Resized: ($, message) => $.evolve({viewport: message.viewport}),
 				SceneChanged: ($, message) => $.evolve({scene: message.scene})
 			},
@@ -37,7 +38,6 @@ export function ProfilePage(
 				const visitors = Option.getOrUndefined(
 					Option.map(AsyncResult.value(model.scene), scene => scene.visitors.length)
 				)
-				const stale = AsyncResult.isFailure(model.scene) && Option.isSome(AsyncResult.value(model.scene))
 				const connecting = AsyncResult.isFailure(model.scene) ? 'presence unavailable' : 'presence connecting'
 				const noun = visitors === 1 ? 'visitor' : 'visitors'
 				const presence = h.span
@@ -59,21 +59,26 @@ export function ProfilePage(
 					.attrs({'aria-label': 'Portfolio', tabindex: '0'})
 					.onMount(keepContactCvVisible)
 					.class(
-						'portfolio-page focus-visible:ring-border mouse:cursor-none relative min-h-0 flex-1 overflow-x-hidden overflow-y-scroll overscroll-contain focus-visible:ring-1 focus-visible:ring-inset print:h-auto print:overflow-visible'
+						'portfolio-page focus-visible:ring-border relative min-h-0 flex-1 overflow-x-hidden overflow-y-scroll overscroll-contain focus-visible:ring-1 focus-visible:ring-inset print:h-auto print:overflow-visible',
+						Option.isSome(model.cursor) && 'portfolio-drawn-cursor'
 					)
 					.children(
 						h.lazy(PresenceLayer, model.scene, model.viewport),
-						h.lazy(ReadingSections, stale ? 'stale' : 'current'),
-						h.div
-							.class('mouse:contents hidden print:hidden')
-							.children(
-								Cursor(
-									h,
-									{...model.cursor, color: model.color, id: VisitorId.make('own'), name: 'You'},
-									{own: true},
-									model.viewport
-								)
-							),
+						h.lazy(ReadingSections),
+						Option.match(model.cursor, {
+							onNone: Function.constUndefined,
+							onSome: cursor =>
+								h.div
+									.class('mouse:contents hidden print:hidden')
+									.children(
+										Cursor(
+											h,
+											{...cursor, color: model.color, id: VisitorId.make('own'), name: 'You'},
+											{own: true},
+											model.viewport
+										)
+									)
+						}),
 						h.footer
 							.class(
 								'border-border bg-background/95 pr-safe-right pb-safe-bottom pl-safe-left pointer-events-none fixed inset-x-0 bottom-0 z-50 border-t text-xs backdrop-blur print:hidden'

@@ -1,4 +1,4 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {Function, Option, pipe} from 'effect'
 
 import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
@@ -21,16 +21,10 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 	const ui = webComponents<never>()
 	return Option.match(shellProblem(h, ui, screen), {
 		onNone: () => {
-			// A sign-out the server did not confirm is told once, by the notice, not again as a failure.
-			const error = Option.filter(screen.error, text => !Option.contains(screen.accountSignOut.problem, text))
 			// Waiting for the board, the board failed with nothing saved to show, or nothing booked yet.
-			const empty = Option.exists(screen.itinerary, flights => Array.isReadonlyArrayEmpty(flights.directory))
+			const empty = Option.exists(screen.itinerary, flights => flights.count === 0)
 			const read = Option.match(screen.failure, {
-				onNone: () => ({
-					...READY,
-					loading: screen.loading,
-					problem: Option.liftPredicate('No bookings yet', () => empty)
-				}),
+				onNone: () => ({...READY, loading: screen.loading, problem: Option.liftPredicate('No bookings', () => empty)}),
 				onSome: problem => ({loading: false, problem: Option.some(problem), retry: true})
 			})
 			// What is asked of him over the legs: the delete question, the time to an airport, a failure, else the booking sheet.
@@ -47,7 +41,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 			const asked = Option.match(screen.dialog, {
 				onNone: () =>
 					pipe(
-						error,
+						screen.error,
 						Option.filter(() => !screen.pasteOpen),
 						Option.match({onNone: () => bookingSheet(h, screen), onSome: text => failureSheet(text, screen.reload)})
 					),

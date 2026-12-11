@@ -1,6 +1,6 @@
 import {Array, Filter, Number, Option, Order, Record, Schema, String, pipe} from 'effect'
 
-import {compactCountFormat} from '@deslop/components/format'
+import {compactCountFormat, inZone} from '@deslop/components/format'
 import type {SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
@@ -38,6 +38,16 @@ const MODES = [
 
 const PROMPTS = {logs: 'Search Logs', metrics: 'Search Metrics', operations: 'Search Operations'} as const
 
+// One line in the middle of the list, for what the search or the range has nothing of.
+function none(title: string, symbol: SFSymbol) {
+	return system
+		.Unavailable<never>()
+		.key('none')
+		.prop('title', title)
+		.prop('systemImage', symbol)
+		.prop('modifiers', [Modifier.cases.listRowBackground.make({color: '#00000000'})])
+}
+
 // The colour of the levels that need him.
 function toneOf(scheme: Scheme, level: LogLevel) {
 	if (level === 'error') return Option.some(palettes[scheme].error)
@@ -48,16 +58,11 @@ function toneOf(scheme: Scheme, level: LogLevel) {
 // What the log search found, newest first: an entry with a trace opens it; one without says all it has in its row.
 function logResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
 	const palette = palettes[scheme]
-	if (String.isEmpty(String.trim(filter.value))) return []
-	if (!filter.loading && !filter.failed && Array.isReadonlyArrayEmpty(filter.rows)) {
-		return [
-			system
-				.Unavailable<never>()
-				.key('none')
-				.prop('title', `No Logs for “${String.trim(filter.value)}”`)
-				.prop('systemImage', 'magnifyingglass')
-				.prop('modifiers', [Modifier.cases.listRowBackground.make({color: '#00000000'})])
-		]
+	const query = String.trim(filter.value)
+	if (String.isEmpty(query)) return []
+	if (filter.failed) return [none('Couldn’t Search Logs', 'exclamationmark.triangle')]
+	if (!filter.loading && Array.isReadonlyArrayEmpty(filter.rows)) {
+		return [none(`No Logs for “${query}”`, 'magnifyingglass')]
 	}
 	return [
 		section<never>(
@@ -71,6 +76,7 @@ function logResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
 					id: `log:${log.id}`,
 					mark: LogoTile<never>(system, {scheme, symbol: LEVELS[log.level], tint: color ?? palette.secondary}),
 					name: log.message,
+					value: inZone(log.time, 'second'),
 					wrap: true
 				}
 				return Option.match(log.trace, {
@@ -86,7 +92,7 @@ function logResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
 function metricResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
 	const palette = palettes[scheme]
 	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value)
-	if (Array.isReadonlyArrayEmpty(metrics)) return []
+	if (Array.isReadonlyArrayEmpty(metrics)) return [none('No Metrics in This Time Frame', 'chart.bar')]
 	const apps = pipe(
 		screen.metrics?.metrics ?? [],
 		Array.map(metric => metric.app),
@@ -139,15 +145,16 @@ export function home(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, filter: 
 	const query = pipe(filter.value, String.trim, String.toLowerCase)
 	const [failed, calm] = pipe(
 		screen.operations,
-		Array.filter(operation => String.includes(String.toLowerCase(operation.item.title), query)),
+		Array.filter(operation => String.includes(String.toLowerCase(operation.title), query)),
 		Array.partition(Filter.fromPredicate(operation => operation.failed))
 	)
 	const answer = Array.map(failed, operation =>
 		row<never>(system, {
 			color: palette.error,
-			id: operation.item.id,
+			id: operation.id,
 			mark: appTile(system, scheme, operation.key.app, apps),
-			name: operation.item.title,
+			name: operation.title,
+			subtitle: Option.getOrUndefined(operation.hint),
 			value: operation.failures
 		})
 	)
@@ -185,10 +192,14 @@ export function home(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, filter: 
 					`app:${group[0]}`,
 					String.capitalize(group[0]),
 					Array.map(group[1], operation =>
-						row<never>(system, {id: operation.item.id, name: operation.item.title, value: operation.runs})
+						row<never>(system, {id: operation.id, name: operation.title, value: operation.runs})
 					)
 				)
-			)
+			),
+			String.isNonEmpty(query) &&
+				Array.isReadonlyArrayEmpty(failed) &&
+				Array.isReadonlyArrayEmpty(calm) &&
+				none('No Matching Operations', 'magnifyingglass')
 		]
 		return list<never>(system, {
 			key: 'home',
@@ -207,11 +218,12 @@ export function home(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, filter: 
 	const drawn = boardOfActivity(screen.activity, scheme)
 	return BoardState(h, {
 		key: 'board',
-		props: {first: drawn.board.first, span: Option.some(screen.range)},
+		props: {first: drawn.board.first, span: Option.some(screen.activityRange)},
 		view: state => {
-			// The moment a finger is on, else the whole range.
+			// The moment a finger is on, else the whole range; a held chart is a picture of the range left, as on the web, so it names neither.
+			const held = screen.activityUnread
 			const moment = pipe(
-				Option.fromUndefinedOr(state.slot),
+				Option.filter(Option.fromUndefinedOr(state.slot), () => !held),
 				Option.flatMap(slot => indexOf(drawn.board, slot)),
 				Option.match({
 					onNone: () => ({
@@ -221,17 +233,24 @@ export function home(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, filter: 
 					onSome: index => drawn.board.moments[index] ?? {failures: 0, runs: 0}
 				})
 			)
+			const chart = boardChart(drawn.board, screen.activityRange, drawn.bars.total)
+			const cell = chartCell<never>(system, {
+				chart: held ? {...chart, readouts: []} : chart,
+				detail:
+					!held && moment.failures > 0
+						? {color: palette.error, text: `${compactCountFormat.format(moment.failures)} failed`}
+						: undefined,
+				pick: state.pick,
+				total: Option.some({unit: runsUnit(moment.runs), value: held ? '—' : compactCountFormat.format(moment.runs)})
+			})
 			return rows(
 				Option.some(
-					chartCell<never>(system, {
-						chart: boardChart(drawn.board, screen.range, drawn.bars.total),
-						detail:
-							moment.failures > 0
-								? {color: palette.error, text: `${compactCountFormat.format(moment.failures)} failed`}
-								: undefined,
-						pick: state.pick,
-						total: Option.some({unit: runsUnit(moment.runs), value: compactCountFormat.format(moment.runs)})
-					})
+					held && cell !== false
+						? cell.prop('modifiers', [
+								Modifier.cases.disabled.make({disabled: true}),
+								Modifier.cases.opacity.make({value: 0.4})
+							])
+						: cell
 				)
 			)
 		}

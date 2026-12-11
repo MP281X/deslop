@@ -2,7 +2,6 @@ import {Option, pipe} from 'effect'
 
 import type {Press, ToolbarMenuItemOptions} from '@deslop/components/model'
 import type {WebHost} from '@deslop/components/web/page'
-import {row, section} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
@@ -34,11 +33,6 @@ export function endAction(session: BoardRow) {
 		label: 'End session',
 		symbol: 'trash'
 	} satisfies ToolbarMenuItemOptions
-}
-
-// A session's page under its chart: where it is from.
-export function sessionDetail(h: WebHost, session: BoardRow) {
-	return section(h, 'session', '', [row(h, {id: 'address', name: 'Address', value: session.address})])
 }
 
 // The question before a browser session ends; it stays drawn while closed, and only its answers close it.

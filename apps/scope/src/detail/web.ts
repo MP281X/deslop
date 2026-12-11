@@ -125,25 +125,29 @@ function span(h: WebHost, screen: ScopeScreen, ready: Ready) {
 }
 
 // The chosen operation: its own chart over its runs, the chosen run's spans along time at full width, then the chosen span.
-function body(
-	h: WebHost,
-	screen: ScopeScreen,
-	ready: Ready,
-	chart: Option.Option<ReturnType<typeof chartCell<never>>>
-) {
+function body(h: WebHost, screen: ScopeScreen, ready: Ready, chart: ReturnType<typeof chartCell<never>>) {
 	const key = Option.match(screen.operationHeading, {onNone: () => ready.title, onSome: found => found.name})
-	const failed = Array.countBy(screen.runs, item => Option.isSome(item.problem))
 	return h.div.key(`operation:${key}`).children(
 		list(h, {
 			columns: true,
 			key: `runs:${key}`,
 			rows: [
 				kpiStrip(h, 'kpis', [
-					{label: 'Runs', value: countFormat.format(screen.runs.length)},
-					{color: failed > 0 ? ERROR : undefined, label: 'Failed', value: countFormat.format(failed)},
+					// Every run of the range, not only the kept ones listed below.
+					...Option.match(screen.operationHeading, {
+						onNone: Array.empty,
+						onSome: found => [
+							{label: 'Runs', value: countFormat.format(found.runs)},
+							{
+								color: found.failures > 0 ? ERROR : undefined,
+								label: 'Failed',
+								value: countFormat.format(found.failures)
+							}
+						]
+					}),
 					{label: 'Spans', value: countFormat.format(ready.chart.spans.length)}
 				]),
-				...Option.toArray(chart),
+				chart,
 				runs(h, screen)
 			]
 		}),
@@ -170,7 +174,7 @@ export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
 				Option.match(
 					Option.all({activity: Option.fromUndefinedOr(screen.activity), heading: screen.operationHeading}),
 					{
-						onNone: () => body(h, screen, found, Option.none()),
+						onNone: () => body(h, screen, found, false),
 						onSome: own => {
 							const drawn = boardOfActivity(own.activity, 'web')
 							return pipe(
@@ -182,24 +186,22 @@ export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
 										candidate.runtime === own.heading.key.runtime
 								),
 								Option.match({
-									onNone: () => body(h, screen, found, Option.none()),
+									onNone: () => body(h, screen, found, false),
 									onSome: index =>
 										picking(h, `detail:${own.heading.name}`, screen, drawn.board, picked =>
 											body(
 												h,
 												screen,
 												found,
-												Option.some(
-													chartCell(h, {
-														chart: boardChart(drawn.board, screen, picked, {
-															down: drawn.bars.rows[index]?.down ?? [],
-															height: 'clamp(160px, 28dvh, 320px)',
-															label: `${own.heading.name} runs`,
-															up: drawn.bars.rows[index]?.up ?? []
-														}),
-														total: Option.none()
-													})
-												)
+												chartCell(h, {
+													chart: boardChart(drawn.board, screen, picked, {
+														down: drawn.bars.rows[index]?.down ?? [],
+														height: 'clamp(160px, 28dvh, 320px)',
+														label: `${own.heading.name} runs`,
+														up: drawn.bars.rows[index]?.up ?? []
+													}),
+													total: Option.none()
+												})
 											)
 										)
 								})

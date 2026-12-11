@@ -13,8 +13,6 @@ import type {MirrorBar, MirrorTick} from '#src/shared/slots.ts'
 
 // A bar fills this much of its slot, leaving the rest as the gap to the next.
 const BAR = 0.62
-// A bar's brightness is drawn in these steps, so bars of one colour and brightness share a path.
-const LEVELS = 16
 // The round steps a gridline may take, times a power of ten.
 const STEPS = [1, 2, 2.5, 5, 10]
 
@@ -82,11 +80,8 @@ export type MirrorOptions = {
 }
 
 function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, options: {readonly up: boolean}) {
-	const groups = pipe(
-		mirrorSpans(bars),
-		Array.map(span => ({...span, level: Number.round(span.opacity * LEVELS, 0)})),
-		Array.groupBy(span => `${span.color}|${span.level}`)
-	)
+	// Bars of one colour share a path.
+	const groups = Array.groupBy(mirrorSpans(bars), span => span.color)
 	return h
 		.el('svg')
 		.attrs({
@@ -96,9 +91,8 @@ function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, option
 			viewBox: `0 0 ${slots} 100`
 		})
 		.children(
-			Array.map(Record.toEntries(groups), entry => {
-				const first = Array.headNonEmpty(entry[1])
-				return h
+			Array.map(Record.toEntries(groups), entry =>
+				h
 					.el('path')
 					.key(entry[0])
 					.attrs({
@@ -110,9 +104,9 @@ function half<M>(h: Html.H<M>, bars: readonly MirrorBar[], slots: number, option
 							}),
 							Array.join('')
 						),
-						style: `fill:${first.color};opacity:${(first.level / LEVELS).toFixed(2)}`
+						style: `fill:${entry[0]}`
 					})
-			})
+			)
 		)
 }
 
@@ -128,11 +122,11 @@ function gridOf(bars: readonly MirrorBar[], format: (value: number) => string, m
 		)
 	)
 	const power = 10 ** Math.floor(Math.log10(most / minSteps))
-	// Counts never step by a fraction.
+	// Counts never step by a fraction, so 2.5 is no step below 10.
 	const step = Number.max(
 		1,
 		pipe(
-			Array.findFirst(STEPS, size => size * power >= most / minSteps),
+			Array.findFirst(STEPS, size => (size * power) % 1 === 0 && size * power >= most / minSteps),
 			Option.getOrElse(Function.constant(10)),
 			size => size * power
 		)
@@ -214,7 +208,9 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 					.style({'--at': String.String(options.picked / options.slots), '--width': String.String(1 / options.slots)}),
 			upperHalf,
 			lowerHalf,
+			// A held chart is a picture: it takes no key either.
 			options.moment !== undefined &&
+				options.held !== true &&
 				h.input
 					.key('scrub')
 					.class('design-scrub')

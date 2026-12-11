@@ -241,7 +241,7 @@ const ProcessCounters = Schema.Struct({
 	user: Schema.FiniteFromString
 })
 
-// Linux omits VmRSS for kernel threads and zombies, which own no resident userspace memory; a missing or empty Pid or PPid fails the reading.
+// A process's memory is its private resident memory (RssAnon): VmRSS also counts the binary and libraries its siblings map, so many instances of one executable would add up to more than their service holds. Linux omits it for kernel threads and zombies, which own none; a missing or empty Pid or PPid fails the reading.
 
 const processCounters = Effect.fnUntraced(function* (stat: string) {
 	const fields = yield* Effect.fromOption(statFields(stat))
@@ -294,7 +294,7 @@ export const processes = Effect.fn('Sources.processes')(function* (ownerOf: (cgr
 					}
 					const parsed = yield* Schema.decodeUnknownEffect(ProcessStatus)({
 						memory: pipe(
-							Record.get(values, 'VmRSS'),
+							Record.get(values, 'RssAnon'),
 							Option.getOrElse(Function.constant('')),
 							String.split(/\s+/u),
 							Array.head,

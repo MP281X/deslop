@@ -168,8 +168,9 @@
 	backdrop-filter: blur(28px) saturate(2.2);
 }
 
-/* Over links the browser's own pointer would return beside the drawn cursor. */
-.portfolio-page a {
+/* Once the drawn cursor follows the mouse, the browser's own pointer hides, over links too; until then it stays. */
+.portfolio-drawn-cursor,
+.portfolio-drawn-cursor a {
 	@variant mouse {
 		cursor: none;
 	}
@@ -229,8 +230,8 @@
 
 .portfolio-cv-bar {
 	position: fixed;
-	inset-inline: 0;
-	top: 0;
+	/* Fixed boxes skip the shell's safe-area padding, so the bar keeps clear of the notch itself. */
+	inset: env(safe-area-inset-top) env(safe-area-inset-right) auto env(safe-area-inset-left);
 	z-index: 30;
 	display: flex;
 	align-items: center;

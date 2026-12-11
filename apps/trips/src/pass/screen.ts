@@ -1,4 +1,4 @@
-import {Array, DateTime, Function, HashSet, Option, String, pipe} from 'effect'
+import {Array, DateTime, Function, HashSet, Option, pipe} from 'effect'
 
 import {clockIn} from '@deslop/components/format'
 
@@ -17,8 +17,9 @@ import {
 	titleOf,
 	travellersLine
 } from '#flights/shared.ts'
-import {onwardOf, row} from '#itinerary/screen.ts'
-import {changeWords, departureTimes, inSpan, movedFrom, present, troubleOf} from '#itinerary/shared.ts'
+import {onwardOf} from '#itinerary/screen.ts'
+import {changeWords, departureTimes, inSpan, movedFrom, troubleOf} from '#itinerary/shared.ts'
+import type {ProblemStatus} from '#itinerary/shared.ts'
 import {boardsAt, delayOf, spanLabel, stepOf} from '#journey/shared.ts'
 
 const PASS_PHASES: Partial<Record<FlightPhase, string>> = {
@@ -32,34 +33,24 @@ const TRAIN_PHASES: Partial<Record<FlightPhase, string>> = {airborne: 'On the tr
 
 export type BoardingPass = ReturnType<typeof boardingPass>
 
+// A line of the pass under its hero: its name, a quiet line under it, its time or seat, and colour when something is wrong with it.
+export type PassRow = {
+	readonly id: string
+	readonly name: string
+	readonly status: Option.Option<ProblemStatus>
+	readonly subtitle: string
+	readonly value: Option.Option<string>
+}
+
 // The secondary place label under a route's code: full station name for trains, else the city when distinct from the airport code.
 export function endCity(pass: BoardingPass, end: BoardingPass['from']) {
 	if (pass.train) return end.name
 	return end.code === end.city ? '' : end.city
 }
 
-// Split day facts into at most four short high-signal boarding-pass strip items and the rest for the details list, omitting Flight/Train already carried in the pass headline.
-export function splitPassFacts(pass: BoardingPass) {
-	const all = Array.filter(
-		[
-			...present(pass.boarding, boarding => ({
-				label: boarding.estimated ? 'Estimated boarding' : 'Boarding',
-				value: Array.join(
-					Array.getSomes([Option.some(boarding.time), Option.map(boarding.was, was => `was ${was}`), boarding.left]),
-					' · '
-				)
-			})),
-			...pass.facts
-		],
-		fact => fact.label !== 'Flight' && fact.label !== 'Train'
-	)
-	const hero = pipe(
-		all,
-		Array.filter(fact => fact.value !== '—' && fact.value.length <= 14),
-		Array.take(4)
-	)
-	const heroLabels = HashSet.fromIterable(Array.map(hero, fact => fact.label))
-	return {hero, rest: Array.filter(all, fact => !HashSet.has(heroLabels, fact.label))}
+// A fact the pass knows, none when it does not.
+function fact(label: string, value: Option.Option<string>) {
+	return Option.map(value, found => ({label, value: found}))
 }
 
 export function boardingPass(
@@ -68,105 +59,102 @@ export function boardingPass(
 	now: DateTime.Utc,
 	options: {readonly documents?: readonly FlightDocument[]; readonly privateDetails: boolean}
 ) {
-	const onward = onwardOf(flight, flights)
 	const train = flight.mode === 'train'
 	const ends = endsOf(flight)
-	const gate = gateAt(flight, now).current
-	const terminal = Option.flatMap(flight.live, live => live.departureTerminal)
-	const seats = travellersLine(flight, traveller => traveller.seat)
-	const groups = travellersLine(flight, traveller => traveller.boardingGroup)
 	const boarding = boardsAt(flight)
-	const boardingTime = clockIn(boarding, flight.from.timeZone)
-	const aircraft = Option.flatMap(flight.live, live => live.aircraft)
-	const boarded = Option.flatMap(flight.boardingAt, booked => movedFrom(booked, boarding, flight.from.timeZone))
 	const problem = troubleOf(flight, now)
-	const times = departureTimes(flight)
-	const number = titleOf(flight)
-	const facts = [
-		{label: train ? 'Train' : 'Flight', value: Option.some(number)},
-		...Option.toArray(Option.liftPredicate({label: 'Terminal', value: terminal}, () => !train)),
-		{label: postOf(flight), value: gate},
-		...Option.toArray(Option.liftPredicate({label: 'Seat', value: seats}, () => options.privateDetails)),
-		...Option.toArray(Option.liftPredicate({label: 'Group', value: groups}, () => options.privateDetails && !train))
-	]
+	const several = flight.travellers.length > 1
+	// A train is boarded at its departure: it has no boarding time of its own.
+	const boards = Option.liftPredicate(
+		line([
+			Option.some(clockIn(boarding, flight.from.timeZone)),
+			pipe(
+				flight.boardingAt,
+				Option.flatMap(booked => movedFrom(booked, boarding, flight.from.timeZone)),
+				Option.map(was => `was ${was}`)
+			),
+			pipe(
+				DateTime.distance(now, boarding),
+				Option.liftPredicate(
+					() => DateTime.isGreaterThan(boarding, now) && !Option.exists(problem, issue => issue.status === 'error')
+				),
+				Option.map(inSpan)
+			)
+		]),
+		() => !train
+	)
+	// What is known about the leg, each once: the short ones on the pass's strip, the rest under it.
+	const known = Array.getSomes([
+		fact(Option.contains(flight.boardingAt, boarding) ? 'Boarding' : 'Estimated boarding', boards),
+		fact(
+			'Terminal',
+			pipe(
+				flight.live,
+				Option.flatMap(live => live.departureTerminal),
+				Option.filter(() => !train)
+			)
+		),
+		fact(postOf(flight), gateAt(flight, now).current),
+		fact(
+			'Seat',
+			Option.filter(
+				travellersLine(flight, traveller => traveller.seat),
+				() => options.privateDetails
+			)
+		),
+		fact(
+			'Group',
+			Option.filter(
+				travellersLine(flight, traveller => traveller.boardingGroup),
+				() => options.privateDetails && !train
+			)
+		)
+	])
+	const facts = pipe(
+		known,
+		Array.filter(found => found.value.length <= 14),
+		Array.take(4)
+	)
+	const onStrip = HashSet.fromIterable(Array.map(facts, found => found.label))
 	const matchingDocs = Array.filter(
 		options.documents ?? Array.empty<FlightDocument>(),
 		doc => options.privateDetails && doc.flightId === flight.id
 	)
-	const documents = Array.map(matchingDocs, (doc, index) => {
-		const kind = doc.mime === 'application/pdf' ? 'Ticket PDF' : 'Ticket image'
-		return {id: doc.id, label: matchingDocs.length === 1 ? kind : `${kind} ${index + 1}`, mime: doc.mime}
-	})
-	const travellers = Array.flatMap(options.privateDetails ? flight.travellers : Array.empty(), (traveller, index) => {
-		const detail = line([labelled('Group', traveller.boardingGroup), traveller.confirmation])
-		if (
-			flight.travellers.length === 1 &&
-			Option.isNone(traveller.name) &&
-			detail === '' &&
-			traveller.status !== 'cancelled'
-		) {
-			return []
-		}
-		return [
-			row(
-				`traveller-${index}`,
-				Option.getOrElse(traveller.name, Function.constant('Traveller')),
-				detail,
-				traveller.seat,
-				{
-					problem: Option.liftPredicate(
-						{
-							reason: line([Option.some('Cancelled'), Option.liftPredicate(detail, text => text !== '')]),
-							status: 'error' as const
-						},
-						() => traveller.status === 'cancelled'
-					)
-				}
-			)
-		]
-	})
-	const date = dateOf(flight)
+	const times = departureTimes(flight)
 	return {
-		aircraft,
 		airline: flight.airline,
-		// A train is boarded at its departure: it has no boarding time of its own.
-		boarding: Option.liftPredicate(
-			{
-				estimated: !Option.contains(flight.boardingAt, boarding),
-				left: pipe(
-					DateTime.distance(now, boarding),
-					Option.liftPredicate(
-						() => DateTime.isGreaterThan(boarding, now) && !Option.exists(problem, issue => issue.status === 'error')
-					),
-					Option.map(inSpan)
-				),
-				time: boardingTime,
-				was: boarded
-			},
-			() => !train
-		),
-		connection: Option.map(onward, to => {
+		connection: Option.map(onwardOf(flight, flights), to => {
 			const change = changeWords(flight, to)
-			const target = `${titleOf(to)} to ${cityOf(to.to)}`
-			return row('connection', change.label, target, Option.some(clockIn(departureOf(to), to.from.timeZone)), {
-				problem: Option.liftPredicate(
-					{reason: line([Option.some(target), change.was]), status: 'warning' as const},
-					() => change.tight
-				),
-				target: to.id
-			})
+			return {
+				id: 'connection',
+				name: `${titleOf(to)} to ${cityOf(to.to)}`,
+				status: Option.liftPredicate('warning' as const, () => change.tight),
+				subtitle: line([Option.some(change.label), change.was]),
+				target: to.id,
+				value: Option.some(clockIn(departureOf(to), to.from.timeZone))
+			}
 		}),
-		documents,
-		facts: Array.map(facts, fact => ({label: fact.label, value: Option.getOrElse(fact.value, Function.constant('—'))})),
+		details: [
+			...Array.filter(known, found => !HashSet.has(onStrip, found.label)),
+			...Option.toArray(
+				fact(
+					'Aircraft',
+					Option.flatMap(flight.live, live => live.aircraft)
+				)
+			)
+		],
+		documents: Array.map(matchingDocs, (doc, index) => {
+			const kind = doc.mime === 'application/pdf' ? 'Ticket PDF' : 'Ticket image'
+			return {id: doc.id, label: matchingDocs.length === 1 ? kind : `${kind} ${index + 1}`, mime: doc.mime}
+		}),
+		facts,
 		from: {
 			city: cityOf(flight.from),
 			code: ends.from,
 			name: flight.from.name,
 			time: Option.getOrElse(times.value, Function.constant(''))
 		},
-		// Italo's number already names it: "Italo 8111", never "Italo · Italo 8111".
-		headline: String.startsWith(number, flight.airline) ? number : `${flight.airline} · ${number}`,
-		line: `${date} · ${spanLabel(DateTime.distance(departureOf(flight), arrivalOf(flight)))}`,
+		line: `${dateOf(flight)} · ${spanLabel(DateTime.distance(departureOf(flight), arrivalOf(flight)))}`,
 		// What the flight is doing now, with any delay beside it.
 		status: pipe(
 			problem,
@@ -189,12 +177,42 @@ export function boardingPass(
 			flight.live,
 			Option.flatMap(live => live.stops),
 			Option.getOrElse(Array.empty),
-			Array.map((stop, index) =>
-				row(`stop-${index}`, stop.name, '', Option.some(clockIn(stop.at, flight.from.timeZone)))
+			Array.map(
+				(stop, index) =>
+					({
+						id: `stop-${index}`,
+						name: stop.name,
+						status: Option.none(),
+						subtitle: '',
+						value: Option.some(clockIn(stop.at, flight.from.timeZone))
+					}) satisfies PassRow
 			)
 		),
+		// The operator is on the pass's hero, so the title is the number alone.
+		title: titleOf(flight),
 		to: {city: cityOf(flight.to), code: ends.to, name: flight.to.name, time: arrivalClockOf(flight)},
 		train,
-		travellers
+		// Who sits where. One traveller's seat and group are the pass's own, and their cancellation is the leg's.
+		travellers: Array.flatMap(options.privateDetails ? flight.travellers : Array.empty(), (traveller, index) => {
+			const cancelled = several && traveller.status === 'cancelled'
+			const subtitle = line([
+				Option.liftPredicate('Cancelled', () => cancelled),
+				labelled(
+					'Group',
+					Option.filter(traveller.boardingGroup, () => several)
+				),
+				traveller.confirmation
+			])
+			if (!several && Option.isNone(traveller.name) && subtitle === '') return []
+			return [
+				{
+					id: `traveller-${index}`,
+					name: Option.getOrElse(traveller.name, Function.constant('Traveller')),
+					status: Option.liftPredicate('error' as const, () => cancelled),
+					subtitle,
+					value: Option.filter(traveller.seat, () => several)
+				} satisfies PassRow
+			]
+		})
 	}
 }

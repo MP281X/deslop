@@ -1,13 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
-import {Cause, Option} from 'effect'
+import {Array, Cause, DateTime, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {AuthError, AuthReason, UserId} from '@deslop/runtime/shared/auth'
 
 import {PeopleReadError, Person} from './contract.ts'
-import {notice, personDetail} from './screen.ts'
+import {answersTo, othersOf, problem} from './screen.ts'
 
 it('a failed directory refresh keeps the permitted person but an actual refusal clears it', () => {
 	const person = Person.make({
@@ -20,28 +20,21 @@ it('a failed directory refresh keeps the permitted person but an actual refusal 
 		since: Option.none()
 	})
 	const previousSuccess = Option.some(AsyncResult.success([person]))
-	const stale = personDetail(
-		AsyncResult.failure(Cause.fail(PeopleReadError.make({cause: Option.none(), message: 'Cannot read people'})), {
-			previousSuccess
-		}),
-		person.id,
-		{account: [], signOut: []},
-		Option.none()
+	const stale = AsyncResult.failure(
+		Cause.fail(PeopleReadError.make({cause: Option.none(), message: 'Cannot read people'})),
+		{previousSuccess}
 	)
 	assert.deepStrictEqual(
-		Option.map(stale.detail.person, found => found.item.id),
-		Option.some(person.id)
+		Array.map(othersOf(stale, UserId.make('github:1'), DateTime.makeUnsafe(0)), found => found.item.id),
+		[person.id]
 	)
-	assert.deepStrictEqual(stale.detail.notes, [notice('Couldn’t refresh people', Option.some('people'))])
-	const refused = personDetail(
-		AsyncResult.failure(
-			Cause.fail(AuthError.make({cause: Option.none(), message: 'Refused', reason: AuthReason.cases.Refused.make({})})),
-			{previousSuccess}
-		),
-		person.id,
-		{account: [], signOut: []},
-		Option.none()
+	assert.lengthOf(answersTo(stale, person.id, Option.none()), 2)
+	assert.deepStrictEqual(problem(stale, 'people'), [{retry: true, text: 'Couldn’t refresh people'}])
+	const refused = AsyncResult.failure(
+		Cause.fail(AuthError.make({cause: Option.none(), message: 'Refused', reason: AuthReason.cases.Refused.make({})})),
+		{previousSuccess}
 	)
-	assert.isTrue(Option.isNone(refused.detail.person))
-	assert.deepStrictEqual(refused.detail.notes, [notice('Access denied')])
+	assert.deepStrictEqual(othersOf(refused, UserId.make('github:1'), DateTime.makeUnsafe(0)), [])
+	assert.deepStrictEqual(answersTo(refused, person.id, Option.none()), [])
+	assert.deepStrictEqual(problem(refused, 'people'), [{retry: false, text: 'Access denied'}])
 })

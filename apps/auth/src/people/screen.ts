@@ -4,15 +4,15 @@ import type {DateTime} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {ageOf, inZone} from '@deslop/components/format'
-import type {SymbolName, ToolbarActionOptions, ToolbarMenuItemOptions} from '@deslop/components/model'
+import type {SymbolName, ToolbarMenuItemOptions} from '@deslop/components/model'
 import type {RowData} from '@deslop/components/row'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {UserId, avatarOf} from '@deslop/runtime/shared/auth'
-import type {SessionId} from '@deslop/runtime/shared/auth'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {Reader} from '#reads'
-import {AuthReadFailure, HomeChoice, readValue} from '#reads'
+import {AuthReadFailure, readValue} from '#reads'
 
 import {PeopleReadError, Person} from './contract.ts'
 import type {Account} from './contract.ts'
@@ -42,9 +42,9 @@ const Answer = pipe(
 	})
 )
 
-// What Auth's toolbar names: a step on the home, or an answer to a person waiting.
+// What Auth's toolbar names: the home's range, or an answer to a person waiting.
 export type Choice = typeof Choice.Type
-export const Choice = Schema.Union([HomeChoice, Answer])
+export const Choice = Schema.Union([TimeFrame, Answer])
 
 // The people an admin sees, the answer to a request for access and the person they are asked to confirm denying, with the messages that fill them.
 export const peopleFields = {
@@ -56,40 +56,19 @@ export const peopleMessages = {
 	Admission: {error: Schema.OptionFromOptionalKey(Schema.String), id: UserId, viewer: UserId},
 	Answer: {answer: Answer},
 	CancelDeny: {},
-	Choose: {id: HomeChoice},
+	Choose: {id: TimeFrame},
 	ConfirmDeny: {},
-	People: {result: PeopleRead, viewer: UserId},
-	Select: {id: UserId}
+	People: {result: PeopleRead, viewer: UserId}
 }
 
-export type Mark = typeof Mark.Type
-export const Mark = Schema.TaggedUnion({
-	Avatar: {initial: Schema.String, url: Schema.OptionFromOptional(Schema.String)},
-	Device: {device: Schema.Literals(['phone', 'computer'])}
-})
+// A person's row, their picture (or initial where they have none) and whether they wait to join; the detail answers their request.
+export type AuthRow = {item: RowData<UserId>; mark: {initial: string; url: Option.Option<string>}; waiting: boolean}
 
-// A row, its mark and whether the person waits to join; the detail answers their request.
-export type AuthRow = {item: RowData<SessionId | UserId>; mark: Mark; waiting: boolean}
+// What a read says instead of its rows, and whether asking again can help.
+export type Notice = {retry: boolean; text: string}
 
-// A titled card of entries, or an untitled one.
-export type Group = {entries: readonly Entry[]; title: string}
-
-// What a detail pane holds: the person's headline, its cards and the notices below them.
-export type Detail = {groups: readonly Group[]; notes: readonly Entry[]; person: Option.Option<AuthRow>}
-
-export type Notice = {kind: 'notice'; retry: Option.Option<Reader>; text: string}
-export type Entry =
-	| {kind: 'row'; row: AuthRow}
-	| {id: string; kind: 'skeleton'}
-	| {kind: 'empty'; text: string}
-	| Notice
-
-export function empty(text: string) {
-	return {kind: 'empty', text} satisfies Entry
-}
-
-export function notice(text: string, retry = Option.none<Reader>()) {
-	return {kind: 'notice', retry, text} satisfies Notice
+function notice(text: string, options: {readonly retry: boolean}) {
+	return {retry: options.retry, text} satisfies Notice
 }
 
 // An answer is on its way, so no other answer can be given yet.
@@ -97,38 +76,23 @@ export function isPending(admission: Option.Option<Admission>) {
 	return Option.exists(admission, found => found.pending)
 }
 
-export function row(item: AuthRow) {
-	return {kind: 'row', row: item} satisfies Entry
-}
-
-export function loading(reader: Reader, count: number) {
-	return Array.makeBy(count, index => ({id: `loading-${reader}-${index}`, kind: 'skeleton'}) satisfies Entry)
-}
-
 export function problem(result: AsyncResult.AsyncResult<unknown, unknown>, reader: Reader) {
-	if (isSavedRead(result)) return [notice(SAVED_VIEW, Option.some(reader))]
+	if (isSavedRead(result)) return [notice(SAVED_VIEW, {retry: true})]
 	return Option.match(blockingFailure(result), {
-		onNone: () => (AsyncResult.isFailure(result) ? [notice(`Couldn’t refresh ${reader}`, Option.some(reader))] : []),
+		onNone: () => (AsyncResult.isFailure(result) ? [notice(`Couldn’t refresh ${reader}`, {retry: true})] : []),
 		onSome: failure => {
-			if (needsSignInCause(failure)) return [notice('Signing in…')]
-			if (isDeniedCause(failure)) return [notice('Access denied')]
-			return [notice(`Couldn’t load ${reader}`, Option.some(reader))]
+			if (needsSignInCause(failure)) return [notice('Signing in…', {retry: false})]
+			if (isDeniedCause(failure)) return [notice('Access denied', {retry: false})]
+			return [notice(`Couldn’t load ${reader}`, {retry: true})]
 		}
 	})
-}
-
-export function group(title: string, entries: readonly Entry[]) {
-	return {entries, title} satisfies Group
 }
 
 function lineOf(parts: readonly unknown[]) {
 	return pipe(parts, Array.filter(String.isString), Array.join(' · '))
 }
 
-export function personRow(
-	person: Account,
-	membership: Option.Option<{readonly member: Person; readonly now: DateTime.Utc}>
-) {
+function personRow(person: Account, membership: Option.Option<{readonly member: Person; readonly now: DateTime.Utc}>) {
 	const username = Option.isSome(person.fullName) && `@${person.name}`
 	const waiting = person.role === 'Waiting'
 	return {
@@ -156,12 +120,14 @@ export function personRow(
 				return Option.map(listed.member.since, at => inZone(at, 'month'))
 			})
 		},
-		mark: Mark.cases.Avatar.make({
-			initial: String.toUpperCase(String.slice(person.name, 0, 1)),
-			url: avatarOf(person.id)
-		}),
+		mark: {initial: String.toUpperCase(String.slice(person.name, 0, 1)), url: avatarOf(person.id)},
 		waiting
 	} satisfies AuthRow
+}
+
+// Under a waiting person's name: that they ask to join.
+export function waitingLine(person: AuthRow) {
+	return Option.getOrUndefined(Option.map(person.item.problem, found => found.reason))
 }
 
 export type AdmissionItem = ToolbarMenuItemOptions & {symbol: SymbolName}
@@ -177,98 +143,34 @@ export function denialOf(people: PeopleRead, target: Option.Option<AdmissionTarg
 	)
 }
 
-// The people an admin lists, the viewer in their own account's words, as one list with those waiting for approval first.
-export function peopleGroups(
-	people: PeopleRead,
-	viewer: Account,
-	now: DateTime.Utc,
-	notices: readonly Entry[]
-): readonly Group[] {
-	return Option.match(readValue(people), {
-		onNone: () => (Array.isReadonlyArrayEmpty(notices) ? [] : [group('', notices)]),
-		onSome: rows => {
-			if (Array.isReadonlyArrayEmpty(rows)) return [group('', [empty('No people'), ...notices])]
-			return [
-				group('', [
-					...Array.map(rows, person =>
-						row(personRow(person.id === viewer.id ? viewer : person, Option.some({member: person, now})))
-					),
-					...notices
-				])
-			]
-		}
-	})
+// The people an admin lists beside their own sessions: everyone but the viewer, those waiting for approval first.
+export function othersOf(people: PeopleRead, viewer: UserId, now: DateTime.Utc) {
+	return pipe(
+		Option.getOrElse(readValue(people), Array.empty<Person>),
+		Array.filter(person => person.id !== viewer),
+		Array.map(person => personRow(person, Option.some({member: person, now})))
+	)
 }
 
-export type Found = {actions: readonly ToolbarActionOptions[]; detail: Detail}
-
-// One person's detail for an admin: their headline, and the answer to their request for access.
-export function personDetail(
-	people: PeopleRead,
-	id: UserId,
-	tail: {readonly account: readonly Entry[]; readonly signOut: readonly Entry[]},
-	admission: Option.Option<Admission>
-): Found {
+// An admin's answers to a person waiting to join, disabled while one is on its way; each ID names the person it answers.
+export function answersTo(people: PeopleRead, id: UserId, admission: Option.Option<Admission>) {
+	const pending = isPending(admission)
 	return pipe(
 		readValue(people),
-		Option.flatMap(rows => Array.findFirst(rows, candidate => candidate.id === id)),
+		Option.flatMap(rows => Array.findFirst(rows, person => person.id === id && person.role === 'Waiting')),
 		Option.match({
-			onNone: () => {
-				if (AsyncResult.isInitial(people)) {
-					return {
-						actions: [],
-						detail: {groups: [group('', loading('people', 1))], notes: tail.signOut, person: Option.none()}
-					}
-				}
-				const issues = problem(people, 'people')
-				return {
-					actions: [],
-					detail: {
-						groups: [],
-						notes: [
-							...(Array.isReadonlyArrayNonEmpty(issues) ? issues : [notice('Person not found')]),
-							...tail.signOut
-						],
-						person: Option.none()
-					}
-				}
-			},
-			onSome: person => {
-				const waiting = person.role === 'Waiting'
-				const pending = isPending(admission)
-				const notes = Option.match(
-					pipe(
-						admission,
-						Option.filter(found => found.id === id),
-						Option.flatMap(found => found.error),
-						Option.map(error => notice(error))
-					),
+			onNone: Array.empty<AdmissionItem>,
+			onSome: person =>
+				[
 					{
-						onNone: () => (waiting ? Array.empty() : [notice('Only your browser sessions are visible')]),
-						onSome: Array.of
-					}
-				)
-				return {
-					// Each ID names the person it answers.
-					actions: waiting
-						? ([
-								{
-									destructive: true,
-									disabled: pending,
-									id: `deny:${person.id}`,
-									label: `Deny @${person.name}`,
-									symbol: 'xmark'
-								},
-								{disabled: pending, id: `approve:${person.id}`, label: `Approve @${person.name}`, symbol: 'checkmark'}
-							] satisfies readonly AdmissionItem[])
-						: [],
-					detail: {
-						groups: [],
-						notes: [...notes, ...problem(people, 'people'), ...tail.signOut, ...tail.account],
-						person: Option.some(personRow(person, Option.none()))
-					}
-				}
-			}
+						destructive: true,
+						disabled: pending,
+						id: `deny:${person.id}`,
+						label: `Deny @${person.name}`,
+						symbol: 'xmark'
+					},
+					{disabled: pending, id: `approve:${person.id}`, label: `Approve @${person.name}`, symbol: 'checkmark'}
+				] satisfies readonly AdmissionItem[]
 		})
 	)
 }

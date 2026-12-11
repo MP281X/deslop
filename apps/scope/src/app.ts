@@ -1,8 +1,8 @@
-import {Array, Predicate, Schema} from 'effect'
+import {Schema} from 'effect'
 
 import type {Component, View} from 'effect/ui'
 
-import {signOutChoice} from '@deslop/components/model'
+import {accountMenu, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -30,33 +30,17 @@ export function scopeApp() {
 		elements: View.Vocabulary<V>,
 		view: (h: View.WithTags<never, unknown, V>, screen: ScopeScreen) => View.Content<never, R>
 	) {
-		return app(elements, (h, screen) => {
-			if (screen.signOutAccount === undefined) return view(h, screen)
-			return view(h, {
+		return app(elements, (h, screen) =>
+			view(h, {
 				...screen,
 				toolbar: {
 					actions: [
-						{
-							id: 'options',
-							label: 'Scope controls',
-							menu: [
-								...(Predicate.isString(screen.signOutAccount)
-									? [{disabled: true, id: 'account', label: `@${screen.signOutAccount}`}]
-									: Array.empty()),
-								{
-									disabled: screen.accountSignOut.pending,
-									id: 'sign-out',
-									label: 'Sign out',
-									symbol: 'rectangle.portrait.and.arrow.right'
-								}
-							],
-							symbol: 'ellipsis'
-						},
+						...accountMenu({account: screen.signOutAccount, app: 'Scope', pending: screen.accountSignOut.pending}),
 						...screen.toolbar.actions
 					],
 					choose: signOutChoice(screen.toolbar.choose, screen.accountSignOut.pressWhen)
-				} satisfies ToolbarOptions
+				}
 			})
-		})
+		)
 	}
 }

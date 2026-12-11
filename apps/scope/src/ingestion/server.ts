@@ -47,10 +47,12 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		// Live pages include rows, indexes and search. Enforce the disk guard in the export transaction before acknowledging.
 		const boundSize = Effect.gen(function* () {
 			const state = {size: yield* store.retainedSize()}
-			if (state.size.bytes > RETAINED_BYTES) {
+			const evictsMetrics = state.size.bytes > RETAINED_BYTES && state.size.metrics
+			while (state.size.bytes > RETAINED_BYTES && state.size.metrics) {
 				yield* store.deleteMetrics(Option.none())
 				state.size = yield* store.retainedSize()
 			}
+			if (evictsMetrics) yield* Reactivity.invalidate(['telemetry'])
 			while (state.size.bytes > RETAINED_BYTES && state.size.traces) {
 				yield* publish(yield* store.deleteTraces(Option.none()))
 				// The emergency path merges search deletion markers before remeasuring live pages.

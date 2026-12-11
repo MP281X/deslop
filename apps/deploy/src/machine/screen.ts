@@ -1,21 +1,19 @@
-import {Array, DateTime, Duration, Function, Number, Option, Order, Record, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Record, String, pipe} from 'effect'
+
+import {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, SLOTS, bars} from '@deslop/components/board'
-import type {BarPart} from '@deslop/components/board'
+import {READY} from '@deslop/components/panes'
+import type {PaneRead} from '@deslop/components/panes'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {AppId, ItemId} from '#inventory/contract.ts'
-import type {Snapshot} from '#inventory/contract.ts'
+import {ItemId} from '#inventory/contract.ts'
+import type {AppId, Snapshot} from '#inventory/contract.ts'
 import {shown} from '#inventory/screen.ts'
-import {ownerNames} from '#inventory/shared.ts'
 import type {AppSample, MachineHistory, Sample} from '#metrics/contract.ts'
-import {cpuPercentOf, diskReadings, gibOf, machineReadings, workloadUsage} from '#metrics/screen.ts'
-
-const GIB = 1024 ** 3
-// A service stays on the board when, in the range, it used this much CPU (of the machine) or memory (GiB) at some moment.
-const BUSY_CPU = 4
-const BUSY_MEMORY = 1
+import {bytesLabel} from '#metrics/screen.ts'
+import type {MetricsRead} from '#metrics/screen.ts'
 
 export const MACHINE = ItemId.make('machine')
 
@@ -27,44 +25,26 @@ export function machineHost(snapshot: Snapshot) {
 	)
 }
 
-export function memoryLabel(gib: number) {
-	if (gib >= 10) return `${gib.toFixed(0)} GB`
-	if (gib >= 1) return `${gib.toFixed(1)} GB`
-	return `${(gib * 1024).toFixed(0)} MB`
-}
-
-// RAM used against what the machine holds, so the row says what its number is.
-export function ramLabel(used: number, total: number) {
-	return total > 0 ? `${memoryLabel(used)} / ${memoryLabel(total)}` : memoryLabel(used)
+// What is used of what there is, so the figure says what its number is.
+export function usedLabel(used: number, total: number) {
+	return total > 0 ? `${bytesLabel(used)} / ${bytesLabel(total)}` : bytesLabel(used)
 }
 
 export function machineDetail(snapshot: Snapshot, history: Option.Option<MachineHistory>) {
 	const latest = Option.flatMap(history, found => Array.last(found.samples))
-	const readings = machineReadings(history)
 	const disks = Option.match(history, {onNone: Array.empty, onSome: found => found.disks})
 	const used = Number.sumAll(Array.map(disks, disk => disk.used))
 	const total = Number.sumAll(Array.map(disks, disk => disk.total))
 
 	return {
-		cpu: shown(
-			Option.flatMap(history, found => found.latestCpu),
-			cpuPercentOf
-		),
-		disk: total > 0 ? `${gibOf(used)} / ${gibOf(total)} GiB` : '—',
-		diskReadings: diskReadings(total, history),
+		disk: total > 0 ? usedLabel(used, total) : '—',
 		history,
-		memory: Option.match(latest, {
-			onNone: Function.constant('—'),
-			onSome: sample => `${gibOf(sample.memoryUsed)} / ${gibOf(sample.memoryTotal)} GiB`
-		}),
-		memoryTotal: Option.match(latest, {onNone: Function.constant(0), onSome: sample => sample.memoryTotal / GIB}),
+		memory: shown(latest, sample => usedLabel(sample.memoryUsed, sample.memoryTotal)),
+		memoryTotal: Option.match(latest, {onNone: Function.constant(0), onSome: sample => sample.memoryTotal}),
 		name: Option.match(machineHost(snapshot), {
 			onNone: Function.constant('Machine'),
 			onSome: hostname => Array.headNonEmpty(String.split(hostname, '.'))
-		}),
-		readings,
-		usage: workloadUsage(history),
-		workloadNames: ownerNames(snapshot)
+		})
 	}
 }
 
@@ -83,46 +63,29 @@ export function loadAverages(history: Option.Option<MachineHistory>) {
 	)
 }
 
-// `cpuRead` is whether the CPU was measured in the moment: when not, the 0 stands for unknown.
-export type Use = {readonly cpu: number; readonly cpuRead: boolean; readonly memory: number}
-
-// One slot's readings; `cpu` and `memory` are the machine's, the apps' are each service's, memory in GiB.
+// One slot's readings: the machine's CPU and memory, and each service's memory, in bytes.
 export type Moment = {
-	readonly apps: Readonly<Record<AppId, Use>>
-	// Whether the services were read in the moment: when not, their use is unknown, not none.
-	readonly appsRead: boolean
+	readonly apps: Readonly<Record<AppId, number>>
 	readonly cpu: Option.Option<number>
 	readonly memory: Option.Option<number>
-	readonly memoryFill: number
-	readonly storageFill: Option.Option<number>
 }
 
 export type Board = {
 	// The slot number of index 0: slots are calendar boundaries, so a moment keeps its number as the window slides.
 	readonly first: number
-	readonly memoryPeak: number
 	readonly moments: readonly Option.Option<Moment>[]
-	// The index of the machine's busiest moment.
-	readonly peak: number
-	readonly services: readonly AppId[]
 	// One slot's length in milliseconds.
 	readonly slot: number
-}
-
-function fill(used: number, total: number) {
-	if (total <= 0) return 0
-	return Number.clamp(used / total, {maximum: 1, minimum: 0})
 }
 
 function slotNumber(slot: number, time: number) {
 	return Math.ceil(time / slot)
 }
 
-// The history's slots as the board's 60, and which services were busy in them.
+// The history's slots as the board's 60, each with its newest sample.
 export function boardOf(history: MachineHistory, range: TimeFrame) {
 	const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
 	const first = slotNumber(slot, DateTime.toEpochMillis(history.time)) - (SLOTS - 1)
-	const storageTotal = Number.sumAll(Array.map(history.disks, disk => disk.total))
 	const samples = Array.map(history.samples, (sample: Sample) => ({
 		index: Number.clamp(slotNumber(slot, DateTime.toEpochMillis(sample.time)) - first, {
 			maximum: SLOTS - 1,
@@ -133,74 +96,24 @@ export function boardOf(history: MachineHistory, range: TimeFrame) {
 				sample.apps,
 				Option.filter(() => Duration.isPositive(sample.appsCoverage)),
 				Option.getOrElse(Array.empty<AppSample>),
-				Array.map(
-					app =>
-						[
-							app.id,
-							{
-								cpu: Option.getOrElse(app.cpu, Function.constant(0)),
-								cpuRead: Option.isSome(app.cpu),
-								memory: app.memory / GIB
-							}
-						] as const
-				),
+				Array.map(app => [app.id, app.memory] as const),
 				Record.fromEntries
 			),
-			appsRead: Duration.isPositive(sample.appsCoverage),
 			cpu: Option.filter(sample.cpu, () => Duration.isPositive(sample.cpuCoverage)),
 			memory: Option.liftPredicate(
-				sample.memoryUsed / GIB,
+				sample.memoryUsed,
 				() => Duration.isPositive(sample.memoryCoverage) && sample.memoryTotal > 0
-			),
-			memoryFill: fill(sample.memoryUsed, sample.memoryTotal),
-			storageFill: pipe(
-				sample.storageUsed,
-				Option.filter(() => storageTotal > 0),
-				Option.map(used => fill(used, storageTotal))
 			)
 		} satisfies Moment
 	}))
-	const moments = Array.makeBy(SLOTS, index =>
-		pipe(
-			samples,
-			Array.findLast(sample => sample.index === index),
-			Option.map(sample => sample.moment)
-		)
-	)
-	const known = Array.getSomes(moments)
-	const peaks = pipe(
-		known,
-		Array.flatMap(moment => Record.toEntries(moment.apps)),
-		Array.groupBy(entry => entry[0]),
-		Record.map(entries => ({
-			cpu: Array.reduce(entries, 0, (peak, entry) => Number.max(peak, entry[1].cpu)),
-			memory: Array.reduce(entries, 0, (peak, entry) => Number.max(peak, entry[1].memory))
-		}))
-	)
 	return {
 		first,
-		memoryPeak: Array.reduce(known, 0, (peak, moment) =>
-			Number.max(peak, Option.getOrElse(moment.memory, Function.constant(0)))
-		),
-		moments,
-		peak: pipe(
-			moments,
-			Array.map((moment, index) => ({
-				cpu: pipe(
-					moment,
-					Option.flatMap(found => found.cpu),
-					Option.getOrElse(Function.constant(-1))
-				),
-				index
-			})),
-			Array.reduce({cpu: -1, index: SLOTS - 1}, (best, next) => (next.cpu > best.cpu ? next : best)),
-			point => point.index
-		),
-		services: pipe(
-			Record.toEntries(peaks),
-			Array.filter(entry => entry[1].cpu >= BUSY_CPU || entry[1].memory >= BUSY_MEMORY),
-			Array.map(entry => AppId.make(entry[0])),
-			Array.sort(Order.String)
+		moments: Array.makeBy(SLOTS, index =>
+			pipe(
+				samples,
+				Array.findLast(sample => sample.index === index),
+				Option.map(sample => sample.moment)
+			)
 		),
 		slot
 	} satisfies Board
@@ -216,32 +129,35 @@ export function boardOfHistory(history: MachineHistory, range: TimeFrame) {
 	return board
 }
 
+// A line beside history that is drawn but may not be whole or current: red with Retry when asking again can help, else amber.
+export type HistoryNotice = {readonly line: string; readonly retry: boolean}
+
+// What the machine's history says of itself beside its board: a refresh that failed, readings the server couldn't take, or none taken lately.
+export function historyNotice(metrics: MetricsRead) {
+	return Option.flatMap(AsyncResult.value(metrics), history => {
+		if (AsyncResult.isFailure(metrics)) return Option.some({line: 'Couldn’t refresh history', retry: true})
+		if (Option.isSome(history.error)) return Option.some({line: 'Some readings failed', retry: false})
+		if (history.stale) return Option.some({line: 'History may be out of date', retry: false})
+		return Option.none()
+	})
+}
+
+// A page drawn from the history: its progress until the board arrives, or why it never did.
+export function historyRead(
+	history: {readonly historyFailed: boolean; readonly historyLoading: boolean},
+	board: Option.Option<Board>
+) {
+	if (Option.isSome(board)) return READY
+	return {
+		loading: history.historyLoading,
+		problem: history.historyFailed ? Option.some('Couldn’t load history') : Option.none(),
+		retry: true
+	} satisfies PaneRead
+}
+
 // The index of a slot number; a slot that has left the window has none.
 export function indexOf(board: Board, slot: number) {
 	return Option.liftPredicate(slot - board.first, index => index >= 0 && index < SLOTS)
-}
-
-// What a service uses in a moment; none when the moment wasn't read.
-function useOf(moment: Option.Option<Moment>, id: AppId) {
-	return pipe(
-		moment,
-		Option.flatMapNullishOr(found => found.apps[id]),
-		Option.getOrElse(() => ({cpu: 0, cpuRead: false, memory: 0}))
-	)
-}
-
-// What each busy service uses at the index, the ones using most first.
-export function servicesAt(board: Board, index: number) {
-	const moment = Option.flatten(Option.fromUndefinedOr(board.moments[index]))
-	return pipe(
-		board.services,
-		Array.map(id => {
-			const read = Option.exists(moment, found => found.appsRead)
-			const use = useOf(moment, id)
-			return {id, read, ...use, cpuRead: read && use.cpuRead}
-		}),
-		Array.sort(Order.mapInput(Order.flip(Order.Number), (use: Use) => use.cpu + use.memory * 2))
-	)
 }
 
 export function cpuLabel(percent: number) {
@@ -250,121 +166,38 @@ export function cpuLabel(percent: number) {
 	return '0%'
 }
 
-// A total's named parts, scaled down if they claim more than the total, and the rest unnamed.
-function stacked(total: number, named: readonly BarPart[], rest: string) {
-	const claimed = Number.sumAll(Array.map(named, part => part.value))
-	const fit = claimed > total ? total / claimed : 1
-	return [
-		...Array.map(named, part => ({color: part.color, value: part.value * fit})),
-		{color: rest, value: Number.max(0, total - claimed * fit)}
-	]
-}
-
-// The bars of the machine's chart, CPU up and memory down with each service in its colour and the rest in `rest`, and of each busy service's, all on one scale per half.
-export function barsOf(board: Board, colorOf: (id: AppId) => string, rest: string) {
-	const cpuPeak = Array.reduce(board.moments, 1, (peak, moment) =>
-		Number.max(
-			peak,
-			pipe(
-				moment,
-				Option.flatMap(found => found.cpu),
-				Option.getOrElse(Function.constant(0))
-			)
+// The machine's CPU over the range as bars in one colour, on a scale of the whole machine.
+export function cpuBarsOf(board: Board, color: string) {
+	return Array.flatMap(board.moments, (moment, at) =>
+		pipe(
+			moment,
+			Option.flatMap(found => found.cpu),
+			Option.match({
+				onNone: Array.empty<ReturnType<typeof bars>[number]>,
+				onSome: cpu => bars(at, [{color, value: cpu}], 100)
+			})
 		)
 	)
-	const memoryScale = Number.max(1, board.memoryPeak * HEADROOM)
-	const cpuMax = Array.reduce(board.moments, 1e-6, (peak, moment) =>
-		Array.reduce(board.services, peak, (most, id) => Number.max(most, useOf(moment, id).cpu))
-	)
-	const memoryMax = Array.reduce(board.moments, 1e-6, (peak, moment) =>
-		Array.reduce(board.services, peak, (most, id) => Number.max(most, useOf(moment, id).memory))
-	)
-	function named(read: (use: Use) => number, moment: Option.Option<Moment>) {
-		return Array.map(board.services, id => ({color: colorOf(id), value: read(useOf(moment, id))}))
-	}
-	return {
-		machine: {
-			down: Array.flatMap(board.moments, (moment, at) =>
-				pipe(
-					moment,
-					Option.flatMap(found => found.memory),
-					Option.match({
-						onNone: Array.empty<ReturnType<typeof bars>[number]>,
-						onSome: memory =>
-							bars(
-								at,
-								stacked(
-									memory,
-									named(use => use.memory, moment),
-									rest
-								),
-								memoryScale,
-								memory / board.memoryPeak
-							)
-					})
-				)
-			),
-			memoryScale,
-			up: Array.flatMap(board.moments, (moment, at) =>
-				pipe(
-					moment,
-					Option.flatMap(found => found.cpu),
-					Option.match({
-						onNone: Array.empty<ReturnType<typeof bars>[number]>,
-						onSome: cpu =>
-							bars(
-								at,
-								stacked(
-									cpu,
-									named(use => use.cpu, moment),
-									rest
-								),
-								100,
-								cpu / cpuPeak
-							)
-					})
-				)
-			)
-		},
-		rows: Record.fromIterableWith(board.services, id => [
-			id,
-			{
-				down: Array.flatMap(board.moments, (moment, at) => {
-					const memory = useOf(moment, id).memory
-					return bars(at, [{color: colorOf(id), value: memory}], memoryMax, memory / memoryMax)
-				}),
-				up: Array.flatMap(board.moments, (moment, at) => {
-					const cpu = useOf(moment, id).cpu
-					return bars(at, [{color: colorOf(id), value: cpu}], cpuMax, cpu / cpuMax)
-				})
-			}
-		])
-	}
+}
+
+// What the machine, or one service, held in a moment; none when the moment wasn't read.
+export function memoryAt(moment: Option.Option<Moment>, id: Option.Option<AppId>) {
+	return Option.match(id, {
+		onNone: () => Option.flatMap(moment, found => found.memory),
+		onSome: app => Option.flatMapNullishOr(moment, found => found.apps[app])
+	})
 }
 
 // The machine's memory, or one service's, over the range as bars drawn upward in one colour, for a chart that holds just that.
 export function memoryBarsOf(board: Board, color: string, id: Option.Option<AppId>) {
-	const readings = Array.map(board.moments, moment =>
-		Option.match(id, {
-			onNone: () => Option.flatMap(moment, found => found.memory),
-			onSome: app => Option.flatMapNullishOr(moment, found => found.apps[app]?.memory)
-		})
-	)
+	const readings = Array.map(board.moments, moment => memoryAt(moment, id))
 	const peak = Array.reduce(readings, 1e-6, (most, reading) =>
 		Number.max(most, Option.getOrElse(reading, Function.constant(0)))
 	)
-	const scale = peak * HEADROOM
 	return Array.flatMap(readings, (reading, at) =>
 		Option.match(reading, {
 			onNone: Array.empty<ReturnType<typeof bars>[number]>,
-			onSome: memory => bars(at, [{color, value: memory}], scale, memory / peak)
+			onSome: memory => bars(at, [{color, value: memory}], peak * HEADROOM)
 		})
 	)
-}
-
-// The order the services take their colours in: those the inventory names first, the same on every host and range, then the ones only a range's history holds.
-export function colorOrder(labels: Readonly<Record<string, string>>, board: Board) {
-	const named = Array.sort(Record.keys(labels), Order.String)
-	const unnamed = pipe(board.services, Array.difference(named), Array.sort(Order.String))
-	return [...named, ...unnamed]
 }

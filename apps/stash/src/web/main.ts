@@ -29,7 +29,6 @@ function imageReadError(cause: Option.Option<unknown>) {
 
 const readImage = Effect.fnUntraced(function* (image: Blob) {
 	const jpeg = yield* encodeJpeg(image, {
-		alpha: false,
 		canvasError: () => imageReadError(Option.none()),
 		quality: 0.9,
 		readError: imageReadError

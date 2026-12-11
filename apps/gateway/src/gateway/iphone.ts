@@ -1,5 +1,6 @@
 import {Array, Function, Option, pipe} from 'effect'
 
+import {countPart} from '@deslop/components/format'
 import type {SheetOptions} from '@deslop/components/model'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
@@ -11,7 +12,6 @@ import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {formField} from '@deslop/components/native/writing-field'
-import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {hues, palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -71,14 +71,9 @@ function entrySheet(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, sheet: 
 					symbol: 'checkmark' as const
 				}
 			],
-			choose: screen.toolbar(false).choose
+			choose: screen.toolbar.choose
 		}
 	} satisfies SheetOptions<Content<never>>
-}
-
-function countPart(count: number, singular: string, plural: string) {
-	if (count === 0) return ''
-	return `${count} ${count === 1 ? singular : plural}`
 }
 
 // Gateway's one screen: the keys and servers over the range beside the one chosen.
@@ -98,35 +93,31 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 					keys: Option.getOrElse(screen.keys.rows, Array.empty<KeyRow>),
 					servers: Option.getOrElse(screen.servers.rows, Array.empty<ServerRow>)
 				}
-				const toolbar = screen.toolbar(false)
 				return h.view.style(NATIVE_STYLES[scheme].frame).children(
 					splitPane<never>(h, system, {
 						detail: detail(h, screen, scheme, directory),
 						list: {
 							content: () => home(h, screen, scheme, directory),
-							// Until the keys or the servers are read there is nothing to list.
-							read:
-								Option.isSome(screen.keys.value) || Option.isSome(screen.servers.value)
-									? READY
-									: pipe(
-											[screen.keys, screen.servers],
-											Array.findFirst(read => Option.isSome(read.problem)),
-											Option.getOrElse(() => ({...READY, loading: true}))
-										),
+							read: screen.directory.lists.read,
 							subtitle: pipe(
-								[
-									countPart(directory.keys.length, 'key', 'keys'),
-									countPart(directory.servers.length, 'server', 'servers')
-								],
-								Array.filter(part => part !== ''),
-								Array.join(' · '),
-								Option.liftPredicate(text => text !== ''),
+								screen.directory.lists.note,
+								Option.orElse(() =>
+									pipe(
+										[
+											countPart(directory.keys.length, 'key', 'keys'),
+											countPart(directory.servers.length, 'server', 'servers')
+										],
+										Array.filter(part => part !== ''),
+										Array.join(' · '),
+										Option.liftPredicate(text => text !== '')
+									)
+								),
 								Option.getOrUndefined
 							),
 							title: 'Gateway',
 							toolbar: {
-								actions: [...toolbar.actions, {id: 'add', label: 'Add', symbol: 'plus'}],
-								choose: toolbar.choose
+								actions: [...screen.toolbar.actions, {id: 'add', label: 'Add', symbol: 'plus'}],
+								choose: screen.toolbar.choose
 							}
 						},
 						retry: screen.retry

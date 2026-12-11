@@ -15,7 +15,7 @@ import {ReaderPage} from '#reader/web.ts'
 
 // What the chapters' read stands at: waiting, failed, empty or ready.
 function chaptersRead(screen: OpmScreen) {
-	if (screen.failed) return {loading: false, problem: Option.some('Couldn’t load chapters'), retry: false}
+	if (screen.failed) return {loading: false, problem: Option.some('Couldn’t load chapters'), retry: true}
 	if (screen.waiting) return {...READY, loading: true}
 	if (Array.isReadonlyArrayEmpty(screen.shelves.manga) && Array.isReadonlyArrayEmpty(screen.shelves.webcomic)) {
 		return {loading: false, problem: Option.some('No chapters'), retry: false}

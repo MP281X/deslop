@@ -55,21 +55,33 @@ const KeepContactCvVisible = Mount.makeStream('Portfolio/KeepContactCvVisible', 
 })
 
 // The host has no pointermove event; a swipe scrolls instead of painting a trail.
-const pointerPositions = Stream.filterMap(
-	Stream.fromEventListener<PointerEvent>(document, 'pointermove', {passive: true}),
-	Filter.fromPredicateOption(event => {
-		if (event.pointerType === 'touch' || !(event.target instanceof Element)) return Option.none()
-		const page = event.target.closest<HTMLElement>('#portfolio-page')
-		if (Predicate.isNull(page)) return Option.none()
-		page.style.setProperty('--pointer-x', `${event.clientX}px`)
-		page.style.setProperty('--pointer-y', `${event.clientY}px`)
-		const size = readViewport()
-		if (size.width === 0 || size.height === 0) return Option.none()
-		return Option.some({
-			x: Number.clamp(event.clientX / size.width, {maximum: 0.999999, minimum: 0}),
-			y: Number.clamp(event.clientY / size.height, {maximum: 0.999999, minimum: 0})
+const pointerPositions = Stream.fromEventListener<PointerEvent>(document, 'pointermove', {passive: true}).pipe(
+	Stream.filterMap(
+		Filter.fromPredicateOption(event => {
+			if (event.pointerType === 'touch' || !(event.target instanceof Element)) return Option.none()
+			return Option.map(Option.fromNullishOr(event.target.closest<HTMLElement>('#portfolio-page')), page => ({
+				event,
+				page
+			}))
 		})
-	})
+	),
+	// The drawn own cursor follows these variables without waiting for a render.
+	Stream.tap(move =>
+		Effect.sync(() => {
+			move.page.style.setProperty('--pointer-x', `${move.event.clientX}px`)
+			move.page.style.setProperty('--pointer-y', `${move.event.clientY}px`)
+		})
+	),
+	Stream.filterMap(
+		Filter.fromPredicateOption(move => {
+			const size = readViewport()
+			if (size.width === 0 || size.height === 0) return Option.none()
+			return Option.some({
+				x: Number.clamp(move.event.clientX / size.width, {maximum: 0.999999, minimum: 0}),
+				y: Number.clamp(move.event.clientY / size.height, {maximum: 0.999999, minimum: 0})
+			})
+		})
+	)
 )
 
 // The page owns this app for its whole life.

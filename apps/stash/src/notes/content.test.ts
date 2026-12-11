@@ -48,12 +48,12 @@ it('reads a query the way the index spells its words', () => {
 	assert.deepStrictEqual(queryWords(String.normalize('NFD')('ガラス')), queryWords('ガラス'))
 })
 
-it('fits the texts into one budget and leaves a short one whole', () => {
-	const fitted = fitText(String.repeat('a', 500_000), 'short talk')
-	assert.strictEqual(fitted.transcript, 'short talk')
-	assert.isAtMost(String.length(fitted.content), 400_020)
-	assert.isTrue(String.endsWith(fitted.content, '[cut here]'))
-	assert.isAtMost(String.length(fitText('a', String.repeat('字', 200_000)).transcript), 100_020)
+it('cuts a long text to the budget and leaves a short one whole', () => {
+	const fitted = fitText(String.repeat('a', 500_000))
+	assert.strictEqual(fitText('short talk'), 'short talk')
+	assert.isAtMost(String.length(fitted), 400_020)
+	assert.isTrue(String.endsWith(fitted, '[cut here]'))
+	assert.isAtMost(String.length(fitText(String.repeat('字', 200_000))), 100_020)
 })
 
 // A PNG of the given size whose header names its sides.

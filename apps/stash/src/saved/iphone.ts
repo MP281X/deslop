@@ -41,7 +41,7 @@ export function saved(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
 		...Array.map(screen.home.failed, note => failedNoteRow(screen, scheme, note))
 	]
 	const reading = Array.map(organizingOf(screen.home.notes), note =>
-		noteState(scheme, noteRow(note, screen.now), 'Reading', Option.some(quiet))
+		noteState(scheme, noteRow(note), 'Reading', Option.some(quiet))
 	)
 	const tags = Array.map(screen.home.tags, tag =>
 		row<never>(system, {
@@ -79,8 +79,11 @@ export function saved(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
 						system
 							.Unavailable<never>()
 							.key('none')
-							.prop('title', `No Results for “${String.trim(screen.searchText)}”`)
-							.prop('systemImage', 'magnifyingglass')
+							.prop(
+								'title',
+								found.failed ? 'Couldn’t Search Notes' : `No Results for “${String.trim(screen.searchText)}”`
+							)
+							.prop('systemImage', found.failed ? 'exclamationmark.triangle' : 'magnifyingglass')
 							.prop('modifiers', [Modifier.cases.listRowBackground.make({color: '#00000000'})])
 				]
 			}

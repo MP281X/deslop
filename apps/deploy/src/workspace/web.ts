@@ -1,6 +1,5 @@
 import {Function, Option} from 'effect'
 
-import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
@@ -33,10 +32,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 							rangeControl(h, {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range}),
 							headerActions(h, accountToolbar(screen))
 						],
-						// Until the inventory is read there is nothing to list.
-						read: Option.isSome(screen.machine)
-							? READY
-							: {...READY, loading: !screen.inventoryFailed, problem: screen.listStatus, retry: true},
+						read: screen.inventoryRead,
 						title: 'Deploy'
 					},
 					retry: screen.retry

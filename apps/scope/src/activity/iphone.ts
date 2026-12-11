@@ -8,7 +8,7 @@ import type {MirrorBar} from '@deslop/components/slots'
 import type {Scheme} from '@deslop/components/styles'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {appTextColor} from './screen.ts'
+import {appColor} from './screen.ts'
 import type {Board} from './screen.ts'
 import {sourceMark} from './shared.ts'
 
@@ -18,7 +18,7 @@ export function appTile(system: SwiftUI, scheme: Scheme, app: string, apps: read
 		...Option.match(Option.fromUndefinedOr(sourceMark(app)), {onNone: () => ({}), onSome: source => ({source})}),
 		scheme,
 		symbol: 'terminal',
-		tint: appTextColor(scheme, app, apps)
+		tint: appColor(scheme, app, apps)
 	})
 }
 

@@ -372,10 +372,11 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 	})
 	const retainedSize = SqlSchema.findOne({
 		Request: Schema.Void,
-		Result: Schema.Struct({bytes: Schema.Finite, traces: Schema.BooleanFromBit}),
+		Result: Schema.Struct({bytes: Schema.Finite, metrics: Schema.BooleanFromBit, traces: Schema.BooleanFromBit}),
 		execute: () => sql`SELECT
 			(SELECT page_size FROM pragma_page_size) *
 			((SELECT page_count FROM pragma_page_count) - (SELECT freelist_count FROM pragma_freelist_count)) AS bytes,
+			EXISTS (SELECT 1 FROM metric_points) AS metrics,
 			EXISTS (SELECT 1 FROM traces) AS traces`
 	})
 	// Pick the newest real sender per app and side; only its run and release contribute to that row.

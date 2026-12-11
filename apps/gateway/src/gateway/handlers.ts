@@ -1,4 +1,4 @@
-import {Array, Effect, HashMap, Result, Schema, Tuple, pipe} from 'effect'
+import {Array, Effect, HashMap, Result, Schema, String, Tuple, pipe} from 'effect'
 
 import type {McpProtocol} from 'effect/ai'
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -39,7 +39,11 @@ export const gatewayHttp = HttpRouter.middleware()(
 		return app =>
 			Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
-				if (request.method !== 'POST' || request.url !== MCP_PATH || request.headers['origin'] !== undefined) {
+				if (
+					request.method !== 'POST' ||
+					Array.headNonEmpty(String.split(request.url, '?')) !== MCP_PATH ||
+					request.headers['origin'] !== undefined
+				) {
 					return yield* app
 				}
 				const body = yield* Effect.result(request.json)

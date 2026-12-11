@@ -1,6 +1,7 @@
 import {Function, Option} from 'effect'
 
 import type {ToolbarOptions} from '@deslop/components/model'
+import {READY} from '@deslop/components/panes'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {webComponents} from '@deslop/components/web/components'
 import type {WebVocabulary} from '@deslop/components/web/page'
@@ -71,7 +72,8 @@ export function ScopeWebApp(elements: WebVocabulary) {
 										}),
 										headerActions(h, toolbarOf(screen))
 									],
-									read: filter.metrics ? screen.metricsRead : screen.listRead,
+									// The log search draws its own state under the field, which stays while it reads.
+									read: {logs: READY, metrics: screen.metricsRead, operations: screen.listRead}[filter.mode],
 									title: 'Scope'
 								},
 								retry: screen.retry

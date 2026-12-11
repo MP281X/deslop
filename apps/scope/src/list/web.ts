@@ -9,7 +9,6 @@ import {chartCell, list, row, section} from '@deslop/components/web/split'
 import type {RowMark} from '@deslop/components/web/split'
 
 import type {ScopeScreen} from '#app'
-import {metricPath} from '#reads'
 
 import {boardOfActivity, runsUnit} from '#activity/screen.ts'
 import {appTile, boardChart, picking} from '#activity/web.ts'
@@ -122,7 +121,7 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 							color: metric.failing ? ERROR : undefined,
 							id: `metric:${metric.app}:${metric.name}`,
 							link: {
-								href: metricPath(metric.app, metric.name),
+								href: screen.links.metric(metric),
 								open: (link: ReturnType<typeof RowLink<never>>) =>
 									screen.openMetric(link, ROW_OPEN, {app: metric.app, name: metric.name})
 							},
@@ -140,8 +139,8 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 
 // The list: the operations that failed, the chart of runs over the range, then every other operation of each app with its runs. The search finds operations by name, or log entries by their text.
 export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
-	if (filter.logs) return list(h, {key: 'home', rows: logResults(h, screen, filter)})
-	if (filter.metrics) return metricResults(h, screen, filter)
+	if (filter.mode === 'logs') return list(h, {key: 'home', rows: logResults(h, screen, filter)})
+	if (filter.mode === 'metrics') return metricResults(h, screen, filter)
 	const apps = pipe(
 		screen.apps,
 		Array.map(app => app.name),
@@ -150,7 +149,7 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	const query = pipe(filter.value, String.trim, String.toLowerCase)
 	const [failed, calm] = pipe(
 		screen.operations,
-		Array.filter(operation => String.includes(String.toLowerCase(operation.item.title), query)),
+		Array.filter(operation => String.includes(String.toLowerCase(operation.title), query)),
 		Array.partition(Filter.fromPredicate(operation => operation.failed))
 	)
 	const groups = pipe(
@@ -161,27 +160,34 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	const mark: RowMark = Option.isSome(screen.selection.id) ? 'chosen' : 'shown'
 	function opening(operation: ScopeScreen['operations'][number]) {
 		return {
-			active: screen.defaultId === operation.item.id ? mark : undefined,
-			id: operation.item.id,
+			active: screen.defaultId === operation.id ? mark : undefined,
+			id: operation.id,
 			link: {
 				href: screen.links.operation(operation.key),
 				open: (link: ReturnType<typeof RowLink<never>>) => screen.openOperation(link, ROW_OPEN, operation.key)
 			},
 			mark: appTile(h, operation.key.app, apps),
-			name: operation.item.title
+			name: operation.title
 		}
 	}
-	function rows(chart: Option.Option<ReturnType<typeof chartCell<never>>>) {
+	function rows(chart: ReturnType<typeof chartCell<never>>) {
 		return [
 			Array.isReadonlyArrayNonEmpty(failed) &&
 				section(
 					h,
 					'answer',
 					'',
-					Array.map(failed, operation => row(h, {...opening(operation), color: ERROR, value: operation.failures}))
+					Array.map(failed, operation =>
+						row(h, {
+							...opening(operation),
+							color: ERROR,
+							subtitle: Option.getOrUndefined(operation.hint),
+							value: operation.failures
+						})
+					)
 				),
 			// A search lists only the operations it finds, without the chart.
-			...(String.isEmpty(query) ? Option.toArray(chart) : []),
+			String.isEmpty(query) && chart,
 			...Array.map(groups, group =>
 				section(
 					h,
@@ -197,7 +203,7 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 		]
 	}
 	return Option.match(Option.fromUndefinedOr(screen.activity), {
-		onNone: () => list(h, {key: 'home', rows: rows(Option.none())}),
+		onNone: () => list(h, {key: 'home', rows: rows(false)}),
 		onSome: activity => {
 			const drawn = boardOfActivity(activity, 'web')
 			return picking(h, 'home', screen, drawn.board, (picked: Picked) => {
@@ -208,23 +214,21 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 				return list(h, {
 					key: 'home',
 					rows: rows(
-						Option.some(
-							chartCell(h, {
-								chart: boardChart(drawn.board, screen, picked, {
-									down: drawn.bars.total.down,
-									height: '140px',
-									label: 'Runs',
-									up: drawn.bars.total.up
+						chartCell(h, {
+							chart: boardChart(drawn.board, screen, picked, {
+								down: drawn.bars.total.down,
+								height: '140px',
+								label: 'Runs',
+								up: drawn.bars.total.up
+							}),
+							total: Option.some({
+								unit: Option.match(picked.at, {
+									onNone: () => runsUnit(runs),
+									onSome: index => `${runsUnit(runs)} at ${momentLabel(drawn.board, screen.activityRange, index)}`
 								}),
-								total: Option.some({
-									unit: Option.match(picked.at, {
-										onNone: () => runsUnit(runs),
-										onSome: index => `${runsUnit(runs)} at ${momentLabel(drawn.board, screen.activityRange, index)}`
-									}),
-									value: screen.activityUnread ? '—' : compactCountFormat.format(runs)
-								})
+								value: screen.activityUnread ? '—' : compactCountFormat.format(runs)
 							})
-						)
+						})
 					)
 				})
 			})
