@@ -7,12 +7,8 @@ import type {SwiftUI} from './swift-ui.ts'
 
 import type {FailureOptions, Press, SheetOptions} from '#src/shared/model.ts'
 
-// The system's alert over the whole screen, in Liquid Glass: its title, its one-line message, and its buttons.
-function systemAlert<M>(
-	ui: SwiftUI,
-	options: {readonly message: Option.Option<string>; readonly title: string},
-	actions: readonly Native.NoTextInput<M>[]
-) {
+// A failed action, as the system's alert over the whole screen in Liquid Glass: what failed as its title, the cause under it, OK, and Retry when asking again can help.
+function failureAlert<M>(ui: SwiftUI, title: string, dismiss: Press, failure: FailureOptions) {
 	return ui
 		.Host<M>()
 		.key('alert')
@@ -21,51 +17,35 @@ function systemAlert<M>(
 			ui
 				.Alert<M>()
 				.prop('isPresented', true)
-				.prop('title', options.title)
+				.prop('title', title)
 				.children(
 					ui.Slot<M>().prop('name', 'trigger').children(ui.Text<M>().prop('text', ' ')),
 					ui
 						.Slot<M>()
 						.prop('name', 'actions')
-						.children(...actions),
-					...Option.toArray(
-						Option.map(options.message, text =>
-							ui.Slot<M>().prop('name', 'message').children(ui.Text<M>().prop('text', text))
-						)
-					)
+						.children(
+							dismiss(ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'OK'), 'buttonPress'),
+							...Option.toArray(
+								Option.map(Option.fromUndefinedOr(failure.retry), retry =>
+									retry(ui.Button<M>().prop('label', 'Retry'), 'buttonPress')
+								)
+							)
+						),
+					ui.Slot<M>().prop('name', 'message').children(ui.Text<M>().prop('text', failure.cause))
 				)
 		)
 }
 
-// A failed action, as the system's alert: what failed as its title, the cause under it, OK, and Retry when asking again can help.
-function failureAlert<M>(ui: SwiftUI, title: string, dismiss: Press, failure: FailureOptions) {
-	return systemAlert<M>(ui, {message: Option.some(failure.cause), title}, [
-		dismiss(ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'OK'), 'buttonPress'),
-		...Option.toArray(
-			Option.map(Option.fromUndefinedOr(failure.retry), retry =>
-				retry(ui.Button<M>().prop('label', 'Retry'), 'buttonPress')
-			)
-		)
-	])
-}
-
-// A sheet's destructive action asks first, as the system's alert over it: Cancel, then the action in red. A failure is an alert too, never a sheet.
-export function systemConfirmation<M, R>(ui: SwiftUI, sheet: Option.Option<SheetOptions<Native.NoTextInput<M, R>>>) {
+// A sheet's failure, as the system's alert over the screen instead of the sheet.
+export function systemFailure<M, R>(ui: SwiftUI, sheet: Option.Option<SheetOptions<Native.NoTextInput<M, R>>>) {
 	return pipe(
 		sheet,
 		Option.filter(open => open.open && open.pending !== true),
-		Option.flatMap(open => {
-			if (open.failure !== undefined) return Option.some(failureAlert<M>(ui, open.label, open.dismiss, open.failure))
-			return Option.map(Option.fromUndefinedOr(open.confirmation), confirmation =>
-				systemAlert<M>(ui, {message: Option.fromUndefinedOr(confirmation.message), title: open.label}, [
-					open.dismiss(ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'Cancel'), 'buttonPress'),
-					confirmation.confirm(
-						ui.Button<M>().prop('buttonRole', 'destructive').prop('label', confirmation.action),
-						'buttonPress'
-					)
-				])
+		Option.flatMap(open =>
+			Option.map(Option.fromUndefinedOr(open.failure), failure =>
+				failureAlert<M>(ui, open.label, open.dismiss, failure)
 			)
-		}),
+		),
 		Option.getOrUndefined
 	)
 }

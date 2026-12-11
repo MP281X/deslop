@@ -27,7 +27,6 @@ export type ButtonOptions = {
 export type SheetOptions<Content> = {
 	actions?: Content | PaneContent<PaneLeaf<Content>>
 	body: Content | PaneContent<PaneLeaf<Content>>
-	confirmation?: ConfirmationOptions | undefined
 	dismiss: Selection['back']
 	// A failure the iPhone shows as the system's alert, titled by `label`, never as a sheet.
 	failure?: FailureOptions | undefined
@@ -39,8 +38,6 @@ export type SheetOptions<Content> = {
 	pending?: boolean | undefined
 	toolbar?: ToolbarOptions | undefined
 }
-
-export type ConfirmationOptions = {action: string; confirm: Press; message?: string | undefined}
 
 // Why an action failed, in one line, and the way to ask again when asking can help.
 export type FailureOptions = {cause: string; retry?: Press | undefined}

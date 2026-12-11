@@ -4,8 +4,9 @@ import type {View} from 'effect/ui'
 
 import {failureAlert} from '@deslop/components/components'
 import {countPart} from '@deslop/components/format'
+import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {accountAlert, systemConfirmation} from '@deslop/components/native/confirmation'
+import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import type {Leaf} from '@deslop/components/native/pane'
 import {splitPane} from '@deslop/components/native/split'
@@ -76,12 +77,13 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): Vie
 			writes: screen.writes
 		}),
 		// What failed on a person's answer or a session's end, as the system's alert over whichever column asked.
-		systemConfirmation<never, never>(
-			system,
-			Option.map(screen.failure, found =>
-				failureAlert<Leaf<never>>({cause: found.cause, dismiss: screen.failureDismiss, title: found.title})
+		overlay(h, system, {
+			sheet: Option.getOrUndefined(
+				Option.map(screen.failure, found =>
+					failureAlert<Leaf<never>>({cause: found.cause, dismiss: screen.failureDismiss, title: found.title})
+				)
 			)
-		),
+		}),
 		accountAlert<never>(system, {
 			acknowledge: screen.accountSignOut.acknowledge,
 			problem: Option.orElse(screen.accountSignOut.problem, () => Option.map(screen.problem, problem => problem.text))
