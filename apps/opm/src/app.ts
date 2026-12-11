@@ -30,7 +30,7 @@ import {DecodedPage, nativeFile, newRenderer} from '#downloads/screen.ts'
 import {OpmRoute, coverOf, emptyLibrary, finishedMarks, libraryOf, seriesOf, targetOf} from '#library/screen.ts'
 import {LEAVE_SERIES, Model, Message, readyChapter, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
 import {NO_RESUMES, denied} from '#offline/screen.ts'
-import {failedSave, imageOf, mountedPage, moved, replaced, rested, visibleSaves} from '#reader/screen.ts'
+import {failedSave, imageOf, mountedPage, moved, replaced, rested, shownSeries, visibleSaves} from '#reader/screen.ts'
 
 const SCROLL = {scroll: false} as const
 type Step = Component.Step<Model, Message, never, RepairChapter | Save>
@@ -113,6 +113,7 @@ const Screen = Component.define({
 		generation: 0,
 		hasListBehind: false,
 		height: 0,
+		implicitSeries: Option.none(),
 		library: emptyLibrary,
 		loaded: HashSet.empty(),
 		manifest: AsyncResult.initial(),
@@ -159,7 +160,10 @@ const Screen = Component.define({
 		},
 		Back: closeChapter,
 		Catalogue: ($, next) => {
-			const model = catalogued($.model, next.catalogue)
+			const model = catalogued(
+				{...$.model, implicitSeries: shownSeries($.model, $.props.now, $.model.implicitSeries)},
+				next.catalogue
+			)
 			const step = $.set(denied(next.catalogue) ? newRenderer(model) : model)
 			// Chapters that arrive in a list already drawn slide in, on the web, as the browser does a layout change.
 			if ($.model.native || !Option.isSome(AsyncResult.value($.model.catalogue)) || model.library === $.model.library) {
@@ -236,7 +240,9 @@ const Screen = Component.define({
 		Mark: ($, next) => {
 			const mark = markedChapter($.model, next.mark)
 			if (mark === undefined) return $.model
-			return $.set(mark.model).run(saveProgress($.model, [mark.turn], Option.none()))
+			return $.set({...mark.model, implicitSeries: shownSeries($.model, $.props.now, $.model.implicitSeries)}).run(
+				saveProgress($.model, [mark.turn], Option.none())
+			)
 		},
 		PageFile: ($, next) => {
 			if (next.renderer !== $.model.renderer || !mountedPage($.model, next.index, next.src)) return $.model
@@ -257,6 +263,7 @@ const Screen = Component.define({
 			const feedback = Array.every(marks, Function.identity) ? ('success' as const) : ('error' as const)
 			const model = {
 				...$.model,
+				implicitSeries: shownSeries($.model, $.props.now, $.model.implicitSeries),
 				places: next.places,
 				progress: next.progress,
 				writes: Array.isReadonlyArrayEmpty(marks)

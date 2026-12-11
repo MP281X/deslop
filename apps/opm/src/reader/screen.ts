@@ -278,24 +278,52 @@ export function failedSave(model: ChaptersModel, series: Series) {
 	)
 }
 
-export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options: {readonly viewer: boolean}) {
+function savedOf(model: ChaptersModel, options: {readonly viewer: boolean}) {
+	return {
+		canMark: options.viewer && AsyncResult.isSuccess(model.progress),
+		places: model.places,
+		positions: Option.getOrUndefined(AsyncResult.value(model.progress))?.positions ?? emptyPositions
+	}
+}
+
+function shelvesOf(model: ChaptersModel, now: DateTime.Utc, options: {readonly viewer: boolean}) {
+	const saved = savedOf(model, options)
+	return {
+		manga: libraryRows(model.library, 'manga', now, saved),
+		webcomic: libraryRows(model.library, 'webcomic', now, saved)
+	}
+}
+
+// The series the open Duo shows before any tap: the one it showed first while that one is still listed, else the one the home lists first. Reading a series' last new chapter reorders the home, never the detail under him.
+function implicitOf(shelves: ReturnType<typeof shelvesOf>, shown: Option.Option<Series>) {
+	const order = shelfOrder(shelves)
+	return pipe(
+		shown,
+		Option.filter(series => Array.contains(order, series)),
+		Option.orElse(() => Array.head(order))
+	)
+}
+
+// What the next update keeps as the series shown before any tap, pinned once the chapters and his places are read; left as it was while a series is chosen.
+export function shownSeries(model: ChaptersModel, now: DateTime.Utc, shown: Option.Option<Series>) {
+	if (Option.isSome(libraryOf(model.route).search.series)) return shown
+	if (!AsyncResult.isSuccess(model.catalogue) || !AsyncResult.isSuccess(model.progress)) return shown
+	return implicitOf(shelvesOf(model, now, {viewer: true}), shown)
+}
+
+export function chaptersScreen(
+	model: ChaptersModel,
+	now: DateTime.Utc,
+	options: {readonly shown: Option.Option<Series>; readonly viewer: boolean}
+) {
 	const target = targetOf(model.route)
 	const waiting = !options.viewer || Option.isNone(AsyncResult.value(model.catalogue))
 	const reading = options.viewer ? chapterView(model) : undefined
 	const current = inChapterOf(model)
-	const progress = AsyncResult.value(model.progress)
-	const saved = {
-		canMark: options.viewer && AsyncResult.isSuccess(model.progress),
-		places: model.places,
-		positions: Option.getOrUndefined(progress)?.positions ?? emptyPositions
-	}
-	const shelves = {
-		manga: libraryRows(model.library, 'manga', now, saved),
-		webcomic: libraryRows(model.library, 'webcomic', now, saved)
-	}
-	// The series chosen, else the one the home lists first, which the open Duo shows beside the list before any tap.
+	const shelves = shelvesOf(model, now, options)
+	// The series chosen, else the one the open Duo shows beside the list before any tap.
 	const series = Option.getOrElse(libraryOf(model.route).search.series, () =>
-		Option.getOrElse(Array.head(shelfOrder(shelves)), Function.constant<Series>('manga'))
+		Option.getOrElse(implicitOf(shelves, options.shown), Function.constant<Series>('manga'))
 	)
 	const chapters = shelves[series]
 	const turn = reading?.turn ?? -1

@@ -34,6 +34,8 @@ export const Model = Schema.Struct({
 	account: AccountRead,
 	generation: Schema.Natural,
 	hasListBehind: Schema.Boolean,
+	// The series the open Duo showed before any tap, kept while it is listed.
+	implicitSeries: Schema.Option(Series),
 	...NativeArt.fields,
 	offline: Schema.OptionFromUndefinedOr(Schema.Boolean),
 	resumes: SeriesResumes,
@@ -197,7 +199,10 @@ export function chapterParts(
 	const failed =
 		(Option.isNone(model.offline) && Option.contains(readState([model.account]), 'failed')) ||
 		(target === undefined && Option.contains(readState([model.catalogue]), 'failed'))
-	const chapters = chaptersScreen(model, p.props.now, {viewer: Option.isSome(model.offline) || Option.isSome(viewer)})
+	const chapters = chaptersScreen(model, p.props.now, {
+		shown: model.implicitSeries,
+		viewer: Option.isSome(model.offline) || Option.isSome(viewer)
+	})
 	// The chapter open or, at the home, the one the reader is in, for the ring and the header.
 	const inChapter = inChapterOf(model)
 	// The saved page is unknown until the progress read arrives, not the first.
