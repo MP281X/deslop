@@ -2,7 +2,7 @@ import {Array, Function, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import {destructiveConfirmation} from '@deslop/components/components'
+import {failureAlert} from '@deslop/components/components'
 import {countPart} from '@deslop/components/format'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert, systemConfirmation} from '@deslop/components/native/confirmation'
@@ -19,49 +19,9 @@ import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 import type {AuthScreen} from '#app'
 
 import {accessProblem} from './screen.ts'
-import type {ListedScreen} from './screen.ts'
 
 import {detail, home} from '#home/iphone.ts'
 import type {Directory} from '#home/iphone.ts'
-
-// The question asked before an answer is final, as the system's own alert: denying a person, or ending a session.
-function question(h: PhoneHost, ui: ReturnType<typeof nativeComponents<never>>, screen: ListedScreen) {
-	const deny = screen.kind === 'directory' ? screen.deny : Option.none()
-	return systemConfirmation<never, never>(
-		system,
-		pipe(
-			deny,
-			Option.flatMap(asked =>
-				Option.map(asked.prompt, prompt =>
-					destructiveConfirmation<PhoneHost, Leaf<never>>(h, ui, {
-						action: 'Deny',
-						confirm: asked.confirm,
-						dismiss: asked.cancel,
-						label: prompt.label,
-						message: 'Their request for access is declined.',
-						open: true,
-						pending: false,
-						pendingLabel: 'Denying…'
-					})
-				)
-			),
-			Option.orElse(() =>
-				Option.map(screen.ending, asked =>
-					destructiveConfirmation<PhoneHost, Leaf<never>>(h, ui, {
-						action: 'End session',
-						confirm: (el, event) => screen.endSession(el, event, asked.id),
-						dismiss: screen.endingCancel,
-						label: 'End session?',
-						message: asked.description,
-						open: true,
-						pending: false,
-						pendingLabel: 'Ending…'
-					})
-				)
-			)
-		)
-	)
-}
 
 // Auth's one screen: the viewer's requests over the range, their sessions and the people, beside the one chosen. Someone not in yet sees why, and how to get in.
 export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): View.Content<never> {
@@ -101,25 +61,30 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): Vie
 		Option.liftPredicate(text => text !== ''),
 		Option.getOrUndefined
 	)
-	return h.view
-		.style(NATIVE_STYLES[scheme].frame)
-		.children(
-			splitPane<never>(h, system, {
-				detail: detail(h, screen, directory),
-				list: {
-					content: layout => home(h, screen, directory, layout),
-					read: screen.home.read,
-					subtitle: screen.home.saved ? SAVED_VIEW : counts,
-					subtitled: true,
-					title: 'Auth',
-					toolbar: screen.toolbar
-				},
-				retry: screen.retry
-			}),
-			question(h, ui, screen),
-			accountAlert<never>(system, {
-				acknowledge: screen.accountSignOut.acknowledge,
-				problem: Option.orElse(screen.accountSignOut.problem, () => Option.map(screen.problem, problem => problem.text))
-			})
-		)
+	return h.view.style(NATIVE_STYLES[scheme].frame).children(
+		splitPane<never>(h, system, {
+			detail: detail(h, screen, directory),
+			list: {
+				content: layout => home(h, screen, directory, layout),
+				read: screen.home.read,
+				subtitle: screen.home.saved ? SAVED_VIEW : counts,
+				subtitled: true,
+				title: 'Auth',
+				toolbar: screen.toolbar
+			},
+			retry: screen.retry,
+			writes: screen.writes
+		}),
+		// What failed on a person's answer or a session's end, as the system's alert over whichever column asked.
+		systemConfirmation<never, never>(
+			system,
+			Option.map(screen.failure, found =>
+				failureAlert<Leaf<never>>({cause: found.cause, dismiss: screen.failureDismiss, title: found.title})
+			)
+		),
+		accountAlert<never>(system, {
+			acknowledge: screen.accountSignOut.acknowledge,
+			problem: Option.orElse(screen.accountSignOut.problem, () => Option.map(screen.problem, problem => problem.text))
+		})
+	)
 }

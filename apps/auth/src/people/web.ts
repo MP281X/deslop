@@ -32,7 +32,7 @@ export function DenySheet(h: WebHost, screen: DirectoryScreen) {
 					actions: [
 						deny.cancel(h.button.class('split-button').attr('type', 'button'), 'click').children('Cancel'),
 						deny
-							.confirm(h.button.class('split-button').attrs({'data-danger': '', type: 'button'}), 'click')
+							.confirm(h.button.class('split-button').attrs({'data-danger': '', type: 'button'}), 'click', prompt.id)
 							.children('Deny')
 					],
 					body: h.p.class('split-caption').children('Their request for access is declined.'),

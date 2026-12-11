@@ -15,7 +15,7 @@ import type {Reader} from '#reads'
 import {AuthReadFailure, readValue} from '#reads'
 
 import {PeopleReadError, Person} from './contract.ts'
-import type {Account} from './contract.ts'
+import type {Account, Role} from './contract.ts'
 
 const PeopleRead = AsyncResult.Schema({
 	error: Schema.Union([AuthReadFailure, PeopleReadError]),
@@ -33,9 +33,11 @@ const Admission = Schema.Struct({
 })
 
 // An admin's answer to a person waiting to join, as its toolbar item names it: `approve:<user>` or `deny:<user>`.
+type AnswerName = typeof AnswerName.Type
+const AnswerName = Schema.Literals(['approve', 'deny'])
 export type Answer = typeof Answer.Type
 const Answer = pipe(
-	Schema.TemplateLiteralParser([Schema.Literals(['approve', 'deny']), ':', UserId]),
+	Schema.TemplateLiteralParser([AnswerName, ':', UserId]),
 	Schema.decodeTo(Schema.toType(Schema.Struct({allow: Schema.Boolean, id: UserId})), {
 		decode: SchemaGetter.transform(parts => ({allow: parts[0] === 'approve', id: parts[2]})),
 		encode: SchemaGetter.transform(answer => [answer.allow ? 'approve' : 'deny', ':', answer.id] as const)
@@ -57,12 +59,23 @@ export const peopleMessages = {
 	Answer: {answer: Answer},
 	CancelDeny: {},
 	Choose: {id: TimeFrame},
-	ConfirmDeny: {},
+	ConfirmDeny: {id: UserId},
 	People: {result: PeopleRead, viewer: UserId}
 }
 
-// A person's row, their picture (or initial where they have none) and whether they wait to join; the detail answers their request.
-export type AuthRow = {item: RowData<UserId>; mark: {initial: string; url: Option.Option<string>}; waiting: boolean}
+// How a person comes in: a GitHub sign-in, or a sighting on the tailnet.
+type SignInWay = typeof SignInWay.Type
+const SignInWay = Schema.Literals(['GitHub', 'Tailnet'])
+
+// A person's row, their picture (or initial where they have none) and whether they wait to join; their row answers their request, and their page gives each fact its own field.
+export type AuthRow = {
+	// Under a waiting person's name on the iPhone: their handle and how long ago they asked.
+	asked: Option.Option<string>
+	facts: {role: Role; signIn: SignInWay; username: string}
+	item: RowData<UserId>
+	mark: {initial: string; url: Option.Option<string>}
+	waiting: boolean
+}
 
 // What a read says instead of its rows, and whether asking again can help.
 export type Notice = {retry: boolean; text: string}
@@ -88,6 +101,11 @@ export function problem(result: AsyncResult.AsyncResult<unknown, unknown>, reade
 	})
 }
 
+// An age as a moment ago: “just now”, or “2h ago”.
+export function agoOf(age: string) {
+	return age === 'now' ? 'just now' : `${age} ago`
+}
+
 function lineOf(parts: readonly unknown[]) {
 	return pipe(parts, Array.filter(String.isString), Array.join(' · '))
 }
@@ -95,30 +113,32 @@ function lineOf(parts: readonly unknown[]) {
 function personRow(person: Account, membership: Option.Option<{readonly member: Person; readonly now: DateTime.Utc}>) {
 	const username = Option.isSome(person.fullName) && `@${person.name}`
 	const waiting = person.role === 'Waiting'
+	const signIn: SignInWay = String.startsWith(person.id, 'github:') ? 'GitHub' : 'Tailnet'
+	const requested = Option.flatMap(membership, listed =>
+		pipe(
+			listed.member.requestedAt,
+			Option.orElse(() => listed.member.since),
+			Option.map(at => ageOf(at, listed.now))
+		)
+	)
 	return {
+		asked: Option.liftPredicate(
+			lineOf([username, Option.getOrUndefined(Option.map(requested, age => `asked ${agoOf(age)}`))]),
+			line => waiting && line !== ''
+		),
+		facts: {role: person.role, signIn, username: `@${person.name}`},
 		item: {
 			id: person.id,
-			line: lineOf([
-				username,
-				String.startsWith(person.id, 'github:') ? 'GitHub' : 'Tailnet',
-				person.role === 'Admin' && 'admin'
-			]),
+			line: lineOf([username, signIn, person.role === 'Admin' && 'Admin']),
 			overline: Option.none(),
 			problem: waiting
 				? Option.some({reason: lineOf([username, 'Waiting for approval']), status: 'warning' as const})
 				: Option.none(),
 			summary: Option.none(),
 			title: Option.getOrElse(person.fullName, () => person.name),
-			trailing: Option.flatMap(membership, listed => {
-				if (waiting) {
-					return pipe(
-						listed.member.requestedAt,
-						Option.orElse(() => listed.member.since),
-						Option.map(at => ageOf(at, listed.now))
-					)
-				}
-				return Option.map(listed.member.since, at => inZone(at, 'month'))
-			})
+			trailing: waiting
+				? requested
+				: Option.flatMap(membership, listed => Option.map(listed.member.since, at => inZone(at, 'month')))
 		},
 		mark: {initial: String.toUpperCase(String.slice(person.name, 0, 1)), url: avatarOf(person.id)},
 		waiting
@@ -138,7 +158,7 @@ export function denialOf(people: PeopleRead, target: Option.Option<AdmissionTarg
 		pipe(
 			readValue(people),
 			Option.flatMap(rows => Array.findFirst(rows, person => person.id === asked.id && person.role === 'Waiting')),
-			Option.map(person => ({label: `Deny @${person.name}?`}))
+			Option.map(person => ({id: person.id, label: `Deny @${person.name}?`}))
 		)
 	)
 }
@@ -150,6 +170,11 @@ export function othersOf(people: PeopleRead, viewer: UserId, now: DateTime.Utc) 
 		Array.filter(person => person.id !== viewer),
 		Array.map(person => personRow(person, Option.some({member: person, now})))
 	)
+}
+
+// What an answer's control names, which `Answer` reads back.
+export function answerId(answer: AnswerName, id: UserId) {
+	return `${answer}:${id}` as const
 }
 
 // An admin's answers to a person waiting to join, disabled while one is on its way; each ID names the person it answers.
@@ -165,11 +190,11 @@ export function answersTo(people: PeopleRead, id: UserId, admission: Option.Opti
 					{
 						destructive: true,
 						disabled: pending,
-						id: `deny:${person.id}`,
+						id: answerId('deny', person.id),
 						label: `Deny @${person.name}`,
 						symbol: 'xmark'
 					},
-					{disabled: pending, id: `approve:${person.id}`, label: `Approve @${person.name}`, symbol: 'checkmark'}
+					{disabled: pending, id: answerId('approve', person.id), label: `Approve @${person.name}`, symbol: 'checkmark'}
 				] satisfies readonly AdmissionItem[]
 		})
 	)

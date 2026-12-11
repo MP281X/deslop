@@ -4,7 +4,6 @@ import {momentLabel, ticksOf} from '@deslop/components/board'
 import {compactCountFormat, countFormat} from '@deslop/components/format'
 import {swipeRow} from '@deslop/components/native/commands'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {heroMetrics} from '@deslop/components/native/hero'
 import {BoardState} from '@deslop/components/native/mirror'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
 import {chartCell, list, row, section} from '@deslop/components/native/pane'
@@ -23,7 +22,6 @@ import {
 	countOver,
 	detailRead,
 	indexOf,
-	itemRead,
 	paneId,
 	requestBars,
 	sessionLine,
@@ -36,7 +34,7 @@ import type {Board, BoardRow} from './screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 import {personEntry, personPage} from '#people/iphone.ts'
 import type {AuthRow} from '#people/screen.ts'
-import {SessionTile, endAction, sessionDetail} from '#sessions/iphone.ts'
+import {SessionTile, endItem, endQuestion, sessionDetail} from '#sessions/iphone.ts'
 
 // What both columns draw from: the board of the viewer's own sessions over the range, and the other people.
 export type Directory = {
@@ -61,26 +59,46 @@ function boardChart(
 	} satisfies MirrorOptions
 }
 
+// The range every chart is drawn over, as the pull-down beside its figure.
+function rangeOf(screen: ListedScreen) {
+	return {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.home.range}
+}
+
 function colors(scheme: Scheme) {
 	return {denied: systemColor(scheme, DENIED_COLOR), device: (index: number) => systemColor(scheme, index)}
 }
 
-// A session's row: its name, and how many requests it sent over what is on the chart; refused ones colour the name. Any session but this browser's ends by a trailing swipe.
+// The requests over what is on the chart as its figure, and how many of them were refused under it: the line is always there, so the chart keeps its place as a finger crosses it, and turns to the error colour when any were.
+function figure(scheme: Scheme, counts: ReturnType<typeof countOver>) {
+	return {
+		detail: {
+			color: counts.denied > 0 ? palettes[scheme].error : palettes[scheme].secondary,
+			text: `${compactCountFormat.format(counts.denied)} denied`
+		},
+		total: Option.some({unit: 'requests', value: compactCountFormat.format(totalOf(counts))})
+	}
+}
+
+// A session's row: its name, and how many requests it sent over what is on the chart; refused ones colour the name. Any session but this browser's ends by a trailing swipe, which asks from the row; while it ends the row waits in place.
 function sessionRow(screen: ListedScreen, scheme: Scheme, session: BoardRow, span: readonly number[]) {
 	const sent = countOver(session.counts, span)
 	const id = paneId(Pane.cases.Session.make({id: session.id}))
+	const pending = Option.contains(screen.endPending, session.id)
 	return swipeRow<never>(system, {
-		actions: session.current ? [] : [{destructive: true, id: `end:${session.id}`, label: 'End', symbol: 'trash'}],
+		actions: session.current ? [] : [endItem(session, 'list')],
 		choose: screen.chooseSession,
+		confirmation: endQuestion(screen, session, 'list'),
 		content: row<never>(system, {
 			color: sent.denied > 0 ? palettes[scheme].error : undefined,
 			id,
 			mark: SessionTile(scheme, session),
 			name: sessionName(session),
-			subtitle: sessionLine(session),
+			pending,
+			subtitle: Option.getOrUndefined(sessionLine(session)),
 			value: countFormat.format(totalOf(sent))
 		}),
-		id
+		id,
+		pending
 	})
 }
 
@@ -91,6 +109,11 @@ export function home(h: PhoneHost, screen: ListedScreen, directory: Directory, l
 		Filter.fromPredicate((person: AuthRow) => !person.waiting)
 	)
 	const palette = colors(directory.scheme)
+	// The bars come from the board once, not on every slot a finger crosses.
+	const drawn = Option.map(directory.board, board => ({
+		bars: requestBars(board, palette.device, palette.denied).all,
+		board
+	}))
 	return BoardState(h, {
 		key: 'board',
 		props: {
@@ -99,11 +122,11 @@ export function home(h: PhoneHost, screen: ListedScreen, directory: Directory, l
 		},
 		view: state => {
 			// The slot a finger is on, else the whole range: every number follows it.
-			const span = Option.map(directory.board, board => ({
-				board,
+			const span = Option.map(drawn, found => ({
+				...found,
 				slots: spanOf(
-					board,
-					Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot))
+					found.board,
+					Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(found.board, slot))
 				)
 			}))
 			return list<never>(system, {
@@ -114,25 +137,17 @@ export function home(h: PhoneHost, screen: ListedScreen, directory: Directory, l
 							system,
 							'answer',
 							'',
-							Array.map(waiting, person => personEntry(directory.scheme, person))
+							Array.map(waiting, person => personEntry(screen, directory.scheme, person))
 						),
 					...Option.toArray(
-						Option.map(span, found => {
-							const counts = countOver(found.board.moments, found.slots)
-							return chartCell<never>(system, {
-								chart: boardChart(found.board, screen, requestBars(found.board, palette.device, palette.denied).all),
-								detail:
-									counts.denied > 0
-										? {
-												color: palettes[directory.scheme].error,
-												text: `${compactCountFormat.format(counts.denied)} denied`
-											}
-										: undefined,
+						Option.map(span, found =>
+							chartCell<never>(system, {
+								...figure(directory.scheme, countOver(found.board.moments, found.slots)),
+								chart: boardChart(found.board, screen, found.bars),
 								pick: state.pick,
-								range: {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.home.range},
-								total: Option.some({unit: 'requests', value: compactCountFormat.format(totalOf(counts))})
+								range: rangeOf(screen)
 							})
-						})
+						)
 					),
 					...Option.toArray(
 						Option.flatMap(span, found =>
@@ -155,7 +170,7 @@ export function home(h: PhoneHost, screen: ListedScreen, directory: Directory, l
 							system,
 							'people',
 							'People',
-							Array.map(members, person => personEntry(directory.scheme, person))
+							Array.map(members, person => personEntry(screen, directory.scheme, person))
 						)
 				],
 				// Beside the open detail, the item it shows is selected before any tap.
@@ -176,59 +191,38 @@ function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
 	return {content: () => unavailable<never>(system, options), read: READY, title: ''} satisfies ColumnOptions<never>
 }
 
-// A session's page: its numbers and chart over the range, and End session unless it is this browser.
-function sessionColumn(
-	h: PhoneHost,
-	screen: ListedScreen,
-	scheme: Scheme,
-	pane: Pane,
-	board: Board,
-	session: BoardRow
-) {
+// A session's page: its requests over the range heading their chart, then where it is from and End Session. Over the list it carries the range; beside the list, the list's own chart does.
+function sessionColumn(h: PhoneHost, screen: ListedScreen, scheme: Scheme, board: Board, session: BoardRow) {
+	const palette = colors(scheme)
+	// One session's bars come from the board once, not on every slot a finger crosses.
+	const drawn = requestBars(board, palette.device, palette.denied).rows[session.id] ?? {down: [], up: []}
 	return {
-		content: () =>
+		content: layout =>
 			BoardState(h, {
 				key: `detail:${session.id}`,
 				props: {first: board.first, span: Option.some(screen.home.range)},
 				view: state => {
-					const palette = colors(scheme)
 					const slots = spanOf(
 						board,
 						Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot))
 					)
-					const sent = countOver(session.counts, slots)
-					return sessionDetail({
+					return sessionDetail(screen, {
 						chart: chartCell<never>(system, {
-							chart: boardChart(
-								board,
-								screen,
-								requestBars(board, palette.device, palette.denied).rows[session.id] ?? {down: [], up: []}
-							),
-							height: 110,
+							...figure(scheme, countOver(session.counts, slots)),
+							chart: boardChart(board, screen, drawn),
 							pick: state.pick,
-							total: Option.none()
+							range: layout.beside ? undefined : rangeOf(screen)
 						}),
-						hero: heroMetrics<never>(system, 'kpis', [
-							{label: 'REQUESTS', value: compactCountFormat.format(totalOf(sent))},
-							{
-								color: sent.denied > 0 ? palettes[scheme].error : undefined,
-								label: 'DENIED',
-								value: compactCountFormat.format(sent.denied)
-							},
-							{label: 'LAST ACTIVE', value: Option.getOrElse(session.seen, Function.constant('—'))}
-						]),
 						session
 					})
 				}
 			}),
-		read: itemRead(screen, pane),
-		subtitle: session.address,
-		title: sessionName(session),
-		toolbar: session.current ? undefined : {actions: [endAction(session)], choose: screen.chooseSession}
+		read: READY,
+		title: sessionName(session)
 	} satisfies ColumnOptions<never>
 }
 
-// The detail beside or over the list: the person or session chosen, else this browser, else the first item; while the reads it comes from wait or failed, it says so itself.
+// The detail beside or over the list: the person or session chosen, else this browser, else the first item; while the reads it comes from wait or failed, it says so itself. What fails on an item is an alert, so its page stays.
 export function detail(h: PhoneHost, screen: ListedScreen, directory: Directory) {
 	const read = detailRead(screen)
 	if (read.loading || Option.isSome(read.problem)) {
@@ -254,16 +248,12 @@ export function detail(h: PhoneHost, screen: ListedScreen, directory: Directory)
 									symbol: 'questionmark.folder',
 									title: 'Not Found'
 								}),
+							// Their name heads the page under their face, so the bar carries none.
 							onSome: person =>
 								({
-									content: () => personPage(person),
-									read: itemRead(screen, pane),
-									subtitle: person.item.line,
-									title: person.item.title,
-									toolbar:
-										screen.kind === 'directory'
-											? {actions: screen.detailToolbar, choose: screen.toolbar.choose}
-											: undefined
+									content: () => personPage(directory.scheme, person),
+									read: READY,
+									title: ''
 								}) satisfies ColumnOptions<never>
 						})
 					),
@@ -282,7 +272,7 @@ export function detail(h: PhoneHost, screen: ListedScreen, directory: Directory)
 									symbol: 'questionmark.folder',
 									title: 'Not Found'
 								}),
-							onSome: shown => sessionColumn(h, screen, directory.scheme, pane, shown.board, shown.session)
+							onSome: shown => sessionColumn(h, screen, directory.scheme, shown.board, shown.session)
 						}
 					)
 			})

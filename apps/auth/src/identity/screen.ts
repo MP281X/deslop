@@ -30,9 +30,23 @@ const SIGN_OUT_ACTION = {
 const AccountRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Option(SignedAccount)})
 export type AccountRead = typeof AccountRead.Type
 
+// How many answers and session ends have finished, and how the last one ended: the iPhone plays one haptic for each.
+type Writes = typeof Writes.Type
+const Writes = Schema.Struct({count: Schema.Finite, feedback: Schema.Literals(['error', 'success'])})
+
+export function written(writes: Writes, feedback: Writes['feedback']) {
+	return {count: writes.count + 1, feedback} satisfies Writes
+}
+
 // The signed-in account and Auth’s own sign-in, with the messages that fill them.
-const identityFields = {account: AccountRead, signInError: Schema.OptionFromOptional(Schema.String)}
-const identityMessages = {Account: {result: AccountRead}, SignIn: {}, SignInFailed: {error: AuthError}}
+const identityFields = {account: AccountRead, signInError: Schema.OptionFromOptional(Schema.String), writes: Writes}
+const identityMessages = {
+	Account: {result: AccountRead},
+	// The failure an alert said is acknowledged.
+	DismissFailure: {},
+	SignIn: {},
+	SignInFailed: {error: AuthError}
+}
 
 export type Model = typeof Model.Type
 export const Model = Schema.Struct({...identityFields, ...peopleFields, ...sessionsFields, route: AuthRoute})
@@ -113,13 +127,13 @@ export function answerOf(model: Model, answer: Answer) {
 	})
 }
 
-// The denial an admin confirms, while no other answer is on its way and the person still waits.
-export function denialToConfirm(model: Model) {
+// The denial an admin confirms, while no other answer is on its way and the person still waits. The confirmation names the person, so it holds whichever of the dialog's close and its answer arrives first.
+export function denialToConfirm(model: Model, id: UserId) {
 	return Option.all({
 		admin: adminOf(model.account),
-		target: Option.filter(
-			model.denying,
-			() => !isPending(model.admission) && Option.isSome(denialOf(model.people, model.denying))
+		target: Option.liftPredicate(
+			{id},
+			target => !isPending(model.admission) && Option.isSome(denialOf(model.people, Option.some(target)))
 		)
 	})
 }
@@ -281,14 +295,24 @@ export function leaveGone(
 		: []
 }
 
-// What failed on an item, said on its page: the answer to a person, or the end of a session.
+// What failed on an item, said on its page on the web and as an alert on the iPhone: the answer to a person, or the end of a session.
 export function failureOf(model: Model) {
 	return pipe(
 		model.endFailed,
-		Option.map(id => ({id: paneId(Pane.cases.Session.make({id})), text: 'Couldn’t end session'})),
+		Option.map(id => ({
+			cause: 'It is still signed in.',
+			id: paneId(Pane.cases.Session.make({id})),
+			text: 'Couldn’t end session',
+			title: 'Couldn’t End Session'
+		})),
 		Option.orElse(() =>
 			Option.flatMap(model.admission, found =>
-				Option.map(found.error, text => ({id: paneId(Pane.cases.Person.make({id: found.id})), text}))
+				Option.map(found.error, text => ({
+					cause: text,
+					id: paneId(Pane.cases.Person.make({id: found.id})),
+					text,
+					title: 'Couldn’t Answer Request'
+				}))
 			)
 		)
 	)

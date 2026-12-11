@@ -56,12 +56,14 @@ function modelOf(
 		admission: Option.none(),
 		denying: Option.none(),
 		endFailed: Option.none(),
+		endPending: Option.none(),
 		ending: Option.none(),
 		people: AsyncResult.initial(),
 		requests,
 		route: AuthRoute.Home({search: {range: Option.some(range)}}),
 		sessions: AsyncResult.success(sessions),
-		signInError: Option.none()
+		signInError: Option.none(),
+		writes: {count: 0, feedback: 'success' as const}
 	}
 }
 
