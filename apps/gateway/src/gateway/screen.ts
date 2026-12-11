@@ -1,6 +1,5 @@
-import {Array, DateTime, Equivalence, Option, Record, Redacted, Result, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Equivalence, Function, Option, Record, Redacted, Result, Schema, String, pipe} from 'effect'
 
-import {Url} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
@@ -15,6 +14,7 @@ import {AiKeySecret, AiProvider} from '#ai-proxy/contract.ts'
 import {aiProxyFields, aiProxyMessages} from '#ai-proxy/screen.ts'
 import {ServerId} from '#connections/contract.ts'
 import {connectionsFields, connectionsMessages, reasonOf} from '#connections/screen.ts'
+import {EntrySheet, PASTED_LENGTH, entryOutcome} from '#entry/screen.ts'
 import {ConnectReturn} from '#grants/contract.ts'
 
 const ACTION_NAMES = ['AddServer', 'Connect', 'SaveKey'] as const
@@ -53,13 +53,9 @@ export function shownPane(
 	)
 }
 
-// The sheet a key or a server is pasted into: the list's Add, or a key's Replace.
-export type EntrySheet = typeof EntrySheet.Type
-const EntrySheet = Schema.Literals(['add', 'replace'])
-
-// What Gateway's toolbar names: a sheet to open, a range, or the open sheet's submit.
+// What Gateway's controls name: the Add sheet to open, a range, or the open sheet's submit.
 export type GatewayChoice = typeof GatewayChoice.Type
-export const GatewayChoice = Schema.Union([EntrySheet, TimeFrame, Schema.Literal('submit-entry')])
+export const GatewayChoice = Schema.Union([Schema.Literal('add'), TimeFrame, Schema.Literal('submit-entry')])
 
 const directoryFields = {
 	entryDraft: Schema.OptionFromUndefinedOr(Entry),
@@ -118,7 +114,9 @@ const Model = Schema.Struct({
 	route: GatewayRoute,
 	savedSignOut: Schema.Boolean,
 	// The range the usage held was read for: a new range keeps the last one's until its first read arrives.
-	usagePeriod: TimeFrame
+	usagePeriod: TimeFrame,
+	// Each write that ended, counted, and how the last one did: the iPhone plays one haptic per count.
+	writes: Schema.Struct({count: Schema.Int, feedback: Schema.Literals(['success', 'error'])})
 })
 
 export const Message = UiSchema.TaggedEnum({
@@ -130,8 +128,9 @@ export const Message = UiSchema.TaggedEnum({
 	ActionFailed: {action: Schema.Literals(ACTION_NAMES), error: Schema.String},
 	ActionFinished: {action: Schema.Literals(ACTION_NAMES), result: Schema.OptionFromUndefinedOr(ConnectReturn)},
 	Back: {},
-	Chosen: {id: Schema.Union([EntrySheet, TimeFrame])},
+	Chosen: {id: Schema.Union([Schema.Literal('add'), TimeFrame])},
 	ConsumeConnectReturn: {},
+	ReplaceKey: {provider: AiProvider},
 	Route: {route: GatewayRoute},
 	SavedSignOut: {value: Schema.Boolean},
 	SubmitField: {entry: Entry}
@@ -145,29 +144,17 @@ function runAction(action: Action) {
 	})
 }
 
-// What each server's row says over its reason: the connect on its way or just done, else the error of one that never reached it.
+// What each server's row says over its reason: the connect on its way or cancelled, else the error of one that never reached it. A connected server has no reason left to say anything over.
 export function connectionFeedback(model: Model) {
 	return pipe(
 		model.connectFeedback,
 		Option.flatMap(feedback => {
 			// A failed connect leaves the server's own reason beside it, or the error it never got past.
-			if (feedback.outcome === 'failed') return Option.none()
-			if (feedback.outcome !== 'connected') {
-				return Option.some({
-					id: feedback.id,
-					text: {cancelled: 'Connect cancelled', connecting: 'Connecting…'}[feedback.outcome]
-				})
-			}
-			if (!AsyncResult.isSuccess(model.servers) || model.servers.waiting) return Option.none()
-			if (
-				Array.some(
-					model.servers.value,
-					server => server.id === feedback.id && server.status === 'Connected' && Option.isNone(server.error)
-				)
-			) {
-				return Option.some({id: feedback.id, text: 'Connected'})
-			}
-			return Option.none()
+			if (feedback.outcome === 'failed' || feedback.outcome === 'connected') return Option.none()
+			return Option.some({
+				id: feedback.id,
+				text: {cancelled: 'Connect cancelled', connecting: 'Connecting…'}[feedback.outcome]
+			})
 		}),
 		Option.match({
 			onNone: () => model.connectErrors,
@@ -198,6 +185,10 @@ function usageArrives(
 	)
 }
 
+function ended(model: Model, feedback: Model['writes']['feedback']) {
+	return {count: model.writes.count + 1, feedback}
+}
+
 export const definition = Component.define({
 	message: Message,
 	model: Model,
@@ -214,10 +205,11 @@ export const update = definition.update({
 					onNone: () => $.model.connectErrors,
 					onSome: feedback => Record.set($.model.connectErrors, feedback.id, message.error)
 				}),
-				connectFeedback: Option.map($.model.connectFeedback, feedback => ({...feedback, outcome: 'failed' as const}))
+				connectFeedback: Option.map($.model.connectFeedback, feedback => ({...feedback, outcome: 'failed' as const})),
+				writes: ended($.model, 'error')
 			})
 		}
-		return $.evolve({busy: false, fieldError: Option.some(message.error)})
+		return $.evolve({busy: false, fieldError: Option.some(message.error), writes: ended($.model, 'error')})
 	},
 	ActionFinished: ($, message) => {
 		if (message.action === 'SaveKey') {
@@ -225,7 +217,8 @@ export const update = definition.update({
 				busy: false,
 				entryDraft: Option.none(),
 				entrySheet: Option.none(),
-				fieldVersion: $.model.fieldVersion + 1
+				fieldVersion: $.model.fieldVersion + 1,
+				writes: ended($.model, 'success')
 			})
 		}
 		const completion = completeConnect(message.result)
@@ -233,7 +226,9 @@ export const update = definition.update({
 			...completion.state,
 			entryDraft: message.action === 'AddServer' ? Option.none() : $.model.entryDraft,
 			...(message.action === 'AddServer' && {entrySheet: Option.none()}),
-			fieldVersion: message.action === 'AddServer' ? $.model.fieldVersion + 1 : $.model.fieldVersion
+			fieldVersion: message.action === 'AddServer' ? $.model.fieldVersion + 1 : $.model.fieldVersion,
+			// A server added already connected is done here; one that went on to its authorization page ends when that returns.
+			...(message.action === 'AddServer' && Option.isNone(message.result) && {writes: ended($.model, 'success')})
 		})
 		return Option.match(completion.route, {
 			onNone: () => done,
@@ -247,10 +242,10 @@ export const update = definition.update({
 	},
 	Back: $ => $.run(Command.asNoop(Router.replace(GatewayRoute, GatewayRoute.Home({search: {}})))),
 	Chosen: ($, message) => {
-		if (Schema.is(EntrySheet)(message.id)) {
+		if (message.id === 'add') {
 			return $.evolve({
 				entryDraft: Option.none(),
-				entrySheet: Option.some(message.id),
+				entrySheet: Option.some(EntrySheet.cases.Add.make({})),
 				fieldError: Option.none(),
 				fieldVersion: $.model.fieldVersion + 1
 			})
@@ -282,8 +277,13 @@ export const update = definition.update({
 				onNone: () => $.run(clear),
 				onSome: feedback => {
 					// A failed connect stays on the server it was for, which says so.
-					if (feedback.outcome !== 'failed') return $.evolve({connectFeedback: Option.some(feedback)}).run(clear)
-					return $.evolve({connectFeedback: Option.some(feedback)}).run(
+					if (feedback.outcome !== 'failed') {
+						return $.evolve({
+							connectFeedback: Option.some(feedback),
+							...(feedback.outcome === 'connected' && {writes: ended($.model, 'success')})
+						}).run(clear)
+					}
+					return $.evolve({connectFeedback: Option.some(feedback), writes: ended($.model, 'error')}).run(
 						Command.asNoop(
 							Router.patchSearch(GatewayRoute, $.model.route, {
 								connection: undefined,
@@ -315,7 +315,18 @@ export const update = definition.update({
 		),
 	EntryEdited: ($, message) => {
 		if ($.model.busy) return $.model
-		return $.evolve({entryDraft: Option.some(message.entry), fieldError: Option.none()})
+		const edited = $.evolve({entryDraft: Option.some(message.entry), fieldError: Option.none()})
+		const value = String.trim(Redacted.value(message.entry))
+		const grown =
+			value.length -
+			Option.match($.model.entryDraft, {onNone: Function.constant(0), onSome: draft => Redacted.value(draft).length})
+		// In a sheet, a key pasted whole is saved as it lands: the paste is the submit.
+		if (Option.isNone($.model.entrySheet) || grown < PASTED_LENGTH || !Schema.is(AiKeySecret)(value)) return edited
+		return Result.match(entryOutcome({period: periodOf($.model.route), sheet: $.model.entrySheet}, value), {
+			onFailure: error => $.evolve({entryDraft: Option.some(message.entry), fieldError: Option.some(error)}),
+			onSuccess: action =>
+				$.evolve({busy: true, entryDraft: Option.some(message.entry), fieldError: Option.none()}).run(runAction(action))
+		})
 	},
 	EntrySheet: ($, message) => $.evolve({entrySheet: message.sheet}),
 	Keys: ($, message) => $.evolve({keys: message.result}),
@@ -333,6 +344,13 @@ export const update = definition.update({
 			fieldError: Option.none()
 		}).run(runAction(Action.cases.Connect.make({id: message.id, period: periodOf($.model.route)})))
 	},
+	ReplaceKey: ($, message) =>
+		$.evolve({
+			entryDraft: Option.none(),
+			entrySheet: Option.some(EntrySheet.cases.Replace.make({provider: message.provider})),
+			fieldError: Option.none(),
+			fieldVersion: $.model.fieldVersion + 1
+		}),
 	Route: ($, message) => {
 		const periodChanged = periodOf(message.route) !== periodOf($.model.route)
 		return $.evolve({
@@ -355,21 +373,9 @@ export const update = definition.update({
 		if ($.model.busy) return $.model
 		const value = String.trim(Redacted.value(message.entry))
 		if (value === '') return $.model
-		const entry = Redacted.make(value)
-		if (Schema.is(AiKeySecret)(value)) {
-			return $.evolve({busy: true, fieldError: Option.none()}).run(
-				runAction(Action.cases.SaveKey.make({input: {secret: entry}}))
-			)
-		}
-		if (Result.isFailure(Url.fromString(value))) {
-			return $.evolve({
-				fieldError: Option.some(
-					'Enter a full HTTPS MCP URL, an OpenCode key (oc_sk_), an Anthropic key (sk-ant-), or an OpenAI key (sk-).'
-				)
-			})
-		}
-		return $.evolve({busy: true, fieldError: Option.none()}).run(
-			runAction(Action.cases.AddServer.make({period: periodOf($.model.route), url: entry}))
-		)
+		return Result.match(entryOutcome({period: periodOf($.model.route), sheet: $.model.entrySheet}, value), {
+			onFailure: error => $.evolve({fieldError: Option.some(error)}),
+			onSuccess: action => $.evolve({busy: true, fieldError: Option.none()}).run(runAction(action))
+		})
 	}
 })

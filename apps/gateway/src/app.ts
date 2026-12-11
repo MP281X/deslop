@@ -19,6 +19,7 @@ import {selection} from '@deslop/runtime/client/workspace'
 import type {Entry} from './reads.ts'
 import {GatewayReads, GatewayRoute, navigation, periodOf} from './reads.ts'
 
+import type {AiProvider} from '#ai-proxy/contract.ts'
 import {keyRows} from '#ai-proxy/screen.ts'
 import type {ServerId} from '#connections/contract.ts'
 import {serverRows} from '#connections/screen.ts'
@@ -55,7 +56,8 @@ const Screen = definition.make({
 		route: initial.props.route,
 		savedSignOut: false,
 		servers: AsyncResult.initial(),
-		usagePeriod: periodOf(initial.props.route)
+		usagePeriod: periodOf(initial.props.route),
+		writes: {count: 0, feedback: 'success' as const}
 	}),
 	parts: (p, model) => {
 		const keys = readPane(model.keys, 'AI keys')
@@ -164,6 +166,8 @@ const Screen = definition.make({
 					Option.exists(AsyncResult.cause<unknown, unknown>(read), needsSignInCause)
 				)
 			],
+			// A key's Replace, from its row or its page: the sheet opens for that provider.
+			replace: p.part((el, event: string, provider: AiProvider) => el.on(event, Message.ReplaceKey({provider}))),
 			routeMissing: !GatewayRoute.isAnyOf(['Home'])(model.route),
 			servers: {
 				...servers,
@@ -174,7 +178,8 @@ const Screen = definition.make({
 				})
 			},
 			signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
-			toolbarChoose: choose
+			toolbarChoose: choose,
+			writes: model.writes
 		}
 	},
 	subscriptions: state => {

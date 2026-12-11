@@ -69,6 +69,8 @@ export function row<M>(
 		readonly pending?: boolean | undefined
 		// A quiet line under the name, such as a train number or last active time.
 		readonly subtitle?: string | undefined
+		// The line under the name in the colour of what it reports, such as why a key was refused in the error colour; the name keeps its own.
+		readonly subtitleColor?: string | undefined
 		readonly value?: string | undefined
 		// Allow multi-line wrapping for rows whose full sentence matters, such as log messages.
 		readonly wrap?: boolean | undefined
@@ -88,6 +90,10 @@ export function row<M>(
 						Modifier.cases.fixedSize.make({horizontal: true})
 					])
 	const action = pending ? ui.Progress<M>().key('pending') : options.action
+	const quiet =
+		options.subtitleColor === undefined
+			? SECONDARY
+			: Modifier.cases.foregroundStyle.make({style: options.subtitleColor})
 	// The number and the action share the row's trailing edge; one never sits under the other.
 	const content =
 		value !== undefined && action !== undefined
@@ -142,7 +148,7 @@ export function row<M>(
 												.prop('text', options.subtitle)
 												.prop('modifiers', [
 													Modifier.cases.font.make({textStyle: Option.some('caption')}),
-													SECONDARY,
+													quiet,
 													Modifier.cases.lineLimit.make({limit: 1})
 												])
 								)

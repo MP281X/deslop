@@ -1,4 +1,4 @@
-import {Array, Option, String, pipe} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
 import {row, section} from '@deslop/components/web/split'
@@ -8,6 +8,7 @@ import anthropic from './anthropic.svg'
 import type {AiProvider} from './contract.ts'
 import openai from './openai.svg'
 import opencode from './opencode.svg'
+import {appName} from './screen.ts'
 
 import type {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'
 import {markOf} from '#connections/screen.ts'
@@ -56,7 +57,7 @@ export function keyDetail(
 							symbol: 'app',
 							tint: 'currentColor'
 						}),
-						name: String.capitalize(app)
+						name: appName(app)
 					})
 				)
 			),

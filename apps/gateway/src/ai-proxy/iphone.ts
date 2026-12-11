@@ -1,17 +1,27 @@
-import {Array, Option, String, pipe} from 'effect'
+import {Array, Function, Option} from 'effect'
 
-import type {heroMetrics} from '@deslop/components/native/hero'
-import type {chartCell} from '@deslop/components/native/pane'
-import {list, row, section} from '@deslop/components/native/pane'
+import type {PhoneHost} from '@deslop/components/native/grouped'
+import {BoardState} from '@deslop/components/native/mirror'
+import {Modifier} from '@deslop/components/native/modifiers'
+import {linkRow, list, row, section} from '@deslop/components/native/pane'
+import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
+import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
-import type {AiProvider} from './contract.ts'
+import type {GatewayScreen} from '#app'
 
-import type {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'
+import type {AiProvider} from './contract.ts'
+import {appName} from './screen.ts'
+import type {KeyRow} from './screen.ts'
+
 import {markOf} from '#connections/screen.ts'
+import {PAGE_CHART, RESERVED_SPEND, spanned, spendFigure, usageCell} from '#figure/iphone.ts'
+import type {Directory} from '#figure/iphone.ts'
+import {barsOf, keyOver, spendLabel, spendParts} from '#usage/screen.ts'
+import type {Part} from '#usage/screen.ts'
 
 // The provider marks rasterized for Fabric’s image host.
 const DARK_MARKS = {
@@ -40,62 +50,112 @@ export function keyTile(scheme: Scheme, provider: AiProvider) {
 	})
 }
 
-// The names one field of a provider's calls takes over the range, such as its apps or its models, in the order first called.
-function namesOf(
-	usage: Option.Option<AiUsageWindow>,
-	provider: AiProvider,
-	name: (bucket: AiUsageBucket) => Option.Option<string>
-) {
-	return pipe(
-		Option.match(usage, {onNone: Array.empty<AiUsageBucket>, onSome: window => window.report.series}),
-		Array.filter(bucket => Option.contains(bucket.provider, provider)),
-		Array.map(name),
-		Array.getSomes,
-		Array.dedupe
-	)
+// A row that says something and opens nothing: it carries no selection tag, so a tap in a list that selects leaves it alone.
+function fact(options: Parameters<typeof row<never>>[1]) {
+	return row<never>(system, options).prop('modifiers', [
+		Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
+	])
 }
 
-// A key's page under its chart: the apps that called through it and the models they used.
-export function keyDetail(options: {
-	readonly chart: ReturnType<typeof chartCell<never>>
-	readonly hero: ReturnType<typeof heroMetrics<never>>
-	readonly provider: AiProvider
-	readonly scheme: Scheme
-	readonly usage: Option.Option<AiUsageWindow>
-}) {
-	const apps = namesOf(options.usage, options.provider, bucket => bucket.app)
-	const models = namesOf(options.usage, options.provider, bucket => bucket.model)
-	return list<never>(system, {
-		key: `key:${options.provider}`,
-		rows: [
-			options.hero,
-			options.chart,
-			Array.isReadonlyArrayNonEmpty(apps) &&
-				section<never>(
-					system,
-					'apps',
-					'Apps',
-					// Each app by its icon and name, as its own server is.
-					Array.map(apps, app =>
-						row<never>(system, {
-							id: `app:${app}`,
-							mark: LogoTile<never>(system, {
-								...Option.getOrUndefined(markOf(Option.some({host: `${app}.mp281x.xyz`}))),
-								scheme: options.scheme,
-								symbol: 'app',
-								tint: palettes[options.scheme].secondary
-							}),
-							name: String.capitalize(app)
-						})
-					)
-				),
-			Array.isReadonlyArrayNonEmpty(models) &&
-				section<never>(
-					system,
-					'models',
-					'Models',
-					Array.map(models, name => row<never>(system, {id: `model:${name}`, mono: true, name}))
+// What was spent by app and by model, each row ending in its spend: the home's over every key, a key's page over its own.
+export function spendSections(
+	scheme: Scheme,
+	parts: {readonly apps: readonly Part[]; readonly models: readonly Part[]}
+) {
+	return [
+		Array.isReadonlyArrayNonEmpty(parts.apps) &&
+			section<never>(
+				system,
+				'apps',
+				'Apps',
+				// Each app by its icon and name, as its own server is.
+				Array.map(parts.apps, app =>
+					fact({
+						id: `app:${app.name}`,
+						mark: LogoTile<never>(system, {
+							...Option.getOrUndefined(markOf(Option.some({host: `${app.name}.mp281x.xyz`}))),
+							scheme,
+							symbol: 'app',
+							tint: palettes[scheme].secondary
+						}),
+						name: appName(app.name),
+						value: spendLabel(app.use)
+					})
 				)
-		]
-	})
+			),
+		Array.isReadonlyArrayNonEmpty(parts.models) &&
+			section<never>(
+				system,
+				'models',
+				'Models',
+				Array.map(parts.models, model =>
+					fact({id: `model:${model.name}`, mono: true, name: model.name, value: spendLabel(model.use)})
+				)
+			)
+	]
+}
+
+// A key's page, drawn at once from the keys held: the key itself, masked, which a tap replaces and which says why it was refused; its spend over the range, which alone waits on the spend's read; then what each app and each model spent through it.
+export function keyColumn(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, directory: Directory, key: KeyRow) {
+	return {
+		content: () =>
+			BoardState(h, {
+				key: `detail:key:${key.provider}`,
+				props: {
+					first: Option.match(directory.board, {onNone: Function.constant(0), onSome: found => found.first}),
+					span: Option.some(screen.directory.usagePeriod)
+				},
+				view: state => {
+					const spent = Option.filter(spanned(directory.board, Option.fromUndefinedOr(state.slot)), () =>
+						Option.isSome(screen.aiUsage.value)
+					)
+					return list<never>(system, {
+						key: `key:${key.provider}`,
+						rows: [
+							section<never>(
+								system,
+								'key',
+								'',
+								linkRow<never>(
+									system,
+									{
+										id: 'key',
+										name: 'Key',
+										opens: 'inside',
+										subtitle: Option.getOrUndefined(key.problem),
+										subtitleColor: palettes[scheme].error,
+										value: key.masked
+									},
+									el => screen.replace(el, 'buttonPress', key.provider)
+								)
+							),
+							usageCell(screen, scheme, {
+								drawn: Option.map(spent, found => ({
+									board: found.board,
+									figure: spendFigure(keyOver(found.board, found.slots, key.provider)),
+									up: barsOf(found.board, directory.hue).keys[key.provider] ?? []
+								})),
+								failed: 'Couldn’t Load Spend',
+								height: PAGE_CHART,
+								hue: directory.hue,
+								pick: state.pick,
+								ranged: true,
+								read: screen.aiUsage,
+								reserved: RESERVED_SPEND
+							}),
+							...Option.match(spent, {
+								onNone: Array.empty,
+								onSome: found =>
+									spendSections(
+										scheme,
+										spendParts(screen.aiUsage.value, found.board, found.slots, Option.some(key.provider))
+									)
+							})
+						]
+					})
+				}
+			}),
+		read: READY,
+		title: key.name
+	} satisfies ColumnOptions<never>
 }

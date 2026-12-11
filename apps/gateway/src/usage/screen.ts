@@ -1,9 +1,9 @@
-import {Array, DateTime, Duration, Function, Number, Option, Order, Record, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, HashSet, Number, Option, Order, Record, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {bars} from '@deslop/components/board'
-import {usdOf} from '@deslop/components/format'
+import {compactCountFormat, usdOf} from '@deslop/components/format'
 import type {PaneRead} from '@deslop/components/panes'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -16,7 +16,7 @@ import type {McpUsageServer, McpUsageWindow, ServerId, WatchedConnection} from '
 
 // A slot holds this many of a range's buckets: the buckets of a day or a week would crowd a chart.
 const MERGED: Readonly<Record<TimeFrame, number>> = {'1h': 1, '7d': 3, '10m': 1, '24h': 4, '30d': 1}
-const NONE: KeyUse = {cost: 0, costUncertain: false, tokens: 0}
+const NONE: KeyUse = {cost: 0, costUncertain: false, tokens: 0, tokensUncertain: false}
 
 function unavailable<A>(problem: string, options: {readonly retry: boolean}) {
 	return {loading: false, problem: Option.some(problem), retry: options.retry, value: Option.none<A>()}
@@ -44,14 +44,23 @@ export function lookupRead(lists: readonly PaneRead[]) {
 	)
 }
 
-export type KeyUse = {readonly cost: number; readonly costUncertain: boolean; readonly tokens: number}
+// What some calls spent and counted. Either figure is uncertain when a call's own is estimated or missing, which `~` marks.
+export type KeyUse = {
+	readonly cost: number
+	readonly costUncertain: boolean
+	readonly tokens: number
+	readonly tokensUncertain: boolean
+}
 
-// One slot's readings: what each key spent and counted, what calls no known key made, and each server's calls.
+// One slot's readings: what each key spent and counted, what every call did, a known key's or not, and each server's calls.
 export type Moment = {
 	readonly calls: Readonly<Record<string, number>>
-	readonly earlier: number
 	readonly keys: Readonly<Record<string, KeyUse>>
+	readonly total: KeyUse
 }
+
+// What one app or one model spent and counted over a span.
+export type Part = {readonly name: string; readonly use: KeyUse}
 
 export type Board = {
 	// The slot number of index 0: slots are calendar boundaries, so a moment keeps its number as the window slides.
@@ -65,8 +74,28 @@ export type Board = {
 	readonly tokens: number
 }
 
-function tokensIn(moment: Moment) {
-	return moment.earlier + Number.sumAll(Array.map(Record.values(moment.keys), use => use.tokens))
+function useOf(rows: readonly AiUsageBucket[]) {
+	return {
+		cost: Number.sumAll(Array.map(rows, row => row.costUsd)),
+		costUncertain: Array.some(rows, uncertainCost),
+		tokens: Number.sumAll(Array.map(rows, row => Option.getOrElse(row.tokens, Function.constant(0)))),
+		// Rows whose token count nobody reported are left out of the sum, which is then a floor.
+		tokensUncertain: Array.some(rows, row => row.unknownTokenRows > 0)
+	} satisfies KeyUse
+}
+
+function sumOf(uses: readonly KeyUse[]) {
+	return Array.reduce(
+		uses,
+		NONE,
+		(sum, use) =>
+			({
+				cost: sum.cost + use.cost,
+				costUncertain: sum.costUncertain || use.costUncertain,
+				tokens: sum.tokens + use.tokens,
+				tokensUncertain: sum.tokensUncertain || use.tokensUncertain
+			}) satisfies KeyUse
+	)
 }
 
 // One slot's readings: the AI buckets and server calls grouped under its index.
@@ -82,22 +111,12 @@ function momentAt(
 			Array.groupBy(entry => entry.id),
 			Record.map(entries => Number.sumAll(Array.map(entries, entry => entry.calls)))
 		),
-		earlier: Number.sumAll(
-			pipe(
-				found,
-				Array.filter(row => Option.isNone(row.provider)),
-				Array.map(row => Option.getOrElse(row.tokens, Function.constant(0)))
-			)
-		),
 		keys: pipe(
 			Array.getSomes(Array.map(found, row => Option.map(row.provider, provider => ({provider, row})))),
 			Array.groupBy(entry => String.String(entry.provider)),
-			Record.map(entries => ({
-				cost: Number.sumAll(Array.map(entries, entry => entry.row.costUsd)),
-				costUncertain: Array.some(entries, entry => uncertainCost(entry.row)),
-				tokens: Number.sumAll(Array.map(entries, entry => Option.getOrElse(entry.row.tokens, Function.constant(0))))
-			}))
-		)
+			Record.map(entries => useOf(Array.map(entries, entry => entry.row)))
+		),
+		total: useOf(found)
 	} satisfies Moment
 }
 
@@ -165,7 +184,7 @@ export function boardOf(
 					Array.sort(Order.String)
 				),
 				slot: slotMillis,
-				tokens: Array.reduce(moments, 0, (peak, moment) => Number.max(peak, tokensIn(moment)))
+				tokens: Array.reduce(moments, 0, (peak, moment) => Number.max(peak, moment.total.tokens))
 			} satisfies Board
 		})
 	)
@@ -182,28 +201,47 @@ export function spanOf(board: Board, at: Option.Option<number>) {
 }
 
 export function keyOver(board: Board, span: readonly number[], provider: AiProvider) {
-	return Array.reduce(span, NONE, (sum, at) => {
-		const use = board.moments[at]?.keys[provider] ?? NONE
-		return {
-			cost: sum.cost + use.cost,
-			costUncertain: sum.costUncertain || use.costUncertain,
-			tokens: sum.tokens + use.tokens
-		} satisfies KeyUse
-	})
+	return sumOf(Array.map(span, at => board.moments[at]?.keys[provider] ?? NONE))
 }
 
 export function callsOver(board: Board, span: readonly number[], id: ServerId) {
 	return Number.sumAll(Array.map(span, at => board.moments[at]?.calls[id] ?? 0))
 }
 
-export function tokensOver(board: Board, span: readonly number[]) {
+// What every call over the span spent and counted, a known key's or not.
+export function totalOver(board: Board, span: readonly number[]) {
+	return sumOf(Array.map(span, at => board.moments[at]?.total ?? NONE))
+}
+
+// What each name some calls carry spent and counted, by name, so a row keeps its place as the figures change under a finger.
+function partsOf(buckets: readonly AiUsageBucket[], name: (bucket: AiUsageBucket) => Option.Option<string>) {
 	return pipe(
-		span,
-		Array.map(at => Option.fromUndefinedOr(board.moments[at])),
-		Array.getSomes,
-		Array.map(tokensIn),
-		Number.sumAll
+		Array.flatMap(buckets, bucket => Option.toArray(Option.map(name(bucket), found => ({bucket, name: found})))),
+		Array.groupBy(entry => entry.name),
+		Record.toEntries,
+		Array.map(entry => ({name: entry[0], use: useOf(Array.map(entry[1], found => found.bucket))}) satisfies Part),
+		Array.sort(Order.mapInput(Order.String, (part: Part) => part.name))
 	)
+}
+
+// What each app and each model spent and counted over the span, through one key or through all of them.
+export function spendParts(
+	usage: Option.Option<AiUsageWindow>,
+	board: Board,
+	span: readonly number[],
+	provider: Option.Option<AiProvider>
+) {
+	const within = HashSet.fromIterable(span)
+	const buckets = pipe(
+		usage,
+		Option.match({onNone: Array.empty<AiUsageBucket>, onSome: window => window.report.series}),
+		Array.filter(
+			bucket =>
+				HashSet.has(within, Math.floor(DateTime.toEpochMillis(bucket.at) / board.slot) - board.first) &&
+				Option.match(provider, {onNone: Function.constTrue, onSome: found => Option.contains(bucket.provider, found)})
+		)
+	)
+	return {apps: partsOf(buckets, bucket => bucket.app), models: partsOf(buckets, bucket => bucket.model)}
 }
 
 // The bars of the home's tokens and of each key's and server's own, all on one scale per kind.
@@ -226,7 +264,7 @@ export function barsOf(board: Board, color: string) {
 			Array.flatMap(board.moments, (moment, at) => bars(at, [{color, value: moment.calls[id] ?? 0}], callsMost))
 		]),
 		up: Array.flatMap(board.moments, (moment, at) =>
-			bars(at, [{color, value: tokensIn(moment)}], Number.max(1, board.tokens))
+			bars(at, [{color, value: moment.total.tokens}], Number.max(1, board.tokens))
 		)
 	}
 }
@@ -234,4 +272,10 @@ export function barsOf(board: Board, color: string) {
 export function spendLabel(use: {readonly cost: number; readonly costUncertain: boolean}) {
 	if (use.costUncertain) return `~${usdOf(use.cost)}`
 	return usdOf(use.cost)
+}
+
+// A token count, compacted; `~` marks one that leaves out calls whose count nobody reported.
+export function tokensLabel(use: {readonly tokens: number; readonly tokensUncertain: boolean}) {
+	if (use.tokensUncertain) return `~${compactCountFormat.format(use.tokens)}`
+	return compactCountFormat.format(use.tokens)
 }

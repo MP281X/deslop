@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Array, HashMap, Option, Schema, pipe} from 'effect'
+import {Array, HashMap, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -9,7 +9,10 @@ import {AiKeyEntry} from './contract.ts'
 import type {AiProvider} from './contract.ts'
 
 const REFUSED_STATUSES = [401, 403]
-const PROVIDERS = {
+// Our own apps whose name is not its id's one plain word.
+const APP_NAMES: Readonly<Record<string, string>> = {opm: 'OPM'}
+// Each provider's name, and what its keys start with.
+export const PROVIDERS = {
 	anthropic: {name: 'Anthropic', prefix: 'sk-ant-'},
 	openai: {name: 'OpenAI', prefix: 'sk-'},
 	opencode: {name: 'OpenCode', prefix: 'oc_sk_'}
@@ -43,7 +46,7 @@ export function keyRows(keys: readonly AiKeyEntry[]): readonly KeyRow[] {
 				problem: pipe(
 					key.lastStatus,
 					Option.filter(status => Array.contains(REFUSED_STATUSES, status)),
-					Option.as('Key refused')
+					Option.map(status => `Key refused (${status})`)
 				),
 				provider: key.provider
 			} satisfies KeyRow
@@ -51,4 +54,16 @@ export function keyRows(keys: readonly AiKeyEntry[]): readonly KeyRow[] {
 		})
 	)
 	return Array.getSomes(Array.map(PROVIDER_ORDER, provider => HashMap.get(byProvider, provider)))
+}
+
+// An app as its row names it: our own by its name, any other caller's id as title-cased words.
+export function appName(app: string) {
+	return (
+		APP_NAMES[app] ??
+		pipe(
+			String.split(app, '-'),
+			Array.map(word => String.capitalize(word)),
+			Array.join(' ')
+		)
+	)
 }
