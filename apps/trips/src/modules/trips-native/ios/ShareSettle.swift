@@ -49,6 +49,8 @@ actor PendingShares {
     configuration.timeoutIntervalForRequest = 240
     return URLSession(configuration: configuration, delegate: ShareRedirectGuard(), delegateQueue: nil)
   }()
+  // The shares Retry is sending now, which a look reports as on their way whatever their age.
+  private var retrying = Set<String>()
 
   func settle() async throws -> [String: Any] {
     let queue = try ShareQueue(app: .main)
@@ -60,6 +62,10 @@ actor PendingShares {
     for body in try manager.contentsOfDirectory(at: queue.folder, includingPropertiesForKeys: [.contentModificationDateKey])
     where ShareQueue.types[body.pathExtension] != nil {
       let id = body.deletingPathExtension().lastPathComponent
+      if retrying.contains(id) {
+        queued.append(["cause": "", "id": id, "state": "sending"])
+        continue
+      }
       guard let answer = Self.answer(for: body) else {
         // iOS keeps a background upload for a day; one with no answer after that is lost, and waits for Retry.
         let queuedAt = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now
@@ -68,7 +74,10 @@ actor PendingShares {
         queued.append(["cause": "", "id": id, "state": lost ? "failed" : "sending"])
         continue
       }
-      if answer.accepted {
+      if answer.accepted, let unmatched = answer.unmatched, unmatched > 0 {
+        // The server took it, but a cancellation in it matched no reservation: said until it is closed.
+        queued.append(["cause": "No matching reservation for a cancellation.", "id": id, "state": "refused"])
+      } else if answer.accepted {
         Self.remove(body)
         accepted += 1
       } else {
@@ -81,7 +90,10 @@ actor PendingShares {
   // Sends the body again now, in the foreground, and records the answer as the background session would.
   func retry(_ id: String) async throws {
     let queue = try ShareQueue(app: .main)
-    guard let body = Self.body(id, in: queue), let request = queue.request(for: body) else { return }
+    guard let body = Self.body(id, in: queue), let request = queue.request(for: body),
+      retrying.insert(id).inserted
+    else { return }
+    defer { retrying.remove(id) }
     try? FileManager.default.removeItem(at: ShareAnswer.file(for: body))
     let answer: ShareAnswer
     do {

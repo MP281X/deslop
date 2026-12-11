@@ -62,26 +62,38 @@ public final class TripsActivityModule: Module {
             self.arrivals?.cancel()
         }
 
-        // iOS drops a running activity on a restart or an update: the app starts again on its channel each one the server still updates and the phone no longer shows, and ends any the server no longer updates or that names no channel. A channel Apple already deleted fails alone.
-        AsyncFunction("restoreActivities") { (running: [RunningActivity]) async in
+        // iOS drops a running activity on a restart or an update: the app starts again on its channel each one the server still updates and the phone no longer shows, and ends any the server no longer updates, that names no channel, or whose state an older build saved and the activity can't draw. A channel iOS refuses fails alone, and the call fails naming each.
+        AsyncFunction("restoreActivities") { (running: [RunningActivity]) async throws in
             let wanted = Set(running.map(\.channel))
             var shown = Set<String>()
             for activity in Activity<LiveActivityAttributes>.activities
             where activity.activityState == .active || activity.activityState == .stale {
-                if let channel = activity.content.state.channel, wanted.contains(channel) {
+                if let channel = activity.content.state.channel, wanted.contains(channel), activity.content.state.journey != nil {
                     shown.insert(channel)
                 } else {
                     await activity.end(nil, dismissalPolicy: .immediate)
                 }
             }
+            var refused: [String] = []
             for item in running where !shown.contains(item.channel) {
-                _ = try? Activity<LiveActivityAttributes>.request(
-                    attributes: LiveActivityAttributes(url: item.url),
-                    content: ActivityContent(
-                        state: .init(channel: item.channel, name: item.name, props: item.props),
-                        staleDate: nil
-                    ),
-                    pushType: .channel(item.channel)
+                do {
+                    _ = try Activity<LiveActivityAttributes>.request(
+                        attributes: LiveActivityAttributes(url: item.url),
+                        content: ActivityContent(
+                            state: .init(channel: item.channel, name: item.name, props: item.props),
+                            staleDate: nil
+                        ),
+                        pushType: .channel(item.channel)
+                    )
+                } catch {
+                    refused.append("\(item.channel): \(error.localizedDescription)")
+                }
+            }
+            if !refused.isEmpty {
+                throw NSError(
+                    domain: "Trips",
+                    code: 0,
+                    userInfo: [NSLocalizedDescriptionKey: "iOS did not start \(refused.joined(separator: "; "))"]
                 )
             }
         }

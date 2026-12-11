@@ -58,10 +58,10 @@ export function registerPhone<E, R, R2>(
 	)
 }
 
-// Each time the app comes to the front signed in, the phone starts again the Live Activities the server keeps running on it and iOS dropped, after a restart or an update.
+// Each time the app comes to the front signed in or its connection returns, the phone starts again the Live Activities the server keeps running on it and iOS dropped, after a restart or an update.
 export function restoreActivities<E, R, R2>(
 	signedIn: Stream.Stream<Option.Option<number>, never, R2>,
-	activation: Stream.Stream<void>,
+	activation: Stream.Stream<void, never, R2>,
 	device: Effect.Effect<PushPhone, FlightsError>,
 	running: (phone: PushPhone) => Effect.Effect<RunningActivities, E, R>,
 	restart: (running: typeof RunningActivities.Encoded) => Effect.Effect<void, FlightsError>

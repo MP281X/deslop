@@ -99,15 +99,22 @@ struct ShareQueue: Sendable {
 
 // The server's answer to a body, recorded beside it by whichever process heard it.
 struct ShareAnswer: Codable {
+  // The most of an answer kept: a receipt naming every flight of a long trip.
+  static let maxBytes = 64_000
+
   let message: String
   let status: Int
+  // The cancellations a taken share held that matched no reservation, so they changed nothing.
+  let unmatched: Int?
 
   init(data: Data, response: URLResponse?) {
     status = (response as? HTTPURLResponse)?.statusCode ?? 0
-    // A refusal is JSON with its message, or the message as text.
+    // A refusal is JSON with its message, or the message as text; a taken share's answer is its receipt.
     struct Refusal: Decodable { let message: String }
+    struct Receipt: Decodable { let unmatchedCancellations: Int }
     let text = String(decoding: data.prefix(1_000), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     message = (try? JSONDecoder().decode(Refusal.self, from: data))?.message ?? text
+    unmatched = (try? JSONDecoder().decode(Receipt.self, from: data))?.unmatchedCancellations
   }
 
   static func file(for body: URL) -> URL {
@@ -143,7 +150,7 @@ final class ShareRecorder: ShareRedirectGuard, URLSessionDataDelegate, @unchecke
 
   func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
     let identifier = dataTask.taskIdentifier
-    let remaining = 1_000 - (answers[identifier]?.count ?? 0)
+    let remaining = ShareAnswer.maxBytes - (answers[identifier]?.count ?? 0)
     answers[identifier, default: Data()].append(data.prefix(max(remaining, 0)))
   }
 

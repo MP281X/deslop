@@ -48,14 +48,12 @@ private struct Day {
     private let gray = Color.secondary
     private let track = Color.primary.opacity(0.22)
 
-    private let props: Props
+    private typealias Step = JourneyProps.Step
+    private typealias Leg = JourneyProps.Leg
+    private let props: JourneyProps
 
     init?(_ state: LiveActivityAttributes.ContentState) {
-        guard state.name == "JourneyActivity", let json = state.props else { return nil }
-        // APNs' outer state carries a JSON string; its inner dates are Unix milliseconds.
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .millisecondsSince1970
-        guard let props = try? decoder.decode(Props.self, from: Data(json.utf8)), !props.legs.isEmpty else { return nil }
+        guard let props = state.journey else { return nil }
         self.props = props
     }
 
@@ -312,51 +310,6 @@ private struct Day {
             .contrast(8)
             .luminanceToAlpha()
         }
-    }
-
-    private struct Step: Decodable {
-        let at: Date
-        let detail: String
-        let detailWarn: Bool
-        let glyph: String
-        let leg: Int
-        let problem: String?
-        let next: String
-        let verb: String
-    }
-
-    private struct Done: Decodable {
-        let glyph: String
-        let verb: String
-    }
-
-    private struct Leg: Decodable {
-        let arrives: String
-        let departs: String
-        let from: String
-        let glyph: String
-        let title: String
-        let to: String
-    }
-
-    private struct Part: Decodable {
-        let from: Date
-        let moving: Bool
-        let to: Date
-    }
-
-    private struct Line: Decodable {
-        let end: Date
-        let parts: [Part]
-        let start: Date
-        let ticks: [Date]
-    }
-
-    private struct Props: Decodable {
-        let done: Done
-        let legs: [Leg]
-        let line: Line
-        let steps: [Step]
     }
 }
 

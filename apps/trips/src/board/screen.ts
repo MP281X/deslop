@@ -238,44 +238,39 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			)
 		})
 
-		const register = Option.match(device.push, {
-			onNone: () => Stream.empty,
-			onSome: source => {
-				// A foreground asks Auth again; an outage retains the old account, not a new approval.
-				const accountRecovered = Atom.toStream(shell.account).pipe(
-					Stream.filter(AsyncResult.isSuccess),
-					Stream.changesWith((previous, current) => previous.value === current.value),
-					Stream.drop(1),
-					Stream.as(undefined)
-				)
-				const socketRecovered = Atom.toStream(ownerAtom).pipe(
-					Stream.changes,
-					Stream.switchMap(account =>
-						Stream.fromIterable(Option.toArray(account)).pipe(
-							Stream.flatMap(id => Atom.toStream(boardAtoms(id))),
-							Stream.scan(
-								() => ({dropped: false, recovered: false}),
-								(previous, board) => {
-									if (AsyncResult.isSuccess(board) && Option.isSome(board.value.cut)) {
-										return {dropped: false, recovered: previous.dropped}
-									}
-									const dropped =
-										AsyncResult.isFailure(board) && Option.exists(Cause.findErrorOption(board.cause), isDropped)
-									return {dropped: previous.dropped || dropped, recovered: false}
+		// A foreground asks Auth again, where an outage retains the old account, not a new approval; or the board's socket came back after a drop.
+		const recovered = Stream.merge(
+			Atom.toStream(shell.account).pipe(
+				Stream.filter(AsyncResult.isSuccess),
+				Stream.changesWith((previous, current) => previous.value === current.value),
+				Stream.drop(1),
+				Stream.as(undefined)
+			),
+			Atom.toStream(ownerAtom).pipe(
+				Stream.changes,
+				Stream.switchMap(account =>
+					Stream.fromIterable(Option.toArray(account)).pipe(
+						Stream.flatMap(id => Atom.toStream(boardAtoms(id))),
+						Stream.scan(
+							() => ({dropped: false, recovered: false}),
+							(previous, board) => {
+								if (AsyncResult.isSuccess(board) && Option.isSome(board.value.cut)) {
+									return {dropped: false, recovered: previous.dropped}
 								}
-							),
-							Stream.filter(state => state.recovered),
-							Stream.as(undefined)
-						)
+								const dropped =
+									AsyncResult.isFailure(board) && Option.exists(Cause.findErrorOption(board.cause), isDropped)
+								return {dropped: previous.dropped || dropped, recovered: false}
+							}
+						),
+						Stream.filter(state => state.recovered),
+						Stream.as(undefined)
 					)
 				)
-				return registerPhone(
-					source,
-					Atom.toStream(signedInAtom),
-					Stream.merge(accountRecovered, socketRecovered),
-					registerToken
-				)
-			}
+			)
+		)
+		const register = Option.match(device.push, {
+			onNone: () => Stream.empty,
+			onSome: source => registerPhone(source, Atom.toStream(signedInAtom), recovered, registerToken)
 		})
 		function write<A, E>(registry: AtomRegistry.AtomRegistry, effect: Effect.Effect<A, E, Client>) {
 			return pipe(
@@ -294,7 +289,13 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 		const restore = Option.match(Option.all([device.push, device.restoreActivities]), {
 			onNone: () => Stream.empty,
 			onSome: found =>
-				restoreActivities(Atom.toStream(signedInAtom), device.activation, found[0].device, runningOn, found[1])
+				restoreActivities(
+					Atom.toStream(signedInAtom),
+					Stream.merge(device.activation, recovered),
+					found[0].device,
+					runningOn,
+					found[1]
+				)
 		})
 		function documentsOf(registry: AtomRegistry.AtomRegistry) {
 			return (id: DocumentId) =>
