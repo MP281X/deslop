@@ -9,6 +9,8 @@ struct JourneyActivity: Widget {
             if let day = Day(context.state) {
                 day.card(big: 46, header: true)
                     .padding(15)
+                    // Without a tint iOS draws the card opaque black; a clear one gives the system's glass, as other apps' activities have.
+                    .activityBackgroundTint(.clear)
                     .widgetURL(context.attributes.url.flatMap(URL.init(string:)))
             }
         } dynamicIsland: { context in
@@ -65,11 +67,6 @@ private struct Day {
         step.at.addingTimeInterval(-86400)...step.at
     }
 
-    // The last hour before a step, which a compact countdown fits as "59:59"; before it the compact view shows the step's time.
-    private func lastHour(_ step: Step) -> Date {
-        step.at.addingTimeInterval(-3599)
-    }
-
     // Each step while it is the next one on the phone's clock, then the end of the day.
     private func timed<Content: View, Done: View>(
         alignment: Alignment = .topLeading,
@@ -95,26 +92,15 @@ private struct Day {
         .frame(width: 20, height: 20, alignment: .center)
     }
 
-    // The island's compact side is narrow and sizes a timer badly, so it holds a fixed width: the step's time, then its last hour counted down.
+    // The step's symbol beside the ring, which counts down. The Duo's island stands upright and only 37 points wide, where neither a countdown nor a time fits.
     var compact: some View {
-        timed(alignment: .center) { index, step in
-            ZStack {
-                Text(step.at, style: .time)
-                    .mask { Clock.between(nil, lastHour(step)) }
-                Text(timerInterval: max(since(index), lastHour(step))...step.at, countsDown: true)
-                    .mask { Clock.after(lastHour(step)) }
-            }
-            .foregroundStyle(tone(step))
+        timed(alignment: .center) { _, step in
+            Image(systemName: step.glyph).foregroundStyle(tone(step))
         } done: {
-            Text(props.done.big)
-                .minimumScaleFactor(0.7)
-                .foregroundStyle(plain)
+            Image(systemName: props.done.glyph).foregroundStyle(plain)
         }
         .font(.system(size: 13, weight: .semibold))
-        .monospacedDigit()
-        .multilineTextAlignment(.center)
-        .lineLimit(1)
-        .frame(width: 44)
+        .frame(width: 18, height: 18, alignment: .center)
     }
 
     var minimal: some View {
