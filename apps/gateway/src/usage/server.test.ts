@@ -46,6 +46,7 @@ const layer = Layer.mergeAll(Usage.layer, AiMetering.layer, Connections.layer).p
 					expired: Function.constFalse,
 					instructions: Option.none(),
 					listTools: () => Effect.succeed([]),
+					readResource: () => Effect.die('no page is read'),
 					serverInfo: Option.none()
 				})
 		})

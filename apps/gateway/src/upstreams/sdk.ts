@@ -125,6 +125,15 @@ export const connectLegacy = Effect.fn('Sdk.connectLegacy')(function* (
 				Array.filter(yield* list(), tool => tool.execution?.taskSupport !== 'required')
 			)
 		}),
+		readResource: Effect.fnUntraced(function* (uri: string) {
+			const headers = yield* requestHeaders
+			return yield* Schema.decodeUnknownEffect(McpSchema.ReadResourceResult)(
+				yield* Effect.tryPromise({
+					catch: cause => UpstreamError.make({cause}),
+					try: signal => sdk.readResource({uri}, {headers, signal})
+				})
+			)
+		}),
 		serverInfo: yield* Option.match(Option.fromUndefinedOr(sdk.getServerVersion()), {
 			onNone: () => Effect.succeedNone,
 			onSome: server => Effect.asSome(Schema.decodeUnknownEffect(McpSchema.Implementation)(server))

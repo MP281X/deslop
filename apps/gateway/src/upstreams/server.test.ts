@@ -113,6 +113,7 @@ function standIn(attempt: Effect.Effect<McpSchema.CallToolResult, ClientError>) 
 		expired: (error: unknown) => error === expired,
 		instructions: Option.none(),
 		listTools: () => Effect.succeed([tool]),
+		readResource: () => Effect.die('no page is read'),
 		serverInfo: Option.none()
 	} satisfies Upstream
 }

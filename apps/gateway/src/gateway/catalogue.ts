@@ -28,6 +28,8 @@ import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {RemoteTool, RemoteTools, ToolArguments} from './contract.ts'
 import {compact, prunedTools} from './descriptors.ts'
+import {MCP_APP_MIME, pageUnder, withAppPage} from './pages.ts'
+import type {AppPage} from './pages.ts'
 
 import {Discovery} from '#connections/contract.ts'
 import type {ConnectionAccess, ServerId, ServerIdentity} from '#connections/contract.ts'
@@ -107,6 +109,14 @@ export const makeCatalogue = Effect.gen(function* () {
 	const remove = Effect.fnUntraced(function* (name: string) {
 		yield* Ref.update(installed, HashMap.remove(name))
 		yield* Ref.update(visible, HashSet.remove(name))
+		if (String.startsWith(name, 'ui://')) {
+			return yield* registry.addResource({
+				annotations: Context.empty(),
+				handle: Effect.fail(McpSchema.InternalError.make({message: 'This page was removed'})),
+				resource: McpSchema.Resource.make({name, uri: name}),
+				services
+			})
+		}
 		yield* registry.addTool({
 			annotations: Context.empty(),
 			handle: () =>
@@ -236,6 +246,32 @@ export const makeCatalogue = Effect.gen(function* () {
 				)
 			)
 	)
+	// The upstream page under its gateway name; the host reads it once per tool result.
+	const readPage = Effect.fnUntraced(
+		function* (server: ToolTarget, page: AppPage) {
+			const read = yield* withClient(
+				server,
+				(yield* Effect.flatMap(Effect.serviceOption(HttpServerRequest.HttpServerRequest), Effect.fromOption)).headers,
+				client => client.readResource(page.upstream)
+			)
+			const found = pageUnder(read, page)
+			if (Option.isNone(found)) {
+				return yield* McpSchema.InternalError.make({message: `${server.name} sent no page at ${page.upstream}`})
+			}
+			return found.value
+		},
+		(effect, server) =>
+			effect.pipe(
+				Effect.tapCause(cause => Effect.logWarning(`${server.name} page read failed`, cause)),
+				// oxlint-disable-next-line @deslop/lint/recover-named-failures -- MCP's InternalError has no cause field; data.cause and the span above keep it
+				Effect.mapError(error =>
+					McpSchema.InternalError.make({
+						data: {cause: error},
+						message: `${server.name} could not send this page; check it with list_mcp_connections`
+					})
+				)
+			)
+	)
 	function readCatalogue(server: ConnectionAccess, headers: Headers.Headers) {
 		return Effect.timeout(
 			withClient(server, headers, client =>
@@ -247,6 +283,34 @@ export const makeCatalogue = Effect.gen(function* () {
 			Duration.seconds(20)
 		)
 	}
+
+	// Each distinct page the server's tools name, registered once per connection generation under its gateway name.
+	const installPages = Effect.fnUntraced(function* (server: ToolTarget, tools: RemoteTools) {
+		return yield* Effect.forEach(
+			pipe(
+				tools,
+				Array.flatMap(tool => Option.toArray(withAppPage(server, tool).page)),
+				Array.dedupeWith((a, b) => a.gateway === b.gateway)
+			),
+			Effect.fnUntraced(function* (page) {
+				const fingerprint = `${server.generation}:${page.upstream}`
+				if (Option.getOrUndefined(HashMap.get(yield* Ref.get(installed), page.gateway))?.fingerprint !== fingerprint) {
+					yield* Ref.update(
+						installed,
+						HashMap.set(page.gateway, {fingerprint, generation: server.generation, id: server.id})
+					)
+					yield* registry.addResource({
+						annotations: Context.empty(),
+						handle: readPage(server, page),
+						resource: McpSchema.Resource.make({mimeType: MCP_APP_MIME, name: page.gateway, uri: page.gateway}),
+						services
+					})
+				}
+				return page.gateway
+			}),
+			{concurrency: 1}
+		)
+	})
 
 	return {
 		installed,
@@ -270,7 +334,8 @@ export const makeCatalogue = Effect.gen(function* () {
 				pipe(
 					yield* Effect.forEach(
 						found.tools,
-						Effect.fnUntraced(function* (tool) {
+						Effect.fnUntraced(function* (listed) {
+							const tool = withAppPage(server, listed).tool
 							const name = yield* namespaced(`${server.id}__${tool.name}`)
 							const fingerprint = yield* Schema.encodeEffect(Schema.fromJsonString(RemoteTool))(tool)
 							const existing = Option.getOrUndefined(HashMap.get(yield* Ref.get(installed), name))
@@ -290,7 +355,7 @@ export const makeCatalogue = Effect.gen(function* () {
 								)
 								yield* registry.addTool({
 									annotations: Context.empty(),
-									handle: (input: unknown) => call(reference, compact(tool), input),
+									handle: (input: unknown) => call(reference, compact(listed), input),
 									services,
 									tool: McpSchema.Tool.make({...compact(tool), name})
 								})
@@ -300,6 +365,7 @@ export const makeCatalogue = Effect.gen(function* () {
 						{concurrency: 1}
 					),
 					Array.getSomes,
+					Array.appendAll(yield* installPages(reference, found.tools)),
 					HashSet.fromIterable
 				)
 			)
