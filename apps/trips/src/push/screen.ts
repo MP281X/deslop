@@ -1,4 +1,4 @@
-import {Deferred, Effect, Filter, Function, Option, Schema, Stream} from 'effect'
+import {Deferred, Effect, Filter, Function, Option, Schedule, Schema, Stream} from 'effect'
 
 import {observePushTokens} from '@deslop/runtime/client/push'
 import type {ApnsToken} from '@deslop/runtime/shared/apns'
@@ -66,11 +66,18 @@ export function restoreActivities<E, R, R2>(
 	running: (phone: PushPhone) => Effect.Effect<RunningActivities, E, R>,
 	restart: (running: typeof RunningActivities.Encoded) => Effect.Effect<void, FlightsError>
 ) {
+	// A restore that fails, as during a brief drop the board's reconnect may not report, is tried again for about two minutes, unless the account was refused.
 	const once = Effect.ignore(
 		device.pipe(
 			Effect.flatMap(running),
 			Effect.flatMap(Schema.encodeEffect(RunningActivities)),
-			Effect.flatMap(restart)
+			Effect.flatMap(restart),
+			Effect.retry({
+				schedule: Schedule.exponential('2 seconds'),
+				times: 6,
+				// A signed-out or refused account won't restore by asking again.
+				while: error => !Schema.is(AuthError)(error) || !isDenied(error)
+			})
 		),
 		{log: 'Warn', message: 'The Live Activities could not be shown again'}
 	)

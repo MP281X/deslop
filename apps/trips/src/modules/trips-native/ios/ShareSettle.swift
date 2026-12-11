@@ -74,7 +74,11 @@ actor PendingShares {
         queued.append(["cause": "", "id": id, "state": lost ? "failed" : "sending"])
         continue
       }
-      if answer.accepted, let unmatched = answer.unmatched, unmatched > 0 {
+      if answer.accepted, answer.unmatched == nil {
+        // The server took it but its receipt could not be read, so whether it all applied is unknown: said until it
+        // is closed, never sent again.
+        queued.append(["cause": "Sent, but its receipt couldn’t be read. Check the trip.", "id": id, "state": "refused"])
+      } else if answer.accepted, let unmatched = answer.unmatched, unmatched > 0 {
         // The server took it, but a cancellation in it matched no reservation: said until it is closed.
         queued.append(["cause": "No matching reservation for a cancellation.", "id": id, "state": "refused"])
       } else if answer.accepted {
