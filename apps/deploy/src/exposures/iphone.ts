@@ -110,7 +110,7 @@ export function failureSheet(screen: DeployScreen) {
 			failureAlert<PhoneLeaf>({
 				cause: failed.cause,
 				dismiss: screen.dismissFailure,
-				retry: screen.retryFailure,
+				retry: failed.retry ? screen.retryFailure : undefined,
 				title: failed.title
 			})
 		),

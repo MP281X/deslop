@@ -299,7 +299,12 @@ const Screen = Component.define({
 		OperationFailed: ($, message) =>
 			$.evolve({
 				executing: false,
-				failure: Option.some({error: message.error, operation: message.operation, requested: message.requested}),
+				failure: Option.some({
+					error: message.error,
+					operation: message.operation,
+					requested: message.requested,
+					retry: message.retry
+				}),
 				writes: {count: $.model.writes.count + 1, feedback: 'error'}
 			}),
 		Range: ($, message) => {
@@ -334,7 +339,9 @@ const Screen = Component.define({
 		},
 		RetryFailed: $ => {
 			const failed = Option.getOrUndefined($.model.failure)
-			if (failed === undefined || !$.model.admin || $.model.executing) return $.evolve({failure: Option.none()})
+			if (failed === undefined || !failed.retry || !$.model.admin || $.model.executing) {
+				return $.evolve({failure: Option.none()})
+			}
 			return $.evolve({executing: true, failure: Option.none()}).run(execute(failed.operation, failed.requested))
 		},
 		Route: ($, message) => {

@@ -7,6 +7,7 @@ import {Command, UiSchema} from 'effect/ui'
 import {SignOutAccount} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import type {PaneRead} from '@deslop/components/panes'
+import {WriteError} from '@deslop/runtime/client/protocol'
 import {readState} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -48,8 +49,13 @@ export type Acknowledgment = typeof Acknowledgment.Type
 const Acknowledgment = Requested.mapFields(fields => ({...fields, write: Schema.Finite}))
 
 type Failed = typeof Failed.Type
-// An operation that failed, kept with what it asked so Retry can ask again; the sheet it came from stays as it was.
-const Failed = Schema.Struct({error: Schema.String, operation: Operation, requested: Schema.Option(Requested)})
+// An operation that failed, kept with what it asked so Retry can ask again, offered only when the operation surely changed nothing; the sheet it came from stays as it was.
+const Failed = Schema.Struct({
+	error: Schema.String,
+	operation: Operation,
+	requested: Schema.Option(Requested),
+	retry: Schema.Boolean
+})
 
 export type Model = typeof Model.Type
 
@@ -112,7 +118,14 @@ export function execute(operation: Operation, requested: Option.Option<Requested
 	return pipe(
 		Execute.make({operation}),
 		Command.match({
-			onFailure: error => Message.OperationFailed({error: error.message, operation, requested}),
+			// A write that may have landed, such as a Restart whose reply was lost, is only reported: Retry could run it twice.
+			onFailure: error =>
+				Message.OperationFailed({
+					error: error.message,
+					operation,
+					requested,
+					retry: !Schema.is(WriteError)(error) || error.outcome === 'unchanged'
+				}),
 			onSuccess: () => Message.OperationDone({operation, requested})
 		})
 	)
@@ -243,6 +256,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		// Why the last operation failed, titled for what it tried, until he answers it.
 		failure: Option.map(model.failure, failed => ({
 			cause: failed.error,
+			retry: failed.retry,
 			title: Operation.match(failed.operation, {
 				Expose: expose => `Couldn’t Expose Port ${expose.input.port}`,
 				Restart: () =>

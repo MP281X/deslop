@@ -61,7 +61,9 @@ export function failureOver(screen: DeployScreen, trigger: PhoneLeaf) {
 				.prop('name', 'actions')
 				.children(
 					screen.dismissFailure(system.Button<never>().prop('buttonRole', 'cancel').prop('label', 'OK'), 'buttonPress'),
-					screen.retryFailure(system.Button<never>().prop('label', 'Retry'), 'buttonPress')
+					...(failed?.retry === true
+						? [screen.retryFailure(system.Button<never>().prop('label', 'Retry'), 'buttonPress')]
+						: [])
 				),
 			system
 				.Slot<never>()

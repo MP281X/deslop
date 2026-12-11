@@ -125,7 +125,8 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 									orElse: () =>
 										WriteError.make({
 											cause: new Cause.TimeoutError(),
-											message: 'Trips did not get an import reply. The booking may have been saved.'
+											message: 'Trips did not get an import reply. The booking may have been saved.',
+											outcome: 'uncertain'
 										})
 								}),
 								Effect.matchCause({
