@@ -18,47 +18,20 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
-import {FoundDiagnostic, FoundTrace, LatencyAnswer, LatencyQuery, LogQuery, TraceQuery} from './contract.ts'
+import {FoundTrace, LatencyAnswer, LatencyQuery, LogQuery, TraceQuery} from './contract.ts'
 import type {
-	DiagnosticSection,
 	FindTracesParams,
 	ListOperationsParams,
 	LogsAnswer,
 	MeasureLatencyParams,
-	ReadTraceParams,
 	SearchLogsParams,
 	TracesAnswer
 } from './contract.ts'
-import {
-	LEVELS,
-	attributesFlat,
-	levelOf,
-	operationPage,
-	pageOf,
-	phrase,
-	pickOperations,
-	spanPage,
-	traceRow
-} from './results.ts'
+import {LEVELS, attributesFlat, levelOf, operationPage, pageOf, phrase, pickOperations, traceRow} from './results.ts'
 
-import {SourceLog, Log, Span, TelemetryError, TraceId, appName, sideOf} from '#telemetry/contract.ts'
-import type {AppName, LogCursor, ServiceName, SpanLocator, SourceLogQuery} from '#telemetry/contract.ts'
+import {SourceLog, Log, Span, TraceId, appName, sideOf} from '#telemetry/contract.ts'
+import type {AppName, ServiceName, SourceLogQuery} from '#telemetry/contract.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
-
-// An absent locator is a successful storage read, not a storage error.
-function requireLocatedSpan<A, E, R>(read: Effect.Effect<Option.Option<A>, E, R>) {
-	return Effect.flatMap(
-		read,
-		Option.match({
-			onNone: () =>
-				TelemetryError.make({
-					cause: Option.none(),
-					message: 'This span is not in this trace; choose a locator from its spans.'
-				}),
-			onSome: Effect.succeed
-		})
-	)
-}
 
 export class Search extends Context.Service<Search>()('@deslop/scope/search/server/Search', {
 	make: Effect.gen(function* () {
@@ -253,67 +226,6 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 					)
 				}
 			}, asTelemetryError),
-			readDiagnostic: Effect.fn('Search.readDiagnostic')(
-				function* (input: {
-					cursor: Option.Option<LogCursor>
-					id: TraceId
-					logLimit: number
-					section: DiagnosticSection
-					span: Option.Option<SpanLocator>
-				}) {
-					const result = yield* telemetry.readDiagnosticSummary(input.id)
-					const metadata = {
-						at: result.at,
-						failure: result.failure,
-						id: result.id,
-						ms: Duration.millis(Number.round(Duration.toMillis(result.durationMs), 1)),
-						omitted: Option.liftPredicate(result.spans - 1, count => Option.isSome(input.span) && count > 0)
-					}
-					if (input.section === 'attributes') {
-						return Option.map(
-							yield* Option.match(input.span, {
-								onNone: () =>
-									TelemetryError.make({
-										cause: Option.none(),
-										message: 'section=attributes requires span; choose a locator from read_trace.'
-									}),
-								onSome: span => telemetry.readAttributes(result.ids, span)
-							}),
-							row =>
-								FoundDiagnostic.cases.Attributes.make({
-									...metadata,
-									attrs: attributesFlat(row.attributes, row.name, {failedSpan: row.failed})
-								})
-						)
-					}
-					if (
-						!(yield* Option.match(input.span, {
-							onNone: () => Effect.succeed(true),
-							onSome: span => telemetry.hasSpan(result.ids, span)
-						}))
-					) {
-						return Option.none()
-					}
-					return Option.some<FoundDiagnostic>(
-						FoundDiagnostic.cases.Logs.make({
-							...metadata,
-							page: yield* telemetry.readLogs(result.ids, input.span, input.cursor, input.logLimit, {orphans: false})
-						})
-					)
-				},
-				asTelemetryError,
-				requireLocatedSpan
-			),
-			readSpans: Effect.fn('Search.readSpans')(
-				function* (input: ReadTraceParams, offset: number, span: Option.Option<SpanLocator>) {
-					return Option.liftPredicate(
-						spanPage((yield* telemetry.readTimeline(input.id)).tree, input.limit, offset, span),
-						value => Option.isNone(span) || Array.isReadonlyArrayNonEmpty(value.spans)
-					)
-				},
-				asTelemetryError,
-				requireLocatedSpan
-			),
 			searchLogs: Effect.fn('Search.searchLogs')(function* (input: SearchLogsParams) {
 				const page = pageOf(
 					yield* pageLogs({

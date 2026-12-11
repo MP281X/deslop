@@ -12,12 +12,10 @@ import {Telemetry} from './server.ts'
 
 import {LogsRequest, TracesRequest} from '#ingestion/contract.ts'
 import {Ingestion} from '#ingestion/server.ts'
-import {FoundDiagnostic} from '#search/contract.ts'
-import {Search} from '#search/server.ts'
 
 // Each test builds its own database, so no case sees another's rows or clock.
 const database = Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)
-const layer = Layer.mergeAll(Ingestion.layer, Search.layer).pipe(
+const layer = Ingestion.layer.pipe(
 	Layer.provideMerge(Telemetry.layer),
 	Layer.provideMerge(database),
 	Layer.provide(NodeCrypto.layer)
@@ -28,7 +26,7 @@ it.layer(layer)(test =>
 		'keeps linked spans with the same id distinct in the tree and selected log pages',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
-			const search = yield* Search
+			const telemetry = yield* Telemetry
 			const id = TraceId.make('11111111111111111111111111111111')
 			const linked = TraceId.make('22222222222222222222222222222222')
 			const logOnly = TraceId.make('33333333333333333333333333333333')
@@ -110,58 +108,38 @@ it.layer(layer)(test =>
 				}),
 				'identified'
 			)
-			const first = yield* search.readSpans({id, limit: 1}, 0, Option.none())
-			const second = yield* search.readSpans({id, limit: 1}, Option.getOrThrow(first.nextOffset), Option.none())
+			const timeline = yield* telemetry.readTimeline(id)
 			const failure = {spanId: SpanId.make(failed), traceId: id}
-			assert.deepStrictEqual(first.failure, Option.some(failure))
+			assert.deepStrictEqual(timeline.tree.failure, Option.some(failure))
 			assert.deepStrictEqual(
-				Array.map(first.spans, span => span.name),
-				['root', 'failed', 'linked']
+				Array.map(timeline.tree.spans, span => span.name),
+				['root', 'failed', 'linked', 'child']
 			)
-			assert.deepStrictEqual(Option.getOrThrow(Array.last(first.spans)).parent, Option.some(failure))
 			assert.deepStrictEqual(
-				Array.map(second.spans, span => span.name),
-				['root', 'failed', 'child']
+				Option.getOrThrow(Array.findFirst(timeline.tree.spans, span => span.name === 'linked')).parent,
+				Option.some(failure)
 			)
-			assert.deepStrictEqual(second.nextOffset, Option.none())
 
 			const selected = {spanId: SpanId.make(root), traceId: linked}
-			const attrs = yield* search.readDiagnostic({
-				cursor: Option.none(),
-				id,
-				logLimit: 20,
-				section: 'attributes',
-				span: Option.some(selected)
-			})
-			if (!FoundDiagnostic.isAnyOf(['Attributes'])(attrs)) return yield* Effect.die('expected attributes')
-			assert.deepStrictEqual(attrs.attrs, Option.some({'db.query.text': 'SELECT 42'}))
+			const attrs = yield* telemetry.readAttributes(timeline.ids, selected)
+			assert.strictEqual(Option.getOrThrow(attrs).attributes['db.query.text'], 'SELECT 42')
 			function readLogs(traceId: TraceId, cursor: Option.Option<LogCursor>) {
-				return search.readDiagnostic({
-					cursor,
-					id,
-					logLimit: 20,
-					section: 'logs',
-					span: Option.some({...selected, traceId})
-				})
+				return telemetry.readLogs(timeline.ids, Option.some({...selected, traceId}), cursor, 20, {orphans: false})
 			}
 			const logs = yield* readLogs(linked, Option.none())
-			if (!FoundDiagnostic.isAnyOf(['Logs'])(logs)) return yield* Effect.die('expected logs')
-			assert.lengthOf(logs.page.logs, 20)
-			const tail = yield* readLogs(linked, logs.page.next)
-			if (!FoundDiagnostic.isAnyOf(['Logs'])(tail)) return yield* Effect.die('expected logs')
-			assert.lengthOf(tail.page.logs, 1)
-			assert.isFalse(Array.some(logs.page.logs, log => log.id === tail.page.logs[0]?.id))
-			assert.deepStrictEqual(tail.page.next, Option.none())
+			assert.lengthOf(logs.logs, 20)
+			const tail = yield* readLogs(linked, logs.next)
+			assert.lengthOf(tail.logs, 1)
+			assert.isFalse(Array.some(logs.logs, log => log.id === tail.logs[0]?.id))
+			assert.deepStrictEqual(tail.next, Option.none())
 			const local = yield* readLogs(id, Option.none())
-			if (!FoundDiagnostic.isAnyOf(['Logs'])(local)) return yield* Effect.die('expected logs')
 			assert.deepStrictEqual(
-				Array.map(local.page.logs, log => log.message),
+				Array.map(local.logs, log => log.message),
 				['root log']
 			)
-			const logsOnly = yield* search.readSpans({id: logOnly, limit: 1}, 0, Option.none())
-			assert.strictEqual(DateTime.toEpochMillis(logsOnly.at), 0.5)
-			assert.deepStrictEqual(logsOnly.spans, [])
-			assert.strictEqual((yield* Effect.flip(readLogs(logOnly, Option.none())))._tag, 'TelemetryError')
+			const logsOnly = yield* telemetry.readTimeline(logOnly)
+			assert.strictEqual(DateTime.toEpochMillis(logsOnly.tree.start), 0.5)
+			assert.deepStrictEqual(logsOnly.tree.spans, [])
 		})
 	)
 )

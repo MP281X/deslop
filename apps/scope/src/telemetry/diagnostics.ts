@@ -33,8 +33,7 @@ import {
 	TelemetryError,
 	TraceId,
 	TraceIds,
-	TraceRead,
-	TraceTree
+	TraceRead
 } from './contract.ts'
 import type {DiagnosticQuery, LogPage} from './contract.ts'
 import {traceTree} from './tree.ts'
@@ -142,16 +141,6 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 			`
 	})
 
-	function spanWhere(locator: typeof SpanLocator.Encoded) {
-		return sql`traces.traceId = unhex(${locator.traceId}) AND spans.span = unhex(${locator.spanId})`
-	}
-	const hasSpan = SqlSchema.findOne({
-		Request: SpanLocator,
-		Result: Schema.Struct({found: Schema.BooleanFromBit}),
-		execute: locator => sql`SELECT EXISTS (
-				SELECT 1 FROM traces JOIN spans ON spans.trace = traces.id WHERE ${spanWhere(locator)}
-			) AS found`
-	})
 	const spanAttributes = SqlSchema.findOneOption({
 		Request: SpanLocator,
 		Result: Schema.Struct({
@@ -164,7 +153,7 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 				SELECT spans.attributes, spans.name, spans.status = 1 AS failed, statements.text AS statement
 				FROM traces JOIN spans ON spans.trace = traces.id
 				LEFT JOIN statements ON spans.statement = statements.id
-				WHERE ${spanWhere(locator)}
+				WHERE traces.traceId = unhex(${locator.traceId}) AND spans.span = unhex(${locator.spanId})
 			`
 	})
 
@@ -198,33 +187,6 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 		}
 	})
 
-	const summary = SqlSchema.findOne({
-		Request: TraceIds,
-		Result: Schema.Struct({
-			durationMs: TraceTree.fields.durationMs,
-			spans: Schema.Int,
-			start: Schema.OptionFromNullOr(TraceTree.fields.start)
-		}),
-		execute: ids => sql`
-				SELECT coalesce(max(spans.start + coalesce(spans.duration, 0)) - min(spans.start), 0) AS durationMs,
-					count(*) AS spans, min(spans.start) AS start
-				FROM spans WHERE spans.trace IN (SELECT id FROM traces WHERE traceId IN ${traceIds(ids)})
-			`
-	})
-	const failureOf = SqlSchema.findOneOption({
-		Request: TraceIds,
-		Result: SpanLocator,
-		execute: ids => sql`
-				SELECT lower(hex(traces.traceId)) AS traceId, lower(hex(spans.span)) AS spanId
-				FROM traces JOIN spans ON spans.trace = traces.id
-				WHERE traces.traceId IN ${traceIds(ids)} AND spans.status = 1
-				AND NOT EXISTS (
-					SELECT 1 FROM spans AS child
-					WHERE child.trace = spans.trace AND child.parent = spans.span AND child.status = 1
-				)
-				ORDER BY spans.start, spans.id LIMIT 1
-			`
-	})
 	const linkedIds = Effect.fnUntraced(function* (traceId: TraceId) {
 		return pipe(
 			yield* listLinkedTraces(traceId),
@@ -311,32 +273,7 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 
 	return {
 		fragments: {logColumns, logFrom},
-		hasSpan: Effect.fnUntraced(function* (ids: readonly TraceId[], span: SpanLocator) {
-			const locator = normalizeSpan(span)
-			if (!Array.contains(ids, locator.traceId)) return false
-			return (yield* hasSpan(locator)).found
-		}),
 		readAttributes: attributesOf,
-		readDiagnosticSummary: Effect.fnUntraced(function* (id: TraceId) {
-			const entry = normalizeId(id)
-			const ids = yield* linkedIds(entry)
-			const facts = yield* summary(ids)
-
-			return {
-				at: yield* Option.match(
-					yield* Option.match(facts.start, {
-						onNone: () => Effect.map(earliestLog(ids), row => row.at),
-						onSome: value => Effect.succeedSome(value)
-					}),
-					{onNone: () => TelemetryError.make({cause: Option.none(), message: MISSING}), onSome: Effect.succeed}
-				),
-				durationMs: facts.durationMs,
-				failure: yield* failureOf(ids),
-				id: entry,
-				ids,
-				spans: facts.spans
-			}
-		}),
 		readLogs: logsOf,
 		readTimeline: Effect.fnUntraced(function* (id: TraceId) {
 			const entry = normalizeId(id)
