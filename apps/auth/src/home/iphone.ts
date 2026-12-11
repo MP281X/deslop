@@ -206,12 +206,21 @@ function sessionColumn(h: PhoneHost, screen: ListedScreen, scheme: Scheme, board
 						board,
 						Option.flatMap(Option.fromUndefinedOr(state.slot), slot => indexOf(board, slot))
 					)
+					const sent = countOver(session.counts, slots)
 					return sessionDetail(screen, {
+						// Its requests and the denied among them, each over its label.
 						chart: chartCell<never>(system, {
-							...figure(scheme, countOver(session.counts, slots)),
 							chart: boardChart(board, screen, drawn),
+							figures: [
+								{
+									color: sent.denied > 0 ? palettes[scheme].error : undefined,
+									label: 'Denied',
+									value: compactCountFormat.format(sent.denied)
+								}
+							],
 							pick: state.pick,
-							range: layout.beside ? undefined : rangeOf(screen)
+							range: layout.beside ? undefined : rangeOf(screen),
+							total: Option.some({unit: 'Requests', value: compactCountFormat.format(totalOf(sent))})
 						}),
 						session
 					})

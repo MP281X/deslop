@@ -2,6 +2,7 @@ import {Array, Function, Match, Option, pipe} from 'effect'
 
 import {SLOTS, momentLabel, ticksOf} from '@deslop/components/board'
 import {swipeRow} from '@deslop/components/native/commands'
+import type {FigureOptions} from '@deslop/components/native/figures'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
@@ -265,8 +266,8 @@ export function withChart(
 	screen: DeployScreen,
 	directory: Directory,
 	options: {
-		// What the chart's header says under its figure, such as the service's CPU now.
-		readonly detail: Option.Option<string>
+		// The numbers beside memory in the chart's header, such as the service's CPU now.
+		readonly figures: readonly FigureOptions[]
 		readonly id: Option.Option<AppId>
 		readonly key: string
 	},
@@ -283,9 +284,7 @@ export function withChart(
 				historyCells(screen, directory, CHART_HEIGHT.detail, board =>
 					chartCell<never>(system, {
 						chart: boardChart(board, directory.range, memoryBarsOf(board, directory.hue, options.id)),
-						detail: Option.getOrUndefined(
-							Option.map(options.detail, text => ({color: palettes[directory.scheme].secondary, text}))
-						),
+						figures: options.figures,
 						height: CHART_HEIGHT.detail,
 						pick: state.pick,
 						total: Option.some({
@@ -298,7 +297,7 @@ export function withChart(
 	})
 }
 
-// The machine's page: its memory over the range, with its disk and its load under the figure.
+// The machine's page: its memory over the range, its disk and its load beside it.
 export function machinePage(h: PhoneHost, screen: DeployScreen, directory: Directory) {
 	return Option.match(screen.machine, {
 		onNone: () => ({content: Function.constUndefined, read: screen.inventoryRead, title: ''}),
@@ -310,12 +309,10 @@ export function machinePage(h: PhoneHost, screen: DeployScreen, directory: Direc
 						screen,
 						directory,
 						{
-							detail: Option.some(
-								Array.join(
-									[`Disk ${machine.disk}`, ...Option.toArray(Option.map(screen.load, value => `Load ${value}`))],
-									' · '
-								)
-							),
+							figures: [
+								{label: 'Disk', value: machine.disk},
+								...Option.toArray(Option.map(screen.load, value => ({label: 'Load', value})))
+							],
 							id: Option.none(),
 							key: `detail:${MACHINE}`
 						},

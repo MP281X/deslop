@@ -5,6 +5,8 @@ import {Array, Number, Option, Order, Record, Schema, pipe} from 'effect'
 import type {View} from 'effect/ui'
 
 import {chartInk} from './drawing.ts'
+import {figureColumn, figureValue} from './figures.ts'
+import type {FigureOptions} from './figures.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
 import {Modifier, SECONDARY} from './modifiers.ts'
@@ -237,13 +239,14 @@ function painted(drawn: readonly MirrorOptions['up'][number][], color: string) {
 	)
 }
 
-// The one chart over the range, under its figure when it has one: the total large, such as `7.1M tokens`, a line under it when the chart has one more fact, and the range as a small glass pull-down at the row's trailing edge, in the chart's own column. Upward bars carry the app's tint and downward bars the error colour; a range with fewer than three bars keeps the figure and draws no chart.
+// The one chart over the range, under its figure when it has one: the total large, such as `7.1M tokens`, a line under it when the chart has one more fact, and the range as a small glass pull-down at the row's trailing edge, in the chart's own column. With `figures`, the header is columns, each number over its label, the total's first with its unit as its label, such as Memory · Disk · Load. Upward bars carry the app's tint and downward bars the error colour; a range with fewer than three bars keeps the figure and draws no chart.
 export function chartCell<M>(
 	ui: SwiftUI,
 	options: {
 		readonly chart: MirrorOptions
 		// A second fact under the figure, such as a problem in its colour.
 		readonly detail?: {readonly color: string; readonly text: string} | undefined
+		readonly figures?: readonly FigureOptions[] | undefined
 		readonly height?: number
 		// The chart is an older read held while a new one is on its way: it stays at full strength, its figure a redacted placeholder of the same size.
 		readonly held?: boolean | undefined
@@ -254,34 +257,33 @@ export function chartCell<M>(
 ): NotDrawn | SectionElement<M> {
 	const drawn = drawsChart(options.chart)
 	if (!drawn && Option.isNone(options.total) && options.range === undefined) return false
+	const held = options.held === true
 	const figure = Option.map(options.total, total =>
 		ui
 			.Column<M>()
 			.prop('alignment', 'leading')
 			.prop('spacing', 2)
 			.children(
-				ui
-					.Stack<M>()
-					.prop('alignment', 'firstTextBaseline')
-					.prop('spacing', 4)
-					.children(
-						ui
-							.Text<M>()
-							.prop('text', total.value)
-							.prop('modifiers', [
-								Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('bold')}),
-								Modifier.cases.monospacedDigit.make({}),
-								// A figure that changes, as a finger crosses the chart or a read lands, rolls its digits in place.
-								Modifier.cases.contentTransition.make({transitionType: 'numericText'}),
-								...(options.held === true
-									? [Modifier.cases.redacted.make({reasons: ['placeholder']})]
-									: Array.empty<Modifier>())
-							]),
-						ui
-							.Text<M>()
-							.prop('text', total.unit)
-							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('body')}), SECONDARY])
-					),
+				options.figures === undefined
+					? ui
+							.Stack<M>()
+							.prop('alignment', 'firstTextBaseline')
+							.prop('spacing', 4)
+							.children(
+								figureValue<M>(ui, total.value, {held}),
+								ui
+									.Text<M>()
+									.prop('text', total.unit)
+									.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('body')}), SECONDARY])
+							)
+					: ui
+							.Stack<M>()
+							.prop('alignment', 'top')
+							.prop('spacing', 24)
+							.children(
+								figureColumn<M>(ui, {label: total.unit, value: total.value}, {held}),
+								...Array.map(options.figures, found => figureColumn<M>(ui, found, {held: false}))
+							),
 				options.detail !== undefined &&
 					ui
 						.Text<M>()

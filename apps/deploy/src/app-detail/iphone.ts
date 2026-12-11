@@ -98,7 +98,7 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 				screen,
 				directory,
 				{
-					detail: app.scheduled ? Option.none() : Option.some(`CPU ${app.cpu}`),
+					figures: app.scheduled ? [] : [{label: 'CPU', value: app.cpu}],
 					id: Option.some(itemOwner(app.item)),
 					key: `detail:${app.item.id}`
 				},
