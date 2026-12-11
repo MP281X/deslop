@@ -3,46 +3,34 @@ import {Array, DateTime, Duration, Function, Option, String, pipe} from 'effect'
 import {clockIn} from '@deslop/components/format'
 
 import type {Glyph} from '#activities/contract.ts'
-import {
-	arrivalOf,
-	cancelledOf,
-	cityOf,
-	departureOf,
-	endsOf,
-	gateAt,
-	isBooked,
-	postOf,
-	titleOf
-} from '#flights/shared.ts'
+import type {Mode} from '#flights/contract.ts'
+import {arrivalOf, cancelledOf, departureOf, endsOf, gateAt, isBooked, postOf, titleOf} from '#flights/shared.ts'
 import {boardsAt, changeOf, delayOf, divertedOf, landingDelayOf, spanLabel} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 
 const TRAIN_GLYPH = 'train.side.front.car'
+const MODE_GLYPHS = {flight: 'airplane', train: TRAIN_GLYPH} satisfies Record<Mode, Glyph>
 
-// One thing the day waits for: its moment, the words the countdown to it is told with, and the line the day's list gives it.
+// One thing the day waits for: its moment, its leg, and the words the countdown to it is told with.
 export type DayStep = {
 	at: DateTime.Utc
-	// The top right of the countdown: the moment, or the gate or platform once posted.
-	corner: string
-	cornerWarn: boolean
+	// Under the train or flight: the seat, and the gate or platform once posted.
+	detail: string
+	detailWarn: boolean
 	glyph: Glyph
+	leg: number
+	// Beside the countdown: the connection after the leg, if any.
+	next: string
 	problem: Option.Option<string>
-	// Beside the countdown, a line or two of what to know on the way.
-	side: string
 	verb: string
 }
 
-// The day as one line: on the ground between legs, moving during them, with each airport or station named where the day reaches it.
+// The day as one line: on the ground between legs, moving during them.
 type DayLine = {
 	end: DateTime.Utc
-	marks: readonly {at: DateTime.Utc; label: string}[]
 	parts: readonly {from: DateTime.Utc; moving: boolean; to: DateTime.Utc}[]
 	start: DateTime.Utc
 	ticks: readonly DateTime.Utc[]
-}
-
-function lines(parts: readonly string[]) {
-	return pipe(parts, Array.filter(String.isNonEmpty), Array.join('\n'))
 }
 
 function joined(parts: readonly string[]) {
@@ -54,7 +42,6 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 	return Array.flatMap(journey, (flight, index) => {
 		const next = Array.get(journey, index + 1)
 		const train = flight.mode === 'train'
-		const first = index === 0
 		const title = titleOf(flight)
 		// The seats still booked, a train's told apart from the coaches they are saved after: "7 9A" and "7 9B" are coach 7, seats 9A and 9B.
 		const booked = pipe(
@@ -90,44 +77,40 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 		])
 		const departs = departureOf(flight)
 		const arrives = arrivalOf(flight)
+		const seated = train ? joined([Option.getOrElse(coach, Function.constant('')), seats]) : seats
+		const placed = joined([Option.getOrElse(where, Function.constant('')), seated])
 		const boards = {
 			at: boardsAt(flight),
-			corner: Option.getOrElse(where, () => clockIn(boardsAt(flight), flight.from.timeZone)),
-			cornerWarn: Option.isSome(moved),
+			detail: joined([Option.getOrElse(where, () => `${posts} —`), seats]),
+			detailWarn: Option.isSome(moved),
 			glyph: 'door.left.hand.open',
+			leg: index,
+			next: '',
 			problem: Option.orElse(trouble, () => moved),
-			side: first
-				? lines([
-						Option.match(where, {
-							onNone: Function.constant('Gate —'),
-							onSome: () => clockIn(boardsAt(flight), flight.from.timeZone)
-						}),
-						seats
-					])
-				: lines([Option.getOrElse(where, Function.constant('Gate —')), `to ${cityOf(flight.to)}`]),
-			verb: first ? 'Boarding in' : `${title} boards in`
+			verb: 'Boarding in'
 		} satisfies DayStep
 		const flies = {
 			at: departs,
-			corner: Option.getOrElse(where, () => clockIn(departs, flight.from.timeZone)),
-			cornerWarn: false,
+			detail: placed,
+			detailWarn: false,
 			glyph: 'figure.walk',
+			leg: index,
+			next: '',
 			problem: trouble,
-			side: lines([clockIn(departs, flight.from.timeZone), seats]),
 			verb: 'Departs in'
 		} satisfies DayStep
 		const rides = {
 			at: departs,
-			corner: Option.getOrElse(where, () => clockIn(departs, flight.from.timeZone)),
-			cornerWarn: Option.isSome(where),
+			detail: placed,
+			detailWarn: Option.isSome(moved),
 			glyph: TRAIN_GLYPH,
+			leg: index,
+			next: '',
 			problem: Option.firstSomeOf([
 				trouble,
 				moved,
-				Option.liftPredicate(`${delayOf(flight)} min late`, () => delayOf(flight) >= 5),
-				Option.map(where, found => `${found} posted`)
+				Option.liftPredicate(`${delayOf(flight)} min late`, () => delayOf(flight) >= 5)
 			]),
-			side: lines([title, joined([Option.getOrElse(coach, Function.constant('')), seats])]),
 			verb: 'Departs in'
 		} satisfies DayStep
 		const landing = landingDelayOf(flight)
@@ -144,25 +127,34 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 		)
 		const arrival = {
 			at: arrives,
-			corner:
-				flight.from.timeZone === flight.to.timeZone
-					? clockIn(arrives, flight.to.timeZone)
-					: `${clockIn(arrives, flight.to.timeZone)} ${cityOf(flight.to)}`,
-			cornerWarn: train && landing >= 5,
+			detail: seated,
+			detailWarn: false,
 			glyph: train ? TRAIN_GLYPH : 'airplane',
+			leg: index,
+			next: Option.match(next, {
+				onNone: Function.constant(''),
+				onSome: found => `Then ${titleOf(found)} · ${clockIn(departureOf(found), found.from.timeZone)}`
+			}),
 			problem: Option.firstSomeOf([
 				trouble,
 				change,
 				Option.liftPredicate(`${landing} min late`, () => train && landing >= 5)
 			]),
-			side: Option.match(next, {
-				onNone: () => (train ? lines([title, joined([Option.getOrElse(coach, Function.constant('')), seats])]) : seats),
-				onSome: found => lines([titleOf(found), clockIn(departureOf(found), found.from.timeZone)])
-			}),
-			verb: train ? `${String.replace(flight.to.name, / (?:International )?Airport$/u, '')} in` : 'Lands in'
+			verb: train ? 'Arrives in' : 'Lands in'
 		} satisfies DayStep
 		return [...(train ? [rides] : [boards, flies]), arrival] satisfies DayStep[]
 	})
+}
+
+// Each leg as the Dynamic Island draws it beside the camera.
+export function dayLegsOf(journey: Journey) {
+	return Array.map(journey, flight => ({
+		arrives: clockIn(arrivalOf(flight), flight.to.timeZone),
+		departs: clockIn(departureOf(flight), flight.from.timeZone),
+		...endsOf(flight),
+		glyph: MODE_GLYPHS[flight.mode],
+		title: titleOf(flight)
+	}))
 }
 
 // When the day's activity ends: a quarter of an hour after the last arrival.
@@ -170,17 +162,15 @@ export function dayEndOf(journey: Journey) {
 	return DateTime.addDuration(arrivalOf(Array.lastNonEmpty(journey)), Duration.minutes(15))
 }
 
-// What the activity shows once every step passed: where the day ended and when.
+// What the activity shows once every step passed: how and when the day ended.
 export function dayDoneOf(journey: Journey) {
 	const last = Array.lastNonEmpty(journey)
 	const train = last.mode === 'train'
 	return {
-		big: cityOf(last.to),
-		corner: `Ends ${clockIn(dayEndOf(journey), last.to.timeZone)}`,
+		at: clockIn(arrivalOf(last), last.to.timeZone),
 		glyph: train ? TRAIN_GLYPH : 'airplane.arrival',
-		side: clockIn(arrivalOf(last), last.to.timeZone),
 		verb: train ? 'Arrived' : 'Landed'
-	} satisfies {big: string; corner: string; glyph: Glyph; side: string; verb: string}
+	} satisfies {at: string; glyph: Glyph; verb: string}
 }
 
 export function dayLineOf(journey: Journey, steps: readonly DayStep[]) {
@@ -197,23 +187,13 @@ export function dayLineOf(journey: Journey, steps: readonly DayStep[]) {
 		},
 		{from: departureOf(flight), moving: true, to: arrivalOf(flight)}
 	])
-	const marks = Array.flatMap(journey, (flight, index) => {
-		// Only each leg's origin and destination are labelled on the Live Activity bar, so intermediate calls never collide.
-		const ends = endsOf(flight)
-		const named = pipe(
-			journey,
-			Array.get(index - 1),
-			Option.exists(before => endsOf(before).to === ends.from)
-		)
-		return [
-			...Option.toArray(Option.liftPredicate({at: departureOf(flight), label: ends.from}, () => !named)),
-			{at: arrivalOf(flight), label: ends.to}
-		]
-	})
-	const marked = Array.map(marks, mark => DateTime.toEpochMillis(mark.at))
+	// The line marks a step between its legs' ends, such as boarding, with a tick; the ends are already where the line turns.
+	const marked = Array.flatMap(journey, flight => [
+		DateTime.toEpochMillis(departureOf(flight)),
+		DateTime.toEpochMillis(arrivalOf(flight))
+	])
 	return {
 		end: arrivalOf(Array.lastNonEmpty(journey)),
-		marks,
 		parts: Array.filter(parts, part => DateTime.isLessThan(part.from, part.to)),
 		start,
 		ticks: pipe(

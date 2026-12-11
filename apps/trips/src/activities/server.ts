@@ -31,7 +31,7 @@ import {UNSTARTED, retirements} from './retirements.ts'
 import {contentState, dayUrl, runningOn} from './running.ts'
 import {startAnswers} from './start.ts'
 
-import {dayDoneOf, dayLineOf, dayStepsOf} from '#day/shared.ts'
+import {dayDoneOf, dayLegsOf, dayLineOf, dayStepsOf} from '#day/shared.ts'
 import type {Flight, FlightId} from '#flights/contract.ts'
 import {line} from '#flights/shared.ts'
 import {delayOf, stepOf} from '#journey/shared.ts'
@@ -344,11 +344,10 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 						delay: Duration.minutes(delayOf(current.flight)),
 						done: dayDoneOf(journey),
 						gate: current.gate.current,
+						legs: dayLegsOf(journey),
 						line: dayLineOf(journey, steps),
 						phase: current.phase,
-						steps: Array.map(steps, step =>
-							Struct.pick(step, ['at', 'corner', 'cornerWarn', 'glyph', 'problem', 'side', 'verb'])
-						)
+						steps
 					}),
 					window
 				} satisfies Showing

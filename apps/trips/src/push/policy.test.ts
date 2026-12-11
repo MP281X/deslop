@@ -72,9 +72,10 @@ const ACTIVITY = {
 	phone: PhoneId.make('phone-a'),
 	props: ActivityProps.make({
 		delay: Duration.zero,
-		done: {big: 'London', corner: '', glyph: 'airplane.arrival', side: '', verb: 'Landed'},
+		done: {at: '', glyph: 'airplane.arrival', verb: 'Landed'},
 		gate: Option.none(),
-		line: {end: DEPARTS, marks: [], parts: [], start: DEPARTS, ticks: []},
+		legs: [],
+		line: {end: DEPARTS, parts: [], start: DEPARTS, ticks: []},
 		phase: 'gate',
 		steps: []
 	}),
