@@ -157,7 +157,8 @@ function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow) {
 			name: chapter.data.title,
 			subtitle: pipe([chapter.date, chapter.progress?.line ?? ''], Array.filter(String.isNonEmpty), Array.join(' · '))
 		}),
-		id: chapter.data.id
+		id: chapter.data.id,
+		tint: palette.accent.opm
 	})
 }
 

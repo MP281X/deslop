@@ -193,7 +193,8 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 						subtitle: app.reason,
 						value: options.valued ? reading : undefined
 					}),
-					id: app.id
+					id: app.id,
+					tint: palettes[scheme].accent.deploy
 				})
 			}
 			return list<never>(system, {

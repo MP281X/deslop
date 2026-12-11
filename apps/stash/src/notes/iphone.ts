@@ -109,7 +109,8 @@ export function failedRow(screen: StashScreen, scheme: Scheme, note: ReturnType<
 			subtitle: note.line
 		}),
 		id: key,
-		pending
+		pending,
+		tint: palettes[scheme].accent.stash
 	})
 }
 

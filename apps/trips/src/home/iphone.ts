@@ -81,7 +81,8 @@ export function home(screen: TripsScreen, scheme: Scheme, flights: Itinerary, la
 							subtitle: leg.subtitle
 						}),
 						id: leg.id,
-						pending
+						pending,
+						tint: palettes[scheme].accent.trips
 					})
 				})
 			)

@@ -22,11 +22,17 @@ export function iconModifiers(label: string) {
 	]
 }
 
+// A swiped action's fill: red for what can't be undone, the app's tint for any other, as Mail fills its own.
+function swipeTint(item: ToolbarMenuItemOptions, tint: Option.Option<string>) {
+	if (item.destructive === true) return Option.some(Modifier.cases.tint.make({tint: PlatformColor('systemRed')}))
+	return Option.map(tint, found => Modifier.cases.tint.make({tint: found}))
+}
+
 export function command<M>(
 	ui: SwiftUI,
 	item: ToolbarMenuItemOptions & {nativeSymbol?: ToolbarActionOptions['nativeSymbol']},
 	choose: ToolbarOptions['choose'],
-	look: {icon?: boolean; neutral?: boolean; swiped?: boolean} = {}
+	look: {icon?: boolean; neutral?: boolean; swiped?: {readonly tint: Option.Option<string>}} = {}
 ) {
 	if (item.checked !== undefined) {
 		return choose(
@@ -49,13 +55,11 @@ export function command<M>(
 			.prop('label', item.label)
 			.prop('systemImage', item.nativeSymbol ?? item.symbol)
 			// A destructive role in a swipe lets UIKit take the row out at once, before the confirmation, so the later removal finds one row fewer than the list holds: the swipe takes the red tint alone.
-			.prop('buttonRole', item.destructive === true && look.swiped !== true ? 'destructive' : undefined)
+			.prop('buttonRole', item.destructive === true && look.swiped === undefined ? 'destructive' : undefined)
 			.prop('modifiers', [
 				...(look.icon === true ? iconModifiers(item.label) : Array.empty()),
 				...(look.neutral === true ? [neutralTint] : Array.empty()),
-				...(look.swiped === true && item.destructive === true
-					? [Modifier.cases.tint.make({tint: PlatformColor('systemRed')})]
-					: Array.empty()),
+				...Option.toArray(Option.flatMap(Option.fromUndefinedOr(look.swiped), swiped => swipeTint(item, swiped.tint))),
 				Modifier.cases.disabled.make({disabled: item.disabled === true})
 			]),
 		'buttonPress',
@@ -77,6 +81,8 @@ export function swipeRow<M>(
 		readonly content: Leaf<M>
 		readonly id: string
 		readonly pending?: boolean | undefined
+		// The app's accent, which fills each action that isn't destructive.
+		readonly tint?: string | undefined
 	}
 ) {
 	if (Array.isReadonlyArrayEmpty(options.actions)) return options.content
@@ -108,6 +114,10 @@ export function swipeRow<M>(
 				.Slot<M>()
 				.prop('name', 'actions')
 				.prop('extraProps', {allowsFullSwipe: true, edge: 'trailing'})
-				.children(Array.map(items, item => command<M>(ui, item, options.choose, {swiped: true})))
+				.children(
+					Array.map(items, item =>
+						command<M>(ui, item, options.choose, {swiped: {tint: Option.fromUndefinedOr(options.tint)}})
+					)
+				)
 		)
 }
