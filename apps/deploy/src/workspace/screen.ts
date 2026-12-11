@@ -118,13 +118,13 @@ export function execute(operation: Operation, requested: Option.Option<Requested
 	return pipe(
 		Execute.make({operation}),
 		Command.match({
-			// A write that may have landed, such as a Restart whose reply was lost, is only reported: Retry could run it twice.
+			// Retry is offered only when nothing changed: a lost reply or a server error after the write (Expose saves before it reconciles) may have landed, and Retry could run it twice.
 			onFailure: error =>
 				Message.OperationFailed({
 					error: error.message,
 					operation,
 					requested,
-					retry: !Schema.is(WriteError)(error) || error.outcome === 'unchanged'
+					retry: Schema.is(WriteError)(error) && error.outcome === 'unchanged'
 				}),
 			onSuccess: () => Message.OperationDone({operation, requested})
 		})
