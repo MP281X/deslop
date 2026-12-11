@@ -328,7 +328,8 @@ export const update = definition.update({
 				$.evolve({busy: true, entryDraft: Option.some(message.entry), fieldError: Option.none()}).run(runAction(action))
 		})
 	},
-	EntrySheet: ($, message) => $.evolve({entrySheet: message.sheet}),
+	// Closing the sheet, or OK on the alert a save that failed after it closed raised, lets its failure go.
+	EntrySheet: ($, message) => $.evolve({entrySheet: message.sheet, fieldError: Option.none()}),
 	Keys: ($, message) => $.evolve({keys: message.result}),
 	McpUsage: ($, message) => {
 		if (!usageArrives($.model, message)) return $.model

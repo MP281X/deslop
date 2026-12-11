@@ -1,10 +1,12 @@
 import {Array, Function, Option, pipe} from 'effect'
 
+import {failureAlert} from '@deslop/components/components'
 import {countPart} from '@deslop/components/format'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
+import type {Leaf} from '@deslop/components/native/pane'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
@@ -67,9 +69,16 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 						retry: screen.retry,
 						writes: screen.writes
 					}),
+					// A save that fails after its sheet closed says so on the page.
 					overlay(h, system, {
 						sheet: Option.getOrUndefined(
-							Option.map(screen.directory.entrySheet, sheet => entrySheet(h, screen, scheme, sheet))
+							Option.match(screen.directory.entrySheet, {
+								onNone: () =>
+									Option.map(screen.fieldError, cause =>
+										failureAlert<Leaf<never>>({cause, dismiss: screen.directory.dismissSheet, title: 'Couldn’t Save'})
+									),
+								onSome: sheet => Option.some(entrySheet(h, screen, scheme, sheet))
+							})
 						)
 					}),
 					accountAlert<never>(system, screen.accountSignOut)
