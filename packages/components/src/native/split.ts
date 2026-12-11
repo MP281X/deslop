@@ -17,6 +17,8 @@ import type {PaneRead} from '#src/shared/panes.ts'
 
 // One column of the split: its title, its toolbar, and its read state or content.
 export type ColumnOptions<M> = {
+	// The column's one floating control at the bottom centre, over its rows, such as a pass's ticket or a status while something is read.
+	readonly bottom?: Leaf<M> | undefined
 	// The column's rows, told whether the detail stands beside the list, so the list can select the item the detail shows.
 	readonly content: (layout: {readonly beside: boolean}) => Leaf<M>
 	// What the column lists, such as `Notes`: a failed read is then titled “Couldn’t Load Notes”, its problem the cause under it. Without one, the problem is the title.
@@ -71,11 +73,16 @@ function column<M>(
 			Modifier.cases.navigationBarTitleDisplayMode.make({displayMode: place.large ? 'large' : 'inline'})
 		])
 		.children(content)
+	const bottom = Option.liftPredicate(
+		pane.bottom,
+		(found): found is Leaf<M> => Predicate.isNotNullish(found) && found !== false
+	)
 	if (
 		Option.isNone(place.profile) &&
 		Array.isReadonlyArrayEmpty(actions) &&
 		Array.isReadonlyArrayEmpty(extraActions) &&
-		Option.isNone(inlineSubtitle)
+		Option.isNone(inlineSubtitle) &&
+		Option.isNone(bottom)
 	) {
 		return titledContent
 	}
@@ -133,6 +140,11 @@ function column<M>(
 								})
 								.children(toolbarControl<M>(ui, action, group.found.choose, {neutral: true}))
 						)
+				),
+				...Option.toArray(
+					Option.map(bottom, control =>
+						ui.Slot<M>().key('bottom').prop('name', 'item').prop('extraProps', {placement: 'status'}).children(control)
+					)
 				),
 				...Option.toArray(
 					Option.map(place.profile, avatar =>

@@ -1,4 +1,3 @@
-import Darwin
 import ActivityKit
 import ExpoModulesCore
 import QuickLook
@@ -37,28 +36,18 @@ public final class TripsActivityModule: Module {
             presenter.present(controller, animated: true)
         }.runOnQueue(.main)
 
-        AsyncFunction("clipboardMetadata") { (classify: Bool, answered: String?) throws -> [String: Any] in
-            var boot = timeval()
-            var size = MemoryLayout<timeval>.size
-            var mib = [CTL_KERN, KERN_BOOTTIME]
-            guard sysctl(&mib, 2, &boot, &size, nil, 0) == 0 else { throw CocoaError(.fileReadUnknown) }
+        // The bookings the share sheet queued: what the server took since the last look, and what still waits.
+        AsyncFunction("settleShares") { () async throws -> [String: Any] in
+            try await PendingShares.shared.settle()
+        }
 
-            let board = UIPasteboard.general
-            let key = "trips.clipboard.answered"
-            let defaults = UserDefaults.standard
-            if let answered { defaults.set(answered, forKey: key) }
-            let id = "\(boot.tv_sec).\(boot.tv_usec):\(board.changeCount)"
-            let seen = defaults.string(forKey: key) == id
-            var reply: [String: Any] = ["id": id, "answered": seen]
-            if classify && !seen {
-                if board.hasImages {
-                    reply["kind"] = "image"
-                } else if board.hasStrings && !board.hasURLs {
-                    reply["kind"] = "text"
-                }
-            }
-            return reply
-        }.runOnQueue(.main)
+        AsyncFunction("retryShare") { (id: String) async throws in
+            try await PendingShares.shared.retry(id)
+        }
+
+        AsyncFunction("dropShare") { (id: String) async throws in
+            try await PendingShares.shared.drop(id)
+        }
 
         // A push-to-start can land while the app starts the same channel itself: the later copy ends.
         OnCreate {

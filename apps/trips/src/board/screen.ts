@@ -18,7 +18,6 @@ import {
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {Subscription} from 'effect/ui'
 
-import type {ClipboardOffers} from '@deslop/components/native/clipboard'
 import {isDeniedCause, isDropped, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
@@ -44,7 +43,7 @@ import type {
 	ReadBoard,
 	TicketSource
 } from '#flights/contract.ts'
-import type {BookingCapture, ImportIntent} from '#flights/screen.ts'
+import type {BookingCapture, ImportIntent, SettledShares, ShareId} from '#flights/screen.ts'
 import {bookingPastes} from '#flights/screen.ts'
 import {byDeparture} from '#flights/shared.ts'
 import {SavedTrips, keptTickets} from '#itinerary/contract.ts'
@@ -58,13 +57,18 @@ const EMPTY: ReadBoard = {cut: Option.none(), documents: [], flights: []}
 // A flight a notification opens.
 export type Tap = {readonly route: TripsRoute}
 
+// The bookings the share sheet queued on the iPhone: a look at what is still on its way, and sending one again or letting it go.
+export type ShareQueue = {
+	readonly drop: (id: ShareId) => Effect.Effect<void, FlightsError>
+	readonly retry: (id: ShareId) => Effect.Effect<void, FlightsError>
+	readonly settle: Effect.Effect<SettledShares, FlightsError>
+}
+
 // What each host does on its own: the iPhone keeps the board and registers for push, the web reads what is pasted.
 export class Handset extends Context.Service<
 	Handset,
 	{
 		readonly activation: Stream.Stream<void>
-		readonly clipboard: Option.Option<ClipboardOffers<TicketSource, FlightsError>>
-		readonly committed: Option.Option<Effect.Effect<void>>
 		readonly drop: Option.Option<(options: {available: boolean}) => Stream.Stream<ImportIntent>>
 		// Keeps a copy of each ticket on the iPhone and drops the rest, so a pass opens with no connection.
 		readonly keepDocuments: <E>(
@@ -84,6 +88,7 @@ export class Handset extends Context.Service<
 		readonly restoreActivities: Option.Option<
 			(running: typeof RunningActivities.Encoded) => Effect.Effect<void, FlightsError>
 		>
+		readonly shares: Option.Option<ShareQueue>
 	}
 >()('@deslop/trips/board/screen/Handset') {}
 

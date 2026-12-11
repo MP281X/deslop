@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
   s.name = 'TripsActivity'
   s.version = '0.1.0'
-  s.summary = 'Trips Live Activity push token'
+  s.summary = 'Trips Live Activities, tickets and the share queue'
   s.homepage = 'https://github.com/MP281X/deslop'
   s.license = { :type => 'UNLICENSED' }
   s.author = 'MP281X'
@@ -10,6 +10,6 @@ Pod::Spec.new do |s|
   s.swift_version = '5.9'
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
-  s.frameworks = 'ActivityKit', 'QuickLook', 'UIKit'
+  s.frameworks = 'ActivityKit', 'QuickLook', 'Security', 'UIKit'
   s.source_files = '*.swift'
 end

@@ -202,7 +202,7 @@ private struct Day {
                     }
                 }
             } done: {
-                Text("\(props.done.verb) \(props.done.at)")
+                Text(props.done.verb)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(plain)
             }
@@ -326,7 +326,6 @@ private struct Day {
     }
 
     private struct Done: Decodable {
-        let at: String
         let glyph: String
         let verb: String
     }

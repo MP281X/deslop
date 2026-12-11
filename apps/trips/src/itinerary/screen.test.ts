@@ -50,7 +50,7 @@ it('shows the phase and puts a departure delay beside it until landing', () => {
 			status('11:20', 'landed', '09:20')
 		],
 		[
-			Option.some({problem: 'warning', text: 'Scheduled · Delayed 20 min'}),
+			Option.some({problem: 'warning', text: 'Delayed 20 min'}),
 			Option.some({problem: 'warning', text: 'Boarding · Delayed 20 min'}),
 			Option.some({problem: undefined, text: 'Taxiing'}),
 			Option.some({problem: 'warning', text: 'Taxiing · Delayed 20 min'}),
@@ -113,7 +113,7 @@ it('keeps a cancelled leg under its own day, named in its colour', () => {
 			})
 		],
 		at('06:00'),
-		{local: false}
+		[]
 	)
 	assert.deepStrictEqual(
 		Array.map(list.sections, section => ({
@@ -121,8 +121,8 @@ it('keeps a cancelled leg under its own day, named in its colour', () => {
 			title: section.title
 		})),
 		[
-			{legs: [{id: today, status: Option.none()}], title: 'Mon 23 Nov'},
-			{legs: [{id: cancelled, status: Option.some('error')}], title: 'Tue 24 Nov'}
+			{legs: [{id: today, status: Option.none()}], title: 'Today'},
+			{legs: [{id: cancelled, status: Option.some('error')}], title: 'Tomorrow'}
 		]
 	)
 })

@@ -11,6 +11,7 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {
 	Action,
+	ActOnShare,
 	CloseFlight,
 	FlightsReadFailure,
 	ImportBooking,
@@ -19,6 +20,7 @@ import {
 	OpenUrl,
 	Reload,
 	Run,
+	ShareAction,
 	WriteCause,
 	type WriteFailure,
 	writeProblem
@@ -29,6 +31,9 @@ import {DocumentId, FlightId, ReadBoard} from '#flights/contract.ts'
 import {
 	BookingCapture,
 	BookingDraft,
+	QueuedShare,
+	SettledShares,
+	ShareId,
 	emptyBooking,
 	importing,
 	shownBoard,
@@ -60,6 +65,16 @@ export const Dialog = Schema.TaggedUnion({
 	Failure: {text: Schema.String, title: Schema.String}
 })
 
+// How many writes have finished, a delete or a shared booking taken or refused, and how the last one ended: the iPhone plays one haptic for each.
+type Writes = typeof Writes.Type
+const Writes = Schema.Struct({count: Schema.Finite, feedback: Schema.Literals(['error', 'success'])})
+
+function written(writes: Writes, feedback: Writes['feedback']) {
+	return {count: writes.count + 1, feedback} satisfies Writes
+}
+
+export const NO_WRITES = {count: 0, feedback: 'success'} satisfies Writes
+
 export type Model = typeof Model.Type
 
 const Model = Schema.Struct({
@@ -73,8 +88,11 @@ const Model = Schema.Struct({
 	// Whether the latest attempt to reach the server got an answer.
 	reachable: Schema.Boolean,
 	route: TripsRoute,
+	// The bookings shared from other apps that the server has not taken yet.
+	shares: Schema.Array(QueuedShare),
 	// A foreground wake or an exact gate cutover; the shell clock catches up within a minute.
-	woke: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis)
+	woke: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
+	writes: Writes
 })
 
 export const Message = UiSchema.TaggedEnum({
@@ -82,9 +100,11 @@ export const Message = UiSchema.TaggedEnum({
 	Back: {},
 	Board: {result: BoardRead},
 	ClosedDialog: {},
-	ConfirmedDelete: {},
+	// The delete a row's question confirmed, named by its leg, so it holds whichever of the dialog's close and this arrives first.
+	ConfirmedDelete: {id: FlightId},
 	Connect: {id: FlightId},
 	Deleted: {error: Schema.OptionFromUndefinedOr(WriteCause), saved: Schema.Boolean},
+	DropShare: {id: ShareId},
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
 	Import: BookingCapture.fields,
 	Imported: {outcome: ImportOutcome},
@@ -97,8 +117,10 @@ export const Message = UiSchema.TaggedEnum({
 	Reopened: {copy: Schema.OptionFromUndefinedOr(LocalBoard)},
 	Reported: {error: WriteCause},
 	Reread: {foreground: Schema.Boolean},
+	RetryShare: {id: ShareId},
 	Route: {route: TripsRoute},
-	Select: {id: FlightId}
+	Select: {id: FlightId},
+	Shares: {settled: SettledShares}
 })
 
 export type Message = typeof Message.Type
@@ -127,6 +149,14 @@ export const definition = Component.define({
 			reachable: true
 		}) satisfies Model
 })
+
+// Sends a queued share again or lets it go, then shows the queue as it is after.
+function actOnShare(action: ShareAction) {
+	return Command.match(ActOnShare.make({action}), {
+		onFailure: error => Message.Reported({error: Cause.fail(error)}),
+		onSuccess: settled => Message.Shares({settled})
+	})
+}
 
 function openFailure(error: WriteFailure) {
 	return Message.Reported({error: Cause.fail(error)})
@@ -163,25 +193,21 @@ export const update = {
 		if (Option.exists(deleting($.model.dialog), dialog => dialog.pending)) return $.model
 		return $.evolve({dialog: Option.none()})
 	},
-	ConfirmedDelete: $ =>
-		pipe(
-			deleting($.model.dialog),
-			Option.filter(dialog => !dialog.pending),
+	ConfirmedDelete: ($, message) => {
+		if (Option.exists(deleting($.model.dialog), dialog => dialog.pending)) return $.model
+		return pipe(
+			AsyncResult.value($.model.board),
+			Option.flatMap(board => Array.findFirst(board.flights, item => item.id === message.id)),
+			Option.filter(() => Option.isSome(ownerOf($.model.account))),
 			Option.match({
-				onNone: () => $.model,
-				onSome: dialog => {
-					if (
-						Option.isNone(ownerOf($.model.account)) ||
-						!Option.exists(AsyncResult.value($.model.board), board => hasFlight(board.flights, dialog.id))
-					) {
-						return $.evolve({dialog: Option.none()})
-					}
-					return $.evolve({dialog: Option.some({...dialog, pending: true})}).run(
-						Command.map(Run.make({action: Action.cases.Delete.make({id: dialog.id})}), Message.Deleted)
-					)
-				}
+				onNone: () => $.evolve({dialog: Option.none()}),
+				onSome: found =>
+					$.evolve({
+						dialog: Option.some(Dialog.cases.Delete.make({id: found.id, name: titleOf(found), pending: true}))
+					}).run(Command.map(Run.make({action: Action.cases.Delete.make({id: found.id})}), Message.Deleted))
 			})
-		),
+		)
+	},
 	Connect: ($, message) => $.run(Command.asNoop(Router.push(TripsRoute, flightRoute(message.id)))),
 	Deleted: ($, message) =>
 		pipe(
@@ -201,6 +227,7 @@ export const update = {
 					})
 			})
 		),
+	DropShare: ($, message) => $.run(actOnShare(ShareAction.cases.Drop.make({id: message.id}))),
 	GateExpired: ($, message) =>
 		$.evolve({
 			woke: Option.some(
@@ -280,6 +307,12 @@ export const update = {
 		if (message.foreground) return step.run(Command.asNoop(Reload.make({})))
 		return step
 	},
+	RetryShare: ($, message) =>
+		$.evolve({
+			shares: Array.map($.model.shares, share =>
+				share.id === message.id ? {...share, cause: '', state: 'sending' as const} : share
+			)
+		}).run(actOnShare(ShareAction.cases.Retry.make({id: message.id}))),
 	Route: ($, message) =>
 		slide(
 			$.evolve({
@@ -290,7 +323,23 @@ export const update = {
 			$.model.route,
 			message.route
 		),
-	Select: ($, message) => $.run(navigateTo($.model.route, flightRoute(message.id)))
+	Select: ($, message) => $.run(navigateTo($.model.route, flightRoute(message.id))),
+	// A share the server took is a finished write, and so is one that newly failed.
+	Shares: ($, message) => {
+		const failed = Array.filter(
+			message.settled.queued,
+			share =>
+				share.state !== 'sending' &&
+				!Array.some($.model.shares, before => before.id === share.id && before.state === share.state)
+		)
+		if (message.settled.accepted > 0) {
+			return $.evolve({shares: message.settled.queued, writes: written($.model.writes, 'success')})
+		}
+		if (Array.isReadonlyArrayNonEmpty(failed)) {
+			return $.evolve({shares: message.settled.queued, writes: written($.model.writes, 'error')})
+		}
+		return $.evolve({shares: message.settled.queued})
+	}
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>
 
 type ToolbarItem<M> = {action: ToolbarActionOptions; messages: readonly {id: string; onPress: M}[]}

@@ -16,8 +16,6 @@ import {TripsPage} from '#workspace/web.ts'
 // The page opens a link by leaving for it and reads what is pasted itself.
 const layerActions = Layer.succeed(Handset, {
 	activation: Stream.empty,
-	clipboard: Option.none(),
-	committed: Option.none(),
 	drop: Option.some(droppedBookings),
 	keepDocuments: () => Effect.void,
 	notifications: Stream.empty,
@@ -32,7 +30,8 @@ const layerActions = Layer.succeed(Handset, {
 	openUrl: url => Effect.sync(() => location.assign(url)),
 	paste: pastedBookings,
 	push: Option.none(),
-	restoreActivities: Option.none()
+	restoreActivities: Option.none(),
+	shares: Option.none()
 })
 
 mountPage(TripsRoute, root =>

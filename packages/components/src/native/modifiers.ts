@@ -139,6 +139,8 @@ export const Modifier = Schema.TaggedUnion({
 	searchScopes: {scopes: Schema.Array(Choice), selected: Schema.String},
 	// The field's text is the id of the shared text object that holds it.
 	searchable: {placement: Schema.Literal('automatic'), prompt: Schema.String, text: Schema.Finite},
+	// A time that no longer holds, struck through beside the one that replaced it.
+	strikethrough: {isActive: Schema.Literal(true), pattern: Schema.Literal('solid')},
 	tabViewStyle: {indexDisplayMode: Schema.Literal('never'), type: Schema.Literal('page')},
 	tag: {tag: Schema.Union([Schema.String, Schema.Finite])},
 	textInputAutocapitalization: {autocapitalization: Schema.Literal('never')},

@@ -1,0 +1,163 @@
+import Foundation
+import Security
+
+// The bookings the share sheet queued in the App Group, each a body file named by its id; the app and the extension
+// both read it, so a share sent from the sheet is answered and resent by the app.
+struct ShareQueue: Sendable {
+  // The server's limit for one ticket; a larger one is refused before it is queued.
+  static let maxBytes = 4_000_000
+
+  // Each body's kind by its file extension, as the server's /share route reads it.
+  static let types = [
+    "pdf": "application/pdf",
+    "jpg": "image/jpeg",
+    "pkpass": "application/vnd.apple.pkpass",
+    "txt": "text/plain; charset=utf-8",
+  ]
+
+  let group: String
+  let folder: URL
+  private let server: URL
+  private let app: Bundle
+
+  init(app: Bundle) throws {
+    guard
+      let identifier = app.bundleIdentifier,
+      let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.\(identifier)"),
+      let address = app.object(forInfoDictionaryKey: "DeslopServer") as? String,
+      let server = URL(string: address), server.host != nil
+    else {
+      throw CocoaError(.featureUnsupported)
+    }
+    group = "group.\(identifier)"
+    folder = container.appendingPathComponent("shares", isDirectory: true)
+    self.server = server
+    self.app = app
+  }
+
+  // The body's file, written whole before anything sends it.
+  func write(_ data: Data, kind: String) throws -> URL {
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let body = folder.appendingPathComponent("\(UUID().uuidString.lowercased()).\(kind)")
+    try data.write(to: body, options: .atomic)
+    return body
+  }
+
+  // Extraction takes up to three and a half minutes, during which the server sends nothing, so the request waits four.
+  func request(for body: URL) -> URLRequest? {
+    guard let type = Self.types[body.pathExtension] else { return nil }
+    var request = URLRequest(url: server.appendingPathComponent("share"))
+    request.httpMethod = "POST"
+    request.timeoutInterval = 240
+    request.httpShouldHandleCookies = false
+    request.setValue(type, forHTTPHeaderField: "Content-Type")
+    // Auth names the caller from the session cookie the app saved in the Keychain; a device on the tailnet has none and needs none.
+    if server.scheme == "https", let secret = secret() {
+      request.setValue("__Secure-deslop-session=\(secret)", forHTTPHeaderField: "Cookie")
+    }
+    return request
+  }
+
+  // A background session sends the body after the sheet closes; iOS keeps trying while the iPhone is offline.
+  func background(_ id: String) -> URLSessionConfiguration {
+    let configuration = URLSessionConfiguration.background(withIdentifier: "\(group).share.\(id)")
+    configuration.sharedContainerIdentifier = group
+    configuration.httpCookieStorage = nil
+    configuration.httpShouldSetCookies = false
+    configuration.isDiscretionary = false
+    configuration.timeoutIntervalForRequest = 240
+    configuration.timeoutIntervalForResource = 86_400
+    return configuration
+  }
+
+  // The body's id from its background session's identifier, when the session is one of these.
+  func id(ofSession identifier: String) -> String? {
+    let prefix = "\(group).share."
+    guard identifier.hasPrefix(prefix) else { return nil }
+    return String(identifier.dropFirst(prefix.count))
+  }
+
+  private func secret() -> String? {
+    guard
+      let group = app.object(forInfoDictionaryKey: "DeslopKeychainGroup") as? String,
+      let service = app.object(forInfoDictionaryKey: "DeslopSessionService") as? String,
+      let account = app.object(forInfoDictionaryKey: "DeslopSessionAccount") as? String
+    else { return nil }
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: service,
+      kSecAttrAccount as String: Data(account.utf8), kSecAttrAccessGroup as String: group,
+      kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne,
+    ]
+    var value: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &value) == errSecSuccess, let data = value as? Data,
+      let secret = String(data: data, encoding: .utf8), !secret.isEmpty
+    else { return nil }
+    return secret
+  }
+}
+
+// The server's answer to a body, recorded beside it by whichever process heard it.
+struct ShareAnswer: Codable {
+  let message: String
+  let status: Int
+
+  init(data: Data, response: URLResponse?) {
+    status = (response as? HTTPURLResponse)?.statusCode ?? 0
+    // A refusal is JSON with its message, or the message as text.
+    struct Refusal: Decodable { let message: String }
+    let text = String(decoding: data.prefix(1_000), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    message = (try? JSONDecoder().decode(Refusal.self, from: data))?.message ?? text
+  }
+
+  static func file(for body: URL) -> URL {
+    body.appendingPathExtension("answer")
+  }
+
+  var accepted: Bool { (200..<300).contains(status) }
+  // A refusal the server will repeat; a sign-in, an outage or no answer at all is worth sending again.
+  var refused: Bool { (400..<500).contains(status) && status != 401 && status != 403 && status != 408 && status != 429 }
+}
+
+// Do not send an authenticated request to an endpoint other than the one the app configured.
+class ShareRedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+  ) {
+    completionHandler(nil)
+  }
+}
+
+// Writes each background upload's answer beside its body.
+final class ShareRecorder: ShareRedirectGuard, URLSessionDataDelegate, @unchecked Sendable {
+  private let folder: URL
+  private let finished: (() -> Void)?
+  // Each instance belongs to one session, whose default delegate queue is serial.
+  private var answers: [Int: Data] = [:]
+
+  init(folder: URL, finished: (() -> Void)? = nil) {
+    self.folder = folder
+    self.finished = finished
+  }
+
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    let identifier = dataTask.taskIdentifier
+    let remaining = 1_000 - (answers[identifier]?.count ?? 0)
+    answers[identifier, default: Data()].append(data.prefix(max(remaining, 0)))
+  }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    let data = answers.removeValue(forKey: task.taskIdentifier) ?? Data()
+    guard let name = task.taskDescription else { return }
+    // iOS's transfer daemon follows redirects without asking its delegate. Never count that response as the server's.
+    let response = error == nil && task.originalRequest?.url == task.response?.url ? task.response : nil
+    if let encoded = try? JSONEncoder().encode(ShareAnswer(data: data, response: response)) {
+      try? encoded.write(to: ShareAnswer.file(for: folder.appendingPathComponent(name)), options: .atomic)
+    }
+  }
+
+  func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+    if let finished { DispatchQueue.main.async { finished() } }
+  }
+}

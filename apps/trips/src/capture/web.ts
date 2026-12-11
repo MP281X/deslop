@@ -35,8 +35,7 @@ function offer(file: File) {
 			pdf: Effect.mapError(HtmlFiles.readAsBytes(file), cause =>
 				FlightsError.make({cause: Option.some(cause), message: 'The booking PDF could not be read.'})
 			)
-		}),
-		Option.none()
+		})
 	)
 }
 

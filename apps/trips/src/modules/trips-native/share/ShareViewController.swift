@@ -1,15 +1,16 @@
 import ImageIO
-import Security
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+// Tapping Trips queues each ticket in the App Group for a background upload and closes the sheet at once; Trips
+// shows the booking being read and lands it in its day. Only a share that cannot be queued keeps the sheet, to say why.
 final class ShareViewController: UIViewController {
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = .clear
     guard let context = extensionContext else { return }
-    let host = UIHostingController(rootView: SaveView(context: context))
+    let host = UIHostingController(rootView: ShareStatusView(context: context))
     host.view.backgroundColor = .clear
     host.view.frame = view.bounds
     host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -19,295 +20,93 @@ final class ShareViewController: UIViewController {
   }
 }
 
-private enum Phase: Equatable {
-  case sending
-  case finished(String)
-  case failed(String, retry: Bool)
-}
-
-private struct Receipt: Decodable {
-  struct Change: Decodable {
-    let count: Int
-  }
-  let inserted: Change
-  let updated: Change
-  let removed: Change
-  let unchanged: Change
-  let cancelled: [String]
-  let unmatchedCancellations: Int
-}
-
-private struct Totals {
-  var inserted = 0
-  var updated = 0
-  var removed = 0
-  var unchanged = 0
-  var cancelled = 0
-  var unmatched = 0
-
-  mutating func add(_ receipt: Receipt) {
-    inserted += receipt.inserted.count
-    updated += receipt.updated.count
-    removed += receipt.removed.count
-    unchanged += receipt.unchanged.count
-    cancelled += receipt.cancelled.count
-    unmatched += receipt.unmatchedCancellations
-  }
-
-  var changes: String {
-    var parts: [String] = []
-    if inserted > 0 { parts.append("\(inserted) added") }
-    if updated > 0 { parts.append("\(updated) updated") }
-    if removed > 0 { parts.append("\(removed) removed") }
-    return parts.joined(separator: " · ")
-  }
-
-  var summary: String {
-    var parts = [changes]
-    if cancelled > 0 { parts.append("Cancellation matched.") }
-    if unmatched > 0 { parts.append("No matching reservation for a cancellation.") }
-    if unchanged > 0 { parts.append("\(unchanged) unchanged") }
-    return parts.filter { !$0.isEmpty }.joined(separator: "\n")
-  }
-}
-
-private struct ShareFailure: LocalizedError, Decodable {
-  let message: String
-  var errorDescription: String? { message }
-}
-
-private struct UnknownShareOutcome: LocalizedError {
-  var errorDescription: String? {
-    "Trips didn’t confirm the import. Check your board before retrying."
-  }
-}
-
-private enum Theme {
-  static let app = Bundle(url: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent())
-  static let background = Color.black
-  static let foreground = Color.white
-  static let muted = Color(white: 0.63)
-  static let tile = Color(white: 0.17)
-  static let destructive = Color(uiColor: .systemRed)
-  static let logo = UIImage(named: "TripsMark", in: .main, compatibleWith: nil)
-}
-
-// The Trips mark on the neutral tile every logo sits on.
-private struct MarkTile: View {
-  let size: CGFloat
-
-  var body: some View {
-    RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
-      .fill(Theme.tile)
-      .frame(width: size, height: size)
-      .overlay {
-        if let logo = Theme.logo {
-          Image(uiImage: logo).resizable().interpolation(.none).padding(size * 0.1)
-        }
-      }
-      .accessibilityHidden(true)
-  }
-}
-
-private struct SaveView: View {
+private struct ShareStatusView: View {
   let context: NSExtensionContext
-  @State private var phase = Phase.sending
-  @State private var attempt = 0
-  @State private var startedAttempt: Int?
-  @State private var next = 0
-  @State private var totals = Totals()
-  @State private var pending: (Data, String)?
+  private let items: [NSItemProvider]
+  @State private var phase: ShareStatus.Phase
 
-  // iOS always presents the extension as a full-height sheet, so the status fills its center,
-  // under the app's name as its own screens show it.
+  init(context: NSExtensionContext) {
+    self.context = context
+    items = context.inputItems.compactMap { $0 as? NSExtensionItem }.flatMap { $0.attachments ?? [] }
+    _phase = State(initialValue: .sending("Sending \(SharedTicket.name(in: items))"))
+  }
+
   var body: some View {
-    VStack(spacing: 0) {
-      HStack(spacing: 10) {
-        MarkTile(size: 28)
-        Text("Trips").font(.headline).foregroundStyle(Theme.foreground)
-      }
-      .padding(.top, 20)
-      status
-        .multilineTextAlignment(.center)
-        .padding(.horizontal, 32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-    .background(Theme.background)
-    .environment(\.colorScheme, .dark)
-    .animation(.default, value: phase)
-    .sensoryFeedback(trigger: phase) { _, next in
-      switch next {
-      case .finished: .success
-      case .failed: .error
-      default: nil
-      }
-    }
-    .task(id: attempt) {
-      guard startedAttempt != attempt else { return }
-      startedAttempt = attempt
-      await save()
-    }
-  }
-
-  @ViewBuilder private var status: some View {
-    switch phase {
-    case .sending:
-      VStack(spacing: 12) {
-        ProgressView().controlSize(.large)
-        Text("Sending…").font(.headline).foregroundStyle(Theme.foreground)
-      }
-      .transition(.opacity)
-    case .finished(let result):
-      VStack(spacing: 12) {
-        Image(systemName: "checkmark").font(.system(size: 36, weight: .semibold)).foregroundStyle(Theme.foreground)
-          .frame(height: 44)
-        Text(result).font(.headline).foregroundStyle(Theme.foreground)
-      }
-      .transition(.opacity)
-    case .failed(let message, let retry):
-      ContentUnavailableView {
-        Label("Not added", systemImage: "exclamationmark.triangle").foregroundStyle(Theme.destructive)
-      } description: {
-        Text(message)
-      } actions: {
-        HStack(spacing: 12) {
-          Button("Close") { context.completeRequest(returningItems: nil) }
-            .buttonStyle(.bordered)
-          if retry {
-            Button("Retry import") {
-              phase = .sending
-              attempt += 1
-            }
-            .buttonStyle(.borderedProminent)
-          }
+    ShareStatus(phase: phase) { context.completeRequest(returningItems: nil) }
+      .task {
+        do {
+          try await SharedTicket.queue(items)
+          context.completeRequest(returningItems: nil)
+        } catch is CancellationError {
+          return
+        } catch {
+          phase = .failed(error.localizedDescription)
         }
-        .tint(Theme.foreground)
       }
-      .transition(.opacity)
-    }
-  }
-
-  // A share can hold one image per ticket; each is read, sent and released in order, so one
-  // ticket is in memory at a time and the ones sent before a failure stay saved.
-  private func save() async {
-    do {
-      guard let address = Theme.app?.object(forInfoDictionaryKey: "DeslopServer") as? String,
-        let server = URL(string: address)
-      else { throw CocoaError(.featureUnsupported) }
-      let tickets = SharedTicket.providers(in: context)
-      while next < max(tickets.count, 1) {
-        try Task.checkCancellation()
-        if pending == nil {
-          if tickets.isEmpty {
-            let text = try await SharedTicket.text(from: context)
-            pending = (Data(text.utf8), "text/plain; charset=utf-8")
-          } else {
-            pending = try await SharedTicket.read(tickets[next])
-          }
-        }
-        guard let (data, type) = pending else { return }
-        let receipt = try await send(data, type, to: server)
-        totals.add(receipt)
-        next += 1
-        pending = nil
-      }
-      let summary = totals.summary
-      phase = .finished(summary.isEmpty ? "No changes." : summary)
-      try await Task.sleep(for: .milliseconds(700))
-      context.completeRequest(returningItems: nil)
-    } catch is CancellationError {
-      return
-    } catch {
-      let changes = totals.changes
-      let previous = changes.isEmpty ? "" : "\(changes) before this item. "
-      phase = .failed(previous + error.localizedDescription, retry: error is UnknownShareOutcome)
-    }
-  }
-
-  private func send(_ data: Data, _ type: String, to server: URL) async throws -> Receipt {
-    var request = URLRequest(url: server.appendingPathComponent("share"))
-    request.httpMethod = "POST"
-    request.timeoutInterval = 240
-    request.setValue(type, forHTTPHeaderField: "Content-Type")
-    authorize(&request)
-    let reply: (Data, URLResponse)
-    do {
-      reply = try await URLSession.shared.upload(for: request, from: data)
-    } catch {
-      try Task.checkCancellation()
-      throw UnknownShareOutcome()
-    }
-    let (body, response) = reply
-    guard let response = response as? HTTPURLResponse else { throw UnknownShareOutcome() }
-    switch response.statusCode {
-    case 200:
-      guard let receipt = try? JSONDecoder().decode(Receipt.self, from: body) else { throw UnknownShareOutcome() }
-      return receipt
-    case 401, 403:
-      throw ShareFailure(message: "Open Trips and sign in, then share again.")
-    case 422:
-      guard let failure = try? JSONDecoder().decode(ShareFailure.self, from: body) else { throw UnknownShareOutcome() }
-      throw failure
-    case 400, 413, 415:
-      throw ShareFailure(message: String(decoding: body, as: UTF8.self))
-    default:
-      throw UnknownShareOutcome()
-    }
-  }
-
-  // Auth names the caller from the session cookie the app saved in the Keychain; a device on the tailnet has none and needs none.
-  private func authorize(_ request: inout URLRequest) {
-    request.httpShouldHandleCookies = false
-    guard request.url?.scheme == "https",
-      let group = Theme.app?.object(forInfoDictionaryKey: "DeslopKeychainGroup") as? String,
-      let service = Theme.app?.object(forInfoDictionaryKey: "DeslopSessionService") as? String,
-      let account = Theme.app?.object(forInfoDictionaryKey: "DeslopSessionAccount") as? String
-    else { return }
-    let query: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: service,
-      kSecAttrAccount as String: Data(account.utf8), kSecAttrAccessGroup as String: group,
-      kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne,
-    ]
-    var value: CFTypeRef?
-    guard SecItemCopyMatching(query as CFDictionary, &value) == errSecSuccess, let data = value as? Data,
-      let secret = String(data: data, encoding: .utf8), !secret.isEmpty
-    else { return }
-    request.setValue("__Secure-deslop-session=\(secret)", forHTTPHeaderField: "Cookie")
   }
 }
 
 private enum SharedTicket {
-  // The server's limit for one ticket; a larger one is refused here before it is read into memory.
-  static let maxBytes = 4_000_000
-
-  static func tooLarge() -> NSError {
-    NSError(domain: "Trips", code: 413, userInfo: [NSLocalizedDescriptionKey: "This ticket is larger than 4 MB."])
+  static func failure(_ text: String) -> NSError {
+    NSError(domain: "Trips", code: 0, userInfo: [NSLocalizedDescriptionKey: text])
   }
 
-  // Every attached pass, PDF or image is a ticket; text and links count only when nothing else was shared.
-  static func providers(in context: NSExtensionContext) -> [NSItemProvider] {
-    context.inputItems.compactMap { $0 as? NSExtensionItem }.flatMap { $0.attachments ?? [] }.filter {
+  // What the status line names while the share is queued: the file's own name, else the booking.
+  static func name(in providers: [NSItemProvider]) -> String {
+    providers.lazy.compactMap(\.suggestedName).first ?? "booking"
+  }
+
+  // Every attached pass, PDF or image is a ticket, each queued on its own; text and links count only when nothing else was shared.
+  static func queue(_ providers: [NSItemProvider]) async throws {
+    let app = Bundle(url: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent())
+    guard let app, let queue = try? ShareQueue(app: app) else { throw failure("Open Trips once, then share again.") }
+    let tickets = providers.filter {
       $0.hasItemConformingToTypeIdentifier("com.apple.pkpass")
         || $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
         || $0.hasItemConformingToTypeIdentifier(UTType.image.identifier)
     }
+    // Every ticket is read before any is sent, so a share that fails here sends none.
+    var bodies: [URL] = []
+    do {
+      if tickets.isEmpty {
+        bodies.append(try queue.write(Data(try await text(from: providers).utf8), kind: "txt"))
+      }
+      for provider in tickets {
+        let (data, kind) = try await read(provider)
+        bodies.append(try queue.write(data, kind: kind))
+      }
+    } catch {
+      for body in bodies { try? FileManager.default.removeItem(at: body) }
+      throw error
+    }
+    for body in bodies { send(body, queue: queue) }
   }
 
-  static func read(_ provider: NSItemProvider) async throws -> (Data, String) {
+  // The task carries the body's name, so whichever process hears the answer records it beside the body.
+  private static func send(_ body: URL, queue: ShareQueue) {
+    guard let request = queue.request(for: body) else { return }
+    let id = body.deletingPathExtension().lastPathComponent
+    let session = URLSession(
+      configuration: queue.background(id), delegate: ShareRecorder(folder: queue.folder), delegateQueue: nil)
+    let task = session.uploadTask(with: request, fromFile: body)
+    task.taskDescription = body.lastPathComponent
+    task.resume()
+    session.finishTasksAndInvalidate()
+  }
+
+  private static func read(_ provider: NSItemProvider) async throws -> (Data, String) {
     if provider.hasItemConformingToTypeIdentifier("com.apple.pkpass") {
-      return (try await file(provider, "com.apple.pkpass"), "application/vnd.apple.pkpass")
+      return (try await file(provider, "com.apple.pkpass"), "pkpass")
     }
     if provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) {
-      return (try await file(provider, UTType.pdf.identifier), "application/pdf")
+      return (try await file(provider, UTType.pdf.identifier), "pdf")
     }
     let item = try await provider.loadItem(forTypeIdentifier: UTType.image.identifier, options: nil)
-    guard let data = jpeg(from: item) else { throw CocoaError(.fileReadCorruptFile) }
-    return (data, "image/jpeg")
+    guard let data = jpeg(from: item) else { throw failure("This image can’t be read.") }
+    return (data, "jpg")
   }
 
-  static func text(from context: NSExtensionContext) async throws -> String {
-    let providers = context.inputItems.compactMap { $0 as? NSExtensionItem }.flatMap { $0.attachments ?? [] }
+  private static func text(from providers: [NSItemProvider]) async throws -> String {
     var texts: [String] = []
     for provider in providers {
       if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
@@ -319,10 +118,7 @@ private enum SharedTicket {
       { texts.append(url.absoluteString) }
     }
     let text = texts.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty else {
-      throw NSError(domain: "Trips", code: 0,
-        userInfo: [NSLocalizedDescriptionKey: "Share booking text, an image, a PDF or a Wallet pass."])
-    }
+    guard !text.isEmpty else { throw failure("Share booking text, an image, a PDF or a Wallet pass.") }
     return text
   }
 
@@ -340,7 +136,7 @@ private enum SharedTicket {
             // The temporary URL is valid only while this handler runs.
             continuation.resume(with: Result(catching: {
               let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max
-              guard size <= SharedTicket.maxBytes else { throw SharedTicket.tooLarge() }
+              guard size <= ShareQueue.maxBytes else { throw failure("Larger than 4 MB · not sent") }
               return try Data(contentsOf: url)
             }))
           }, withPendingUnitCount: 1)
@@ -379,7 +175,7 @@ private enum SharedTicket {
     }
     for side: CGFloat in [4096, 2048, 1024] {
       guard let data = render(side)?.jpegData(compressionQuality: 0.85) else { return nil }
-      if data.count <= maxBytes { return data }
+      if data.count <= ShareQueue.maxBytes { return data }
     }
     return nil
   }

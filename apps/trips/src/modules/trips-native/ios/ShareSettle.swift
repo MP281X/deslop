@@ -1,0 +1,118 @@
+import ExpoModulesCore
+import Foundation
+import UIKit
+
+// The background sessions the app holds for queued shares, so an upload the sheet started reports its answer to the
+// app once the sheet is gone, whether iOS wakes the app for it or the app is already open.
+@MainActor
+final class ShareSessions {
+  static let shared = ShareSessions()
+  private var sessions: [String: URLSession] = [:]
+  // What iOS waits on after it woke the app for a session's events.
+  private var completions: [String: [() -> Void]] = [:]
+
+  func attach(_ id: String, queue: ShareQueue, finished: (() -> Void)? = nil) {
+    if let finished { completions[id, default: []].append(finished) }
+    guard sessions[id] == nil else { return }
+    let recorder = ShareRecorder(folder: queue.folder) { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.sessions.removeValue(forKey: id)?.finishTasksAndInvalidate()
+        for done in self.completions.removeValue(forKey: id) ?? [] { done() }
+      }
+    }
+    sessions[id] = URLSession(configuration: queue.background(id), delegate: recorder, delegateQueue: nil)
+  }
+}
+
+public final class TripsAppSubscriber: ExpoAppDelegateSubscriber {
+  public func application(
+    _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+    completionHandler: @escaping () -> Void
+  ) {
+    guard let queue = try? ShareQueue(app: .main), let id = queue.id(ofSession: identifier) else {
+      completionHandler()
+      return
+    }
+    Task { @MainActor in ShareSessions.shared.attach(id, queue: queue, finished: completionHandler) }
+  }
+}
+
+// What the queue holds: the shares the server took are let go and counted, a refusal waits with its reason until
+// it is closed, and a failure waits for Retry. A body with no answer is still with iOS.
+actor PendingShares {
+  static let shared = PendingShares()
+  private static let foreground: URLSession = {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.httpCookieStorage = nil
+    configuration.httpShouldSetCookies = false
+    configuration.timeoutIntervalForRequest = 240
+    return URLSession(configuration: configuration, delegate: ShareRedirectGuard(), delegateQueue: nil)
+  }()
+
+  func settle() async throws -> [String: Any] {
+    let queue = try ShareQueue(app: .main)
+    let manager = FileManager.default
+    guard manager.fileExists(atPath: queue.folder.path) else { return ["accepted": 0, "queued": []] }
+    var accepted = 0
+    var queued: [[String: String]] = []
+    let now = Date()
+    for body in try manager.contentsOfDirectory(at: queue.folder, includingPropertiesForKeys: [.contentModificationDateKey])
+    where ShareQueue.types[body.pathExtension] != nil {
+      let id = body.deletingPathExtension().lastPathComponent
+      guard let answer = Self.answer(for: body) else {
+        // iOS keeps a background upload for a day; one with no answer after that is lost, and waits for Retry.
+        let queuedAt = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now
+        let lost = now.timeIntervalSince(queuedAt) > 86_400
+        if !lost { await ShareSessions.shared.attach(id, queue: queue) }
+        queued.append(["cause": "", "id": id, "state": lost ? "failed" : "sending"])
+        continue
+      }
+      if answer.accepted {
+        Self.remove(body)
+        accepted += 1
+      } else {
+        queued.append(["cause": answer.message, "id": id, "state": answer.refused ? "refused" : "failed"])
+      }
+    }
+    return ["accepted": accepted, "queued": queued]
+  }
+
+  // Sends the body again now, in the foreground, and records the answer as the background session would.
+  func retry(_ id: String) async throws {
+    let queue = try ShareQueue(app: .main)
+    guard let body = Self.body(id, in: queue), let request = queue.request(for: body) else { return }
+    try? FileManager.default.removeItem(at: ShareAnswer.file(for: body))
+    let answer: ShareAnswer
+    do {
+      let (data, response) = try await Self.foreground.upload(for: request, fromFile: body)
+      answer = ShareAnswer(data: data, response: response)
+    } catch {
+      answer = ShareAnswer(data: Data(error.localizedDescription.utf8), response: nil)
+    }
+    if let encoded = try? JSONEncoder().encode(answer) {
+      try? encoded.write(to: ShareAnswer.file(for: body), options: .atomic)
+    }
+  }
+
+  func drop(_ id: String) throws {
+    let queue = try ShareQueue(app: .main)
+    if let body = Self.body(id, in: queue) { Self.remove(body) }
+  }
+
+  private static func body(_ id: String, in queue: ShareQueue) -> URL? {
+    guard UUID(uuidString: id) != nil else { return nil }
+    return ShareQueue.types.keys.lazy
+      .map { queue.folder.appendingPathComponent("\(id).\($0)") }
+      .first { FileManager.default.fileExists(atPath: $0.path) }
+  }
+
+  private static func answer(for body: URL) -> ShareAnswer? {
+    try? JSONDecoder().decode(ShareAnswer.self, from: Data(contentsOf: ShareAnswer.file(for: body)))
+  }
+
+  private static func remove(_ body: URL) {
+    try? FileManager.default.removeItem(at: body)
+    try? FileManager.default.removeItem(at: ShareAnswer.file(for: body))
+  }
+}

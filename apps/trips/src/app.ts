@@ -1,4 +1,4 @@
-import {Array, Boolean, DateTime, HashMap, Option, Schema, Stream, pipe, Struct, Function} from 'effect'
+import {Array, Boolean, DateTime, HashMap, Option, Schema, Stream, String, pipe, Struct, Function} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
@@ -25,15 +25,33 @@ import {
 import {boardOf, flightIndex, openedFlight} from './connections/shared.ts'
 import {boardingPass} from './pass/screen.ts'
 import {ImportBooking, OpenDocument, Run, navigation} from './reads.ts'
-import {Message, ownerOf, definition, update, toolbarButton} from './workspace/screen.ts'
+import {Message, NO_WRITES, ownerOf, definition, update, toolbarButton} from './workspace/screen.ts'
 
-import {FlightId} from '#flights/contract.ts'
-import type {DocumentId} from '#flights/contract.ts'
+import {queuedShares} from '#capture/screen.ts'
+import {DocumentId, FlightId} from '#flights/contract.ts'
 import {emptyBooking, shownBoard} from '#flights/screen.ts'
+import type {ShareId} from '#flights/screen.ts'
 import {directionsTo, isBooked, nextGateExpiry} from '#flights/shared.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {gateCutover} from '#tracking/screen.ts'
+
+// A leg row's ticket action is named by the ticket it opens.
+const TICKET = 'ticket:'
+
+// What a leg row's action asks for: its ticket, else the question before the leg is deleted; nothing for an id it does not know.
+function legChoice(chosen: string) {
+	if (!String.startsWith(chosen, TICKET)) {
+		return Option.getOrUndefined(
+			Option.map(Schema.decodeOption(FlightId)(chosen), leg => Message.OpenedDelete({id: leg}))
+		)
+	}
+	return Option.getOrUndefined(
+		Option.map(Schema.decodeOption(DocumentId)(String.slice(chosen, TICKET.length)), ticket =>
+			Message.OpenDocument({id: ticket})
+		)
+	)
+}
 
 const Screen = definition.make({
 	init: $ => ({
@@ -46,7 +64,9 @@ const Screen = definition.make({
 		paste: emptyBooking,
 		reachable: true,
 		route: $.props.route,
-		woke: Option.none()
+		shares: [],
+		woke: Option.none(),
+		writes: NO_WRITES
 	}),
 	parts: (p, model) => {
 		const pending = Boolean.some([p.isRunning(Run), p.isRunning(ImportBooking), p.isRunning(OpenDocument)])
@@ -110,12 +130,13 @@ const Screen = definition.make({
 					open: row => Option.map(Schema.decodeOption(FlightId)(row), chosen => Message.Select({id: chosen}))
 				})
 			),
-			confirm: p.part((el, event: string) => el.on(event, Message.ConfirmedDelete())),
+			confirm: p.part((el, event: string, flightId: FlightId) => el.on(event, Message.ConfirmedDelete({id: flightId}))),
 			connect: p.part((el, event: string, flightId: FlightId) => el.on(event, Message.Connect({id: flightId}))),
 			defaultId: Option.map(flight, found => found.id),
 			detailToolbar: Array.map(detailToolbar, item => item.action),
 			dialog: model.dialog,
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
+			dropShare: p.part((el, event: string, shareId: ShareId) => el.on(event, Message.DropShare({id: shareId}))),
 			error: model.paste.open ? model.paste.error : model.error,
 			failure: pipe(
 				read.problem,
@@ -130,7 +151,11 @@ const Screen = definition.make({
 			itinerary: pipe(
 				flights,
 				Option.filter(() => loaded),
-				Option.map(rows => itinerary(rows, now, {local: read.local}))
+				Option.map(rows => itinerary(rows, now, documents))
+			),
+			// A leg row's swipe or long press: its ticket, else the question before it is deleted.
+			legAction: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
+				el.on(event, payload => Option.match(idOf(payload), {onNone: Function.constUndefined, onSome: legChoice}))
 			),
 			loading: Option.isNone(read.problem) && Option.isNone(flights) && !notFound,
 			local: read.local,
@@ -144,6 +169,7 @@ const Screen = definition.make({
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
 			requestDelete: p.part(chooseToolbar(FlightId, Message.OpenedDelete)),
 			retryImport: Boolean.every([Option.isSome(model.paste.error), Option.isSome(model.paste.selection)]),
+			retryShare: p.part((el, event: string, shareId: ShareId) => el.on(event, Message.RetryShare({id: shareId}))),
 			routeMissing: notFound,
 			selection: selection(p, {
 				back: Message.Back(),
@@ -165,6 +191,11 @@ const Screen = definition.make({
 				open: true,
 				select: (rowId: FlightId) => Message.Select({id: rowId})
 			}),
+			// The share the list's status speaks for: a failure first, since it asks for a tap, else the ones on their way.
+			shares: {
+				failed: Array.findFirst(model.shares, share => share.state !== 'sending'),
+				sending: Array.countBy(model.shares, share => share.state === 'sending')
+			},
 			submit: p.part((el, event: string) =>
 				el.on(event, Message.Import({dropped: false, input: Option.none()}), {preventDefault: true})
 			),
@@ -182,7 +213,8 @@ const Screen = definition.make({
 						)
 					})
 				)
-			}
+			},
+			writes: model.writes
 		}
 	},
 	subscriptions: $ => {
@@ -237,7 +269,12 @@ const Screen = definition.make({
 			pasted(
 				{available: Option.isSome(account) && Option.isNone($.model.dialog), open: $.model.paste.open},
 				Message.Import
-			)
+			),
+			Option.isSome(account)
+				? queuedShares({sending: Array.some($.model.shares, share => share.state === 'sending')}, settled =>
+						Message.Shares({settled})
+					)
+				: undefined
 		]
 	},
 	update

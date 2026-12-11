@@ -1,4 +1,4 @@
-import {Array, Cause, Effect, Layer, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Cause, Effect, Layer, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {AtomRegistry} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -20,7 +20,7 @@ import {
 	TicketSource,
 	rejectBookingLink
 } from '#flights/contract.ts'
-import {ImportIntent, TicketSelection} from '#flights/screen.ts'
+import {ImportIntent, SettledShares, ShareId, TicketSelection} from '#flights/screen.ts'
 import {TripsRoute, home} from '#itinerary/contract.ts'
 
 type Action = typeof Action.Type
@@ -66,7 +66,6 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 		Effect.gen(function* () {
 			const reads = yield* TripsReads
 			const registry = yield* AtomRegistry.AtomRegistry
-			const handset = yield* Handset
 			return (request: {readonly action: Action}) =>
 				pipe(
 					Action.match(request.action, {
@@ -76,9 +75,7 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 									if (Option.isNone(registry.get(reads.owner))) {
 										return yield* FlightsError.make({cause: Option.none(), message: 'Sign in to delete a flight.'})
 									}
-									if (yield* reads.remove(registry, input.id)) {
-										yield* Option.getOrElse(handset.committed, () => Effect.void)
-									}
+									yield* reads.remove(registry, input.id)
 								}),
 								{
 									onFailure: error => ({error: Option.some(error), saved: false}),
@@ -108,7 +105,6 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* TripsReads
-			const committed = Option.getOrElse((yield* Handset).committed, () => Effect.void)
 			const registry = yield* AtomRegistry.AtomRegistry
 
 			return request =>
@@ -132,12 +128,6 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 											message: 'Trips did not get an import reply. The booking may have been saved.'
 										})
 								}),
-								Effect.tap(booking => {
-									if (Array.isReadonlyArrayNonEmpty(booking.upserted) || booking.receipt.removed.count > 0) {
-										return committed
-									}
-									return Effect.void
-								}),
 								Effect.matchCause({
 									onFailure: error => ImportOutcome.cases.Failed.make({error, selection}),
 									onSuccess: booking => ImportOutcome.cases.Accepted.make({booking})
@@ -158,20 +148,9 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 						}
 
 						if (Option.isNone(request.intent.selection)) return ImportOutcome.cases.Cancelled.make({})
-						if (Option.exists(request.intent.selection.value.generation, chosen => chosen !== generation)) {
-							return ImportOutcome.cases.Cancelled.make({})
-						}
 						return yield* send(request.intent.selection.value.read, request.intent.selection)
 					}),
-					effect => {
-						if (
-							ImportIntent.isAnyOf(['File'])(request.intent) &&
-							Option.exists(request.intent.selection, selection => Option.isSome(selection.generation))
-						) {
-							return Effect.asSome(reads.exclusive.withPermit(effect))
-						}
-						return reads.exclusive.withPermitsIfAvailable(1)(effect)
-					},
+					reads.exclusive.withPermitsIfAvailable(1),
 					Effect.match({
 						onFailure: error =>
 							ImportOutcome.cases.Failed.make({
@@ -185,6 +164,35 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 					})
 				)
 		})
+	)
+}
+
+// What is asked of a booking the iPhone queued from another app: send it again now, or let it go.
+export type ShareAction = typeof ShareAction.Type
+export const ShareAction = Schema.TaggedUnion({Drop: {id: ShareId}, Retry: {id: ShareId}})
+
+// Acts on a queued share, then answers what the queue holds after it.
+export class ActOnShare extends Command.Service<ActOnShare>()('Trips/ActOnShare', {
+	args: {action: ShareAction},
+	error: FlightsError,
+	success: SettledShares
+}) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			Handset,
+			device => (request: {readonly action: ShareAction}) =>
+				Option.match(device.shares, {
+					onNone: () => Effect.succeed({accepted: 0, queued: []}),
+					onSome: queue =>
+						Effect.andThen(
+							ShareAction.match(request.action, {
+								Drop: found => queue.drop(found.id),
+								Retry: found => queue.retry(found.id)
+							}),
+							queue.settle
+						)
+				})
+		)
 	)
 }
 
@@ -241,6 +249,14 @@ export const navigation = workspaceNavigation(
 )
 
 export const layerTrips = Layer.provideMerge(
-	Layer.mergeAll(Run.layer, ImportBooking.layer, Reload.layer, OpenDocument.layer, OpenUrl.layer, CloseFlight.layer),
+	Layer.mergeAll(
+		Run.layer,
+		ImportBooking.layer,
+		ActOnShare.layer,
+		Reload.layer,
+		OpenDocument.layer,
+		OpenUrl.layer,
+		CloseFlight.layer
+	),
 	TripsReads.layer
 )

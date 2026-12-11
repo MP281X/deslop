@@ -133,7 +133,7 @@ export function dayStepsOf(journey: Journey, now: DateTime.Utc) {
 			leg: index,
 			next: Option.match(next, {
 				onNone: Function.constant(''),
-				onSome: found => `Then ${titleOf(found)} · ${clockIn(departureOf(found), found.from.timeZone)}`
+				onSome: found => `Connection ${titleOf(found)} · ${clockIn(departureOf(found), found.from.timeZone)}`
 			}),
 			problem: Option.firstSomeOf([
 				trouble,
@@ -162,15 +162,13 @@ export function dayEndOf(journey: Journey) {
 	return DateTime.addDuration(arrivalOf(Array.lastNonEmpty(journey)), Duration.minutes(15))
 }
 
-// What the activity shows once every step passed: how and when the day ended.
+// What the activity shows once every step passed: how the day ended; the arrival's clock already stands beside its code.
 export function dayDoneOf(journey: Journey) {
-	const last = Array.lastNonEmpty(journey)
-	const train = last.mode === 'train'
-	return {
-		at: clockIn(arrivalOf(last), last.to.timeZone),
-		glyph: train ? TRAIN_GLYPH : 'airplane.arrival',
-		verb: train ? 'Arrived' : 'Landed'
-	} satisfies {at: string; glyph: Glyph; verb: string}
+	const train = Array.lastNonEmpty(journey).mode === 'train'
+	return {glyph: train ? TRAIN_GLYPH : 'airplane.arrival', verb: train ? 'Arrived' : 'Landed'} satisfies {
+		glyph: Glyph
+		verb: string
+	}
 }
 
 export function dayLineOf(journey: Journey, steps: readonly DayStep[]) {

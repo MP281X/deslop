@@ -26,8 +26,8 @@ export const Glyph = Schema.Literals([
 export type ActivityProps = typeof ActivityProps.Type
 export const ActivityProps = Schema.Struct({
 	delay: DurationFromMinutes,
-	// Once every step passed: how and when the day ended.
-	done: Schema.Struct({at: Schema.String, glyph: Glyph, verb: Schema.String}),
+	// Once every step passed: how the day ended.
+	done: Schema.Struct({glyph: Glyph, verb: Schema.String}),
 	gate: Schema.OptionFromOptionalKey(Schema.String),
 	// Where each leg leaves from and arrives, at what time, and its train or flight.
 	legs: Schema.Array(

@@ -3,7 +3,7 @@ import {DateTime, Duration, Number, Option, Schema, pipe} from 'effect'
 import {clockIn} from '@deslop/components/format'
 
 import type {Flight} from '#flights/contract.ts'
-import {cancelledOf, departureOf, gateAt} from '#flights/shared.ts'
+import {arrived, cancelledOf, departureOf, gateAt} from '#flights/shared.ts'
 import {changeOf, spanLabel} from '#journey/shared.ts'
 
 export type ProblemStatus = typeof ProblemStatus.Type
@@ -35,29 +35,25 @@ export function changeWords(feeder: Flight, flight: Flight) {
 	})
 }
 
-// A time worth striking through: it moved five minutes or more from the one booked.
-export function movedFrom(booked: DateTime.Utc, now: DateTime.Utc, timeZone: string) {
-	return Option.liftPredicate(clockIn(booked, timeZone), () =>
-		pipe(DateTime.distance(booked, now), Duration.abs, Duration.isGreaterThanOrEqualTo(Duration.minutes(5)))
-	)
-}
-
-// The departure's time as it stands, with the booked time struck through once it moved.
+// The departure's time as it stands, with the booked time struck through once it moved five minutes or more.
 export function departureTimes(flight: Flight) {
+	const now = departureOf(flight)
 	return {
-		value: Option.some(clockIn(departureOf(flight), flight.from.timeZone)),
-		was: movedFrom(flight.departs, departureOf(flight), flight.from.timeZone)
+		value: Option.some(clockIn(now, flight.from.timeZone)),
+		was: Option.liftPredicate(clockIn(flight.departs, flight.from.timeZone), () =>
+			pipe(DateTime.distance(flight.departs, now), Duration.abs, Duration.isGreaterThanOrEqualTo(Duration.minutes(5)))
+		)
 	}
 }
 
-// Only a problem marks a row: a cancellation, a diversion, or live data that stopped updating, said as its reason.
+// Only a problem marks a row: a cancellation, a diversion, or live data that stopped updating before the leg arrived, said as its reason.
 export function troubleOf(flight: Flight, now: DateTime.Utc) {
 	if (cancelledOf(flight)) return Option.some<ListProblem>({reason: 'Cancelled', status: 'error'})
 	return Option.flatMap(flight.live, live => {
 		if (live.state === 'diverted') return Option.some<ListProblem>({reason: 'Diverted', status: 'error'})
 		return Option.liftPredicate<ListProblem>(
 			{reason: `Updated ${clockIn(live.checkedAt, flight.from.timeZone)}`, status: 'warning'},
-			() => gateAt(flight, now).stale
+			() => gateAt(flight, now).stale && !arrived(flight, now)
 		)
 	})
 }

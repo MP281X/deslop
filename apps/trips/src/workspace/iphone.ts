@@ -1,6 +1,7 @@
 import {Function, Option, pipe} from 'effect'
 
 import {failureAlert} from '@deslop/components/components'
+import {countPart} from '@deslop/components/format'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
@@ -12,17 +13,18 @@ import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
+import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
 import type {TripsScreen} from '#app'
 
 import {Dialog} from './screen.ts'
 
-import {bookingSheet} from '#capture/iphone.ts'
+import {shareStatus} from '#capture/iphone.ts'
 import {home} from '#home/iphone.ts'
 import type {PhoneLeaf} from '#itinerary/iphone.ts'
 import {detail} from '#pass/iphone.ts'
 
-// Trips' one screen: the legs beside the one open, and over them what is asked of him: the delete question, the time to an airport, a failure, else the booking sheet.
+// Trips' one screen: the legs beside the one open, the share queue's status under them, and over them a failure when one asks to be read.
 export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 	return NativeTheme(host, scheme => {
 		const ui = nativeComponents<never>({hue: hues.trips, scheme})
@@ -30,14 +32,10 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 			onNone: () => {
 				const sheet = Option.match(screen.dialog, {
 					onNone: () =>
-						pipe(
-							screen.error,
-							Option.filter(() => !screen.pasteOpen),
-							Option.match({
-								onNone: () => bookingSheet(host, ui, system, screen),
-								onSome: cause =>
-									failureAlert<PhoneLeaf>({cause, dismiss: screen.reload, title: 'Couldn’t Complete the Action'})
-							})
+						Option.getOrUndefined(
+							Option.map(screen.error, cause =>
+								failureAlert<PhoneLeaf>({cause, dismiss: screen.reload, title: 'Couldn’t Complete the Action'})
+							)
 						),
 					onSome: active =>
 						Dialog.match(active, {
@@ -51,6 +49,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 					splitPane<never>(host, system, {
 						detail: detail(screen, scheme),
 						list: {
+							bottom: shareStatus(screen, scheme),
 							content: layout =>
 								pipe(
 									screen.itinerary,
@@ -58,7 +57,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 									Option.match({
 										onNone: () =>
 											unavailable<never>(system, {
-												cause: 'Share a booking email, PDF or Wallet pass to Trips, or copy its text and open Trips.',
+												cause: 'Share a booking email, PDF or Wallet pass to Trips.',
 												symbol: 'suitcase',
 												title: 'No Trips'
 											}),
@@ -72,19 +71,20 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 										onNone: Function.constant(READY),
 										onSome: problem => ({loading: false, problem: Option.some(problem), retry: true})
 									}),
-							subtitle: Option.getOrUndefined(
-								Option.flatMap(screen.itinerary, flights =>
-									Option.liftPredicate(
-										`${flights.count} ${flights.count === 1 ? 'leg' : 'legs'}`,
-										() => flights.count > 0
-									)
-								)
-							),
+							// The legs still to come; a saved board says it is one instead.
+							subtitle: screen.local
+								? SAVED_VIEW
+								: Option.getOrUndefined(
+										Option.flatMap(screen.itinerary, flights =>
+											Option.liftPredicate(countPart(flights.coming, 'leg', 'legs'), part => part !== '')
+										)
+									),
 							subtitled: true,
 							title: 'Trips',
 							toolbar: screen.toolbar
 						},
-						retry: screen.reload
+						retry: screen.reload,
+						writes: screen.writes
 					}),
 					overlay(host, system, {sheet}),
 					accountAlert<never>(system, screen.accountSignOut)

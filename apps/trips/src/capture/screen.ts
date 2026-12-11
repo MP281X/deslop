@@ -1,23 +1,24 @@
-import {Effect, Number, Option, Schema, Semaphore, String} from 'effect'
+import {Effect, Filter, Function, Option, Schema, Semaphore, Stream} from 'effect'
 
-import {requireNativeModule} from 'expo'
-import {getImageAsync, getStringAsync} from 'expo-clipboard'
-import {File} from 'expo-file-system'
-import {ImageManipulator, SaveFormat} from 'expo-image-manipulator'
-import type {ImageRef} from 'expo-image-manipulator'
-
-import {clipboardOffers, clipboardRevision} from '@deslop/components/native/clipboard'
+import {Subscription} from 'effect/ui'
 
 import type {RunningActivities} from '#activities/contract.ts'
-import {FlightsError, TicketSource, rejectBookingLink} from '#flights/contract.ts'
-import {finishBookingImage} from '#flights/screen.ts'
+import {Handset} from '#board/screen.ts'
+import type {ShareQueue} from '#board/screen.ts'
+import {FlightsError} from '#flights/contract.ts'
+import type {SettledShares, ShareId} from '#flights/screen.ts'
 
 export type ActivityModule = {
 	addListener: (event: 'activityToken', callback: (reply: unknown) => void) => {remove: () => void}
-	clipboardMetadata: (classify: boolean, ...answered: [] | [string]) => PromiseLike<unknown>
 	device: () => PromiseLike<unknown>
+	// Lets a queued share go.
+	dropShare: (id: ShareId) => PromiseLike<void>
 	openDocument: (uri: string) => PromiseLike<void>
 	restoreActivities: (running: typeof RunningActivities.Encoded) => PromiseLike<void>
+	// Sends a queued share again now and records the server's answer.
+	retryShare: (id: ShareId) => PromiseLike<void>
+	// Lets go of the shares the server answered for good and tells what is left: `{accepted, queued: [{id, state, cause}]}`.
+	settleShares: () => PromiseLike<unknown>
 }
 
 export const nativeCall = Effect.fn('Capture.nativeCall')(<A>(read: () => PromiseLike<A>, message: string) =>
@@ -34,79 +35,33 @@ export function decodeReply<S extends Schema.ConstraintDecoder<unknown>>(schema:
 // The travel question and notification consent never present over each other.
 export const modal = Semaphore.makeUnsafe(1)
 
-function readImage<A>(run: () => PromiseLike<A>) {
-	return Effect.tryPromise({
-		catch: cause => FlightsError.make({cause: Option.some(cause), message: 'The booking image could not be read.'}),
-		try: run
-	})
+// One look at the queue; a look that fails is logged and the last one stands.
+const settled = Effect.fnUntraced(function* (settle: Effect.Effect<SettledShares, FlightsError>) {
+	return yield* Effect.option(
+		Effect.tapError(settle, error => Effect.logWarning('Trips could not read its share queue', error))
+	)
+})
+
+// Each look at one queue: on open, on every return to the front, and every few seconds while a share is on its way.
+function looks(queue: ShareQueue, activation: Stream.Stream<void>, options: {readonly sending: boolean}) {
+	return Stream.make(undefined).pipe(
+		Stream.merge(activation),
+		Stream.merge(options.sending ? Stream.tick('3 seconds') : Stream.empty),
+		Stream.mapEffect(() => settled(queue.settle)),
+		Stream.filterMap(Filter.fromPredicateOption(Function.identity))
+	)
 }
 
-type ImageSize = typeof ImageSize.Type
-
-const ImageSize = Schema.Struct({height: Schema.Finite, width: Schema.Finite})
-
-type FileLocation = typeof FileLocation.Type
-
-const FileLocation = Schema.Struct({uri: Schema.String})
-
-// Match the web picker: at most 1800 px on the long side.
-const fitted = Effect.fnUntraced(function* (source: ImageRef) {
-	const dimensions = yield* decodeReply(ImageSize, 'The booking image could not be read.')(source)
-	if (Number.max(dimensions.width, dimensions.height) <= 1800) return source
-	const size = dimensions.width >= dimensions.height ? {width: 1800} : {height: 1800}
-	return yield* readImage(() => ImageManipulator.manipulate(source).resize(size).renderAsync())
-})
-
-const bookingJpeg = Effect.fnUntraced(function* (uri: string) {
-	const image = yield* fitted(yield* readImage(() => ImageManipulator.manipulate(uri).renderAsync()))
-	return yield* finishBookingImage(
-		Effect.acquireUseRelease(
-			readImage(() => image.saveAsync({compress: 0.88, format: SaveFormat.JPEG})).pipe(
-				Effect.flatMap(decodeReply(FileLocation, 'The booking image could not be read.')),
-				Effect.map(saved => new File(saved.uri))
-			),
-			file => readImage(() => file.bytes()),
-			file =>
-				Effect.ignore(
-					Effect.try({
-						catch: cause =>
-							FlightsError.make({cause: Option.some(cause), message: 'The temporary image could not be deleted.'}),
-						try: () => file.delete()
-					}),
-					{log: 'Warn', message: 'Trips could not delete its temporary booking image'}
-				)
-		)
-	)
-})
-
-const copiedText = nativeCall(getStringAsync, 'The copied booking text could not be read.')
-
-export const clipboard = clipboardOffers<TicketSource, FlightsError>({
-	confirm: 'Add',
-	modal,
-	question: kind => (kind === 'image' ? 'Add copied booking screenshot?' : 'Add copied booking text?'),
-	read: Effect.fnUntraced(function* (kind) {
-		if (kind === 'image') {
-			const image = yield* nativeCall(() => getImageAsync({format: 'png'}), 'The copied screenshot could not be read.')
-			if (image === null) return Option.none()
-			return Option.some(
-				yield* Effect.mapError(TicketSource.cases.image.makeEffect({image: yield* bookingJpeg(image.data)}), cause =>
-					FlightsError.make({cause: Option.some(cause), message: 'Choose an image up to 4 MB.'})
+// The share queue as it stands, since its answer can land while Trips is open.
+export function queuedShares<M>(options: {readonly sending: boolean}, show: (shares: SettledShares) => M) {
+	return Subscription.make('shares', options.sending, sending =>
+		Stream.unwrap(
+			Handset.useSync(device =>
+				Stream.fromIterable(Option.toArray(device.shares)).pipe(
+					Stream.flatMap(queue => looks(queue, device.activation, {sending})),
+					Stream.map(show)
 				)
 			)
-		}
-		const text = String.trim(yield* copiedText)
-		if (String.isEmpty(text)) return Option.none()
-		yield* Effect.mapError(rejectBookingLink(text), cause =>
-			FlightsError.make({cause: Option.some(cause), message: 'Copy booking text, not a link.'})
 		)
-		return Option.some(
-			yield* Effect.mapError(TicketSource.cases.text.makeEffect({text}), cause =>
-				FlightsError.make({cause: Option.some(cause), message: 'Paste booking text, up to 60,000 characters.'})
-			)
-		)
-	}),
-	revision: clipboardRevision((classify, ...answered) =>
-		requireNativeModule<ActivityModule>('TripsActivity').clipboardMetadata(classify, ...answered)
 	)
-})
+}

@@ -11,7 +11,7 @@ import type {ColumnOptions} from '@deslop/components/web/split'
 
 import type {TripsScreen} from '#app'
 
-import {endCity} from './screen.ts'
+import {endCity, passFacts} from './screen.ts'
 import type {BoardingPass, PassRow} from './screen.ts'
 
 import {stateColor, tile} from '#home/web.ts'
@@ -35,13 +35,14 @@ function passRow(
 
 // The pass's page: boarding pass hero at top, saved tickets, remaining facts, then the calls, the onward leg and who sits where.
 function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPass) {
+	const facts = passFacts(pass, 4)
 	return list(h, {
 		columns: true,
 		key: `flight:${id}`,
 		rows: [
 			boardingPassHero(h, {
 				carrier: pass.airline,
-				facts: pass.facts,
+				facts: facts.strip,
 				from: {city: endCity(pass, pass.from), code: pass.from.code, time: pass.from.time},
 				hue: 'var(--design-accent-trips)',
 				mark: tile(h, pass.train ? 'train.side.front.car' : 'airplane'),
@@ -71,12 +72,12 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 						})
 					)
 				),
-			Array.isReadonlyArrayNonEmpty(pass.details) &&
+			Array.isReadonlyArrayNonEmpty(facts.details) &&
 				section(
 					h,
 					'facts',
 					'Details',
-					Array.map(pass.details, fact => row(h, {id: fact.label, name: fact.label, value: fact.value}))
+					Array.map(facts.details, fact => row(h, {id: fact.label, name: fact.label, value: fact.value}))
 				),
 			Array.isReadonlyArrayNonEmpty(pass.stops) &&
 				section(
@@ -89,8 +90,8 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 				Option.map(pass.connection, found =>
 					section(
 						h,
-						'then',
-						'Then',
+						'connection',
+						'Connection',
 						// The onward leg opens over this one, so Back returns to it.
 						passRow(
 							h,

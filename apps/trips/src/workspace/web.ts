@@ -59,7 +59,8 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 												.class('split-button')
 												.attrs({'data-danger': '', type: 'button'})
 												.disabled(dialog.pending),
-											'click'
+											'click',
+											dialog.id
 										)
 										.children(dialog.pending ? 'Deleting…' : 'Delete')
 								],

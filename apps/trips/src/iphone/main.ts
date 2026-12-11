@@ -3,7 +3,6 @@ import {Array, Effect, Filter, HashSet, Layer, MutableRef, Option, Queue, Record
 import {Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
 import {Directory, File, Paths} from 'expo-file-system'
-import {notificationAsync, NotificationFeedbackType} from 'expo-haptics'
 import {
 	addNotificationResponseReceivedListener,
 	addPushTokenListener,
@@ -28,10 +27,12 @@ import {layerTrips} from '#reads'
 import type {RunningActivities} from '#activities/contract.ts'
 import {Handset} from '#board/screen.ts'
 import type {Tap} from '#board/screen.ts'
-import {nativeCall, decodeReply, modal, clipboard} from '#capture/screen.ts'
+import {nativeCall, decodeReply, modal} from '#capture/screen.ts'
 import type {ActivityModule} from '#capture/screen.ts'
 import {FlightId, FlightsError} from '#flights/contract.ts'
 import type {BookingDocument, DocumentId, DocumentMime} from '#flights/contract.ts'
+import {SettledShares} from '#flights/screen.ts'
+import type {ShareId} from '#flights/screen.ts'
 import {TripsRoute, flightRoute, targetOf} from '#itinerary/contract.ts'
 import {PushPhone} from '#push/screen.ts'
 import {scheme, sessionKey, sessionService} from '#push/shared.ts'
@@ -42,6 +43,8 @@ const TICKET_FAILED = 'The ticket could not be kept on this iPhone.'
 
 // The tickets of the flights ahead, kept whole in the app's own files.
 const tickets = new Directory(Paths.document, 'tickets')
+
+const trips = requireNativeModule<ActivityModule>('TripsActivity')
 
 function snapshotFileFor(entry: SnapshotEntry) {
 	const name = `trips.snapshot.${entry}`
@@ -165,7 +168,7 @@ const alerts = Stream.callback<{value: string}>(
 const starts = Stream.filterMap(
 	Stream.callback<unknown>(queue =>
 		listen(() =>
-			requireNativeModule<ActivityModule>('TripsActivity').addListener('activityToken', reply => {
+			trips.addListener('activityToken', reply => {
 				Queue.offerUnsafe(queue, reply)
 			})
 		)
@@ -218,13 +221,6 @@ const layerShell = layerIPhoneShell({
 
 const layerActions = Layer.succeed(Handset, {
 	activation,
-	clipboard: Option.some(clipboard),
-	committed: Option.some(
-		Effect.ignore(
-			nativeCall(() => notificationAsync(NotificationFeedbackType.Success), 'Haptic unavailable'),
-			{log: 'Warn', message: 'iOS could not play the success cue'}
-		)
-	),
 	drop: Option.none(),
 	keepDocuments: (ids, read) =>
 		Effect.ignore(
@@ -248,27 +244,30 @@ const layerActions = Layer.succeed(Handset, {
 	notifications,
 	openDocument: (id, read) =>
 		Effect.flatMap(keptTicket(id, read), file =>
-			nativeCall(
-				() => requireNativeModule<ActivityModule>('TripsActivity').openDocument(file.uri),
-				'The booking file could not be opened.'
-			)
+			nativeCall(() => trips.openDocument(file.uri), 'The booking file could not be opened.')
 		),
 	openUrl: url => Effect.asVoid(nativeCall(() => Linking.openURL(url), 'The link could not be opened.')),
 	paste: Stream.empty,
 	push: Option.some({
 		alerts,
 		device: Effect.flatMap(
-			nativeCall(() => requireNativeModule<ActivityModule>('TripsActivity').device(), 'iOS did not name this iPhone.'),
+			nativeCall(() => trips.device(), 'iOS did not name this iPhone.'),
 			decodeReply(PushPhone, 'iOS did not name this iPhone.')
 		),
 		starts
 	}),
 	restoreActivities: Option.some((running: typeof RunningActivities.Encoded) =>
-		nativeCall(
-			() => requireNativeModule<ActivityModule>('TripsActivity').restoreActivities(running),
-			'iOS did not show the Live Activity again.'
+		nativeCall(() => trips.restoreActivities(running), 'iOS did not show the Live Activity again.')
+	),
+	// The share sheet queues each booking in the app group; the app reads the queue and sends again what failed.
+	shares: Option.some({
+		drop: (id: ShareId) => nativeCall(() => trips.dropShare(id), 'The shared booking could not be removed.'),
+		retry: (id: ShareId) => nativeCall(() => trips.retryShare(id), 'The shared booking could not be sent again.'),
+		settle: Effect.flatMap(
+			nativeCall(() => trips.settleShares(), 'The shared bookings could not be read.'),
+			decodeReply(SettledShares, 'The shared bookings could not be read.')
 		)
-	)
+	})
 })
 
 registerPhone(

@@ -59,10 +59,7 @@
 		"@expo/ui": "~58.1.1",
 		"effect": "latest",
 		"expo": "latest",
-		"expo-clipboard": "latest",
 		"expo-file-system": "latest",
-		"expo-haptics": "latest",
-		"expo-image-manipulator": "latest",
 		"expo-notifications": "latest",
 		"expo-secure-store": "latest",
 		"expo-system-ui": "latest",
@@ -94,6 +91,9 @@
 			"sharedSwift": {
 				"activities": [
 					"LiveActivityAttributes.swift"
+				],
+				"share": [
+					"ShareQueue.swift"
 				]
 			}
 		},
