@@ -33,7 +33,7 @@ const Admission = Schema.Struct({
 })
 
 // An admin's answer to a person waiting to join, as its toolbar item names it: `approve:<user>` or `deny:<user>`.
-type AnswerName = typeof AnswerName.Type
+export type AnswerName = typeof AnswerName.Type
 const AnswerName = Schema.Literals(['approve', 'deny'])
 export type Answer = typeof Answer.Type
 const Answer = pipe(
@@ -64,7 +64,7 @@ export const peopleMessages = {
 }
 
 // How a person comes in: a GitHub sign-in, or a sighting on the tailnet.
-type SignInWay = typeof SignInWay.Type
+export type SignInWay = typeof SignInWay.Type
 const SignInWay = Schema.Literals(['GitHub', 'Tailnet'])
 
 // A person's row, their picture (or initial where they have none) and whether they wait to join; their row answers their request, and their page gives each fact its own field.
@@ -102,7 +102,7 @@ export function problem(result: AsyncResult.AsyncResult<unknown, unknown>, reade
 }
 
 // An age as a moment ago: “just now”, or “2h ago”.
-export function agoOf(age: string) {
+function agoOf(age: string) {
 	return age === 'now' ? 'just now' : `${age} ago`
 }
 

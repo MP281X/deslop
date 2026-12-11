@@ -31,7 +31,7 @@ const AccountRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.
 export type AccountRead = typeof AccountRead.Type
 
 // How many answers and session ends have finished, and how the last one ended: the iPhone plays one haptic for each.
-type Writes = typeof Writes.Type
+export type Writes = typeof Writes.Type
 const Writes = Schema.Struct({count: Schema.Finite, feedback: Schema.Literals(['error', 'success'])})
 
 export function written(writes: Writes, feedback: Writes['feedback']) {
