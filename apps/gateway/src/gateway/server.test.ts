@@ -25,7 +25,7 @@ import {Headers} from 'effect/http'
 
 import {Auth} from '@deslop/runtime/server/auth'
 import {Origins} from '@deslop/runtime/server/origins'
-import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason, UserId} from '@deslop/runtime/shared/auth'
 
 import {Gateway} from './server.ts'
 
@@ -67,6 +67,7 @@ function peer(tools: Effect.Effect<readonly McpSchema.Tool[]>) {
 		expired: Function.constFalse,
 		instructions: Option.none(),
 		listTools: () => tools,
+		readResource: () => Effect.die('Discovery must not read a page'),
 		serverInfo: Option.none()
 	} satisfies Upstream
 }
@@ -122,7 +123,15 @@ const setup = Effect.fnUntraced(function* (
 	const context = yield* Layer.build(
 		Gateway.layer.pipe(
 			Layer.provideMerge(McpServer.McpServer.layer),
-			Layer.provide(Layer.mergeAll(clients, storage, Layer.mock(Auth, {}), Layer.mock(Grants, {}), NodeCrypto.layer)),
+			Layer.provide(
+				Layer.mergeAll(
+					clients,
+					storage,
+					Layer.mock(Auth, {user: () => Effect.succeed({admin: true, id: UserId.make('github:1'), name: 'owner'})}),
+					Layer.mock(Grants, {}),
+					NodeCrypto.layer
+				)
+			),
 			Layer.provide(
 				Layer.succeed(
 					Origins,
@@ -197,6 +206,50 @@ it.effect(
 			Array.map(service.registry.tools, entry => entry.tool.inputSchema.properties),
 			[{value: {type: 'number'}}]
 		)
+	}, Effect.scoped)
+)
+
+function app(name: string, visibility: readonly string[]) {
+	return McpSchema.Tool.make({
+		_meta: {ui: {resourceUri: 'ui://scope/trace', visibility}},
+		inputSchema: {type: 'object'},
+		name
+	})
+}
+
+it.effect(
+	"moves an MCP App's page under its own server, once for every tool that names it",
+	Effect.fnUntraced(function* () {
+		const row = {...connection('scope', 'one'), mode: 'deslop' as const}
+		const service = yield* setup([row], () =>
+			Effect.succeed(peer(Effect.succeed([app('show_trace', ['model', 'app']), app('trace_waterfall', ['app'])])))
+		)
+		assert.isTrue(yield* service.gateway.connected(row, headers, Option.none()))
+		assert.deepStrictEqual(
+			Array.map(service.registry.tools, entry => [entry.tool.name, entry.tool._meta]),
+			[
+				['scope__show_trace', {ui: {resourceUri: 'ui://scope/scope/trace', visibility: ['model', 'app']}}],
+				['scope__trace_waterfall', {ui: {resourceUri: 'ui://scope/scope/trace', visibility: ['app']}}]
+			]
+		)
+		assert.deepStrictEqual(
+			Array.map(service.registry.resources, entry => [entry.resource.uri, entry.resource.mimeType]),
+			[['ui://scope/scope/trace', 'text/html;profile=mcp-app']]
+		)
+	}, Effect.scoped)
+)
+
+it.effect(
+	"keeps a third-party server's page away, since a page can call every tool behind the Gateway",
+	Effect.fnUntraced(function* () {
+		const row = connection('outside', 'one')
+		const service = yield* setup([row], () => Effect.succeed(peer(Effect.succeed([app('show', ['model', 'app'])]))))
+		assert.isTrue(yield* service.gateway.connected(row, headers, Option.none()))
+		assert.deepStrictEqual(
+			Array.map(service.registry.tools, entry => entry.tool._meta),
+			[{ui: {visibility: ['model', 'app']}}]
+		)
+		assert.deepStrictEqual(service.registry.resources, [])
 	}, Effect.scoped)
 )
 

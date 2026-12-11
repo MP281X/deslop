@@ -42,6 +42,8 @@ export type Upstream = {
 	readonly expired: (error: ClientError | Cause.TimeoutError) => boolean
 	readonly instructions: Option.Option<string>
 	readonly listTools: () => Effect.Effect<readonly McpSchema.Tool[], ClientError>
+	// An MCP App's page, which a tool names in its `_meta.ui.resourceUri`.
+	readonly readResource: (uri: string) => Effect.Effect<McpSchema.ReadResourceResult, ClientError>
 	readonly serverInfo: Option.Option<McpSchema.Implementation>
 }
 
@@ -145,6 +147,7 @@ const makeConnector = Effect.gen(function* () {
 						error.reason.sessionExpired === true,
 					instructions: Option.fromUndefinedOr(client.instructions),
 					listTools: () => client.listTools(),
+					readResource: (uri: string) => client.readResource({uri}, {timeout: SESSION_DEADLINE}),
 					serverInfo: Option.fromUndefinedOr(client.serverInfo)
 				} satisfies Upstream
 			}),
