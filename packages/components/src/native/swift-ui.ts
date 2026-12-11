@@ -171,8 +171,9 @@ export function isSwiftUI<M, R>(child: Native.NoTextInput<M, R>) {
 type HostedModifiers = typeof HostedModifiers.Type
 const HostedModifiers = Schema.Array(Modifier)
 
-// Size the hosted row from its Effect content, at the width SwiftUI gives it.
+// Size the hosted row from its Effect content, at the width SwiftUI gives it. An absent child (`cond && view`) hosts nothing, not an empty row.
 export function hosted<M, R>(h: Native.H<M>, ui: SwiftUI, child: Native.NoTextInput<M, R>) {
+	if (child === false || Predicate.isNullish(child)) return undefined
 	if (View.isElementBuilder(child) && isSwiftUI(child)) {
 		const element = View.build<M, R, []>(child, [])
 		if (element.tag !== 'swiftUI:HostView') return ui.Group<M>().children(element)

@@ -149,7 +149,6 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 				Option.flatMap(feeder =>
 					Option.flatMap(changeOf(feeder, flight), time => {
 						const change = Number.round(Duration.toMinutes(time.now), 0)
-						const booked = Duration.toMinutes(time.booked)
 						return Option.liftPredicate<Alert>(
 							{
 								body: line([
@@ -164,7 +163,7 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 										: `${titleOf(flight)} may leave before ${titleOf(feeder)} lands`,
 								value: Option.some(`${Math.floor(change / 15) * 15}`)
 							},
-							() => change < 60 || change <= booked - 15
+							() => time.tight
 						)
 					})
 				)

@@ -7,16 +7,22 @@ struct JourneyActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: LiveActivityAttributes.self) { context in
             if let day = Day(context.state) {
-                day.card(big: 46)
+                day.card(big: 46, header: true)
                     .padding(15)
                     .widgetURL(context.attributes.url.flatMap(URL.init(string:)))
             }
         } dynamicIsland: { context in
             let day = Day(context.state)
             return DynamicIsland {
+                // What the step is sits beside the camera, as the system's own activities do; the countdown, the day and any problem below it.
+                DynamicIslandExpandedRegion(.leading) {
+                    day?.label.padding(.leading, 6)
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    day?.corner.padding(.trailing, 6)
+                }
                 DynamicIslandExpandedRegion(.bottom) {
-                    // The island's expanded height is short: a smaller countdown keeps the problem in view.
-                    day?.card(big: 30).padding(.horizontal, 6)
+                    day?.card(big: 34, header: false).padding(.horizontal, 6)
                 }
             } compactLeading: {
                 day?.compactRing
@@ -49,9 +55,19 @@ private struct Day {
         self.props = props
     }
 
-    // When the countdown to a step begins: the step before it, or for the first an hour before it.
+    // When the ring to a step starts draining: the step before it, or for the first three hours before it, when the day's activity opens.
     private func since(_ index: Int) -> Date {
-        index > 0 ? min(props.steps[index - 1].at, props.steps[index].at) : props.steps[index].at.addingTimeInterval(-3600)
+        index > 0 ? min(props.steps[index - 1].at, props.steps[index].at) : props.steps[index].at.addingTimeInterval(-3 * 3600)
+    }
+
+    // A timer stands still before its range starts, so a countdown's range starts a day out: it runs whenever it shows.
+    private func countdown(_ step: Step) -> ClosedRange<Date> {
+        step.at.addingTimeInterval(-86400)...step.at
+    }
+
+    // The last hour before a step, which a compact countdown fits as "59:59"; before it the compact view shows the step's time.
+    private func lastHour(_ step: Step) -> Date {
+        step.at.addingTimeInterval(-3599)
     }
 
     // Each step while it is the next one on the phone's clock, then the end of the day.
@@ -79,22 +95,26 @@ private struct Day {
         .frame(width: 20, height: 20, alignment: .center)
     }
 
+    // The island's compact side is narrow and sizes a timer badly, so it holds a fixed width: the step's time, then its last hour counted down.
     var compact: some View {
         timed(alignment: .center) { index, step in
-            Text(timerInterval: since(index)...step.at, countsDown: true)
-                .font(.system(size: 13, weight: .bold))
-                .monospacedDigit()
-                .multilineTextAlignment(.center)
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
-                .foregroundStyle(tone(step))
+            ZStack {
+                Text(step.at, style: .time)
+                    .mask { Clock.between(nil, lastHour(step)) }
+                Text(timerInterval: max(since(index), lastHour(step))...step.at, countsDown: true)
+                    .mask { Clock.after(lastHour(step)) }
+            }
+            .foregroundStyle(tone(step))
         } done: {
             Text(props.done.big)
-                .font(.system(size: 13, weight: .bold))
-                .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .foregroundStyle(plain)
         }
+        .font(.system(size: 13, weight: .semibold))
+        .monospacedDigit()
+        .multilineTextAlignment(.center)
+        .lineLimit(1)
+        .frame(width: 44)
     }
 
     var minimal: some View {
@@ -106,16 +126,46 @@ private struct Day {
         .frame(width: 22, height: 22, alignment: .center)
     }
 
-    func card(big size: CGFloat) -> some View {
+    // The step's symbol and what it counts down to.
+    var label: some View {
+        timed { _, step in
+            Label(step.verb, systemImage: step.glyph)
+        } done: {
+            Label(props.done.verb, systemImage: props.done.glyph)
+        }
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundStyle(gray)
+        .lineLimit(1)
+    }
+
+    // The step's moment, or its gate or platform once posted.
+    var corner: some View {
+        timed(alignment: .topTrailing) { _, step in
+            Text(step.corner).foregroundStyle(step.cornerWarn ? Self.warning : gray)
+        } done: {
+            Text(props.done.corner).foregroundStyle(gray)
+        }
+        .font(.system(size: 13, weight: .semibold))
+        .lineLimit(1)
+    }
+
+    func card(big size: CGFloat, header: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            timed { index, step in
-                head(glyph: step.glyph, verb: step.verb, corner: step.corner, warn: step.cornerWarn, size: size) {
-                    Text(timerInterval: since(index)...step.at, countsDown: true)
+            if header {
+                HStack(spacing: 6) {
+                    label
+                    Spacer(minLength: 8)
+                    corner
+                }
+            }
+            timed { _, step in
+                head(size: size) {
+                    Text(timerInterval: countdown(step), countsDown: true)
                 } side: {
                     Text(step.side)
                 }
             } done: {
-                head(glyph: props.done.glyph, verb: props.done.verb, corner: props.done.corner, warn: false, size: size) {
+                head(size: size) {
                     Text(props.done.big)
                 } side: {
                     Text(props.done.side)
@@ -137,40 +187,26 @@ private struct Day {
         }
     }
 
-    // What the step is and where, the countdown large, and what to know on the way beside it.
+    // The countdown large, and what to know on the way beside it.
     private func head<Big: View, Side: View>(
-        glyph: String,
-        verb: String,
-        corner: String,
-        warn: Bool,
         size: CGFloat,
         @ViewBuilder big: () -> Big,
         @ViewBuilder side: () -> Side
     ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Image(systemName: glyph).font(.system(size: 13, weight: .semibold))
-                Text(verb).lineLimit(1)
-                Spacer(minLength: 8)
-                Text(corner).foregroundStyle(warn ? Self.warning : gray).lineLimit(1)
-            }
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(gray)
-            HStack(alignment: .lastTextBaseline) {
-                big()
-                    .font(.system(size: size, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(plain)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                Spacer(minLength: 8)
-                side()
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(gray)
-                    .multilineTextAlignment(.trailing)
-                    .lineLimit(2)
-                    .fixedSize()
-            }
+        HStack(alignment: .lastTextBaseline) {
+            big()
+                .font(.system(size: size, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(plain)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Spacer(minLength: 8)
+            side()
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(gray)
+                .multilineTextAlignment(.trailing)
+                .lineLimit(2)
+                .fixedSize()
         }
     }
 

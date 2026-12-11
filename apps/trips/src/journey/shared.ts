@@ -27,7 +27,7 @@ export function divertedOf(flight: Flight) {
 	return Option.exists(flight.live, live => live.state === 'diverted')
 }
 
-// The change from `feeder` to `flight` as it stands now, and as booked; it is tight under an hour or once it shrank by fifteen minutes.
+// The change from `feeder` to `flight` as it stands now, and as booked. It is tight only once it shrank from the booked change: under an hour, or by fifteen minutes. A change booked short is what the owner chose, so it never warns as it stands.
 export function changeOf(feeder: Flight, flight: Flight) {
 	if (divertedOf(feeder)) return Option.none()
 	const booked = DateTime.distance(feeder.arrives, flight.departs)
@@ -36,8 +36,9 @@ export function changeOf(feeder: Flight, flight: Flight) {
 		booked,
 		now,
 		tight:
-			Duration.isLessThan(now, HOUR) ||
-			Duration.isLessThanOrEqualTo(now, Duration.subtract(booked, Duration.minutes(15)))
+			Duration.isLessThanOrEqualTo(now, Duration.subtract(booked, Duration.minutes(1))) &&
+			(Duration.isLessThan(now, HOUR) ||
+				Duration.isLessThanOrEqualTo(now, Duration.subtract(booked, Duration.minutes(15))))
 	})
 }
 

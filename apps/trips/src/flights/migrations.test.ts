@@ -160,3 +160,44 @@ it.layer(store)(test =>
 		})
 	)
 )
+
+it.layer(store)(test =>
+	test.effect(
+		'keeps one copy of a ticket added twice, linked to every leg either copy was, and joins a train category read with spaces',
+		Effect.fnUntraced(function* () {
+			const sql = yield* SqlClient.SqlClient
+			yield* migrate('0011')
+			yield* sql`
+				INSERT INTO flights (id, airline, airlineCode, number, "from", "to", departs, arrives, travellers, mode) VALUES
+					(${KEPT}, 'Trenitalia', 'R V', '4040', ${place('LI')}, ${place('FI')}, ${DEPARTS}, ${DEPARTS + 3_600_000}, '[]', 'train'),
+					(${JOINED}, 'British Airways', 'B A', '1234', ${place('BGY')}, ${place('STN')}, ${DEPARTS}, ${DEPARTS + 3_600_000}, '[]', 'flight')
+			`
+			yield* sql`
+				INSERT INTO documents (id, mime, data, addedAt) VALUES
+					('first', 'application/pdf', x'0102', 1), ('again', 'application/pdf', x'0102', 2), ('other', 'application/pdf', x'0103', 3)
+			`
+			yield* sql`
+				INSERT INTO flight_documents (flightId, documentId) VALUES
+					(${KEPT}, 'first'), (${KEPT}, 'again'), (${JOINED}, 'again'), (${JOINED}, 'other')
+			`
+			yield* migrate('9999')
+			assert.deepStrictEqual(
+				[
+					yield* sql`SELECT id FROM documents ORDER BY id`,
+					yield* sql`SELECT flightId, documentId FROM flight_documents ORDER BY flightId, documentId`,
+					yield* sql`SELECT airlineCode FROM flights ORDER BY id`
+				],
+				[
+					[{id: 'first'}, {id: 'other'}],
+					[
+						{documentId: 'first', flightId: KEPT},
+						{documentId: 'first', flightId: JOINED},
+						{documentId: 'other', flightId: JOINED}
+					],
+					// Only a train's category is joined: an airline code is printed as it is.
+					[{airlineCode: 'RV'}, {airlineCode: 'B A'}]
+				]
+			)
+		})
+	)
+)

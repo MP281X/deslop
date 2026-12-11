@@ -2,7 +2,6 @@ import {
 	Array,
 	Cause,
 	Context,
-	DateTime,
 	Duration,
 	Effect,
 	Equal,
@@ -36,15 +35,11 @@ import {withOutcome} from '@deslop/runtime/shared/spans'
 import {boardEvents} from './board.ts'
 import {mergeBooking} from './bookings.ts'
 import {
+	type DocumentId,
 	Airport,
 	type Board,
 	type BoardCut,
-	BookingDocument,
 	type BookingImport,
-	DocumentId,
-	FlightDocument,
-	FlightDocumentLink,
-	StoredDocument,
 	type ImportChannel,
 	FlightId,
 	Flight,
@@ -53,6 +48,7 @@ import {
 	PlaceCode,
 	type Place
 } from './contract.ts'
+import {makeDocuments} from './documents.ts'
 import {Extractor} from './extractor.ts'
 import {prepare} from './import.ts'
 import type {BookingSource, TicketAttachment} from './import.ts'
@@ -181,52 +177,16 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			execute: id => sql`SELECT * FROM ${sql(Flight.table)} WHERE id = ${id}`
 		})
 
-		const listDocuments = SqlSchema.findAll({
-			Request: Schema.Void,
-			Result: FlightDocument,
-			execute: () => sql`
-				SELECT fd.flightId, d.id, d.mime
-				FROM ${sql(FlightDocumentLink.table)} AS fd
-				JOIN ${sql(StoredDocument.table)} AS d ON d.id = fd.documentId
-				ORDER BY d.addedAt DESC, d.id
-			`
-		})
-		const findDocument = SqlSchema.findOneOption({
-			Request: DocumentId,
-			Result: BookingDocument,
-			execute: id => sql`SELECT id, mime, data FROM ${sql(StoredDocument.table)} WHERE id = ${id}`
-		})
-		function deleteFlightDocuments(flightId: FlightId) {
-			return sql`DELETE FROM ${sql(FlightDocumentLink.table)} WHERE flightId = ${flightId}`
-		}
-		const pruneDocuments = sql`
-			DELETE FROM ${sql(StoredDocument.table)} WHERE id NOT IN (SELECT documentId FROM ${sql(FlightDocumentLink.table)})
-		`
-		const saveAttachment = Effect.fnUntraced(function* (
-			attachment: Option.Option<TicketAttachment>,
-			linkedIds: readonly FlightId[]
-		) {
-			if (Option.isNone(attachment) || Array.isReadonlyArrayEmpty(linkedIds)) {
-				return Array.empty<FlightDocument>()
-			}
-			const file = attachment.value
-			const id = DocumentId.make(yield* random.uuidV4())
-			const addedAt = DateTime.toEpochMillis(yield* DateTime.now)
-			yield* sql`INSERT INTO ${sql(StoredDocument.table)} (id, mime, data, addedAt) VALUES (${id}, ${file.mime}, ${file.data}, ${addedAt})`
-			yield* Effect.forEach(
-				linkedIds,
-				flightId =>
-					sql`INSERT OR IGNORE INTO ${sql(FlightDocumentLink.table)} (flightId, documentId) VALUES (${flightId}, ${id})`,
-				{concurrency: 1, discard: true}
-			)
-			return Array.map(linkedIds, flightId => ({flightId, id, mime: file.mime}) satisfies FlightDocument)
-		})
+		const documents = yield* makeDocuments
 
 		const board = sql.withTransaction(
 			Effect.gen(function* () {
 				const rows = yield* listAll
-				const documents = yield* listDocuments()
-				return {cut: cut(), documents, flights: Array.map(rows, publicFlight)} satisfies Board & {cut: BoardCut}
+				return {
+					cut: cut(),
+					documents: yield* documents.list(),
+					flights: Array.map(rows, publicFlight)
+				} satisfies Board & {cut: BoardCut}
 			})
 		)
 		const watch = yield* sql
@@ -249,18 +209,17 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			const removed = Array.filter(current, flight => !Record.has(kept, flight.id))
 			const writes = Array.filter(merged.flights, flight => !Equal.equals(stored[flight.id], flight))
 
-			yield* Effect.forEach(
-				removed,
-				flight => Effect.andThen(deleteFlightDocuments(flight.id), flights.delete(flight.id)),
-				{concurrency: 1, discard: true}
-			)
-			if (Array.isReadonlyArrayNonEmpty(removed)) yield* pruneDocuments
+			yield* Effect.forEach(removed, flight => Effect.andThen(documents.forget(flight.id), flights.delete(flight.id)), {
+				concurrency: 1,
+				discard: true
+			})
+			if (Array.isReadonlyArrayNonEmpty(removed)) yield* documents.prune
 			yield* Effect.forEach(
 				writes,
 				flight => (Record.has(stored, flight.id) ? flights.updateVoid(flight) : flights.insertVoid(flight)),
 				{concurrency: 1, discard: true}
 			)
-			const savedDocuments = yield* saveAttachment(
+			const savedDocuments = yield* documents.save(
 				attachment,
 				Array.filter(Array.dedupe(merged.touched), id => Record.has(kept, id))
 			)
@@ -328,7 +287,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		return {
 			document: Effect.fn('Flights.document')(function* (id: DocumentId) {
 				yield* Effect.annotateCurrentSpan('documentId', id)
-				const found = yield* asFlightsError(findDocument(id))
+				const found = yield* asFlightsError(documents.find(id))
 				if (Option.isNone(found)) {
 					return yield* FlightsError.make({cause: Option.none(), message: 'The booking file was not found.'})
 				}
@@ -344,9 +303,9 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				return yield* pipe(
 					Effect.gen(function* () {
 						if (Option.isNone(yield* find(id))) return false
-						yield* deleteFlightDocuments(id)
+						yield* documents.forget(id)
 						yield* flights.delete(id)
-						yield* pruneDocuments
+						yield* documents.prune
 						yield* publish
 						return true
 					}),

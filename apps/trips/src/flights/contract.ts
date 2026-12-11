@@ -322,7 +322,7 @@ const Station = Schema.Struct({
 export type ExtractedTrain = typeof ExtractedTrain.Type
 export const ExtractedTrain = Schema.Struct({
 	arrival: LocalTime,
-	category: Short.annotate({description: 'FR, FA, FB, IC, ICN, RV or R for Trenitalia, Italo for Italo'}),
+	category: Schema.Literals(['FR', 'FA', 'FB', 'IC', 'ICN', 'RV', 'R', 'Italo']),
 	confirmation: Schema.OptionFromOptionalKey(Short),
 	departure: LocalTime,
 	from: Station,
