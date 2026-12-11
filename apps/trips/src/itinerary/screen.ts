@@ -37,12 +37,11 @@ export function onwardOf(flight: Flight, flights: FlightList) {
 
 export type Itinerary = ReturnType<typeof itinerary>
 
-// The trips list: the coming legs that need him first, then each day's under the departure airport's date, then the past ones. A saved board says so on its first heading.
+// The trips list: each day's coming legs under the departure airport's date, a cancelled, diverted or stale one in its own day, then the past ones. A saved board says so on its first heading.
 export function itinerary(flights: FlightList, now: DateTime.Utc, options: {readonly local: boolean}) {
 	const coming = comingOf(flights, now)
-	const asked = Array.filter(coming, flight => Option.isSome(troubleOf(flight, now)))
 	const days = pipe(
-		Array.filter(coming, flight => Option.isNone(troubleOf(flight, now))),
+		coming,
 		Array.groupBy(flight =>
 			DateTime.format(departureOf(flight), {
 				day: 'numeric',
@@ -58,9 +57,6 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, options: {read
 	const past = pastOf(flights, now)
 	const sections = Array.map(
 		[
-			...Option.toArray(
-				Option.liftPredicate({key: 'answer', legs: asked, title: ''}, () => Array.isArrayNonEmpty(asked))
-			),
 			...days,
 			...Option.toArray(
 				Option.liftPredicate({key: 'past', legs: past, title: 'Past'}, () => Array.isArrayNonEmpty(past))
@@ -70,9 +66,7 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, options: {read
 			key: section.key,
 			legs: Array.map(section.legs, flight => legOf(flight, now)),
 			title:
-				options.local && index === 0
-					? line([Option.some('Not current'), Option.liftPredicate(section.title, title => title !== '')])
-					: section.title
+				options.local && index === 0 ? line([Option.some('Not current'), Option.some(section.title)]) : section.title
 		})
 	)
 	return {count: coming.length + past.length, sections}

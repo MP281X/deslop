@@ -1,10 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {DateTime, Duration, Effect, Option, Schema} from 'effect'
+import {Array, DateTime, Duration, Effect, Option, Schema} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
 import {keptTickets} from './contract.ts'
+import {itinerary} from './screen.ts'
 
 import {DocumentId, FlightId, Flight, FlightTracking, Place} from '#flights/contract.ts'
 import {boardingPass} from '#pass/screen.ts'
@@ -95,3 +96,33 @@ it.effect(
 		assert.deepStrictEqual(kept, ['aaaaaaaa-0d0a-4a5e-9d8f-5b2a1c3d4e5f', 'cccccccc-0d0a-4a5e-9d8f-5b2a1c3d4e5f'])
 	})
 )
+
+it('keeps a cancelled leg under its own day, named in its colour', () => {
+	const today = FlightId.make('44444444-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
+	const cancelled = FlightId.make('55555555-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
+	const live = Schema.decodeSync(FlightTracking)({checkedAt: DateTime.toEpochMillis(at('06:00')), state: 'cancelled'})
+	const list = itinerary(
+		[
+			leg(today, at('11:00')),
+			Flight.make({
+				...BOOKED,
+				arrives: DateTime.addDuration(at('11:00'), Duration.days(1)),
+				departs: DateTime.addDuration(at('09:00'), Duration.days(1)),
+				id: cancelled,
+				live: Option.some(live)
+			})
+		],
+		at('06:00'),
+		{local: false}
+	)
+	assert.deepStrictEqual(
+		Array.map(list.sections, section => ({
+			legs: Array.map(section.legs, found => ({id: found.id, status: found.status})),
+			title: section.title
+		})),
+		[
+			{legs: [{id: today, status: Option.none()}], title: 'Mon 23 Nov'},
+			{legs: [{id: cancelled, status: Option.some('error')}], title: 'Tue 24 Nov'}
+		]
+	)
+})

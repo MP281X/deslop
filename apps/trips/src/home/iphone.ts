@@ -21,7 +21,7 @@ export function stateColor(scheme: Scheme, status: Option.Option<ProblemStatus>)
 	})
 }
 
-// The trips list: what needs him first, then each day's legs and the past ones, each a quiet row: where it goes, its train or flight number, when it leaves, and colour only when something is wrong with it. A swipe deletes a leg.
+// The trips list: each day's legs, then the past ones, each a quiet row: where it goes, its train or flight number, when it leaves, and colour only when something is wrong with it. A swipe deletes a leg.
 export function home(screen: TripsScreen, scheme: Scheme, flights: Itinerary) {
 	return list<never>(system, {
 		key: 'home',

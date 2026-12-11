@@ -44,7 +44,7 @@ function legRow(h: WebHost, screen: TripsScreen, leg: Leg) {
 	})
 }
 
-// The trips list: what needs him first, then each day's legs and the past ones.
+// The trips list: each day's legs, then the past ones.
 export function directory(h: WebHost, screen: TripsScreen, flights: Itinerary) {
 	return list(h, {
 		key: 'home',
