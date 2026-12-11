@@ -61,7 +61,7 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 	return Component.define({
 		message: ShellMessage,
 		model: Schema.Struct({
-			// The sign-out problem he closed on the iPhone, so its alert stays closed until the problem changes.
+			// The sign-out problem he closed on the iPhone, so its alert stays closed until the problem changes or he signs out again.
 			acknowledged: Schema.Option(Schema.String),
 			authError: Schema.Option(Schema.String),
 			now: DateTimeUtcFromFiniteMillis,
@@ -169,9 +169,10 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 				if ($.model.redirected) return $.model
 				return $.evolve({redirected: true}).run(authenticate())
 			},
+			// A new attempt forgets the problem he closed, so the same problem from this attempt is said again.
 			SignOut: $ => {
 				if ($.model.session.signingOut) return $.model
-				return $.run(
+				return $.evolve({acknowledged: Option.none()}).run(
 					Command.match(SignOut.make({}), {
 						onFailure: Function.constant(Component.noop),
 						onSuccess: Function.constant(Component.noop)
