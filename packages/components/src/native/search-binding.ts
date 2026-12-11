@@ -4,7 +4,7 @@ import {Array, Effect, Equal, Option, Predicate, Schema, Stream, pipe} from 'eff
 
 import {Component, Mount, UiSchema} from 'effect/ui'
 
-import {Modifier} from './modifiers.ts'
+import {LIST_SURFACE, Modifier} from './modifiers.ts'
 import type {SwiftUIViewEncoded} from './swift-ui.ts'
 
 import type {Press} from '#src/shared/model.ts'
@@ -103,8 +103,7 @@ export function searchable<M>(list: ListElement<M>, search: SearchOptions<M>, ro
 				// The field takes the shared text object's numeric id, absent until it attaches.
 				onSome: text =>
 					list.prop('modifiers', [
-						Modifier.cases.listStyle.make({style: 'insetGrouped'}),
-						Modifier.cases.scrollEdgeEffectStyle.make({edges: 'vertical', style: 'soft'}),
+						...LIST_SURFACE,
 						Modifier.cases.searchable.make({placement: 'automatic', prompt: search.prompt, text}),
 						...Option.toArray(
 							Option.map(scopes, found =>

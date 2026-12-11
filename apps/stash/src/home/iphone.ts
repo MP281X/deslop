@@ -40,18 +40,21 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 						title: 'Stash',
 						toolbar: screen.toolbar
 					},
+					presentation:
+						overlay(h, system, {
+							sheet: Option.getOrUndefined(
+								Option.map(screen.actionProblem, cause =>
+									failureAlert<Leaf<never>>({
+										cause,
+										dismiss: screen.dismissProblem,
+										title: 'Couldn’t Complete the Action'
+									})
+								)
+							)
+						}) ?? accountAlert<never>(system, screen.accountSignOut),
 					retry: screen.retry,
 					writes: screen.writes
-				}),
-				// A failed action is the system's alert, never a row in the list.
-				overlay(h, system, {
-					sheet: Option.getOrUndefined(
-						Option.map(screen.actionProblem, cause =>
-							failureAlert<Leaf<never>>({cause, dismiss: screen.dismissProblem, title: 'Couldn’t Complete the Action'})
-						)
-					)
-				}),
-				accountAlert<never>(system, screen.accountSignOut)
+				})
 			)
 		)
 	})

@@ -13,13 +13,13 @@ import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
-import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
 import type {TripsScreen} from '#app'
 
 import {Dialog} from './screen.ts'
 
 import {shareStatus} from '#capture/iphone.ts'
+import {notCurrent} from '#flights/screen.ts'
 import {home} from '#home/iphone.ts'
 import type {PhoneLeaf} from '#itinerary/iphone.ts'
 import {detail} from '#pass/iphone.ts'
@@ -71,23 +71,22 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 										onNone: Function.constant(READY),
 										onSome: problem => ({loading: false, problem: Option.some(problem), retry: true})
 									}),
-							// The legs still to come; a saved board says it is one instead.
-							subtitle: screen.local
-								? SAVED_VIEW
-								: Option.getOrUndefined(
-										Option.flatMap(screen.itinerary, flights =>
-											Option.liftPredicate(countPart(flights.coming, 'leg', 'legs'), part => part !== '')
-										)
-									),
+							// The legs still to come; a saved board, or one kept through an outage, says it is not current instead.
+							subtitle:
+								notCurrent(screen) ??
+								Option.getOrUndefined(
+									Option.flatMap(screen.itinerary, flights =>
+										Option.liftPredicate(countPart(flights.coming, 'leg', 'legs'), part => part !== '')
+									)
+								),
 							subtitled: true,
 							title: 'Trips',
 							toolbar: screen.toolbar
 						},
+						presentation: overlay(host, system, {sheet}) ?? accountAlert<never>(system, screen.accountSignOut),
 						retry: screen.reload,
 						writes: screen.writes
-					}),
-					overlay(host, system, {sheet}),
-					accountAlert<never>(system, screen.accountSignOut)
+					})
 				)
 			},
 			onSome: Function.identity

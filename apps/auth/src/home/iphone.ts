@@ -109,11 +109,27 @@ export function home(h: PhoneHost, screen: ListedScreen, directory: Directory, l
 		Filter.fromPredicate((person: AuthRow) => !person.waiting)
 	)
 	const palette = colors(directory.scheme)
-	// The bars come from the board once, not on every slot a finger crosses.
+	// What no slot a finger crosses changes is built once: the bars and the chart's axis, and the rows of people.
 	const drawn = Option.map(directory.board, board => ({
-		bars: requestBars(board, palette.device, palette.denied).all,
-		board
+		board,
+		chart: boardChart(board, screen, requestBars(board, palette.device, palette.denied).all)
 	}))
+	const waitingSection =
+		Array.isReadonlyArrayNonEmpty(waiting) &&
+		section<never>(
+			system,
+			'answer',
+			'',
+			Array.map(waiting, person => personEntry(screen, directory.scheme, person))
+		)
+	const peopleSection =
+		Array.isReadonlyArrayNonEmpty(members) &&
+		section<never>(
+			system,
+			'people',
+			'People',
+			Array.map(members, person => personEntry(screen, directory.scheme, person))
+		)
 	return BoardState(h, {
 		key: 'board',
 		props: {
@@ -132,18 +148,12 @@ export function home(h: PhoneHost, screen: ListedScreen, directory: Directory, l
 			return list<never>(system, {
 				key: 'home',
 				rows: [
-					Array.isReadonlyArrayNonEmpty(waiting) &&
-						section<never>(
-							system,
-							'answer',
-							'',
-							Array.map(waiting, person => personEntry(screen, directory.scheme, person))
-						),
+					waitingSection,
 					...Option.toArray(
 						Option.map(span, found =>
 							chartCell<never>(system, {
 								...figure(directory.scheme, countOver(found.board.moments, found.slots)),
-								chart: boardChart(found.board, screen, found.bars),
+								chart: found.chart,
 								pick: state.pick,
 								range: rangeOf(screen)
 							})
@@ -165,13 +175,7 @@ export function home(h: PhoneHost, screen: ListedScreen, directory: Directory, l
 							)
 						)
 					),
-					Array.isReadonlyArrayNonEmpty(members) &&
-						section<never>(
-							system,
-							'people',
-							'People',
-							Array.map(members, person => personEntry(screen, directory.scheme, person))
-						)
+					peopleSection
 				],
 				// Beside the open detail, the item it shows is selected before any tap.
 				selection: {
@@ -194,8 +198,12 @@ function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
 // A session's page: its requests over the range heading their chart, then where it is from and End Session. Over the list it carries the range; beside the list, the list's own chart does.
 function sessionColumn(h: PhoneHost, screen: ListedScreen, scheme: Scheme, board: Board, session: BoardRow) {
 	const palette = colors(scheme)
-	// One session's bars come from the board once, not on every slot a finger crosses.
-	const drawn = requestBars(board, palette.device, palette.denied).rows[session.id] ?? {down: [], up: []}
+	// One session's bars and axis come from the board once, not on every slot a finger crosses.
+	const chart = boardChart(
+		board,
+		screen,
+		requestBars(board, palette.device, palette.denied).rows[session.id] ?? {down: [], up: []}
+	)
 	return {
 		content: layout =>
 			BoardState(h, {
@@ -210,7 +218,7 @@ function sessionColumn(h: PhoneHost, screen: ListedScreen, scheme: Scheme, board
 					return sessionDetail(screen, {
 						// Its requests and the denied among them, each over its label.
 						chart: chartCell<never>(system, {
-							chart: boardChart(board, screen, drawn),
+							chart,
 							figures: [
 								{
 									color: sent.denied > 0 ? palettes[scheme].error : undefined,

@@ -196,6 +196,7 @@ const Screen = definition.make({
 				failed: Array.findFirst(model.shares, share => share.state !== 'sending'),
 				sending: Array.countBy(model.shares, share => share.state === 'sending')
 			},
+			stale: read.stale,
 			submit: p.part((el, event: string) =>
 				el.on(event, Message.Import({dropped: false, input: Option.none()}), {preventDefault: true})
 			),

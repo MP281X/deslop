@@ -29,7 +29,7 @@ import {itemOwner} from '#inventory/shared.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 
 // The chart's height on the home, and under a detail's title.
-const CHART_HEIGHT = {detail: 110, home: 150} as const
+const CHART = {detail: {height: 110, inlineNotice: true}, home: {height: 150, inlineNotice: false}} as const
 
 // What both columns draw from: the history as a board over the range, the app's hue, and the scheme.
 export type Directory = {
@@ -72,23 +72,35 @@ export function problemRow(screen: DeployScreen, directory: Directory, id: strin
 	return Option.getOrUndefined(Option.map(problem, line => noticeRow(screen, directory, id, {line, retry: true})))
 }
 
-// The cells a history's chart takes in a list: the chart with any notice under it, why there is none, with Retry, or its place while the history loads. Only these wait on the history; the rows around them never do.
+// A refresh failure must not push the service under the finger away. Keep Retry in the list’s status bar.
+export function historyStatus(screen: DeployScreen, directory: Directory) {
+	if (Option.isNone(directory.board)) return undefined
+	return Option.getOrUndefined(
+		Option.map(screen.historyNotice, notice =>
+			notice.retry
+				? screen.retry(system.Button<never>().key('retry-history').prop('label', 'Retry history'), 'buttonPress')
+				: system.Text<never>().key('history-status').prop('text', notice.line)
+		)
+	)
+}
+
+// Only the plot waits for history. A detail carries its own notice when the list is out of sight.
 function historyCells(
 	screen: DeployScreen,
 	directory: Directory,
-	height: number,
+	place: {readonly height: number; readonly inlineNotice: boolean},
 	chart: (board: Board) => ReturnType<typeof chartCell<never>>
 ) {
 	const board = Option.getOrUndefined(directory.board)
 	if (board !== undefined) {
 		return [
 			chart(board),
-			// What the history says of itself, in its own section under its chart.
-			Option.getOrUndefined(
-				Option.map(screen.historyNotice, found =>
-					section<never>(system, 'history', '', noticeRow(screen, directory, 'history', found))
+			place.inlineNotice &&
+				Option.getOrUndefined(
+					Option.map(screen.historyNotice, found =>
+						section<never>(system, 'history', '', noticeRow(screen, directory, 'history', found))
+					)
 				)
-			)
 		]
 	}
 	if (screen.historyFailed) {
@@ -126,7 +138,7 @@ function historyCells(
 					system
 						.Column<never>()
 						.prop('modifiers', [
-							Modifier.cases.frame.make({height: Option.some(height), maxWidth: Option.some(Infinity)})
+							Modifier.cases.frame.make({height: Option.some(place.height), maxWidth: Option.some(Infinity)})
 						])
 				)
 		)
@@ -208,7 +220,7 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 							'',
 							Array.map(needs, app => appRow(app, {valued: false}))
 						),
-					...historyCells(screen, directory, CHART_HEIGHT.home, board =>
+					...historyCells(screen, directory, CHART.home, board =>
 						chartCell<never>(system, {
 							chart: boardChart(board, directory.range, cpuBarsOf(board, directory.hue)),
 							pick: state.pick,
@@ -281,11 +293,11 @@ export function withChart(
 		},
 		view: state =>
 			rows(
-				historyCells(screen, directory, CHART_HEIGHT.detail, board =>
+				historyCells(screen, directory, CHART.detail, board =>
 					chartCell<never>(system, {
 						chart: boardChart(board, directory.range, memoryBarsOf(board, directory.hue, options.id)),
 						figures: options.figures,
-						height: CHART_HEIGHT.detail,
+						height: CHART.detail.height,
 						pick: state.pick,
 						total: Option.some({
 							unit: 'Memory',

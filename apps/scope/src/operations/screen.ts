@@ -212,7 +212,7 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 					Option.map(error =>
 						Option.match(error.error, {
 							onNone: () => `Failed in ${error.span}`,
-							onSome: message => `Failed in ${error.span} · ${message}`
+							onSome: message => (error.span === key.name ? message : `${error.span} · ${message}`)
 						})
 					)
 				),

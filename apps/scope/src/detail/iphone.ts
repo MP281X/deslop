@@ -1,6 +1,5 @@
 import {Array, Function, Option, Order, String, pipe} from 'effect'
 
-import {compactCountFormat} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import {Modifier} from '@deslop/components/native/modifiers'
@@ -14,8 +13,8 @@ import type {Scheme} from '@deslop/components/styles'
 
 import type {ScopeScreen} from '#app'
 
-import {boardChart} from '#activity/iphone.ts'
-import {boardOfActivity, indexOf, runsUnit} from '#activity/screen.ts'
+import {boardChart, runFigure} from '#activity/iphone.ts'
+import {boardOfActivity, indexOf} from '#activity/screen.ts'
 import {logRow} from '#list/iphone.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
 import {spanRows} from '#traces/iphone.ts'
@@ -193,15 +192,11 @@ function figure(
 			})
 	})
 	return chartCell<never>(system, {
+		...runFigure(scheme, moment),
 		chart: held ? {...chart, readouts: []} : chart,
-		detail:
-			!held && moment.failures > 0
-				? {color: palettes[scheme].error, text: `${compactCountFormat.format(moment.failures)} failed`}
-				: undefined,
 		height: CHART_HEIGHT,
 		held,
-		pick: state.pick,
-		total: Option.some({unit: runsUnit(moment.runs), value: compactCountFormat.format(moment.runs)})
+		pick: state.pick
 	})
 }
 

@@ -38,6 +38,15 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 			// The page's size is the screen's, so a fold or a rotation keeps the place.
 			const frame = page === undefined ? h.view : screen.readerLayout(h.view, 'layout')
 			const sized = page === undefined ? frame : screen.selection.back(frame, 'accessibilityEscape')
+			const presentation =
+				// A turn whose place could not be saved is the system's alert, once per failed write.
+				overlay(h, system, {
+					sheet: Option.getOrUndefined(
+						Option.map(screen.saveAlert, cause =>
+							failureAlert<Leaf<never>>({cause, dismiss: screen.saveSeen, title: 'Couldn’t Save Your Place'})
+						)
+					)
+				}) ?? accountAlert<never>(system, screen.accountSignOut)
 			const pane = splitPane<never>(h, system, {
 				detail: detail(screen, scheme, read),
 				list: {
@@ -46,6 +55,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 					title: 'OPM',
 					toolbar: {actions: Array.filter(toolbarOf(screen), action => action.id === 'sign-out'), choose: screen.choose}
 				},
+				presentation: page === undefined ? presentation : undefined,
 				retry: screen.retry,
 				// Each Read or Unread mark plays one haptic once it lands or fails.
 				writes: screen.writes
@@ -76,20 +86,10 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 												.children(Reader(screen, page))
 										),
 									'pathChange'
-								)
+								),
+								presentation
 							)
-			return sized.style(NATIVE_STYLES[scheme].frame).children(
-				stack,
-				// A turn whose place could not be saved is the system's alert, once per failed write.
-				overlay(h, system, {
-					sheet: Option.getOrUndefined(
-						Option.map(screen.saveAlert, cause =>
-							failureAlert<Leaf<never>>({cause, dismiss: screen.saveSeen, title: 'Couldn’t Save Your Place'})
-						)
-					)
-				}),
-				accountAlert<never>(system, screen.accountSignOut)
-			)
+			return sized.style(NATIVE_STYLES[scheme].frame).children(stack)
 		})
 	})
 }

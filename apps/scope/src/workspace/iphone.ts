@@ -61,20 +61,16 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 									}),
 									list: {
 										content: layout => home(h, screen, scheme, filter, layout),
-										// The log search draws its own state in the list, under the field; the operations wait for their chart too, so it never lands above rows already drawn.
-										read: {
-											logs: READY,
-											metrics: screen.metricsRead,
-											operations: {...screen.listRead, loading: screen.listRead.loading || screen.activityLoading}
-										}[filter.mode],
+										// The log search draws its own state in the list, under the field; the operations never wait for their chart, which holds its place while it is read.
+										read: {logs: READY, metrics: screen.metricsRead, operations: screen.listRead}[filter.mode],
 										subtitle: listSubtitle(screen, filter.mode),
 										subtitled: filter.mode !== 'logs',
 										title: 'Scope',
 										toolbar: toolbarOf(screen)
 									},
+									presentation: accountAlert<never>(system, screen.accountSignOut),
 									retry: screen.retry
-								}),
-								accountAlert<never>(system, screen.accountSignOut)
+								})
 							),
 						onSome: Function.identity
 					})

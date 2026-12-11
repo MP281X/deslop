@@ -156,7 +156,7 @@ const ITEMS = [
 	})),
 	...Array.map(SKILLS, skill => ({
 		bulleted: false,
-		caption: Option.none<string>(),
+		caption: Option.some<string>(skill.items),
 		footnote: Option.none<string>(),
 		id: `skills:${skill.area}`,
 		line: Option.none<string>(),

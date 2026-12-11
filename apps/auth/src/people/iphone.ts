@@ -1,4 +1,4 @@
-import {Array, Option} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import type {SFSymbol} from '@deslop/components/model'
 import {confirmFrom} from '@deslop/components/native/confirmation'
@@ -84,13 +84,14 @@ export function personEntry(screen: ListedScreen, scheme: Scheme, person: AuthRo
 	return row<never>(system, {
 		action:
 			person.waiting && screen.kind === 'directory'
-				? system
-						.Stack<never>()
-						.key('answers')
-						.prop('spacing', 10)
-						.children(
-							...Option.toArray(
-								Option.map(screen.deny, deny =>
+				? pipe(
+						screen.deny,
+						Option.map(deny =>
+							system
+								.Stack<never>()
+								.key('answers')
+								.prop('spacing', 10)
+								.children(
 									confirmFrom<never>(
 										system,
 										answerButton(screen, {
@@ -107,17 +108,18 @@ export function personEntry(screen: ListedScreen, scheme: Scheme, person: AuthRo
 											dismiss: deny.cancel,
 											title: `Deny ${person.item.title}?`
 										}
-									)
+									),
+									answerButton(screen, {
+										color: systemColor(scheme, APPROVED_COLOR),
+										disabled,
+										id: answerId('approve', person.item.id),
+										label: `Approve ${person.item.title}`,
+										symbol: 'checkmark'
+									})
 								)
-							),
-							answerButton(screen, {
-								color: systemColor(scheme, APPROVED_COLOR),
-								disabled,
-								id: answerId('approve', person.item.id),
-								label: `Approve ${person.item.title}`,
-								symbol: 'checkmark'
-							})
-						)
+						),
+						Option.getOrUndefined
+					)
 				: undefined,
 		id: paneId(Pane.cases.Person.make({id: person.item.id})),
 		mark: portrait(scheme, person, {initial: 'footnote', size: 30}),

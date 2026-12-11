@@ -250,7 +250,15 @@ function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 	const people = Option.exists(viewer, found => found.role === 'Admin') ? [readState(model.people, 'people')] : []
 	return {
 		list: readOf([...sessions, ...people]),
-		pane: {Person: readOf(people), Session: readOf(sessions)} satisfies Record<Pane['_tag'], PaneRead>
+		pane: {Person: readOf(people), Session: readOf(sessions)} satisfies Record<Pane['_tag'], PaneRead>,
+		// What a read that failed to refresh says while its older rows stay drawn: the chart, the sessions or the waiting people may be out of date.
+		stale: pipe(
+			[...sessions, ...people],
+			Array.filter(read => !read.missing),
+			Array.flatMap(read => read.notices),
+			Array.head,
+			Option.map(found => found.text)
+		)
 	}
 }
 
@@ -262,7 +270,8 @@ export function homeOf(model: Model, now: DateTime.Utc, viewer: Option.Option<Si
 		paneReads: reads.pane,
 		range: rangeOf(model.route),
 		read: reads.list,
-		saved: isSavedRead(model.account)
+		saved: isSavedRead(model.account),
+		stale: reads.stale
 	}
 }
 

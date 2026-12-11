@@ -140,8 +140,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				activity: Option.getOrUndefined(AsyncResult.value(model.activity)),
 				// The last activity read failed: said with Retry beside the range, apart from the board it may still hold.
 				activityFailed: AsyncResult.isFailure(model.activity),
-				// The first activity read is still on its way, so the home's chart has not been drawn yet.
-				activityLoading: AsyncResult.isInitial(model.activity),
 				activityRange: model.activityRange,
 				// The board held is of another range, or none is read yet; a board a failed refresh kept is still its range's.
 				activityUnread: model.activityRange !== rangeOf(model.route.search) || AsyncResult.isInitial(model.activity),

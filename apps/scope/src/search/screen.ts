@@ -26,64 +26,82 @@ const LogRead = AsyncResult.Schema({error: ScopeReadFailure, success: Schema.Arr
 const Message = UiSchema.TaggedEnum({
 	Changed: {value: Schema.String},
 	Mode: {mode: BrowserMode},
-	Read: {result: LogRead, text: Schema.String}
+	Read: {key: Schema.String, result: LogRead}
 })
+
+// What one read asks: the text over the chosen app and range. A result answers it only under this key.
+function readKey(props: {readonly app: Option.Option<AppName>; readonly range: TimeFrame}, text: string) {
+	return `${props.range}:${Option.getOrElse(props.app, Function.constant(''))}:${String.trim(text)}`
+}
 
 export const SourceBrowser = Component.define({
 	message: Message,
-	model: Schema.Struct({mode: BrowserMode, result: LogRead, value: Schema.String}),
+	// `answers` is the key of the read `result` holds, so a result of another text, app or range is never shown as this one's.
+	model: Schema.Struct({answers: Schema.String, mode: BrowserMode, result: LogRead, value: Schema.String}),
 	name: 'ScopeSourceBrowser',
 	props: Schema.Struct({app: Schema.OptionFromUndefinedOr(AppName), range: TimeFrame}),
 	restore: false
 }).make({
-	init: () => ({mode: 'operations' as const, result: AsyncResult.initial(), value: ''}),
-	parts: (p, model) => ({
-		changeMode: p.part((el, event: string, mode: BrowserMode) => el.on(event, Message.Mode({mode}))),
-		// The search's scope chosen under the iPhone's field: `operations`, `logs` or `metrics`.
-		chooseMode: p.part((el, event: string) =>
-			el.on(event, payload => {
-				if (Schema.is(ModeChoice)(payload)) return Message.Mode({mode: payload.value})
-				return undefined
-			})
-		),
-		failed: AsyncResult.isFailure(model.result),
-		input: p.part((el, event: string) =>
-			el.on(event, value => {
-				if (Predicate.hasProperty(value, 'value') && Predicate.isString(value.value)) {
-					return Message.Changed({value: value.value})
-				}
-				return undefined
-			})
-		),
-		label: PLACEHOLDERS[model.mode],
-		loading: AsyncResult.isInitial(model.result),
-		mode: model.mode,
-		rows: Option.getOrElse(AsyncResult.value(model.result), Array.empty<SourceLog>),
-		value: model.value
-	}),
+	init: () => ({answers: '', mode: 'operations' as const, result: AsyncResult.initial(), value: ''}),
+	parts: (p, model) => {
+		// A result held for another text, app or range is a read still on its way.
+		const current = model.answers === readKey(p.props, model.value)
+		return {
+			changeMode: p.part((el, event: string, mode: BrowserMode) => el.on(event, Message.Mode({mode}))),
+			// The search's scope chosen under the iPhone's field: `operations`, `logs` or `metrics`.
+			chooseMode: p.part((el, event: string) =>
+				el.on(event, payload => {
+					if (Schema.is(ModeChoice)(payload)) return Message.Mode({mode: payload.value})
+					return undefined
+				})
+			),
+			failed: current && AsyncResult.isFailure(model.result),
+			input: p.part((el, event: string) =>
+				el.on(event, value => {
+					if (Predicate.hasProperty(value, 'value') && Predicate.isString(value.value)) {
+						return Message.Changed({value: value.value})
+					}
+					return undefined
+				})
+			),
+			label: PLACEHOLDERS[model.mode],
+			loading: !current || AsyncResult.isInitial(model.result),
+			mode: model.mode,
+			rows: current
+				? Option.getOrElse(AsyncResult.value(model.result), Array.empty<SourceLog>)
+				: Array.empty<SourceLog>(),
+			value: model.value
+		}
+	},
 	subscriptions: $ => {
 		const text = String.trim($.model.value)
 		if ($.model.mode !== 'logs' || !String.isNonEmpty(text)) return []
+		const key = readKey($.props, text)
 		return [
-			// A new app or time frame reads again, the text and the results kept until it answers.
-			Subscription.make(
-				'Scope/SearchLogs',
-				`${$.props.range}:${Option.getOrElse($.props.app, Function.constant(''))}:${text}`,
-				() =>
-					observeRead(
-						ScopeReads.useSync(reads => reads.sourceLogs({app: $.props.app, range: $.props.range, text})),
-						result => Message.Read({result, text})
-					)
+			// A new app or time frame reads again, and what was read for another one is not shown meanwhile.
+			Subscription.make('Scope/SearchLogs', key, () =>
+				observeRead(
+					ScopeReads.useSync(reads => reads.sourceLogs({app: $.props.app, range: $.props.range, text})),
+					result => Message.Read({key, result})
+				)
 			)
 		]
 	},
 	update: {
-		Changed: ($, input) => $.evolve({result: AsyncResult.initial(), value: input.value}),
+		Changed: ($, input) => $.evolve({value: input.value}),
 		// The text stays across a change of mode, as Mail keeps it across mailboxes.
-		Mode: ($, input) => $.evolve({mode: input.mode, result: AsyncResult.initial()}),
+		Mode: ($, input) => $.evolve({mode: input.mode}),
 		Read: ($, input) => {
-			if ($.model.mode !== 'logs' || String.trim($.model.value) !== input.text) return $.model
-			return $.evolve({result: input.result})
+			if ($.model.mode !== 'logs' || input.key !== readKey($.props, $.model.value)) return $.model
+			// A read asked again for the same text keeps its answer until the new one lands.
+			if (
+				AsyncResult.isInitial(input.result) &&
+				$.model.answers === input.key &&
+				Option.isSome(AsyncResult.value($.model.result))
+			) {
+				return $.model
+			}
+			return $.evolve({answers: input.key, result: input.result})
 		}
 	}
 })

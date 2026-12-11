@@ -18,6 +18,7 @@ import type {GatewayScreen} from '#app'
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import type {ServerRow} from '#connections/screen.ts'
 import {entrySheet} from '#entry/iphone.ts'
+import {drawingOf} from '#figure/iphone.ts'
 import {detail, home} from '#usage/iphone.ts'
 import {boardOf} from '#usage/screen.ts'
 
@@ -27,14 +28,18 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 		const ui = nativeComponents<never>({hue: hues.gateway, scheme})
 		return Option.match(shellProblem(h, ui, {...screen, selection: screen.directory.selection}), {
 			onNone: () => {
+				const hue = palettes[scheme].accent.gateway
+				const board = boardOf(screen.directory.usagePeriod, {
+					ai: screen.aiUsage.value,
+					keys: screen.keys.value,
+					mcp: screen.mcpUsage.value,
+					servers: screen.servers.value
+				})
 				const directory = {
-					board: boardOf(screen.directory.usagePeriod, {
-						ai: screen.aiUsage.value,
-						keys: screen.keys.value,
-						mcp: screen.mcpUsage.value,
-						servers: screen.servers.value
-					}),
-					hue: palettes[scheme].accent.gateway,
+					board,
+					// Drawn once here: the home and every page scrub over the same axis and bars.
+					drawing: Option.map(board, found => drawingOf(found, screen.directory.usagePeriod, hue)),
+					hue,
 					keys: Option.getOrElse(screen.keys.rows, Array.empty<KeyRow>),
 					servers: Option.getOrElse(screen.servers.rows, Array.empty<ServerRow>)
 				}
@@ -62,26 +67,32 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 							subtitled: true,
 							title: 'Gateway',
 							toolbar: {
-								actions: [...screen.toolbar.actions, {id: 'add', label: 'Add', symbol: 'plus'}],
+								actions: [
+									...screen.toolbar.actions,
+									{id: 'add', label: 'Add', placement: 'primaryAction', symbol: 'plus'}
+								],
 								choose: screen.toolbar.choose
 							}
 						},
+						presentation:
+							overlay(h, system, {
+								sheet: Option.getOrUndefined(
+									Option.match(screen.directory.entrySheet, {
+										onNone: () =>
+											Option.map(screen.fieldError, cause =>
+												failureAlert<Leaf<never>>({
+													cause,
+													dismiss: screen.directory.dismissSheet,
+													title: 'Couldn’t Save'
+												})
+											),
+										onSome: sheet => Option.some(entrySheet(h, screen, scheme, sheet))
+									})
+								)
+							}) ?? accountAlert<never>(system, screen.accountSignOut),
 						retry: screen.retry,
 						writes: screen.writes
-					}),
-					// A save that fails after its sheet closed says so on the page.
-					overlay(h, system, {
-						sheet: Option.getOrUndefined(
-							Option.match(screen.directory.entrySheet, {
-								onNone: () =>
-									Option.map(screen.fieldError, cause =>
-										failureAlert<Leaf<never>>({cause, dismiss: screen.directory.dismissSheet, title: 'Couldn’t Save'})
-									),
-								onSome: sheet => Option.some(entrySheet(h, screen, scheme, sheet))
-							})
-						)
-					}),
-					accountAlert<never>(system, screen.accountSignOut)
+					})
 				)
 			},
 			onSome: Function.identity

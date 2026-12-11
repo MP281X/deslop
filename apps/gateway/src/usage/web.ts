@@ -126,7 +126,8 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 				),
 				mark: serverTile(h, server),
 				name: server.name,
-				subtitle: Option.getOrUndefined(server.problem)
+				subtitle: Option.getOrUndefined(server.problem),
+				wrap: true
 			})
 		),
 		...Array.map(refused, key =>
@@ -195,7 +196,8 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 							value: Option.match(called, {
 								onNone: Function.constant('—'),
 								onSome: found => countFormat.format(callsOver(found.board, found.slots, server.id))
-							})
+							}),
+							wrap: true
 						})
 					)
 				)

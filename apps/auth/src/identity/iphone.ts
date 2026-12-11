@@ -68,25 +68,28 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): Vie
 			list: {
 				content: layout => home(h, screen, directory, layout),
 				read: screen.home.read,
-				subtitle: screen.home.saved ? SAVED_VIEW : counts,
+				// A refresh that failed says so, since the figures and the people waiting may be out of date.
+				subtitle: screen.home.saved ? SAVED_VIEW : Option.getOrElse(screen.home.stale, () => counts),
 				subtitled: true,
 				title: 'Auth',
 				toolbar: screen.toolbar
 			},
+			presentation:
+				overlay(h, system, {
+					sheet: Option.getOrUndefined(
+						Option.map(screen.failure, found =>
+							failureAlert<Leaf<never>>({cause: found.cause, dismiss: screen.failureDismiss, title: found.title})
+						)
+					)
+				}) ??
+				accountAlert<never>(system, {
+					acknowledge: screen.accountSignOut.acknowledge,
+					problem: Option.orElse(screen.accountSignOut.problem, () =>
+						Option.map(screen.problem, problem => problem.text)
+					)
+				}),
 			retry: screen.retry,
 			writes: screen.writes
-		}),
-		// What failed on a person's answer or a session's end, as the system's alert over whichever column asked.
-		overlay(h, system, {
-			sheet: Option.getOrUndefined(
-				Option.map(screen.failure, found =>
-					failureAlert<Leaf<never>>({cause: found.cause, dismiss: screen.failureDismiss, title: found.title})
-				)
-			)
-		}),
-		accountAlert<never>(system, {
-			acknowledge: screen.accountSignOut.acknowledge,
-			problem: Option.orElse(screen.accountSignOut.problem, () => Option.map(screen.problem, problem => problem.text))
 		})
 	)
 }

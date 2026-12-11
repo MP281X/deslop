@@ -112,7 +112,6 @@ export const neutralTint = Modifier.cases.tint.make({tint: CONTROL_TINT})
 // The SwiftUI views every Deslop iPhone screen draws with.
 export const system = {
 	Alert: expoView<SwiftUIViewEncoded<'Alert'>>('Alert'),
-	Arrangement: expoView<SwiftUIPropsEncoded<object>>('Arrangement'),
 	Button: expoView<SwiftUIViewEncoded<'Button'>>('Button'),
 	Column: expoView<SwiftUIViewEncoded<'Column'>>('Column'),
 	// The system's confirmation dialog, which iOS grows out of its trigger, the button or row that asked.

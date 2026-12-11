@@ -131,6 +131,7 @@ const Screen = Component.define({
 		const range = rangeOf(model.route)
 		const notes = valueOf(model.notes)
 		const query = String.trim(model.search.text)
+		const searching = String.isNonEmpty(query)
 		const tag = tagOf(model.route)
 		const shown = shownTag(model)
 		const notFound = StashRoute.isAnyOf(['NotFound'])(model.route)
@@ -150,25 +151,28 @@ const Screen = Component.define({
 			})),
 			// OK on the alert that says why an action failed.
 			dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissedProblem())),
+			// The home's lists are built only while the field is empty, and the search's only while it holds text.
 			home: {
-				// A failed note says why under its title.
-				failed: Array.map(failedOf(notes), note => ({
-					...noteRow(note, p.props.now),
-					line: Option.getOrElse(note.issue, Function.constant('Couldn’t read'))
-				})),
+				failed: searching
+					? []
+					: Array.map(failedOf(notes), note => ({
+							...noteRow(note, p.props.now),
+							// A failed note says why under its title.
+							line: Option.getOrElse(note.issue, Function.constant('Couldn’t read'))
+						})),
 				notes,
 				range,
-				reading: Array.map(organizingOf(notes), note => noteRow(note, p.props.now)),
-				recent: Array.map(recentOf(notes), note => noteRow(note, p.props.now)),
-				refused: Array.map(model.refused, shareRow),
-				results: String.isEmpty(query)
-					? Option.none()
-					: Option.some({
+				reading: searching ? [] : Array.map(organizingOf(notes), note => noteRow(note, p.props.now)),
+				recent: searching ? [] : Array.map(recentOf(notes), note => noteRow(note, p.props.now)),
+				refused: searching ? [] : Array.map(model.refused, shareRow),
+				results: searching
+					? Option.some({
 							failed: Option.contains(readState([model.search.result]), 'failed'),
 							loading: AsyncResult.isInitial(model.search.result),
 							rows: Array.map(valueOf(model.search.result), note => noteRow(note, p.props.now)),
 							tags: tagMatches(notes, query)
-						}),
+						})
+					: Option.none(),
 				// Every tag with its symbol, the busiest first.
 				tags: valueOf(model.tags)
 			},

@@ -17,7 +17,7 @@ import type {ServerRow} from './screen.ts'
 
 import {PAGE_CHART, spanned, usageCell} from '#figure/iphone.ts'
 import type {Directory} from '#figure/iphone.ts'
-import {barsOf, callsOver} from '#usage/screen.ts'
+import {callsOver} from '#usage/screen.ts'
 
 // A server's logo, or a link symbol for one nobody has a logo for.
 export function serverTile(scheme: Scheme, server: ServerRow) {
@@ -58,7 +58,7 @@ export function serverColumn(
 					span: Option.some(screen.directory.usagePeriod)
 				},
 				view: state => {
-					const called = Option.filter(spanned(directory.board, Option.fromUndefinedOr(state.slot)), () =>
+					const called = Option.filter(spanned(directory, Option.fromUndefinedOr(state.slot)), () =>
 						Option.isSome(screen.mcpUsage.value)
 					)
 					return list<never>(system, {
@@ -82,17 +82,16 @@ export function serverColumn(
 							),
 							usageCell(screen, scheme, {
 								drawn: Option.map(called, found => ({
-									board: found.board,
+									axis: found.drawing.axis,
 									figure: {
 										detail: Option.none(),
 										unit: 'calls',
 										value: countFormat.format(callsOver(found.board, found.slots, server.id))
 									},
-									up: barsOf(found.board, directory.hue).servers[server.id] ?? []
+									up: found.drawing.bars.servers[server.id] ?? []
 								})),
 								failed: 'Couldn’t Load Calls',
 								height: PAGE_CHART,
-								hue: directory.hue,
 								pick: state.pick,
 								ranged: true,
 								read: screen.mcpUsage,
@@ -103,7 +102,9 @@ export function serverColumn(
 									system,
 									'tools',
 									'Tools',
-									Array.map(server.names, name => row<never>(system, {id: `tool:${name}`, mono: true, name}))
+									Array.map(server.names, name =>
+										row<never>(system, {id: `tool:${name}`, mono: true, name, wrap: true})
+									)
 								)
 						]
 					})

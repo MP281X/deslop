@@ -3,13 +3,14 @@ import type {Native} from '@effect/ui-native'
 import {Array, Number, Option, Order, Record, Schema, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
+import {PixelRatio} from 'react-native'
 
 import {chartInk} from './drawing.ts'
 import {figureColumn, figureValue} from './figures.ts'
 import type {FigureOptions} from './figures.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
-import {Modifier, SECONDARY} from './modifiers.ts'
+import {LIST_SURFACE, Modifier, SECONDARY} from './modifiers.ts'
 import {rangeMenu} from './range.ts'
 import type {RangeOptions} from './range.ts'
 import {searchable} from './search-binding.ts'
@@ -57,7 +58,39 @@ export function section<M>(ui: SwiftUI, key: string, title: string, rows: Conten
 		.children(ui.Slot<M>().prop('name', 'content').children(rows))
 }
 
-// A system row: its mark, its name in the colour of its state, a line under the name when it needs one, at most one number and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and stays on one line; a long name truncates with an ellipsis unless `wrap` asks for multiple lines. Every row's divider starts at the row content's leading edge, as in Settings.
+function rowText<M>(ui: SwiftUI, options: Parameters<typeof row<M>>[1], lines: readonly Modifier[]) {
+	const quiet =
+		options.subtitleColor === undefined
+			? SECONDARY
+			: Modifier.cases.foregroundStyle.make({style: options.subtitleColor})
+	return ui
+		.Column<M>()
+		.prop('alignment', 'leading')
+		.prop('spacing', 2)
+		.children(
+			ui
+				.Text<M>()
+				.prop('text', options.name)
+				.prop('modifiers', [
+					Modifier.cases.font.make({
+						design: Option.some(options.mono === true ? 'monospaced' : 'default'),
+						textStyle: Option.some('body')
+					}),
+					...(options.wrap === true ? Array.empty<Modifier>() : lines),
+					...(options.color === undefined
+						? Array.empty<Modifier>()
+						: [Modifier.cases.foregroundStyle.make({style: options.color})])
+				]),
+			options.subtitle === undefined || options.subtitle === ''
+				? undefined
+				: ui
+						.Text<M>()
+						.prop('text', options.subtitle)
+						.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), quiet, ...lines])
+		)
+}
+
+// A system row: its mark, its name in the colour of its state, a line under the name when it needs one, at most one number and at most one action. It is the system's labelled content, so the number sits trailing in the secondary colour and can move below a long label. Names and subtitles get two lines except at accessibility sizes; `wrap` keeps a whole sentence. Every row's divider starts at the row content's leading edge, as in Settings.
 export function row<M>(
 	ui: SwiftUI,
 	options: {
@@ -78,6 +111,9 @@ export function row<M>(
 		readonly wrap?: boolean | undefined
 	}
 ) {
+	// At accessibility sizes two lines can cut off even the first word. Stack the mark and action so text can take the full width.
+	const accessible = PixelRatio.getFontScale() >= 1.5
+	const lines = accessible ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 2})]
 	const pending = options.pending === true
 	const value =
 		pending || options.value === undefined || options.value === ''
@@ -85,78 +121,47 @@ export function row<M>(
 			: ui
 					.Text<M>()
 					.prop('text', options.value)
-					.prop('modifiers', [
-						SECONDARY,
-						Modifier.cases.monospacedDigit.make({}),
-						Modifier.cases.lineLimit.make({limit: 1}),
-						Modifier.cases.fixedSize.make({horizontal: true})
-					])
+					.prop('modifiers', [SECONDARY, Modifier.cases.monospacedDigit.make({}), ...lines])
 	const action = pending ? ui.Progress<M>().key('pending') : options.action
-	const quiet =
-		options.subtitleColor === undefined
-			? SECONDARY
-			: Modifier.cases.foregroundStyle.make({style: options.subtitleColor})
-	// The number and the action share the row's trailing edge; one never sits under the other.
-	const content =
-		value !== undefined && action !== undefined
-			? ui.Stack<M>().prop('spacing', 8).children(value, action)
-			: [value, action]
+	const modifiers = [
+		Modifier.cases.tag.make({tag: options.id}),
+		Modifier.cases.contentShape.make({shape: 'rectangle'}),
+		// Every row's divider starts at the row content's leading edge, as in Settings: under its mark, never past it, however the name wraps.
+		Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0}),
+		...(pending
+			? [Modifier.cases.opacity.make({value: 0.45}), Modifier.cases.disabled.make({disabled: true})]
+			: Array.empty<Modifier>())
+	]
+	const text = rowText<M>(ui, options, lines)
+	if (accessible) {
+		return ui
+			.Column<M>()
+			.key(options.id)
+			.prop('alignment', 'leading')
+			.prop('spacing', 8)
+			.prop('modifiers', modifiers)
+			.children(options.mark, text, value, action)
+	}
+	const label = ui.Stack<M>().prop('spacing', 12).children(options.mark, text)
+	// A disclosure or ring must stay trailing, even when LabeledContent would move it below the name.
+	if (action !== undefined && value === undefined) {
+		return ui
+			.Stack<M>()
+			.key(options.id)
+			.prop('spacing', 8)
+			.prop('modifiers', modifiers)
+			.children(label, ui.Spacer<M>().prop('minLength', 0), action)
+	}
 	return ui
 		.Labeled<M>()
 		.key(options.id)
-		.prop('modifiers', [
-			Modifier.cases.tag.make({tag: options.id}),
-			Modifier.cases.contentShape.make({shape: 'rectangle'}),
-			// Every row's divider starts at the row content's leading edge, as in Settings: under its mark, never past it, however the name wraps.
-			Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0}),
-			...(pending
-				? [Modifier.cases.opacity.make({value: 0.45}), Modifier.cases.disabled.make({disabled: true})]
-				: Array.empty<Modifier>())
-		])
+		.prop('modifiers', modifiers)
 		.children(
+			ui.Slot<M>().prop('name', 'label').children(label),
 			ui
 				.Slot<M>()
-				.prop('name', 'label')
-				.children(
-					ui
-						.Stack<M>()
-						.prop('spacing', 12)
-						.children(
-							options.mark,
-							ui
-								.Column<M>()
-								.prop('alignment', 'leading')
-								.prop('spacing', 1)
-								.children(
-									ui
-										.Text<M>()
-										.prop('text', options.name)
-										.prop('modifiers', [
-											Modifier.cases.font.make({
-												design: Option.some(options.mono === true ? 'monospaced' : 'default'),
-												textStyle: Option.some('body')
-											}),
-											...(options.wrap === true
-												? Array.empty<Modifier>()
-												: [Modifier.cases.lineLimit.make({limit: 1})]),
-											...(options.color === undefined
-												? Array.empty<Modifier>()
-												: [Modifier.cases.foregroundStyle.make({style: options.color})])
-										]),
-									options.subtitle === undefined || options.subtitle === ''
-										? undefined
-										: ui
-												.Text<M>()
-												.prop('text', options.subtitle)
-												.prop('modifiers', [
-													Modifier.cases.font.make({textStyle: Option.some('caption')}),
-													quiet,
-													Modifier.cases.lineLimit.make({limit: 1})
-												])
-								)
-						)
-				),
-			ui.Slot<M>().prop('name', 'content').children(content)
+				.prop('name', 'content')
+				.children(action === undefined ? value : ui.Stack<M>().prop('spacing', 8).children(value, action))
 		)
 }
 
@@ -243,7 +248,8 @@ function painted(drawn: readonly MirrorOptions['up'][number][], color: string) {
 export function chartCell<M>(
 	ui: SwiftUI,
 	options: {
-		readonly chart: MirrorOptions
+		// Omit the plot while waiting for the first sample. Reserve its real height without inventing bars.
+		readonly chart?: MirrorOptions | undefined
 		// A second fact under the figure, such as a problem in its colour.
 		readonly detail?: {readonly color: string; readonly text: string} | undefined
 		readonly figures?: readonly FigureOptions[] | undefined
@@ -255,9 +261,9 @@ export function chartCell<M>(
 		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
 	}
 ): NotDrawn | SectionElement<M> {
-	const drawn = drawsChart(options.chart)
+	const drawn = options.chart === undefined || drawsChart(options.chart)
 	if (!drawn && Option.isNone(options.total) && options.range === undefined) return false
-	const held = options.held === true
+	const held = options.chart === undefined || options.held === true
 	const figure = Option.map(options.total, total =>
 		ui
 			.Column<M>()
@@ -291,7 +297,8 @@ export function chartCell<M>(
 						.prop('modifiers', [
 							Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
 							Modifier.cases.monospacedDigit.make({}),
-							Modifier.cases.foregroundStyle.make({style: options.detail.color})
+							Modifier.cases.foregroundStyle.make({style: options.detail.color}),
+							...(held ? [Modifier.cases.redacted.make({reasons: ['placeholder']})] : Array.empty<Modifier>())
 						])
 			)
 	)
@@ -322,14 +329,16 @@ export function chartCell<M>(
 							Modifier.cases.dynamicTypeSize.make({max: 'xxxLarge'})
 						])
 						.children(
-							MirrorChart<M>(
-								{
-									...options.chart,
-									down: painted(options.chart.down, chartInk.error),
-									up: painted(options.chart.up, chartInk.current)
-								},
-								options.pick
-							)
+							options.chart === undefined
+								? ui.Spacer<M>()
+								: MirrorChart<M>(
+										{
+											...options.chart,
+											down: painted(options.chart.down, chartInk.error),
+											up: painted(options.chart.up, chartInk.current)
+										},
+										options.pick
+									)
 						)
 			)
 	)
@@ -345,13 +354,7 @@ export function list<M>(
 		readonly selection?: {readonly id: Option.Option<string> | readonly string[]; readonly select: Press} | undefined
 	}
 ) {
-	const base = ui
-		.List<M>()
-		.key(options.key)
-		.prop('modifiers', [
-			Modifier.cases.listStyle.make({style: 'insetGrouped'}),
-			Modifier.cases.scrollEdgeEffectStyle.make({edges: 'vertical', style: 'soft'})
-		])
+	const base = ui.List<M>().key(options.key).prop('modifiers', LIST_SURFACE)
 	const selected = Option.match(Option.fromUndefinedOr(options.selection), {
 		onNone: () => base,
 		onSome: selection =>
