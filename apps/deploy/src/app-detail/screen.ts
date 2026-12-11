@@ -167,11 +167,13 @@ type Fact = {
 	readonly action: Option.Option<string>
 	readonly id: string
 	readonly label: string
+	// The moment a running count starts from, such as uptime's start: the iPhone counts it up by itself, and `value` is the count at the screen's last minute.
+	readonly since: Option.Option<DateTime.Utc>
 	readonly value: string
 }
 
 function fact(label: string, value: string) {
-	return {action: Option.none(), id: label, label, value} satisfies Fact
+	return {action: Option.none(), id: label, label, since: Option.none(), value} satisfies Fact
 }
 
 // The facts under an app's chart: restarts, uptime, next run, unit, and each port with who can reach it.
@@ -198,7 +200,7 @@ function appFacts(
 		...pipe(
 			Array.last(context.restarts),
 			Option.filter(() => item.running),
-			Option.map(at => fact('Uptime', durationOf(DateTime.distance(at, context.now)))),
+			Option.map(at => ({...fact('Uptime', durationOf(DateTime.distance(at, context.now))), since: Option.some(at)})),
 			Option.toArray
 		),
 		...(scheduled
@@ -228,6 +230,7 @@ function appFacts(
 					action: Option.map(free, target => actionId(exposeActionName(target.id), item.id)),
 					id: `port:${port.id}`,
 					label: 'Port',
+					since: Option.none(),
 					value: Option.match(reach, {onNone: () => port.label, onSome: found => `${port.label} · ${found}`})
 				} satisfies Fact
 			})

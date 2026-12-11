@@ -1,4 +1,5 @@
-import {Array, Cause, DateTime, Equal, Function, Option, Schema, pipe} from 'effect'
+import type {DateTime} from 'effect'
+import {Array, Cause, Effect, Equal, Function, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
@@ -8,7 +9,7 @@ import {READY} from '@deslop/components/panes'
 import type {PaneRead} from '@deslop/components/panes'
 import {readState} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
-import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployRoute, Execute, appOf, isDetail, rangeOf, Operation} from '#reads'
 
@@ -43,7 +44,8 @@ const Requested = Schema.Struct({id: ItemId, text: Schema.Literal('Restart reque
 
 export type Acknowledgment = typeof Acknowledgment.Type
 
-const Acknowledgment = Requested.mapFields(fields => ({...fields, until: DateTimeUtcFromFiniteMillis}))
+// A Restart that landed, said under its service's name until Settled takes it down; `write` tells it from an earlier one on the same service.
+const Acknowledgment = Requested.mapFields(fields => ({...fields, write: Schema.Finite}))
 
 type Failed = typeof Failed.Type
 // An operation that failed, kept with what it asked so Retry can ask again; the sheet it came from stays as it was.
@@ -93,15 +95,18 @@ export const Message = UiSchema.TaggedEnum({
 	RetryFailed: {},
 	Route: {route: DeployRoute},
 	Select: inventoryMessages.Select,
-	Services: {}
+	Services: {},
+	Settled: {write: Schema.Finite}
 })
 
-export function acknowledge(previous: readonly Acknowledgment[], requested: Requested, now: DateTime.Utc) {
-	return [
-		...Array.filter(previous, ack => ack.id !== requested.id && DateTime.isLessThan(now, ack.until)),
-		{...requested, until: DateTime.add(now, {seconds: 8})}
-	]
+export function acknowledge(previous: readonly Acknowledgment[], requested: Requested, write: number) {
+	return [...Array.filter(previous, ack => ack.id !== requested.id), {...requested, write}]
 }
+
+// A landed Restart is said for eight seconds, timed by itself rather than by a clock that would redraw the whole screen.
+export const Settle = Command.make('Deploy/Settle', {args: {write: Schema.Finite}}, request =>
+	Effect.as(Effect.sleep('8 seconds'), Message.Settled({write: request.write}))
+)
 
 export function execute(operation: Operation, requested: Option.Option<Requested>) {
 	return pipe(
@@ -215,7 +220,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 						now,
 						request: pipe(
 							model.requested,
-							Array.findFirst(ack => model.admin && ack.id === value.item.id && DateTime.isLessThan(now, ack.until)),
+							Array.findFirst(ack => model.admin && ack.id === value.item.id),
 							Option.map(ack => ack.text)
 						)
 					},

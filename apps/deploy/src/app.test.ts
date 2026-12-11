@@ -140,17 +140,20 @@ it('replaces an implicit target only after its source confirms absence', () => {
 	assert.deepStrictEqual(confirmed.effectiveApp, Option.some(secondKey))
 })
 
-it('acknowledges each exact target without replacing another request, and prunes expiry', () => {
+it('acknowledges each exact target without replacing another request, and a repeat replaces its own', () => {
 	const restart = {id: first, text: 'Restart requested'} as const
 	const run = {id: second, text: 'Restart requested'} as const
-	const next = acknowledge(acknowledge([], restart, now), run, DateTime.add(now, {seconds: 1}))
+	const next = acknowledge(acknowledge([], restart, 1), run, 2)
 	assert.deepStrictEqual(
 		Array.map(next, ack => ack.id),
 		[first, second]
 	)
 	assert.deepStrictEqual(
-		Array.map(acknowledge(next, run, DateTime.add(now, {seconds: 8})), ack => ack.id),
-		[second]
+		Array.map(acknowledge(next, run, 3), ack => [ack.id, ack.write]),
+		[
+			[first, 1],
+			[second, 3]
+		]
 	)
 })
 

@@ -1,6 +1,7 @@
-import {Array, Function, Option} from 'effect'
+import {Array, DateTime, Function, Option} from 'effect'
 
 import type {PhoneHost} from '@deslop/components/native/grouped'
+import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {linkRow, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
@@ -20,9 +21,25 @@ function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
 	return {content: () => unavailable<never>(system, options), read: READY, title: ''} satisfies ColumnOptions<never>
 }
 
-// A fact's row; a port nobody can reach yet opens its Expose sheet from its own row.
+// A fact's row; a port nobody can reach yet opens its Expose sheet from its own row, and a running count such as uptime counts up in its own text, so the screen isn't redrawn each second.
 function factRow(screen: DeployScreen, fact: NonNullable<DeployScreen['detail']>['facts'][number]) {
 	const action = Option.getOrUndefined(fact.action)
+	const since = Option.getOrUndefined(fact.since)
+	if (since !== undefined) {
+		return row<never>(system, {
+			action: system
+				.Text<never>()
+				.prop('date', DateTime.toEpochMillis(since))
+				.prop('dateStyle', 'relative')
+				.prop('modifiers', [
+					SECONDARY,
+					Modifier.cases.monospacedDigit.make({}),
+					Modifier.cases.lineLimit.make({limit: 1})
+				]),
+			id: fact.id,
+			name: fact.label
+		})
+	}
 	if (action === undefined) return row<never>(system, {id: fact.id, name: fact.label, value: fact.value})
 	return linkRow<never>(system, {id: fact.id, name: fact.label, opens: 'inside', value: fact.value}, el =>
 		screen.choose(el, 'buttonPress', () => Option.some(action))
@@ -69,7 +86,7 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 	// What isn't charted has no figure to sit under, so its CPU is the first of its facts.
 	const facts = [
 		...(!app.charted && !app.scheduled && app.cpu !== '—'
-			? [{action: Option.none<string>(), id: 'cpu', label: 'CPU', value: app.cpu}]
+			? [{action: Option.none<string>(), id: 'cpu', label: 'CPU', since: Option.none<DateTime.Utc>(), value: app.cpu}]
 			: []),
 		...app.facts
 	]

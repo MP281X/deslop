@@ -77,7 +77,8 @@ export type SwiftUIViewsEncoded = {
 	Slot: {readonly extraProps?: Readonly<Record<string, Schema.Json>>; readonly name: string}
 	Spacer: {readonly minLength?: number}
 	Stack: {readonly alignment?: RowAlignment; readonly spacing?: number}
-	Text: {readonly text?: string}
+	// A `date` (epoch milliseconds) drawn in `dateStyle` instead of `text`, which the system keeps current by itself, such as an uptime counting up.
+	Text: {readonly date?: number; readonly dateStyle?: 'relative'; readonly text?: string}
 	Toggle: {readonly isOn?: boolean; readonly label?: string; readonly systemImage?: SFSymbol | undefined}
 	Unavailable: {
 		readonly description?: string | undefined

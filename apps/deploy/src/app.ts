@@ -19,6 +19,7 @@ import {
 	Dialog,
 	Model,
 	Message,
+	Settle,
 	acknowledge,
 	execute,
 	logsFrame,
@@ -282,15 +283,17 @@ const Screen = Component.define({
 		OperationDone: ($, message) => {
 			const exposed =
 				Operation.isAnyOf(['Expose'])(message.operation) && Option.exists($.model.dialog, Dialog.isAnyOf(['Expose']))
-			return $.evolve({
+			const write = $.model.writes.count + 1
+			const done = $.evolve({
 				...(exposed && {closed: $.model.dialog, dialog: Option.none()}),
 				executing: false,
 				requested: Option.match(message.requested, {
 					onNone: () => $.model.requested,
-					onSome: request => acknowledge($.model.requested, request, $.props.now)
+					onSome: request => acknowledge($.model.requested, request, write)
 				}),
-				writes: {count: $.model.writes.count + 1, feedback: 'success'}
+				writes: {count: write, feedback: 'success'}
 			})
+			return Option.isSome(message.requested) ? done.run(Settle.make({write})) : done
 		},
 		// The sheet the operation came from stays as it was, so the port and reach chosen survive the failure.
 		OperationFailed: ($, message) =>
@@ -373,14 +376,15 @@ const Screen = Component.define({
 					)
 				)
 			)
-		}
+		},
+		Settled: ($, message) => $.evolve({requested: Array.filter($.model.requested, ack => ack.write !== message.write)})
 	}
 })
 
 export type DeployScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 
 export const DeployApp = shellApp({
-	every: '1 second',
+	every: '1 minute',
 	name: 'Deploy',
 	props: Schema.Struct({route: DeployRoute}),
 	screen: Screen,
