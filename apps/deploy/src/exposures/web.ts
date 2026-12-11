@@ -60,7 +60,15 @@ function body(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 			Match.when('loading', () => h.progress.attr('aria-label', dialog.text)),
 			Match.when('failed', () => h.p.attr('role', 'alert').children(dialog.text)),
 			Match.when('empty', () => h.p.class('split-caption').children(dialog.text)),
-			Match.orElse(() => h.pre.attr('tabindex', '0').onMount(FollowLogs({})).children(dialog.text))
+			// The lines kept through a drop, then why they stopped arriving.
+			Match.orElse(() => [
+				h.pre.attr('tabindex', '0').onMount(FollowLogs({})).children(dialog.text),
+				...Option.toArray(
+					Option.map(dialog.problem, cause =>
+						h.p.class('split-caption').attr('role', 'status').children(`Stopped updating · ${cause}`)
+					)
+				)
+			])
 		)
 	}
 	return undefined
