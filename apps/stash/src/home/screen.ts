@@ -143,15 +143,10 @@ function changed(waiting: Waiting, notes: readonly NoteItem[]) {
 	})
 }
 
-// A write sent: its note's row waits from now, and a deleted share leaves its row at once. A second write on a note already waiting is not sent.
+// A write sent: its note's row waits from now. A second write on a note already waiting is not sent.
 export function begin(model: Model, action: Action) {
 	return Option.match(writtenNote(action), {
-		onNone: () =>
-			Option.some(
-				Action.isAnyOf(['Discard'])(action)
-					? ({...model, refused: Array.filter(model.refused, share => share.id !== action.id)} satisfies Model)
-					: model
-			),
+		onNone: () => Option.some(model),
 		onSome: id =>
 			Array.some(model.waiting, found => found.id === id)
 				? Option.none<Model>()
@@ -170,9 +165,12 @@ export function settle(model: Model, action: Action, problem: Option.Option<stri
 	const id = writtenNote(action)
 	const isWrite = !Action.isAnyOf(['OpenLink'])(action)
 	const feedback = Option.isSome(problem) ? 'error' : 'success'
+	// A deleted share leaves its row only once its file is gone, so a failed delete keeps it listed.
+	const gone = Action.isAnyOf(['Discard'])(action) && Option.isNone(problem) ? Option.some(action.id) : Option.none()
 	return {
 		...model,
 		problem: Option.orElse(problem, () => model.problem),
+		refused: Array.filter(model.refused, share => !Option.contains(gone, share.id)),
 		waiting: Array.filterMap(model.waiting, found => {
 			if (!Option.contains(id, found.id)) return Result.succeed(found)
 			if (Option.isSome(problem) || Action.isAnyOf(['Capture'])(action) || changed(found, valueOf(model.notes))) {

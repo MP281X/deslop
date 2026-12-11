@@ -354,12 +354,7 @@ const Screen = Component.define({
 			return $.evolve({search: {...$.model.search, result: input.result}})
 		},
 		SearchText: ($, input) => $.set(changeSearch($.model, input.text)),
-		// A share that could not be deleted is listed again by the next settle.
-		Settled: ($, input) => {
-			const next = $.set(settle($.model, input.action, input.problem))
-			if (!Action.isAnyOf(['Discard'])(input.action) || Option.isNone(input.problem)) return next
-			return next.run(Command.map(Settle.make({}), refused => Message.Refused({refused})))
-		},
+		Settled: ($, input) => $.set(settle($.model, input.action, input.problem)),
 		Tags: ($, input) => $.evolve({tags: input.result}),
 		Wake: $ => $.run(Command.map(Settle.make({}), refused => Message.Refused({refused})))
 	}

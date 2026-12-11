@@ -26,15 +26,21 @@ public final class StashNativeModule: Module {
 }
 
 private actor PendingShares {
-  private var settling = false
+  private var current: Task<[[String: String]], Error>?
+
+  // A settle that overlaps one in flight, as a foreground during a timed resend, waits for its answer rather than
+  // reporting an empty queue.
+  func settle() async throws -> [[String: String]] {
+    if let current { return try await current.value }
+    let task = Task { try await self.scan() }
+    current = task
+    defer { current = nil }
+    return try await task.value
+  }
 
   // No answer means iOS may still be sending. Accepted shares are let go; a final refusal is listed with the server's
   // reason until the person deletes it; any other failure is sent again, and is listed as waiting while it still fails.
-  func settle() async throws -> [[String: String]] {
-    guard !settling else { return [] }
-    settling = true
-    defer { settling = false }
-
+  private func scan() async throws -> [[String: String]] {
     let store = try ShareStore(app: .main)
     let manager = FileManager.default
     guard manager.fileExists(atPath: store.folder.path) else { return [] }
