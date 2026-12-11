@@ -142,7 +142,8 @@ export function systemSheet<M, R = never>(
 			Modifier.cases.navigationBarTitleDisplayMode.make({displayMode: 'inline'}),
 			Modifier.cases.navigationTitle.make({title: sheet.label}),
 			Modifier.cases.keyboardDismiss.make({}),
-			Modifier.cases.fittedSheet.make({large: sheet.large === true})
+			Modifier.cases.fittedSheet.make({large: sheet.large === true}),
+			...(sheet.anchor === undefined ? [] : [Modifier.cases.defaultScrollAnchor.make({anchor: sheet.anchor})])
 		])
 		.children(content)
 	const toolbar = Option.fromUndefinedOr(sheet.toolbar)

@@ -79,9 +79,9 @@ export function logsPage(
 	dialog: Extract<NonNullable<DeployScreen['dialog']>, {readonly _tag: 'Logs'}>,
 	common: SheetCommon
 ) {
-	// A Restart that fails while its logs are read says so over them.
+	// A Restart that fails while its logs are read says so over them. The sheet opens on the newest line and follows those that arrive.
 	function sheet(body: PhoneLeaf) {
-		return {...common, body: failureOver(screen, body), large: true} satisfies SheetOptions<PhoneLeaf>
+		return {...common, anchor: 'bottom', body: failureOver(screen, body), large: true} satisfies SheetOptions<PhoneLeaf>
 	}
 	if (dialog.state === 'failed') {
 		return sheet(

@@ -76,6 +76,8 @@ export const Modifier = Schema.TaggedUnion({
 	contentTransition: {transitionType: Schema.Literal('numericText')},
 	controlSize: {size: Schema.Literal('small')},
 	cornerRadius: {radius: Schema.Finite},
+	// Where a scroll view opens, and where it stays as its content grows: at the bottom, the newest line in view.
+	defaultScrollAnchor: {anchor: Schema.Literal('bottom')},
 	disabled: {disabled: Schema.Boolean},
 	dynamicTypeSize: {max: Schema.Literal('xxxLarge')},
 	// Deslop's own: a sheet's list sets the sheet as tall as its content, and lets a long one reach the full height.

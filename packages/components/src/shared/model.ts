@@ -26,6 +26,8 @@ export type ButtonOptions = {
 
 export type SheetOptions<Content> = {
 	actions?: Content | PaneContent<PaneLeaf<Content>>
+	// A sheet that grows at its end, such as logs, opens at its bottom and follows what arrives.
+	anchor?: 'bottom' | undefined
 	body: Content | PaneContent<PaneLeaf<Content>>
 	dismiss: Selection['back']
 	// A failure the iPhone shows as the system's alert, titled by `label`, never as a sheet.
