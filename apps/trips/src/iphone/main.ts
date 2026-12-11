@@ -40,6 +40,9 @@ import {nativeWorkspace} from '#workspace/iphone.ts'
 const EXTENSIONS = {'application/pdf': 'pdf', 'image/jpeg': 'jpg'} satisfies Record.ReadonlyRecord<DocumentMime, string>
 const TICKET_FAILED = 'The ticket could not be kept on this iPhone.'
 
+// The tickets of the flights ahead, kept whole in the app's own files.
+const tickets = new Directory(Paths.document, 'tickets')
+
 function snapshotFileFor(entry: SnapshotEntry) {
 	const name = `trips.snapshot.${entry}`
 	function access<A>(use: (file: File) => A) {
@@ -63,12 +66,21 @@ function snapshotFileFor(entry: SnapshotEntry) {
 
 const snapshots = {
 	read: entry => Effect.map(Effect.option(snapshotFileFor(entry).read), Option.flatten),
-	remove: entry => snapshotFileFor(entry).remove,
+	// The kept tickets go with the saved board, as on sign-out.
+	remove: entry =>
+		Effect.andThen(
+			snapshotFileFor(entry).remove,
+			entry === 'copy'
+				? Effect.try({
+						catch: cause => SnapshotError.make({cause}),
+						try: () => {
+							if (tickets.exists) tickets.delete()
+						}
+					})
+				: Effect.void
+		),
 	write: (entry, text) => snapshotFileFor(entry).write(text)
 } satisfies SnapshotStorage
-
-// The tickets of the flights ahead, kept whole in the app's own files.
-const tickets = new Directory(Paths.document, 'tickets')
 
 function ticketFiles(id: DocumentId) {
 	return Array.map(Record.values(EXTENSIONS), extension => new File(tickets, `${id}.${extension}`))
@@ -83,10 +95,13 @@ const keptTicket = Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.
 		catch: cause => FlightsError.make({cause: Option.some(cause), message: TICKET_FAILED}),
 		try: () => {
 			tickets.create({idempotent: true, intermediates: true})
-			const file = new File(tickets, `${id}.${EXTENSIONS[document.mime]}`)
-			file.create({overwrite: true})
-			file.writeSync(document.data)
-			return file
+			const name = `${id}.${EXTENSIONS[document.mime]}`
+			const partial = new File(tickets, `${name}.partial`)
+			partial.create({overwrite: true})
+			partial.writeSync(document.data)
+			// Only a whole ticket carries its own name, so one cut off mid-write is never opened.
+			partial.rename(name)
+			return new File(tickets, name)
 		}
 	})
 })

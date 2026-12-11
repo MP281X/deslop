@@ -6,6 +6,7 @@ import UIKit
 
 public final class TripsActivityModule: Module {
     private var observing: Task<Void, Never>?
+    private var arrivals: Task<Void, Never>?
     private var preview: DocumentPreview?
 
     public func definition() -> ModuleDefinition {
@@ -59,21 +60,42 @@ public final class TripsActivityModule: Module {
             return reply
         }.runOnQueue(.main)
 
-        // iOS drops a running activity on a restart or an update; the app starts again on its channel each one the server still shows and the phone no longer does.
-        AsyncFunction("restoreActivities") { (running: [RunningActivity]) throws in
-            let shown = Set(
-                Activity<LiveActivityAttributes>.activities
-                    .filter { $0.activityState == .active || $0.activityState == .stale }
-                    .compactMap(\.attributes.url)
-            )
-            for item in running where !shown.contains(item.url) {
-                _ = try Activity<LiveActivityAttributes>.request(
+        // A push-to-start can land while the app starts the same channel itself: the later copy ends.
+        OnCreate {
+            self.arrivals = Task { @MainActor in
+                for await _ in Activity<LiveActivityAttributes>.activityUpdates {
+                    await Self.endDuplicates()
+                }
+            }
+        }
+
+        OnDestroy {
+            self.arrivals?.cancel()
+        }
+
+        // iOS drops a running activity on a restart or an update: the app starts again on its channel each one the server still updates and the phone no longer shows, and ends any the server no longer updates or that names no channel. A channel Apple already deleted fails alone.
+        AsyncFunction("restoreActivities") { (running: [RunningActivity]) async in
+            let wanted = Set(running.map(\.channel))
+            var shown = Set<String>()
+            for activity in Activity<LiveActivityAttributes>.activities
+            where activity.activityState == .active || activity.activityState == .stale {
+                if let channel = activity.content.state.channel, wanted.contains(channel) {
+                    shown.insert(channel)
+                } else {
+                    await activity.end(nil, dismissalPolicy: .immediate)
+                }
+            }
+            for item in running where !shown.contains(item.channel) {
+                _ = try? Activity<LiveActivityAttributes>.request(
                     attributes: LiveActivityAttributes(url: item.url),
-                    content: ActivityContent(state: .init(name: item.name, props: item.props), staleDate: nil),
+                    content: ActivityContent(
+                        state: .init(channel: item.channel, name: item.name, props: item.props),
+                        staleDate: nil
+                    ),
                     pushType: .channel(item.channel)
                 )
             }
-        }.runOnQueue(.main)
+        }
 
         OnStartObserving("activityToken") {
             self.observing = Task { [weak self] in
@@ -90,6 +112,18 @@ public final class TripsActivityModule: Module {
         OnStopObserving("activityToken") {
             self.observing?.cancel()
             self.observing = nil
+        }
+    }
+
+    @MainActor
+    private static func endDuplicates() async {
+        var seen = Set<String>()
+        for activity in Activity<LiveActivityAttributes>.activities
+        where activity.activityState == .active || activity.activityState == .stale {
+            guard let channel = activity.content.state.channel else { continue }
+            if !seen.insert(channel).inserted {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
         }
     }
 

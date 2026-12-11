@@ -53,7 +53,9 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 				),
 				to: {city: endCity(pass, pass.to), code: pass.to.code, time: pass.to.time}
 			}),
-			Array.isReadonlyArrayNonEmpty(pass.documents) &&
+			// The page keeps no ticket files, so the saved board offers none.
+			!screen.local &&
+				Array.isReadonlyArrayNonEmpty(pass.documents) &&
 				section(
 					h,
 					'tickets',

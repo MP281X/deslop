@@ -322,8 +322,8 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 						Stream.filter(AsyncResult.isSuccess),
 						Stream.tap(result => snapshot.save(generation, Struct.pick(result.value, ['documents', 'flights']))),
 						Stream.mapEffect(result => keptTickets(result.value)),
-						Stream.changesWith(Array.makeEquivalence<DocumentId>(String.Equivalence)),
-						Stream.switchMap(ids => Stream.fromEffect(device.keepDocuments(ids, documentsOf(registry)))),
+						// Every board tries again what is missing, so a ticket a dropped connection cut off arrives later.
+						Stream.mapEffect(ids => device.keepDocuments(ids, documentsOf(registry))),
 						Stream.drain
 					)
 				})

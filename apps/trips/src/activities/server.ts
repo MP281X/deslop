@@ -28,7 +28,7 @@ import type {Leg} from './contract.ts'
 import {ACTIVITY_CATEGORIES, activityPhones, holds, ridingAlerts, showPlan, startAlert, urgencyOf} from './policy.ts'
 import type {Span} from './policy.ts'
 import {UNSTARTED, retirements} from './retirements.ts'
-import {dayUrl, runningOn} from './running.ts'
+import {contentState, dayUrl, runningOn} from './running.ts'
 import {startAnswers} from './start.ts'
 
 import {dayDoneOf, dayLineOf, dayStepsOf} from '#day/shared.ts'
@@ -41,8 +41,6 @@ import {PushError} from '#push/contract.ts'
 import {payloadFingerprints} from '#push/payload.ts'
 import type {Alert} from '#push/policy.ts'
 import {Push, asPushReadError, asPushSaveError} from '#push/server.ts'
-
-// A channel written down before its start is sent was never retired, so it carries the epoch where a retired one carries the time it was; that tells it from a started channel whose end Apple took, whose activity may be gone.
 
 // The day an activity shows, and the flight it is at.
 type Showing = {flight: Flight; journey: Journey; leg: Leg; now: DateTime.Utc; props: ActivityProps; window: Span}
@@ -154,7 +152,8 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					yield* asPushSaveError(
 						channels.recordRetirement({bundle: target.bundle, channel, props: Option.none(), retiredAt: UNSTARTED})
 					)
-					yield* starts.settle(yield* apns.startActivity(target, showing.leg, channel, body), target)
+					const started = {aps: {...body.aps, 'content-state': yield* contentState(channel, showing.props)}}
+					yield* starts.settle(yield* apns.startActivity(target, showing.leg, channel, started), target)
 					const row = {
 						abandonedUpdate: Option.none(),
 						bundle: target.bundle,
@@ -230,22 +229,25 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			const key = `refresh ${activity.channel}`
 			if (yield* channels.retries.held(key)) return
 			const shown = yield* Schema.encodeEffect(ActivityPropsJson)(activity.props)
-			const next = yield* Schema.encodeEffect(ActivityPropsJson)(showing.props)
-			if (next === shown && Array.isReadonlyArrayEmpty(riding)) return
-			const told = Array.match(riding, {
-				onEmpty: () => ({}),
-				onNonEmpty: alerts => ({
-					alert: {
-						body: line([
-							Option.some(Array.headNonEmpty(alerts).alert.body),
-							...Array.map(Array.tailNonEmpty(alerts), item => Option.some(item.alert.title))
-						]),
-						sound: 'default',
-						title: Array.headNonEmpty(alerts).alert.title
-					}
+			const state = yield* contentState(activity.channel, showing.props)
+			if (state.props === shown && Array.isReadonlyArrayEmpty(riding)) return
+			const props = {
+				'content-state': state,
+				event: 'update',
+				...Array.match(riding, {
+					onEmpty: () => ({}),
+					onNonEmpty: alerts => ({
+						alert: {
+							body: line([
+								Option.some(Array.headNonEmpty(alerts).alert.body),
+								...Array.map(Array.tailNonEmpty(alerts), item => Option.some(item.alert.title))
+							]),
+							sound: 'default',
+							title: Array.headNonEmpty(alerts).alert.title
+						}
+					})
 				})
-			})
-			const props = {'content-state': {name: ACTIVITY_NAME, props: next}, event: 'update', ...told}
+			}
 			const payload = yield* asPushSaveError(fingerprint(props))
 			if (Option.contains(activity.abandonedUpdate, payload)) return
 			// What the phones riding this update are told, recorded only once Apple accepts it.
