@@ -297,8 +297,8 @@ const Screen = Component.define({
 				'activation',
 				Stream.map(activated, () => Message.Wake())
 			),
-			// Shares Stash has not taken are sent again each minute until it does.
-			Array.isReadonlyArrayNonEmpty($.model.refused) &&
+			// Shares Stash has not taken are sent again each minute until it does; one it refused for good waits to be deleted.
+			Array.some($.model.refused, share => Option.isNone(share.refusal)) &&
 				Subscription.make(
 					'resend',
 					Stream.map(Stream.tick('1 minute'), () => Message.Wake())
@@ -343,7 +343,7 @@ const Screen = Component.define({
 				onNone: () => $.evolve({problem: input.problem}),
 				onSome: pasted => start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: pasted}))
 			}),
-		Refused: ($, input) => $.evolve({refused: input.refused}),
+		Refused: ($, input) => Option.match(input.refused, {onNone: () => $.model, onSome: refused => $.evolve({refused})}),
 		Route: ($, input) => {
 			const next = $.set(showing($.model, {...$.model, route: input.route}))
 			return slide(next, isTag, $.model.route, input.route)

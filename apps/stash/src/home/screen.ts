@@ -87,7 +87,7 @@ export const Message = UiSchema.TaggedEnum({
 	Open: {tag: TagName},
 	Page: {result: Model.fields.page, tag: Schema.String},
 	Pasted: {input: Schema.OptionFromOptional(Clipboard), problem: Schema.OptionFromOptional(Schema.String)},
-	Refused: {refused: Schema.Array(Refused)},
+	Refused: {refused: Schema.Option(Schema.Array(Refused))},
 	Route: {route: StashRoute},
 	Run: {action: Action},
 	Search: {result: Model.fields.notes, revision: Schema.Int},
@@ -273,10 +273,11 @@ export function recentOf(notes: readonly NoteItem[]) {
 	)
 }
 
-// A share Stash has not taken, named by the link it holds without its scheme, else by what was shared.
+// A share Stash has not taken, named by the link it holds without its scheme, else by what was shared, over why Stash refused it for good or that it is being sent again.
 export function shareRow(share: Refused) {
 	return {
 		id: share.id,
+		line: Option.getOrElse(share.refusal, Function.constant('Not sent · retrying')),
 		title: pipe(
 			Option.fromUndefinedOr(captureTarget(share.text)),
 			Option.map(String.replace(/^https?:\/\/(?:www\.)?/iu, '')),

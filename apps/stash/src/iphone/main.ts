@@ -1,4 +1,4 @@
-import {Effect, Layer, Option, Queue, Stream} from 'effect'
+import {Effect, Layer, Option, Queue, Schema, Stream} from 'effect'
 
 import {Router} from 'effect/ui'
 import {AppState, Linking} from 'react-native'
@@ -8,10 +8,11 @@ import {nativeSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {StashApp} from '#app'
-import {Device, StashRoute, layerStash} from '#reads'
+import {Device, Refused, StashRoute, layerStash} from '#reads'
 
 import {StashPhone} from '#home/iphone.ts'
 import {StashNative} from '#media/iphone.ts'
+import {NotesError} from '#notes/contract.ts'
 import {atDevice} from '#notes/shared.ts'
 
 const activation = Stream.callback<void>(queue =>
@@ -35,7 +36,11 @@ const layerDevice = Layer.succeed(Device, {
 		yield* atDevice('The link could not be opened.', () => Linking.openURL(url))
 	}),
 	savePhoto: Option.none(),
-	settleShares: atDevice('Queued shares could not be sent.', StashNative.settleShares)
+	settleShares: Effect.flatMap(atDevice('Queued shares could not be sent.', StashNative.settleShares), reply =>
+		Effect.mapError(Schema.decodeUnknownEffect(Schema.Array(Refused))(reply), cause =>
+			NotesError.make({cause: Option.some(cause), message: 'Queued shares could not be read.', reason: Option.none()})
+		)
+	)
 })
 
 // The share extension reads the session this module keeps, so the shell signs in to it, and an app that cannot reach Auth is still signed out here.

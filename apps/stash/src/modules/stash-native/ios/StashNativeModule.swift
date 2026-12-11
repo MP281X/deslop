@@ -28,8 +28,8 @@ public final class StashNativeModule: Module {
 private actor PendingShares {
   private var settling = false
 
-  // No answer means iOS may still be sending. Accepted shares and final refusals are let go; any other failure is sent
-  // again, and is listed as waiting while it still fails.
+  // No answer means iOS may still be sending. Accepted shares are let go; a final refusal is listed with the server's
+  // reason until the person deletes it; any other failure is sent again, and is listed as waiting while it still fails.
   func settle() async throws -> [[String: String]] {
     guard !settling else { return [] }
     settling = true
@@ -57,8 +57,10 @@ private actor PendingShares {
           continue
         }
       }
-      if answer.accepted || answer.final {
+      if answer.accepted {
         Self.remove(body)
+      } else if answer.final {
+        refused.append(Self.waiting(body, refusal: answer.message))
       } else {
         refused.append(Self.waiting(body))
       }
@@ -78,13 +80,21 @@ private actor PendingShares {
     return answer
   }
 
-  // A share the person deleted is never sent again, whatever its answer so far.
+  // A share the person deleted is never sent again, whatever its answer so far; a file already gone is deleted.
   func discard(id: String) throws {
     guard UUID(uuidString: id) != nil else { throw URLError(.badURL) }
     let store = try ShareStore(app: .main)
     for kind in ["json", "jpg"] {
-      Self.remove(store.folder.appendingPathComponent(id).appendingPathExtension(kind))
+      let body = store.folder.appendingPathComponent(id).appendingPathExtension(kind)
+      try Self.delete(body)
+      try Self.delete(ShareAnswer.file(for: body))
     }
+  }
+
+  private static func delete(_ file: URL) throws {
+    do {
+      try FileManager.default.removeItem(at: file)
+    } catch CocoaError.fileNoSuchFile {}
   }
 
   private static func remove(_ body: URL) {
@@ -96,11 +106,16 @@ private actor PendingShares {
     let text: String
   }
 
-  private static func waiting(_ body: URL) -> [String: String] {
+  private static func waiting(_ body: URL, refusal: String? = nil) -> [String: String] {
     let text =
       body.pathExtension == "json"
       ? ((try? JSONDecoder().decode(Queued.self, from: Data(contentsOf: body)))?.text ?? "Shared text") : "Photo"
-    return ["id": body.deletingPathExtension().lastPathComponent, "text": text]
+    var share = ["id": body.deletingPathExtension().lastPathComponent, "text": text]
+    if let refusal {
+      let reason = refusal.trimmingCharacters(in: .whitespacesAndNewlines)
+      share["refusal"] = reason.isEmpty ? "Stash refused it." : reason
+    }
+    return share
   }
 
   private static func route(for body: URL) -> (path: String, type: String)? {

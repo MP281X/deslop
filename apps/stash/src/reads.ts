@@ -1,18 +1,4 @@
-import {
-	Array,
-	Cause,
-	Context,
-	DateTime,
-	Effect,
-	Function,
-	Layer,
-	Option,
-	Order,
-	Predicate,
-	Schema,
-	Stream,
-	pipe
-} from 'effect'
+import {Cause, Context, DateTime, Effect, Function, Layer, Option, Order, Predicate, Schema, Stream, pipe} from 'effect'
 
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {Command, Route, Router} from 'effect/ui'
@@ -57,9 +43,13 @@ export function tagOf(route: StashRoute) {
 export type ShareId = typeof ShareId.Type
 export const ShareId = Schema.String.pipe(Schema.brand('ShareId'))
 
-// A save the share extension sent that Stash couldn’t take yet, sent again each minute until it does or is deleted.
+// A save the share extension sent that Stash couldn’t take yet, sent again each minute until it does or is deleted; one Stash refused for good says why and waits to be deleted.
 export type Refused = typeof Refused.Type
-export const Refused = Schema.Struct({id: ShareId, text: Schema.String})
+export const Refused = Schema.Struct({
+	id: ShareId,
+	refusal: Schema.OptionFromOptionalKey(Schema.String),
+	text: Schema.String
+})
 
 const newestFirst = listReducer(
 	pipe(
@@ -234,8 +224,11 @@ export class ReadPaste extends Command.Service<ReadPaste>()('Stash/ReadPaste', {
 	static readonly layer = this.toLayer(Effect.succeed(request => Effect.matchCause(request.offer.read, pasted)))
 }
 
-// The saves the share extension queued, once the account answers: the failed ones stay for Retry.
-export class Settle extends Command.Service<Settle>()('Stash/Settle', {args: {}, success: Schema.Array(Refused)}) {
+// The saves the share extension queued, once the account answers: the failed ones stay for Retry. None when the queue could not be read, so the last look stands.
+export class Settle extends Command.Service<Settle>()('Stash/Settle', {
+	args: {},
+	success: Schema.Option(Schema.Array(Refused))
+}) {
 	static readonly layer = this.toLayer(
 		Effect.map(services, use =>
 			Effect.fnUntraced(function* () {
@@ -245,11 +238,14 @@ export class Settle extends Command.Service<Settle>()('Stash/Settle', {args: {},
 						yield* Effect.option(AtomRegistry.getResult(use.registry, use.reads.account, {suspendOnWaiting: true}))
 					)
 				) {
-					return []
+					return Option.none()
 				}
-				// A failed hand-over leaves every save queued for the next time Stash opens.
-				return yield* Effect.catchTag(use.device.settleShares, 'NotesError', error =>
-					Effect.as(Effect.logWarning('Queued shares could not be settled', error), Array.empty<Refused>())
+				// A failed hand-over leaves every save queued for the next look.
+				return yield* use.device.settleShares.pipe(
+					Effect.asSome,
+					Effect.catchTag('NotesError', error =>
+						Effect.as(Effect.logWarning('Queued shares could not be settled', error), Option.none())
+					)
 				)
 			})
 		)

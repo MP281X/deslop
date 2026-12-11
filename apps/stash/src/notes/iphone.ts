@@ -137,7 +137,7 @@ export function unsentRow(screen: StashScreen, scheme: Scheme, share: ReturnType
 			id: key,
 			mark: symbolTile(scheme, 'square.and.arrow.up'),
 			name: share.title,
-			subtitle: 'Not sent · retrying'
+			subtitle: share.line
 		}),
 		id: key
 	})
