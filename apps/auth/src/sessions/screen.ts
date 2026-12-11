@@ -57,8 +57,8 @@ function sessionDescription(session: ListedSession, now: DateTime.Utc) {
 export const sessionsFields = {
 	// The session whose end failed, which its page says until another is chosen or asked to end.
 	endFailed: Schema.OptionFromOptional(SessionId),
-	// The session whose end is on its way: its row waits in place until the read drops it or the end fails.
-	endPending: Schema.OptionFromOptional(SessionId),
+	// The sessions whose end is on its way: each row waits in place until the read drops it or its end fails.
+	endPending: Schema.HashSet(SessionId),
 	ending: Schema.OptionFromOptional(Ending),
 	requests: RequestsRead,
 	sessions: SessionsRead

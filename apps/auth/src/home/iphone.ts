@@ -1,4 +1,4 @@
-import {Array, Filter, Function, Option, pipe} from 'effect'
+import {Array, Filter, Function, HashSet, Option, pipe} from 'effect'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
 import {compactCountFormat, countFormat} from '@deslop/components/format'
@@ -83,7 +83,7 @@ function figure(scheme: Scheme, counts: ReturnType<typeof countOver>) {
 function sessionRow(screen: ListedScreen, scheme: Scheme, session: BoardRow, span: readonly number[]) {
 	const sent = countOver(session.counts, span)
 	const id = paneId(Pane.cases.Session.make({id: session.id}))
-	const pending = Option.contains(screen.endPending, session.id)
+	const pending = HashSet.has(screen.endPending, session.id)
 	return swipeRow<never>(system, {
 		actions: session.current ? [] : [endItem(session, 'list')],
 		choose: screen.chooseSession,

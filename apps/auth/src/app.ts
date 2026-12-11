@@ -1,4 +1,4 @@
-import {Equal, Function, Option, Predicate, Schema, pipe} from 'effect'
+import {Equal, Function, HashSet, Option, Predicate, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -54,7 +54,7 @@ const Screen = Component.define({
 		admission: Option.none(),
 		denying: Option.none(),
 		endFailed: Option.none(),
-		endPending: Option.none(),
+		endPending: HashSet.empty(),
 		ending: Option.none(),
 		people: AsyncResult.initial(),
 		requests: AsyncResult.initial(),
@@ -232,7 +232,7 @@ const Screen = Component.define({
 				admission: Option.none(),
 				denying: Option.none(),
 				endFailed: Option.none(),
-				endPending: Option.none(),
+				endPending: HashSet.empty(),
 				ending: Option.none(),
 				people: AsyncResult.initial(),
 				requests: AsyncResult.initial(),
@@ -303,7 +303,11 @@ const Screen = Component.define({
 					onNone: () => $.model,
 					// The session's row and page stay, waiting, until the sessions read no longer lists it.
 					onSome: viewer =>
-						$.evolve({endFailed: Option.none(), endPending: Option.some(message.id), ending: Option.none()}).run(
+						$.evolve({
+							endFailed: Option.none(),
+							endPending: HashSet.add($.model.endPending, message.id),
+							ending: Option.none()
+						}).run(
 							Command.match(EndSession.make({id: message.id}), {
 								onFailure: () => Message.SessionEndFailed({id: message.id, viewer: viewer.id}),
 								onSuccess: () => Message.SessionEnded({viewer: viewer.id})
@@ -343,7 +347,7 @@ const Screen = Component.define({
 			if (!isViewer($.model.account, message.viewer)) return $.model
 			return $.evolve({
 				endFailed: Option.some(message.id),
-				endPending: Option.none(),
+				endPending: HashSet.remove($.model.endPending, message.id),
 				writes: written($.model.writes, 'error')
 			})
 		},
@@ -354,7 +358,7 @@ const Screen = Component.define({
 		Sessions: ($, message) => {
 			if (!isMember($.model.account, message.viewer)) return $.model
 			return $.evolve({
-				endPending: Option.filter($.model.endPending, id => isListed(message.result, id)),
+				endPending: HashSet.filter($.model.endPending, id => isListed(message.result, id)),
 				sessions: message.result
 			}).run(...leaveGone($.model.route, {sessions: message.result}, message.viewer))
 		},

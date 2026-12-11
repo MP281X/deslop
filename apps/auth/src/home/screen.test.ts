@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, DateTime, Option} from 'effect'
+import {Array, Cause, DateTime, HashSet, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -56,7 +56,7 @@ function modelOf(
 		admission: Option.none(),
 		denying: Option.none(),
 		endFailed: Option.none(),
-		endPending: Option.none(),
+		endPending: HashSet.empty(),
 		ending: Option.none(),
 		people: AsyncResult.initial(),
 		requests,

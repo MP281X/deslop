@@ -1,4 +1,4 @@
-import {Option, pipe} from 'effect'
+import {HashSet, Option, pipe} from 'effect'
 
 import {command} from '@deslop/components/native/commands'
 import {confirmFrom} from '@deslop/components/native/confirmation'
@@ -77,7 +77,7 @@ export function sessionDetail(
 						system,
 						command<never>(
 							system,
-							{...endItem(options.session, 'page'), disabled: Option.contains(screen.endPending, options.session.id)},
+							{...endItem(options.session, 'page'), disabled: HashSet.has(screen.endPending, options.session.id)},
 							screen.chooseSession
 						),
 						endQuestion(screen, options.session, 'page')
