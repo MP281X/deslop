@@ -1,10 +1,9 @@
 import {Array, Option} from 'effect'
 
-import type {SFSymbol} from '@deslop/components/model'
 import {boardingPassHero} from '@deslop/components/native/hero'
-import {Modifier} from '@deslop/components/native/modifiers'
 import {linkRow, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
+import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
@@ -63,7 +62,8 @@ function passList(screen: TripsScreen, scheme: Scheme, id: string, pass: Boardin
 									symbol: doc.mime === 'application/pdf' ? 'doc.text' : 'photo',
 									tint: palettes[scheme].secondary
 								}),
-								name: doc.label
+								name: doc.label,
+								opens: 'outside'
 							},
 							el => screen.openDocument(el, 'buttonPress', doc.id)
 						)
@@ -90,7 +90,9 @@ function passList(screen: TripsScreen, scheme: Scheme, id: string, pass: Boardin
 						'then',
 						'Then',
 						// The onward leg opens over this one, so Back returns to it.
-						linkRow<never>(system, passRow(scheme, found), el => screen.connect(el, 'buttonPress', found.target))
+						linkRow<never>(system, {...passRow(scheme, found), opens: 'inside'}, el =>
+							screen.connect(el, 'buttonPress', found.target)
+						)
 					)
 				)
 			),
@@ -105,31 +107,22 @@ function passList(screen: TripsScreen, scheme: Scheme, id: string, pass: Boardin
 	})
 }
 
-function unavailable(title: string, symbol: SFSymbol) {
-	return {
-		// The same centred state as the list's, over the whole column, so both halves sit at one height.
-		content: () =>
-			system
-				.Unavailable<never>()
-				.prop('title', title)
-				.prop('systemImage', symbol)
-				.prop('modifiers', [
-					Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)}),
-					Modifier.cases.ignoreSafeArea.make({})
-				]),
-		read: READY,
-		title: ''
-	} satisfies ColumnOptions<never>
-}
-
 // The leg open beside or over the list: the one chosen, else the next one.
 export function detail(screen: TripsScreen, scheme: Scheme) {
 	return Option.match(Option.all({board: screen.board, id: screen.defaultId}), {
-		onNone: () => {
-			if (screen.loading) return {...unavailable('', 'airplane'), read: {...READY, loading: true}}
-			if (screen.missing) return unavailable('Not Found', 'questionmark.folder')
-			return unavailable('No Flights', 'airplane')
-		},
+		// With no leg, the list says so once; the detail beside it stays blank.
+		onNone: () =>
+			({
+				content: () =>
+					screen.missing &&
+					unavailable<never>(system, {
+						cause: 'This leg is no longer on the board.',
+						symbol: 'questionmark.folder',
+						title: 'Not Found'
+					}),
+				read: screen.loading ? {...READY, loading: true} : READY,
+				title: ''
+			}) satisfies ColumnOptions<never>,
 		onSome: found => ({
 			content: () => passList(screen, scheme, found.id, found.board),
 			read: READY,

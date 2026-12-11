@@ -4,6 +4,7 @@ import {countPart} from '@deslop/components/format'
 import type {SheetOptions} from '@deslop/components/model'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {Modifier} from '@deslop/components/native/modifiers'
 import type {Content} from '@deslop/components/native/pane'
@@ -12,7 +13,7 @@ import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {formField} from '@deslop/components/native/writing-field'
-import {accountNotice, shellProblem} from '@deslop/components/shell'
+import {shellProblem} from '@deslop/components/shell'
 import {hues, palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
@@ -58,7 +59,6 @@ function entrySheet(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, sheet: 
 			)
 		),
 		dismiss: screen.directory.dismissSheet,
-		height: 0.4,
 		label: replace ? 'Replace Key' : 'Add',
 		open: true,
 		pending: screen.busy,
@@ -97,7 +97,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 					splitPane<never>(h, system, {
 						detail: detail(h, screen, scheme, directory),
 						list: {
-							content: () => home(h, screen, scheme, directory),
+							content: layout => home(h, screen, scheme, directory, layout),
 							read: screen.directory.lists.read,
 							subtitle: pipe(
 								screen.directory.lists.note,
@@ -114,6 +114,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 								),
 								Option.getOrUndefined
 							),
+							subtitled: true,
 							title: 'Gateway',
 							toolbar: {
 								actions: [...screen.toolbar.actions, {id: 'add', label: 'Add', symbol: 'plus'}],
@@ -127,7 +128,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 							Option.map(screen.directory.entrySheet, sheet => entrySheet(h, screen, scheme, sheet))
 						)
 					}),
-					...Option.toArray(accountNotice(h, ui, screen.signOutProblem))
+					accountAlert<never>(system, screen.accountSignOut)
 				)
 			},
 			onSome: Function.identity

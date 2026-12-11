@@ -56,7 +56,8 @@ type Dialog = typeof Dialog.Type
 
 export const Dialog = Schema.TaggedUnion({
 	Delete: {id: FlightId, name: Schema.String, pending: Schema.Boolean},
-	Failure: {text: Schema.String}
+	// A write that failed: what failed, such as “Couldn’t Delete FR 206”, and why.
+	Failure: {text: Schema.String, title: Schema.String}
 })
 
 export type Model = typeof Model.Type
@@ -191,7 +192,12 @@ export const update = {
 				onSome: dialog =>
 					Option.match(message.error, {
 						onNone: () => $.evolve({dialog: message.saved ? Option.none() : Option.some({...dialog, pending: false})}),
-						onSome: error => $.evolve({dialog: Option.some(Dialog.cases.Failure.make({text: writeProblem(error)}))})
+						onSome: error =>
+							$.evolve({
+								dialog: Option.some(
+									Dialog.cases.Failure.make({text: writeProblem(error), title: `Couldn’t Delete ${dialog.name}`})
+								)
+							})
 					})
 			})
 		),

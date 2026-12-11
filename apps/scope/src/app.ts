@@ -20,7 +20,6 @@ export function scopeApp() {
 	const navigation = scopeNavigation()
 	const app = shellApp({
 		every: '30 seconds',
-		missing: 'Page not found',
 		name: 'Scope',
 		props: Schema.Struct({route: ScopeRoute}),
 		screen: screenFor(navigation),

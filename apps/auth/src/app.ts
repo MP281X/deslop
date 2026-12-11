@@ -356,7 +356,6 @@ export type AuthScreen = ReturnType<typeof withSignOut>
 
 export const App = shellApp({
 	every: '1 minute',
-	missing: 'Page not found',
 	name: 'Auth',
 	props: Schema.Struct({route: AuthRoute}),
 	screen: Screen,

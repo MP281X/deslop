@@ -14,7 +14,7 @@ import {paneChildren} from '#src/shared/model.ts'
 import type {SheetOptions} from '#src/shared/model.ts'
 import type {Scheme} from '#src/shared/styles.ts'
 
-// What an open sheet or confirmation presents over a screen that has no list beside it.
+// What an open sheet, confirmation or failure presents over a screen.
 export function overlay<M, R>(
 	h: Native.H<M>,
 	ui: SwiftUI,
@@ -25,7 +25,7 @@ export function overlay<M, R>(
 		systemConfirmation(ui, sheet),
 		pipe(
 			sheet,
-			Option.filter(open => open.open && open.confirmation === undefined),
+			Option.filter(open => open.open && open.confirmation === undefined && open.failure === undefined),
 			Option.map(open =>
 				ui
 					.Host<M>()

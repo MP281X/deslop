@@ -20,7 +20,6 @@ export function bookingSheet(h: PhoneHost, ui: PhoneUi, system: SwiftUI, screen:
 			ui.caption(h, bookingInstructions)
 		],
 		dismiss: screen.cancel,
-		height: 0.6,
 		label: 'Add booking',
 		open: screen.pasteOpen,
 		pending: screen.pending

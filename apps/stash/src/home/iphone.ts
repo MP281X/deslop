@@ -1,12 +1,16 @@
 import {Array, Option, pipe} from 'effect'
 
+import {failureAlert} from '@deslop/components/components'
 import {countPart} from '@deslop/components/format'
+import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
+import type {Leaf} from '@deslop/components/native/pane'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
-import {accountNotice, shellProblem} from '@deslop/components/shell'
+import {shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 
 import type {StashScreen} from '#app'
@@ -23,6 +27,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 					detail: detail(screen, scheme),
 					list: {
 						content: () => saved(h, screen, scheme),
+						noun: 'Notes',
 						read: screen.notesRead,
 						subtitle: pipe(
 							[countPart(screen.home.notes.length, 'note', 'notes'), countPart(screen.home.tags.length, 'tag', 'tags')],
@@ -31,12 +36,21 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 							Option.liftPredicate(text => text !== ''),
 							Option.getOrUndefined
 						),
+						subtitled: true,
 						title: 'Stash',
 						toolbar: screen.toolbar
 					},
 					retry: screen.retry
 				}),
-				...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
+				// A failed action is the system's alert, never a row in the list.
+				overlay(h, system, {
+					sheet: Option.getOrUndefined(
+						Option.map(screen.actionProblem, cause =>
+							failureAlert<Leaf<never>>({cause, dismiss: screen.dismissProblem, title: 'Couldn’t Complete the Action'})
+						)
+					)
+				}),
+				accountAlert<never>(system, screen.accountSignOut)
 			)
 		)
 	})

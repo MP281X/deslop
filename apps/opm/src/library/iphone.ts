@@ -6,6 +6,7 @@ import {seriesHero} from '@deslop/components/native/hero'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
+import {unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
 import type {PaneRead} from '@deslop/components/panes'
@@ -57,7 +58,13 @@ export function home(screen: OpmScreen, scheme: Scheme) {
 		}),
 		Array.filter(shelf => shelf.total > 0)
 	)
-	if (Array.isReadonlyArrayEmpty(shelves)) return system.Unavailable<never>().prop('title', 'No Chapters')
+	if (Array.isReadonlyArrayEmpty(shelves)) {
+		return unavailable<never>(system, {
+			cause: 'OPM lists each chapter once it is out.',
+			symbol: 'book.closed',
+			title: 'No Chapters'
+		})
+	}
 	function seriesRow(shelf: Shelf) {
 		return row<never>(system, {
 			color: shelf.fresh > 0 ? hue : undefined,
@@ -175,7 +182,12 @@ function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow) {
 				),
 			system.Slot<never>().prop('name', 'content').children(chapterRing(scheme, chapter))
 		)
-	return swipeRow(system, chapter.data.id, labeled, Array.fromNullishOr(chapter.mark), screen.choose)
+	return swipeRow(system, {
+		actions: Array.fromNullishOr(chapter.mark),
+		choose: screen.choose,
+		content: labeled,
+		id: chapter.data.id
+	})
 }
 
 // The series chosen, else the one the home leaves beside it: series hero over every chapter, newest first.
@@ -183,7 +195,13 @@ export function detail(screen: OpmScreen, scheme: Scheme, read: PaneRead) {
 	const hue = palettes[scheme].accent.opm
 	return {
 		content: () => {
-			if (screen.chapters.empty) return system.Unavailable<never>().prop('title', 'No Chapters')
+			if (screen.chapters.empty) {
+				return unavailable<never>(system, {
+					cause: 'OPM lists each chapter once it is out.',
+					symbol: 'book.closed',
+					title: 'No Chapters'
+				})
+			}
 			const fresh = Array.countBy(screen.chapters.rows, chapter => chapter.fresh)
 			const target = resumeTarget(screen.chapters.rows)
 			const cover = Option.flatMap(Array.head(screen.chapters.rows), chapter =>

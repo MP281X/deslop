@@ -10,12 +10,22 @@ import {drawAs} from './drawing.ts'
 import {Modifier, SECONDARY} from './modifiers.ts'
 import type {TextStyle} from './modifiers.ts'
 import {systemText} from './recycled.ts'
+import {unavailableView} from './states.ts'
 import {NO_SEPARATOR, hosted, system} from './swift-ui.ts'
 
-import type {Components} from '#src/shared/components.ts'
-import type {PaneLeaf} from '#src/shared/model.ts'
+import type {Components, MessageKind} from '#src/shared/components.ts'
+import type {PaneLeaf, SFSymbol} from '#src/shared/model.ts'
 import {palettes} from '#src/shared/styles.ts'
 import type {Hue, Scheme} from '#src/shared/styles.ts'
+
+// A whole-screen message's symbol; work under way has none, its spinner says it.
+const MESSAGE_SYMBOLS = {
+	failure: 'exclamationmark.triangle',
+	missing: 'questionmark.folder',
+	refused: 'hand.raised',
+	'sign-in': 'person.crop.circle',
+	waiting: 'hourglass'
+} as const satisfies Record<Exclude<MessageKind, 'busy'>, SFSymbol>
 
 // The drawing for one app: its hue tints the chart.
 export function nativeComponents<M>(appearance: {
@@ -57,23 +67,18 @@ export function nativeComponents<M>(appearance: {
 					Modifier.cases.font.make({design: Option.some('monospaced'), textStyle: Option.some('caption')})
 				])
 			),
-		message: (h, text, actions) =>
+		message: (h, options, actions) =>
 			mount(
-				system
-					.Unavailable<M>()
-					.prop('title', text)
-					.prop('systemImage', 'exclamationmark.circle')
-					.children(
-						system
-							.Slot<M>()
-							.prop('name', 'actions')
-							// A message with nothing to press is one the screen waits on, such as a sign-in.
-							.children(
-								Array.isReadonlyArrayEmpty(actions)
-									? system.Progress<M>()
-									: Array.map(actions, action => hosted(h, system, action))
-							)
-					)
+				unavailableView<M>(
+					system,
+					{
+						cause: options.cause,
+						title: options.title,
+						...(options.kind !== 'busy' && {symbol: MESSAGE_SYMBOLS[options.kind]})
+					},
+					// Work under way, such as a sign-in, waits on a spinner; every other message offers its buttons.
+					options.kind === 'busy' ? [system.Progress<M>()] : Array.map(actions, action => hosted(h, system, action))
+				)
 			),
 		notice: (_h, text) => mount(system.Column<M>().children(quietText(text, 'callout'))),
 		paragraph: (_h, text, alert) =>
@@ -83,7 +88,6 @@ export function nativeComponents<M>(appearance: {
 					...(alert ? [Modifier.cases.foregroundStyle.make({style: palettes[scheme].error})] : [])
 				])
 			),
-		regularSheetHeight: Option.some(0.58),
 		view: (h, options, children) => box(h, system, scheme, options, children)
 	}
 }

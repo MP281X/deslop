@@ -4,6 +4,7 @@ import {countFormat} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {list, row, section} from '@deslop/components/native/pane'
+import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -18,16 +19,6 @@ export function saved(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
 	const error = palettes[scheme].error
 	const quiet = palettes[scheme].secondary
 	const answer = [
-		...Option.toArray(
-			Option.map(screen.actionProblem, problem =>
-				row<never>(system, {
-					color: error,
-					id: 'problem',
-					mark: tagMark(scheme, 'exclamationmark.triangle', error),
-					name: problem
-				})
-			)
-		),
 		// Shares Stash has not taken yet; they are sent again by themselves.
 		...Array.map(screen.home.refused, share =>
 			row<never>(system, {
@@ -76,14 +67,11 @@ export function saved(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
 					!found.loading &&
 						Array.isReadonlyArrayEmpty(named) &&
 						Array.isReadonlyArrayEmpty(notes) &&
-						system
-							.Unavailable<never>()
+						unavailable<never>(system, {
+							symbol: found.failed ? 'exclamationmark.triangle' : 'magnifyingglass',
+							title: found.failed ? 'Couldn’t Search Notes' : `No Results for “${String.trim(screen.searchText)}”`
+						})
 							.key('none')
-							.prop(
-								'title',
-								found.failed ? 'Couldn’t Search Notes' : `No Results for “${String.trim(screen.searchText)}”`
-							)
-							.prop('systemImage', found.failed ? 'exclamationmark.triangle' : 'magnifyingglass')
 							.prop('modifiers', [Modifier.cases.listRowBackground.make({color: '#00000000'})])
 				]
 			}

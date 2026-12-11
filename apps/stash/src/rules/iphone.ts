@@ -6,6 +6,7 @@ import {text} from '@deslop/components/native/grouped'
 import {SECONDARY, Modifier} from '@deslop/components/native/modifiers'
 import {list, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
+import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
@@ -298,9 +299,10 @@ function rules(
 }
 
 // The detail's one empty state, said only once the notes are read, as on the web; until then it waits, or says their read failed with Retry.
-function unavailable(screen: StashScreen, title: string, symbol: SFSymbol) {
+function unavailableColumn(screen: StashScreen, options: Parameters<typeof unavailable<never>>[1]) {
 	return {
-		content: () => system.Unavailable<never>().prop('title', title).prop('systemImage', symbol),
+		content: () => unavailable<never>(system, options),
+		noun: 'Notes',
 		read: absenceConfirmed(screen.notesRead) ? READY : screen.notesRead,
 		title: ''
 	} satisfies ColumnOptions<never>
@@ -309,12 +311,21 @@ function unavailable(screen: StashScreen, title: string, symbol: SFSymbol) {
 // The detail beside or over the list: the tag chosen, else the one the rules changed in last, its rules added and rewritten over the range, then the rest of its page.
 export function detail(screen: StashScreen, scheme: Scheme): ColumnOptions<never> {
 	return Option.match(screen.detail, {
-		onNone: () => unavailable(screen, 'No Rules Yet', 'text.book.closed'),
+		onNone: () =>
+			unavailableColumn(screen, {
+				cause: 'Rules appear once Stash tags a saved link.',
+				symbol: 'text.book.closed',
+				title: 'No Rules Yet'
+			}),
 		onSome: found => {
 			const tag = found.tag
 			// A tag in the route that no note carries.
 			if (Array.isReadonlyArrayEmpty(found.notes) && Option.isSome(screen.selection.id)) {
-				return unavailable(screen, 'Not Found', 'questionmark.folder')
+				return unavailableColumn(screen, {
+					cause: 'No saved note carries this tag.',
+					symbol: 'questionmark.folder',
+					title: 'Not Found'
+				})
 			}
 			return {
 				content: () =>
@@ -333,6 +344,7 @@ export function detail(screen: StashScreen, scheme: Scheme): ColumnOptions<never
 								)
 						]
 					}),
+				noun: 'Rules',
 				read: screen.pageRead,
 				subtitle: countOf(found.notes.length, 'note', 'notes'),
 				title: tag

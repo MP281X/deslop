@@ -1,10 +1,10 @@
 import {Array, Function, Option} from 'effect'
 
-import type {SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {heroMetrics} from '@deslop/components/native/hero'
-import {list, row, rowAction, section} from '@deslop/components/native/pane'
+import {linkRow, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
+import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
@@ -18,24 +18,29 @@ import {machinePage, noticeSection, problemRow, withChart} from '#machine/iphone
 import type {Directory} from '#machine/iphone.ts'
 import {historyRead} from '#machine/screen.ts'
 
-function unavailable(title: string, symbol: SFSymbol) {
-	return {
-		content: () => system.Unavailable<never>().prop('title', title).prop('systemImage', symbol),
-		read: READY,
-		title: ''
-	} satisfies ColumnOptions<never>
+function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
+	return {content: () => unavailable<never>(system, options), read: READY, title: ''} satisfies ColumnOptions<never>
 }
 
 // The detail beside or over the list: the machine or the service chosen, else the first service. Its toolbar is what the service can do.
 export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory) {
 	const toolbar = {actions: screen.actions, choose: screen.choose}
-	const hue = palettes[directory.scheme].accent.deploy
 	const app = screen.detail
 	if (screen.machineSelected) return {...machinePage(h, screen, directory), toolbar}
 	if (app === undefined) {
 		if (Option.isNone(screen.machine)) return {content: Function.constUndefined, read: screen.inventoryRead, title: ''}
-		if (Option.isSome(screen.id) && screen.routeMissing) return unavailable('Not Found', 'questionmark.folder')
-		return unavailable('No Apps', 'tray')
+		if (Option.isSome(screen.id) && screen.routeMissing) {
+			return unavailableColumn({
+				cause: 'This service is no longer on the machine.',
+				symbol: 'questionmark.folder',
+				title: 'Not Found'
+			})
+		}
+		return unavailableColumn({
+			cause: 'Services appear here once the machine runs one.',
+			symbol: 'tray',
+			title: 'No Services'
+		})
 	}
 	const links = [
 		...Option.toArray(
@@ -67,14 +72,9 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 								'links',
 								'',
 								Array.map(links, link =>
-									row<never>(system, {
-										action: rowAction<never>(system, {disabled: false, hue, label: 'Open'}, el =>
-											screen.openUrl(el, 'buttonPress', link.url)
-										),
-										color: link.color,
-										id: link.id,
-										name: link.name
-									})
+									linkRow<never>(system, {color: link.color, id: link.id, name: link.name, opens: 'outside'}, el =>
+										screen.openUrl(el, 'buttonPress', link.url)
+									)
 								)
 							),
 						(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&

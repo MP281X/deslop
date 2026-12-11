@@ -247,7 +247,6 @@ export type TripsScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 
 const app = shellApp({
 	every: '1 minute',
-	missing: 'Page not found',
 	name: 'Trips',
 	props: Schema.Struct({route: TripsRoute}),
 	screen: Screen,

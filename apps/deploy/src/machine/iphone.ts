@@ -5,10 +5,11 @@ import type {PhoneHost} from '@deslop/components/native/grouped'
 import {heroMetrics} from '@deslop/components/native/hero'
 import {BoardState} from '@deslop/components/native/mirror'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
-import {chartCell, list, rangeRow, row, rowAction, section} from '@deslop/components/native/pane'
+import {chartCell, list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
+import {shownItem} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -112,7 +113,7 @@ function boardChart(board: Board, range: Directory['range'], up: readonly Mirror
 }
 
 // The home: what needs him, the range, the machine's CPU over it, then the machine and every service with its memory.
-export function home(h: PhoneHost, screen: DeployScreen, directory: Directory) {
+export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, layout: {readonly beside: boolean}) {
 	const scheme = directory.scheme
 	const needs = Array.filter(screen.list, app => app.item.health === 'error')
 	const sections = pipe(
@@ -154,12 +155,12 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory) {
 							'',
 							Array.map(needs, app => appRow(app, {valued: false}))
 						),
-					rangeRow(system, {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range}),
 					...Option.toArray(
 						Option.map(directory.board, board =>
 							chartCell<never>(system, {
 								chart: boardChart(board, directory.range, cpuBarsOf(board, directory.hue)),
 								pick: state.pick,
+								range: {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range},
 								total: Option.some({
 									unit: 'CPU',
 									value: shown(
@@ -199,7 +200,11 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory) {
 						)
 					})
 				],
-				selection: {id: screen.selection.id, select: screen.chosen}
+				// Beside the open detail, the service it shows is selected before any tap.
+				selection: {
+					id: shownItem<string>({beside: layout.beside, chosen: screen.selection.id, opensOn: screen.id}),
+					select: screen.chosen
+				}
 			})
 		}
 	})

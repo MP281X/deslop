@@ -128,6 +128,7 @@ export function withProfile<M, R = never>(
 	})
 }
 
+// A sheet always closes by ✕ or a swipe down, even while its submit is in flight: then its ✓ waits as a spinner in its place, so a hung submit never traps him. It is as tall as its content.
 export function systemSheet<M, R = never>(
 	ui: SwiftUI,
 	sheet: SheetOptions<Native.NoTextInput<M, R>>,
@@ -140,58 +141,53 @@ export function systemSheet<M, R = never>(
 			Modifier.cases.listStyle.make({style: 'insetGrouped'}),
 			Modifier.cases.navigationBarTitleDisplayMode.make({displayMode: 'inline'}),
 			Modifier.cases.navigationTitle.make({title: sheet.label}),
-			Modifier.cases.keyboardDismiss.make({})
+			Modifier.cases.keyboardDismiss.make({}),
+			Modifier.cases.fittedSheet.make({large: sheet.large === true})
 		])
 		.children(content)
 	const toolbar = Option.fromUndefinedOr(sheet.toolbar)
-	const dismissButton =
-		sheet.pending === true
-			? undefined
-			: sheet.dismiss(
-					ui
-						.Button<M>()
-						.key('close')
-						.prop('buttonRole', 'cancel')
-						.prop('label', 'Close')
-						.prop('systemImage', 'xmark')
-						.prop('modifiers', [...iconModifiers('Close'), neutralTint]),
-					'buttonPress'
-				)
-	return sheet.dismiss(ui.Sheet<M>().key('sheet').prop('isPresented', true), 'dismiss').children(
+	const dismissButton = sheet.dismiss(
 		ui
-			.Navigation<M>()
-			.prop('modifiers', [
-				Modifier.cases.presentationDetents.make({detents: [{fraction: sheet.height ?? 0.45}, 'large']}),
-				Modifier.cases.interactiveDismissDisabled.make({isDisabled: sheet.pending === true})
-			])
-			.children(
-				ui.Toolbar<M>().children(
-					sheetList,
-					ui
-						.Slot<M>()
-						.prop('name', 'content')
-						.children(
-							dismissButton !== undefined &&
-								ui
-									.Slot<M>()
-									.key('close')
-									.prop('name', 'item')
-									.prop('extraProps', {placement: 'cancellationAction'})
-									.children(dismissButton),
-							...Option.match(toolbar, {
-								onNone: Array.empty,
-								onSome: found =>
-									Array.map(found.actions, action =>
-										ui
-											.Slot<M>()
-											.key(action.id)
-											.prop('name', 'item')
-											.prop('extraProps', {placement: 'confirmationAction'})
-											.children(toolbarControl<M>(ui, action, found.choose, {neutral: true}))
-									)
-							})
-						)
-				)
+			.Button<M>()
+			.key('close')
+			.prop('buttonRole', 'cancel')
+			.prop('label', 'Close')
+			.prop('systemImage', 'xmark')
+			.prop('modifiers', [...iconModifiers('Close'), neutralTint]),
+		'buttonPress'
+	)
+	return sheet.dismiss(ui.Sheet<M>().key('sheet').prop('isPresented', true), 'dismiss').children(
+		ui.Navigation<M>().children(
+			ui.Toolbar<M>().children(
+				sheetList,
+				ui
+					.Slot<M>()
+					.prop('name', 'content')
+					.children(
+						ui
+							.Slot<M>()
+							.key('close')
+							.prop('name', 'item')
+							.prop('extraProps', {placement: 'cancellationAction'})
+							.children(dismissButton),
+						...Option.match(toolbar, {
+							onNone: Array.empty,
+							onSome: found =>
+								Array.map(found.actions, action =>
+									ui
+										.Slot<M>()
+										.key(action.id)
+										.prop('name', 'item')
+										.prop('extraProps', {placement: 'confirmationAction'})
+										.children(
+											sheet.pending === true
+												? ui.Progress<M>().key(action.id)
+												: toolbarControl<M>(ui, action, found.choose, {neutral: true})
+										)
+								)
+						})
+					)
 			)
+		)
 	)
 }

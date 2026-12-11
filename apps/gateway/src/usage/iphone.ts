@@ -2,15 +2,15 @@ import {Array, Filter, Function, Option, pipe} from 'effect'
 
 import {momentLabel, ticksOf} from '@deslop/components/board'
 import {compactCountFormat, countFormat} from '@deslop/components/format'
-import type {SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {heroMetrics} from '@deslop/components/native/hero'
 import {BoardState} from '@deslop/components/native/mirror'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
-import {chartCell, list, rangeRow, row, rowAction, section} from '@deslop/components/native/pane'
+import {chartCell, list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
+import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
-import {READY} from '@deslop/components/panes'
+import {READY, shownItem} from '@deslop/components/panes'
 import type {PaneRead} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
@@ -49,7 +49,13 @@ function boardChart(board: Board, period: TimeFrame, up: readonly MirrorBar[]) {
 }
 
 // The home: what needs him and why, the range, the chart of tokens over it, then every other key and server with its one number.
-export function home(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, directory: Directory) {
+export function home(
+	h: PhoneHost,
+	screen: GatewayScreen,
+	scheme: Scheme,
+	directory: Directory,
+	layout: {readonly beside: boolean}
+) {
 	const period = screen.directory.usagePeriod
 	const [calm, needs] = Array.partition(
 		directory.servers,
@@ -64,7 +70,7 @@ export function home(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, direct
 			row<never>(system, {
 				action: Option.getOrUndefined(
 					Option.map(server.action, label =>
-						rowAction<never>(system, {disabled: screen.busy, hue: directory.hue, label}, el =>
+						rowAction<never>(system, {disabled: false, hue: directory.hue, label}, el =>
 							screen.connect(el, 'buttonPress', server.id)
 						)
 					)
@@ -72,6 +78,7 @@ export function home(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, direct
 				id: paneId(DirectoryPane.cases.Server.make({id: server.id})),
 				mark: serverTile(scheme, server),
 				name: server.name,
+				pending: Option.contains(screen.connecting, server.id),
 				subtitle: Option.getOrUndefined(server.problem)
 			})
 		),
@@ -103,8 +110,6 @@ export function home(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, direct
 			// Each figure is drawn only from its own read: an AI read that failed leaves the keys at —, not at nothing spent.
 			const spent = Option.filter(span, () => Option.isSome(screen.aiUsage.value))
 			const called = Option.filter(span, () => Option.isSome(screen.mcpUsage.value))
-			// The range sits among the column's toolbar actions, never in the list.
-			rangeRow(system, {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.directory.period})
 			return list<never>(system, {
 				key: 'home',
 				rows: [
@@ -114,6 +119,7 @@ export function home(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, direct
 							chartCell<never>(system, {
 								chart: boardChart(found.board, period, barsOf(found.board, directory.hue).up),
 								pick: state.pick,
+								range: {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.directory.period},
 								total: Option.some({
 									unit: 'tokens',
 									value: compactCountFormat.format(tokensOver(found.board, found.slots))
@@ -156,21 +162,25 @@ export function home(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, direct
 							)
 						)
 				],
-				selection: {id: screen.directory.selection.id, select: screen.directory.chosen}
+				// Beside the open detail, the key or server it shows is selected before any tap.
+				selection: {
+					id: shownItem({
+						beside: layout.beside,
+						chosen: screen.directory.selection.id,
+						opensOn: Option.map(shownPane(screen.directory.pane, directory), paneId)
+					}),
+					select: screen.directory.chosen
+				}
 			})
 		}
 	})
 }
 
 // A detail with nothing to show: a system notice once the lists it is looked up in answered; until then it waits, and a failed one says so with Retry.
-function unavailable(lists: readonly PaneRead[], title: string, symbol: SFSymbol) {
+function unavailableColumn(lists: readonly PaneRead[], options: Parameters<typeof unavailable<never>>[1]) {
 	return Option.match(lookupRead(lists), {
 		onNone: () =>
-			({
-				content: () => system.Unavailable<never>().prop('title', title).prop('systemImage', symbol),
-				read: READY,
-				title: ''
-			}) satisfies ColumnOptions<never>,
+			({content: () => unavailable<never>(system, options), read: READY, title: ''}) satisfies ColumnOptions<never>,
 		onSome: read => ({content: Function.constUndefined, read, title: ''}) satisfies ColumnOptions<never>
 	})
 }
@@ -179,7 +189,12 @@ function unavailable(lists: readonly PaneRead[], title: string, symbol: SFSymbol
 export function detail(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, directory: Directory) {
 	const period = screen.directory.usagePeriod
 	return Option.match(shownPane(screen.directory.pane, directory), {
-		onNone: () => unavailable([screen.keys, screen.servers], 'No Keys or Servers', 'key'),
+		onNone: () =>
+			unavailableColumn([screen.keys, screen.servers], {
+				cause: 'Add an AI key or an MCP server URL with +.',
+				symbol: 'key',
+				title: 'No Keys or Servers'
+			}),
 		onSome: pane =>
 			Option.match(
 				DirectoryPane.match(pane, {
@@ -204,11 +219,11 @@ export function detail(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, dire
 				}),
 				{
 					onNone: () =>
-						unavailable(
-							DirectoryPane.match(pane, {Key: () => [screen.keys], Server: () => [screen.servers]}),
-							'Not Found',
-							'questionmark.folder'
-						),
+						unavailableColumn(DirectoryPane.match(pane, {Key: () => [screen.keys], Server: () => [screen.servers]}), {
+							cause: 'Gateway no longer has this key or server.',
+							symbol: 'questionmark.folder',
+							title: 'Not Found'
+						}),
 					onSome: found =>
 						({
 							content: () =>

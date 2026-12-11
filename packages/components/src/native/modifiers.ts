@@ -46,8 +46,8 @@ const FontWeight = Schema.Literals([
 	'thin',
 	'ultraLight'
 ])
-type Detent = typeof Detent.Type
-const Detent = Schema.Union([Schema.Struct({fraction: Schema.Finite}), Schema.Literal('large')])
+export type WriteFeedback = typeof WriteFeedback.Type
+const WriteFeedback = Schema.Literals(['error', 'success'])
 type Choice = typeof Choice.Type
 // oxlint-disable-next-line @deslop/lint/typed-id -- Swift's wire: it echoes the id back as the `searchScope` event, which the screen decodes into its own scope union.
 const Choice = Schema.Struct({id: Schema.String, label: Schema.String})
@@ -78,6 +78,8 @@ export const Modifier = Schema.TaggedUnion({
 	cornerRadius: {radius: Schema.Finite},
 	disabled: {disabled: Schema.Boolean},
 	dynamicTypeSize: {max: Schema.Literal('xxxLarge')},
+	// Deslop's own: a sheet's list sets the sheet as tall as its content, and lets a long one reach the full height.
+	fittedSheet: {large: Schema.Boolean},
 	fixedSize: {horizontal: Schema.Boolean},
 	font: {
 		design: optional(Schema.Literals(['default', 'monospaced'])),
@@ -97,7 +99,6 @@ export const Modifier = Schema.TaggedUnion({
 		width: optional(Schema.Finite)
 	},
 	ignoreSafeArea: {edges: optional(Edges)},
-	interactiveDismissDisabled: {isDisabled: Schema.Boolean},
 	keyboardDismiss: {},
 	keyboardType: {keyboardType: Schema.Literals(['decimal-pad', 'url'])},
 	labelStyle: {style: Schema.Literal('iconOnly')},
@@ -127,9 +128,10 @@ export const Modifier = Schema.TaggedUnion({
 	// Deslop's own: the paged reader's pages reach under the bars.
 	pagesIgnoreSafeArea: {},
 	pickerStyle: {style: Schema.Literals(['inline', 'segmented'])},
-	presentationDetents: {detents: Schema.Array(Detent)},
 	// Deslop's own: the reader hides the navigation bars and the home indicator.
 	readerChrome: {hidden: Schema.Boolean},
+	// The system's placeholder look: text and pictures drawn as grey shapes of their size.
+	redacted: {reasons: Schema.Array(Schema.Literal('placeholder'))},
 	resizable: {},
 	scrollEdgeEffectStyle: {edges: Edges, style: Schema.Literal('soft')},
 	searchScopes: {scopes: Schema.Array(Choice), selected: Schema.String},
@@ -138,7 +140,9 @@ export const Modifier = Schema.TaggedUnion({
 	tabViewStyle: {indexDisplayMode: Schema.Literal('never'), type: Schema.Literal('page')},
 	tag: {tag: Schema.Union([Schema.String, Schema.Finite])},
 	textInputAutocapitalization: {autocapitalization: Schema.Literal('never')},
-	tint: {tint: ShapeStyle}
+	tint: {tint: ShapeStyle},
+	// Deslop's own: the system's success or error haptic, played each time `count` changes.
+	writeHaptic: {count: Schema.Finite, feedback: WriteFeedback}
 })
 
 // Text in the system's secondary label colour.

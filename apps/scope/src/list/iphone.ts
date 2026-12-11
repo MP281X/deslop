@@ -5,8 +5,9 @@ import type {SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import {Modifier} from '@deslop/components/native/modifiers'
-import {chartCell, linkRow, list, rangeRow, row, section} from '@deslop/components/native/pane'
+import {chartCell, linkRow, list, row, section} from '@deslop/components/native/pane'
 import type {Content} from '@deslop/components/native/pane'
+import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
@@ -38,13 +39,10 @@ const MODES = [
 
 const PROMPTS = {logs: 'Search Logs', metrics: 'Search Metrics', operations: 'Search Operations'} as const
 
-// One line in the middle of the list, for what the search or the range has nothing of.
+// One state in the middle of the list, for what the search or the range has nothing of.
 function none(title: string, symbol: SFSymbol) {
-	return system
-		.Unavailable<never>()
+	return unavailable<never>(system, {symbol, title})
 		.key('none')
-		.prop('title', title)
-		.prop('systemImage', symbol)
 		.prop('modifiers', [Modifier.cases.listRowBackground.make({color: '#00000000'})])
 }
 
@@ -62,7 +60,7 @@ function logResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
 	if (String.isEmpty(query)) return []
 	if (filter.failed) return [none('Couldn’t Search Logs', 'exclamationmark.triangle')]
 	if (!filter.loading && Array.isReadonlyArrayEmpty(filter.rows)) {
-		return [none(`No Logs for “${query}”`, 'magnifyingglass')]
+		return [none(`No Results for “${query}”`, 'magnifyingglass')]
 	}
 	return [
 		section<never>(
@@ -81,7 +79,10 @@ function logResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
 				}
 				return Option.match(log.trace, {
 					onNone: () => row<never>(system, options),
-					onSome: trace => linkRow<never>(system, options, el => screen.logTarget(el, 'buttonPress', trace, log.span))
+					onSome: trace =>
+						linkRow<never>(system, {...options, opens: 'inside'}, el =>
+							screen.logTarget(el, 'buttonPress', trace, log.span)
+						)
 				})
 			})
 		)
@@ -116,6 +117,7 @@ function metricResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts
 							id: `metric:${metric.app}:${metric.name}`,
 							mark: appTile(system, scheme, metric.app, apps),
 							name: metric.name,
+							opens: 'inside',
 							subtitle: metric.series > 1 ? `${metric.series} label sets` : undefined,
 							value: metric.value
 						},
@@ -143,6 +145,19 @@ export function home(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, filter: 
 		Array.sort(Order.String)
 	)
 	const query = pipe(filter.value, String.trim, String.toLowerCase)
+	const range = {
+		// The toolbar's choice carries the range as `range:`.
+		choose: ((el, event, idOf) =>
+			screen.toolbar.choose(el, event, payload =>
+				pipe(
+					idOf(payload),
+					Option.filter(Schema.is(TimeFrame)),
+					Option.map(id => `range:${id}`)
+				)
+			)) satisfies ScopeScreen['toolbar']['choose'],
+		ranges: TimeFrame.literals,
+		selected: screen.range
+	}
 	const [failed, calm] = pipe(
 		screen.operations,
 		Array.filter(operation => String.includes(String.toLowerCase(operation.title), query)),
@@ -165,24 +180,7 @@ export function home(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, filter: 
 	)
 	function rows(chart: Option.Option<ReturnType<typeof chartCell<never>>>) {
 		// A search lists only the operations it finds, without the range and its chart.
-		const top = String.isEmpty(query)
-			? [
-					// The range as the system's segmented control; the toolbar's choice carries it as `range:`.
-					rangeRow(system, {
-						choose: (el, event, idOf) =>
-							screen.toolbar.choose(el, event, payload =>
-								pipe(
-									idOf(payload),
-									Option.filter(Schema.is(TimeFrame)),
-									Option.map(id => `range:${id}`)
-								)
-							),
-						ranges: TimeFrame.literals,
-						selected: screen.range
-					}),
-					...Option.toArray(chart)
-				]
-			: []
+		const top = String.isEmpty(query) ? [...Option.toArray(chart)] : []
 		const operations = [
 			Array.isReadonlyArrayNonEmpty(answer) && section<never>(system, 'answer', '', answer),
 			...top,
@@ -241,6 +239,7 @@ export function home(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, filter: 
 						? {color: palette.error, text: `${compactCountFormat.format(moment.failures)} failed`}
 						: undefined,
 				pick: state.pick,
+				range,
 				total: Option.some({unit: runsUnit(moment.runs), value: held ? '—' : compactCountFormat.format(moment.runs)})
 			})
 			return rows(

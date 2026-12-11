@@ -25,7 +25,7 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {TIME_FRAME_DURATIONS, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {Action, Refused, StashRoute} from '#reads'
+import {Action, Refused, StashRoute, problemText} from '#reads'
 
 import {NoteItem, NotesError, Page, RuleChange, TagItem, TagName} from '#notes/contract.ts'
 import {CaptureOffer, Clipboard, coverPath, openTarget} from '#notes/shared.ts'
@@ -72,6 +72,7 @@ export const Message = UiSchema.TaggedEnum({
 	Back: {},
 	Choose: {id: TimeFrame},
 	ClipboardAccepted: {input: Clipboard},
+	DismissedProblem: {},
 	Dropped: {offer: CaptureOffer},
 	Feed: {result: Model.fields.feed},
 	Notes: {result: Model.fields.notes},
@@ -197,12 +198,12 @@ export function organizingOf(notes: readonly NoteItem[]) {
 	return Array.filter(notes, note => note.status === 'organizing')
 }
 
-// How a pane's read stands: waiting for its first answer, failed with nothing to show, or ready. A refusal is the shell's, and an outage after a first answer leaves the last one on screen.
-export function paneOf(read: AsyncResult.AsyncResult<unknown, unknown>, label: string) {
-	if (Option.isSome(blockingFailure(read))) {
-		return {loading: false, problem: Option.some(`Couldn’t load ${label}`), retry: true}
-	}
-	return {loading: Option.isNone(AsyncResult.value(read)), problem: Option.none<string>(), retry: false}
+// How a pane's read stands: waiting for its first answer, failed with nothing to show and why, or ready. A refusal is the shell's, and an outage after a first answer leaves the last one on screen.
+export function paneOf(read: AsyncResult.AsyncResult<unknown, unknown>) {
+	return Option.match(blockingFailure(read), {
+		onNone: () => ({loading: Option.isNone(AsyncResult.value(read)), problem: Option.none<string>(), retry: false}),
+		onSome: cause => ({loading: false, problem: Option.some(problemText(cause)), retry: true})
+	})
 }
 
 // The id a tag's row is selected by, so rows of other kinds in the list never open a page.

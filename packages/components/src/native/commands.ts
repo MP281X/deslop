@@ -2,6 +2,8 @@ import {Array, Option, Schema} from 'effect'
 
 import {PlatformColor} from 'react-native'
 
+import {confirmFrom} from './confirmation.ts'
+import type {AnchoredConfirmation} from './confirmation.ts'
 import {Modifier} from './modifiers.ts'
 import type {Leaf} from './pane.ts'
 import {neutralTint} from './swift-ui.ts'
@@ -64,34 +66,48 @@ export function command<M>(
 	)
 }
 
-// A list row's actions where iOS's own lists keep them: under a trailing swipe, where a full swipe runs the first, and under a long press. The row carries its selection tag, so it still opens on a tap.
+// A list row's actions where iOS's own lists keep them: under a trailing swipe, where a full swipe runs the first, and under a long press. The row carries its selection tag, so it still opens on a tap. While one of them is `pending` on this row, the row (drawn with `row`'s own `pending`) waits in place and offers none.
 export function swipeRow<M>(
 	ui: SwiftUI,
-	id: string,
-	content: Leaf<M>,
-	items: readonly ToolbarMenuItemOptions[],
-	choose: ToolbarOptions['choose']
+	options: {
+		readonly actions: readonly ToolbarMenuItemOptions[]
+		readonly choose: ToolbarOptions['choose']
+		// The question a destructive action asks, grown out of this row when it asks.
+		readonly confirmation?: AnchoredConfirmation | undefined
+		readonly content: Leaf<M>
+		readonly id: string
+		readonly pending?: boolean | undefined
+	}
 ) {
-	if (Array.isReadonlyArrayEmpty(items)) return content
+	if (Array.isReadonlyArrayEmpty(options.actions)) return options.content
+	const items =
+		options.pending === true ? Array.map(options.actions, item => ({...item, disabled: true})) : options.actions
 	return ui
 		.Swipe<M>()
-		.key(id)
+		.key(options.id)
 		.prop('modifiers', [
-			Modifier.cases.tag.make({tag: id}),
+			Modifier.cases.tag.make({tag: options.id}),
 			Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
 		])
 		.children(
 			ui.ContextMenu<M>().children(
-				ui.Slot<M>().prop('name', 'trigger').children(content),
+				ui
+					.Slot<M>()
+					.prop('name', 'trigger')
+					.children(
+						options.confirmation === undefined
+							? options.content
+							: confirmFrom<M>(ui, options.content, options.confirmation)
+					),
 				ui
 					.Slot<M>()
 					.prop('name', 'items')
-					.children(Array.map(items, item => command<M>(ui, item, choose)))
+					.children(Array.map(items, item => command<M>(ui, item, options.choose)))
 			),
 			ui
 				.Slot<M>()
 				.prop('name', 'actions')
 				.prop('extraProps', {allowsFullSwipe: true, edge: 'trailing'})
-				.children(Array.map(items, item => command<M>(ui, item, choose, {swiped: true})))
+				.children(Array.map(items, item => command<M>(ui, item, options.choose, {swiped: true})))
 		)
 }

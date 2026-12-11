@@ -79,6 +79,12 @@ const Screen = definition.make({
 			back: p.part((el, event: string) => el.on(event, Message.Back())),
 			busy: model.busy,
 			connect: p.part((el, event: string, id: ServerId) => el.on(event, Message.Perform({id}))),
+			// The server a Reconnect waits on: its row dims in place with a spinner, every other row stays usable.
+			connecting: pipe(
+				model.connectFeedback,
+				Option.filter(feedback => model.busy && feedback.outcome === 'connecting'),
+				Option.map(feedback => feedback.id)
+			),
 			directory: {
 				// The row a native list's selection opens, or none after Back.
 				chosen: p.part(
@@ -232,7 +238,6 @@ const Screen = definition.make({
 
 const app = shellApp({
 	every: '1 minute',
-	missing: 'Page not found',
 	name: 'Gateway',
 	props: Schema.Struct({route: GatewayRoute}),
 	screen: Screen,

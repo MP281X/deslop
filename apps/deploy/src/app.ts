@@ -363,7 +363,6 @@ export type DeployScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 
 export const DeployApp = shellApp({
 	every: '1 second',
-	missing: 'Page not found',
 	name: 'Deploy',
 	props: Schema.Struct({route: DeployRoute}),
 	screen: Screen,

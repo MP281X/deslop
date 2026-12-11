@@ -1,6 +1,6 @@
 import {Option, pipe} from 'effect'
 
-import type {Components} from '#src/shared/components.ts'
+import type {Components, MessageOptions} from '#src/shared/components.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
 import {colors} from '#src/shared/styles.ts'
 
@@ -8,18 +8,17 @@ import {colors} from '#src/shared/styles.ts'
 export function problemScreen<H, C, S>(
 	host: H,
 	ui: Components<H, C, S>,
-	problem: {
+	problem: MessageOptions & {
 		readonly back?: Press
 		readonly retry?: Press
 		readonly signIn?: {readonly press: Press; readonly running: boolean}
 		readonly signOut?: {readonly pending: boolean; readonly press: Press} | undefined
 		readonly signOutProblem?: string | undefined
-		readonly text: string
 	}
 ) {
 	const signingIn = problem.signIn?.running === true
 	return ui.layout(host, {
-		content: ui.message(host, signingIn ? 'Signing in…' : problem.text, [
+		content: ui.message(host, signingIn ? {kind: 'busy', title: 'Signing in…'} : problem, [
 			...pipe(
 				Option.fromUndefinedOr(problem.signIn),
 				Option.filter(() => !signingIn),
@@ -50,6 +49,21 @@ export function problemScreen<H, C, S>(
 	})
 }
 
+// The shell's problem as a message: a sign-in to make, or why the last one failed; a refusal; a link that leads nowhere.
+function messageOf(problem: {
+	readonly back: boolean
+	readonly signIn: boolean
+	readonly signInFailed: boolean
+	readonly text: string
+}) {
+	if (problem.back) return {cause: problem.text, kind: 'missing', title: 'Not Found'} satisfies MessageOptions
+	if (problem.signIn && problem.signInFailed) {
+		return {cause: problem.text, kind: 'sign-in', title: 'Couldn’t Sign In'} satisfies MessageOptions
+	}
+	if (problem.signIn) return {kind: 'sign-in', title: problem.text} satisfies MessageOptions
+	return {cause: problem.text, kind: 'refused', title: 'Access Denied'} satisfies MessageOptions
+}
+
 // The shell's own problem as a screen, if the app has one: its sign-in, its refusal, or its link that leads nowhere.
 export function shellProblem<H, C, S>(
 	host: H,
@@ -64,7 +78,12 @@ export function shellProblem<H, C, S>(
 		readonly authenticate: Press
 		// The app's own way out, when closing a selection would not leave the page it is on.
 		readonly back?: Press
-		readonly problem: Option.Option<{readonly back: boolean; readonly signIn: boolean; readonly text: string}>
+		readonly problem: Option.Option<{
+			readonly back: boolean
+			readonly signIn: boolean
+			readonly signInFailed: boolean
+			readonly text: string
+		}>
 		readonly selection: Pick<Selection, 'back'>
 		readonly signingIn: boolean
 	}
@@ -72,6 +91,7 @@ export function shellProblem<H, C, S>(
 	return Option.map(screen.problem, problem => {
 		const signOut = Option.fromUndefinedOr(screen.accountSignOut)
 		return problemScreen(host, ui, {
+			...messageOf(problem),
 			signOut: Option.getOrUndefined(
 				Option.filter(signOut, action => !problem.back && !problem.signIn && action.canEndRefusedSession)
 			),
@@ -81,14 +101,13 @@ export function shellProblem<H, C, S>(
 				Option.filter(text => text !== problem.text),
 				Option.getOrUndefined
 			),
-			text: problem.text,
 			...(problem.back ? {back: screen.back ?? screen.selection.back} : {}),
 			...(problem.signIn ? {signIn: {press: screen.authenticate, running: screen.signingIn}} : {})
 		})
 	})
 }
 
-// A sign-out the server did not confirm can leave an admitted account usable; keep the warning over the content.
+// A sign-out the server did not confirm can leave an admitted account usable; the web keeps the warning over the content, where the iPhone shows `accountAlert`.
 export function accountNotice<H, C, S>(host: H, ui: Components<H, C, S>, notice: Option.Option<string>) {
 	return Option.map(notice, text =>
 		ui.view(

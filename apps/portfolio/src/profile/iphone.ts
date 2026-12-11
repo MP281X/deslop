@@ -6,6 +6,7 @@ import {glassAction, profileHero} from '@deslop/components/native/hero'
 import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {splitPane} from '@deslop/components/native/split'
+import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -139,7 +140,11 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 							onNone: () =>
 								({
 									content: () =>
-										system.Unavailable<never>().prop('title', 'Not Found').prop('systemImage', 'questionmark.folder'),
+										unavailable<never>(system, {
+											cause: 'The profile has no such entry.',
+											symbol: 'questionmark.folder',
+											title: 'Not Found'
+										}),
 									read: READY,
 									title: ''
 								}) satisfies ColumnOptions<never>,

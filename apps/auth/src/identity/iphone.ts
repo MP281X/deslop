@@ -5,13 +5,13 @@ import type {View} from 'effect/ui'
 import {destructiveConfirmation} from '@deslop/components/components'
 import {countPart} from '@deslop/components/format'
 import {nativeComponents} from '@deslop/components/native/components'
-import {systemConfirmation} from '@deslop/components/native/confirmation'
+import {accountAlert, systemConfirmation} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import type {Leaf} from '@deslop/components/native/pane'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES} from '@deslop/components/native/theme'
-import {accountNotice, problemScreen} from '@deslop/components/shell'
+import {problemScreen} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
@@ -66,7 +66,14 @@ function question(h: PhoneHost, ui: ReturnType<typeof nativeComponents<never>>, 
 // Auth's one screen: the viewer's requests over the range, their sessions and the people, beside the one chosen. Someone not in yet sees why, and how to get in.
 export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): View.Content<never> {
 	const ui = nativeComponents<never>({hue: hues.auth, scheme})
-	if (screen.kind === 'not-found') return problemScreen(h, ui, {back: screen.back, text: 'Page not found'})
+	if (screen.kind === 'not-found') {
+		return problemScreen(h, ui, {
+			back: screen.back,
+			cause: 'Nothing is at this link.',
+			kind: 'missing',
+			title: 'Not Found'
+		})
+	}
 	if (screen.kind === 'access') {
 		const signOut = Array.findFirst(screen.toolbar.actions, action => action.id === 'sign-out')
 		return problemScreen(h, ui, {
@@ -94,25 +101,25 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): Vie
 		Option.liftPredicate(text => text !== ''),
 		Option.getOrUndefined
 	)
-	return h.view.style(NATIVE_STYLES[scheme].frame).children(
-		splitPane<never>(h, system, {
-			detail: detail(h, screen, directory),
-			list: {
-				content: () => home(h, screen, directory),
-				read: screen.home.read,
-				subtitle: screen.home.saved ? SAVED_VIEW : counts,
-				title: 'Auth',
-				toolbar: screen.toolbar
-			},
-			retry: screen.retry
-		}),
-		question(h, ui, screen),
-		...Option.toArray(
-			accountNotice(
-				h,
-				ui,
-				Option.orElse(screen.accountSignOut.problem, () => Option.map(screen.problem, problem => problem.text))
-			)
+	return h.view
+		.style(NATIVE_STYLES[scheme].frame)
+		.children(
+			splitPane<never>(h, system, {
+				detail: detail(h, screen, directory),
+				list: {
+					content: layout => home(h, screen, directory, layout),
+					read: screen.home.read,
+					subtitle: screen.home.saved ? SAVED_VIEW : counts,
+					subtitled: true,
+					title: 'Auth',
+					toolbar: screen.toolbar
+				},
+				retry: screen.retry
+			}),
+			question(h, ui, screen),
+			accountAlert<never>(system, {
+				acknowledge: screen.accountSignOut.acknowledge,
+				problem: Option.orElse(screen.accountSignOut.problem, () => Option.map(screen.problem, problem => problem.text))
+			})
 		)
-	)
 }

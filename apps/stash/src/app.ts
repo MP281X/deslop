@@ -116,6 +116,8 @@ const Screen = Component.define({
 				...ruleSections(AsyncResult.value(model.page), valueOf(model.feed), notes, found, range, p.props.now),
 				tag: found
 			})),
+			// OK on the alert that says why an action failed.
+			dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissedProblem())),
 			home: {
 				failed: Array.map(failedOf(notes), noteRow),
 				notes,
@@ -132,7 +134,7 @@ const Screen = Component.define({
 				// Every tag with its symbol, the busiest first.
 				tags: valueOf(model.tags)
 			},
-			notesRead: paneOf(model.notes, 'Notes'),
+			notesRead: paneOf(model.notes),
 			now: p.props.now,
 			// A note opens its original post.
 			openNote: p.part((el, event: string, id: string) =>
@@ -147,7 +149,7 @@ const Screen = Component.define({
 				)
 			),
 			openTag: p.part((el, event: string, found: TagName) => el.on(event, Message.Open({tag: found}))),
-			pageRead: paneOf(model.page, 'Rules'),
+			pageRead: paneOf(model.page),
 			pending: model.pending,
 			// A refusal or outage on the account or the notes is what the shell judges; a route that is not one comes first.
 			reads: notFound ? Array.empty() : [model.account, model.notes],
@@ -282,6 +284,7 @@ const Screen = Component.define({
 			),
 		ClipboardAccepted: ($, input) =>
 			start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: input.input})),
+		DismissedProblem: $ => $.evolve({problem: Option.none()}),
 		Dropped: ($, input) => $.run(Command.map(ReadPaste.make({offer: input.offer}), Message.Pasted)),
 		Feed: ($, input) => $.set(showing($.model, {...$.model, feed: input.result})),
 		Notes: ($, input) => $.set(showing($.model, {...$.model, notes: input.result})),
@@ -322,7 +325,6 @@ export type StashScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {
 
 const app = shellApp({
 	every: '1 minute',
-	missing: 'Page not found',
 	name: 'Stash',
 	props: Schema.Struct({route: StashRoute}),
 	screen: Screen,

@@ -1,110 +1,79 @@
-import type {Native} from '@effect/ui-native'
+import {Array, Option, Predicate} from 'effect'
 
-import {Array, Equal, Option, Predicate, Schema, Stream} from 'effect'
-
-import {Atom, AtomRegistry} from 'effect/reactivity'
-import {Component, Subscription, UiSchema} from 'effect/ui'
-import type {View} from 'effect/ui'
-
+import {chartInk} from './drawing.ts'
 import {Modifier} from './modifiers.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
 import type {ToolbarOptions} from '#src/shared/model.ts'
 
+// The range a screen draws over, drawn from the screen's own state with the chart it scopes, so it is there on the first render.
 export type RangeOptions = {
 	readonly choose: ToolbarOptions['choose']
 	readonly ranges: readonly string[]
 	readonly selected: string
 }
 
-type Range = typeof Range.Type
-const Range = Schema.Struct({ranges: Schema.Array(Schema.String), selected: Schema.String})
-
-// The range a screen draws over, left by `rangeRow` as its list renders: the menu belongs among the screen's actions, so the toolbar that draws it follows the range itself rather than the column's first render.
-const rangeRegistry = AtomRegistry.make()
-const rangeAtom = Atom.keepAlive(Atom.make(Option.none<Range>()))
-const rangeStream = AtomRegistry.toStream(rangeRegistry, rangeAtom)
-
-// The choice each range's menu sends, kept outside the atom so a new screen's handler does not redraw the menu.
-const choice: {current: Option.Option<ToolbarOptions['choose']>} = {current: Option.none()}
-
-export function placeRange(options: RangeOptions) {
-	choice.current = Option.some(options.choose)
-	const next = Option.some({ranges: [...options.ranges], selected: options.selected})
-	if (Equal.equals(rangeRegistry.get(rangeAtom), next)) return
-	rangeRegistry.set(rangeAtom, next)
-}
-
-const RangeMessage = UiSchema.TaggedEnum({Changed: {range: Schema.Option(Range)}})
-
-const RangeModel = Component.define({
-	message: RangeMessage,
-	model: Schema.Option(Range),
-	name: 'DesignRange',
-	restore: false
-}).make({
-	init: () => rangeRegistry.get(rangeAtom),
-	parts: (_p, range) => ({range}),
-	subscriptions: () => [
-		Subscription.make(
-			'DesignRange',
-			Stream.map(rangeStream, next => RangeMessage.Changed({range: next}))
+// The range's pull-down: a small glass capsule in the app's tint, the chosen range as its label beside the system's up-down chevron, over a stock inline picker that checks it.
+export function rangeMenu<M>(ui: SwiftUI, options: RangeOptions) {
+	const picker = ui
+		.Picker<M>()
+		.key('range')
+		.prop('label', 'Range')
+		.prop('selection', options.selected)
+		.prop('modifiers', [Modifier.cases.pickerStyle.make({style: 'inline'}), Modifier.cases.labelsHidden.make({})])
+		.children(
+			ui
+				.Slot<M>()
+				.prop('name', 'content')
+				.children(
+					Array.map(options.ranges, range =>
+						ui
+							.Text<M>()
+							.key(range)
+							.prop('text', range)
+							.prop('modifiers', [Modifier.cases.tag.make({tag: range})])
+					)
+				)
 		)
-	],
-	update: {Changed: ($, message) => $.set(message.range)}
-})
-
-// The split that follows the range: its list leaves the range as it renders, and the columns redraw the menu in the app's toolbar. The menu is the system's, the chosen range as its label over a stock inline picker that checks it.
-export function rangeLayout<M, R = never>(
-	h: Native.H<M>,
-	ui: SwiftUI,
-	view: (menu: Option.Option<Native.NoTextInput<M>>) => View.Content<M, R>
-) {
-	// RangeModel's own content carries the same requirements, which NoTextInput alone does not narrow to.
-	return RangeModel(h, {
-		key: 'range',
-		view: state =>
-			view(
-				Option.map(state.range, options => {
-					const picker = ui
-						.Picker<M>()
-						.key('range')
-						.prop('label', 'Range')
-						.prop('selection', options.selected)
-						.prop('modifiers', [
-							Modifier.cases.pickerStyle.make({style: 'inline'}),
-							Modifier.cases.labelsHidden.make({})
-						])
+	return ui
+		.Menu<M>()
+		.key('range')
+		.prop('modifiers', [
+			Modifier.cases.buttonStyle.make({style: 'glass'}),
+			Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
+			Modifier.cases.controlSize.make({size: 'small'}),
+			Modifier.cases.tint.make({tint: chartInk.current}),
+			Modifier.cases.fixedSize.make({horizontal: true}),
+			Modifier.cases.accessibilityLabel.make({label: `Range: ${options.selected}`})
+		])
+		.children(
+			ui
+				.Slot<M>()
+				.prop('name', 'label')
+				.children(
+					ui
+						.Stack<M>()
+						.prop('spacing', 3)
 						.children(
 							ui
-								.Slot<M>()
-								.prop('name', 'content')
-								.children(
-									Array.map(options.ranges, range =>
-										ui
-											.Text<M>()
-											.key(range)
-											.prop('text', range)
-											.prop('modifiers', [Modifier.cases.tag.make({tag: range})])
-									)
-								)
+								.Text<M>()
+								.prop('text', options.selected)
+								.prop('modifiers', [
+									Modifier.cases.font.make({textStyle: Option.some('subheadline'), weight: Option.some('semibold')}),
+									Modifier.cases.monospacedDigit.make({})
+								]),
+							ui
+								.Image<M>()
+								.prop('systemName', 'chevron.up.chevron.down')
+								.prop('modifiers', [
+									Modifier.cases.font.make({textStyle: Option.some('caption2'), weight: Option.some('semibold')})
+								])
 						)
-					const chosen = Option.match(choice.current, {
-						onNone: () => picker,
-						onSome: found =>
-							found(picker, 'selectionChange', event =>
-								Predicate.hasProperty(event, 'selection') && Predicate.isString(event.selection)
-									? Option.some(event.selection)
-									: Option.none()
-							)
-					})
-					return ui
-						.Menu<M>()
-						.prop('label', options.selected)
-						.prop('systemImage', 'clock')
-						.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: `Range: ${options.selected}`})])
-						.children(chosen)
-				})
+				),
+			options.choose(picker, 'selectionChange', event =>
+				Predicate.hasProperty(event, 'selection') && Predicate.isString(event.selection)
+					? Option.some(event.selection)
+					: Option.none()
 			)
-	})
+		)
 }

@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Number, Option, Order, Record, pipe} from 'effect'
+import {Array, Number, Option, Order, Record, Schema, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -8,14 +8,20 @@ import {chartInk} from './drawing.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
 import {Modifier, SECONDARY} from './modifiers.ts'
-import {placeRange} from './range.ts'
+import {rangeMenu} from './range.ts'
 import type {RangeOptions} from './range.ts'
 import {searchable} from './search-binding.ts'
 import type {SearchOptions} from './search-binding.ts'
 import type {SwiftUI, SwiftUIViewEncoded} from './swift-ui.ts'
 
-import type {Press} from '#src/shared/model.ts'
+import type {Press, SFSymbol} from '#src/shared/model.ts'
 import {drawsChart} from '#src/shared/slots.ts'
+
+const OPENS_SYMBOL = {inside: 'chevron.forward', outside: 'arrow.up.right'} as const satisfies Record<Opens, SFSymbol>
+
+// What a tapped link row opens, which its trailing mark says: a page in this app, as the system's chevron, or one outside it, a site or a document, as the system's ↗.
+export type Opens = typeof Opens.Type
+const Opens = Schema.Literals(['inside', 'outside'])
 
 export type Content<M> = Native.NoTextInput<M>
 export type Leaf<M> = Exclude<Content<M>, readonly unknown[]>
@@ -59,6 +65,8 @@ export function row<M>(
 		readonly mark?: Leaf<M> | undefined
 		readonly mono?: boolean | undefined
 		readonly name: string
+		// An action on this row is in flight: the row waits in place, dimmed, a spinner in its trailing place, until the write lands or fails; every other row stays usable.
+		readonly pending?: boolean | undefined
 		// A quiet line under the name, such as a train number or last active time.
 		readonly subtitle?: string | undefined
 		readonly value?: string | undefined
@@ -66,8 +74,9 @@ export function row<M>(
 		readonly wrap?: boolean | undefined
 	}
 ) {
+	const pending = options.pending === true
 	const value =
-		options.value === undefined || options.value === ''
+		pending || options.value === undefined || options.value === ''
 			? undefined
 			: ui
 					.Text<M>()
@@ -78,11 +87,12 @@ export function row<M>(
 						Modifier.cases.lineLimit.make({limit: 1}),
 						Modifier.cases.fixedSize.make({horizontal: true})
 					])
+	const action = pending ? ui.Progress<M>().key('pending') : options.action
 	// The number and the action share the row's trailing edge; one never sits under the other.
 	const content =
-		value !== undefined && options.action !== undefined
-			? ui.Stack<M>().prop('spacing', 8).children(value, options.action)
-			: [value, options.action]
+		value !== undefined && action !== undefined
+			? ui.Stack<M>().prop('spacing', 8).children(value, action)
+			: [value, action]
 	return ui
 		.Labeled<M>()
 		.key(options.id)
@@ -90,7 +100,10 @@ export function row<M>(
 			Modifier.cases.tag.make({tag: options.id}),
 			Modifier.cases.contentShape.make({shape: 'rectangle'}),
 			// Every row's divider starts at the row content's leading edge, as in Settings: under its mark, never past it, however the name wraps.
-			Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
+			Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0}),
+			...(pending
+				? [Modifier.cases.opacity.make({value: 0.45}), Modifier.cases.disabled.make({disabled: true})]
+				: Array.empty<Modifier>())
 		])
 		.children(
 			ui
@@ -160,10 +173,10 @@ export function rowAction<M>(
 	)
 }
 
-// A row that opens something outside the list, such as a note's post: the whole row is the system's button, its name in the label colour.
+// A row that opens something on a tap, such as a service's address: the whole row is the system's button, its name in the label colour, the host or what the link reaches under it, and its trailing mark.
 export function linkRow<M>(
 	ui: SwiftUI,
-	options: Parameters<typeof row<M>>[1],
+	options: Omit<Parameters<typeof row<M>>[1], 'action'> & {readonly opens: Opens},
 	open: (el: ButtonElement<M>) => Leaf<M>
 ) {
 	return open(
@@ -175,14 +188,20 @@ export function linkRow<M>(
 				Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
 			])
 			// The row opens, never selects: it carries no selection tag.
-			.children(row(ui, options).prop('modifiers', [Modifier.cases.contentShape.make({shape: 'rectangle'})]))
+			.children(
+				row(ui, {
+					...options,
+					action: ui
+						.Image<M>()
+						.prop('systemName', OPENS_SYMBOL[options.opens])
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
+							Modifier.cases.foregroundStyle.make({style: {hierarchical: 'tertiary'}}),
+							Modifier.cases.accessibilityHidden.make({hidden: true})
+						])
+				}).prop('modifiers', [Modifier.cases.contentShape.make({shape: 'rectangle'})])
+			)
 	)
-}
-
-// The range is one of the screen's actions, so it sits in the column's toolbar, never in the list: the column reads it and draws the app's menu where the Duo puts the detail's buttons. The list leaves no row where it once drew the picker.
-export function rangeRow(_ui: SwiftUI, options: RangeOptions): false {
-	placeRange(options)
-	return false
 }
 
 // Collapse stacked parts within each slot into one bar of the app's tint.
@@ -205,19 +224,58 @@ function painted(drawn: readonly MirrorOptions['up'][number][], color: string) {
 	)
 }
 
-// The one chart over the range, under its total when it has one, such as `7.1M tokens`. Upward bars carry the app's tint and downward bars the error colour; a range with fewer than three bars keeps the total and draws no chart.
+// The one chart over the range, under its figure when it has one: the total large, such as `7.1M tokens`, a line under it when the chart has one more fact, and the range as a small glass pull-down at the row's trailing edge, in the chart's own column. Upward bars carry the app's tint and downward bars the error colour; a range with fewer than three bars keeps the figure and draws no chart.
 export function chartCell<M>(
 	ui: SwiftUI,
 	options: {
 		readonly chart: MirrorOptions
+		// A second fact under the figure, such as a problem in its colour.
 		readonly detail?: {readonly color: string; readonly text: string} | undefined
 		readonly height?: number
 		readonly pick: View.Part<string, [event: string]>
+		readonly range?: RangeOptions | undefined
 		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
 	}
 ): NotDrawn | SectionElement<M> {
 	const drawn = drawsChart(options.chart)
-	if (!drawn && Option.isNone(options.total)) return false
+	if (!drawn && Option.isNone(options.total) && options.range === undefined) return false
+	const figure = Option.map(options.total, total =>
+		ui
+			.Column<M>()
+			.prop('alignment', 'leading')
+			.prop('spacing', 2)
+			.children(
+				ui
+					.Stack<M>()
+					.prop('alignment', 'firstTextBaseline')
+					.prop('spacing', 4)
+					.children(
+						ui
+							.Text<M>()
+							.prop('text', total.value)
+							.prop('modifiers', [
+								Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('bold')}),
+								Modifier.cases.monospacedDigit.make({}),
+								// A figure that changes, as a finger crosses the chart or a read lands, rolls its digits in place.
+								Modifier.cases.contentTransition.make({transitionType: 'numericText'})
+							]),
+						ui
+							.Text<M>()
+							.prop('text', total.unit)
+							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('body')}), SECONDARY])
+					),
+				options.detail !== undefined &&
+					ui
+						.Text<M>()
+						.prop('text', options.detail.text)
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+							Modifier.cases.monospacedDigit.make({}),
+							Modifier.cases.foregroundStyle.make({style: options.detail.color})
+						])
+			)
+	)
+	const range = Option.map(Option.fromUndefinedOr(options.range), found => rangeMenu<M>(ui, found))
 	return section<M>(
 		ui,
 		'chart',
@@ -226,37 +284,15 @@ export function chartCell<M>(
 			.Column<M>()
 			.key('chart')
 			.prop('alignment', 'leading')
-			.prop('spacing', 8)
+			.prop('spacing', 12)
 			.children(
-				...Option.toArray(
-					Option.map(options.total, total =>
-						ui
-							.Stack<M>()
-							.prop('spacing', 4)
-							.children(
-								ui
-									.Text<M>()
-									.prop('text', total.value)
-									.prop('modifiers', [
-										Modifier.cases.font.make({textStyle: Option.some('headline')}),
-										Modifier.cases.monospacedDigit.make({})
-									]),
-								ui
-									.Text<M>()
-									.prop('text', total.unit)
-									.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('body')}), SECONDARY]),
-								options.detail !== undefined &&
-									ui
-										.Text<M>()
-										.prop('text', `· ${options.detail.text}`)
-										.prop('modifiers', [
-											Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-											Modifier.cases.monospacedDigit.make({}),
-											Modifier.cases.foregroundStyle.make({style: options.detail.color})
-										])
-							)
-					)
-				),
+				(Option.isSome(figure) || Option.isSome(range)) &&
+					ui
+						.Stack<M>()
+						.key('figure')
+						.prop('alignment', 'top')
+						.prop('spacing', 12)
+						.children(Option.getOrUndefined(figure), ui.Spacer<M>(), Option.getOrUndefined(range)),
 				drawn &&
 					ui
 						.Column<M>()

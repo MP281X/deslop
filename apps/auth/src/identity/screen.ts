@@ -3,6 +3,7 @@ import {Option, Schema, Stream, pipe, Array, Function} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Subscription, UiSchema} from 'effect/ui'
 
+import type {MessageOptions} from '@deslop/components/components'
 import type {Press, ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -183,22 +184,31 @@ export function withSignOut(screen: ShellScreen) {
 }
 
 // What the access screen hands the shell's problem screen.
-type AccessProblemOptions = {
+type AccessProblemOptions = MessageOptions & {
 	retry?: Press
 	signIn?: {press: Press; running: boolean}
 	signOutProblem?: string
-	text: string
 }
 
-// What the screen for someone not in yet says and offers, the same on both hosts: sign in, wait for an admin, or read why they were refused.
+// What the screen for someone not in yet says, the same on both hosts: sign in, wait for an admin, or why they were refused.
+function accessMessage(screen: AccessScreen, texts: readonly string[]) {
+	if (screen.state === 'waiting') return {kind: 'waiting', title: 'Waiting for an Admin'} satisfies MessageOptions
+	if (screen.state === 'refused') {
+		return {
+			cause: pipe(texts, Array.get(0), Option.getOrElse(Function.constant('Auth refused this account.'))),
+			kind: 'refused',
+			title: 'Access Denied'
+		} satisfies MessageOptions
+	}
+	return {kind: 'sign-in', title: 'Sign in to Auth'} satisfies MessageOptions
+}
+
+// What the screen for someone not in yet offers: sign in, wait for an admin, or read why they were refused.
 export function accessProblem(screen: AccessScreen) {
 	const texts = Array.map(screen.entries, entry => entry.text)
 	const stopped = screen.state === 'refused'
-	const unwaiting = stopped
-		? pipe(texts, Array.get(0), Option.getOrElse(Function.constant('Access denied')))
-		: 'Sign in with GitHub'
 	return {
-		text: screen.state === 'waiting' ? 'Waiting for an admin' : unwaiting,
+		...accessMessage(screen, texts),
 		...pipe(
 			screen.entries,
 			Array.some(entry => entry.retry),

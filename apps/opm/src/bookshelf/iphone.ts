@@ -4,12 +4,13 @@ import type {AtomRegistry} from 'effect/reactivity'
 
 import {compactCountFormat} from '@deslop/components/format'
 import {nativeComponents} from '@deslop/components/native/components'
+import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import type {PaneRead} from '@deslop/components/panes'
-import {accountNotice, shellProblem} from '@deslop/components/shell'
+import {shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 
 import type {OpmScreen} from '#app'
@@ -52,6 +53,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 					content: () => home(screen, scheme),
 					read,
 					subtitle: listSubtitle(screen),
+					subtitled: true,
 					title: 'OPM',
 					toolbar: {actions: Array.filter(toolbarOf(screen), action => action.id === 'sign-out'), choose: screen.choose}
 				},
@@ -87,7 +89,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 							)
 			return sized
 				.style(NATIVE_STYLES[scheme].frame)
-				.children(stack, ...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem)))
+				.children(stack, accountAlert<never>(system, screen.accountSignOut))
 		})
 	})
 }

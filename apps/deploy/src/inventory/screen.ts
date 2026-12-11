@@ -135,7 +135,7 @@ export function failureSheet(
 	state: {readonly pending: boolean},
 	toolbar: readonly ToolbarActionOptions[]
 ) {
-	return {...dialog, label: 'Couldn’t complete the action', pending: state.pending, toolbar}
+	return {...dialog, label: 'Couldn’t Complete the Action', pending: state.pending, toolbar}
 }
 
 export function logsSheet(
