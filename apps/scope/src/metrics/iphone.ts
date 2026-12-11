@@ -1,4 +1,4 @@
-import {Array, Option, String} from 'effect'
+import {Array, Function, Option, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -29,14 +29,13 @@ export function metricDetail(
 	const heading = {subtitle: metric.app, title: metric.name}
 	return Option.match(AsyncResult.value(metric.result), {
 		onNone: () => ({
-			content: () =>
-				AsyncResult.isFailure(metric.result)
-					? system
-							.Unavailable<never>()
-							.prop('title', 'Couldn’t Load This Metric')
-							.prop('systemImage', 'exclamationmark.triangle')
-					: system.Unavailable<never>().prop('title', 'Loading Metric').prop('systemImage', 'chart.bar'),
-			read: {...READY, loading: AsyncResult.isInitial(metric.result), problem: Option.none()},
+			// Until the metric is read the pane holds its rows as placeholders; a failed read says so.
+			content: Function.constUndefined,
+			read: {
+				...READY,
+				loading: AsyncResult.isInitial(metric.result),
+				problem: AsyncResult.isFailure(metric.result) ? Option.some('Couldn’t Load This Metric') : Option.none()
+			},
 			...heading
 		}),
 		onSome: detail => {

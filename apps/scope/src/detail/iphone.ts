@@ -1,13 +1,13 @@
 import {Array, Function, Option, Order, String, pipe} from 'effect'
 
 import {countFormat} from '@deslop/components/format'
-import type {SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {heroMetrics} from '@deslop/components/native/hero'
 import {BoardState} from '@deslop/components/native/mirror'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {chartCell, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
+import {unavailable} from '@deslop/components/native/states'
 import {neutralTint, system} from '@deslop/components/native/swift-ui'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
@@ -25,12 +25,8 @@ type Ready = Extract<ScopeScreen['detail'], {state: 'ready'}>
 
 const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
 
-function unavailable(title: string, symbol: SFSymbol) {
-	return {
-		content: () => system.Unavailable<never>().prop('title', title).prop('systemImage', symbol),
-		read: READY,
-		title: ''
-	} satisfies ColumnOptions<never>
+function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
+	return {content: () => unavailable<never>(system, options), read: READY, title: ''} satisfies ColumnOptions<never>
 }
 
 // A page of log entries, newest first, with its pager beneath.
@@ -274,14 +270,26 @@ export function detail(h: PhoneHost, screen: ScopeScreen, scheme: Scheme): Colum
 		}
 	}
 	if (found.state === 'empty') {
-		if (heading !== undefined) return unavailable('No Traces in This Time Frame', 'list.bullet')
-		if (Option.isSome(screen.selection.id)) return unavailable('Not Found', 'questionmark.folder')
-		return unavailable('No Operations', 'list.bullet')
+		if (heading !== undefined) {
+			return unavailableColumn({
+				cause: 'Choose a longer range to see older runs.',
+				symbol: 'list.bullet',
+				title: 'No Traces in This Time Frame'
+			})
+		}
+		if (Option.isSome(screen.selection.id)) {
+			return unavailableColumn({
+				cause: 'Scope has no operation by this name.',
+				symbol: 'questionmark.folder',
+				title: 'Not Found'
+			})
+		}
+		return unavailableColumn({
+			cause: 'Operations appear once an app sends traces.',
+			symbol: 'list.bullet',
+			title: 'No Operations'
+		})
 	}
 	// While the trace is on its way or failed, the pane draws that state in place of this.
-	return {
-		content: () => system.Unavailable<never>().prop('title', '').prop('systemImage', 'list.bullet'),
-		read: screen.detailRead,
-		title: heading?.name ?? ''
-	}
+	return {content: Function.constUndefined, read: screen.detailRead, title: heading?.name ?? ''}
 }
