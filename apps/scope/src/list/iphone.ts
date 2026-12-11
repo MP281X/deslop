@@ -5,7 +5,7 @@ import type {SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {chartCell, linkRow, list, row, section} from '@deslop/components/native/pane'
+import {chartCell, linkRow, list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {Content} from '@deslop/components/native/pane'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
@@ -225,9 +225,25 @@ export function home(
 		Array.groupBy(operation => operation.key.app),
 		Record.toEntries
 	)
+	// A failed activity read says so under its chart, with Retry.
+	const failure =
+		screen.activityFailed &&
+		section<never>(
+			system,
+			'activity-failed',
+			'',
+			row<never>(system, {
+				action: rowAction<never>(system, {disabled: false, hue: palette.accent.scope, label: 'Retry'}, el =>
+					screen.retry(el, 'buttonPress')
+				),
+				color: palette.error,
+				id: 'activity-failed',
+				name: 'Couldn’t load runs'
+			})
+		)
 	function rows(chart: Option.Option<ReturnType<typeof chartCell<never>>>, board: Board['rows']) {
 		// A search lists only the operations it finds, without the failing metrics, the range and its chart.
-		const top = String.isEmpty(query) ? [failingMetrics(screen, scheme), ...Option.toArray(chart)] : []
+		const top = String.isEmpty(query) ? [failingMetrics(screen, scheme), ...Option.toArray(chart), failure] : []
 		const operations = [
 			Array.isReadonlyArrayNonEmpty(answer) && section<never>(system, 'answer', 'Failed', answer),
 			...top,
@@ -295,7 +311,26 @@ export function home(
 			}
 		})
 	}
-	if (screen.activity === undefined) return rows(Option.none(), [])
+	// A first read that failed keeps the range beside where the chart goes, so another range can be asked for.
+	if (screen.activity === undefined) {
+		if (!screen.activityFailed) return rows(Option.none(), [])
+		return BoardState(h, {
+			key: 'board',
+			props: {first: 0, span: Option.some(screen.activityRange)},
+			view: state =>
+				rows(
+					Option.some(
+						chartCell<never>(system, {
+							chart: {down: [], readouts: [], slots: 0, span: screen.activityRange, ticks: [], up: []},
+							pick: state.pick,
+							range,
+							total: Option.none()
+						})
+					),
+					[]
+				)
+		})
+	}
 	const drawn = boardOfActivity(screen.activity, scheme)
 	return BoardState(h, {
 		key: 'board',

@@ -4,7 +4,7 @@ import {compactCountFormat} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import {Modifier} from '@deslop/components/native/modifiers'
-import {chartCell, fact, list, row, section} from '@deslop/components/native/pane'
+import {chartCell, fact, list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {neutralTint, system} from '@deslop/components/native/swift-ui'
@@ -31,9 +31,9 @@ function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
 	return {content: () => unavailable<never>(system, options), read: READY, title: ''} satisfies ColumnOptions<never>
 }
 
-// The entries read so far, oldest first, in the one log row; the last row holds the place of the next page and reads it once it comes on screen.
+// The entries read so far, oldest first, in the one log row; the last row holds the place of the next page and reads it once it comes on screen, or says the page failed, with Retry.
 function logs(screen: ScopeScreen, scheme: Scheme, scope: LogScope, title: string, page: ReturnType<typeof logRows>) {
-	if (!Array.isReadonlyArrayNonEmpty(page.entries)) return []
+	if (!Array.isReadonlyArrayNonEmpty(page.entries) && !page.failed) return []
 	return [
 		section<never>(system, `logs:${scope}`, title, [
 			...Array.map(page.entries, log =>
@@ -52,7 +52,16 @@ function logs(screen: ScopeScreen, scheme: Scheme, scope: LogScope, title: strin
 						.children(system.Progress<never>()),
 					'globalEvent',
 					scope
-				)
+				),
+			page.failed &&
+				row<never>(system, {
+					action: rowAction<never>(system, {disabled: false, hue: palettes[scheme].accent.scope, label: 'Retry'}, el =>
+						screen.retry(el, 'buttonPress')
+					),
+					color: palettes[scheme].error,
+					id: `failed:${page.pages}`,
+					name: 'Couldn’t load logs'
+				})
 		])
 	]
 }

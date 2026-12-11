@@ -211,8 +211,9 @@ export function recordDiagnostic(diagnostics: DiagnosticStates, reads: Diagnosti
 	)
 }
 
-// A scope's entries, oldest first, each with its level and the second it was written; `more` holds the place of the page that follows, read once it comes on screen, and stays while that page loads.
+// A scope's entries, oldest first, each with its level and the second it was written; `more` holds the place of the page that follows, read once it comes on screen, and stays while that page loads. A page whose read failed is `failed` instead, asked again at the same cursor under the entries already read.
 export function logRows(page: Option.Option<ReturnType<typeof diagnosticOf>>) {
+	const failed = Option.exists(page, value => AsyncResult.isFailure(value.result))
 	return {
 		entries: pipe(
 			page,
@@ -231,10 +232,12 @@ export function logRows(page: Option.Option<ReturnType<typeof diagnosticOf>>) {
 				time: inZone(log.time, 'second')
 			}))
 		),
+		failed,
 		more: Option.match(page, {
 			onNone: Function.constFalse,
 			onSome: value =>
-				Option.isSome(value.next) || (Option.isNone(value.present) && Array.isReadonlyArrayNonEmpty(value.history))
+				!failed &&
+				(Option.isSome(value.next) || (Option.isNone(value.present) && Array.isReadonlyArrayNonEmpty(value.history)))
 		}),
 		// Which page the place of the next one follows, so each page's place is a row of its own.
 		pages: Option.match(page, {onNone: Function.constant(0), onSome: value => value.history.length})

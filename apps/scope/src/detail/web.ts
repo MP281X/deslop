@@ -32,7 +32,7 @@ function unavailable(line: string) {
 
 // The log entries read so far, oldest first, with More beneath while there are others.
 function logs(h: WebHost, screen: ScopeScreen, scope: LogScope, title: string, page: ReturnType<typeof logRows>) {
-	if (!Array.isReadonlyArrayNonEmpty(page.entries)) return []
+	if (!Array.isReadonlyArrayNonEmpty(page.entries) && !page.failed) return []
 	return [
 		section(h, `logs:${scope}`, title, [
 			...Array.map(page.entries, log =>
@@ -52,6 +52,13 @@ function logs(h: WebHost, screen: ScopeScreen, scope: LogScope, title: string, p
 					),
 					id: 'pager',
 					name: ''
+				}),
+			page.failed &&
+				row(h, {
+					action: rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, (el, event) => screen.retry(el, event)),
+					color: ERROR,
+					id: 'pager',
+					name: 'Couldn’t load logs'
 				})
 		])
 	]
