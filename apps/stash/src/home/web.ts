@@ -24,7 +24,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
-import {chartOf, noteRow, organizingOf, tagRowId} from './screen.ts'
+import {chartOf, tagRowId} from './screen.ts'
 
 import type {TagName} from '#notes/contract.ts'
 import {detail, noteMark, noteRows} from '#rules/web.ts'
@@ -89,15 +89,14 @@ export function Stash(h: WebHost, screen: StashScreen) {
 						})
 					)
 				),
-				...Array.map(screen.home.failed, note =>
-					row(h, {
+				...Array.map(screen.home.failed, note => {
+					const waiting = Array.contains(screen.waiting, note.id)
+					return row(h, {
 						action: h.span.class('split-controls').children(
-							rowAction(h, {disabled: screen.pending, hue: HUE, label: 'Retry'}, el =>
-								screen.retryNote(el, 'click', note.id)
-							),
+							rowAction(h, {disabled: waiting, hue: HUE, label: 'Retry'}, el => screen.retryNote(el, 'click', note.id)),
 							screen
 								.removeNote(
-									h.button.class('split-button').attrs({'data-danger': '', type: 'button'}).disabled(screen.pending),
+									h.button.class('split-button').attrs({'data-danger': '', type: 'button'}).disabled(waiting),
 									'click',
 									note.id
 								)
@@ -114,17 +113,11 @@ export function Stash(h: WebHost, screen: StashScreen) {
 						mark: LogoTile(h, {symbol: 'link', tint: ERROR}),
 						name: note.title
 					})
-				)
+				})
 			]
 			// Notes still being read, each saying so.
-			const reading = Array.map(organizingOf(screen.home.notes), note =>
-				row(h, {
-					color: QUIET,
-					id: `reading:${note.id}`,
-					mark: noteMark(h, noteRow(note)),
-					name: note.title,
-					value: 'Reading'
-				})
+			const reading = Array.map(screen.home.reading, note =>
+				row(h, {color: QUIET, id: `reading:${note.id}`, mark: noteMark(h, note), name: note.title, value: 'Reading'})
 			)
 			// Every tag with all its notes, the busiest first, as the iPhone and a tag's page count them.
 			const tags = Array.map(screen.home.tags, tag =>

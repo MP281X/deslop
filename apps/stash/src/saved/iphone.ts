@@ -6,35 +6,34 @@ import {Modifier} from '@deslop/components/native/modifiers'
 import {list, row, section} from '@deslop/components/native/pane'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
+import {shownItem} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {StashScreen} from '#app'
 
-import {noteRow, organizingOf, storedSymbolOfTag, tagRowId} from '#home/screen.ts'
-import {failedNoteRow, noteLink, noteState, tagMark, tagSymbol} from '#rules/iphone.ts'
+import {storedSymbolOfTag, tagRowId} from '#home/screen.ts'
+import {failedRow, noteLink, readingRow, unsentRow} from '#notes/iphone.ts'
+import {tagMark, tagSymbol} from '#rules/iphone.ts'
 
-// The home: what needs him, then every tag with its symbol and its saves, each opening its page.
-export function saved(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
-	const error = palettes[scheme].error
+// The home: what needs him, the saves still being read, the newest saves, then every tag with its saves, each opening its page. Beside the open detail, the tag it shows is selected before any tap.
+export function saved(h: PhoneHost, screen: StashScreen, scheme: Scheme, layout: {readonly beside: boolean}) {
 	const quiet = palettes[scheme].secondary
+	const home = screen.home
+	if (
+		Option.isNone(home.results) &&
+		Array.isReadonlyArrayEmpty(home.notes) &&
+		Array.isReadonlyArrayEmpty(home.refused)
+	) {
+		return unavailable<never>(system, {cause: 'Share a link to Stash from any app.', symbol: 'tray', title: 'No Saves'})
+	}
 	const answer = [
-		// Shares Stash has not taken yet; they are sent again by themselves.
-		...Array.map(screen.home.refused, share =>
-			row<never>(system, {
-				color: error,
-				id: `share:${share.id}`,
-				mark: tagMark(scheme, 'square.and.arrow.up', error),
-				name: share.text
-			})
-		),
-		// A saved post whose read failed offers Retry, Open link, and Delete.
-		...Array.map(screen.home.failed, note => failedNoteRow(screen, scheme, note))
+		...Array.map(home.refused, share => unsentRow(screen, scheme, share)),
+		...Array.map(home.failed, note => failedRow(screen, scheme, note))
 	]
-	const reading = Array.map(organizingOf(screen.home.notes), note =>
-		noteState(scheme, noteRow(note), 'Reading', Option.some(quiet))
-	)
-	const tags = Array.map(screen.home.tags, tag =>
+	const reading = Array.map(home.reading, note => readingRow(scheme, note))
+	const recent = Array.map(home.recent, note => noteLink(screen, scheme, note, `recent:${note.id}`))
+	const tags = Array.map(home.tags, tag =>
 		row<never>(system, {
 			id: tagRowId(tag.name),
 			mark: tagMark(scheme, tagSymbol(tag.name, tag.symbol), quiet),
@@ -45,17 +44,18 @@ export function saved(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
 	return list<never>(system, {
 		key: 'home',
 		// A search lists the tags it names, then the notes it finds, in place of the home; the list stays, so its field keeps the keyboard.
-		rows: Option.match(screen.home.results, {
+		rows: Option.match(home.results, {
 			onNone: () => [
 				Array.isReadonlyArrayNonEmpty(answer) && section<never>(system, 'answer', '', answer),
-				Array.isReadonlyArrayNonEmpty(reading) && section<never>(system, 'reading', '', reading),
-				Array.isReadonlyArrayNonEmpty(tags) && section<never>(system, 'tags', '', tags)
+				Array.isReadonlyArrayNonEmpty(reading) && section<never>(system, 'reading', 'Reading', reading),
+				Array.isReadonlyArrayNonEmpty(recent) && section<never>(system, 'recent', 'Recent', recent),
+				Array.isReadonlyArrayNonEmpty(tags) && section<never>(system, 'tags', 'Tags', tags)
 			],
 			onSome: found => {
 				const named = Array.map(found.tags, match =>
 					row<never>(system, {
 						id: tagRowId(match.tag),
-						mark: tagMark(scheme, tagSymbol(match.tag, storedSymbolOfTag(screen.home.tags, match.tag)), quiet),
+						mark: tagMark(scheme, tagSymbol(match.tag, storedSymbolOfTag(home.tags, match.tag)), quiet),
 						name: match.tag,
 						value: match.line
 					})
@@ -77,6 +77,13 @@ export function saved(h: PhoneHost, screen: StashScreen, scheme: Scheme) {
 			}
 		}),
 		search: {host: h, input: screen.searchInput, prompt: 'Search Notes', query: screen.searchText},
-		selection: {id: screen.selection.id, select: screen.chosen}
+		selection: {
+			id: shownItem({
+				beside: layout.beside,
+				chosen: screen.selection.id,
+				opensOn: Option.map(screen.detail, shown => tagRowId(shown.tag))
+			}),
+			select: screen.chosen
+		}
 	})
 }

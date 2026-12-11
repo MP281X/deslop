@@ -26,7 +26,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 				splitPane<never>(h, system, {
 					detail: detail(screen, scheme),
 					list: {
-						content: () => saved(h, screen, scheme),
+						content: layout => saved(h, screen, scheme, layout),
 						noun: 'Notes',
 						read: screen.notesRead,
 						subtitle: pipe(
@@ -40,7 +40,8 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 						title: 'Stash',
 						toolbar: screen.toolbar
 					},
-					retry: screen.retry
+					retry: screen.retry,
+					writes: screen.writes
 				}),
 				// A failed action is the system's alert, never a row in the list.
 				overlay(h, system, {

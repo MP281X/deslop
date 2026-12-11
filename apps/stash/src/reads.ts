@@ -14,10 +14,9 @@ import {
 	pipe
 } from 'effect'
 
-import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {Command, Route, Router} from 'effect/ui'
 
-import type {ClipboardOffers} from '@deslop/components/native/clipboard'
 import {foldDeltas} from '@deslop/runtime/client/delta-stream'
 import {keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
@@ -55,10 +54,10 @@ export function tagOf(route: StashRoute) {
 }
 
 // A save the share extension queued, named by the file it waits in.
-type ShareId = typeof ShareId.Type
-const ShareId = Schema.String.pipe(Schema.brand('ShareId'))
+export type ShareId = typeof ShareId.Type
+export const ShareId = Schema.String.pipe(Schema.brand('ShareId'))
 
-// A save the share extension sent that Stash refused or couldn’t take, waiting for Retry.
+// A save the share extension sent that Stash couldn’t take yet, sent again each minute until it does or is deleted.
 export type Refused = typeof Refused.Type
 export const Refused = Schema.Struct({id: ShareId, text: Schema.String})
 
@@ -128,16 +127,17 @@ export class StashReads extends Context.Service<StashReads, Effect.Success<Retur
 	static readonly layer = Layer.effect(this, makeReads())
 }
 
-// What each host does on its own: open a post, offer the clipboard or a drop, and hand over and resend the saves the share extension queued.
+// What each host does on its own: open a post, take a drop and save its photo, and hand over, resend or drop the saves the share extension queued.
 export class Device extends Context.Service<
 	Device,
 	{
 		readonly activation: Stream.Stream<void>
-		readonly clipboard: Option.Option<ClipboardOffers<Clipboard, NotesError>>
+		// Lets go of a queued save Stash has not taken, so it is never sent again.
+		readonly discardShare: (id: ShareId) => Effect.Effect<void, NotesError>
 		readonly drop: Option.Option<(available: boolean) => Stream.Stream<CaptureOffer>>
 		readonly openLink: (url: string) => Effect.Effect<void, NotesError>
-		readonly savePhoto: (id: NoteId, jpeg: string) => Effect.Effect<boolean | void, NotesError>
-		readonly saved: Effect.Effect<void>
+		// Only a host that takes drops has photos to save.
+		readonly savePhoto: Option.Option<(id: NoteId, jpeg: string) => Effect.Effect<void, NotesError>>
 		// The saves Stash refused or couldn’t take, after the ones it took are let go.
 		readonly settleShares: Effect.Effect<readonly Refused[], NotesError>
 	}
@@ -156,6 +156,7 @@ export function dropped(options: {available: boolean}) {
 export type Action = typeof Action.Type
 export const Action = Schema.TaggedUnion({
 	Capture: {id: NoteId, input: Clipboard},
+	Discard: {id: ShareId},
 	OpenLink: {url: Schema.String},
 	Remove: {id: NoteId},
 	Retry: {id: NoteId}
@@ -182,13 +183,24 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 					Capture: input =>
 						Clipboard.match(input.input, {
 							Link: link => use.reads.capture(use.registry, input.id, link.text),
-							Photo: photo => use.device.savePhoto(input.id, photo.jpeg)
+							Photo: photo =>
+								Option.match(use.device.savePhoto, {
+									onNone: () =>
+										Effect.fail(
+											NotesError.make({
+												cause: Option.none(),
+												message: 'Drop a photo on Stash’s page.',
+												reason: Option.none()
+											})
+										),
+									onSome: save => save(input.id, photo.jpeg)
+								})
 						}),
+					Discard: input => use.device.discardShare(input.id),
 					OpenLink: input => use.device.openLink(input.url),
 					Remove: input => use.reads.remove(use.registry, input.id),
 					Retry: input => use.reads.retry(use.registry, input.id)
 				}).pipe(
-					Effect.tap(() => (Action.isAnyOf(['Capture'])(request.action) ? use.device.saved : Effect.void)),
 					Effect.timeoutOrElse({
 						duration: '1 minute',
 						orElse: () =>
@@ -211,7 +223,7 @@ const pasted = {
 	onSuccess: (input: Clipboard) => ({input: Option.some(input), problem: Option.none<string>()})
 }
 
-// Reads a copy or a drop before sending anything, so Retry can send it again.
+// Reads a drop before sending anything, so an unreadable one says why without a request.
 export class ReadPaste extends Command.Service<ReadPaste>()('Stash/ReadPaste', {
 	args: {offer: CaptureOffer},
 	success: Schema.Struct({
@@ -243,19 +255,6 @@ export class Settle extends Command.Service<Settle>()('Stash/Settle', {args: {},
 		)
 	)
 }
-
-export const clipboardCaptures = Stream.unwrap(
-	Effect.map(services, use =>
-		Option.match(use.device.clipboard, {
-			onNone: () => Stream.empty,
-			onSome: clipboard =>
-				clipboard(0, () => Option.isSome(AsyncResult.value(use.registry.get(use.reads.account)))).pipe(
-					Stream.mapEffect(answer => Effect.option(answer)),
-					Stream.flatMap(answer => Stream.fromIterable(Option.toArray(Option.flatten(answer))))
-				)
-		})
-	)
-)
 
 // Leaves a tag's page for the home, keeping the range on screen.
 export function homeOf(route: StashRoute) {

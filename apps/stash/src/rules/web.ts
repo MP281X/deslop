@@ -58,7 +58,7 @@ export function noteRows(h: WebHost, screen: StashScreen, key: string, notes: re
 function unavailable(screen: StashScreen, line: string) {
 	return {
 		content: Function.constUndefined,
-		read: absenceConfirmed(screen.notesRead) ? {...READY, problem: Option.some(line)} : screen.notesRead,
+		read: absenceConfirmed(screen.shownRead) ? {...READY, problem: Option.some(line)} : screen.shownRead,
 		title: ''
 	} satisfies ColumnOptions<never>
 }

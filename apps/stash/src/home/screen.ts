@@ -3,6 +3,7 @@ import {
 	Cause,
 	DateTime,
 	Duration,
+	Equal,
 	Function,
 	Number,
 	Option,
@@ -19,7 +20,7 @@ import {RpcClientError} from 'effect/rpc'
 import {UiSchema} from 'effect/ui'
 
 import {HEADROOM, bars, momentOf} from '@deslop/components/board'
-import {countFormat, countOf} from '@deslop/components/format'
+import {ageOf, countFormat, countOf} from '@deslop/components/format'
 import {blockingFailure} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -27,8 +28,8 @@ import {TIME_FRAME_DURATIONS, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {Action, Refused, StashRoute, problemText} from '#reads'
 
-import {NoteItem, NotesError, Page, RuleChange, TagItem, TagName} from '#notes/contract.ts'
-import {CaptureOffer, Clipboard, coverPath, openTarget} from '#notes/shared.ts'
+import {NoteId, NoteItem, NotesError, Page, RuleChange, TagItem, TagName} from '#notes/contract.ts'
+import {CaptureOffer, Clipboard, captureTarget, coverPath, openTarget} from '#notes/shared.ts'
 import {tagLabel} from '#rules/shared.ts'
 
 // How many bars each range draws: a slot per minute, five minutes, hour or day.
@@ -50,7 +51,14 @@ const ReadFailure = Schema.Union([
 const ReadNotes = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(NoteItem.json)})
 const ReadTags = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(TagItem)})
 
-// What the screen keeps: the reads, the search typed, the saves the share extension could not hand over, and what the last action said.
+// How many saves the home lists under Recent, newest first.
+const RECENT = 5
+
+// A write on a note, and the note as it stood when asked: the note's row waits, dimmed, until the note changes or the write fails, so it never wakes for a moment before it goes.
+type Waiting = typeof Waiting.Type
+const Waiting = Schema.Struct({before: Schema.Option(NoteItem.json), id: NoteId, settled: Schema.Boolean})
+
+// What the screen keeps: the reads, the search typed, the saves the share extension could not hand over, the writes in flight, how many writes ended and how the last one did, and what the last failed action said.
 export type Model = typeof Model.Type
 export const Model = Schema.Struct({
 	account: AsyncResult.Schema({error: AuthError, success: Account}),
@@ -58,12 +66,13 @@ export const Model = Schema.Struct({
 	hasListBehind: Schema.Boolean,
 	notes: ReadNotes,
 	page: AsyncResult.Schema({error: ReadFailure, success: Page}),
-	pending: Schema.Boolean,
 	problem: Schema.OptionFromUndefinedOr(Schema.String),
 	refused: Schema.Array(Refused),
 	route: StashRoute,
 	search: Schema.Struct({result: ReadNotes, revision: Schema.Int, text: Schema.String}),
-	tags: ReadTags
+	tags: ReadTags,
+	waiting: Schema.Array(Waiting),
+	writes: Schema.Struct({count: Schema.Int, feedback: Schema.Literals(['error', 'success'])})
 })
 
 export type Message = typeof Message.Type
@@ -71,7 +80,6 @@ export const Message = UiSchema.TaggedEnum({
 	Account: {result: Model.fields.account},
 	Back: {},
 	Choose: {id: TimeFrame},
-	ClipboardAccepted: {input: Clipboard},
 	DismissedProblem: {},
 	Dropped: {offer: CaptureOffer},
 	Feed: {result: Model.fields.feed},
@@ -84,7 +92,7 @@ export const Message = UiSchema.TaggedEnum({
 	Run: {action: Action},
 	Search: {result: Model.fields.notes, revision: Schema.Int},
 	SearchText: {text: Schema.String},
-	Settled: {problem: Schema.OptionFromUndefinedOr(Schema.String)},
+	Settled: {action: Action, problem: Schema.OptionFromUndefinedOr(Schema.String)},
 	Tags: {result: Model.fields.tags},
 	Wake: {}
 })
@@ -96,12 +104,13 @@ export function initialModel(route: StashRoute): Model {
 		hasListBehind: false,
 		notes: AsyncResult.initial(),
 		page: AsyncResult.initial(),
-		pending: false,
 		problem: Option.none(),
 		refused: [],
 		route,
 		search: {result: AsyncResult.initial(), revision: 0, text: ''},
-		tags: AsyncResult.initial()
+		tags: AsyncResult.initial(),
+		waiting: [],
+		writes: {count: 0, feedback: 'success'}
 	}
 }
 
@@ -112,6 +121,87 @@ export function changeSearch(model: Model, text: string): Model {
 
 export function valueOf<A>(read: AsyncResult.AsyncResult<readonly A[], unknown>) {
 	return Option.getOrElse(AsyncResult.value(read), Array.empty<A>)
+}
+
+// The note a write acts on; opening a link writes nothing, and a share is not a note yet.
+function writtenNote(action: Action) {
+	return Action.match(action, {
+		Capture: input => Option.some(input.id),
+		Discard: () => Option.none<NoteId>(),
+		OpenLink: () => Option.none<NoteId>(),
+		Remove: input => Option.some(input.id),
+		Retry: input => Option.some(input.id)
+	})
+}
+
+// Whether a note no longer stands as it did when its write was asked: changed, gone, or, for a capture, there at last.
+function changed(waiting: Waiting, notes: readonly NoteItem[]) {
+	const now = Array.findFirst(notes, note => note.id === waiting.id)
+	return !Option.match(waiting.before, {
+		onNone: () => Option.isNone(now),
+		onSome: before => Option.exists(now, found => Equal.equals(found, before))
+	})
+}
+
+// A write sent: its note's row waits from now, and a deleted share leaves its row at once. A second write on a note already waiting is not sent.
+export function begin(model: Model, action: Action) {
+	return Option.match(writtenNote(action), {
+		onNone: () =>
+			Option.some(
+				Action.isAnyOf(['Discard'])(action)
+					? ({...model, refused: Array.filter(model.refused, share => share.id !== action.id)} satisfies Model)
+					: model
+			),
+		onSome: id =>
+			Array.some(model.waiting, found => found.id === id)
+				? Option.none<Model>()
+				: Option.some({
+						...model,
+						waiting: [
+							...model.waiting,
+							{before: Array.findFirst(valueOf(model.notes), note => note.id === id), id, settled: false}
+						]
+					} satisfies Model)
+	})
+}
+
+// A write answered: a failure says why and wakes its row at once; a success keeps the row waiting until the note it changed arrives, then plays its haptic. A capture has no row to wait in.
+export function settle(model: Model, action: Action, problem: Option.Option<string>) {
+	const id = writtenNote(action)
+	const isWrite = !Action.isAnyOf(['OpenLink'])(action)
+	const feedback = Option.isSome(problem) ? 'error' : 'success'
+	return {
+		...model,
+		problem: Option.orElse(problem, () => model.problem),
+		waiting: Array.filterMap(model.waiting, found => {
+			if (!Option.contains(id, found.id)) return Result.succeed(found)
+			if (Option.isSome(problem) || Action.isAnyOf(['Capture'])(action) || changed(found, valueOf(model.notes))) {
+				return Result.failVoid
+			}
+			return Result.succeed({...found, settled: true})
+		}),
+		writes: isWrite ? {count: model.writes.count + 1, feedback} : model.writes
+	} satisfies Model
+}
+
+// New notes arrived: a row whose write was answered stops waiting once its note changed.
+export function landed(model: Model, notes: Model['notes']) {
+	const listed = Option.getOrElse(AsyncResult.value(notes), Array.empty<NoteItem>)
+	return {
+		...model,
+		notes,
+		waiting: Array.filter(model.waiting, found => !found.settled || !changed(found, listed))
+	} satisfies Model
+}
+
+// The notes whose rows wait on a write.
+export function waitingNotes(model: Model) {
+	return Array.map(model.waiting, found => found.id)
+}
+
+// Whether any write is still unanswered, which sign-out waits for.
+export function writing(model: Model) {
+	return Array.some(model.waiting, found => !found.settled)
 }
 
 // The saves of a range as bars, and the axis under them. The day ranges split into whole local days, so a day across a clock change keeps its own saves; the others into equal spans ending now.
@@ -152,14 +242,46 @@ export function chartOf(notes: readonly NoteItem[], range: TimeFrame, now: DateT
 	}
 }
 
-// A note as a row: its picture, title, and the one-line description the organizer wrote for it; it opens the original post.
-export function noteRow(note: NoteItem) {
+// The site a link is on, as people say it: `youtube.com`, never `www.youtube.com`.
+function hostOf(link: string) {
+	return Option.map(Option.liftThrowable((found: string) => new URL(found))(link), url =>
+		String.replace(url.hostname, /^www\./u, '')
+	)
+}
+
+// A note as a row: its picture, title, the one-line description the organizer wrote for it, and where it is from and how long ago it was saved, as `youtube.com · 2d`; it opens the original post.
+export function noteRow(note: NoteItem, now: DateTime.Utc) {
+	const link = openTarget(note)
 	return {
 		description: note.summary,
+		host: Option.flatMap(link, hostOf),
 		id: note.id,
-		link: openTarget(note),
+		line: Array.join([...Option.toArray(Option.flatMap(link, hostOf)), ageOf(note.createdAt, now)], ' · '),
+		link,
 		picture: Option.orElse(note.picture, () => Option.fromUndefinedOr(coverPath(note))),
-		title: note.title
+		// A note read before it has a title shows its link.
+		title: String.isEmpty(note.title) ? Option.getOrElse(link, Function.constant(note.title)) : note.title
+	}
+}
+
+// The newest saves read and tagged, which the home lists so the last save is a tap away.
+export function recentOf(notes: readonly NoteItem[]) {
+	return pipe(
+		notes,
+		Array.filter(note => note.status === 'ready'),
+		Array.take(RECENT)
+	)
+}
+
+// A share Stash has not taken, named by the link it holds without its scheme, else by what was shared.
+export function shareRow(share: Refused) {
+	return {
+		id: share.id,
+		title: pipe(
+			Option.fromUndefinedOr(captureTarget(share.text)),
+			Option.map(String.replace(/^https?:\/\/(?:www\.)?/iu, '')),
+			Option.getOrElse(() => share.text)
+		)
 	}
 }
 

@@ -87,7 +87,7 @@ const layerDevice = Layer.provide(
 		Device,
 		Effect.map(Effect.context<HttpClient.HttpClient>(), client => ({
 			activation: Stream.never,
-			clipboard: Option.none(),
+			discardShare: () => Effect.void,
 			drop: Option.some((available: boolean) =>
 				Stream.map(dropTarget('Drop a link or image to save', colors.accent.stash, {available}), dropped)
 			),
@@ -95,8 +95,7 @@ const layerDevice = Layer.provide(
 				Effect.sync(() => {
 					open(url, '_blank', 'noreferrer')
 				}),
-			savePhoto: (id: NoteId, jpeg: string) => Effect.provideContext(savePhoto(id, jpeg), client),
-			saved: Effect.void,
+			savePhoto: Option.some((id: NoteId, jpeg: string) => Effect.provideContext(savePhoto(id, jpeg), client)),
 			settleShares: Effect.succeed([])
 		}))
 	),
