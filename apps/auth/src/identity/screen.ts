@@ -3,6 +3,7 @@ import {Option, Schema, Stream, pipe, Array, Function} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Subscription, UiSchema} from 'effect/ui'
 
+import type {MessageOptions} from '@deslop/components/components'
 import type {Press, ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -29,9 +30,23 @@ const SIGN_OUT_ACTION = {
 const AccountRead = AsyncResult.Schema({error: AuthReadFailure, success: Schema.Option(SignedAccount)})
 export type AccountRead = typeof AccountRead.Type
 
+// How many answers and session ends have finished, and how the last one ended: the iPhone plays one haptic for each.
+export type Writes = typeof Writes.Type
+const Writes = Schema.Struct({count: Schema.Finite, feedback: Schema.Literals(['error', 'success'])})
+
+export function written(writes: Writes, feedback: Writes['feedback']) {
+	return {count: writes.count + 1, feedback} satisfies Writes
+}
+
 // The signed-in account and Auth’s own sign-in, with the messages that fill them.
-const identityFields = {account: AccountRead, signInError: Schema.OptionFromOptional(Schema.String)}
-const identityMessages = {Account: {result: AccountRead}, SignIn: {}, SignInFailed: {error: AuthError}}
+const identityFields = {account: AccountRead, signInError: Schema.OptionFromOptional(Schema.String), writes: Writes}
+const identityMessages = {
+	Account: {result: AccountRead},
+	// The failure an alert said is acknowledged.
+	DismissFailure: {},
+	SignIn: {},
+	SignInFailed: {error: AuthError}
+}
 
 export type Model = typeof Model.Type
 export const Model = Schema.Struct({...identityFields, ...peopleFields, ...sessionsFields, route: AuthRoute})
@@ -112,13 +127,13 @@ export function answerOf(model: Model, answer: Answer) {
 	})
 }
 
-// The denial an admin confirms, while no other answer is on its way and the person still waits.
-export function denialToConfirm(model: Model) {
+// The denial an admin confirms, while no other answer is on its way and the person still waits. The confirmation names the person, so it holds whichever of the dialog's close and its answer arrives first.
+export function denialToConfirm(model: Model, id: UserId) {
 	return Option.all({
 		admin: adminOf(model.account),
-		target: Option.filter(
-			model.denying,
-			() => !isPending(model.admission) && Option.isSome(denialOf(model.people, model.denying))
+		target: Option.liftPredicate(
+			{id},
+			target => !isPending(model.admission) && Option.isSome(denialOf(model.people, Option.some(target)))
 		)
 	})
 }
@@ -183,22 +198,31 @@ export function withSignOut(screen: ShellScreen) {
 }
 
 // What the access screen hands the shell's problem screen.
-type AccessProblemOptions = {
+type AccessProblemOptions = MessageOptions & {
 	retry?: Press
 	signIn?: {press: Press; running: boolean}
 	signOutProblem?: string
-	text: string
 }
 
-// What the screen for someone not in yet says and offers, the same on both hosts: sign in, wait for an admin, or read why they were refused.
+// What the screen for someone not in yet says, the same on both hosts: sign in, wait for an admin, or why they were refused.
+function accessMessage(screen: AccessScreen, texts: readonly string[]) {
+	if (screen.state === 'waiting') return {kind: 'waiting', title: 'Waiting for an Admin'} satisfies MessageOptions
+	if (screen.state === 'refused') {
+		return {
+			cause: pipe(texts, Array.get(0), Option.getOrElse(Function.constant('Auth refused this account.'))),
+			kind: 'refused',
+			title: 'Access Denied'
+		} satisfies MessageOptions
+	}
+	return {kind: 'sign-in', title: 'Sign in to Auth'} satisfies MessageOptions
+}
+
+// What the screen for someone not in yet offers: sign in, wait for an admin, or read why they were refused.
 export function accessProblem(screen: AccessScreen) {
 	const texts = Array.map(screen.entries, entry => entry.text)
 	const stopped = screen.state === 'refused'
-	const unwaiting = stopped
-		? pipe(texts, Array.get(0), Option.getOrElse(Function.constant('Access denied')))
-		: 'Sign in with GitHub'
 	return {
-		text: screen.state === 'waiting' ? 'Waiting for an admin' : unwaiting,
+		...accessMessage(screen, texts),
 		...pipe(
 			screen.entries,
 			Array.some(entry => entry.retry),
@@ -271,14 +295,24 @@ export function leaveGone(
 		: []
 }
 
-// What failed on an item, said on its page: the answer to a person, or the end of a session.
+// What failed on an item, said on its page on the web and as an alert on the iPhone: the answer to a person, or the end of a session.
 export function failureOf(model: Model) {
 	return pipe(
 		model.endFailed,
-		Option.map(id => ({id: paneId(Pane.cases.Session.make({id})), text: 'Couldn’t end session'})),
+		Option.map(id => ({
+			cause: 'It is still signed in.',
+			id: paneId(Pane.cases.Session.make({id})),
+			text: 'Couldn’t end session',
+			title: 'Couldn’t End Session'
+		})),
 		Option.orElse(() =>
 			Option.flatMap(model.admission, found =>
-				Option.map(found.error, text => ({id: paneId(Pane.cases.Person.make({id: found.id})), text}))
+				Option.map(found.error, text => ({
+					cause: text,
+					id: paneId(Pane.cases.Person.make({id: found.id})),
+					text,
+					title: 'Couldn’t Answer Request'
+				}))
 			)
 		)
 	)

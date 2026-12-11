@@ -31,6 +31,7 @@ const initialSession: SessionView = {
 }
 
 const ShellMessage = UiSchema.TaggedEnum({
+	AcknowledgeSignOutProblem: {},
 	Clock: {now: DateTimeUtcFromFiniteMillis},
 	Retry: {},
 	Session: {session: SessionView},
@@ -60,6 +61,8 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 	return Component.define({
 		message: ShellMessage,
 		model: Schema.Struct({
+			// The sign-out problem he closed on the iPhone, so its alert stays closed until the problem changes or he signs out again.
+			acknowledged: Schema.Option(Schema.String),
 			authError: Schema.Option(Schema.String),
 			now: DateTimeUtcFromFiniteMillis,
 			redirected: Schema.Boolean,
@@ -67,10 +70,17 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 		}),
 		name: `${options.name}Shell`
 	}).make({
-		init: () => ({authError: Option.none(), now: DateTime.nowUnsafe(), redirected: false, session: initialSession}),
+		init: () => ({
+			acknowledged: Option.none(),
+			authError: Option.none(),
+			now: DateTime.nowUnsafe(),
+			redirected: false,
+			session: initialSession
+		}),
 		parts: (p, model) => ({
 			accountGeneration: model.session.generation,
 			accountSignOut: {
+				acknowledge: p.part((el, event: string) => el.on(event, ShellMessage.AcknowledgeSignOutProblem())),
 				canEndRefusedSession: model.session.saved,
 				pending: model.session.signingOut,
 				press: p.part((el, event: string) => el.on(event, ShellMessage.SignOut())),
@@ -78,7 +88,7 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 				pressWhen: p.part((el, event: string, matches: (payload: unknown) => boolean) =>
 					el.on(event, payload => signOutMessage(payload, matches))
 				),
-				problem: model.session.problem
+				problem: Option.filter(model.session.problem, text => !Option.contains(model.acknowledged, text))
 			},
 			authenticate: p.part((el, event: string) => el.on(event, ShellMessage.SignIn())),
 			now: model.now,
@@ -139,6 +149,7 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 			)
 		],
 		update: {
+			AcknowledgeSignOutProblem: $ => $.evolve({acknowledged: $.model.session.problem}),
 			Clock: ($, message) => $.evolve({now: message.now}),
 			Retry: $ => $.run(Command.asNoop(Refresh.make({}))),
 			// Signing in or out swaps the whole page for the problem or back, so the page fades through it.
@@ -158,9 +169,10 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 				if ($.model.redirected) return $.model
 				return $.evolve({redirected: true}).run(authenticate())
 			},
+			// A new attempt forgets the problem he closed, so the same problem from this attempt is said again.
 			SignOut: $ => {
 				if ($.model.session.signingOut) return $.model
-				return $.run(
+				return $.evolve({acknowledged: Option.none()}).run(
 					Command.match(SignOut.make({}), {
 						onFailure: Function.constant(Component.noop),
 						onSuccess: Function.constant(Component.noop)
@@ -177,10 +189,13 @@ export type ScreenParts = {
 }
 
 // The shell's refusals and sign-in come first, then a route the screen does not answer.
-function problemOf(screen: ScreenParts, shell: Component.Headless.Parts<ReturnType<typeof appShell>>, missing: string) {
+function problemOf(screen: ScreenParts, shell: Component.Headless.Parts<ReturnType<typeof appShell>>) {
 	return Option.match(shell.problem(screen.reads), {
 		onNone: () =>
-			Option.liftPredicate({back: true, signIn: false, signInFailed: false, text: missing}, () => screen.routeMissing),
+			Option.liftPredicate(
+				{back: true, signIn: false, signInFailed: false, text: 'Nothing is at this link.'},
+				() => screen.routeMissing
+			),
 		onSome: refusal => Option.some({...refusal, back: false})
 	})
 }
@@ -199,7 +214,6 @@ export function shellApp<
 	Workspace
 >(options: {
 	readonly every: Duration.Input
-	readonly missing: string
 	readonly name: string
 	readonly props: Schema.Codec<Props, unknown>
 	readonly screen: Component.Headless<{readonly now: DateTime.Utc; readonly route: Props['route']}, never, Parts, Needs>
@@ -226,7 +240,7 @@ export function shellApp<
 							options.screen(h, {
 								key: `${shell.accountGeneration}`,
 								props: {now: shell.now, route: h.props.route},
-								view: screen => view(h, {...screen, ...shell, problem: problemOf(screen, shell, options.missing)})
+								view: screen => view(h, {...screen, ...shell, problem: problemOf(screen, shell)})
 							})
 					})
 			}),

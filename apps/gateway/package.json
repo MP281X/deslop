@@ -23,6 +23,8 @@
 		"#app": "./src/app.ts",
 		"#connections/*": "./src/connections/*",
 		"#contracts": "./src/contracts.ts",
+		"#entry/*": "./src/entry/*",
+		"#figure/*": "./src/figure/*",
 		"#gateway/*": "./src/gateway/*",
 		"#grants/*": "./src/grants/*",
 		"#network/*": "./src/network/*",

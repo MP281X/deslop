@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, DateTime, Option} from 'effect'
+import {Array, Cause, DateTime, HashSet, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -56,12 +56,14 @@ function modelOf(
 		admission: Option.none(),
 		denying: Option.none(),
 		endFailed: Option.none(),
+		endPending: HashSet.empty(),
 		ending: Option.none(),
 		people: AsyncResult.initial(),
 		requests,
 		route: AuthRoute.Home({search: {range: Option.some(range)}}),
 		sessions: AsyncResult.success(sessions),
-		signInError: Option.none()
+		signInError: Option.none(),
+		writes: {count: 0, feedback: 'success' as const}
 	}
 }
 

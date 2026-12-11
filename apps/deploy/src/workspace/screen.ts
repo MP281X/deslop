@@ -1,24 +1,24 @@
-import {Array, DateTime, Equal, Function, Option, Schema, pipe} from 'effect'
+import type {DateTime} from 'effect'
+import {Array, Cause, Effect, Equal, Function, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, UiSchema} from 'effect/ui'
 
 import {SignOutAccount} from '@deslop/components/model'
-import type {ToolbarActionOptions} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import type {PaneRead} from '@deslop/components/panes'
+import {WriteError} from '@deslop/runtime/client/protocol'
 import {readState} from '@deslop/runtime/client/shell'
 import {SAVED_VIEW, isSavedRead} from '@deslop/runtime/client/snapshot'
-import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {DeployRoute, Execute, appOf, isDetail, rangeOf, Operation} from '#reads'
 
-import {actionsOf, appDetail, freePorts, routeDepth, rowMenu, selectRoute} from '#app-detail/screen.ts'
-import {exposeSheet, reachAction, exposuresDialogs, exposuresMessages} from '#exposures/screen.ts'
+import {actionsOf, appDetail, freePorts, routeDepth, rowMenu, selectRoute, swipeOf} from '#app-detail/screen.ts'
+import {exposeSheet, exposuresDialogs, exposuresMessages} from '#exposures/screen.ts'
 import {AppId, ItemId} from '#inventory/contract.ts'
 import {
 	absenceConfirmed,
-	failureSheet,
 	listItem,
 	logsSheet,
 	ownerOf,
@@ -45,7 +45,17 @@ const Requested = Schema.Struct({id: ItemId, text: Schema.Literal('Restart reque
 
 export type Acknowledgment = typeof Acknowledgment.Type
 
-const Acknowledgment = Requested.mapFields(fields => ({...fields, until: DateTimeUtcFromFiniteMillis}))
+// A Restart that landed, said under its service's name until Settled takes it down; `write` tells it from an earlier one on the same service.
+const Acknowledgment = Requested.mapFields(fields => ({...fields, write: Schema.Finite}))
+
+type Failed = typeof Failed.Type
+// An operation that failed, kept with what it asked so Retry can ask again, offered only when the operation surely changed nothing; the sheet it came from stays as it was.
+const Failed = Schema.Struct({
+	error: Schema.String,
+	operation: Operation,
+	requested: Schema.Option(Requested),
+	retry: Schema.Boolean
+})
 
 export type Model = typeof Model.Type
 
@@ -59,12 +69,15 @@ export const Model = Schema.Struct({
 	dialog: Schema.Option(Dialog),
 	effectiveApp: Schema.Option(AppId),
 	executing: Schema.Boolean,
+	failure: Schema.Option(Failed),
 	implicitDetailVisible: Schema.Boolean,
 	requested: Schema.Array(Acknowledgment),
 	// The service a Restart waits on him to confirm.
 	restart: Schema.Option(Schema.Struct({id: ItemId})),
 	route: DeployRoute,
-	signOutAccount: Schema.OptionFromUndefinedOr(SignOutAccount)
+	signOutAccount: Schema.OptionFromUndefinedOr(SignOutAccount),
+	// How many operations have ended and how the last one did, which the iPhone plays as one haptic each.
+	writes: Schema.Struct({count: Schema.Finite, feedback: Schema.Literals(['error', 'success'])})
 })
 
 export type Message = typeof Message.Type
@@ -77,33 +90,57 @@ export const Message = UiSchema.TaggedEnum({
 	Back: {},
 	CancelRestart: {},
 	ClosedDialog: {},
+	ClosedFailure: {},
 	ImplicitDetailVisibility: {visible: Schema.Boolean},
-	Logs: {id: AppId, result: inventoryDialogs.Logs.result},
-	Operation: {operation: Operation, requested: Requested},
-	OperationDone: {requested: Schema.Option(Requested)},
-	OperationFailed: {error: Schema.String},
+	// A frame of a service's logs: the text read, which a dropped stream keeps, and why it dropped.
+	Logs: {id: AppId, problem: Schema.Option(Schema.String), text: Schema.Option(Schema.String)},
+	OperationDone: {operation: Operation, requested: Schema.Option(Requested)},
+	OperationFailed: Failed.fields,
 	Range: {range: TimeFrame},
 	Restart: {id: ItemId},
+	RetryFailed: {},
 	Route: {route: DeployRoute},
 	Select: inventoryMessages.Select,
-	Services: {}
+	Services: {},
+	Settled: {write: Schema.Finite}
 })
 
-export function acknowledge(previous: readonly Acknowledgment[], requested: Requested, now: DateTime.Utc) {
-	return [
-		...Array.filter(previous, ack => ack.id !== requested.id && DateTime.isLessThan(now, ack.until)),
-		{...requested, until: DateTime.add(now, {seconds: 8})}
-	]
+export function acknowledge(previous: readonly Acknowledgment[], requested: Requested, write: number) {
+	return [...Array.filter(previous, ack => ack.id !== requested.id), {...requested, write}]
 }
+
+// A landed Restart is said for eight seconds, timed by itself rather than by a clock that would redraw the whole screen.
+export const Settle = Command.make('Deploy/Settle', {args: {write: Schema.Finite}}, request =>
+	Effect.as(Effect.sleep('8 seconds'), Message.Settled({write: request.write}))
+)
 
 export function execute(operation: Operation, requested: Option.Option<Requested>) {
 	return pipe(
 		Execute.make({operation}),
 		Command.match({
-			onFailure: error => Message.OperationFailed({error: error.message}),
-			onSuccess: () => Message.OperationDone({requested})
+			// Retry is offered only when nothing changed: a lost reply or a server error after the write (Expose saves before it reconciles) may have landed, and Retry could run it twice.
+			onFailure: error =>
+				Message.OperationFailed({
+					error: error.message,
+					operation,
+					requested,
+					retry: Schema.is(WriteError)(error) && error.outcome === 'unchanged'
+				}),
+			onSuccess: () => Message.OperationDone({operation, requested})
 		})
 	)
+}
+
+// A frame of a service's log stream: one that drops keeps the lines it read and says why it stopped.
+export function logsFrame(id: AppId, result: AsyncResult.AsyncResult<string, unknown>) {
+	const problem = AsyncResult.isFailure(result)
+		? pipe(
+				Array.head(Cause.prettyErrors(result.cause)),
+				Option.map(error => error.message),
+				Option.orElseSome(Function.constant('The logs could not be read'))
+			)
+		: Option.none<string>()
+	return Message.Logs({id, problem, text: AsyncResult.value(result)})
 }
 
 export function missingApp(route: DeployRoute, inventory: InventoryRead) {
@@ -177,26 +214,26 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		)
 	}))
 	const inventoryState = readState([model.inventory])
+	// Only an admin on a live inventory acts on a service; a saved view offers nothing.
+	const acting = model.admin && !isSavedRead(model.inventory)
+	const menuState = {admin: acting, pending: model.executing}
 	const listStatus = isSavedRead(model.inventory)
 		? Option.some(SAVED_VIEW)
 		: Option.map(inventoryState, state => LIST_STATUS[state])
 	return {
-		actions: actionsOf(
-			Option.flatMap(row, entry =>
-				rowMenu({admin: model.admin && !isSavedRead(model.inventory), pending: model.executing}, entry, free)
-			)
-		),
+		actions: actionsOf(Option.flatMap(row, entry => rowMenu(menuState, entry, free))),
 		detail: Option.getOrUndefined(
 			Option.map(row, value =>
 				appDetail(
 					value,
 					{
+						exposable: acting,
 						free,
 						latest,
 						now,
 						request: pipe(
 							model.requested,
-							Array.findFirst(ack => model.admin && ack.id === value.item.id && DateTime.isLessThan(now, ack.until)),
+							Array.findFirst(ack => model.admin && ack.id === value.item.id),
 							Option.map(ack => ack.text)
 						)
 					},
@@ -207,28 +244,32 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		dialog: pipe(
 			model.dialog,
 			Option.orElse(() => model.closed),
-			Option.map((dialog: Dialog) => {
-				const pending = model.executing && Dialog.isAnyOf(['Expose'])(dialog)
-				const actions: readonly ToolbarActionOptions[] = [
-					{disabled: pending, id: 'close', label: 'Close', symbol: 'xmark'},
-					...pipe(
-						dialog,
-						Option.liftPredicate(Dialog.isAnyOf(['Expose'])),
-						Option.map(expose => reachAction(expose, {pending})),
-						Option.toArray
-					)
-				]
-				return {
-					...Dialog.match(dialog, {
-						Expose: expose => exposeSheet(model.inventory, expose, {pending}, actions),
-						Failure: failure => failureSheet(failure, {pending}, actions),
-						Logs: logs => logsSheet(logs, {pending}, actions)
-					}),
-					open: Option.isSome(model.dialog)
-				}
-			}),
+			Option.map((dialog: Dialog) => ({
+				...Dialog.match(dialog, {
+					Expose: expose => exposeSheet(model.inventory, expose, {pending: model.executing}),
+					Logs: logs => ({...logsSheet(logs), pending: false})
+				}),
+				open: Option.isSome(model.dialog)
+			})),
 			Option.getOrUndefined
 		),
+		// Why the last operation failed, titled for what it tried, until he answers it.
+		failure: Option.map(model.failure, failed => ({
+			cause: failed.error,
+			retry: failed.retry,
+			title: Operation.match(failed.operation, {
+				Expose: expose => `Couldn’t Expose Port ${expose.input.port}`,
+				Restart: () =>
+					pipe(
+						failed.requested,
+						Option.flatMap(asked => Array.findFirst(rows, candidate => candidate.item.id === asked.id)),
+						Option.match({
+							onNone: Function.constant('Couldn’t Restart'),
+							onSome: found => `Couldn’t Restart ${workloadName(found.item)}`
+						})
+					)
+			})
+		})),
 		// The history failed with nothing kept to draw.
 		historyFailed: Option.contains(readState([model.metrics]), 'failed'),
 		historyLoading: AsyncResult.isInitial(model.metrics),
@@ -244,7 +285,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		inventoryRead: Option.isSome(snapshot)
 			? READY
 			: ({loading: !Option.contains(inventoryState, 'failed'), problem: listStatus, retry: true} satisfies PaneRead),
-		list: Array.map(rows, listItem),
+		list: Array.map(rows, entry => listItem(entry, now, swipeOf(rowMenu(menuState, entry, free)))),
 		load: loadAverages(history),
 		machine: Option.map(snapshot, value => machineDetail(value, history)),
 		machineSelected: Option.contains(id, MACHINE),
@@ -253,6 +294,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		restart: restartAsk,
 		routeMissing: missingApp(model.route, model.inventory) || DeployRoute.isAnyOf(['NotFound'])(model.route),
 		rows,
-		scopeOrigin: Option.flatMap(snapshot, value => value.scopeOrigin)
+		scopeOrigin: Option.flatMap(snapshot, value => value.scopeOrigin),
+		writes: model.writes
 	}
 }

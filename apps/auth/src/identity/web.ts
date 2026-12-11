@@ -27,7 +27,12 @@ const ui = webComponents<never>()
 // Auth's one screen: the viewer's requests over the range, their sessions and the people, beside the one chosen. Someone not in yet sees why, and how to get in.
 export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 	if (screen.kind === 'not-found') {
-		return problemScreen<WebHost, WebLeaf, View.Content<never>>(h, ui, {back: screen.back, text: 'Page not found'})
+		return problemScreen<WebHost, WebLeaf, View.Content<never>>(h, ui, {
+			back: screen.back,
+			cause: 'Nothing is at this link.',
+			kind: 'missing',
+			title: 'Not Found'
+		})
 	}
 	if (screen.kind === 'access') {
 		const signOut = Array.findFirst(screen.toolbar.actions, action => action.id === 'sign-out')

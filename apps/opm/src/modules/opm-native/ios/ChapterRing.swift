@@ -12,6 +12,8 @@ final class ChapterRingProps: UIBaseViewProps {
 // A chapter's place as one smooth ring: the track the whole way round, the read part over it from the top, rounded where it ends.
 struct ChapterRingView: ExpoSwiftUI.View {
   @ObservedObject var props: ChapterRingProps
+  // Only a change after the ring is on screen animates, so a row scrolled in shows its place at once.
+  @State private var shown = false
 
   init(props: ChapterRingProps) {
     self.props = props
@@ -33,6 +35,9 @@ struct ChapterRingView: ExpoSwiftUI.View {
         )
         .rotationEffect(.degrees(-90))
     }
+    // A mark or a finished chapter fills the ring in place rather than snapping it.
+    .animation(shown ? .smooth : nil, value: read)
+    .onAppear { shown = true }
     .frame(width: props.size, height: props.size)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text(props.label))

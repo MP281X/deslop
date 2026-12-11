@@ -1,39 +1,68 @@
 import ImageIO
+import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-// Tapping Stash closes the sheet at once: the share goes to the App Group as a file the background session sends,
-// and Stash sends it again until the server takes or refuses it.
+// Tapping Stash queues the share in the App Group as a file the background session sends, and closes the sheet once
+// it is queued; Stash sends it again until the server takes or refuses it. Only a share that cannot be queued keeps
+// the sheet, to say why.
 final class ShareViewController: UIViewController {
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = .clear
     guard let context = extensionContext else { return }
-    Task { @MainActor in
-      let queued = await Self.queue(context)
-      UINotificationFeedbackGenerator().notificationOccurred(queued ? .success : .error)
-      context.completeRequest(returningItems: nil)
-    }
+    let host = UIHostingController(rootView: ShareStatusView(context: context))
+    host.view.backgroundColor = .clear
+    host.view.frame = view.bounds
+    host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    addChild(host)
+    view.addSubview(host.view)
+    host.didMove(toParent: self)
+  }
+}
+
+private struct ShareStatusView: View {
+  let context: NSExtensionContext
+  @State private var phase: ShareStatus.Phase
+
+  init(context: NSExtensionContext) {
+    self.context = context
+    let items = context.inputItems.compactMap { $0 as? NSExtensionItem }
+    let name = items.lazy.compactMap { $0.attachments?.lazy.compactMap(\.suggestedName).first }.first
+    _phase = State(initialValue: .sending(name.map { "Sending \($0)" } ?? "Sending to Stash"))
   }
 
-  private static func queue(_ context: NSExtensionContext) async -> Bool {
-    do {
-      let upload = try Upload()
-      var providers = ShareProviders(context)
-      let shared = try await SharedText.read(from: context, providers: &providers)
-      let id = UUID().uuidString.lowercased()
-      // A shared web page keeps its link even when it also offers an image.
-      if !shared.hasLink, let jpeg = try await SharedPhoto.jpeg(from: &providers) {
-        try upload.queue(jpeg, named: "\(id).jpg", to: "api/files/\(id)", type: "image/jpeg", id: id)
-        return true
+  var body: some View {
+    ShareStatus(phase: phase) { context.completeRequest(returningItems: nil) }
+      .task {
+        do {
+          try await Self.queue(context)
+          UINotificationFeedbackGenerator().notificationOccurred(.success)
+          context.completeRequest(returningItems: nil)
+        } catch is CancellationError {
+          return
+        } catch {
+          phase = .failed(error.localizedDescription)
+        }
       }
-      guard !shared.text.isEmpty else { return false }
-      let payload = try JSONEncoder().encode(Capture(id: id, text: shared.text))
-      try upload.queue(payload, named: "\(id).json", to: "api/capture", type: "application/json", id: id)
-      return true
-    } catch {
-      return false
+  }
+
+  private static func queue(_ context: NSExtensionContext) async throws {
+    let upload = try Upload()
+    var providers = ShareProviders(context)
+    let shared = try await SharedText.read(from: context, providers: &providers)
+    let id = UUID().uuidString.lowercased()
+    // A shared web page keeps its link even when it also offers an image.
+    if !shared.hasLink, let jpeg = try await SharedPhoto.jpeg(from: &providers) {
+      try upload.queue(jpeg, named: "\(id).jpg", to: "api/files/\(id)", type: "image/jpeg", id: id)
+      return
     }
+    guard !shared.text.isEmpty else {
+      if providers.timedOut { throw ProviderFailure.timedOut }
+      throw NSError(domain: "Stash", code: 0, userInfo: [NSLocalizedDescriptionKey: "Share a link, text or a photo."])
+    }
+    let payload = try JSONEncoder().encode(Capture(id: id, text: shared.text))
+    try upload.queue(payload, named: "\(id).json", to: "api/capture", type: "application/json", id: id)
   }
 }
 

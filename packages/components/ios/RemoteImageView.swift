@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import ExpoUI
+import ImageIO
 import SwiftUI
 
 final class RemoteImageProps: UIBaseViewProps {
@@ -13,27 +14,90 @@ final class RemoteImageProps: UIBaseViewProps {
   var onError = EventDispatcher()
 }
 
-// A picture from the network or a file on the iPhone, decoded off the main thread.
+// Pictures already decoded for the frame they were drawn in, so a row scrolled back into a list draws its picture at once instead of loading it again.
+private enum DecodedImages {
+  static let cache: NSCache<NSString, Decoded> = {
+    let cache = NSCache<NSString, Decoded>()
+    cache.countLimit = 300
+    return cache
+  }()
+
+  static func key(_ url: URL, fill: Bool) -> NSString {
+    "\(fill ? "fill" : "fit")#\(url.absoluteString)" as NSString
+  }
+
+  // A picture decoded for a frame at least this large serves it, so a fitted picture that shrinks its frame to its own shape is not decoded again.
+  static func serving(_ url: URL, frame: Frame) -> Decoded? {
+    guard let found = cache.object(forKey: key(url, fill: frame.fill)),
+          found.frame.width >= frame.width, found.frame.height >= frame.height
+    else { return nil }
+    return found
+  }
+}
+
+private final class Decoded: @unchecked Sendable {
+  let frame: Frame
+  let image: UIImage
+  // The source's own size in pixels, upright, which the screen lays a page out by.
+  let source: CGSize
+
+  init(frame: Frame, image: UIImage, source: CGSize) {
+    self.frame = frame
+    self.image = image
+    self.source = source
+  }
+}
+
+// The frame a picture is drawn in, in pixels, and whether it fills it or fits inside it.
+private struct Frame: Equatable, Sendable {
+  let width: Int
+  let height: Int
+  let fill: Bool
+}
+
+private struct LoadKey: Equatable {
+  let url: URL?
+  let frame: Frame
+}
+
+// A picture from the network or a file on the iPhone, decoded off the main thread at the size it is drawn, never at the source's full size.
 struct RemoteImageView: ExpoSwiftUI.View {
   @ObservedObject var props: RemoteImageProps
-  @State private var image: UIImage?
+  // The picture last drawn and the address it came from, kept through a resize; a new address draws nothing of the old one.
+  @State private var loaded: (url: URL, image: UIImage)?
+  @State private var size: CGSize = .zero
+  @Environment(\.displayScale) private var scale
 
   init(props: RemoteImageProps) {
     self.props = props
   }
 
+  // The frame the picture is drawn in, in pixels; empty until the view is measured.
+  private var frame: Frame {
+    Frame(
+      width: Int((size.width * scale).rounded(.up)),
+      height: Int((size.height * scale).rounded(.up)),
+      fill: props.fill
+    )
+  }
+
+  private var cached: UIImage? {
+    guard let url = props.url, frame.width > 0, frame.height > 0 else { return nil }
+    return DecodedImages.serving(url, frame: frame)?.image
+  }
+
   var body: some View {
     Group {
-      if let image {
+      if let shown = loaded.flatMap({ $0.url == props.url ? $0.image : nil }) ?? cached {
         // A picture keeps its own proportions inside whatever frame it is given, or fills and crops when asked.
         if props.fill {
-          Image(uiImage: image)
+          Image(uiImage: shown)
             .renderingMode(props.template ? .template : .original)
             .resizable()
             .aspectRatio(contentMode: .fill)
             .clipped()
         } else {
-          Image(uiImage: image)
+          Image(uiImage: shown)
             .renderingMode(props.template ? .template : .original)
             .resizable()
             .aspectRatio(contentMode: .fit)
@@ -44,22 +108,62 @@ struct RemoteImageView: ExpoSwiftUI.View {
         Color.clear
       }
     }
-    .task(id: props.url) { await load() }
+    .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+    .task(id: LoadKey(url: props.url, frame: frame)) { await load() }
   }
 
   private func load() async {
-    image = nil
-    guard let url = props.url else { return }
+    let frame = frame
+    guard let url = props.url, frame.width > 0, frame.height > 0 else { return }
+    if let found = DecodedImages.serving(url, frame: frame) {
+      // A frame that only changed its shape keeps the picture it has, and the screen hears of it once.
+      if loaded?.url == url { return }
+      loaded = (url, found.image)
+      props.onLoad(["source": ["width": found.source.width, "height": found.source.height]])
+      return
+    }
     do {
       let (data, _) = try await URLSession.shared.data(from: url)
-      guard let read = UIImage(data: data) else { throw URLError(.cannotDecodeContentData) }
-      let ready = await read.byPreparingForDisplay() ?? read
+      let decoded = try await Self.decode(data, frame: frame, scale: scale)
       if Task.isCancelled { return }
-      image = ready
-      props.onLoad(["source": ["width": ready.size.width, "height": ready.size.height]])
+      DecodedImages.cache.setObject(decoded, forKey: DecodedImages.key(url, fill: frame.fill))
+      loaded = (url, decoded.image)
+      props.onLoad(["source": ["width": decoded.source.width, "height": decoded.source.height]])
     } catch {
       if Task.isCancelled { return }
       props.onError(["error": error.localizedDescription])
     }
+  }
+
+  // ImageIO draws the picture no larger than its frame needs, upright, never above its own size, and decodes it before it reaches the main thread.
+  private static func decode(_ data: Data, frame: Frame, scale: CGFloat) async throws -> Decoded {
+    try await Task.detached(priority: .userInitiated) {
+      guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
+      else { throw URLError(.cannotDecodeContentData) }
+      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
+      let width = properties[kCGImagePropertyPixelWidth] as? CGFloat ?? 0
+      let height = properties[kCGImagePropertyPixelHeight] as? CGFloat ?? 0
+      let orientation = properties[kCGImagePropertyOrientation] as? UInt32 ?? 1
+      // Orientations 5 to 8 turn the picture a quarter, so its upright width is the stored height.
+      let upright = orientation >= 5 ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+      let longest = max(upright.width, upright.height)
+      // A filled frame is covered by the picture's shorter side, a fitted one holds its longer side.
+      let ratios = [CGFloat(frame.width) / max(upright.width, 1), CGFloat(frame.height) / max(upright.height, 1)]
+      let ratio = frame.fill ? (ratios.max() ?? 1) : (ratios.min() ?? 1)
+      let pixels = longest > 0 ? min(longest, (longest * ratio).rounded(.up)) : CGFloat(max(frame.width, frame.height))
+      let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceShouldCacheImmediately: true,
+        kCGImageSourceThumbnailMaxPixelSize: pixels
+      ]
+      guard let drawn = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+      else { throw URLError(.cannotDecodeContentData) }
+      return Decoded(
+        frame: frame,
+        image: UIImage(cgImage: drawn, scale: scale, orientation: .up),
+        source: longest > 0 ? upright : CGSize(width: drawn.width, height: drawn.height)
+      )
+    }.value
   }
 }

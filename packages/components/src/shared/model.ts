@@ -26,17 +26,23 @@ export type ButtonOptions = {
 
 export type SheetOptions<Content> = {
 	actions?: Content | PaneContent<PaneLeaf<Content>>
+	// A sheet that grows at its end, such as logs, opens at its bottom and follows what arrives.
+	anchor?: 'bottom' | undefined
 	body: Content | PaneContent<PaneLeaf<Content>>
-	confirmation?: ConfirmationOptions | undefined
 	dismiss: Selection['back']
-	height?: number | undefined
+	// A failure the iPhone shows as the system's alert, titled by `label`, never as a sheet.
+	failure?: FailureOptions | undefined
 	label: string
+	// A sheet that reads long, such as logs, may also be dragged to the full height; every other sheet is as tall as its content.
+	large?: boolean | undefined
 	open: boolean
+	// A submit in flight: its ✓ waits as a spinner, while ✕ and the swipe still close the sheet.
 	pending?: boolean | undefined
 	toolbar?: ToolbarOptions | undefined
 }
 
-export type ConfirmationOptions = {action: string; confirm: Press; message?: string | undefined}
+// Why an action failed, in one line, and the way to ask again when asking can help.
+export type FailureOptions = {cause: string; retry?: Press | undefined}
 
 export type PaneContent<Leaf> = Leaf | readonly PaneContent<Leaf>[]
 export type PaneLeaf<Content> = Exclude<Content, readonly unknown[]>

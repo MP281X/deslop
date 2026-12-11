@@ -1,0 +1,78 @@
+import {Option} from 'effect'
+
+import type {SheetOptions} from '@deslop/components/model'
+import type {PhoneHost} from '@deslop/components/native/grouped'
+import {Modifier} from '@deslop/components/native/modifiers'
+import type {Content} from '@deslop/components/native/pane'
+import {systemText} from '@deslop/components/native/recycled'
+import {system} from '@deslop/components/native/swift-ui'
+import {formField} from '@deslop/components/native/writing-field'
+import {palettes} from '@deslop/components/styles'
+import type {Scheme} from '@deslop/components/styles'
+
+import type {GatewayScreen} from '#app'
+
+import {EntrySheet} from './screen.ts'
+
+import {PROVIDERS} from '#ai-proxy/screen.ts'
+import {ADD_LABEL, inputValue} from '#gateway/shared.ts'
+
+// The sheet that takes a pasted key or MCP server URL: the list's Add, or one key's Replace. Its title says what it takes and the field's placeholder how; a key pasted whole is saved as it lands.
+export function entrySheet(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, sheet: EntrySheet) {
+	const words = EntrySheet.match(sheet, {
+		Add: () => ({field: ADD_LABEL, hint: 'Paste a key or MCP server URL', submit: 'Add', title: 'Add Key or Server'}),
+		Replace: found => {
+			const provider = PROVIDERS[found.provider]
+			return {
+				field: `New ${provider.name} key`,
+				hint: `Paste a key starting with ${provider.prefix}`,
+				submit: 'Replace',
+				title: `Replace ${provider.name} Key`
+			}
+		}
+	})
+	return {
+		body: system.Group<never>().children(
+			formField(h, system, {
+				disabled: screen.busy,
+				input: (el, event) => screen.directory.edit(el, event, inputValue),
+				key: `entry:${screen.fieldVersion}`,
+				label: words.field,
+				placeholder: words.hint,
+				value: screen.directory.draft
+			}),
+			Option.getOrUndefined(
+				Option.map(screen.fieldError, text =>
+					system
+						.Section<never>()
+						.key('error')
+						.children(
+							system
+								.Slot<never>()
+								.prop('name', 'content')
+								.children(
+									systemText<never>(system, text, 'footnote').prop('modifiers', [
+										Modifier.cases.foregroundStyle.make({style: palettes[scheme].error})
+									])
+								)
+						)
+				)
+			)
+		),
+		dismiss: screen.directory.dismissSheet,
+		label: words.title,
+		open: true,
+		pending: screen.busy,
+		toolbar: {
+			actions: [
+				{
+					disabled: screen.busy || screen.directory.draft === '',
+					id: 'submit-entry',
+					label: words.submit,
+					symbol: 'checkmark' as const
+				}
+			],
+			choose: screen.toolbar.choose
+		}
+	} satisfies SheetOptions<Content<never>>
+}

@@ -5,7 +5,7 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Option, pipe} from 'effect'
 
-import {systemConfirmation} from './confirmation.ts'
+import {systemFailure} from './confirmation.ts'
 import {systemSheet} from './navigation.ts'
 import {hosted, isSwiftUI, system} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
@@ -14,7 +14,7 @@ import {paneChildren} from '#src/shared/model.ts'
 import type {SheetOptions} from '#src/shared/model.ts'
 import type {Scheme} from '#src/shared/styles.ts'
 
-// What an open sheet or confirmation presents over a screen that has no list beside it.
+// What an open sheet or failure presents over a screen.
 export function overlay<M, R>(
 	h: Native.H<M>,
 	ui: SwiftUI,
@@ -22,10 +22,10 @@ export function overlay<M, R>(
 ) {
 	const sheet = Option.fromUndefinedOr(options.sheet)
 	return h.view.style({height: 1, left: 0, position: 'absolute', top: 0, width: 1}).children(
-		systemConfirmation(ui, sheet),
+		systemFailure(ui, sheet),
 		pipe(
 			sheet,
-			Option.filter(open => open.open && open.confirmation === undefined),
+			Option.filter(open => open.open && open.failure === undefined),
 			Option.map(open =>
 				ui
 					.Host<M>()

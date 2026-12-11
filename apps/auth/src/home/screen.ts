@@ -46,12 +46,19 @@ export function sessionName(session: BoardRow) {
 	return `${session.browser} · ${session.device}`
 }
 
-// Under its name, whether this is the current session and when it last did anything; its IP stays in the detail.
+// Under its name, that this is the device in hand, such as “This iPhone”, and when it last did anything; its IP stays in the detail. A session with neither has no line.
 export function sessionLine(session: BoardRow) {
 	return pipe(
-		[Option.liftPredicate('Current', () => session.current), session.seen],
+		[
+			Option.liftPredicate(
+				session.device === 'Browser' ? 'This browser' : `This ${session.device}`,
+				() => session.current
+			),
+			session.seen
+		],
 		Array.getSomes,
-		Array.match({onEmpty: Function.constant('—'), onNonEmpty: Array.join(' · ')})
+		Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
+		Option.map(Array.join(' · '))
 	)
 }
 

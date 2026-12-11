@@ -11,7 +11,8 @@ final class PaneSplitProps: UIBaseViewProps {
 // A screen's one split, its first child the list and its second the detail. Folded, the system's split collapses to a stack: the list, the detail pushed over it. Open or half open, the system's arrangement gives the list and the detail a half each, on either side of the fold, where the split would hide the list behind a button.
 struct PaneSplitView: ExpoSwiftUI.View {
   @ObservedObject var props: PaneSplitProps
-  @State private var unfolded = false
+  // Seeded from the screen, as the JavaScript side is, so a cold launch on the open Duo arranges both columns before the hinge reports.
+  @State private var unfolded = PaneSplitView.screenUnfolded
   @Environment(\.horizontalSizeClass) private var sizeClass
 
   init(props: PaneSplitProps) {
@@ -42,6 +43,12 @@ struct PaneSplitView: ExpoSwiftUI.View {
 #else
     columns
 #endif
+  }
+
+  // The Duo open is 669 points across its shorter side and folded 466.
+  private static var screenUnfolded: Bool {
+    let size = UIScreen.main.bounds.size
+    return min(size.width, size.height) >= 600
   }
 
   private var columns: some View {

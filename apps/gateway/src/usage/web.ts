@@ -18,7 +18,7 @@ import type {ColumnOptions, RowMark} from '@deslop/components/web/split'
 
 import type {GatewayScreen} from '#app'
 
-import {barsOf, callsOver, indexOf, keyOver, lookupRead, spanOf, spendLabel, tokensOver} from './screen.ts'
+import {barsOf, callsOver, indexOf, keyOver, lookupRead, spanOf, spendLabel, tokensLabel, totalOver} from './screen.ts'
 import type {Board} from './screen.ts'
 
 import type {KeyRow} from '#ai-proxy/screen.ts'
@@ -160,7 +160,7 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 								onNone: Function.constant('tokens'),
 								onSome: at => `tokens at ${momentLabel(found.board, screen.directory.usagePeriod, at)}`
 							}),
-							value: compactCountFormat.format(tokensOver(found.board, found.slots))
+							value: tokensLabel(totalOver(found.board, found.slots))
 						})
 					})
 				)
@@ -277,7 +277,7 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 														rows: [
 															kpiStrip(h, 'kpis', [
 																{label: 'Spend', value: spendLabel(use)},
-																{label: 'Tokens', value: compactCountFormat.format(use.tokens)}
+																{label: 'Tokens', value: tokensLabel(use)}
 															]),
 															chart(
 																bars.keys[key.provider] ?? [],

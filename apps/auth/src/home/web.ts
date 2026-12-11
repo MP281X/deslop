@@ -142,7 +142,7 @@ function sessionRow(h: WebHost, screen: ListedScreen, session: BoardRow, span: r
 		color: sent.denied > 0 ? ERROR : undefined,
 		mark: SessionTile(h, session),
 		name: sessionName(session),
-		subtitle: sessionLine(session),
+		subtitle: Option.getOrUndefined(sessionLine(session)),
 		value: countFormat.format(totalOf(sent))
 	})
 }

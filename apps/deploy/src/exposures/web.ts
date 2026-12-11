@@ -24,7 +24,7 @@ const FollowLogs = Mount.make('DeployFollowLogs', {}, (node: HTMLElement) =>
 
 type Dialog = NonNullable<DeployScreen['dialog']>
 
-// What a sheet says: the port to publish, a service's logs, or why an action failed.
+// What a sheet says: the port to publish, or a service's logs.
 function body(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 	if (Predicate.isTagged(dialog, 'Expose')) {
 		return h.form
@@ -60,10 +60,18 @@ function body(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 			Match.when('loading', () => h.progress.attr('aria-label', dialog.text)),
 			Match.when('failed', () => h.p.attr('role', 'alert').children(dialog.text)),
 			Match.when('empty', () => h.p.class('split-caption').children(dialog.text)),
-			Match.orElse(() => h.pre.attr('tabindex', '0').onMount(FollowLogs({})).children(dialog.text))
+			// The lines kept through a drop, then why they stopped arriving.
+			Match.orElse(() => [
+				h.pre.attr('tabindex', '0').onMount(FollowLogs({})).children(dialog.text),
+				...Option.toArray(
+					Option.map(dialog.problem, cause =>
+						h.p.class('split-caption').attr('role', 'status').children(`Stopped updating · ${cause}`)
+					)
+				)
+			])
 		)
 	}
-	return h.p.attr('role', 'alert').children(dialog.text)
+	return undefined
 }
 
 // Expose's one answer, which publishes the port.
@@ -105,6 +113,18 @@ function restartSheet(h: WebHost, screen: DeployScreen) {
 export function dialogSheet(h: WebHost, screen: DeployScreen) {
 	const restart = restartSheet(h, screen)
 	if (restart !== undefined) return restart
+	// Why the last operation failed, over whatever sheet it came from, which is there again once this one closes.
+	const failed = Option.getOrUndefined(screen.failure)
+	if (failed !== undefined) {
+		return sheet(h, {
+			actions: undefined,
+			body: h.p.attr('role', 'alert').children(failed.cause),
+			dismiss: screen.dismissFailure,
+			dismissible: true,
+			label: failed.title,
+			open: true
+		})
+	}
 	if (screen.dialog === undefined) return undefined
 	return sheet(h, {
 		actions: exposeButton(h, screen, screen.dialog),

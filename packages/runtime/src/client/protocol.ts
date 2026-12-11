@@ -140,10 +140,11 @@ export function layerSocketProtocol(socket: Layer.Layer<Socket.Socket>) {
 	)
 }
 
-// A write the transport failed: one the socket never sent changed nothing, while a dropped or unanswered one may have taken effect. Neither is sent again.
+// A write the transport failed: one the socket never sent changed nothing, while a dropped or unanswered one may have taken effect, so only the first may be offered again.
 export class WriteError extends Schema.TaggedError<WriteError>()('WriteError', {
 	cause: Schema.Defect(),
-	message: Schema.String
+	message: Schema.String,
+	outcome: Schema.Literals(['unchanged', 'uncertain'])
 }) {}
 
 export function writeOutcome<A, E, R>(write: Effect.Effect<A, E, R>) {
@@ -151,11 +152,16 @@ export function writeOutcome<A, E, R>(write: Effect.Effect<A, E, R>) {
 		write,
 		(error): error is Extract<E, RpcClientError.RpcClientError> => Schema.is(RpcClientError.RpcClientError)(error),
 		error =>
-			WriteError.make({
-				cause: error,
-				message: Schema.is(Socket.SocketOpenError)(error.reason)
-					? 'The server could not be reached, so nothing was changed.'
-					: 'The server did not answer, so the change may or may not have been made.'
-			})
+			Schema.is(Socket.SocketOpenError)(error.reason)
+				? WriteError.make({
+						cause: error,
+						message: 'The server could not be reached, so nothing was changed.',
+						outcome: 'unchanged'
+					})
+				: WriteError.make({
+						cause: error,
+						message: 'The server did not answer, so the change may or may not have been made.',
+						outcome: 'uncertain'
+					})
 	)
 }

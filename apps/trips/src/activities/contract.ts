@@ -1,11 +1,13 @@
 import {Schema, pipe} from 'effect'
 
+import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
+import {RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {DurationFromMinutes, FlightId, FlightPhase} from '#flights/contract.ts'
-import {Device, PhoneId} from '#push/contract.ts'
+import {Device, PhoneId, PushBundle, PushError} from '#push/contract.ts'
 
 // The symbols a step is drawn with, white on the Live Activity and in the day's list.
 export type Glyph = typeof Glyph.Type
@@ -20,22 +22,26 @@ export const Glyph = Schema.Literals([
 	'train.side.front.car'
 ])
 
-// What the day's one Live Activity shows: every step of the day with its moment, and the day as one line. The phone picks the step whose moment is next and counts down to it, so the countdown and the line keep running offline; an update only changes times, gates, platforms and problems. ActivityKit allows 4 KB per update.
+// What the day's one Live Activity shows: each leg as the Dynamic Island draws it beside the camera, every step of the day with its moment, and the day as one line. The phone picks the step whose moment is next and counts down to it, so the countdown and the line keep running offline; an update only changes times, gates, platforms and problems. ActivityKit allows 4 KB per update.
 export type ActivityProps = typeof ActivityProps.Type
 export const ActivityProps = Schema.Struct({
 	delay: DurationFromMinutes,
-	// Once every step passed: where the day ended and when the activity ends.
-	done: Schema.Struct({
-		big: Schema.String,
-		corner: Schema.String,
-		glyph: Glyph,
-		side: Schema.String,
-		verb: Schema.String
-	}),
+	// Once every step passed: how the day ended.
+	done: Schema.Struct({glyph: Glyph, verb: Schema.String}),
 	gate: Schema.OptionFromOptionalKey(Schema.String),
+	// Where each leg leaves from and arrives, at what time, and its train or flight.
+	legs: Schema.Array(
+		Schema.Struct({
+			arrives: Schema.String,
+			departs: Schema.String,
+			from: Schema.String,
+			glyph: Glyph,
+			title: Schema.String,
+			to: Schema.String
+		})
+	),
 	line: Schema.Struct({
 		end: DateTimeUtcFromFiniteMillis,
-		marks: Schema.Array(Schema.Struct({at: DateTimeUtcFromFiniteMillis, label: Schema.String})),
 		parts: Schema.Array(
 			Schema.Struct({from: DateTimeUtcFromFiniteMillis, moving: Schema.Boolean, to: DateTimeUtcFromFiniteMillis})
 		),
@@ -47,11 +53,16 @@ export const ActivityProps = Schema.Struct({
 	steps: Schema.Array(
 		Schema.Struct({
 			at: DateTimeUtcFromFiniteMillis,
-			corner: Schema.String,
-			cornerWarn: Schema.Boolean,
+			// Under the train or flight: the seat, and the gate or platform once posted.
+			detail: Schema.String,
+			// The gate or platform moved.
+			detailWarn: Schema.Boolean,
 			glyph: Glyph,
+			// Which of `legs` the step is on.
+			leg: Schema.Int,
+			// Beside the countdown: the connection after the leg, if any.
+			next: Schema.String,
 			problem: Schema.OptionFromOptionalKey(Schema.String),
-			side: Schema.String,
 			verb: Schema.String
 		})
 	)
@@ -100,3 +111,26 @@ export class Retirement extends Model.Class<Retirement>('Retirement')({
 
 export type ShowAction = typeof ShowAction.Type
 export const ShowAction = Schema.TaggedUnion({launch: {target: Device}, refresh: {target: Activity}})
+
+// The content-state's name every start, update and end carries.
+export const ACTIVITY_NAME = 'JourneyActivity'
+
+// A Live Activity the server keeps running on a phone, which the phone starts again on its channel when iOS dropped it, after a restart or an update.
+export type RunningActivity = typeof RunningActivity.Type
+export const RunningActivity = Schema.Struct({
+	channel: ChannelId,
+	name: Schema.Literal(ACTIVITY_NAME),
+	props: ActivityPropsJson,
+	url: Schema.String
+})
+
+export type RunningActivities = typeof RunningActivities.Type
+export const RunningActivities = Schema.Array(RunningActivity)
+
+export const ActivitiesRpcs = RpcGroup.make(
+	Rpc.make('activities.running', {
+		error: PushError,
+		payload: Schema.Struct({bundle: PushBundle, phone: PhoneId}),
+		success: RunningActivities
+	})
+).middleware(RpcMember)

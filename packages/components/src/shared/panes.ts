@@ -10,6 +10,15 @@ export type PaneRead = {
 
 export const READY: PaneRead = {loading: false, problem: Option.none(), retry: false}
 
+// The row the list selects: the one chosen, else, while the detail stands beside the list, the one it opens on, such as the first, so the open Duo never starts on a blank detail with nothing selected. Folded, nothing is selected until a tap.
+export function shownItem<Id>(options: {
+	readonly beside: boolean
+	readonly chosen: Option.Option<Id>
+	readonly opensOn: Option.Option<Id>
+}) {
+	return Option.orElse(options.chosen, () => Option.filter(options.opensOn, () => options.beside))
+}
+
 export class DetailPane extends Context.Service<DetailPane, SubscriptionRef.SubscriptionRef<boolean>>()(
 	'@deslop/components/shared/panes/DetailPane'
 ) {}

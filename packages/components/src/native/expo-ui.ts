@@ -107,6 +107,7 @@ const ExpoView = Schema.Literals([
 	'Arrangement',
 	'Button',
 	'Column',
+	'Confirmation',
 	'ContextMenu',
 	'Field',
 	'Group',
@@ -149,6 +150,11 @@ const EXPO_VIEWS = {
 		props: {buttonRole: (node, value, host) => host.set(node, 'role', value)}
 	},
 	Column: {events: contentEvents, name: 'VStackView'},
+	// A tap outside the dialog closes it, which Effect hears as `isPresentedChange`.
+	Confirmation: {
+		events: {topIsPresentedChange: (node, payload, host) => host.fire(node, 'isPresentedChange', payload)},
+		name: 'ConfirmationDialogView'
+	},
 	ContextMenu: {name: 'ContextMenu'},
 	Field: {
 		events: {

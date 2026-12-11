@@ -38,3 +38,42 @@ it('a failed directory refresh keeps the permitted person but an actual refusal 
 	assert.deepStrictEqual(answersTo(refused, person.id, Option.none()), [])
 	assert.deepStrictEqual(problem(refused, 'people'), [{retry: false, text: 'Access denied'}])
 })
+
+it('a waiting person says how long ago they asked, and a member how they sign in', () => {
+	const now = DateTime.makeUnsafe(3 * 3_600_000)
+	const rows = othersOf(
+		AsyncResult.success([
+			Person.make({
+				admin: false,
+				fullName: Option.some('Giulia Rossi'),
+				id: UserId.make('github:2'),
+				name: 'giuliarossi',
+				requestedAt: Option.some(DateTime.makeUnsafe(3_600_000)),
+				role: 'Waiting',
+				since: Option.none()
+			}),
+			Person.make({
+				admin: true,
+				fullName: Option.none(),
+				id: UserId.make('tailnet:3'),
+				name: 'pixel',
+				requestedAt: Option.none(),
+				role: 'Admin',
+				since: Option.none()
+			})
+		]),
+		UserId.make('github:1'),
+		now
+	)
+	assert.deepStrictEqual(
+		Array.map(rows, row => ({asked: row.asked, facts: row.facts, line: row.item.line})),
+		[
+			{
+				asked: Option.some('@giuliarossi · asked 2h ago'),
+				facts: {role: 'Waiting', signIn: 'GitHub', username: '@giuliarossi'},
+				line: '@giuliarossi · GitHub'
+			},
+			{asked: Option.none(), facts: {role: 'Admin', signIn: 'Tailnet', username: '@pixel'}, line: 'Tailnet · Admin'}
+		]
+	)
+})

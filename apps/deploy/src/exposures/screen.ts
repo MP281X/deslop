@@ -1,8 +1,6 @@
-import {Array, Function, Option, Schema, String, pipe} from 'effect'
+import {Array, Function, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-
-import type {ToolbarActionOptions} from '@deslop/components/model'
 
 import {ReachInput} from './contract.ts'
 
@@ -15,7 +13,7 @@ export const exposuresDialogs = {Expose: {kind: ReachInput.fields.kind, port: In
 export const exposuresMessages = {
 	Expose: {},
 	ExposureKind: {kind: ReachInput.fields.kind},
-	OpenedExposure: {kind: ReachInput.fields.kind, port: InventoryItem},
+	OpenedExposure: {port: InventoryItem},
 	OpenedUrl: {url: Schema.String}
 }
 
@@ -30,27 +28,8 @@ export function exposureInput(dialog: ExposeDialog) {
 	return {kind: dialog.kind, port: Option.getOrElse(dialog.port.port, Function.constant(0))}
 }
 
-// The menu that picks who can reach the port.
-export function reachAction(dialog: ExposeDialog, state: {readonly pending: boolean}) {
-	return {
-		disabled: state.pending,
-		id: 'reach',
-		label: 'Who can reach the port',
-		menu: Array.map(reachKinds(dialog.port), kind => ({
-			checked: dialog.kind === kind,
-			id: kind,
-			label: String.capitalize(kind)
-		})),
-		symbol: 'chevron.down'
-	} satisfies ToolbarActionOptions
-}
-
-export function exposeSheet(
-	inventory: InventoryRead,
-	dialog: ExposeDialog,
-	state: {readonly pending: boolean},
-	toolbar: readonly ToolbarActionOptions[]
-) {
+// The one sheet that publishes a port: who can reach it, asked once and only when there is a choice, and the address it gets.
+export function exposeSheet(inventory: InventoryRead, dialog: ExposeDialog, state: {readonly pending: boolean}) {
 	const input = exposureInput(dialog)
 	// Where the sheet would publish the port: the machine's tailnet name and the port, or the app's own name on its Auth domain.
 	const address =
@@ -67,8 +46,6 @@ export function exposeSheet(
 		kinds: reachKinds(dialog.port),
 		label: `Expose ${Option.getOrElse(dialog.port.process, () => dialog.port.name)}`,
 		pending: state.pending,
-		subtitle: `Port ${input.port} · ${String.capitalize(dialog.kind)}`,
-		text: Option.getOrElse(address, Function.constant('No tailnet address')),
-		toolbar
+		text: Option.getOrElse(address, Function.constant('No tailnet address'))
 	}
 }

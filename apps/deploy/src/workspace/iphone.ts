@@ -3,17 +3,18 @@ import {Array, Function, Option} from 'effect'
 import {accountMenu, signOutChoice} from '@deslop/components/model'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
-import {accountNotice, shellProblem} from '@deslop/components/shell'
+import {shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 
 import type {DeployScreen} from '#app'
 
 import {detail} from '#app-detail/iphone.ts'
-import {dialogSheet} from '#exposures/iphone.ts'
+import {dialogSheet, failureSheet} from '#exposures/iphone.ts'
 import {directoryOf, home} from '#machine/iphone.ts'
 
 // The question a Restart waits on, as the system's alert: Cancel, then Restart.
@@ -68,9 +69,10 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 					splitPane<never>(h, system, {
 						detail: detail(h, screen, directory),
 						list: {
-							content: () => home(h, screen, directory),
+							content: layout => home(h, screen, directory, layout),
 							read: screen.inventoryRead,
 							subtitle: listSubtitle(screen),
+							subtitled: true,
 							title: 'Deploy',
 							// Who is signed in and the way out, which the list's profile picture takes over.
 							toolbar: {
@@ -82,11 +84,14 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 								choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen)
 							}
 						},
-						retry: screen.retry
+						retry: screen.retry,
+						// Each Restart or Expose that lands or fails, as one haptic.
+						writes: screen.writes
 					}),
-					overlay(h, system, {sheet: dialogSheet(h, screen, scheme)}),
+					overlay(h, system, {sheet: dialogSheet(screen, scheme)}),
+					overlay(h, system, {sheet: failureSheet(screen)}),
 					restartQuestion(screen),
-					...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
+					accountAlert<never>(system, screen.accountSignOut)
 				)
 			},
 			onSome: Function.identity

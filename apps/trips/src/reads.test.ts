@@ -10,46 +10,7 @@ import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {registerPhone} from './push/screen.ts'
 import type {PushPhone} from './push/screen.ts'
 
-import {finishBookingImage} from '#flights/screen.ts'
 import {PhoneId} from '#push/contract.ts'
-
-it.effect(
-	'answers at the import deadline while a native save is pending and deletes the late JPEG without reading it',
-	Effect.fnUntraced(function* () {
-		const saving = yield* Deferred.make<void>()
-		const removed = yield* Deferred.make<string>()
-		const answered = yield* Deferred.make<string>()
-		const reads = MutableRef.make(0)
-		const conversion = Effect.acquireUseRelease(
-			Effect.andThen(Deferred.succeed(saving, undefined), Effect.delay(Effect.succeed('booking.jpg'), '250 millis')),
-			file =>
-				Effect.as(
-					Effect.sync(() => MutableRef.incrementAndGet(reads)),
-					file
-				),
-			file => Deferred.succeed(removed, file)
-		)
-		yield* finishBookingImage(conversion).pipe(
-			Effect.timeoutOrElse({duration: '40 millis', orElse: () => Effect.succeed('deadline')}),
-			Effect.flatMap(reply => Deferred.succeed(answered, reply)),
-			Effect.forkChild
-		)
-		yield* Deferred.await(saving)
-		yield* TestClock.adjust('39 millis')
-		const early = yield* Deferred.isDone(answered)
-		yield* TestClock.adjust('1 millis')
-		const onTime = yield* Deferred.isDone(answered)
-		const removedAtDeadline = yield* Deferred.isDone(removed)
-		yield* TestClock.adjust('210 millis')
-		assert.isFalse(early)
-		assert.isTrue(onTime)
-		assert.strictEqual(yield* Deferred.await(answered), 'deadline')
-		assert.isFalse(removedAtDeadline)
-		assert.isTrue(yield* Deferred.isDone(removed))
-		assert.strictEqual(yield* Deferred.await(removed), 'booking.jpg')
-		assert.strictEqual(MutableRef.get(reads), 0)
-	})
-)
 
 const PHONE = {bundle: 'xyz.mp281x.trips.dev', phone: PhoneId.make('phone')} satisfies PushPhone
 const FIRST = String.repeat('a', 64)

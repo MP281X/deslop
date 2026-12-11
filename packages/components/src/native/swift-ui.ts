@@ -43,6 +43,7 @@ export type SwiftUIViewsEncoded = {
 	// SwiftUI's role is not the RN view's accessibility role, so the button takes it as `buttonRole`.
 	Button: {readonly buttonRole?: ButtonRole | undefined; readonly label?: string; readonly systemImage?: SFSymbol}
 	Column: {readonly alignment?: ColumnAlignment; readonly spacing?: number}
+	Confirmation: {readonly isPresented?: boolean; readonly title?: string; readonly titleVisibility?: 'visible'}
 	// A field's text is the object id of the shared state that holds it.
 	Field: {readonly axis?: FieldAxis; readonly placeholder?: string; readonly text?: number | undefined}
 	// The host hands Swift its content's size split by axis.
@@ -76,9 +77,14 @@ export type SwiftUIViewsEncoded = {
 	Slot: {readonly extraProps?: Readonly<Record<string, Schema.Json>>; readonly name: string}
 	Spacer: {readonly minLength?: number}
 	Stack: {readonly alignment?: RowAlignment; readonly spacing?: number}
-	Text: {readonly text?: string}
+	// A `date` (epoch milliseconds) drawn in `dateStyle` instead of `text`, which the system keeps current by itself, such as an uptime counting up.
+	Text: {readonly date?: number; readonly dateStyle?: 'relative'; readonly text?: string}
 	Toggle: {readonly isOn?: boolean; readonly label?: string; readonly systemImage?: SFSymbol | undefined}
-	Unavailable: {readonly description?: string; readonly systemImage?: SFSymbol; readonly title?: string}
+	Unavailable: {
+		readonly description?: string | undefined
+		readonly systemImage?: SFSymbol | undefined
+		readonly title?: string
+	}
 }
 export type SwiftUIViewEncoded<Name extends keyof SwiftUIViewsEncoded> = SwiftUIPropsEncoded<SwiftUIViewsEncoded[Name]>
 
@@ -109,6 +115,8 @@ export const system = {
 	Arrangement: expoView<SwiftUIPropsEncoded<object>>('Arrangement'),
 	Button: expoView<SwiftUIViewEncoded<'Button'>>('Button'),
 	Column: expoView<SwiftUIViewEncoded<'Column'>>('Column'),
+	// The system's confirmation dialog, which iOS grows out of its trigger, the button or row that asked.
+	Confirmation: expoView<SwiftUIViewEncoded<'Confirmation'>>('Confirmation'),
 	ContextMenu: expoView<SwiftUIPropsEncoded<object>>('ContextMenu'),
 	Field: expoView<SwiftUIViewEncoded<'Field'>>('Field'),
 	Group: expoView<SwiftUIPropsEncoded<object>>('Group'),

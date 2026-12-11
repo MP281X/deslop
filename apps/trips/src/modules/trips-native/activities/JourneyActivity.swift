@@ -7,8 +7,8 @@ struct JourneyActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: LiveActivityAttributes.self) { context in
             if let day = Day(context.state) {
-                day.card(big: 46, header: true)
-                    .padding(15)
+                day.lockScreen
+                    .padding(16)
                     // Without a tint iOS draws the card opaque black; a clear one gives the system's glass, as other apps' activities have.
                     .activityBackgroundTint(.clear)
                     .widgetURL(context.attributes.url.flatMap(URL.init(string:)))
@@ -16,15 +16,18 @@ struct JourneyActivity: Widget {
         } dynamicIsland: { context in
             let day = Day(context.state)
             return DynamicIsland {
-                // What the step is sits beside the camera, as the system's own activities do; the countdown, the day and any problem below it.
+                // Where the leg leaves and arrives sit beside the camera, as Apple's own activities put their two ends; the train or flight between them.
                 DynamicIslandExpandedRegion(.leading) {
-                    day?.label.padding(.leading, 6)
+                    day?.from.padding(.leading, 6)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    day?.corner.padding(.trailing, 6)
+                    day?.to.frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 6)
+                }
+                DynamicIslandExpandedRegion(.center) {
+                    day?.service
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    day?.card(big: 34, header: false).padding(.horizontal, 6)
+                    day?.progress.padding(.horizontal, 6).padding(.top, 4)
                 }
             } compactLeading: {
                 day?.compactRing
@@ -43,17 +46,14 @@ private struct Day {
     static let warning = Color(red: 1, green: 210 / 255, blue: 10 / 255)
     private let plain = Color.primary
     private let gray = Color.secondary
-    private let faint = Color.secondary.opacity(0.65)
     private let track = Color.primary.opacity(0.22)
 
-    private let props: Props
+    private typealias Step = JourneyProps.Step
+    private typealias Leg = JourneyProps.Leg
+    private let props: JourneyProps
 
     init?(_ state: LiveActivityAttributes.ContentState) {
-        guard state.name == "JourneyActivity", let json = state.props else { return nil }
-        // APNs' outer state carries a JSON string; its inner dates are Unix milliseconds.
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .millisecondsSince1970
-        guard let props = try? decoder.decode(Props.self, from: Data(json.utf8)) else { return nil }
+        guard let props = state.journey else { return nil }
         self.props = props
     }
 
@@ -112,87 +112,110 @@ private struct Day {
         .frame(width: 22, height: 22, alignment: .center)
     }
 
-    // The step's symbol and what it counts down to.
-    var label: some View {
-        timed { _, step in
-            Label(step.verb, systemImage: step.glyph)
-        } done: {
-            Label(props.done.verb, systemImage: props.done.glyph)
-        }
-        .font(.system(size: 13, weight: .semibold))
-        .foregroundStyle(gray)
-        .lineLimit(1)
+    private func leg(_ step: Step) -> Leg {
+        props.legs[min(max(step.leg, 0), props.legs.count - 1)]
     }
 
-    // The step's moment, or its gate or platform once posted.
-    var corner: some View {
-        timed(alignment: .topTrailing) { _, step in
-            Text(step.corner).foregroundStyle(step.cornerWarn ? Self.warning : gray)
-        } done: {
-            Text(props.done.corner).foregroundStyle(gray)
-        }
-        .font(.system(size: 13, weight: .semibold))
-        .lineLimit(1)
-    }
+    private var lastLeg: Leg? { props.legs.last }
 
-    func card(big size: CGFloat, header: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if header {
-                HStack(spacing: 6) {
-                    label
-                    Spacer(minLength: 8)
-                    corner
-                }
-            }
-            timed { _, step in
-                head(size: size) {
-                    Text(timerInterval: countdown(step), countsDown: true)
-                } side: {
-                    Text(step.side)
-                }
-            } done: {
-                head(size: size) {
-                    Text(props.done.big)
-                } side: {
-                    Text(props.done.side)
-                }
-            }
-            line.frame(height: 30).padding(.top, size > 40 ? 6 : 0)
-            if props.steps.contains(where: { $0.problem != nil }) {
-                timed { _, step in
-                    Text(step.problem ?? "")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Self.warning)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } done: {
-                    EmptyView()
-                }
-                .padding(.top, 4)
-            }
-        }
-    }
-
-    // The countdown large, and what to know on the way beside it.
-    private func head<Big: View, Side: View>(
-        size: CGFloat,
-        @ViewBuilder big: () -> Big,
-        @ViewBuilder side: () -> Side
-    ) -> some View {
-        HStack(alignment: .lastTextBaseline) {
-            big()
-                .font(.system(size: size, weight: .bold, design: .rounded))
-                .monospacedDigit()
+    // One end of the leg: its code large, its time under it.
+    private func end(_ code: String, _ time: String, _ alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 1) {
+            Text(code)
+                .font(.system(size: 26, weight: .bold))
                 .foregroundStyle(plain)
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Spacer(minLength: 8)
-            side()
+                .minimumScaleFactor(0.5)
+            Text(time)
+                .font(.system(size: 15, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(gray)
+                .lineLimit(1)
+        }
+    }
+
+    var from: some View {
+        timed { _, step in
+            end(leg(step).from, leg(step).departs, .leading)
+        } done: {
+            if let last = lastLeg { end(last.from, last.departs, .leading) }
+        }
+    }
+
+    var to: some View {
+        timed(alignment: .topTrailing) { _, step in
+            end(leg(step).to, leg(step).arrives, .trailing)
+        } done: {
+            if let last = lastLeg { end(last.to, last.arrives, .trailing) }
+        }
+    }
+
+    // The train or flight, and under it the seat and the gate or platform.
+    var service: some View {
+        timed(alignment: .top) { _, step in
+            VStack(spacing: 2) {
+                Label(leg(step).title, systemImage: leg(step).glyph)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(gray)
+                if !step.detail.isEmpty {
+                    Text(step.detail)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(step.detailWarn ? Self.warning : gray)
+                }
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
+        } done: {
+            Label(lastLeg?.title ?? "", systemImage: props.done.glyph)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(gray)
-                .multilineTextAlignment(.trailing)
-                .lineLimit(2)
-                .fixedSize()
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    // The day's line, then what the countdown is to and the connection after it, then anything wrong.
+    var progress: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            line.frame(height: 20)
+            timed { _, step in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        (Text("\(step.verb) ") + Text(step.at, style: .relative))
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(tone(step))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Spacer(minLength: 8)
+                        Text(step.next)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(gray)
+                            .lineLimit(1)
+                    }
+                    if let problem = step.problem {
+                        Text(problem)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Self.warning)
+                            .lineLimit(2)
+                    }
+                }
+            } done: {
+                Text(props.done.verb)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(plain)
+            }
+        }
+    }
+
+    // The Lock Screen draws the island's expanded layout in one column.
+    var lockScreen: some View {
+        VStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 8) {
+                from
+                service
+                to
+            }
+            progress
         }
     }
 
@@ -209,25 +232,7 @@ private struct Day {
         .frame(width: size, height: size, alignment: .center)
     }
 
-    // Keep first and last labels, and drop any middle label that would collide with its neighbours.
-    private func visibleMarks(_ x: (Date) -> CGFloat) -> [(mark: Mark, pos: CGFloat, index: Int)] {
-        let positioned = props.line.marks.enumerated().map { (mark: $0.element, pos: x($0.element.at), index: $0.offset) }
-        guard positioned.count > 2 else { return positioned }
-        let minGap: CGFloat = 34
-        var kept: [(mark: Mark, pos: CGFloat, index: Int)] = [positioned[0]]
-        let last = positioned[positioned.count - 1]
-        for candidate in positioned.dropFirst().dropLast() {
-            if candidate.pos - kept[kept.count - 1].pos >= minGap && last.pos - candidate.pos >= minGap {
-                kept.append(candidate)
-            }
-        }
-        if last.pos - kept[kept.count - 1].pos >= 18 {
-            kept.append(last)
-        }
-        return kept
-    }
-
-    // The whole day on one line: dashed on the ground, solid while moving, lit up to now with a dot at now, all on the phone's clock.
+    // The whole day on one line: dotted on the ground, solid while moving, lit up to now with a dot at now, all on the phone's clock.
     private var line: some View {
         GeometryReader { proxy in
             let width = max(proxy.size.width - 16, 1)
@@ -238,19 +243,18 @@ private struct Day {
             let shape = Path { path in
                 for part in props.line.parts where part.moving {
                     path.addRoundedRect(
-                        in: CGRect(x: x(part.from), y: 18, width: max(x(part.to) - x(part.from), 1), height: 4),
+                        in: CGRect(x: x(part.from), y: 8, width: max(x(part.to) - x(part.from), 1), height: 4),
                         cornerSize: CGSize(width: 2, height: 2)
                     )
                 }
                 for part in props.line.parts where !part.moving {
                     var at = x(part.from)
                     while at < x(part.to) {
-                        path.addRect(CGRect(x: at, y: 19, width: min(2, x(part.to) - at), height: 2))
+                        path.addRect(CGRect(x: at, y: 9, width: min(2, x(part.to) - at), height: 2))
                         at += 6
                     }
                 }
             }
-            let labels = visibleMarks(x)
             ZStack(alignment: .topLeading) {
                 ZStack(alignment: .topLeading) {
                     shape.fill(track)
@@ -263,30 +267,15 @@ private struct Day {
                             plain.mask { Clock.after(tick) }
                         }
                         .frame(width: 1.5, height: 10)
-                        .offset(x: x(tick) - 0.75, y: 15)
+                        .offset(x: x(tick) - 0.75, y: 5)
                     }
                     dot(13.5, plain, width: width, span: span)
                     dot(8.5, Color.white, width: width, span: span).blendMode(.destinationOut)
                     // Before the day starts and once it ended, the dot rests at the line's ends.
-                    rest.mask { Clock.between(nil, props.line.start) }.offset(x: x(props.line.start) - 6.75, y: 20 - 6.75)
-                    rest.mask { Clock.after(props.line.end) }.offset(x: x(props.line.end) - 6.75, y: 20 - 6.75)
+                    rest.mask { Clock.between(nil, props.line.start) }.offset(x: x(props.line.start) - 6.75, y: 10 - 6.75)
+                    rest.mask { Clock.after(props.line.end) }.offset(x: x(props.line.end) - 6.75, y: 10 - 6.75)
                 }
                 .compositingGroup()
-                ForEach(labels, id: \.index) { item in
-                    let isFirst = item.index == labels.first?.index
-                    let isLast = item.index == labels.last?.index && labels.count > 1
-                    let alignment: Alignment = isFirst ? .leading : (isLast ? .trailing : .center)
-                    let labelWidth: CGFloat = 44
-                    let rawX = isFirst ? item.pos - 6 : (isLast ? item.pos - labelWidth + 6 : item.pos - labelWidth / 2)
-                    ZStack(alignment: alignment) {
-                        Text(item.mark.label).foregroundStyle(faint)
-                        Text(item.mark.label).foregroundStyle(plain).mask { Clock.after(item.mark.at) }
-                    }
-                    .font(.system(size: 10, weight: .semibold))
-                    .lineLimit(1)
-                    .frame(width: labelWidth, alignment: alignment)
-                    .offset(x: min(max(rawX, 0), max(proxy.size.width - labelWidth, 0)), y: 0)
-                }
             }
         }
     }
@@ -313,7 +302,7 @@ private struct Day {
                     .compositingGroup()
                 }
                 .frame(width: width, height: 40)
-                .mask(alignment: .topLeading) { Rectangle().frame(width: width, height: size).offset(y: 20 - size / 2) }
+                .mask(alignment: .topLeading) { Rectangle().frame(width: width, height: size).offset(y: 10 - size / 2) }
                 .offset(x: 8)
             }
             .compositingGroup()
@@ -321,49 +310,6 @@ private struct Day {
             .contrast(8)
             .luminanceToAlpha()
         }
-    }
-
-    private struct Step: Decodable {
-        let at: Date
-        let corner: String
-        let cornerWarn: Bool
-        let glyph: String
-        let problem: String?
-        let side: String
-        let verb: String
-    }
-
-    private struct Done: Decodable {
-        let big: String
-        let corner: String
-        let glyph: String
-        let side: String
-        let verb: String
-    }
-
-    private struct Part: Decodable {
-        let from: Date
-        let moving: Bool
-        let to: Date
-    }
-
-    private struct Mark: Decodable {
-        let at: Date
-        let label: String
-    }
-
-    private struct Line: Decodable {
-        let end: Date
-        let marks: [Mark]
-        let parts: [Part]
-        let start: Date
-        let ticks: [Date]
-    }
-
-    private struct Props: Decodable {
-        let done: Done
-        let line: Line
-        let steps: [Step]
     }
 }
 

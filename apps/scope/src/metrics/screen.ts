@@ -1,9 +1,9 @@
-import {Array, Duration, Number, Option, String, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Order, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {HEADROOM, bars} from '@deslop/components/board'
-import {compactCountFormat, durationOf} from '@deslop/components/format'
+import {compactCountFormat, countPart, durationOf} from '@deslop/components/format'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
@@ -12,7 +12,7 @@ import type {ScopeReadFailure, Search} from '#reads'
 
 import type {MetricDetail, MetricKind, MetricList, MetricSummary} from './contract.ts'
 
-import {listReadOf} from '#operations/screen.ts'
+import {Message, listReadOf} from '#operations/screen.ts'
 import type {Model} from '#operations/screen.ts'
 import type {AppName} from '#telemetry/contract.ts'
 
@@ -32,9 +32,16 @@ export function metricValue(value: number, unit: string) {
 	return unit === '' || unit === '1' ? formatted : `${formatted} ${unit}`
 }
 
+// A metric's row id, which the list's selection carries.
+function metricRowId(metric: {readonly app: AppName; readonly name: string}) {
+	return `metric:${metric.app}:${metric.name}` as const
+}
+
 export type MetricRow = {
 	readonly app: MetricSummary['app']
 	readonly failing: boolean
+	readonly id: ReturnType<typeof metricRowId>
+	readonly kind: MetricKind
 	readonly name: string
 	readonly series: number
 	readonly value: string
@@ -48,15 +55,47 @@ export function metricRows(metrics: Option.Option<MetricList>, query: string) {
 		Option.map(current => current.metrics),
 		Option.getOrElse(Array.empty<MetricSummary>),
 		Array.filter(metric => text === '' || String.includes(String.toLowerCase(metric.name), text)),
+		Array.sort(
+			Order.combineAll([
+				Order.mapInput(Order.flip(Order.Boolean), (metric: MetricSummary) => metric.failing),
+				Order.mapInput(Order.String, (metric: MetricSummary) => metric.app),
+				Order.mapInput(Order.String, (metric: MetricSummary) => metric.name)
+			])
+		),
 		Array.map(
 			metric =>
 				({
 					app: metric.app,
 					failing: metric.failing,
+					id: metricRowId(metric),
+					kind: metric.kind,
 					name: metric.name,
 					series: metric.series,
 					value: metricValue(metric.value, metric.unit)
 				}) satisfies MetricRow
+		)
+	)
+}
+
+// What a native list's selection of a metric row opens.
+export function chosenMetric(id: string, metrics: Option.Option<MetricList>) {
+	return pipe(
+		metrics,
+		Option.flatMap(current => Array.findFirst(current.metrics, metric => metricRowId(metric) === id)),
+		Option.map(metric => Message.Metric({app: metric.app, name: metric.name}))
+	)
+}
+
+// The list row the URL opens: its metric, else its operation, or the trace a link named alone; none on the list itself.
+export function selectedRow(
+	search: Search,
+	options: {readonly active: Option.Option<string>; readonly opened: boolean}
+) {
+	return pipe(
+		Option.all({app: search.source, name: search.metric}),
+		Option.map(metricRowId),
+		Option.orElse(() =>
+			options.opened ? Option.orElseSome(options.active, Function.constant('trace')) : Option.none<string>()
 		)
 	)
 }
@@ -89,6 +128,51 @@ export function metricKpis(detail: MetricDetail) {
 		{label: 'Latest', value: metricValue(detail.latest, detail.unit)},
 		{label: 'Samples', value: compactCountFormat.format(detail.count)}
 	] as const
+}
+
+// One figure over a metric's chart: its name, the number large and its unit beside it.
+function figureOf(label: string, figure: number, unit: string) {
+	const parts = String.split(metricValue(figure, unit), ' ')
+	return {label, unit: pipe(parts, Array.drop(1), Array.join(' ')), value: Array.headNonEmpty(parts)}
+}
+
+// The iPhone's figures over a metric's chart, each fact once, and the count they rest on under it: a histogram's percentiles and extremes, a gauge's latest and range, a counter's total and latest.
+export function metricFigures(detail: MetricDetail) {
+	if (detail.kind === 'histogram') {
+		return {
+			count: countPart(detail.count, 'observation', 'observations'),
+			figures: [
+				figureOf('p50', detail.p50, detail.unit),
+				figureOf('p95', detail.p95, detail.unit),
+				figureOf('Fastest', detail.min, detail.unit),
+				figureOf('Slowest', detail.max, detail.unit)
+			]
+		}
+	}
+	const count = countPart(detail.count, 'sample', 'samples')
+	if (detail.kind === 'gauge') {
+		return {
+			count,
+			figures: [
+				figureOf('Latest', detail.latest, detail.unit),
+				figureOf('Min', detail.min, detail.unit),
+				figureOf('Max', detail.max, detail.unit)
+			]
+		}
+	}
+	return {
+		count,
+		figures: [figureOf('Total', detail.total, detail.unit), figureOf('Latest', detail.latest, detail.unit)]
+	}
+}
+
+// The line under a metric's name: its app, its kind and its unit, as `trips · histogram · ms`.
+export function metricLine(metric: {readonly app: AppName; readonly kind: MetricKind; readonly unit: string}) {
+	return pipe(
+		[metric.app, metric.kind, metric.unit === '1' ? '' : metric.unit],
+		Array.filter(String.isNonEmpty),
+		Array.join(' · ')
+	)
 }
 
 // The figures under a metric's chart: what its kind reports over the range.
@@ -141,7 +225,7 @@ export function metricStateOf(model: Model) {
 			Option.map(found => ({app: found.app, name: found.name, result: found.result}))
 		),
 		metrics: Option.getOrUndefined(AsyncResult.value(model.metrics)),
-		metricsRead: listReadOf(model.metrics)
+		metricsRead: listReadOf(model.metrics, 'Metrics')
 	}
 }
 

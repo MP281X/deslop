@@ -11,6 +11,8 @@ export function iphoneVariant(name: string) {
 			bundleIdentifier: bundle,
 			entitlements: {
 				'aps-environment': tripsVariant('production', 'development'),
+				// The share sheet queues bookings in the app group, where the app sends them again.
+				'com.apple.security.application-groups': [`group.${bundle}`],
 				'keychain-access-groups': [keychainGroup]
 			}
 		},

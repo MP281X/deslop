@@ -1,4 +1,4 @@
-import {Array, Effect, Option, Predicate, Queue, Schema, Stream, String, pipe} from 'effect'
+import {Effect, Option, Predicate, Queue, Stream, String} from 'effect'
 
 import {HtmlFiles} from 'effect/ui/html'
 
@@ -35,13 +35,9 @@ function offer(file: File) {
 			pdf: Effect.mapError(HtmlFiles.readAsBytes(file), cause =>
 				FlightsError.make({cause: Option.some(cause), message: 'The booking PDF could not be read.'})
 			)
-		}),
-		Option.none()
+		})
 	)
 }
-
-type FileSelection = typeof FileSelection.Type
-const FileSelection = Schema.Struct({files: Schema.Array(Schema.instanceOf(File))})
 
 // The file, else the booking text, the page was pasted.
 export const pastedBookings = Stream.callback<ImportIntent>(queue => {
@@ -69,19 +65,8 @@ export function droppedBookings(options: {available: boolean}) {
 	})
 }
 
-// The sheet that takes a booking as a form: text or a file pasted over it, or an image or PDF chosen, then Add booking submits it.
+// The sheet a pasted or dropped booking opens while it is read, where a failed one is tried again.
 export function bookingSheet(h: WebHost, screen: TripsScreen) {
-	const choose = screen.choose(
-		h.input,
-		'change',
-		Option.some((payload: unknown) =>
-			pipe(
-				Schema.decodeUnknownOption(FileSelection)(payload),
-				Option.flatMap(input => Array.head(input.files)),
-				Option.map(offer)
-			)
-		)
-	)
 	return {
 		actions: [
 			screen
@@ -102,20 +87,7 @@ export function bookingSheet(h: WebHost, screen: TripsScreen) {
 				h.p.class('split-caption').children(bookingInstructions),
 				...Option.toArray(Option.map(screen.error, text => h.p.attr('role', 'alert').children(text))),
 				screen.pasteRefused &&
-					h.p.attr('role', 'alert').children('A booking was already being added. Paste it again once it finishes.'),
-				h.label
-					.class('split-button split-file')
-					.children(
-						'Choose an image or PDF',
-						choose
-							.attrs({
-								accept: 'image/*,application/pdf',
-								'aria-label': 'Choose an image or PDF',
-								disabled: screen.pending ? '' : undefined,
-								type: 'file'
-							})
-							.value('')
-					)
+					h.p.attr('role', 'alert').children('A booking was already being added. Paste it again once it finishes.')
 			),
 		dismiss: screen.cancel,
 		dismissible: !screen.pending,

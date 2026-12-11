@@ -11,13 +11,13 @@ import {
 	Semaphore,
 	Stream,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {Subscription} from 'effect/ui'
 
-import type {ClipboardOffers} from '@deslop/components/native/clipboard'
 import {isDeniedCause, isDropped, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
@@ -30,6 +30,7 @@ import type {Account} from '@deslop/runtime/shared/schema'
 import {RpcContracts} from '#contracts'
 import type {FlightsReadFailure} from '#reads'
 
+import type {RunningActivities} from '#activities/contract.ts'
 import {FlightsError} from '#flights/contract.ts'
 import type {
 	BoardEvent,
@@ -42,34 +43,52 @@ import type {
 	ReadBoard,
 	TicketSource
 } from '#flights/contract.ts'
-import type {BookingCapture, ImportIntent, TicketSelection} from '#flights/screen.ts'
+import type {BookingCapture, ImportIntent, SettledShares, ShareId} from '#flights/screen.ts'
 import {bookingPastes} from '#flights/screen.ts'
 import {byDeparture} from '#flights/shared.ts'
-import {SavedTrips, restoreTrips, savedTrips} from '#itinerary/contract.ts'
+import {SavedTrips, keptTickets} from '#itinerary/contract.ts'
 import type {LocalBoard, TripsRoute} from '#itinerary/contract.ts'
 import type {Device} from '#push/contract.ts'
 import type {PushPhone} from '#push/screen.ts'
-import {registerPhone} from '#push/screen.ts'
+import {registerPhone, restoreActivities} from '#push/screen.ts'
 
 const EMPTY: ReadBoard = {cut: Option.none(), documents: [], flights: []}
 
 // A flight a notification opens.
 export type Tap = {readonly route: TripsRoute}
 
+// The bookings the share sheet queued on the iPhone: a look at what is still on its way, and sending one again or letting it go.
+export type ShareQueue = {
+	readonly drop: (id: ShareId) => Effect.Effect<void, FlightsError>
+	readonly retry: (id: ShareId) => Effect.Effect<void, FlightsError>
+	readonly settle: Effect.Effect<SettledShares, FlightsError>
+}
+
 // What each host does on its own: the iPhone keeps the board and registers for push, the web reads what is pasted.
 export class Handset extends Context.Service<
 	Handset,
 	{
 		readonly activation: Stream.Stream<void>
-		readonly clipboard: Option.Option<ClipboardOffers<TicketSource, FlightsError>>
-		readonly committed: Option.Option<Effect.Effect<void>>
 		readonly drop: Option.Option<(options: {available: boolean}) => Stream.Stream<ImportIntent>>
+		// Keeps a copy of each ticket on the iPhone and drops the rest, so a pass opens with no connection.
+		readonly keepDocuments: <E>(
+			ids: readonly DocumentId[],
+			read: (id: DocumentId) => Effect.Effect<BookingDocument, E>
+		) => Effect.Effect<void>
 		readonly notifications: Stream.Stream<Tap>
-		readonly openDocument: (document: BookingDocument) => Effect.Effect<void, FlightsError>
+		// Opens a ticket, from the iPhone's kept copy when it has one.
+		readonly openDocument: <E>(
+			id: DocumentId,
+			read: Effect.Effect<BookingDocument, E>
+		) => Effect.Effect<void, E | FlightsError>
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
 		readonly paste: Stream.Stream<ImportIntent>
-		readonly pick: Effect.Effect<Option.Option<TicketSelection>, FlightsError>
 		readonly push: Option.Option<Parameters<typeof registerPhone>[0]>
+		// Starts again on the phone the Live Activities iOS dropped.
+		readonly restoreActivities: Option.Option<
+			(running: typeof RunningActivities.Encoded) => Effect.Effect<void, FlightsError>
+		>
+		readonly shares: Option.Option<ShareQueue>
 	}
 >()('@deslop/trips/board/screen/Handset') {}
 
@@ -183,7 +202,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			const generation = registry.get(shell.credentials)
 			const copy = yield* snapshot.load
 			if (Option.isNone(copy) || registry.get(shell.credentials) !== generation) return Option.none<LocalBoard>()
-			return Option.some({board: restoreTrips(copy.value.value), signOut: copy.value.signOut})
+			return Option.some({board: copy.value.value, signOut: copy.value.signOut})
 		})
 
 		const signedInAtom = Atom.readable(get => {
@@ -219,44 +238,39 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			)
 		})
 
-		const register = Option.match(device.push, {
-			onNone: () => Stream.empty,
-			onSome: source => {
-				// A foreground asks Auth again; an outage retains the old account, not a new approval.
-				const accountRecovered = Atom.toStream(shell.account).pipe(
-					Stream.filter(AsyncResult.isSuccess),
-					Stream.changesWith((previous, current) => previous.value === current.value),
-					Stream.drop(1),
-					Stream.as(undefined)
-				)
-				const socketRecovered = Atom.toStream(ownerAtom).pipe(
-					Stream.changes,
-					Stream.switchMap(account =>
-						Stream.fromIterable(Option.toArray(account)).pipe(
-							Stream.flatMap(id => Atom.toStream(boardAtoms(id))),
-							Stream.scan(
-								() => ({dropped: false, recovered: false}),
-								(previous, board) => {
-									if (AsyncResult.isSuccess(board) && Option.isSome(board.value.cut)) {
-										return {dropped: false, recovered: previous.dropped}
-									}
-									const dropped =
-										AsyncResult.isFailure(board) && Option.exists(Cause.findErrorOption(board.cause), isDropped)
-									return {dropped: previous.dropped || dropped, recovered: false}
+		// A foreground asks Auth again, where an outage retains the old account, not a new approval; or the board's socket came back after a drop.
+		const recovered = Stream.merge(
+			Atom.toStream(shell.account).pipe(
+				Stream.filter(AsyncResult.isSuccess),
+				Stream.changesWith((previous, current) => previous.value === current.value),
+				Stream.drop(1),
+				Stream.as(undefined)
+			),
+			Atom.toStream(ownerAtom).pipe(
+				Stream.changes,
+				Stream.switchMap(account =>
+					Stream.fromIterable(Option.toArray(account)).pipe(
+						Stream.flatMap(id => Atom.toStream(boardAtoms(id))),
+						Stream.scan(
+							() => ({dropped: false, recovered: false}),
+							(previous, board) => {
+								if (AsyncResult.isSuccess(board) && Option.isSome(board.value.cut)) {
+									return {dropped: false, recovered: previous.dropped}
 								}
-							),
-							Stream.filter(state => state.recovered),
-							Stream.as(undefined)
-						)
+								const dropped =
+									AsyncResult.isFailure(board) && Option.exists(Cause.findErrorOption(board.cause), isDropped)
+								return {dropped: previous.dropped || dropped, recovered: false}
+							}
+						),
+						Stream.filter(state => state.recovered),
+						Stream.as(undefined)
 					)
 				)
-				return registerPhone(
-					source,
-					Atom.toStream(signedInAtom),
-					Stream.merge(accountRecovered, socketRecovered),
-					registerToken
-				)
-			}
+			)
+		)
+		const register = Option.match(device.push, {
+			onNone: () => Stream.empty,
+			onSome: source => registerPhone(source, Atom.toStream(signedInAtom), recovered, registerToken)
 		})
 		function write<A, E>(registry: AtomRegistry.AtomRegistry, effect: Effect.Effect<A, E, Client>) {
 			return pipe(
@@ -265,14 +279,35 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				Effect.flatMap(context => writeOutcome(Effect.provideContext(effect, context)))
 			)
 		}
-		return {
-			account: shell.account,
-			boardAtoms,
-			document: (registry: AtomRegistry.AtomRegistry, id: DocumentId) =>
+		const runningOn = Effect.fnUntraced(function* (phone: PushPhone) {
+			const registry = yield* AtomRegistry.AtomRegistry
+			return yield* Client.pipe(
+				Effect.flatMap(call => call('activities.running', phone)),
+				Effect.provideContext(yield* AtomRegistry.getResult(registry, Client.runtime))
+			)
+		})
+		const restore = Option.match(Option.all([device.push, device.restoreActivities]), {
+			onNone: () => Stream.empty,
+			onSome: found =>
+				restoreActivities(
+					Atom.toStream(signedInAtom),
+					Stream.merge(device.activation, recovered),
+					found[0].device,
+					runningOn,
+					found[1]
+				)
+		})
+		function documentsOf(registry: AtomRegistry.AtomRegistry) {
+			return (id: DocumentId) =>
 				write(
 					registry,
 					Effect.flatMap(Client, call => call('flights.document', {id}))
-				),
+				)
+		}
+		return {
+			account: shell.account,
+			boardAtoms,
+			document: (registry: AtomRegistry.AtomRegistry, id: DocumentId) => documentsOf(registry)(id),
 			exclusive,
 			generation: shell.credentials,
 			owner: ownerAtom,
@@ -280,22 +315,24 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			refresh(registry: AtomRegistry.AtomRegistry) {
 				Option.map(registry.get(ownerAtom), account => registry.refresh(boardAtoms(account)))
 			},
-			register,
-			// The generation is the sign-in a copy is saved under; a copy never outlives it.
-			remember: AtomRegistry.AtomRegistry.pipe(
-				Effect.map(registry => registry.get(shell.credentials)),
-				Effect.map(generation =>
-					Atom.toStream(ownerAtom).pipe(
+			register: Stream.merge(register, restore),
+			// The generation is the sign-in a copy is saved under; a copy never outlives it. The tickets of the flights ahead are kept beside it.
+			remember: Stream.unwrap(
+				Effect.map(AtomRegistry.AtomRegistry, registry => {
+					const generation = registry.get(shell.credentials)
+					return Atom.toStream(ownerAtom).pipe(
 						Stream.changes,
 						Stream.switchMap(
 							Option.match({onNone: () => Stream.empty, onSome: account => Atom.toStream(boardAtoms(account))})
 						),
 						Stream.filter(AsyncResult.isSuccess),
-						Stream.tap(result => snapshot.save(generation, savedTrips(result.value))),
+						Stream.tap(result => snapshot.save(generation, Struct.pick(result.value, ['documents', 'flights']))),
+						Stream.mapEffect(result => keptTickets(result.value)),
+						// Every board tries again what is missing, so a ticket a dropped connection cut off arrives later.
+						Stream.mapEffect(ids => device.keepDocuments(ids, documentsOf(registry))),
 						Stream.drain
 					)
-				),
-				Stream.unwrap
+				})
 			),
 			remove: (registry: AtomRegistry.AtomRegistry, id: FlightId) =>
 				write(

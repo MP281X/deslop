@@ -152,11 +152,14 @@ it.layer(oversized.layer)(test => {
 			const sent = Option.getOrThrow(Array.head(MutableRef.get(oversized.payloads)))
 			assert.isAtMost(apnsSize(sent), 4096)
 			assert.deepStrictEqual(sent.aps['alert'], {
-				body: '1 pages, out now',
+				body: '1 page, out now',
 				sound: 'default',
 				title: 'One Punch Man · Chapter 261'
 			})
-			assert.deepStrictEqual(sent.aps['attributes'], {url: 'opm-dev://chapter/manga/261'})
+			assert.deepStrictEqual(sent.aps['attributes'], {
+				cover: 'https://example.com/page.png',
+				url: 'opm-dev://chapter/manga/261'
+			})
 		})
 	)
 })

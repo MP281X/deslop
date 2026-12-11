@@ -27,11 +27,12 @@ import type {
 	SearchLogsParams,
 	TracesAnswer
 } from './contract.ts'
-import {LEVELS, attributesFlat, levelOf, operationPage, pageOf, phrase, pickOperations, traceRow} from './results.ts'
+import {LEVELS, attributesFlat, operationPage, pageOf, phrase, pickOperations, traceRow} from './results.ts'
 
 import {SourceLog, Log, Span, TraceId, appName, sideOf} from '#telemetry/contract.ts'
 import type {AppName, ServiceName, SourceLogQuery} from '#telemetry/contract.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
+import {logLevelOf} from '#telemetry/shared.ts'
 
 export class Search extends Context.Service<Search>()('@deslop/scope/search/server/Search', {
 	make: Effect.gen(function* () {
@@ -248,7 +249,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 							at: log.time,
 							attrs,
 							id: log.id,
-							level: levelOf(log.severity),
+							level: logLevelOf(log.severity),
 							message: log.message,
 							side,
 							span: log.spanId,
@@ -267,7 +268,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 						services,
 						text: input.text
 					}),
-					row => ({...row, level: levelOf(row.severity)})
+					row => ({...row, level: logLevelOf(row.severity)})
 				)
 			}, asTelemetryError)
 		}

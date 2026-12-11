@@ -5,7 +5,7 @@ import {compactCountFormat, inZone} from '@deslop/components/format'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {chartCell, list, row, section} from '@deslop/components/web/split'
+import {chartCell, list, row, rowAction, section} from '@deslop/components/web/split'
 import type {RowMark} from '@deslop/components/web/split'
 
 import type {ScopeScreen} from '#app'
@@ -17,6 +17,7 @@ import {metricRows} from '#metrics/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 
 const ERROR = 'var(--design-error)'
+const HUE = 'var(--design-accent-scope)'
 
 const MODES = [
 	{id: 'operations', label: 'Operations'},
@@ -188,6 +189,17 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 				),
 			// A search lists only the operations it finds, without the chart.
 			String.isEmpty(query) && chart,
+			// A failed runs read says so where the chart is, with Retry, whether or not older figures are drawn.
+			String.isEmpty(query) &&
+				screen.activityFailed &&
+				section(h, 'activity-failed', '', [
+					row(h, {
+						action: rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, (el, event) => screen.retry(el, event)),
+						color: ERROR,
+						id: 'activity-failed',
+						name: 'Couldn’t load runs'
+					})
+				]),
 			...Array.map(groups, group =>
 				section(
 					h,

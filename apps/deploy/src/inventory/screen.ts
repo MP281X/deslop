@@ -1,16 +1,17 @@
-import {Match, Array, DateTime, Function, Number, Option, Order, Record, Result, Schema, String, pipe} from 'effect'
+import type {DateTime} from 'effect'
+import {Match, Array, Function, Hash, HashMap, Number, Option, Order, Record, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {ageOf, inZone} from '@deslop/components/format'
-import type {ToolbarActionOptions} from '@deslop/components/model'
+import type {ToolbarMenuItemOptions} from '@deslop/components/model'
 
 import {DeployReadFailure} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
 import {AppId, InventoryWatch, ItemId} from './contract.ts'
 import type {InventoryItem, Process, Snapshot} from './contract.ts'
-import {healthRank, itemOwner, rowUsageOrder, workloadName, workloads} from './shared.ts'
+import {healthRank, itemOwner, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
 const ROW_SOURCES: Readonly<Record<string, string>> = {
@@ -36,18 +37,42 @@ export const inventoryMessages = {
 	Select: {id: ItemId}
 }
 
+// One line of a log, with an id it keeps while newer lines arrive, so a view adds the new ones and leaves the rest alone.
+export type LogLine = typeof LogLine.Type
+// oxlint-disable-next-line @deslop/lint/typed-id -- a line's id is derived from its own text, and only keys its view.
+const LogLine = Schema.Struct({id: Schema.String, text: Schema.String})
+
 export const inventoryDialogs = {
-	Failure: {text: Schema.String},
-	Logs: {id: AppId, name: Schema.String, result: Schema.Option(Schema.Result(Schema.String, Schema.String))}
+	// The lines last read, none until the first read lands, and why the stream stopped, if it has.
+	Logs: {
+		id: AppId,
+		lines: Schema.Option(Schema.Array(LogLine)),
+		name: Schema.String,
+		problem: Schema.Option(Schema.String)
+	}
 }
 
-// Problems first, then the apps by memory, then the jobs a timer starts.
+// Problems first, then by name: a row keeps its place while its memory drifts.
 const rowOrder = pipe(
 	Order.Number,
 	Order.mapInput(healthRank),
-	Order.combine(rowUsageOrder),
-	Order.combine(Order.mapInput(Option.makeOrder(DateTime.Order), (row: Row) => row.item.next))
+	Order.combine(Order.mapInput(Order.String, (row: Row) => String.toLowerCase(workloadName(row.item)))),
+	Order.combine(Order.mapInput(Order.String, (row: Row) => row.item.id))
 )
+
+// A log's text as its lines, each keyed by its own text and how many alike came before it.
+export function logLines(text: string) {
+	if (String.isEmpty(String.trim(text))) return Array.empty<LogLine>()
+	return pipe(
+		String.split(text, '\n'),
+		Array.mapAccum(HashMap.empty<number, number>(), (seen, line) => {
+			const hash = Hash.string(line)
+			const nth = pipe(seen, HashMap.get(hash), Option.getOrElse(Function.constant(0)))
+			return [HashMap.set(seen, hash, nth + 1), {id: `${hash}:${nth}`, text: line} satisfies LogLine]
+		}),
+		accumulated => accumulated[1]
+	)
+}
 
 export function host(url: string) {
 	return pipe(url, String.replace(/^https?:\/\//u, ''), String.split('/'))[0]
@@ -76,14 +101,15 @@ export function statusLine(row: Row, now: DateTime.Utc, restart: Option.Option<s
 
 export const SECTIONS = ['Services', 'Apps', 'Previews', 'Containers', 'Jobs'] as const
 
-// A row of the list: its section, and when a job runs next.
-export function listItem(row: Row) {
+// A row of the list: its section, when a job runs next, why it needs a look when it does, and what a swipe on it offers.
+export function listItem(row: Row, now: DateTime.Utc, swipe: readonly ToolbarMenuItemOptions[]) {
 	const job = Option.contains(row.item.scheduled, true)
 	return {
 		id: row.item.id,
 		item: row.item,
 		job,
 		next: shown(row.item.next, at => inZone(at, 'minute')),
+		reason: Option.getOrUndefined(statusLine(row, now, Option.none())),
 		section: pipe(
 			Match.value(row.item),
 			Match.when(() => job, Function.constant('Jobs')),
@@ -92,6 +118,7 @@ export function listItem(row: Row) {
 			Match.when({name: String.startsWith('deslop-')}, Function.constant('Apps')),
 			Match.orElse(Function.constant('Services'))
 		),
+		swipe,
 		title: workloadName(row.item)
 	}
 }
@@ -130,32 +157,32 @@ export function absenceConfirmed(inventory: InventoryRead, id: ItemId) {
 	)
 }
 
-export function failureSheet(
-	dialog: {readonly _tag: 'Failure'} & Schema.Struct.Type<typeof inventoryDialogs.Failure>,
-	state: {readonly pending: boolean},
-	toolbar: readonly ToolbarActionOptions[]
-) {
-	return {...dialog, label: 'Couldn’t complete the action', pending: state.pending, toolbar}
-}
-
-export function logsSheet(
-	dialog: {readonly _tag: 'Logs'} & Schema.Struct.Type<typeof inventoryDialogs.Logs>,
-	state: {readonly pending: boolean},
-	toolbar: readonly ToolbarActionOptions[]
-) {
-	// The reading, an empty one and a failed one each have their own state, so a view draws them apart from the log itself.
-	const read = Option.match(dialog.result, {
-		onNone: () => ({state: 'loading' as const, text: 'Loading logs…'}),
-		onSome: result =>
-			Result.match(result, {
-				onFailure: text => ({state: 'failed' as const, text}),
-				onSuccess: text =>
-					String.isNonEmpty(String.trim(text))
-						? {state: 'ready' as const, text}
-						: {state: 'empty' as const, text: 'No logs'}
-			})
+// A service's logs as a view draws them: still reading, never read, read empty, or the lines, with why they stopped arriving when they have.
+export function logsSheet(dialog: {readonly _tag: 'Logs'} & Schema.Struct.Type<typeof inventoryDialogs.Logs>) {
+	const label = `${dialog.name} logs`
+	return Option.match(dialog.lines, {
+		onNone: () =>
+			Option.match(dialog.problem, {
+				onNone: () => ({...dialog, label, state: 'loading' as const, text: 'Loading logs…'}),
+				onSome: text => ({...dialog, label, state: 'failed' as const, text})
+			}),
+		onSome: lines => {
+			if (Array.isReadonlyArrayEmpty(lines) && Option.isNone(dialog.problem)) {
+				return {...dialog, label, state: 'empty' as const, text: 'No logs'}
+			}
+			return {
+				...dialog,
+				label,
+				rows: lines,
+				state: 'ready' as const,
+				text: pipe(
+					lines,
+					Array.map(line => line.text),
+					Array.join('\n')
+				)
+			}
+		}
 	})
-	return {...dialog, label: `${dialog.name} logs`, pending: state.pending, ...read, toolbar}
 }
 
 const appMarks: Readonly<Record<string, string>> = {

@@ -203,5 +203,18 @@ export const migrations = {
 			ON CONFLICT (channel) DO NOTHING
 		`
 		yield* sql`DELETE FROM activities WHERE EXISTS (SELECT 1 FROM json_tree(activities.props) WHERE value = 'car.fill')`
+	}),
+	// The activity draws each leg's two ends, and a frame saved before it has no legs and no longer decodes: its channel is deleted and the day starts afresh.
+	'0016_activity_legs': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		const now = DateTime.toEpochMillis(yield* DateTime.now)
+		yield* sql`UPDATE retirements SET props = NULL WHERE json_type(props, '$.legs') IS NULL`
+		yield* sql`
+			INSERT INTO retirements (bundle, channel, props, retiredAt)
+			SELECT bundle, channel, NULL, ${now} FROM activities
+			WHERE endedAt IS NULL AND json_type(props, '$.legs') IS NULL
+			ON CONFLICT (channel) DO NOTHING
+		`
+		yield* sql`DELETE FROM activities WHERE json_type(props, '$.legs') IS NULL`
 	})
 }

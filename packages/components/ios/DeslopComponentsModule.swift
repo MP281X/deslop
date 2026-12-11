@@ -29,6 +29,12 @@ public class DeslopComponentsModule: Module {
       ViewModifierRegistry.register("navigationSubtitle") { params, appContext, _ in
         try NavigationSubtitle(from: params, appContext: appContext)
       }
+      ViewModifierRegistry.register("fittedSheet") { params, appContext, _ in
+        try FittedSheet(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register("writeHaptic") { params, appContext, _ in
+        try WriteHaptic(from: params, appContext: appContext)
+      }
     }
   }
 }

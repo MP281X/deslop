@@ -1,10 +1,9 @@
-import {Cause, Effect, Fiber, Filter, Function, Option, Schema, Stream, pipe} from 'effect'
+import {Cause, Option, Schema, Stream, pipe} from 'effect'
+import type {Effect} from 'effect'
 
-import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
+import {AsyncResult} from 'effect/reactivity'
 
-import type {ClipboardOffers} from '@deslop/components/native/clipboard'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {Shell} from '@deslop/runtime/client/shell'
 
 import type {FlightsError, ReadBoard, TicketSource} from './contract.ts'
 
@@ -13,10 +12,8 @@ import type {LocalBoard} from '#itinerary/contract.ts'
 // Hold the host's read of the picked original, not another stored copy.
 export class PickedBooking {
 	readonly read: Effect.Effect<TicketSource, FlightsError>
-	readonly generation: Option.Option<number>
-	constructor(read: Effect.Effect<TicketSource, FlightsError>, generation: Option.Option<number>) {
+	constructor(read: Effect.Effect<TicketSource, FlightsError>) {
 		this.read = read
-		this.generation = generation
 	}
 }
 
@@ -55,57 +52,13 @@ export function bookingFile(selection: Option.Option<TicketSelection>) {
 export type BookingCapture = typeof BookingCapture.Type
 export const BookingCapture = Schema.Struct({dropped: Schema.Boolean, input: Schema.OptionFromOptional(ImportIntent)})
 
-// A file the clipboard offered under one sign-in, which a later sign-in must not import.
-function clipboardFile(read: Effect.Effect<TicketSource, FlightsError>, generation: number) {
-	return bookingFile(Option.some(new PickedBooking(read, Option.some(generation))))
-}
-
+// What a page pastes: in the open sheet it fills the sheet, with the sheet closed it adds its booking as a drop does.
 export function bookingPastes(
-	device: {
-		readonly clipboard: Option.Option<ClipboardOffers<TicketSource, FlightsError>>
-		readonly paste: Stream.Stream<ImportIntent>
-	},
+	device: {readonly paste: Stream.Stream<ImportIntent>},
 	state: readonly [boolean, boolean]
 ) {
-	if (state[0]) {
-		return Stream.map(device.paste, input => ({dropped: false, input: Option.some(input)}))
-	}
-	if (!state[1]) return Stream.empty
-	// With the sheet closed, a paste on the page adds its booking as a drop does.
-	const pastes = Stream.map(device.paste, input => ({dropped: true, input: Option.some(input)}))
-	return Option.match(device.clipboard, {
-		onNone: () => pastes,
-		onSome: readClipboard =>
-			Stream.unwrap(
-				Effect.gen(function* () {
-					const shell = yield* Shell
-					const registry = yield* AtomRegistry.AtomRegistry
-					const signedInAtom = Atom.readable(get => {
-						if (get(shell.blocked) || !AsyncResult.isSuccess(get(shell.account))) return Option.none()
-						return Option.some(get(shell.credentials))
-					})
-					return Atom.toStream(signedInAtom).pipe(
-						Stream.changes,
-						Stream.switchMap(
-							Option.match({
-								onNone: () => Stream.empty,
-								onSome: generation =>
-									readClipboard(generation, () => Option.contains(registry.get(signedInAtom), generation)).pipe(
-										Stream.mapEffect(answer =>
-											Effect.match(answer, {
-												onFailure: error => Option.some(clipboardFile(Effect.fail(error), generation)),
-												onSuccess: Option.map(value => clipboardFile(Effect.succeed(value), generation))
-											})
-										),
-										Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
-										Stream.map(input => ({dropped: true, input: Option.some(input)}))
-									)
-							})
-						)
-					)
-				})
-			)
-	})
+	if (!state[0] && !state[1]) return Stream.empty
+	return Stream.map(device.paste, input => ({dropped: !state[0], input: Option.some(input)}))
 }
 
 // The draft a capture leaves, and the import it starts, if any.
@@ -160,9 +113,17 @@ export function shownBoard(model: {
 	}
 }
 
-// Expo cannot cancel the JPEG save. Stop waiting on interruption, but let its bracket release the file once it arrives.
-export function finishBookingImage<A, E>(conversion: Effect.Effect<A, E>) {
-	return Effect.acquireUseRelease(Effect.forkDetach(conversion), Fiber.join, fiber =>
-		Effect.sync(() => fiber.interruptUnsafe())
-	)
-}
+export type ShareId = typeof ShareId.Type
+export const ShareId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('ShareId'))
+
+// A booking shared to Trips from another app and queued on the iPhone until the server answers: still on its way, refused for good with the server's reason, or failed and worth sending again.
+export type QueuedShare = typeof QueuedShare.Type
+export const QueuedShare = Schema.Struct({
+	cause: Schema.String,
+	id: ShareId,
+	state: Schema.Literals(['failed', 'refused', 'sending'])
+})
+
+// What the queue holds after a look, and how many shares the server took since the last one.
+export type SettledShares = typeof SettledShares.Type
+export const SettledShares = Schema.Struct({accepted: Schema.Finite, queued: Schema.Array(QueuedShare)})

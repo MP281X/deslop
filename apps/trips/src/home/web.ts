@@ -26,7 +26,7 @@ export function stateColor(status: Option.Option<ProblemStatus>) {
 	return Option.match(status, {onNone: Function.constUndefined, onSome: found => (found === 'error' ? ERROR : WARNING)})
 }
 
-// A leg as a quiet row: where it goes, its train or flight number, when it leaves, and colour only when something is wrong with it. It leads to its flight, and is chosen where the route opened it, shown where it is only the default beside the list.
+// A leg as a quiet row: where it goes, when it leaves and arrives with its number and the one fact worth a glance, and colour only when something is wrong with it. It leads to its flight, and is chosen where the route opened it, shown where it is only the default beside the list.
 function legRow(h: WebHost, screen: TripsScreen, leg: Leg) {
 	const mark: RowMark = Option.isSome(screen.selection.id) ? 'chosen' : 'shown'
 	return row(h, {
@@ -39,12 +39,11 @@ function legRow(h: WebHost, screen: TripsScreen, leg: Leg) {
 		},
 		mark: tile(h, leg.symbol),
 		name: leg.name,
-		subtitle: leg.number,
-		value: leg.clock
+		subtitle: leg.subtitle
 	})
 }
 
-// The trips list: what needs him first, then each day's legs and the past ones.
+// The trips list: each day's legs, then the past ones.
 export function directory(h: WebHost, screen: TripsScreen, flights: Itinerary) {
 	return list(h, {
 		key: 'home',

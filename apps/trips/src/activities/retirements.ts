@@ -5,13 +5,14 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 import {Apns} from '@deslop/runtime/server/apns'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 
-import {ActivityPropsJson, ChannelId, Retirement} from './contract.ts'
+import {ChannelId, Retirement} from './contract.ts'
+import {contentState} from './running.ts'
 
 import {PushError} from '#push/contract.ts'
 import {cooldowns} from '#push/cooldown.ts'
 import {asPushError, asPushReadError, asPushSaveError} from '#push/server.ts'
 
-export const ACTIVITY_NAME = 'JourneyActivity'
+// A channel written down before its start is sent was never retired, so it carries the epoch where a retired one carries the time it was; that tells it from a started channel whose end Apple took, whose activity may be gone.
 export const UNSTARTED = DateTime.makeUnsafe(0)
 
 export const retirements = Effect.gen(function* () {
@@ -65,7 +66,7 @@ export const retirements = Effect.gen(function* () {
 					retirement.bundle,
 					retirement.channel,
 					{
-						'content-state': {name: ACTIVITY_NAME, props: yield* Schema.encodeEffect(ActivityPropsJson)(props)},
+						'content-state': yield* contentState(retirement.channel, props),
 						'dismissal-date': DateTime.toEpochSeconds(DateTime.addDuration(now, Duration.minutes(10))),
 						event: 'end',
 						timestamp: DateTime.toEpochSeconds(now)

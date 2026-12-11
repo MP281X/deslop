@@ -10,9 +10,11 @@ import {processTrackUsage} from '#metrics/shared.ts'
 
 type Role = {readonly key: string; readonly label: ProcessLabel; readonly memory: number}
 
+const STOPPED = 'Stopped'
+
 const heaviest = Order.mapInput(Order.flip(Order.Number), (role: Role) => role.memory)
 
-// A service's processes by executable, heaviest first: what each one's live instances hold together, then what one that stopped in the last hour held when last measured.
+// A service's processes by executable, heaviest first: what each one's live instances hold together, then each one that stopped in the last hour, which says so in place of a memory it no longer holds.
 export function processRows(item: InventoryItem, now: DateTime.Utc, history: Option.Option<AppHour>) {
 	const live = processTrackUsage(Option.getOrElse(item.processes, Array.empty))
 	const running = HashSet.fromIterable(Array.map(live, role => role.key))
@@ -28,9 +30,24 @@ export function processRows(item: InventoryItem, now: DateTime.Utc, history: Opt
 			)
 		)
 	)
-	return Array.map([...Array.sort(live, heaviest), ...Array.sort(stopped, heaviest)], role => ({
-		key: role.key,
-		label: pipe([role.label.name, role.label.detail], Array.filter(String.isNonEmpty), Array.join(' ')),
-		memory: bytesLabel(role.memory)
-	}))
+	return Array.map(
+		[
+			...pipe(
+				live,
+				Array.sort(heaviest),
+				Array.map(role => ({role, stopped: false}))
+			),
+			...pipe(
+				stopped,
+				Array.sort(heaviest),
+				Array.map(role => ({role, stopped: true}))
+			)
+		],
+		entry => ({
+			key: entry.role.key,
+			label: pipe([entry.role.label.name, entry.role.label.detail], Array.filter(String.isNonEmpty), Array.join(' ')),
+			stopped: entry.stopped,
+			value: entry.stopped ? STOPPED : bytesLabel(entry.role.memory)
+		})
+	)
 }

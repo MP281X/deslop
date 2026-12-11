@@ -1,94 +1,127 @@
-import {Array, HashSet, Number, Option, pipe} from 'effect'
+import {Array, HashSet, Number, Option, String, pipe} from 'effect'
 
-import {compactCountFormat} from '@deslop/components/format'
-import {command, contextMenu} from '@deslop/components/native/commands'
-import {seriesHero} from '@deslop/components/native/hero'
+import {countOf} from '@deslop/components/format'
+import {swipeRow} from '@deslop/components/native/commands'
 import {Modifier} from '@deslop/components/native/modifiers'
-import {list, row, rowAction, section} from '@deslop/components/native/pane'
+import {list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
+import {unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
-import type {PaneRead} from '@deslop/components/panes'
+import {READY, shownItem} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
 import type {OpmScreen} from '#app'
 
-import {resumeTarget} from './screen.ts'
+import {shelfOrder} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
-import {SERIES_NAMES, Series} from '#chapters/contract.ts'
-import type {ChapterKey} from '#chapters/contract.ts'
+import {SERIES_NAMES} from '#chapters/contract.ts'
 
 // A glyph for each series when it has no cover: a book for the manga and a globe for the web.
 const GLYPHS = {manga: 'book.closed.fill', webcomic: 'globe'} as const
 
-const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
+// A cover's size in a series row and in a chapter row.
+const SERIES_COVER = {height: 42, width: 30}
+const CHAPTER_COVER = {height: 48, width: 34}
 
-// A series on the home: the cover of its newest chapter, how many chapters are new, and how many it has.
-type Shelf = {
-	readonly cover: Option.Option<{readonly id: ChapterKey; readonly src: string}>
-	readonly fresh: number
-	readonly series: Series
-	readonly total: number
+// A read chapter recedes: its cover dims and its title turns secondary.
+const RECEDED = Modifier.cases.opacity.make({value: 0.45})
+
+// A chapter's cover at its row's size, or the series' glyph in a frame of that size while it has none, so the row keeps its height whichever it draws. A cover that does not load asks for the chapter's art again.
+function coverMark(
+	screen: OpmScreen,
+	scheme: Scheme,
+	chapter: ChapterRow,
+	options: {readonly quiet: boolean; readonly size: typeof SERIES_COVER}
+) {
+	const frame = Modifier.cases.frame.make({
+		height: Option.some(options.size.height),
+		width: Option.some(options.size.width)
+	})
+	const quiet = options.quiet ? [RECEDED] : []
+	return pipe(
+		Option.fromUndefinedOr(chapter.cover),
+		Option.filter(src => !HashSet.has(screen.failedArt, src)),
+		Option.match({
+			onNone: () =>
+				system
+					.Stack<never>()
+					.prop('modifiers', [frame, ...quiet])
+					.children(
+						LogoTile<never>(system, {scheme, symbol: GLYPHS[chapter.series], tint: palettes[scheme].secondary})
+					),
+			onSome: src =>
+				screen.coverFailed(
+					system.sourceImage<never>(src, [frame, Modifier.cases.cornerRadius.make({radius: 6}), ...quiet]),
+					'error',
+					chapter.data.id,
+					src
+				)
+		})
+	)
 }
 
-// The home: the series with something new first, then the other series.
-export function home(screen: OpmScreen, scheme: Scheme) {
+// The home: one section of the series, the one with something new first, each with its newest chapter under its name and how many are new trailing. Beside the open detail, the series it shows is selected before any tap.
+export function home(screen: OpmScreen, scheme: Scheme, layout: {readonly beside: boolean}) {
 	const hue = palettes[scheme].accent.opm
-	const shelves = pipe(
-		Series.literals,
-		Array.map(series => {
-			const chapters = screen.shelves[series]
-			return {
-				cover: Option.flatMap(Array.head(chapters), chapter =>
-					pipe(
-						Option.fromUndefinedOr(chapter.cover),
-						// A cover that failed shows the series' glyph until its repair brings another.
-						Option.filter(src => !HashSet.has(screen.failedArt, src)),
-						Option.map(src => ({id: chapter.data.id, src}))
-					)
-				),
-				fresh: Array.countBy(chapters, chapter => chapter.fresh),
-				series,
-				total: chapters.length
-			}
-		}),
-		Array.filter(shelf => shelf.total > 0)
-	)
-	if (Array.isReadonlyArrayEmpty(shelves)) return system.Unavailable<never>().prop('title', 'No Chapters')
-	function seriesRow(shelf: Shelf) {
-		return row<never>(system, {
-			color: shelf.fresh > 0 ? hue : undefined,
-			id: shelf.series,
-			mark: Option.match(shelf.cover, {
-				onNone: () => LogoTile<never>(system, {scheme, symbol: GLYPHS[shelf.series], tint: palettes[scheme].secondary}),
-				// A cover that does not load asks for the chapter's art again.
-				onSome: cover =>
-					screen.coverFailed(
-						system.sourceImage<never>(cover.src, [
-							Modifier.cases.frame.make({height: Option.some(42), width: Option.some(30)}),
-							Modifier.cases.cornerRadius.make({radius: 6})
-						]),
-						'error',
-						cover.id,
-						cover.src
-					)
-			}),
-			name: SERIES_NAMES[shelf.series],
-			value: shelf.fresh > 0 ? compactCountFormat.format(shelf.fresh) : undefined
+	const order = shelfOrder(screen.shelves)
+	if (Array.isReadonlyArrayEmpty(order)) {
+		return unavailable<never>(system, {
+			cause: 'New chapters appear the day they’re posted.',
+			symbol: 'book.closed',
+			title: 'No Chapters'
 		})
 	}
-	const needs = Array.filter(shelves, shelf => shelf.fresh > 0)
-	const calm = Array.filter(shelves, shelf => shelf.fresh === 0)
 	return list<never>(system, {
 		key: 'home',
-		rows: [
-			Array.isReadonlyArrayNonEmpty(needs) && section<never>(system, 'answer', '', Array.map(needs, seriesRow)),
-			Array.isReadonlyArrayNonEmpty(calm) && section<never>(system, 'series', 'Series', Array.map(calm, seriesRow))
-		],
-		selection: {id: screen.directory.selection, select: screen.directory.chosen}
+		rows: section<never>(
+			system,
+			'series',
+			'',
+			Array.map(order, series => {
+				const chapters = screen.shelves[series]
+				const fresh = Array.countBy(chapters, chapter => chapter.fresh)
+				const newest = Array.head(chapters)
+				return row<never>(system, {
+					action:
+						fresh > 0
+							? system
+									.Text<never>()
+									.prop('text', countOf(fresh, 'new', 'new'))
+									.prop('modifiers', [
+										Modifier.cases.foregroundStyle.make({style: hue}),
+										Modifier.cases.monospacedDigit.make({}),
+										Modifier.cases.lineLimit.make({limit: 1}),
+										Modifier.cases.fixedSize.make({horizontal: true}),
+										// The count rolls its digits in place as chapters are read.
+										Modifier.cases.contentTransition.make({transitionType: 'numericText'})
+									])
+							: undefined,
+					color: fresh > 0 ? hue : undefined,
+					id: series,
+					mark: Option.getOrUndefined(
+						Option.map(newest, chapter => coverMark(screen, scheme, chapter, {quiet: false, size: SERIES_COVER}))
+					),
+					name: SERIES_NAMES[series],
+					subtitle: Option.getOrUndefined(
+						Option.map(newest, chapter =>
+							pipe([chapter.data.title, chapter.date], Array.filter(String.isNonEmpty), Array.join(' · '))
+						)
+					)
+				})
+			})
+		),
+		selection: {
+			id: shownItem<string>({
+				beside: layout.beside,
+				chosen: screen.directory.selection,
+				opensOn: Option.some(screen.series)
+			}),
+			select: screen.directory.chosen
+		}
 	})
 }
 
@@ -106,157 +139,46 @@ function chapterRing(scheme: Scheme, chapter: ChapterRow) {
 	const unread = chapter.fresh ? 'New' : 'Unread'
 	const label = chapter.ratio > 0 ? filling : unread
 	const hue = chapter.muted ? palettes[scheme].secondary : palettes[scheme].accent.opm
-	// OPM's own smooth ring, at the size of a row's mark.
-	return ring<never>().key('ring').prop('value', chapter.ratio).prop('tint', hue).prop('size', 22).prop('label', label)
+	return ring<never>().key('ring').prop('value', chapter.ratio).prop('tint', hue).prop('size', 24).prop('label', label)
 }
 
-// A chapter: its cover, number and release date, and a ring of how far in you are; a swipe or a long press marks it read or unread.
+// A chapter: its cover, number, release date and the page you're on, and a ring of how far in you are; a read chapter recedes. A swipe or a long press marks it read or unread.
 function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow) {
 	const palette = palettes[scheme]
 	const quiet = chapter.muted ? palette.secondary : undefined
-	const color = chapter.fresh ? Option.some(palette.accent.opm) : Option.fromUndefinedOr(quiet)
-	const labeled = system
-		.Labeled<never>()
-		.key(chapter.data.id)
-		.prop('modifiers', [
-			Modifier.cases.tag.make({tag: chapter.data.id}),
-			Modifier.cases.contentShape.make({shape: 'rectangle'}),
-			Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
-		])
-		.children(
-			system
-				.Slot<never>()
-				.prop('name', 'label')
-				.children(
-					system
-						.Stack<never>()
-						.prop('spacing', 12)
-						.children(
-							pipe(
-								Option.fromUndefinedOr(chapter.cover),
-								Option.filter(found => !HashSet.has(screen.failedArt, found)),
-								Option.match({
-									onNone: () =>
-										LogoTile<never>(system, {scheme, symbol: GLYPHS[chapter.series], tint: palettes[scheme].secondary}),
-									onSome: found =>
-										screen.coverFailed(
-											system.sourceImage<never>(found, [
-												Modifier.cases.frame.make({height: Option.some(48), width: Option.some(34)}),
-												Modifier.cases.cornerRadius.make({radius: 6})
-											]),
-											'error',
-											chapter.data.id,
-											found
-										)
-								})
-							),
-							system
-								.Column<never>()
-								.prop('alignment', 'leading')
-								.prop('spacing', 1)
-								.children(
-									system
-										.Text<never>()
-										.prop('text', chapter.data.title)
-										.prop('modifiers', [
-											Modifier.cases.font.make({textStyle: Option.some('body')}),
-											...Option.match(color, {
-												onNone: () => [],
-												onSome: hue => [Modifier.cases.foregroundStyle.make({style: hue})]
-											})
-										]),
-									chapter.date !== '' &&
-										system
-											.Text<never>()
-											.prop('text', chapter.date)
-											.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('caption')}), SECONDARY])
-								)
-						)
-				),
-			system.Slot<never>().prop('name', 'content').children(chapterRing(scheme, chapter))
-		)
-	if (chapter.mark === undefined) return labeled
-	return system
-		.Swipe<never>()
-		.key(chapter.data.id)
-		.prop('modifiers', [Modifier.cases.tag.make({tag: chapter.data.id})])
-		.children(
-			contextMenu(system, labeled, [chapter.mark], screen.choose),
-			system
-				.Slot<never>()
-				.prop('name', 'actions')
-				.prop('extraProps', {allowsFullSwipe: true, edge: 'trailing'})
-				.children(command<never>(system, chapter.mark, screen.choose, {swiped: true}))
-		)
+	return swipeRow(system, {
+		actions: Array.fromNullishOr(chapter.mark),
+		choose: screen.choose,
+		content: row<never>(system, {
+			action: chapterRing(scheme, chapter),
+			color: chapter.fresh ? palette.accent.opm : quiet,
+			id: chapter.data.id,
+			mark: coverMark(screen, scheme, chapter, {quiet: chapter.muted, size: CHAPTER_COVER}),
+			name: chapter.data.title,
+			subtitle: pipe([chapter.date, chapter.progress?.line ?? ''], Array.filter(String.isNonEmpty), Array.join(' · '))
+		}),
+		id: chapter.data.id,
+		tint: palette.accent.opm
+	})
 }
 
-// The series chosen, else the one the home leaves beside it: series hero over every chapter, newest first.
-export function detail(screen: OpmScreen, scheme: Scheme, read: PaneRead) {
-	const hue = palettes[scheme].accent.opm
+// The series chosen, else the one the home lists first: its name, large, titles every chapter, newest first. The list alone says when the chapters are loading, failed or none, so the detail waits as placeholder rows and is otherwise empty.
+export function detail(screen: OpmScreen, scheme: Scheme, read: {readonly loading: boolean}) {
 	return {
-		content: () => {
-			if (screen.chapters.empty) return system.Unavailable<never>().prop('title', 'No Chapters')
-			const fresh = Array.countBy(screen.chapters.rows, chapter => chapter.fresh)
-			const target = resumeTarget(screen.chapters.rows)
-			const cover = Option.flatMap(Array.head(screen.chapters.rows), chapter =>
-				pipe(
-					Option.fromUndefinedOr(chapter.cover),
-					Option.filter(src => !HashSet.has(screen.failedArt, src)),
-					Option.map(src => ({id: chapter.data.id, src}))
-				)
-			)
-			const summary =
-				fresh > 0
-					? `${compactCountFormat.format(fresh)} new · ${compactCountFormat.format(screen.chapters.rows.length)} chapters`
-					: `${compactCountFormat.format(screen.chapters.rows.length)} chapters`
-			return list<never>(system, {
+		content: () =>
+			list<never>(system, {
 				key: `chapters:${screen.series}`,
-				rows: [
-					seriesHero<never>(system, {
-						action: Option.getOrUndefined(
-							Option.map(target, chapter =>
-								rowAction<never>(
-									system,
-									{
-										disabled: false,
-										hue,
-										label:
-											chapter.progress === undefined ? `Read Ch. ${chapter.number}` : `Continue Ch. ${chapter.number}`
-									},
-									el => screen.selection.select(el, 'buttonPress', chapter.data.id)
-								)
-							)
-						),
-						cover: Option.match(cover, {
-							onNone: () =>
-								LogoTile<never>(system, {scheme, symbol: GLYPHS[screen.series], tint: palettes[scheme].secondary}),
-							onSome: found =>
-								screen.coverFailed(
-									system.sourceImage<never>(found.src, [
-										Modifier.cases.frame.make({height: Option.some(76), width: Option.some(54)}),
-										Modifier.cases.cornerRadius.make({radius: 8})
-									]),
-									'error',
-									found.id,
-									found.src
-								)
-						}),
-						subtitle: summary,
-						title: SERIES_NAMES[screen.series]
-					}),
-					section<never>(
-						system,
-						'chapters',
-						'Chapters',
-						Array.map(screen.chapters.rows, chapter => chapterRow(screen, scheme, chapter))
-					)
-				],
+				rows: section<never>(
+					system,
+					'chapters',
+					'',
+					Array.map(screen.chapters.rows, chapter => chapterRow(screen, scheme, chapter))
+				),
 				selection: {id: Option.none(), select: screen.chapterChosen}
-			})
-		},
-		read,
+			}),
+		large: true,
+		read: {...READY, loading: read.loading},
 		subtitle: screen.offline ? SAVED_VIEW : undefined,
-		// The hero names the series; without chapters the bar does.
-		title: screen.chapters.empty ? SERIES_NAMES[screen.series] : ''
+		title: screen.chapters.empty ? '' : SERIES_NAMES[screen.series]
 	} satisfies ColumnOptions<never>
 }

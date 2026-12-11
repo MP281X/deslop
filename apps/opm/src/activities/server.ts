@@ -4,6 +4,7 @@ import {Array, Context, DateTime, Effect, Function, Layer, Option} from 'effect'
 import type {SqlError} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {countOf} from '@deslop/components/format'
 import {Apns} from '@deslop/runtime/server/apns'
 import {ApnsAnswer, Device, apnsSize, tooLargeAnswer} from '@deslop/runtime/shared/apns'
 
@@ -71,7 +72,9 @@ export class Push extends Context.Service<Push>()('@deslop/opm/activities/server
 						Effect.fnUntraced(
 							function* (device) {
 								const name = ACTIVITY_SERIES[chapter.series]
-								const pageCount = `${chapter.pages.length} pages, out now`
+								const pageCount = `${countOf(chapter.pages.length, 'page', 'pages')}, out now`
+								const url = `${schemeOf(device.bundle)}://chapter/${chapter.series}/${chapter.number}`
+								const cover = chapter.pages[0]
 								const payload = {
 									aps: {
 										alert: {
@@ -79,14 +82,18 @@ export class Push extends Context.Service<Push>()('@deslop/opm/activities/server
 											sound: 'default',
 											title: `${name} · Chapter ${chapter.number}`
 										},
-										attributes: {url: `${schemeOf(device.bundle)}://chapter/${chapter.series}/${chapter.number}`},
+										// The chapter's first page is its cover, which the phone saves for the activity, as an activity cannot reach the network.
+										attributes: cover === undefined ? {url} : {cover, url},
 										'attributes-type': 'ChapterActivityAttributes',
 										'content-state': {name, number: `${chapter.number}`, pages: chapter.pages.length},
 										event: 'start',
+										// The newest announcement takes the Dynamic Island from an older one still showing.
+										'relevance-score': timestamp,
 										timestamp
 									}
 								}
 								if (Option.isSome(tooLargeAnswer(apnsSize(payload)))) payload.aps.alert.body = pageCount
+								if (Option.isSome(tooLargeAnswer(apnsSize(payload)))) payload.aps.attributes = {url}
 
 								const answer = yield* Option.match(tooLargeAnswer(apnsSize(payload)), {
 									onNone: () => apns.sendToDevice(device, 'liveactivity', payload, 10, Option.some(keyOf(chapter))),

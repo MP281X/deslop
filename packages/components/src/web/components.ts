@@ -1,4 +1,4 @@
-import {Array, Effect, MutableRef, Option} from 'effect'
+import {Effect, MutableRef, Option} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -63,7 +63,7 @@ export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>
 		layout: (h, options) => Layout(h, {content: options.content, title: document.title}),
 		logs: (h, text) => h.pre.class('design-logs').attr('tabindex', '0').onMount(FollowLogs({})).children(text),
 		// A message with nothing to press is one the screen waits on, such as a sign-in; failed and empty states sit centred in their pane.
-		message: (h, text, actions) =>
+		message: (h, options, actions) =>
 			h.div
 				.class('design-message')
 				.style({
@@ -79,13 +79,13 @@ export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>
 					textAlign: 'center'
 				})
 				.children(
-					h.p.attr('role', 'status').style({margin: '0'}).children(text),
-					Array.isReadonlyArrayEmpty(actions) && h.progress.attr('aria-label', text),
+					h.p.attr('role', 'status').style({fontWeight: '600', margin: '0'}).children(options.title),
+					options.cause !== undefined && h.p.style({margin: '0'}).children(options.cause),
+					options.kind === 'busy' && h.progress.attr('aria-label', options.title),
 					...actions
 				),
 		notice: Notice,
 		paragraph: (h, text, alert) => h.p.attr('role', alert ? 'alert' : undefined).children(text),
-		regularSheetHeight: Option.none(),
 		view: (h, options, children) => {
 			const element = Option.match(Option.fromUndefinedOr(options.key), {
 				onNone: () => h.div,

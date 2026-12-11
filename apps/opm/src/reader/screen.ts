@@ -3,12 +3,12 @@ import {Array, Function, HashMap, HashSet, Number, Option, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import type {ChapterKey, ReadingChapter} from '#chapters/contract.ts'
+import type {ChapterKey, ReadingChapter, Series} from '#chapters/contract.ts'
 import {keyOf} from '#chapters/contract.ts'
 import type {Direction, ChaptersModel} from '#chapters/screen.ts'
 import {emptyPositions, nextTargetOf, opened} from '#chapters/screen.ts'
 import {basedTurn, bookOf, readerAfterReset, turnPage, turnsOf} from '#chapters/shared.ts'
-import {seriesOf, targetOf, libraryRows} from '#library/screen.ts'
+import {libraryOf, libraryRows, shelfOrder, targetOf} from '#library/screen.ts'
 
 type ReadingPages = readonly {chapter: ChapterKey; page: number; src: string}[]
 
@@ -50,9 +50,15 @@ function chapterView(model: ChaptersModel) {
 	)
 }
 
-function stripesOf(reading: NonNullable<ReturnType<typeof chapterView>>) {
+// The pages of the turn before the one shown through `ahead` turns after it.
+function stripesOf(reading: NonNullable<ReturnType<typeof chapterView>>, ahead = 2) {
 	const start = Number.max(0, reading.turn - 1)
-	return pipe(reading.turns, Array.drop(start), Array.take(reading.turn + 3 - start), Array.flatten)
+	return pipe(reading.turns, Array.drop(start), Array.take(reading.turn + ahead + 1 - start), Array.flatten)
+}
+
+// The iPhone downloads further ahead than it draws, so a run of quick turns, into the next chapter too, finds each page already on the phone.
+function windowOf(model: ChaptersModel, reading: NonNullable<ReturnType<typeof chapterView>>) {
+	return stripesOf(reading, model.native ? 5 : 2)
 }
 
 // Two original scans share a scale; the whole spread fits even when its pages have different proportions.
@@ -72,9 +78,10 @@ export function spreadFrame(pages: readonly {aspect: number}[], size: {height: n
 export function readingWindow(model: ChaptersModel) {
 	const strip = chapterView(model)
 	if (!model.native || strip === undefined) return []
-	return Array.flatMap(stripesOf(strip), index => {
+	// A page that failed stays in the window: its download asks again by itself.
+	return Array.flatMap(windowOf(model, strip), index => {
 		const page = strip.pages[index]
-		if (page === undefined || HashSet.has(model.failed, page.src)) return []
+		if (page === undefined) return []
 		return [{...page, index}]
 	})
 }
@@ -205,7 +212,7 @@ export function visibleSaves<Model extends ChaptersModel>(model: Model) {
 export function mountedPage(model: ChaptersModel, index: number, src: string) {
 	const reading = chapterView(model)
 	if (reading?.pages[index]?.src !== src) return false
-	return Array.contains(stripesOf(reading), index)
+	return Array.contains(windowOf(model, reading), index)
 }
 
 export function imageOf<Model extends ChaptersModel>(
@@ -257,19 +264,68 @@ export function inChapterOf(model: ChaptersModel) {
 	)
 }
 
-export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options: {readonly viewer: boolean}) {
+// The place the reader's chapter could not save, with the write it came from, so each failed write is told once.
+export function failedSave(model: ChaptersModel, series: Series) {
+	return Option.getOrUndefined(
+		Option.flatMap(inChapterOf(model), number =>
+			pipe(
+				model.places,
+				HashMap.get(keyOf({number, series})),
+				Option.filter(place => !Option.contains(place.stale, true) || place.readerVisit === model.readerVisit),
+				Option.flatMap(place => Option.map(place.problem, cause => ({cause, sequence: place.sequence})))
+			)
+		)
+	)
+}
+
+function savedOf(model: ChaptersModel, options: {readonly viewer: boolean}) {
+	return {
+		canMark: options.viewer && AsyncResult.isSuccess(model.progress),
+		places: model.places,
+		positions: Option.getOrUndefined(AsyncResult.value(model.progress))?.positions ?? emptyPositions
+	}
+}
+
+function shelvesOf(model: ChaptersModel, now: DateTime.Utc, options: {readonly viewer: boolean}) {
+	const saved = savedOf(model, options)
+	return {
+		manga: libraryRows(model.library, 'manga', now, saved),
+		webcomic: libraryRows(model.library, 'webcomic', now, saved)
+	}
+}
+
+// The series the open Duo shows before any tap: the one it showed first while that one is still listed, else the one the home lists first. Reading a series' last new chapter reorders the home, never the detail under him.
+function implicitOf(shelves: ReturnType<typeof shelvesOf>, shown: Option.Option<Series>) {
+	const order = shelfOrder(shelves)
+	return pipe(
+		shown,
+		Option.filter(series => Array.contains(order, series)),
+		Option.orElse(() => Array.head(order))
+	)
+}
+
+// What the next update keeps as the series shown before any tap, pinned once the chapters and his places are read; left as it was while a series is chosen.
+export function shownSeries(model: ChaptersModel, now: DateTime.Utc, shown: Option.Option<Series>) {
+	if (Option.isSome(libraryOf(model.route).search.series)) return shown
+	if (!AsyncResult.isSuccess(model.catalogue) || !AsyncResult.isSuccess(model.progress)) return shown
+	return implicitOf(shelvesOf(model, now, {viewer: true}), shown)
+}
+
+export function chaptersScreen(
+	model: ChaptersModel,
+	now: DateTime.Utc,
+	options: {readonly shown: Option.Option<Series>; readonly viewer: boolean}
+) {
 	const target = targetOf(model.route)
-	const series = seriesOf(model.route)
 	const waiting = !options.viewer || Option.isNone(AsyncResult.value(model.catalogue))
 	const reading = options.viewer ? chapterView(model) : undefined
 	const current = inChapterOf(model)
-	const progress = AsyncResult.value(model.progress)
-	const saved = {
-		canMark: options.viewer && AsyncResult.isSuccess(model.progress),
-		places: model.places,
-		positions: Option.getOrUndefined(progress)?.positions ?? emptyPositions
-	}
-	const chapters = libraryRows(model.library, series, now, saved)
+	const shelves = shelvesOf(model, now, options)
+	// The series chosen, else the one the open Duo shows beside the list before any tap.
+	const series = Option.getOrElse(libraryOf(model.route).search.series, () =>
+		Option.getOrElse(implicitOf(shelves, options.shown), Function.constant<Series>('manga'))
+	)
+	const chapters = shelves[series]
 	const turn = reading?.turn ?? -1
 	// The chapter after the last one in the strip, while its pages have not come into it.
 	const edge = Option.getOrUndefined(
@@ -298,22 +354,10 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 						(!AsyncResult.isFailure(model.manifest) && Option.exists(model.reader, reader => !reader.expired)))
 			}))
 		),
-		saveProblem: Option.getOrUndefined(
-			Option.flatMap(current, number =>
-				pipe(
-					model.places,
-					HashMap.get(keyOf({number, series})),
-					Option.filter(place => !Option.contains(place.stale, true) || place.readerVisit === model.readerVisit),
-					Option.flatMap(place => place.problem)
-				)
-			)
-		),
+		saveProblem: failedSave(model, series)?.cause,
 		series,
 		// Every series' chapters, for the home's counts of what is new.
-		shelves: {
-			manga: libraryRows(model.library, 'manga', now, saved),
-			webcomic: libraryRows(model.library, 'webcomic', now, saved)
-		},
+		shelves,
 		// Each turn of the strip is a slot of the pager; only the turns near the one shown hold their pages.
 		turns: Array.map(reading?.turns ?? [], (indexes, at) => ({
 			// While the shown turn decodes, the last page drawn whole stays under it.

@@ -1,4 +1,4 @@
-import {Equal, Function, Option, Predicate, Schema, pipe} from 'effect'
+import {Equal, Function, HashSet, Option, Predicate, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -9,7 +9,7 @@ import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {slide} from '@deslop/runtime/client/workspace'
-import {SessionId} from '@deslop/runtime/shared/auth'
+import type {SessionId, UserId} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {AuthReads, AuthRoute, EndSession, StartSignIn, navigation, isDetail, isHome, rangeOf} from './reads.ts'
@@ -35,11 +35,12 @@ import {
 	pickStep,
 	sealedSignOut,
 	sameAccount,
+	written,
 	type withSignOut
 } from '#identity/screen.ts'
 import {Choice, answersTo, denialOf, othersOf, problem} from '#people/screen.ts'
 import type {AuthRow} from '#people/screen.ts'
-import {endingOf, isListed} from '#sessions/screen.ts'
+import {EndAsk, endingOf, isListed} from '#sessions/screen.ts'
 
 const Screen = Component.define({
 	message: Message,
@@ -53,12 +54,14 @@ const Screen = Component.define({
 		admission: Option.none(),
 		denying: Option.none(),
 		endFailed: Option.none(),
+		endPending: HashSet.empty(),
 		ending: Option.none(),
 		people: AsyncResult.initial(),
 		requests: AsyncResult.initial(),
 		route: $.props.route,
 		sessions: AsyncResult.initial(),
-		signInError: Option.none()
+		signInError: Option.none(),
+		writes: {count: 0, feedback: 'success'}
 	}),
 	parts: (p, model) => {
 		const viewer = signed(model.account)
@@ -67,15 +70,19 @@ const Screen = Component.define({
 				Predicate.isString(choice.id) ? Message.Choose({id: choice.id}) : Message.Answer({answer: choice.id})
 			)
 		)
-		// A session row's menu and swipe name the session to end: `end:<session>`.
+		// A session's swipe, menu and page name the session to end and where they asked from.
 		const chooseSession = p.part(
-			chooseToolbar(Schema.TemplateLiteralParser(['end:', SessionId]), chosen =>
-				Message.AskEndSession({id: chosen.id[1]})
-			)
+			chooseToolbar(EndAsk, chosen => Message.AskEndSession({from: chosen.id[1], id: chosen.id[3]}))
 		)
 		const ending = endingOf(model.ending, model.sessions, p.props.now)
 		// Auth draws its own refusals and its own missing page, so the shell has none to put in their place.
 		const answered = {
+			// The person whose answer is on its way, and the session whose end is: their rows wait in place.
+			answering: pipe(
+				model.admission,
+				Option.filter(found => found.pending),
+				Option.map(found => found.id)
+			),
 			chooseSession,
 			// The row a native list's selection opens, or none after Back.
 			directory: {
@@ -91,11 +98,14 @@ const Screen = Component.define({
 				open: p.part((el, event: string, pane: Pane) => el.on(event, Message.Pick({pane: Option.some(pane)}))),
 				selected: openId(model.route)
 			},
+			endPending: model.endPending,
 			endSession: p.part((el, event: string, id: SessionId) => el.on(event, Message.EndSession({id}))),
 			endingCancel: p.part((el, event: string) => el.on(event, Message.CancelEndSession())),
 			failure: failureOf(model),
+			failureDismiss: p.part((el, event: string) => el.on(event, Message.DismissFailure())),
 			reads: [],
-			routeMissing: false
+			routeMissing: false,
+			writes: model.writes
 		} as const
 		const route = model.route
 		if (!isHome(route)) {
@@ -107,7 +117,7 @@ const Screen = Component.define({
 		}
 		const deny = {
 			cancel: p.part((el, event: string) => el.on(event, Message.CancelDeny())),
-			confirm: p.part((el, event: string) => el.on(event, Message.ConfirmDeny())),
+			confirm: p.part((el, event: string, id: UserId) => el.on(event, Message.ConfirmDeny({id}))),
 			prompt: denialOf(model.people, model.denying)
 		}
 		const home = homeOf(model, p.props.now, viewer)
@@ -222,6 +232,7 @@ const Screen = Component.define({
 				admission: Option.none(),
 				denying: Option.none(),
 				endFailed: Option.none(),
+				endPending: HashSet.empty(),
 				ending: Option.none(),
 				people: AsyncResult.initial(),
 				requests: AsyncResult.initial(),
@@ -239,7 +250,8 @@ const Screen = Component.define({
 			return $.evolve({
 				admission: Option.flatMap(found =>
 					Option.map(message.error, () => ({...found, error: message.error, pending: false}))
-				)
+				),
+				writes: written($.model.writes, Option.isSome(message.error) ? 'error' : 'success')
 			})
 		},
 		Answer: ($, message) =>
@@ -254,7 +266,7 @@ const Screen = Component.define({
 					)
 				}
 			}),
-		AskEndSession: ($, message) => $.evolve({ending: Option.some({id: message.id})}),
+		AskEndSession: ($, message) => $.evolve({ending: Option.some({from: message.from, id: message.id})}),
 		// Only the missing page has a Back, which leads to the home.
 		Back: $ => $.run(Command.asNoop(Router.Replace.make({route: AuthRoute.Home({search: {}})}))),
 		CancelDeny: $ => $.evolve({denying: Option.none()}),
@@ -272,8 +284,8 @@ const Screen = Component.define({
 				)
 			)
 		},
-		ConfirmDeny: $ =>
-			Option.match(denialToConfirm($.model), {
+		ConfirmDeny: ($, message) =>
+			Option.match(denialToConfirm($.model, message.id), {
 				onNone: () => $.evolve({denying: Option.none()}),
 				onSome: found =>
 					$.evolve({
@@ -281,18 +293,24 @@ const Screen = Component.define({
 						denying: Option.none()
 					}).run(admit(found.admin.id, {allow: false, id: found.target.id}))
 			}),
+		DismissFailure: $ =>
+			$.evolve({admission: Option.filter($.model.admission, found => found.pending), endFailed: Option.none()}),
 		EndSession: ($, message) =>
 			pipe(
 				signed($.model.account),
 				Option.filter(() => isListed($.model.sessions, message.id)),
 				Option.match({
 					onNone: () => $.model,
-					// The session's page stays until the sessions read no longer lists it.
+					// The session's row and page stay, waiting, until the sessions read no longer lists it.
 					onSome: viewer =>
-						$.evolve({endFailed: Option.none(), ending: Option.none()}).run(
+						$.evolve({
+							endFailed: Option.none(),
+							endPending: HashSet.add($.model.endPending, message.id),
+							ending: Option.none()
+						}).run(
 							Command.match(EndSession.make({id: message.id}), {
 								onFailure: () => Message.SessionEndFailed({id: message.id, viewer: viewer.id}),
-								onSuccess: Function.constant(Component.noop)
+								onSuccess: () => Message.SessionEnded({viewer: viewer.id})
 							})
 						)
 				})
@@ -327,13 +345,22 @@ const Screen = Component.define({
 		},
 		SessionEndFailed: ($, message) => {
 			if (!isViewer($.model.account, message.viewer)) return $.model
-			return $.evolve({endFailed: Option.some(message.id)})
+			return $.evolve({
+				endFailed: Option.some(message.id),
+				endPending: HashSet.remove($.model.endPending, message.id),
+				writes: written($.model.writes, 'error')
+			})
+		},
+		SessionEnded: ($, message) => {
+			if (!isViewer($.model.account, message.viewer)) return $.model
+			return $.evolve({writes: written($.model.writes, 'success')})
 		},
 		Sessions: ($, message) => {
 			if (!isMember($.model.account, message.viewer)) return $.model
-			return $.evolve({sessions: message.result}).run(
-				...leaveGone($.model.route, {sessions: message.result}, message.viewer)
-			)
+			return $.evolve({
+				endPending: HashSet.filter($.model.endPending, id => isListed(message.result, id)),
+				sessions: message.result
+			}).run(...leaveGone($.model.route, {sessions: message.result}, message.viewer))
 		},
 		SignIn: $ => {
 			if (!isHome($.model.route)) return $.model
@@ -356,7 +383,6 @@ export type AuthScreen = ReturnType<typeof withSignOut>
 
 export const App = shellApp({
 	every: '1 minute',
-	missing: 'Page not found',
 	name: 'Auth',
 	props: Schema.Struct({route: AuthRoute}),
 	screen: Screen,

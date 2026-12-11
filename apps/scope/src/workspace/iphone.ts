@@ -3,11 +3,12 @@ import {Array, Function, Option} from 'effect'
 import {countFormat} from '@deslop/components/format'
 import type {PhoneVocabulary} from '@deslop/components/native/app'
 import {nativeComponents} from '@deslop/components/native/components'
+import {accountAlert} from '@deslop/components/native/confirmation'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
-import {accountNotice, shellProblem} from '@deslop/components/shell'
+import {shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
 
 import {scopeApp} from '#app'
@@ -51,19 +52,29 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 								splitPane<never>(h, system, {
 									detail: Option.match(screen.metric, {
 										onNone: () => detail(h, screen, scheme),
-										onSome: metric => metricDetail(h, metric, screen.range, scheme)
+										onSome: metric =>
+											metricDetail(h, metric, {
+												list: Option.fromUndefinedOr(screen.metrics),
+												range: screen.range,
+												scheme
+											})
 									}),
 									list: {
-										content: () => home(h, screen, scheme, filter),
-										// The log search draws its own state in the list, under the field.
-										read: {logs: READY, metrics: screen.metricsRead, operations: screen.listRead}[filter.mode],
+										content: layout => home(h, screen, scheme, filter, layout),
+										// The log search draws its own state in the list, under the field; the operations wait for their chart too, so it never lands above rows already drawn.
+										read: {
+											logs: READY,
+											metrics: screen.metricsRead,
+											operations: {...screen.listRead, loading: screen.listRead.loading || screen.activityLoading}
+										}[filter.mode],
 										subtitle: listSubtitle(screen, filter.mode),
+										subtitled: filter.mode !== 'logs',
 										title: 'Scope',
 										toolbar: toolbarOf(screen)
 									},
 									retry: screen.retry
 								}),
-								...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
+								accountAlert<never>(system, screen.accountSignOut)
 							),
 						onSome: Function.identity
 					})

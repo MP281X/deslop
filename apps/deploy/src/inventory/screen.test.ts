@@ -1,13 +1,14 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, HashMap, Option, String, pipe} from 'effect'
+import {Array, DateTime, HashMap, HashSet, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {InventoryItem, ItemId, UnitId} from './contract.ts'
-import {absenceConfirmed} from './screen.ts'
+import {InventoryItem, ItemId, Process, UnitId} from './contract.ts'
+import {absenceConfirmed, logLines, rowsOf} from './screen.ts'
 
-import {actionsOf, appDetail, freePorts, reachRequest, rowMenu, splitAction} from '#app-detail/screen.ts'
+import {actionsOf, appDetail, exposeRequest, freePorts, rowMenu, splitAction} from '#app-detail/screen.ts'
+import {reachKinds} from '#exposures/screen.ts'
 
 const SERVICE = InventoryItem.make({
 	active: true,
@@ -44,32 +45,32 @@ function row(...listeners: InventoryItem[]) {
 	return {exposures: [], item: SERVICE, listeners}
 }
 
-function reachChoice() {
+function exposeChoice() {
 	const original = row(FIRST, SECOND)
 	return pipe(
 		rowMenu({admin: true, pending: false}, original, freePorts([original])),
 		Option.getOrThrow,
-		menu => Array.findFirst(menu.rest, item => item.label === 'Reach: Tailnet :5173'),
+		menu => Array.findFirst(menu.rest, item => item.label === 'Expose Port 5173'),
 		Option.getOrThrow,
 		item => splitAction(item.id)
 	)
 }
 
-it('keeps a Reach choice on its named listener when free ports reorder', () => {
-	const choice = reachChoice()
+it('keeps an Expose choice on its named listener when free ports reorder', () => {
+	const choice = exposeChoice()
 	const refreshed = row(SECOND, FIRST)
-	const request = reachRequest(choice.action, refreshed, freePorts([refreshed]))
+	const request = exposeRequest(choice.action, refreshed, freePorts([refreshed]))
 	assert.strictEqual(choice.id, refreshed.item.id)
 	assert.deepStrictEqual(
-		Option.map(request, found => ({id: found.port.id, kind: found.kind, port: found.port.port})),
-		Option.some({id: FIRST.id, kind: 'tailnet', port: FIRST.port})
+		Option.map(request, found => ({id: found.id, port: found.port})),
+		Option.some({id: FIRST.id, port: FIRST.port})
 	)
 })
 
-it('does not resolve a Reach choice after its named listener disappears', () => {
-	const choice = reachChoice()
+it('does not resolve an Expose choice after its named listener disappears', () => {
+	const choice = exposeChoice()
 	const refreshed = row(SECOND)
-	assert.deepStrictEqual(reachRequest(choice.action, refreshed, freePorts([refreshed])), Option.none())
+	assert.deepStrictEqual(exposeRequest(choice.action, refreshed, freePorts([refreshed])), Option.none())
 })
 
 function socket(address: string, protocol: Option.Option.Value<InventoryItem['protocol']>) {
@@ -88,7 +89,7 @@ function socket(address: string, protocol: Option.Option.Value<InventoryItem['pr
 	})
 }
 
-it('shows one port and reaches its proxyable HTTP socket', () => {
+it('shows one port, which its row exposes for an admin, and reaches its proxyable HTTP socket', () => {
 	const tcp = socket('127.0.0.1:5173', 'tcp')
 	const container = {
 		exposures: [],
@@ -104,27 +105,40 @@ it('shows one port and reaches its proxyable HTTP socket', () => {
 	}
 	const rows = [container]
 	const free = freePorts(rows)
-	assert.deepStrictEqual(
-		pipe(
+	function ports(options: {readonly exposable: boolean}) {
+		return Array.filter(
 			appDetail(
 				container,
-				{free, latest: Option.none(), now: DateTime.makeUnsafe(0), request: Option.none()},
+				{
+					exposable: options.exposable,
+					free,
+					latest: Option.none(),
+					now: DateTime.makeUnsafe(0),
+					request: Option.none()
+				},
 				AsyncResult.initial()
 			).facts,
-			Array.findFirst(fact => fact.label === 'Port'),
-			Option.map(fact => fact.value)
-		),
-		Option.some(':5173')
+			fact => fact.label === 'Port'
+		)
+	}
+	assert.deepStrictEqual(
+		Array.map(ports({exposable: false}), fact => [fact.value, Option.isSome(fact.action)]),
+		[['5173', false]]
 	)
 	const action = pipe(
 		rowMenu({admin: true, pending: false}, container, free),
 		Option.getOrThrow,
-		menu => Array.findFirst(menu.rest, item => String.startsWith(item.label, 'Reach: Tailnet')),
+		menu => Array.findFirst(menu.rest, item => item.label === 'Expose'),
 		Option.getOrThrow,
-		item => splitAction(item.id).action
+		item => item.id
+	)
+	// The row asks for the same Expose the menu does.
+	assert.deepStrictEqual(
+		Array.map(ports({exposable: true}), fact => [fact.value, fact.action]),
+		[['5173 · Not exposed', Option.some(action)]]
 	)
 	assert.deepStrictEqual(
-		Option.map(reachRequest(action, container, free), request => request.port.id),
+		Option.map(exposeRequest(splitAction(action).action, container, free), port => port.id),
 		Option.some(tcp.id)
 	)
 })
@@ -139,20 +153,58 @@ it('offers Restart in the detail’s More menu, named', () => {
 	)
 })
 
-function reachLabels(port: InventoryItem) {
-	const original = row(port)
-	return Option.match(rowMenu({admin: true, pending: false}, original, freePorts([original])), {
-		onNone: Array.empty<string>,
-		onSome: menu => Array.map(menu.rest, item => item.label)
+it('offers Public only for a listener whose app has Auth', () => {
+	assert.deepStrictEqual(reachKinds(FIRST), ['tailnet'])
+	assert.deepStrictEqual(reachKinds({...FIRST, publicHost: Option.some('app.example.com')}), ['tailnet', 'public'])
+})
+
+function unit(name: string, health: InventoryItem['health'], memory: number) {
+	return InventoryItem.make({
+		active: true,
+		detail: '',
+		health,
+		id: ItemId.make(`user:${name}.service`),
+		kind: 'service',
+		name: UnitId.make(`${name}.service`),
+		processes: Option.some([
+			Schema.decodeSync(Process)({label: {detail: '', name: 'node'}, memory, name: 'node', parent: 0, pid: 1})
+		]),
+		scope: Option.some('user'),
+		state: 'active',
+		url: Option.none()
 	})
 }
 
-it('offers Public only for a listener whose app has Auth', () => {
-	assert.deepStrictEqual(reachLabels(FIRST), ['Reach: Tailnet'])
-	assert.deepStrictEqual(reachLabels({...FIRST, publicHost: Option.some('app.example.com')}), [
-		'Reach: Tailnet',
-		'Reach: Public'
-	])
+function named(memory: {readonly alpha: number; readonly beta: number}) {
+	return Array.map(
+		rowsOf(
+			AsyncResult.success({
+				items: [unit('beta', 'quiet', memory.beta), unit('gamma', 'error', 5), unit('alpha', 'quiet', memory.alpha)],
+				scopeOrigin: Option.none<string>(),
+				sources: [],
+				time: DateTime.makeUnsafe(0)
+			})
+		),
+		found => found.item.name
+	)
+}
+
+it('lists problems first, then by name, whatever memory each holds', () => {
+	const order = ['gamma.service', 'alpha.service', 'beta.service']
+	assert.deepStrictEqual(named({alpha: 1, beta: 900}), order)
+	assert.deepStrictEqual(named({alpha: 900, beta: 1}), order)
+})
+
+it('keeps a log line’s id as newer lines arrive and older ones leave', () => {
+	const before = logLines('boot\nready\nready')
+	const after = logLines('ready\nready\nserved')
+	const kept = HashSet.fromIterable(Array.map(before, line => line.id))
+	assert.strictEqual(HashSet.size(kept), 3)
+	assert.deepStrictEqual(
+		Array.map(after, line => HashSet.has(kept, line.id)),
+		[true, true, false]
+	)
+	assert.isEmpty(logLines(' \n'))
 })
 
 it('only confirms a missing or filtered row after its collector succeeds', () => {

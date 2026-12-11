@@ -1,111 +1,69 @@
 import {Function, Option, pipe} from 'effect'
 
-import {destructiveConfirmation} from '@deslop/components/components'
-import type {SheetOptions} from '@deslop/components/model'
+import {failureAlert} from '@deslop/components/components'
+import {countPart} from '@deslop/components/format'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {Modifier} from '@deslop/components/native/modifiers'
 import {splitPane} from '@deslop/components/native/split'
+import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
-import {accountNotice, shellProblem} from '@deslop/components/shell'
+import {shellProblem} from '@deslop/components/shell'
 import {hues} from '@deslop/components/styles'
+import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
 import type {TripsScreen} from '#app'
 
 import {Dialog} from './screen.ts'
 
-import {bookingSheet} from '#capture/iphone.ts'
+import {shareStatus} from '#capture/iphone.ts'
 import {home} from '#home/iphone.ts'
 import type {PhoneLeaf} from '#itinerary/iphone.ts'
 import {detail} from '#pass/iphone.ts'
 
-// Trips' one screen: the legs beside the one open, and over them what is asked of him: the delete question, the time to an airport, a failure, else the booking sheet.
+// Trips' one screen: the legs beside the one open, the share queue's status under them, and over them a failure when one asks to be read.
 export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 	return NativeTheme(host, scheme => {
 		const ui = nativeComponents<never>({hue: hues.trips, scheme})
 		return Option.match(shellProblem(host, ui, screen), {
 			onNone: () => {
-				function failureSheet(text: string, dismiss: SheetOptions<PhoneLeaf>['dismiss']) {
-					return {
-						body: [ui.paragraph(host, text, true)],
-						dismiss,
-						height: Option.getOrUndefined(ui.regularSheetHeight),
-						label: 'Couldn’t complete the action',
-						open: true
-					} satisfies SheetOptions<PhoneLeaf>
-				}
 				const sheet = Option.match(screen.dialog, {
 					onNone: () =>
-						pipe(
-							screen.error,
-							Option.filter(() => !screen.pasteOpen),
-							Option.match({
-								onNone: () => bookingSheet(host, ui, system, screen),
-								onSome: text => failureSheet(text, screen.reload)
-							})
+						Option.getOrUndefined(
+							Option.map(screen.error, cause =>
+								failureAlert<PhoneLeaf>({cause, dismiss: screen.reload, title: 'Couldn’t Complete the Action'})
+							)
 						),
 					onSome: active =>
 						Dialog.match(active, {
-							Delete: dialog =>
-								dialog.pending
-									? ({
-											body: [
-												system
-													.Progress<never>()
-													.key('deleting')
-													.children(system.Text<never>().prop('text', 'Deleting…'))
-											],
-											dismiss: screen.dismiss,
-											height: 0.2,
-											label: dialog.name,
-											open: true,
-											pending: true
-										} satisfies SheetOptions<PhoneLeaf>)
-									: destructiveConfirmation<PhoneHost, PhoneLeaf>(host, ui, {
-											action: 'Delete',
-											confirm: screen.confirm,
-											dismiss: screen.dismiss,
-											label: `Delete ${dialog.name}?`,
-											open: true,
-											pending: false,
-											pendingLabel: 'Deleting…'
-										}),
-							Failure: dialog => failureSheet(dialog.text, screen.dismiss)
+							// The delete asks from the leg's own row, then waits there until it goes.
+							Delete: Function.constUndefined,
+							Failure: dialog =>
+								failureAlert<PhoneLeaf>({cause: dialog.text, dismiss: screen.dismiss, title: dialog.title})
 						})
 				})
 				return host.view.style(NATIVE_STYLES[scheme].frame).children(
 					splitPane<never>(host, system, {
 						detail: detail(screen, scheme),
 						list: {
-							content: () =>
-								Option.match(screen.itinerary, {
-									onNone: () =>
-										system
-											.Unavailable<never>()
-											.prop('title', 'No Flights')
-											.prop('systemImage', 'airplane')
-											.prop('modifiers', [
-												Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)}),
-												Modifier.cases.ignoreSafeArea.make({})
-											]),
-									onSome: flights =>
-										flights.count === 0
-											? system
-													.Unavailable<never>()
-													.prop('title', 'No Bookings')
-													.prop('systemImage', 'ticket')
-													.prop('modifiers', [
-														Modifier.cases.frame.make({
-															maxHeight: Option.some(Infinity),
-															maxWidth: Option.some(Infinity)
-														}),
-														Modifier.cases.ignoreSafeArea.make({})
-													])
-											: home(screen, scheme, flights)
-								}),
+							bottom: shareStatus(screen, scheme),
+							content: layout =>
+								pipe(
+									screen.itinerary,
+									Option.filter(flights => flights.count > 0),
+									Option.match({
+										onNone: () =>
+											unavailable<never>(system, {
+												cause: 'Share a booking email, PDF or Wallet pass to Trips.',
+												symbol: 'suitcase',
+												title: 'No Trips'
+											}),
+										onSome: flights => home(screen, scheme, flights, layout)
+									})
+								),
 							// Waiting for the board, or the board failed with nothing saved to show.
 							read: screen.loading
 								? {...READY, loading: true}
@@ -113,21 +71,23 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 										onNone: Function.constant(READY),
 										onSome: problem => ({loading: false, problem: Option.some(problem), retry: true})
 									}),
-							subtitle: Option.getOrUndefined(
-								Option.flatMap(screen.itinerary, flights =>
-									Option.liftPredicate(
-										`${flights.count} ${flights.count === 1 ? 'leg' : 'legs'}`,
-										() => flights.count > 0
-									)
-								)
-							),
+							// The legs still to come; a saved board says it is one instead.
+							subtitle: screen.local
+								? SAVED_VIEW
+								: Option.getOrUndefined(
+										Option.flatMap(screen.itinerary, flights =>
+											Option.liftPredicate(countPart(flights.coming, 'leg', 'legs'), part => part !== '')
+										)
+									),
+							subtitled: true,
 							title: 'Trips',
 							toolbar: screen.toolbar
 						},
-						retry: screen.reload
+						retry: screen.reload,
+						writes: screen.writes
 					}),
 					overlay(host, system, {sheet}),
-					...Option.toArray(accountNotice(host, ui, screen.accountSignOut.problem))
+					accountAlert<never>(system, screen.accountSignOut)
 				)
 			},
 			onSome: Function.identity

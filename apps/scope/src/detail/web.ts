@@ -30,9 +30,9 @@ function unavailable(line: string) {
 	} satisfies ColumnOptions<never>
 }
 
-// A page of log entries, newest first, with its pager beneath.
+// The log entries read so far, oldest first, with More beneath while there are others.
 function logs(h: WebHost, screen: ScopeScreen, scope: LogScope, title: string, page: ReturnType<typeof logRows>) {
-	if (!Array.isReadonlyArrayNonEmpty(page.entries)) return []
+	if (!Array.isReadonlyArrayNonEmpty(page.entries) && !page.failed) return []
 	return [
 		section(h, `logs:${scope}`, title, [
 			...Array.map(page.entries, log =>
@@ -45,26 +45,26 @@ function logs(h: WebHost, screen: ScopeScreen, scope: LogScope, title: string, p
 					wrap: true
 				})
 			),
-			(page.previous || page.next) &&
+			page.more &&
 				row(h, {
-					action: [
-						page.previous &&
-							rowAction(h, {disabled: false, hue: HUE, label: 'Previous logs'}, (el, event) =>
-								screen.logPage(el, event, scope, 'previous')
-							),
-						page.next &&
-							rowAction(h, {disabled: false, hue: HUE, label: 'Next logs'}, (el, event) =>
-								screen.logPage(el, event, scope, 'next')
-							)
-					],
+					action: rowAction(h, {disabled: false, hue: HUE, label: 'More logs'}, (el, event) =>
+						screen.logPage(el, event, scope)
+					),
 					id: 'pager',
 					name: ''
+				}),
+			page.failed &&
+				row(h, {
+					action: rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, (el, event) => screen.retry(el, event)),
+					color: ERROR,
+					id: 'pager',
+					name: 'Couldn’t load logs'
 				})
 		])
 	]
 }
 
-// The runs of the operation, the one under the waterfall marked.
+// The runs of the operation, a failed one naming its failing span under its age, the one under the waterfall marked.
 function runs(h: WebHost, screen: ScopeScreen) {
 	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) return false
 	return section(
@@ -78,6 +78,7 @@ function runs(h: WebHost, screen: ScopeScreen) {
 				id: item.id,
 				link: {href: screen.links.run(item.id), open: link => screen.selection.select(link, ROW_OPEN, item.id)},
 				name: item.title,
+				subtitle: item.line,
 				value: Option.getOrUndefined(item.trailing)
 			})
 		)

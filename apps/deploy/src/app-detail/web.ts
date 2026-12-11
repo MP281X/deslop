@@ -65,6 +65,8 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 							!app.scheduled && kpiStrip(h, 'kpis', [{label: 'CPU', value: app.cpu}]),
 							app.charted && chart,
 							app.charted && chart !== false && noticeSection(h, screen, 'history', screen.historyNotice),
+							Option.isSome(app.hourProblem) &&
+								section(h, 'hour', '', problemRow(h, screen, 'hour-problem', app.hourProblem)),
 							Array.isReadonlyArrayNonEmpty(links) &&
 								section(
 									h,
@@ -86,14 +88,14 @@ export function detail(h: WebHost, screen: DeployScreen, directory: Directory) {
 							(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&
 								section(h, 'processes', 'Processes', [
 									...Array.map(app.processes, process =>
-										row(h, {id: process.key, name: process.label, value: process.memory})
+										row(h, {id: process.key, name: process.label, value: process.value})
 									),
 									problemRow(h, screen, 'processes-problem', app.processProblem)
 								]),
 							(Array.isReadonlyArrayNonEmpty(app.facts) || Option.isSome(app.restartProblem)) &&
 								section(h, 'facts', 'Details', [
 									problemRow(h, screen, 'restarts-problem', app.restartProblem),
-									...Array.map(app.facts, fact => row(h, {id: fact.label, name: fact.label, value: fact.value}))
+									...Array.map(app.facts, fact => row(h, {id: fact.id, name: fact.label, value: fact.value}))
 								])
 						]
 					})

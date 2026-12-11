@@ -84,11 +84,23 @@ export const pageRetries = Stream.mapEffect(
 	Effect.sleep
 )
 
-export function downloadPage(page: PageAddress & {index: number; renderer: number}) {
+// A page's file, downloaded again after a wait when the last one did not decode.
+export function downloadPage(page: PageAddress & {attempt: number; index: number; renderer: number}) {
 	return Stream.unwrap(
 		Effect.map(
 			Effect.serviceOption(PageDevice),
-			Option.match({onNone: () => Stream.empty, onSome: device => downloaded(device, page, FIRST_RETRY)})
+			Option.match({
+				onNone: () => Stream.empty,
+				onSome: device =>
+					page.attempt === 0
+						? downloaded(device, page, FIRST_RETRY)
+						: Stream.unwrap(
+								Effect.as(
+									Effect.sleep(pipe(FIRST_RETRY, Duration.times(2 ** (page.attempt - 1)), Duration.min(LONGEST_RETRY))),
+									downloaded(device, page, FIRST_RETRY)
+								)
+							)
+			})
 		)
 	)
 }
@@ -111,6 +123,8 @@ export const DecodedPage = Command.make(
 
 type NativeArt = typeof NativeArt.Type
 export const NativeArt = Schema.Struct({
+	// How often each page's file failed to decode, so its next download waits longer.
+	attempts: Schema.HashMap(Schema.String, Schema.Natural),
 	native: Schema.Boolean,
 	nativeFiles: Schema.HashMap(
 		Schema.Natural,

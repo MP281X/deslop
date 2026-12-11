@@ -1,4 +1,4 @@
-import {Array, Equal, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
+import {Array, Equal, Function, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router} from 'effect/ui'
@@ -27,10 +27,10 @@ import {
 import type {Direction} from '#chapters/screen.ts'
 import {bookOf} from '#chapters/shared.ts'
 import {DecodedPage, nativeFile, newRenderer} from '#downloads/screen.ts'
-import {OpmRoute, libraryOf, seriesOf, targetOf, coverOf, emptyLibrary} from '#library/screen.ts'
+import {OpmRoute, coverOf, emptyLibrary, finishedMarks, libraryOf, seriesOf, targetOf} from '#library/screen.ts'
 import {LEAVE_SERIES, Model, Message, readyChapter, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
 import {NO_RESUMES, denied} from '#offline/screen.ts'
-import {imageOf, mountedPage, moved, replaced, rested, visibleSaves} from '#reader/screen.ts'
+import {failedSave, imageOf, mountedPage, moved, replaced, rested, shownSeries, visibleSaves} from '#reader/screen.ts'
 
 const SCROLL = {scroll: false} as const
 type Step = Component.Step<Model, Message, never, RepairChapter | Save>
@@ -105,6 +105,7 @@ const Screen = Component.define({
 }).make({
 	init: $ => ({
 		account: AsyncResult.initial(),
+		attempts: HashMap.empty(),
 		catalogue: AsyncResult.initial(),
 		coverWindow: Option.none(),
 		covers: HashMap.empty(),
@@ -112,6 +113,7 @@ const Screen = Component.define({
 		generation: 0,
 		hasListBehind: false,
 		height: 0,
+		implicitSeries: Option.none(),
 		library: emptyLibrary,
 		loaded: HashSet.empty(),
 		manifest: AsyncResult.initial(),
@@ -128,10 +130,12 @@ const Screen = Component.define({
 		renderer: 0,
 		resumes: NO_RESUMES,
 		route: $.props.route,
+		seenSave: 0,
 		shapes: HashMap.empty(),
 		spread: false,
 		widePages: HashSet.empty(),
-		width: 0
+		width: 0,
+		writes: {count: 0, feedback: 'success'}
 	}),
 	parts: chapterParts,
 	subscriptions: state => chapterSubscriptions(state.model),
@@ -156,7 +160,10 @@ const Screen = Component.define({
 		},
 		Back: closeChapter,
 		Catalogue: ($, next) => {
-			const model = catalogued($.model, next.catalogue)
+			const model = catalogued(
+				{...$.model, implicitSeries: shownSeries($.model, $.props.now, $.model.implicitSeries)},
+				next.catalogue
+			)
 			const step = $.set(denied(next.catalogue) ? newRenderer(model) : model)
 			// Chapters that arrive in a list already drawn slide in, on the web, as the browser does a layout change.
 			if ($.model.native || !Option.isSome(AsyncResult.value($.model.catalogue)) || model.library === $.model.library) {
@@ -199,9 +206,20 @@ const Screen = Component.define({
 				onNone: () => recordPage($, model),
 				onSome: uri => {
 					const success = message.aspect > 0
+					// A file that did not decode is downloaded again, a little later each time.
 					const update = success
-						? {...model, nativeLoaded: HashSet.add(model.nativeLoaded, message.index)}
-						: {...model, nativeFiles: HashMap.remove(model.nativeFiles, message.index)}
+						? {
+								...model,
+								attempts: HashMap.remove(model.attempts, message.src),
+								nativeLoaded: HashSet.add(model.nativeLoaded, message.index)
+							}
+						: {
+								...model,
+								attempts: HashMap.modifyAt(model.attempts, message.src, count =>
+									Option.some(Option.getOrElse(count, Function.constant(0)) + 1)
+								),
+								nativeFiles: HashMap.remove(model.nativeFiles, message.index)
+							}
 					return recordPage($.run(DecodedPage.make({success, uri})), update)
 				}
 			})
@@ -222,12 +240,18 @@ const Screen = Component.define({
 		Mark: ($, next) => {
 			const mark = markedChapter($.model, next.mark)
 			if (mark === undefined) return $.model
-			return $.set(mark.model).run(saveProgress($.model, [mark.turn], Option.none()))
+			return $.set({...mark.model, implicitSeries: shownSeries($.model, $.props.now, $.model.implicitSeries)}).run(
+				saveProgress($.model, [mark.turn], Option.none())
+			)
 		},
 		PageFile: ($, next) => {
 			if (next.renderer !== $.model.renderer || !mountedPage($.model, next.index, next.src)) return $.model
-			// A page that did not download stays in the window: its stream asks again by itself.
-			return $.set({...$.model, nativeFiles: HashMap.set($.model.nativeFiles, next.index, next)})
+			// A page that did not download stays in the window: its stream asks again by itself. A new file is decoded afresh.
+			return $.set({
+				...$.model,
+				failed: Option.isSome(next.uri) ? HashSet.remove($.model.failed, next.src) : $.model.failed,
+				nativeFiles: HashMap.set($.model.nativeFiles, next.index, next)
+			})
 		},
 		// A web page that failed draws again from a fresh request.
 		PageRetry: ($, next) => {
@@ -235,7 +259,17 @@ const Screen = Component.define({
 			return $.evolve({failed: HashSet.remove($.model.failed, next.src)})
 		},
 		Progress: ($, next) => {
-			const model = {...$.model, places: next.places, progress: next.progress}
+			const marks = finishedMarks($.model.places, next.places, AsyncResult.value(next.progress))
+			const feedback = Array.every(marks, Function.identity) ? ('success' as const) : ('error' as const)
+			const model = {
+				...$.model,
+				implicitSeries: shownSeries($.model, $.props.now, $.model.implicitSeries),
+				places: next.places,
+				progress: next.progress,
+				writes: Array.isReadonlyArrayEmpty(marks)
+					? $.model.writes
+					: {count: $.model.writes.count + marks.length, feedback}
+			}
 			if (denied(next.progress)) return $.set(newRenderer(forgetChapters(model)))
 			return $.set(model)
 		},
@@ -268,6 +302,10 @@ const Screen = Component.define({
 			if (previous !== undefined && target !== undefined) return result.viewTransition(['design-layout'])
 			return slide(result, isChapter, $.model.route, next.route)
 		},
+		SaveSeen: $ => {
+			const failure = failedSave($.model, seriesOf($.model.route))
+			return failure === undefined ? $.model : $.evolve({seenSave: failure.sequence})
+		},
 		Select: ($, next) => {
 			if (!OpmRoute.isAnyOf(['Library'])($.model.route)) return $.model
 			return pipe(
@@ -297,7 +335,6 @@ export type OpmScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {re
 
 const app = shellApp({
 	every: '1 minute',
-	missing: 'Page not found',
 	name: 'OPM',
 	props: Schema.Struct({route: OpmRoute}),
 	screen: Screen,

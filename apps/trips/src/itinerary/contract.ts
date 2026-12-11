@@ -1,10 +1,9 @@
-import {Array, Option, Schema} from 'effect'
+import {Array, DateTime, Duration, Effect, HashSet, Option, Schema, pipe} from 'effect'
 
 import {Command, Route, Router} from 'effect/ui'
 
-import {Board, Flight, FlightId, Traveller} from '#flights/contract.ts'
+import {Board, FlightId} from '#flights/contract.ts'
 import type {FlightList} from '#flights/contract.ts'
-import {cancelledOf} from '#flights/shared.ts'
 
 const search = {pane: Schema.OptionFromOptionalKey(Schema.Literals(['list', 'detail']))}
 export type TripsRoute = typeof TripsRoute.Type
@@ -49,73 +48,29 @@ export function flightDisappeared(after: FlightList, before: Option.Option<Fligh
 	)
 }
 
-// Only the operating flight and its travel time are kept, never the passengers, bookings or boarding passes.
-const KeptFlight = Flight.json.mapFields(fields => ({
-	airline: fields.airline,
-	airlineCode: fields.airlineCode,
-	arrives: fields.arrives,
-	boardingAt: fields.boardingAt,
-	cancelled: Schema.Boolean,
-	departs: fields.departs,
-	from: fields.from,
-	id: fields.id,
-	live: fields.live,
-	mode: fields.mode,
-	number: fields.number,
-	to: fields.to
-}))
-
 export type LocalBoard = typeof LocalBoard.Type
 export const LocalBoard = Schema.Struct({board: Board, signOut: Schema.Boolean})
 
-type SavedTrips = typeof SavedTrips.Type
+export type SavedTrips = typeof SavedTrips.Type
+// The whole board, travellers and tickets included, so a pass opens with no connection.
 export const SavedTrips = Schema.Struct({
-	board: Schema.Struct({flights: Schema.Array(KeptFlight).check(Schema.isMaxLength(1000))})
+	documents: Board.fields.documents,
+	flights: Board.fields.flights.check(Schema.isMaxLength(1000))
 })
 
-export function savedTrips(board: Board): SavedTrips {
-	return {
-		board: {
-			flights: Array.map(board.flights, flight => ({
-				airline: flight.airline,
-				airlineCode: flight.airlineCode,
-				arrives: flight.arrives,
-				boardingAt: flight.boardingAt,
-				cancelled: cancelledOf(flight),
-				departs: flight.departs,
-				from: flight.from,
-				id: flight.id,
-				live: Option.map(flight.live, live => ({...live, providerId: Option.none()})),
-				mode: flight.mode,
-				number: flight.number,
-				to: flight.to
-			}))
-		}
-	}
-}
-
-export function restoreTrips(saved: SavedTrips) {
-	return {
-		documents: [],
-		flights: Array.map(saved.board.flights, flight =>
-			Flight.make({
-				...flight,
-				travellers: Array.getSomes([
-					// A cancelled reservation can outlive a provider report; carry only its effect on the board.
-					Option.liftPredicate(
-						Traveller.make({
-							boardingGroup: Option.none(),
-							boardingPass: false,
-							confirmation: Option.none(),
-							name: Option.none(),
-							seat: Option.none(),
-							status: 'cancelled',
-							ticket: Option.none()
-						}),
-						() => flight.cancelled
-					)
-				])
-			})
+// Tickets of the flights ahead and those landed within the day; older ones stay on the server.
+export const keptTickets = Effect.fn('Itinerary.keptTickets')(function* (board: Board) {
+	const since = DateTime.subtractDuration(yield* DateTime.now, Duration.days(1))
+	const current = HashSet.fromIterable(
+		pipe(
+			board.flights,
+			Array.filter(flight => DateTime.isGreaterThan(flight.arrives, since)),
+			Array.map(flight => flight.id)
 		)
-	} satisfies Board
-}
+	)
+	return pipe(
+		board.documents,
+		Array.filter(doc => HashSet.has(current, doc.flightId)),
+		Array.map(doc => doc.id)
+	)
+})

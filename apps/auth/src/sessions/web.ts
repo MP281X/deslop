@@ -5,6 +5,7 @@ import type {WebHost} from '@deslop/components/web/page'
 import type {Sheet} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
 
+import {endId} from './screen.ts'
 import {browserMarks, deviceSymbol} from './shared.ts'
 
 import type {BoardRow} from '#home/screen.ts'
@@ -29,7 +30,7 @@ export function SessionTile(h: WebHost, session: BoardRow) {
 export function endAction(session: BoardRow) {
 	return {
 		destructive: true,
-		id: `end:${session.id}`,
+		id: endId('page', session.id),
 		label: 'End session',
 		symbol: 'trash'
 	} satisfies ToolbarMenuItemOptions

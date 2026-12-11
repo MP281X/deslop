@@ -9,8 +9,9 @@ import {observeRead, readState} from '@deslop/runtime/client/shell'
 
 import {ScopeReadFailure, ScopeReads, encodeDiagnostic} from '#reads'
 
-import {DiagnosticRead, LogCursor, TraceRead, locatorOf, spanKey} from './contract.ts'
+import {DiagnosticLog, DiagnosticRead, LogCursor, TraceRead, locatorOf, spanKey} from './contract.ts'
 import type {Attributes, SpanLocator, TraceId, TraceSpan, TraceTree} from './contract.ts'
+import {logLevelOf} from './shared.ts'
 
 // The HTTP attributes a failed span's error line already reads, so its details do not repeat them.
 const HTTP_ATTRIBUTES = [
@@ -44,6 +45,8 @@ export const LogScope = Schema.Literals(['span', 'trace'])
 
 export type DiagnosticState = typeof DiagnosticState.Type
 const DiagnosticState = Schema.Struct({
+	// The entries of the pages already read past, kept above the page the cursor reads.
+	earlier: Schema.Array(DiagnosticLog),
 	history: Schema.Array(LogCursor),
 	scope: Schema.String,
 	value: Schema.OptionFromOptionalKey(Schema.Struct({key: Schema.String, result: DiagnosticResult}))
@@ -58,9 +61,6 @@ export const DiagnosticStates = Schema.Struct({
 type DiagnosticUpdate = typeof DiagnosticUpdate.Type
 export const DiagnosticUpdate = Schema.Struct({key: Schema.String, result: DiagnosticResult, scope: LogScope})
 
-export type LogDirection = typeof LogDirection.Type
-export const LogDirection = Schema.Literals(['next', 'previous'])
-
 export type DiagnosticSelection = {
 	span: Option.Option<ReturnType<typeof diagnosticOf>>
 	trace: Option.Option<ReturnType<typeof diagnosticOf>>
@@ -70,6 +70,7 @@ function diagnosticOf(id: TraceId, span: Option.Option<SpanLocator>, state: Opti
 	const scope = Option.match(span, {onNone: () => id, onSome: locator => `${id}:${spanKey(locator)}`})
 	const current = Option.filter(state, saved => saved.scope === scope)
 	const history = Option.match(current, {onNone: () => [], onSome: saved => saved.history})
+	const earlier = Option.match(current, {onNone: () => [], onSome: saved => saved.earlier})
 	const key = encodeDiagnostic({after: Array.last(history), id, span})
 	const value = Option.flatMap(current, saved => saved.value)
 	const result = pipe(
@@ -86,6 +87,7 @@ function diagnosticOf(id: TraceId, span: Option.Option<SpanLocator>, state: Opti
 			Option.filter(DiagnosticRead.isAnyOf(['Present'])),
 			Option.flatMap(page => page.attributes)
 		),
+		earlier,
 		history,
 		key,
 		next: Option.flatMap(present, page => page.next),
@@ -96,22 +98,27 @@ function diagnosticOf(id: TraceId, span: Option.Option<SpanLocator>, state: Opti
 	}
 }
 
+// The next page of a scope's entries joins those shown, which stay in place above it while it loads.
 export function changePage(
 	diagnostics: DiagnosticStates,
 	reads: DiagnosticSelection,
-	request: {readonly direction: LogDirection; readonly scope: LogScope}
+	request: {readonly scope: LogScope}
 ) {
-	return Option.map(reads[request.scope], page => ({
-		...diagnostics,
-		[request.scope]: Option.some({
-			history:
-				request.direction === 'previous'
-					? Array.take(page.history, page.history.length - 1)
-					: [...page.history, ...Option.toArray(page.next)],
-			scope: page.scope,
-			value: page.value
-		} satisfies DiagnosticState)
-	}))
+	return Option.flatMap(reads[request.scope], page =>
+		Option.map(
+			Option.all({next: page.next, present: page.present}),
+			found =>
+				({
+					...diagnostics,
+					[request.scope]: Option.some({
+						earlier: [...page.earlier, ...found.present.logs],
+						history: [...page.history, found.next],
+						scope: page.scope,
+						value: page.value
+					} satisfies DiagnosticState)
+				}) satisfies DiagnosticStates
+		)
+	)
 }
 
 // A deliberate locator never borrows a different span's diagnostic.
@@ -195,6 +202,7 @@ export function recordDiagnostic(diagnostics: DiagnosticStates, reads: Diagnosti
 		Option.map(page => ({
 			...diagnostics,
 			[update.scope]: Option.some({
+				earlier: page.earlier,
 				history: page.history,
 				scope: page.scope,
 				value: Option.some({key: page.key, result: update.result})
@@ -203,24 +211,36 @@ export function recordDiagnostic(diagnostics: DiagnosticStates, reads: Diagnosti
 	)
 }
 
+// A scope's entries, oldest first, each with its level and the second it was written; `more` holds the place of the page that follows, read once it comes on screen, and stays while that page loads. A page whose read failed is `failed` instead, asked again at the same cursor under the entries already read.
 export function logRows(page: Option.Option<ReturnType<typeof diagnosticOf>>) {
+	const failed = Option.exists(page, value => AsyncResult.isFailure(value.result))
 	return {
 		entries: pipe(
 			page,
-			Option.flatMap(value => value.present),
 			Option.match({
 				onNone: Array.empty,
-				onSome: result =>
-					Array.map(result.logs, log => ({
-						failed: log.severity >= 17,
-						id: `${log.id}`,
-						text: log.message,
-						time: inZone(log.time, 'millisecond')
-					}))
-			})
+				onSome: value => [
+					...value.earlier,
+					...Option.match(value.present, {onNone: Array.empty, onSome: found => found.logs})
+				]
+			}),
+			Array.map(log => ({
+				failed: log.severity >= 17,
+				id: `${log.id}`,
+				level: logLevelOf(log.severity),
+				text: log.message,
+				time: inZone(log.time, 'second')
+			}))
 		),
-		next: Option.exists(page, value => Option.isSome(value.next)),
-		previous: Option.exists(page, value => Array.isReadonlyArrayNonEmpty(value.history))
+		failed,
+		more: Option.match(page, {
+			onNone: Function.constFalse,
+			onSome: value =>
+				!failed &&
+				(Option.isSome(value.next) || (Option.isNone(value.present) && Array.isReadonlyArrayNonEmpty(value.history)))
+		}),
+		// Which page the place of the next one follows, so each page's place is a row of its own.
+		pages: Option.match(page, {onNone: Function.constant(0), onSome: value => value.history.length})
 	}
 }
 

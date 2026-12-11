@@ -16,7 +16,7 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {ageOf, durationOf, inZone} from '@deslop/components/format'
+import {ageOf, durationOf} from '@deslop/components/format'
 import type {PaneRead} from '@deslop/components/panes'
 import type {RowData} from '@deslop/components/row'
 
@@ -31,18 +31,13 @@ import {diagnosis} from '#telemetry/shared.ts'
 
 const SIDE = {mobile: 'iPhone', server: 'Server', web: 'Web'}
 
-// A trace's name in a row or heading: the source's own number when it has one, else the id's short form.
-function traceLabel(trace: OperationTrace) {
-	return Option.getOrElse(trace.label, () => String.slice(trace.id, 0, 8))
-}
-
-// A run's row: its age leads, the duration closes the line and a failed run names its failing span beneath.
+// A run's row: its age leads, the duration closes the line and a failed run names its failing span beneath; a run that did not fail has no line.
 export function runRow(trace: OperationTrace, now: DateTime.Utc) {
 	const age = ageOf(trace.start, now)
 	const reason = Option.map(trace.failure, failure => `Failed in ${failure.span}`)
 	return {
 		id: `trace:${trace.id}`,
-		line: Option.getOrElse(reason, () => `${traceLabel(trace)} · ${inZone(trace.start, 'second')}`),
+		line: Option.getOrElse(reason, Function.constant('')),
 		overline: Option.none(),
 		problem: problemDot(Option.getOrElse(reason, Function.constant('')), {failed: Option.isSome(reason)}),
 		summary: Option.none(),
@@ -86,7 +81,12 @@ export function detailOf(options: {
 		Array.findFirst(trace.spans, span => spanKey(span) === spanKey(locator))
 	)
 	const attributes = Option.flatMap(options.diagnostics.span, page => page.attributes)
-	const label = Option.match(active.summary, {onNone: () => String.slice(active.id, 0, 8), onSome: traceLabel})
+	// The trace's name: the source's own number when it has one, else the id's short form.
+	const label = pipe(
+		active.summary,
+		Option.flatMap(summary => summary.label),
+		Option.getOrElse(() => String.slice(active.id, 0, 8))
+	)
 	const start = Option.match(active.summary, {onNone: () => trace.start, onSome: summary => summary.start})
 
 	return {
@@ -122,7 +122,7 @@ export function detailReadOf(detail: ReturnType<typeof detailOf>) {
 		return {loading: true, problem: Option.none<string>(), retry: false} satisfies PaneRead
 	}
 	if (detail.state === 'problem') {
-		return {loading: false, problem: Option.some('Couldn’t load the trace'), retry: true} satisfies PaneRead
+		return {loading: false, problem: Option.some('Couldn’t Load This Trace'), retry: true} satisfies PaneRead
 	}
 	return {loading: false, problem: Option.none<string>(), retry: false} satisfies PaneRead
 }

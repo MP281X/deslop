@@ -1,12 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
-import {Cause, DateTime, Duration, Option} from 'effect'
+import {Array, Cause, DateTime, Duration, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {AiModelId} from '@deslop/runtime/shared/ai'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
-import {boardOf, indexOf, readPane} from './screen.ts'
+import {boardOf, indexOf, readPane, spanOf, spendParts, tokensLabel, totalOver} from './screen.ts'
 
 import type {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'
 import type {AiProvider} from '#ai-proxy/contract.ts'
@@ -95,4 +96,59 @@ it('a slot keeps its number as the window slides, and a slot that left has no in
 	assert.isTrue(Option.isNone(indexOf(board, board.first - 1)))
 	assert.deepEqual(indexOf(board, board.first + 3), Option.some(3))
 	assert.isTrue(Option.isNone(indexOf(board, board.first + board.length)))
+})
+
+it('spend splits by app and by model in name order, through one key or all, over the slots asked', () => {
+	const board = dayBoard()
+	const calls = {
+		range: dayRange,
+		report: {
+			series: [
+				{...bucket(30, 'anthropic', 100, 1), app: Option.some('stash'), model: Option.some(AiModelId.make('opus'))},
+				{...bucket(150, 'anthropic', 300, 2), app: Option.some('opm'), model: Option.some(AiModelId.make('opus'))},
+				{...bucket(75, 'openai', 50, 0.5), app: Option.some('stash'), model: Option.some(AiModelId.make('gpt'))}
+			]
+		}
+	} satisfies AiUsageWindow
+	const whole = spendParts(Option.some(calls), board, spanOf(board, Option.none()), Option.none())
+	assert.deepEqual(
+		Array.map(whole.apps, part => [part.name, part.use.cost]),
+		[
+			['opm', 2],
+			['stash', 1.5]
+		]
+	)
+	assert.deepEqual(
+		Array.map(whole.models, part => [part.name, part.use.tokens]),
+		[
+			['gpt', 50],
+			['opus', 400]
+		]
+	)
+	const anthropic = spendParts(Option.some(calls), board, spanOf(board, Option.none()), Option.some('anthropic'))
+	assert.deepEqual(
+		Array.map(anthropic.apps, part => [part.name, part.use.cost]),
+		[
+			['opm', 2],
+			['stash', 1]
+		]
+	)
+	const last = spendParts(Option.some(calls), board, spanOf(board, Option.some(board.length - 1)), Option.none())
+	assert.deepEqual(
+		Array.map(last.apps, part => part.name),
+		['stash']
+	)
+})
+
+it('a token count that leaves out unreported rows is marked, as an uncertain spend is', () => {
+	const partial = {
+		range: dayRange,
+		report: {series: [bucket(30, 'anthropic', 100, 1), {...bucket(150, 'anthropic', 300, 2), unknownTokenRows: 1}]}
+	} satisfies AiUsageWindow
+	const board = Option.getOrThrowWith(
+		boardOf('24h', {ai: Option.some(partial), keys: Option.none(), mcp: Option.none(), servers: Option.none()}),
+		() => new TypeError('A board')
+	)
+	assert.strictEqual(tokensLabel(totalOver(board, spanOf(board, Option.none()))), '~400')
+	assert.strictEqual(tokensLabel(totalOver(board, spanOf(board, Option.some(board.length - 1)))), '100')
 })

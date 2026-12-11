@@ -7,7 +7,7 @@ import {ImportIntent, bookingFile, emptyBooking, PickedBooking, startBooking} fr
 
 it('opens a dropped booking in the Paste draft and refuses a second input until it finishes', () => {
 	const input = bookingFile(
-		Option.some(new PickedBooking(Effect.succeed(TicketSource.cases.pdf.make({pdf: Uint8Array.of(37)})), Option.none()))
+		Option.some(new PickedBooking(Effect.succeed(TicketSource.cases.pdf.make({pdf: Uint8Array.of(37)}))))
 	)
 	const pasted = startBooking({...emptyBooking, open: true}, {dropped: false, input: Option.some(input)})
 	const dropped = startBooking(emptyBooking, {dropped: true, input: Option.some(input)})
