@@ -11,7 +11,7 @@ import {inlineError, milliseconds, spanLabel, unitOf, waterfallTicks} from './sc
 import type {Chart} from './screen.ts'
 
 import {appColor} from '#activity/screen.ts'
-import {appName, locatorOf, sideOf, spanKey} from '#telemetry/contract.ts'
+import {appName, sideOf, spanKey} from '#telemetry/contract.ts'
 import type {TraceSpan} from '#telemetry/contract.ts'
 
 const TRACK = 5
@@ -38,7 +38,7 @@ function rule(length: number, color: string) {
 		])
 }
 
-// A span's row: its name, how long it ran, and where in the trace it ran as a bar.
+// A span's row: its name, how long it ran, and where in the trace it ran as a bar. The row is the list's to select, as the system draws a selected row; its bars wait unseen, in their place, until the first row has said how wide a bar may run.
 function spanRow(
 	screen: ScopeScreen,
 	span: TraceSpan,
@@ -49,25 +49,33 @@ function spanRow(
 	const unit = unitOf(layout.duration)
 	const total = Number.max(1, Duration.toMillis(layout.duration))
 	const failed = span.status === 'failed'
-	const active = Option.contains(layout.active, spanKey(span))
 	const width = Number.max(1, layout.width)
 	const value = `${unit.show(Duration.toMillis(span.durationMs))} ${unit.label}`
 	const fill = failed ? palette.error : appColor(look.scheme, appName(span.service), look.apps)
+	const label = spanLabel(
+		span,
+		milliseconds(Duration.toMillis(span.durationMs)),
+		inlineError(Option.some(span)),
+		sideOf(span.service, span.runtime)
+	)
 	const column = system
 		.Column<never>()
+		.key(spanKey(span))
 		.prop('alignment', 'leading')
 		.prop('spacing', 6)
 		.prop('modifiers', [
+			Modifier.cases.tag.make({tag: spanKey(span)}),
 			Modifier.cases.frame.make({
 				alignment: Option.some('leading'),
 				maxWidth: Option.some(10_000),
 				minWidth: Option.some(0)
 			}),
 			Modifier.cases.contentShape.make({shape: 'rectangle'}),
+			Modifier.cases.accessibilityLabel.make({label}),
 			...(look.first ? [Modifier.cases.onGeometryChange.make({})] : Array.empty())
 		])
 	// The first row tells the screen how wide a bar may run.
-	const content = (look.first ? screen.resize(column, 'globalEvent') : column).children(
+	return (look.first ? screen.resize(column, 'globalEvent') : column).children(
 		system
 			.Stack<never>()
 			.prop('spacing', 6)
@@ -100,7 +108,10 @@ function spanRow(
 		system
 			.Overlay<never>()
 			.prop('alignment', 'leading')
-			.prop('modifiers', [Modifier.cases.accessibilityHidden.make({hidden: true})])
+			.prop('modifiers', [
+				Modifier.cases.accessibilityHidden.make({hidden: true}),
+				Modifier.cases.opacity.make({value: layout.width > 0 ? 1 : 0})
+			])
 			.children(
 				rule(width, palette.raised),
 				system
@@ -111,26 +122,6 @@ function spanRow(
 					.children(rule(Number.max(2, (Duration.toMillis(span.durationMs) / total) * width), fill))
 			)
 	)
-	const label = spanLabel(
-		span,
-		milliseconds(Duration.toMillis(span.durationMs)),
-		inlineError(Option.some(span)),
-		sideOf(span.service, span.runtime)
-	)
-	return screen
-		.selectSpan(system.Button<never>(), 'buttonPress', locatorOf(span))
-		.key(spanKey(span))
-		.prop('modifiers', [
-			Modifier.cases.buttonStyle.make({style: 'plain'}),
-			Modifier.cases.accessibilityLabel.make({label}),
-			...(active
-				? [
-						Modifier.cases.listRowBackground.make({color: palette.raised}),
-						Modifier.cases.accessibilityAddTraits.make({traits: ['isSelected']})
-					]
-				: [])
-		])
-		.children(content)
 }
 
 // The round figures along the foot of the waterfall, each under the place it marks.
@@ -175,7 +166,8 @@ export function spanRows(
 					alignment: Option.some('leading'),
 					maxWidth: Option.some(10_000),
 					minWidth: Option.some(0)
-				})
+				}),
+				Modifier.cases.opacity.make({value: layout.width > 0 ? 1 : 0})
 			])
 			.children(Array.map(ticks, (at, index) => tick(layout, at, placement(index, ticks.length))))
 	]

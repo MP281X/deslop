@@ -17,23 +17,14 @@ import type {
 	Attributes,
 	CountedOperation,
 	DiagnosticLog,
-	LogLevel,
 	Operation,
 	OperationTrace,
 	Overview,
 	Runtime
 } from '#telemetry/contract.ts'
-import {diagnosis} from '#telemetry/shared.ts'
+import {diagnosis, logLevelOf} from '#telemetry/shared.ts'
 
 export const LEVELS = {debug: 5, error: 17, info: 9, warn: 13}
-
-export function levelOf(severity: number): LogLevel {
-	if (severity >= 17) return 'error'
-	if (severity >= 13) return 'warn'
-	if (severity >= 9) return 'info'
-	if (severity >= 5) return 'debug'
-	return 'trace'
-}
 
 // One flat object of primitive attribute values, without keys that only repeat the span or carry no diagnosis.
 export function attributesFlat(attributes: Attributes, name: string, options: {readonly failedSpan: boolean}) {
@@ -114,7 +105,7 @@ export function traceRow(row: FoundTrace) {
 export function compactLog(log: DiagnosticLog) {
 	return {
 		at: log.time,
-		level: levelOf(log.severity),
+		level: logLevelOf(log.severity),
 		message: log.message,
 		span: Option.all({spanId: log.spanId, traceId: log.traceId})
 	} satisfies CompactLog

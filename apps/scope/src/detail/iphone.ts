@@ -1,8 +1,7 @@
 import {Array, Function, Option, Order, String, pipe} from 'effect'
 
-import {countFormat} from '@deslop/components/format'
+import {compactCountFormat} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {heroMetrics} from '@deslop/components/native/hero'
 import {BoardState} from '@deslop/components/native/mirror'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {chartCell, list, row, section} from '@deslop/components/native/pane'
@@ -16,61 +15,44 @@ import type {Scheme} from '@deslop/components/styles'
 import type {ScopeScreen} from '#app'
 
 import {boardChart} from '#activity/iphone.ts'
-import {boardOfActivity} from '#activity/screen.ts'
-import type {Row} from '#activity/screen.ts'
+import {boardOfActivity, indexOf, runsUnit} from '#activity/screen.ts'
+import {logRow} from '#list/iphone.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
 import {spanRows} from '#traces/iphone.ts'
 
 type Ready = Extract<ScopeScreen['detail'], {state: 'ready'}>
+type Heading = Option.Option.Value<ScopeScreen['operationHeading']>
 
 const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
+// Every detail chart's height.
+const CHART_HEIGHT = 110
 
 function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
 	return {content: () => unavailable<never>(system, options), read: READY, title: ''} satisfies ColumnOptions<never>
 }
 
-// A page of log entries, newest first, with its pager beneath.
+// The entries read so far, oldest first, in the one log row; the last row holds the place of the next page and reads it once it comes on screen.
 function logs(screen: ScopeScreen, scheme: Scheme, scope: LogScope, title: string, page: ReturnType<typeof logRows>) {
 	if (!Array.isReadonlyArrayNonEmpty(page.entries)) return []
-	const palette = palettes[scheme]
 	return [
 		section<never>(system, `logs:${scope}`, title, [
 			...Array.map(page.entries, log =>
-				system
-					.Column<never>()
-					.key(log.id)
-					.prop('alignment', 'leading')
-					.prop('spacing', 2)
-					.prop('modifiers', [
-						Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(10_000)})
-					])
-					.children(
-						system
-							.Text<never>()
-							.prop('text', log.time)
-							.prop('modifiers', [
-								Modifier.cases.font.make({textStyle: Option.some('caption')}),
-								Modifier.cases.monospacedDigit.make({}),
-								SECONDARY
-							]),
-						system
-							.Text<never>()
-							.prop('text', log.text)
-							.prop('modifiers', [
-								Modifier.cases.font.make({textStyle: Option.some('footnote')}),
-								...(log.failed ? [Modifier.cases.foregroundStyle.make({style: palette.error})] : [])
-							])
-					)
+				row<never>(system, logRow(scheme, {id: log.id, level: log.level, message: log.text, time: log.time}))
 			),
-			page.previous &&
+			page.more &&
 				screen.logPage(
-					system.Button<never>().key('previous').prop('label', 'Previous logs'),
-					'buttonPress',
-					scope,
-					'previous'
-				),
-			page.next &&
-				screen.logPage(system.Button<never>().key('next').prop('label', 'Next logs'), 'buttonPress', scope, 'next')
+					system
+						.Column<never>()
+						.key(`more:${page.pages}`)
+						.prop('modifiers', [
+							Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
+							Modifier.cases.onAppear.make({}),
+							Modifier.cases.accessibilityLabel.make({label: 'Loading more logs'})
+						])
+						.children(system.Progress<never>()),
+					'globalEvent',
+					scope
+				)
 		])
 	]
 }
@@ -166,7 +148,55 @@ function span(screen: ScopeScreen, scheme: Scheme, ready: Ready) {
 	]
 }
 
-// The list of the chosen operation: its runs over the chosen run's spans along time, then the chosen span.
+// The operation's one figure block: its runs over the range, or in the moment a finger is on, its failures under them, over its own bars; an operation the board doesn't hold keeps the figure without bars.
+function figure(
+	screen: ScopeScreen,
+	scheme: Scheme,
+	heading: Heading,
+	state: {readonly pick: Parameters<typeof chartCell<never>>[1]['pick']; readonly slot: Option.Option<number>}
+) {
+	const drawn = Option.map(Option.fromUndefinedOr(screen.activity), activity => boardOfActivity(activity, scheme))
+	const index = Option.flatMap(drawn, found =>
+		Array.findFirstIndex(
+			found.board.rows,
+			candidate =>
+				candidate.app === heading.key.app &&
+				candidate.name === heading.key.name &&
+				candidate.runtime === heading.key.runtime
+		)
+	)
+	const held = screen.activityUnread
+	const moment = pipe(
+		Option.all({drawn, index, slot: Option.filter(state.slot, () => !held)}),
+		Option.flatMap(found =>
+			Option.flatMap(indexOf(found.drawn.board, found.slot), at =>
+				Option.fromUndefinedOr(found.drawn.board.rows[found.index]?.slots[at])
+			)
+		),
+		Option.getOrElse(() => ({failures: heading.failures, runs: heading.runs}))
+	)
+	const chart = Option.match(Option.all({drawn, index}), {
+		onNone: () => ({down: [], readouts: [], slots: 0, span: screen.activityRange, ticks: [], up: []}),
+		onSome: found =>
+			boardChart(found.drawn.board, screen.activityRange, {
+				down: found.drawn.bars.rows[found.index]?.down ?? [],
+				up: found.drawn.bars.rows[found.index]?.up ?? []
+			})
+	})
+	return chartCell<never>(system, {
+		chart: held ? {...chart, readouts: []} : chart,
+		detail:
+			!held && moment.failures > 0
+				? {color: palettes[scheme].error, text: `${compactCountFormat.format(moment.failures)} failed`}
+				: undefined,
+		height: CHART_HEIGHT,
+		held,
+		pick: state.pick,
+		total: Option.some({unit: runsUnit(moment.runs), value: compactCountFormat.format(moment.runs)})
+	})
+}
+
+// The list of the chosen operation: its figure over its chart, its runs, the chosen run's spans along time, then the chosen span's failure and logs. The list's own selection marks both the run under the waterfall and the span it shows.
 function body(
 	screen: ScopeScreen,
 	scheme: Scheme,
@@ -181,29 +211,16 @@ function body(
 	return list<never>(system, {
 		key: `operation:${Option.match(screen.operationHeading, {onNone: () => ready.title, onSome: found => found.name})}`,
 		rows: [
-			heroMetrics<never>(system, 'kpis', [
-				// Every run of the range, not only the kept ones listed below.
-				...Option.match(screen.operationHeading, {
-					onNone: Array.empty,
-					onSome: found => [
-						{label: 'RUNS', value: countFormat.format(found.runs)},
-						{
-							color: found.failures > 0 ? palettes[scheme].error : undefined,
-							label: 'FAILED',
-							value: countFormat.format(found.failures)
-						}
-					]
-				}),
-				{label: 'SPANS', value: countFormat.format(ready.chart.spans.length)}
-			]),
 			...Option.toArray(chart),
 			runs(screen, scheme),
 			Array.isReadonlyArrayNonEmpty(ready.chart.spans) &&
-				section<never>(system, 'waterfall', ready.line, spanRows(screen, ready.chart, {apps, scheme})),
+				section<never>(system, 'waterfall', 'Spans', spanRows(screen, ready.chart, {apps, scheme})),
 			...span(screen, scheme, ready)
 		],
-		// The list's own selection: the run under the waterfall, as the system draws a selected row.
-		selection: {id: Option.fromUndefinedOr(screen.activeTrace), select: screen.chosenTrace}
+		selection: {
+			id: [...Option.toArray(Option.fromUndefinedOr(screen.activeTrace)), ...Option.toArray(ready.chart.active)],
+			select: screen.chosenTrace
+		}
 	})
 }
 
@@ -213,51 +230,22 @@ export function detail(h: PhoneHost, screen: ScopeScreen, scheme: Scheme): Colum
 	const found = screen.detail
 	if (found.state === 'ready') {
 		return {
-			// The operation's own chart is the home's, cut to it, over its list.
 			content: () =>
-				Option.match(
-					Option.all({activity: Option.fromUndefinedOr(screen.activity), heading: screen.operationHeading}),
-					{
-						onNone: () => body(screen, scheme, found, Option.none()),
-						onSome: own => {
-							const drawn = boardOfActivity(own.activity, scheme)
-							return pipe(
-								drawn.board.rows,
-								Array.findFirstIndex(
-									(candidate: Row) =>
-										candidate.app === own.heading.key.app &&
-										candidate.name === own.heading.key.name &&
-										candidate.runtime === own.heading.key.runtime
-								),
-								Option.match({
-									onNone: () => body(screen, scheme, found, Option.none()),
-									onSome: index =>
-										BoardState(h, {
-											key: `detail:${own.heading.name}`,
-											props: {first: drawn.board.first, span: Option.some(screen.activityRange)},
-											view: state =>
-												body(
-													screen,
-													scheme,
-													found,
-													Option.some(
-														chartCell<never>(system, {
-															chart: boardChart(drawn.board, screen.activityRange, {
-																down: drawn.bars.rows[index]?.down ?? [],
-																up: drawn.bars.rows[index]?.up ?? []
-															}),
-															height: 110,
-															pick: state.pick,
-															total: Option.none()
-														})
-													)
-												)
-										})
-								})
-							)
-						}
-					}
-				),
+				heading === undefined
+					? body(screen, scheme, found, Option.none())
+					: BoardState(h, {
+							key: `detail:${heading.name}`,
+							props: {first: screen.activity?.first ?? 0, span: Option.some(screen.activityRange)},
+							view: state =>
+								body(
+									screen,
+									scheme,
+									found,
+									Option.some(
+										figure(screen, scheme, heading, {pick: state.pick, slot: Option.fromUndefinedOr(state.slot)})
+									)
+								)
+						}),
 			read: screen.detailRead,
 			subtitle:
 				heading === undefined

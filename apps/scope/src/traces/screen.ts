@@ -122,7 +122,7 @@ export function detailReadOf(detail: ReturnType<typeof detailOf>) {
 		return {loading: true, problem: Option.none<string>(), retry: false} satisfies PaneRead
 	}
 	if (detail.state === 'problem') {
-		return {loading: false, problem: Option.some('Couldn’t load the trace'), retry: true} satisfies PaneRead
+		return {loading: false, problem: Option.some('Couldn’t Load This Trace'), retry: true} satisfies PaneRead
 	}
 	return {loading: false, problem: Option.none<string>(), retry: false} satisfies PaneRead
 }

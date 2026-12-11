@@ -238,6 +238,8 @@ export function chartCell<M>(
 		// A second fact under the figure, such as a problem in its colour.
 		readonly detail?: {readonly color: string; readonly text: string} | undefined
 		readonly height?: number
+		// The chart is an older read held while a new one is on its way: it stays at full strength, its figure a redacted placeholder of the same size.
+		readonly held?: boolean | undefined
 		readonly pick: View.Part<string, [event: string]>
 		readonly range?: RangeOptions | undefined
 		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
@@ -263,7 +265,10 @@ export function chartCell<M>(
 								Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('bold')}),
 								Modifier.cases.monospacedDigit.make({}),
 								// A figure that changes, as a finger crosses the chart or a read lands, rolls its digits in place.
-								Modifier.cases.contentTransition.make({transitionType: 'numericText'})
+								Modifier.cases.contentTransition.make({transitionType: 'numericText'}),
+								...(options.held === true
+									? [Modifier.cases.redacted.make({reasons: ['placeholder']})]
+									: Array.empty<Modifier>())
 							]),
 						ui
 							.Text<M>()
@@ -321,14 +326,14 @@ export function chartCell<M>(
 	)
 }
 
-// The grouped list a column scrolls, in the inset style of Settings; `selection` names the row whose detail is shown.
+// The grouped list a column scrolls, in the inset style of Settings; `selection` names the row whose detail is shown, or the rows, such as a run and the span under it. A tap selects its row alone.
 export function list<M>(
 	ui: SwiftUI,
 	options: {
 		readonly key: string
 		readonly rows: Content<M>
 		readonly search?: SearchOptions<M> | undefined
-		readonly selection?: {readonly id: Option.Option<string>; readonly select: Press} | undefined
+		readonly selection?: {readonly id: Option.Option<string> | readonly string[]; readonly select: Press} | undefined
 	}
 ) {
 	const base = ui
@@ -340,7 +345,11 @@ export function list<M>(
 		])
 	const selected = Option.match(Option.fromUndefinedOr(options.selection), {
 		onNone: () => base,
-		onSome: selection => selection.select(base.prop('selection', Option.toArray(selection.id)), 'selectionChange')
+		onSome: selection =>
+			selection.select(
+				base.prop('selection', Option.isOption(selection.id) ? Option.toArray(selection.id) : selection.id),
+				'selectionChange'
+			)
 	})
 	return Option.match(Option.fromUndefinedOr(options.search), {
 		onNone: () => selected.children(options.rows),

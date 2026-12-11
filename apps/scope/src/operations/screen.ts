@@ -18,7 +18,7 @@ import {Action, ScopeRoute, levelOf, openingApp, rangeOf, ListOverview, ScopeRea
 import {Activity} from '#activity/contract.ts'
 import {MetricDetail, MetricList} from '#metrics/contract.ts'
 import {AppName, Operation, Runtime, SpanId, TraceId, SpanLocator, TraceRead} from '#telemetry/contract.ts'
-import {DiagnosticStates, DiagnosticUpdate, LogDirection, LogScope, diagnosticReads} from '#telemetry/screen.ts'
+import {DiagnosticStates, DiagnosticUpdate, LogScope, diagnosticReads} from '#telemetry/screen.ts'
 
 export const SIDES: Record<Runtime, string> = {mobile: 'iOS', server: 'Server', unknown: '', web: 'Web'}
 
@@ -225,8 +225,12 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 	)
 }
 
-// How the operations pane stands: waiting for the first read, failed with nothing kept, or ready. A failed refresh keeps what the pane shows, and the read reopens by itself.
-export function listReadOf(read: AsyncResult.AsyncResult<unknown, unknown>) {
+// What a list pane lists, which names its failed read.
+export type ListNoun = typeof ListNoun.Type
+const ListNoun = Schema.Literals(['Metrics', 'Operations'])
+
+// How a list pane stands, its operations or its metrics: waiting for the first read, failed with nothing kept, or ready. A failed refresh keeps what the pane shows, and the read reopens by itself.
+export function listReadOf(read: AsyncResult.AsyncResult<unknown, unknown>, noun: ListNoun) {
 	const failure = blockingFailure(read)
 	if (Option.exists(failure, needsSignInCause)) {
 		return {loading: false, problem: Option.some('Signing in…'), retry: false} satisfies PaneRead
@@ -235,7 +239,7 @@ export function listReadOf(read: AsyncResult.AsyncResult<unknown, unknown>) {
 		return {loading: false, problem: Option.some('Access denied'), retry: false} satisfies PaneRead
 	}
 	if (Option.isSome(failure)) {
-		return {loading: false, problem: Option.some('Couldn’t load operations'), retry: true} satisfies PaneRead
+		return {loading: false, problem: Option.some(`Couldn’t Load ${noun}`), retry: true} satisfies PaneRead
 	}
 	return {
 		loading: Option.isNone(AsyncResult.value(read)),
@@ -303,7 +307,7 @@ export const Message = UiSchema.TaggedEnum({
 	Activity: {range: TimeFrame, result: ActivityRead},
 	Back: {},
 	Diagnostic: DiagnosticUpdate.fields,
-	LogPage: {direction: LogDirection, scope: LogScope},
+	LogPage: {scope: LogScope},
 	LogTarget: {span: Schema.Option(SpanId), trace: TraceId},
 	Metric: {app: AppName, name: Schema.String},
 	MetricRead: {app: AppName, name: Schema.String, range: TimeFrame, result: MetricDetailRead},

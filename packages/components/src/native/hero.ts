@@ -2,7 +2,7 @@ import {Array, Option} from 'effect'
 
 import {Modifier, SECONDARY} from './modifiers.ts'
 import {section} from './pane.ts'
-import type {ButtonElement, Leaf, NotDrawn, SectionElement} from './pane.ts'
+import type {ButtonElement, Leaf, SectionElement} from './pane.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
 import type {SFSymbol} from '#src/shared/model.ts'
@@ -12,63 +12,6 @@ const HERO_FRAME = [
 	Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
 	Modifier.cases.padding.make({bottom: Option.some(4), top: Option.some(4)})
 ]
-
-export type HeroMetricOptions = {readonly color?: string | undefined; readonly label: string; readonly value: string}
-
-// Compact horizontal KPI strip inside an insetGrouped card: uppercase caption over a monospaced figure.
-export function heroMetrics<M>(
-	ui: SwiftUI,
-	key: string,
-	items: readonly HeroMetricOptions[]
-): NotDrawn | SectionElement<M> {
-	if (Array.isReadonlyArrayEmpty(items)) return false
-	return section<M>(
-		ui,
-		key,
-		'',
-		ui
-			.Stack<M>()
-			.key(key)
-			.prop('spacing', 12)
-			.prop('modifiers', [
-				Modifier.cases.frame.make({maxWidth: Option.some(Infinity)}),
-				Modifier.cases.padding.make({bottom: Option.some(4), top: Option.some(4)})
-			])
-			.children(
-				Array.map(items, item =>
-					ui
-						.Column<M>()
-						.key(item.label)
-						.prop('alignment', 'leading')
-						.prop('spacing', 2)
-						.prop('modifiers', [
-							Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
-						])
-						.children(
-							ui
-								.Text<M>()
-								.prop('text', item.label)
-								.prop('modifiers', [
-									Modifier.cases.font.make({textStyle: Option.some('caption2'), weight: Option.some('semibold')}),
-									SECONDARY,
-									Modifier.cases.lineLimit.make({limit: 1})
-								]),
-							ui
-								.Text<M>()
-								.prop('text', item.value)
-								.prop('modifiers', [
-									Modifier.cases.font.make({textStyle: Option.some('headline'), weight: Option.some('semibold')}),
-									Modifier.cases.monospacedDigit.make({}),
-									Modifier.cases.lineLimit.make({limit: 2}),
-									...(item.color === undefined
-										? Array.empty<Modifier>()
-										: [Modifier.cases.foregroundStyle.make({style: item.color})])
-								])
-						)
-				)
-			)
-	)
-}
 
 export type PassStatusOptions = {readonly color?: string | undefined; readonly text: string}
 

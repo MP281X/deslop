@@ -15,7 +15,7 @@ import {Action, CopyTrace, ScopeRoute, listedOf, rangeOf, tracePath, type Search
 
 import {activityRead, readsOnRoute, subscriptionsOf} from '#activity/screen.ts'
 import {linksOf, operationHeading} from '#directory/screen.ts'
-import {metricReadOf, metricSearch, metricStateOf, metricsUpdate} from '#metrics/screen.ts'
+import {chosenMetric, metricReadOf, metricSearch, metricStateOf, metricsUpdate, selectedRow} from '#metrics/screen.ts'
 import {
 	logSearch,
 	appChoices,
@@ -41,13 +41,15 @@ import {
 } from '#operations/screen.ts'
 import {
 	TraceRead,
+	locatorOf,
+	spanKey,
 	type AppName,
 	type OperationTrace,
 	type SpanId,
 	type SpanLocator,
 	type TraceId
 } from '#telemetry/contract.ts'
-import type {LogDirection, LogScope} from '#telemetry/screen.ts'
+import type {LogScope} from '#telemetry/screen.ts'
 import {changePage, diagnosticReads, recordDiagnostic, traceReadState} from '#telemetry/screen.ts'
 import {detailOf, detailReadOf, resize, runRow} from '#traces/screen.ts'
 
@@ -136,21 +138,35 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			return {
 				activeTrace: Option.getOrUndefined(trace),
 				activity: Option.getOrUndefined(AsyncResult.value(model.activity)),
+				// The first activity read is still on its way, so the home's chart has not been drawn yet.
+				activityLoading: AsyncResult.isInitial(model.activity),
 				activityRange: model.activityRange,
 				activityUnread: model.activityRange !== rangeOf(model.route.search) || !AsyncResult.isSuccess(model.activity),
 				apps: appChoices(model.knownSources, directory),
-				// The row a native list's selection opens, or none after Back.
+				// The row a native list's selection opens, an operation or a metric, or none after Back.
 				chosen: p.part(
-					chooseRow<Message>({back: Message.Action({id: 'dismissed'}), open: id => chosenOperation(id, operations)})
+					chooseRow<Message>({
+						back: Message.Action({id: 'dismissed'}),
+						open: id =>
+							Option.orElse(chosenOperation(id, operations), () => chosenMetric(id, AsyncResult.value(model.metrics)))
+					})
 				),
-				// The run the detail's list selects, which the waterfall then draws.
+				// The run or span the detail's list selects: a run draws its waterfall, a span its failure and logs.
 				chosenTrace: p.part(
 					chooseRow<Message>({
 						open: id =>
 							pipe(
 								traces,
 								Array.findFirst(item => `trace:${item.id}` === id),
-								Option.map(item => Message.Trace({id: item.id}))
+								Option.map(item => Message.Trace({id: item.id})),
+								Option.orElse(() =>
+									pipe(
+										timeline,
+										Option.filter(TraceRead.isAnyOf(['Present'])),
+										Option.flatMap(found => Array.findFirst(found.trace.spans, span => spanKey(span) === id)),
+										Option.map(span => Message.Span({locator: locatorOf(span)}))
+									)
+								)
 							)
 					})
 				),
@@ -167,10 +183,9 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				directorySource: directory,
 				inspecting: Option.isSome(selected.pickedSpan),
 				links: linksOf(model.route.search, selected.activeKey),
-				listRead: listReadOf(model.overview),
-				logPage: p.part((el, event: string, scope: LogScope, direction: LogDirection) =>
-					el.on(event, Message.LogPage({direction, scope}))
-				),
+				listRead: listReadOf(model.overview, 'Operations'),
+				// The next page of a scope's entries: the web's More, the iPhone's last row coming on screen.
+				logPage: p.part((el, event: string, scope: LogScope) => el.on(event, Message.LogPage({scope}))),
 				logTarget: p.part((el, event: string, id: TraceId, span: Option.Option<SpanId>) =>
 					el.on(event, Message.LogTarget({span, trace: id}))
 				),
@@ -194,7 +209,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				selectSpan: p.part((el, event: string, locator: SpanLocator) => el.on(event, Message.Span({locator}))),
 				selection: {
 					back: p.part((el, event: string) => el.on(event, Message.Back())),
-					id: opened ? Option.orElseSome(active, Function.constant('trace')) : Option.none(),
+					id: selectedRow(model.route.search, {active, opened}),
 					select: p.part((el, event: string, id: string) =>
 						el.on(event, () =>
 							pipe(

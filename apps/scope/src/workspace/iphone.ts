@@ -52,12 +52,21 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 								splitPane<never>(h, system, {
 									detail: Option.match(screen.metric, {
 										onNone: () => detail(h, screen, scheme),
-										onSome: metric => metricDetail(h, metric, screen.range, scheme)
+										onSome: metric =>
+											metricDetail(h, metric, {
+												list: Option.fromUndefinedOr(screen.metrics),
+												range: screen.range,
+												scheme
+											})
 									}),
 									list: {
-										content: () => home(h, screen, scheme, filter),
-										// The log search draws its own state in the list, under the field.
-										read: {logs: READY, metrics: screen.metricsRead, operations: screen.listRead}[filter.mode],
+										content: layout => home(h, screen, scheme, filter, layout),
+										// The log search draws its own state in the list, under the field; the operations wait for their chart too, so it never lands above rows already drawn.
+										read: {
+											logs: READY,
+											metrics: screen.metricsRead,
+											operations: {...screen.listRead, loading: screen.listRead.loading || screen.activityLoading}
+										}[filter.mode],
 										subtitle: listSubtitle(screen, filter.mode),
 										subtitled: filter.mode !== 'logs',
 										title: 'Scope',

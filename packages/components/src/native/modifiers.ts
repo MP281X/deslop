@@ -113,6 +113,8 @@ export const Modifier = Schema.TaggedUnion({
 	navigationSubtitle: {subtitle: Schema.String},
 	navigationTitle: {title: Schema.String},
 	offset: {x: Schema.Finite, y: Schema.Finite},
+	// The view tells its host it came on screen as a `globalEvent` under `onAppear`, such as the last row of a list asking for the next page.
+	onAppear: {},
 	// The view reports its size to its host as a `globalEvent` under `onGeometryChange`.
 	onGeometryChange: {},
 	// A tap anywhere in the view reaches its host as a `globalEvent`.
