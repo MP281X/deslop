@@ -1,0 +1,73 @@
+import {Array, DateTime, Effect, Option, Schema} from 'effect'
+
+import {SecureRandom} from 'effect/crypto'
+import {SqlClient, SqlSchema} from 'effect/sql'
+
+import {
+	BookingDocument,
+	DocumentId,
+	DocumentMime,
+	FlightDocument,
+	FlightDocumentLink,
+	StoredDocument
+} from './contract.ts'
+import type {FlightId} from './contract.ts'
+import type {TicketAttachment} from './import.ts'
+
+// The ticket files kept per leg, one copy of each file however often it is added.
+export const makeDocuments = Effect.gen(function* () {
+	const sql = yield* SqlClient.SqlClient
+	const random = yield* SecureRandom.SecureRandom
+
+	const findCopy = SqlSchema.findOneOption({
+		Request: Schema.Struct({data: Schema.Uint8Array, mime: DocumentMime}),
+		Result: Schema.Struct({id: DocumentId}),
+		execute: file =>
+			sql`SELECT id FROM ${sql(StoredDocument.table)} WHERE mime = ${file.mime} AND data = ${file.data} LIMIT 1`
+	})
+
+	return {
+		find: SqlSchema.findOneOption({
+			Request: DocumentId,
+			Result: BookingDocument,
+			execute: id => sql`SELECT id, mime, data FROM ${sql(StoredDocument.table)} WHERE id = ${id}`
+		}),
+		forget: (flightId: FlightId) => sql`DELETE FROM ${sql(FlightDocumentLink.table)} WHERE flightId = ${flightId}`,
+		list: SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: FlightDocument,
+			execute: () => sql`
+				SELECT fd.flightId, d.id, d.mime
+				FROM ${sql(FlightDocumentLink.table)} AS fd
+				JOIN ${sql(StoredDocument.table)} AS d ON d.id = fd.documentId
+				ORDER BY d.addedAt DESC, d.id
+			`
+		}),
+		prune: sql`
+			DELETE FROM ${sql(StoredDocument.table)} WHERE id NOT IN (SELECT documentId FROM ${sql(FlightDocumentLink.table)})
+		`,
+		// Links the file to each leg, the copy already kept when the same file was added before.
+		save: Effect.fnUntraced(function* (attachment: Option.Option<TicketAttachment>, linkedIds: readonly FlightId[]) {
+			if (Option.isNone(attachment) || Array.isReadonlyArrayEmpty(linkedIds)) {
+				return Array.empty<FlightDocument>()
+			}
+			const file = attachment.value
+			const id = yield* Option.match(yield* findCopy(file), {
+				onNone: Effect.fnUntraced(function* () {
+					const fresh = DocumentId.make(yield* random.uuidV4())
+					const addedAt = DateTime.toEpochMillis(yield* DateTime.now)
+					yield* sql`INSERT INTO ${sql(StoredDocument.table)} (id, mime, data, addedAt) VALUES (${fresh}, ${file.mime}, ${file.data}, ${addedAt})`
+					return fresh
+				}),
+				onSome: found => Effect.succeed(found.id)
+			})
+			yield* Effect.forEach(
+				linkedIds,
+				flightId =>
+					sql`INSERT OR IGNORE INTO ${sql(FlightDocumentLink.table)} (flightId, documentId) VALUES (${flightId}, ${id})`,
+				{concurrency: 1, discard: true}
+			)
+			return Array.map(linkedIds, flightId => ({flightId, id, mime: file.mime}) satisfies FlightDocument)
+		})
+	}
+})

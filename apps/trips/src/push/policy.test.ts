@@ -22,6 +22,7 @@ import {
 } from '#activities/policy.ts'
 import {feederOf} from '#connections/shared.ts'
 import {FlightId, Flight, FlightTracking, Place} from '#flights/contract.ts'
+import {changeWords} from '#itinerary/shared.ts'
 
 const NO_CONTEXT: AlertContext = {flights: []}
 
@@ -540,6 +541,38 @@ it('warns of a connection under an hour or shrinking by fifteen minutes', () => 
 			Option.none(),
 			Option.some(['60', '65 min to change for FR 206', 'FR 1234 lands 11:55 · FR 206 departs 13:00']),
 			Option.some(['30', '35 min to change for FR 206', 'FR 1234 lands 12:25 · FR 206 departs 13:00'])
+		]
+	)
+})
+
+it('leaves a change booked under an hour alone until it shrinks', () => {
+	// FR 206 leaves Stansted at 12:20, 45 minutes after FR 1234 is booked to land at 11:35.
+	const onward = Flight.make({
+		...RYANAIR,
+		arrives: DateTime.makeUnsafe('2026-11-24T13:40:00Z'),
+		departs: DateTime.makeUnsafe('2026-11-24T12:20:00Z'),
+		from: RYANAIR.to,
+		id: FlightId.make('4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a'),
+		number: '206',
+		to: Schema.decodeSync(Place)({city: 'Dublin', code: 'DUB', name: 'Dublin', timeZone: 'Europe/Dublin'})
+	})
+	assert.deepStrictEqual(
+		Array.map(['2026-11-24T11:35:00Z', '2026-11-24T11:45:00Z'], lands => {
+			const feeder = liveFor(RYANAIR, {arrivalEstimated: DateTime.toEpochMillis(DateTime.makeUnsafe(lands))})
+			return [
+				changeWords(feeder, onward),
+				Option.map(
+					alertAt(onward, DateTime.makeUnsafe('2026-11-24T10:00:00Z'), {flights: [feeder, onward]}, 'connection'),
+					alert => alert.title
+				)
+			]
+		}),
+		[
+			[{label: '45 min to change', tight: false, was: Option.none()}, Option.none()],
+			[
+				{label: '35 min to change', tight: true, was: Option.some('was 45 min')},
+				Option.some('35 min to change for FR 206')
+			]
 		]
 	)
 })

@@ -215,5 +215,22 @@ export const migrations = {
 				PRIMARY KEY (flightId, documentId)
 			) STRICT, WITHOUT ROWID
 		`
+	}),
+	// A ticket added twice was kept twice: each leg keeps the first copy, and the later copies go.
+	'0011_one_copy_per_document': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		const first = sql.literal(
+			'SELECT kept.id FROM documents AS kept WHERE kept.mime = copy.mime AND kept.data = copy.data ORDER BY kept.addedAt, kept.id LIMIT 1'
+		)
+		yield* sql`
+			INSERT OR IGNORE INTO flight_documents (flightId, documentId)
+			SELECT link.flightId, (${first}) FROM flight_documents AS link JOIN documents AS copy ON copy.id = link.documentId
+		`
+		yield* sql`DELETE FROM flight_documents WHERE documentId IN (SELECT copy.id FROM documents AS copy WHERE copy.id <> (${first}))`
+		yield* sql`DELETE FROM documents WHERE id NOT IN (SELECT documentId FROM flight_documents)`
+	}),
+	// A train's category was read as printed, spaces and all: "R V" is RV.
+	'0012_train_categories': Effect.gen(function* () {
+		yield* (yield* SqlClient.SqlClient)`UPDATE flights SET airlineCode = REPLACE(airlineCode, ' ', '') WHERE mode = 'train'`
 	})
 }
