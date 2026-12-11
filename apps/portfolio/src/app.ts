@@ -16,7 +16,18 @@ type EntryId = typeof EntryId.Type
 const EntryId = Schema.String.pipe(Schema.brand('EntryId'))
 
 type Message = typeof Message.Type
-const Message = UiSchema.TaggedEnum({Back: {}, Chosen: {id: EntryId}, OpenedLink: {url: Schema.String}})
+type Link = typeof Link.Type
+// A link the iPhone hands to the system: what it is called, such as `Email`, and its address.
+const Link = Schema.Struct({name: Schema.String, url: Schema.String})
+
+const Message = UiSchema.TaggedEnum({
+	Back: {},
+	Chosen: {id: EntryId},
+	DismissedProblem: {},
+	OpenFailed: Link.fields,
+	OpenedLink: Link.fields,
+	RetriedOpen: {}
+})
 
 export class OpenLinkError extends Schema.TaggedError<OpenLinkError>()('OpenLinkError', {
 	cause: Schema.Unknown,
@@ -27,36 +38,57 @@ export class OpenLink extends Command.Service<OpenLink>()('Portfolio/OpenLink', 
 	error: OpenLinkError
 }) {}
 
+// The system opens the link; one it refuses comes back as the failure the alert shows.
+function opened(link: Link) {
+	return Command.match(OpenLink.make({url: link.url}), {
+		onFailure: () => Message.OpenFailed({name: link.name, url: link.url}),
+		onSuccess: Function.constant(Component.noop)
+	})
+}
+
 const Screen = Component.define({
 	message: Message,
-	model: Schema.Struct({picked: Schema.Option(EntryId)}),
+	// `failed` is the link the system refused, shown until it is dismissed or opens; `failures` counts them, one haptic each.
+	model: Schema.Struct({failed: Schema.Option(Link), failures: Schema.Finite, picked: Schema.Option(EntryId)}),
 	name: 'Portfolio',
 	props: Schema.Struct({printUrl: Schema.String})
 }).make({
-	init: () => ({picked: Option.none()}),
+	init: () => ({failed: Option.none(), failures: 0, picked: Option.none()}),
 	parts: (p, model) => ({
 		back: p.part((el, event: string) => el.on(event, Message.Back())),
 		// The row a native list's selection opens, or none after Back.
 		chosen: p.part(
 			chooseRow<Message>({back: Message.Back(), open: id => Option.some(Message.Chosen({id: EntryId.make(id)}))})
 		),
-		open: p.part((el, event: string, url: string) => el.on(event, Message.OpenedLink({url}))),
+		dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissedProblem())),
+		failures: model.failures,
+		open: p.part((el, event: string, name: string, url: string) => el.on(event, Message.OpenedLink({name, url}))),
+		// A link that did not open, as the alert's title and cause.
+		openProblem: Option.map(model.failed, link => ({
+			cause: `This iPhone could not open ${link.url}.`,
+			title: `Couldn’t Open ${link.name}`
+		})),
 		picked: model.picked,
+		retryOpen: p.part((el, event: string) => el.on(event, Message.RetriedOpen())),
 		toolbar: {
 			actions: [PRINT],
-			choose: p.part(chooseToolbar(Schema.Literal(PRINT.id), () => Message.OpenedLink({url: p.props.printUrl})))
+			choose: p.part(
+				chooseToolbar(Schema.Literal(PRINT.id), () => Message.OpenedLink({name: 'the CV', url: p.props.printUrl}))
+			)
 		} satisfies ToolbarOptions
 	}),
 	update: {
 		Back: $ => $.evolve({picked: Option.none()}),
 		Chosen: ($, message) => $.evolve({picked: Option.some(message.id)}),
-		OpenedLink: ($, message) =>
-			$.run(
-				Command.match(OpenLink.make({url: message.url}), {
-					onFailure: Function.constant(Component.noop),
-					onSuccess: Function.constant(Component.noop)
-				})
-			)
+		DismissedProblem: $ => $.evolve({failed: Option.none()}),
+		OpenFailed: ($, message) =>
+			$.evolve({failed: Option.some({name: message.name, url: message.url}), failures: $.model.failures + 1}),
+		OpenedLink: ($, message) => $.evolve({failed: Option.none()}).run(opened(message)),
+		RetriedOpen: $ =>
+			Option.match($.model.failed, {
+				onNone: () => $.model,
+				onSome: link => $.evolve({failed: Option.none()}).run(opened(link))
+			})
 	}
 })
 

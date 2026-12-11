@@ -1,4 +1,4 @@
-import {Array, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {PortfolioRoute} from '#app'
 
@@ -126,44 +126,45 @@ export const SectionName = Schema.Literals(['profile', 'skills', 'experience', '
 const name = `${PROFILE.firstName} ${PROFILE.lastName}`
 const cvPath = PortfolioRoute.print(PortfolioRoute.Cv())
 
-// What the iPhone list names and its detail lists: one row per job, project, study and skill area.
+// What the iPhone list names and its detail reads: one row per job, project and skill area. `caption` is the row's line under the name and `line` the detail's under its title; a job's lines are a bulleted list, the others paragraphs.
 const ITEMS = [
 	...Array.map(EXPERIENCE, job => ({
+		bulleted: true,
+		caption: Option.some(job.role),
+		footnote: Option.none<string>(),
 		id: `experience:${job.company}`,
+		line: Option.some(
+			pipe([job.role, job.note, job.location, job.period], Array.filter(Predicate.isNotUndefined), Array.join(' · '))
+		),
 		lines: job.highlights,
-		link: undefined,
+		link: Option.none<{href: string; label: string; value: string}>(),
 		name: job.company,
 		section: 'Experience',
-		subtitle: pipe([job.role, job.note, job.location], Array.filter(Predicate.isNotUndefined), Array.join(' · ')),
-		value: job.period
+		value: Option.some(job.period)
 	})),
 	...Array.map(PROJECTS, project => ({
+		bulleted: false,
+		caption: Option.some(project.role),
+		footnote: Option.some(project.stack),
 		id: `project:${project.name}`,
-		lines: [project.description, project.stack],
-		link: {href: project.href, label: 'GitHub'},
+		line: Option.some(project.role),
+		lines: [project.description],
+		link: Option.some({href: project.href, label: 'GitHub', value: String.replace(project.href, 'https://', '')}),
 		name: project.name,
 		section: 'Projects',
-		subtitle: project.role,
-		value: undefined
-	})),
-	...Array.map(EDUCATION, study => ({
-		id: `education:${study.title}`,
-		lines: [],
-		link: undefined,
-		name: study.title,
-		section: 'Education',
-		subtitle: Array.join(study.details, ' · '),
-		value: study.period
+		value: Option.none<string>()
 	})),
 	...Array.map(SKILLS, skill => ({
+		bulleted: false,
+		caption: Option.none<string>(),
+		footnote: Option.none<string>(),
 		id: `skills:${skill.area}`,
-		// The commas inside parentheses stay in their item.
-		lines: pipe(skill.items, String.split(/,\s+(?![^()]*\))/u), Array.map(String.trim)),
-		link: undefined,
+		line: Option.none<string>(),
+		lines: [skill.items],
+		link: Option.none<{href: string; label: string; value: string}>(),
 		name: skill.area,
 		section: 'Skills',
-		subtitle: '',
-		value: undefined
+		value: Option.none<string>()
 	}))
 ]
 
@@ -179,6 +180,8 @@ export const ProfileScreen = {
 	cvPath,
 	education: EDUCATION,
 	experience: EXPERIENCE,
+	// The two letters the iPhone's profile row draws in its circle.
+	initials: `${String.slice(PROFILE.firstName, 0, 1)}${String.slice(PROFILE.lastName, 0, 1)}`,
 	items: ITEMS,
 	languages: LANGUAGES,
 	name,
