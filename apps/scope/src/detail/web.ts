@@ -64,7 +64,7 @@ function logs(h: WebHost, screen: ScopeScreen, scope: LogScope, title: string, p
 	]
 }
 
-// The runs of the operation, the one under the waterfall marked.
+// The runs of the operation, a failed one naming its failing span under its age, the one under the waterfall marked.
 function runs(h: WebHost, screen: ScopeScreen) {
 	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) return false
 	return section(
@@ -78,6 +78,7 @@ function runs(h: WebHost, screen: ScopeScreen) {
 				id: item.id,
 				link: {href: screen.links.run(item.id), open: link => screen.selection.select(link, ROW_OPEN, item.id)},
 				name: item.title,
+				subtitle: item.line,
 				value: Option.getOrUndefined(item.trailing)
 			})
 		)

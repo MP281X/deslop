@@ -79,7 +79,7 @@ function logs(screen: ScopeScreen, scheme: Scheme, scope: LogScope, title: strin
 	]
 }
 
-// The runs of the operation; the list's own selection marks the one under the waterfall.
+// The runs of the operation, a failed one naming its failing span under its age; the list's own selection marks the one under the waterfall.
 function runs(screen: ScopeScreen, scheme: Scheme) {
 	if (!Array.isReadonlyArrayNonEmpty(screen.runs)) return false
 	const palette = palettes[scheme]
@@ -92,6 +92,7 @@ function runs(screen: ScopeScreen, scheme: Scheme) {
 				color: Option.isSome(item.problem) ? palette.error : undefined,
 				id: item.id,
 				name: item.title,
+				subtitle: item.line,
 				value: Option.getOrUndefined(item.trailing)
 			})
 		)
