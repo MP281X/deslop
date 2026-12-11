@@ -1,7 +1,6 @@
 import {Array, Function, Option} from 'effect'
 
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {heroMetrics} from '@deslop/components/native/hero'
 import {linkRow, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
@@ -14,12 +13,20 @@ import type {DeployScreen} from '#app'
 import {tracesSite} from './screen.ts'
 
 import {itemOwner} from '#inventory/shared.ts'
-import {machinePage, noticeSection, problemRow, withChart} from '#machine/iphone.ts'
+import {machinePage, problemRow, withChart} from '#machine/iphone.ts'
 import type {Directory} from '#machine/iphone.ts'
-import {historyRead} from '#machine/screen.ts'
 
 function unavailableColumn(options: Parameters<typeof unavailable<never>>[1]) {
 	return {content: () => unavailable<never>(system, options), read: READY, title: ''} satisfies ColumnOptions<never>
+}
+
+// A fact's row; a port nobody can reach yet opens its Expose sheet from its own row.
+function factRow(screen: DeployScreen, fact: NonNullable<DeployScreen['detail']>['facts'][number]) {
+	const action = Option.getOrUndefined(fact.action)
+	if (action === undefined) return row<never>(system, {id: fact.id, name: fact.label, value: fact.value})
+	return linkRow<never>(system, {id: fact.id, name: fact.label, opens: 'inside', value: fact.value}, el =>
+		screen.choose(el, 'buttonPress', () => Option.some(action))
+	)
 }
 
 // The detail beside or over the list: the machine or the service chosen, else the first service. Its toolbar is what the service can do.
@@ -47,54 +54,80 @@ export function detail(h: PhoneHost, screen: DeployScreen, directory: Directory)
 			Option.map(tracesSite(app, screen.range, screen.scopeOrigin), site => ({
 				color: undefined,
 				id: 'scope',
+				line: undefined,
 				name: 'Scope',
 				url: `scope://${site.path}`
 			}))
 		),
 		...Array.flatMap(app.exposures, site => {
 			const color = site.status === undefined ? undefined : palettes[directory.scheme][site.status]
-			return site.url === undefined ? [] : [{color, id: site.id, name: site.label, url: site.url}]
+			// A failing address says why under its host, as a failing service does in the list.
+			return site.url === undefined ? [] : [{color, id: site.id, line: site.line, name: site.label, url: site.url}]
 		})
 	]
+	const palette = palettes[directory.scheme]
+	// What isn't charted has no figure to sit under, so its CPU is the first of its facts.
+	const facts = [
+		...(!app.charted && !app.scheduled && app.cpu !== '—'
+			? [{action: Option.none<string>(), id: 'cpu', label: 'CPU', value: app.cpu}]
+			: []),
+		...app.facts
+	]
 	return {
-		// A service's page under its chart: the processes it runs by memory, then its facts and where to open it.
+		// A service's page: its memory chart with its CPU under the figure, where to open it, the processes it runs, then its facts. All but the chart is drawn from the inventory already held, so the page is whole on the first frame.
 		content: () =>
-			withChart(h, directory, `detail:${app.item.id}`, Option.some(itemOwner(app.item)), chart =>
-				list<never>(system, {
-					key: app.item.id,
-					rows: [
-						!app.scheduled && heroMetrics<never>(system, 'kpis', [{label: 'CPU', value: app.cpu}]),
-						...(app.charted ? Option.toArray(chart) : []),
-						app.charted && Option.isSome(chart) && noticeSection(screen, directory, 'history', screen.historyNotice),
-						Array.isReadonlyArrayNonEmpty(links) &&
-							section<never>(
-								system,
-								'links',
-								'',
-								Array.map(links, link =>
-									linkRow<never>(system, {color: link.color, id: link.id, name: link.name, opens: 'outside'}, el =>
-										screen.openUrl(el, 'buttonPress', link.url)
+			withChart(
+				h,
+				screen,
+				directory,
+				{
+					detail: app.scheduled ? Option.none() : Option.some(`CPU ${app.cpu}`),
+					id: Option.some(itemOwner(app.item)),
+					key: `detail:${app.item.id}`
+				},
+				chart =>
+					list<never>(system, {
+						key: app.item.id,
+						rows: [
+							...(app.charted ? chart : []),
+							// The hour's one read failed: one line says so, with the one Retry.
+							Option.isSome(app.hourProblem) &&
+								section<never>(system, 'hour', '', problemRow(screen, directory, 'hour-problem', app.hourProblem)),
+							Array.isReadonlyArrayNonEmpty(links) &&
+								section<never>(
+									system,
+									'links',
+									'',
+									Array.map(links, link =>
+										linkRow<never>(
+											system,
+											{color: link.color, id: link.id, name: link.name, opens: 'outside', subtitle: link.line},
+											el => screen.openUrl(el, 'buttonPress', link.url)
+										)
 									)
-								)
-							),
-						(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&
-							section<never>(system, 'processes', 'Processes', [
-								...Array.map(app.processes, process =>
-									row<never>(system, {id: process.key, name: process.label, value: process.memory})
 								),
-								problemRow(screen, directory, 'processes-problem', app.processProblem)
-							]),
-						(Array.isReadonlyArrayNonEmpty(app.facts) || Option.isSome(app.restartProblem)) &&
-							section<never>(system, 'facts', 'Details', [
-								problemRow(screen, directory, 'restarts-problem', app.restartProblem),
-								...Array.map(app.facts, fact =>
-									row<never>(system, {id: fact.label, name: fact.label, value: fact.value})
-								)
-							])
-					]
-				})
+							(Array.isReadonlyArrayNonEmpty(app.processes) || Option.isSome(app.processProblem)) &&
+								section<never>(system, 'processes', 'Processes', [
+									...Array.map(app.processes, process =>
+										row<never>(system, {
+											// One that stopped within the hour steps back, and says so where its memory was.
+											color: process.stopped ? palette.secondary : undefined,
+											id: process.key,
+											name: process.label,
+											value: process.value
+										})
+									),
+									problemRow(screen, directory, 'processes-problem', app.processProblem)
+								]),
+							(Array.isReadonlyArrayNonEmpty(facts) || Option.isSome(app.restartProblem)) &&
+								section<never>(system, 'facts', 'Details', [
+									problemRow(screen, directory, 'restarts-problem', app.restartProblem),
+									...Array.map(facts, fact => factRow(screen, fact))
+								])
+						]
+					})
 			),
-		read: app.charted ? historyRead(screen, directory.board) : READY,
+		read: READY,
 		subtitle: app.subtitle,
 		title: app.name,
 		toolbar

@@ -14,7 +14,7 @@ import {hues} from '@deslop/components/styles'
 import type {DeployScreen} from '#app'
 
 import {detail} from '#app-detail/iphone.ts'
-import {dialogSheet} from '#exposures/iphone.ts'
+import {dialogSheet, failureSheet} from '#exposures/iphone.ts'
 import {directoryOf, home} from '#machine/iphone.ts'
 
 // The question a Restart waits on, as the system's alert: Cancel, then Restart.
@@ -84,9 +84,12 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 								choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen)
 							}
 						},
-						retry: screen.retry
+						retry: screen.retry,
+						// Each Restart or Expose that lands or fails, as one haptic.
+						writes: screen.writes
 					}),
-					overlay(h, system, {sheet: dialogSheet(h, screen, scheme)}),
+					overlay(h, system, {sheet: dialogSheet(screen, scheme)}),
+					overlay(h, system, {sheet: failureSheet(screen)}),
 					restartQuestion(screen),
 					accountAlert<never>(system, screen.accountSignOut)
 				)

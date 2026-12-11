@@ -61,7 +61,7 @@ it('lists each executable once with what its live instances hold together, heavi
 		Option.some(hour([track('node', 99, 60)]))
 	)
 	assert.deepStrictEqual(
-		Array.map(rows, row => [row.label, row.memory]),
+		Array.map(rows, row => [row.label, row.value]),
 		[
 			['node', '55 MB'],
 			['supervisor', '45 MB'],
@@ -70,17 +70,17 @@ it('lists each executable once with what its live instances hold together, heavi
 	)
 })
 
-it('adds what stopped in the last hour after the live processes, at its last reading, and leaves out older ones', () => {
+it('adds what stopped in the last hour after the live processes, marked stopped, and leaves out older ones', () => {
 	const rows = processRows(
 		{...service, processes: Option.some([process('server', 1, 0, 10)])},
 		now,
 		Option.some(hour([track('retired', 7, 240, 60), track('older', 900, 3610)]))
 	)
 	assert.deepStrictEqual(
-		Array.map(rows, row => [row.label, row.memory]),
+		Array.map(rows, row => [row.label, row.value]),
 		[
 			['server', '10 MB'],
-			['retired', '7 MB']
+			['retired', 'Stopped']
 		]
 	)
 	assert.isEmpty(processRows(service, now, Option.none()))

@@ -1,15 +1,16 @@
 import {Array, Function, Match, Option, pipe} from 'effect'
 
 import {SLOTS, momentLabel, ticksOf} from '@deslop/components/board'
+import {swipeRow} from '@deslop/components/native/commands'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {heroMetrics} from '@deslop/components/native/hero'
 import {BoardState} from '@deslop/components/native/mirror'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
+import {Modifier} from '@deslop/components/native/modifiers'
 import {chartCell, list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
-import {shownItem} from '@deslop/components/panes'
+import {READY, shownItem} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -17,17 +18,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
-import {
-	MACHINE,
-	boardOfHistory,
-	cpuBarsOf,
-	cpuLabel,
-	historyRead,
-	indexOf,
-	memoryAt,
-	memoryBarsOf,
-	usedLabel
-} from './screen.ts'
+import {MACHINE, boardOfHistory, cpuBarsOf, cpuLabel, indexOf, memoryAt, memoryBarsOf, usedLabel} from './screen.ts'
 import type {Board, HistoryNotice} from './screen.ts'
 
 import type {AppId} from '#inventory/contract.ts'
@@ -35,6 +26,9 @@ import {cover} from '#inventory/iphone.ts'
 import {SECTIONS, shown} from '#inventory/screen.ts'
 import {itemOwner} from '#inventory/shared.ts'
 import {bytesLabel} from '#metrics/screen.ts'
+
+// The chart's height on the home, and under a detail's title.
+const CHART_HEIGHT = {detail: 110, home: 150} as const
 
 // What both columns draw from: the history as a board over the range, the app's hue, and the scheme.
 export type Directory = {
@@ -72,21 +66,70 @@ function noticeRow(screen: DeployScreen, directory: Directory, id: string, notic
 	})
 }
 
-// The machine's history notice in its own section under its chart.
-export function noticeSection(
-	screen: DeployScreen,
-	directory: Directory,
-	key: string,
-	notice: Option.Option<HistoryNotice>
-) {
-	return Option.getOrUndefined(
-		Option.map(notice, found => section<never>(system, key, '', noticeRow(screen, directory, key, found)))
-	)
-}
-
 // Why a section's history may be missing, with Retry, in the section it belongs to.
 export function problemRow(screen: DeployScreen, directory: Directory, id: string, problem: Option.Option<string>) {
 	return Option.getOrUndefined(Option.map(problem, line => noticeRow(screen, directory, id, {line, retry: true})))
+}
+
+// The cells a history's chart takes in a list: the chart with any notice under it, why there is none, with Retry, or its place while the history loads. Only these wait on the history; the rows around them never do.
+function historyCells(
+	screen: DeployScreen,
+	directory: Directory,
+	height: number,
+	chart: (board: Board) => ReturnType<typeof chartCell<never>>
+) {
+	const board = Option.getOrUndefined(directory.board)
+	if (board !== undefined) {
+		return [
+			chart(board),
+			// What the history says of itself, in its own section under its chart.
+			Option.getOrUndefined(
+				Option.map(screen.historyNotice, found =>
+					section<never>(system, 'history', '', noticeRow(screen, directory, 'history', found))
+				)
+			)
+		]
+	}
+	if (screen.historyFailed) {
+		return [
+			section<never>(
+				system,
+				'history',
+				'',
+				noticeRow(screen, directory, 'history', {line: 'Couldn’t load history', retry: true})
+			)
+		]
+	}
+	// A figure and the bars' place, drawn as the system's placeholder at the size the chart takes, so nothing under it moves when the bars land.
+	return [
+		section<never>(
+			system,
+			'chart',
+			'',
+			system
+				.Column<never>()
+				.key('chart')
+				.prop('alignment', 'leading')
+				.prop('spacing', 12)
+				.prop('modifiers', [
+					Modifier.cases.redacted.make({reasons: ['placeholder']}),
+					Modifier.cases.accessibilityLabel.make({label: 'Loading history'})
+				])
+				.children(
+					system
+						.Text<never>()
+						.prop('text', '00.0 GB Memory')
+						.prop('modifiers', [
+							Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('bold')})
+						]),
+					system
+						.Column<never>()
+						.prop('modifiers', [
+							Modifier.cases.frame.make({height: Option.some(height), maxWidth: Option.some(Infinity)})
+						])
+				)
+		)
+	]
 }
 
 // What the moment under a finger read, else the latest: every number follows it.
@@ -132,17 +175,25 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 			function appRow(app: DeployScreen['list'][number], options: {readonly valued: boolean}) {
 				// A job reads when it runs next, any other service what it held in the moment.
 				const reading = app.job ? app.next : shown(memoryAt(moment, Option.some(itemOwner(app.item))), bytesLabel)
-				return row<never>(system, {
-					color: pipe(
-						Match.value(app.item.health),
-						Match.when('error', Function.constant(palettes[scheme].error)),
-						Match.when('warning', Function.constant(palettes[scheme].warning)),
-						Match.orElse(Function.constant(undefined))
-					),
-					id: app.id,
-					mark: cover(scheme, app.item),
-					name: app.title,
-					value: options.valued ? reading : undefined
+				// Logs and Expose sit under a swipe on the row, so neither needs the detail first.
+				return swipeRow<never>(system, {
+					actions: app.swipe,
+					choose: screen.choose,
+					content: row<never>(system, {
+						color: pipe(
+							Match.value(app.item.health),
+							Match.when('error', Function.constant(palettes[scheme].error)),
+							Match.when('warning', Function.constant(palettes[scheme].warning)),
+							Match.orElse(Function.constant(undefined))
+						),
+						id: app.id,
+						mark: cover(scheme, app.item),
+						name: app.title,
+						// Why it needs a look, and since when, without opening it.
+						subtitle: app.reason,
+						value: options.valued ? reading : undefined
+					}),
+					id: app.id
 				})
 			}
 			return list<never>(system, {
@@ -155,23 +206,20 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 							'',
 							Array.map(needs, app => appRow(app, {valued: false}))
 						),
-					...Option.toArray(
-						Option.map(directory.board, board =>
-							chartCell<never>(system, {
-								chart: boardChart(board, directory.range, cpuBarsOf(board, directory.hue)),
-								pick: state.pick,
-								range: {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range},
-								total: Option.some({
-									unit: 'CPU',
-									value: shown(
-										Option.flatMap(moment, found => found.cpu),
-										cpuLabel
-									)
-								})
+					...historyCells(screen, directory, CHART_HEIGHT.home, board =>
+						chartCell<never>(system, {
+							chart: boardChart(board, directory.range, cpuBarsOf(board, directory.hue)),
+							pick: state.pick,
+							range: {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range},
+							total: Option.some({
+								unit: 'CPU',
+								value: shown(
+									Option.flatMap(moment, found => found.cpu),
+									cpuLabel
+								)
 							})
-						)
+						})
 					),
-					Option.isSome(directory.board) && noticeSection(screen, directory, 'history', screen.historyNotice),
 					...Option.toArray(
 						Option.map(screen.machine, machine =>
 							section<never>(
@@ -210,60 +258,69 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 	})
 }
 
-// A detail's list under its memory chart, the machine's or one service's, which waits for the board and lets a finger across it name each moment.
+// A detail's list under its memory chart, the machine's or one service's, where a finger across the bars names each moment. The list is there from the first frame: only the chart waits for the history, in a place kept for it.
 export function withChart(
 	h: PhoneHost,
+	screen: DeployScreen,
 	directory: Directory,
-	key: string,
-	id: Option.Option<AppId>,
-	rows: (chart: Option.Option<ReturnType<typeof chartCell<never>>>) => ReturnType<typeof list<never>>
+	options: {
+		// What the chart's header says under its figure, such as the service's CPU now.
+		readonly detail: Option.Option<string>
+		readonly id: Option.Option<AppId>
+		readonly key: string
+	},
+	rows: (chart: ReturnType<typeof historyCells>) => ReturnType<typeof list<never>>
 ) {
-	return Option.match(directory.board, {
-		onNone: () => rows(Option.none()),
-		onSome: board =>
-			BoardState(h, {
-				key,
-				props: {first: board.first, span: Option.some(directory.range)},
-				view: state =>
-					rows(
-						Option.some(
-							chartCell<never>(system, {
-								chart: boardChart(board, directory.range, memoryBarsOf(board, directory.hue, id)),
-								height: 110,
-								pick: state.pick,
-								total: Option.some({
-									unit: 'Memory',
-									value: shown(memoryAt(momentAt(board, Option.fromUndefinedOr(state.slot)), id), bytesLabel)
-								})
-							})
-						)
-					)
-			})
+	return BoardState(h, {
+		key: options.key,
+		props: {
+			first: Option.match(directory.board, {onNone: Function.constant(0), onSome: found => found.first}),
+			span: Option.some(directory.range)
+		},
+		view: state =>
+			rows(
+				historyCells(screen, directory, CHART_HEIGHT.detail, board =>
+					chartCell<never>(system, {
+						chart: boardChart(board, directory.range, memoryBarsOf(board, directory.hue, options.id)),
+						detail: Option.getOrUndefined(
+							Option.map(options.detail, text => ({color: palettes[directory.scheme].secondary, text}))
+						),
+						height: CHART_HEIGHT.detail,
+						pick: state.pick,
+						total: Option.some({
+							unit: 'Memory',
+							value: shown(memoryAt(momentAt(board, Option.fromUndefinedOr(state.slot)), options.id), bytesLabel)
+						})
+					})
+				)
+			)
 	})
 }
 
-// The machine's page: its memory over the range, its disk and its load.
+// The machine's page: its memory over the range, with its disk and its load under the figure.
 export function machinePage(h: PhoneHost, screen: DeployScreen, directory: Directory) {
 	return Option.match(screen.machine, {
 		onNone: () => ({content: Function.constUndefined, read: screen.inventoryRead, title: ''}),
 		onSome: machine =>
 			({
 				content: () =>
-					withChart(h, directory, `detail:${MACHINE}`, Option.none(), chart =>
-						list<never>(system, {
-							key: MACHINE,
-							rows: [
-								heroMetrics<never>(system, 'details', [
-									{label: 'MEMORY', value: machine.memory},
-									{label: 'DISK', value: machine.disk},
-									...Option.toArray(Option.map(screen.load, value => ({label: 'LOAD', value})))
-								]),
-								...Option.toArray(chart),
-								Option.isSome(chart) && noticeSection(screen, directory, 'history', screen.historyNotice)
-							]
-						})
+					withChart(
+						h,
+						screen,
+						directory,
+						{
+							detail: Option.some(
+								Array.join(
+									[`Disk ${machine.disk}`, ...Option.toArray(Option.map(screen.load, value => `Load ${value}`))],
+									' · '
+								)
+							),
+							id: Option.none(),
+							key: `detail:${MACHINE}`
+						},
+						chart => list<never>(system, {key: MACHINE, rows: chart})
 					),
-				read: historyRead(screen, directory.board),
+				read: READY,
 				title: machine.name
 			}) satisfies ColumnOptions<never>
 	})

@@ -1,4 +1,4 @@
-import {Array, Cause, Equal, Function, Option, Result, Schema, Stream, pipe} from 'effect'
+import {Array, Equal, Option, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -13,7 +13,7 @@ import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {selection, workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
-import {freePorts, listRoute, reachRequest, routeDepth, selectRoute, splitAction} from './app-detail/screen.ts'
+import {exposeRequest, freePorts, listRoute, routeDepth, selectRoute, splitAction} from './app-detail/screen.ts'
 import {DeployReads, DeployRoute, Operation, appOf, isDetail, rangeOf, selectedRange} from './reads.ts'
 import {
 	Dialog,
@@ -21,6 +21,7 @@ import {
 	Message,
 	acknowledge,
 	execute,
+	logsFrame,
 	missingApp,
 	openLogs,
 	screenOf,
@@ -30,7 +31,7 @@ import {
 import {ReachInput} from '#exposures/contract.ts'
 import {exposureInput} from '#exposures/screen.ts'
 import {ItemId} from '#inventory/contract.ts'
-import {ownerOf, rowsOf} from '#inventory/screen.ts'
+import {logLines, ownerOf, rowsOf} from '#inventory/screen.ts'
 import {workloadName} from '#inventory/shared.ts'
 import {heldOnRoute, metricsOnRoute} from '#metrics/screen.ts'
 import {serviceNotifications} from '#push/screen.ts'
@@ -52,6 +53,7 @@ const Screen = Component.define({
 		...selectHistory(model, props.route, model.inventory, {implicitDetailVisible: false}),
 		dialog: Option.none(),
 		executing: false,
+		failure: Option.none(),
 		held: heldOnRoute(model, props.route),
 		metrics: metricsOnRoute(model, props.route),
 		requested: [],
@@ -67,6 +69,7 @@ const Screen = Component.define({
 		dialog: Option.none(),
 		effectiveApp: Option.none(),
 		executing: false,
+		failure: Option.none(),
 		held: Option.none(),
 		implicitDetailVisible: false,
 		inventory: AsyncResult.initial(),
@@ -74,7 +77,8 @@ const Screen = Component.define({
 		requested: [],
 		restart: Option.none(),
 		route: $.props.route,
-		signOutAccount: Option.none()
+		signOutAccount: Option.none(),
+		writes: {count: 0, feedback: 'success' as const}
 	}),
 	parts: (p, model) => {
 		const screen = screenOf(model, p.props.now)
@@ -87,14 +91,16 @@ const Screen = Component.define({
 					if (Schema.is(TimeFrame)(action)) return Message.Range({range: action})
 					if (action === 'close') return Message.ClosedDialog()
 					if (action === 'services') return Message.Services()
+					// The Expose sheet's ✓.
+					if (action === 'expose') return Message.Expose()
 					if (action === 'tailnet' || action === 'public') return Message.ExposureKind({kind: action})
 					const target = splitAction(action)
 
 					const row = Option.getOrUndefined(Array.findFirst(screen.rows, candidate => candidate.item.id === target.id))
 					if (row === undefined) return undefined
 
-					const request = Option.getOrUndefined(reachRequest(target.action, row, freePorts(screen.rows)))
-					if (request !== undefined) return Message.OpenedExposure(request)
+					const port = Option.getOrUndefined(exposeRequest(target.action, row, freePorts(screen.rows)))
+					if (port !== undefined) return Message.OpenedExposure({port})
 					const app = Option.getOrUndefined(ownerOf(row.item))
 					if (app === undefined) return undefined
 					if (target.action === 'logs') return Message.OpenedLogs({id: app, name: workloadName(row.item)})
@@ -107,10 +113,13 @@ const Screen = Component.define({
 				chooseRow<Message>({back: Message.Back(), open: id => Option.some(Message.Select({id: ItemId.make(id)}))})
 			),
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
+			// The answers to a failed operation: OK, or ask again.
+			dismissFailure: p.part((el, event: string) => el.on(event, Message.ClosedFailure())),
 			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
 			// The confirmation of a Restart: its one answer sends the operation.
 			restartCancel: p.part((el, event: string) => el.on(event, Message.CancelRestart())),
 			restartConfirm: p.part((el, event: string, id: ItemId) => el.on(event, Message.Restart({id}))),
+			retryFailure: p.part((el, event: string) => el.on(event, Message.RetryFailed())),
 			selection: selection(p, {
 				back: Message.Back(),
 				id: appOf(model.route),
@@ -177,22 +186,7 @@ const Screen = Component.define({
 					Subscription.make('logs', id, target =>
 						observeRead(
 							DeployReads.useSync(reads => reads.logs(target)),
-							result => {
-								if (AsyncResult.isFailure(result)) {
-									return Message.Logs({
-										id: target,
-										result: Option.some(
-											Result.fail(
-												Option.match(Array.head(Cause.prettyErrors(result.cause)), {
-													onNone: Function.constant('The logs could not be read'),
-													onSome: error => error.message
-												})
-											)
-										)
-									})
-								}
-								return Message.Logs({id: target, result: Option.map(AsyncResult.value(result), Result.succeed)})
-							}
+							result => logsFrame(target, result)
 						)
 					)
 				)
@@ -204,7 +198,7 @@ const Screen = Component.define({
 			$.evolve({
 				admin: message.admin,
 				signOutAccount: message.signOutAccount,
-				...(!message.admin && {dialog: Option.none(), requested: []})
+				...(!message.admin && {dialog: Option.none(), failure: Option.none(), requested: []})
 			}),
 		AppHistory: ($, message) => {
 			if (!Option.contains($.model.effectiveApp, message.id)) return $.model
@@ -223,11 +217,12 @@ const Screen = Component.define({
 				)
 			),
 		CancelRestart: $ => $.evolve({restart: Option.none()}),
+		// A sheet always closes, even while its Expose is in flight: the operation goes on, and a failure is said over the page.
 		ClosedDialog: $ => {
-			const dialog = Option.getOrUndefined($.model.dialog)
-			if (dialog === undefined || ($.model.executing && Dialog.isAnyOf(['Expose'])(dialog))) return $.model
+			if (Option.isNone($.model.dialog)) return $.model
 			return $.evolve({closed: $.model.dialog, dialog: Option.none()})
 		},
+		ClosedFailure: $ => $.evolve({failure: Option.none()}),
 		Expose: $ => {
 			const dialog = Option.getOrUndefined($.model.dialog)
 			if (!$.model.admin || $.model.executing || dialog === undefined || !Dialog.isAnyOf(['Expose'])(dialog)) {
@@ -253,7 +248,17 @@ const Screen = Component.define({
 		Logs: ($, message) => {
 			const dialog = Option.getOrUndefined(openLogs($.model))
 			if (dialog?.id !== message.id) return $.model
-			return $.evolve({dialog: Option.some({...dialog, result: message.result})})
+			return $.evolve({
+				dialog: Option.some({
+					...dialog,
+					lines: pipe(
+						message.text,
+						Option.map(logLines),
+						Option.orElse(() => dialog.lines)
+					),
+					problem: message.problem
+				})
+			})
 		},
 		Metrics: ($, message) => {
 			if (message.range !== rangeOf($.model.route)) return $.model
@@ -261,31 +266,39 @@ const Screen = Component.define({
 		},
 		OpenedExposure: ($, message) => {
 			if (!$.model.admin || $.model.executing) return $.model
-			return $.evolve({dialog: Option.some(Dialog.cases.Expose.make({kind: message.kind, port: message.port}))})
+			return $.evolve({dialog: Option.some(Dialog.cases.Expose.make({kind: 'tailnet', port: message.port}))})
 		},
+		// Logs open while a Restart is in flight too: that is when they are read.
 		OpenedLogs: ($, message) => {
-			if (!$.model.admin || $.model.executing) return $.model
+			if (!$.model.admin) return $.model
 			return $.evolve({
-				dialog: Option.some(Dialog.cases.Logs.make({id: message.id, name: message.name, result: Option.none()}))
+				dialog: Option.some(
+					Dialog.cases.Logs.make({id: message.id, lines: Option.none(), name: message.name, problem: Option.none()})
+				)
 			})
 		},
 		OpenedUrl: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
-		Operation: ($, message) => {
-			if (!$.model.admin || $.model.executing) return $.model
-			return $.evolve({executing: true}).run(execute(message.operation, Option.some(message.requested)))
-		},
-		OperationDone: ($, message) =>
-			$.evolve({
-				closed: $.model.dialog,
-				dialog: Option.none(),
+		// Only the Expose sheet closes when its operation lands; logs opened meanwhile stay.
+		OperationDone: ($, message) => {
+			const exposed =
+				Operation.isAnyOf(['Expose'])(message.operation) && Option.exists($.model.dialog, Dialog.isAnyOf(['Expose']))
+			return $.evolve({
+				...(exposed && {closed: $.model.dialog, dialog: Option.none()}),
 				executing: false,
 				requested: Option.match(message.requested, {
 					onNone: () => $.model.requested,
 					onSome: request => acknowledge($.model.requested, request, $.props.now)
-				})
-			}),
+				}),
+				writes: {count: $.model.writes.count + 1, feedback: 'success'}
+			})
+		},
+		// The sheet the operation came from stays as it was, so the port and reach chosen survive the failure.
 		OperationFailed: ($, message) =>
-			$.evolve({dialog: Option.some(Dialog.cases.Failure.make({text: message.error})), executing: false}),
+			$.evolve({
+				executing: false,
+				failure: Option.some({error: message.error, operation: message.operation, requested: message.requested}),
+				writes: {count: $.model.writes.count + 1, feedback: 'error'}
+			}),
 		Range: ($, message) => {
 			if (!DeployRoute.isAnyOf(['Home'])($.model.route) || Option.contains($.model.route.search.range, message.range)) {
 				return $.model
@@ -315,6 +328,11 @@ const Screen = Component.define({
 						)
 				})
 			)
+		},
+		RetryFailed: $ => {
+			const failed = Option.getOrUndefined($.model.failure)
+			if (failed === undefined || !$.model.admin || $.model.executing) return $.evolve({failure: Option.none()})
+			return $.evolve({executing: true, failure: Option.none()}).run(execute(failed.operation, failed.requested))
 		},
 		Route: ($, message) => {
 			const next = $.set({
