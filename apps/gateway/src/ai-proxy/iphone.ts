@@ -2,8 +2,7 @@ import {Array, Function, Option} from 'effect'
 
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
-import {Modifier} from '@deslop/components/native/modifiers'
-import {linkRow, list, row, section} from '@deslop/components/native/pane'
+import {fact, linkRow, list, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -50,13 +49,6 @@ export function keyTile(scheme: Scheme, provider: AiProvider) {
 	})
 }
 
-// A row that says something and opens nothing: it carries no selection tag, so a tap in a list that selects leaves it alone.
-function fact(options: Parameters<typeof row<never>>[1]) {
-	return row<never>(system, options).prop('modifiers', [
-		Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
-	])
-}
-
 // What was spent by app and by model, each row ending in its spend: the home's over every key, a key's page over its own.
 export function spendSections(
 	scheme: Scheme,
@@ -70,7 +62,7 @@ export function spendSections(
 				'Apps',
 				// Each app by its icon and name, as its own server is.
 				Array.map(parts.apps, app =>
-					fact({
+					fact<never>(system, {
 						id: `app:${app.name}`,
 						mark: LogoTile<never>(system, {
 							...Option.getOrUndefined(markOf(Option.some({host: `${app.name}.mp281x.xyz`}))),
@@ -89,7 +81,7 @@ export function spendSections(
 				'models',
 				'Models',
 				Array.map(parts.models, model =>
-					fact({id: `model:${model.name}`, mono: true, name: model.name, value: spendLabel(model.use)})
+					fact<never>(system, {id: `model:${model.name}`, mono: true, name: model.name, value: spendLabel(model.use)})
 				)
 			)
 	]

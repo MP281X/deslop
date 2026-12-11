@@ -4,7 +4,7 @@ import {compactCountFormat} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import {Modifier} from '@deslop/components/native/modifiers'
-import {chartCell, list, row, section} from '@deslop/components/native/pane'
+import {chartCell, fact, list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {neutralTint, system} from '@deslop/components/native/swift-ui'
@@ -37,7 +37,7 @@ function logs(screen: ScopeScreen, scheme: Scheme, scope: LogScope, title: strin
 	return [
 		section<never>(system, `logs:${scope}`, title, [
 			...Array.map(page.entries, log =>
-				row<never>(system, logRow(scheme, {id: log.id, level: log.level, message: log.text, time: log.time}))
+				fact<never>(system, logRow(scheme, {id: log.id, level: log.level, message: log.text, time: log.time}))
 			),
 			page.more &&
 				screen.logPage(
@@ -77,7 +77,7 @@ function runs(screen: ScopeScreen, scheme: Scheme) {
 	)
 }
 
-// The chosen span's failure and attributes under its name, and its logs.
+// The chosen span's failure and attributes under its name, and its logs, none of which selects: a tap leaves the run and span chosen.
 function span(screen: ScopeScreen, scheme: Scheme, ready: Ready) {
 	const palette = palettes[scheme]
 	return [
@@ -110,7 +110,7 @@ function span(screen: ScopeScreen, scheme: Scheme, ready: Ready) {
 						)
 					),
 					...Array.map(found.fields, field =>
-						row<never>(system, {
+						fact<never>(system, {
 							action: Option.match(Option.fromUndefinedOr(field.url), {
 								onNone: Function.constUndefined,
 								onSome: url =>

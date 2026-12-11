@@ -158,6 +158,13 @@ export function row<M>(
 		)
 }
 
+// A row that says something and opens nothing, such as a span's attribute or a log line: it carries no selection tag, so a tap in a list that selects leaves the selection where it was.
+export function fact<M>(ui: SwiftUI, options: Omit<Parameters<typeof row<M>>[1], 'pending'>) {
+	return row<M>(ui, options).prop('modifiers', [
+		Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
+	])
+}
+
 // A row's one action, iOS 26's prominent Liquid Glass pill in the app's hue, such as Sign In.
 export function rowAction<M>(
 	ui: SwiftUI,
