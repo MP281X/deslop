@@ -25,4 +25,4 @@ description: 'Load before host commands on worker, starting a preview, opening a
 ## Previews and diagnostics
 
 - Start a preview from the worktree root via the project's `preview` script (`t3_project_read`): Deslop serves `APP=<app>` on a scratch port and prints its local URL (`stop` ends it); use Deploy's `create_exposure` for a tailnet URL when the Simulator or user needs it (never open a Funnel/public route).
-- **Runtime state:** Deploy's `list_apps` / `read_resource_history`. **Errors, traces, latency:** Scope's `list_operations` → `search_traces` → `read_trace` / `measure_latency`.
+- **Runtime state:** Deploy's `list_apps` / `read_resource_history`. **Errors, traces, latency:** Scope's `list_operations` → `search_traces` → `show_trace` / `measure_latency`.

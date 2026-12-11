@@ -17,9 +17,10 @@ import {searchToolHandlers, searchTools} from '#search/handlers.ts'
 import {Search} from '#search/server.ts'
 import {telemetryHandlers} from '#telemetry/handlers.ts'
 import {Telemetry} from '#telemetry/server.ts'
+import {traceAppHandlers, traceAppResource, traceAppTools} from '#traces/mcp-app.ts'
 import icon from '#web/icon.svg'
 
-const toolkit = Toolkit.merge(searchTools, ingestionTools, metricTools)
+const toolkit = Toolkit.merge(searchTools, ingestionTools, metricTools, traceAppTools)
 
 const layerServices = Layer.provideMerge(
 	Layer.mergeAll(Search.layer, Ingestion.layer, MetricReads.layer),
@@ -35,10 +36,12 @@ runApp({
 			layerRpc({group: RpcContracts, handlers: Layer.mergeAll(telemetryHandlers, activityHandlers, metricRpcHandlers)}),
 			layerMcp({
 				instructions:
-					'For an overview use list_operations; if you have a trace id, read_trace directly. search_traces finds individual requests and search_logs finds uncorrelated causes. list_metrics and query_metric read the runtime’s counters, gauges and histograms, such as rpc.requests and rpc.duration.',
-				registrations: Layer.provide(
-					McpServer.toolkit(toolkit),
-					Layer.mergeAll(searchToolHandlers, ingestionToolHandlers, metricToolHandlers)
+					'For an overview use list_operations; if you have a trace id, show_trace directly. search_traces finds individual requests and search_logs finds uncorrelated causes. list_metrics and query_metric read the runtime’s counters, gauges and histograms, such as rpc.requests and rpc.duration.',
+				registrations: McpServer.toolkit(toolkit).pipe(
+					Layer.provide(
+						Layer.mergeAll(searchToolHandlers, ingestionToolHandlers, metricToolHandlers, traceAppHandlers)
+					),
+					Layer.merge(traceAppResource)
 				)
 			})
 		),

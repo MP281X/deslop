@@ -10,6 +10,7 @@ import {
 	Number,
 	Option,
 	Order,
+	Predicate,
 	RcMap,
 	Record,
 	Schema,
@@ -52,7 +53,9 @@ const BUSIEST = 30
 
 export const asTelemetryError = Effect.mapError(
 	(cause: SqlError.SqlError | Schema.SchemaError | Cause.NoSuchElementError | TelemetryError) =>
-		TelemetryError.make({cause: Option.some(cause), message: UNAVAILABLE})
+		Predicate.isTagged(cause, 'TelemetryError')
+			? cause
+			: TelemetryError.make({cause: Option.some(cause), message: UNAVAILABLE})
 )
 
 // The tables and the live reads the page and the tools build on: what is stored, as the page watches it.

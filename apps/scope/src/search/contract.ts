@@ -8,7 +8,6 @@ import {
 	LogCursor,
 	LogId,
 	LogLevel,
-	LogPage,
 	Side,
 	Span,
 	SpanId,
@@ -144,19 +143,6 @@ export const FindTracesParams = Schema.Struct({
 	)
 })
 
-export type ReadTraceParams = typeof ReadTraceParams.Type
-export const ReadTraceParams = Schema.Struct({
-	id: Schema.annotateEncoded<typeof TraceId>({
-		description: 'The full 32-hex trace id from list_operations or search_traces.'
-	})(TraceId),
-	limit: pipe(
-		Schema.Int,
-		Schema.check(Schema.isBetween({maximum: 1000, minimum: 1})),
-		Schema.withDecodingDefaultTypeKey(Effect.succeed(100)),
-		Schema.annotateEncoded({description: 'Spans to return, 1 to 1000; default 100.'})
-	)
-})
-
 // One page of search_logs as the database answers it.
 export type LogQuery = typeof LogQuery.Type
 export const LogQuery = Schema.Struct({
@@ -248,40 +234,6 @@ export const TracesAnswer = Schema.Struct({
 	nextCursor: Schema.OptionFromOptionalKey(TraceCursor),
 	traces: Schema.Array(TraceRow)
 })
-
-export type ReadSpan = typeof ReadSpan.Type
-export const ReadSpan = Schema.Struct({
-	app: AppName,
-	at: DurationFromFiniteMillis.annotate({description: 'Start offset from the trace start in milliseconds.'}),
-	denied: Schema.OptionFromOptionalKey(Schema.Boolean),
-	error: Schema.OptionFromOptionalKey(Schema.String),
-	locator: SpanLocator,
-	ms: DurationFromFiniteMillis.annotate({description: 'Span duration in milliseconds.'}),
-	name: Schema.String,
-	parent: Schema.OptionFromOptionalKey(SpanLocator),
-	side: Schema.OptionFromOptionalKey(Side)
-})
-
-type ReadTraceAnswer = typeof ReadTraceAnswer.Type
-export const ReadTraceAnswer = Schema.Struct({
-	at: Schema.DateTimeUtcFromString.annotate({description: 'ISO-8601 trace start timestamp.'}),
-	failure: Schema.OptionFromOptionalKey(SpanLocator),
-	id: TraceId,
-	ms: DurationFromFiniteMillis,
-	omitted: Schema.OptionFromOptionalKey(Schema.Int),
-	spans: Schema.Array(ReadSpan)
-})
-
-const diagnosticMetadata = Struct.omit(ReadTraceAnswer.fields, ['spans'])
-
-export type FoundDiagnostic = typeof FoundDiagnostic.Type
-export const FoundDiagnostic = Schema.TaggedUnion({
-	Attributes: {...diagnosticMetadata, attrs: Schema.Option(ToolAttributes)},
-	Logs: {...diagnosticMetadata, page: LogPage}
-})
-
-export type DiagnosticSection = typeof DiagnosticSection.Type
-export const DiagnosticSection = Schema.Literals(['attributes', 'logs'])
 
 export type LogRow = typeof LogRow.Type
 export const LogRow = Schema.Struct({

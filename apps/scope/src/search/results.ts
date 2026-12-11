@@ -1,17 +1,4 @@
-import {
-	Array,
-	DateTime,
-	Duration,
-	Function,
-	HashSet,
-	Number,
-	Option,
-	Order,
-	Predicate,
-	Record,
-	String,
-	pipe
-} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Order, Predicate, Record, String, pipe} from 'effect'
 
 import {McpServerName, McpToolName} from './contract.ts'
 import type {
@@ -24,7 +11,7 @@ import type {
 	FoundTrace
 } from './contract.ts'
 
-import {appName, locatorOf, sideOf, spanKey} from '#telemetry/contract.ts'
+import {appName, sideOf} from '#telemetry/contract.ts'
 import type {
 	AppName,
 	Attributes,
@@ -34,9 +21,7 @@ import type {
 	Operation,
 	OperationTrace,
 	Overview,
-	Runtime,
-	SpanLocator,
-	TraceTree
+	Runtime
 } from '#telemetry/contract.ts'
 import {diagnosis} from '#telemetry/shared.ts'
 
@@ -135,68 +120,6 @@ export function compactLog(log: DiagnosticLog) {
 	} satisfies CompactLog
 }
 
-type TreeSpan = TraceTree['spans'][number]
-
-export function spanPage(tree: TraceTree, limit: number, offset: number, selected: Option.Option<SpanLocator>) {
-	const byId = Record.fromIterableBy(tree.spans, spanKey)
-	const ancestors = HashSet.fromIterable(
-		Array.unfold({id: Option.map(tree.failure, spanKey), seen: HashSet.empty<string>()}, current =>
-			pipe(
-				current.id,
-				Option.filter(id => !HashSet.has(current.seen, id)),
-				Option.flatMap(id =>
-					pipe(
-						byId,
-						Record.get(id),
-						Option.map(found => [id, {id: Option.map(found.parent, spanKey), seen: HashSet.add(current.seen, id)}])
-					)
-				)
-			)
-		)
-	)
-	const candidates = pipe(
-		tree.spans,
-		Array.sort(Order.mapInput(Order.flip(Duration.Order), (span: TreeSpan) => span.durationMs)),
-		Array.filter(span => !HashSet.has(ancestors, spanKey(span)))
-	)
-	const kept = HashSet.union(
-		ancestors,
-		HashSet.fromIterable(pipe(candidates, Array.drop(offset), Array.take(limit), Array.map(spanKey)))
-	)
-	const spans = pipe(
-		tree.spans,
-		Array.filter(span =>
-			Option.match(selected, {
-				onNone: () => HashSet.has(kept, spanKey(span)),
-				onSome: locator => spanKey(span) === String.toLowerCase(spanKey(locator))
-			})
-		),
-		Array.map(span => {
-			const failedSpan = span.status === 'failed'
-			return {
-				app: appName(span.service),
-				at: Duration.millis(Number.round(Duration.toMillis(span.offsetMs), 1)),
-				denied: Option.liftPredicate(true, () => span.status === 'denied'),
-				error: Option.filter(diagnosis(span), () => failedSpan),
-				locator: locatorOf(span),
-				ms: Duration.millis(Number.round(Duration.toMillis(span.durationMs), 1)),
-				name: span.name,
-				parent: span.parent,
-				side: sideOf(span.service, span.runtime)
-			}
-		})
-	)
-	return {
-		at: tree.start,
-		failure: tree.failure,
-		id: tree.id,
-		ms: Duration.millis(Number.round(Duration.toMillis(tree.durationMs), 1)),
-		nextOffset: Option.liftPredicate(offset + limit, next => Option.isNone(selected) && next < candidates.length),
-		omitted: Option.liftPredicate(tree.spans.length - spans.length, count => count > 0),
-		spans
-	}
-}
-
 export function pageOf<A>(rows: readonly A[], limit: number) {
 	const items = Array.take(rows, limit)
 	return {items, last: Option.filter(Array.last(items), () => rows.length > limit)}
@@ -262,4 +185,71 @@ export function operationPage(overview: Overview, last: Option.Option<CountedOpe
 		}),
 		nextCursor: Option.map(last, row => operationPlace(row.app, row))
 	} satisfies OperationsAnswer
+}
+
+// Offsets count UTF-16 units; a window that would split a character takes all of it, and the next window skips the half already given.
+export function sliceWhole(text: string, offset: number, limit: number) {
+	const startsInside = pipe(
+		text,
+		String.charCodeAt(offset),
+		Option.exists(Number.between({maximum: 0xdf_ff, minimum: 0xdc_00}))
+	)
+	const endsInside = pipe(
+		text,
+		String.charCodeAt(offset + limit - 1),
+		Option.exists(Number.between({maximum: 0xdb_ff, minimum: 0xd8_00}))
+	)
+	return String.slice(text, offset + (startsInside ? 1 : 0), offset + limit + (endsInside ? 1 : 0))
+}
+
+// The leading rows whose text fits 64,000 characters, always at least one; past it, a page ends early and its continuation picks up the rest.
+export function withinBudget<A>(rows: readonly A[], size: (row: A) => number) {
+	const [, kept] = Array.mapAccum(rows, 0, (used, row, index) => {
+		const total = used + size(row)
+		return [total, Option.liftPredicate(row, () => index === 0 || total <= 64_000)] as const
+	})
+	return Array.getSomes(Array.takeWhile(kept, Option.isSome))
+}
+
+export function attributeWindow(
+	attrs: Readonly<Record<string, string | number | boolean>>,
+	input: {
+		attribute: Option.Option<string>
+		attributeCursor: Option.Option<string>
+		textLimit: number
+		textOffset: number
+	}
+) {
+	const entries = pipe(
+		attrs,
+		Record.toEntries,
+		Array.sort(Order.mapInput(Order.String, (entry: readonly [string, string | number | boolean]) => entry[0])),
+		Array.filter(
+			entry =>
+				Option.match(input.attribute, {onNone: Function.constTrue, onSome: key => entry[0] === key}) &&
+				Option.match(input.attributeCursor, {onNone: Function.constTrue, onSome: cursor => entry[0] > cursor})
+		)
+	)
+	const page = Array.take(entries, 20)
+	return {
+		attributes: pipe(
+			page,
+			Array.map(entry => {
+				if (Predicate.isString(entry[1])) {
+					return [entry[0], sliceWhole(entry[1], input.textOffset, input.textLimit)] as const
+				}
+				return entry
+			}),
+			Record.fromEntries
+		),
+		nextAttribute: pipe(
+			page,
+			Array.last,
+			Option.filter(() => entries.length > page.length),
+			Option.map(entry => entry[0])
+		),
+		nextTextOffset: Option.liftPredicate(input.textOffset + input.textLimit, () =>
+			Array.some(page, entry => Predicate.isString(entry[1]) && entry[1].length > input.textOffset + input.textLimit)
+		)
+	}
 }
