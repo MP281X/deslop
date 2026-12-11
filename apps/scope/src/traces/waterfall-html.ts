@@ -37,6 +37,7 @@ const failed = message => { out.innerHTML = '<div class="note bad">' + esc(messa
 
 let traceId, current, head = '', rows = []
 const open = new Map()
+let opens = 0
 
 // The waterfall starts from a successful verdict, so a failed read never turns into a grid.
 app.onResult(result => {
@@ -116,12 +117,14 @@ out.addEventListener('click', async event => {
   const index = Number(element.dataset.i), row = rows[index], span = slowest(row)
   const redraw = () => draw(current)
   if (open.has(index)) { open.delete(index); return redraw() }
-  open.set(index, '<i>Loading…</i>')
+  // Each open carries its own marker, so only the latest read of a row lands.
+  const loading = '<i data-open="' + ++opens + '">Loading…</i>'
+  open.set(index, loading)
   redraw()
   try {
     const detail = await app.call('trace_span', {id: traceId, spanId: span.spanId})
-    // A row closed while it loaded stays closed, and the agent is not told about it.
-    if (!open.has(index)) return
+    // A row closed or reopened while it loaded keeps its newer state, and the agent is told only once.
+    if (open.get(index) !== loading) return
     const attributes = Object.entries(detail.attributes).map(([key, value]) => '<div><i>' + esc(key) + '</i> ' + esc(value) + '</div>')
     const logs = detail.logs.map(log => '<div class="' + (log.level === 'error' || log.level === 'warn' ? 'warn' : '') + '"><i>' + esc(log.level) + '</i> ' + esc(log.message) + '</div>')
     const rest = detail.more ? '<i>The first ' + detail.logs.length + ' lines; the agent reads the rest with search_logs.</i>' : ''
@@ -129,7 +132,7 @@ out.addEventListener('click', async event => {
     app.tell('In trace ' + traceId + ' the user opened ' + span.name + ' (span ' + span.spanId + ', ' + span.app + ', ' + ms(span.ms) + ' at ' + ms(span.at) + ')' + (detail.logs.length ? '; its logs: ' + detail.logs.slice(0, 10).map(log => log.level + ' ' + log.message.slice(0, 200)).join(' | ') : '; it has no logs') + '.')
       .catch(error => out.insertAdjacentHTML('beforeend', '<div class="note bad">Could not tell the agent: ' + esc(error.message) + '</div>'))
   } catch (error) {
-    if (!open.has(index)) return
+    if (open.get(index) !== loading) return
     open.set(index, '<span class="warn">' + esc(error.message) + '</span>')
   }
   redraw()
