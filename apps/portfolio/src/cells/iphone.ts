@@ -6,7 +6,7 @@ import type {Leaf} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Scheme} from '@deslop/components/styles'
 
-import {ProfileScreen} from './screen.ts'
+import {ProfileScreen} from '#profile/screen.ts'
 
 // Portfolio's own accent, the web's primary in each appearance.
 export const ACCENTS = {dark: '#fd7357', light: '#bd4630'} satisfies Record<Scheme, string>

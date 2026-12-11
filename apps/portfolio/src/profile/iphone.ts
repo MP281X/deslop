@@ -19,9 +19,10 @@ import type {Scheme} from '@deslop/components/styles'
 
 import type {PortfolioScreen} from '#app'
 
-import {ACCENTS, PROFILE, head, profileRow, prose} from './cells.ts'
 import {ProfileScreen} from './screen.ts'
 import type {IconName} from './view.ts'
+
+import {ACCENTS, PROFILE, head, profileRow, prose} from '#cells/iphone.ts'
 
 const SYMBOLS = {
 	arrowUpRight: 'arrow.up.right',
