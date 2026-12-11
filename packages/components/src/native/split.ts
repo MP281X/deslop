@@ -21,6 +21,8 @@ export type ColumnOptions<M> = {
 	readonly bottom?: Leaf<M> | undefined
 	// The column's rows, told whether the detail stands beside the list, so the list can select the item the detail shows.
 	readonly content: (layout: {readonly beside: boolean}) => Leaf<M>
+	// A detail titled large, as a list is, when its title names all its rows, such as a series over its chapters.
+	readonly large?: boolean | undefined
 	// What the column lists, such as `Notes`: a failed read is then titled “Couldn’t Load Notes”, its problem the cause under it. Without one, the problem is the title.
 	readonly noun?: string | undefined
 	readonly read: PaneRead
@@ -196,7 +198,7 @@ export function splitPane<M>(
 				const detailColumn = column(ui, options.detail, {
 					beside: beside.beside,
 					extra: beside.beside ? listActions : Option.none(),
-					large: false,
+					large: options.detail.large === true,
 					profile: beside.beside ? profile : Option.none(),
 					retry: options.retry
 				})

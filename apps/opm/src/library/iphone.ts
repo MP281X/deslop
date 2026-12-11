@@ -162,7 +162,7 @@ function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow) {
 	})
 }
 
-// The series chosen, else the one the home lists first: its name titles every chapter, newest first. The list alone says when the chapters are loading, failed or none, so the detail waits as placeholder rows and is otherwise empty.
+// The series chosen, else the one the home lists first: its name, large, titles every chapter, newest first. The list alone says when the chapters are loading, failed or none, so the detail waits as placeholder rows and is otherwise empty.
 export function detail(screen: OpmScreen, scheme: Scheme, read: {readonly loading: boolean}) {
 	return {
 		content: () =>
@@ -176,6 +176,7 @@ export function detail(screen: OpmScreen, scheme: Scheme, read: {readonly loadin
 				),
 				selection: {id: Option.none(), select: screen.chapterChosen}
 			}),
+		large: true,
 		read: {...READY, loading: read.loading},
 		subtitle: screen.offline ? SAVED_VIEW : undefined,
 		title: screen.chapters.empty ? '' : SERIES_NAMES[screen.series]
