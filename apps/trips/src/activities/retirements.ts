@@ -5,13 +5,12 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 import {Apns} from '@deslop/runtime/server/apns'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 
-import {ActivityPropsJson, ChannelId, Retirement} from './contract.ts'
+import {ACTIVITY_NAME, ActivityPropsJson, ChannelId, Retirement} from './contract.ts'
 
 import {PushError} from '#push/contract.ts'
 import {cooldowns} from '#push/cooldown.ts'
 import {asPushError, asPushReadError, asPushSaveError} from '#push/server.ts'
 
-export const ACTIVITY_NAME = 'JourneyActivity'
 export const UNSTARTED = DateTime.makeUnsafe(0)
 
 export const retirements = Effect.gen(function* () {

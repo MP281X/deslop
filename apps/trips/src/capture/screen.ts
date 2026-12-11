@@ -8,15 +8,16 @@ import type {ImageRef} from 'expo-image-manipulator'
 
 import {clipboardOffers, clipboardRevision} from '@deslop/components/native/clipboard'
 
-import {FlightsError, TicketSource, readTicketFile, rejectBookingLink} from '#flights/contract.ts'
-import {PickedBooking, finishBookingImage} from '#flights/screen.ts'
-import type {TicketSelection} from '#flights/screen.ts'
+import type {RunningActivities} from '#activities/contract.ts'
+import {FlightsError, TicketSource, rejectBookingLink} from '#flights/contract.ts'
+import {finishBookingImage} from '#flights/screen.ts'
 
 export type ActivityModule = {
 	addListener: (event: 'activityToken', callback: (reply: unknown) => void) => {remove: () => void}
 	clipboardMetadata: (classify: boolean, ...answered: [] | [string]) => PromiseLike<unknown>
 	device: () => PromiseLike<unknown>
-	openDocument: (base64: string, name: string) => PromiseLike<void>
+	openDocument: (uri: string) => PromiseLike<void>
+	restoreActivities: (running: typeof RunningActivities.Encoded) => PromiseLike<void>
 }
 
 export const nativeCall = Effect.fn('Capture.nativeCall')(<A>(read: () => PromiseLike<A>, message: string) =>
@@ -47,17 +48,6 @@ const ImageSize = Schema.Struct({height: Schema.Finite, width: Schema.Finite})
 type FileLocation = typeof FileLocation.Type
 
 const FileLocation = Schema.Struct({uri: Schema.String})
-
-type PickedFile = typeof PickedFile.Type
-
-const PickedFile = Schema.Union([
-	Schema.Struct({canceled: Schema.Literal(false), result: Schema.instanceOf(File)}),
-	Schema.Struct({canceled: Schema.Literal(true), result: Schema.Null})
-])
-
-type FileDetails = typeof FileDetails.Type
-
-const FileDetails = Schema.Struct({size: Schema.Finite, type: Schema.String, uri: Schema.String})
 
 // Match the web picker: at most 1800 px on the long side.
 const fitted = Effect.fnUntraced(function* (source: ImageRef) {
@@ -118,27 +108,5 @@ export const clipboard = clipboardOffers<TicketSource, FlightsError>({
 	}),
 	revision: clipboardRevision((classify, ...answered) =>
 		requireNativeModule<ActivityModule>('TripsActivity').clipboardMetadata(classify, ...answered)
-	)
-})
-
-export const chooseTicket = Effect.gen(function* () {
-	const message = 'The booking file could not be opened.'
-	const picked = yield* Effect.flatMap(
-		nativeCall(() => File.pickFileAsync({mimeTypes: ['image/*', 'application/pdf']}), message),
-		decodeReply(PickedFile, message)
-	)
-	if (picked.canceled) return Option.none<TicketSelection>()
-	const file = picked.result
-	return Option.some(
-		new PickedBooking(
-			Effect.flatMap(decodeReply(FileDetails, message)(file), details =>
-				readTicketFile(details, {
-					image: bookingJpeg(details.uri),
-					imageError: 'The booking image could not be read.',
-					pdf: nativeCall(() => file.bytes(), 'The booking PDF could not be read.')
-				})
-			),
-			Option.none()
-		)
 	)
 })

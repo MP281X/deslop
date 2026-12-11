@@ -19,9 +19,11 @@ const layerActions = Layer.succeed(Handset, {
 	clipboard: Option.none(),
 	committed: Option.none(),
 	drop: Option.some(droppedBookings),
+	keepDocuments: () => Effect.void,
 	notifications: Stream.empty,
-	openDocument: document =>
+	openDocument: (_id, read) =>
 		Effect.gen(function* () {
+			const document = yield* read
 			const url = URL.createObjectURL(new Blob([new Uint8Array(document.data)], {type: document.mime}))
 			window.open(url, '_blank', 'noopener')
 			// The tab has read the ticket long before then; the page keeps no copy of it.
@@ -29,8 +31,8 @@ const layerActions = Layer.succeed(Handset, {
 		}),
 	openUrl: url => Effect.sync(() => location.assign(url)),
 	paste: pastedBookings,
-	pick: Effect.succeedNone,
-	push: Option.none()
+	push: Option.none(),
+	restoreActivities: Option.none()
 })
 
 mountPage(TripsRoute, root =>

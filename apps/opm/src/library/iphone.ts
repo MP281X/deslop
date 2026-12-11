@@ -1,7 +1,7 @@
 import {Array, HashSet, Number, Option, pipe} from 'effect'
 
 import {compactCountFormat} from '@deslop/components/format'
-import {command, contextMenu} from '@deslop/components/native/commands'
+import {swipeRow} from '@deslop/components/native/commands'
 import {seriesHero} from '@deslop/components/native/hero'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {list, row, rowAction, section} from '@deslop/components/native/pane'
@@ -175,19 +175,7 @@ function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow) {
 				),
 			system.Slot<never>().prop('name', 'content').children(chapterRing(scheme, chapter))
 		)
-	if (chapter.mark === undefined) return labeled
-	return system
-		.Swipe<never>()
-		.key(chapter.data.id)
-		.prop('modifiers', [Modifier.cases.tag.make({tag: chapter.data.id})])
-		.children(
-			contextMenu(system, labeled, [chapter.mark], screen.choose),
-			system
-				.Slot<never>()
-				.prop('name', 'actions')
-				.prop('extraProps', {allowsFullSwipe: true, edge: 'trailing'})
-				.children(command<never>(system, chapter.mark, screen.choose, {swiped: true}))
-		)
+	return swipeRow(system, chapter.data.id, labeled, Array.fromNullishOr(chapter.mark), screen.choose)
 }
 
 // The series chosen, else the one the home leaves beside it: series hero over every chapter, newest first.

@@ -1,11 +1,13 @@
 import {Schema, pipe} from 'effect'
 
+import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
+import {RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {DurationFromMinutes, FlightId, FlightPhase} from '#flights/contract.ts'
-import {Device, PhoneId} from '#push/contract.ts'
+import {Device, PhoneId, PushBundle, PushError} from '#push/contract.ts'
 
 // The symbols a step is drawn with, white on the Live Activity and in the day's list.
 export type Glyph = typeof Glyph.Type
@@ -100,3 +102,26 @@ export class Retirement extends Model.Class<Retirement>('Retirement')({
 
 export type ShowAction = typeof ShowAction.Type
 export const ShowAction = Schema.TaggedUnion({launch: {target: Device}, refresh: {target: Activity}})
+
+// The content-state's name every start, update and end carries.
+export const ACTIVITY_NAME = 'JourneyActivity'
+
+// A Live Activity the server keeps running on a phone, which the phone starts again on its channel when iOS dropped it, after a restart or an update.
+export type RunningActivity = typeof RunningActivity.Type
+export const RunningActivity = Schema.Struct({
+	channel: ChannelId,
+	name: Schema.Literal(ACTIVITY_NAME),
+	props: ActivityPropsJson,
+	url: Schema.String
+})
+
+export type RunningActivities = typeof RunningActivities.Type
+export const RunningActivities = Schema.Array(RunningActivity)
+
+export const ActivitiesRpcs = RpcGroup.make(
+	Rpc.make('activities.running', {
+		error: PushError,
+		payload: Schema.Struct({bundle: PushBundle, phone: PhoneId}),
+		success: RunningActivities
+	})
+).middleware(RpcMember)

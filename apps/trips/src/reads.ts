@@ -108,8 +108,7 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* TripsReads
-			const device = yield* Handset
-			const committed = Option.getOrElse(device.committed, () => Effect.void)
+			const committed = Option.getOrElse((yield* Handset).committed, () => Effect.void)
 			const registry = yield* AtomRegistry.AtomRegistry
 
 			return request =>
@@ -158,14 +157,11 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 							)
 						}
 
-						const picked = yield* Option.isSome(request.intent.selection)
-							? Effect.succeed(request.intent.selection)
-							: device.pick
-						if (Option.isNone(picked)) return ImportOutcome.cases.Cancelled.make({})
-						if (Option.exists(picked.value.generation, chosen => chosen !== generation)) {
+						if (Option.isNone(request.intent.selection)) return ImportOutcome.cases.Cancelled.make({})
+						if (Option.exists(request.intent.selection.value.generation, chosen => chosen !== generation)) {
 							return ImportOutcome.cases.Cancelled.make({})
 						}
-						return yield* send(picked.value.read, picked)
+						return yield* send(request.intent.selection.value.read, request.intent.selection)
 					}),
 					effect => {
 						if (
@@ -213,7 +209,7 @@ export class OpenDocument extends Command.Service<OpenDocument>()('Trips/OpenDoc
 			const reads = yield* TripsReads
 			const registry = yield* AtomRegistry.AtomRegistry
 			const handset = yield* Handset
-			return request => Effect.flatMap(reads.document(registry, request.id), doc => handset.openDocument(doc))
+			return request => handset.openDocument(request.id, reads.document(registry, request.id))
 		})
 	)
 }

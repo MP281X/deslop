@@ -40,8 +40,7 @@ export class ImportError extends Schema.TaggedError<ImportError>()('ImportError'
 	reason: Schema.Literals(['bare-url', 'no-flight', 'code-only', 'invalid-segments', 'preparation-timeout'])
 }) {}
 
-export const bookingInstructions =
-	'Copy the booking text, choose an image or PDF, or share a Wallet pass from your iPhone.'
+export const bookingInstructions = 'Share a booking email, image, PDF or Wallet pass to Trips, or paste its text.'
 export const bareUrlMessage = 'Use booking text, an image or a PDF instead.'
 
 export const rejectBookingLink = Effect.fn('Flights.rejectBookingLink')(function* (text: string) {

@@ -1,8 +1,8 @@
-import {Effect, Filter, Layer, MutableRef, Option, Queue, Schema, Stream, String} from 'effect'
+import {Array, Effect, Filter, HashSet, Layer, MutableRef, Option, Queue, Record, Schema, Stream, String} from 'effect'
 
 import {Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
-import {File, Paths} from 'expo-file-system'
+import {Directory, File, Paths} from 'expo-file-system'
 import {notificationAsync, NotificationFeedbackType} from 'expo-haptics'
 import {
 	addNotificationResponseReceivedListener,
@@ -25,15 +25,20 @@ import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 import {TripsApp} from '#app'
 import {layerTrips} from '#reads'
 
+import type {RunningActivities} from '#activities/contract.ts'
 import {Handset} from '#board/screen.ts'
 import type {Tap} from '#board/screen.ts'
-import {nativeCall, decodeReply, modal, clipboard, chooseTicket} from '#capture/screen.ts'
+import {nativeCall, decodeReply, modal, clipboard} from '#capture/screen.ts'
 import type {ActivityModule} from '#capture/screen.ts'
-import {FlightId} from '#flights/contract.ts'
+import {FlightId, FlightsError} from '#flights/contract.ts'
+import type {BookingDocument, DocumentId, DocumentMime} from '#flights/contract.ts'
 import {TripsRoute, flightRoute, targetOf} from '#itinerary/contract.ts'
 import {PushPhone} from '#push/screen.ts'
 import {scheme, sessionKey, sessionService} from '#push/shared.ts'
 import {nativeWorkspace} from '#workspace/iphone.ts'
+
+const EXTENSIONS = {'application/pdf': 'pdf', 'image/jpeg': 'jpg'} satisfies Record.ReadonlyRecord<DocumentMime, string>
+const TICKET_FAILED = 'The ticket could not be kept on this iPhone.'
 
 function snapshotFileFor(entry: SnapshotEntry) {
 	const name = `trips.snapshot.${entry}`
@@ -61,6 +66,30 @@ const snapshots = {
 	remove: entry => snapshotFileFor(entry).remove,
 	write: (entry, text) => snapshotFileFor(entry).write(text)
 } satisfies SnapshotStorage
+
+// The tickets of the flights ahead, kept whole in the app's own files.
+const tickets = new Directory(Paths.document, 'tickets')
+
+function ticketFiles(id: DocumentId) {
+	return Array.map(Record.values(EXTENSIONS), extension => new File(tickets, `${id}.${extension}`))
+}
+
+// The kept file of a ticket, read from the server and written down first when the iPhone has none.
+const keptTicket = Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {
+	const kept = Array.findFirst(ticketFiles(id), file => file.exists)
+	if (Option.isSome(kept)) return kept.value
+	const document = yield* read
+	return yield* Effect.try({
+		catch: cause => FlightsError.make({cause: Option.some(cause), message: TICKET_FAILED}),
+		try: () => {
+			tickets.create({idempotent: true, intermediates: true})
+			const file = new File(tickets, `${id}.${EXTENSIONS[document.mime]}`)
+			file.create({overwrite: true})
+			file.writeSync(document.data)
+			return file
+		}
+	})
+})
 
 function listen(attach: () => {remove: () => void}) {
 	return Effect.acquireRelease(Effect.sync(attach), subscription => Effect.sync(() => subscription.remove()))
@@ -182,21 +211,35 @@ const layerActions = Layer.succeed(Handset, {
 		)
 	),
 	drop: Option.none(),
+	keepDocuments: (ids, read) =>
+		Effect.ignore(
+			Effect.gen(function* () {
+				const keep = HashSet.fromIterable(Array.flatMap(ids, id => Array.map(ticketFiles(id), file => file.name)))
+				yield* Effect.try({
+					catch: cause => FlightsError.make({cause: Option.some(cause), message: TICKET_FAILED}),
+					try: () => {
+						if (!tickets.exists) return
+						for (const entry of tickets.list()) if (!HashSet.has(keep, entry.name)) entry.delete()
+					}
+				})
+				yield* Effect.forEach(
+					ids,
+					id => Effect.ignore(keptTicket(id, read(id)), {log: 'Warn', message: TICKET_FAILED}),
+					{concurrency: 1, discard: true}
+				)
+			}),
+			{log: 'Warn', message: TICKET_FAILED}
+		),
 	notifications,
-	openDocument: document =>
-		Effect.asVoid(
+	openDocument: (id, read) =>
+		Effect.flatMap(keptTicket(id, read), file =>
 			nativeCall(
-				() =>
-					requireNativeModule<ActivityModule>('TripsActivity').openDocument(
-						Schema.encodeSync(Schema.Uint8ArrayFromBase64)(document.data),
-						`ticket-${document.id}.${document.mime === 'application/pdf' ? 'pdf' : 'jpg'}`
-					),
+				() => requireNativeModule<ActivityModule>('TripsActivity').openDocument(file.uri),
 				'The booking file could not be opened.'
 			)
 		),
 	openUrl: url => Effect.asVoid(nativeCall(() => Linking.openURL(url), 'The link could not be opened.')),
 	paste: Stream.empty,
-	pick: chooseTicket,
 	push: Option.some({
 		alerts,
 		device: Effect.flatMap(
@@ -204,7 +247,13 @@ const layerActions = Layer.succeed(Handset, {
 			decodeReply(PushPhone, 'iOS did not name this iPhone.')
 		),
 		starts
-	})
+	}),
+	restoreActivities: Option.some((running: typeof RunningActivities.Encoded) =>
+		nativeCall(
+			() => requireNativeModule<ActivityModule>('TripsActivity').restoreActivities(running),
+			'iOS did not show the Live Activity again.'
+		)
+	)
 })
 
 registerPhone(

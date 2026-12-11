@@ -11,6 +11,7 @@ import {
 	Semaphore,
 	Stream,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -30,6 +31,7 @@ import type {Account} from '@deslop/runtime/shared/schema'
 import {RpcContracts} from '#contracts'
 import type {FlightsReadFailure} from '#reads'
 
+import type {RunningActivities} from '#activities/contract.ts'
 import {FlightsError} from '#flights/contract.ts'
 import type {
 	BoardEvent,
@@ -42,14 +44,14 @@ import type {
 	ReadBoard,
 	TicketSource
 } from '#flights/contract.ts'
-import type {BookingCapture, ImportIntent, TicketSelection} from '#flights/screen.ts'
+import type {BookingCapture, ImportIntent} from '#flights/screen.ts'
 import {bookingPastes} from '#flights/screen.ts'
 import {byDeparture} from '#flights/shared.ts'
-import {SavedTrips, restoreTrips, savedTrips} from '#itinerary/contract.ts'
+import {SavedTrips, keptTickets} from '#itinerary/contract.ts'
 import type {LocalBoard, TripsRoute} from '#itinerary/contract.ts'
 import type {Device} from '#push/contract.ts'
 import type {PushPhone} from '#push/screen.ts'
-import {registerPhone} from '#push/screen.ts'
+import {registerPhone, restoreActivities} from '#push/screen.ts'
 
 const EMPTY: ReadBoard = {cut: Option.none(), documents: [], flights: []}
 
@@ -64,12 +66,24 @@ export class Handset extends Context.Service<
 		readonly clipboard: Option.Option<ClipboardOffers<TicketSource, FlightsError>>
 		readonly committed: Option.Option<Effect.Effect<void>>
 		readonly drop: Option.Option<(options: {available: boolean}) => Stream.Stream<ImportIntent>>
+		// Keeps a copy of each ticket on the iPhone and drops the rest, so a pass opens with no connection.
+		readonly keepDocuments: <E>(
+			ids: readonly DocumentId[],
+			read: (id: DocumentId) => Effect.Effect<BookingDocument, E>
+		) => Effect.Effect<void>
 		readonly notifications: Stream.Stream<Tap>
-		readonly openDocument: (document: BookingDocument) => Effect.Effect<void, FlightsError>
+		// Opens a ticket, from the iPhone's kept copy when it has one.
+		readonly openDocument: <E>(
+			id: DocumentId,
+			read: Effect.Effect<BookingDocument, E>
+		) => Effect.Effect<void, E | FlightsError>
 		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
 		readonly paste: Stream.Stream<ImportIntent>
-		readonly pick: Effect.Effect<Option.Option<TicketSelection>, FlightsError>
 		readonly push: Option.Option<Parameters<typeof registerPhone>[0]>
+		// Starts again on the phone the Live Activities iOS dropped.
+		readonly restoreActivities: Option.Option<
+			(running: typeof RunningActivities.Encoded) => Effect.Effect<void, FlightsError>
+		>
 	}
 >()('@deslop/trips/board/screen/Handset') {}
 
@@ -183,7 +197,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			const generation = registry.get(shell.credentials)
 			const copy = yield* snapshot.load
 			if (Option.isNone(copy) || registry.get(shell.credentials) !== generation) return Option.none<LocalBoard>()
-			return Option.some({board: restoreTrips(copy.value.value), signOut: copy.value.signOut})
+			return Option.some({board: copy.value.value, signOut: copy.value.signOut})
 		})
 
 		const signedInAtom = Atom.readable(get => {
@@ -265,14 +279,29 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				Effect.flatMap(context => writeOutcome(Effect.provideContext(effect, context)))
 			)
 		}
-		return {
-			account: shell.account,
-			boardAtoms,
-			document: (registry: AtomRegistry.AtomRegistry, id: DocumentId) =>
+		const runningOn = Effect.fnUntraced(function* (phone: PushPhone) {
+			const registry = yield* AtomRegistry.AtomRegistry
+			return yield* Client.pipe(
+				Effect.flatMap(call => call('activities.running', phone)),
+				Effect.provideContext(yield* AtomRegistry.getResult(registry, Client.runtime))
+			)
+		})
+		const restore = Option.match(Option.all([device.push, device.restoreActivities]), {
+			onNone: () => Stream.empty,
+			onSome: found =>
+				restoreActivities(Atom.toStream(signedInAtom), device.activation, found[0].device, runningOn, found[1])
+		})
+		function documentsOf(registry: AtomRegistry.AtomRegistry) {
+			return (id: DocumentId) =>
 				write(
 					registry,
 					Effect.flatMap(Client, call => call('flights.document', {id}))
-				),
+				)
+		}
+		return {
+			account: shell.account,
+			boardAtoms,
+			document: (registry: AtomRegistry.AtomRegistry, id: DocumentId) => documentsOf(registry)(id),
 			exclusive,
 			generation: shell.credentials,
 			owner: ownerAtom,
@@ -280,22 +309,24 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			refresh(registry: AtomRegistry.AtomRegistry) {
 				Option.map(registry.get(ownerAtom), account => registry.refresh(boardAtoms(account)))
 			},
-			register,
-			// The generation is the sign-in a copy is saved under; a copy never outlives it.
-			remember: AtomRegistry.AtomRegistry.pipe(
-				Effect.map(registry => registry.get(shell.credentials)),
-				Effect.map(generation =>
-					Atom.toStream(ownerAtom).pipe(
+			register: Stream.merge(register, restore),
+			// The generation is the sign-in a copy is saved under; a copy never outlives it. The tickets of the flights ahead are kept beside it.
+			remember: Stream.unwrap(
+				Effect.map(AtomRegistry.AtomRegistry, registry => {
+					const generation = registry.get(shell.credentials)
+					return Atom.toStream(ownerAtom).pipe(
 						Stream.changes,
 						Stream.switchMap(
 							Option.match({onNone: () => Stream.empty, onSome: account => Atom.toStream(boardAtoms(account))})
 						),
 						Stream.filter(AsyncResult.isSuccess),
-						Stream.tap(result => snapshot.save(generation, savedTrips(result.value))),
+						Stream.tap(result => snapshot.save(generation, Struct.pick(result.value, ['documents', 'flights']))),
+						Stream.mapEffect(result => keptTickets(result.value)),
+						Stream.changesWith(Array.makeEquivalence<DocumentId>(String.Equivalence)),
+						Stream.switchMap(ids => Stream.fromEffect(device.keepDocuments(ids, documentsOf(registry)))),
 						Stream.drain
 					)
-				),
-				Stream.unwrap
+				})
 			),
 			remove: (registry: AtomRegistry.AtomRegistry, id: FlightId) =>
 				write(

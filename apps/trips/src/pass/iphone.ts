@@ -1,7 +1,6 @@
 import {Array, Option} from 'effect'
 
-import {deleteItem} from '@deslop/components/components'
-import type {SFSymbol, ToolbarOptions} from '@deslop/components/model'
+import type {SFSymbol} from '@deslop/components/model'
 import {boardingPassHero} from '@deslop/components/native/hero'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {linkRow, list, row, section} from '@deslop/components/native/pane'
@@ -106,26 +105,6 @@ function passList(screen: TripsScreen, scheme: Scheme, id: string, pass: Boardin
 	})
 }
 
-// The detail's toolbar: the way to the airport, and Delete under a menu while the board is live.
-function toolbarOf(screen: TripsScreen, id: string) {
-	return {
-		actions: [
-			...screen.detailToolbar,
-			...(screen.local
-				? []
-				: [
-						{id: 'more', label: 'More', menu: [deleteItem(id, {disabled: screen.pending})], symbol: 'ellipsis' as const}
-					])
-		],
-		choose: (el, event, idOf) =>
-			screen.requestDelete(
-				screen.toolbar.choose(el, event, payload => Option.filter(idOf(payload), found => found !== id)),
-				event,
-				payload => Option.filter(idOf(payload), found => found === id)
-			)
-	} satisfies ToolbarOptions
-}
-
 function unavailable(title: string, symbol: SFSymbol) {
 	return {
 		// The same centred state as the list's, over the whole column, so both halves sit at one height.
@@ -156,7 +135,8 @@ export function detail(screen: TripsScreen, scheme: Scheme) {
 			read: READY,
 			subtitle: found.board.line,
 			title: found.board.title,
-			toolbar: toolbarOf(screen, found.id)
+			// Delete is the list row's swipe.
+			toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}
 		})
 	})
 }

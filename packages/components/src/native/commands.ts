@@ -1,10 +1,9 @@
-import type {Native} from '@effect/ui-native'
-
 import {Array, Option, Schema} from 'effect'
 
 import {PlatformColor} from 'react-native'
 
 import {Modifier} from './modifiers.ts'
+import type {Leaf} from './pane.ts'
 import {neutralTint} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
@@ -65,18 +64,34 @@ export function command<M>(
 	)
 }
 
-export function contextMenu<M, R>(
+// A list row's actions where iOS's own lists keep them: under a trailing swipe, where a full swipe runs the first, and under a long press. The row carries its selection tag, so it still opens on a tap.
+export function swipeRow<M>(
 	ui: SwiftUI,
-	content: Native.NoTextInput<M, R>,
+	id: string,
+	content: Leaf<M>,
 	items: readonly ToolbarMenuItemOptions[],
 	choose: ToolbarOptions['choose']
 ) {
 	if (Array.isReadonlyArrayEmpty(items)) return content
-	return ui.ContextMenu<M>().children(
-		ui.Slot<M>().prop('name', 'trigger').children(content),
-		ui
-			.Slot<M>()
-			.prop('name', 'items')
-			.children(Array.map(items, item => command<M>(ui, item, choose)))
-	)
+	return ui
+		.Swipe<M>()
+		.key(id)
+		.prop('modifiers', [
+			Modifier.cases.tag.make({tag: id}),
+			Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
+		])
+		.children(
+			ui.ContextMenu<M>().children(
+				ui.Slot<M>().prop('name', 'trigger').children(content),
+				ui
+					.Slot<M>()
+					.prop('name', 'items')
+					.children(Array.map(items, item => command<M>(ui, item, choose)))
+			),
+			ui
+				.Slot<M>()
+				.prop('name', 'actions')
+				.prop('extraProps', {allowsFullSwipe: true, edge: 'trailing'})
+				.children(Array.map(items, item => command<M>(ui, item, choose, {swiped: true})))
+		)
 }

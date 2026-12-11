@@ -23,11 +23,12 @@ import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 import type {Delivered} from '@deslop/runtime/shared/apns'
 
 import {refreshActiveActivities} from './active.ts'
-import {Activity, ActivityProps, ActivityPropsJson, ChannelId, ShowAction} from './contract.ts'
+import {ACTIVITY_NAME, Activity, ActivityProps, ActivityPropsJson, ChannelId, ShowAction} from './contract.ts'
 import type {Leg} from './contract.ts'
 import {ACTIVITY_CATEGORIES, activityPhones, holds, ridingAlerts, showPlan, startAlert, urgencyOf} from './policy.ts'
 import type {Span} from './policy.ts'
-import {ACTIVITY_NAME, UNSTARTED, retirements} from './retirements.ts'
+import {UNSTARTED, retirements} from './retirements.ts'
+import {dayUrl, runningOn} from './running.ts'
 import {startAnswers} from './start.ts'
 
 import {dayDoneOf, dayLineOf, dayStepsOf} from '#day/shared.ts'
@@ -35,12 +36,11 @@ import type {Flight, FlightId} from '#flights/contract.ts'
 import {line} from '#flights/shared.ts'
 import {delayOf, stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
-import type {Device} from '#push/contract.ts'
+import type {Device, PhoneId, PushBundle} from '#push/contract.ts'
 import {PushError} from '#push/contract.ts'
 import {payloadFingerprints} from '#push/payload.ts'
 import type {Alert} from '#push/policy.ts'
 import {Push, asPushReadError, asPushSaveError} from '#push/server.ts'
-import {schemeOf} from '#push/shared.ts'
 
 // A channel written down before its start is sent was never retired, so it carries the epoch where a retired one carries the time it was; that tells it from a started channel whose end Apple took, whose activity may be gone.
 
@@ -205,7 +205,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				aps: {
 					alert: startAlert(showing.flight, showing.now),
 					// The day's link: the phone opens the flight the day is at when it is tapped, since an activity's attributes never change.
-					attributes: {url: `${schemeOf(target.bundle)}://day/${Array.headNonEmpty(showing.journey).id}`},
+					attributes: {url: dayUrl(target.bundle, Array.headNonEmpty(showing.journey).id)},
 					'attributes-type': 'LiveActivityAttributes',
 					'content-state': {name: ACTIVITY_NAME, props: yield* Schema.encodeEffect(ActivityPropsJson)(showing.props)},
 					event: 'start',
@@ -322,6 +322,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			// Nothing reads an activity two days after it ended.
 			forgetEndedBefore,
 			list: asPushReadError(listActivities()),
+			running: (phone: {bundle: PushBundle; phone: PhoneId}) => runningOn(sql, phone),
 			// Shows the day on each app: refreshes the activity that covers the window, or starts one on the app's start token.
 			show: Effect.fn('Activities.show')(function* (
 				journey: Journey,

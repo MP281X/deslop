@@ -57,7 +57,7 @@ export function boardingPass(
 	flight: Flight,
 	flights: FlightList,
 	now: DateTime.Utc,
-	options: {readonly documents?: readonly FlightDocument[]; readonly privateDetails: boolean}
+	options: {readonly documents?: readonly FlightDocument[]} = {}
 ) {
 	const train = flight.mode === 'train'
 	const ends = endsOf(flight)
@@ -97,16 +97,13 @@ export function boardingPass(
 		fact(postOf(flight), gateAt(flight, now).current),
 		fact(
 			'Seat',
-			Option.filter(
-				travellersLine(flight, traveller => traveller.seat),
-				() => options.privateDetails
-			)
+			travellersLine(flight, traveller => traveller.seat)
 		),
 		fact(
 			'Group',
 			Option.filter(
 				travellersLine(flight, traveller => traveller.boardingGroup),
-				() => options.privateDetails && !train
+				() => !train
 			)
 		)
 	])
@@ -118,7 +115,7 @@ export function boardingPass(
 	const onStrip = HashSet.fromIterable(Array.map(facts, found => found.label))
 	const matchingDocs = Array.filter(
 		options.documents ?? Array.empty<FlightDocument>(),
-		doc => options.privateDetails && doc.flightId === flight.id
+		doc => doc.flightId === flight.id
 	)
 	const times = departureTimes(flight)
 	return {
@@ -193,7 +190,7 @@ export function boardingPass(
 		to: {city: cityOf(flight.to), code: ends.to, name: flight.to.name, time: arrivalClockOf(flight)},
 		train,
 		// Who sits where. One traveller's seat and group are the pass's own, and their cancellation is the leg's.
-		travellers: Array.flatMap(options.privateDetails ? flight.travellers : Array.empty(), (traveller, index) => {
+		travellers: Array.flatMap(flight.travellers, (traveller, index) => {
 			const cancelled = several && traveller.status === 'cancelled'
 			const subtitle = line([
 				Option.liftPredicate('Cancelled', () => cancelled),

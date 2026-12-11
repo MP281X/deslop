@@ -4,6 +4,7 @@ import {observePushTokens} from '@deslop/runtime/client/push'
 import type {ApnsToken} from '@deslop/runtime/shared/apns'
 import {AuthError, isDenied} from '@deslop/runtime/shared/auth'
 
+import {RunningActivities} from '#activities/contract.ts'
 import type {FlightsError} from '#flights/contract.ts'
 import {PhoneId, PushBundle} from '#push/contract.ts'
 import type {Device} from '#push/contract.ts'
@@ -54,5 +55,30 @@ export function registerPhone<E, R, R2>(
 					)
 			})
 		)
+	)
+}
+
+// Each time the app comes to the front signed in, the phone starts again the Live Activities the server keeps running on it and iOS dropped, after a restart or an update.
+export function restoreActivities<E, R, R2>(
+	signedIn: Stream.Stream<Option.Option<number>, never, R2>,
+	activation: Stream.Stream<void>,
+	device: Effect.Effect<PushPhone, FlightsError>,
+	running: (phone: PushPhone) => Effect.Effect<RunningActivities, E, R>,
+	restart: (running: typeof RunningActivities.Encoded) => Effect.Effect<void, FlightsError>
+) {
+	const once = Effect.ignore(
+		device.pipe(
+			Effect.flatMap(running),
+			Effect.flatMap(Schema.encodeEffect(RunningActivities)),
+			Effect.flatMap(restart)
+		),
+		{log: 'Warn', message: 'The Live Activities could not be shown again'}
+	)
+	return signedIn.pipe(
+		Stream.changes,
+		Stream.switchMap(
+			Option.match({onNone: () => Stream.empty, onSome: () => Stream.concat(Stream.make(undefined), activation)})
+		),
+		Stream.switchMap(() => Stream.fromEffect(once))
 	)
 }

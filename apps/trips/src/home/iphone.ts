@@ -1,5 +1,7 @@
 import {Array, Function, Option} from 'effect'
 
+import {deleteItem} from '@deslop/components/components'
+import {swipeRow} from '@deslop/components/native/commands'
 import {list, row, section} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
@@ -19,7 +21,7 @@ export function stateColor(scheme: Scheme, status: Option.Option<ProblemStatus>)
 	})
 }
 
-// The trips list: what needs him first, then each day's legs and the past ones, each a quiet row: where it goes, its train or flight number, when it leaves, and colour only when something is wrong with it.
+// The trips list: what needs him first, then each day's legs and the past ones, each a quiet row: where it goes, its train or flight number, when it leaves, and colour only when something is wrong with it. A swipe deletes a leg.
 export function home(screen: TripsScreen, scheme: Scheme, flights: Itinerary) {
 	return list<never>(system, {
 		key: 'home',
@@ -29,14 +31,21 @@ export function home(screen: TripsScreen, scheme: Scheme, flights: Itinerary) {
 				part.key,
 				part.title,
 				Array.map(part.legs, leg =>
-					row<never>(system, {
-						color: stateColor(scheme, leg.status),
-						id: leg.id,
-						mark: LogoTile<never>(system, {scheme, symbol: leg.symbol, tint: palettes[scheme].secondary}),
-						name: leg.name,
-						subtitle: leg.number,
-						value: leg.clock
-					})
+					swipeRow(
+						system,
+						leg.id,
+						row<never>(system, {
+							color: stateColor(scheme, leg.status),
+							id: leg.id,
+							mark: LogoTile<never>(system, {scheme, symbol: leg.symbol, tint: palettes[scheme].secondary}),
+							name: leg.name,
+							subtitle: leg.number,
+							value: leg.clock
+						}),
+						// The saved board takes no writes.
+						screen.local ? [] : [deleteItem(leg.id, {disabled: screen.pending})],
+						screen.requestDelete
+					)
 				)
 			)
 		),

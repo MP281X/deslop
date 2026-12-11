@@ -1,14 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, Schema} from 'effect'
+import {DateTime, Duration, Effect, Option, Schema} from 'effect'
 
-import {SavedTrips, restoreTrips, savedTrips} from './contract.ts'
+import {TestClock} from 'effect/testing'
 
-import {Board, FlightId, Flight, FlightTracking, Place} from '#flights/contract.ts'
+import {keptTickets} from './contract.ts'
+
+import {DocumentId, FlightId, Flight, FlightTracking, Place} from '#flights/contract.ts'
 import {boardingPass} from '#pass/screen.ts'
-
-const ROME = {city: 'Rome', code: 'FCO', name: 'Fiumicino', timeZone: 'Europe/Rome'}
-const LONDON = {city: 'London', code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'}
 
 function at(time: string) {
 	return DateTime.makeUnsafe(`2026-11-23T${time}:00Z`)
@@ -36,7 +35,7 @@ function status(time: string, state: FlightTracking['state'], departure: string)
 		state
 	})
 	const flight = Flight.make({...BOOKED, live: Option.some(live)})
-	return boardingPass(flight, [flight], now, {privateDetails: true}).status
+	return boardingPass(flight, [flight], now).status
 }
 
 it('shows the phase and puts a departure delay beside it until landing', () => {
@@ -60,64 +59,39 @@ it('shows the phase and puts a departure delay beside it until landing', () => {
 	)
 })
 
-const NOW = DateTime.makeUnsafe('2026-11-23T09:00:00Z')
-
-const FIRST = {
-	airline: 'British Airways',
-	airlineCode: 'BA',
-	arrives: DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-23T15:00:00Z')),
-	departs: DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-23T13:00:00Z')),
-	from: ROME,
-	id: '11111111-2222-4333-8444-000000000101',
-	mode: 'flight' as const,
-	number: '101',
-	to: LONDON,
-	travellers: []
+function leg(id: FlightId, arrives: DateTime.Utc) {
+	return Flight.make({
+		...BOOKED,
+		arrives,
+		departs: DateTime.subtractDuration(arrives, Duration.hours(2)),
+		id,
+		live: Option.none()
+	})
 }
 
-it('keeps the flight and drops every passenger field from a saved copy', () => {
-	const board = Schema.decodeSync(Board)({
-		documents: [],
-		flights: [
-			{
-				...FIRST,
-				travellers: [
-					{
-						boardingGroup: '2',
-						boardingPass: true,
-						confirmation: 'PRIVATE',
-						name: 'Private passenger',
-						seat: '1A',
-						status: 'cancelled',
-						ticket: 'PRIVATE-TICKET'
-					}
-				]
-			}
-		]
-	})
-	const copy = savedTrips(board)
-	assert.deepStrictEqual(Schema.encodeSync(SavedTrips)(copy).board.flights, [
-		{
-			airline: FIRST.airline,
-			airlineCode: FIRST.airlineCode,
-			arrives: FIRST.arrives,
-			cancelled: true,
-			departs: FIRST.departs,
-			from: FIRST.from,
-			id: FIRST.id,
-			mode: 'flight',
-			number: FIRST.number,
-			to: FIRST.to
-		}
-	])
-	const restored = restoreTrips(copy)
+function ticket(flightId: FlightId, id: string) {
+	return {flightId, id: DocumentId.make(id), mime: 'application/pdf' as const}
+}
 
-	const pass = boardingPass(Option.getOrThrow(Array.head(restored.flights)), restored.flights, NOW, {
-		privateDetails: false
+it.effect(
+	'keeps the tickets of flights ahead and of those landed within the day',
+	Effect.fnUntraced(function* () {
+		yield* TestClock.setTime(DateTime.toEpochMillis(at('12:00')))
+		const landed = FlightId.make('11111111-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
+		const old = FlightId.make('22222222-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
+		const ahead = FlightId.make('33333333-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
+		const kept = yield* keptTickets({
+			documents: [
+				ticket(landed, 'aaaaaaaa-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
+				ticket(old, 'bbbbbbbb-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
+				ticket(ahead, 'cccccccc-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
+			],
+			flights: [
+				leg(landed, at('09:00')),
+				leg(old, DateTime.subtractDuration(at('09:00'), Duration.days(2))),
+				leg(ahead, DateTime.addDuration(at('09:00'), Duration.days(3)))
+			]
+		})
+		assert.deepStrictEqual(kept, ['aaaaaaaa-0d0a-4a5e-9d8f-5b2a1c3d4e5f', 'cccccccc-0d0a-4a5e-9d8f-5b2a1c3d4e5f'])
 	})
-	assert.deepStrictEqual(pass.travellers, [])
-	assert.deepStrictEqual(
-		Option.map(pass.status, found => found.text),
-		Option.some('Cancelled')
-	)
-})
+)

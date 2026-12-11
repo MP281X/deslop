@@ -5,7 +5,7 @@ import {Router, Subscription} from 'effect/ui'
 import type {View, Component} from 'effect/ui'
 
 import {chooseRow, chooseToolbar} from '@deslop/components/model'
-import type {ToolbarOptions} from '@deslop/components/model'
+import type {ToolbarActionOptions, ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -29,8 +29,7 @@ import {Message, ownerOf, definition, update, toolbarButton} from './workspace/s
 
 import {FlightId} from '#flights/contract.ts'
 import type {DocumentId} from '#flights/contract.ts'
-import {bookingFile, emptyBooking, shownBoard} from '#flights/screen.ts'
-import type {TicketSelection} from '#flights/screen.ts'
+import {emptyBooking, shownBoard} from '#flights/screen.ts'
 import {directionsTo, isBooked, nextGateExpiry} from '#flights/shared.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import {itinerary} from '#itinerary/screen.ts'
@@ -74,19 +73,10 @@ const Screen = definition.make({
 		const missing = Option.isSome(target) && Option.isSome(flights) && Option.isNone(flight)
 		const notFound = TripsRoute.isAnyOf(['NotFound'])(model.route)
 		const loaded = Option.isNone(read.problem) && Option.isSome(flights) && !notFound
-		const toolbar = Array.getSomes([
-			Option.liftPredicate(
-				toolbarButton(
-					{disabled: pending, id: 'paste', label: 'Add booking', symbol: 'plus'},
-					Message.PasteVisibility({open: true})
-				),
-				() => loaded && !read.local
-			)
-		])
 		const board = pipe(
 			Option.all({flight, flights}),
 			Option.filter(() => loaded),
-			Option.map(found => boardingPass(found.flight, found.flights, now, {documents, privateDetails: !read.local}))
+			Option.map(found => boardingPass(found.flight, found.flights, now, {documents}))
 		)
 		const detailToolbar = pipe(
 			flight,
@@ -101,10 +91,7 @@ const Screen = definition.make({
 			Option.toArray
 		)
 
-		const presses = [
-			...Array.flatMap(toolbar, item => item.messages),
-			...Array.flatMap(detailToolbar, item => item.messages)
-		]
+		const presses = Array.flatMap(detailToolbar, item => item.messages)
 
 		return {
 			board,
@@ -114,19 +101,6 @@ const Screen = definition.make({
 					event,
 					Message.PasteVisibility({open: false}),
 					event === 'cancel' ? {preventDefault: true as const} : undefined
-				)
-			),
-			choose: p.part((el, event: string, select: Option.Option<(value: unknown) => Option.Option<TicketSelection>>) =>
-				el.on(event, value =>
-					pipe(
-						select,
-						Option.match({
-							onNone: () => Option.some(Option.none<TicketSelection>()),
-							onSome: chosen => Option.map(chosen(value), Option.some)
-						}),
-						Option.map(picked => Message.Import({dropped: false, input: Option.some(bookingFile(picked))})),
-						Option.getOrUndefined
-					)
 				)
 			),
 			// The row a native list's selection opens, or none after Back.
@@ -195,8 +169,9 @@ const Screen = definition.make({
 				el.on(event, Message.Import({dropped: false, input: Option.none()}), {preventDefault: true})
 			),
 			submitDisabled: pending || Option.isNone(model.paste.selection),
+			// Bookings arrive by share, paste or drop, so the list has no button of its own.
 			toolbar: {
-				actions: Array.map(toolbar, item => item.action),
+				actions: Array.empty<ToolbarActionOptions>(),
 				choose: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
 					el.on(event, payload => {
 						const actionId = idOf(payload)
