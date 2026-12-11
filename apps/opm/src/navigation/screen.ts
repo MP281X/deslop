@@ -21,7 +21,7 @@ import {SeriesResumes} from '#chapters/shared.ts'
 import {NativeArt, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
 import {MarkChoice, OpmRoute, libraryOf, placeOf, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
-import {chaptersScreen, inChapterOf, readingWindow, undrawnPages} from '#reader/screen.ts'
+import {chaptersScreen, failedSave, inChapterOf, readingWindow, undrawnPages} from '#reader/screen.ts'
 
 type Layout = typeof Layout.Type
 const Layout = Schema.Struct({layout: ReaderSize})
@@ -37,7 +37,11 @@ export const Model = Schema.Struct({
 	...NativeArt.fields,
 	offline: Schema.OptionFromUndefinedOr(Schema.Boolean),
 	resumes: SeriesResumes,
-	route: OpmRoute
+	route: OpmRoute,
+	// The last failed save the reader was told of, by its write's sequence.
+	seenSave: Schema.Natural,
+	// Each finished Read or Unread mark, and how the last one ended, for one haptic each.
+	writes: Schema.Struct({count: Schema.Natural, feedback: Schema.Literals(['error', 'success'])})
 })
 
 // What a series' Back chooses: the home again.
@@ -68,6 +72,7 @@ export const Message = UiSchema.TaggedEnum({
 	PageRetry: {src: Schema.String},
 	ReaderLayout: {size: ReaderSize},
 	Route: {route: OpmRoute},
+	SaveSeen: {},
 	Select: {id: ChapterKey}
 })
 
@@ -145,11 +150,12 @@ export function chapterSubscriptions(model: Model) {
 			)
 		),
 		next !== undefined && watchManifest(next, Message.Manifest),
-		...Array.map(readingWindow(model), page =>
-			Subscription.make(`page:${page.index}`, [model.renderer, page.src] as const, deps =>
-				Stream.map(downloadPage({...page, renderer: deps[0], src: deps[1]}), Message.PageFile)
+		...Array.map(readingWindow(model), page => {
+			const attempt = pipe(model.attempts, HashMap.get(page.src), Option.getOrElse(Function.constant(0)))
+			return Subscription.make(`page:${page.index}`, [model.renderer, page.src, attempt] as const, deps =>
+				Stream.map(downloadPage({...page, attempt: deps[2], renderer: deps[0], src: deps[1]}), Message.PageFile)
 			)
-		),
+		}),
 		// A web page that failed asks again by itself, as the iPhone's downloads do.
 		...Array.map(undrawnPages(model), page =>
 			Subscription.make(`retry:${page.index}`, page.src, src => Stream.as(pageRetries, Message.PageRetry({src})))
@@ -174,7 +180,8 @@ function filed<Page extends {index: number; src: string}>(model: Model, page: Pa
 		downloadFailed: Option.exists(file, found => Option.isNone(found.uri)),
 		file: Option.flatMap(file, found => found.uri),
 		nativeLoaded: HashSet.has(model.nativeLoaded, page.index),
-		network: Option.exists(file, found => found.network) || Option.isSome(model.offline)
+		// The account cannot be reached, so a page with no copy on the phone cannot come until the network does.
+		offline: Option.isSome(model.offline)
 	}
 }
 
@@ -280,6 +287,13 @@ export function chapterParts(
 		renderer: model.renderer,
 		// A chapters read that failed is what the page shows, before a route it does not answer.
 		routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
+		// A turn whose place could not be saved, told once while the reader is open; its alert's OK has seen it.
+		saveAlert: pipe(
+			Option.fromUndefinedOr(target === undefined ? undefined : failedSave(model, chapters.series)),
+			Option.filter(failure => failure.sequence > model.seenSave),
+			Option.map(failure => failure.cause)
+		),
+		saveSeen: p.part((el, event: string) => el.on(event, Message.SaveSeen())),
 		selection: selection(p, {
 			back: Message.Back(),
 			id: Option.map(Option.fromUndefinedOr(target), keyOf),
@@ -324,7 +338,8 @@ export function chapterParts(
 			held: Array.map(turn.held, page => filed(model, page)),
 			pages: Array.map(turn.pages, page => filed(model, page))
 		})),
-		watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
+		watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount)),
+		writes: model.writes
 	}
 }
 

@@ -1,11 +1,13 @@
-import {Array, Number, Option} from 'effect'
+import {Array, Option} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
-import {compactCountFormat} from '@deslop/components/format'
+import {failureAlert} from '@deslop/components/components'
+import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
+import type {Leaf} from '@deslop/components/native/pane'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
@@ -17,20 +19,9 @@ import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
 
 import {ReaderReady} from '#activities/iphone.ts'
-import {Series} from '#chapters/contract.ts'
 import {detail, home} from '#library/iphone.ts'
 import {toolbarOf} from '#navigation/screen.ts'
 import {Reader} from '#reader/iphone.ts'
-
-function listSubtitle(screen: OpmScreen) {
-	const freshChapters = Number.sumAll(
-		Array.map(Series.literals, series => Array.countBy(screen.shelves[series], chapter => chapter.fresh))
-	)
-	if (freshChapters > 0) return `${compactCountFormat.format(freshChapters)} new`
-	const totalChapters = Number.sumAll(Array.map(Series.literals, series => screen.shelves[series].length))
-	if (totalChapters > 0) return `${compactCountFormat.format(totalChapters)} chapters`
-	return undefined
-}
 
 // OPM's one screen: the series beside the chapters of the one chosen, and a chapter pushed over them, where the edge swipe goes back.
 export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
@@ -40,7 +31,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 			// Until the chapters are read there is nothing to list.
 			const read: PaneRead = {
 				loading: screen.waiting,
-				problem: screen.failed ? Option.some('Couldn’t load chapters') : Option.none(),
+				problem: screen.failed ? Option.some('Couldn’t Load Chapters') : Option.none(),
 				retry: true
 			}
 			const page: OpmScreen['reader'] = screen.reader
@@ -50,14 +41,14 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 			const pane = splitPane<never>(h, system, {
 				detail: detail(screen, scheme, read),
 				list: {
-					content: () => home(screen, scheme),
+					content: layout => home(screen, scheme, layout),
 					read,
-					subtitle: listSubtitle(screen),
-					subtitled: true,
 					title: 'OPM',
 					toolbar: {actions: Array.filter(toolbarOf(screen), action => action.id === 'sign-out'), choose: screen.choose}
 				},
-				retry: screen.retry
+				retry: screen.retry,
+				// Each Read or Unread mark plays one haptic once it lands or fails.
+				writes: screen.writes
 			})
 			// The stack is there to push a chapter. Without one it would hold the split alone, and a cold launch on a folded Duo would draw nothing until a resize.
 			const stack =
@@ -87,9 +78,18 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 									'pathChange'
 								)
 							)
-			return sized
-				.style(NATIVE_STYLES[scheme].frame)
-				.children(stack, accountAlert<never>(system, screen.accountSignOut))
+			return sized.style(NATIVE_STYLES[scheme].frame).children(
+				stack,
+				// A turn whose place could not be saved is the system's alert, once per failed write.
+				overlay(h, system, {
+					sheet: Option.getOrUndefined(
+						Option.map(screen.saveAlert, cause =>
+							failureAlert<Leaf<never>>({cause, dismiss: screen.saveSeen, title: 'Couldn’t Save Your Place'})
+						)
+					)
+				}),
+				accountAlert<never>(system, screen.accountSignOut)
+			)
 		})
 	})
 }

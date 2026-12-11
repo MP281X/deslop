@@ -57,7 +57,11 @@ function rowOf(
 		Option.filter(position => entry.pageCount !== 0 && !position.done && position.page > 0),
 		Option.map(position => {
 			const page = Number.min(position.page + 1, entry.pageCount)
-			return {ratio: page / entry.pageCount, text: `${page}/${entry.pageCount}`}
+			return {
+				line: `p. ${page} of ${entry.pageCount}`,
+				ratio: page / entry.pageCount,
+				text: `${page}/${entry.pageCount}`
+			}
 		}),
 		Option.getOrUndefined
 	)
@@ -85,6 +89,17 @@ function rowOf(
 }
 
 export type ChapterRow = ReturnType<typeof rowOf>
+
+// The home's series in its one order: those with a new chapter first, then the rest, each in the catalogue's order; a series with no chapters is not listed.
+export function shelfOrder(shelves: Record<Series, readonly ChapterRow[]>): readonly Series[] {
+	return pipe(
+		Series.literals,
+		Array.filter(series => Array.isReadonlyArrayNonEmpty(shelves[series])),
+		Array.sort(
+			Order.mapInput(Order.Boolean, (series: Series) => !Array.some(shelves[series], chapter => chapter.fresh))
+		)
+	)
+}
 
 // The chapter a Continue/Read CTA opens: the chapter currently in progress, else the oldest fresh chapter, else the newest chapter.
 export function resumeTarget(rows: readonly ChapterRow[]) {
@@ -165,6 +180,21 @@ export function markTurn(library: Library, places: Places, progress: Progress, m
 			series: chapter.series
 		}
 	} satisfies ReadingTurn
+}
+
+// The Read and Unread marks that finished between two reads of the places: each one a mark that waited and waits no more, landed when the saved place now agrees with it.
+export function finishedMarks(before: Places, after: Places, progress: Option.Option<Progress>) {
+	return pipe(
+		HashMap.toEntries(before),
+		Array.filter(entry => Option.contains(entry[1].mark, true) && !HashMap.has(after, entry[0])),
+		Array.map(entry =>
+			pipe(
+				progress,
+				Option.flatMap(saved => HashMap.get(saved.positions, entry[0])),
+				Option.exists(point => point.position.done === entry[1].position.done)
+			)
+		)
+	)
 }
 
 type Rows = Selection & {now: DateTime.Utc; rows: readonly ChapterRow[]}
