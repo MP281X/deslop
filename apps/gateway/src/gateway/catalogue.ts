@@ -67,6 +67,11 @@ export const makeCatalogue = Effect.gen(function* () {
 	const grants = yield* Grants
 	const upstreams = yield* Upstreams
 	const digest = yield* Digest.Digest
+	// The request a tool or page read answers, whose caller the upstream is reached for.
+	const requestHeaders = Effect.serviceOption(HttpServerRequest.HttpServerRequest).pipe(
+		Effect.flatMap(Effect.fromOption),
+		Effect.map(request => request.headers)
+	)
 	const namespaced = Effect.fnUntraced(function* (fullName: string) {
 		if (
 			fullName.length <= 64 &&
@@ -135,18 +140,20 @@ export const makeCatalogue = Effect.gen(function* () {
 	})
 	// A server's tools turn visible together, once its whole list is registered.
 	const updateVisible = Effect.fnUntraced(function* (server: ServerIdentity, names: HashSet.HashSet<string>) {
-		const namesToHide = pipe(
+		const owned = pipe(
 			Array.fromIterable(yield* Ref.get(installed)),
 			Array.filter(entry => entry[1].id === server.id),
 			Array.map(entry => entry[0])
 		)
 		const changed = yield* Ref.modify(visible, current => {
-			const next = pipe(current, HashSet.difference(HashSet.fromIterable(namesToHide)), HashSet.union(names))
+			const next = pipe(current, HashSet.difference(HashSet.fromIterable(owned)), HashSet.union(names))
 			return [!Equal.equals(current, next), next]
 		})
-		for (const entry of yield* Ref.get(installed)) {
-			if (entry[1].id === server.id && !HashSet.has(names, entry[0])) yield* remove(entry[0])
-		}
+		yield* pipe(
+			owned,
+			Array.filter(name => !HashSet.has(names, name)),
+			Effect.forEach(remove, {concurrency: 1, discard: true})
+		)
 		if (changed) yield* registry.notifications['notifications/tools/list_changed']({})
 	})
 	const resolveUpstream = Effect.fnUntraced(function* (server: ToolTarget, headers: Headers.Headers) {
@@ -198,10 +205,7 @@ export const makeCatalogue = Effect.gen(function* () {
 	const call = Effect.fnUntraced(
 		function* (server: ToolTarget, tool: McpSchema.Tool, input: unknown) {
 			yield* Effect.annotateCurrentSpan({'mcp.server': server.id, 'mcp.tool': tool.name})
-			const request = yield* Effect.flatMap(
-				Effect.serviceOption(HttpServerRequest.HttpServerRequest),
-				Effect.fromOption
-			)
+			const headers = yield* requestHeaders
 			const args = yield* Schema.decodeUnknownEffect(ToolArguments)(input ?? {})
 			return yield* withOutcome(
 				Effect.trackDuration(
@@ -210,7 +214,7 @@ export const makeCatalogue = Effect.gen(function* () {
 						outcome => ({outcome, server: server.name}),
 						withClient(
 							server,
-							request.headers,
+							headers,
 							Effect.fnUntraced(function* (client) {
 								const result = yield* client.callTool(tool, args)
 								yield* Effect.ignore(connections.called(server.id, server.generation), {
@@ -249,11 +253,7 @@ export const makeCatalogue = Effect.gen(function* () {
 	// The upstream page under its gateway name; the host reads it once per tool result.
 	const readPage = Effect.fnUntraced(
 		function* (server: ToolTarget, page: AppPage) {
-			const read = yield* withClient(
-				server,
-				(yield* Effect.flatMap(Effect.serviceOption(HttpServerRequest.HttpServerRequest), Effect.fromOption)).headers,
-				client => client.readResource(page.upstream)
-			)
+			const read = yield* withClient(server, yield* requestHeaders, client => client.readResource(page.upstream))
 			const found = pageUnder(read, page)
 			if (Option.isNone(found)) {
 				return yield* McpSchema.InternalError.make({message: `${server.name} sent no page at ${page.upstream}`})

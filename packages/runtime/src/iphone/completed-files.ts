@@ -1,4 +1,17 @@
-import {Array, Effect, Function, HashSet, MutableHashMap, MutableRef, Option, Order, Schema, String, pipe} from 'effect'
+import {
+	Array,
+	Effect,
+	Function,
+	HashSet,
+	MutableHashMap,
+	MutableRef,
+	Option,
+	Order,
+	Schema,
+	Stream,
+	String,
+	pipe
+} from 'effect'
 
 import {fetch} from 'expo/fetch'
 
@@ -61,27 +74,15 @@ function list<F, D>(dir: DirectoryTree<F, D>) {
 }
 
 function fileError(cause: unknown) {
-	return CompletedFileError.make({cause: Option.some(cause), network: false})
+	return CompletedFileError.make({cause, network: false})
 }
 
 function fileDisk<A>(use: () => A) {
 	return Effect.try({catch: fileError, try: use})
 }
 
-function appendBytes(
-	reader: ReadableStreamDefaultReader<Uint8Array>,
-	writer: Writer,
-	limit: number,
-	size = 0
-): Effect.Effect<number, CompletedFileError> {
-	return Effect.gen(function* () {
-		const part = yield* Effect.tryPromise({catch: fileError, try: () => reader.read()})
-		if (part.done) return size
-		const total = size + part.value.byteLength
-		if (total > limit) return yield* fileError('The file is too large.')
-		yield* Effect.tryPromise({catch: fileError, try: () => writer.writeBytes(part.value)})
-		return yield* appendBytes(reader, writer, limit, total)
-	})
+function networkError(cause: unknown) {
+	return CompletedFileError.make({cause, network: true})
 }
 
 const download = Effect.fnUntraced(function* <F extends StoredFile<F, D>, D>(
@@ -91,7 +92,7 @@ const download = Effect.fnUntraced(function* <F extends StoredFile<F, D>, D>(
 	limit: number
 ) {
 	const response = yield* Effect.tryPromise({
-		catch: cause => CompletedFileError.make({cause: Option.some(cause), network: true}),
+		catch: networkError,
 		try: signal =>
 			fetch(request.src, {
 				credentials: 'omit',
@@ -102,38 +103,37 @@ const download = Effect.fnUntraced(function* <F extends StoredFile<F, D>, D>(
 	const length = response.headers.get('content-length')
 	const expected = Option.flatMap(Option.fromNullOr(length), Schema.decodeOption(Schema.FiniteFromString))
 	const body = response.body
-	if (
-		response.status !== 200 ||
-		body === null ||
-		(length !== null && !Option.exists(expected, size => size > 0 && size <= limit))
-	) {
-		if (body !== null) {
-			yield* Effect.ignore(Effect.tryPromise({catch: fileError, try: () => body.cancel()}), {log: 'Warn'})
-		}
-		return yield* fileError('The server did not send a whole file.')
-	}
-	const file = yield* fileDisk(
-		() => new File(directory, request.name(String.split(response.headers.get('content-type') ?? '', ';')[0]))
-	)
-	const size = yield* Effect.acquireUseRelease(
-		fileDisk(() => {
-			file.create()
-			return file.open()
-		}),
-		writer =>
-			Effect.acquireUseRelease(
-				fileDisk(() => body.getReader()),
-				reader => appendBytes(reader, writer, limit),
-				reader => Effect.ignore(Effect.tryPromise({catch: fileError, try: () => reader.cancel()}), {log: 'Warn'})
+	if (body === null) return yield* fileError('The server did not send a body.')
+	const result = yield* Effect.acquireUseRelease(
+		// Once the file opens the stream owns cancellation.
+		Effect.onError(
+			response.status !== 200 || (length !== null && !Option.exists(expected, size => size > 0 && size <= limit))
+				? Effect.fail(fileError('The server did not send a whole file.'))
+				: fileDisk(() => {
+						const file = new File(
+							directory,
+							request.name(String.split(response.headers.get('content-type') ?? '', ';')[0])
+						)
+						file.create()
+						return {file, writer: file.open()}
+					}),
+			() => Effect.ignore(Effect.tryPromise({catch: networkError, try: () => body.cancel()}), {log: 'Warn'})
+		),
+		opened =>
+			Stream.fromReadableStream({evaluate: Function.constant(body), onError: networkError}).pipe(
+				Stream.runFoldEffect(Function.constant(0), (size, bytes) => {
+					const total = size + bytes.byteLength
+					if (total > limit) return Effect.fail(fileError('The file is too large.'))
+					return Effect.as(Effect.tryPromise({catch: fileError, try: () => opened.writer.writeBytes(bytes)}), total)
+				}),
+				Effect.map(size => ({file: opened.file, size}))
 			),
-		writer =>
-			Effect.ignore(
-				fileDisk(() => writer.close()),
-				{log: 'Warn'}
-			)
+		opened => fileDisk(() => opened.writer.close())
 	)
-	if (size === 0 || Option.exists(expected, bytes => size !== bytes)) return yield* fileError('The file is incomplete.')
-	return file
+	if (result.size === 0 || Option.exists(expected, bytes => result.size !== bytes)) {
+		return yield* fileError('The file is incomplete.')
+	}
+	return result.file
 })
 
 function access<A>(use: () => A) {
@@ -180,20 +180,16 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 		write: (entry, text) => access(() => write(new host.File(host.root, entry), text))
 	}
 
-	function savedFiles(dir: D) {
+	function savedFiles(dir: D, prefix: string) {
 		return pipe(
 			list(dir),
-			Array.filter((entry): entry is D => entry instanceof host.Directory),
+			Array.filter((entry): entry is D => entry instanceof host.Directory && String.startsWith(entry.name, prefix)),
 			Array.flatMap(entry => Array.filter(list(entry), (file): file is F => file instanceof host.File))
 		)
 	}
 
 	const existing = Effect.fnUntraced(function* (dir: D, prefix: string) {
-		const file = yield* fileDisk(() =>
-			Option.getOrUndefined(
-				Array.findFirst(savedFiles(dir), candidate => String.startsWith(candidate.parentDirectory.name, prefix))
-			)
-		)
+		const file = yield* fileDisk(() => savedFiles(dir, prefix)[0])
 		if (file === undefined) return Option.none<F>()
 		const digest = yield* Effect.option(Effect.tryPromise({catch: fileError, try: () => file.digest('MD5')}))
 		if (
@@ -229,7 +225,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 			pipe(
 				list(files),
 				Array.filter((entry): entry is D => entry instanceof host.Directory),
-				Array.flatMap(savedFiles),
+				Array.flatMap(entry => savedFiles(entry, '')),
 				Array.sortWith(candidate => candidate.lastModified ?? 0, Order.flip(Order.Number)),
 				Array.reduce(0, (size, candidate, index) => {
 					const total = size + candidate.size
@@ -304,18 +300,15 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 					}
 					yield* fileDisk(() => dir.create({intermediates: true}))
 					const source = yield* download(request, dir, host.File, limits.fileBytes)
-					const digest = yield* Effect.option(Effect.tryPromise({catch: fileError, try: () => source.digest('MD5')}))
+					const digest = yield* stamp === undefined || group === undefined
+						? Effect.succeed(Option.none<string>())
+						: Effect.option(Effect.tryPromise({catch: fileError, try: () => source.digest('MD5')}))
 					if (!(yield* fileDisk(current))) return yield* fileError('The file group changed.')
-					if (stamp !== undefined && group !== undefined) {
-						Option.match(digest, {
-							onNone: Function.constVoid,
-							onSome: hash => {
-								MutableHashMap.set(active, source.uri, {
-									current,
-									source,
-									stored: new host.File(collection, `${prefix}${hash}`, source.name)
-								})
-							}
+					if (Option.isSome(digest)) {
+						MutableHashMap.set(active, source.uri, {
+							current,
+							source,
+							stored: new host.File(collection, `${prefix}${digest.value}`, source.name)
 						})
 					}
 					MutableRef.set(opened, Option.some(source.uri))

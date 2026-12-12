@@ -9,13 +9,13 @@ import {system} from '@deslop/components/native/swift-ui'
 import {READY} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
 import type {TripsScreen} from '#app'
 
 import {endCity, passFacts} from './screen.ts'
 import type {BoardingPass, PassRow} from './screen.ts'
 
+import {notCurrent} from '#flights/screen.ts'
 import {stateColor} from '#home/iphone.ts'
 
 // A row of the pass: its name, the line under it, its one number, and colour when it is wrong.
@@ -104,7 +104,7 @@ const TICKET = [
 	Modifier.cases.buttonBorderShape.make({shape: 'capsule'})
 ]
 
-// The leg open beside or over the list: the one chosen, else the next one.
+// The leg open beside or over the list: the one chosen, else the next one or the most recent past trip.
 export function detail(screen: TripsScreen, scheme: Scheme) {
 	return Option.match(Option.all({board: screen.board, id: screen.defaultId}), {
 		// With no leg, the list says so once; the detail beside it stays blank.
@@ -159,8 +159,8 @@ export function detail(screen: TripsScreen, scheme: Scheme) {
 				}),
 				content: layout => passList(screen, scheme, found.id, found.board, {beside: layout.beside}),
 				read: READY,
-				// A saved board says so on every page it shows, the pass a push away from the list included.
-				subtitle: screen.local ? SAVED_VIEW : found.board.line,
+				// A saved board, or one kept through an outage, says so on every page it shows, the pass a push away from the list included.
+				subtitle: notCurrent(screen) ?? found.board.line,
 				title: found.board.title,
 				// Delete is the list row's swipe.
 				toolbar: {actions: screen.detailToolbar, choose: screen.toolbar.choose}

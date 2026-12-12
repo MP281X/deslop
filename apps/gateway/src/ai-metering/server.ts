@@ -96,15 +96,18 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 		)
 		return {
 			// `accepted`: the provider took the request (2xx), so a direct key's payer is known even if its usage never arrives.
-			observe: Effect.fn('AiMetering.observe')(function* (
-				key: AiKeyIdentity,
-				request: {app: Option.Option<AiApp>; at: DateTime.Utc; model: Option.Option<AiModelId>},
-				response: {accepted: boolean; sse: boolean}
-			) {
-				return yield* observation(key.provider, request, response, (entry, payer, final) =>
-					saveUsage(key, entry, payer, {finalUsage: final})
-				)
-			}),
+			observe: Effect.fn('AiMetering.observe')(
+				(
+					key: AiKeyIdentity,
+					request: {app: Option.Option<AiApp>; at: DateTime.Utc; model: Option.Option<AiModelId>},
+					response: {accepted: boolean; sse: boolean}
+				) =>
+					Effect.succeed(
+						observation(key.provider, request, response, (entry, payer, final) =>
+							saveUsage(key, entry, payer, {finalUsage: final})
+						)
+					)
+			),
 			usage: (id: UserId, period: TimeFrame) =>
 				Stream.withSpan(reports({id, period}), 'AiMetering.usage', {
 					attributes: {period, 'rpc.stream': true, userId: id}

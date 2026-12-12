@@ -27,6 +27,7 @@ import {
 	itemRead,
 	paneId,
 	requestBars,
+	sessionBars,
 	sessionLine,
 	sessionName,
 	spanOf,
@@ -153,8 +154,16 @@ export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
 		directory.people,
 		Filter.fromPredicate((person: AuthRow) => !person.waiting)
 	)
+	const drawing = Option.map(directory.board, board => ({
+		bars: requestBars(
+			board,
+			at => Array.map(board.devices, device => ({color: colorOf(device.color), value: device.allowed[at] ?? 0})),
+			colorOf(DENIED_COLOR)
+		),
+		board
+	}))
 	function rows(picked: Picked) {
-		const span = Option.map(directory.board, board => ({board, slots: spanOf(board, picked.at)}))
+		const span = Option.map(drawing, found => ({...found, slots: spanOf(found.board, picked.at)}))
 		return [
 			Array.isReadonlyArrayNonEmpty(waiting) &&
 				section(
@@ -166,11 +175,7 @@ export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
 			...Option.toArray(
 				Option.map(span, found =>
 					chartCell(h, {
-						chart: boardChart(found.board, screen, picked, {
-							...requestBars(found.board, colorOf, colorOf(DENIED_COLOR)).all,
-							height: '140px',
-							label: 'Requests'
-						}),
+						chart: boardChart(found.board, screen, picked, {...found.bars, height: '140px', label: 'Requests'}),
 						total: Option.some({
 							unit: Option.match(picked.at, {
 								onNone: Function.constant('requests'),
@@ -223,6 +228,7 @@ function unavailable(line: string) {
 
 // A session's page: its numbers and chart over the range, and End session unless it is this browser.
 function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Board, session: BoardRow) {
+	const bars = sessionBars(board, session, colorOf(session.color), colorOf(DENIED_COLOR))
 	return {
 		content: () =>
 			picking(h, `detail:${session.id}`, screen, board, picked => {
@@ -242,7 +248,7 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 						]),
 						chartCell(h, {
 							chart: boardChart(board, screen, picked, {
-								...(requestBars(board, colorOf, colorOf(DENIED_COLOR)).rows[session.id] ?? {down: [], up: []}),
+								...bars,
 								height: 'clamp(160px, 28dvh, 320px)',
 								label: `${sessionName(session)} requests`
 							}),

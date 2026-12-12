@@ -60,8 +60,6 @@ function column<M>(
 	})
 	const toolbar = withoutAccount(Option.fromUndefinedOr(pane.toolbar))
 	const extra = place.extra ?? Option.none()
-	const actions = Option.match(toolbar, {onNone: Array.empty, onSome: found => found.actions})
-	const extraActions = Option.match(extra, {onNone: Array.empty, onSome: found => found.actions})
 	const subtitle = Option.orElse(Option.fromUndefinedOr(pane.subtitle), () =>
 		Option.liftPredicate(' ', () => pane.read.loading && pane.subtitled === true)
 	)
@@ -79,15 +77,7 @@ function column<M>(
 		pane.bottom,
 		(found): found is Leaf<M> => Predicate.isNotNullish(found) && found !== false
 	)
-	if (
-		Option.isNone(place.profile) &&
-		Array.isReadonlyArrayEmpty(actions) &&
-		Array.isReadonlyArrayEmpty(extraActions) &&
-		Option.isNone(inlineSubtitle) &&
-		Option.isNone(bottom)
-	) {
-		return titledContent
-	}
+	// Keep the same parent around a live list while its profile and actions arrive.
 	return ui.Toolbar<M>().children(
 		titledContent,
 		ui
@@ -137,8 +127,8 @@ function column<M>(
 								.key(`${group.prefix}${action.id}`)
 								.prop('name', 'item')
 								.prop('extraProps', {
-									placement: action.id === 'add' ? 'primaryAction' : 'topBarTrailing',
-									visibilityPriority: action.id === 'add' ? 'high' : 'automatic'
+									placement: action.placement ?? 'topBarTrailing',
+									visibilityPriority: action.placement === 'primaryAction' ? 'high' : 'automatic'
 								})
 								.children(toolbarControl<M>(ui, action, group.found.choose, {neutral: true}))
 						)
@@ -163,9 +153,7 @@ function column<M>(
 }
 
 // The system's split in Swift, its first child the list and its second the detail.
-const split = packageView('PaneSplitView', {
-	topBeside: (node, payload: unknown, host) => host.fire(node, 'beside', payload)
-})
+const split = packageView<{beside: boolean}>('PaneSplitView', {})
 
 // One SwiftUI tree for the whole screen: the system's split view, the list beside its detail when there is room and the detail pushed over the list when there is not. The split owns its columns, scroll, search, rotation and the fold; the screen gives only what each column shows and how its writes ended.
 export function splitPane<M>(
@@ -174,6 +162,7 @@ export function splitPane<M>(
 	options: {
 		readonly detail: ColumnOptions<M>
 		readonly list: ColumnOptions<M>
+		readonly presentation?: Leaf<M> | undefined
 		readonly retry: Press
 		readonly writes?: Writes | undefined
 	}
@@ -207,22 +196,25 @@ export function splitPane<M>(
 					.key('pane')
 					.style({flex: 1})
 					.children(
-						beside.arranged(split<M>()).children(
-							ui
-								.Group<M>()
-								.key('list')
-								.prop('modifiers', [
-									Modifier.cases.navigationSplitViewColumnWidth.make({ideal: 320, max: 400, min: 280}),
-									// The list stays in the hierarchy folded or open, so it plays each write's haptic.
-									...Option.toArray(
-										Option.map(Option.fromUndefinedOr(options.writes), writes =>
-											Modifier.cases.writeHaptic.make(writes)
+						split<M>()
+							.prop('beside', beside.beside)
+							.children(
+								ui
+									.Group<M>()
+									.key('list')
+									.prop('modifiers', [
+										Modifier.cases.navigationSplitViewColumnWidth.make({ideal: 320, max: 400, min: 280}),
+										// The list stays in the hierarchy folded or open, so it plays each write's haptic.
+										...Option.toArray(
+											Option.map(Option.fromUndefinedOr(options.writes), writes =>
+												Modifier.cases.writeHaptic.make(writes)
+											)
 										)
-									)
-								])
-								.children(listColumn),
-							ui.Group<M>().key('detail').children(detailColumn)
-						)
+									])
+									.children(listColumn),
+								ui.Group<M>().key('detail').children(detailColumn)
+							),
+						options.presentation
 					)
 			}
 		})

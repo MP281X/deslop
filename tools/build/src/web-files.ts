@@ -173,8 +173,6 @@ ${frame.html}
 	)
 	yield* fs.writeFileString(
 		'tsconfig.json',
-		Option.contains(web.document, 'profile')
-			? '{"extends": "@deslop/lint/tsconfig.json"}\n'
-			: '{\n\t"extends": "@deslop/lint/tsconfig.json",\n\t"include": ["**/*", "../../packages/runtime/src/iphone/react-native.d.ts"]\n}\n'
+		'{\n\t"extends": "@deslop/lint/tsconfig.json",\n\t"include": ["**/*", "../../packages/components/src/native/react-native.d.ts", "../../packages/runtime/src/iphone/react-native.d.ts"]\n}\n'
 	)
 })

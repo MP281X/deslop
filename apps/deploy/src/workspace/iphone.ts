@@ -9,48 +9,45 @@ import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
-import {hues} from '@deslop/components/styles'
 
 import type {DeployScreen} from '#app'
 
 import {detail} from '#app-detail/iphone.ts'
 import {dialogSheet, failureSheet} from '#exposures/iphone.ts'
-import {directoryOf, home} from '#machine/iphone.ts'
+import {directoryOf, historyStatus, home} from '#machine/iphone.ts'
 
 // The question a Restart waits on, as the system's alert: Cancel, then Restart.
 function restartQuestion(screen: DeployScreen) {
 	const asked = Option.getOrUndefined(screen.restart)
 	if (asked === undefined) return undefined
 	return system
-		.Host<never>()
+		.Alert<never>()
 		.key('restart')
-		.style({height: 1, left: 0, position: 'absolute', top: 0, width: 1})
+		.prop('isPresented', true)
+		.prop('title', `Restart ${asked.name}?`)
 		.children(
+			system.Slot<never>().prop('name', 'trigger').children(system.Text<never>().prop('text', '')),
 			system
-				.Alert<never>()
-				.prop('isPresented', true)
-				.prop('title', `Restart ${asked.name}?`)
+				.Slot<never>()
+				.prop('name', 'message')
+				.children(system.Text<never>().prop('text', 'It stops, then starts again.')),
+			system
+				.Slot<never>()
+				.prop('name', 'actions')
 				.children(
-					system.Slot<never>().prop('name', 'trigger').children(system.Text<never>().prop('text', ' ')),
-					system
-						.Slot<never>()
-						.prop('name', 'message')
-						.children(system.Text<never>().prop('text', 'It stops, then starts again.')),
-					system
-						.Slot<never>()
-						.prop('name', 'actions')
-						.children(
-							screen.restartCancel(
-								system.Button<never>().prop('buttonRole', 'cancel').prop('label', 'Cancel'),
-								'buttonPress'
-							),
-							screen.restartConfirm(system.Button<never>().prop('label', 'Restart'), 'buttonPress', asked.id)
-						)
+					screen.restartCancel(
+						system.Button<never>().prop('buttonRole', 'cancel').prop('label', 'Cancel'),
+						'buttonPress'
+					),
+					screen.restartConfirm(system.Button<never>().prop('label', 'Restart'), 'buttonPress', asked.id)
 				)
 		)
 }
 
+// The count of services, or that the list isn't live, which takes its place so a saved or stale list never reads as current.
 function listSubtitle(screen: DeployScreen) {
+	const status = Option.getOrUndefined(screen.listStatus)
+	if (status !== undefined) return status
 	if (Array.isReadonlyArrayEmpty(screen.list)) return undefined
 	const errors = Array.countBy(screen.list, app => app.item.health === 'error')
 	const total = `${screen.list.length} ${screen.list.length === 1 ? 'service' : 'services'}`
@@ -61,7 +58,7 @@ function listSubtitle(screen: DeployScreen) {
 // Deploy's one screen: the machine's CPU over the range and every service beside the one chosen.
 export function Workspace(h: PhoneHost, screen: DeployScreen) {
 	return NativeTheme(h, scheme => {
-		const ui = nativeComponents<never>({hue: hues.deploy, scheme})
+		const ui = nativeComponents<never>(scheme)
 		return Option.match(shellProblem(h, ui, screen), {
 			onNone: () => {
 				const directory = directoryOf(screen, scheme)
@@ -69,6 +66,7 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 					splitPane<never>(h, system, {
 						detail: detail(h, screen, directory),
 						list: {
+							bottom: historyStatus(screen, directory),
 							content: layout => home(h, screen, directory, layout),
 							read: screen.inventoryRead,
 							subtitle: listSubtitle(screen),
@@ -84,14 +82,14 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 								choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen)
 							}
 						},
+						presentation:
+							overlay(h, system, {sheet: dialogSheet(screen, scheme) ?? failureSheet(screen)}) ??
+							restartQuestion(screen) ??
+							accountAlert<never>(system, screen.accountSignOut),
 						retry: screen.retry,
 						// Each Restart or Expose that lands or fails, as one haptic.
 						writes: screen.writes
-					}),
-					overlay(h, system, {sheet: dialogSheet(screen, scheme)}),
-					overlay(h, system, {sheet: failureSheet(screen)}),
-					restartQuestion(screen),
-					accountAlert<never>(system, screen.accountSignOut)
+					})
 				)
 			},
 			onSome: Function.identity

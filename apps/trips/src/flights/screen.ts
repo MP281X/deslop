@@ -4,6 +4,7 @@ import type {Effect} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
+import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
 import type {FlightsError, ReadBoard, TicketSource} from './contract.ts'
 
@@ -88,6 +89,13 @@ export function staleCopy(board: AsyncResult.AsyncResult<ReadBoard, unknown>, co
 	return copy
 }
 
+// What a title says when its board isn't current: a saved copy, or the live one kept through an outage; nothing when it is.
+export function notCurrent(screen: {readonly local: boolean; readonly stale: boolean}) {
+	if (screen.local) return SAVED_VIEW
+	if (screen.stale) return 'May be out of date'
+	return undefined
+}
+
 // The local board is readable through a dropped connection, but cannot offer any writes. It stands in only for a read that failed because the server can't be reached, never one still on its way or one that failed while it answers.
 export function shownBoard(model: {
 	account: AsyncResult.AsyncResult<unknown, unknown>
@@ -105,11 +113,13 @@ export function shownBoard(model: {
 		local: Option.isSome(local),
 		problem: Option.filter(problem, () => Option.isNone(local)),
 		signOut: Option.exists(local, copy => copy.signOut),
+		// The live board kept through an outage: its legs stay, but it may not be current and takes no writes.
 		snapshot: pipe(
 			local,
 			Option.map(copy => copy.board),
 			Option.orElse(() => live)
-		)
+		),
+		stale: Option.isSome(live) && AsyncResult.isFailure(model.board) && Option.isNone(problem)
 	}
 }
 
