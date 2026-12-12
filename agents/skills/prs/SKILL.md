@@ -1,48 +1,17 @@
 ---
 name: prs
-description: 'Load before opening, stacking, updating, or reviewing a pull request or merge request.'
+description: 'PR/MR review, evidence, CI failures, check notifications and stack readiness.'
 ---
 
 # Pull requests
 
-- **Unlink** PRs as soon as the host reports them merged or closed.
-- **Stacks** split only where a reviewer would otherwise lose the thread, always starting from the default branch (not another stack). Add changes as plain new commits on the owning layer (`glab stack amend` on GitLab) and restack layers above. To re-split a stack, run `gh stack init` on the new order and `gh stack submit` rather than a plain push under an old base (which makes GitHub mark the PR merged and delete its branch).
-- **GitHub squash-merge:** the user squash-merges whole stacks in T3, so every adopted stack must be linked on GitHub (`gh stack link <bottom PR> … <top PR>`). Before calling a stack ready, fetch the default branch, verify all heads and checks after any prior merge, and squash independent ready stacks in a detached scratch checkout to catch conflicts early.
+Open drafts. Name the outcome in the title. Follow the repo template. Lead with evidence, not a recap. Add context only for a non-obvious tradeoff, risk or manual step.
 
-GitHub stacks act on the checked-out branch's stack and rebase the next layer when the one below merges:
-
-```bash
-gh stack init <bottom> [<next> …]    # start, or adopt existing branches bottom first
-gh stack add <branch>                # new layer on top, checked out before its first commit
-gh stack down [n]                    # check out a lower layer to commit to it
-gh stack rebase [--upstack]          # before a push, or above a changed layer
-gh stack submit --auto               # first push: each PR a draft on its parent
-gh stack push                        # later rounds
-gh stack link <bottom PR> … <top PR> # link branches adopted with init
-gh stack unstack; gh stack init <bottom> …; gh stack submit --auto   # re-split layers
-```
-
-GitLab stacks act on the worktree's selected stack (`Draft: ` opens a draft; `sync` does not edit existing MRs; start with `glab stack infer`, not `glab stack create`):
-
-```bash
-glab stack infer --all --name <stack> origin/<default>..HEAD
-git add -A && glab stack save -m 'Draft: <title>'
-glab stack sync --skip-push --update-base
-glab stack sync
-```
-
-## Bodies
-
-- **Rewrite from the template on every push** (`.github/pull_request_template.md`; GitLab `.gitlab/merge_request_templates/Default.md`) for the current head — omit rounds, rebases, diffs the host already shows, tool names, and unactionable numbers.
-- **Above the fold:** any delta from what was approved or irreversible risk first, then the user-facing outcome, then the approved cards image plus built recordings (or a Mermaid diagram / table when there is no card).
-- **Collapsed:** place Decisions and Evidence inside `<details>` under clear headings.
-- **Verify rendering:** put each uploaded recording URL alone in its paragraph under its caption, update via `pull_request_update`, and read the rendered HTML back:
-
-```bash
-gh pr edit <n> --attach './proof.mp4'
-gh api repos/<owner>/<repo>/pulls/<n> -H 'Accept: application/vnd.github.html+json' --jq .body_html
-glab mr update <n> --description-file - --attach ./proof.mp4 <<'EOF'
-<body>
-EOF
-glab api "projects/:id/merge_requests/<n>?render_html=true" | jq -r .description_html
-```
+- **UI:** use [blind walk captures](../visuals/SKILL.md#blind-ui-walk) even without a mock. Align before/after crops; for motion show the gesture through its result. Caption only the trigger, platform and revisions not obvious in the media.
+- **Media:** inspect sanitized captures. Upload only to the PR host through T3 or MCP. If unavailable, request a one-off host upload, never substitute a local path. Give each video URL its own paragraph. Verify images and playback in the rendered PR.
+- **Other changes:** link directly to the relevant run output, trace or read-back. Performance needs matched before/after measurements. Diagrams explain; they don’t prove.
+- **Proof:** inspect the artifacts yourself. Missing, stale, inaccessible or inconclusive evidence keeps the PR in draft. Refresh affected proof after changes.
+- **CI:** on a notification read the actual head and all checks. Read failing PR logs with `ci_logs` before rerunning. For a default-branch release, use the run log for that commit, not PR checks.
+- **Review:** compare claims to the diff. Trace removed guards and probe an adjacent failure. Report introduced or reopened defects with location, trigger and consequence.
+- **Stacks:** split at review boundaries. Update the owning layer and restack above it. Pushing reordered heads against old bases can close PRs and delete branches. Keep the stack linked for the user.
+- **Ready:** refresh the default branch and confirm current heads, bases, checks, review and proof against repo rules. Repeat after intervening merges. Check independent stacks for conflicts. Unlink closed or merged PRs.

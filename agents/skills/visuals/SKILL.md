@@ -1,31 +1,43 @@
 ---
 name: visuals
-description: 'Load before a preview or device tool call, an html_render, a UI prototype, a screenshot, or a verification walk.'
+description: 'HTML proposals and comparisons, UI design, captures, recording and adversarial UI walks.'
 ---
 
-# Visuals and UI
+# Visuals
 
-App UI and rendered chat visuals follow the same design bar: if visual output looks generic, product UI will too.
+## Design
 
-## Design taste
+Start with the task and the surrounding product. Remove steps and duplicate actions. Prefer layout and familiar, accessible symbols to explanatory copy. Use Mobbin to challenge an unresolved choice: flows for journeys, screens for layout. Inspect the images on the right platform and cite any reference shown.
 
-- **Reference first:** start from a real platform reference screen (an Apple app on iOS, or an existing Deslop screen on web) and keep standard native controls.
-- **Less is more:** fix crowding by removing controls, labels, borders, and decoration rather than shrinking or nesting them.
-- **Zero clicks:** key values, warnings, options, and next actions stay visible on load — not hidden behind tabs, menus, hovers, or collapsed panels.
-- **Anti-slop:** use 1px hairlines directly on the canvas and consistent spacing/typography. Avoid curved colored top or left accent borders on rounded boxes, nested cards inside cards, gradient text, glass content cards, badges over headlines, three-icon feature rows, emoji headings, default shadcn/Lucide look, and prose restating what a visual shows.
+- **All surfaces, including proposals and MCP apps:** no nested cards. Put content directly on the canvas. Use spacing and 1px hairlines instead of padded boxes, repeated headings and colored edge accents. Keep key values, warnings and next actions visible without clicking.
+- **Web:** use the repo’s components and tokens.
+- **Deslop iOS:** use shared Effect UI and native Liquid Glass controls. Design one-handed folded and useful extra context open. Keep selection, focus, scroll and pending work across folds. Respond immediately, allow reversal and keep content still under the finger. Surface stale and failed reads.
 
-## Showing in chat
+## Showing a decision
 
-- **One template:** start from [prototype.html](references/prototype.html) for both non-UI diagrams (`SECTIONS`: `plugboard`, `timeline`, `compare`, `table`, `nodes`) and UI/option comparisons (`DECISIONS` cards). Keep pure-text answers and numbered questions in plain Markdown.
-- **Prototypes:** when a UI direction is open, draw 2–3 genuinely different approaches on the same real data and viewport (with unchanged context dimmed and differences marked), using `mobbin` tools for platform references when helpful. Drop near-copies.
-- **Visible changes:** show `Today` (live screenshot with the fault marked) beside `After` or lettered options, with advisor model badges drawn directly on picked options.
-- **Check before rendering:** run `html_preview` at widths 640 (Duo open upright) and 382, inspect both screenshots, and fix every console warning, clipping, or wrap issue before calling `html_render` by path (pass `contentHeight`, or 2000 for multi-card pages that auto-size).
-- **Handoffs:** capture only approved versions from T3's saved attachment `~/.t3/userdata/attachments/<attachmentId>.html` via `vpx playwright screenshot --viewport-size=640,800 --full-page 'file://<page>?v=<no><ver>,…' <png>`.
+Use [prototype.html](references/prototype.html) for diagrams and tables (`SECTIONS`) or UI choices (`DECISIONS`). Mark the fault on a live Today capture beside After or lettered options.
 
-## Adversarial stress walk
+For real tradeoffs, build alternatives independently from the same brief, data, states and viewport. Give each equal polish. Preview without picks or authors. Try the same task in each, then set `pick` before showing the choice. Show only options worth shipping; if just one survives, show After, not a vote.
 
-Run **one** completion walk on the finished head commit before merge (a stack's top layer only) — combining functional walking, worst-case stress testing, and user verification instead of repeating scratch walks after every edit. Re-walk only if a later fix alters UI.
+- Frame native captures in HTML; never redraw a device UI. Label the actual build and Simulator or physical device. Show motion with a recording.
+- Inspect `html_preview` at 640 and 382. Fix clipping, wrapping and console warnings before `html_render`. Reflow rather than shrink. Link long audits separately.
+- For handoffs capture only approved crops from `~/.t3/userdata/attachments/<attachmentId>.html` with `vpx playwright screenshot --viewport-size=640,800 --full-page 'file://<page>?v=<no><ver>,…' <png>`.
 
-- **Short-seller mindset:** try to break the live app on a production DB copy and hostile stress data (empty, 1 row, ~1,000 rows, long wrapping strings, non-round numbers, varied timestamps, failed RPCs, lowest access grant, truncating rows with actions hidden and shown) entered through real app data, not markup edits.
-- **Surfaces and states:** confirm the preview serves the head commit in a fresh tab. Exercise real gestures and keyboard flows across `AGENTS.md`'s web viewports (including mid-flow folded ↔ open resize) and in the Duo Simulator (light/dark, Increase Contrast, Reduce Motion, largest text, VoiceOver reading chart values, held drag not reloading, tap-away dismissing keyboard).
-- **Automated checks:** on web, run `auditPage()` (loaded once per page via `node ~/.claude/skills/visuals/references/run.js audit`) via `preview_evaluate`, and diff base vs head route captures with ImageMagick `compare` to inspect unintended visual drift. Use [recording.md](references/recording.md) for journeys, frame strips, and coverage maps when capturing PR proof.
+## Blind UI walk
+
+Before building, define the user’s goal and an observable failure. On the finished head (stack top only), give the independent walker only the goal, approved design if any, required platforms and isolated access to identified builds (base and head, head only for new flows). No click path, diff, PR, prior evidence or implementer claims.
+
+Walker: stay out of source and reports. Confirm the running build. Start at the normal entry point, complete the task, leave and return. Inspect the whole screen and the interaction at normal speed. Interrupt and recover. Use the repo’s viewports, an isolated production copy and hostile data: empty, one, many, long values, failed reads, least privilege.
+
+- **Web:** keyboard and pointer, resize mid-task. In an authorized browser session use `auditPage()` from `node references/run.js audit`.
+- **Duo Simulator:** fold mid-gesture, reverse and resume. Check jumps, keyboard focus, chart scrubbing, VoiceOver, largest text, contrast, light/dark and reduced motion/transparency. Compare like data, pose and cache state; distinguish interrupted actions.
+
+Return observations with fresh captures tied to the build, including failures and gaps. The lead inspects them against the goal. Missing, stale or ambiguous proof blocks readiness. After fixes, independently replay affected paths only.
+
+## Recording
+
+Use safe fixtures. No private tickets, notes or secrets. Stills for layout, video for interaction. Record base and head on the same journey when claiming a difference; head only for a new flow. Include the approved crop if available.
+
+- **Native:** use the bound device command to record the gesture in both poses when fold-sensitive.
+- **Web:** when browser work is requested, bracket `preview_evaluate` with `preview_recording_start` and `preview_recording_stop`. Pass the bundle from `node references/run.js journey` plus `play([...steps])`. Give each step a safe `label`; use `see` for the expected change on dynamic pages. Mark changes with `add`, `chg` and `del` selectors. See [step syntax](references/journey-step.js).
+- **Cut:** from the worktree, use the loaded skill’s absolute references path. Write `{out, before: {video, startedAt, result}, after: {…}}` and run `node references/run.js cut <file.json>`. Omit `before` for head only. For stills: `node references/run.js crop <video> <sec> <x,y,w,h> <viewportW> <out.png>`.

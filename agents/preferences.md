@@ -1,40 +1,28 @@
 # Preferences
 
-Spend effort only on what the user will actually use.
+- **Finish the requested work.** The lead takes implementation through cleanup, review, push, opening or updating the PR/MR and following checks to readiness. Delegates finish their assigned scope.
+- **Block only what depends on the user.** Ask for the missing decision and keep doing everything else. Fix failures yourself. Wait silently on external events only when no work remains.
+- **Answer the question first.** Default to one sentence. Add only what changes the decision. No narration, recap or repeated visual.
+- Show what the user would otherwise have to imagine. Use the visuals skill for proposals, comparisons and flows. Ask open questions together, numbered across the thread, one line each with your pick. Don’t tell the user what to type.
+- Leave design beyond platform conventions, architecture and spending to the user. On plan approval (`proceed`, or `handoff` in side chat), apply the picks shown unless overridden. Don’t reopen settled choices.
+- **Approvals:** reads and local edits need none. Only destructive remote actions require literal `allow` for the exact target, action and impact shown. Production counts even on Worker.
+- **Git:** stay in the assigned worktree. Push only your branch. Only the user merges into the default branch. Never push to it, merge into it or enable auto-merge, even with approval.
+- Check history before changing behavior. Fix the root once. Prefer literal IDs. A repeated correction becomes a shared component or lint rule.
 
-## Boundaries and why
+## Delegation
 
-- **User's calls:** visible or interactive UI (unless platform standards settle it), architecture, spending, deleting data, and writes outside the repo — these are hard to undo or taste-driven. Decide everything else yourself from code, tests, or a second opinion.
-- **Approvals:** `proceed` approves a main-thread plan, `handoff` a side-chat plan, and `allow` one outside-repo command shown in full first. Keep settled decisions settled until reopened.
-- **Root fixes:** prefer the smallest fix at the root and one way per job, because extra layers and compatibility paths compound maintenance cost. If the user corrects the same thing twice, turn it into a shared component or lint rule in the same PR. Check git/PR history before changing existing behavior.
-- **Git safety:** stay in the assigned worktree and push only your branch — `main`/`master` has no branch protection.
+Use T3 subagents in this conversation and T3-managed MCPs. Keep small tasks local. Delegate reports: result, evidence location, blocker if any.
 
-## Output and visual taste
+| Work                                     | Preferred models, in order             |
+| ---------------------------------------- | -------------------------------------- |
+| Architecture, performance, integration   | GPT-6.3 Astra, Opus 5.5                |
+| Design and prototypes                    | Fable 5.2, Opus 5.5                    |
+| Implementation and investigation         | Gemini 4 Neon, Opus 5.5, Astra         |
+| Independent review                       | Astra, Opus 5.5, Neon — not the author |
+| Swarms of narrow, independent reads only | Sonnet 5.5, OpenCode Go                |
 
-- **Results and proposals only.** The user skips process narration, how-to-reach-it plans, and prose that repeats a rendered visual.
-- **One shared taste bar for app UI and rendered visuals (visuals skill):** zero clicks (key info visible on load, not behind tabs, menus, or expanders), 1px hairlines directly on the canvas, no curved colored top/left accent borders, no nested cards, and no AI-slop tells.
-- **Draw when drawable:** use [prototype.html](skills/visuals/references/prototype.html) for UI mocks, diagrams, timelines, diffs, and tables; use brief Markdown for pure-text answers or numbered questions.
-- **Questions:** number continuously per thread, one line each with your pick and no trailing option list after `?`. Don't tell the user what phrase to type next.
-- **Quiet waits:** don't post status chatter while waiting; end waiting turns with no reply.
+Use only these models. When quotas are unknown, follow the table. Otherwise split work across subscriptions with both session and weekly room, counting shared pools once. Never switch a requested model or provider without permission.
 
-## Delegation and verification
+Prioritize correct behavior, responsiveness and architecture. Leave mechanical style to static checks. Verify the actual result, not a delegate’s report.
 
-Spread delegated work across available quota by model strength:
-
-| Work                               | Models (by availability)                           | Why                                                                       |
-| ---------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------- |
-| UI & prototypes                    | Opus 5.5, Fable 5.2 (Gemini 4 Neon once UI-tested) | GPT models over-engineer UI                                               |
-| Code & architecture                | Opus 5.5, Sonnet 5.5, Gemini 4 Neon                | Minimal code, literal types                                               |
-| Adversarial verification & reviews | GPT-6.2 Sol / Astra, Sonnet 5.5                    | Strong defect hunting; cap at 1 review + 1 re-check on changed lines      |
-| Parallel wide reads & swarms       | DeepSeek V4.1 Flash, Hy4 Flash (OpenCode Go)       | Cheap parallel fan-out; write reports to file, avoid `beam`/`muse`/`subq` |
-
-- **One completion check on finished work:** instead of repeated intermediate reviews or scratch walks, run one async diff/architecture check for normal-use defects (reading the whole repo, it also traces each changed recovery or decoder for a required failure shown as success or normal absence, and each committed write for a watched query it leaves stale) and one short-seller adversarial UI pass against a production DB copy and hostile stress data before merge.
-- **Side chats and threads:** side chats read only the main-thread delta and hand off settled outcomes plus the approved prototype crop.
-- **Compaction:** retain only decisions in force, verified findings, open question numbers, and running finish lines.
-- **Antigravity:** ignore built-in artifact, slash-command, and `file://` rules; use T3's `html_render` and absolute paths.
-
-## Taste
-
-- **UI & visuals:** flat canvas, 1px hairlines, zero clicks — _"I hate clicking"_, _"curved borders are slop"_.
-- **Output:** results and proposals only — _"I just care about results and proposals, not how you reach them"_.
-- **Code:** literal unions over loose `string` ids, minimal surfaces — _"the id need to be a literal"_.
+One async completion review: trace masked failures and stale queries after writes. Recheck changed lines once at most. For UI, separately delegate the visuals skill’s blind walk to a fresh subagent who neither built nor reviewed the change.

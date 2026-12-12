@@ -1,6 +1,6 @@
 # Maintenance
 
-A pass runs Update, Reconcile, and Check on `worker`, reporting only faults, unplaced items (one row each, colored by action, with owner and future rule), and denied steps. Omit all-interface listeners, T3 updates or deleted files waiting on user restart, and active caches. Delete with `rm -r` or `sudo rm -r`, never `-f` (Codex blocks forced `rm`). A refusal or failure skips only its step.
+A pass runs Update, Reconcile, and Check on `worker`, reporting only faults, unplaced items (one row each, colored by action, with owner and future rule), and denied steps. Omit all-interface listeners, T3 updates or deleted files waiting on user restart, and active caches. A refusal or failure skips only its step.
 
 - **User-only:** `t3 update`, `t3 doctor --fix`, `t3 service restart`, reboots.
 - **Never touch:** history (T3 DBs/logs, `~/.claude/projects`, `~/.codex/sessions`, `~/.gemini/antigravity-cli/conversations`, `~/.t3/userdata/providers/antigravity`), credentials, production data, running jobs, or worktrees of running threads.
@@ -23,49 +23,101 @@ Thread-owned worktrees, previews, containers, listeners, and `/tmp` files stay u
 
 ## Reconcile
 
-Remove undeclared recreatable state (previews, demos, scratch checkouts, stray containers/processes); restore missing setup from [provision.md](provision.md). Keep unknown un-recreatable files and ask once.
+Remove undeclared recreatable state (previews, demos, scratch checkouts, stray containers/processes); restore missing setup from [Provisioning](#provisioning). Keep unknown un-recreatable files and ask once.
 
 - **Packages & units:** `sudo apt-mark auto` undeclared manual packages + `autoremove --purge -y`, purge `rc` packages. Disable/remove undeclared units + `daemon-reload`. Restart system units holding deleted files (`sudo lsof -l +L1 -nP`), except `user@*.service`.
 - **Worktrees & scratch:** a worktree stays while any thread with it as `worktreePath` (or that thread's `lineage.rootThreadId`) is unsettled (`settledAt`/`archived_at`/`deleted_at` null in `orchestration_v2_projection_threads`), or its branch has an open PR/MR. Otherwise stop its previews/processes, run `git worktree remove --force`, and `git worktree prune`. Remove `/tmp` or scratchpad checkouts with no process and untouched >24h.
 - **Root checkouts & caches:** clean `~/deslop` and `~/dual` (`git clean -dx -f` keeping `.env`) when no local thread uses them. Prune unused `ms-playwright`, `node-gyp`, `puppeteer`, `google-chrome-for-testing-headless` in `~/.cache`, `~/.npm/_npx`, `~/.bun` (when Dual is idle), old Claude versions in `~/.local/share/claude/versions`, old T3 versions (keep `activeVersion`, `ExecStart` launcher, and newer; skip during uncommitted update), `docker image/network/builder prune -a -f` (never `system prune`), and `pnpm store prune` when idle.
 - **Previews & containers:** stop previews and remove `tailscale serve` routes / Deploy `remove_exposure` with no backing listener. Remove Dual Postgres/OpenSandbox containers & volumes once their thread settles, plus leftover `testcontainers-ryuk-*` and unnamed test Postgres containers.
-- **Branches:** in each repo, fetch/prune and check non-default local/remote tips authored solely by the user (`dev@mp281x.xyz` on GitHub, `matteopaludgnach@datapizza.tech` on GitLab) with no open PR/MR, unsettled thread, or worktree. Unlink merged/closed PRs. Delete one branch per command after re-confirming `gh pr list --head <branch> --state open --json number -q length` prints `0` (`glab mr list --source-branch <branch>` empty) via `git branch -D` or `git push <remote> --delete <branch>`.
+- **Branches:** in each repo, fetch/prune and check non-default local/remote tips authored solely by the user (`dev@mp281x.xyz` on GitHub, `matteopaludgnach@datapizza.tech` on GitLab) with no open PR/MR, unsettled thread, or worktree. Unlink merged/closed PRs. Before deleting a branch, check all open heads with T3’s `pull_request_list` (all authors, every page). It only sees this thread’s repo. Skip deletion if the repo differs or results are incomplete. One branch per command: `git branch -D` or `git push <remote> --delete <branch>`.
 
 ## Check
 
 - **Disk & units:** `df -h`, `df -i`, `du -xhd1` (`~`, `/var/lib`, `/tmp`), `sudo lsof -l +L1 -nP`; `systemctl --failed` and `systemctl --user --failed` empty.
-- **Docker, T3, sshd, VPN, Gateway:** `docker info` works without `sudo`; `t3 --version` matches `activeVersion`, `t3 doctor --base-dir ~/.t3 --dry-run` prints "Nothing to repair", `t3 connect status` shows reachable; `sudo sshd -T` shows `usepam yes`, `passwordauthentication no`, `permitrootlogin no`; `git -C ~/dual ls-remote -q origin HEAD` succeeds; `list_mcp_connections` all `Connected`.
-- **Agents:** `find ~/.claude/settings.json ~/.claude/CLAUDE.md ~/.claude/skills ~/.codex/config.toml ~/.codex/instructions.md ~/.codex/rules/deny.rules ~/.codex/skills/{*,.system} ~/.gemini/AGENTS.md ~/.gemini/config/{skills,config.json,hooks.json} ~/.t3/userdata/providers/antigravity/*/{AGENTS.md,config/skills,config/config.json,config/hooks.json} -maxdepth 0 ! -type l` prints only `~/.codex/skills/.system`; `find -L ~/.claude/skills ~/.codex/skills ~/.gemini/config/skills -maxdepth 1 -type l` prints nothing; `~/deslop` clean on `main`.
+- **Docker, T3, sshd, VPN, MCP:** `docker info` works without `sudo`; `t3 --version` matches `activeVersion`, `t3 doctor --base-dir ~/.t3 --dry-run` prints "Nothing to repair", `t3 connect status` shows reachable; `sudo sshd -T` shows `usepam yes`, `passwordauthentication no`, `permitrootlogin no`; `git -C ~/dual ls-remote -q origin HEAD` succeeds; T3’s six MCPs are enabled and expose their tools.
+- **Agents:** `find ~/.claude/settings.json ~/.claude/CLAUDE.md ~/.claude/skills ~/.codex/config.toml ~/.codex/AGENTS.md ~/.codex/skills/{*,.system} ~/.gemini/AGENTS.md ~/.gemini/config/{skills,config.json,hooks.json} ~/.t3/userdata/providers/antigravity/*/{AGENTS.md,config/skills,config/config.json,config/hooks.json} -maxdepth 0 ! -type l` prints only `~/.codex/skills/.system`; `find -L ~/.claude/skills ~/.codex/skills ~/.gemini/config/skills -maxdepth 1 -type l` prints nothing; `~/deslop` clean on `main`.
 - **T3 project scripts:** keep each project's `scripts` (`t3_project_update`) equal to `projectSettingsOverrides.<id>.defaultProjectScripts`; don't edit `projectScriptOverrides`.
 
 ## Agent links
 
-Run after adding/removing a skill or when a harness replaces a link with a file (`~/.codex/skills` stays a real folder for `.system`).
+Set T3’s Antigravity **Binary path** to `~/deslop/agents/gemini/agy`. It runs the installed CLI without bundled ACP customizations.
+
+Keep shared Claude and Go settings in `claude/settings.json`, not both T3 instances. Only Go needs its API endpoint, token, context limit and model catalog in T3. Keep CLI-only tool and prompt flags there; T3 overrides the thinking display unless explicitly set. Claude’s `--tools` needs `REPL` and Code Mode needs one-time terminal confirmation. Go’s gateway doesn’t support it.
+
+Run before switching Codex to its native prompt, after adding/removing a skill or when a harness replaces a link with a file (`~/.codex/skills` stays a real folder for `.system`).
 
 ```bash
+set -eu
 r=~/deslop/agents
-mkdir -p ~/.claude ~/.codex/rules ~/.codex/skills ~/.gemini/config
+mkdir -p ~/.claude ~/.codex/skills ~/.gemini/config
 ln -sfn $r/claude/settings.json ~/.claude/settings.json
 ln -sfn $r/preferences.md ~/.claude/CLAUDE.md
-rm -f ~/.claude/agents/pair.md
-[ -L ~/.claude/skills ] || mv ~/.claude/skills ~/.claude/skills.old 2>/dev/null
+if [ -d ~/.claude/skills ] && [ ! -L ~/.claude/skills ]; then mv -T ~/.claude/skills ~/.claude/skills.old; fi
 ln -sfn $r/skills ~/.claude/skills
-find ~/.codex/skills -maxdepth 1 -type l -delete
+find ~/.codex/skills -maxdepth 1 -type l -lname "$r/skills/*" ! -exec test -e {} \; -delete
 ln -sfn $r/skills/* ~/.codex/skills/
+ln -sfn $r/preferences.md ~/.codex/AGENTS.md
 ln -sfn $r/codex/config.toml ~/.codex/config.toml
-ln -sfn $r/preferences.md ~/.codex/instructions.md
-ln -sfn $r/codex/deny.rules ~/.codex/rules/deny.rules
-codex execpolicy check --rules ~/.codex/rules/deny.rules true
+if [ "$(readlink ~/.codex/instructions.md)" = "$r/preferences.md" ] && ! grep -q '^model_instructions_file' ~/.codex/config.toml; then
+  unlink ~/.codex/instructions.md
+fi
+if [ "$(readlink ~/.codex/rules/deny.rules)" = "$r/codex/deny.rules" ]; then unlink ~/.codex/rules/deny.rules; fi
 ln -sfn $r/preferences.md ~/.gemini/AGENTS.md
-[ -L ~/.gemini/config/skills ] || mv ~/.gemini/config/skills ~/.gemini/config/skills.old 2>/dev/null
+if [ -d ~/.gemini/config/skills ] && [ ! -L ~/.gemini/config/skills ]; then mv -T ~/.gemini/config/skills ~/.gemini/config/skills.old; fi
 ln -sfn $r/skills ~/.gemini/config/skills
 ln -sfn $r/gemini/config.json ~/.gemini/config/config.json
 ln -sfn $r/gemini/hooks.json ~/.gemini/config/hooks.json
+# T3 links AGENTS.md and skills itself, but not these two settings files.
 for d in ~/.t3/userdata/providers/antigravity/*; do
   [ -d "$d/config" ] || continue
-  ln -sfn ~/.gemini/AGENTS.md "$d/AGENTS.md"
-  ln -sfn ~/.gemini/config/skills "$d/config/skills"
   ln -sfn ~/.gemini/config/config.json "$d/config/config.json"
   ln -sfn ~/.gemini/config/hooks.json "$d/config/hooks.json"
 done
+```
+
+## Provisioning
+
+From a Debian netinst, in order:
+
+1. **Base.** Create `mp281x` with the other machines' SSH key and a locked password; passwordless sudo in `/etc/sudoers.d/99-mp281x-nopasswd` (`0440`); purge unused image packages (on Ikoula: `nfs-common`, `rpcbind`, `vim`, `wget`, `AutoconfDownloader`, `/root/IkoulaRelease`), keeping `pxe-bootfirst.service`; `printf 'D /tmp 1777 root root 7d\n' | sudo tee /etc/tmpfiles.d/tmp.conf && sudo systemctl mask tmp.mount`.
+2. **Packages.** Install [State](#state) packages and the [AWS CLI](#aws-cli). Enable unattended upgrades via `/etc/apt/apt.conf.d/20auto-upgrades` (`Update-Package-Lists "1"`, `Unattended-Upgrade "1"`); `mkdir -p ~/.local/bin && ln -sfn /usr/bin/fdfind ~/.local/bin/fd`; add `mp281x` to `docker` and `sudo systemctl restart user@1000.service`; set `/etc/docker/daemon.json` to `{"live-restore": true, "ip": "127.0.0.1", "default-network-opts": {"bridge": {"com.docker.network.bridge.host_binding_ipv4": "127.0.0.1"}}}`.
+3. **Git.** Set `rebase.updateRefs`, `rebase.autoSquash`, `rebase.autoStash`, `push.autoSetupRemote`, `fetch.prune`, `rerere.enabled` true; `diff.algorithm histogram`, `merge.conflictStyle zdiff3`, `init.defaultBranch main`. Identity by remote (`includeIf.hasconfig:remote.*.url:`): `MP281X <dev@mp281x.xyz>` for `github.com`, `Matteo Paludgnach <matteopaludgnach@datapizza.tech>` for `git.datapizza.tech`.
+4. **Network.** `openvpn3 config-import --config <datapizza.ovpn> --name datapizza --persistent`; `sudo tailscale up --accept-routes --advertise-routes=<git.datapizza.tech IPv4>/32,<worker public IPv4>/32` (approve in admin console); `sudo tailscale set --operator=mp281x`. Over tailnet: `ufw default deny incoming`, allow everything `in on tailscale0` and publicly only TCP 80, 443, 25565 and UDP 443, then `ufw enable`. Set `net.ipv4.ip_unprivileged_port_start = 80` in `/etc/sysctl.d/90-unprivileged-ports.conf` and `sudo sysctl --system`.
+5. **Shell.** `loginctl enable-linger mp281x`; `/etc/sysctl.d/90-agents.conf` with `fs.inotify.max_user_instances = 8192`, `fs.inotify.max_user_watches = 1048576`, `vm.swappiness = 10`; `LimitNOFILE=524288` in a `t3code.service` drop-in; empty `/etc/motd` and non-executable `/etc/update-motd.d/*`; `sudo systemctl set-property <unit> MemoryLow=1G` on `user.slice`, `user-1000.slice`, `user@1000.service`; install Vite+ (`VP_HOME="$HOME/.vite-plus"`), Claude Code, and Antigravity CLI (`curl -fsSL https://antigravity.google/cli/install.sh | bash`); put `$HOME/.local/bin:$HOME/.vite-plus/bin` first on `PATH` in `~/.bashrc`; set `minimumReleaseAgeExclude: ["@deslop/*"]` in `~/.config/pnpm/config.yaml`.
+6. **T3.** `vp install -g t3@nightly`, `t3 service install`, `t3 connect link --headless`, `t3 connect publish`, `t3 browser setup`, `sudo hostnamectl set-hostname worker`.
+7. **Accounts.** Sign in to `gh`, `glab --hostname git.datapizza.tech`, `claude`, `codex --device-auth`, `agy acp --login`, and AWS ([Dual](dual.md)). Run `gh auth setup-git`, `gh extension install github/gh-stack`; clone repos; `t3 project add`; run [Agent links](#agent-links); set up [Keyring and MCP](#keyring-and-mcp); add an `ed25519` key to the Mac's `authorized_keys`.
+8. **SSH keys only** (after verifying key login): `/etc/ssh/sshd_config.d/10-keys-only.conf` (`UsePAM yes`, `PasswordAuthentication no`, `KbdInteractiveAuthentication no`, `PermitRootLogin no`, `X11Forwarding no`), `sudo sshd -t && sudo systemctl reload ssh`.
+
+## Keyring and MCP
+
+Enable T3’s MCP gateway. Register each `https://<host>/mcp` once with `t3_mcp_server_update`: `auth`, `deploy`, `scope`, `stash` at `<name>.mp281x.xyz` (tailnet), `dualos` at `app.dualos.ai` and `mobbin` at `api.mobbin.com` (sign in through T3). No harness registrations.
+
+If DualOS rejects T3 registration, set `oauth.clientId` to a public client registered with `application_type: native`, `token_endpoint_auth_method: none` and `http://127.0.0.1/callback`. T3 varies the port, not the path.
+
+```bash
+mkdir -p ~/.config/systemd/user ~/.local/share/dbus-1/services
+printf '%s\n' '[Unit]' 'Description=Secret Service for headless CLI sign-ins' '[Service]' \
+  "ExecStart=/bin/sh -c 'printf headless | exec /usr/bin/gnome-keyring-daemon --foreground --replace --unlock --components=secrets'" \
+  'Restart=on-failure' '[Install]' 'WantedBy=default.target' > ~/.config/systemd/user/secret-service.service
+for f in /usr/share/dbus-1/services/*.secrets.service; do
+  sed 's|^Exec=.*|Exec=/bin/false\nSystemdService=secret-service.service|' "$f" > ~/.local/share/dbus-1/services/"${f##*/}"
+done
+systemctl --user reload dbus.service && systemctl --user daemon-reload && systemctl --user enable --now secret-service.service
+```
+
+## AWS CLI
+
+Install/update AWS CLI v2 Linux `x86_64` (`--update`). `~/.aws/config`:
+
+```ini
+[sso-session datapizza]
+sso_start_url = https://datapizza.awsapps.com/start
+sso_region = eu-west-1
+sso_registration_scopes = sso:account:access
+
+[default]
+sso_session = datapizza
+sso_account_id = 736979665822
+sso_role_name = DualosOperator
+region = eu-south-1
 ```

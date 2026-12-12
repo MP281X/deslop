@@ -99,7 +99,7 @@ html,body{margin:0;padding:0;background:transparent}*{box-sizing:border-box}[hid
 .crop{align-self:start;position:relative;border-top:1px solid var(--k);overflow:hidden}.crop>div{min-width:var(--w);zoom:var(--s,1);pointer-events:none}
 .v[data-v=Today]{opacity:.55;border-style:dashed}.v[data-v=After]{--k:var(--success)}.v.sug{--k:var(--warning)}.crop .ctx{opacity:.38}
 .crop :is(.add,.chg,.del,.tap){outline:1px dashed;outline-offset:2px;border-radius:4px}.crop div:is(.add,.chg,.del){outline-offset:-2px}.crop .add{outline-color:color-mix(in oklch,var(--success) 60%,transparent)}.crop .chg{outline-color:color-mix(in oklch,var(--warning) 70%,transparent)}.crop .del{outline-color:color-mix(in oklch,var(--destructive) 60%,transparent);opacity:.55;text-decoration:line-through}.crop .tap{outline:1.5px dashed var(--primary)}
-.by{flex:none;width:20px;height:20px;border-radius:50%;color:#000;font:700 11px/20px var(--font-mono);text-align:center}
+.by{flex:none;width:20px;height:20px;border-radius:50%;background:var(--secondary);color:var(--foreground);font:700 11px/20px var(--font-mono);text-align:center}
 .lg{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 4px 10px;font-size:12.5px;color:var(--muted-foreground)}.lg span{display:inline-flex;align-items:center;gap:6px}.lg i{width:14px;height:10px;border-radius:3px;border:1px solid;flex:none}.lg .m{border-style:dashed;background:none}
 .ans{display:flex;gap:10px;align-items:center;cursor:pointer;border:1px solid var(--primary);border-radius:var(--radius);padding:8px 12px;background:color-mix(in oklch,var(--primary) 12%,transparent)}.ans code{flex:1;font:600 13.5px var(--font-mono);white-space:pre-wrap;min-width:0}.ans:not(.has){border-color:var(--line);background:none;cursor:default}.ans:not(.has) code{font-weight:400;color:var(--muted-foreground)}.ans svg{width:18px;height:18px;flex:none}.ans:not(.has) svg{display:none}
 </style></head><body><div id="out"></div><script>
@@ -110,7 +110,7 @@ const P = {}, DECS = typeof DECISIONS !== 'undefined' ? DECISIONS : [], SECS = t
 const PICK = new URLSearchParams(location.search).get('v')?.split(',');
 const SHOWN = DECS.map((d, i) => { const no = d.no ?? (typeof FIRST !== 'undefined' ? FIRST : 1) + i; return { w: 300, ...d, no, versions: Object.fromEntries(Object.entries(d.versions).filter(([k]) => !PICK || k == 'Today' || PICK.includes(no + k)).map(([k, v]) => [k, { label: '', ...v, crops: [v.crops].flat() }])) } })
   .filter(d => !PICK || Object.keys(d.versions).some(k => k != 'Today'));
-const crop = (d, html) => `<div class=crop><div>${html}</div></div>`;
+const crop = (d, html) => `<div class=crop><div>${html?.trim() || tag('Missing capture', 'no')}</div></div>`;
 const does = (r, k) => r.does ? `↓ ${typeof r.does == 'string' ? r.does : r.does[k]}` : '';
 const section = s => `<section class=sec><div class=sec-h><b>${s.title}</b>${s.tag ? `<span>${s.tag}</span>` : ''}</div>${s.body}</section>`;
 function card(d, no) {
@@ -125,7 +125,7 @@ function card(d, no) {
     const chip = k => k == 'Today' || k == 'After' ? '' : `<b>${k}</b>`, cls = k => `v${on(k) ? ' on' : ''}${d.pick == k ? ' sug' : ''}`;
     const note = ([k, v], c, row) => `<div class="${cls(k)}"${select(k)} data-v="${k}" style="grid-area:${row}/${c + 1}/span 2"><div class=vh>${chip(k)}<span>${v.label}</span></div></div>`;
     const cell = ([k, v], c) => `<div class="${cls(k)}"${select(k)} data-v="${k}" style="grid-area:${at}/${c + 1}/span ${span}">
-      <div class=vh>${chip(k)}<span>${i == 0 ? v.label : ''}${!shared && r.does ? ` <i>${does(r, k)}</i>` : ''}</span>${i == 0 ? (v.by || []).map(m => `<span class=by style="background:${/^(Fable|Opus|Sonnet)/.test(m) ? '#d97757' : /^DeepSeek/.test(m) ? '#4d6bfe' : '#f4f4f4'}" title="${m}">${m[0]}</span>`).join('') : ''}</div>
+      <div class=vh>${chip(k)}<span>${i == 0 ? v.label : ''}${!shared && r.does ? ` <i>${does(r, k)}</i>` : ''}</span>${i == 0 ? (v.by || []).map(m => `<span class=by title="${m}">${m[0]}</span>`).join('') : ''}</div>
       ${crop(d, v.crops[i])}</div>`;
     return head + (same ? `<div class="v all" style="grid-row:${at}/span 2"><div class=vh><i>Same in every version</i></div>${crop(d, V[0][1].crops[i])}</div>`
       + (last ? V.map((e, c, _, row = g) => note(e, c, row)).join('') + (take(2), '') : '') : V.map(cell).join(''))
@@ -137,7 +137,7 @@ function legend() {
   if (!SHOWN.length) return '';
   const has = q => SHOWN.some(d => Object.values(d.versions).some(v => v.crops.some(c => new RegExp(`\\b${q.slice(1)}\\b`).test(c)))), V = k => SHOWN.some(d => k in d.versions);
   const key = [[V('After'), '<i style="border-color:var(--success);background:color-mix(in oklch,var(--success) 20%,transparent)"></i>after'], [V('Today'), '<i style="border-style:dashed;opacity:.55"></i>today'],
-    [SHOWN.some(d => d.pick), '<i style="border-color:var(--warning);background:color-mix(in oklch,var(--warning) 20%,transparent)"></i>my pick'], [!PICK && SHOWN.some(d => !('After' in d.versions)), '<i style="border-color:var(--primary);background:color-mix(in oklch,var(--primary) 26%,transparent)"></i>your pick'],
+    [SHOWN.some(d => Object.hasOwn(d.versions, d.pick)), '<i style="border-color:var(--warning);background:color-mix(in oklch,var(--warning) 20%,transparent)"></i>my pick'], [!PICK && SHOWN.some(d => !('After' in d.versions)), '<i style="border-color:var(--primary);background:color-mix(in oklch,var(--primary) 26%,transparent)"></i>your pick'],
     [has('.add'), '<i class=m style="border-color:var(--success)"></i>added'], [has('.chg'), '<i class=m style="border-color:var(--warning)"></i>changed'], [has('.del'), '<i class=m style="border-color:var(--destructive)"></i>removed'], [has('.tap'), '<i class=m style="border-color:var(--primary)"></i>tapped']];
   return `<div class=lg>${key.filter(([on]) => on).map(([, h]) => `<span>${h}</span>`).join('')}</div>`;
 }
@@ -150,9 +150,11 @@ function draw() {
 // Self-checks surfaced as html_preview console warnings.
 for (const d of SHOWN) { const V = Object.entries(d.versions), w = m => console.warn(`${d.no}: ${m}`);
   if (V.filter(([k]) => k != 'Today').length > 3) w('more than three versions: drop near-copies');
-  if (!d.pick && !('After' in d.versions)) w('no pick: set pick so skipped questions resolve');
-  for (const [k, v] of V) { if (v.label?.length > 60) w(`${k}'s label is ${v.label.length} chars: draw it instead`);
-    if (k != 'Today' && V.length > 1 && !v.crops.every(c => c.startsWith('<img')) && !v.crops.some(c => /\b(add|chg|del|tap)\b|<div class="[ad]">/.test(c))) w(`${k} marks no difference`) } }
+  if (!PICK && d.pick && !Object.hasOwn(d.versions, d.pick)) w('pick is not a displayed option');
+  for (const [k, v] of V) {
+    if (v.crops.length !== (d.rows?.length ?? 1) || v.crops.some(c => !c?.trim())) w(`${k} needs a capture for each state`);
+    if (v.label?.length > 60) w(`${k}'s label is ${v.label.length} chars: draw it instead`);
+    if (k != 'Today' && V.length > 1 && !v.crops.every(c => c?.startsWith('<img')) && !v.crops.some(c => /\b(add|chg|del|tap)\b|<div class="[ad]">/.test(c))) w(`${k} marks no difference`) } }
 document.body.oncontextmenu = e => e.target.closest('[data-v]') && e.preventDefault();
 document.body.onclick = e => {
   const v = e.target.closest('[data-p]'); if (v) { const [n, k] = v.dataset.p.split(' '), p = P[n] || [];
@@ -172,6 +174,7 @@ function mark() { for (const c of document.querySelectorAll('[data-p]')) { const
   const a = document.querySelector('.ans'); if (!a) return; a.classList.toggle('has', !!$ans()); a.querySelector('code').textContent = $ans() || 'Tap a version to pick it'; a.querySelector('svg').outerHTML = COPY }
 draw(); mark();
 // Anti-slop and zero-click DOM checks.
+if (out.querySelector(':is(.card, [data-slot="card"]) :is(.card, [data-slot="card"])')) console.warn('nested cards: flatten the inner card into a row');
 if (out.querySelector('[role="tab"], details:not([open])')) console.warn('zero-click violation: remove tabs or collapsed panels');
 for (const el of out.querySelectorAll('*')) { const s = getComputedStyle(el);
   if (parseFloat(s.borderTopLeftRadius) > 0 && (parseFloat(s.borderTopWidth) > 1.5 || parseFloat(s.borderLeftWidth) > 1.5) && (s.borderTopWidth != s.borderRightWidth || s.borderLeftWidth != s.borderRightWidth)) {
@@ -185,15 +188,15 @@ new ResizeObserver(() => parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifi
 /* Single zero-click template for BOTH diagrams/tables (SECTIONS) and UI/option comparisons (DECISIONS).
    SECTIONS [{title, tag, body}]: stacked directly on the thread canvas with 1px hairlines, zero clicks.
    Visual helpers: plugboard(src, targets) · timeline(axis, rows) · compare(cols) · table(headers, rows) · nodes(steps) · tag(text, tone).
-   DECISIONS [{name, versions, pick, w = 300, rows, no}]: pick marks amber; ?v=12b keeps only picked versions for handoffs.
+   DECISIONS [{name, versions, pick, w = 300, rows, no}]: preview blind, then set pick; ?v=12b keeps only picked versions for handoffs.
    Crop helpers: ic(name) · row(icon, label, end, cls) · btn(cls, icon, label) · code(lines) · flow(steps, {index: cls}). */
 const FIRST = 1;
 const SECTIONS = [];
 const DECISIONS = [{
-  name: 'Stop restarting a crash loop', w: 340, pick: 'a',
+  name: 'Handle a crash loop', w: 180,
   versions: {
-    a: { crops: code(['-const restart = (app: App) => start(app)', '+const restart = (app: App) => app.restarts < 3 ? start(app) : stop(app)']) },
-    b: { label: 'Never gives up', crops: code(['-const restart = (app: App) => start(app)', '+const restart = (app: App) => Effect.delay(start(app), 2 ** app.restarts)']) },
+    a: { label: 'Limit retries', crops: code(['-restart()', '+if (attempt < 3)', '+  restart()']) },
+    b: { label: 'Space out retries', crops: code(['-restart()', '+wait(2 ** attempt)', '+restart()']) },
   },
 }];
 </script></body></html>

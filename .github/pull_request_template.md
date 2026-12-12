@@ -1,19 +1,5 @@
-**<outcome>**
+<!-- Lead with proof. Layout: matched before/after screenshots. Interaction: recording from action to result. For a new flow, show the new build only. Identify builds and platform. -->
 
-<!-- the approved cards' image, then each card's built recording under its one-line caption; a change with no card: Mermaid or a table -->
+<!-- Otherwise link the exact run output or trace. Performance: comparable before/after measurements. -->
 
-<details><summary>Decisions</summary>
-
-<!-- only what he would question, one line each -->
-
-</details>
-
-<details><summary>Evidence</summary>
-
-<!-- each finish line, ticked, one short line; under it its proof; a recording that reaches a screen sits under its card's caption above, never a screenshot -->
-
-</details>
-
-## Merge danger
-
-<!-- only when a revert can't undo it -->
+<!-- Only if needed: what a revert cannot undo, known limitations or manual steps. -->
