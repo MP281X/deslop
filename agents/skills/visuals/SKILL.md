@@ -1,59 +1,43 @@
 ---
 name: visuals
-description: 'HTML proposals (including architecture), comparisons, UI design, preview/device work, captures and adversarial UI walks.'
+description: 'HTML proposals and comparisons, UI design, captures, recording and adversarial UI walks.'
 ---
 
-# Visuals and UI
+# Visuals
 
-Resolve references from this skill’s directory, using the checkout copy when editing it.
+## Design
 
-## Design taste
+Start with the task and the surrounding product. Remove steps and duplicate actions. Prefer layout and familiar, accessible symbols to explanatory copy. Use Mobbin to challenge an unresolved choice: flows for journeys, screens for layout. Inspect the images on the right platform and cite any reference shown.
 
-- **Reference first:** start from a real platform screen (an Apple app on iOS, an existing Deslop screen on web). Question which steps and controls the user could do without.
-- **Less is more:** fix crowding by removing controls, labels, borders, and decoration rather than shrinking or nesting them.
-- **Zero clicks:** key values, warnings, options, and next actions stay visible on load — not hidden behind tabs, menus, hovers, or collapsed panels.
-- **Anti-slop:** use 1px hairlines directly on the canvas and consistent spacing/typography. Avoid curved colored top or left accent borders on rounded boxes, nested cards inside cards, gradient text, glass content cards, badges over headlines, three-icon feature rows, emoji headings, default shadcn/Lucide look, and prose restating what a visual shows.
+- **All surfaces, including proposals and MCP apps:** no nested cards. Put content directly on the canvas. Use spacing and 1px hairlines instead of padded boxes, repeated headings and colored edge accents. Keep key values, warnings and next actions visible without clicking.
+- **Web:** use the repo’s components and tokens.
+- **Deslop iOS:** use shared Effect UI and native Liquid Glass controls. Design one-handed folded and useful extra context open. Keep selection, focus, scroll and pending work across folds. Respond immediately, allow reversal and keep content still under the finger. Surface stale and failed reads.
 
-## iPhone Duo
+## Showing a decision
 
-- **One shared foundation:** follow Apple's guidance for native Liquid Glass, navigation, typography, spacing, controls, feedback and transitions. Improve the shared Effect UI components first. Vary the content and interactions only where the task benefits; no bespoke theme per app.
-- **Design both poses together:** one-handed folded; open earns its width with useful context, not stretched rows. Keep selection, focus, scroll position and in-flight work through the fold and back.
-- **Design the time between frames:** respond to the gesture immediately, allow reversal, and keep content still under the finger as data arrives. Show the useful part first without hiding stale or failed reads. Judge motion on the Simulator, not a still.
-- **Feel first:** replay a real task. Does a swipe track the finger, can it reverse, does anything flash, jump or lose its place? Use timings to explain what happened, not as the goal. Compare equivalent runs on the same target, data, pose and cache state; separate interrupted visits from completions.
+Use [prototype.html](references/prototype.html) for diagrams and tables (`SECTIONS`) or UI choices (`DECISIONS`). Mark the fault on a live Today capture beside After or lettered options.
 
-## Showing in chat
+For real tradeoffs, build alternatives independently from the same brief, data, states and viewport. Give each equal polish. Preview without picks or authors. Try the same task in each, then set `pick` before showing the choice. Show only options worth shipping; if just one survives, show After, not a vote.
 
-- **One template:** use [prototype.html](references/prototype.html) for diagrams and tables (`SECTIONS`) or UI options (`DECISIONS`). Show the decision and only the evidence that changes it. Reflow wide figures on phones instead of shrinking the labels. Link the full audit instead of rendering it inline. Keep plain answers and numbered questions in Markdown.
-- **Prototypes:** compare distinct approaches on the same real data and viewport. On iPhone, use captures from the actual Effect UI builds in the Duo Simulator. HTML may frame them, never redraw the UI or composite system chrome. Distinguish a physical device from the Simulator and label the build; don't call an unrelated installed build “Today”. Show a recording for motion.
-- **Visible changes:** show `Today` (live screenshot with the fault marked) beside `After` or lettered options, crediting actual advisors on picked options unless comparing blind.
-- **Check before rendering:** run `html_preview` at widths 640 (Duo open upright) and 382, inspect both screenshots, and fix every console warning, clipping, or wrap issue before calling `html_render` by path (pass `contentHeight`, or 2000 for multi-card pages that auto-size).
-- **Handoffs:** capture only approved versions from T3's saved attachment `~/.t3/userdata/attachments/<attachmentId>.html` via `vpx playwright screenshot --viewport-size=640,800 --full-page 'file://<page>?v=<no><ver>,…' <png>`.
+- Frame native captures in HTML; never redraw a device UI. Label the actual build and Simulator or physical device. Show motion with a recording.
+- Inspect `html_preview` at 640 and 382. Fix clipping, wrapping and console warnings before `html_render`. Reflow rather than shrink. Link long audits separately.
+- For handoffs capture only approved crops from `~/.t3/userdata/attachments/<attachmentId>.html` with `vpx playwright screenshot --viewport-size=640,800 --full-page 'file://<page>?v=<no><ver>,…' <png>`.
 
-## Adversarial stress walk
+## Blind UI walk
 
-Run **one** completion walk on the finished head commit before merge (a stack's top layer only) — combining functional walking, worst-case stress testing, and user verification instead of repeating scratch walks after every edit. Re-walk only if a later fix alters UI.
+Before building, define the user’s goal and an observable failure. On the finished head (stack top only), give the independent walker only the goal, approved design if any, required platforms and isolated access to identified builds (base and head, head only for new flows). No click path, diff, PR, prior evidence or implementer claims.
 
-- **Short-seller mindset:** try to break the live app on a production DB copy and hostile stress data (empty, 1 row, ~1,000 rows, long wrapping strings, non-round numbers, varied timestamps, failed RPCs, lowest access grant, truncating rows with actions hidden and shown) entered through real app data, not markup edits.
-- **Surfaces and states:** confirm the preview serves the head commit in a fresh tab. Exercise real gestures and keyboard flows across `AGENTS.md`'s web viewports (including mid-flow folded ↔ open resize) and in the Duo Simulator (fold and unfold mid-gesture, light/dark, Increase Contrast, Reduce Transparency, Reduce Motion, largest text, VoiceOver reading chart values, held drag not reloading, tap-away dismissing keyboard).
-- **Web audit:** run `auditPage()` from `node references/run.js audit` in the authorized browser context. Inspect base vs head captures for unintended drift.
+Walker: stay out of source and reports. Confirm the running build. Start at the normal entry point, complete the task, leave and return. Inspect the whole screen and the interaction at normal speed. Interrupt and recover. Use the repo’s viewports, an isolated production copy and hostile data: empty, one, many, long values, failed reads, least privilege.
+
+- **Web:** keyboard and pointer, resize mid-task. In an authorized browser session use `auditPage()` from `node references/run.js audit`.
+- **Duo Simulator:** fold mid-gesture, reverse and resume. Check jumps, keyboard focus, chart scrubbing, VoiceOver, largest text, contrast, light/dark and reduced motion/transparency. Compare like data, pose and cache state; distinguish interrupted actions.
+
+Return observations with fresh captures tied to the build, including failures and gaps. The lead inspects them against the goal. Missing, stale or ambiguous proof blocks readiness. After fixes, independently replay affected paths only.
 
 ## Recording
 
-Capture the real build with safe fixtures. For layout use stills; for behavior record the same task and viewport on base and head (new flow: head only). Start at the deepest link that reaches the change. Label the short commit and source. If the base wasn't recorded, run it again; never relabel another build.
+Use safe fixtures. No private tickets, notes or secrets. Stills for layout, video for interaction. Record base and head on the same journey when claiming a difference; head only for a new flow. Include the approved crop if available.
 
-### Native
-
-Use T3’s device panel and the bound `agent-device` command from `device_open`. Open the app first. Use `record start`, perform the gesture, then `record stop`; inspect the exported clip. Capture both poses for fold-sensitive changes. Browser journeys and HTML prototypes cannot prove native behavior.
-
-### Web
-
-Run from the worktree, replacing `references/` below with the loaded skill’s absolute references path. Use the T3 browser only when browser work was requested.
-
-- **Run a browser journey** in one turn: `preview_recording_start`, read the helper bundle with `node references/run.js journey`, pass it + `play([...steps])` to `preview_evaluate`, then `preview_recording_stop`.
-  - `'Name'` or `{click: 'Name'}` clicks the visible element with that accessible name or CSS selector (`#`, `.`, `[`, `:`, `>`).
-  - `{type, into}` types into a field (must retain text); `{press}` presses a key.
-  - `{drag: 'Name', by: [dx, dy]}` drags by CSS pixels; `{swipe: 'up'|'down'|'left'|'right', on?: 'Name'}` swipes across target or page; `{hold: 'Name', ms: 800}` holds without clicking.
-  - `{see}` waits for text (never a timer). Click/hold passes only if URL or a static region changes; drag/hold also passes on value/`aria-valuenow` change; swipe on scroll; key on focus move. On pages with live clocks, require `see`.
-  - Every step takes a `label` naming the action and field (never typed/private text). Optional `add`, `chg`, `del` (CSS selector, name, or list) dash boxes green, amber, and red on the cut. First failed step or navigation ends the run.
-- **Cut:** write `{out, before: {video, startedAt, result}, after: {…}}` and run `node references/run.js cut <file.json>`. It auto-unpacks Stash's `ffmpeg`/`ffprobe`, aligns matching steps side by side, and writes `-strip.png` and `-coverage.png` beside `out`.
-- **Still:** `node references/run.js crop <video> <sec> <x,y,w,h> <viewportW> <out.png>`. Use the step’s end relative to the recording start in seconds and the marked boxes plus 16 px. Keep the recording for interactions.
+- **Native:** use the bound device command to record the gesture in both poses when fold-sensitive.
+- **Web:** when browser work is requested, bracket `preview_evaluate` with `preview_recording_start` and `preview_recording_stop`. Pass the bundle from `node references/run.js journey` plus `play([...steps])`. Give each step a safe `label`; use `see` for the expected change on dynamic pages. Mark changes with `add`, `chg` and `del` selectors. See [step syntax](references/journey-step.js).
+- **Cut:** from the worktree, use the loaded skill’s absolute references path. Write `{out, before: {video, startedAt, result}, after: {…}}` and run `node references/run.js cut <file.json>`. Omit `before` for head only. For stills: `node references/run.js crop <video> <sec> <x,y,w,h> <viewportW> <out.png>`.

@@ -1,19 +1,5 @@
-**<outcome>**
+<!-- Lead with proof. Layout: matched before/after screenshots. Interaction: recording from action to result. For a new flow, show the new build only. Identify builds and platform. -->
 
-<!-- Visible change, with or without a design card: attach safe, captioned proof from the build here. Screenshot for layout, video for interaction. Non-UI only: diagram or table if useful. -->
+<!-- Otherwise link the exact run output or trace. Performance: comparable before/after measurements. -->
 
-<details><summary>Decisions</summary>
-
-<!-- only what he would question, one line each -->
-
-</details>
-
-<details><summary>Evidence</summary>
-
-<!-- each finish line, ticked, one short line; check that the media above renders before marking ready -->
-
-</details>
-
-## Merge danger
-
-<!-- only when a revert can't undo it -->
+<!-- Only if needed: what a revert cannot undo, known limitations or manual steps. -->
