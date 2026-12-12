@@ -1,4 +1,4 @@
-<!-- Name the scope in the title. In a stack, link the other layers in order and mark this one. -->
+<!-- Name the scope in the title. Skip metadata GitHub shows, including stack order and checks. -->
 
 <!-- What changed? Explain the old behavior and what happens now, even if the media never loads.
 For several changes, use a short table by area. Cover the whole diff, not just the demo. -->

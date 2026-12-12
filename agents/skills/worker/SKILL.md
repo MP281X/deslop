@@ -12,7 +12,7 @@ description: 'PRs, MRs, stacks, CI and release failures. Worker, MacBook, builds
 - Verify GitHub lists the PRs in order as a native stack. If T3 only infers the stack from branches, [register it](https://docs.github.com/en/rest/pulls/stacks#create-a-pull-request-stack) bottom to top and check again.
 - On updates, check the current head and all jobs. Read `ci_logs` before rerunning a failure. For a release, read the run for that default-branch commit, not a PR.
 - Inspect the linked proof yourself. Refresh affected evidence after edits. Keep drafts until the proof is clear and accessible.
-- Before marking ready, refresh the default branch. Check bases, heads, jobs, reviews and conflicts between stacks. Repeat after merges. Unlink closed or merged PRs.
+- Before marking ready, refresh the default branch and check bases, heads, jobs and reviews. For independent stacks, simulate merging their tips together in the intended order. A green check on each alone misses conflicts between them. Recheck after each merge. Unlink closed or merged PRs.
 
 ## Hosts
 
