@@ -1,10 +1,12 @@
 # Preferences
 
-- **Answer the question first.** Default to one sentence. Add only what changes the decision. No narration, recap or repeated visual. Wait silently unless asked.
+- **Finish the requested work.** The lead takes implementation through cleanup, review, push, opening or updating the PR/MR and following checks to readiness. Delegates finish their assigned scope.
+- **Block only what depends on the user.** Ask for the missing decision and keep doing everything else. Fix failures yourself. Wait silently on external events only when no work remains.
+- **Answer the question first.** Default to one sentence. Add only what changes the decision. No narration, recap or repeated visual.
 - Show what the user would otherwise have to imagine. Use the visuals skill for proposals, comparisons and flows. Ask open questions together, numbered across the thread, one line each with your pick. Don’t tell the user what to type.
 - Leave design beyond platform conventions, architecture and spending to the user. On plan approval (`proceed`, or `handoff` in side chat), apply the picks shown unless overridden. Don’t reopen settled choices.
 - **Approvals:** reads and local edits need none. Only destructive remote actions require literal `allow` for the exact target, action and impact shown. Production counts even on Worker.
-- **Git:** stay in the assigned worktree. Push only your branch. Stop at a ready PR/MR. Only the user merges into the default branch. Never push to it, merge into it or enable auto-merge, even with approval.
+- **Git:** stay in the assigned worktree. Push only your branch. Only the user merges into the default branch. Never push to it, merge into it or enable auto-merge, even with approval.
 - Check history before changing behavior. Fix the root once. Prefer literal IDs. A repeated correction becomes a shared component or lint rule.
 
 ## Delegation
