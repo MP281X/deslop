@@ -37,7 +37,7 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      app-store: ${{ steps.native.outputs.apps }}
+      app-store: ${{ steps.native.outputs.builds }}
       commit: ${{ steps.native.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
@@ -60,77 +60,67 @@ jobs:
       - name: Test
         run: vp run test
 
-      # Phones change only by a TestFlight build, so the build writes a fingerprint of the native app and the JavaScript it embeds.
-      # Apple's acceptance leaves a receipt named for the fingerprint that expires after 80 days, ten before TestFlight drops the build; a fingerprint without one builds on a Mac.
+      # 80-day receipts expire ten days before the corresponding TestFlight builds.
       - name: Find iPhone builds without a TestFlight receipt
         id: native
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || github.event.pull_request.merged
+        if: github.event_name == 'push' || github.ref == 'refs/heads/main' || github.event.pull_request.merged
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          builds=()
-          # Every folder under apps is an app with an iPhone build.
-          for app in $(cd apps && printf '%s\n' */ | tr -d /); do
-            fingerprint=$(<"apps/$app/.expo/iphone-fingerprint")
-            artifact="$app-testflight-$fingerprint"
-            held=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$artifact" --jq '[.artifacts[] | select(.expired | not)] | length')
-            if [[ $held == 0 ]]; then
-              builds+=("$(jq -cn --arg app "$app" --arg artifact "$artifact" --arg fingerprint "$fingerprint" '{$app, $artifact, $fingerprint}')")
-              echo "- $app builds $artifact" >> "$GITHUB_STEP_SUMMARY"
-            fi
-          done
-          echo "apps=$(jq -sc . <<< "${builds[*]}")" >> "$GITHUB_OUTPUT"
+          source .github/iphone.sh
+          missing_builds testflight
           # The fingerprints are this commit's, so the archive builds this commit even after main moves on.
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      # The fingerprint is the hash of the tarball packed before the version bump, so unchanged packages skip; checking 0.1.$RELEASE_NUMBER also skips packages already published on an earlier attempt.
-      # An app bundles everything, so its manifest drops dependencies, scripts and its source entry; the standards CLI bundles its version, so it builds again after the bump.
+      # Compare packed contents before stamping a version. The lint CLI embeds its version.
       - name: Publish changed packages
         if: github.ref == 'refs/heads/main' || github.event.pull_request.merged
         run: |
+          version=0.1.$RELEASE_NUMBER
           for package in tools/lint apps/*/; do
             package=${package%/}
             cd "$GITHUB_WORKSPACE/$package"
             if [[ $package == apps/* ]]; then npm pkg delete dependencies devDependencies scripts main; fi
+            name=$(jq -r .name package.json)
+            metadata=$(npm view "$name" versions fingerprint --json)
+            published=$(jq -er --arg version "$version" '
+              if (.versions | type) != "array" then error("missing versions")
+              elif .versions | index($version) then "published"
+              else .fingerprint // "first release" end' <<< "$metadata")
+            if [[ $published == published ]]; then
+              echo "- $name $version already published" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
             pack=$(mktemp -d)
             vp pm pack --pack-destination "$pack" > /dev/null
             fingerprint=$(sha256sum "$pack"/*.tgz | cut -c1-64)
-            name=$(jq -r .name package.json)
-            if [[ $(npm view "$name@0.1.$RELEASE_NUMBER" version 2>/dev/null || true) == "0.1.$RELEASE_NUMBER" ]]; then
-              echo "- $name 0.1.$RELEASE_NUMBER already published" >> "$GITHUB_STEP_SUMMARY"
-              continue
-            fi
-            published=$(npm view "$name" fingerprint)
             if [[ $published == "$fingerprint" ]]; then
               echo "- $name unchanged" >> "$GITHUB_STEP_SUMMARY"
               continue
             fi
-            npm pkg set "version=0.1.$RELEASE_NUMBER" "fingerprint=$fingerprint"
+            npm pkg set "version=$version" "fingerprint=$fingerprint"
             if [[ $package == tools/* ]]; then vp run build; fi
-            pack=$(mktemp -d)
-            vp pm pack --pack-destination "$pack" > /dev/null
-            publish_log=$(mktemp)
+            mkdir "$pack/publish"
+            vp pm pack --pack-destination "$pack/publish" > /dev/null
+            publish_log=$pack/publish.log
             for attempt in 1 2 3; do
-              if npm publish --loglevel=warn "$pack"/*.tgz 2>"$publish_log"; then
+              if npm publish --loglevel=warn "$pack/publish"/*.tgz 2>"$publish_log"; then
                 cat "$publish_log" >&2
                 break
               fi
               cat "$publish_log" >&2
               if ! grep -q 'TLOG_CREATE_ENTRY_ERROR' "$publish_log" || (( attempt == 3 )); then
-                rm -f "$publish_log"
                 exit 1
               fi
               sleep 5
-              if [[ $(npm view "$name@0.1.$RELEASE_NUMBER" version 2>/dev/null || true) == "0.1.$RELEASE_NUMBER" ]]; then
+              if [[ $(npm view "$name@$version" version 2>/dev/null || true) == "$version" ]]; then
                 break
               fi
             done
-            rm -f "$publish_log"
-            echo "- $name 0.1.$RELEASE_NUMBER" >> "$GITHUB_STEP_SUMMARY"
+            echo "- $name $version" >> "$GITHUB_STEP_SUMMARY"
           done
 
-      # A run holding an unexpired artifact stays: an App Store receipt keeps the next release from uploading its fingerprint again, a Simulator build keeps a Mac from building it again.
-      # At most 300 runs a release, well inside the job token's 1,000 requests an hour; later releases take the rest.
+      # Keep unexpired builds and receipts. Limit deletions to stay within the job token’s budget.
       - name: Delete old runs
         if: github.ref == 'refs/heads/main' || github.event.pull_request.merged
         continue-on-error: true
@@ -147,7 +137,7 @@ jobs:
   app-store:
     name: App Store ${{ matrix.app }}
     needs: verify
-    if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || github.event.pull_request.merged) && needs.verify.outputs.app-store != '[]'
+    if: needs.verify.outputs.app-store && needs.verify.outputs.app-store != '[]'
     concurrency: ios-${{ matrix.app }}
     # One app's failed build leaves the other apps to ship.
     strategy:
@@ -185,7 +175,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           COMMIT: ${{ needs.verify.outputs.commit }}
-          FINGERPRINT: ${{ matrix.fingerprint }}
+          ARTIFACT: ${{ matrix.artifact }}
         run: |
           key="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
           trap 'rm -f "$key"' EXIT
@@ -229,10 +219,10 @@ jobs:
           TIMEFORMAT='Xcode sign and upload: %3Rs'
           time sign_with_xcode -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export"
-          jq -n --arg app "$APP" --arg build "$RELEASE_NUMBER" --arg fingerprint "$FINGERPRINT" --arg commit "$COMMIT" \
+          jq -n --arg app "$APP" --arg build "$RELEASE_NUMBER" --arg fingerprint "${ARTIFACT##*-}" --arg commit "$COMMIT" \
             '{app: $app, version: "0.1.\($build)", build: $build, fingerprint: $fingerprint, commit: $commit}' > "$RUNNER_TEMP/receipt.json"
           echo "- $APP uploaded to TestFlight" >> "$GITHUB_STEP_SUMMARY"
-      # Recorded right after Apple accepts, even when the run is cancelled: the receipt, while it has not expired, is what keeps the next release from uploading this fingerprint again. A run that fails or dies between the two steps, or whose receipt upload fails, leaves none.
+      # Even on cancellation, record accepted uploads so a rerun skips them.
       - name: Record Apple's acceptance
         if: always() && steps.upload.outcome == 'success'
         uses: actions/upload-artifact@v7

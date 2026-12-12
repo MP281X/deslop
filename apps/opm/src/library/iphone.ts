@@ -29,6 +29,7 @@ const CHAPTER_COVER = {height: 48, width: 34}
 
 // A read chapter recedes: its cover dims and its title turns secondary.
 const RECEDED = Modifier.cases.opacity.make({value: 0.45})
+const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
 
 // A chapter's cover at its row's size, or the series' glyph in a frame of that size while it has none, so the row keeps its height whichever it draws. A cover that does not load asks for the chapter's art again.
 function coverMark(
@@ -41,7 +42,8 @@ function coverMark(
 		height: Option.some(options.size.height),
 		width: Option.some(options.size.width)
 	})
-	const quiet = options.quiet ? [RECEDED] : []
+	// The row says its chapter once; its cover only decorates.
+	const quiet = options.quiet ? [RECEDED, HIDDEN] : [HIDDEN]
 	return pipe(
 		Option.fromUndefinedOr(chapter.cover),
 		Option.filter(src => !HashSet.has(screen.failedArt, src)),

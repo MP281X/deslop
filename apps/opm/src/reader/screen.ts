@@ -209,17 +209,19 @@ export function visibleSaves<Model extends ChaptersModel>(model: Model) {
 	}
 }
 
-export function mountedPage(model: ChaptersModel, index: number, src: string) {
+// Whether a page is still in the window the strip keeps; the window is read once, however many pages are asked about.
+export function mountedPages(model: ChaptersModel) {
 	const reading = chapterView(model)
-	if (reading?.pages[index]?.src !== src) return false
-	return Array.contains(windowOf(model, reading), index)
+	if (reading === undefined) return Function.constFalse
+	const window = HashSet.fromIterable(windowOf(model, reading))
+	return (index: number, src: string) => reading.pages[index]?.src === src && HashSet.has(window, index)
 }
 
 export function imageOf<Model extends ChaptersModel>(
 	model: Model,
 	image: {aspect: number; index: number; src: string}
 ): Model {
-	if (!mountedPage(model, image.index, image.src)) return model
+	if (!mountedPages(model)(image.index, image.src)) return model
 	if (image.aspect <= 0) {
 		return {...model, failed: HashSet.add(model.failed, image.src), loaded: HashSet.remove(model.loaded, image.index)}
 	}
@@ -278,7 +280,7 @@ export function failedSave(model: ChaptersModel, series: Series) {
 	)
 }
 
-function savedOf(model: ChaptersModel, options: {readonly viewer: boolean}) {
+export function savedOf(model: ChaptersModel, options: {readonly viewer: boolean}) {
 	return {
 		canMark: options.viewer && AsyncResult.isSuccess(model.progress),
 		places: model.places,

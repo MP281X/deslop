@@ -1,13 +1,13 @@
-import {Array, Filter, Number, Option, Order, Record, Schema, String, pipe} from 'effect'
+import {Array, Filter, Function, Option, Order, Record, Schema, String, pipe} from 'effect'
 
-import {compactCountFormat, inZone} from '@deslop/components/format'
+import {inZone} from '@deslop/components/format'
 import type {SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {BoardState} from '@deslop/components/native/mirror'
+import {BoardState, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {chartCell, linkRow, list, row, rowAction, section} from '@deslop/components/native/pane'
-import type {Content} from '@deslop/components/native/pane'
-import {unavailable} from '@deslop/components/native/states'
+import {linkRow, list, row, rowAction, section} from '@deslop/components/native/pane'
+import type {RangeOptions} from '@deslop/components/native/range'
+import {listMessage, searching} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {shownItem} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
@@ -16,9 +16,9 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
 
-import {appTile, boardChart, sparkline} from '#activity/iphone.ts'
-import {boardOfActivity, indexOf, runsUnit} from '#activity/screen.ts'
-import type {Board} from '#activity/screen.ts'
+import {appTile, homeChart, sparkline} from '#activity/iphone.ts'
+import {boardOfActivity} from '#activity/screen.ts'
+import type {Row} from '#activity/screen.ts'
 import {metricRows} from '#metrics/screen.ts'
 import type {MetricRow} from '#metrics/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
@@ -40,13 +40,6 @@ const MODES = [
 ] as const
 
 const PROMPTS = {logs: 'Search Logs', metrics: 'Search Metrics', operations: 'Search Operations'} as const
-
-// One state in the middle of the list, for what the search or the range has nothing of.
-function none(title: string, symbol: SFSymbol) {
-	return unavailable<never>(system, {symbol, title})
-		.key('none')
-		.prop('modifiers', [Modifier.cases.listRowBackground.make({color: '#00000000'})])
-}
 
 // One log entry's row, the same in the search and under a trace: its level's mark in the level's colour, the whole message, red when it is an error, and the second it was written.
 export function logRow(
@@ -73,13 +66,25 @@ export function logRow(
 	}
 }
 
-// What the log search found, newest first: an entry with a trace opens it; one without says all it has in its row.
+// What the log search found, newest first: an entry with a trace opens it; one without says all it has in its row. Only an answer to this text, app and range is listed.
 function logResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
 	const query = String.trim(filter.value)
 	if (String.isEmpty(query)) return []
-	if (filter.failed) return [none('Couldn’t Search Logs', 'exclamationmark.triangle')]
-	if (!filter.loading && Array.isReadonlyArrayEmpty(filter.rows)) {
-		return [none(`No Results for “${query}”`, 'magnifyingglass')]
+	if (filter.failed) {
+		return [
+			listMessage<never>(system, {
+				retry: screen.retry,
+				symbol: 'exclamationmark.triangle',
+				title: 'Couldn’t Search Logs'
+			})
+		]
+	}
+	// Until the answer lands the list says it is searching, so waiting never reads as no results.
+	if (filter.loading) {
+		return [searching<never>(system, 'Searching Logs')]
+	}
+	if (Array.isReadonlyArrayEmpty(filter.rows)) {
+		return [listMessage<never>(system, {symbol: 'magnifyingglass', title: `No Results for “${query}”`})]
 	}
 	return [
 		section<never>(
@@ -132,8 +137,13 @@ function metricResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts
 	const metrics = metricRows(Option.fromUndefinedOr(screen.metrics), filter.value)
 	if (Array.isReadonlyArrayEmpty(metrics)) {
 		return String.isEmpty(String.trim(filter.value))
-			? [none('No Metrics in This Time Frame', 'chart.bar')]
-			: [none(`No Results for “${String.trim(filter.value)}”`, 'magnifyingglass')]
+			? [listMessage<never>(system, {symbol: 'chart.bar', title: 'No Metrics in This Time Frame'})]
+			: [
+					listMessage<never>(system, {
+						symbol: 'magnifyingglass',
+						title: `No Results for “${String.trim(filter.value)}”`
+					})
+				]
 	}
 	const apps = metricApps(screen)
 	return pipe(
@@ -170,41 +180,28 @@ function failingMetrics(screen: ScopeScreen, scheme: Scheme) {
 	)
 }
 
-// The search's prompt and rows follow the chosen mode; the operations are what it shows when it names no other.
-function resultsOf(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts, operations: Content<never>) {
-	if (filter.mode === 'logs') return logResults(screen, scheme, filter)
-	if (filter.mode === 'metrics') return metricResults(screen, scheme, filter)
-	return operations
+function count(text: string) {
+	return system
+		.Text<never>()
+		.prop('text', text)
+		.prop('modifiers', [
+			SECONDARY,
+			Modifier.cases.monospacedDigit.make({}),
+			Modifier.cases.lineLimit.make({limit: 1}),
+			Modifier.cases.fixedSize.make({horizontal: true}),
+			Modifier.cases.frame.make({alignment: Option.some('trailing'), minWidth: Option.some(44)})
+		])
 }
 
-// The home: the operations that failed and the metrics failing, the runs over the range as one chart with the range beside its figure, then every other operation of each app with its runs over the range. Its search finds operations by name, metrics by name, or log entries by their text. Beside the detail, the row the detail shows is selected from the first frame.
-export function home(
-	h: PhoneHost,
-	screen: ScopeScreen,
-	scheme: Scheme,
-	filter: BrowserParts,
-	layout: {readonly beside: boolean}
-) {
+// The operations of the chosen app named by the search, the failed ones first, then each app's others with their runs over the range as a sparkline and a count; `before` and `after` are the rows that stand over and under the chart.
+function operationRows(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts, board: readonly Row[]) {
 	const palette = palettes[scheme]
+	const query = pipe(filter.value, String.trim, String.toLowerCase)
 	const apps = pipe(
 		screen.apps,
 		Array.map(app => app.name),
 		Array.sort(Order.String)
 	)
-	const query = pipe(filter.value, String.trim, String.toLowerCase)
-	const range = {
-		// The toolbar's choice carries the range as `range:`.
-		choose: ((el, event, idOf) =>
-			screen.toolbar.choose(el, event, payload =>
-				pipe(
-					idOf(payload),
-					Option.filter(Schema.is(TimeFrame)),
-					Option.map(id => `range:${id}`)
-				)
-			)) satisfies ScopeScreen['toolbar']['choose'],
-		ranges: TimeFrame.literals,
-		selected: screen.range
-	}
 	const [failed, calm] = pipe(
 		screen.operations,
 		Array.filter(operation => String.includes(String.toLowerCase(operation.title), query)),
@@ -212,14 +209,15 @@ export function home(
 	)
 	const answer = Array.map(failed, operation =>
 		row<never>(system, {
+			action: count(operation.failures),
 			color: palette.error,
 			id: operation.id,
 			mark: appTile(system, scheme, operation.key.app, apps),
 			name: operation.title,
-			subtitle: Option.getOrUndefined(operation.hint),
-			value: operation.failures
+			subtitle: Option.getOrUndefined(operation.hint)
 		})
 	)
+	const boardRows = Record.fromIterableWith(board, found => [`${found.app}/${found.runtime}/${found.name}`, found])
 	const groups = pipe(
 		calm,
 		Array.groupBy(operation => operation.key.app),
@@ -241,12 +239,11 @@ export function home(
 				name: 'Couldn’t load runs'
 			})
 		)
-	function rows(chart: Option.Option<ReturnType<typeof chartCell<never>>>, board: Board['rows']) {
+	const searched = String.isNonEmpty(query)
+	return {
 		// A search lists only the operations it finds, without the failing metrics, the range and its chart.
-		const top = String.isEmpty(query) ? [failingMetrics(screen, scheme), ...Option.toArray(chart), failure] : []
-		const operations = [
-			Array.isReadonlyArrayNonEmpty(answer) && section<never>(system, 'answer', 'Failed', answer),
-			...top,
+		after: [
+			!searched && failure,
 			...Array.map(groups, group =>
 				section<never>(
 					system,
@@ -261,24 +258,10 @@ export function home(
 								.children(
 									sparkline(
 										system,
-										Array.findFirst(
-											board,
-											found =>
-												found.app === operation.key.app &&
-												found.name === operation.key.name &&
-												found.runtime === operation.key.runtime
-										)
+										scheme,
+										Record.get(boardRows, `${operation.key.app}/${operation.key.runtime}/${operation.key.name}`)
 									),
-									system
-										.Text<never>()
-										.prop('text', operation.runs)
-										.prop('modifiers', [
-											SECONDARY,
-											Modifier.cases.monospacedDigit.make({}),
-											Modifier.cases.lineLimit.make({limit: 1}),
-											Modifier.cases.fixedSize.make({horizontal: true}),
-											Modifier.cases.frame.make({alignment: Option.some('trailing'), minWidth: Option.some(44)})
-										])
+									count(operation.runs)
 								),
 							id: operation.id,
 							name: operation.title
@@ -286,86 +269,95 @@ export function home(
 					)
 				)
 			),
-			String.isNonEmpty(query) &&
+			searched &&
 				Array.isReadonlyArrayEmpty(failed) &&
 				Array.isReadonlyArrayEmpty(calm) &&
-				none(`No Results for “${String.trim(filter.value)}”`, 'magnifyingglass')
+				listMessage<never>(system, {symbol: 'magnifyingglass', title: `No Results for “${String.trim(filter.value)}”`})
+		],
+		before: [
+			Array.isReadonlyArrayNonEmpty(answer) && section<never>(system, 'answer', 'Failed', answer),
+			!searched && failingMetrics(screen, scheme)
 		]
-		return list<never>(system, {
-			key: 'home',
-			rows: resultsOf(screen, scheme, filter, operations),
-			search: {
-				host: h,
-				input: filter.input,
-				prompt: PROMPTS[filter.mode],
-				query: filter.value,
-				scopes: {choose: filter.chooseMode, options: MODES, selected: filter.mode}
-			},
-			selection: {
-				id: shownItem<string>({
-					beside: layout.beside,
-					chosen: screen.selection.id,
-					opensOn: Option.fromUndefinedOr(screen.defaultId)
-				}),
-				select: screen.chosen
-			}
-		})
 	}
-	// A first read that failed keeps the range beside where the chart goes, so another range can be asked for.
-	if (screen.activity === undefined) {
-		if (!screen.activityFailed) return rows(Option.none(), [])
-		return BoardState(h, {
-			key: 'board',
-			props: {first: 0, span: Option.some(screen.activityRange)},
-			view: state =>
-				rows(
-					Option.some(
-						chartCell<never>(system, {
-							chart: {down: [], readouts: [], slots: 0, span: screen.activityRange, ticks: [], up: []},
-							pick: state.pick,
-							range,
-							total: Option.none()
-						})
-					),
-					[]
+}
+
+// The home: the operations that failed and the metrics failing, the runs over the range as one chart with the range beside its figure, then every other operation of each app with its runs over the range. Its search finds operations by name, metrics by name, or log entries by their text. Beside the detail, the row the detail shows is selected from the first frame. The operations never wait for the runs: the chart's place is held, then drawn, with the rows already usable; only what the chosen mode lists is built, and a finger on the chart redraws the chart alone.
+export function home(
+	h: PhoneHost,
+	screen: ScopeScreen,
+	scheme: Scheme,
+	filter: BrowserParts,
+	layout: {readonly beside: boolean}
+) {
+	const range = {
+		// The toolbar's choice carries the range as `range:`.
+		choose: ((el, event, idOf) =>
+			screen.toolbar.choose(el, event, payload =>
+				pipe(
+					idOf(payload),
+					Option.filter(Schema.is(TimeFrame)),
+					Option.map(id => `range:${id}`)
 				)
+			)) satisfies ScopeScreen['toolbar']['choose'],
+		ranges: TimeFrame.literals,
+		selected: screen.range,
+		tint: palettes[scheme].accent.scope
+	} satisfies RangeOptions
+	const drawn = pipe(
+		Option.fromUndefinedOr(screen.activity),
+		Option.filter(() => filter.mode === 'operations'),
+		Option.map(activity => {
+			const drawing = boardOfActivity(activity, scheme)
+			return {board: drawing.board, chart: {...boardAxis(drawing.board, screen.activityRange), ...drawing.bars.total}}
 		})
-	}
-	const drawn = boardOfActivity(screen.activity, scheme)
+	)
+	const searched = String.isNonEmpty(String.trim(filter.value))
+	const operations =
+		filter.mode === 'operations'
+			? Option.some(
+					operationRows(
+						screen,
+						scheme,
+						filter,
+						Option.match(drawn, {onNone: () => [], onSome: found => found.board.rows})
+					)
+				)
+			: Option.none()
+	const logs = filter.mode === 'logs' ? logResults(screen, scheme, filter) : []
+	const metrics = filter.mode === 'metrics' ? metricResults(screen, scheme, filter) : []
+	// One board state in every mode and read, so the list is the same element when the runs arrive and its search keeps the keyboard.
 	return BoardState(h, {
 		key: 'board',
-		props: {first: drawn.board.first, span: Option.some(screen.activityRange)},
-		view: state => {
-			// The moment a finger is on, else the whole range; a held chart is a picture of the range left at full strength, its figure a placeholder until the range chosen answers.
-			const held = screen.activityUnread
-			const moment = pipe(
-				Option.filter(Option.fromUndefinedOr(state.slot), () => !held),
-				Option.flatMap(slot => indexOf(drawn.board, slot)),
-				Option.match({
-					onNone: () => ({
-						failures: Number.sumAll(Array.map(drawn.board.moments, found => found.failures)),
-						runs: Number.sumAll(Array.map(drawn.board.moments, found => found.runs))
+		props: {
+			first: Option.match(drawn, {onNone: Function.constant(0), onSome: found => found.board.first}),
+			span: screen.activityRange
+		},
+		view: state =>
+			list<never>(system, {
+				key: 'home',
+				rows: Option.match(operations, {
+					onNone: () => (filter.mode === 'logs' ? logs : metrics),
+					onSome: found => [
+						...found.before,
+						!searched && homeChart(system, screen, scheme, {drawn, range, state}),
+						...found.after
+					]
+				}),
+				search: {
+					host: h,
+					input: filter.input,
+					prompt: PROMPTS[filter.mode],
+					query: filter.value,
+					scopes: {choose: filter.chooseMode, options: MODES, selected: filter.mode}
+				},
+				selection: {
+					id: shownItem<string>({
+						beside: layout.beside,
+						chosen: screen.selection.id,
+						opensOn: Option.fromUndefinedOr(screen.defaultId)
 					}),
-					onSome: index => drawn.board.moments[index] ?? {failures: 0, runs: 0}
-				})
-			)
-			const chart = boardChart(drawn.board, screen.activityRange, drawn.bars.total)
-			return rows(
-				Option.some(
-					chartCell<never>(system, {
-						chart: held ? {...chart, readouts: []} : chart,
-						detail:
-							!held && moment.failures > 0
-								? {color: palette.error, text: `${compactCountFormat.format(moment.failures)} failed`}
-								: undefined,
-						held,
-						pick: state.pick,
-						range,
-						total: Option.some({unit: runsUnit(moment.runs), value: compactCountFormat.format(moment.runs)})
-					})
-				),
-				drawn.board.rows
-			)
-		}
+					select: screen.chosen
+				}
+			})
 	})
 }

@@ -39,7 +39,6 @@ export function inventorySources(
 		collect('System services', units(command, 'system'), settled),
 		collect('Docker', dockerSource(command), settled),
 		collect('Listening ports', listeners, settled),
-
 		collect(
 			'Tailnet',
 			command('tailscale', ['status', '--json']).pipe(

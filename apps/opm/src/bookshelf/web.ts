@@ -29,10 +29,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 	return Option.match(shellProblem(h, ui, screen), {
 		onNone: () => {
 			const read = chaptersRead(screen)
-			const toolbar = {
-				actions: Array.filter(toolbarOf(screen), action => action.id === 'sign-out'),
-				choose: screen.choose
-			}
+			const toolbar = {actions: toolbarOf(screen), choose: screen.choose}
 			return h.div.children(
 				screen.reader === undefined
 					? splitPane(h, {

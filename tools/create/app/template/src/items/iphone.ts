@@ -3,6 +3,7 @@ import {Array, Function, Option} from 'effect'
 import type {SheetOptions} from '@deslop/components/model'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
+import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {Content} from '@deslop/components/native/pane'
@@ -12,8 +13,8 @@ import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {formField} from '@deslop/components/native/writing-field'
 import {READY} from '@deslop/components/panes'
-import {accountNotice, shellProblem} from '@deslop/components/shell'
-import {hues, palettes} from '@deslop/components/styles'
+import {shellProblem} from '@deslop/components/shell'
+import {palettes} from '@deslop/components/styles'
 
 import type {ItemsScreen} from '#app'
 
@@ -30,7 +31,7 @@ function unavailable(title: string) {
 // The items screen drawn for the iPhone: the items beside the one chosen, and Add's sheet over them.
 export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 	return NativeTheme(h, scheme => {
-		const ui = nativeComponents<never>({hue: hues.deploy, scheme})
+		const ui = nativeComponents<never>(scheme)
 		return Option.match(shellProblem(h, ui, screen), {
 			onNone: () => {
 				const read = paneRead(screen)
@@ -89,45 +90,45 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 							title: 'Items',
 							toolbar: addToolbar(screen)
 						},
+						presentation:
+							overlay(h, system, {
+								// Add's sheet: the title field, its problem under it, and Add in its bar.
+								sheet: Option.getOrUndefined(
+									Option.map(
+										screen.draft,
+										draft =>
+											({
+												body: system
+													.Group<never>()
+													.children(
+														formField(h, system, {
+															disabled: draft.pending,
+															input: screen.editTitle,
+															key: 'title',
+															label: 'Title',
+															placeholder: 'Item title',
+															value: draft.title
+														}),
+														...Option.toArray(
+															Option.map(draft.problem, problem =>
+																section<never>(system, 'problem', '', system.Text<never>().prop('text', problem))
+															)
+														)
+													),
+												dismiss: screen.cancelAdd,
+												label: 'Add Item',
+												open: true,
+												pending: draft.pending,
+												toolbar: {
+													actions: [{disabled: !screen.canSubmit, id: SUBMIT, label: 'Add', symbol: 'checkmark'}],
+													choose: screen.choose
+												}
+											}) satisfies SheetOptions<Content<never>>
+									)
+								)
+							}) ?? accountAlert<never>(system, screen.accountSignOut),
 						retry: screen.retry
-					}),
-					overlay(h, system, {
-						// Add's sheet: the title field, its problem under it, and Add in its bar.
-						sheet: Option.getOrUndefined(
-							Option.map(
-								screen.draft,
-								draft =>
-									({
-										body: system
-											.Group<never>()
-											.children(
-												formField(h, system, {
-													disabled: draft.pending,
-													input: screen.editTitle,
-													key: 'title',
-													label: 'Title',
-													placeholder: 'Item title',
-													value: draft.title
-												}),
-												...Option.toArray(
-													Option.map(draft.problem, problem =>
-														section<never>(system, 'problem', '', system.Text<never>().prop('text', problem))
-													)
-												)
-											),
-										dismiss: screen.cancelAdd,
-										label: 'Add Item',
-										open: true,
-										pending: draft.pending,
-										toolbar: {
-											actions: [{disabled: !screen.canSubmit, id: SUBMIT, label: 'Add', symbol: 'checkmark'}],
-											choose: screen.choose
-										}
-									}) satisfies SheetOptions<Content<never>>
-							)
-						)
-					}),
-					...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
+					})
 				)
 			},
 			onSome: Function.identity

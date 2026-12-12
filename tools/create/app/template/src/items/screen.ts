@@ -96,7 +96,7 @@ export const SUBMIT = 'submit'
 
 export function addToolbar(screen: {readonly canAdd: boolean; readonly choose: ToolbarOptions['choose']}) {
 	return {
-		actions: [{disabled: !screen.canAdd, id: ADD, label: 'Add item', symbol: 'plus'}],
+		actions: [{disabled: !screen.canAdd, id: ADD, label: 'Add item', placement: 'primaryAction', symbol: 'plus'}],
 		choose: screen.choose
 	} satisfies ToolbarOptions
 }

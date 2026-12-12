@@ -11,7 +11,6 @@ import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
-import {hues} from '@deslop/components/styles'
 
 import type {StashScreen} from '#app'
 
@@ -20,7 +19,7 @@ import {saved} from '#saved/iphone.ts'
 
 export function StashPhone(h: PhoneHost, screen: StashScreen) {
 	return NativeTheme(h, scheme => {
-		const ui = nativeComponents<never>({hue: hues.stash, scheme})
+		const ui = nativeComponents<never>(scheme)
 		return Option.getOrElse(shellProblem(h, ui, screen), () =>
 			h.view.style(NATIVE_STYLES[scheme].frame).children(
 				splitPane<never>(h, system, {
@@ -40,18 +39,21 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 						title: 'Stash',
 						toolbar: screen.toolbar
 					},
+					presentation:
+						overlay(h, system, {
+							sheet: Option.getOrUndefined(
+								Option.map(screen.actionProblem, cause =>
+									failureAlert<Leaf<never>>({
+										cause,
+										dismiss: screen.dismissProblem,
+										title: 'Couldn’t Complete the Action'
+									})
+								)
+							)
+						}) ?? accountAlert<never>(system, screen.accountSignOut),
 					retry: screen.retry,
 					writes: screen.writes
-				}),
-				// A failed action is the system's alert, never a row in the list.
-				overlay(h, system, {
-					sheet: Option.getOrUndefined(
-						Option.map(screen.actionProblem, cause =>
-							failureAlert<Leaf<never>>({cause, dismiss: screen.dismissProblem, title: 'Couldn’t Complete the Action'})
-						)
-					)
-				}),
-				accountAlert<never>(system, screen.accountSignOut)
+				})
 			)
 		)
 	})

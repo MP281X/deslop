@@ -13,7 +13,7 @@ import type {ConnectionIssuer, TokenExchange} from './contract.ts'
 import {ConnectionAddress, ConnectionGrant, Token} from './contract.ts'
 
 import type {ConnectionGeneration, ServerId} from '#connections/contract.ts'
-import {connectionFailure} from '#connections/failure.ts'
+import {asStorageAuthError, connectionFailure} from '#connections/failure.ts'
 import {Connections, gatewayUrl} from '#connections/server.ts'
 
 type TokenRejection = typeof TokenRejection.Type
@@ -50,8 +50,6 @@ export const makeTokens = Effect.gen(function* () {
 				RETURNING serverId
 			`
 	})
-	const asStorageAuthError = Effect.mapError(connectionFailure('MCP storage failed'))
-
 	const expireGrant = Effect.fnUntraced(
 		function* (connection: ConnectionAddress, refreshToken: Redacted.Redacted) {
 			if (
