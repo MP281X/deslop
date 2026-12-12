@@ -1,9 +1,9 @@
 # Stash intent
 
-- **Queue.** The share extension and a drop on the web page save to the same list; the iPhone app never offers the clipboard.
-- **Reading.** Read and tag each saved link once; a failed note is asked again by itself, three times with growing waits, and a migration's re-read asks again. Re-reads resume where they stopped and overwrite a note only after the new read succeeds.
-- **AI.** Organise notes with the person's Anthropic key, not their catalogue balance. Transcribe audio with Zen when usable captions are missing. Keep usable speech even if part of the transcription fails. Treat audio as silent only when transcription confirms there is no speech.
-- **Production.** The iPhone app and share sheet always use `https://stash.mp281x.xyz`, which `deslop-stash.service` serves on dev from production data in `~/.deslop/stash`; a preview (the T3 project's `preview` script with `APP=stash`) serves a scratch copy they never reach.
+- Share on iPhone, drop on web. Never offer the clipboard.
+- Re-read failures individually. Resume interrupted work and replace a note only on success.
+- Use the person’s Anthropic key, not catalogue credit. Keep partial speech and never mistake failed transcription for silence.
+- The installed app and extension reach production, not a local preview. See [scratch proof](README.md#scratch-proof).
 
 Local settings go in this app’s untracked `.env`:
 

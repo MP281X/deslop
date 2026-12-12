@@ -7,7 +7,7 @@ Actions use their major tag, such as `actions/cache@v6`, never a commit; `setup-
 
 ## A new app
 
-1. Add it by hand to `deploy.yaml`'s Publish changed packages list; an iPhone app also to Find iPhone builds without a TestFlight receipt and `simulator.yaml`.
+1. Both workflows discover apps under `apps/` automatically.
 2. iPhone, by the user before the first upload: register the app and extension IDs with the capabilities their entitlements need. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, a free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access. In its TestFlight tab, add an internal group with access to all builds and the other apps' testers.
 3. First npm publish, from `apps/<name>`, packed as Release does:
 
@@ -36,7 +36,7 @@ A publishable tool uses `tools/lint`' publish fields and `pack.deps`, starts at 
 
 ## Follow a release
 
-Report each state with the run URL; read a failed job with `gh run view <run-id> --job <job-id> --log`. Push a `testflight/<name>` branch to verify and upload changed iPhone builds before merging, without publishing npm packages.
+Push a `testflight/<name>` branch to verify and upload changed iPhone builds before merging, without publishing npm packages.
 
 - **Apple.** Sign and upload to TestFlight succeeded and the run holds the `<app>-testflight-<fingerprint>` receipt. Apple refuses a build number twice, so a run that ended after the upload without its receipt can't be retried: the next release uploads that fingerprint again, as it does once a receipt expires after 80 days. Uploaded is not processed: check the app's TestFlight tab.
 - **npm.** Each package that the Publish changed packages summary lists with a version answers it to `npm view @deslop/<name> version`; the public registry can take several minutes to serve a new version.
@@ -46,21 +46,21 @@ Public TestFlight and App Store release are separate outward actions.
 
 ## Simulator builds
 
-`simulator.yaml` builds only a stack's top commit: it skips a commit that another branch builds on or a newer push replaced (`.github/stack-top.sh`), and a queued build whose commit was replaced that way stops when it starts. The app bundles the JavaScript of the commit that built it. From that commit's worktree, with nothing uncommitted under the app or `packages`, download the matching build:
+`simulator.yaml` builds only a stack's top commit: it skips a commit that another branch builds on or a newer push replaced (`.github/iphone.sh`), and a queued build whose commit was replaced that way stops when it starts. The app bundles the JavaScript of the commit that built it. From that commit's worktree, with nothing uncommitted under the app or `packages`, download the matching build:
 
 ```bash
-native=$(cd apps/stash && vp exec deslop-iphone fingerprint)
-bundle=$(git rev-parse HEAD:apps/stash HEAD:packages HEAD:tools/build HEAD:package.json HEAD:pnpm-lock.yaml HEAD:pnpm-workspace.yaml HEAD:vite.config.ts)
-fingerprint=$(printf '%s\n' "$native" "$bundle" | sha256sum | cut -c1-64)
-recipe=$(git rev-parse HEAD:.github/workflows/simulator.yaml | sha256sum | cut -c1-12)
-run=$(gh api "repos/MP281X/deslop/actions/artifacts?name=stash-simulator-$fingerprint-$recipe" --jq '[.artifacts[] | select(.expired | not) | .workflow_run.id] | first // empty')
-gh run download "$run" --name stash-simulator-$fingerprint-$recipe --dir /tmp/stash-sim
+set -eo pipefail
+source .github/iphone.sh
+artifact=$(simulator_artifact stash)
+run=$(gh api "repos/MP281X/deslop/actions/artifacts?name=$artifact" --jq '[.artifacts[] | select(.expired | not) | .workflow_run.id] | first // empty')
+test -n "$run"
+gh run download "$run" --name "$artifact" --dir /tmp/stash-sim
 tar -xzf /tmp/stash-sim/simulator.tar.gz -C /tmp/stash-sim
 ```
 
 The other iPhone apps build the same way.
 
-For RPCs not yet in production, run `vp install` and the T3 project's `preview` script with `APP=<app>` in a uniquely named detached worktree of the build's commit, with a copy of `.deslop/<app>`, and give its port a tailnet address with Deploy's `create_exposure`, never Funnel; the preview admits the simulator as the local developer without Auth sign-in. From `apps/<app>` in that worktree, run `vp exec deslop-iphone configure`, then `EXPO_PUBLIC_APP_URL=<origin> vp exec expo export:embed --platform ios --entry-file "$PWD/.expo/entry.ts" --dev false --bytecode --bundle-output /tmp/main.jsbundle`. Replace `main.jsbundle` in a copy of the downloaded `.app`. On the Mac, run `codesign --force --sign - <app>.app` before installing it on the simulator. Afterwards run the project's `stop` script, `remove_exposure`, and remove the scratch worktree.
+For RPCs not yet in production, use a tailnet-only preview of the same commit with a scratch data copy. It admits the simulator as the local developer without sign-in. From `apps/<app>` in that worktree, run `vp exec deslop-iphone configure`, then `EXPO_PUBLIC_APP_URL=<origin> vp exec expo export:embed --platform ios --entry-file "$PWD/.expo/entry.ts" --dev false --bytecode --bundle-output /tmp/main.jsbundle`. Replace `main.jsbundle` in a copy of the downloaded `.app`. On the Mac, run `codesign --force --sign - <app>.app` before installing it on the simulator. Afterwards stop the preview and remove its exposure.
 
 ## Native tools
 

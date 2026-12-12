@@ -1,1 +1,1 @@
-{"plugins": {"swarm": {"enabled": false}}}
+{"userSettings": {"nativeMemoryEnabled": false}, "plugins": {"swarm": {"enabled": false}}}

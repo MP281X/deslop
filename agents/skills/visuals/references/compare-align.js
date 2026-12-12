@@ -40,7 +40,7 @@ export function load(name, recording) {
 	}
 }
 
-// Steps of b lined up against a's, each column with how far each side has got: equal steps are cut.
+// Keep matching gestures side by side: the same action can produce a different result.
 /** @param {number | undefined} b @param {number | undefined} a @param {number} bAt @param {number} aAt @returns {Pair} */
 function slot(b, a, bAt, aAt) {
 	return [b, a, bAt, aAt]
@@ -72,7 +72,7 @@ function columns(a, b) {
 	/** @param {number} i @param {number} j @returns {Pair[]} */
 	function walk(i, j) {
 		if (i >= a.length && j >= b.length) return []
-		if (i < a.length && j < b.length && a[i] === b[j]) return walk(i + 1, j + 1)
+		if (i < a.length && j < b.length && a[i] === b[j]) return [slot(i, j, i, j), ...walk(i + 1, j + 1)]
 		const [nextI, dels] = dropped(i, j, [])
 		const [nextJ, adds] = added(nextI, j, [])
 		// A step that ties both ways is taken from a, so the walk always moves.
@@ -108,28 +108,16 @@ function align(before, after) {
 		after.steps.map(step => step.key)
 	)
 }
-/** @param {Side | undefined} before @param {Side} after @param {Column[]} cols @param {Pair} pair @returns {Column[]} */
-function append(before, after, cols, pair) {
-	return [
-		...cols,
-		{
-			a: pair[1],
-			aAt: pair[3],
-			b: pair[0],
-			bAt: pair[2],
-			duration: Math.max(length(before, pair[0]), length(after, pair[1])),
-			from: cols.reduce((sum, col) => sum + col.duration, 0)
-		}
-	]
-}
 // Before's and After's steps in one run of columns, with how long each column lasts and the whole cut.
 /** @param {Side | undefined} before @param {Side} after */
 export function timelineOf(before, after) {
-	const pairs = align(before, after)
-	if (pairs.length === 0) throw new Error('Before and After take the same steps: nothing to compare')
-	/** @type {Column[]} */
-	const none = []
-	const timeline = pairs.reduce((cols, pair) => append(before, after, cols, pair), none)
-	const clock = timeline.reduce((sum, col) => sum + col.duration, 0)
+	if (!after.steps.length || (before && !before.steps.length)) throw new Error('Empty recording')
+	let clock = 0
+	const timeline = align(before, after).map(([b, a, bAt, aAt]) => {
+		const from = clock
+		const duration = Math.max(length(before, b), length(after, a))
+		clock += duration
+		return {a, aAt, b, bAt, duration, from}
+	})
 	return {clock, timeline, total: clock + HOLD}
 }

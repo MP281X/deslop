@@ -226,6 +226,9 @@ async function auditPage() {
 			.filter(element => !moving(element))
 			.slice(0, 15)
 			.map(element => `${describe(element)} ${contrast(element).toFixed(1)}:1`),
+		nestedCards: all
+			.filter(element => element.matches(':is(.card, [data-slot="card"]) :is(.card, [data-slot="card"])'))
+			.map(describe),
 		overlaps: overlaps(controls),
 		pageOverflow: Math.max(0, document.documentElement.scrollWidth - innerWidth),
 		repeatedActions: repeated(controls.map(nameOf).filter(Boolean)),

@@ -1,31 +1,45 @@
 ---
 name: visuals
-description: 'Load before a preview or device tool call, an html_render, a UI prototype, a screenshot, or a verification walk.'
+description: 'UI design, decisions, visual plans, blind walks, recordings and UI evidence.'
 ---
 
-# Visuals and UI
+# Visuals
 
-App UI and rendered chat visuals follow the same design bar: if visual output looks generic, product UI will too.
+## Design
 
-## Design taste
+Match the host’s controls, typography, colors, spacing, corners and interaction patterns. Apply this to apps, chat visuals and MCP apps. Keep a mock’s own styling inside the crop.
 
-- **Reference first:** start from a real platform reference screen (an Apple app on iOS, or an existing Deslop screen on web) and keep standard native controls.
-- **Less is more:** fix crowding by removing controls, labels, borders, and decoration rather than shrinking or nesting them.
-- **Zero clicks:** key values, warnings, options, and next actions stay visible on load — not hidden behind tabs, menus, hovers, or collapsed panels.
-- **Anti-slop:** use 1px hairlines directly on the canvas and consistent spacing/typography. Avoid curved colored top or left accent borders on rounded boxes, nested cards inside cards, gradient text, glass content cards, badges over headlines, three-icon feature rows, emoji headings, default shadcn/Lucide look, and prose restating what a visual shows.
+- One obvious path per task. Keep key information and actions visible. Cut extra taps, labels and controls. No nested cards or colored edge accents. Use spacing and 1px hairlines on the canvas.
+- Align comparable values. Show hierarchy with position and state with contrast and familiar symbols, never color alone.
+- For an unresolved pattern, inspect Mobbin flows for journeys or screens for layout on the target platform. Credit references shown.
 
-## Showing in chat
+## Visual plans
 
-- **One template:** start from [prototype.html](references/prototype.html) for both non-UI diagrams (`SECTIONS`: `plugboard`, `timeline`, `compare`, `table`, `nodes`) and UI/option comparisons (`DECISIONS` cards). Keep pure-text answers and numbered questions in plain Markdown.
-- **Prototypes:** when a UI direction is open, draw 2–3 genuinely different approaches on the same real data and viewport (with unchanged context dimmed and differences marked), using `mobbin` tools for platform references when helpful. Drop near-copies.
-- **Visible changes:** show `Today` (live screenshot with the fault marked) beside `After` or lettered options, with advisor model badges drawn directly on picked options.
-- **Check before rendering:** run `html_preview` at widths 640 (Duo open upright) and 382, inspect both screenshots, and fix every console warning, clipping, or wrap issue before calling `html_render` by path (pass `contentHeight`, or 2000 for multi-card pages that auto-size).
-- **Handoffs:** capture only approved versions from T3's saved attachment `~/.t3/userdata/attachments/<attachmentId>.html` via `vpx playwright screenshot --viewport-size=640,800 --full-page 'file://<page>?v=<no><ver>,…' <png>`.
+Use [prototype.html](references/prototype.html). Stack independent topics vertically. Use `SECTIONS` with `recap` rows for scope, outcomes and actions. Omit empty rows and host metadata.
 
-## Adversarial stress walk
+Show the agreed plan, not rejected options. Label mockups. Show “Awaiting approval” once. For added scope, show only the new proposal.
 
-Run **one** completion walk on the finished head commit before merge (a stack's top layer only) — combining functional walking, worst-case stress testing, and user verification instead of repeating scratch walks after every edit. Re-walk only if a later fix alters UI.
+For UI changes, show **Before | After** side by side even on mobile (`DECISIONS` with `Today` and `After`, no vote). Match task, data, gesture and crop. Mark only changes: `.add` green, `.chg` amber, `.del` red on Before. Use a short recording through the result for motion. Identify actual builds and Simulator or device.
 
-- **Short-seller mindset:** try to break the live app on a production DB copy and hostile stress data (empty, 1 row, ~1,000 rows, long wrapping strings, non-round numbers, varied timestamps, failed RPCs, lowest access grant, truncating rows with actions hidden and shown) entered through real app data, not markup edits.
-- **Surfaces and states:** confirm the preview serves the head commit in a fresh tab. Exercise real gestures and keyboard flows across `AGENTS.md`'s web viewports (including mid-flow folded ↔ open resize) and in the Duo Simulator (light/dark, Increase Contrast, Reduce Motion, largest text, VoiceOver reading chart values, held drag not reloading, tap-away dismissing keyboard).
-- **Automated checks:** on web, run `auditPage()` (loaded once per page via `node ~/.claude/skills/visuals/references/run.js audit`) via `preview_evaluate`, and diff base vs head route captures with ImageMagick `compare` to inspect unintended visual drift. Use [recording.md](references/recording.md) for journeys, frame strips, and coverage maps when capturing PR proof.
+## Open choices
+
+Reuse the last mock and change only what’s under discussion. For a real tie use `DECISIONS`, never static columns. Set `FIRST` to the next number across the thread. Give A and B the same data, states, viewport and polish. Try both before recommending one. For blind comparisons shuffle anonymous versions with `blind: true`, no pick.
+
+Preview at 382 and 640, plus 520 and 637 for responsive pairs. Fix clipping, jumps and warnings before `html_render`. For handoffs capture only approved crops with `?v=<no><letter>,…`.
+
+## Blind UI walk
+
+Before building, define the user’s goal and an observable failure. On the finished head (stack top only), give the independent walker only the goal, approved design if any, required platforms and isolated access to identified builds (base and head, head only for new flows). No click path, diff, PR, prior evidence or implementer claims.
+
+Walker: stay out of source and reports. Confirm the running build. Start at the normal entry point, complete the task, leave and return. Inspect the whole screen and the interaction at normal speed. Interrupt and recover. Use the repo’s viewports, an isolated production copy and hostile data: empty, one, many, long values, failed reads, least privilege.
+
+- **Web:** keyboard and pointer, resize mid-task. In an authorized browser session use `auditPage()` from `node references/run.js audit`.
+
+Return observations with fresh captures tied to the build, including failures and gaps. The lead inspects them against the goal. Missing, stale or ambiguous proof blocks readiness. After fixes, independently replay affected paths only.
+
+## Recording
+
+Use safe data. Inspect the whole capture for private information. Publish only to the review host via T3 or MCP. If unavailable, request a one-off host upload. Never substitute local paths.
+
+- **Web:** pass the bundle from `node references/run.js journey` plus `play([...steps])`. Give each step a safe `label`; use `see` for the expected change on dynamic pages. Mark changes with `add`, `chg` and `del` selectors. See [step syntax](references/journey-step.js).
+- **Cut:** from the worktree, use the loaded skill’s absolute references path. Write `{out, before: {video, startedAt, result}, after: {…}}` and run `node references/run.js cut <file.json>`. Omit `before` for head only. For stills: `node references/run.js crop <video> <sec> <x,y,w,h> <viewportW> <out.png>`.

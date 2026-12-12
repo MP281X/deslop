@@ -1,28 +1,23 @@
 ---
 name: worker
-description: 'Load before host commands on worker, starting a preview, opening a Simulator device, reading Scope traces or Deploy state, reading outside repos/docs, or running maintenance.'
+description: 'PR/MR stacks, CI, releases, Worker, MacBook, previews and maintenance. Dual accounts, Jira, work mail, calendar, VPN and AWS.'
 ---
 
 # Worker
 
-| Name          | Address                                   | Role                                                                                    |
-| ------------- | ----------------------------------------- | --------------------------------------------------------------------------------------- |
-| `worker`      | `100.109.254.43`, public `109.238.11.220` | Debian host (Ryzen 7 9700X, 64 GB): production `*.mp281x.xyz`, agents, previews, checks |
-| `macbook-pro` | `100.115.207.60`                          | iOS Simulator on demand (no Deploy)                                                     |
-| `iphone-duo`  | `100.69.97.49`                            | Main control plane: T3 on the inner screen (upright and rotated)                        |
+## Delivery
 
-- **Access & tools:** tailnet short names (`<name>.tailnet-8c4c.ts.net` has HTTPS). SSH as `mp281x@worker`, `matteopaludgnach@macbook-pro`. `worker` has `vp`, `vpx`, `gh`, `glab`, and the MCP gateway signed in.
-- **Git refs:** T3 checkpoints live under `refs/t3/`; search history with `--branches --remotes`.
-- **Project commands:** run checks, builds, tests, and servers through project scripts (`package.json`, `vite.config.ts`, T3 project scripts) or `vp` (e.g. `vp run check`), not direct global binaries like `effect-tsgo`, `fallow`, `tsc`, or `oxlint`.
-- **Scratch servers & builds:** scratch ports are `20000–29999` (`5101–5109` are production). Auxiliary services run as temporary containers. Scratch Simulator builds on the Mac set bundle id `xyz.mp281x.scratch.<app>` (extensions `<id>.<suffix>`) and re-sign with `codesign -f -s -` (extensions first, then app) to drop restricted entitlements.
-- **Outside source:** read-only clones go in `/tmp/repos/<name>` (`git pull --ff-only`, else `git clone --depth 1`); prefer `llms.txt` or Markdown over HTML docs.
+- Start with one draft. Split broad changes by review topic, usually two or three layers, at most five unless asked. Keep related edits, tests and lint rules together.
+- Add fixes to their layer and restack above it. Pushing reordered heads against old bases can close PRs and delete branches. Verify GitHub shows a native stack, not just inferred branches. If missing, [register it](https://docs.github.com/en/rest/pulls/stacks#create-a-pull-request-stack) bottom to top.
+- Diagnose failures on the exact head. For releases, use the default-branch run, not PR logs.
+- Before marking ready, refresh the default branch, verify bases and check all jobs, reviews and linked evidence. Simulate merging independent stack tips together in order. Recheck after each merge.
 
-| Reference                                | For                                                        |
-| ---------------------------------------- | ---------------------------------------------------------- |
-| [Maintenance](references/maintenance.md) | `worker` state, updates, reconcile, checks, agent symlinks |
-| [Provisioning](references/provision.md)  | Bare-metal Debian setup, keyring systemd, AWS CLI config   |
+## Hosts
 
-## Previews and diagnostics
+Tailnet HTTPS: `<host>.tailnet-8c4c.ts.net`. Reuse existing sessions and keep-awake processes.
 
-- Start a preview from the worktree root via the project's `preview` script (`t3_project_read`): Deslop serves `APP=<app>` on a scratch port and prints its local URL (`stop` ends it); use Deploy's `create_exposure` for a tailnet URL when the Simulator or user needs it (never open a Funnel/public route).
-- **Runtime state:** Deploy's `list_apps` / `read_resource_history`. **Errors, traces, latency:** Scope's `list_operations` → `search_traces` → `show_trace` / `measure_latency`.
+- `mp281x@worker`: production and previews. Search Git history with `--branches --remotes` to skip T3 checkpoints.
+- `matteopaludgnach@macbook-pro`: Duo Simulator. Scratch builds use `xyz.mp281x.scratch.<app>` and matching extension IDs. Re-sign with `codesign -f -s -`, extensions first, to drop restricted entitlements.
+- Project `preview` and `stop` scripts use isolated data and ports 20000–29999. Deslop needs `APP=<app>` at the worktree root. Expose phone previews only on the tailnet.
+
+[Dual](references/dual.md) for personal access, previews and traces. [Maintenance](references/maintenance.md) for provisioning, updates, cleanup, health checks and agent links.

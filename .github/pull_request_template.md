@@ -1,19 +1,14 @@
-**<outcome>**
+<!-- This diff only, in the approved plan’s order. Show what changed, not a task log.
+Skip what GitHub shows. Replace these comments with the evidence. -->
 
-<!-- the approved cards' image, then each card's built recording under its one-line caption; a change with no card: Mermaid or a table -->
+<!-- UI: same task, data and crop on identified builds. Mark the changed controls.
+| Before | After |
+|---|---|
+| … | … |
+For motion, show the action through its result. One hosted video per paragraph.
+For a new flow, show the result alone. Use safe data and verify playback. -->
 
-<details><summary>Decisions</summary>
+<!-- Other changes: show exact output or measured before/after results under
+the same conditions. No unsupported performance, size, token or cost claims. -->
 
-<!-- only what he would question, one line each -->
-
-</details>
-
-<details><summary>Evidence</summary>
-
-<!-- each finish line, ticked, one short line; under it its proof; a recording that reaches a screen sits under its card's caption above, never a screenshot -->
-
-</details>
-
-## Merge danger
-
-<!-- only when a revert can't undo it -->
+<!-- End only with deviations, risks or manual steps that affect merging. -->

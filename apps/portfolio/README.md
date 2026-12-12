@@ -1,3 +1,3 @@
 # Portfolio
 
-The T3 project's `preview` script with `APP=portfolio` serves the public web app.
+The CV is public. Review the printed page as well as the browser view before publishing changes.

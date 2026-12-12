@@ -1,0 +1,44 @@
+# Dual
+
+The code is GitLab `dual/dual` on `git.datapizza.tech`.
+
+## Accounts
+
+Write as GitHub `MP281X` and GitLab `matteopaludgnach`. Preview tokens are read-only. In Discord, post only to his test channel.
+
+## AWS
+
+For an expired default profile, run `aws sso login --sso-session datapizza --use-device-code --no-browser`. Give the user the autofill URL once and end the turn.
+
+## Jira and Google
+
+Project `DOS`, board 1053, `https://datapizza.atlassian.net/browse/<key>`; the user's account ID is `712020:87e4f57e-6b5d-40ab-8dfa-faf159ead71a`.
+
+- **Tools.** DualOS signs in as a service account, so use the account ID instead of `currentUser()` or `@me` for “mine”. For “all issues”, paginate every status and assignee, including unassigned. `To Do` is `status = "To Do"`; `statusCategory` also returns Backlog.
+- **Triage is read-only.** When choosing new work, rank unassigned To Do Epics, Tasks, Stories and Bugs by priority (P1 highest), size and fit with the code, and propose them. Only Jira writes: assign to the user and transition to Doing (21) after approval.
+- **A ticket key** in a request, branch or commit: check the requirements against shipped code.
+- **Google.** Read only the user's work calendar and mail, `matteopaludgnach@datapizza.tech` (`google-api.*`, calendar `primary`), in `Europe/Rome`. Its sandbox has no `Intl`: convert by the zone's offset.
+
+## VPN
+
+For GitLab access or a reconnect request only, probe from `worker`: `curl -fsS --max-time 5 https://git.datapizza.tech/users/sign_in >/dev/null`. Don't reset a working session. If unreachable, reconnect below. Give the printed URL once, end the turn and probe again after confirmation.
+
+```bash
+openvpn3 session-manage --config datapizza --disconnect
+openvpn3 session-start --config datapizza --background
+# The authentication request can arrive after session-start returns.
+timeout 55 bash -c 'until openvpn3 session-auth | rg -o "https://\S+"; do sleep 1; done'
+```
+
+## Preview
+
+The Dual project's `preview` script rewrites Dual's own preview stack to production builds without watchers, under the same stack and stage, so Dual's `stop` and `settle` still apply. When Dual changes a rewritten line, the script's check stops it: propose fixing the project script via `t3_project_update`, not editing Dual.
+
+## Tracing
+
+Add this to a development API or worker launch's environment to send it to Scope; production PostHog configuration stays:
+
+```bash
+OTEL_RESOURCE_ATTRIBUTES="scope.runtime=server,scope.run.started_unix_nano=$(date +%s%N)" \
+POSTHOG_PROJECT_TOKEN=scope-dev POSTHOG_OTLP_BASE_URL=https://scope.mp281x.xyz
+```
