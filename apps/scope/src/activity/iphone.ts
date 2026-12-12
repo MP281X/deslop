@@ -1,16 +1,20 @@
 import {Array, Number, Option, pipe} from 'effect'
 
-import {momentLabel, ticksOf} from '@deslop/components/board'
-import {chartInk} from '@deslop/components/native/drawing'
+import type {View} from 'effect/ui'
+
+import {compactCountFormat} from '@deslop/components/format'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
 import {Modifier} from '@deslop/components/native/modifiers'
+import {chartCell} from '@deslop/components/native/pane'
+import type {RangeOptions} from '@deslop/components/native/range'
 import type {SwiftUI} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
-import type {MirrorBar} from '@deslop/components/slots'
+import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
-import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {appColor} from './screen.ts'
+import type {ScopeScreen} from '#app'
+
+import {appColor, indexOf, runsUnit} from './screen.ts'
 import type {Board, Row} from './screen.ts'
 import {sourceMark} from './shared.ts'
 
@@ -29,22 +33,6 @@ export function appTile(system: SwiftUI, scheme: Scheme, app: string, apps: read
 	})
 }
 
-// Bars over a board's moments: time along the foot, and a finger across them names each moment.
-export function boardChart(
-	board: Board,
-	range: TimeFrame,
-	bars: {readonly down: readonly MirrorBar[]; readonly up: readonly MirrorBar[]}
-) {
-	return {
-		down: bars.down,
-		readouts: Array.makeBy(board.moments.length, index => momentLabel(board, range, index)),
-		slots: board.moments.length,
-		span: range,
-		ticks: Array.filter(ticksOf(board, range), (_tick, index) => index % 2 === 0),
-		up: bars.up
-	} satisfies MirrorOptions
-}
-
 function sparkBar(system: SwiftUI, height: number, color: string) {
 	return system
 		.Spacer<never>()
@@ -59,7 +47,7 @@ function sparkBar(system: SwiftUI, height: number, color: string) {
 }
 
 // An operation's runs and failures over the range as a small mirror beside its count, each half on the operation's own scale; an operation the board doesn't hold keeps the place empty, so every count stands in one column.
-export function sparkline(system: SwiftUI, row: Option.Option<Row>) {
+export function sparkline(system: SwiftUI, scheme: Scheme, row: Option.Option<Row>) {
 	const frame = [
 		Modifier.cases.frame.make({height: Option.some(SPARK_HEIGHT), width: Option.some(SPARK_WIDTH)}),
 		Modifier.cases.accessibilityHidden.make({hidden: true})
@@ -112,19 +100,81 @@ export function sparkline(system: SwiftUI, row: Option.Option<Row>) {
 									.prop('modifiers', [Modifier.cases.frame.make({height: Option.some(SPARK.up)})])
 									.children(
 										system.Spacer<never>().prop('minLength', 0),
-										bucket.up > 0 && sparkBar(system, bucket.up, chartInk.current)
+										bucket.up > 0 && sparkBar(system, bucket.up, palettes[scheme].accent.scope)
 									),
 								system
 									.Column<never>()
 									.prop('spacing', 0)
 									.prop('modifiers', [Modifier.cases.frame.make({height: Option.some(SPARK.down)})])
 									.children(
-										bucket.down > 0 && sparkBar(system, bucket.down, chartInk.error),
+										bucket.down > 0 && sparkBar(system, bucket.down, palettes[scheme].error),
 										system.Spacer<never>().prop('minLength', 0)
 									)
 							)
 					)
 				)
+		}
+	})
+}
+
+// Keep the second line in place as a scrub moves between a failed run and a healthy one.
+export function runFigure(scheme: Scheme, moment: {readonly failures: number; readonly runs: number}) {
+	return {
+		detail: {
+			color: moment.failures > 0 ? palettes[scheme].error : palettes[scheme].secondary,
+			text: `${compactCountFormat.format(moment.failures)} failed`
+		},
+		total: Option.some({unit: runsUnit(moment.runs), value: compactCountFormat.format(moment.runs)})
+	}
+}
+
+// The home's one chart over the range, with its figure and the range's pull-down. While the runs are read its place is held: a redacted figure and the height the chart will take, so the rows under it never move when it arrives, and nothing in it is a reading. A first read that failed keeps only the pull-down, so another range can be asked for.
+export function homeChart(
+	system: SwiftUI,
+	screen: ScopeScreen,
+	scheme: Scheme,
+	options: {
+		readonly drawn: Option.Option<{readonly board: Board; readonly chart: MirrorOptions}>
+		readonly range: RangeOptions
+		readonly state: {readonly pick: View.Part<string, []>; readonly slot: Option.Option<number>}
+	}
+) {
+	return Option.match(options.drawn, {
+		onNone: () =>
+			screen.activityFailed
+				? chartCell<never>(system, {
+						chart: {down: [], readouts: [], slots: 0, span: screen.activityRange, ticks: [], up: []},
+						pick: options.state.pick,
+						range: options.range,
+						total: Option.none()
+					})
+				: chartCell<never>(system, {
+						detail: {color: palettes[scheme].secondary, text: '0 failed'},
+						pick: options.state.pick,
+						range: options.range,
+						total: Option.some({unit: 'runs', value: '0000'})
+					}),
+		onSome: drawn => {
+			// The moment a finger is on, else the whole range; a held chart is a picture of the range left at full strength, its figure a placeholder until the range chosen answers.
+			const held = screen.activityUnread
+			const moment = pipe(
+				Option.filter(options.state.slot, () => !held),
+				Option.flatMap(slot => indexOf(drawn.board, slot)),
+				Option.match({
+					onNone: () => ({
+						failures: Number.sumAll(Array.map(drawn.board.moments, found => found.failures)),
+						runs: Number.sumAll(Array.map(drawn.board.moments, found => found.runs))
+					}),
+					onSome: index => drawn.board.moments[index] ?? {failures: 0, runs: 0}
+				})
+			)
+			return chartCell<never>(system, {
+				...runFigure(scheme, moment),
+				chart: held ? {...drawn.chart, readouts: []} : drawn.chart,
+				held,
+				pick: options.state.pick,
+				range: options.range
+			})
 		}
 	})
 }

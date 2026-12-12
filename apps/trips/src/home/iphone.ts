@@ -43,8 +43,8 @@ function legActions(screen: TripsScreen, leg: Leg) {
 				ticket => ({id: `ticket:${ticket}`, label: 'Ticket', symbol: 'ticket'}) satisfies ToolbarMenuItemOptions
 			)
 		),
-		// The saved board takes no writes.
-		...(screen.local ? [] : [deleteItem(leg.id, {disabled: false})])
+		// The saved board, or the live one kept through an outage, takes no writes.
+		...(screen.local || screen.stale ? [] : [deleteItem(leg.id, {disabled: false})])
 	]
 }
 

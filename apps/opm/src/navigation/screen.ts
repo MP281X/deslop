@@ -16,12 +16,12 @@ import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {OpmReads, watchManifest} from '#reads'
 
 import {ChapterKey, Series, keyOf} from '#chapters/contract.ts'
-import {ReaderSize, chaptersFields, chaptersMessages, emptyPositions, nextTargetOf} from '#chapters/screen.ts'
+import {ReaderSize, chaptersFields, chaptersMessages, nextTargetOf} from '#chapters/screen.ts'
 import {SeriesResumes} from '#chapters/shared.ts'
 import {NativeArt, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
 import {MarkChoice, OpmRoute, libraryOf, placeOf, targetOf} from '#library/screen.ts'
 import {registerChapters} from '#push/screen.ts'
-import {chaptersScreen, failedSave, inChapterOf, readingWindow, undrawnPages} from '#reader/screen.ts'
+import {chaptersScreen, failedSave, inChapterOf, readingWindow, savedOf, undrawnPages} from '#reader/screen.ts'
 
 type Layout = typeof Layout.Type
 const Layout = Schema.Struct({layout: ReaderSize})
@@ -187,8 +187,6 @@ function filed<Page extends {index: number; src: string}>(model: Model, page: Pa
 	}
 }
 
-// The choices in the series menu and the toolbar.
-
 export function chapterParts(
 	p: Component.PartsHelper<Message, {readonly now: DateTimeUtcFromFiniteMillis}, View.Elements>,
 	model: Model
@@ -211,11 +209,7 @@ export function chapterParts(
 			placeOf(
 				model.library,
 				chapters.series,
-				{
-					canMark: false,
-					places: model.places,
-					positions: Option.getOrUndefined(AsyncResult.value(model.progress))?.positions ?? emptyPositions
-				},
+				savedOf(model, {viewer: false}),
 				Option.orElse(inChapter, () => model.resumes[chapters.series])
 			),
 			found => ({...found, page: AsyncResult.isSuccess(model.progress) ? found.page : undefined})

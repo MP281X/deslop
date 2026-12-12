@@ -16,13 +16,13 @@ const KEY_PAYERS: Record<AiProvider, Option.Option<SpendSource>> = {
 	openai: Option.some('openai'),
 	opencode: Option.none()
 }
-export const observation = Effect.fn('Observation.observation')(<E>(
+// What a response's chunks add up to: `write` reads each as it passes, `save` stores the figure once the body ends.
+export function observation<E>(
 	provider: AiProvider,
 	request: {app: Option.Option<AiApp>; at: DateTime.Utc; model: Option.Option<AiModelId>},
 	response: {accepted: boolean; sse: boolean},
 	save: (entry: AiUsageEntry, payer: SpendSource, final: boolean) => Effect.Effect<void, E>
-) => {
-	const sse = response.sse
+) {
 	const state: {current: AiUsageEntry; finalUsage: boolean; pending: string} = {
 		current: {
 			app: request.app,
@@ -64,10 +64,10 @@ export const observation = Effect.fn('Observation.observation')(<E>(
 		MutableList.clear(events)
 		if (error !== undefined) return yield* error
 	})
-	return Effect.succeed({
+	return {
 		save: Effect.catchCause(
 			Effect.gen(function* () {
-				if (sse) {
+				if (response.sse) {
 					yield* Effect.catchCause(feed(`${decoder.decode()}\n\n`), () =>
 						Effect.logWarning('AI usage response could not be read')
 					)
@@ -88,10 +88,10 @@ export const observation = Effect.fn('Observation.observation')(<E>(
 			Effect.catchCause(
 				Effect.gen(function* () {
 					const text = decoder.decode(chunk, {stream: true})
-					if (sse) yield* feed(text)
+					if (response.sse) yield* feed(text)
 					else if (state.pending.length <= 10 * 1024 * 1024) state.pending += text
 				}),
 				() => Effect.logWarning('AI usage response could not be read')
 			)
-	})
-})
+	}
+}

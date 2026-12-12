@@ -1,53 +1,32 @@
-import type {Native} from '@effect/ui-native'
-
-import {Option, pipe} from 'effect'
+import {Option} from 'effect'
 
 import type {Leaf} from './pane.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
-import type {FailureOptions, Press, SheetOptions} from '#src/shared/model.ts'
+import type {FailureOptions, Press} from '#src/shared/model.ts'
 
 // A failed action, as the system's alert over the whole screen in Liquid Glass: what failed as its title, the cause under it, OK, and Retry when asking again can help.
-function failureAlert<M>(ui: SwiftUI, title: string, dismiss: Press, failure: FailureOptions) {
+export function systemFailure<M>(ui: SwiftUI, title: string, dismiss: Press, failure: FailureOptions) {
 	return ui
-		.Host<M>()
+		.Alert<M>()
 		.key('alert')
-		.style({height: 1, left: 0, position: 'absolute', top: 0, width: 1})
+		.prop('isPresented', true)
+		.prop('title', title)
 		.children(
+			ui.Slot<M>().prop('name', 'trigger').children(ui.Text<M>().prop('text', '')),
 			ui
-				.Alert<M>()
-				.prop('isPresented', true)
-				.prop('title', title)
+				.Slot<M>()
+				.prop('name', 'actions')
 				.children(
-					ui.Slot<M>().prop('name', 'trigger').children(ui.Text<M>().prop('text', ' ')),
-					ui
-						.Slot<M>()
-						.prop('name', 'actions')
-						.children(
-							dismiss(ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'OK'), 'buttonPress'),
-							...Option.toArray(
-								Option.map(Option.fromUndefinedOr(failure.retry), retry =>
-									retry(ui.Button<M>().prop('label', 'Retry'), 'buttonPress')
-								)
-							)
-						),
-					ui.Slot<M>().prop('name', 'message').children(ui.Text<M>().prop('text', failure.cause))
-				)
+					dismiss(ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'OK'), 'buttonPress'),
+					...Option.toArray(
+						Option.map(Option.fromUndefinedOr(failure.retry), retry =>
+							retry(ui.Button<M>().prop('label', 'Retry'), 'buttonPress')
+						)
+					)
+				),
+			ui.Slot<M>().prop('name', 'message').children(ui.Text<M>().prop('text', failure.cause))
 		)
-}
-
-// A sheet's failure, as the system's alert over the screen instead of the sheet.
-export function systemFailure<M, R>(ui: SwiftUI, sheet: Option.Option<SheetOptions<Native.NoTextInput<M, R>>>) {
-	return pipe(
-		sheet,
-		Option.filter(open => open.open && open.pending !== true),
-		Option.flatMap(open =>
-			Option.map(Option.fromUndefinedOr(open.failure), failure =>
-				failureAlert<M>(ui, open.label, open.dismiss, failure)
-			)
-		),
-		Option.getOrUndefined
-	)
 }
 
 // A sign-out Auth did not confirm can leave an admitted account usable: the system's alert says so, and OK keeps it closed until the problem changes.
@@ -57,7 +36,7 @@ export function accountAlert<M>(
 ) {
 	return Option.getOrUndefined(
 		Option.map(account.problem, cause =>
-			failureAlert<M>(ui, 'Couldn’t Finish Signing Out', account.acknowledge, {cause})
+			systemFailure<M>(ui, 'Couldn’t Finish Signing Out', account.acknowledge, {cause})
 		)
 	)
 }

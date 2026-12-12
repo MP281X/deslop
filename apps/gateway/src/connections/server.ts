@@ -39,7 +39,7 @@ import type {
 	Connection
 } from './contract.ts'
 import {makeDiscovery} from './discovery.ts'
-import {connectionFailure} from './failure.ts'
+import {asStorageAuthError, connectionFailure} from './failure.ts'
 import type {ConnectionFailure} from './failure.ts'
 import {serverName} from './metadata.ts'
 import {migrations} from './migrations.ts'
@@ -57,8 +57,6 @@ declare module 'effect/reactivity/Reactivity' {
 }
 
 export const gatewayUrl = Effect.map(Origins, origins => origins.app.origin)
-
-const asStorageAuthError = Effect.mapError(connectionFailure('MCP storage failed'))
 
 // A server removed since it was listed answers as removed, not as missing storage.
 function existing<A, E extends ConnectionFailure>(found: Effect.Effect<Option.Option<A>, E>) {

@@ -36,6 +36,26 @@ type Shelf = {
 	readonly total: number
 }
 
+// The series' glyph, where its cover waits or failed.
+function glyph(h: WebHost, series: Series) {
+	return h.span
+		.class('split-glyph')
+		.attr('aria-hidden', 'true')
+		.style({'--split-glyph': GLYPHS[series], '--tile-tint': QUIET})
+		.children(h.i)
+}
+
+// The newest chapter's cover; one that failed shows the series' glyph until its repair brings another.
+function newestCover(screen: OpmScreen, chapters: readonly ChapterRow[]) {
+	return Option.flatMap(Array.head(chapters), chapter =>
+		pipe(
+			Option.fromUndefinedOr(chapter.cover),
+			Option.filter(src => !HashSet.has(screen.failedArt, src)),
+			Option.map(src => ({id: chapter.data.id, src}))
+		)
+	)
+}
+
 // A series' row: its cover, or its glyph while the cover waits or failed, and in the app's colour with how many are new.
 function seriesRow(h: WebHost, screen: OpmScreen, shelf: Shelf) {
 	const mark: RowMark = Option.isSome(screen.directory.selection) ? 'chosen' : 'shown'
@@ -48,12 +68,7 @@ function seriesRow(h: WebHost, screen: OpmScreen, shelf: Shelf) {
 			open: link => screen.choose(link, ROW_OPEN, () => Option.some(shelf.series))
 		},
 		mark: Option.match(shelf.cover, {
-			onNone: () =>
-				h.span
-					.class('split-glyph')
-					.attr('aria-hidden', 'true')
-					.style({'--split-glyph': GLYPHS[shelf.series], '--tile-tint': QUIET})
-					.children(h.i),
+			onNone: () => glyph(h, shelf.series),
 			// A cover that does not load asks for the chapter's art again.
 			onSome: cover =>
 				screen.coverFailed(
@@ -75,14 +90,7 @@ export function home(h: WebHost, screen: OpmScreen) {
 		Array.map(series => {
 			const chapters = screen.shelves[series]
 			return {
-				cover: Option.flatMap(Array.head(chapters), chapter =>
-					pipe(
-						Option.fromUndefinedOr(chapter.cover),
-						// A cover that failed shows the series' glyph until its repair brings another.
-						Option.filter(src => !HashSet.has(screen.failedArt, src)),
-						Option.map(src => ({id: chapter.data.id, src}))
-					)
-				),
+				cover: newestCover(screen, chapters),
 				fresh: Array.countBy(chapters, chapter => chapter.fresh),
 				series,
 				total: chapters.length
@@ -141,13 +149,7 @@ export function detail(h: WebHost, screen: OpmScreen, read: PaneRead) {
 		content: () => {
 			const fresh = Array.countBy(screen.chapters.rows, chapter => chapter.fresh)
 			const target = resumeTarget(screen.chapters.rows)
-			const cover = Option.flatMap(Array.head(screen.chapters.rows), chapter =>
-				pipe(
-					Option.fromUndefinedOr(chapter.cover),
-					Option.filter(src => !HashSet.has(screen.failedArt, src)),
-					Option.map(src => ({id: chapter.data.id, src}))
-				)
-			)
+			const cover = newestCover(screen, screen.chapters.rows)
 			const summary =
 				fresh > 0
 					? `${compactCountFormat.format(fresh)} new · ${compactCountFormat.format(screen.chapters.rows.length)} chapters`
@@ -171,12 +173,7 @@ export function detail(h: WebHost, screen: OpmScreen, read: PaneRead) {
 							)
 						),
 						cover: Option.match(cover, {
-							onNone: () =>
-								h.span
-									.class('split-glyph')
-									.attr('aria-hidden', 'true')
-									.style({'--split-glyph': GLYPHS[screen.series], '--tile-tint': QUIET})
-									.children(h.i),
+							onNone: () => glyph(h, screen.series),
 							onSome: found =>
 								screen.coverFailed(
 									h.img

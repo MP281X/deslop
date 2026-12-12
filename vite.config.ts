@@ -185,13 +185,11 @@ export default defineConfig({
 					'vp run fallow'
 				]
 			},
-			'prepare:web': {
-				cache: false,
-				command: ['deslop-lint app-files', 'vp run --no-cache --filter "./apps/*" configure:web']
-			},
+			'prepare:web': {cache: false, command: ['deslop-lint app-files', 'vp run --filter "./apps/*" configure:web']},
 			test: 'vp run -r --parallel test'
 		}
 	},
+	staged: {'*': 'vp check --no-error-on-unmatched-pattern'},
 	// Each package's test script runs Vitest with this config from its own directory; a package's config holds no test settings.
 	test: {
 		// The only limits: test-synchronization keeps tests, hooks and layers from raising their own.

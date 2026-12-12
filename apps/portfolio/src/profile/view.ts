@@ -1,4 +1,4 @@
-import {Array, Predicate, Record, Schema, String, pipe} from 'effect'
+import {Array, Record, Schema, String} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -105,15 +105,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 								h.div
 									.class('flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between')
 									.children(
-										Heading(
-											h,
-											job.company,
-											pipe(
-												[job.role, job.note, job.location],
-												Array.filter(Predicate.isNotUndefined),
-												Array.join(' · ')
-											)
-										),
+										Heading(h, job.company, Array.join(job.details, ' · ')),
 										h.p
 											.class('text-muted-foreground font-mono text-xs tabular-nums whitespace-nowrap sm:text-right')
 											.children(job.period)
