@@ -96,9 +96,13 @@ body{margin:0;--small:calc(var(--radius) * .6)}*{box-sizing:border-box}[hidden]{
 @media(hover:hover){[data-vote]:not(.on):hover .letter,.ans.has:hover svg{background:var(--secondary)}}
 [data-vote]:active .letter,.ans.has:active svg{transform:scale(.97)}
 /* T3 mobile reserves the taller adjacent sample. Change columns at a sampled width. */
-@media(width < 520px){.pair{grid-template-columns:1fr}.choice[data-vote]{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:8px}.choice[data-vote]:has(.caption span){display:block}.letter{min-width:32px;height:32px}}
-.crop .ctx{opacity:.5}.crop :is(.add,.chg,.del,.tap){outline:1px dashed var(--ring);outline-offset:-1px;border-radius:var(--small)}
-.crop .add{outline-color:var(--success)}.crop .chg{outline-color:var(--warning)}.crop .del{outline-color:var(--destructive);text-decoration:line-through}
+@media(width < 520px){.dec:not(.diff) .pair{grid-template-columns:1fr}.choice[data-vote]{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:8px}.choice[data-vote]:has(.caption span){display:block}.letter{min-width:32px;height:32px}}
+.diff .caption{min-height:0;color:var(--muted-foreground)}
+.diff .pair{row-gap:0}.diff .choice{display:grid;grid-row:span 2;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.crop .ctx{opacity:.5}.crop :is(.add,.chg,.del,.tap){outline:1.5px dashed var(--ring);outline-offset:2px}
+.key{display:flex;align-items:center;gap:12px;margin:8px 0 0;color:var(--muted-foreground);font-size:12px}
+.key span{display:inline-flex;align-items:center;gap:5px}.key span:before{content:"";width:12px;height:9px;border:1.5px dashed var(--c);border-radius:calc(var(--small) / 2)}
+.crop .add{outline-color:var(--success)}.crop .chg{outline-color:var(--warning)}.crop .del{outline-color:var(--destructive)}
 /* Keep the copy row the same height when several answers are selected. */
 .ans{display:flex;align-items:center;gap:8px;height:40px;margin-top:8px;color:var(--muted-foreground);border-top:1px solid var(--border)}
 .ans code{flex:1;min-width:0;white-space:pre;overflow:hidden;text-overflow:ellipsis;font:inherit}
@@ -113,7 +117,10 @@ const SHOWN = DECS.map((d, i) => { const no = d.no ?? (typeof FIRST !== 'undefin
   .filter(d => !PICK || Object.keys(d.versions).some(k => k != 'Today'));
 const section = s => `<section class=sec><div class=sec-h><b>${s.title}</b>${s.tag ? `<small>${s.tag}</small>` : ''}</div><div class=crop>${s.body}</div></section>`;
 function card(d, no) {
-  const versions = Object.entries(d.versions), rows = d.rows || [{}];
+  const versions = Object.entries(d.versions);
+  const diff = versions.length === 2 && 'Today' in d.versions && 'After' in d.versions;
+  if (diff && versions[0][0] === 'After') versions.reverse();
+  const rows = d.rows || [{}];
   const vote = !PICK && !('After' in d.versions);
   const crop = (html, inert = false) => `<div class=crop${inert ? " inert" : ""}><div${d.w ? ` style="width:${d.w}px"` : ''}>${html?.trim() || tag('Missing capture', 'no')}</div></div>`;
   const body = rows.map((r, i) => {
@@ -122,8 +129,8 @@ function card(d, no) {
     const same = versions.length > 1 && versions.every(([,v]) => v.crops[i] === versions[0][1].crops[i]);
     if (same && (shared || !r.does)) return step + crop(versions[0][1].crops[i]);
     const cells = versions.map(([k, v]) => {
-      const title = v.label || (['Today','After'].includes(k) && k);
-      const label = [!d.blind && title, !shared && r.does?.[k], vote && !d.blind && k === d.pick && 'My pick'].filter(Boolean).join(' · ');
+      const title = v.label || ({Today: 'Before', After: 'After'})[k];
+      const label = [(diff || !d.blind) && title, !shared && r.does?.[k], vote && !d.blind && k === d.pick && 'My pick'].filter(Boolean).join(' · ');
       const letter = vote ? `<b class=letter>${k}</b>` : '';
       const media = /<(video|audio)\b/i.test(v.crops[i]);
       const action = vote ? ` role="button" tabindex="0" data-vote="${no} ${k}"` : '';
@@ -132,7 +139,7 @@ function card(d, no) {
     });
     return step + `<div class=pair style="--n:${cells.length}">${cells.join('')}</div>`;
   }).join('');
-  return `<section class=dec><div class=sec-h>${vote ? `<small>${no}</small>` : ''}<b>${d.name}</b></div>${body}</section>`;
+  return `<section class="dec${diff ? ' diff' : ''}"><div class=sec-h>${vote ? `<small>${no}</small>` : ''}<b>${d.name}</b>${d.tag ? `<small>${d.tag}</small>` : ''}</div>${body}</section>`;
 }
 const COPY = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="5" width="9" height="9" rx="2"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>`;
 const DONE = `<svg viewBox="0 0 16 16" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round"><path d="M3 8.5l3.2 3L13 4.5"/></svg>`;
@@ -163,6 +170,18 @@ async function copy(c) { try { await navigator.clipboard.writeText($ans()) } cat
 function mark() { for (const c of out.querySelectorAll('[data-vote]')) { const [n, k] = c.dataset.vote.split(' '); c.classList.toggle('on', !!P[n]?.includes(k)); c.setAttribute('aria-pressed', c.classList.contains('on')) }
   const a = document.querySelector('.ans'); if (!a) return; a.classList.toggle('has', !!$ans()); a.querySelector('code').textContent = $ans().replaceAll('\n', '   ·   ') || 'Tap to select'; a.querySelector('svg').outerHTML = COPY }
 draw(); mark();
+for (const diff of out.querySelectorAll(':scope > .diff')) {
+  const keys = [['add','success','Added'], ['chg','warning','Changed'], ['del','destructive','Removed']];
+  const marks = keys.filter(([cls]) => diff.querySelector('.crop .' + cls));
+  if (marks.length) diff.insertAdjacentHTML('beforeend', `<div class=key>${marks.map(([,color,label]) => `<span style="--c:var(--${color})">${label}</span>`).join('')}</div>`);
+  else console.warn('Before/After: mark the changed controls with .add, .chg or .del');
+}
+const topics = out.querySelectorAll(':scope > section');
+for (let i = 1; i < topics.length; i++) {
+  if (topics[i].getBoundingClientRect().top < topics[i-1].getBoundingClientRect().bottom) {
+    console.warn('Stack separate topics vertically; compare versions side by side'); break;
+  }
+}
 for (const choice of out.querySelectorAll('[data-vote]')) {
   const view = choice.closest('.choice').querySelector('.crop');
   const label = [choice.dataset.vote, choice.closest('.choice').querySelector('.caption span')?.innerText, view.innerText, ...Array.from(view.querySelectorAll('img,video,audio'), el => el.alt || el.getAttribute('aria-label'))];
@@ -178,16 +197,16 @@ for (const el of out.querySelectorAll('*')) { const s = getComputedStyle(el);
 </script>
 <!-- CARDS -->
 <script>
-/* SECTIONS: Show the UI directly. For data: plugboard, timeline, compare, table, nodes.
-   DECISIONS: Only for an open question. Each version has crops (HTML or one per row), optionally a label.
-   Use blind:true for anonymous votes; otherwise add pick after trying both. ?v=12A selects a handoff.
+/* SECTIONS: standalone topics, one per row. Helpers: plugboard, timeline, compare, table, nodes.
+   DECISIONS: Today and After compare the same UI without a vote. Use matched crops at phone width.
+   For an open choice use lettered versions; blind:true hides recommendations. ?v=12A selects a handoff.
    Crop helpers: ic, row, btn, code, flow. */
-const SECTIONS = [{
-  title: 'Trips · Swipe left without signal', tag: 'Mock',
-  body: row('', 'Venice → Paris', btn('prim', '', 'Ticket'))
-    + '<div class=step>↓ Open the saved ticket</div>'
-    + row('', '<b>VCE → CDG</b> · AF 1427', 'Seat 12A'),
+const SECTIONS = [];
+const DECISIONS = [{
+  name: 'Trips · Last refresh failed', tag: 'Mock',
+  versions: {
+    Today: { crops: '<div style="text-align:center"><b>Trips</b><div>1 leg</div></div>' },
+    After: { crops: '<div style="text-align:center"><b>Trips</b><div><span class=chg>Refresh failed</span></div></div>' },
+  },
 }];
-// For a vote: [{ no: 1, name: '…', blind: true, versions: { A: { crops: … }, B: { crops: … } } }]
-const DECISIONS = [];
 </script></body></html>

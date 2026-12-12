@@ -15,9 +15,9 @@ Keep what already works. Change the fewest controls needed for the task. Prefer 
 
 ## Showing a result or decision
 
-Use [prototype.html](references/prototype.html). Show a change directly (`SECTIONS`). Use `DECISIONS` only for an open choice.
+Use [prototype.html](references/prototype.html). Stack independent topics vertically. Reserve columns for the same task on the same data. Use `SECTIONS` for standalone views.
 
-If it changes the UI, show the UI. Crop to the problem, the gesture and its result on the same data. Use a short recording for motion. For a proposal, a rough mock is enough. Label it as a mock, never proof.
+For UI changes, show **Before | After** side by side, even on mobile (`DECISIONS` with `Today` and `After`, no vote). Crop to the affected controls, aligning the same gesture and result. Mark only the changes with dashed outlines: `.add` green, `.chg` amber, `.del` red on Before. Use a short recording for motion. Label proposals as mocks, never proof.
 
 Build alternatives independently from the same brief, data, states and viewport. Vary how the task works, not just styling. Give each equal polish. Try the same task in each before recommending one. For user-judged comparisons, use `blind: true` with two fluid versions, shuffled and anonymous, without a pick. If only one survives, show After, not a vote.
 
