@@ -70,7 +70,7 @@ function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<Sta
 						mark: h.span.style({color: ERROR}).children(Icon(h, 'exclamationmark.circle', 14)),
 						name: 'Couldn’t search notes'
 					})
-				),
+				).attr('role', 'status'),
 			Array.isReadonlyArrayNonEmpty(notes) && section(h, 'notes', 'Notes', notes),
 			!results.failed &&
 				(results.loading || (Array.isReadonlyArrayEmpty(tags) && Array.isReadonlyArrayEmpty(notes))) &&

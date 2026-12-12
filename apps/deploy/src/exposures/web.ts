@@ -77,15 +77,20 @@ function body(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 	return undefined
 }
 
-// Expose's one answer, which publishes the port.
-function exposeButton(h: WebHost, dialog: Dialog) {
+// The safe action comes first so another Enter cannot publish the port.
+function exposeActions(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 	if (!Predicate.isTagged(dialog, 'Expose')) return undefined
-	return h.button
-		.class('split-button')
-		.attrs({'data-prominent': '', form: EXPOSURE, type: 'submit'})
-		.style({'--split-hue': HUE})
-		.disabled(dialog.disabled)
-		.children(dialog.pending ? 'Exposing…' : 'Expose')
+	return [
+		screen
+			.dismiss(h.button.class('split-button').attr('type', 'button').disabled(dialog.pending), 'click')
+			.children('Cancel'),
+		h.button
+			.class('split-button')
+			.attrs({'data-prominent': '', form: EXPOSURE, type: 'submit'})
+			.style({'--split-hue': HUE})
+			.disabled(dialog.disabled)
+			.children(dialog.pending ? 'Exposing…' : 'Expose')
+	]
 }
 
 // The question a Restart waits on: Cancel, then Restart.
@@ -129,7 +134,7 @@ export function dialogSheet(h: WebHost, screen: DeployScreen) {
 	}
 	if (screen.dialog === undefined) return undefined
 	return sheet(h, {
-		actions: exposeButton(h, screen.dialog),
+		actions: exposeActions(h, screen, screen.dialog),
 		body: body(h, screen, screen.dialog),
 		dismiss: screen.dismiss,
 		dismissible: !screen.dialog.pending,
