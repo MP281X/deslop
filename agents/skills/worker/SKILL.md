@@ -1,11 +1,21 @@
 ---
 name: worker
-description: 'Worker, MacBook, scratch builds, previews, Simulator, Deploy, Scope and maintenance. Dual: GitLab, DOS/Jira, work mail, calendar, Datapizza VPN and AWS.'
+description: 'PRs, MRs, stacks, CI and release failures. Worker, MacBook, builds, previews, Simulator, Deploy, Scope and maintenance. Dual: GitLab, DOS/Jira, work mail, calendar, Datapizza VPN and AWS.'
 ---
 
 # Worker
 
-Confirm the host with `hostname -s` and check for existing sessions and keep-awake processes before starting another. Tailnet HTTPS: `<host>.tailnet-8c4c.ts.net`.
+## PRs and CI
+
+- Open a draft using the repo template. Title it with the outcome. Lead with proof. For UI, use [Visuals](../visuals/SKILL.md#pr-media).
+- Split stacks where the review splits. Update the owning layer, then restack above it. Pushing reordered heads against old bases can close PRs and delete branches. Keep the stack linked.
+- On updates, check the current head and all jobs. Read `ci_logs` before rerunning a failure. For a release, read the run for that default-branch commit, not a PR.
+- Inspect the linked proof yourself. Refresh affected evidence after edits. Keep drafts until the proof is clear and accessible.
+- Before marking ready, refresh the default branch. Check bases, heads, jobs, reviews and conflicts between stacks. Repeat after merges. Unlink closed or merged PRs.
+
+## Hosts
+
+Confirm the machine with `hostname -s` and check for existing sessions and keep-awake processes before starting another. Tailnet HTTPS: `<host>.tailnet-8c4c.ts.net`.
 
 - `mp281x@worker`: production, agents and previews. Use project scripts or `vp` for builds and checks. Search Git history with `--branches --remotes` to skip T3 checkpoints.
 - `matteopaludgnach@macbook-pro`: Duo Simulator. Scratch builds use `xyz.mp281x.scratch.<app>` and matching extension IDs. Re-sign with `codesign -f -s -`, extensions first, to drop restricted entitlements.

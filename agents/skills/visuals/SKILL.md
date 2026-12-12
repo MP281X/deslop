@@ -1,6 +1,6 @@
 ---
 name: visuals
-description: 'HTML proposals and comparisons, UI design, captures, recording and adversarial UI walks.'
+description: 'HTML proposals, comparisons, UI design, blind walks, recordings and PR/MR media.'
 ---
 
 # Visuals
@@ -13,9 +13,11 @@ Start with the task and the surrounding product. Remove steps and duplicate acti
 - **Web:** use the repo’s components and tokens.
 - **Deslop iOS:** use shared Effect UI and native Liquid Glass controls. Design one-handed folded and useful extra context open. Keep selection, focus, scroll and pending work across folds. Respond immediately, allow reversal and keep content still under the finger. Surface stale and failed reads.
 
-## Showing a decision
+## Showing a result or decision
 
-Use [prototype.html](references/prototype.html) for diagrams and tables (`SECTIONS`) or UI choices (`DECISIONS`). Mark the fault on a live Today capture beside After or lettered options.
+Start with what the user needs to see. Put the conclusion in the heading, not a caption below. Align comparable items. Label values, units and consequences where they appear. Remove anything that competes with the point. Check that the visual makes sense without the chat.
+
+Use [prototype.html](references/prototype.html) for diagrams and tables (`SECTIONS`) or UI choices (`DECISIONS`). For redesigns, mark the fault on a live Today capture beside After or lettered options.
 
 For real tradeoffs, build alternatives independently from the same brief, data, states and viewport. Give each equal polish. Preview without picks or authors. Try the same task in each, then set `pick` before showing the choice. Show only options worth shipping; if just one survives, show After, not a vote.
 
@@ -34,9 +36,13 @@ Walker: stay out of source and reports. Confirm the running build. Start at the 
 
 Return observations with fresh captures tied to the build, including failures and gaps. The lead inspects them against the goal. Missing, stale or ambiguous proof blocks readiness. After fixes, independently replay affected paths only.
 
-## Recording
+## PR media
 
-Use safe fixtures. No private tickets, notes or secrets. Stills for layout, video for interaction. Record base and head on the same journey when claiming a difference; head only for a new flow. Include the approved crop if available.
+Use fresh blind walk captures with safe data. Align before/after crops for layout. For interactions, record the same action through its result. Include the approved crop if available. Label the platform and builds, not what’s already visible.
+
+Inspect the full capture for private data. Upload only to the PR host through T3 or MCP. If unavailable, request a one-off host upload. Never use a local path. Put each video URL in its own paragraph. Check images and playback in the rendered PR.
+
+## Recording
 
 - **Native:** use the bound device command to record the gesture in both poses when fold-sensitive.
 - **Web:** when browser work is requested, bracket `preview_evaluate` with `preview_recording_start` and `preview_recording_stop`. Pass the bundle from `node references/run.js journey` plus `play([...steps])`. Give each step a safe `label`; use `see` for the expected change on dynamic pages. Mark changes with `add`, `chg` and `del` selectors. See [step syntax](references/journey-step.js).

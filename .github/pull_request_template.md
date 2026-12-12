@@ -1,5 +1,7 @@
-<!-- Lead with proof. Layout: matched before/after screenshots. Interaction: recording from action to result. For a new flow, show the new build only. Identify builds and platform. -->
+<!-- Title: what changes for the user. Don’t repeat it here. -->
 
-<!-- Otherwise link the exact run output or trace. Performance: comparable before/after measurements. -->
+<!-- Show the result first. For each distinct change, put the proof beside it.
+Layout: matching before / after crops. Interaction: record the action through the result.
+Otherwise link the exact output, trace or saved value. For speed, compare like runs. -->
 
-<!-- Only if needed: what a revert cannot undo, known limitations or manual steps. -->
+<!-- Only add a risk, tradeoff or manual step that affects the merge decision. -->
