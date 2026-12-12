@@ -1,7 +1,9 @@
-<!-- Title: what changes for the user. Don’t repeat it here. -->
+<!-- Name the scope in the title. In a stack, link the other layers in order and mark this one. -->
 
-<!-- Show the result first. For each distinct change, put the proof beside it.
-Layout: matching before / after crops. Interaction: record the action through the result.
-Otherwise link the exact output, trace or saved value. For speed, compare like runs. -->
+<!-- What changed? Explain the old behavior and what happens now, even if the media never loads.
+For several changes, use a short table by area. Cover the whole diff, not just the demo. -->
 
-<!-- Only add a risk, tradeoff or manual step that affects the merge decision. -->
+<!-- Proof: matching crops for layout, a recording through the result for interactions,
+or a link to the exact output, trace or saved value. Compare like runs for speed. -->
+
+<!-- Flag any limitation, risk or manual step that matters before merging. -->

@@ -7,8 +7,9 @@ description: 'PRs, MRs, stacks, CI and release failures. Worker, MacBook, builds
 
 ## PRs and CI
 
-- Open a draft using the repo template. Title it with the outcome. Lead with proof. For UI, use [Visuals](../visuals/SKILL.md#pr-media).
-- Split stacks where the review splits. Update the owning layer, then restack above it. Pushing reordered heads against old bases can close PRs and delete branches. Keep the stack linked.
+- Open a draft using the repo template. Keep the body current with the full diff against its base. For UI, use [Visuals](../visuals/SKILL.md#pr-media).
+- Split stacks where the review splits. Update the owning layer, then restack above it. Pushing reordered heads against old bases can close PRs and delete branches.
+- Verify GitHub lists the PRs in order as a native stack. If T3 only infers the stack from branches, [register it](https://docs.github.com/en/rest/pulls/stacks#create-a-pull-request-stack) bottom to top and check again.
 - On updates, check the current head and all jobs. Read `ci_logs` before rerunning a failure. For a release, read the run for that default-branch commit, not a PR.
 - Inspect the linked proof yourself. Refresh affected evidence after edits. Keep drafts until the proof is clear and accessible.
 - Before marking ready, refresh the default branch. Check bases, heads, jobs, reviews and conflicts between stacks. Repeat after merges. Unlink closed or merged PRs.
