@@ -3,7 +3,7 @@
 	"type": "module",
 	"scripts": {
 		"build": "vp run -r build",
-		"prepare": "effect-tsgo patch --no-typescript --tsrs --oxlint"
+		"prepare": "effect-tsgo patch --no-typescript --tsrs --oxlint && vp config --no-agent"
 	},
 	"devDependencies": {
 		"@deslop/lint": "workspace:*",
