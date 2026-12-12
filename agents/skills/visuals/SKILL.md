@@ -1,29 +1,34 @@
 ---
 name: visuals
-description: 'HTML proposals, comparisons, UI design, blind walks, recordings and PR/MR media.'
+description: 'UI design, decisions, approval and merge recaps, blind walks, recordings and PR/MR proof.'
 ---
 
 # Visuals
 
 ## Design
 
-Keep what already works. Change the fewest controls needed for the task. Prefer layout, contrast and familiar symbols to extra labels, badges and charts. Use Mobbin to resolve a specific question: flows for journeys, screens for layout. Inspect the images on the right platform and cite any reference shown.
+Follow platform conventions, then the surrounding product. Use its controls, typography, colors, spacing, corners and interaction patterns. Apply this to apps, chat visuals and MCP apps. Keep a mock’s own styling inside the crop.
 
-- **All surfaces, including proposals and MCP apps:** no nested cards. Put content directly on the canvas. Use spacing and 1px hairlines instead of padded boxes, repeated headings and colored edge accents. Keep key values, warnings and next actions visible without clicking.
-- **Web:** use the repo’s components and tokens. Align comparable values. Show hierarchy with position and state with contrast or icons. Dim empty parents without losing the path to their children. Keep selected options removable at zero.
+- One obvious path per task. Keep key information and actions visible. Cut extra taps, labels and controls. No nested cards or colored edge accents. Use spacing and 1px hairlines on the canvas.
+- Align comparable values. Show hierarchy with position and state with contrast and familiar symbols, never color alone. Dim empty parents without losing the path to their children. Keep selected options removable at zero.
+- For an unresolved pattern, inspect Mobbin flows for journeys or screens for layout on the target platform. Credit references shown.
 - **Deslop iOS:** use shared Effect UI and native Liquid Glass controls. Design one-handed folded and useful extra context open. Keep selection, focus, scroll and pending work across folds. Respond immediately, allow reversal and keep content still under the finger. Surface stale and failed reads.
 
-## Showing a result or decision
+## One visual recap
 
-Use [prototype.html](references/prototype.html). Stack independent topics vertically. Reserve columns for the same task on the same data. Use `SECTIONS` for standalone views.
+Use [prototype.html](references/prototype.html). Keep the same topics, order and comparisons across all three views. Stack independent topics vertically. Use `SECTIONS` with `recap` rows for scope, outcomes and actions. Omit empty rows and host metadata.
 
-For UI changes, show **Before | After** side by side, even on mobile (`DECISIONS` with `Today` and `After`, no vote). Crop to the affected controls, aligning the same gesture and result. Mark only the changes with dashed outlines: `.add` green, `.chg` amber, `.del` red on Before. Use a short recording for motion. Label proposals as mocks, never proof.
+- **Approval:** show the agreed plan, not rejected options. Label mockups. Show “Awaiting approval” once, not as another numbered question.
+- **PR/MR:** translate those rows to the host’s Markdown. Replace promises and mocks with actual captures, measurements or exact output. Keep each layer to its own changes.
+- **Merge review:** show the verified recap in chat with the same evidence. Call out deviations, risks and manual steps only where needed.
 
-Build alternatives independently from the same brief, data, states and viewport. Vary how the task works, not just styling. Give each equal polish. Try the same task in each before recommending one. For user-judged comparisons, use `blind: true` with two fluid versions, shuffled and anonymous, without a pick. If only one survives, show After, not a vote.
+For UI changes, show **Before | After** side by side even on mobile (`DECISIONS` with `Today` and `After`, no vote). Match task, data, gesture and crop. Mark only changes: `.add` green, `.chg` amber, `.del` red on Before. Use a short recording through the result for motion. Identify actual builds and Simulator or device.
 
-- For proof, frame real captures in HTML. Identify the build and Simulator or physical device.
-- Match T3’s type, colors, `--radius`, control sizes and interaction states. Keep product styling inside the crop. Preview at 382 and 640, and at 520 and 637 for responsive pairs. Fix jumps, clipping, overflow and console warnings before `html_render`.
-- For handoffs capture only approved crops from `~/.t3/userdata/attachments/<attachmentId>.html` with `vpx playwright screenshot --viewport-size=640,800 --full-page 'file://<page>?v=<no><ver>,…' <png>`.
+## Open choices
+
+Reuse the last mock and change only what’s under discussion. For a real tie use `DECISIONS`, never static columns. Set `FIRST` to the next question number. Give A and B the same data, states, viewport and polish. Try both before recommending one. For blind comparisons shuffle anonymous versions with `blind: true`, no pick.
+
+Preview at 382 and 640, plus 520 and 637 for responsive pairs. Fix clipping, jumps and warnings before `html_render`. For handoffs capture only approved crops with `?v=<no><letter>,…`.
 
 ## Blind UI walk
 

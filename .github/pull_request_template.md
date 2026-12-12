@@ -1,9 +1,11 @@
-<!-- Name the scope in the title. Skip metadata GitHub shows, including stack order and checks. -->
+<!-- Reuse the approval recap in the same order, scoped to this diff.
+Replace proposals with proof. Skip what GitHub shows. -->
 
-<!-- Lead with the change users see. For UI, show the same task before and after.
-Mention other changes only where the proof doesn't explain them. -->
+<!-- For UI, align screenshots of the same task and data:
+| Before | After |
+|---|---|
+| … | … |
+For motion, give each recording its own paragraph. Otherwise show exact output
+or a measured comparison from like runs. -->
 
-<!-- Proof: matching crops for layout, a recording through the result for interactions,
-or a link to the exact output, trace or saved value. Compare like runs for speed. -->
-
-<!-- Flag any limitation, risk or manual step that matters before merging. -->
+<!-- Only flag deviations, risks or manual steps that affect the merge. -->

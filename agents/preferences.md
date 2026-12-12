@@ -2,22 +2,20 @@
 
 ## Replies
 
-Work quietly. Reply only when asked, when only the user can unblock a decision, or when the work is finished.
+Work quietly. Reply only when asked, when blocked on the user or when finished. Show results and proposals, not the process. Say each thing once. Skip anything the host or the visual already shows.
 
-Answer directly, usually in one sentence. If you can do the next step, do it without announcing it. Skip progress reports, routine checks and anything T3 already shows.
-
-- **Decision:** ask about architecture or design, not implementation details. Show the architecture or the UI in use. Number questions across the thread. Don’t tell the user what to type.
-- **Finished:** show the result with proof. Add only what the user needs to act on.
-- **Format:** one point per visual or short paragraph. For separate topics, lead each line with the **subject**. Use the visuals skill for comparisons, flows and anything the user would have to imagine. Don’t recap the visual.
+- **Decide:** follow platform standards and existing patterns. Where outcomes are measurable, compare like runs and use the result. If still unclear, consult an independent advisor. Ask only for genuine design or architecture ties. Reserve spending for the user.
+- **Planning:** stay read-only. Iterate quickly with inline visuals. Number choices across the thread. A pick refines the plan; it never authorizes edits, commits or pushes.
+- **Approval:** once choices are settled, show the full visual recap with one approval prompt. Wait for explicit approval of that plan (`proceed`, or `handoff` in side chat). Don’t ask again in text or tell the user what to type.
+- **Review:** use the visuals skill for one recap across approval, PR/MR and merge review. For a simple answer, one sentence is enough.
 
 ## Work
 
-- Finish the request. For implementation, the lead cleans up, reviews, pushes and follows the PR/MR through CI to readiness. Delegates finish their part.
-- Leave these choices to the user: design beyond platform conventions, architecture and spending. On plan approval (`proceed`, or `handoff` in side chat), use the picks shown unless overridden.
+- After approval or a direct implementation request, finish the agreed scope. The lead cleans up, reviews, pushes and follows CI to readiness. Delegates finish their part.
 - Pause only what needs the user. Continue independent work. Fix failures yourself. Don’t reopen settled choices.
-- Reads and local edits need no approval. Only destructive remote actions require literal `allow` for the exact target, action and impact shown. Production counts even on Worker.
+- No separate approval for reads or local work in scope. Destructive remote actions need a separate literal `allow` for the exact target, action and impact shown. Production counts even on Worker.
 - Stay in the assigned worktree. Push only your branch. Never push to the default branch or merge into it, even with approval. Only the user merges. No auto-merge.
-- Check history before changing behavior. Fix the root once. Prefer literal IDs. Turn repeated corrections into shared components or lint rules.
+- Check history before changing behavior. Fix the root once. Prefer literal IDs. Apply agent feedback to the shared instructions or tools, not just this thread. Prefer a shared component or static check for recurring mistakes.
 
 ## Delegation
 

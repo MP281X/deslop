@@ -7,7 +7,7 @@ description: 'PRs, MRs, stacks, CI and release failures. Worker, MacBook, builds
 
 ## PRs and CI
 
-- Open a draft using the repo template. Keep the body current with the full diff against its base. For UI, use [Visuals](../visuals/SKILL.md#pr-media).
+- Open a draft using the repo template. Keep the [visual recap](../visuals/SKILL.md#one-visual-recap) current with the full diff against its base. For UI, include [proof](../visuals/SKILL.md#pr-media).
 - The user merges the stack as one. Start with one PR. For broad changes, prefer two or three review topics, not a PR per app or task. Group small or related edits with their tests and lint rules. Never exceed five PRs total unless asked.
 - Add fixes to the layer they belong to and restack above it. Pushing reordered heads against old bases can close PRs and delete branches.
 - Verify GitHub lists the PRs in order as a native stack. If T3 only infers the stack from branches, [register it](https://docs.github.com/en/rest/pulls/stacks#create-a-pull-request-stack) bottom to top and check again.

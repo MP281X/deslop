@@ -47,7 +47,10 @@ const table = (headers, rows) => `<table class=tbl><thead><tr>${headers.map(h =>
 const nodes = steps => `<div class=nodes>${steps.map((s, i) => (i ? '<div class=n-arr>→</div>' : '')
   + `<div class=nd style="--c:${tone(s.tone)}"><div class=nd-h><span>● ${s.state}</span>${s.meta ? `<i>${s.meta}</i>` : ''}</div><b>${s.title}</b>${s.sub ? `<p>${s.sub}</p>` : ''}${s.chips ? `<div class=chips>${s.chips.map(ch => `<span class="ch${ch.hot ? ' hot' : ''}">${ch.text || ch}</span>`).join('')}</div>` : ''}</div>`).join('')}</div>`;
 
-// Use T3's theme and type on the canvas. App-specific tokens stay inside the crop.
+// Reuse these label/value pairs as Markdown rows in the PR.
+const recap = rows => `<dl class=recap>${rows.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
+
+// Inherit the host theme. App-specific tokens stay inside the crop.
 const APP_CSS = `
 .crop{--hue:var(--primary);--ink:var(--foreground);--quiet:var(--muted-foreground);--rule:var(--border);--surface:var(--card);--control:var(--secondary);color:var(--ink)}
 .crop .ico{display:inline-flex;width:16px;height:16px;flex:none}.crop .ico svg{width:16px;height:16px}.crop .m{color:var(--quiet)}.crop .sp{flex:1}.crop .lbl{flex:1;overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -63,6 +66,9 @@ const APP_CSS = `
 body{margin:0;--small:calc(var(--radius) * .6)}*{box-sizing:border-box}[hidden]{display:none!important}
 .mono{font-family:var(--font-mono)}.k{font:600 11px/1.3 var(--font-mono)}.svg{width:100%;height:auto;display:block}
 .sec+.sec,.sec+.dec,.dec+.dec{margin-top:16px}
+.recap{margin:0;font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.recap>div{display:grid;grid-template-columns:clamp(78px,20%,107px) minmax(0,1fr);gap:10px;padding:6px 0;border-top:1px solid var(--border);align-items:baseline}
+.recap dt{font-weight:550}.recap dd{margin:0;color:color-mix(in srgb,var(--foreground) 83%,var(--muted-foreground))}
 .sec-h{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:8px}
 .sec-h b{font-weight:600}.sec-h small,.step{font-size:13px;color:var(--muted-foreground)}.sec-h small:last-child{margin-left:auto}
 .tl{display:flex;flex-direction:column;gap:7px}.tl-ax,.tl-r{display:grid;grid-template-columns:148px 1fr;gap:10px;align-items:center}
@@ -113,15 +119,28 @@ addEventListener('DOMContentLoaded', () => {
 document.head.insertAdjacentHTML('beforeend', `<style>${APP_CSS}</style>`);
 const P = {}, DECS = typeof DECISIONS !== 'undefined' ? DECISIONS : [], SECS = typeof SECTIONS !== 'undefined' ? SECTIONS : [];
 const PICK = new URLSearchParams(location.search).get('v')?.split(',');
-const SHOWN = DECS.map((d, i) => { const no = d.no ?? (typeof FIRST !== 'undefined' ? FIRST : 1) + i; return { ...d, no, versions: Object.fromEntries(Object.entries(d.versions).filter(([k]) => !PICK || k == 'Today' || PICK.includes(no + k)).map(([k, v]) => [k, { label: '', ...v, crops: [v.crops].flat() }])) } })
-  .filter(d => !PICK || Object.keys(d.versions).some(k => k != 'Today'));
+const isChoice = d => !('After' in d.versions);
+const first = typeof FIRST === 'undefined' ? undefined : FIRST;
+let next = first;
+const SHOWN = DECS.map((d,i) => {
+  // Diffs keep their positional handoff IDs (1After, 2After) without taking a question number.
+  const no = d.no ?? (isChoice(d) ? next ?? 1 : (first ?? 1) + i);
+  if (isChoice(d)) {
+    if (!Number.isInteger(no) || no < 1 || (next !== undefined && no !== next)) console.warn('Number decisions consecutively');
+    next = no + 1;
+  }
+  const versions = Object.entries(d.versions)
+    .filter(([k]) => !PICK || k === 'Today' || PICK.includes(no + k))
+    .map(([k,v]) => [k, {...v, crops: [v.crops].flat()}]);
+  return {...d, no, versions: Object.fromEntries(versions)};
+}).filter(d => !PICK || Object.keys(d.versions).some(k => k !== 'Today'));
 const section = s => `<section class=sec><div class=sec-h><b>${s.title}</b>${s.tag ? `<small>${s.tag}</small>` : ''}</div><div class=crop>${s.body}</div></section>`;
 function card(d, no) {
   const versions = Object.entries(d.versions);
   const diff = versions.length === 2 && 'Today' in d.versions && 'After' in d.versions;
   if (diff && versions[0][0] === 'After') versions.reverse();
   const rows = d.rows || [{}];
-  const vote = !PICK && !('After' in d.versions);
+  const vote = !PICK && isChoice(d);
   const crop = (html, inert = false) => `<div class=crop${inert ? " inert" : ""}><div${d.w ? ` style="width:${d.w}px"` : ''}>${html?.trim() || tag('Missing capture', 'no')}</div></div>`;
   const body = rows.map((r, i) => {
     const shared = typeof r.does === 'string';
@@ -139,6 +158,10 @@ function card(d, no) {
     });
     return step + `<div class=pair style="--n:${cells.length}">${cells.join('')}</div>`;
   }).join('');
+  if (vote) {
+    const keys = versions.map(([k]) => k).filter(k => k !== 'Today');
+    if (keys.length < 2 || keys.some((k,i) => k.toUpperCase() !== 'ABC'[i]) || !body.includes('data-vote=')) console.warn(no + ': provide distinct selectable A/B options');
+  }
   return `<section class="dec${diff ? ' diff' : ''}"><div class=sec-h>${vote ? `<small>${no}</small>` : ''}<b>${d.name}</b>${d.tag ? `<small>${d.tag}</small>` : ''}</div>${body}</section>`;
 }
 const COPY = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="5" width="9" height="9" rx="2"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>`;
@@ -151,7 +174,7 @@ function draw() {
 // Self-checks surfaced as html_preview console warnings.
 for (const d of SHOWN) { const V = Object.entries(d.versions), w = m => console.warn(`${d.no}: ${m}`);
   if (V.filter(([k]) => k != 'Today').length > 3) w('more than three versions: drop near-copies');
-  if (!PICK && !d.blind && !('After' in d.versions) && !d.pick) w('set a pick after comparing or use blind:true for a vote');
+  if (!PICK && !d.blind && isChoice(d) && !d.pick) w('set a pick after comparing or use blind:true for a vote');
   if (!PICK && d.pick && !Object.hasOwn(d.versions, d.pick)) w('pick is not a displayed option');
   for (const [k, v] of V) {
     if (v.crops.length !== (d.rows?.length ?? 1) || v.crops.some(c => !c?.trim())) w(`${k} needs a capture for each state`);
@@ -170,6 +193,15 @@ async function copy(c) { try { await navigator.clipboard.writeText($ans()) } cat
 function mark() { for (const c of out.querySelectorAll('[data-vote]')) { const [n, k] = c.dataset.vote.split(' '); c.classList.toggle('on', !!P[n]?.includes(k)); c.setAttribute('aria-pressed', c.classList.contains('on')) }
   const a = document.querySelector('.ans'); if (!a) return; a.classList.toggle('has', !!$ans()); a.querySelector('code').textContent = $ans().replaceAll('\n', '   ·   ') || 'Tap to select'; a.querySelector('svg').outerHTML = COPY }
 draw(); mark();
+// Catch static A/B mockups, duplicate prompts and controls lost to identical crops.
+if (out.querySelector('.sec :is(.pair,.choice,.letter,.variant,[data-vote])')) console.warn('Use DECISIONS for selectable options');
+const seen = new Set();
+for (const el of out.querySelectorAll('.sec-h b,.sec-h small:last-child,.recap > div')) {
+  const text = el.innerText.trim().toLowerCase().replace(/\s+/g,' ');
+  if (el.matches('small') && !text.includes('approval')) continue;
+  if (text && seen.has(text)) console.warn('Repeated recap text: ' + text);
+  seen.add(text);
+}
 for (const diff of out.querySelectorAll(':scope > .diff')) {
   const keys = [['add','success','Added'], ['chg','warning','Changed'], ['del','destructive','Removed']];
   const marks = keys.filter(([cls]) => diff.querySelector('.crop .' + cls));
@@ -199,14 +231,17 @@ for (const el of out.querySelectorAll('*')) { const s = getComputedStyle(el);
 <script>
 /* SECTIONS: standalone topics, one per row. Helpers: plugboard, timeline, compare, table, nodes.
    DECISIONS: Today and After compare the same UI without a vote. Use matched crops at phone width.
-   For an open choice use lettered versions; blind:true hides recommendations. ?v=12A selects a handoff.
+   For a vote set FIRST, then use {name, blind:true, versions:{A:{crops:…}, B:{crops:…}}}. ?v=12A selects a handoff.
    Crop helpers: ic, row, btn, code, flow. */
-const SECTIONS = [];
+const SECTIONS = [{
+  title: 'Trips · Connection loss', tag: 'Awaiting approval',
+  body: recap([['Tickets', 'Keep saved tickets available.'], ['Delete', 'Hide until the next successful refresh.']]),
+}];
 const DECISIONS = [{
-  name: 'Trips · Last refresh failed', tag: 'Mock',
+  name: 'Swipe after a failed refresh', tag: 'Mock',
   versions: {
-    Today: { crops: '<div style="text-align:center"><b>Trips</b><div>1 leg</div></div>' },
-    After: { crops: '<div style="text-align:center"><b>Trips</b><div><span class=chg>Refresh failed</span></div></div>' },
+    Today: { crops: row('', 'Ticket', '<span class=del>Delete</span>') },
+    After: { crops: row('', 'Ticket') + '<div class=step><span class=add>Couldn’t update trips</span></div>' },
   },
 }];
 </script></body></html>
