@@ -14,10 +14,10 @@ For an expired default profile, run `aws sso login --sso-session datapizza --use
 
 Project `DOS`, board 1053, `https://datapizza.atlassian.net/browse/<key>`; the user's account ID is `712020:87e4f57e-6b5d-40ab-8dfa-faf159ead71a`.
 
-- **Tools.** Use the DualOS MCP’s `execute` to discover and call `atlassian-api.*`, never `acli`. It signs in as a service account, so use the account ID instead of `currentUser()` or `@me` for “mine”. For “all issues”, paginate every status and assignee, including unassigned. `To Do` is `status = "To Do"`; `statusCategory` also returns Backlog. A slow or confusing step is a Dual defect: a numbered item for him to fix, with the command and what it printed.
-- **Triage is read-only.** For status proposals compare ticket requirements with shipped code. When choosing new work, rank unassigned To Do Epics, Tasks, Stories and Bugs by priority (P1 highest), size and fit with the code, and propose them. Once the user approves, assign each to him and apply transition 21 to Doing: the only Jira writes.
-- **A ticket key** in a request, branch or commit: read it and quote the requirements used.
-- **Google.** The same `execute` reads, never writes, the user's work calendar and mail, `matteopaludgnach@datapizza.tech` (`google-api.*`, calendar `primary`), in `Europe/Rome`. Its sandbox has no `Intl`: convert by the zone's offset.
+- **Tools.** DualOS signs in as a service account, so use the account ID instead of `currentUser()` or `@me` for “mine”. For “all issues”, paginate every status and assignee, including unassigned. `To Do` is `status = "To Do"`; `statusCategory` also returns Backlog.
+- **Triage is read-only.** When choosing new work, rank unassigned To Do Epics, Tasks, Stories and Bugs by priority (P1 highest), size and fit with the code, and propose them. Only Jira writes: assign to the user and transition to Doing (21) after approval.
+- **A ticket key** in a request, branch or commit: check the requirements against shipped code.
+- **Google.** Read only the user's work calendar and mail, `matteopaludgnach@datapizza.tech` (`google-api.*`, calendar `primary`), in `Europe/Rome`. Its sandbox has no `Intl`: convert by the zone's offset.
 
 ## VPN
 
@@ -29,18 +29,6 @@ openvpn3 session-start --config datapizza --background
 # The authentication request can arrive after session-start returns.
 timeout 55 bash -c 'until openvpn3 session-auth | rg -o "https://\S+"; do sleep 1; done'
 ```
-
-## Commands
-
-Dual's own command for each step agents bypassed:
-
-| Step               | Command                                                                    | Never                                           |
-| ------------------ | -------------------------------------------------------------------------- | ----------------------------------------------- |
-| Build the server   | `vp -C packages/server run build`                                          | bare `vp pack` or `tsrs`                        |
-| App types          | `vp -C packages/server run codegen`; `vp run check:policies` checks them   | `bun packages/server/scripts/dual-app-types.ts` |
-| Preview            | T3's saved `preview`, `stop` and `settle` scripts (`t3_project_read`)      | `.alchemy/prod.sh`                              |
-| Chromium for tests | `bunx playwright install --with-deps --only-shell chromium`                | another install                                 |
-| Before every push  | Verify, then the web/core browser acceptance, both from Dual's `AGENTS.md` | skipping the acceptance                         |
 
 ## Preview
 

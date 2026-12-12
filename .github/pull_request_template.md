@@ -1,11 +1,14 @@
-<!-- This is the full merge recap. Follow the plan’s order, scoped to this diff.
-Replace proposals with proof. Skip what GitHub shows. -->
+<!-- This diff only, in the approved plan’s order. Show what changed, not a task log.
+Skip what GitHub shows. Replace these comments with the evidence. -->
 
-<!-- For UI, align screenshots of the same task and data:
+<!-- UI: same task, data and crop on identified builds. Mark the changed controls.
 | Before | After |
 |---|---|
 | … | … |
-For motion, give each recording its own paragraph. Otherwise show exact output
-or a measured comparison from like runs. -->
+For motion, show the action through its result. One hosted video per paragraph.
+For a new flow, show the result alone. Use safe data and verify playback. -->
 
-<!-- Only flag deviations, risks or manual steps that affect the merge. -->
+<!-- Other changes: show exact output or measured before/after results under
+the same conditions. No unsupported performance, size, token or cost claims. -->
+
+<!-- End only with deviations, risks or manual steps that affect merging. -->

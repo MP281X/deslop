@@ -36,7 +36,7 @@ A publishable tool uses `tools/lint`' publish fields and `pack.deps`, starts at 
 
 ## Follow a release
 
-Report each state with the run URL; read a failed job with `gh run view <run-id> --job <job-id> --log`. Push a `testflight/<name>` branch to verify and upload changed iPhone builds before merging, without publishing npm packages.
+Push a `testflight/<name>` branch to verify and upload changed iPhone builds before merging, without publishing npm packages.
 
 - **Apple.** Sign and upload to TestFlight succeeded and the run holds the `<app>-testflight-<fingerprint>` receipt. Apple refuses a build number twice, so a run that ended after the upload without its receipt can't be retried: the next release uploads that fingerprint again, as it does once a receipt expires after 80 days. Uploaded is not processed: check the app's TestFlight tab.
 - **npm.** Each package that the Publish changed packages summary lists with a version answers it to `npm view @deslop/<name> version`; the public registry can take several minutes to serve a new version.
@@ -60,7 +60,7 @@ tar -xzf /tmp/stash-sim/simulator.tar.gz -C /tmp/stash-sim
 
 The other iPhone apps build the same way.
 
-For RPCs not yet in production, run `vp install` and the T3 project's `preview` script with `APP=<app>` in a uniquely named detached worktree of the build's commit, with a copy of `.deslop/<app>`, and give its port a tailnet address with Deploy's `create_exposure`, never Funnel; the preview admits the simulator as the local developer without Auth sign-in. From `apps/<app>` in that worktree, run `vp exec deslop-iphone configure`, then `EXPO_PUBLIC_APP_URL=<origin> vp exec expo export:embed --platform ios --entry-file "$PWD/.expo/entry.ts" --dev false --bytecode --bundle-output /tmp/main.jsbundle`. Replace `main.jsbundle` in a copy of the downloaded `.app`. On the Mac, run `codesign --force --sign - <app>.app` before installing it on the simulator. Afterwards run the project's `stop` script, `remove_exposure`, and remove the scratch worktree.
+For RPCs not yet in production, use a tailnet-only preview of the same commit with a scratch data copy. It admits the simulator as the local developer without sign-in. From `apps/<app>` in that worktree, run `vp exec deslop-iphone configure`, then `EXPO_PUBLIC_APP_URL=<origin> vp exec expo export:embed --platform ios --entry-file "$PWD/.expo/entry.ts" --dev false --bytecode --bundle-output /tmp/main.jsbundle`. Replace `main.jsbundle` in a copy of the downloaded `.app`. On the Mac, run `codesign --force --sign - <app>.app` before installing it on the simulator. Afterwards stop the preview and remove its exposure.
 
 ## Native tools
 
