@@ -19,7 +19,7 @@ import type {KeyRow} from './screen.ts'
 import {markOf} from '#connections/screen.ts'
 import {PAGE_CHART, RESERVED_SPEND, spanned, spendFigure, usageCell} from '#figure/iphone.ts'
 import type {Directory} from '#figure/iphone.ts'
-import {keyOver, spendLabel, spendParts} from '#usage/screen.ts'
+import {barsOf, keyOver, spendLabel, spendParts} from '#usage/screen.ts'
 import type {Part} from '#usage/screen.ts'
 
 // The provider marks rasterized for Fabric’s image host.
@@ -81,14 +81,7 @@ export function spendSections(
 				'models',
 				'Models',
 				Array.map(parts.models, model =>
-					fact<never>(system, {
-						id: `model:${model.name}`,
-						mono: true,
-						name: model.name,
-						value: spendLabel(model.use),
-						// A model id's dated suffix is what tells two apart.
-						wrap: true
-					})
+					fact<never>(system, {id: `model:${model.name}`, mono: true, name: model.name, value: spendLabel(model.use)})
 				)
 			)
 	]
@@ -102,10 +95,12 @@ export function keyColumn(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, d
 				key: `detail:key:${key.provider}`,
 				props: {
 					first: Option.match(directory.board, {onNone: Function.constant(0), onSome: found => found.first}),
-					span: screen.directory.usagePeriod
+					span: Option.some(screen.directory.usagePeriod)
 				},
 				view: state => {
-					const spent = Option.filter(spanned(directory, state.slot), () => Option.isSome(screen.aiUsage.value))
+					const spent = Option.filter(spanned(directory.board, Option.fromUndefinedOr(state.slot)), () =>
+						Option.isSome(screen.aiUsage.value)
+					)
 					return list<never>(system, {
 						key: `key:${key.provider}`,
 						rows: [
@@ -128,12 +123,13 @@ export function keyColumn(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, d
 							),
 							usageCell(screen, scheme, {
 								drawn: Option.map(spent, found => ({
-									axis: found.drawing.axis,
+									board: found.board,
 									figure: spendFigure(keyOver(found.board, found.slots, key.provider)),
-									up: found.drawing.bars.keys[key.provider] ?? []
+									up: barsOf(found.board, directory.hue).keys[key.provider] ?? []
 								})),
 								failed: 'Couldn’t Load Spend',
 								height: PAGE_CHART,
+								hue: directory.hue,
 								pick: state.pick,
 								ranged: true,
 								read: screen.aiUsage,

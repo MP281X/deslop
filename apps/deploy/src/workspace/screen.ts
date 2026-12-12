@@ -143,12 +143,6 @@ export function logsFrame(id: AppId, result: AsyncResult.AsyncResult<string, unk
 	return Message.Logs({id, problem, text: AsyncResult.value(result)})
 }
 
-// How the inventory stands when it isn't live, said under the list's title: a saved view, or the last read kept through an outage.
-export function inventoryStatus(inventory: InventoryRead) {
-	if (isSavedRead(inventory)) return Option.some(SAVED_VIEW)
-	return Option.map(readState([inventory]), state => LIST_STATUS[state])
-}
-
 export function missingApp(route: DeployRoute, inventory: InventoryRead) {
 	return Option.exists(appOf(route), id => id !== MACHINE && absenceConfirmed(inventory, id))
 }
@@ -220,10 +214,12 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		)
 	}))
 	const inventoryState = readState([model.inventory])
-	// Only an admin on a live inventory acts on a service; a saved view or one kept through an outage offers nothing, and its rows stay.
-	const acting = model.admin && !AsyncResult.isFailure(model.inventory)
+	// Only an admin on a live inventory acts on a service; a saved view offers nothing.
+	const acting = model.admin && !isSavedRead(model.inventory)
 	const menuState = {admin: acting, pending: model.executing}
-	const listStatus = inventoryStatus(model.inventory)
+	const listStatus = isSavedRead(model.inventory)
+		? Option.some(SAVED_VIEW)
+		: Option.map(inventoryState, state => LIST_STATUS[state])
 	return {
 		actions: actionsOf(Option.flatMap(row, entry => rowMenu(menuState, entry, free))),
 		detail: Option.getOrUndefined(
@@ -290,7 +286,6 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			? READY
 			: ({loading: !Option.contains(inventoryState, 'failed'), problem: listStatus, retry: true} satisfies PaneRead),
 		list: Array.map(rows, entry => listItem(entry, now, swipeOf(rowMenu(menuState, entry, free)))),
-		listStatus,
 		load: loadAverages(history),
 		machine: Option.map(snapshot, value => machineDetail(value, history)),
 		machineSelected: Option.contains(id, MACHINE),

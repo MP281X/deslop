@@ -294,6 +294,8 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				(SELECT min(start) FROM traces WHERE NOT waits AND start >= ${query.cutoff}) AS oldest,
 				(SELECT min(start) FROM traces WHERE NOT waits AND NOT rooted AND start >= ${query.settledBefore}) AS unsettled`
 		})
+		// A wake-up at that moment, checked at least once a minute since a write can bring an earlier one.
+
 		// What a range's watchers share: the read, run again on a write, when the oldest trace leaves the frame, or on a wake.
 		function sharedRead<A, E>(
 			range: TimeFrame,
@@ -305,7 +307,6 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		) {
 			return Stream.merge(
 				sql.reactive(['telemetry'], Effect.void),
-				// A wake-up at the moment the oldest trace leaves the frame or a trace settles, checked at least once a minute since a write can bring an earlier one.
 				Effect.gen(function* () {
 					const now = yield* DateTime.now
 					const next = yield* listChanges({

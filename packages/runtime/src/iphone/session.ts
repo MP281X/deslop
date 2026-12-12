@@ -107,7 +107,8 @@ export function nativeSession(store: NativeSessionStore) {
 	}
 }
 
-function sessionCookie(value: Option.Option<string>) {
+function headersFor(origin: string, value: Option.Option<string>) {
+	if (!String.startsWith(origin, 'https://')) return Headers.empty
 	return Option.match(value, {
 		onNone: () => Headers.empty,
 		onSome: secret => Headers.fromInput({cookie: `${SESSION_COOKIE}=${secret}`})
@@ -145,10 +146,7 @@ export function iphoneSession(
 	})
 	const hasSession = Effect.map(activeSession, Option.isSome)
 
-	// Local HTTP previews send no credentials, so they must not depend on access to the release Keychain.
-	const sessionHeaders = String.startsWith(origins.appOrigin, 'https://')
-		? Effect.map(activeSession, sessionCookie)
-		: Effect.succeed(Headers.empty)
+	const sessionHeaders = Effect.map(activeSession, value => headersFor(origins.appOrigin, value))
 
 	const closeSockets = Effect.suspend(() =>
 		Effect.forEach(Array.fromIterable(sockets), socket => closeSocket(socket, 1001), {
@@ -247,7 +245,7 @@ export function iphoneSession(
 						yield* askAgainUnanswered(
 							fetchDecoded(
 								HttpClientRequest.post(`${origins.authOrigin}/sign-out`, {
-									headers: Headers.set(sessionCookie(credential.success), 'origin', origins.authOrigin)
+									headers: Headers.set(headersFor(origins.authOrigin, credential.success), 'origin', origins.authOrigin)
 								}),
 								response => Effect.succeed(isSignOutConfirmed(response.status)),
 								'10 seconds'

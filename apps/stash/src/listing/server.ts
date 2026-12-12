@@ -7,7 +7,7 @@ import {listingQueries} from './queries.ts'
 
 import {queryWords} from '#notes/content.ts'
 import {NotesCursor} from '#notes/contract.ts'
-import type {NotesEvent} from '#notes/contract.ts'
+import type {NotesEvent, NoteChangeVersion} from '#notes/contract.ts'
 import {asNotesError, asStorageNotesError} from '#notes/writes.ts'
 
 function cut(version: Option.Option<number>, ...events: NotesEvent[]) {
@@ -21,6 +21,10 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 
 		// Read one committed cut; the stream advances its cursor only after the transaction succeeds.
 		const readCut = Effect.fnUntraced(function* (previous: Option.Option<number>, query: Option.Option<Query>) {
+			const changes = yield* Option.match(previous, {
+				onNone: () => Effect.succeed(Array.empty<NoteChangeVersion>()),
+				onSome: queries.listChanges
+			})
 			if (Option.isNone(previous)) {
 				return cut(yield* Effect.map(queries.latestVersion(), row => Option.some(row.version)), {
 					removed: [],
@@ -28,7 +32,6 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 					upserted: yield* queries.listItems(query)
 				})
 			}
-			const changes = yield* queries.listChanges(previous.value)
 			if (!Array.isReadonlyArrayNonEmpty(changes)) return cut(previous)
 			const items = yield* queries.changedItems({ids: Array.map(changes, row => row.id), query})
 			const present = HashSet.fromIterable(Array.map(items, item => item.id))

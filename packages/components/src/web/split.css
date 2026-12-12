@@ -701,12 +701,12 @@
 	padding-block: 8px;
 }
 
-.split-row[data-wrap] :is(.split-name, .split-row-line, .split-value) {
+.split-row[data-wrap] :is(.split-name, .split-value) {
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
 }
 
-.split-row[data-wrap] .split-row-label > :is(.split-name, .split-labels) {
+.split-row[data-wrap] .split-row-label > .split-name {
 	flex: 1 1 0;
 }
 

@@ -2,8 +2,9 @@ import {Array, Option, String} from 'effect'
 
 import {countFormat} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {list, row, rowAction, section} from '@deslop/components/native/pane'
-import {listMessage, searching, unavailable} from '@deslop/components/native/states'
+import {Modifier} from '@deslop/components/native/modifiers'
+import {list, row, section} from '@deslop/components/native/pane'
+import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {shownItem} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
@@ -15,11 +16,17 @@ import {storedSymbolOfTag, tagRowId} from '#home/screen.ts'
 import {failedRow, noteLink, readingRow, unsentRow} from '#notes/iphone.ts'
 import {tagMark, tagSymbol} from '#rules/iphone.ts'
 
-type Home = StashScreen['home']
-
-// The browsing home: what needs a look, the saves still being read, the newest saves, then every tag with its saves, each opening its page.
-function browse(screen: StashScreen, scheme: Scheme, home: Home) {
+// The home: what needs him, the saves still being read, the newest saves, then every tag with its saves, each opening its page. Beside the open detail, the tag it shows is selected before any tap.
+export function saved(h: PhoneHost, screen: StashScreen, scheme: Scheme, layout: {readonly beside: boolean}) {
 	const quiet = palettes[scheme].secondary
+	const home = screen.home
+	if (
+		Option.isNone(home.results) &&
+		Array.isReadonlyArrayEmpty(home.notes) &&
+		Array.isReadonlyArrayEmpty(home.refused)
+	) {
+		return unavailable<never>(system, {cause: 'Share a link to Stash from any app.', symbol: 'tray', title: 'No Saves'})
+	}
 	const answer = [
 		...Array.map(home.refused, share => unsentRow(screen, scheme, share)),
 		...Array.map(home.failed, note => failedRow(screen, scheme, note))
@@ -34,78 +41,40 @@ function browse(screen: StashScreen, scheme: Scheme, home: Home) {
 			value: countFormat.format(tag.count)
 		})
 	)
-	return [
-		Array.isReadonlyArrayNonEmpty(answer) && section<never>(system, 'answer', '', answer),
-		Array.isReadonlyArrayNonEmpty(reading) && section<never>(system, 'reading', 'Reading', reading),
-		Array.isReadonlyArrayNonEmpty(recent) && section<never>(system, 'recent', 'Recent', recent),
-		Array.isReadonlyArrayNonEmpty(tags) && section<never>(system, 'tags', 'Tags', tags)
-	]
-}
-
-// A search lists the tags it names, then the notes it finds, in place of the home; the list stays, so its field keeps the keyboard. What it has found is listed as it comes, with one line under it for a search still reading or one that failed, and a state of its own when it found nothing, never the same blank for waiting and for none.
-function results(screen: StashScreen, scheme: Scheme, home: Home, found: Option.Option.Value<Home['results']>) {
-	const named = Array.map(found.tags, match =>
-		row<never>(system, {
-			id: tagRowId(match.tag),
-			mark: tagMark(scheme, tagSymbol(match.tag, storedSymbolOfTag(home.tags, match.tag)), palettes[scheme].secondary),
-			name: match.tag,
-			value: match.line
-		})
-	)
-	const notes = Array.map(found.rows, note => noteLink(screen, scheme, note, `note:${note.id}`))
-	const listed = Array.isReadonlyArrayNonEmpty(named) || Array.isReadonlyArrayNonEmpty(notes)
-	return [
-		Array.isReadonlyArrayNonEmpty(named) && section<never>(system, 'named', 'Tags', named),
-		Array.isReadonlyArrayNonEmpty(notes) && section<never>(system, 'notes', 'Notes', notes),
-		// Until the answer lands the list says it is searching, so waiting never reads as no results.
-		found.loading && searching<never>(system, 'Searching Notes'),
-		found.failed &&
-			(listed
-				? section<never>(
-						system,
-						'search-failed',
-						'',
-						row<never>(system, {
-							action: rowAction<never>(
-								system,
-								{disabled: false, hue: palettes[scheme].accent.stash, label: 'Retry'},
-								el => screen.retry(el, 'buttonPress')
-							),
-							color: palettes[scheme].error,
-							id: 'search-failed',
-							name: 'Couldn’t search notes'
-						})
-					)
-				: listMessage<never>(system, {
-						retry: screen.retry,
-						symbol: 'exclamationmark.triangle',
-						title: 'Couldn’t Search Notes'
-					})),
-		!listed &&
-			!found.loading &&
-			!found.failed &&
-			listMessage<never>(system, {
-				symbol: 'magnifyingglass',
-				title: `No Results for “${String.trim(screen.searchText)}”`
-			})
-	]
-}
-
-// The home or the search, whichever the field holds. Beside the open detail, the tag it shows is selected before any tap; only the rows of the one shown are built.
-export function saved(h: PhoneHost, screen: StashScreen, scheme: Scheme, layout: {readonly beside: boolean}) {
-	const home = screen.home
-	if (
-		Option.isNone(home.results) &&
-		Array.isReadonlyArrayEmpty(home.notes) &&
-		Array.isReadonlyArrayEmpty(home.refused)
-	) {
-		return unavailable<never>(system, {cause: 'Share a link to Stash from any app.', symbol: 'tray', title: 'No Saves'})
-	}
 	return list<never>(system, {
 		key: 'home',
+		// A search lists the tags it names, then the notes it finds, in place of the home; the list stays, so its field keeps the keyboard.
 		rows: Option.match(home.results, {
-			onNone: () => browse(screen, scheme, home),
-			onSome: found => results(screen, scheme, home, found)
+			onNone: () => [
+				Array.isReadonlyArrayNonEmpty(answer) && section<never>(system, 'answer', '', answer),
+				Array.isReadonlyArrayNonEmpty(reading) && section<never>(system, 'reading', 'Reading', reading),
+				Array.isReadonlyArrayNonEmpty(recent) && section<never>(system, 'recent', 'Recent', recent),
+				Array.isReadonlyArrayNonEmpty(tags) && section<never>(system, 'tags', 'Tags', tags)
+			],
+			onSome: found => {
+				const named = Array.map(found.tags, match =>
+					row<never>(system, {
+						id: tagRowId(match.tag),
+						mark: tagMark(scheme, tagSymbol(match.tag, storedSymbolOfTag(home.tags, match.tag)), quiet),
+						name: match.tag,
+						value: match.line
+					})
+				)
+				const notes = Array.map(found.rows, note => noteLink(screen, scheme, note, `note:${note.id}`))
+				return [
+					Array.isReadonlyArrayNonEmpty(named) && section<never>(system, 'named', 'Tags', named),
+					Array.isReadonlyArrayNonEmpty(notes) && section<never>(system, 'notes', 'Notes', notes),
+					!found.loading &&
+						Array.isReadonlyArrayEmpty(named) &&
+						Array.isReadonlyArrayEmpty(notes) &&
+						unavailable<never>(system, {
+							symbol: found.failed ? 'exclamationmark.triangle' : 'magnifyingglass',
+							title: found.failed ? 'Couldn’t Search Notes' : `No Results for “${String.trim(screen.searchText)}”`
+						})
+							.key('none')
+							.prop('modifiers', [Modifier.cases.listRowBackground.make({color: '#00000000'})])
+				]
+			}
 		}),
 		search: {host: h, input: screen.searchInput, prompt: 'Search Notes', query: screen.searchText},
 		selection: {

@@ -31,6 +31,8 @@ import {DeployError} from '#machine/contract.ts'
 // The Caddyfile binds Caddy's management listener here, on loopback.
 export const CADDY_ADMIN_PORT = 20_219
 
+// A stop waits at most ten seconds for open connections such as WebSockets, never forever.
+
 function asDeployError<A, E, R>(effect: Effect.Effect<A, E, R>) {
 	return Effect.mapError(effect, cause =>
 		DeployError.make({
@@ -126,7 +128,6 @@ export class Proxies extends Context.Service<
 					yield* fs.makeDirectory(path.join(directory, 'caddy'), {mode: 0o700, recursive: true})
 					const staged = yield* fs.makeTempFileScoped({directory, prefix: 'Caddyfile.'})
 					yield* fs.chmod(staged, 0o600)
-					// A stop waits at most ten seconds for open connections such as WebSockets, never forever.
 					yield* fs.writeFileString(
 						staged,
 						`{\n\tadmin 127.0.0.1:${CADDY_ADMIN_PORT}\n\tgrace_period 10s\n\tpersist_config off\n\tstorage file_system {\n\t\troot ${yield* Schema.encodeEffect(Schema.fromJsonString(Schema.String))(path.join(directory, 'caddy'))}\n\t}\n}\n\n${pipe(

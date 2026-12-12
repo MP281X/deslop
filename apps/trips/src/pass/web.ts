@@ -144,7 +144,7 @@ function unavailable(options: {readonly line: string; readonly loading: boolean}
 	} satisfies ColumnOptions<never>
 }
 
-// The leg open beside or over the list: the one chosen, else the next one or the most recent past trip.
+// The leg open beside or over the list: the one chosen, else the next one.
 export function detail(h: WebHost, screen: TripsScreen) {
 	return Option.match(Option.all({board: screen.board, id: screen.defaultId}), {
 		onNone: () => {

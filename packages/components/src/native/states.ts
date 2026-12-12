@@ -2,7 +2,7 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Option} from 'effect'
 
-import {LIST_SURFACE, Modifier} from './modifiers.ts'
+import {Modifier} from './modifiers.ts'
 import {row, section} from './pane.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
@@ -65,29 +65,13 @@ export function unavailable<M>(
 	)
 }
 
-// Keep search attached to its list while waiting, after an empty answer and through Retry.
-export function listMessage<M>(ui: SwiftUI, options: Parameters<typeof unavailable<M>>[1]) {
-	return unavailable<M>(ui, options)
-		.key('none')
-		.prop('modifiers', [Modifier.cases.listRowBackground.make({color: '#00000000'})])
-}
-
-export function searching<M>(ui: SwiftUI, title: string) {
-	return section<M>(
-		ui,
-		'searching',
-		'',
-		row<M>(ui, {action: ui.Progress<M>().key('searching'), id: 'searching', name: title})
-	)
-}
-
 // A pane whose first read is still loading keeps its layout: the system's redacted rows stand where its rows will be, under section headers, never a spinner on a blank page.
 export function placeholderList<M>(ui: SwiftUI, key: string) {
 	return ui
 		.List<M>()
 		.key(key)
 		.prop('modifiers', [
-			...LIST_SURFACE,
+			Modifier.cases.listStyle.make({style: 'insetGrouped'}),
 			Modifier.cases.redacted.make({reasons: ['placeholder']}),
 			Modifier.cases.disabled.make({disabled: true}),
 			Modifier.cases.accessibilityLabel.make({label: 'Loading'})

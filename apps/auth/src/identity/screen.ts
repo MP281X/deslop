@@ -112,18 +112,10 @@ export function isMember(account: AccountRead, viewer: UserId) {
 	return Option.exists(memberOf(account), found => found.id === viewer)
 }
 
-// A saved directory can show a request, but only a current admin and waiting list can answer it.
-export function answeringAdmin(model: Model) {
-	return Option.filter(
-		adminOf(model.account),
-		() => AsyncResult.isSuccess(model.account) && AsyncResult.isSuccess(model.people)
-	)
-}
-
 // The answer a choice gives an admin to send, while no other is on its way and the person still waits.
 export function answerOf(model: Model, answer: Answer) {
 	return Option.all({
-		admin: answeringAdmin(model),
+		admin: adminOf(model.account),
 		answer: Option.liftPredicate(
 			answer,
 			found =>
@@ -138,7 +130,7 @@ export function answerOf(model: Model, answer: Answer) {
 // The denial an admin confirms, while no other answer is on its way and the person still waits. The confirmation names the person, so it holds whichever of the dialog's close and its answer arrives first.
 export function denialToConfirm(model: Model, id: UserId) {
 	return Option.all({
-		admin: answeringAdmin(model),
+		admin: adminOf(model.account),
 		target: Option.liftPredicate(
 			{id},
 			target => !isPending(model.admission) && Option.isSome(denialOf(model.people, Option.some(target)))

@@ -1,4 +1,4 @@
-import {Function, Option, Record} from 'effect'
+import {Function, Option, Record, Result} from 'effect'
 
 import type {AiUsageEntry, Usage} from './contract.ts'
 
@@ -57,7 +57,7 @@ export function openAiEntry(
 				(Option.isSome(value.output_tokens) || Option.isSome(value.completion_tokens))
 		) || Option.exists(responseUsage, value => Option.isSome(value.input_tokens) && Option.isSome(value.output_tokens))
 	)) {
-		return {entry: current, finalUsage: options.finalUsage}
+		return Result.succeed({entry: current, finalUsage: options.finalUsage})
 	}
 	const estimatedCost = Option.map(rates, rate => {
 		const long = rate.longContext && current.inputTokens + current.cacheReadTokens + current.cacheWriteTokens > 272_000
@@ -72,7 +72,7 @@ export function openAiEntry(
 		)
 	})
 	// Events without final usage retain the last complete estimate, never turn it into zero spend.
-	return {
+	return Result.succeed({
 		entry: {
 			...current,
 			costSource: Option.match(estimatedCost, {
@@ -84,19 +84,19 @@ export function openAiEntry(
 			spendSource: Option.some('openai' as const)
 		},
 		finalUsage: options.finalUsage
-	}
+	})
 }
 
 export function anthropicEntry(decoded: Usage, current: AiUsageEntry, options: {readonly finalUsage: boolean}) {
 	const usage = Option.flatten(decoded.usage)
 	const messageUsage = Option.flatMap(decoded.message, message => message.usage)
 	if (Option.isNone(usage) && Option.isNone(messageUsage)) {
-		return {entry: current, finalUsage: options.finalUsage}
+		return Result.succeed({entry: current, finalUsage: options.finalUsage})
 	}
 	// Standard Messages rates: https://platform.claude.com/docs/en/about-claude/pricing
 	const priced = Option.exists(current.model, model => model === 'claude-haiku-5-5')
 	const inputRate = current.inputTokens + current.cacheReadTokens + current.cacheWriteTokens > 100_000 ? 0.5 : 0.1
-	return {
+	return Result.succeed({
 		entry: {
 			...current,
 			costSource: priced ? ('estimated' as const) : ('unknown' as const),
@@ -113,5 +113,5 @@ export function anthropicEntry(decoded: Usage, current: AiUsageEntry, options: {
 			spendSource: Option.some('byok' as const)
 		},
 		finalUsage: options.finalUsage
-	}
+	})
 }

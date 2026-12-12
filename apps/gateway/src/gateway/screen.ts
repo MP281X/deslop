@@ -222,14 +222,13 @@ export const update = definition.update({
 			})
 		}
 		const completion = completeConnect(message.result)
-		const added = message.action === 'AddServer'
 		const done = $.evolve({
 			...completion.state,
-			entryDraft: added ? Option.none() : $.model.entryDraft,
-			...(added && {entrySheet: Option.none()}),
-			fieldVersion: added ? $.model.fieldVersion + 1 : $.model.fieldVersion,
+			entryDraft: message.action === 'AddServer' ? Option.none() : $.model.entryDraft,
+			...(message.action === 'AddServer' && {entrySheet: Option.none()}),
+			fieldVersion: message.action === 'AddServer' ? $.model.fieldVersion + 1 : $.model.fieldVersion,
 			// A server added already connected is done here; one that went on to its authorization page ends when that returns.
-			...(added && Option.isNone(message.result) && {writes: ended($.model, 'success')})
+			...(message.action === 'AddServer' && Option.isNone(message.result) && {writes: ended($.model, 'success')})
 		})
 		return Option.match(completion.route, {
 			onNone: () => done,

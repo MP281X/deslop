@@ -169,7 +169,11 @@ export function roundChapters(
 	}
 }
 
-// Only a link the reader loads reaches the iPhone, which loads every page it is given; the dead proxy's links unwrap to the file they point at. The loader admits a name on the public internet over https, never plain http, an address typed as numbers or a name on the local network.
+// MangaBerri gives a date without a time. Keep the next day eligible so rounding down to midnight cannot swallow an alert.
+
+// What the reader's page loader admits: a name on the public internet over https, never plain http, an address typed as numbers or a name on the local network.
+
+// Only a link the reader loads reaches the iPhone, which loads every page it is given; the dead proxy's links unwrap to the file they point at.
 function publicLink(link: string) {
 	return pipe(
 		Option.fromNullishOr(WRAPPED.exec(link)?.groups?.['encoded']),

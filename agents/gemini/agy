@@ -1,0 +1,6 @@
+#!/bin/sh
+# T3 accepts an agy executable, not additional ACP arguments.
+if [ "$1" = acp ]; then
+  set -- "$@" --include-default-customizations=false
+fi
+exec "$HOME/.local/bin/agy" "$@"

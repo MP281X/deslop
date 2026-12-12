@@ -49,15 +49,6 @@ function expoStyle(style: Extract<Modifier, {readonly _tag: 'tint'}>['tint']) {
 	return {color: style, type: 'color'}
 }
 
-// Build the matcher once, not once per modifier in every row.
-const styleFields = pipe(
-	Match.type<Modifier>(),
-	Match.tag('border', bordered => ({content: expoStyle(bordered.content)})),
-	Match.tag('tint', tinted => ({tint: expoStyle(tinted.tint)})),
-	Match.tag('foregroundStyle', 'background', styled => ({style: expoStyle(styled.style)})),
-	Match.orElse(Function.constUndefined)
-)
-
 // A SwiftUI view of Expo UI, our Swift module or an app's own, mounted as Expo mounts its views. Swift reads each modifier's name from `$type`, beside its parameters; a parameter left out is absent.
 export function registeredView<Known extends object>(
 	module: string,
@@ -79,16 +70,24 @@ export function registeredView<Known extends object>(
 						host.set(
 							node,
 							'modifiers',
-							Array.map(isModifiers(value) ? value : Array.empty(), modifier => ({
-								...pipe(
-									modifier,
-									Struct.omit(['_tag']),
-									Record.map(field => (Option.isOption(field) ? Option.getOrUndefined(field) : field))
-								),
-								// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- this adapter is where a Modifier becomes Expo UI's wire record
-								$type: modifier._tag,
-								...styleFields(modifier)
-							}))
+							Array.map(isModifiers(value) ? value : Array.empty(), modifier => {
+								const fields = {
+									...pipe(
+										modifier,
+										Struct.omit(['_tag']),
+										Record.map(field => (Option.isOption(field) ? Option.getOrUndefined(field) : field))
+									),
+									// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- this adapter is where a Modifier becomes Expo UI's wire record
+									$type: modifier._tag
+								}
+								return pipe(
+									Match.value(modifier),
+									Match.tag('border', bordered => ({...fields, content: expoStyle(bordered.content)})),
+									Match.tag('tint', tinted => ({...fields, tint: expoStyle(tinted.tint)})),
+									Match.tag('foregroundStyle', 'background', styled => ({...fields, style: expoStyle(styled.style)})),
+									Match.orElse(Function.constant(fields))
+								)
+							})
 						)
 				},
 				viewName: `ViewManagerAdapter_${module}_${name}${suffix}`
@@ -105,6 +104,7 @@ const contentEvents: Events = {
 export type ExpoView = typeof ExpoView.Type
 const ExpoView = Schema.Literals([
 	'Alert',
+	'Arrangement',
 	'Button',
 	'Column',
 	'Confirmation',
@@ -138,6 +138,7 @@ const ExpoView = Schema.Literals([
 
 const EXPO_VIEWS = {
 	Alert: {name: 'AlertView'},
+	Arrangement: {name: 'ArrangementViewView'},
 	Button: {
 		events: {
 			topButtonPress: (node, payload, host) => {

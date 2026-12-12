@@ -1,4 +1,4 @@
-import {Array, DateTime, Equal, Function, Layer, Option, Order, Schema, Stream, String, pipe} from 'effect'
+import {Array, DateTime, Effect, Equal, Function, Layer, Option, Order, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -11,7 +11,7 @@ import type {PaneRead} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {observeRead, observeSearch, readState} from '@deslop/runtime/client/shell'
+import {observeRead, readState} from '@deslop/runtime/client/shell'
 import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {selection, slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
@@ -58,6 +58,9 @@ import {captureId, openTarget} from '#notes/shared.ts'
 import {ruleSections} from '#rules/screen.ts'
 
 type Step = Component.Step<Model, Message, never>
+
+// Typing keeps replacing the search subscription, so the read starts once the text has rested this long.
+const SEARCH_PAUSE = '150 millis'
 
 const isTag = StashRoute.isAnyOf(['Tag'])
 
@@ -128,7 +131,6 @@ const Screen = Component.define({
 		const range = rangeOf(model.route)
 		const notes = valueOf(model.notes)
 		const query = String.trim(model.search.text)
-		const searching = String.isNonEmpty(query)
 		const tag = tagOf(model.route)
 		const shown = shownTag(model)
 		const notFound = StashRoute.isAnyOf(['NotFound'])(model.route)
@@ -148,28 +150,25 @@ const Screen = Component.define({
 			})),
 			// OK on the alert that says why an action failed.
 			dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissedProblem())),
-			// The home's lists are built only while the field is empty, and the search's only while it holds text.
 			home: {
-				failed: searching
-					? []
-					: Array.map(failedOf(notes), note => ({
-							...noteRow(note, p.props.now),
-							// A failed note says why under its title.
-							line: Option.getOrElse(note.issue, Function.constant('Couldn’t read'))
-						})),
+				// A failed note says why under its title.
+				failed: Array.map(failedOf(notes), note => ({
+					...noteRow(note, p.props.now),
+					line: Option.getOrElse(note.issue, Function.constant('Couldn’t read'))
+				})),
 				notes,
 				range,
-				reading: searching ? [] : Array.map(organizingOf(notes), note => noteRow(note, p.props.now)),
-				recent: searching ? [] : Array.map(recentOf(notes), note => noteRow(note, p.props.now)),
-				refused: searching ? [] : Array.map(model.refused, shareRow),
-				results: searching
-					? Option.some({
+				reading: Array.map(organizingOf(notes), note => noteRow(note, p.props.now)),
+				recent: Array.map(recentOf(notes), note => noteRow(note, p.props.now)),
+				refused: Array.map(model.refused, shareRow),
+				results: String.isEmpty(query)
+					? Option.none()
+					: Option.some({
 							failed: Option.contains(readState([model.search.result]), 'failed'),
 							loading: AsyncResult.isInitial(model.search.result),
 							rows: Array.map(valueOf(model.search.result), note => noteRow(note, p.props.now)),
 							tags: tagMatches(notes, query)
-						})
-					: Option.none(),
+						}),
 				// Every tag with its symbol, the busiest first.
 				tags: valueOf(model.tags)
 			},
@@ -281,9 +280,14 @@ const Screen = Component.define({
 			admitted &&
 				String.isNonEmpty(query) &&
 				Subscription.make('search', $.model.search.revision, revision =>
-					observeSearch(
-						StashReads.useSync(reads => reads.search(query)),
-						result => Message.Search({result, revision})
+					Stream.unwrap(
+						Effect.as(
+							Effect.sleep(SEARCH_PAUSE),
+							observeRead(
+								StashReads.useSync(reads => reads.search(query)),
+								result => Message.Search({result, revision})
+							)
+						)
 					)
 				),
 			Subscription.make('drop', admitted, available =>

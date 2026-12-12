@@ -104,7 +104,6 @@ export type ToolbarActionOptions = {
 	label: string
 	menu?: readonly ToolbarMenuItemOptions[] | undefined
 	nativeSymbol?: SFSymbol | undefined
-	placement?: 'primaryAction' | undefined
 	symbol?: SymbolName | undefined
 }
 

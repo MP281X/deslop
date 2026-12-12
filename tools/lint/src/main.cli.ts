@@ -114,22 +114,17 @@ function appPlacement(file: string) {
 	return undefined
 }
 
-const workspaceFiles = Effect.fnUntraced(function* (...paths: readonly string[]) {
-	return pipe(
-		yield* (yield* ChildProcessSpawner.ChildProcessSpawner).string(
-			ChildProcess.make('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...paths], {
-				forceKillAfter: '5 seconds'
-			})
-		),
-		String.split('\0'),
-		Array.filter(String.isNonEmpty)
-	)
-})
-
 const checkAppFiles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const findings = yield* pipe(
-		yield* workspaceFiles('apps', 'tools/create/app/template'),
+		yield* (yield* ChildProcessSpawner.ChildProcessSpawner).string(
+			ChildProcess.make(
+				'git',
+				['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'apps', 'tools/create/app/template'],
+				{forceKillAfter: '5 seconds'}
+			)
+		),
+		String.split('\0'),
 		Effect.forEach(
 			Effect.fnUntraced(function* (file) {
 				const message = appPlacement(file)
@@ -149,11 +144,14 @@ const checkAgentText = Effect.gen(function* () {
 	const findings = pipe(
 		Array.groupBy(
 			yield* pipe(
-				yield* workspaceFiles('agents/*.md', 'AGENTS.md', '*/AGENTS.md'),
-				Effect.filter(fs.exists),
-				Effect.flatMap(
-					Effect.forEach(file => Effect.map(fs.readFileString(file), text => ({file, text})), {concurrency: 1})
+				yield* (yield* ChildProcessSpawner.ChildProcessSpawner).string(
+					ChildProcess.make('git', ['ls-files', '-z', '--', 'agents/*.md', 'AGENTS.md', '*/AGENTS.md'], {
+						forceKillAfter: '5 seconds'
+					})
 				),
+				String.split('\0'),
+				Array.filter(String.isNonEmpty),
+				Effect.forEach(file => Effect.map(fs.readFileString(file), text => ({file, text})), {concurrency: 1}),
 				Effect.map(
 					Array.flatMap(entry =>
 						pipe(

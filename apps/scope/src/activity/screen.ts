@@ -1,10 +1,10 @@
-import {Array, Function, Number, Option, Order, Record, Schema, Stream, String, pipe} from 'effect'
+import {Array, Function, Number, Option, Order, Record, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 
 import {HEADROOM, bars} from '@deslop/components/board'
-import {Scheme, palettes} from '@deslop/components/styles'
+import {Scheme} from '@deslop/components/styles'
 import {systemColor} from '@deslop/components/system-colors'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
@@ -15,7 +15,7 @@ import {ScopeReads, ScopeRoute, rangeOf} from '#reads'
 import {SLOTS} from './contract.ts'
 import type {Activity} from './contract.ts'
 
-import {Message, routeDepth, traceReadsOf} from '#operations/screen.ts'
+import {Message, diagnosticsFor, pickedTraceOf, routeDepth} from '#operations/screen.ts'
 import type {Model} from '#operations/screen.ts'
 import type {AppName, Runtime} from '#telemetry/contract.ts'
 import {diagnosticSubscriptions} from '#telemetry/screen.ts'
@@ -83,8 +83,7 @@ export type Board = {
 // The activity's slots as the board's 60, the busiest operations beside them.
 export function boardOf(activity: Activity) {
 	function indexed<A extends {readonly at: number}>(slots: readonly A[]) {
-		const byTime = Record.fromIterableWith(slots, slot => [String.String(slot.at), slot])
-		return Array.makeBy(SLOTS, index => Record.get(byTime, String.String(activity.first + index)))
+		return Array.makeBy(SLOTS, index => Array.findFirst(slots, slot => slot.at - activity.first === index))
 	}
 	const byApp = Array.map(activity.apps, app => ({name: app.name, slots: indexed(app.slots)}))
 	const moments = Array.makeBy(SLOTS, index => {
@@ -123,15 +122,8 @@ export function indexOf(board: Board, slot: number) {
 	return Option.liftPredicate(slot - board.first, index => index >= 0 && index < SLOTS)
 }
 
-// Which colours an app's bars take: both schemes at once on the web, where the page picks one, or the native scheme's own.
-export type Variant = typeof Variant.Type
-const Variant = Schema.Literals(['web', ...Scheme.literals])
-
-// On the web stack the apps; on iPhone draw each total in one bar in the app’s tint.
-function barsOf(board: Board, variant: Variant) {
-	function webColor(app: string) {
-		return `light-dark(${appColor('light', app, board.apps)}, ${appColor('dark', app, board.apps)})`
-	}
+// The bars of the whole chart, runs up and failures down with each app in its colour, and of each busy operation's, every chart on its own scale.
+export function barsOf(board: Board, colorOf: (app: string) => string) {
 	const runsPeak = pipe(
 		board.moments,
 		Array.map(moment => moment.runs),
@@ -142,12 +134,8 @@ function barsOf(board: Board, variant: Variant) {
 		Array.map(moment => moment.failures),
 		Array.reduce(0, Number.max)
 	)
-	const palette = variant === 'web' ? undefined : palettes[variant]
-	function parts(moment: Moment, read: (use: Use) => number, tint: Option.Option<string>) {
-		return Option.match(tint, {
-			onNone: () => Array.map(board.apps, app => ({color: webColor(app), value: read(moment.apps[app] ?? NONE)})),
-			onSome: color => [{color, value: read(moment)}]
-		})
+	function parts(moment: Moment, read: (use: Use) => number) {
+		return Array.map(board.apps, app => ({color: colorOf(app), value: read(moment.apps[app] ?? NONE)}))
 	}
 	return {
 		rows: Array.map(board.rows, row => {
@@ -161,10 +149,10 @@ function barsOf(board: Board, variant: Variant) {
 				Array.map(slot => slot.failures),
 				Array.reduce(0, Number.max)
 			)
-			const color = palette?.accent.scope ?? webColor(row.app)
+			const color = colorOf(row.app)
 			return {
 				down: Array.flatMap(row.slots, (slot, at) =>
-					bars(at, [{color: palette?.error ?? color, value: slot.failures}], Number.max(1, failures))
+					bars(at, [{color, value: slot.failures}], Number.max(1, failures))
 				),
 				up: Array.flatMap(row.slots, (slot, at) => bars(at, [{color, value: slot.runs}], Number.max(1, runs)))
 			}
@@ -173,14 +161,14 @@ function barsOf(board: Board, variant: Variant) {
 			down: Array.flatMap(board.moments, (moment, at) =>
 				bars(
 					at,
-					parts(moment, use => use.failures, Option.fromUndefinedOr(palette?.error)),
+					parts(moment, use => use.failures),
 					Number.max(1, failuresPeak * HEADROOM)
 				)
 			),
 			up: Array.flatMap(board.moments, (moment, at) =>
 				bars(
 					at,
-					parts(moment, use => use.runs, Option.fromUndefinedOr(palette?.accent.scope)),
+					parts(moment, use => use.runs),
 					Number.max(1, runsPeak * HEADROOM)
 				)
 			)
@@ -188,15 +176,23 @@ function barsOf(board: Board, variant: Variant) {
 	}
 }
 
+// Which colours an app's bars take: both schemes at once on the web, where the page picks one, or the native scheme's own.
+export type Variant = typeof Variant.Type
+const Variant = Schema.Literals(['web', ...Scheme.literals])
+
 type Drawn = {readonly board: Board; readonly drawings: Partial<Record<Variant, ReturnType<typeof barsOf>>>}
 const drawn = new WeakMap<Activity, Drawn>()
 
 // The board and bars of an activity read in one variant, drawn again only when a new read needs them.
 export function boardOfActivity(activity: Activity, variant: Variant) {
 	const saved: Drawn = drawn.get(activity) ?? {board: boardOf(activity), drawings: {}}
-	const held = saved.drawings[variant]
-	if (held !== undefined) return {bars: held, board: saved.board}
-	const drawing = barsOf(saved.board, variant)
+	const drawing =
+		saved.drawings[variant] ??
+		barsOf(saved.board, app =>
+			variant === 'web'
+				? `light-dark(${appColor('light', app, saved.board.apps)}, ${appColor('dark', app, saved.board.apps)})`
+				: appColor(variant, app, saved.board.apps)
+		)
 	drawn.set(activity, {board: saved.board, drawings: {...saved.drawings, [variant]: drawing}})
 	return {bars: drawing, board: saved.board}
 }
@@ -220,9 +216,7 @@ export function activityRead(model: Model, message: {readonly range: TimeFrame; 
 
 // What the screen reads: the account, the overview and the home's activity of the range, the picked trace and its diagnostics, and the route.
 export function subscriptionsOf(model: Model) {
-	const traced = traceReadsOf(model)
-	const trace = Option.getOrUndefined(traced.id)
-	const watching = routeDepth(model.route) !== undefined
+	const trace = Option.getOrUndefined(pickedTraceOf(model))
 	return [
 		Subscription.make(
 			'Scope/Account',
@@ -232,22 +226,22 @@ export function subscriptionsOf(model: Model) {
 				)
 			)
 		),
-		...diagnosticSubscriptions(traced.diagnostics, Message.Diagnostic),
-		watching &&
+		...diagnosticSubscriptions(diagnosticsFor(model), Message.Diagnostic),
+		routeDepth(model.route) !== undefined &&
 			Subscription.make('Scope/Overview', rangeOf(model.route.search), range =>
 				observeRead(
 					ScopeReads.useSync(reads => reads.overview(range)),
 					result => Message.Overview({range, result})
 				)
 			),
-		watching &&
+		routeDepth(model.route) !== undefined &&
 			Subscription.make('Scope/Activity', rangeOf(model.route.search), range =>
 				observeRead(
 					ScopeReads.useSync(reads => reads.activity(range)),
 					result => Message.Activity({range, result})
 				)
 			),
-		watching &&
+		routeDepth(model.route) !== undefined &&
 			Subscription.make('Scope/Metrics', rangeOf(model.route.search), range =>
 				observeRead(
 					ScopeReads.useSync(reads => reads.metrics(range)),

@@ -18,7 +18,7 @@ import {
 	FailureReason
 } from './contract.ts'
 import type {ServerId} from './contract.ts'
-import {asStorageAuthError} from './failure.ts'
+import {connectionFailure} from './failure.ts'
 
 import {ConnectionGrant} from '#grants/contract.ts'
 import {UsageRange} from '#usage/contract.ts'
@@ -39,6 +39,7 @@ export const connectionStorage = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
 	const reactivity = yield* Reactivity.Reactivity
 	const withReactivity = Effect.provideService(Reactivity.Reactivity, reactivity)
+	const asStorageAuthError = Effect.mapError(connectionFailure('MCP storage failed'))
 	const connections = yield* SqlModel.makeRepository(Connection, {
 		idColumn: 'id',
 		spanPrefix: 'Connections',
@@ -191,7 +192,9 @@ export const connectionStorage = Effect.gen(function* () {
 		listStates,
 		reports: yield* shareUsageWindows((period: TimeFrame) =>
 			Stream.provideService(
-				usageWindow(period, ['connectionCalls'], range => asStorageAuthError(listCalls(range))),
+				usageWindow(period, ['connectionCalls'], range =>
+					Effect.mapError(listCalls(range), connectionFailure('MCP storage failed'))
+				),
 				Reactivity.Reactivity,
 				reactivity
 			)

@@ -17,7 +17,7 @@ import type {ServerRow} from './screen.ts'
 
 import {PAGE_CHART, spanned, usageCell} from '#figure/iphone.ts'
 import type {Directory} from '#figure/iphone.ts'
-import {callsOver} from '#usage/screen.ts'
+import {barsOf, callsOver} from '#usage/screen.ts'
 
 // A server's logo, or a link symbol for one nobody has a logo for.
 export function serverTile(scheme: Scheme, server: ServerRow) {
@@ -55,10 +55,12 @@ export function serverColumn(
 				key: `detail:server:${server.id}`,
 				props: {
 					first: Option.match(directory.board, {onNone: Function.constant(0), onSome: found => found.first}),
-					span: screen.directory.usagePeriod
+					span: Option.some(screen.directory.usagePeriod)
 				},
 				view: state => {
-					const called = Option.filter(spanned(directory, state.slot), () => Option.isSome(screen.mcpUsage.value))
+					const called = Option.filter(spanned(directory.board, Option.fromUndefinedOr(state.slot)), () =>
+						Option.isSome(screen.mcpUsage.value)
+					)
 					return list<never>(system, {
 						key: `server:${server.id}`,
 						rows: [
@@ -80,16 +82,17 @@ export function serverColumn(
 							),
 							usageCell(screen, scheme, {
 								drawn: Option.map(called, found => ({
-									axis: found.drawing.axis,
+									board: found.board,
 									figure: {
 										detail: Option.none(),
 										unit: 'calls',
 										value: countFormat.format(callsOver(found.board, found.slots, server.id))
 									},
-									up: found.drawing.bars.servers[server.id] ?? []
+									up: barsOf(found.board, directory.hue).servers[server.id] ?? []
 								})),
 								failed: 'Couldn’t Load Calls',
 								height: PAGE_CHART,
+								hue: directory.hue,
 								pick: state.pick,
 								ranged: true,
 								read: screen.mcpUsage,
@@ -100,9 +103,7 @@ export function serverColumn(
 									system,
 									'tools',
 									'Tools',
-									Array.map(server.names, name =>
-										row<never>(system, {id: `tool:${name}`, mono: true, name, wrap: true})
-									)
+									Array.map(server.names, name => row<never>(system, {id: `tool:${name}`, mono: true, name}))
 								)
 						]
 					})

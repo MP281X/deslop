@@ -6,6 +6,7 @@ import type {View} from 'effect/ui'
 
 import {box} from './box.ts'
 import {Layout} from './design.ts'
+import {drawAs} from './drawing.ts'
 import {Modifier, SECONDARY} from './modifiers.ts'
 import type {TextStyle} from './modifiers.ts'
 import {systemText} from './recycled.ts'
@@ -15,7 +16,7 @@ import {NO_SEPARATOR, hosted, system} from './swift-ui.ts'
 import type {Components, MessageKind} from '#src/shared/components.ts'
 import type {PaneLeaf, SFSymbol} from '#src/shared/model.ts'
 import {palettes} from '#src/shared/styles.ts'
-import type {Scheme} from '#src/shared/styles.ts'
+import type {Hue, Scheme} from '#src/shared/styles.ts'
 
 // A whole-screen message's symbol; work under way has none, its spinner says it.
 const MESSAGE_SYMBOLS = {
@@ -26,9 +27,14 @@ const MESSAGE_SYMBOLS = {
 	waiting: 'hourglass'
 } as const satisfies Record<Exclude<MessageKind, 'busy'>, SFSymbol>
 
-export function nativeComponents<M>(
+// The drawing for one app: its hue tints the chart.
+export function nativeComponents<M>(appearance: {
+	hue: Hue
 	scheme: Scheme
-): Components<Native.H<M>, PaneLeaf<Native.NoTextInput<M>>, View.Content<M>> {
+}): Components<Native.H<M>, PaneLeaf<Native.NoTextInput<M>>, View.Content<M>> {
+	const scheme = appearance.scheme
+	// Charts draw in the app's own tint, whichever screen builds them.
+	drawAs(appearance.hue, scheme)
 	// Metadata and notices read in the secondary colour, as on the web.
 	function quietText(text: string, textStyle: TextStyle) {
 		return systemText<M>(system, text, textStyle).prop('modifiers', [

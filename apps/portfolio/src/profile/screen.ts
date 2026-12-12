@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, Schema, String} from 'effect'
+import {Array, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {PortfolioRoute} from '#app'
 
@@ -123,23 +123,19 @@ const LANGUAGES = [
 export type SectionName = typeof SectionName.Type
 export const SectionName = Schema.Literals(['profile', 'skills', 'experience', 'projects', 'education', 'contact'])
 
-// A job's role, note and place, as every view names them under its company.
-const JOBS = Array.map(EXPERIENCE, job => ({
-	...job,
-	details: Array.filter([job.role, job.note, job.location], Predicate.isNotUndefined)
-}))
-
 const name = `${PROFILE.firstName} ${PROFILE.lastName}`
 const cvPath = PortfolioRoute.print(PortfolioRoute.Cv())
 
 // What the iPhone list names and its detail reads: one row per job, project and skill area. `caption` is the row's line under the name and `line` the detail's under its title; a job's lines are a bulleted list, the others paragraphs.
 const ITEMS = [
-	...Array.map(JOBS, job => ({
+	...Array.map(EXPERIENCE, job => ({
 		bulleted: true,
 		caption: Option.some(job.role),
 		footnote: Option.none<string>(),
 		id: `experience:${job.company}`,
-		line: Option.some(Array.join([...job.details, job.period], ' · ')),
+		line: Option.some(
+			pipe([job.role, job.note, job.location, job.period], Array.filter(Predicate.isNotUndefined), Array.join(' · '))
+		),
 		lines: job.highlights,
 		link: Option.none<{href: string; label: string; value: string}>(),
 		name: job.company,
@@ -160,7 +156,7 @@ const ITEMS = [
 	})),
 	...Array.map(SKILLS, skill => ({
 		bulleted: false,
-		caption: Option.some<string>(skill.items),
+		caption: Option.none<string>(),
 		footnote: Option.none<string>(),
 		id: `skills:${skill.area}`,
 		line: Option.none<string>(),
@@ -183,7 +179,7 @@ export const ProfileScreen = {
 	contacts: CONTACTS,
 	cvPath,
 	education: EDUCATION,
-	experience: JOBS,
+	experience: EXPERIENCE,
 	// The two letters the iPhone's profile row draws in its circle.
 	initials: `${String.slice(PROFILE.firstName, 0, 1)}${String.slice(PROFILE.lastName, 0, 1)}`,
 	items: ITEMS,

@@ -23,67 +23,84 @@ jobs:
       group: fingerprint-${{ github.ref }}
       cancel-in-progress: true
     outputs:
-      simulator: ${{ steps.fingerprint.outputs.builds || '[]' }}
+      simulator: ${{ steps.fingerprint.outputs.simulator || '[]' }}
     steps:
-      # Stack checks need branch history. Only the helper needs to be checked out.
+      # Every branch's history, without file contents, answers which branches build on this commit.
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          sparse-checkout: .github
-      - name: Find missing Simulator builds
-        id: fingerprint
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          source .github/iphone.sh
-          stack_top
-          if [[ $top == true ]]; then missing_builds simulator; fi
-
-  simulator:
-    name: Simulator ${{ matrix.app }}
-    needs: fingerprint
-    if: needs.fingerprint.outputs.simulator != '[]'
-    # Never cancel a build the next push would have to repeat.
-    concurrency:
-      group: ${{ matrix.artifact }}
-      queue: max
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.fingerprint.outputs.simulator) }}
-    runs-on: xcode-27
-    timeout-minutes: 60
-    steps:
-      # A job that waited behind a build of the same name finds its artifact and stops before it fetches anything.
-      - name: Find the Simulator build
-        id: artifact
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT: ${{ matrix.artifact }}
-        run: |
-          needed=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$ARTIFACT" --jq '[.artifacts[] | select(.expired | not)] | length == 0')
-          echo "needed=$needed" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v7
-        if: steps.artifact.outputs.needed == 'true'
         with:
           fetch-depth: 0
           filter: blob:none
-      # A job whose commit a newer push or a layer above replaced while it queued stops.
-      - name: Check whether this commit still tops its stack
+      - name: Check whether this commit tops its stack
         id: stack
-        if: steps.artifact.outputs.needed == 'true'
         run: |
-          source .github/iphone.sh
-          stack_top
-          if [[ $top != true ]]; then echo "- Replaced by a newer push or a layer above" >> "$GITHUB_STEP_SUMMARY"; fi
+          top=$(.github/stack-top.sh)
           echo "top=$top" >> "$GITHUB_OUTPUT"
       - uses: voidzero-dev/setup-vp@v1.22.1
         if: steps.stack.outputs.top == 'true'
         with:
           node-version: '26'
           run-install: true
-      - name: Build the Simulator app
+      # The recipe hash also changes when the workflow changes how it builds.
+      - name: Find builds for each fingerprint
+        id: fingerprint
         if: steps.stack.outputs.top == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          builds=()
+          recipe=$(git rev-parse HEAD:.github/workflows/simulator.yaml | sha256sum | cut -c1-12)
+          # Every folder under apps is an app with an iPhone build.
+          for app in $(cd apps && printf '%s\n' */ | tr -d /); do
+            native=$(cd "apps/$app" && vp exec deslop-iphone fingerprint)
+            # Simulator builds embed the branch's JavaScript as well as its native runtime.
+            bundle=$(git rev-parse "HEAD:apps/$app" HEAD:packages HEAD:tools/build HEAD:package.json HEAD:pnpm-lock.yaml HEAD:pnpm-workspace.yaml HEAD:vite.config.ts)
+            fingerprint=$(printf '%s\n' "$native" "$bundle" | sha256sum | cut -c1-64)
+            artifact="$app-simulator-$fingerprint-$recipe"
+            held=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$artifact" --jq '[.artifacts[] | select(.expired | not)] | length')
+            if [[ $held == 0 ]]; then builds+=("$(jq -cn --arg app "$app" --arg artifact "$artifact" '{$app, $artifact}')"); fi
+          done
+          echo "simulator=$(jq -sc . <<< "${builds[*]}")" >> "$GITHUB_OUTPUT"
+
+  simulator:
+    name: Simulator ${{ matrix.app }}
+    needs: fingerprint
+    if: needs.fingerprint.outputs.simulator != '[]'
+    # One build per name, whatever the branch: every job waiting behind the same build finds its artifact and stops, and a newer push never cancels a build it would make again.
+    concurrency:
+      group: ${{ matrix.artifact }}
+      queue: max
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.fingerprint.outputs.simulator) }}
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      # A job that waited behind a build of the same name finds its artifact and stops; one whose commit a newer push or a layer above replaced while it queued stops too.
+      - name: Find the Simulator build
+        id: artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ matrix.artifact }}
+        run: |
+          top=$(.github/stack-top.sh)
+          if [[ $top != true ]]; then
+            echo "- Replaced by a newer push or a layer above" >> "$GITHUB_STEP_SUMMARY"
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          needed=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$ARTIFACT" --jq '[.artifacts[] | select(.expired | not)] | length == 0')
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+      - uses: voidzero-dev/setup-vp@v1.22.1
+        if: steps.artifact.outputs.needed == 'true'
+        with:
+          node-version: '26'
+          run-install: true
+      - name: Build the Simulator app
+        if: steps.artifact.outputs.needed == 'true'
         working-directory: apps/${{ matrix.app }}
         env:
           APP: ${{ matrix.app }}
@@ -104,7 +121,7 @@ jobs:
           TIMEFORMAT='Pack Simulator app: %3Rs'
           time tar -czf "$RUNNER_TEMP/simulator.tar.gz" -C "$RUNNER_TEMP" "${APP}dev.app"
       - name: Upload the Simulator app
-        if: steps.stack.outputs.top == 'true'
+        if: steps.artifact.outputs.needed == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}

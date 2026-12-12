@@ -50,8 +50,9 @@ export const machineSampler = Effect.fn('MachineSampler.machineSampler')(functio
 		Effect.tapError(cause => report('disks', Option.some(cause.message))),
 		Effect.ignore({log: 'Warn', message: 'The disk sizes were not read'})
 	)
+	// A sample reads /proc, and each app's cgroup, so the history can split memory and CPU by app; a slow or failed cgroup read only drops the apps.
+
 	return {
-		// A sample reads /proc, and each app's cgroup, so the history can split memory and CPU by app; a slow or failed cgroup read only drops the apps.
 		measure: Effect.fn('Metrics.sample')(function* (
 			time: DateTime.Utc,
 			disks: readonly Disk[],

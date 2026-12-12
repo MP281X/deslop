@@ -199,7 +199,7 @@ const Screen = Component.define({
 			$.evolve({
 				admin: message.admin,
 				signOutAccount: message.signOutAccount,
-				...(!message.admin && {dialog: Option.none(), failure: Option.none(), requested: [], restart: Option.none()})
+				...(!message.admin && {dialog: Option.none(), failure: Option.none(), requested: []})
 			}),
 		AppHistory: ($, message) => {
 			if (!Option.contains($.model.effectiveApp, message.id)) return $.model

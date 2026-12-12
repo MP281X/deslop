@@ -32,11 +32,11 @@ import {
 	Message,
 	Model,
 	type OperationKey,
+	diagnosticsFor,
 	pickedTraceOf,
 	searchForRange,
 	selectionFor,
 	traceReadOf,
-	traceReadsOf,
 	type scopeNavigation
 } from '#operations/screen.ts'
 import {
@@ -50,7 +50,7 @@ import {
 	type TraceId
 } from '#telemetry/contract.ts'
 import type {LogScope} from '#telemetry/screen.ts'
-import {changePage, recordDiagnostic, traceReadState} from '#telemetry/screen.ts'
+import {changePage, diagnosticReads, recordDiagnostic, traceReadState} from '#telemetry/screen.ts'
 import {detailOf, detailReadOf, resize, runRow} from '#traces/screen.ts'
 
 // The reads the route needs: the home draws from its own, and a page that is not found reads nothing.
@@ -106,38 +106,42 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			trace: Option.none()
 		}),
 		parts: (p, model) => {
-			const traced = traceReadsOf(model)
+			const selected = selectionFor(model)
 			const directory = directorySource(model.route.search)
 			const operations = operationRows(AsyncResult.value(model.overview), directory)
-			const active = Option.map(traced.selected.activeKey, operationId)
-			const trace = Option.map(traced.selected.activeTrace, current => `trace:${current.id}`)
+			const active = Option.map(selected.activeKey, operationId)
+			const trace = Option.map(selected.activeTrace, current => `trace:${current.id}`)
 			const depth = routeDepth(model.route)
 			const opened = (depth ?? 0) > 0
-			const traces: readonly OperationTrace[] = Option.match(traced.selected.activeOperation, {
+			const traces: readonly OperationTrace[] = Option.match(selected.activeOperation, {
 				onNone: Array.empty,
 				onSome: value => value.operation.traces
 			})
-			const timeline = AsyncResult.value(traced.read)
-			const traceReads = traceReadState(traced.read, traced.diagnostics)
+			const read = traceReadOf(model)
+			const timeline = AsyncResult.value(read)
+			const diagnostics = diagnosticReads(timeline, selected.pickedSpan, model.diagnostics)
+			const traceReads = traceReadState(read, diagnostics)
 			const notFound = depth === undefined
 			const listed = listedOf(model.route.search)
 			const home = depth === 0 && !listed
 			const detail = detailOf({
-				activeTrace: traced.selected.activeTrace,
+				activeTrace: selected.activeTrace,
 				chartWidth: model.chartWidth,
-				diagnostics: traced.diagnostics,
+				diagnostics,
 				failed: Option.contains(traceReads.traceState, 'failed'),
 				loading: AsyncResult.isInitial(model.overview),
 				now: p.props.now,
-				operation: Option.map(traced.selected.activeKey, key => key.name),
-				pickedSpan: traced.selected.pickedSpan,
-				read: traced.read
+				operation: Option.map(selected.activeKey, key => key.name),
+				pickedSpan: selected.pickedSpan,
+				read
 			})
 			return {
 				activeTrace: Option.getOrUndefined(trace),
 				activity: Option.getOrUndefined(AsyncResult.value(model.activity)),
 				// The last activity read failed: said with Retry beside the range, apart from the board it may still hold.
 				activityFailed: AsyncResult.isFailure(model.activity),
+				// The first activity read is still on its way, so the home's chart has not been drawn yet.
+				activityLoading: AsyncResult.isInitial(model.activity),
 				activityRange: model.activityRange,
 				// The board held is of another range, or none is read yet; a board a failed refresh kept is still its range's.
 				activityUnread: model.activityRange !== rangeOf(model.route.search) || AsyncResult.isInitial(model.activity),
@@ -180,8 +184,8 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					Option.toArray
 				),
 				directorySource: directory,
-				inspecting: Option.isSome(traced.selected.pickedSpan),
-				links: linksOf(model.route.search, traced.selected.activeKey),
+				inspecting: Option.isSome(selected.pickedSpan),
+				links: linksOf(model.route.search, selected.activeKey),
 				listRead: listReadOf(model.overview, 'Operations'),
 				// The next page of a scope's entries: the web's More, the iPhone's last row coming on screen.
 				logPage: p.part((el, event: string, scope: LogScope) => el.on(event, Message.LogPage({scope}))),
@@ -196,7 +200,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				openOperation: p.part((el, event: string, key: OperationKey) =>
 					el.on(event, Message.Operation({operation: key}))
 				),
-				operationHeading: operationHeading(traced.selected.activeOperation),
+				operationHeading: operationHeading(selected.activeOperation),
 				operations,
 				range: rangeOf(model.route.search),
 				reads: readsOf(model, {home, notFound}, traceReads),
@@ -262,12 +266,12 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			},
 			Back: $ => back($, {dismissed: false}),
 			Diagnostic: ($, message) =>
-				Option.match(recordDiagnostic($.model.diagnostics, traceReadsOf($.model).diagnostics, message), {
+				Option.match(recordDiagnostic($.model.diagnostics, diagnosticsFor($.model), message), {
 					onNone: () => $.model,
 					onSome: diagnostics => $.evolve({diagnostics})
 				}),
 			LogPage: ($, message) =>
-				Option.match(changePage($.model.diagnostics, traceReadsOf($.model).diagnostics, message), {
+				Option.match(changePage($.model.diagnostics, diagnosticsFor($.model), message), {
 					onNone: () => $.model,
 					onSome: diagnostics => $.evolve({diagnostics})
 				}),
@@ -297,6 +301,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				if (AsyncResult.isFailure(message.result) && isDeniedCause(message.result.cause)) {
 					return $.evolve({knownSources: [], opened: Option.none(), overview: message.result})
 				}
+				const selection = selectionFor({...$.model, overview: message.result})
 				return $.evolve({
 					knownSources: Option.match(AsyncResult.value(message.result), {
 						onNone: () => $.model.knownSources,
@@ -304,7 +309,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					}),
 					opened: Option.isSome($.model.route.search.source)
 						? $.model.opened
-						: Option.orElse($.model.opened, () => selectionFor({...$.model, overview: message.result}).source),
+						: Option.orElse($.model.opened, () => selection.source),
 					overview: message.result
 				})
 			},

@@ -240,20 +240,21 @@ export function chartOf(notes: readonly NoteItem[], range: TimeFrame, now: DateT
 	}
 }
 
+// The site a link is on, as people say it: `youtube.com`, never `www.youtube.com`.
+function hostOf(link: string) {
+	return Option.map(Option.liftThrowable((found: string) => new URL(found))(link), url =>
+		String.replace(url.hostname, /^www\./u, '')
+	)
+}
+
 // A note as a row: its picture, title, the one-line description the organizer wrote for it, and where it is from and how long ago it was saved, as `youtube.com · 2d`; it opens the original post.
 export function noteRow(note: NoteItem, now: DateTime.Utc) {
 	const link = openTarget(note)
-	// The site a link is on, as people say it: `youtube.com`, never `www.youtube.com`.
-	const host = Option.flatMap(link, found =>
-		Option.map(Option.liftThrowable((value: string) => new URL(value))(found), url =>
-			String.replace(url.hostname, /^www\./u, '')
-		)
-	)
 	return {
 		description: note.summary,
-		host,
+		host: Option.flatMap(link, hostOf),
 		id: note.id,
-		line: Array.join([...Option.toArray(host), ageOf(note.createdAt, now)], ' · '),
+		line: Array.join([...Option.toArray(Option.flatMap(link, hostOf)), ageOf(note.createdAt, now)], ' · '),
 		link,
 		picture: Option.orElse(note.picture, () => Option.fromUndefinedOr(coverPath(note))),
 		// A note read before it has a title shows its link.

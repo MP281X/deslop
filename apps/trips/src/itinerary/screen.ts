@@ -9,7 +9,6 @@ import type {Flight, FlightDocument, FlightList} from '#flights/contract.ts'
 import {
 	arrivalClockOf,
 	arrived,
-	cancelledOf,
 	daysBetween,
 	departureOf,
 	gateAt,
@@ -119,10 +118,5 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, documents: rea
 			title: section.title
 		})
 	)
-	return {
-		coming: coming.length,
-		count: coming.length + past.length,
-		latest: Array.isArrayEmpty(coming) ? Array.findFirst(past, flight => !cancelledOf(flight)) : Option.none<Flight>(),
-		sections
-	}
+	return {coming: coming.length, count: coming.length + past.length, sections}
 }

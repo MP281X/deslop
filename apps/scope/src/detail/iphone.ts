@@ -1,7 +1,8 @@
 import {Array, Function, Option, Order, String, pipe} from 'effect'
 
+import {compactCountFormat} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {BoardState, boardAxis} from '@deslop/components/native/mirror'
+import {BoardState} from '@deslop/components/native/mirror'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {chartCell, fact, list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
@@ -13,13 +14,14 @@ import type {Scheme} from '@deslop/components/styles'
 
 import type {ScopeScreen} from '#app'
 
-import {runFigure} from '#activity/iphone.ts'
-import {boardOfActivity, indexOf} from '#activity/screen.ts'
+import {boardChart} from '#activity/iphone.ts'
+import {boardOfActivity, indexOf, runsUnit} from '#activity/screen.ts'
 import {logRow} from '#list/iphone.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
 import {spanRows} from '#traces/iphone.ts'
 
 type Ready = Extract<ScopeScreen['detail'], {state: 'ready'}>
+type Heading = Option.Option.Value<ScopeScreen['operationHeading']>
 
 const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
 // Every detail chart's height.
@@ -155,29 +157,13 @@ function span(screen: ScopeScreen, scheme: Scheme, ready: Ready) {
 	]
 }
 
-// The list of the chosen operation: its figure over its chart, its runs, the chosen run's spans along time, then the chosen span's failure and logs. The list's own selection marks both the run under the waterfall and the span it shows.
-function body(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, ready: Ready) {
-	const heading = Option.getOrUndefined(screen.operationHeading)
-	const apps = pipe(
-		screen.apps,
-		Array.map(app => app.name),
-		Array.sort(Order.String)
-	)
-	const rows = [
-		runs(screen, scheme),
-		Array.isReadonlyArrayNonEmpty(ready.chart.spans) &&
-			section<never>(system, 'waterfall', 'Spans', spanRows(screen, ready.chart, {apps, scheme})),
-		...span(screen, scheme, ready)
-	] as const
-	const options = {
-		key: `operation:${heading?.name ?? ready.title}`,
-		selection: {
-			id: [...Option.toArray(Option.fromUndefinedOr(screen.activeTrace)), ...Option.toArray(ready.chart.active)],
-			select: screen.chosenTrace
-		}
-	}
-	if (heading === undefined) return list<never>(system, {...options, rows})
-	// Only the figure follows a scrub. The waterfall, logs and chart geometry stay put.
+// The operation's one figure block: its runs over the range, or in the moment a finger is on, its failures under them, over its own bars; an operation the board doesn't hold keeps the figure without bars.
+function figure(
+	screen: ScopeScreen,
+	scheme: Scheme,
+	heading: Heading,
+	state: {readonly pick: Parameters<typeof chartCell<never>>[1]['pick']; readonly slot: Option.Option<number>}
+) {
 	const drawn = Option.map(Option.fromUndefinedOr(screen.activity), activity => boardOfActivity(activity, scheme))
 	const index = Option.flatMap(drawn, found =>
 		Array.findFirstIndex(
@@ -189,36 +175,60 @@ function body(h: PhoneHost, screen: ScopeScreen, scheme: Scheme, ready: Ready) {
 		)
 	)
 	const held = screen.activityUnread
+	const moment = pipe(
+		Option.all({drawn, index, slot: Option.filter(state.slot, () => !held)}),
+		Option.flatMap(found =>
+			Option.flatMap(indexOf(found.drawn.board, found.slot), at =>
+				Option.fromUndefinedOr(found.drawn.board.rows[found.index]?.slots[at])
+			)
+		),
+		Option.getOrElse(() => ({failures: heading.failures, runs: heading.runs}))
+	)
 	const chart = Option.match(Option.all({drawn, index}), {
 		onNone: () => ({down: [], readouts: [], slots: 0, span: screen.activityRange, ticks: [], up: []}),
-		onSome: found => ({
-			...boardAxis(found.drawn.board, screen.activityRange),
-			down: found.drawn.bars.rows[found.index]?.down ?? [],
-			up: found.drawn.bars.rows[found.index]?.up ?? []
-		})
-	})
-
-	return BoardState(h, {
-		key: `detail:${heading.name}`,
-		props: {first: screen.activity?.first ?? 0, span: screen.activityRange},
-		view: state => {
-			const moment = pipe(
-				Option.all({drawn, index, slot: Option.filter(state.slot, () => !held)}),
-				Option.flatMap(found =>
-					Option.flatMap(indexOf(found.drawn.board, found.slot), at =>
-						Option.fromUndefinedOr(found.drawn.board.rows[found.index]?.slots[at])
-					)
-				),
-				Option.getOrElse(() => ({failures: heading.failures, runs: heading.runs}))
-			)
-			const cell = chartCell<never>(system, {
-				...runFigure(scheme, moment),
-				chart: held ? {...chart, readouts: []} : chart,
-				height: CHART_HEIGHT,
-				held,
-				pick: state.pick
+		onSome: found =>
+			boardChart(found.drawn.board, screen.activityRange, {
+				down: found.drawn.bars.rows[found.index]?.down ?? [],
+				up: found.drawn.bars.rows[found.index]?.up ?? []
 			})
-			return list<never>(system, {...options, rows: [cell, ...rows]})
+	})
+	return chartCell<never>(system, {
+		chart: held ? {...chart, readouts: []} : chart,
+		detail:
+			!held && moment.failures > 0
+				? {color: palettes[scheme].error, text: `${compactCountFormat.format(moment.failures)} failed`}
+				: undefined,
+		height: CHART_HEIGHT,
+		held,
+		pick: state.pick,
+		total: Option.some({unit: runsUnit(moment.runs), value: compactCountFormat.format(moment.runs)})
+	})
+}
+
+// The list of the chosen operation: its figure over its chart, its runs, the chosen run's spans along time, then the chosen span's failure and logs. The list's own selection marks both the run under the waterfall and the span it shows.
+function body(
+	screen: ScopeScreen,
+	scheme: Scheme,
+	ready: Ready,
+	chart: Option.Option<ReturnType<typeof chartCell<never>>>
+) {
+	const apps = pipe(
+		screen.apps,
+		Array.map(app => app.name),
+		Array.sort(Order.String)
+	)
+	return list<never>(system, {
+		key: `operation:${Option.match(screen.operationHeading, {onNone: () => ready.title, onSome: found => found.name})}`,
+		rows: [
+			...Option.toArray(chart),
+			runs(screen, scheme),
+			Array.isReadonlyArrayNonEmpty(ready.chart.spans) &&
+				section<never>(system, 'waterfall', 'Spans', spanRows(screen, ready.chart, {apps, scheme})),
+			...span(screen, scheme, ready)
+		],
+		selection: {
+			id: [...Option.toArray(Option.fromUndefinedOr(screen.activeTrace)), ...Option.toArray(ready.chart.active)],
+			select: screen.chosenTrace
 		}
 	})
 }
@@ -229,7 +239,22 @@ export function detail(h: PhoneHost, screen: ScopeScreen, scheme: Scheme): Colum
 	const found = screen.detail
 	if (found.state === 'ready') {
 		return {
-			content: () => body(h, screen, scheme, found),
+			content: () =>
+				heading === undefined
+					? body(screen, scheme, found, Option.none())
+					: BoardState(h, {
+							key: `detail:${heading.name}`,
+							props: {first: screen.activity?.first ?? 0, span: Option.some(screen.activityRange)},
+							view: state =>
+								body(
+									screen,
+									scheme,
+									found,
+									Option.some(
+										figure(screen, scheme, heading, {pick: state.pick, slot: Option.fromUndefinedOr(state.slot)})
+									)
+								)
+						}),
 			read: screen.detailRead,
 			subtitle:
 				heading === undefined

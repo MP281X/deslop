@@ -2,7 +2,7 @@
 
 import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
-import {Effect, FileSystem, Match, Path, Schema, pipe} from 'effect'
+import {Console, Effect, FileSystem, Match, Path, Schema, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
@@ -79,6 +79,7 @@ NodeRuntime.runMain(
 			pipe(
 				Match.value(process.argv[2]),
 				Match.when('prepare', () => prepare),
+				Match.when('fingerprint', () => Effect.flatMap(nativeFingerprint, Console.log)),
 				Match.when(undefined, () => build),
 				Match.when('configure', () => Effect.void),
 				Match.orElse(command => ExpoError.make({message: `Unknown iPhone build command: ${command}`}))

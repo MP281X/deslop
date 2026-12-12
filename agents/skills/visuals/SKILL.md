@@ -23,7 +23,7 @@ Resolve references from this skill’s directory, using the checkout copy when e
 
 ## Showing in chat
 
-- **One template:** use [prototype.html](references/prototype.html) for diagrams and tables (`SECTIONS`) or UI options (`DECISIONS`). Show the decision and only the evidence that changes it. Link the full audit instead of rendering it inline. Keep plain answers and numbered questions in Markdown.
+- **One template:** use [prototype.html](references/prototype.html) for diagrams and tables (`SECTIONS`) or UI options (`DECISIONS`). Show the decision and only the evidence that changes it. Reflow wide figures on phones instead of shrinking the labels. Link the full audit instead of rendering it inline. Keep plain answers and numbered questions in Markdown.
 - **Prototypes:** compare distinct approaches on the same real data and viewport. On iPhone, use captures from the actual Effect UI builds in the Duo Simulator. HTML may frame them, never redraw the UI or composite system chrome. Distinguish a physical device from the Simulator and label the build; don't call an unrelated installed build “Today”. Show a recording for motion.
 - **Visible changes:** show `Today` (live screenshot with the fault marked) beside `After` or lettered options, crediting actual advisors on picked options unless comparing blind.
 - **Check before rendering:** run `html_preview` at widths 640 (Duo open upright) and 382, inspect both screenshots, and fix every console warning, clipping, or wrap issue before calling `html_render` by path (pass `contentHeight`, or 2000 for multi-card pages that auto-size).
@@ -35,4 +35,25 @@ Run **one** completion walk on the finished head commit before merge (a stack's 
 
 - **Short-seller mindset:** try to break the live app on a production DB copy and hostile stress data (empty, 1 row, ~1,000 rows, long wrapping strings, non-round numbers, varied timestamps, failed RPCs, lowest access grant, truncating rows with actions hidden and shown) entered through real app data, not markup edits.
 - **Surfaces and states:** confirm the preview serves the head commit in a fresh tab. Exercise real gestures and keyboard flows across `AGENTS.md`'s web viewports (including mid-flow folded ↔ open resize) and in the Duo Simulator (fold and unfold mid-gesture, light/dark, Increase Contrast, Reduce Transparency, Reduce Motion, largest text, VoiceOver reading chart values, held drag not reloading, tap-away dismissing keyboard).
-- **Web audit:** run `auditPage()` from `node references/run.js audit` in the authorized browser context. Inspect base vs head captures for unintended drift. Follow [recording.md](references/recording.md) for web and Simulator evidence.
+- **Web audit:** run `auditPage()` from `node references/run.js audit` in the authorized browser context. Inspect base vs head captures for unintended drift.
+
+## Recording
+
+Capture the real build with safe fixtures. For layout use stills; for behavior record the same task and viewport on base and head (new flow: head only). Start at the deepest link that reaches the change. Label the short commit and source. If the base wasn't recorded, run it again; never relabel another build.
+
+### Native
+
+Use T3’s device panel and the bound `agent-device` command from `device_open`. Open the app first. Use `record start`, perform the gesture, then `record stop`; inspect the exported clip. Capture both poses for fold-sensitive changes. Browser journeys and HTML prototypes cannot prove native behavior.
+
+### Web
+
+Run from the worktree, replacing `references/` below with the loaded skill’s absolute references path. Use the T3 browser only when browser work was requested.
+
+- **Run a browser journey** in one turn: `preview_recording_start`, read the helper bundle with `node references/run.js journey`, pass it + `play([...steps])` to `preview_evaluate`, then `preview_recording_stop`.
+  - `'Name'` or `{click: 'Name'}` clicks the visible element with that accessible name or CSS selector (`#`, `.`, `[`, `:`, `>`).
+  - `{type, into}` types into a field (must retain text); `{press}` presses a key.
+  - `{drag: 'Name', by: [dx, dy]}` drags by CSS pixels; `{swipe: 'up'|'down'|'left'|'right', on?: 'Name'}` swipes across target or page; `{hold: 'Name', ms: 800}` holds without clicking.
+  - `{see}` waits for text (never a timer). Click/hold passes only if URL or a static region changes; drag/hold also passes on value/`aria-valuenow` change; swipe on scroll; key on focus move. On pages with live clocks, require `see`.
+  - Every step takes a `label` naming the action and field (never typed/private text). Optional `add`, `chg`, `del` (CSS selector, name, or list) dash boxes green, amber, and red on the cut. First failed step or navigation ends the run.
+- **Cut:** write `{out, before: {video, startedAt, result}, after: {…}}` and run `node references/run.js cut <file.json>`. It auto-unpacks Stash's `ffmpeg`/`ffprobe`, aligns matching steps side by side, and writes `-strip.png` and `-coverage.png` beside `out`.
+- **Still:** `node references/run.js crop <video> <sec> <x,y,w,h> <viewportW> <out.png>`. Use the step’s end relative to the recording start in seconds and the marked boxes plus 16 px. Keep the recording for interactions.

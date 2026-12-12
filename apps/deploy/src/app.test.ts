@@ -6,7 +6,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {listRoute, routeDepth, selectRoute} from './app-detail/screen.ts'
 import {DeployRoute, scopePath} from './reads.ts'
-import {acknowledge, inventoryStatus, selectHistory} from './workspace/screen.ts'
+import {acknowledge, selectHistory} from './workspace/screen.ts'
 
 import {AppId, InventoryItem, ItemId, UnitId} from '#inventory/contract.ts'
 import {rowsOf} from '#inventory/screen.ts'
@@ -179,14 +179,4 @@ it('a job opened from its service goes back to that service, a service back to t
 	assert.isTrue(Option.isNone(selectRoute(home, job, rows).search.from))
 	assert.deepStrictEqual(routeDepth(selectRoute(service, MACHINE, rows)), Option.some(1))
 	assert.deepStrictEqual(listRoute(service, {missing: false}).search.pane, Option.some('apps'))
-})
-
-it('says a kept or saved inventory is not current, and nothing of a live one', () => {
-	const result = inventory([first], {failed: false})
-	const outage = AsyncResult.failure(Cause.fail(DeployError.make({cause: Option.none(), message: 'Unavailable'})), {
-		previousSuccess: Option.some(result)
-	})
-	assert.deepStrictEqual(inventoryStatus(result), Option.none())
-	assert.deepStrictEqual(inventoryStatus(outage), Option.some('Apps may be out of date'))
-	assert.strictEqual(rowsOf(outage).length, 1)
 })

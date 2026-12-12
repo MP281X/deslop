@@ -58,6 +58,7 @@ const jobOrder = pipe(
 	Order.combine(Order.mapInput(Option.makeOrder(DateTime.Order), (row: Row) => row.item.next))
 )
 
+// The page's list as compact JSON: its apps and scheduled jobs, the URLs it owns or can reach, and only the failures it would mark.
 function processPaths(tree: readonly ProcessSummary[], prefix: string): readonly string[] {
 	return Array.flatMap(tree, (node, index) => [
 		`${prefix}${index}`,
@@ -67,7 +68,6 @@ function processPaths(tree: readonly ProcessSummary[], prefix: string): readonly
 
 const cursorOrder: Order.Order<InventoryCursor> = Order.Tuple([Order.String, Order.String])
 
-// The page's list its apps and scheduled jobs, the URLs it owns or can reach, and only the failures it would mark.
 export function inventoryPage(
 	snapshot: Snapshot,
 	input: InventoryQuery & {

@@ -30,7 +30,7 @@ import {DecodedPage, nativeFile, newRenderer} from '#downloads/screen.ts'
 import {OpmRoute, coverOf, emptyLibrary, finishedMarks, libraryOf, seriesOf, targetOf} from '#library/screen.ts'
 import {LEAVE_SERIES, Model, Message, readyChapter, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
 import {NO_RESUMES, denied} from '#offline/screen.ts'
-import {failedSave, imageOf, mountedPages, moved, replaced, rested, shownSeries, visibleSaves} from '#reader/screen.ts'
+import {failedSave, imageOf, mountedPage, moved, replaced, rested, shownSeries, visibleSaves} from '#reader/screen.ts'
 
 const SCROLL = {scroll: false} as const
 type Step = Component.Step<Model, Message, never, RepairChapter | Save>
@@ -73,10 +73,9 @@ function chooseSeries($: Step, id: Series | typeof LEAVE_SERIES) {
 
 function recordPage($: Step, model: Model) {
 	const turn = visibleSaves(model)
-	const mounted = mountedPages(turn.model)
 	const next = $.set({
 		...turn.model,
-		nativeFiles: HashMap.filter(turn.model.nativeFiles, (file, index) => mounted(index, file.src)),
+		nativeFiles: HashMap.filter(turn.model.nativeFiles, (file, index) => mountedPage(turn.model, index, file.src)),
 		nativeLoaded: HashSet.intersection(turn.model.nativeLoaded, turn.model.loaded)
 	})
 	const resume = turn.ready ? readyChapter(next.model) : Option.none()
@@ -246,7 +245,7 @@ const Screen = Component.define({
 			)
 		},
 		PageFile: ($, next) => {
-			if (next.renderer !== $.model.renderer || !mountedPages($.model)(next.index, next.src)) return $.model
+			if (next.renderer !== $.model.renderer || !mountedPage($.model, next.index, next.src)) return $.model
 			// A page that did not download stays in the window: its stream asks again by itself. A new file is decoded afresh.
 			return $.set({
 				...$.model,

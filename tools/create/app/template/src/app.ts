@@ -8,7 +8,7 @@ import type {ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {readState} from '@deslop/runtime/client/shell'
-import {goBack, openItem, selection, slide} from '@deslop/runtime/client/workspace'
+import {goBack, listBehind, openItem, selection, slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {AddItem, AppRoute, isDetail, itemOf, readItems} from './reads.ts'
@@ -153,7 +153,7 @@ const Screen = Component.define({
 			),
 		Select: ($, message) => {
 			if (!AppRoute.isAnyOf(['Home'])($.model.route)) return $.model
-			return $.evolve({hasListBehind: $.model.hasListBehind || !isDetail($.model.route)}).run(
+			return $.evolve({hasListBehind: listBehind($.model, isDetail)}).run(
 				openItem($.model.route, isDetail, {item: Option.some(message.id), pane: Option.some('item')})
 			)
 		}
@@ -164,6 +164,7 @@ export type ItemsScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 
 export const ItemsApp = shellApp({
 	every: '1 minute',
+	missing: 'Item not found',
 	name: 'template-app',
 	props: Schema.Struct({route: AppRoute}),
 	screen: Screen,

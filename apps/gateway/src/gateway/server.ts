@@ -62,6 +62,7 @@ export class Gateway extends Context.Service<
 			const url = yield* gatewayUrl
 			const connections = yield* Connections
 			const refreshes = yield* Semaphore.make(1)
+			const scope = yield* Effect.scope
 			const catalogue = yield* makeCatalogue
 			const lastRead = yield* Ref.make(Option.none<DateTime.Utc>())
 			// Connect's confirmed result supersedes reads that started before it, without waiting on their peers.
@@ -137,7 +138,12 @@ export class Gateway extends Context.Service<
 			// Upstreams announce no change Gateway can hear, so their tools are read again every five minutes even while nobody lists them.
 			yield* refreshes
 				.withPermits(1)(sweep(Option.none()))
-				.pipe(Effect.withSpan('Gateway.discover'), Effect.delay(Duration.minutes(5)), Effect.forever, Effect.forkScoped)
+				.pipe(
+					Effect.withSpan('Gateway.discover'),
+					Effect.delay(Duration.minutes(5)),
+					Effect.forever,
+					Effect.forkIn(scope)
+				)
 			// The caller waits up to 2 seconds; a slow read finishes in the gateway's scope, and its defect never fails the caller.
 			const settle = Effect.fnUntraced(function* (fiber: Fiber.Fiber<void>) {
 				yield* Fiber.join(fiber).pipe(

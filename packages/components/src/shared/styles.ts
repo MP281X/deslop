@@ -5,8 +5,18 @@ import {Array, Record, Schema, String} from 'effect'
 export type Scheme = typeof Scheme.Type
 export const Scheme = Schema.Literals(['light', 'dark'])
 
+export const hues = {
+	auth: 'auth',
+	deploy: 'deploy',
+	gateway: 'gateway',
+	opm: 'opm',
+	scope: 'scope',
+	stash: 'stash',
+	trips: 'trips'
+} as const
+
 export type Hue = typeof Hue.Type
-const Hue = Schema.Literals(['auth', 'deploy', 'gateway', 'opm', 'scope', 'stash', 'trips'])
+const Hue = Schema.Literals(Record.keys(hues))
 
 type Tone = typeof Tone.Type
 const Tone = Schema.Literals(['warning', 'error'])
@@ -92,7 +102,7 @@ function variable(role: string) {
 
 const roles = Record.remove(palettes.light, 'accent')
 export const colors = {
-	accent: Record.map(palettes.light.accent, (_value, hue) => `var(${variable(`accent-${hue}`)})`),
+	accent: Record.map(hues, hue => `var(${variable(`accent-${hue}`)})`),
 	...Record.map(roles, (_value, role) => `var(${variable(role)})`)
 } satisfies Palette
 

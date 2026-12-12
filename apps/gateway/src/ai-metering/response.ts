@@ -113,7 +113,7 @@ export function readUsage(text: string, entry: AiUsageEntry, provider: AiProvide
 			Option.orElse(() => entry.spendSource)
 		)
 	}
-	if (provider === 'openai') return Result.succeed(openAiEntry(decoded, entry, current, {finalUsage}))
-	if (provider === 'anthropic') return Result.succeed(anthropicEntry(decoded, current, {finalUsage}))
+	if (provider === 'openai') return openAiEntry(decoded, entry, current, {finalUsage})
+	if (provider === 'anthropic') return anthropicEntry(decoded, current, {finalUsage})
 	return Result.succeed({entry: current, finalUsage})
 }

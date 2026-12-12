@@ -26,7 +26,6 @@ import {FOLD_UNDER, pageMarkdown, ruleChanges, tagSpelling} from './shared.ts'
 
 import {
 	Lesson,
-	NamedTag,
 	NoteId,
 	NotesError,
 	Page,
@@ -67,15 +66,6 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				SELECT tags.name, tags.definition, tags.symbol, tags.createdAt, tags.writtenAt, count(*) AS count, max(notes.readAt) AS newest
 				FROM tags JOIN note_tags ON note_tags.tag = tags.name JOIN notes ON notes.id = note_tags.noteId
 				GROUP BY tags.name ORDER BY count DESC, tags.name
-			`
-		})
-		// A tag's definition, while a note carries the tag.
-		const definitionOf = SqlSchema.findOneOption({
-			Request: TagName,
-			Result: Schema.Struct({definition: NamedTag.fields.definition}),
-			execute: tag => sql`
-				SELECT definition FROM tags
-				WHERE name = ${tag} AND EXISTS (SELECT 1 FROM note_tags WHERE note_tags.tag = tags.name)
 			`
 		})
 		const latest = SqlSchema.findOneOption({
@@ -310,7 +300,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		)
 
 		const pageOf = Effect.fnUntraced(function* (tag: TagName) {
-			const row = yield* asNotesError(definitionOf(tag))
+			const row = Array.findFirst(yield* tags, found => found.name === tag)
 			const revision = yield* asNotesError(latest(tag))
 			return Page.make({
 				definition: Option.flatMap(row, found => found.definition),

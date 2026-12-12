@@ -64,6 +64,7 @@ export const flightsHttp = layerHttp(
 			Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
 				// The type decides before the body is read, so an unsupported share is refused without buffering it.
+
 				const source = Option.getOrUndefined(
 					Record.get(shareSources, String.trim(String.split(request.headers['content-type'] ?? '', ';')[0]))
 				)

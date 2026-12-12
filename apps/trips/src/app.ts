@@ -86,24 +86,13 @@ const Screen = definition.make({
 			onNone: () => Option.map(target, found => found.id),
 			onSome: pair => Option.some(openedFlight(pair.flights, pair.target, now))
 		})
-		const notFound = TripsRoute.isAnyOf(['NotFound'])(model.route)
-		const loaded = Option.isNone(read.problem) && Option.isSome(flights) && !notFound
-		const listed = pipe(
-			flights,
-			Option.filter(() => loaded),
-			Option.map(rows => itinerary(rows, now, documents))
-		)
 		const flight = Option.match(id, {
-			// A past-only list still has a pass to show in the other pane. Never substitute it for a missing link.
-			onNone: () =>
-				pipe(
-					flights,
-					Option.flatMap(rows => boardOf(rows, now)),
-					Option.orElse(() => Option.flatMap(listed, list => list.latest))
-				),
+			onNone: () => Option.flatMap(flights, rows => boardOf(rows, now)),
 			onSome: found => Option.flatMap(flights, rows => HashMap.get(flightIndex(rows).byId, found))
 		})
 		const missing = Option.isSome(target) && Option.isSome(flights) && Option.isNone(flight)
+		const notFound = TripsRoute.isAnyOf(['NotFound'])(model.route)
+		const loaded = Option.isNone(read.problem) && Option.isSome(flights) && !notFound
 		const board = pipe(
 			Option.all({flight, flights}),
 			Option.filter(() => loaded),
@@ -159,7 +148,11 @@ const Screen = definition.make({
 					return 'Couldn’t load Trips'
 				})
 			),
-			itinerary: listed,
+			itinerary: pipe(
+				flights,
+				Option.filter(() => loaded),
+				Option.map(rows => itinerary(rows, now, documents))
+			),
 			// A leg row's swipe or long press: its ticket, else the question before it is deleted.
 			legAction: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
 				el.on(event, payload => Option.match(idOf(payload), {onNone: Function.constUndefined, onSome: legChoice}))
@@ -203,7 +196,6 @@ const Screen = definition.make({
 				failed: Array.findFirst(model.shares, share => share.state !== 'sending'),
 				sending: Array.countBy(model.shares, share => share.state === 'sending')
 			},
-			stale: read.stale,
 			submit: p.part((el, event: string) =>
 				el.on(event, Message.Import({dropped: false, input: Option.none()}), {preventDefault: true})
 			),

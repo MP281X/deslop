@@ -1,11 +1,10 @@
-import {Array, Equal, Option, Schema} from 'effect'
+import {Equal, Function, Option, Schema, Stream} from 'effect'
 
-import {Component, UiSchema} from 'effect/ui'
+import {Component, Subscription, UiSchema} from 'effect/ui'
+import type {View} from 'effect/ui'
 
 import {packageView} from './swift-ui.ts'
 
-import {momentLabel, ticksOf} from '#src/shared/board.ts'
-import type {Axis} from '#src/shared/board.ts'
 import type {MirrorBar, MirrorTick} from '#src/shared/slots.ts'
 
 export type MirrorOptions = {
@@ -15,69 +14,105 @@ export type MirrorOptions = {
 	readonly readouts: readonly string[]
 	readonly slots: number
 	// What the bars span, such as the range: a new span starts with no slot marked.
-	readonly span: string
+	readonly span?: string
 	// Labels under chosen slots; none leaves the time axis out.
 	readonly ticks: readonly MirrorTick[]
 	readonly up: readonly MirrorBar[]
 }
 
-// The finger can inspect every slot; on a phone only alternate ticks fit under the plot.
-export function boardAxis(board: Axis, span: string) {
-	return {
-		readouts: Array.makeBy(board.moments.length, index => momentLabel(board, span, index)),
-		slots: board.moments.length,
-		span,
-		ticks: Array.filter(ticksOf(board, span), (_tick, index) => index % 2 === 0)
-	}
-}
-
+type SlotEvent = typeof SlotEvent.Type
+const SlotEvent = Schema.Struct({slot: Schema.Int})
 // The slot a finger dragging across is on, -1 once it lifts.
 type ScrubEvent = typeof ScrubEvent.Type
 const ScrubEvent = Schema.Struct({scrub: Schema.Int})
 
-const chart = packageView<MirrorOptions>('MirrorChartView', {
-	topScrub: (node, payload: unknown, host) => host.fire(node, 'scrub', payload)
+const chart = packageView<Required<MirrorOptions>>('MirrorChartView', {
+	topScrub: (node, payload: unknown, host) => host.fire(node, 'scrub', payload),
+	topSelect: (node, payload: unknown, host) => host.fire(node, 'select', payload)
 })
 
 // Two stacked bar charts back to back, such as CPU above and memory below one centre line. Every chart drawn with the same slots lines up with the others.
-export function MirrorChart<M>(options: MirrorOptions) {
-	return chart<M>()
-		.prop('up', options.up)
-		.prop('down', options.down)
-		.prop('slots', options.slots)
-		.prop('ticks', options.ticks)
-		.prop('readouts', options.readouts)
-		.prop('span', options.span)
+export function MirrorChart<M>(options: MirrorOptions, pick: View.Part<string, [event: string]>) {
+	return pick(
+		chart<M>()
+			.prop('up', options.up)
+			.prop('down', options.down)
+			.prop('slots', options.slots)
+			.prop('ticks', options.ticks)
+			.prop('readouts', options.readouts)
+			.prop('span', options.span ?? ''),
+		'select'
+	)
 }
 
-const BoardMessage = UiSchema.TaggedEnum({Scrubbed: {slot: Schema.OptionFromUndefinedOr(Schema.Finite)}})
+type Bounds = typeof Bounds.Type
+const Bounds = Schema.Struct({onGeometryChange: Schema.Struct({height: Schema.Finite})})
 
-// Use absolute slots to keep the selection as new readings arrive. A change of range clears it without remounting the list.
+const BoardMessage = UiSchema.TaggedEnum({
+	Moment: {slot: Schema.Finite},
+	Scrubbed: {slot: Schema.OptionFromUndefinedOr(Schema.Finite)},
+	Shown: {span: Schema.String},
+	Sized: {height: Schema.Finite}
+})
+
+// The moment chosen by a tap, or the one a finger dragging across is on, as the calendar slot it lies in, and the pane's height; no moment chosen means the busiest. Each span shown, such as a range, starts unmarked, even one shown before: the span is followed in the model, not a key, so a board kept across ranges redraws in place.
 export const BoardState = Component.define({
 	message: BoardMessage,
-	model: Schema.Struct({slot: Schema.OptionFromUndefinedOr(Schema.Finite)}),
+	model: Schema.Struct({
+		height: Schema.Finite,
+		scrub: Schema.OptionFromUndefinedOr(Schema.Finite),
+		slot: Schema.OptionFromUndefinedOr(Schema.Finite),
+		span: Schema.String
+	}),
 	name: 'DeslopBoard',
-	props: Schema.Struct({first: Schema.Finite, span: Schema.String}),
+	props: Schema.Struct({first: Schema.Finite, span: Schema.OptionFromOptionalKey(Schema.String)}),
 	restore: false
 }).make({
-	init: () => ({slot: Option.none()}),
-	onPropsChange: (props, previous) =>
-		props.span === previous.span ? undefined : BoardMessage.Scrubbed({slot: Option.none()}),
+	init: () => ({height: 0, scrub: Option.none(), slot: Option.none(), span: ''}),
 	parts: (p, state) => ({
-		pick: p.part(el =>
-			el.on('scrub', payload => {
-				if (!Schema.is(ScrubEvent)(payload)) return undefined
-				return BoardMessage.Scrubbed({
-					slot: payload.scrub < 0 ? Option.none() : Option.some(p.props.first + payload.scrub)
-				})
+		height: state.height,
+		measure: p.part(el =>
+			el.on('globalEvent', payload => {
+				if (!Schema.is(Bounds)(payload)) return undefined
+				return BoardMessage.Sized({height: payload.onGeometryChange.height})
 			})
 		),
-		slot: state.slot
+		pick: p.part((el, event: string) =>
+			el
+				.on(event, payload => {
+					// The slot a tap on the chart names.
+					if (!Schema.is(SlotEvent)(payload)) return undefined
+					return BoardMessage.Moment({slot: p.props.first + payload.slot})
+				})
+				.on('scrub', payload => {
+					if (!Schema.is(ScrubEvent)(payload)) return undefined
+					return BoardMessage.Scrubbed({
+						slot: payload.scrub < 0 ? Option.none() : Option.some(p.props.first + payload.scrub)
+					})
+				})
+		),
+		slot: Option.getOrUndefined(Option.orElse(state.scrub, () => state.slot))
 	}),
+	subscriptions: $ => [
+		Subscription.make('span', Option.getOrElse($.props.span, Function.constant('')), span =>
+			Stream.make(BoardMessage.Shown({span}))
+		)
+	],
 	update: {
+		// A second tap on the moment chosen goes back to the busiest.
+		Moment: ($, message) =>
+			$.evolve({slot: Option.contains($.model.slot, message.slot) ? Option.none() : Option.some(message.slot)}),
 		Scrubbed: ($, message) => {
-			if (Equal.equals(message.slot, $.model.slot)) return $.model
-			return $.evolve({slot: message.slot})
+			if (Equal.equals(message.slot, $.model.scrub)) return $.model
+			return $.evolve({scrub: message.slot})
+		},
+		Shown: ($, message) => {
+			if (message.span === $.model.span) return $.model
+			return $.evolve({scrub: Option.none(), slot: Option.none(), span: message.span})
+		},
+		Sized: ($, message) => {
+			if (message.height === $.model.height) return $.model
+			return $.evolve({height: message.height})
 		}
 	}
 })

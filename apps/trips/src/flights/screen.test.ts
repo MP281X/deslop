@@ -1,12 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-import {Cause, Effect, Option} from 'effect'
-
-import {AsyncResult} from 'effect/reactivity'
+import {Effect, Option} from 'effect'
 
 import {TicketSource} from './contract.ts'
-import type {ReadBoard} from './contract.ts'
-import {ImportIntent, bookingFile, emptyBooking, PickedBooking, shownBoard, startBooking} from './screen.ts'
+import {ImportIntent, bookingFile, emptyBooking, PickedBooking, startBooking} from './screen.ts'
 
 it('opens a dropped booking in the Paste draft and refuses a second input until it finishes', () => {
 	const input = bookingFile(
@@ -30,17 +27,4 @@ it('imports a dropped link without replacing the open Paste draft', () => {
 		startBooking(draft, {dropped: true, input: Option.some(input)}),
 		Option.some({draft: {...draft, state: 'importing' as const}, intent: Option.some(input)})
 	)
-})
-
-it('keeps the live board through an outage and calls it stale, never a saved one', () => {
-	const board: ReadBoard = {cut: Option.none(), documents: [], flights: []}
-
-	const model = {account: AsyncResult.success({}), copy: Option.none(), reachable: true}
-	const live = shownBoard({...model, board: AsyncResult.success(board)})
-	assert.deepStrictEqual([live.local, live.stale], [false, false])
-	const outage = shownBoard({
-		...model,
-		board: AsyncResult.failure(Cause.fail('Unavailable'), {previousSuccess: Option.some(AsyncResult.success(board))})
-	})
-	assert.deepStrictEqual([outage.local, outage.stale, Option.isSome(outage.snapshot)], [false, true, true])
 })

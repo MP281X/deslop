@@ -46,6 +46,7 @@ struct MirrorChart: View {
   let ticks: [MirrorTickValue]
   let readouts: [String]
   let span: String
+  let select: (Int) -> Void
   // The slot under the finger, nil when it lifts.
   let scrubbing: (Int?) -> Void
   @State private var scrub: Double?

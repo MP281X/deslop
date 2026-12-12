@@ -219,8 +219,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 				color: colorOf(app.item.health),
 				mark: cover(h, app.item),
 				name: app.title,
-				value: options.valued ? reading : undefined,
-				wrap: true
+				value: options.valued ? reading : undefined
 			})
 		}
 		return [

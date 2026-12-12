@@ -51,13 +51,11 @@ function noteMark(scheme: Scheme, note: ReturnType<typeof noteRow>) {
 					)
 			}),
 		onSome: found =>
-			system
-				.sourceImage<never>(
-					String.startsWith(found, '/') ? `${ORIGIN}${found}` : found,
-					[FRAME, Modifier.cases.cornerRadius.make({radius: 10})],
-					{fill: true}
-				)
-				.prop('placeholder', 'photo')
+			system.sourceImage<never>(
+				String.startsWith(found, '/') ? `${ORIGIN}${found}` : found,
+				[FRAME, Modifier.cases.cornerRadius.make({radius: 10})],
+				{fill: true}
+			)
 	})
 }
 

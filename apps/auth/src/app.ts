@@ -29,7 +29,6 @@ import {
 	adminOf,
 	answerOf,
 	denialToConfirm,
-	answeringAdmin,
 	isMember,
 	isViewer,
 	memberOf,
@@ -153,23 +152,15 @@ const Screen = Component.define({
 			onSome: signedIn => {
 				if (signedIn.role !== 'Admin') return {...listedWith([]), kind: 'sessions'} as const
 				const listed = listedWith(othersOf(model.people, signedIn.id, p.props.now))
-				const admin = answeringAdmin(model)
 				return {
 					...listed,
-					deny: Option.map(admin, () => deny),
+					deny: Option.some(deny),
 					// A person shown waiting is answered from the detail's header.
-					detailToolbar: pipe(
-						listed.shown,
-						Option.filter(() => Option.isSome(admin)),
-						Option.match({
-							onNone: () => [],
-							onSome: pane =>
-								Pane.match(pane, {
-									Person: found => answersTo(model.people, found.id, model.admission),
-									Session: () => []
-								})
-						})
-					),
+					detailToolbar: Option.match(listed.shown, {
+						onNone: () => [],
+						onSome: pane =>
+							Pane.match(pane, {Person: found => answersTo(model.people, found.id, model.admission), Session: () => []})
+					}),
 					kind: 'directory'
 				} as const
 			}

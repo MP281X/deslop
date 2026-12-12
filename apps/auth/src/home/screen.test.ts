@@ -190,17 +190,3 @@ it('keeps the list waiting until the requests have arrived, and says when an adm
 	)
 	assert.isTrue(home.read.retry && home.paneReads.Person.retry)
 })
-
-it('keeps the rows of a read that failed to refresh and says the figures may be out of date', () => {
-	const stale = AsyncResult.failure(
-		Cause.fail(
-			AuthError.make({cause: Option.none(), message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})})
-		),
-		{previousSuccess: Option.some(AsyncResult.success([]))}
-	)
-	const home = homeOf({...modelOf([phone], AsyncResult.success([]), '24h'), requests: stale}, now, Option.some(viewer))
-	assert.isFalse(home.read.loading)
-	assert.isTrue(Option.isNone(home.read.problem))
-	assert.deepStrictEqual(home.stale, Option.some('Couldn’t refresh requests'))
-	assert.isTrue(Option.isNone(homeOf(modelOf([phone], AsyncResult.success([]), '24h'), now, Option.some(viewer)).stale))
-})

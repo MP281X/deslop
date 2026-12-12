@@ -3,7 +3,7 @@ import 'react-native/Libraries/Core/setUpTimers'
 
 import type {Native} from '@effect/ui-native'
 
-import {Array, Option} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import {systemFailure} from './confirmation.ts'
 import {systemSheet} from './navigation.ts'
@@ -20,21 +20,28 @@ export function overlay<M, R>(
 	ui: SwiftUI,
 	options: {readonly sheet?: SheetOptions<Native.NoTextInput<M, R>> | undefined}
 ) {
-	if (options.sheet?.open !== true) return undefined
-	if (options.sheet.failure !== undefined) {
-		return options.sheet.pending === true
-			? undefined
-			: systemFailure<M>(ui, options.sheet.label, options.sheet.dismiss, options.sheet.failure)
-	}
-	return systemSheet<M, R>(
-		ui,
-		options.sheet,
-		Array.map(
-			[
-				...paneChildren(Option.some(options.sheet.body)),
-				...paneChildren(Option.fromUndefinedOr(options.sheet.actions))
-			],
-			child => hosted(h, ui, child)
+	const sheet = Option.fromUndefinedOr(options.sheet)
+	return h.view.style({height: 1, left: 0, position: 'absolute', top: 0, width: 1}).children(
+		systemFailure(ui, sheet),
+		pipe(
+			sheet,
+			Option.filter(open => open.open && open.failure === undefined),
+			Option.map(open =>
+				ui
+					.Host<M>()
+					.style({height: 1, width: 1})
+					.children(
+						systemSheet(
+							ui,
+							open,
+							Array.map(
+								[...paneChildren(Option.some(open.body)), ...paneChildren(Option.fromUndefinedOr(open.actions))],
+								child => hosted(h, ui, child)
+							)
+						)
+					)
+			),
+			Option.getOrUndefined
 		)
 	)
 }
@@ -53,6 +60,7 @@ export function Layout<M, R>(h: Native.H<M>, options: {content: Native.NoTextInp
 						? hosted(h, ui, options.content)
 						: ui.RNHost<M>().children(h.view.style({flex: 1}).prop('collapsable', false).children(options.content))
 				)
-			)
+			),
+		overlay<M, R>(h, ui, {})
 	)
 }

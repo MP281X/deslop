@@ -212,7 +212,7 @@ export function operationRows(overview: Option.Option<ListOverview>, source: Opt
 					Option.map(error =>
 						Option.match(error.error, {
 							onNone: () => `Failed in ${error.span}`,
-							onSome: message => (error.span === key.name ? message : `${error.span} · ${message}`)
+							onSome: message => `Failed in ${error.span} · ${message}`
 						})
 					)
 				),
@@ -326,12 +326,13 @@ export function selectionFor(model: Model) {
 	return selectionOf(AsyncResult.value(model.overview), model.route.search, model.opened)
 }
 
-function pickedTrace(model: Model, selected: ReturnType<typeof selectionFor>) {
+export function pickedTraceOf(model: Model) {
 	if (routeDepth(model.route) === undefined) return Option.none<TraceId>()
-	return Option.map(selected.activeTrace, trace => trace.id)
+	return Option.map(selectionFor(model).activeTrace, trace => trace.id)
 }
 
-function readOf(model: Model, id: Option.Option<TraceId>) {
+export function traceReadOf(model: Model) {
+	const id = pickedTraceOf(model)
 	return pipe(
 		model.trace,
 		Option.filter(trace => Option.contains(id, trace.id)),
@@ -339,25 +340,8 @@ function readOf(model: Model, id: Option.Option<TraceId>) {
 	)
 }
 
-export function pickedTraceOf(model: Model) {
-	return pickedTrace(model, selectionFor(model))
-}
-
-export function traceReadOf(model: Model) {
-	return readOf(model, pickedTraceOf(model))
-}
-
-// The selection, its trace and the trace's read and diagnostics, from one selection.
-export function traceReadsOf(model: Model) {
-	const selected = selectionFor(model)
-	const id = pickedTrace(model, selected)
-	const read = readOf(model, id)
-	return {
-		diagnostics: diagnosticReads(AsyncResult.value(read), selected.pickedSpan, model.diagnostics),
-		id,
-		read,
-		selected
-	}
+export function diagnosticsFor(model: Model) {
+	return diagnosticReads(AsyncResult.value(traceReadOf(model)), selectionFor(model).pickedSpan, model.diagnostics)
 }
 
 export function searchForRange(model: Model, range: TimeFrame, now: DateTime.Utc) {

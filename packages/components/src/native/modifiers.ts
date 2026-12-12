@@ -153,8 +153,3 @@ export const Modifier = Schema.TaggedUnion({
 
 // Text in the system's secondary label colour.
 export const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
-
-export const LIST_SURFACE = [
-	Modifier.cases.listStyle.make({style: 'insetGrouped'}),
-	Modifier.cases.scrollEdgeEffectStyle.make({edges: 'vertical', style: 'soft'})
-] as const

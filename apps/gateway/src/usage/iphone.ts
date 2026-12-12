@@ -15,7 +15,7 @@ import type {Scheme} from '@deslop/components/styles'
 
 import type {GatewayScreen} from '#app'
 
-import {callsOver, keyOver, lookupRead, spendLabel, spendParts, totalOver} from './screen.ts'
+import {barsOf, callsOver, keyOver, lookupRead, spendLabel, spendParts, totalOver} from './screen.ts'
 
 import {keyColumn, keyTile, spendSections} from '#ai-proxy/iphone.ts'
 import {serverColumn, serverFix, serverTile} from '#connections/iphone.ts'
@@ -103,11 +103,11 @@ export function home(
 		key: 'board',
 		props: {
 			first: Option.match(directory.board, {onNone: Function.constant(0), onSome: found => found.first}),
-			span: screen.directory.usagePeriod
+			span: Option.some(screen.directory.usagePeriod)
 		},
 		view: state => {
 			// The slot a finger is on, else the whole range: every number follows it.
-			const span = spanned(directory, state.slot)
+			const span = spanned(directory.board, Option.fromUndefinedOr(state.slot))
 			// Each figure is drawn only from its own read: an AI read that failed leaves the keys at —, not at nothing spent.
 			const spent = Option.filter(span, () => Option.isSome(screen.aiUsage.value))
 			const called = Option.filter(span, () => Option.isSome(screen.mcpUsage.value))
@@ -117,12 +117,13 @@ export function home(
 					Array.isReadonlyArrayNonEmpty(answer) && section<never>(system, 'answer', '', answer),
 					usageCell(screen, scheme, {
 						drawn: Option.map(spent, found => ({
-							axis: found.drawing.axis,
+							board: found.board,
 							figure: spendFigure(totalOver(found.board, found.slots)),
-							up: found.drawing.bars.up
+							up: barsOf(found.board, directory.hue).up
 						})),
 						failed: 'Couldn’t Load Spend',
 						height: HOME_CHART,
+						hue: directory.hue,
 						pick: state.pick,
 						ranged: !layout.beside,
 						read: screen.aiUsage,
@@ -157,10 +158,7 @@ export function home(
 									name: server.name,
 									value: Option.match(called, {
 										onNone: Function.constant('—'),
-										onSome: found => {
-											const calls = callsOver(found.board, found.slots, server.id)
-											return `${countFormat.format(calls)} ${calls === 1 ? 'call' : 'calls'}`
-										}
+										onSome: found => countFormat.format(callsOver(found.board, found.slots, server.id))
 									})
 								})
 							)

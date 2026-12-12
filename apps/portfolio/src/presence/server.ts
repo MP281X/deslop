@@ -77,18 +77,23 @@ export class Presence extends Context.Service<
 			// What every joined socket reads: the room at most once per 50 ms, however many cursors changed in between.
 			const published = yield* SubscriptionRef.make<{bots: Visitors; visitors: Visitors}>({bots: [], visitors: []})
 			const wander = Stream.fromEffectSchedule(
-				Effect.map(DateTime.now, now => {
-					const seconds = Duration.toSeconds(DateTime.distance(start, now))
-					return Array.map(SERVER_BOTS, bot =>
+				Effect.map(DateTime.now, now =>
+					Array.map(SERVER_BOTS, bot =>
 						Visitor.make({
 							color: bot.color,
 							id: bot.id,
 							name: bot.name,
-							x: Number.clamp(0.5 + 0.4 * Math.sin(seconds * bot.xFreq + bot.xPhase), {maximum: 0.995, minimum: 0.005}),
-							y: Number.clamp(0.5 + 0.4 * Math.cos(seconds * bot.yFreq + bot.yPhase), {maximum: 0.995, minimum: 0.005})
+							x: Number.clamp(
+								0.5 + 0.4 * Math.sin(Duration.toSeconds(DateTime.distance(start, now)) * bot.xFreq + bot.xPhase),
+								{maximum: 0.995, minimum: 0.005}
+							),
+							y: Number.clamp(
+								0.5 + 0.4 * Math.cos(Duration.toSeconds(DateTime.distance(start, now)) * bot.yFreq + bot.yPhase),
+								{maximum: 0.995, minimum: 0.005}
+							)
 						})
 					)
-				}),
+				),
 				Schedule.spaced('55 millis')
 			)
 			// One untraced timer for the room, interrupted as soon as the last tab leaves.

@@ -178,10 +178,6 @@ export class Grants extends Context.Service<
 		function clientIdOf(client: OAuthClient) {
 			return Match.valueTags(client, {Document: () => clientInfo.client_id, Registered: found => found.clientId})
 		}
-		// A registered client answers at its own server's callback, the metadata document's at the shared one.
-		function redirectOf(client: OAuthClient, id: ServerId) {
-			return Match.valueTags(client, {Document: () => callback, Registered: () => `${callback}/${id}`})
-		}
 		const tokens = yield* makeTokens
 		const fetch = yield* FetchHttpClient.Fetch
 		const http = yield* Effect.context<HttpClient.HttpClient>()
@@ -263,7 +259,10 @@ export class Grants extends Context.Service<
 						)
 						const authorization = yield* startFlow(metadata, {
 							clientId: clientIdOf(client),
-							redirectUrl: redirectOf(client, params.id),
+							redirectUrl: Match.valueTags(client, {
+								Document: () => callback,
+								Registered: () => `${callback}/${params.id}`
+							}),
 							resource: connection.url,
 							scope: oauth.scope,
 							state: signed.state
@@ -334,7 +333,10 @@ export class Grants extends Context.Service<
 											code,
 											code_verifier: flow.verifier,
 											grant_type: 'authorization_code',
-											redirect_uri: redirectOf(flow.client, connection.id)
+											redirect_uri: Match.valueTags(flow.client, {
+												Document: () => callback,
+												Registered: () => `${callback}/${connection.id}`
+											})
 										}
 									)
 									// A refresh already in flight cannot land after these new tokens.

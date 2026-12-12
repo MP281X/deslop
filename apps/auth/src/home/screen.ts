@@ -2,7 +2,6 @@ import {Array, DateTime, Function, Number, Option, Order, Record, Schema, String
 
 import type {AsyncResult} from 'effect/reactivity'
 
-import type {BarPart} from '@deslop/components/board'
 import {HEADROOM, bars} from '@deslop/components/board'
 import {READY} from '@deslop/components/panes'
 import type {PaneRead} from '@deslop/components/panes'
@@ -107,33 +106,40 @@ export function countOver(counts: readonly Count[], span: readonly number[]) {
 	return sum(Array.getSomes(Array.map(span, at => Option.fromUndefinedOr(counts[at]))))
 }
 
-// The whole range: the web stacks devices, the phone draws their combined count.
-export function requestBars(board: Board, allowed: (at: number, count: Count) => readonly BarPart[], denied: string) {
+// The bars of the one chart: allowed requests up by device, refused requests down in the refusal colour, and each session's own on one scale.
+export function requestBars(board: Board, color: (index: number) => string, denied: string) {
 	const mostAllowed = Array.reduce(board.moments, 1, (peak, moment) => Number.max(peak, moment.allowed))
 	const mostDenied = Array.reduce(board.moments, 1, (peak, moment) => Number.max(peak, moment.denied))
-	return {
-		down: Array.flatMap(board.moments, (moment, at) =>
-			bars(at, [{color: denied, value: moment.denied}], mostDenied * HEADROOM)
-		),
-		up: Array.flatMap(board.moments, (moment, at) => bars(at, allowed(at, moment), mostAllowed * HEADROOM))
-	}
-}
-
-// Scale across all sessions, but only draw the one that is open.
-export function sessionBars(board: Board, row: BoardRow, allowed: string, denied: string) {
-	const rowAllowed = Array.reduce(board.rows, 1, (peak, session) =>
-		Array.reduce(session.counts, peak, (best, count) => Number.max(best, count.allowed))
+	const rowAllowed = Array.reduce(board.rows, 1, (peak, row) =>
+		Array.reduce(row.counts, peak, (best, count) => Number.max(best, count.allowed))
 	)
-	const rowDenied = Array.reduce(board.rows, 1, (peak, session) =>
-		Array.reduce(session.counts, peak, (best, count) => Number.max(best, count.denied))
+	const rowDenied = Array.reduce(board.rows, 1, (peak, row) =>
+		Array.reduce(row.counts, peak, (best, count) => Number.max(best, count.denied))
 	)
 	return {
-		down: Array.flatMap(row.counts, (count, at) =>
-			bars(at, [{color: denied, value: count.denied}], rowDenied * HEADROOM)
-		),
-		up: Array.flatMap(row.counts, (count, at) =>
-			bars(at, [{color: allowed, value: count.allowed}], rowAllowed * HEADROOM)
-		)
+		all: {
+			down: Array.flatMap(board.moments, (moment, at) =>
+				bars(at, [{color: denied, value: moment.denied}], mostDenied * HEADROOM)
+			),
+			up: Array.flatMap(board.moments, (_moment, at) =>
+				bars(
+					at,
+					Array.map(board.devices, device => ({color: color(device.color), value: device.allowed[at] ?? 0})),
+					mostAllowed * HEADROOM
+				)
+			)
+		},
+		rows: Record.fromIterableWith(board.rows, row => [
+			row.id,
+			{
+				down: Array.flatMap(row.counts, (count, at) =>
+					bars(at, [{color: denied, value: count.denied}], rowDenied * HEADROOM)
+				),
+				up: Array.flatMap(row.counts, (count, at) =>
+					bars(at, [{color: color(row.color), value: count.allowed}], rowAllowed * HEADROOM)
+				)
+			}
+		])
 	}
 }
 
@@ -244,15 +250,7 @@ function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
 	const people = Option.exists(viewer, found => found.role === 'Admin') ? [readState(model.people, 'people')] : []
 	return {
 		list: readOf([...sessions, ...people]),
-		pane: {Person: readOf(people), Session: readOf(sessions)} satisfies Record<Pane['_tag'], PaneRead>,
-		// What a read that failed to refresh says while its older rows stay drawn: the chart, the sessions or the waiting people may be out of date.
-		stale: pipe(
-			[...sessions, ...people],
-			Array.filter(read => !read.missing),
-			Array.flatMap(read => read.notices),
-			Array.head,
-			Option.map(found => found.text)
-		)
+		pane: {Person: readOf(people), Session: readOf(sessions)} satisfies Record<Pane['_tag'], PaneRead>
 	}
 }
 
@@ -264,8 +262,7 @@ export function homeOf(model: Model, now: DateTime.Utc, viewer: Option.Option<Si
 		paneReads: reads.pane,
 		range: rangeOf(model.route),
 		read: reads.list,
-		saved: isSavedRead(model.account),
-		stale: reads.stale
+		saved: isSavedRead(model.account)
 	}
 }
 

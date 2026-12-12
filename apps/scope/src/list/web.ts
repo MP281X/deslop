@@ -25,7 +25,7 @@ const MODES = [
 	{id: 'logs', label: 'Logs'}
 ] as const
 
-// One line in the middle of the list, for a search in progress or one that found nothing.
+// One line in the middle of the list, for what a search found nothing of.
 function none(h: WebHost, text: string) {
 	return h.div.key('none').class('split-state').children(h.p.children(text))
 }
@@ -68,23 +68,8 @@ export function searchField(h: WebHost, filter: BrowserParts) {
 function logResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	const query = String.trim(filter.value)
 	if (String.isEmpty(query)) return []
-	if (filter.failed) {
-		return [
-			section(
-				h,
-				'logs',
-				'',
-				row(h, {
-					action: rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, screen.retry),
-					color: ERROR,
-					id: 'logs-failed',
-					name: 'Couldn’t search logs'
-				})
-			)
-		]
-	}
-	if (filter.loading) return [none(h, 'Searching logs…')]
-	if (Array.isReadonlyArrayEmpty(filter.rows)) return [none(h, `No logs for “${query}”`)]
+	if (filter.failed) return [none(h, 'Couldn’t search logs')]
+	if (!filter.loading && Array.isReadonlyArrayEmpty(filter.rows)) return [none(h, `No logs for “${query}”`)]
 	return [
 		section(
 			h,
@@ -183,8 +168,7 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 				open: (link: ReturnType<typeof RowLink<never>>) => screen.openOperation(link, ROW_OPEN, operation.key)
 			},
 			mark: appTile(h, operation.key.app, apps),
-			name: operation.title,
-			wrap: true
+			name: operation.title
 		}
 	}
 	function rows(chart: ReturnType<typeof chartCell<never>>) {
