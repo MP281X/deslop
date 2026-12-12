@@ -104,7 +104,7 @@ const TICKET = [
 	Modifier.cases.buttonBorderShape.make({shape: 'capsule'})
 ]
 
-// The leg open beside or over the list: the one chosen, else the next one.
+// The leg open beside or over the list: the one chosen, else the next one or the most recent past trip.
 export function detail(screen: TripsScreen, scheme: Scheme) {
 	return Option.match(Option.all({board: screen.board, id: screen.defaultId}), {
 		// With no leg, the list says so once; the detail beside it stays blank.
