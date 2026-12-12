@@ -1,3 +1,5 @@
+import {Function} from 'effect'
+
 import {defineConfig} from 'vite-plus'
 
 import {lint} from './tools/lint/src/lint.ts'
@@ -195,6 +197,15 @@ export default defineConfig({
 				dependsOn: ['prepare:web']
 			}
 		}
+	},
+	staged: {
+		'*': 'vp fmt --list-different --no-error-on-unmatched-pattern',
+		'**/!(*.md)': [
+			// Vite+ hides partial edits, not changes to other files. Don't test against an unstaged fix or a missing test.
+			Function.constant('git diff --exit-code --name-status -- "*.ts" "*.js" "*.json"'),
+			Function.constant('vp run types'),
+			'vp test related --run'
+		]
 	},
 	// Each package's test script runs Vitest with this config from its own directory; a package's config holds no test settings.
 	test: {
