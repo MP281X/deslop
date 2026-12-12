@@ -189,6 +189,7 @@ export default defineConfig({
 			test: 'vp run -r --parallel test'
 		}
 	},
+	staged: {'*': 'vp check --no-error-on-unmatched-pattern'},
 	// Each package's test script runs Vitest with this config from its own directory; a package's config holds no test settings.
 	test: {
 		// The only limits: test-synchronization keeps tests, hooks and layers from raising their own.
