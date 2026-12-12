@@ -1,4 +1,4 @@
-import {Array, Option} from 'effect'
+import {Option} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
@@ -13,7 +13,6 @@ import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import type {PaneRead} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
-import {hues} from '@deslop/components/styles'
 
 import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
@@ -26,7 +25,7 @@ import {Reader} from '#reader/iphone.ts'
 // OPM's one screen: the series beside the chapters of the one chosen, and a chapter pushed over them, where the edge swipe goes back.
 export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 	return NativeTheme<never, AtomRegistry.AtomRegistry | OpmReads>(h, scheme => {
-		const ui = nativeComponents<never>({hue: hues.opm, scheme})
+		const ui = nativeComponents<never>(scheme)
 		return Option.getOrElse(shellProblem(h, ui, screen), () => {
 			// Until the chapters are read there is nothing to list.
 			const read: PaneRead = {
@@ -53,7 +52,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 					content: layout => home(screen, scheme, layout),
 					read,
 					title: 'OPM',
-					toolbar: {actions: Array.filter(toolbarOf(screen), action => action.id === 'sign-out'), choose: screen.choose}
+					toolbar: {actions: toolbarOf(screen), choose: screen.choose}
 				},
 				presentation: page === undefined ? presentation : undefined,
 				retry: screen.retry,

@@ -11,7 +11,7 @@ import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
-import {hues, palettes} from '@deslop/components/styles'
+import {palettes} from '@deslop/components/styles'
 
 import type {GatewayScreen} from '#app'
 
@@ -25,7 +25,7 @@ import {boardOf} from '#usage/screen.ts'
 // Gateway's one screen: the keys and servers over the range beside the one chosen.
 export function Directory(h: PhoneHost, screen: GatewayScreen) {
 	return NativeTheme(h, scheme => {
-		const ui = nativeComponents<never>({hue: hues.gateway, scheme})
+		const ui = nativeComponents<never>(scheme)
 		return Option.match(shellProblem(h, ui, {...screen, selection: screen.directory.selection}), {
 			onNone: () => {
 				const hue = palettes[scheme].accent.gateway

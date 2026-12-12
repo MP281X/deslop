@@ -1,11 +1,10 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Number, Option, Order, Record, Schema, pipe} from 'effect'
+import {Array, Option, Schema} from 'effect'
 
 import type {View} from 'effect/ui'
 import {PixelRatio} from 'react-native'
 
-import {chartInk} from './drawing.ts'
 import {figureColumn, figureValue} from './figures.ts'
 import type {FigureOptions} from './figures.ts'
 import {MirrorChart} from './mirror.ts'
@@ -224,26 +223,6 @@ export function linkRow<M>(
 	)
 }
 
-// Collapse stacked parts within each slot into one bar of the app's tint.
-function painted(drawn: readonly MirrorOptions['up'][number][], color: string) {
-	return pipe(
-		drawn,
-		Array.filter(bar => bar.y > 0),
-		Array.groupBy(bar => `${bar.x}`),
-		Record.values,
-		Array.map(slot => {
-			const head = Array.headNonEmpty(slot)
-			return {
-				color,
-				value: Number.sumAll(Array.map(slot, bar => bar.value)),
-				x: head.x,
-				y: Number.sumAll(Array.map(slot, bar => bar.y))
-			}
-		}),
-		Array.sort(Order.mapInput(Order.Number, (bar: {readonly x: number}) => bar.x))
-	)
-}
-
 // The one chart over the range, under its figure when it has one: the total large, such as `7.1M tokens`, a line under it when the chart has one more fact, and the range as a small glass pull-down at the row's trailing edge, in the chart's own column. With `figures`, the header is columns, each number over its label, the total's first with its unit as its label, such as Memory · Disk · Load. Upward bars carry the app's tint and downward bars the error colour; a range with fewer than three bars keeps the figure and draws no chart.
 export function chartCell<M>(
 	ui: SwiftUI,
@@ -256,7 +235,7 @@ export function chartCell<M>(
 		readonly height?: number
 		// The chart is an older read held while a new one is on its way: it stays at full strength, its figure a redacted placeholder of the same size.
 		readonly held?: boolean | undefined
-		readonly pick: View.Part<string, [event: string]>
+		readonly pick: View.Part<string, []>
 		readonly range?: RangeOptions | undefined
 		readonly total: Option.Option<{readonly unit: string; readonly value: string}>
 	}
@@ -328,18 +307,7 @@ export function chartCell<M>(
 							Modifier.cases.frame.make({height: Option.some(options.height ?? 150)}),
 							Modifier.cases.dynamicTypeSize.make({max: 'xxxLarge'})
 						])
-						.children(
-							options.chart === undefined
-								? ui.Spacer<M>()
-								: MirrorChart<M>(
-										{
-											...options.chart,
-											down: painted(options.chart.down, chartInk.error),
-											up: painted(options.chart.up, chartInk.current)
-										},
-										options.pick
-									)
-						)
+						.children(options.chart === undefined ? ui.Spacer<M>() : options.pick(MirrorChart<M>(options.chart)))
 			)
 	)
 }

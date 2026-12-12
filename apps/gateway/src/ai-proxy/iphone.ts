@@ -102,12 +102,10 @@ export function keyColumn(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, d
 				key: `detail:key:${key.provider}`,
 				props: {
 					first: Option.match(directory.board, {onNone: Function.constant(0), onSome: found => found.first}),
-					span: Option.some(screen.directory.usagePeriod)
+					span: screen.directory.usagePeriod
 				},
 				view: state => {
-					const spent = Option.filter(spanned(directory, Option.fromUndefinedOr(state.slot)), () =>
-						Option.isSome(screen.aiUsage.value)
-					)
+					const spent = Option.filter(spanned(directory, state.slot), () => Option.isSome(screen.aiUsage.value))
 					return list<never>(system, {
 						key: `key:${key.provider}`,
 						rows: [

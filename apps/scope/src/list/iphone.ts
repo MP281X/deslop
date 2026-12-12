@@ -3,7 +3,7 @@ import {Array, Filter, Function, Option, Order, Record, Schema, String, pipe} fr
 import {inZone} from '@deslop/components/format'
 import type {SFSymbol} from '@deslop/components/model'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {BoardState} from '@deslop/components/native/mirror'
+import {BoardState, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {linkRow, list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {RangeOptions} from '@deslop/components/native/range'
@@ -16,7 +16,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
 
-import {appTile, boardChart, homeChart, sparkline} from '#activity/iphone.ts'
+import {appTile, homeChart, sparkline} from '#activity/iphone.ts'
 import {boardOfActivity} from '#activity/screen.ts'
 import type {Row} from '#activity/screen.ts'
 import {metricRows} from '#metrics/screen.ts'
@@ -258,6 +258,7 @@ function operationRows(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts
 								.children(
 									sparkline(
 										system,
+										scheme,
 										Record.get(boardRows, `${operation.key.app}/${operation.key.runtime}/${operation.key.name}`)
 									),
 									count(operation.runs)
@@ -299,14 +300,15 @@ export function home(
 				)
 			)) satisfies ScopeScreen['toolbar']['choose'],
 		ranges: TimeFrame.literals,
-		selected: screen.range
+		selected: screen.range,
+		tint: palettes[scheme].accent.scope
 	} satisfies RangeOptions
 	const drawn = pipe(
 		Option.fromUndefinedOr(screen.activity),
 		Option.filter(() => filter.mode === 'operations'),
 		Option.map(activity => {
 			const drawing = boardOfActivity(activity, scheme)
-			return {board: drawing.board, chart: boardChart(drawing.board, screen.activityRange, drawing.bars.total)}
+			return {board: drawing.board, chart: {...boardAxis(drawing.board, screen.activityRange), ...drawing.bars.total}}
 		})
 	)
 	const searched = String.isNonEmpty(String.trim(filter.value))
@@ -328,7 +330,7 @@ export function home(
 		key: 'board',
 		props: {
 			first: Option.match(drawn, {onNone: Function.constant(0), onSome: found => found.board.first}),
-			span: Option.some(screen.activityRange)
+			span: screen.activityRange
 		},
 		view: state =>
 			list<never>(system, {
@@ -337,12 +339,7 @@ export function home(
 					onNone: () => (filter.mode === 'logs' ? logs : metrics),
 					onSome: found => [
 						...found.before,
-						!searched &&
-							homeChart(system, screen, scheme, {
-								drawn,
-								range,
-								state: {pick: state.pick, slot: Option.fromUndefinedOr(state.slot)}
-							}),
+						!searched && homeChart(system, screen, scheme, {drawn, range, state}),
 						...found.after
 					]
 				}),

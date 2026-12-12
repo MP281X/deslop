@@ -9,7 +9,6 @@ import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
-import {hues} from '@deslop/components/styles'
 
 import {scopeApp} from '#app'
 import type {ScopeScreen} from '#app'
@@ -45,7 +44,7 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 			props: {app: screen.directorySource, range: screen.range},
 			view: filter =>
 				NativeTheme(h, scheme => {
-					const ui = nativeComponents<never>({hue: hues.scope, scheme})
+					const ui = nativeComponents<never>(scheme)
 					return Option.match(shellProblem(h, ui, screen), {
 						onNone: () =>
 							h.view.style(NATIVE_STYLES[scheme].frame).children(
@@ -53,11 +52,7 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 									detail: Option.match(screen.metric, {
 										onNone: () => detail(h, screen, scheme),
 										onSome: metric =>
-											metricDetail(h, metric, {
-												list: Option.fromUndefinedOr(screen.metrics),
-												range: screen.range,
-												scheme
-											})
+											metricDetail(metric, {list: Option.fromUndefinedOr(screen.metrics), range: screen.range, scheme})
 									}),
 									list: {
 										content: layout => home(h, screen, scheme, filter, layout),

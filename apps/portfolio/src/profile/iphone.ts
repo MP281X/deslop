@@ -49,6 +49,12 @@ const NOT_FOUND = {
 	title: ''
 } satisfies ColumnOptions<never>
 
+// The person's contacts, but the CV, which Print opens.
+const CONTACTS = Array.filter(ProfileScreen.contactRows, contact => contact.href !== ProfileScreen.cvPath)
+
+// The list's sections, each with its entries.
+const SECTIONS = Record.toEntries(Array.groupBy(ProfileScreen.items, entry => entry.section))
+
 // Portfolio's one screen: the person, jobs, projects and skill areas in a list, each by its name, its role and, where it has one, its period, beside the one chosen, the person until another is. A detail names itself in its content, so its bar carries no title.
 export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 	return NativeTheme(h, scheme => {
@@ -60,14 +66,13 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 				onNone: () =>
 					({
 						// The person: who and where, the quick contacts, the summary, every contact with its address, the study and the languages.
-						content: () => {
-							const contacts = Array.filter(ProfileScreen.contactRows, contact => contact.href !== ProfileScreen.cvPath)
-							return list<never>(system, {
+						content: () =>
+							list<never>(system, {
 								key: PROFILE,
 								rows: [
 									head({
 										actions: pipe(
-											contacts,
+											CONTACTS,
 											Array.take(3),
 											Array.map(contact =>
 												glassAction<never>(
@@ -94,7 +99,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 										system,
 										'contact',
 										'Contact',
-										Array.map(contacts, contact =>
+										Array.map(CONTACTS, contact =>
 											linkRow<never>(
 												system,
 												{
@@ -135,8 +140,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 										)
 									)
 								]
-							})
-						},
+							}),
 						read: READY,
 						title: ''
 					}) satisfies ColumnOptions<never>,
@@ -189,7 +193,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 							key: 'home',
 							rows: [
 								section<never>(system, 'profile', '', [profileRow(scheme)]),
-								...Array.map(Record.toEntries(Array.groupBy(ProfileScreen.items, entry => entry.section)), group =>
+								...Array.map(SECTIONS, group =>
 									section<never>(
 										system,
 										group[0],

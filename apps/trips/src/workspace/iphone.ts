@@ -12,7 +12,6 @@ import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
-import {hues} from '@deslop/components/styles'
 
 import type {TripsScreen} from '#app'
 
@@ -27,7 +26,7 @@ import {detail} from '#pass/iphone.ts'
 // Trips' one screen: the legs beside the one open, the share queue's status under them, and over them a failure when one asks to be read.
 export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 	return NativeTheme(host, scheme => {
-		const ui = nativeComponents<never>({hue: hues.trips, scheme})
+		const ui = nativeComponents<never>(scheme)
 		return Option.match(shellProblem(host, ui, screen), {
 			onNone: () => {
 				const sheet = Option.match(screen.dialog, {

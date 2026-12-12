@@ -14,7 +14,7 @@ import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {formField} from '@deslop/components/native/writing-field'
 import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
-import {hues, palettes} from '@deslop/components/styles'
+import {palettes} from '@deslop/components/styles'
 
 import type {ItemsScreen} from '#app'
 
@@ -31,7 +31,7 @@ function unavailable(title: string) {
 // The items screen drawn for the iPhone: the items beside the one chosen, and Add's sheet over them.
 export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 	return NativeTheme(h, scheme => {
-		const ui = nativeComponents<never>({hue: hues.deploy, scheme})
+		const ui = nativeComponents<never>(scheme)
 		return Option.match(shellProblem(h, ui, screen), {
 			onNone: () => {
 				const read = paneRead(screen)

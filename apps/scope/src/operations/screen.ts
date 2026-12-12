@@ -326,13 +326,12 @@ export function selectionFor(model: Model) {
 	return selectionOf(AsyncResult.value(model.overview), model.route.search, model.opened)
 }
 
-export function pickedTraceOf(model: Model) {
+function pickedTrace(model: Model, selected: ReturnType<typeof selectionFor>) {
 	if (routeDepth(model.route) === undefined) return Option.none<TraceId>()
-	return Option.map(selectionFor(model).activeTrace, trace => trace.id)
+	return Option.map(selected.activeTrace, trace => trace.id)
 }
 
-export function traceReadOf(model: Model) {
-	const id = pickedTraceOf(model)
+function readOf(model: Model, id: Option.Option<TraceId>) {
 	return pipe(
 		model.trace,
 		Option.filter(trace => Option.contains(id, trace.id)),
@@ -340,8 +339,25 @@ export function traceReadOf(model: Model) {
 	)
 }
 
-export function diagnosticsFor(model: Model) {
-	return diagnosticReads(AsyncResult.value(traceReadOf(model)), selectionFor(model).pickedSpan, model.diagnostics)
+export function pickedTraceOf(model: Model) {
+	return pickedTrace(model, selectionFor(model))
+}
+
+export function traceReadOf(model: Model) {
+	return readOf(model, pickedTraceOf(model))
+}
+
+// The selection, its trace and the trace's read and diagnostics, from one selection.
+export function traceReadsOf(model: Model) {
+	const selected = selectionFor(model)
+	const id = pickedTrace(model, selected)
+	const read = readOf(model, id)
+	return {
+		diagnostics: diagnosticReads(AsyncResult.value(read), selected.pickedSpan, model.diagnostics),
+		id,
+		read,
+		selected
+	}
 }
 
 export function searchForRange(model: Model, range: TimeFrame, now: DateTime.Utc) {

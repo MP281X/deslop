@@ -41,6 +41,20 @@ type FinishedSignIn = {
 	waiting: Option.Option<string>
 }
 
+// Where a sign-in sends the browser, with the session cookie or the sealed waiting step it takes along, if any.
+function finishedAt(
+	state: GitHubOAuthState,
+	target: string,
+	cookie: {readonly session?: Redacted.Redacted; readonly waiting?: string} = {}
+) {
+	return {
+		session: Option.fromUndefinedOr(cookie.session),
+		state,
+		target,
+		waiting: Option.fromUndefinedOr(cookie.waiting)
+	} satisfies FinishedSignIn
+}
+
 type WaitingQuery = typeof WaitingQuery.Type
 const WaitingQuery = Schema.Struct({...AppSignIn.fields, state: GitHubOAuthState})
 
@@ -129,43 +143,35 @@ export class SignIns extends Context.Service<
 							Effect.fnUntraced(function* (signed) {
 								const app = Option.getOrUndefined(pending.app)?.app
 								if (app === undefined) {
-									return {
-										session: Option.some(signed.secret),
+									return finishedAt(
 										state,
-										target: signed.role === 'Waiting' ? `/?${new URLSearchParams({next: pending.next})}` : pending.next,
-										waiting: Option.none<string>()
-									}
+										signed.role === 'Waiting' ? `/?${new URLSearchParams({next: pending.next})}` : pending.next,
+										{session: signed.secret}
+									)
 								}
 								// Auth can show its own live account while waiting. Other apps must not receive a session until admitted.
 								if (app === 'auth' || signed.role !== 'Waiting') {
-									return {
-										session: Option.none<Redacted.Redacted>(),
+									return finishedAt(
 										state,
-										target: nativeCallback(app, new URLSearchParams({session: Redacted.value(signed.secret)})),
-										waiting: Option.none<string>()
-									}
-								}
-								return {
-									session: Option.none<Redacted.Redacted>(),
-									state,
-									target: `/auth/github/wait?${new URLSearchParams({app, state})}`,
-									waiting: Option.some(
-										yield* github.sealWaiting(state, {app, expires: pending.expires, session: signed.secret})
+										nativeCallback(app, new URLSearchParams({session: Redacted.value(signed.secret)}))
 									)
 								}
+								return finishedAt(state, `/auth/github/wait?${new URLSearchParams({app, state})}`, {
+									waiting: yield* github.sealWaiting(state, {app, expires: pending.expires, session: signed.secret})
+								})
 							})
 						),
 						// GitHub has spent the code by now, so the person lands where a new sign-in starts, told why this one failed.
 						Effect.catchTag('AuthError', error =>
-							Effect.succeed({
-								session: Option.none<Redacted.Redacted>(),
-								state,
-								target: Option.match(pending.app, {
-									onNone: () => `/?${new URLSearchParams({error: error.message, next: pending.next})}`,
-									onSome: app => nativeCallback(app.app, new URLSearchParams({error: error.message}))
-								}),
-								waiting: Option.none<string>()
-							})
+							Effect.succeed(
+								finishedAt(
+									state,
+									Option.match(pending.app, {
+										onNone: () => `/?${new URLSearchParams({error: error.message, next: pending.next})}`,
+										onSome: app => nativeCallback(app.app, new URLSearchParams({error: error.message}))
+									})
+								)
+							)
 						)
 					)
 				}),

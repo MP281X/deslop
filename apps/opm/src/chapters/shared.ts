@@ -14,11 +14,12 @@ import {
 } from './contract.ts'
 import type {ChapterList, ProgressEvent, ReadingChapter} from './contract.ts'
 
-// The chapters the reader shows, the chapter in view and those it finished. Once opened, the strip only grows at its end, so revisions and filled gaps cannot move existing pages.
+// Whether the reader is wide enough to lay two pages side by side, like a book.
 export function bookOf(size: {height: number; width: number}) {
 	return size.width >= 700 && size.height > 0 && size.width > size.height
 }
 
+// The chapters the reader shows, the chapter in view and those it finished. Once opened, the strip only grows at its end, so revisions and filled gaps cannot move existing pages.
 export type ReaderState = {
 	finished: HashSet.HashSet<ChapterNumber>
 	inView: Option.Option<ChapterNumber>
@@ -139,7 +140,6 @@ export function progressWith(previous: Progress, event: ProgressEvent): Progress
 }
 
 // Even when a write's answer is lost, a newer commit to its chapter supersedes the pending turn.
-
 export function pendingPlaces(places: Places, progress: Option.Option<Progress>) {
 	return HashMap.filter(places, place => {
 		if (Option.contains(place.stale, true)) return true

@@ -1,9 +1,8 @@
-import {Array, Option, pipe} from 'effect'
+import {Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import {momentLabel, ticksOf} from '@deslop/components/board'
-import type {MirrorOptions} from '@deslop/components/native/mirror'
+import {boardAxis} from '@deslop/components/native/mirror'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {chartCell, section} from '@deslop/components/native/pane'
 import {unavailable} from '@deslop/components/native/states'
@@ -28,14 +27,7 @@ export const PAGE_CHART = 110
 export const RESERVED_SPEND = {detail: Option.some('0.0M tokens'), unit: '', value: '$00.00'}
 
 // What every scrub frame reuses: the time axis and the bars, drawn once from the board, not on every slot a finger crosses.
-export type Drawing = {
-	readonly axis: {
-		readonly readouts: MirrorOptions['readouts']
-		readonly slots: number
-		readonly ticks: MirrorOptions['ticks']
-	}
-	readonly bars: ReturnType<typeof barsOf>
-}
+export type Drawing = {readonly axis: ReturnType<typeof boardAxis>; readonly bars: ReturnType<typeof barsOf>}
 
 // What both columns draw from: the board over the range with its drawing, the app's hue, and the keys and servers as rows.
 export type Directory = {
@@ -51,14 +43,7 @@ export type Figure = {readonly detail: Option.Option<string>; readonly unit: str
 
 // The board's axis and bars, once per read.
 export function drawingOf(board: Board, period: TimeFrame, hue: string) {
-	return {
-		axis: {
-			readouts: Array.makeBy(board.length, index => momentLabel(board, period, index)),
-			slots: board.length,
-			ticks: Array.filter(ticksOf(board, period), (_tick, index) => index % 2 === 0)
-		},
-		bars: barsOf(board, hue)
-	} satisfies Drawing
+	return {axis: boardAxis(board, period), bars: barsOf(board, hue)} satisfies Drawing
 }
 
 // The slots every figure spans: the one a finger is on, else the whole range; with the drawing they are drawn on.
@@ -90,16 +75,20 @@ export function usageCell(
 		// What a read that failed with nothing held is titled, such as “Couldn’t Load Spend”.
 		readonly failed: string
 		readonly height: number
-		readonly pick: View.Part<string, [event: string]>
+		readonly pick: View.Part<string, []>
 		// The range sits with the figure it scopes; beside the open detail the home leaves it to the detail.
 		readonly ranged: boolean
 		readonly read: PaneRead
 		readonly reserved: Figure
 	}
 ) {
-	const period = screen.directory.usagePeriod
 	const range = options.ranged
-		? {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: screen.directory.period}
+		? {
+				choose: screen.toolbar.choose,
+				ranges: TimeFrame.literals,
+				selected: screen.directory.period,
+				tint: palettes[scheme].accent.gateway
+			}
 		: undefined
 	function quiet(text: string) {
 		return {color: palettes[scheme].secondary, text}
@@ -141,14 +130,7 @@ export function usageCell(
 		onSome: found =>
 			chartCell<never>(system, {
 				// Bars over the board's slots: time along the foot, and a finger across them names each slot.
-				chart: {
-					down: [],
-					readouts: found.axis.readouts,
-					slots: found.axis.slots,
-					span: period,
-					ticks: found.axis.ticks,
-					up: found.up
-				},
+				chart: {...found.axis, down: [], up: found.up},
 				detail: pipe(
 					options.read.problem,
 					Option.map(text => ({color: palettes[scheme].error, text})),

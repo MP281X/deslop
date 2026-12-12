@@ -1,18 +1,16 @@
 import {Array, Function, Match, Option, pipe} from 'effect'
 
-import {SLOTS, momentLabel, ticksOf} from '@deslop/components/board'
+import {SLOTS} from '@deslop/components/board'
 import {swipeRow} from '@deslop/components/native/commands'
 import type {FigureOptions} from '@deslop/components/native/figures'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {BoardState} from '@deslop/components/native/mirror'
-import type {MirrorOptions} from '@deslop/components/native/mirror'
+import {BoardState, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {chartCell, list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY, shownItem} from '@deslop/components/panes'
-import type {MirrorBar} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -156,21 +154,14 @@ function momentAt(board: Board, slot: Option.Option<number>) {
 	)
 }
 
-// Bars over a board's slots: time along the foot, and a finger across them names each slot.
-function boardChart(board: Board, range: Directory['range'], up: readonly MirrorBar[]) {
-	return {
-		down: [],
-		readouts: Array.makeBy(board.moments.length, index => momentLabel(board, range, index)),
-		slots: board.moments.length,
-		span: range,
-		ticks: Array.filter(ticksOf(board, range), (_tick, index) => index % 2 === 0),
-		up
-	} satisfies MirrorOptions
-}
-
 // The home: what needs him, the range, the machine's CPU over it, then the machine and every service with its memory.
 export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, layout: {readonly beside: boolean}) {
 	const scheme = directory.scheme
+	const drawing = Option.map(directory.board, board => ({
+		...boardAxis(board, directory.range),
+		down: [],
+		up: cpuBarsOf(board, directory.hue)
+	}))
 	const needs = Array.filter(screen.list, app => app.item.health === 'error')
 	const sections = pipe(
 		screen.list,
@@ -181,10 +172,10 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 		key: 'board',
 		props: {
 			first: Option.match(directory.board, {onNone: Function.constant(0), onSome: found => found.first}),
-			span: Option.some(directory.range)
+			span: directory.range
 		},
 		view: state => {
-			const moment = Option.flatMap(directory.board, board => momentAt(board, Option.fromUndefinedOr(state.slot)))
+			const moment = Option.flatMap(directory.board, board => momentAt(board, state.slot))
 			function appRow(app: DeployScreen['list'][number], options: {readonly valued: boolean}) {
 				// A job reads when it runs next, any other service what it held in the moment.
 				const reading = app.job ? app.next : shown(memoryAt(moment, Option.some(itemOwner(app.item))), bytesLabel)
@@ -220,11 +211,11 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 							'',
 							Array.map(needs, app => appRow(app, {valued: false}))
 						),
-					...historyCells(screen, directory, CHART.home, board =>
+					...historyCells(screen, directory, CHART.home, () =>
 						chartCell<never>(system, {
-							chart: boardChart(board, directory.range, cpuBarsOf(board, directory.hue)),
+							chart: Option.getOrUndefined(drawing),
 							pick: state.pick,
-							range: {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range},
+							range: {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range, tint: directory.hue},
 							total: Option.some({
 								unit: 'CPU',
 								value: shown(
@@ -285,23 +276,28 @@ export function withChart(
 	},
 	rows: (chart: ReturnType<typeof historyCells>) => ReturnType<typeof list<never>>
 ) {
+	const drawing = Option.map(directory.board, board => ({
+		...boardAxis(board, directory.range),
+		down: [],
+		up: memoryBarsOf(board, directory.hue, options.id)
+	}))
 	return BoardState(h, {
 		key: options.key,
 		props: {
 			first: Option.match(directory.board, {onNone: Function.constant(0), onSome: found => found.first}),
-			span: Option.some(directory.range)
+			span: directory.range
 		},
 		view: state =>
 			rows(
 				historyCells(screen, directory, CHART.detail, board =>
 					chartCell<never>(system, {
-						chart: boardChart(board, directory.range, memoryBarsOf(board, directory.hue, options.id)),
+						chart: Option.getOrUndefined(drawing),
 						figures: options.figures,
 						height: CHART.detail.height,
 						pick: state.pick,
 						total: Option.some({
 							unit: 'Memory',
-							value: shown(memoryAt(momentAt(board, Option.fromUndefinedOr(state.slot)), options.id), bytesLabel)
+							value: shown(memoryAt(momentAt(board, state.slot), options.id), bytesLabel)
 						})
 					})
 				)

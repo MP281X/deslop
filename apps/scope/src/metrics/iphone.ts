@@ -2,11 +2,8 @@ import {Array, Function, Option, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {momentLabel, ticksOf} from '@deslop/components/board'
 import {compactCountFormat} from '@deslop/components/format'
-import {chartInk} from '@deslop/components/native/drawing'
-import type {PhoneHost} from '@deslop/components/native/grouped'
-import {BoardState, MirrorChart} from '@deslop/components/native/mirror'
+import {MirrorChart, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
@@ -25,9 +22,9 @@ import type {ScopeMetric} from './screen.ts'
 const CHART_HEIGHT = 110
 
 // The one figure block: each figure once over the chart of the range, and the count they rest on under it.
-function chart(detail: MetricDetail, range: TimeFrame, pick: Parameters<typeof MirrorChart<never>>[1]) {
+function chart(detail: MetricDetail, range: TimeFrame, color: string) {
 	const shown = metricFigures(detail)
-	const bars = chartBars(detail, chartInk.current).up
+	const bars = chartBars(detail, color).up
 	return section<never>(system, 'chart', '', [
 		system
 			.Column<never>()
@@ -90,21 +87,7 @@ function chart(detail: MetricDetail, range: TimeFrame, pick: Parameters<typeof M
 							Modifier.cases.dynamicTypeSize.make({max: 'xxxLarge'})
 						])
 						.children(
-							MirrorChart<never>(
-								{
-									down: [],
-									readouts: Array.makeBy(detail.points.length, index => momentLabel(detail, range, index)),
-									slots: detail.points.length,
-									span: range,
-									// Half the ticks, as every detail chart draws them.
-									ticks: Array.filter(
-										ticksOf({first: detail.first, moments: detail.points, slot: detail.slot}, range),
-										(_tick, index) => index % 2 === 0
-									),
-									up: bars
-								},
-								pick
-							)
+							MirrorChart<never>({down: [], ...boardAxis({...detail, moments: detail.points}, range), up: bars})
 						),
 				shown.count !== '' &&
 					system
@@ -121,7 +104,6 @@ function chart(detail: MetricDetail, range: TimeFrame, pick: Parameters<typeof M
 
 // A metric's detail on the iPhone: its figures over its chart of the range, then one row per label value. Its kind and unit sit under its name, from the list's row until the metric itself is read.
 export function metricDetail(
-	h: PhoneHost,
 	metric: ScopeMetric,
 	look: {readonly list: Option.Option<MetricList>; readonly range: TimeFrame; readonly scheme: Scheme}
 ): ColumnOptions<never> {
@@ -151,33 +133,27 @@ export function metricDetail(
 		}),
 		onSome: detail => ({
 			content: () =>
-				BoardState(h, {
+				list<never>(system, {
 					key: `metric:${metric.app}:${metric.name}`,
-					props: {first: detail.first, span: Option.some(look.range)},
-					view: state =>
-						list<never>(system, {
-							key: `metric:${metric.app}:${metric.name}`,
-							rows: [
-								chart(detail, look.range, state.pick),
-								...Array.map(detail.labels, label =>
-									section<never>(
-										system,
-										`label:${label.key}`,
-										label.key,
-										Array.map(label.values, entry =>
-											row<never>(system, {
-												color: entry.failing ? palette.error : undefined,
-												id: `label:${label.key}:${entry.value}`,
-												name: entry.value,
-												subtitle:
-													entry.count > 0 ? `${compactCountFormat.format(entry.count)} observations` : undefined,
-												value: metricValue(entry.figure, detail.unit)
-											})
-										)
-									)
+					rows: [
+						chart(detail, look.range, palette.accent.scope),
+						...Array.map(detail.labels, label =>
+							section<never>(
+								system,
+								`label:${label.key}`,
+								label.key,
+								Array.map(label.values, entry =>
+									row<never>(system, {
+										color: entry.failing ? palette.error : undefined,
+										id: `label:${label.key}:${entry.value}`,
+										name: entry.value,
+										subtitle: entry.count > 0 ? `${compactCountFormat.format(entry.count)} observations` : undefined,
+										value: metricValue(entry.figure, detail.unit)
+									})
 								)
-							]
-						})
+							)
+						)
+					]
 				}),
 			read: READY,
 			...heading

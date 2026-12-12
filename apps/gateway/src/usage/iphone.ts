@@ -103,11 +103,11 @@ export function home(
 		key: 'board',
 		props: {
 			first: Option.match(directory.board, {onNone: Function.constant(0), onSome: found => found.first}),
-			span: Option.some(screen.directory.usagePeriod)
+			span: screen.directory.usagePeriod
 		},
 		view: state => {
 			// The slot a finger is on, else the whole range: every number follows it.
-			const span = spanned(directory, Option.fromUndefinedOr(state.slot))
+			const span = spanned(directory, state.slot)
 			// Each figure is drawn only from its own read: an AI read that failed leaves the keys at —, not at nothing spent.
 			const spent = Option.filter(span, () => Option.isSome(screen.aiUsage.value))
 			const called = Option.filter(span, () => Option.isSome(screen.mcpUsage.value))

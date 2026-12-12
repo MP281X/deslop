@@ -55,12 +55,10 @@ export function serverColumn(
 				key: `detail:server:${server.id}`,
 				props: {
 					first: Option.match(directory.board, {onNone: Function.constant(0), onSome: found => found.first}),
-					span: Option.some(screen.directory.usagePeriod)
+					span: screen.directory.usagePeriod
 				},
 				view: state => {
-					const called = Option.filter(spanned(directory, Option.fromUndefinedOr(state.slot)), () =>
-						Option.isSome(screen.mcpUsage.value)
-					)
+					const called = Option.filter(spanned(directory, state.slot), () => Option.isSome(screen.mcpUsage.value))
 					return list<never>(system, {
 						key: `server:${server.id}`,
 						rows: [

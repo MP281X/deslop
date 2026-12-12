@@ -9,7 +9,6 @@ import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
-import {hues} from '@deslop/components/styles'
 
 import type {DeployScreen} from '#app'
 
@@ -59,7 +58,7 @@ function listSubtitle(screen: DeployScreen) {
 // Deploy's one screen: the machine's CPU over the range and every service beside the one chosen.
 export function Workspace(h: PhoneHost, screen: DeployScreen) {
 	return NativeTheme(h, scheme => {
-		const ui = nativeComponents<never>({hue: hues.deploy, scheme})
+		const ui = nativeComponents<never>(scheme)
 		return Option.match(shellProblem(h, ui, screen), {
 			onNone: () => {
 				const directory = directoryOf(screen, scheme)

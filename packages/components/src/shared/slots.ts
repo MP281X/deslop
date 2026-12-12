@@ -1,4 +1,4 @@
-import {Array, Number} from 'effect'
+import {Array, MutableHashSet, Number} from 'effect'
 
 export type MirrorBar = {
 	readonly color: string
@@ -23,5 +23,10 @@ export function mirrorSpans(slots: readonly MirrorBar[]) {
 
 // A range with fewer than three slots that carry a bar draws no chart, on either platform.
 export function drawsChart(halves: {readonly down: readonly MirrorBar[]; readonly up: readonly MirrorBar[]}) {
-	return Array.dedupe(Array.flatMap([...halves.up, ...halves.down], bar => (bar.y > 0 ? [bar.x] : []))).length >= 3
+	const slots = MutableHashSet.empty<number>()
+	function enough(bar: MirrorBar) {
+		if (bar.y > 0) MutableHashSet.add(slots, bar.x)
+		return MutableHashSet.size(slots) >= 3
+	}
+	return Array.some(halves.up, enough) || Array.some(halves.down, enough)
 }

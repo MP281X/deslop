@@ -3,7 +3,7 @@ import {Array, Function, Option, Predicate, Schema, String} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 import {Component, Subscription, UiSchema} from 'effect/ui'
 
-import {observeRead} from '@deslop/runtime/client/shell'
+import {observeSearch} from '@deslop/runtime/client/shell'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {ScopeReads, ScopeReadFailure} from '#reads'
@@ -80,7 +80,7 @@ export const SourceBrowser = Component.define({
 		return [
 			// A new app or time frame reads again, and what was read for another one is not shown meanwhile.
 			Subscription.make('Scope/SearchLogs', key, () =>
-				observeRead(
+				observeSearch(
 					ScopeReads.useSync(reads => reads.sourceLogs({app: $.props.app, range: $.props.range, text})),
 					result => Message.Read({key, result})
 				)
