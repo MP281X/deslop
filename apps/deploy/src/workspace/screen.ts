@@ -28,7 +28,7 @@ import {
 	inventoryMessages
 } from '#inventory/screen.ts'
 import type {InventoryRead} from '#inventory/screen.ts'
-import {workloadName} from '#inventory/shared.ts'
+import {availablePorts, workloadName} from '#inventory/shared.ts'
 import {MACHINE, historyNotice, loadAverages, machineDetail} from '#machine/screen.ts'
 import {metricsFields, metricsMessages} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
@@ -198,8 +198,43 @@ export function selectHistory(
 	}
 }
 
+// The same socket can come back with another owner. A new listener needs a new confirmation.
+export function refreshedInventory(model: Model, inventory: InventoryRead) {
+	return {
+		...selectHistory(model, model.route, inventory, {implicitDetailVisible: model.implicitDetailVisible}),
+		dialog: Option.filter(model.dialog, dialog => {
+			if (Dialog.isAnyOf(['Logs'])(dialog)) return true
+			if (!AsyncResult.isSuccess(inventory)) return false
+			return Array.some(
+				availablePorts(rowsOf(inventory)),
+				current =>
+					current.id === dialog.port.id &&
+					Equal.equals(current.port, dialog.port.port) &&
+					Equal.equals(current.unit, dialog.port.unit) &&
+					Equal.equals(current.scope, dialog.port.scope) &&
+					Equal.equals(current.process, dialog.port.process) &&
+					Equal.equals(current.publicHost, dialog.port.publicHost)
+			)
+		}),
+		restart: AsyncResult.isSuccess(inventory) ? model.restart : Option.none()
+	}
+}
+
 export function canManage(model: Model) {
 	return model.admin && AsyncResult.isSuccess(model.inventory)
+}
+
+export function canRetry(model: Model, failed: Failed) {
+	if (!failed.retry || !canManage(model)) return false
+	const operation = failed.operation
+	if (Operation.isAnyOf(['Restart'])(operation)) return true
+	return Option.exists(
+		model.dialog,
+		dialog =>
+			Dialog.isAnyOf(['Expose'])(dialog) &&
+			dialog.kind === operation.input.kind &&
+			Option.contains(dialog.port.port, operation.input.port)
+	)
 }
 
 export function screenOf(model: Model, now: DateTime.Utc) {
@@ -264,7 +299,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		// Why the last operation failed, titled for what it tried, until he answers it.
 		failure: Option.map(model.failure, failed => ({
 			cause: failed.error,
-			retry: acting && failed.retry,
+			retry: canRetry(model, failed),
 			title: Operation.match(failed.operation, {
 				Expose: expose => `Couldn’t Expose Port ${expose.input.port}`,
 				Restart: () =>

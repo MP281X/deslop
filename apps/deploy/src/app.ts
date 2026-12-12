@@ -22,10 +22,12 @@ import {
 	Settle,
 	acknowledge,
 	canManage,
+	canRetry,
 	execute,
 	logsFrame,
 	missingApp,
 	openLogs,
+	refreshedInventory,
 	screenOf,
 	selectHistory
 } from './workspace/screen.ts'
@@ -237,13 +239,7 @@ const Screen = Component.define({
 			}),
 		ImplicitDetailVisibility: ($, message) =>
 			$.evolve(selectHistory($.model, $.model.route, $.model.inventory, {implicitDetailVisible: message.visible})),
-		Inventory: ($, message) =>
-			$.evolve({
-				...selectHistory($.model, $.model.route, message.result, {
-					implicitDetailVisible: $.model.implicitDetailVisible
-				}),
-				...(!AsyncResult.isSuccess(message.result) && {restart: Option.none()})
-			}),
+		Inventory: ($, message) => $.evolve(refreshedInventory($.model, message.result)),
 		Logs: ($, message) => {
 			const dialog = Option.getOrUndefined(openLogs($.model))
 			if (dialog?.id !== message.id) return $.model
@@ -337,7 +333,7 @@ const Screen = Component.define({
 		},
 		RetryFailed: $ => {
 			const failed = Option.getOrUndefined($.model.failure)
-			if (failed === undefined || !failed.retry || !canManage($.model) || $.model.executing) {
+			if (failed === undefined || !canRetry($.model, failed) || $.model.executing) {
 				return $.evolve({failure: Option.none()})
 			}
 			return $.evolve({executing: true, failure: Option.none()}).run(execute(failed.operation, failed.requested))
