@@ -23,7 +23,7 @@ Resolve references from this skill’s directory, using the checkout copy when e
 
 ## Showing in chat
 
-- **One template:** start from [prototype.html](references/prototype.html) for both non-UI diagrams (`SECTIONS`: `plugboard`, `timeline`, `compare`, `table`, `nodes`) and UI/option comparisons (`DECISIONS` cards). Keep pure-text answers and numbered questions in plain Markdown.
+- **One template:** use [prototype.html](references/prototype.html) for diagrams and tables (`SECTIONS`) or UI options (`DECISIONS`). Show the decision and only the evidence that changes it. Link the full audit instead of rendering it inline. Keep plain answers and numbered questions in Markdown.
 - **Prototypes:** compare distinct approaches on the same real data and viewport. On iPhone, use captures from the actual Effect UI builds in the Duo Simulator. HTML may frame them, never redraw the UI or composite system chrome. Distinguish a physical device from the Simulator and label the build; don't call an unrelated installed build “Today”. Show a recording for motion.
 - **Visible changes:** show `Today` (live screenshot with the fault marked) beside `After` or lettered options, crediting actual advisors on picked options unless comparing blind.
 - **Check before rendering:** run `html_preview` at widths 640 (Duo open upright) and 382, inspect both screenshots, and fix every console warning, clipping, or wrap issue before calling `html_render` by path (pass `contentHeight`, or 2000 for multi-card pages that auto-size).

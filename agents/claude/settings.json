@@ -12,7 +12,6 @@
 		"NO_COLOR": "1"
 	},
 	"attribution": {"commit": "", "pr": ""},
-	"includeGitInstructions": false,
 	"permissions": {
 		"deny": [
 			"Agent",

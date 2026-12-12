@@ -13,7 +13,7 @@ Write as GitHub `MP281X` and GitLab `matteopaludgnach`. Preview tokens are read-
 
 ## AWS
 
-The `aws` CLI reads Dual's resources; a write runs only after his "allow" for that command. An expired session of its default profile (see `worker`'s `provision.md#aws-cli`) needs `aws sso login --sso-session datapizza --use-device-code --no-browser`: give the user the autofill URL once and end the turn.
+For an expired default profile, run `aws sso login --sso-session datapizza --use-device-code --no-browser`. Give the user the autofill URL once and end the turn.
 
 ## Jira and Google
 
@@ -26,7 +26,7 @@ Project `DOS`, board 1053, `https://datapizza.atlassian.net/browse/<key>`; the u
 
 ## VPN
 
-For GitLab access or a reconnect request only, probe from `worker`: `curl -fsS --max-time 5 https://git.datapizza.tech/users/sign_in >/dev/null`. Don't reset a working session. If unreachable, show the full reconnect command below and wait for outside-repo approval. Give the printed URL once, end the turn and probe again after confirmation.
+For GitLab access or a reconnect request only, probe from `worker`: `curl -fsS --max-time 5 https://git.datapizza.tech/users/sign_in >/dev/null`. Don't reset a working session. If unreachable, reconnect below. Give the printed URL once, end the turn and probe again after confirmation.
 
 ```bash
 openvpn3 session-manage --config datapizza --disconnect

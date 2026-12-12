@@ -1,8 +1,4 @@
-model_instructions_file = "instructions.md"
-
 web_search = "live"
-include_permissions_instructions = false
-include_collaboration_mode_instructions = false
 background_terminal_max_timeout = 1500000
 
 [agents]
@@ -20,13 +16,11 @@ enabled = false
 [features]
 mcp_2026_07_28 = true
 skill_mcp_dependency_install = false
-tool_suggest = false
 remote_plugin = false
 plugin_sharing = false
 sleep_tool = false
 apps = false
 plugins = false
-goals = false
 
 [shell_environment_policy]
 set = { DESLOP_DOMAIN = "mp281x.xyz", GLAB_PAGER = "cat", NO_COLOR = "1" }
