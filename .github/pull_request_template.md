@@ -1,7 +1,7 @@
 <!-- Name the scope in the title. Skip metadata GitHub shows, including stack order and checks. -->
 
-<!-- Show what changed across the whole diff, not just the demo.
-Use a before/after comparison, a state table or a flow diagram when clearer than text. -->
+<!-- Lead with the change users see. For UI, show the same task before and after.
+Mention other changes only where the proof doesn't explain them. -->
 
 <!-- Proof: matching crops for layout, a recording through the result for interactions,
 or a link to the exact output, trace or saved value. Compare like runs for speed. -->

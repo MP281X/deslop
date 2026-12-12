@@ -7,7 +7,7 @@ description: 'HTML proposals, comparisons, UI design, blind walks, recordings an
 
 ## Design
 
-Start with the task and the surrounding product. Remove steps and duplicate actions. Prefer layout and familiar, accessible symbols to explanatory copy. Use Mobbin to challenge an unresolved choice: flows for journeys, screens for layout. Inspect the images on the right platform and cite any reference shown.
+Keep what already works. Change the fewest controls needed for the task. Prefer layout, contrast and familiar symbols to extra labels, badges and charts. Use Mobbin to resolve a specific question: flows for journeys, screens for layout. Inspect the images on the right platform and cite any reference shown.
 
 - **All surfaces, including proposals and MCP apps:** no nested cards. Put content directly on the canvas. Use spacing and 1px hairlines instead of padded boxes, repeated headings and colored edge accents. Keep key values, warnings and next actions visible without clicking.
 - **Web:** use the repo’s components and tokens. Align comparable values. Show hierarchy with position and state with contrast or icons. Dim empty parents without losing the path to their children. Keep selected options removable at zero.
@@ -15,14 +15,14 @@ Start with the task and the surrounding product. Remove steps and duplicate acti
 
 ## Showing a result or decision
 
-Name the product and situation before showing what changes. Keep labels and consequences beside the thing they describe. Check that the visual makes sense without the chat.
+Use [prototype.html](references/prototype.html). Show a change directly (`SECTIONS`). Use `DECISIONS` only for an open choice.
 
-Use [prototype.html](references/prototype.html) for diagrams and tables (`SECTIONS`) or UI choices (`DECISIONS`). For redesigns, mark the fault on a live Today capture beside After or lettered options.
+If it changes the UI, show the UI. Crop to the problem, the gesture and its result on the same data. Use a short recording for motion. For a proposal, a rough mock is enough. Label it as a mock, never proof.
 
 Build alternatives independently from the same brief, data, states and viewport. Vary how the task works, not just styling. Give each equal polish. Try the same task in each before recommending one. For user-judged comparisons, use `blind: true` with two fluid versions, shuffled and anonymous, without a pick. If only one survives, show After, not a vote.
 
-- Frame native captures in HTML; never redraw a device UI. Label the actual build and Simulator or physical device. Show motion with a recording.
-- In T3 inherit the host theme and fonts. Keep selection heights stable. Preview at 382 and 640, and at 520 and 637 for responsive pairs. Fix clipping, overflow and console warnings before `html_render`. Link long audits separately.
+- For proof, frame real captures in HTML. Identify the build and Simulator or physical device.
+- Match T3’s type, colors, `--radius`, control sizes and interaction states. Keep product styling inside the crop. Preview at 382 and 640, and at 520 and 637 for responsive pairs. Fix jumps, clipping, overflow and console warnings before `html_render`.
 - For handoffs capture only approved crops from `~/.t3/userdata/attachments/<attachmentId>.html` with `vpx playwright screenshot --viewport-size=640,800 --full-page 'file://<page>?v=<no><ver>,…' <png>`.
 
 ## Blind UI walk
