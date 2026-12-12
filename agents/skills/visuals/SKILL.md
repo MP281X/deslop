@@ -1,6 +1,6 @@
 ---
 name: visuals
-description: 'UI design, decisions, approval and merge recaps, blind walks, recordings and PR/MR proof.'
+description: 'UI design, decisions, visual plans, blind walks, recordings and PR/MR recaps.'
 ---
 
 # Visuals
@@ -16,11 +16,10 @@ Follow platform conventions, then the surrounding product. Use its controls, typ
 
 ## One visual recap
 
-Use [prototype.html](references/prototype.html). Keep the same topics, order and comparisons across all three views. Stack independent topics vertically. Use `SECTIONS` with `recap` rows for scope, outcomes and actions. Omit empty rows and host metadata.
+Use [prototype.html](references/prototype.html). Stack independent topics vertically. Use `SECTIONS` with `recap` rows for scope, outcomes and actions. Omit empty rows and host metadata.
 
-- **Approval:** show the agreed plan, not rejected options. Label mockups. Show “Awaiting approval” once, not as another numbered question.
-- **PR/MR:** translate those rows to the host’s Markdown. Replace promises and mocks with actual captures, measurements or exact output. Keep each layer to its own changes.
-- **Merge review:** show the verified recap in chat with the same evidence. Call out deviations, risks and manual steps only where needed.
+- **Thread:** show the agreed plan, not rejected options. Label mockups. Show “Awaiting approval” once, not as another numbered question. For added scope, show only the new proposal.
+- **PR/MR:** keep the plan’s order and comparisons in the host’s Markdown. Replace proposals with actual captures, measurements or exact output. Include deviations, risks and manual steps that affect merging. Cover only this layer.
 
 For UI changes, show **Before | After** side by side even on mobile (`DECISIONS` with `Today` and `After`, no vote). Match task, data, gesture and crop. Mark only changes: `.add` green, `.chg` amber, `.del` red on Before. Use a short recording through the result for motion. Identify actual builds and Simulator or device.
 

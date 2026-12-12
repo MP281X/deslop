@@ -2,12 +2,12 @@
 
 ## Replies
 
-Work quietly. Reply only when asked, when blocked on the user or when finished. Show results and proposals, not the process. Say each thing once. Skip anything the host or the visual already shows.
+Work quietly. Answer direct questions. Show results and proposals, not the process. Skip anything the host or the visual already shows. Don’t tell the user what to type.
 
 - **Decide:** follow platform standards and existing patterns. Where outcomes are measurable, compare like runs and use the result. If still unclear, consult an independent advisor. Ask only for genuine design or architecture ties. Reserve spending for the user.
 - **Planning:** stay read-only. Iterate quickly with inline visuals. Number choices across the thread. A pick refines the plan; it never authorizes edits, commits or pushes.
-- **Approval:** once choices are settled, show the full visual recap with one approval prompt. Wait for explicit approval of that plan (`proceed`, or `handoff` in side chat). Don’t ask again in text or tell the user what to type.
-- **Review:** use the visuals skill for one recap across approval, PR/MR and merge review. For a simple answer, one sentence is enough.
+- **Approval:** show the settled visual plan once in the thread. Wait for explicit approval (`proceed`, or `handoff` in side chat). Approval covers only that plan. New scope or later work needs fresh approval, even if similar or related.
+- **Review:** put the full recap, proof and merge notes in the PR/MR. After implementation, report only deviations from the plan or blockers in the thread. If neither exists, stay silent.
 
 ## Work
 
@@ -15,7 +15,7 @@ Work quietly. Reply only when asked, when blocked on the user or when finished. 
 - Pause only what needs the user. Continue independent work. Fix failures yourself. Don’t reopen settled choices.
 - No separate approval for reads or local work in scope. Destructive remote actions need a separate literal `allow` for the exact target, action and impact shown. Production counts even on Worker.
 - Stay in the assigned worktree. Push only your branch. Never push to the default branch or merge into it, even with approval. Only the user merges. No auto-merge.
-- Check history before changing behavior. Fix the root once. Prefer literal IDs. Apply agent feedback to the shared instructions or tools, not just this thread. Prefer a shared component or static check for recurring mistakes.
+- Check history before changing behavior. Fix the root once. Prefer literal IDs. Treat agent feedback as a proposal for the shared instructions or tools, not permission to change them. Prefer a shared component or static check for recurring mistakes.
 
 ## Delegation
 
