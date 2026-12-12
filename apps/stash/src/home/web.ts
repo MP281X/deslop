@@ -2,6 +2,7 @@ import {Array, Function, Option, String} from 'effect'
 
 import {compactCountFormat, countFormat} from '@deslop/components/format'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
+import {Icon} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
@@ -57,15 +58,27 @@ function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<Sta
 		key: 'found',
 		rows: [
 			Array.isReadonlyArrayNonEmpty(tags) && section(h, 'tags', 'Tags', tags),
+			results.failed &&
+				section(
+					h,
+					'search-failed',
+					'',
+					row(h, {
+						action: rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, screen.retry),
+						color: ERROR,
+						id: 'search-failed',
+						mark: h.span.style({color: ERROR}).children(Icon(h, 'exclamationmark.circle', 14)),
+						name: 'Couldn’t search notes'
+					})
+				).attr('role', 'status'),
 			Array.isReadonlyArrayNonEmpty(notes) && section(h, 'notes', 'Notes', notes),
-			Array.isReadonlyArrayEmpty(tags) &&
-				Array.isReadonlyArrayEmpty(notes) &&
-				!results.loading &&
+			!results.failed &&
+				(results.loading || (Array.isReadonlyArrayEmpty(tags) && Array.isReadonlyArrayEmpty(notes))) &&
 				h.p
-					.key('none')
+					.key('state')
 					.class('split-state')
 					.attr('role', 'status')
-					.children(results.failed ? 'Couldn’t search notes' : `No results for “${String.trim(screen.searchText)}”`)
+					.children(results.loading ? 'Searching notes…' : `No results for “${String.trim(screen.searchText)}”`)
 		]
 	})
 }

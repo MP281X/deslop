@@ -1,4 +1,4 @@
-import {Cause, Match, Option, Predicate, Result, Schema} from 'effect'
+import {Cause, Effect, Match, Option, Predicate, Result, Schema} from 'effect'
 
 import {SdkHttpError, UnauthorizedError} from '@modelcontextprotocol/client'
 import {McpClientError} from 'effect/ai'
@@ -89,3 +89,6 @@ export function connectionFailure(prefix: string) {
 		return AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.Unavailable.make({})})
 	}
 }
+
+// A storage step's failure, said as the connection's own.
+export const asStorageAuthError = Effect.mapError(connectionFailure('MCP storage failed'))

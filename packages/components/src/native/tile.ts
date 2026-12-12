@@ -30,6 +30,8 @@ export function LogoTile<M>(ui: SwiftUI, options: LogoOptions) {
 	const tile = ui
 		.Stack<M>()
 		.prop('modifiers', [
+			// The row already names the logo. Keep a separate device badge readable.
+			Modifier.cases.accessibilityHidden.make({hidden: true}),
 			Modifier.cases.frame.make({height: Option.some(SIZE), width: Option.some(SIZE)}),
 			Modifier.cases.background.make({
 				cornerRadius: Option.some(7),

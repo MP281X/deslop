@@ -42,7 +42,8 @@ export function exposeSheet(inventory: InventoryRead, dialog: ExposeDialog, stat
 				)
 	return {
 		...dialog,
-		disabled: state.pending || Option.isNone(address) || !Schema.is(ReachInput)(input),
+		disabled:
+			!AsyncResult.isSuccess(inventory) || state.pending || Option.isNone(address) || !Schema.is(ReachInput)(input),
 		kinds: reachKinds(dialog.port),
 		label: `Expose ${Option.getOrElse(dialog.port.process, () => dialog.port.name)}`,
 		pending: state.pending,

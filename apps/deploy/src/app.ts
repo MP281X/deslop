@@ -21,10 +21,13 @@ import {
 	Message,
 	Settle,
 	acknowledge,
+	canManage,
+	canRetry,
 	execute,
 	logsFrame,
 	missingApp,
 	openLogs,
+	refreshedInventory,
 	screenOf,
 	selectHistory
 } from './workspace/screen.ts'
@@ -92,7 +95,6 @@ const Screen = Component.define({
 					if (Schema.is(TimeFrame)(action)) return Message.Range({range: action})
 					if (action === 'close') return Message.ClosedDialog()
 					if (action === 'services') return Message.Services()
-					// The Expose sheet's ✓.
 					if (action === 'expose') return Message.Expose()
 					if (action === 'tailnet' || action === 'public') return Message.ExposureKind({kind: action})
 					const target = splitAction(action)
@@ -109,15 +111,12 @@ const Screen = Component.define({
 					return undefined
 				})
 			),
-			// The row a native list's selection opens, or none after Back.
 			chosen: p.part(
 				chooseRow<Message>({back: Message.Back(), open: id => Option.some(Message.Select({id: ItemId.make(id)}))})
 			),
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedDialog())),
-			// The answers to a failed operation: OK, or ask again.
 			dismissFailure: p.part((el, event: string) => el.on(event, Message.ClosedFailure())),
 			openUrl: p.part((el, event: string, url: string) => el.on(event, Message.OpenedUrl({url}))),
-			// The confirmation of a Restart: its one answer sends the operation.
 			restartCancel: p.part((el, event: string) => el.on(event, Message.CancelRestart())),
 			restartConfirm: p.part((el, event: string, id: ItemId) => el.on(event, Message.Restart({id}))),
 			retryFailure: p.part((el, event: string) => el.on(event, Message.RetryFailed())),
@@ -128,9 +127,7 @@ const Screen = Component.define({
 				select: id => Message.Select({id: ItemId.make(id)})
 			}),
 			signOutAccount: model.signOutAccount,
-			submit: p.part((el, event: string) =>
-				el.on(event, Message.Expose(), event === 'submit' ? {preventDefault: 'always' as const} : undefined)
-			)
+			submit: p.part(el => el.on('submit', Message.Expose(), {preventDefault: 'always'}))
 		}
 	},
 	subscriptions: $ => [
@@ -162,7 +159,7 @@ const Screen = Component.define({
 					DeployReads.useSync(reads =>
 						observeRead(reads.account, result =>
 							Message.Account({
-								admin: Option.exists(AsyncResult.value(result), viewer => viewer.admin),
+								admin: AsyncResult.isSuccess(result) && result.value.admin,
 								signOutAccount: signOutAccount({account: result, saved: reads.savedSignOut()})
 							})
 						)
@@ -199,14 +196,14 @@ const Screen = Component.define({
 			$.evolve({
 				admin: message.admin,
 				signOutAccount: message.signOutAccount,
-				...(!message.admin && {dialog: Option.none(), failure: Option.none(), requested: []})
+				...(!message.admin && {dialog: Option.none(), failure: Option.none(), requested: [], restart: Option.none()})
 			}),
 		AppHistory: ($, message) => {
 			if (!Option.contains($.model.effectiveApp, message.id)) return $.model
 			return $.evolve({appHistory: message.result})
 		},
 		AskRestart: ($, message) => {
-			if (!$.model.admin || $.model.executing) return $.model
+			if (!canManage($.model) || $.model.executing) return $.model
 			return $.evolve({restart: Option.some({id: message.id})})
 		},
 		Back: $ =>
@@ -226,7 +223,7 @@ const Screen = Component.define({
 		ClosedFailure: $ => $.evolve({failure: Option.none()}),
 		Expose: $ => {
 			const dialog = Option.getOrUndefined($.model.dialog)
-			if (!$.model.admin || $.model.executing || dialog === undefined || !Dialog.isAnyOf(['Expose'])(dialog)) {
+			if (!canManage($.model) || $.model.executing || dialog === undefined || !Dialog.isAnyOf(['Expose'])(dialog)) {
 				return $.model
 			}
 			const input = exposureInput(dialog)
@@ -242,10 +239,7 @@ const Screen = Component.define({
 			}),
 		ImplicitDetailVisibility: ($, message) =>
 			$.evolve(selectHistory($.model, $.model.route, $.model.inventory, {implicitDetailVisible: message.visible})),
-		Inventory: ($, message) =>
-			$.evolve(
-				selectHistory($.model, $.model.route, message.result, {implicitDetailVisible: $.model.implicitDetailVisible})
-			),
+		Inventory: ($, message) => $.evolve(refreshedInventory($.model, message.result)),
 		Logs: ($, message) => {
 			const dialog = Option.getOrUndefined(openLogs($.model))
 			if (dialog?.id !== message.id) return $.model
@@ -266,7 +260,7 @@ const Screen = Component.define({
 			return $.evolve({metrics: message.result})
 		},
 		OpenedExposure: ($, message) => {
-			if (!$.model.admin || $.model.executing) return $.model
+			if (!canManage($.model) || $.model.executing) return $.model
 			return $.evolve({dialog: Option.some(Dialog.cases.Expose.make({kind: 'tailnet', port: message.port}))})
 		},
 		// Logs open while a Restart is in flight too: that is when they are read.
@@ -323,7 +317,7 @@ const Screen = Component.define({
 			)
 		},
 		Restart: ($, message) => {
-			if (!$.model.admin || $.model.executing) return $.evolve({restart: Option.none()})
+			if (!canManage($.model) || $.model.executing) return $.evolve({restart: Option.none()})
 			return pipe(
 				rowsOf($.model.inventory),
 				Array.findFirst(candidate => candidate.item.id === message.id),
@@ -339,7 +333,7 @@ const Screen = Component.define({
 		},
 		RetryFailed: $ => {
 			const failed = Option.getOrUndefined($.model.failure)
-			if (failed === undefined || !failed.retry || !$.model.admin || $.model.executing) {
+			if (failed === undefined || !canRetry($.model, failed) || $.model.executing) {
 				return $.evolve({failure: Option.none()})
 			}
 			return $.evolve({executing: true, failure: Option.none()}).run(execute(failed.operation, failed.requested))

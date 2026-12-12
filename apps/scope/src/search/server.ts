@@ -40,8 +40,6 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 		const telemetry = yield* Telemetry
 		const traceJoins = sql`${telemetry.fragments.traceFrom} LEFT JOIN spans AS broken ON broken.trace = traces.id AND broken.span = traces.broken`
 
-		// The traces a query selects; its text matches a span's name, attributes or error, or one of its logs, never its ids or times.
-
 		const listServices = SqlSchema.findAll({
 			Request: Schema.Void,
 			Result: Schema.Struct(Struct.pick(Span.fields, ['service'])),
@@ -51,7 +49,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				OR EXISTS (SELECT 1 FROM logs WHERE resource = resources.id)
 			`
 		})
-		// One page of traces, newest or slowest first, after the cursor's row; one more than asked tells whether a next page exists.
+		// One page of traces, newest or slowest first, after the cursor's row; one more than asked tells whether a next page exists. Its text matches a span's name, attributes or error, or one of its logs, never its ids or times.
 		const pageTraces = SqlSchema.findAll({
 			Request: TraceQuery,
 			Result: FoundTrace,

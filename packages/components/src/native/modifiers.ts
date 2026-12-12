@@ -74,7 +74,7 @@ export const Modifier = Schema.TaggedUnion({
 	clipped: {},
 	contentShape: {shape: Shape},
 	contentTransition: {transitionType: Schema.Literal('numericText')},
-	controlSize: {size: Schema.Literal('small')},
+	controlSize: {size: Schema.Literals(['small', 'large'])},
 	cornerRadius: {radius: Schema.Finite},
 	// Where a scroll view opens, and where it stays as its content grows: at the bottom, the newest line in view.
 	defaultScrollAnchor: {anchor: Schema.Literal('bottom')},
@@ -153,3 +153,8 @@ export const Modifier = Schema.TaggedUnion({
 
 // Text in the system's secondary label colour.
 export const SECONDARY = Modifier.cases.foregroundStyle.make({style: {hierarchical: 'secondary'}})
+
+export const LIST_SURFACE = [
+	Modifier.cases.listStyle.make({style: 'insetGrouped'}),
+	Modifier.cases.scrollEdgeEffectStyle.make({edges: 'vertical', style: 'soft'})
+] as const

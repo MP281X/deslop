@@ -58,9 +58,9 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 					headerActions(h, screen.toolbar)
 				],
 				read: screen.home.read,
-				subtitle: screen.home.saved ? SAVED_VIEW : undefined,
 				title: 'Auth'
 			},
+			notice: screen.home.saved ? SAVED_VIEW : Option.getOrUndefined(screen.home.stale),
 			retry: screen.retry
 		}),
 		sheet(

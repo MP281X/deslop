@@ -35,6 +35,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 						read: screen.inventoryRead,
 						title: 'Deploy'
 					},
+					notice: Option.isSome(screen.inventoryRead.problem) ? undefined : Option.getOrUndefined(screen.listStatus),
 					retry: screen.retry
 				}),
 				dialogSheet(h, screen),

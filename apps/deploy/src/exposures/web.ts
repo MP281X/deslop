@@ -27,30 +27,33 @@ type Dialog = NonNullable<DeployScreen['dialog']>
 // What a sheet says: the port to publish, or a service's logs.
 function body(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 	if (Predicate.isTagged(dialog, 'Expose')) {
-		return h.form
+		return screen
+			.submit(h.form)
 			.attr('id', EXPOSURE)
 			.class('split-form')
 			.children(
-				h.fieldset.disabled(dialog.pending).children(
-					h.legend.children('Who can reach it'),
-					Array.map(dialog.kinds, kind =>
-						h.label
-							.key(kind)
-							.class('split-field')
-							.children(
-								screen
-									.choose(h.input, 'change', event => {
-										if (Predicate.hasProperty(event, 'value') && Predicate.isString(event.value)) {
-											return Option.some(event.value)
-										}
-										return Option.none()
-									})
-									.attrs({name: 'reach', type: 'radio', value: kind})
-									.checked(dialog.kind === kind),
-								String.capitalize(kind)
+				dialog.kinds.length === 1
+					? h.div.class('split-field').children('Access', h.span.children('Tailnet only'))
+					: h.fieldset.disabled(dialog.pending).children(
+							h.legend.children('Who can reach it'),
+							Array.map(dialog.kinds, kind =>
+								h.label
+									.key(kind)
+									.class('split-field')
+									.children(
+										screen
+											.choose(h.input, 'change', event => {
+												if (Predicate.hasProperty(event, 'value') && Predicate.isString(event.value)) {
+													return Option.some(event.value)
+												}
+												return Option.none()
+											})
+											.attrs({name: 'reach', type: 'radio', value: kind})
+											.checked(dialog.kind === kind),
+										String.capitalize(kind)
+									)
 							)
-					)
-				),
+						),
 				h.p.class('split-caption').children(dialog.text)
 			)
 	}
@@ -74,16 +77,20 @@ function body(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 	return undefined
 }
 
-// Expose's one answer, which publishes the port.
-function exposeButton(h: WebHost, screen: DeployScreen, dialog: Dialog) {
+// The safe action comes first so another Enter cannot publish the port.
+function exposeActions(h: WebHost, screen: DeployScreen, dialog: Dialog) {
 	if (!Predicate.isTagged(dialog, 'Expose')) return undefined
-	return screen
-		.submit(h.button, 'submit')
-		.class('split-button')
-		.attrs({'data-prominent': '', form: EXPOSURE, type: 'submit'})
-		.style({'--split-hue': HUE})
-		.disabled(dialog.disabled)
-		.children(dialog.pending ? 'Exposing…' : 'Expose')
+	return [
+		screen
+			.dismiss(h.button.class('split-button').attr('type', 'button').disabled(dialog.pending), 'click')
+			.children('Cancel'),
+		h.button
+			.class('split-button')
+			.attrs({'data-prominent': '', form: EXPOSURE, type: 'submit'})
+			.style({'--split-hue': HUE})
+			.disabled(dialog.disabled)
+			.children(dialog.pending ? 'Exposing…' : 'Expose')
+	]
 }
 
 // The question a Restart waits on: Cancel, then Restart.
@@ -127,7 +134,7 @@ export function dialogSheet(h: WebHost, screen: DeployScreen) {
 	}
 	if (screen.dialog === undefined) return undefined
 	return sheet(h, {
-		actions: exposeButton(h, screen, screen.dialog),
+		actions: exposeActions(h, screen, screen.dialog),
 		body: body(h, screen, screen.dialog),
 		dismiss: screen.dismiss,
 		dismissible: !screen.dialog.pending,

@@ -101,6 +101,14 @@ export function ControlButton<M>(
 		.style({...webStyle(workbenchStyles.control), ...(options.destructive === true && {color: colors.error})})
 }
 
+export function readNotice<M>(h: Html.H<M>, text: string) {
+	return h.div
+		.key('notice')
+		.class('split-notice')
+		.attr('role', 'status')
+		.children(Icon(h, 'exclamationmark.circle', 14), text)
+}
+
 export function Notice<M>(h: Html.H<M>, text: string) {
 	return h.div
 		.class('design-notice')

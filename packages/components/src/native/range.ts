@@ -1,6 +1,5 @@
 import {Array, Option, Predicate} from 'effect'
 
-import {chartInk} from './drawing.ts'
 import {Modifier} from './modifiers.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
@@ -11,9 +10,10 @@ export type RangeOptions = {
 	readonly choose: ToolbarOptions['choose']
 	readonly ranges: readonly string[]
 	readonly selected: string
+	readonly tint: string
 }
 
-// The range's pull-down: a small glass capsule in the app's tint, the chosen range as its label beside the system's up-down chevron, over a stock inline picker that checks it.
+// The range's pull-down: a glass capsule in the app's tint, the chosen range as its label beside the system's up-down chevron, over a stock inline picker that checks it.
 export function rangeMenu<M>(ui: SwiftUI, options: RangeOptions) {
 	const picker = ui
 		.Picker<M>()
@@ -41,8 +41,8 @@ export function rangeMenu<M>(ui: SwiftUI, options: RangeOptions) {
 		.prop('modifiers', [
 			Modifier.cases.buttonStyle.make({style: 'glass'}),
 			Modifier.cases.buttonBorderShape.make({shape: 'capsule'}),
-			Modifier.cases.controlSize.make({size: 'small'}),
-			Modifier.cases.tint.make({tint: chartInk.current}),
+			Modifier.cases.controlSize.make({size: 'large'}),
+			Modifier.cases.tint.make({tint: options.tint}),
 			Modifier.cases.fixedSize.make({horizontal: true}),
 			Modifier.cases.accessibilityLabel.make({label: `Range: ${options.selected}`})
 		])

@@ -1,9 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Function, Option, pipe} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import {Activity, SLOTS} from './contract.ts'
-import {appColor, barsOf, boardOf, indexOf} from './screen.ts'
+import {appColor, boardOf, boardOfActivity, indexOf} from './screen.ts'
 
 import {AppName} from '#telemetry/contract.ts'
 
@@ -45,14 +45,17 @@ it('sums the apps at a moment', () => {
 })
 
 it('draws runs up and failures down in each app’s colour', () => {
-	const chart = barsOf(board, Function.identity)
+	const chart = boardOfActivity(activity, 'web').bars
 	assert.deepStrictEqual(
 		pipe(
 			chart.total.up,
 			Array.filter(bar => bar.x === 30),
 			Array.map(bar => bar.color)
 		),
-		['gateway', 'stash']
+		Array.map(
+			['gateway', 'stash'],
+			app => `light-dark(${appColor('light', app, board.apps)}, ${appColor('dark', app, board.apps)})`
+		)
 	)
 	assert.deepStrictEqual(Array.dedupe(Array.map(chart.total.down, bar => bar.x)), [30])
 })

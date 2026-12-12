@@ -189,15 +189,11 @@ export function observeRead<A extends AsyncResult.AsyncResult<unknown, unknown>,
 	source: Atom.Atom<A> | Effect.Effect<Atom.Atom<A>, never, R>,
 	toMessage: (value: A) => M
 ) {
-	const selected = Effect.suspend(() => {
-		if (Effect.isEffect(source)) return source
-		return Effect.succeed(source)
-	})
 	return Stream.unwrap(
 		Effect.gen(function* () {
 			const shell = yield* Shell
 			const registry = yield* AtomRegistry.AtomRegistry
-			const atom = yield* selected
+			const atom = yield* Effect.isEffect(source) ? source : Effect.succeed(source)
 			const account = atom === shell.account
 			const generation = registry.get(shell.credentials)
 			if (!account) yield* shell.trackRead(atom)
@@ -221,6 +217,14 @@ export function observeRead<A extends AsyncResult.AsyncResult<unknown, unknown>,
 			)
 		})
 	)
+}
+
+// Replacing a keyed search subscription cancels its delay before it can acquire an observer.
+export function observeSearch<A extends AsyncResult.AsyncResult<unknown, unknown>, M, R>(
+	source: Effect.Effect<Atom.Atom<A>, never, R>,
+	toMessage: (value: A) => M
+) {
+	return observeRead(Effect.delay(source, '150 millis'), toMessage)
 }
 
 export type ReadState = typeof ReadState.Type

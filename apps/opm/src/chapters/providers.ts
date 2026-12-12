@@ -100,6 +100,7 @@ export const chapterSources = Effect.fn('Providers.chapterSources')(function* (
 						}
 					})
 			return Chapter.make({
+				// MangaBerri gives a date without a time: the next day stays eligible, so rounding down to midnight cannot swallow an alert.
 				notified: pipe(
 					post.postedAt,
 					DateTime.distance(now),

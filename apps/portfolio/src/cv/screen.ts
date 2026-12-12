@@ -1,4 +1,4 @@
-import {Array, Predicate, String, pipe} from 'effect'
+import {Array, String, pipe} from 'effect'
 
 import {PortfolioRoute} from '#app'
 
@@ -16,7 +16,7 @@ export const CvScreen = {
 	})),
 	experience: Array.map(ProfileScreen.experience, job => ({
 		aside: job.period,
-		details: Array.filter([job.role, job.note, job.location], Predicate.isNotUndefined),
+		details: job.details,
 		highlights: job.highlights,
 		title: job.company
 	})),

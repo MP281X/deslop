@@ -28,12 +28,12 @@ import {
 	inventoryMessages
 } from '#inventory/screen.ts'
 import type {InventoryRead} from '#inventory/screen.ts'
-import {workloadName} from '#inventory/shared.ts'
+import {availablePorts, workloadName} from '#inventory/shared.ts'
 import {MACHINE, historyNotice, loadAverages, machineDetail} from '#machine/screen.ts'
 import {metricsFields, metricsMessages} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
 
-const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Apps may be out of date'} as const
+const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Couldn’t refresh apps'} as const
 
 type Dialog = typeof Dialog.Type
 
@@ -48,7 +48,7 @@ export type Acknowledgment = typeof Acknowledgment.Type
 // A Restart that landed, said under its service's name until Settled takes it down; `write` tells it from an earlier one on the same service.
 const Acknowledgment = Requested.mapFields(fields => ({...fields, write: Schema.Finite}))
 
-type Failed = typeof Failed.Type
+export type Failed = typeof Failed.Type
 // An operation that failed, kept with what it asked so Retry can ask again, offered only when the operation surely changed nothing; the sheet it came from stays as it was.
 const Failed = Schema.Struct({
 	error: Schema.String,
@@ -143,6 +143,12 @@ export function logsFrame(id: AppId, result: AsyncResult.AsyncResult<string, unk
 	return Message.Logs({id, problem, text: AsyncResult.value(result)})
 }
 
+// How the inventory stands when it isn't live, said under the list's title: a saved view, or the last read kept through an outage.
+export function inventoryStatus(inventory: InventoryRead) {
+	if (isSavedRead(inventory)) return Option.some(SAVED_VIEW)
+	return Option.map(readState([inventory]), state => LIST_STATUS[state])
+}
+
 export function missingApp(route: DeployRoute, inventory: InventoryRead) {
 	return Option.exists(appOf(route), id => id !== MACHINE && absenceConfirmed(inventory, id))
 }
@@ -192,6 +198,45 @@ export function selectHistory(
 	}
 }
 
+// The same socket can come back with another owner. A new listener needs a new confirmation.
+export function refreshedInventory(model: Model, inventory: InventoryRead) {
+	return {
+		...selectHistory(model, model.route, inventory, {implicitDetailVisible: model.implicitDetailVisible}),
+		dialog: Option.filter(model.dialog, dialog => {
+			if (Dialog.isAnyOf(['Logs'])(dialog)) return true
+			if (!AsyncResult.isSuccess(inventory)) return false
+			return Array.some(
+				availablePorts(rowsOf(inventory)),
+				current =>
+					current.id === dialog.port.id &&
+					Equal.equals(current.port, dialog.port.port) &&
+					Equal.equals(current.unit, dialog.port.unit) &&
+					Equal.equals(current.scope, dialog.port.scope) &&
+					Equal.equals(current.process, dialog.port.process) &&
+					Equal.equals(current.publicHost, dialog.port.publicHost)
+			)
+		}),
+		restart: AsyncResult.isSuccess(inventory) ? model.restart : Option.none()
+	}
+}
+
+export function canManage(model: Model) {
+	return model.admin && AsyncResult.isSuccess(model.inventory)
+}
+
+export function canRetry(model: Model, failed: Failed) {
+	if (!failed.retry || !canManage(model)) return false
+	const operation = failed.operation
+	if (Operation.isAnyOf(['Restart'])(operation)) return true
+	return Option.exists(
+		model.dialog,
+		dialog =>
+			Dialog.isAnyOf(['Expose'])(dialog) &&
+			dialog.kind === operation.input.kind &&
+			Option.contains(dialog.port.port, operation.input.port)
+	)
+}
+
 export function screenOf(model: Model, now: DateTime.Utc) {
 	const snapshot = AsyncResult.value(model.inventory)
 	const read = AsyncResult.value(model.metrics)
@@ -214,12 +259,10 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		)
 	}))
 	const inventoryState = readState([model.inventory])
-	// Only an admin on a live inventory acts on a service; a saved view offers nothing.
-	const acting = model.admin && !isSavedRead(model.inventory)
+	// Only an admin on a live inventory acts on a service; a saved view or one kept through an outage offers nothing, and its rows stay.
+	const acting = canManage(model)
 	const menuState = {admin: acting, pending: model.executing}
-	const listStatus = isSavedRead(model.inventory)
-		? Option.some(SAVED_VIEW)
-		: Option.map(inventoryState, state => LIST_STATUS[state])
+	const listStatus = inventoryStatus(model.inventory)
 	return {
 		actions: actionsOf(Option.flatMap(row, entry => rowMenu(menuState, entry, free))),
 		detail: Option.getOrUndefined(
@@ -256,7 +299,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		// Why the last operation failed, titled for what it tried, until he answers it.
 		failure: Option.map(model.failure, failed => ({
 			cause: failed.error,
-			retry: failed.retry,
+			retry: canRetry(model, failed),
 			title: Operation.match(failed.operation, {
 				Expose: expose => `Couldn’t Expose Port ${expose.input.port}`,
 				Restart: () =>
@@ -286,6 +329,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 			? READY
 			: ({loading: !Option.contains(inventoryState, 'failed'), problem: listStatus, retry: true} satisfies PaneRead),
 		list: Array.map(rows, entry => listItem(entry, now, swipeOf(rowMenu(menuState, entry, free)))),
+		listStatus,
 		load: loadAverages(history),
 		machine: Option.map(snapshot, value => machineDetail(value, history)),
 		machineSelected: Option.contains(id, MACHINE),

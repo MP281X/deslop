@@ -120,7 +120,7 @@ function toolbarOf(screen: TripsScreen, id: string) {
 	return {
 		actions: [
 			...screen.detailToolbar,
-			...(screen.local
+			...(screen.local || screen.stale
 				? []
 				: [
 						{id: 'more', label: 'More', menu: [deleteItem(id, {disabled: screen.pending})], symbol: 'ellipsis' as const}
@@ -144,7 +144,7 @@ function unavailable(options: {readonly line: string; readonly loading: boolean}
 	} satisfies ColumnOptions<never>
 }
 
-// The leg open beside or over the list: the one chosen, else the next one.
+// The leg open beside or over the list: the one chosen, else the next one or the most recent past trip.
 export function detail(h: WebHost, screen: TripsScreen) {
 	return Option.match(Option.all({board: screen.board, id: screen.defaultId}), {
 		onNone: () => {

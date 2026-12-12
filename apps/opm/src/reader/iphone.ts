@@ -66,7 +66,7 @@ function turnView(screen: OpmScreen, turn: Turn, slot: {readonly at: number; rea
 							? unavailable<never>(system, {symbol: 'wifi.slash', title: 'This Page Needs the Network'})
 							: system.Progress<never>()
 					)
-						.prop('modifiers', [...place, Modifier.cases.accessibilityLabel.make({label: `Page ${page.index + 1}`})])
+						.prop('modifiers', [...place, Modifier.cases.accessibilityLabel.make({label: `Page ${page.page + 1}`})])
 						.key(key)
 				}
 				return Option.match(page.file, {
@@ -80,7 +80,7 @@ function turnView(screen: OpmScreen, turn: Turn, slot: {readonly at: number; rea
 										...place,
 										Modifier.cases.opacity.make({value: Array.isReadonlyArrayNonEmpty(turn.held) ? 0 : 1}),
 										Modifier.cases.accessibilityHidden.make({hidden: !page.visible}),
-										Modifier.cases.accessibilityLabel.make({label: `Page ${page.index + 1}`})
+										Modifier.cases.accessibilityLabel.make({label: `Page ${page.page + 1}`})
 									]),
 									'error',
 									...location

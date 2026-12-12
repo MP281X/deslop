@@ -1,3 +1,5 @@
+import {Function} from 'effect'
+
 import {defineConfig} from 'vite-plus'
 
 import {lint} from './tools/lint/src/lint.ts'
@@ -132,25 +134,23 @@ export default defineConfig({
 		// Each package's test script replays from the cache while its inputs are unchanged; a stopped preview server exits 130, so it is never cached.
 		cache: true,
 		tasks: {
-			// TSRS_FAST checks each tsconfig's whole program, including files lint ignores; the templates get a syntax-only pass. Build output and Fallow's cache are not sources.
 			check: {
-				cache: {input: [{auto: true}, '!.fallow/**', '!**/dist/**']},
+				cache: {input: [{auto: true}, '!.deslop/**', '!.fallow/**', '!**/dist/**']},
 				command: [
 					'vp fmt --list-different',
 					'deslop-lint app-styles',
 					'deslop-lint agent-text',
 					'deslop-lint manifests',
-					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --type-aware --type-check --ignore-pattern "tools/create/*/template/**"',
-					'vp lint tools/create/app/template tools/create/package/template --report-unused-disable-directives-severity=off',
 					'vp run fallow'
 				],
-				dependsOn: ['prepare:web']
+				dependsOn: ['types']
 			},
 			// Fallow judges exports and dependencies across packages, so it reads the whole workspace whichever package it reports on.
 			fallow: {
 				cache: {
 					input: [
 						{auto: true},
+						'!.deslop/**',
 						'!.fallow/**',
 						'!**/dist/**',
 						'!**/node_modules/.cache/**',
@@ -185,12 +185,27 @@ export default defineConfig({
 					'vp run fallow'
 				]
 			},
-			'prepare:web': {
-				cache: false,
-				command: ['deslop-lint app-files', 'vp run --no-cache --filter "./apps/*" configure:web']
-			},
-			test: 'vp run -r --parallel test'
+			'prepare:web': {cache: false, command: ['deslop-lint app-files', 'vp run --filter "./apps/*" configure:web']},
+			test: 'vp run -r --parallel test',
+			// TSRS_FAST checks each tsconfig's whole program, including files lint ignores; the templates get a syntax-only pass. Build output and Fallow's cache are not sources.
+			types: {
+				cache: {input: [{auto: true}, '!.deslop/**', '!.fallow/**', '!**/dist/**']},
+				command: [
+					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --type-aware --type-check --ignore-pattern "tools/create/*/template/**"',
+					'vp lint tools/create/app/template tools/create/package/template --report-unused-disable-directives-severity=off'
+				],
+				dependsOn: ['prepare:web']
+			}
 		}
+	},
+	staged: {
+		'*': 'vp fmt --list-different --no-error-on-unmatched-pattern',
+		'**/!(*.md)': [
+			// Vite+ hides partial edits, not changes to other files. Don't test against an unstaged fix or a missing test.
+			Function.constant('git diff --exit-code --name-status -- "*.ts" "*.js" "*.json"'),
+			Function.constant('vp run types'),
+			'vp test related --run'
+		]
 	},
 	// Each package's test script runs Vitest with this config from its own directory; a package's config holds no test settings.
 	test: {

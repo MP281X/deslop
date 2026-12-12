@@ -7,7 +7,7 @@ import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 import {Button} from 'effect/ui/kit'
 
-import {Menu} from './controls.ts'
+import {Menu, readNotice} from './controls.ts'
 import {watch} from './layout.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import {MirrorChart} from './mirror.ts'
@@ -39,13 +39,11 @@ const DetailDrawn = Mount.makeStream('SplitDetailDrawn', {args: {}}, (node: unkn
 export type RowMark = typeof RowMark.Type
 const RowMark = Schema.Literals(['chosen', 'shown'])
 
-// One column of the split: its title, the controls beside it, and its read state or content.
 export type ColumnOptions<M> = {
 	readonly content: () => View.Input<M>
 	// Controls at the end of the column's header, such as the range or the account menu.
 	readonly controls?: View.Input<M>
 	readonly read: PaneRead
-	// A line beside the title, such as a key's masked value or a host.
 	readonly subtitle?: string | undefined
 	readonly title: string
 }
@@ -111,6 +109,7 @@ export function splitPane<M>(
 		readonly back: Option.Option<Back>
 		readonly detail: ColumnOptions<M>
 		readonly list: ColumnOptions<M>
+		readonly notice?: string | undefined
 		readonly retry: Press
 	}
 ) {
@@ -119,6 +118,7 @@ export function splitPane<M>(
 		.attr('data-open', Option.isSome(options.back) ? '' : undefined)
 		.style({fontFamily: FONT})
 		.children(
+			options.notice !== undefined && readNotice(h, options.notice),
 			column(h, options.list, {back: Option.none(), name: 'list', retry: options.retry}),
 			column(h, options.detail, {back: options.back, name: 'detail', retry: options.retry}).onMount(DetailDrawn({}))
 		)
