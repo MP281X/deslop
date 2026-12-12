@@ -10,19 +10,19 @@ description: 'HTML proposals, comparisons, UI design, blind walks, recordings an
 Start with the task and the surrounding product. Remove steps and duplicate actions. Prefer layout and familiar, accessible symbols to explanatory copy. Use Mobbin to challenge an unresolved choice: flows for journeys, screens for layout. Inspect the images on the right platform and cite any reference shown.
 
 - **All surfaces, including proposals and MCP apps:** no nested cards. Put content directly on the canvas. Use spacing and 1px hairlines instead of padded boxes, repeated headings and colored edge accents. Keep key values, warnings and next actions visible without clicking.
-- **Web:** use the repo’s components and tokens. In tree filters, align checkboxes and counts, indent children and keep selected options visible even at zero.
+- **Web:** use the repo’s components and tokens. Align comparable values. Show hierarchy with position and state with contrast or icons. Dim empty parents without losing the path to their children. Keep selected options removable at zero.
 - **Deslop iOS:** use shared Effect UI and native Liquid Glass controls. Design one-handed folded and useful extra context open. Keep selection, focus, scroll and pending work across folds. Respond immediately, allow reversal and keep content still under the finger. Surface stale and failed reads.
 
 ## Showing a result or decision
 
-Start with what the user needs to see. Put the conclusion in the heading, not a caption below. Align comparable items. Label values, units and consequences where they appear. Remove anything that competes with the point. Check that the visual makes sense without the chat.
+Name the product and situation before showing what changes. Keep labels and consequences beside the thing they describe. Check that the visual makes sense without the chat.
 
 Use [prototype.html](references/prototype.html) for diagrams and tables (`SECTIONS`) or UI choices (`DECISIONS`). For redesigns, mark the fault on a live Today capture beside After or lettered options.
 
-For real tradeoffs, build alternatives independently from the same brief, data, states and viewport. Give each equal polish. Preview without picks or authors. Try the same task in each, then set `pick` before showing the choice. Show only options worth shipping; if just one survives, show After, not a vote.
+Build alternatives independently from the same brief, data, states and viewport. Vary how the task works, not just styling. Give each equal polish. Try the same task in each before recommending one. For user-judged comparisons, use `blind: true` with two fluid versions, shuffled and anonymous, without a pick. If only one survives, show After, not a vote.
 
 - Frame native captures in HTML; never redraw a device UI. Label the actual build and Simulator or physical device. Show motion with a recording.
-- Inspect `html_preview` at 640 and 382. Fix clipping, wrapping and console warnings before `html_render`. Reflow rather than shrink. Link long audits separately.
+- In T3 inherit the host theme and fonts. Keep selection heights stable. Preview at 382 and 640, and at 520 and 637 for responsive pairs. Fix clipping, overflow and console warnings before `html_render`. Link long audits separately.
 - For handoffs capture only approved crops from `~/.t3/userdata/attachments/<attachmentId>.html` with `vpx playwright screenshot --viewport-size=640,800 --full-page 'file://<page>?v=<no><ver>,…' <png>`.
 
 ## Blind UI walk
