@@ -9,12 +9,16 @@
 
 ## Delegation
 
-Use only T3 for delegation and MCP connections. No native workflows or persistent agent memory. Prefer favorites with quota across subscriptions. Skip depleted or nearly depleted ones. Never substitute a requested model or provider without permission.
+Use T3 subagents in this conversation and only T3-managed MCPs. No native workflows or persistent agent memory. Keep small tasks local.
 
-| Work                                | Owner                            |
-| ----------------------------------- | -------------------------------- |
-| Small tasks, direction, integration | Selected model                   |
-| Independent deliverables            | Specialists with separate scopes |
-| Alternatives and review             | Independent second opinion       |
+| Work                                                        | Preferred models, in order                                            |
+| ----------------------------------------------------------- | --------------------------------------------------------------------- |
+| Lead, architecture, difficult performance work, integration | GPT-6.3 Astra                                                         |
+| Design                                                      | Astra first pass, Opus 5.5 independent alternative                    |
+| Bounded implementation and measurements                     | Sonnet 5.5, Astra                                                     |
+| Parallel reads                                              | Sonnet 5.5; DeepSeek V4.1 Flash or Hy4 Flash on Go for narrow lookups |
+| Independent review                                          | Astra or Sonnet 5.5, whichever didn’t write it                        |
+
+Use this split when quotas are unknown. With fresh limits, prefer the best fit with room in both session and weekly windows. Spread ties across independent pools; never count a shared pool twice. Skip low or exhausted pools, Google and other Codex models. Never switch a requested model or provider without permission.
 
 One async completion review: trace masked failures and stale queries after writes. Recheck changed lines once at most. For UI, also run the visuals skill’s adversarial walk.
