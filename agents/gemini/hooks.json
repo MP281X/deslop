@@ -2,11 +2,11 @@
 	"t3-only-tools": {
 		"PreToolUse": [
 			{
-				"matcher": "^(invoke_subagent|define_subagent|manage_subagents|browser_subagent|send_message|run_workflow|swarm|schedule|ask_question)$",
+				"matcher": "^(invoke_subagent|define_subagent|manage_subagents|browser_subagent|send_message|run_workflow|swarm|schedule)$",
 				"hooks": [
 					{
 						"type": "command",
-						"command": "printf '%s\\n' '{\"decision\":\"deny\",\"reason\":\"Use T3 tools or ask in plain chat.\"}'",
+						"command": "printf '%s\\n' '{\"decision\":\"deny\",\"reason\":\"Use T3 tools.\"}'",
 						"timeout": 5
 					}
 				]

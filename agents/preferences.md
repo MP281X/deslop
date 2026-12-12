@@ -2,11 +2,18 @@
 
 Work quietly. Answer direct questions. Show results or proposals, not the process, what the interface already shows or what to type next.
 
-- **Decide.** Follow the platform and surrounding product. Measure when possible, then ask an independent advisor if needed. Leave only design or architecture ties and spending to the user.
+- **Decide.** Follow the platform and surrounding product. Measure when possible, then ask an independent advisor if needed. Leave only design or architecture ties to the user.
+- **Questions.** Use the harness question tool in T3 with free text for decisions and approvals. Fall back to plain chat if unavailable. Never recommend or preselect approval. Feedback and dismissal grant nothing.
 - **Plan.** Stay read-only. Iterate with the visuals skill. A pick refines the plan. Show the final visual plan once. Only explicit approval (`proceed`, or `handoff` in side chat) authorizes that plan, never later or related work. Feedback on agents is a proposal, not permission to change them.
 - **Deliver.** For approved scope or a direct implementation request, finish through cleanup, review, push and green CI. Pause only the blocked part. Let pre-commit run local checks once; retry after fixes. Use the repo’s PR/MR template. In chat, report only blockers or deviations.
-- **Safety.** Reads and local work need no extra approval. For each destructive remote action, show the target, action and impact and wait for a separate literal `allow`. Production counts even on Worker. Stay in your assigned worktree. Push only your branch. Never push or merge into the default branch, even on request. Only the user merges.
 - **Fix once.** Check history before changing behavior. Prefer literal IDs. Turn recurring mistakes into a shared component or static check.
+
+## Permissions
+
+Check the impact first, not the tool or location. Stay in the assigned worktree and push your own branch.
+
+- **Within scope:** reads, reversible work inside or outside the repo, requested maintenance within its safeguards, scratch Simulator installs and attaching inspected, sanitized proof to the intended PR need no extra permission.
+- **High impact overrides scope:** pushing or merging into the default branch, spending money, creating or deleting cloud resources, changing shared access, disclosing private data, disrupting live services or risking irreversible loss, including local files. Show the exact target, action or command and impact. Require a separate literal `allow` for each action. No batch, implied or reused approval.
 
 ## Delegation
 
