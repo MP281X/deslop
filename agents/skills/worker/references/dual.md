@@ -1,8 +1,3 @@
----
-name: dual
-description: 'Dual work: dual/dual on GitLab, DOS tickets and Jira, work calendar/mail, Datapizza VPN, AWS, preview and traces.'
----
-
 # Dual
 
 The code is GitLab `dual/dual` on `git.datapizza.tech`.

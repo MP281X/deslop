@@ -1,8 +1,11 @@
 web_search = "live"
-background_terminal_max_timeout = 1500000
 
 [agents]
 enabled = false
+
+[memories]
+generate_memories = false
+use_memories = false
 
 [skills.bundled]
 enabled = false
@@ -14,6 +17,11 @@ enabled = false
 enabled = false
 
 [features]
+memories = false
+goals = false
+browser_use = false
+in_app_browser = false
+computer_use = false
 mcp_2026_07_28 = true
 skill_mcp_dependency_install = false
 remote_plugin = false

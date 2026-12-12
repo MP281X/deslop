@@ -35,7 +35,7 @@ Remove undeclared recreatable state (previews, demos, scratch checkouts, stray c
 
 - **Disk & units:** `df -h`, `df -i`, `du -xhd1` (`~`, `/var/lib`, `/tmp`), `sudo lsof -l +L1 -nP`; `systemctl --failed` and `systemctl --user --failed` empty.
 - **Docker, T3, sshd, VPN, Gateway:** `docker info` works without `sudo`; `t3 --version` matches `activeVersion`, `t3 doctor --base-dir ~/.t3 --dry-run` prints "Nothing to repair", `t3 connect status` shows reachable; `sudo sshd -T` shows `usepam yes`, `passwordauthentication no`, `permitrootlogin no`; `git -C ~/dual ls-remote -q origin HEAD` succeeds; `list_mcp_connections` all `Connected`.
-- **Agents:** `find ~/.claude/settings.json ~/.claude/CLAUDE.md ~/.claude/skills ~/.codex/config.toml ~/.codex/AGENTS.md ~/.codex/rules/deny.rules ~/.codex/skills/{*,.system} ~/.gemini/AGENTS.md ~/.gemini/config/{skills,config.json,hooks.json} ~/.t3/userdata/providers/antigravity/*/{AGENTS.md,config/skills,config/config.json,config/hooks.json} -maxdepth 0 ! -type l` prints only `~/.codex/skills/.system`; `find -L ~/.claude/skills ~/.codex/skills ~/.gemini/config/skills -maxdepth 1 -type l` prints nothing; `~/deslop` clean on `main`.
+- **Agents:** `find ~/.claude/settings.json ~/.claude/CLAUDE.md ~/.claude/skills ~/.codex/config.toml ~/.codex/AGENTS.md ~/.codex/skills/{*,.system} ~/.gemini/AGENTS.md ~/.gemini/config/{skills,config.json,hooks.json} ~/.t3/userdata/providers/antigravity/*/{AGENTS.md,config/skills,config/config.json,config/hooks.json} -maxdepth 0 ! -type l` prints only `~/.codex/skills/.system`; `find -L ~/.claude/skills ~/.codex/skills ~/.gemini/config/skills -maxdepth 1 -type l` prints nothing; `~/deslop` clean on `main`.
 - **T3 project scripts:** keep each project's `scripts` (`t3_project_update`) equal to `projectSettingsOverrides.<id>.defaultProjectScripts`; don't edit `projectScriptOverrides`.
 
 ## Agent links
@@ -45,7 +45,7 @@ Run before switching Codex to its native prompt, after adding/removing a skill o
 ```bash
 set -eu
 r=~/deslop/agents
-mkdir -p ~/.claude ~/.codex/rules ~/.codex/skills ~/.gemini/config
+mkdir -p ~/.claude ~/.codex/skills ~/.gemini/config
 ln -sfn $r/claude/settings.json ~/.claude/settings.json
 ln -sfn $r/preferences.md ~/.claude/CLAUDE.md
 if [ -d ~/.claude/skills ] && [ ! -L ~/.claude/skills ]; then mv -T ~/.claude/skills ~/.claude/skills.old; fi
@@ -57,17 +57,15 @@ ln -sfn $r/codex/config.toml ~/.codex/config.toml
 if [ "$(readlink ~/.codex/instructions.md)" = "$r/preferences.md" ] && ! grep -q '^model_instructions_file' ~/.codex/config.toml; then
   unlink ~/.codex/instructions.md
 fi
-ln -sfn $r/codex/deny.rules ~/.codex/rules/deny.rules
-codex execpolicy check --rules ~/.codex/rules/deny.rules true
+if [ "$(readlink ~/.codex/rules/deny.rules)" = "$r/codex/deny.rules" ]; then unlink ~/.codex/rules/deny.rules; fi
 ln -sfn $r/preferences.md ~/.gemini/AGENTS.md
 if [ -d ~/.gemini/config/skills ] && [ ! -L ~/.gemini/config/skills ]; then mv -T ~/.gemini/config/skills ~/.gemini/config/skills.old; fi
 ln -sfn $r/skills ~/.gemini/config/skills
 ln -sfn $r/gemini/config.json ~/.gemini/config/config.json
 ln -sfn $r/gemini/hooks.json ~/.gemini/config/hooks.json
+# T3 links AGENTS.md and skills itself, but not these two settings files.
 for d in ~/.t3/userdata/providers/antigravity/*; do
   [ -d "$d/config" ] || continue
-  ln -sfn ~/.gemini/AGENTS.md "$d/AGENTS.md"
-  ln -sfn ~/.gemini/config/skills "$d/config/skills"
   ln -sfn ~/.gemini/config/config.json "$d/config/config.json"
   ln -sfn ~/.gemini/config/hooks.json "$d/config/hooks.json"
 done

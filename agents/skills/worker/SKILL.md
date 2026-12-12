@@ -1,6 +1,6 @@
 ---
 name: worker
-description: 'Worker or MacBook access, scratch builds, preview servers, Simulator setup, Deploy, Scope diagnostics and host maintenance. Not routine repo commands.'
+description: 'Worker, MacBook, builds, previews, Simulator, Deploy, Scope and maintenance. Dual: GitLab, DOS/Jira, work mail and calendar, Datapizza VPN and AWS. Not routine repo commands.'
 ---
 
 # Worker
@@ -12,15 +12,16 @@ description: 'Worker or MacBook access, scratch builds, preview servers, Simulat
 | `iphone-duo`  | `100.69.97.49`                            | Main control plane: T3 on the inner screen (upright and rotated)                        |
 
 - **Host:** before host-specific commands, confirm the execution machine with `hostname -s`. Check existing sessions and keep-awake processes before starting another.
-- **Access & tools:** tailnet short names (`<name>.tailnet-8c4c.ts.net` has HTTPS). SSH as `mp281x@worker`, `matteopaludgnach@macbook-pro`. `worker` has `vp`, `vpx`, `gh`, `glab`, and the MCP gateway signed in.
+- **Access & tools:** tailnet short names (`<name>.tailnet-8c4c.ts.net` has HTTPS). SSH as `mp281x@worker`, `matteopaludgnach@macbook-pro`. `worker` has `vp`, `vpx`, `gh`, `glab`, and T3’s Gateway connection.
 - **Git refs:** T3 checkpoints live under `refs/t3/`; search history with `--branches --remotes`.
 - **Project commands:** run checks, builds, tests, and servers through project scripts (`package.json`, `vite.config.ts`, T3 project scripts) or `vp` (e.g. `vp run check`), not direct global binaries like `effect-tsgo`, `fallow`, `tsc`, or `oxlint`.
 - **Scratch servers & builds:** scratch ports are `20000–29999` (`5101–5109` are production). Keep scratch data separate from production. Scratch Simulator builds on the Mac set bundle id `xyz.mp281x.scratch.<app>` (extensions `<id>.<suffix>`) and re-sign with `codesign -f -s -` (extensions first, then app) to drop restricted entitlements.
 
-| Reference                                | For                                                        |
-| ---------------------------------------- | ---------------------------------------------------------- |
-| [Maintenance](references/maintenance.md) | `worker` state, updates, reconcile, checks, agent symlinks |
-| [Provisioning](references/provision.md)  | Bare-metal Debian setup, keyring systemd, AWS CLI config   |
+| Reference                                | For                                                         |
+| ---------------------------------------- | ----------------------------------------------------------- |
+| [Dual](references/dual.md)               | Dual work, DOS tickets, mail, calendar, VPN, AWS and traces |
+| [Maintenance](references/maintenance.md) | `worker` state, updates, reconcile, checks, agent symlinks  |
+| [Provisioning](references/provision.md)  | Bare-metal Debian setup, keyring systemd, AWS CLI config    |
 
 ## Previews and diagnostics
 
