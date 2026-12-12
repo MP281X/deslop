@@ -1,23 +1,17 @@
 ---
 name: prs
-description: 'Opening, updating, reviewing or stacking PRs/MRs; CI failures, check notifications, proof and readiness.'
+description: 'PR/MR review, evidence, CI failures, check notifications and stack readiness.'
 ---
 
 # Pull requests
 
-Use T3's PR tools, not forge CLIs. Open drafts. On a check notification read the actual head and checks, not just the required count. A watch is not merge permission. Unlink closed or merged PRs.
+Open drafts. Name the outcome in the title. Follow the repo template. Lead with evidence, not a recap. Add context only for a non-obvious tradeoff, risk or manual step.
 
-- **Review:** check the PR’s claims against the diff. Trace removed guards to their replacements and probe an adjacent failure path. Report only problems the change introduces or reopens, with the triggering input, consequence and line.
-- **PR failure:** read the failing job with `ci_logs` before deciding whether to fix or rerun.
-- **Default-branch failure:** `pull_request_*` and `ci_logs` cannot find a main-branch release run. Use the failed release log for the exact commit. If no run-level tool or log is available, ask for that log; don’t infer it from the PR or rerun.
-- **Stacks:** split only at review boundaries. Start from the default branch. Commit to the owning layer and restack above it; never push a reordered stack against old bases (GitHub may close PRs and delete branches). Keep adopted GitHub stacks linked for whole-stack squash merge. If T3 can't perform a stack operation, ask before using a forge CLI.
-- **Ready:** fetch the default branch and confirm the current heads, bases, checks, review and proof against repo rules. Repeat after any intervening merge. Check independent stacks for conflicts before handoff.
-
-## Evidence belongs in the PR
-
-Rewrite the template on each push (`.github/pull_request_template.md` or `.gitlab/merge_request_templates/Default.md`). Lead with deviations and irreversible risks, then the outcome. Collapse Decisions and Evidence inside `<details>`. Omit process history and the diff the host already shows.
-
-- **Visible change, even without an approved card:** attach proof from the running build above the fold. Use a screenshot for static layout, a recording for interaction. Include the approved crop if there is one. See [recording](../visuals/SKILL.md#recording). A diagram or table alone is only for non-UI changes.
-- **Before upload:** use safe fixtures and inspect the whole capture for private data. Never publish real tickets, secrets or private notes.
-- **Publish:** `pull_request_update` edits Markdown, not files. Upload through a host attachment tool first. If T3 and MCP lack media support, ask for a one-off host upload and rendered check (GitHub `body_html`, GitLab `description_html`). Keep the PR draft until verified. Never substitute a local path.
-- **Before ready:** caption each attachment with the build and behavior; put each video URL in its own paragraph. Check the rendered PR for visible images and playable recordings, not just URLs in Markdown.
+- **UI:** use [blind walk captures](../visuals/SKILL.md#blind-ui-walk) even without a mock. Align before/after crops; for motion show the gesture through its result. Caption only the trigger, platform and revisions not obvious in the media.
+- **Media:** inspect sanitized captures. Upload only to the PR host through T3 or MCP. If unavailable, request a one-off host upload, never substitute a local path. Give each video URL its own paragraph. Verify images and playback in the rendered PR.
+- **Other changes:** link directly to the relevant run output, trace or read-back. Performance needs matched before/after measurements. Diagrams explain; they don’t prove.
+- **Proof:** inspect the artifacts yourself. Missing, stale, inaccessible or inconclusive evidence keeps the PR in draft. Refresh affected proof after changes.
+- **CI:** on a notification read the actual head and all checks. Read failing PR logs with `ci_logs` before rerunning. For a default-branch release, use the run log for that commit, not PR checks.
+- **Review:** compare claims to the diff. Trace removed guards and probe an adjacent failure. Report introduced or reopened defects with location, trigger and consequence.
+- **Stacks:** split at review boundaries. Update the owning layer and restack above it. Pushing reordered heads against old bases can close PRs and delete branches. Keep the stack linked for the user.
+- **Ready:** refresh the default branch and confirm current heads, bases, checks, review and proof against repo rules. Repeat after intervening merges. Check independent stacks for conflicts. Unlink closed or merged PRs.
