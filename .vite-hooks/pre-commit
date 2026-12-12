@@ -1,1 +1,35 @@
-vp staged --no-stash --hide-partially-staged
+bash -euo pipefail <<'CHECK'
+# Read the index without stashing or temporarily rewriting a developer's files.
+mapfile -d '' paths < <(git diff --cached --no-renames --name-only -z)
+wait "$!"
+if ! git diff --quiet || [[ -n $(git ls-files --others --exclude-standard) ]]; then
+  snapshot=$(mktemp -d)
+  trap 'rm -rf "$snapshot"' EXIT
+  git checkout-index --all --prefix="$snapshot/"
+  # Preserve relative workspace links; share only the installed pnpm store.
+  mkdir "$snapshot/node_modules"
+  ln -s "$PWD/node_modules/.pnpm" "$snapshot/node_modules/.pnpm"
+  cp -RP node_modules/{.bin,*} "$snapshot/node_modules/"
+  for dir in {apps,packages,tools}/*/node_modules; do
+    [[ -d "$snapshot/${dir%/*}" && -d "$dir" ]] && cp -RP "$dir" "$snapshot/$dir"
+  done
+  cd "$snapshot"
+  export PATH="$PWD/node_modules/.bin:$PATH"
+fi
+
+files=() inputs=()
+for file in "${paths[@]}"; do
+  [[ ! -f "$file" ]] || files+=("$file")
+  case "$file" in
+    *.md) ;;
+    *) inputs+=("./$file") ;;
+  esac
+done
+if (( ${#files[@]} )); then
+  vp fmt --list-different --no-error-on-unmatched-pattern -- "${files[@]}"
+fi
+if (( ${#inputs[@]} )); then
+  vp run types
+  vp test related --run "${inputs[@]}"
+fi
+CHECK
