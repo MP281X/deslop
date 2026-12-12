@@ -25,9 +25,9 @@ For UI changes, show **Before | After** side by side even on mobile (`DECISIONS`
 
 Reuse the last mock and change only what’s under discussion. For a real tie use `DECISIONS`, never static columns. Set `FIRST` to the next number across the thread. Give A and B the same data, states, viewport and polish. Try both before recommending one. For blind comparisons shuffle anonymous versions with `blind: true`, no pick.
 
-Render first. Ask once in T3 with matching numbers and letters. Mark one recommendation, never in blind comparisons.
+Render first. Give each open choice its own question with matching numbers and letters. Batch independent choices in T3. Mark one recommendation, never in blind comparisons. Keep design notes and plan approval in chat.
 
-- Keep the HTML picker and its `pick` until live desktop and mobile checks confirm visible previews, free text and recommendation labels on every harness.
+- Keep the HTML picker and its `pick` until live desktop and mobile checks confirm visible previews and recommendation labels on every harness.
 - Then use `native: true` instead of `pick`. Taps operate demos and videos. Put “Recommended” on the short T3 option label.
 
 Preview at 382 and 640, plus 520 and 637 for responsive pairs. Fix clipping, jumps and warnings before `html_render`. For handoffs capture only approved crops with `?v=<no><letter>,…`.
