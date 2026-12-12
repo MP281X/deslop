@@ -48,7 +48,7 @@ export type Acknowledgment = typeof Acknowledgment.Type
 // A Restart that landed, said under its service's name until Settled takes it down; `write` tells it from an earlier one on the same service.
 const Acknowledgment = Requested.mapFields(fields => ({...fields, write: Schema.Finite}))
 
-type Failed = typeof Failed.Type
+export type Failed = typeof Failed.Type
 // An operation that failed, kept with what it asked so Retry can ask again, offered only when the operation surely changed nothing; the sheet it came from stays as it was.
 const Failed = Schema.Struct({
 	error: Schema.String,
