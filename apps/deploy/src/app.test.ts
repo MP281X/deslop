@@ -187,6 +187,6 @@ it('says a kept or saved inventory is not current, and nothing of a live one', (
 		previousSuccess: Option.some(result)
 	})
 	assert.deepStrictEqual(inventoryStatus(result), Option.none())
-	assert.deepStrictEqual(inventoryStatus(outage), Option.some('Apps may be out of date'))
+	assert.deepStrictEqual(inventoryStatus(outage), Option.some('Couldn’t refresh apps'))
 	assert.strictEqual(rowsOf(outage).length, 1)
 })

@@ -12,6 +12,7 @@ import type {TripsScreen} from '#app'
 import {Dialog} from './screen.ts'
 
 import {bookingSheet} from '#capture/web.ts'
+import {notCurrent} from '#flights/screen.ts'
 import {directory} from '#home/web.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
 import {detail} from '#pass/web.ts'
@@ -91,6 +92,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 						read,
 						title: 'Trips'
 					},
+					notice: notCurrent(screen),
 					retry: screen.reload
 				}),
 				sheet(h, asked),

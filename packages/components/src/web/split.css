@@ -63,6 +63,20 @@
 	}
 }
 
+.split:has(> .split-notice) {
+	grid-template-rows: auto minmax(0, 1fr);
+}
+
+.split-notice {
+	align-items: center;
+	border-block-end: 1px solid var(--lyra-border);
+	color: var(--design-warning);
+	display: flex;
+	gap: 6px;
+	grid-column: 1 / -1;
+	padding: 6px 14px;
+}
+
 .split-column {
 	display: flex;
 	flex-direction: column;

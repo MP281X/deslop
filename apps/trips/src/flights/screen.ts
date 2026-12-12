@@ -92,7 +92,7 @@ export function staleCopy(board: AsyncResult.AsyncResult<ReadBoard, unknown>, co
 // What a title says when its board isn't current: a saved copy, or the live one kept through an outage; nothing when it is.
 export function notCurrent(screen: {readonly local: boolean; readonly stale: boolean}) {
 	if (screen.local) return SAVED_VIEW
-	if (screen.stale) return 'May be out of date'
+	if (screen.stale) return 'Couldn’t refresh flights'
 	return undefined
 }
 

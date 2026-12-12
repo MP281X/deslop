@@ -171,17 +171,20 @@ export const update = {
 	},
 	Back: $ => $.run(Command.asNoop(CloseFlight.make({}))),
 	Board: ($, message) => {
-		if (olderBoard($.model.board, message.result)) return $.model
-		const step = $.evolve({board: message.result, copy: staleCopy(message.result, $.model.copy)})
-		if (!AsyncResult.isSuccess(message.result)) return step
-		const flights = message.result.value.flights
-		const next = Option.exists(deleting($.model.dialog), dialog => !dialog.pending && !hasFlight(flights, dialog.id))
+		const board = message.result
+		if (olderBoard($.model.board, board)) return $.model
+		const step = $.evolve({board, copy: staleCopy(board, $.model.copy)})
+		const next = Option.exists(
+			deleting($.model.dialog),
+			dialog => !dialog.pending && (!AsyncResult.isSuccess(board) || !hasFlight(board.value.flights, dialog.id))
+		)
 			? step.evolve({dialog: Option.none()})
 			: step
+		if (!AsyncResult.isSuccess(board)) return next
 		if (
 			!flightDisappeared(
-				flights,
-				Option.map(shownBoard($.model).snapshot, board => board.flights),
+				board.value.flights,
+				Option.map(shownBoard($.model).snapshot, previous => previous.flights),
 				Option.map(targetOf($.model.route), target => target.id)
 			)
 		) {
@@ -194,10 +197,10 @@ export const update = {
 		return $.evolve({dialog: Option.none()})
 	},
 	ConfirmedDelete: ($, message) => {
+		if (!AsyncResult.isSuccess($.model.board)) return $.model
 		if (Option.exists(deleting($.model.dialog), dialog => dialog.pending)) return $.model
 		return pipe(
-			AsyncResult.value($.model.board),
-			Option.flatMap(board => Array.findFirst(board.flights, item => item.id === message.id)),
+			Array.findFirst($.model.board.value.flights, item => item.id === message.id),
 			Option.filter(() => Option.isSome(ownerOf($.model.account))),
 			Option.match({
 				onNone: () => $.evolve({dialog: Option.none()}),
@@ -280,12 +283,13 @@ export const update = {
 		$.run(Command.match(OpenUrl.make({url: message.url}), {onFailure: openFailure, onSuccess: () => Component.noop})),
 	Opened: ($, message) => $.run(navigateTo($.model.route, message.route)),
 	OpenedDelete: ($, message) => {
+		if (!AsyncResult.isSuccess($.model.board)) return $.model
 		if (Option.isNone(ownerOf($.model.account)) || Option.isSome($.model.dialog) || $.model.paste.open) {
 			return $.model
 		}
 		return pipe(
-			AsyncResult.value($.model.board),
-			Option.flatMap(board => Array.findFirst(board.flights, item => item.id === message.id)),
+			$.model.board.value.flights,
+			Array.findFirst(item => item.id === message.id),
 			Option.match({
 				onNone: () => $.model,
 				onSome: found =>

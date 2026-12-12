@@ -56,7 +56,6 @@ function results(screen: StashScreen, scheme: Scheme, home: Home, found: Option.
 	const listed = Array.isReadonlyArrayNonEmpty(named) || Array.isReadonlyArrayNonEmpty(notes)
 	return [
 		Array.isReadonlyArrayNonEmpty(named) && section<never>(system, 'named', 'Tags', named),
-		Array.isReadonlyArrayNonEmpty(notes) && section<never>(system, 'notes', 'Notes', notes),
 		// Until the answer lands the list says it is searching, so waiting never reads as no results.
 		found.loading && searching<never>(system, 'Searching Notes'),
 		found.failed &&
@@ -81,6 +80,7 @@ function results(screen: StashScreen, scheme: Scheme, home: Home, found: Option.
 						symbol: 'exclamationmark.triangle',
 						title: 'Couldn’t Search Notes'
 					})),
+		Array.isReadonlyArrayNonEmpty(notes) && section<never>(system, 'notes', 'Notes', notes),
 		!listed &&
 			!found.loading &&
 			!found.failed &&

@@ -64,9 +64,7 @@ function exposeSheet(
 						failureOver(
 							screen,
 							// One way to reach it is a fact, not a choice.
-							dialog.kinds.length > 1
-								? kinds
-								: row<never>(system, {id: 'reach', name: 'Reach', value: String.capitalize(dialog.kind)})
+							dialog.kinds.length > 1 ? kinds : row<never>(system, {id: 'reach', name: 'Access', value: 'Tailnet only'})
 						)
 					),
 				// The address it gets, which follows the reach chosen.

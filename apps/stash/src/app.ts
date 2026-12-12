@@ -11,7 +11,7 @@ import type {PaneRead} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {observeRead, observeSearch, readState} from '@deslop/runtime/client/shell'
+import {observeRead, observeSearch} from '@deslop/runtime/client/shell'
 import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {selection, slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
@@ -164,7 +164,7 @@ const Screen = Component.define({
 				refused: searching ? [] : Array.map(model.refused, shareRow),
 				results: searching
 					? Option.some({
-							failed: Option.contains(readState([model.search.result]), 'failed'),
+							failed: AsyncResult.isFailure(model.search.result),
 							loading: AsyncResult.isInitial(model.search.result),
 							rows: Array.map(valueOf(model.search.result), note => noteRow(note, p.props.now)),
 							tags: tagMatches(notes, query)

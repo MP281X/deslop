@@ -120,7 +120,7 @@ function toolbarOf(screen: TripsScreen, id: string) {
 	return {
 		actions: [
 			...screen.detailToolbar,
-			...(screen.local
+			...(screen.local || screen.stale
 				? []
 				: [
 						{id: 'more', label: 'More', menu: [deleteItem(id, {disabled: screen.pending})], symbol: 'ellipsis' as const}

@@ -33,7 +33,7 @@ import {MACHINE, historyNotice, loadAverages, machineDetail} from '#machine/scre
 import {metricsFields, metricsMessages} from '#metrics/screen.ts'
 import type {AppRead} from '#metrics/screen.ts'
 
-const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Apps may be out of date'} as const
+const LIST_STATUS = {failed: 'Couldn’t load apps', stale: 'Couldn’t refresh apps'} as const
 
 type Dialog = typeof Dialog.Type
 
@@ -198,6 +198,10 @@ export function selectHistory(
 	}
 }
 
+export function canManage(model: Model) {
+	return model.admin && AsyncResult.isSuccess(model.inventory)
+}
+
 export function screenOf(model: Model, now: DateTime.Utc) {
 	const snapshot = AsyncResult.value(model.inventory)
 	const read = AsyncResult.value(model.metrics)
@@ -221,7 +225,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 	}))
 	const inventoryState = readState([model.inventory])
 	// Only an admin on a live inventory acts on a service; a saved view or one kept through an outage offers nothing, and its rows stay.
-	const acting = model.admin && !AsyncResult.isFailure(model.inventory)
+	const acting = canManage(model)
 	const menuState = {admin: acting, pending: model.executing}
 	const listStatus = inventoryStatus(model.inventory)
 	return {
@@ -260,7 +264,7 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		// Why the last operation failed, titled for what it tried, until he answers it.
 		failure: Option.map(model.failure, failed => ({
 			cause: failed.error,
-			retry: failed.retry,
+			retry: acting && failed.retry,
 			title: Operation.match(failed.operation, {
 				Expose: expose => `Couldn’t Expose Port ${expose.input.port}`,
 				Restart: () =>
