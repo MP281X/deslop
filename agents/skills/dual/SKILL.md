@@ -1,6 +1,6 @@
 ---
 name: dual
-description: 'Load for any Dual task: GitLab dual/dual, AWS, Jira, Google, VPN, preview, or tracing.'
+description: 'Dual work: dual/dual on GitLab, DOS tickets and Jira, work calendar/mail, Datapizza VPN, AWS, preview and traces.'
 ---
 
 # Dual
@@ -9,35 +9,30 @@ The code is GitLab `dual/dual` on `git.datapizza.tech`.
 
 ## Accounts
 
-Write as GitHub `MP281X` and GitLab `matteopaludgnach`. Saved preview tokens only read: write with `gh auth token` and `glab`'s configuration. In Discord, post only to his test channel.
+Write as GitHub `MP281X` and GitLab `matteopaludgnach`. Preview tokens are read-only. In Discord, post only to his test channel.
 
 ## AWS
 
 The `aws` CLI reads Dual's resources; a write runs only after his "allow" for that command. An expired session of its default profile (see `worker`'s `provision.md#aws-cli`) needs `aws sso login --sso-session datapizza --use-device-code --no-browser`: give the user the autofill URL once and end the turn.
 
-## Jira
+## Jira and Google
 
 Project `DOS`, board 1053, `https://datapizza.atlassian.net/browse/<key>`; the user's account ID is `712020:87e4f57e-6b5d-40ab-8dfa-faf159ead71a`.
 
-- **Tools.** Dual's MCP `execute` (`dualos__execute` through the gateway), which finds its own `atlassian-api.*` tools, never `acli`. It signs in as a service account, so `currentUser()` and `@me` are not the user: name the account ID. `To Do` is `status = "To Do"`; `statusCategory` also returns Backlog. A slow or confusing step is a Dual defect: a numbered item for him to fix, with the command and what it printed.
-- **What to work on.** Rank unassigned To Do Epics, Tasks, Stories and Bugs by priority (P1 highest), size and fit with the code, and propose them. Once the user approves, assign each to him and apply transition 21 to Doing: the only Jira writes.
+- **Tools.** Use Gateway’s `dualos__execute` to discover and call `atlassian-api.*`, never `acli`. It signs in as a service account, so use the account ID instead of `currentUser()` or `@me` for “mine”. Never add an assignee filter to “all issues”. `To Do` is `status = "To Do"`; `statusCategory` also returns Backlog. A slow or confusing step is a Dual defect: a numbered item for him to fix, with the command and what it printed.
+- **Triage is read-only.** For status proposals compare ticket requirements with shipped code. When choosing new work, rank unassigned To Do Epics, Tasks, Stories and Bugs by priority (P1 highest), size and fit with the code, and propose them. Once the user approves, assign each to him and apply transition 21 to Doing: the only Jira writes.
 - **A ticket key** in a request, branch or commit: read it and quote the requirements used.
-
-## Google
-
-The same `execute` reads, never writes, the user's work calendar and mail, `matteopaludgnach@datapizza.tech` (`google-api.*`, calendar `primary`), in `Europe/Rome`. Its sandbox has no `Intl`: convert by the zone's offset.
+- **Google.** The same `execute` reads, never writes, the user's work calendar and mail, `matteopaludgnach@datapizza.tech` (`google-api.*`, calendar `primary`), in `Europe/Rome`. Its sandbox has no `Intl`: convert by the zone's offset.
 
 ## VPN
 
-When `git.datapizza.tech`'s sign-in page stops answering, restart the session on `worker`; give the user the printed sign-in URL once, end the turn, and probe again once he confirms.
+For GitLab access or a reconnect request only, probe from `worker`: `curl -fsS --max-time 5 https://git.datapizza.tech/users/sign_in >/dev/null`. Don't reset a working session. If unreachable, show the full reconnect command below and wait for outside-repo approval. Give the printed URL once, end the turn and probe again after confirmation.
 
 ```bash
-curl -fsS --max-time 5 https://git.datapizza.tech/users/sign_in >/dev/null || {
-  openvpn3 session-manage --config datapizza --disconnect
-  openvpn3 session-start --config datapizza --background
-  # right after the start it prints "No sessions requires authentication interaction"
-  timeout 55 bash -c 'until openvpn3 session-auth | rg -o "https://\S+"; do sleep 1; done'
-}
+openvpn3 session-manage --config datapizza --disconnect
+openvpn3 session-start --config datapizza --background
+# The authentication request can arrive after session-start returns.
+timeout 55 bash -c 'until openvpn3 session-auth | rg -o "https://\S+"; do sleep 1; done'
 ```
 
 ## Commands
@@ -54,7 +49,7 @@ Dual's own command for each step agents bypassed:
 
 ## Preview
 
-The Dual project's `preview` script rewrites Dual's own preview stack to production builds without watchers, under the same stack and stage, so Dual's `stop` and `settle` still apply. When Dual changes a rewritten line, the script's check stops it: update the rewrite in the project script with `t3_project_update`, never Dual.
+The Dual project's `preview` script rewrites Dual's own preview stack to production builds without watchers, under the same stack and stage, so Dual's `stop` and `settle` still apply. When Dual changes a rewritten line, the script's check stops it: propose fixing the project script via `t3_project_update`, not editing Dual.
 
 ## Tracing
 

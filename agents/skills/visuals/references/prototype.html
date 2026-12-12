@@ -99,7 +99,7 @@ html,body{margin:0;padding:0;background:transparent}*{box-sizing:border-box}[hid
 .crop{align-self:start;position:relative;border-top:1px solid var(--k);overflow:hidden}.crop>div{min-width:var(--w);zoom:var(--s,1);pointer-events:none}
 .v[data-v=Today]{opacity:.55;border-style:dashed}.v[data-v=After]{--k:var(--success)}.v.sug{--k:var(--warning)}.crop .ctx{opacity:.38}
 .crop :is(.add,.chg,.del,.tap){outline:1px dashed;outline-offset:2px;border-radius:4px}.crop div:is(.add,.chg,.del){outline-offset:-2px}.crop .add{outline-color:color-mix(in oklch,var(--success) 60%,transparent)}.crop .chg{outline-color:color-mix(in oklch,var(--warning) 70%,transparent)}.crop .del{outline-color:color-mix(in oklch,var(--destructive) 60%,transparent);opacity:.55;text-decoration:line-through}.crop .tap{outline:1.5px dashed var(--primary)}
-.by{flex:none;width:20px;height:20px;border-radius:50%;color:#000;font:700 11px/20px var(--font-mono);text-align:center}
+.by{flex:none;width:20px;height:20px;border-radius:50%;background:var(--secondary);color:var(--foreground);font:700 11px/20px var(--font-mono);text-align:center}
 .lg{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 4px 10px;font-size:12.5px;color:var(--muted-foreground)}.lg span{display:inline-flex;align-items:center;gap:6px}.lg i{width:14px;height:10px;border-radius:3px;border:1px solid;flex:none}.lg .m{border-style:dashed;background:none}
 .ans{display:flex;gap:10px;align-items:center;cursor:pointer;border:1px solid var(--primary);border-radius:var(--radius);padding:8px 12px;background:color-mix(in oklch,var(--primary) 12%,transparent)}.ans code{flex:1;font:600 13.5px var(--font-mono);white-space:pre-wrap;min-width:0}.ans:not(.has){border-color:var(--line);background:none;cursor:default}.ans:not(.has) code{font-weight:400;color:var(--muted-foreground)}.ans svg{width:18px;height:18px;flex:none}.ans:not(.has) svg{display:none}
 </style></head><body><div id="out"></div><script>
@@ -125,7 +125,7 @@ function card(d, no) {
     const chip = k => k == 'Today' || k == 'After' ? '' : `<b>${k}</b>`, cls = k => `v${on(k) ? ' on' : ''}${d.pick == k ? ' sug' : ''}`;
     const note = ([k, v], c, row) => `<div class="${cls(k)}"${select(k)} data-v="${k}" style="grid-area:${row}/${c + 1}/span 2"><div class=vh>${chip(k)}<span>${v.label}</span></div></div>`;
     const cell = ([k, v], c) => `<div class="${cls(k)}"${select(k)} data-v="${k}" style="grid-area:${at}/${c + 1}/span ${span}">
-      <div class=vh>${chip(k)}<span>${i == 0 ? v.label : ''}${!shared && r.does ? ` <i>${does(r, k)}</i>` : ''}</span>${i == 0 ? (v.by || []).map(m => `<span class=by style="background:${/^(Fable|Opus|Sonnet)/.test(m) ? '#d97757' : /^DeepSeek/.test(m) ? '#4d6bfe' : '#f4f4f4'}" title="${m}">${m[0]}</span>`).join('') : ''}</div>
+      <div class=vh>${chip(k)}<span>${i == 0 ? v.label : ''}${!shared && r.does ? ` <i>${does(r, k)}</i>` : ''}</span>${i == 0 ? (v.by || []).map(m => `<span class=by title="${m}">${m[0]}</span>`).join('') : ''}</div>
       ${crop(d, v.crops[i])}</div>`;
     return head + (same ? `<div class="v all" style="grid-row:${at}/span 2"><div class=vh><i>Same in every version</i></div>${crop(d, V[0][1].crops[i])}</div>`
       + (last ? V.map((e, c, _, row = g) => note(e, c, row)).join('') + (take(2), '') : '') : V.map(cell).join(''))

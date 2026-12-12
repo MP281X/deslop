@@ -1,13 +1,4 @@
 {
-	"session-worker": {
-		"SessionStart": [
-			{
-				"type": "command",
-				"command": "printf '{\"injectSteps\":[{\"systemMessage\":{\"systemMessage\":\"Execution worker: %s\"}}]}\\n' \"$(hostname -s)\"",
-				"timeout": 5
-			}
-		]
-	},
 	"t3-only-tools": {
 		"PreToolUse": [
 			{

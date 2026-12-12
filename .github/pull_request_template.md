@@ -1,6 +1,6 @@
 **<outcome>**
 
-<!-- the approved cards' image, then each card's built recording under its one-line caption; a change with no card: Mermaid or a table -->
+<!-- Visible change, with or without a design card: attach safe, captioned proof from the build here. Screenshot for layout, video for interaction. Non-UI only: diagram or table if useful. -->
 
 <details><summary>Decisions</summary>
 
@@ -10,7 +10,7 @@
 
 <details><summary>Evidence</summary>
 
-<!-- each finish line, ticked, one short line; under it its proof; a recording that reaches a screen sits under its card's caption above, never a screenshot -->
+<!-- each finish line, ticked, one short line; check that the media above renders before marking ready -->
 
 </details>
 

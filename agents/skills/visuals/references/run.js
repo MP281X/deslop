@@ -1,12 +1,11 @@
 // Repo-agnostic CLI helper for visual audits, journey bundling, video cuts, and still crops.
-// Usage: node ~/.claude/skills/visuals/references/run.js <audit|journey|cut <cut.json>|crop <video> <sec> <x,y,w,h> <viewportW> <out.png>>
+// Usage: node references/run.js <audit|journey|cut <cut.json>|crop <video> <sec> <x,y,w,h> <viewportW> <out.png>>
 import {execFileSync} from 'node:child_process'
-import {chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs'
-import {homedir} from 'node:os'
-import {join} from 'node:path'
+import {chmodSync, mkdtempDisposableSync, readFileSync, writeFileSync} from 'node:fs'
+import {join, resolve} from 'node:path'
 
 const dir = import.meta.dirname
-const mediaDirs = [join(dir, '../../../../apps/stash/src/media'), join(homedir(), 'deslop/apps/stash/src/media')]
+const media = join(dir, '../../../../apps/stash/src/media')
 
 function emit(content, outPath) {
 	if (outPath) {
@@ -17,19 +16,15 @@ function emit(content, outPath) {
 	}
 }
 
-function ensureFfmpeg() {
-	const binDir = '/tmp/deslop-ffmpeg'
-	mkdirSync(binDir, {recursive: true})
+function mediaEnv(binDir) {
+	// A killed process may leave scratch binaries and frames behind in the worktree.
+	writeFileSync(join(binDir, '.gitignore'), '*\n')
 	for (const name of ['ffmpeg', 'ffprobe']) {
 		const target = join(binDir, name)
-		if (!existsSync(target)) {
-			const src = mediaDirs.map(d => join(d, `${name}.zst`)).find(existsSync)
-			if (!src) throw new Error(`Missing ${name}.zst in ${mediaDirs.join(' or ')}`)
-			execFileSync('zstd', ['-d', '-f', '-q', src, '-o', target], {stdio: 'inherit'})
-			chmodSync(target, 0o755)
-		}
+		execFileSync('zstd', ['-dq', join(media, `${name}.zst`), '-o', target], {stdio: 'inherit'})
+		chmodSync(target, 0o700)
 	}
-	return {...process.env, PATH: `${binDir}:${process.env.PATH ?? ''}`}
+	return {...process.env, TMPDIR: binDir, PATH: `${binDir}:${process.env.PATH ?? ''}`}
 }
 
 const rawArgs = process.argv.slice(2)
@@ -43,7 +38,8 @@ if (cmd === 'audit') {
 		.join('\n')
 	emit(`${bundle}\n`, args[0])
 } else if (cmd === 'cut') {
-	const env = ensureFfmpeg()
+	using scratch = mkdtempDisposableSync(resolve('.visuals-'))
+	const env = mediaEnv(scratch.path)
 	execFileSync(process.execPath, [join(dir, 'compare.js'), ...args], {env, stdio: 'inherit'})
 } else if (cmd === 'crop') {
 	const [video, sec, box, viewportW, out] = args
@@ -51,7 +47,8 @@ if (cmd === 'audit') {
 		console.error('Usage: run.js crop <video> <sec> <x,y,w,h> <viewportW> <out.png>')
 		process.exit(1)
 	}
-	const env = ensureFfmpeg()
+	using scratch = mkdtempDisposableSync(resolve('.visuals-'))
+	const env = mediaEnv(scratch.path)
 	const probe = execFileSync(
 		'ffprobe',
 		['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width', '-of', 'csv=p=0', video],
@@ -59,10 +56,26 @@ if (cmd === 'audit') {
 	).trim()
 	const k = Number(probe) / Number(viewportW)
 	const [x, y, w, h] = box.split(',').map(v => Math.round(Number(v) * k))
-	execFileSync('ffmpeg', ['-y', '-ss', sec, '-i', video, '-vf', `crop=${w}:${h}:${x}:${y}`, '-frames:v', '1', out], {
-		env,
-		stdio: 'inherit'
-	})
+	execFileSync(
+		'ffmpeg',
+		[
+			'-v',
+			'error',
+			'-y',
+			'-ss',
+			sec,
+			'-i',
+			video,
+			'-vf',
+			`crop=${w}:${h}:${x}:${y}`,
+			'-frames:v',
+			'1',
+			'-update',
+			'1',
+			out
+		],
+		{env, stdio: 'inherit'}
+	)
 } else {
 	console.error('Usage: run.js <audit|journey|cut <cut.json>|crop <video> <sec> <x,y,w,h> <viewportW> <out.png>>')
 	process.exit(1)

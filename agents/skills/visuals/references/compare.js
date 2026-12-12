@@ -1,4 +1,4 @@
-// node compare.js <cut.json>: cuts a Before and an After recording into one video, Before above After when the part of the page the steps use is wider than a phone's, else side by side; the tap and each step's `add`, `chg` and `del` boxes are dashed as in the prototype's cards; beside `out` it writes `-strip.png`, how After's screen changed frame by frame, and `-coverage.png`, what each After step touched; see SKILL.md.
+// node compare.js <cut.json>: cuts a Before and an After recording into one video, Before above After when the part of the page the steps use is wider than a phone's, else side by side; the tap and each step's `add`, `chg` and `del` boxes are dashed as in the prototype's cards; beside `out` it writes `-strip.png`, how After's screen changed frame by frame, and `-coverage.png`, what each After step touched; see recording.md.
 import {readFileSync} from 'node:fs'
 
 import {labelOf, load, timelineOf} from './compare-align.js'

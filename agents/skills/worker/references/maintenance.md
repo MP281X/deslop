@@ -1,6 +1,6 @@
 # Maintenance
 
-A pass runs Update, Reconcile, and Check on `worker`, reporting only faults, unplaced items (one row each, colored by action, with owner and future rule), and denied steps. Omit all-interface listeners, T3 updates or deleted files waiting on user restart, and active caches. Delete with `rm -r` or `sudo rm -r`, never `-f` (Codex blocks forced `rm`). A refusal or failure skips only its step.
+A pass runs Update, Reconcile, and Check on `worker`, reporting only faults, unplaced items (one row each, colored by action, with owner and future rule), and denied steps. Omit all-interface listeners, T3 updates or deleted files waiting on user restart, and active caches. Show each outside-repo write for approval before running it. A refusal or failure skips only its step.
 
 - **User-only:** `t3 update`, `t3 doctor --fix`, `t3 service restart`, reboots.
 - **Never touch:** history (T3 DBs/logs, `~/.claude/projects`, `~/.codex/sessions`, `~/.gemini/antigravity-cli/conversations`, `~/.t3/userdata/providers/antigravity`), credentials, production data, running jobs, or worktrees of running threads.
@@ -29,7 +29,7 @@ Remove undeclared recreatable state (previews, demos, scratch checkouts, stray c
 - **Worktrees & scratch:** a worktree stays while any thread with it as `worktreePath` (or that thread's `lineage.rootThreadId`) is unsettled (`settledAt`/`archived_at`/`deleted_at` null in `orchestration_v2_projection_threads`), or its branch has an open PR/MR. Otherwise stop its previews/processes, run `git worktree remove --force`, and `git worktree prune`. Remove `/tmp` or scratchpad checkouts with no process and untouched >24h.
 - **Root checkouts & caches:** clean `~/deslop` and `~/dual` (`git clean -dx -f` keeping `.env`) when no local thread uses them. Prune unused `ms-playwright`, `node-gyp`, `puppeteer`, `google-chrome-for-testing-headless` in `~/.cache`, `~/.npm/_npx`, `~/.bun` (when Dual is idle), old Claude versions in `~/.local/share/claude/versions`, old T3 versions (keep `activeVersion`, `ExecStart` launcher, and newer; skip during uncommitted update), `docker image/network/builder prune -a -f` (never `system prune`), and `pnpm store prune` when idle.
 - **Previews & containers:** stop previews and remove `tailscale serve` routes / Deploy `remove_exposure` with no backing listener. Remove Dual Postgres/OpenSandbox containers & volumes once their thread settles, plus leftover `testcontainers-ryuk-*` and unnamed test Postgres containers.
-- **Branches:** in each repo, fetch/prune and check non-default local/remote tips authored solely by the user (`dev@mp281x.xyz` on GitHub, `matteopaludgnach@datapizza.tech` on GitLab) with no open PR/MR, unsettled thread, or worktree. Unlink merged/closed PRs. Delete one branch per command after re-confirming `gh pr list --head <branch> --state open --json number -q length` prints `0` (`glab mr list --source-branch <branch>` empty) via `git branch -D` or `git push <remote> --delete <branch>`.
+- **Branches:** in each repo, fetch/prune and check non-default local/remote tips authored solely by the user (`dev@mp281x.xyz` on GitHub, `matteopaludgnach@datapizza.tech` on GitLab) with no open PR/MR, unsettled thread, or worktree. Unlink merged/closed PRs. Before deleting a branch, check all open heads with T3’s `pull_request_list` (all authors, every page). It only sees this thread’s repo. Skip deletion if the repo differs or results are incomplete. One branch per command: `git branch -D` or `git push <remote> --delete <branch>`.
 
 ## Check
 
@@ -43,21 +43,21 @@ Remove undeclared recreatable state (previews, demos, scratch checkouts, stray c
 Run after adding/removing a skill or when a harness replaces a link with a file (`~/.codex/skills` stays a real folder for `.system`).
 
 ```bash
+set -eu
 r=~/deslop/agents
 mkdir -p ~/.claude ~/.codex/rules ~/.codex/skills ~/.gemini/config
 ln -sfn $r/claude/settings.json ~/.claude/settings.json
 ln -sfn $r/preferences.md ~/.claude/CLAUDE.md
-rm -f ~/.claude/agents/pair.md
-[ -L ~/.claude/skills ] || mv ~/.claude/skills ~/.claude/skills.old 2>/dev/null
+if [ -d ~/.claude/skills ] && [ ! -L ~/.claude/skills ]; then mv -T ~/.claude/skills ~/.claude/skills.old; fi
 ln -sfn $r/skills ~/.claude/skills
-find ~/.codex/skills -maxdepth 1 -type l -delete
+find ~/.codex/skills -maxdepth 1 -type l -lname "$r/skills/*" ! -exec test -e {} \; -delete
 ln -sfn $r/skills/* ~/.codex/skills/
 ln -sfn $r/codex/config.toml ~/.codex/config.toml
 ln -sfn $r/preferences.md ~/.codex/instructions.md
 ln -sfn $r/codex/deny.rules ~/.codex/rules/deny.rules
 codex execpolicy check --rules ~/.codex/rules/deny.rules true
 ln -sfn $r/preferences.md ~/.gemini/AGENTS.md
-[ -L ~/.gemini/config/skills ] || mv ~/.gemini/config/skills ~/.gemini/config/skills.old 2>/dev/null
+if [ -d ~/.gemini/config/skills ] && [ ! -L ~/.gemini/config/skills ]; then mv -T ~/.gemini/config/skills ~/.gemini/config/skills.old; fi
 ln -sfn $r/skills ~/.gemini/config/skills
 ln -sfn $r/gemini/config.json ~/.gemini/config/config.json
 ln -sfn $r/gemini/hooks.json ~/.gemini/config/hooks.json

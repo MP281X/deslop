@@ -6,7 +6,6 @@
 		"BASH_DEFAULT_TIMEOUT_MS": "600000",
 		"BASH_MAX_TIMEOUT_MS": "3000000",
 		"CLAUDE_CODE_SILENT_TURN_REMINDER": "0",
-		"CLAUDE_CODE_THRIFTY_SONIC": "0",
 		"CLAUDE_CODE_TODO_REMINDER_MODE": "off",
 		"DESLOP_DOMAIN": "mp281x.xyz",
 		"GLAB_PAGER": "cat",
@@ -84,11 +83,6 @@
 	"disableClaudeAiConnectors": true,
 	"disableBundledSkills": true,
 	"allowedMcpServers": [{"serverUrl": "http://127.0.0.1:*/mcp"}, {"serverUrl": "https://gateway.mp281x.xyz/mcp"}],
-	"hooks": {
-		"SessionStart": [
-			{"hooks": [{"type": "command", "command": "printf 'Execution worker: %s\\n' \"$(hostname -s)\"", "timeout": 5}]}
-		]
-	},
 	"disableWorkflows": true,
 	"enabledPlugins": {
 		"plugin-authoring@builtin": false,

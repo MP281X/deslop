@@ -3,7 +3,6 @@ model_instructions_file = "instructions.md"
 web_search = "live"
 include_permissions_instructions = false
 include_collaboration_mode_instructions = false
-tool_output_token_limit = 25000
 background_terminal_max_timeout = 1500000
 
 [agents]
@@ -21,7 +20,6 @@ enabled = false
 [features]
 mcp_2026_07_28 = true
 skill_mcp_dependency_install = false
-skill_search = false
 tool_suggest = false
 remote_plugin = false
 plugin_sharing = false
@@ -29,16 +27,6 @@ sleep_tool = false
 apps = false
 plugins = false
 goals = false
-
-[[hooks.SessionStart]]
-[[hooks.SessionStart.hooks]]
-type = "command"
-command = "printf 'Execution worker: %s\n' \"$(hostname -s)\""
-timeout = 5
-
-# Codex runs a user hook only when this hash of its event and handler matches; app-server `hooks/list` prints the current one.
-[hooks.state."/home/mp281x/.codex/config.toml:session_start:0:0"]
-trusted_hash = "sha256:e963292c7825ded13e242a454d027809ac0c8eb1cabdb193f215e9e095109f5a"
 
 [shell_environment_policy]
 set = { DESLOP_DOMAIN = "mp281x.xyz", GLAB_PAGER = "cat", NO_COLOR = "1" }
