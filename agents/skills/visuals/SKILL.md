@@ -10,7 +10,7 @@ description: 'HTML proposals, comparisons, UI design, blind walks, recordings an
 Start with the task and the surrounding product. Remove steps and duplicate actions. Prefer layout and familiar, accessible symbols to explanatory copy. Use Mobbin to challenge an unresolved choice: flows for journeys, screens for layout. Inspect the images on the right platform and cite any reference shown.
 
 - **All surfaces, including proposals and MCP apps:** no nested cards. Put content directly on the canvas. Use spacing and 1px hairlines instead of padded boxes, repeated headings and colored edge accents. Keep key values, warnings and next actions visible without clicking.
-- **Web:** use the repo’s components and tokens.
+- **Web:** use the repo’s components and tokens. In tree filters, align checkboxes and counts, indent children and keep selected options visible even at zero.
 - **Deslop iOS:** use shared Effect UI and native Liquid Glass controls. Design one-handed folded and useful extra context open. Keep selection, focus, scroll and pending work across folds. Respond immediately, allow reversal and keep content still under the finger. Surface stale and failed reads.
 
 ## Showing a result or decision
