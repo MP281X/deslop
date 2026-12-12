@@ -13,8 +13,11 @@ enabled = false
 [cloud.skills]
 enabled = false
 
+[tools.experimental_request_user_input]
+enabled = false
+
 [features]
-default_mode_request_user_input = true
+default_mode_request_user_input = false
 memories = false
 goals = false
 browser_use = false

@@ -89,41 +89,32 @@ body{margin:0;--small:calc(var(--radius) * .6)}*{box-sizing:border-box}[hidden]{
 .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}.ch{font:600 10.5px/1.2 var(--font-mono);background:var(--muted);border:1px solid var(--border);border-radius:var(--small);padding:2px 6px}.ch.hot{border-color:color-mix(in oklch,var(--destructive) 50%,var(--border));color:var(--destructive)}
 @media(width < 520px){.tl-ax,.tl-r{grid-template-columns:1fr;gap:4px}.tl-ax>:first-child{display:none}.cmp{grid-template-columns:1fr}.cmp>div+div{padding:9px 0;border-left:none;border-top:1px solid var(--border)}.nodes{flex-direction:column}.n-arr{justify-content:center;transform:rotate(90deg)}}
 
-/* The view stays on the canvas. Only the controls carry selection state. */
 .pair{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:12px}
 .pair+.pair,.step{margin-top:10px}.step{margin-bottom:4px}
-.choice{min-width:0}.caption[data-vote]{min-height:44px;margin:0}[data-vote]{cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-[data-vote]>.crop{pointer-events:none}.crop img,.crop video{display:block;max-width:100%;width:auto;height:auto;margin-inline:auto;object-fit:contain;border-radius:var(--radius)}
+.choice{min-width:0}
+.crop img,.crop video{display:block;max-width:100%;width:auto;height:auto;margin-inline:auto;object-fit:contain;border-radius:var(--radius)}
 .choice>.crop>div{max-width:100%;margin-inline:auto}
 .caption{display:flex;align-items:center;gap:8px;min-height:28px;margin-bottom:6px;font-size:13px;font-weight:500}
 .letter{display:grid;place-items:center;min-width:28px;height:28px;padding:0 7px;background:var(--popover);border:1px solid var(--input);border-radius:var(--radius);color:var(--foreground);font-weight:500}
-[data-vote].on .letter{background:var(--primary);border-color:var(--primary);color:var(--primary-foreground)}
-[data-vote]:focus-visible{outline:none}[data-vote]:focus-visible .letter{outline:2px solid var(--ring);outline-offset:1px}
-@media(hover:hover){[data-vote]:not(.on):hover .letter,.ans.has:hover svg{background:var(--secondary)}}
-[data-vote]:active .letter,.ans.has:active svg{transform:scale(.97)}
 /* T3 mobile reserves the taller adjacent sample. Change columns at a sampled width. */
-@media(width < 520px){.dec:not(.diff) .pair{grid-template-columns:1fr}.choice[data-vote]{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:8px}.choice[data-vote]:has(.caption span){display:block}.letter{min-width:32px;height:32px}}
+@media(width < 520px){.dec:not(.diff) .pair{grid-template-columns:1fr}.letter{min-width:32px;height:32px}}
 .diff .caption{min-height:0;color:var(--muted-foreground)}
 .diff .pair{row-gap:0}.diff .choice{display:grid;grid-row:span 2;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
 .crop .ctx{opacity:.5}.crop :is(.add,.chg,.del,.tap){outline:1.5px dashed var(--ring);outline-offset:2px}
 .key{display:flex;align-items:center;gap:12px;margin:8px 0 0;color:var(--muted-foreground);font-size:12px}
 .key span{display:inline-flex;align-items:center;gap:5px}.key span:before{content:"";width:12px;height:9px;border:1.5px dashed var(--c);border-radius:calc(var(--small) / 2)}
 .crop .add{outline-color:var(--success)}.crop .chg{outline-color:var(--warning)}.crop .del{outline-color:var(--destructive)}
-/* Keep the copy row the same height when several answers are selected. */
-.ans{display:flex;align-items:center;gap:8px;height:40px;margin-top:8px;color:var(--muted-foreground);border-top:1px solid var(--border)}
-.ans code{flex:1;min-width:0;white-space:pre;overflow:hidden;text-overflow:ellipsis;font:inherit}
-.ans.has{cursor:pointer;color:var(--foreground)}.ans svg{width:32px;height:32px;padding:8px;border-radius:var(--radius);flex:none}.ans:not(.has) svg{visibility:hidden}
 </style></head><body><div id="out"></div><script>
 // Runs once the cards/sections below are read.
 addEventListener('DOMContentLoaded', () => {
 document.head.insertAdjacentHTML('beforeend', `<style>${APP_CSS}</style>`);
-const P = {}, DECS = typeof DECISIONS !== 'undefined' ? DECISIONS : [], SECS = typeof SECTIONS !== 'undefined' ? SECTIONS : [];
+const DECS = typeof DECISIONS !== 'undefined' ? DECISIONS : [], SECS = typeof SECTIONS !== 'undefined' ? SECTIONS : [];
 const PICK = new URLSearchParams(location.search).get('v')?.split(',');
 const isChoice = d => !('After' in d.versions);
 const first = typeof FIRST === 'undefined' ? undefined : FIRST;
 let next = first;
 const SHOWN = DECS.map((d,i) => {
-  // Diffs keep their positional handoff IDs (1After, 2After) without taking a question number.
+  // Diffs keep their positional handoff IDs (1After, 2After) without taking a decision number.
   const no = d.no ?? (isChoice(d) ? next ?? 1 : (first ?? 1) + i);
   if (isChoice(d)) {
     if (!Number.isInteger(no) || no < 1 || (next !== undefined && no !== next)) console.warn('Number decisions consecutively');
@@ -141,8 +132,7 @@ function card(d, no) {
   if (diff && versions[0][0] === 'After') versions.reverse();
   const rows = d.rows || [{}];
   const question = !PICK && isChoice(d);
-  const vote = question && !d.native;
-  const crop = (html, inert = false) => `<div class=crop${inert ? " inert" : ""}><div${d.w ? ` style="width:${d.w}px"` : ''}>${html?.trim() || tag('Missing capture', 'no')}</div></div>`;
+  const crop = html => `<div class=crop><div${d.w ? ` style="width:${d.w}px"` : ''}>${html?.trim() || tag('Missing capture', 'no')}</div></div>`;
   const body = rows.map((r, i) => {
     const shared = typeof r.does === 'string';
     const step = shared ? `<div class=step>${r.does}</div>` : '';
@@ -150,12 +140,10 @@ function card(d, no) {
     if (same && (shared || !r.does)) return step + crop(versions[0][1].crops[i]);
     const cells = versions.map(([k, v]) => {
       const title = v.label || ({Today: 'Before', After: 'After'})[k];
-      const label = [(diff || !d.blind) && title, !shared && r.does?.[k], vote && !d.blind && k === d.pick && 'My pick'].filter(Boolean).join(' · ');
+      const label = [(diff || !d.blind) && title, !shared && r.does?.[k], question && !d.blind && k === d.pick && 'My pick'].filter(Boolean).join(' · ');
       const letter = question ? `<b class=letter>${k}</b>` : '';
-      const media = /<(video|audio)\b/i.test(v.crops[i]);
-      const action = vote ? ` role="button" tabindex="0" data-vote="${no} ${k}"` : '';
-      const caption = letter || label ? `<div class=caption${media ? action : ''}>${letter}${label ? `<span>${label}</span>` : ''}</div>` : '';
-      return `<div class=choice${media ? '' : action}>${caption}${crop(v.crops[i], vote && !media)}</div>`;
+      const caption = letter || label ? `<div class=caption>${letter}${label ? `<span>${label}</span>` : ''}</div>` : '';
+      return `<div class=choice>${caption}${crop(v.crops[i])}</div>`;
     });
     return step + `<div class=pair style="--n:${cells.length}">${cells.join('')}</div>`;
   }).join('');
@@ -165,37 +153,18 @@ function card(d, no) {
   }
   return `<section class="dec${diff ? ' diff' : ''}"><div class=sec-h>${question ? `<small>${no}</small>` : ''}<b>${d.name}</b>${d.tag ? `<small>${d.tag}</small>` : ''}</div>${body}</section>`;
 }
-const COPY = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="5" width="9" height="9" rx="2"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>`;
-const DONE = `<svg viewBox="0 0 16 16" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round"><path d="M3 8.5l3.2 3L13 4.5"/></svg>`;
-const $ans = () => Object.keys(P).map(n => `${n}. ${P[n].length > 1 ? `between ${P[n].slice(0, -1).join(', ')} and ${P[n].at(-1)}` : P[n][0]}`).join('\n');
-function draw() {
-  out.innerHTML = (PICK ? '' : SECS.map(section).join('')) + SHOWN.map(d => card(d, d.no)).join('');
-  if (out.querySelector('[data-vote]')) out.insertAdjacentHTML('beforeend', `<div class=ans role="button" tabindex="0" aria-label="Copy picks"><code></code>${COPY}</div>`);
-}
 // Self-checks surfaced as html_preview console warnings.
 for (const d of SHOWN) { const V = Object.entries(d.versions), w = m => console.warn(`${d.no}: ${m}`);
   if (V.filter(([k]) => k != 'Today').length > 3) w('more than three versions: drop near-copies');
-  if (!PICK && !d.native && !d.blind && isChoice(d) && !d.pick) w('set a pick after comparing or use blind:true for a vote');
+  if (!PICK && !d.blind && isChoice(d) && !d.pick) w('set a pick after comparing or use blind:true');
   if (!PICK && d.pick && !Object.hasOwn(d.versions, d.pick)) w('pick is not a displayed option');
   for (const [k, v] of V) {
     if (v.crops.length !== (d.rows?.length ?? 1) || v.crops.some(c => !c?.trim())) w(`${k} needs a capture for each state`);
     if (v.label?.length > 60) w(`${k}'s label is ${v.label.length} chars: draw it instead`);
   }
 }
-document.body.onkeydown = e => {
-  if (e.target.matches('[data-vote],.ans') && ['Enter',' '].includes(e.key)) { e.preventDefault(); e.target.click() }
-};
-document.body.onclick = e => {
-  const v = e.target.closest('[data-vote]'); if (v) { const [n, k] = v.dataset.vote.split(' '), p = P[n] || [];
-    P[n] = p.includes(k) ? p.filter(x => x != k) : [...p, k].sort((a, b) => (a == 'Today' ? -1 : b == 'Today' ? 1 : a < b ? -1 : 1)); if (!P[n].length) delete P[n]; return mark() }
-  const c = e.target.closest('.ans'); if (c && $ans()) copy(c) };
-async function copy(c) { try { await navigator.clipboard.writeText($ans()) } catch { const t = document.createElement('textarea'); t.value = $ans(); t.readOnly = true; t.style.cssText = 'position:fixed;inset:0;opacity:0'; document.body.append(t); t.focus({preventScroll:true}); t.select(); const ok = document.execCommand('copy'); t.remove();
-  if (!ok) { const code = c.querySelector('code'); code.textContent = $ans(); getSelection().selectAllChildren(code); return } } c.querySelector('svg').outerHTML = DONE }
-function mark() { for (const c of out.querySelectorAll('[data-vote]')) { const [n, k] = c.dataset.vote.split(' '); c.classList.toggle('on', !!P[n]?.includes(k)); c.setAttribute('aria-pressed', c.classList.contains('on')) }
-  const a = document.querySelector('.ans'); if (!a) return; a.classList.toggle('has', !!$ans()); a.querySelector('code').textContent = $ans().replaceAll('\n', '   ·   ') || 'Tap to select'; a.querySelector('svg').outerHTML = COPY }
-draw(); mark();
-// Catch static A/B mockups, duplicate prompts and controls lost to identical crops.
-if (out.querySelector('.sec :is(.pair,.choice,.letter,.variant,[data-vote])')) console.warn('Use DECISIONS for A/B options');
+out.innerHTML = (PICK ? '' : SECS.map(section).join('')) + SHOWN.map(d => card(d, d.no)).join('');
+if (out.querySelector('.sec :is(.pair,.choice,.letter,.variant)')) console.warn('Use DECISIONS for A/B options');
 const seen = new Set();
 for (const el of out.querySelectorAll('.sec-h b,.sec-h small:last-child,.recap > div')) {
   const text = el.innerText.trim().toLowerCase().replace(/\s+/g,' ');
@@ -215,11 +184,6 @@ for (let i = 1; i < topics.length; i++) {
     console.warn('Stack separate topics vertically; compare versions side by side'); break;
   }
 }
-for (const choice of out.querySelectorAll('[data-vote]')) {
-  const view = choice.closest('.choice').querySelector('.crop');
-  const label = [choice.dataset.vote, choice.closest('.choice').querySelector('.caption span')?.innerText, view.innerText, ...Array.from(view.querySelectorAll('img,video,audio'), el => el.alt || el.getAttribute('aria-label'))];
-  choice.setAttribute('aria-label', label.filter(Boolean).join(', '));
-}
 // Anti-slop and zero-click DOM checks.
 if (out.querySelector(':is(.card, [data-slot="card"]) :is(.card, [data-slot="card"])')) console.warn('nested cards: flatten the inner card into a row');
 if (out.querySelector('[role="tab"], details:not([open])')) console.warn('zero-click violation: remove tabs or collapsed panels');
@@ -231,13 +195,10 @@ for (const el of out.querySelectorAll('*')) { const s = getComputedStyle(el);
 <!-- CARDS -->
 <script>
 /* SECTIONS: standalone topics, one per row. Helpers: plugboard, timeline, compare, table, nodes.
-   DECISIONS: Today and After compare the same UI without a vote. Use matched crops at phone width.
-   For a T3 question set FIRST, then use {name, native:true, versions:{A:{crops:…}, B:{crops:…}}}. ?v=12A selects a handoff.
+   DECISIONS: Today and After compare the same UI. Use matched crops at phone width.
+   For alternatives set FIRST, then use {name, pick:"A", versions:{A:{crops:…}, B:{crops:…}}}. ?v=12A selects a handoff.
    Crop helpers: ic, row, btn, code, flow. */
-const SECTIONS = [{
-  title: 'Trips · Connection loss', tag: 'Awaiting approval',
-  body: recap([['Tickets', 'Keep saved tickets available.'], ['Delete', 'Hide until the next successful refresh.']]),
-}];
+const SECTIONS = [];
 const DECISIONS = [{
   name: 'Swipe after a failed refresh', tag: 'Mock',
   versions: {
