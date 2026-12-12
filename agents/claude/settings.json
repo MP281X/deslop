@@ -16,7 +16,6 @@
 			"Agent",
 			"ListAgents",
 			"SendMessage",
-			"AskUserQuestion",
 			"ScheduleWakeup",
 			"CronCreate",
 			"CronDelete",

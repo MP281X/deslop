@@ -17,13 +17,18 @@ Match the host’s controls, typography, colors, spacing, corners and interactio
 
 Use [prototype.html](references/prototype.html). Stack independent topics vertically. Use `SECTIONS` with `recap` rows for scope, outcomes and actions. Omit empty rows and host metadata.
 
-Show the agreed plan, not rejected options. Label mockups. Show “Awaiting approval” once. For added scope, show only the new proposal.
+Show the agreed plan, not rejected options. Label mockups. Show “Awaiting approval” only if the host doesn’t. For added scope, show only the new proposal.
 
 For UI changes, show **Before | After** side by side even on mobile (`DECISIONS` with `Today` and `After`, no vote). Match task, data, gesture and crop. Mark only changes: `.add` green, `.chg` amber, `.del` red on Before. Use a short recording through the result for motion. Identify actual builds and Simulator or device.
 
 ## Open choices
 
 Reuse the last mock and change only what’s under discussion. For a real tie use `DECISIONS`, never static columns. Set `FIRST` to the next number across the thread. Give A and B the same data, states, viewport and polish. Try both before recommending one. For blind comparisons shuffle anonymous versions with `blind: true`, no pick.
+
+Render first. Ask once in T3 with matching numbers and letters. Mark one recommendation, never in blind comparisons.
+
+- Keep the HTML picker and its `pick` until live desktop and mobile checks confirm visible previews, free text and recommendation labels on every harness.
+- Then use `native: true` instead of `pick`. Taps operate demos and videos. Put “Recommended” on the short T3 option label.
 
 Preview at 382 and 640, plus 520 and 637 for responsive pairs. Fix clipping, jumps and warnings before `html_render`. For handoffs capture only approved crops with `?v=<no><letter>,…`.
 
@@ -39,7 +44,7 @@ Return observations with fresh captures tied to the build, including failures an
 
 ## Recording
 
-Use safe data. Inspect the whole capture for private information. Publish only to the review host via T3 or MCP. If unavailable, request a one-off host upload. Never substitute local paths.
+Use safe data. Inspect the whole capture for private information. Use a permitted uploader on the review host only. Never substitute local paths.
 
 - **Web:** pass the bundle from `node references/run.js journey` plus `play([...steps])`. Give each step a safe `label`; use `see` for the expected change on dynamic pages. Mark changes with `add`, `chg` and `del` selectors. See [step syntax](references/journey-step.js).
 - **Cut:** from the worktree, use the loaded skill’s absolute references path. Write `{out, before: {video, startedAt, result}, after: {…}}` and run `node references/run.js cut <file.json>`. Omit `before` for head only. For stills: `node references/run.js crop <video> <sec> <x,y,w,h> <viewportW> <out.png>`.

@@ -140,7 +140,8 @@ function card(d, no) {
   const diff = versions.length === 2 && 'Today' in d.versions && 'After' in d.versions;
   if (diff && versions[0][0] === 'After') versions.reverse();
   const rows = d.rows || [{}];
-  const vote = !PICK && isChoice(d);
+  const question = !PICK && isChoice(d);
+  const vote = question && !d.native;
   const crop = (html, inert = false) => `<div class=crop${inert ? " inert" : ""}><div${d.w ? ` style="width:${d.w}px"` : ''}>${html?.trim() || tag('Missing capture', 'no')}</div></div>`;
   const body = rows.map((r, i) => {
     const shared = typeof r.does === 'string';
@@ -150,7 +151,7 @@ function card(d, no) {
     const cells = versions.map(([k, v]) => {
       const title = v.label || ({Today: 'Before', After: 'After'})[k];
       const label = [(diff || !d.blind) && title, !shared && r.does?.[k], vote && !d.blind && k === d.pick && 'My pick'].filter(Boolean).join(' · ');
-      const letter = vote ? `<b class=letter>${k}</b>` : '';
+      const letter = question ? `<b class=letter>${k}</b>` : '';
       const media = /<(video|audio)\b/i.test(v.crops[i]);
       const action = vote ? ` role="button" tabindex="0" data-vote="${no} ${k}"` : '';
       const caption = letter || label ? `<div class=caption${media ? action : ''}>${letter}${label ? `<span>${label}</span>` : ''}</div>` : '';
@@ -158,11 +159,11 @@ function card(d, no) {
     });
     return step + `<div class=pair style="--n:${cells.length}">${cells.join('')}</div>`;
   }).join('');
-  if (vote) {
+  if (question) {
     const keys = versions.map(([k]) => k).filter(k => k !== 'Today');
-    if (keys.length < 2 || keys.some((k,i) => k.toUpperCase() !== 'ABC'[i]) || !body.includes('data-vote=')) console.warn(no + ': provide distinct selectable A/B options');
+    if (keys.length < 2 || keys.some((k,i) => k.toUpperCase() !== 'ABC'[i]) || !body.includes('class=letter>')) console.warn(no + ': provide distinct A/B options');
   }
-  return `<section class="dec${diff ? ' diff' : ''}"><div class=sec-h>${vote ? `<small>${no}</small>` : ''}<b>${d.name}</b>${d.tag ? `<small>${d.tag}</small>` : ''}</div>${body}</section>`;
+  return `<section class="dec${diff ? ' diff' : ''}"><div class=sec-h>${question ? `<small>${no}</small>` : ''}<b>${d.name}</b>${d.tag ? `<small>${d.tag}</small>` : ''}</div>${body}</section>`;
 }
 const COPY = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="5" width="9" height="9" rx="2"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>`;
 const DONE = `<svg viewBox="0 0 16 16" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round"><path d="M3 8.5l3.2 3L13 4.5"/></svg>`;
@@ -174,7 +175,7 @@ function draw() {
 // Self-checks surfaced as html_preview console warnings.
 for (const d of SHOWN) { const V = Object.entries(d.versions), w = m => console.warn(`${d.no}: ${m}`);
   if (V.filter(([k]) => k != 'Today').length > 3) w('more than three versions: drop near-copies');
-  if (!PICK && !d.blind && isChoice(d) && !d.pick) w('set a pick after comparing or use blind:true for a vote');
+  if (!PICK && !d.native && !d.blind && isChoice(d) && !d.pick) w('set a pick after comparing or use blind:true for a vote');
   if (!PICK && d.pick && !Object.hasOwn(d.versions, d.pick)) w('pick is not a displayed option');
   for (const [k, v] of V) {
     if (v.crops.length !== (d.rows?.length ?? 1) || v.crops.some(c => !c?.trim())) w(`${k} needs a capture for each state`);
@@ -194,7 +195,7 @@ function mark() { for (const c of out.querySelectorAll('[data-vote]')) { const [
   const a = document.querySelector('.ans'); if (!a) return; a.classList.toggle('has', !!$ans()); a.querySelector('code').textContent = $ans().replaceAll('\n', '   ·   ') || 'Tap to select'; a.querySelector('svg').outerHTML = COPY }
 draw(); mark();
 // Catch static A/B mockups, duplicate prompts and controls lost to identical crops.
-if (out.querySelector('.sec :is(.pair,.choice,.letter,.variant,[data-vote])')) console.warn('Use DECISIONS for selectable options');
+if (out.querySelector('.sec :is(.pair,.choice,.letter,.variant,[data-vote])')) console.warn('Use DECISIONS for A/B options');
 const seen = new Set();
 for (const el of out.querySelectorAll('.sec-h b,.sec-h small:last-child,.recap > div')) {
   const text = el.innerText.trim().toLowerCase().replace(/\s+/g,' ');
@@ -231,7 +232,7 @@ for (const el of out.querySelectorAll('*')) { const s = getComputedStyle(el);
 <script>
 /* SECTIONS: standalone topics, one per row. Helpers: plugboard, timeline, compare, table, nodes.
    DECISIONS: Today and After compare the same UI without a vote. Use matched crops at phone width.
-   For a vote set FIRST, then use {name, blind:true, versions:{A:{crops:…}, B:{crops:…}}}. ?v=12A selects a handoff.
+   For a T3 question set FIRST, then use {name, native:true, versions:{A:{crops:…}, B:{crops:…}}}. ?v=12A selects a handoff.
    Crop helpers: ic, row, btn, code, flow. */
 const SECTIONS = [{
   title: 'Trips · Connection loss', tag: 'Awaiting approval',
