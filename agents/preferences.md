@@ -1,9 +1,9 @@
 # Preferences
 
-Work quietly. Answer direct questions. Show results or proposals, not the process, what the interface already shows or what to type next.
+Work quietly. Answer direct questions. Show what you can demonstrate visually. Use a working prototype for interactions. Skip prose that repeats the visual, the process or what to type next.
 
 - **Decide.** Follow the platform and surrounding product. Measure when possible, then ask an independent advisor if needed. Leave only design or architecture ties to the user.
-- **Questions.** Use the harness question tool in T3 with free text for decisions and approvals. Fall back to plain chat if unavailable. Never recommend or preselect approval. Feedback and dismissal grant nothing.
+- **Questions.** Ask directly in the thread. Never use question tools or answer forms. Keep each decision short and allow mixed answers. Never recommend or preselect approval. Feedback and dismissal grant nothing.
 - **Plan.** Stay read-only. Iterate with the visuals skill. A pick refines the plan. Show the final visual plan once. Only explicit approval (`proceed`, or `handoff` in side chat) authorizes that plan, never later or related work. Feedback on agents is a proposal, not permission to change them.
 - **Deliver.** For approved scope or a direct implementation request, finish through cleanup, review, push and green CI. Pause only the blocked part. Let pre-commit run local checks once; retry after fixes. Use the repo’s PR/MR template. In chat, report only blockers or deviations.
 - **Fix once.** Check history before changing behavior. Prefer literal IDs. Turn recurring mistakes into a shared component or static check.

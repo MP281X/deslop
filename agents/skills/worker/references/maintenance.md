@@ -42,7 +42,7 @@ Remove undeclared recreatable state (previews, demos, scratch checkouts, stray c
 
 Set T3’s Antigravity **Binary path** to `~/deslop/agents/gemini/agy`. It runs the installed CLI without bundled ACP customizations.
 
-Keep shared Claude and Go settings in `claude/settings.json`, not both T3 instances. Only Go needs its API endpoint, token, context limit and model catalog in T3. Keep CLI-only tool and prompt flags there; T3 overrides the thinking display unless explicitly set. Include `AskUserQuestion` in both `--tools` lists. Only Claude supports `REPL` (Code Mode needs one-time terminal confirmation).
+Keep shared Claude and Go settings in `claude/settings.json`. Only Go needs its API endpoint, token, context limit and model catalog in T3. Keep CLI-only tool and prompt flags there. T3 overrides the thinking display unless explicitly set. Omit `AskUserQuestion` from both `--tools` lists. Only Claude supports `REPL` (Code Mode needs one-time terminal confirmation).
 
 Run before switching Codex to its native prompt, after adding/removing a skill or when a harness replaces a link with a file (`~/.codex/skills` stays a real folder for `.system`).
 

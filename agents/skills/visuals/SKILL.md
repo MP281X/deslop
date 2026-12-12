@@ -15,20 +15,19 @@ Match the host’s controls, typography, colors, spacing, corners and interactio
 
 ## Visual plans
 
-Use [prototype.html](references/prototype.html). Stack independent topics vertically. Use `SECTIONS` with `recap` rows for scope, outcomes and actions. Omit empty rows and host metadata.
+Use [prototype.html](references/prototype.html). Show the result in the thread before asking for feedback. Make the actual controls work with realistic sample data. Show loading, failure and recovery when relevant. Reserve prose for constraints, evidence and decisions the demo cannot convey.
+
+Stack independent topics vertically. Use `SECTIONS` for standalone demos. Omit empty rows and host metadata.
 
 Show the agreed plan, not rejected options. Label mockups. Show “Awaiting approval” only if the host doesn’t. For added scope, show only the new proposal.
 
-For UI changes, show **Before | After** side by side even on mobile (`DECISIONS` with `Today` and `After`, no vote). Match task, data, gesture and crop. Mark only changes: `.add` green, `.chg` amber, `.del` red on Before. Use a short recording through the result for motion. Identify actual builds and Simulator or device.
+For UI changes, show **Before | After** side by side even on mobile (`DECISIONS` with `Today` and `After`). Match task, data, gesture and crop. Mark only changes with `.add` green, `.chg` amber, `.del` red on Before. Use a short recording through the result for motion. Identify actual builds and Simulator or device.
 
 ## Open choices
 
 Reuse the last mock and change only what’s under discussion. For a real tie use `DECISIONS`, never static columns. Set `FIRST` to the next number across the thread. Give A and B the same data, states, viewport and polish. Try both before recommending one. For blind comparisons shuffle anonymous versions with `blind: true`, no pick.
 
-Render first. Ask once in T3 with matching numbers and letters. Mark one recommendation, never in blind comparisons.
-
-- Keep the HTML picker and its `pick` until live desktop and mobile checks confirm visible previews, free text and recommendation labels on every harness.
-- Then use `native: true` instead of `pick`. Taps operate demos and videos. Put “Recommended” on the short T3 option label.
+Ask in the thread using the labels on the mockups. Accept combinations in the reply. Keep taps and keyboard input available for the demo. A comparison never collects answers or grants approval.
 
 Preview at 382 and 640, plus 520 and 637 for responsive pairs. Fix clipping, jumps and warnings before `html_render`. For handoffs capture only approved crops with `?v=<no><letter>,…`.
 
