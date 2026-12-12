@@ -7,7 +7,7 @@ Actions use their major tag, such as `actions/cache@v6`, never a commit; `setup-
 
 ## A new app
 
-1. Add it by hand to `deploy.yaml`'s Publish changed packages list; an iPhone app also to Find iPhone builds without a TestFlight receipt and `simulator.yaml`.
+1. Both workflows discover apps under `apps/` automatically.
 2. iPhone, by the user before the first upload: register the app and extension IDs with the capabilities their entitlements need. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, a free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access. In its TestFlight tab, add an internal group with access to all builds and the other apps' testers.
 3. First npm publish, from `apps/<name>`, packed as Release does:
 
@@ -46,15 +46,15 @@ Public TestFlight and App Store release are separate outward actions.
 
 ## Simulator builds
 
-`simulator.yaml` builds only a stack's top commit: it skips a commit that another branch builds on or a newer push replaced (`.github/stack-top.sh`), and a queued build whose commit was replaced that way stops when it starts. The app bundles the JavaScript of the commit that built it. From that commit's worktree, with nothing uncommitted under the app or `packages`, download the matching build:
+`simulator.yaml` builds only a stack's top commit: it skips a commit that another branch builds on or a newer push replaced (`.github/iphone.sh`), and a queued build whose commit was replaced that way stops when it starts. The app bundles the JavaScript of the commit that built it. From that commit's worktree, with nothing uncommitted under the app or `packages`, download the matching build:
 
 ```bash
-native=$(cd apps/stash && vp exec deslop-iphone fingerprint)
-bundle=$(git rev-parse HEAD:apps/stash HEAD:packages HEAD:tools/build HEAD:package.json HEAD:pnpm-lock.yaml HEAD:pnpm-workspace.yaml HEAD:vite.config.ts)
-fingerprint=$(printf '%s\n' "$native" "$bundle" | sha256sum | cut -c1-64)
-recipe=$(git rev-parse HEAD:.github/workflows/simulator.yaml | sha256sum | cut -c1-12)
-run=$(gh api "repos/MP281X/deslop/actions/artifacts?name=stash-simulator-$fingerprint-$recipe" --jq '[.artifacts[] | select(.expired | not) | .workflow_run.id] | first // empty')
-gh run download "$run" --name stash-simulator-$fingerprint-$recipe --dir /tmp/stash-sim
+set -eo pipefail
+source .github/iphone.sh
+artifact=$(simulator_artifact stash)
+run=$(gh api "repos/MP281X/deslop/actions/artifacts?name=$artifact" --jq '[.artifacts[] | select(.expired | not) | .workflow_run.id] | first // empty')
+test -n "$run"
+gh run download "$run" --name "$artifact" --dir /tmp/stash-sim
 tar -xzf /tmp/stash-sim/simulator.tar.gz -C /tmp/stash-sim
 ```
 

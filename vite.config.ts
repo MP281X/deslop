@@ -185,10 +185,7 @@ export default defineConfig({
 					'vp run fallow'
 				]
 			},
-			'prepare:web': {
-				cache: false,
-				command: ['deslop-lint app-files', 'vp run --no-cache --filter "./apps/*" configure:web']
-			},
+			'prepare:web': {cache: false, command: ['deslop-lint app-files', 'vp run --filter "./apps/*" configure:web']},
 			test: 'vp run -r --parallel test'
 		}
 	},
