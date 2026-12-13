@@ -42,6 +42,15 @@ export const DetailDrawn = Mount.makeStream('SplitDetailDrawn', {args: {}}, (nod
 	)
 )
 
+// Selectors in a comma list use document order, so a heading would beat the action below it.
+function fallback(pane: HTMLElement) {
+	return (
+		pane.querySelector<HTMLElement>('[data-recovery] button:enabled') ??
+		pane.querySelector<HTMLElement>('a[aria-current="true"]') ??
+		pane.querySelector<HTMLElement>('header > h1[tabindex], [data-back]')
+	)
+}
+
 // Both keyed columns stay mounted. Restore only the pane that CSS just revealed.
 export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: unknown) =>
 	watch<never>(() => {
@@ -87,11 +96,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 				// A full-screen reader hides both columns. Returning to the same one restores its link, too.
 				if (state.pane.checkVisibility()) {
 					const prior = focused.get(state.pane)
-					const target =
-						prior?.isConnected === true
-							? prior
-							: (state.pane.querySelector<HTMLElement>('a[aria-current="true"]') ??
-								state.pane.querySelector<HTMLElement>('header > h1[tabindex]'))
+					const target = prior?.isConnected === true ? prior : fallback(state.pane)
 					target?.focus({preventScroll: true})
 					return
 				}
@@ -99,11 +104,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 					if (pane.checkVisibility()) {
 						const prior = focused.get(pane)
 						const target =
-							pane.getAttribute('data-pane') === 'list' && prior?.isConnected === true
-								? prior
-								: pane.querySelector<HTMLElement>(
-										'[data-recovery] button, a[aria-current="true"], header > h1[tabindex], [data-back]'
-									)
+							pane.getAttribute('data-pane') === 'list' && prior?.isConnected === true ? prior : fallback(pane)
 						target?.focus({preventScroll: true})
 						return
 					}
