@@ -3,8 +3,8 @@ import {Array, Effect, Function, Option, Predicate, pipe} from 'effect'
 import {Component, Mount} from 'effect/ui'
 
 import '@deslop/components/web/gateway.css'
-import {accountNotice, shellProblem} from '@deslop/components/shell'
-import {webComponents} from '@deslop/components/web/components'
+import {shellProblem} from '@deslop/components/shell'
+import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, rangeControl, section, sheet, splitPane} from '@deslop/components/web/split'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -125,7 +125,8 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 						subtitle: Option.getOrUndefined(screen.directory.lists.note),
 						title: 'Gateway'
 					},
-					retry: screen.retry
+					retry: screen.retry,
+					workspace: 'gateway'
 				}),
 				...Option.toArray(
 					Option.map(screen.directory.entrySheet, entry =>
@@ -141,7 +142,7 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 						})
 					)
 				),
-				...Option.toArray(accountNotice(h, ui, screen.signOutProblem))
+				...Option.toArray(accountNotice(h, screen.signOutProblem))
 			)
 		},
 		onSome: Function.identity

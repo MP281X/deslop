@@ -10,7 +10,7 @@ import type {PhoneHost} from '@deslop/components/native/grouped'
 import type {Leaf} from '@deslop/components/native/pane'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
-import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
+import {NativeTheme, frame} from '@deslop/components/native/theme'
 import type {PaneRead} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 
@@ -34,8 +34,8 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 			}
 			const page: OpmScreen['reader'] = screen.reader
 			// The page's size is the screen's, so a fold or a rotation keeps the place.
-			const frame = page === undefined ? h.view : screen.readerLayout(h.view, 'layout')
-			const sized = page === undefined ? frame : screen.selection.back(frame, 'accessibilityEscape')
+			const view = page === undefined ? h.view : screen.readerLayout(h.view, 'layout')
+			const sized = page === undefined ? view : screen.selection.back(view, 'accessibilityEscape')
 			const presentation =
 				// A turn whose place could not be saved is the system's alert, once per failed write.
 				overlay(h, system, {
@@ -84,7 +84,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 								),
 								presentation
 							)
-			return sized.style(NATIVE_STYLES[scheme].frame).children(stack)
+			return sized.style(frame(scheme)).children(stack)
 		})
 	})
 }

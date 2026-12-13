@@ -11,7 +11,7 @@ import type {ColumnOptions} from '@deslop/components/native/split'
 import {splitPane} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
-import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
+import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY, shownItem} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
@@ -184,7 +184,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 				})
 			})
 		)
-		return h.view.style(NATIVE_STYLES[scheme].frame).children(
+		return h.view.style(frame(scheme)).children(
 			splitPane<never>(h, system, {
 				detail,
 				list: {

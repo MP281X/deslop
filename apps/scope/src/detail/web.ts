@@ -2,6 +2,7 @@ import {Array, Function, Option, pipe} from 'effect'
 
 import {countFormat} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
+import {colors} from '@deslop/components/styles'
 import {kpiStrip} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -18,9 +19,6 @@ import {operationLine} from '#directory/screen.ts'
 import {levelMark, retryRow} from '#list/web.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
 import {spanChart} from '#traces/web.ts'
-
-const ERROR = 'var(--design-error)'
-const HUE = 'var(--design-accent-scope)'
 
 type Ready = Extract<ScopeScreen['detail'], {state: 'ready'}>
 
@@ -40,7 +38,7 @@ function logs(h: WebHost, screen: ScopeScreen, scope: LogScope, title: string, p
 		section(h, `logs:${scope}`, title, [
 			...Array.map(page.entries, log =>
 				row(h, {
-					color: log.failed ? ERROR : undefined,
+					color: log.failed ? colors.error : undefined,
 					id: log.id,
 					mark: levelMark(h, log.level),
 					mono: true,
@@ -51,7 +49,7 @@ function logs(h: WebHost, screen: ScopeScreen, scope: LogScope, title: string, p
 			),
 			page.more &&
 				row(h, {
-					action: rowAction(h, {disabled: false, hue: HUE, label: 'More logs'}, (el, event) =>
+					action: rowAction(h, {disabled: false, hue: colors.accent.scope, label: 'More logs'}, (el, event) =>
 						screen.logPage(el, event, scope)
 					),
 					id: 'pager',
@@ -59,8 +57,10 @@ function logs(h: WebHost, screen: ScopeScreen, scope: LogScope, title: string, p
 				}),
 			page.failed &&
 				row(h, {
-					action: rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, (el, event) => screen.retry(el, event)),
-					color: ERROR,
+					action: rowAction(h, {disabled: false, hue: colors.accent.scope, label: 'Retry'}, (el, event) =>
+						screen.retry(el, event)
+					),
+					color: colors.error,
 					id: 'pager',
 					name: 'Couldn’t load logs'
 				})
@@ -78,7 +78,7 @@ function runs(h: WebHost, screen: ScopeScreen) {
 		Array.map(screen.runs, item =>
 			row(h, {
 				active: item.id === screen.activeTrace,
-				color: Option.isSome(item.problem) ? ERROR : undefined,
+				color: Option.isSome(item.problem) ? colors.error : undefined,
 				id: item.id,
 				link: {href: screen.links.run(item.id), open: link => screen.selection.select(link, ROW_OPEN, item.id)},
 				name: item.title,
@@ -141,8 +141,8 @@ function body(
 				Option.flatMap(found =>
 					Option.map(found.failure, error =>
 						section(h, 'failure', found.title, [
-							row(h, {color: ERROR, id: 'failure', name: error.title}),
-							row(h, {color: ERROR, id: 'failure:message', name: error.message, wrap: true})
+							row(h, {color: colors.error, id: 'failure', name: error.title}),
+							row(h, {color: colors.error, id: 'failure:message', name: error.message, wrap: true})
 						])
 					)
 				)
@@ -159,7 +159,7 @@ function body(
 						onSome: found => [
 							{label: 'Runs', value: countFormat.format(found.runs)},
 							{
-								color: found.failures > 0 ? ERROR : undefined,
+								color: found.failures > 0 ? colors.error : undefined,
 								label: 'Failed',
 								value: countFormat.format(found.failures)
 							}

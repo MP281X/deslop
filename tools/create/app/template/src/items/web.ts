@@ -1,12 +1,22 @@
 import {Array, Function, Option} from 'effect'
 
 import {READY} from '@deslop/components/panes'
-import {accountNotice, shellProblem} from '@deslop/components/shell'
-import {webComponents} from '@deslop/components/web/components'
+import {shellProblem} from '@deslop/components/shell'
+import {colors} from '@deslop/components/styles'
+import {accountNotice, webComponents} from '@deslop/components/web/components'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {headerActions, list, row, rowAction, section, sheet, splitPane} from '@deslop/components/web/split'
+import {
+	PrimaryButton,
+	headerActions,
+	list,
+	row,
+	rowAction,
+	section,
+	sheet,
+	splitPane
+} from '@deslop/components/web/split'
 import type {ColumnOptions, Sheet} from '@deslop/components/web/split'
 
 import type {ItemsScreen} from '#app'
@@ -16,7 +26,6 @@ import type {Item} from './contract.ts'
 import {STALE, Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
 
 const ADD_FORM = 'add-item'
-const HUE = 'var(--design-accent-deploy)'
 
 export function itemRow(h: WebHost, item: Item, options: {screen?: ItemsScreen} = {}) {
 	const screen = options.screen
@@ -82,7 +91,11 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 									...Option.toArray(
 										Option.map(stale, text =>
 											row(h, {
-												action: rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, screen.retry),
+												action: rowAction(
+													h,
+													{disabled: false, hue: colors.accent.deploy, label: 'Retry'},
+													screen.retry
+												),
 												id: STALE,
 												name: text,
 												wrap: true
@@ -103,7 +116,8 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 								: read,
 						title: 'Items'
 					},
-					retry: screen.retry
+					retry: screen.retry,
+					workspace: 'deploy'
 				}),
 				// Add's sheet: the title field, and Cancel and Add at its foot; closed, it stays drawn so it can fade out.
 				sheet(
@@ -124,12 +138,9 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 									screen
 										.cancelAdd(h.button.class('split-button').attr('type', 'button').disabled(draft.pending), 'click')
 										.children('Cancel'),
-									h.button
-										.class('split-button')
-										.attrs({'data-prominent': '', form: ADD_FORM, type: 'submit'})
-										.style({'--split-hue': HUE})
-										.disabled(!screen.canSubmit)
-										.children(draft.pending ? 'Adding…' : 'Add')
+									PrimaryButton(h, {accent: 'deploy', disabled: !screen.canSubmit, form: ADD_FORM}).children(
+										draft.pending ? 'Adding…' : 'Add'
+									)
 								],
 								body: [
 									screen
@@ -154,7 +165,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 							}) satisfies Sheet<never>
 					})
 				),
-				...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
+				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
 			)
 		},
 		onSome: Function.identity

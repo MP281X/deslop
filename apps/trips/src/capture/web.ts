@@ -2,9 +2,9 @@ import {Array, Effect, Option, Predicate, Queue, Schema, Stream, String, pipe} f
 
 import {HtmlFiles} from 'effect/ui/html'
 
-import {colors} from '@deslop/components/styles'
 import {dropTarget, editsText} from '@deslop/components/web/drop'
 import type {WebHost} from '@deslop/components/web/page'
+import {PrimaryButton} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
 import {encodeJpeg} from '@deslop/runtime/web/image'
 
@@ -74,13 +74,10 @@ export const pastedBookings = Stream.callback<ImportIntent>(queue => {
 
 // The text or file dropped on the page, as what to add.
 export function droppedBookings(options: {available: boolean}) {
-	return Stream.map(
-		dropTarget('Drop an image, PDF or Wallet pass to add a booking', colors.accent.trips, options),
-		input => {
-			if (Predicate.isString(input)) return ImportIntent.cases.Text.make({text: input})
-			return bookingFile(Option.some(offer(input)))
-		}
-	)
+	return Stream.map(dropTarget('Drop an image, PDF or Wallet pass to add a booking', 'trips', options), input => {
+		if (Predicate.isString(input)) return ImportIntent.cases.Text.make({text: input})
+		return bookingFile(Option.some(offer(input)))
+	})
 }
 
 // The sheet a pasted or dropped booking opens while it is read, where a failed one is tried again, and where a file is chosen or text typed.
@@ -97,12 +94,9 @@ export function bookingSheet(h: WebHost, screen: TripsScreen) {
 			screen
 				.cancel(h.button.class('split-button').attr('type', 'button').disabled(screen.pending), 'click')
 				.children('Cancel'),
-			h.button
-				.class('split-button')
-				.attrs({'data-prominent': '', form: BOOKING, type: 'submit'})
-				.style({'--split-hue': 'var(--design-accent-trips)'})
-				.disabled(screen.submitDisabled)
-				.children(importButton({retry: screen.retryImport}, screen.pending ? 'Adding…' : 'Add booking'))
+			PrimaryButton(h, {accent: 'trips', disabled: screen.submitDisabled, form: BOOKING}).children(
+				importButton({retry: screen.retryImport}, screen.pending ? 'Adding…' : 'Add booking')
+			)
 		],
 		body: screen
 			.submit(h.form, 'submit', (payload: unknown) =>

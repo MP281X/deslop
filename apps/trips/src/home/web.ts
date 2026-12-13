@@ -3,6 +3,7 @@ import {Array, Function, Option, pipe} from 'effect'
 import type {View} from 'effect/ui'
 
 import type {SymbolName} from '@deslop/components/model'
+import {colors} from '@deslop/components/styles'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -17,14 +18,14 @@ import type {ProblemStatus} from '#itinerary/shared.ts'
 
 // The tile of a leg or a place: its glyph in the quiet colour.
 export function tile(h: WebHost, symbol: SymbolName) {
-	return LogoTile(h, {symbol, tint: 'var(--design-secondary)'})
+	return LogoTile(h, {symbol, tint: colors.secondary})
 }
 
 // A leg's colour, only when something is wrong with it.
 export function stateColor(status: Option.Option<ProblemStatus>) {
 	return Option.match(status, {
 		onNone: Function.constUndefined,
-		onSome: found => (found === 'error' ? 'var(--design-error)' : 'var(--design-warning)')
+		onSome: found => (found === 'error' ? colors.error : colors.warning)
 	})
 }
 

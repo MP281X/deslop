@@ -1,5 +1,5 @@
 /* Auth's list: the requests to answer, then sessions and people as aligned rows under one heading each: a 28 px mark column, the name over its caption, the count, and a 44 px action column. */
-[data-workspace='Auth'] [data-pane='list'] {
+[data-workspace='auth'] [data-pane='list'] {
 	--measure: 860px;
 	.split-section + .split-section {
 		border-block-start: 1px solid var(--lyra-border);

@@ -5,19 +5,28 @@ import {Button} from 'effect/ui/kit'
 
 import {NavigateMenu} from './focus.ts'
 import {actionLabel} from './status.ts'
-import {ICON_SIZE, Icon, webStyle} from './style.ts'
+import {ICON_SIZE, Icon} from './style.ts'
 
 import {checkedActions} from '#src/shared/model.ts'
 import type {ToolbarActionOptions, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
-import {colors, workbenchStyles} from '#src/shared/styles.ts'
+import {colors} from '#src/shared/styles.ts'
 
-const control = {
-	...webStyle(workbenchStyles.control),
-	border: '0',
-	color: colors.ink,
-	cursor: 'pointer',
-	fontFamily: 'var(--font-sans)'
-}
+// A square-edged control at least 44 wide, with the workbench's 28-point rows.
+const BUTTON = {
+	alignItems: 'center',
+	backgroundColor: colors.raised,
+	borderColor: colors.rule,
+	borderRadius: '0px',
+	borderStyle: 'solid',
+	borderWidth: '1px',
+	display: 'flex',
+	justifyContent: 'center',
+	minHeight: '28px',
+	minWidth: '44px',
+	paddingInline: '10px'
+} as const
+
+const control = {...BUTTON, border: '0', color: colors.ink, cursor: 'pointer', fontFamily: 'var(--font-sans)'}
 
 // The popover under a menu; its items are each its symbol and label, destructive ones in red after a separator.
 export function Menu<M>(
@@ -97,7 +106,7 @@ export function ControlButton<M>(
 		.class('design-control design-button')
 		.attr('type', 'button')
 		.disabled(options.disabled === true)
-		.style({...webStyle(workbenchStyles.control), ...(options.destructive === true && {color: colors.error})})
+		.style({...BUTTON, ...(options.destructive === true && {color: colors.error})})
 }
 
 export function readNotice<M>(h: Html.H<M>, text: string) {
@@ -115,7 +124,7 @@ export function Notice<M>(h: Html.H<M>, text: string) {
 		.children(
 			h.p
 				.attr('role', 'status')
-				.style({...webStyle(workbenchStyles.line), margin: '0'})
+				.style({color: colors.secondary, fontSize: '13px', lineHeight: '18px', margin: '0'})
 				.children(text)
 		)
 }

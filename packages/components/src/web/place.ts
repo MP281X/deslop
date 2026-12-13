@@ -53,7 +53,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 		function scrolled(event: Event) {
 			if (
 				event.target instanceof HTMLElement &&
-				event.target.matches('.split-content') &&
+				event.target.matches('[data-scroll]') &&
 				event.target.checkVisibility()
 			) {
 				scrolls.set(event.target, event.target.scrollTop)
@@ -91,7 +91,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 						prior?.isConnected === true
 							? prior
 							: (state.pane.querySelector<HTMLElement>('a[aria-current="true"]') ??
-								state.pane.querySelector<HTMLElement>('.split-head > h1'))
+								state.pane.querySelector<HTMLElement>('header > h1[tabindex]'))
 					target?.focus({preventScroll: true})
 					return
 				}
@@ -102,7 +102,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 							pane.getAttribute('data-pane') === 'list' && prior?.isConnected === true
 								? prior
 								: pane.querySelector<HTMLElement>(
-										'.split-state button, a[aria-current="true"], .split-head > h1, .split-back'
+										'[data-recovery] button, a[aria-current="true"], header > h1[tabindex], [data-back]'
 									)
 						target?.focus({preventScroll: true})
 						return
@@ -115,7 +115,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 				if (!entry.target.checkVisibility()) {
 					hidden.add(entry.target)
 				} else if (hidden.delete(entry.target)) {
-					const scroller = entry.target.querySelector('.split-content')
+					const scroller = entry.target.querySelector('[data-scroll]')
 					if (scroller !== null) scroller.scrollTop = scrolls.get(scroller) ?? scroller.scrollTop
 				}
 			}

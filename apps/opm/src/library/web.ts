@@ -3,6 +3,7 @@ import {Array, HashSet, Number, Option, String, pipe} from 'effect'
 import type {View} from 'effect/ui'
 
 import type {PaneRead} from '@deslop/components/panes'
+import {colors} from '@deslop/components/styles'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -39,10 +40,10 @@ export function chapterLine(
 		readonly mark?: View.Input<never>
 	}
 ) {
-	const quiet = chapter.muted ? 'var(--design-secondary)' : undefined
+	const quiet = chapter.muted ? colors.secondary : undefined
 	return row(h, {
 		...place,
-		color: chapter.fresh ? 'var(--design-accent-opm)' : quiet,
+		color: chapter.fresh ? colors.accent.opm : quiet,
 		id: chapter.data.id,
 		name: chapter.display,
 		subtitle: chapter.date,

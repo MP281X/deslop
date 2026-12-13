@@ -6,7 +6,7 @@ import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
-import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
+import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 
@@ -47,7 +47,7 @@ export function ScopeIPhoneApp(elements: PhoneVocabulary) {
 					const ui = nativeComponents<never>(scheme)
 					return Option.match(shellProblem(h, ui, screen), {
 						onNone: () =>
-							h.view.style(NATIVE_STYLES[scheme].frame).children(
+							h.view.style(frame(scheme)).children(
 								splitPane<never>(h, system, {
 									detail: Option.match(screen.metric, {
 										onNone: () => detail(h, screen, scheme),

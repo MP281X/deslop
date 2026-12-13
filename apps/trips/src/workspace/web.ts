@@ -2,8 +2,8 @@ import {Function, Option, pipe} from 'effect'
 
 import '@deslop/components/web/trips.css'
 import {READY} from '@deslop/components/panes'
-import {accountNotice, shellProblem} from '@deslop/components/shell'
-import {webComponents} from '@deslop/components/web/components'
+import {shellProblem} from '@deslop/components/shell'
+import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, sheet, splitPane} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
@@ -111,10 +111,11 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 						title: 'Trips'
 					},
 					notice: notCurrent(screen),
-					retry: screen.reload
+					retry: screen.reload,
+					workspace: 'trips'
 				}),
 				sheet(h, asked),
-				...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
+				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
 			)
 		},
 		onSome: Function.identity

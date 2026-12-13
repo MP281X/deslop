@@ -1,5 +1,5 @@
 /* Deploy's dashboard: the machine's CPU beside its RAM and disk, then every service with its state, CPU, RAM and memory over the range in aligned columns. */
-[data-workspace='Deploy'] {
+[data-workspace='deploy'] {
 	--deploy-cpu: 4.2em;
 	--deploy-ram: 5.4em;
 	--deploy-trend: minmax(96px, 168px);

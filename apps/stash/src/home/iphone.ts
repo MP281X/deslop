@@ -8,7 +8,7 @@ import type {PhoneHost} from '@deslop/components/native/grouped'
 import type {Leaf} from '@deslop/components/native/pane'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
-import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
+import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
 
 import type {StashScreen} from '#app'
@@ -22,7 +22,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 		const ui = nativeComponents<never>(scheme)
 		return Option.getOrElse(shellProblem(h, ui, screen), () =>
 			h.view
-				.style(NATIVE_STYLES[scheme].frame)
+				.style(frame(scheme))
 				.children(
 					splitPane<never>(h, system, {
 						detail: screen.articleOpen ? article(screen, scheme) : detail(screen, scheme),

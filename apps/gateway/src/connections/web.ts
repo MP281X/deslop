@@ -2,6 +2,7 @@ import {Array, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
+import {colors} from '@deslop/components/styles'
 import type {WebHost} from '@deslop/components/web/page'
 import {row, section} from '@deslop/components/web/split'
 import {LogoTile} from '@deslop/components/web/tile'
@@ -22,7 +23,7 @@ export function serverRow(
 ) {
 	return row(h, {
 		...options,
-		color: Option.isSome(server.problem) ? 'var(--design-error)' : undefined,
+		color: Option.isSome(server.problem) ? colors.error : undefined,
 		mark: LogoTile(h, {...Option.getOrUndefined(server.mark), symbol: 'link', tint: 'currentColor'}),
 		name: server.name,
 		subtitle: Option.getOrUndefined(server.problem),

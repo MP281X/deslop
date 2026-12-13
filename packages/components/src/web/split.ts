@@ -19,6 +19,8 @@ import {checkedActions} from '#src/shared/model.ts'
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import type {PaneRead} from '#src/shared/panes.ts'
 import {drawsChart} from '#src/shared/slots.ts'
+import {colors} from '#src/shared/styles.ts'
+import type {Hue} from '#src/shared/styles.ts'
 
 export type ColumnOptions<M> = {
 	readonly content: () => View.Input<M>
@@ -55,6 +57,7 @@ function column<M>(
 						back.press(
 							RowLink(h, Option.some(back.href))
 								.class('split-back')
+								.attr('data-back', '')
 								.attr('aria-label', 'Back')
 								.children(Icon(h, 'chevron.left', 16)),
 							ROW_OPEN
@@ -68,12 +71,15 @@ function column<M>(
 			Option.match(pane.read.problem, {
 				onNone: () => {
 					const draw = pane.read.loading ? pane.waiting : pane.content
-					return draw === undefined ? skeleton(h) : h.div.key(place.contentKey).class('split-content').children(draw())
+					return draw === undefined
+						? skeleton(h)
+						: h.div.key(place.contentKey).class('split-content').attr('data-scroll', '').children(draw())
 				},
 				onSome: problem =>
 					h.div
 						.key('problem')
 						.class('split-state')
+						.attr('data-recovery', '')
 						.children(
 							h.p.attr('role', 'status').children(problem),
 							pane.read.retry &&
@@ -94,11 +100,13 @@ export function splitPane<M>(
 		readonly list: ColumnOptions<M>
 		readonly notice?: string | undefined
 		readonly retry: Press
+		readonly workspace: Hue
 	}
 ) {
 	return h.main
 		.class('split')
-		.attr('data-workspace', options.list.title)
+		.attr('data-workspace', options.workspace)
+		.style({'--accent': colors.accent[options.workspace]})
 		.onMount(KeepPlace({}))
 		.attr('data-open', Option.isSome(options.back) ? '' : undefined)
 		.children(
@@ -218,6 +226,19 @@ export function avatar<M>(h: Html.H<M>, options: {readonly initial: string; read
 				onSome: url => h.img.attrs({alt: '', referrerpolicy: 'no-referrer', src: url})
 			})
 		)
+}
+
+// A sheet's primary action can submit a named form or run an independent command.
+export function PrimaryButton<M>(
+	h: Html.H<M>,
+	options: {readonly accent: Hue; readonly disabled?: boolean; readonly form?: string}
+) {
+	return Button(h, {
+		props: {disabled: options.disabled === true, type: options.form === undefined ? 'button' : 'submit'}
+	})
+		.class('split-button')
+		.attrs({'data-prominent': '', form: options.form})
+		.style({'--split-hue': colors.accent[options.accent]})
 }
 
 // A row's one action, a small button in the app's hue, such as Sign In.

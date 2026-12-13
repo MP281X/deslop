@@ -11,7 +11,7 @@ import type {PhoneHost} from '@deslop/components/native/grouped'
 import type {Leaf} from '@deslop/components/native/pane'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
-import {NATIVE_STYLES} from '@deslop/components/native/theme'
+import {frame} from '@deslop/components/native/theme'
 import {problemScreen} from '@deslop/components/shell'
 import type {Scheme} from '@deslop/components/styles'
 
@@ -61,7 +61,7 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): Vie
 		Option.liftPredicate(text => text !== ''),
 		Option.getOrUndefined
 	)
-	return h.view.style(NATIVE_STYLES[scheme].frame).children(
+	return h.view.style(frame(scheme)).children(
 		splitPane<never>(h, system, {
 			detail: detail(h, screen, directory),
 			list: {

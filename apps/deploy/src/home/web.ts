@@ -3,6 +3,7 @@ import {Array, Function, Number, Option, String, pipe} from 'effect'
 import type {View} from 'effect/ui'
 
 import {momentLabel} from '@deslop/components/board'
+import {colors} from '@deslop/components/styles'
 import {Icon} from '@deslop/components/web'
 import {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -15,7 +16,7 @@ import {itemOwner} from '#inventory/shared.ts'
 import {cover} from '#inventory/web.ts'
 import {MACHINE, cpuBarsOf, cpuLabel, memoryAt, metersOf, usageOf} from '#machine/screen.ts'
 import type {Board, Moment} from '#machine/screen.ts'
-import {HUE, boardChart, momentOf, noticeSection, opening, picking} from '#machine/web.ts'
+import {boardChart, momentOf, noticeSection, opening, picking} from '#machine/web.ts'
 import type {Directory, Picked} from '#machine/web.ts'
 
 type App = DeployScreen['list'][number]
@@ -149,7 +150,7 @@ export function home(h: WebHost, screen: DeployScreen, directory: Directory) {
 							format: cpuLabel,
 							height: '52px',
 							label: 'Machine CPU',
-							up: cpuBarsOf(entry.board, HUE)
+							up: cpuBarsOf(entry.board, colors.accent.deploy)
 						}),
 						total: Option.none()
 					})

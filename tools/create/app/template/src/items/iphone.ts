@@ -10,7 +10,7 @@ import type {Content} from '@deslop/components/native/pane'
 import {splitPane} from '@deslop/components/native/split'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
-import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
+import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {formField} from '@deslop/components/native/writing-field'
 import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
@@ -36,7 +36,7 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 			onNone: () => {
 				const read = paneRead(screen)
 				const stale = staleLine(screen)
-				return h.view.style(NATIVE_STYLES[scheme].frame).children(
+				return h.view.style(frame(scheme)).children(
 					splitPane<never>(h, system, {
 						detail: Shown.match(shownDetail(screen, read), {
 							Item: found => ({

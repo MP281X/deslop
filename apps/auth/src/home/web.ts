@@ -2,12 +2,13 @@ import {Array, Filter, Function, HashSet, Option, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import '@deslop/components/web/auth.css'
 import {momentLabel, ticksOf} from '@deslop/components/board'
+import '@deslop/components/web/auth.css'
 import {compactCountFormat, countFormat} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
+import {colors} from '@deslop/components/styles'
 import {systemColor} from '@deslop/components/system-colors'
 import {Icon} from '@deslop/components/web'
 import {kpiStrip} from '@deslop/components/web/hero'
@@ -95,7 +96,7 @@ function boardChart(
 	options: {
 		readonly counts: readonly Count[]
 		readonly down: readonly MirrorBar[]
-		readonly height: string
+		readonly height: MirrorOptions['height']
 		readonly label: string
 		readonly up: readonly MirrorBar[]
 	}
@@ -315,7 +316,7 @@ function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Boar
 							kpiStrip(h, 'kpis', [
 								{label: 'Requests', value: compactCountFormat.format(totalOf(sent))},
 								{
-									color: sent.denied > 0 ? 'var(--design-error)' : undefined,
+									color: sent.denied > 0 ? colors.error : undefined,
 									label: 'Denied',
 									value: compactCountFormat.format(sent.denied)
 								},

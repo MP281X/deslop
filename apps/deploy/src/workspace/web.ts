@@ -1,8 +1,8 @@
 import {Function, Option} from 'effect'
 
 import '@deslop/components/web/deploy.css'
-import {accountNotice, shellProblem} from '@deslop/components/shell'
-import {webComponents} from '@deslop/components/web/components'
+import {shellProblem} from '@deslop/components/shell'
+import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, rangeControl, splitPane} from '@deslop/components/web/split'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -39,10 +39,11 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 						title: 'Deploy'
 					},
 					notice: Option.isSome(screen.inventoryRead.problem) ? undefined : Option.getOrUndefined(screen.listStatus),
-					retry: screen.retry
+					retry: screen.retry,
+					workspace: 'deploy'
 				}),
 				dialogSheet(h, screen),
-				...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
+				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
 			)
 		},
 		onSome: Function.identity

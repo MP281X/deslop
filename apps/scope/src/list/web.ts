@@ -1,10 +1,11 @@
 import {Array, Number, Option, Order, Record, String, Struct, pipe} from 'effect'
 
-import '@deslop/components/web/scope.css'
 import {momentLabel} from '@deslop/components/board'
+import '@deslop/components/web/scope.css'
 import {compactCountFormat, countFormat, inZone} from '@deslop/components/format'
 import type {Press, SymbolName} from '@deslop/components/model'
 import {drawsChart} from '@deslop/components/slots'
+import {colors} from '@deslop/components/styles'
 import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import {MirrorChart} from '@deslop/components/web/mirror'
@@ -21,8 +22,6 @@ import type {Picked} from '#activity/web.ts'
 import {metricRows} from '#metrics/screen.ts'
 import type {BrowserParts} from '#search/screen.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
-
-const ERROR = 'var(--design-error)'
 
 // Each level's mark, the same as the iPhone's.
 const LEVELS = {
@@ -42,8 +41,8 @@ export function retryRow(h: WebHost, message: string, press: Press) {
 		message,
 		'',
 		row(h, {
-			action: rowAction(h, {disabled: false, hue: 'var(--design-accent-scope)', label: 'Retry'}, press),
-			color: ERROR,
+			action: rowAction(h, {disabled: false, hue: colors.accent.scope, label: 'Retry'}, press),
+			color: colors.error,
 			id: message,
 			name: message,
 			wrap: true
@@ -78,7 +77,7 @@ function logResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 			'',
 			Array.map(filter.rows, log =>
 				row(h, {
-					color: log.level === 'error' ? ERROR : undefined,
+					color: log.level === 'error' ? colors.error : undefined,
 					id: `log:${log.id}`,
 					link: Option.getOrUndefined(
 						Option.map(log.trace, trace => ({
@@ -125,7 +124,7 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 						String.capitalize(group[0]),
 						Array.map(group[1], metric =>
 							row(h, {
-								color: metric.failing ? ERROR : undefined,
+								color: metric.failing ? colors.error : undefined,
 								id: `metric:${metric.app}:${metric.name}`,
 								link: {
 									href: screen.links.metric(metric),

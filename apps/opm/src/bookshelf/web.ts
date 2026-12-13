@@ -1,8 +1,8 @@
 import {Array, Function, Option} from 'effect'
 
 import {READY} from '@deslop/components/panes'
-import {accountNotice, shellProblem} from '@deslop/components/shell'
-import {webComponents} from '@deslop/components/web/components'
+import {shellProblem} from '@deslop/components/shell'
+import {accountNotice, webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, splitPane} from '@deslop/components/web/split'
 
@@ -45,11 +45,12 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 							detailKey: screen.directory.selection,
 							list: {content: () => home(h, screen), controls: [headerActions(h, toolbar)], read, title: 'OPM'},
 							notice: Option.getOrUndefined(Option.map(screen.saveAlert, issue => `${issue.title}. ${issue.cause}`)),
-							retry: screen.retry
+							retry: screen.retry,
+							workspace: 'opm'
 						}).attr('data-opm', '')
 					),
 				screen.reader !== undefined && ReaderPage(h, screen, screen.reader),
-				...Option.toArray(accountNotice(h, ui, screen.accountSignOut.problem))
+				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
 			)
 		},
 		onSome: Function.identity

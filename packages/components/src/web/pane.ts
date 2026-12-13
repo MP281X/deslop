@@ -3,20 +3,22 @@ import type {Html} from 'effect/ui/html'
 
 import {RestoreSheetFocus} from './focus.ts'
 import {ReadStatus} from './status.ts'
-import {webStyle} from './style.ts'
 
-import {colors, workbenchStyles} from '#src/shared/styles.ts'
+import {colors} from '#src/shared/styles.ts'
 
 // The page under its title bar, which says when the device is offline.
 export function Layout<M, R>(h: Html.H<M>, options: {content: View.Input<M, R>; title: string}) {
 	return h.main
 		.onMount(RestoreSheetFocus({}))
 		.style({
-			...webStyle(workbenchStyles.frame),
+			backgroundColor: colors.canvas,
 			color: colors.ink,
+			display: 'flex',
+			flex: '1',
 			flexDirection: 'column',
 			fontFamily: 'var(--font-sans)',
 			height: '100%',
+			minHeight: '0px',
 			overflow: 'hidden'
 		})
 		.children(

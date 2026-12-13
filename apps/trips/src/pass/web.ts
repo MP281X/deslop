@@ -3,6 +3,7 @@ import {Array, Function, Option} from 'effect'
 import {deleteItem} from '@deslop/components/components'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
+import {colors} from '@deslop/components/styles'
 import {boardingPassHero} from '@deslop/components/web/hero'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -45,7 +46,7 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 				carrier: pass.airline,
 				facts: facts.strip,
 				from: {city: endCity(pass, pass.from), code: pass.from.code, time: pass.from.time},
-				hue: 'var(--design-accent-trips)',
+				hue: colors.accent.trips,
 				mark: tile(h, pass.symbol),
 				status: Option.getOrUndefined(
 					Option.map(pass.status, state => ({
@@ -82,7 +83,7 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 					'Ticket',
 					Array.map(pass.documents, doc =>
 						row(h, {
-							action: rowAction(h, {disabled: screen.pending, hue: 'var(--design-accent-trips)', label: 'Open'}, el =>
+							action: rowAction(h, {disabled: screen.pending, hue: colors.accent.trips, label: 'Open'}, el =>
 								screen.openDocument(el, 'click', doc.id)
 							),
 							id: `doc:${doc.id}`,

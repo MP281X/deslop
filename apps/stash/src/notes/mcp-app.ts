@@ -1,6 +1,7 @@
 import {Array, Function, Option, Order, Record, String, pipe} from 'effect'
 
 import {countOf} from '@deslop/components/format'
+import {colors} from '@deslop/components/styles'
 import type {WebHost} from '@deslop/components/web/page'
 import {list, row, section} from '@deslop/components/web/split'
 import {layerMcpView} from '@deslop/runtime/server/mcp-app'
@@ -14,8 +15,8 @@ import {noteLine} from '#rules/web.ts'
 
 // How a note still being read, or whose read failed, is marked beside its title.
 const STATES = {
-	failed: {color: 'var(--design-error)', value: 'Failed'},
-	organizing: {color: 'var(--design-secondary)', value: 'Reading'},
+	failed: {color: colors.error, value: 'Failed'},
+	organizing: {color: colors.secondary, value: 'Reading'},
 	ready: {}
 }
 

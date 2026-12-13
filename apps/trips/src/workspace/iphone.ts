@@ -9,7 +9,7 @@ import type {PhoneHost} from '@deslop/components/native/grouped'
 import {splitPane} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
-import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
+import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 
@@ -47,7 +47,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 								failureAlert<PhoneLeaf>({cause: dialog.text, dismiss: screen.dismiss, title: dialog.title})
 						})
 				})
-				return host.view.style(NATIVE_STYLES[scheme].frame).children(
+				return host.view.style(frame(scheme)).children(
 					splitPane<never>(host, system, {
 						detail: detail(screen, scheme),
 						list: {

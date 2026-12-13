@@ -44,7 +44,7 @@ export function keyMark(h: WebHost) {
 	return h.span
 		.class('design-tile')
 		.attr('aria-hidden', 'true')
-		.style({'--tile-tint': 'var(--lyra-muted)'})
+
 		.children(Icon(h, 'lock', 16))
 }
 

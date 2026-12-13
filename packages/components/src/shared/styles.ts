@@ -1,5 +1,3 @@
-import type {Native} from '@effect/ui-native'
-
 import {Array, Record, Schema, String} from 'effect'
 
 export type Scheme = typeof Scheme.Type
@@ -65,7 +63,6 @@ export const palettes = {
 // The web draws its own neutrals, shadcn Lyra's zinc; the iPhone keeps Apple's grouped backgrounds above.
 export const webPalettes = {
 	dark: {
-		...palettes.dark,
 		accent: {
 			auth: '#9cabca',
 			deploy: '#7e9cd8',
@@ -78,7 +75,9 @@ export const webPalettes = {
 		canvas: '#09090b',
 		control: '#27272a',
 		error: '#ff7076',
+		glass: 'rgba(44,44,47,.90)',
 		ink: '#fafafa',
+		outline: '#72727d',
 		raised: '#18181b',
 		rule: '#27272a',
 		secondary: '#a1a1aa',
@@ -86,7 +85,6 @@ export const webPalettes = {
 		warning: '#ff9e3b'
 	},
 	light: {
-		...palettes.light,
 		accent: {
 			auth: '#526887',
 			deploy: '#345dad',
@@ -99,7 +97,9 @@ export const webPalettes = {
 		canvas: '#ffffff',
 		control: '#f4f4f5',
 		error: '#c92b38',
+		glass: 'rgba(255,255,255,.92)',
 		ink: '#09090b',
+		outline: '#85858f',
 		raised: '#f4f4f5',
 		rule: '#e4e4e7',
 		secondary: '#63636b',
@@ -108,38 +108,21 @@ export const webPalettes = {
 	}
 } satisfies Record<Scheme, Palette>
 
-function variable(role: string) {
+function variable(role: Role | Tone | `accent-${Hue}`) {
 	return `--design-${String.kebabCase(role)}` as const
 }
 
-const roles = Record.remove(palettes.light, 'accent')
+// The web's CSS references to the variables `designVariables` sets from `webPalettes`; the iPhone reads `palettes` directly.
+const roles = Record.remove(webPalettes.light, 'accent')
 export const colors = {
-	accent: Record.map(palettes.light.accent, (_value, hue) => `var(${variable(`accent-${hue}`)})`),
-	...Record.map(roles, (_value, role) => `var(${variable(role)})`)
+	accent: Record.map(webPalettes.light.accent, (_value, hue) => `var(${variable(`accent-${hue}`)})` as const),
+	...Record.map(roles, (_value, role) => `var(${variable(role)})` as const)
 } satisfies Palette
 
-export function designVariables(palette: typeof palettes.light) {
+export function designVariables(scheme: Scheme) {
+	const palette = webPalettes[scheme]
 	return [
 		...Array.map([...Tone.literals, ...Role.literals], role => [variable(role), palette[role]] as const),
 		...Array.map(Hue.literals, hue => [variable(`accent-${hue}`), palette.accent[hue]] as const)
 	]
 }
-
-export const styles = {
-	control: {
-		alignItems: 'center',
-		backgroundColor: colors.raised,
-		borderRadius: 8,
-		display: 'flex',
-		justifyContent: 'center',
-		minHeight: 44,
-		minWidth: 44,
-		paddingInline: 10
-	},
-	frame: {backgroundColor: colors.canvas, display: 'flex', flex: 1, minHeight: 0},
-	line: {color: colors.secondary, fontSize: 13, lineHeight: 18}
-} as const satisfies Readonly<Record<string, Native.TextStyle>>
-
-const rule = {borderColor: colors.rule, borderRadius: 0, borderStyle: 'solid', borderWidth: 1} as const
-
-export const workbenchStyles = {...styles, control: {...styles.control, ...rule, minHeight: 28}} as const

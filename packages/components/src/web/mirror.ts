@@ -35,7 +35,7 @@ const Tap = Mount.makeStream('DeslopMirrorTap', {args: {}}, (node: unknown) =>
 		}
 		// A held chart keeps its slider, so focus stays on it, but no key or tap moves it.
 		function held() {
-			return plot.closest('.design-mirror[data-held]') !== null
+			return plot.closest('[data-held]') !== null
 		}
 		function down(event: Event) {
 			if (held()) {
@@ -72,7 +72,7 @@ export type MirrorOptions = {
 	// Round gridlines over a whole chart, each labelled by this, and the bars drawn to that scale.
 	readonly grid?: (value: number) => string
 	// A CSS length: the height of both halves and the gap between them.
-	readonly height: string
+	readonly height: `${number}px` | `clamp(${number}px, ${number}dvh, ${number}px)`
 	// Data that is no longer current: the chart is dimmed, says it is updating and answers no tap or key.
 	readonly held?: boolean
 	readonly label: string

@@ -2,7 +2,6 @@ import {Option, pipe} from 'effect'
 
 import type {Components, MessageOptions} from '#src/shared/components.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
-import {colors} from '#src/shared/styles.ts'
 
 // The screen in place of an app's content when the shell finds a refusal or a sign-in to make, a link that leads nowhere, or the app has a read to retry.
 export function problemScreen<H, C, S>(
@@ -105,28 +104,4 @@ export function shellProblem<H, C, S>(
 			...(problem.signIn ? {signIn: {press: screen.authenticate, running: screen.signingIn}} : {})
 		})
 	})
-}
-
-// A sign-out the server did not confirm can leave an admitted account usable; the web keeps the warning over the content, where the iPhone shows `accountAlert`.
-export function accountNotice<H, C, S>(host: H, ui: Components<H, C, S>, notice: Option.Option<string>) {
-	return Option.map(notice, text =>
-		ui.view(
-			host,
-			{
-				style: {
-					backgroundColor: colors.surface,
-					borderColor: colors.rule,
-					borderRadius: 8,
-					borderWidth: 1,
-					bottom: 40,
-					left: 12,
-					pointerEvents: 'none',
-					position: 'absolute',
-					right: 12,
-					zIndex: 1
-				}
-			},
-			[ui.notice(host, text)]
-		)
-	)
 }

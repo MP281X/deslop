@@ -7,6 +7,7 @@ import {countFormat, usdOf} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
 import type {PaneRead} from '@deslop/components/panes'
 import type {MirrorBar} from '@deslop/components/slots'
+import {colors} from '@deslop/components/styles'
 import {kpiStrip} from '@deslop/components/web/hero'
 import {BoardState} from '@deslop/components/web/mirror'
 import type {MirrorOptions} from '@deslop/components/web/mirror'
@@ -38,9 +39,6 @@ import type {ServerRow} from '#connections/screen.ts'
 import {serverDetail} from '#connections/web.ts'
 import {compactRow, counted, inlineAction, keyMark} from '#figure/web.ts'
 import {DirectoryPane, paneId, shownPane} from '#gateway/screen.ts'
-
-const HUE = 'var(--design-accent-gateway)'
-const ERROR = 'var(--design-error)'
 
 // What both columns draw from: the board over the range, and the keys and servers as rows.
 export type Directory = {
@@ -74,7 +72,7 @@ function boardChart(
 	picked: Picked,
 	options: {
 		readonly format: (value: number) => string
-		readonly height: string
+		readonly height: MirrorOptions['height']
 		readonly label: string
 		readonly up: readonly MirrorBar[]
 	}
@@ -101,7 +99,7 @@ function spendChart(
 	picked: Picked,
 	bars: readonly MirrorBar[],
 	title: string,
-	height: string
+	height: MirrorOptions['height']
 ) {
 	return boardChart(board, screen, picked, {
 		format: value => (value > 0 && value < 10_000 ? `$${value / 1_000_000}` : usdOf(value / 1_000_000)),
@@ -116,8 +114,9 @@ function retryRows(h: WebHost, screen: GatewayScreen, reads: readonly PaneRead[]
 		Array.map(reads, read =>
 			Option.map(read.problem, problem =>
 				row(h, {
-					action: read.retry && rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, screen.retry),
-					color: ERROR,
+					action:
+						read.retry && rowAction(h, {disabled: false, hue: colors.accent.gateway, label: 'Retry'}, screen.retry),
+					color: colors.error,
 					id: problem,
 					name: problem,
 					wrap: true
@@ -162,7 +161,14 @@ export function home(h: WebHost, screen: GatewayScreen, directory: Directory) {
 						.children(
 							h.div.children(h.strong.children(spendLabel(use)), h.small.children(spendDetail(use))),
 							chartCell(h, {
-								chart: spendChart(found.board, screen, picked, barsOf(found.board, HUE).up, 'AI', '52px'),
+								chart: spendChart(
+									found.board,
+									screen,
+									picked,
+									barsOf(found.board, colors.accent.gateway).up,
+									'AI',
+									'52px'
+								),
 								total: Option.none()
 							})
 						)
@@ -242,7 +248,7 @@ function usageRows(
 ) {
 	const board = Option.getOrUndefined(directory.board)
 	if (board === undefined) return []
-	const bars = barsOf(board, HUE)
+	const bars = barsOf(board, colors.accent.gateway)
 	const slots = spanOf(board, picked.at)
 	const height = 'clamp(140px, 24dvh, 280px)'
 	return DirectoryPane.match(pane, {
@@ -327,7 +333,7 @@ export function detail(h: WebHost, screen: GatewayScreen, directory: Directory) 
 			rows: [
 				Option.getOrUndefined(
 					Option.map(selected.item.problem, problem =>
-						section(h, 'attention', '', row(h, {color: ERROR, id: 'attention', name: problem, wrap: true}))
+						section(h, 'attention', '', row(h, {color: colors.error, id: 'attention', name: problem, wrap: true}))
 					)
 				),
 				retryRows(h, screen, selected.item.reads),

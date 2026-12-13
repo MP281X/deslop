@@ -5,7 +5,6 @@ import {FetchHttpClient, HttpBody, HttpClientRequest} from 'effect/http'
 import type {HttpClient, HttpClientError} from 'effect/http'
 import {Router} from 'effect/ui'
 
-import {colors} from '@deslop/components/styles'
 import {dropTarget, editsText} from '@deslop/components/web/drop'
 import {mountPage, mountWeb} from '@deslop/components/web/page'
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
@@ -106,7 +105,7 @@ const layerDevice = Effect.context<HttpClient.HttpClient>().pipe(
 		activation: Stream.never,
 		discardShare: () => Effect.void,
 		drop: Option.some((available: boolean) =>
-			dropTarget('Drop a link or image to save', colors.accent.stash, {available}).pipe(
+			dropTarget('Drop a link or image to save', 'stash', {available}).pipe(
 				Stream.merge(available ? pastes : Stream.empty),
 				Stream.map(dropped)
 			)

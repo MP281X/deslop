@@ -6,6 +6,7 @@ import {SLOTS, momentLabel, ticksOf} from '@deslop/components/board'
 import {accountMenu, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import type {MirrorBar} from '@deslop/components/slots'
+import {colors} from '@deslop/components/styles'
 import {kpiStrip} from '@deslop/components/web/hero'
 import type {RowLink} from '@deslop/components/web/menu'
 import {ROW_OPEN} from '@deslop/components/web/menu'
@@ -25,22 +26,20 @@ import {shown} from '#inventory/screen.ts'
 import {cover} from '#inventory/web.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 
-const ERROR = 'var(--design-error)'
-const WARNING = 'var(--design-warning)'
-export const HUE = 'var(--design-accent-deploy)'
-
 // Colour is for state only: a quiet row has none.
 export function colorOf(health: string) {
-	if (health === 'error') return ERROR
-	if (health === 'warning') return WARNING
+	if (health === 'error') return colors.error
+	if (health === 'warning') return colors.warning
 	return undefined
 }
 
 // A history problem: red with Retry when asking again can help, else amber.
 function noticeRow(h: WebHost, screen: DeployScreen, id: string, notice: HistoryNotice) {
 	return row(h, {
-		action: notice.retry ? rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, screen.retry) : undefined,
-		color: notice.retry ? ERROR : WARNING,
+		action: notice.retry
+			? rowAction(h, {disabled: false, hue: colors.accent.deploy, label: 'Retry'}, screen.retry)
+			: undefined,
+		color: notice.retry ? colors.error : colors.warning,
 		id,
 		name: notice.line
 	})
@@ -122,7 +121,7 @@ export function boardChart(
 	picked: Picked,
 	options: {
 		readonly format: (value: number) => string
-		readonly height: string
+		readonly height: MirrorOptions['height']
 		readonly label: string
 		readonly up: readonly MirrorBar[]
 	}
@@ -163,7 +162,7 @@ export function withChart(
 							format: bytes => (bytes === 0 ? '0' : bytesLabel(bytes)),
 							height: 'clamp(116px, 20dvh, 216px)',
 							label: options.label,
-							up: memoryBarsOf(board, HUE, options.id)
+							up: memoryBarsOf(board, colors.accent.deploy, options.id)
 						}),
 						total: Option.some({
 							unit: Option.match(picked.at, {

@@ -2,6 +2,7 @@ import {Array, Filter, Function, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
+import {colors} from '@deslop/components/styles'
 import type {WebHost} from '@deslop/components/web/page'
 import {avatar, row, section} from '@deslop/components/web/split'
 import type {Sheet} from '@deslop/components/web/split'
@@ -24,7 +25,7 @@ export function personRow(
 ) {
 	return row(h, {
 		...place,
-		color: person.waiting ? 'var(--design-warning)' : undefined,
+		color: person.waiting ? colors.warning : undefined,
 		mark: avatar(h, person.mark),
 		name: person.item.title,
 		subtitle: waitingLine(person),

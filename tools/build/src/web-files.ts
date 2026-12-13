@@ -87,7 +87,7 @@ function houseHead(web: Web) {
 function startupMarkup(startup: Option.Option.Value<Web['startup']>) {
 	const busy = Option.contains(startup.busy, true) ? ' aria-busy="true"' : ''
 	const list = `
-		<div class="design-startup" role="status" aria-label="${escaped(startup.label)}"${busy}>
+		<div id="startup" class="design-startup" role="status" aria-label="${escaped(startup.label)}"${busy}>
 			<div class="design-start-list" aria-hidden="true"></div>`
 	const detail = Option.match(startup.detail, {
 		onNone: () => ({markup: '', route: ''}),
@@ -96,7 +96,7 @@ function startupMarkup(startup: Option.Option.Value<Web['startup']>) {
 			<div class="design-start-detail" aria-hidden="true"></div>`,
 			route: `
 			const query = new URLSearchParams(location.search)
-			document.querySelector('.design-startup').toggleAttribute('data-detail', ${DETAILS[mode]})`
+			document.getElementById('startup').toggleAttribute('data-detail', ${DETAILS[mode]})`
 		})
 	})
 	return `${list}${detail.markup}

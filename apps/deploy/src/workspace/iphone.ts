@@ -7,7 +7,7 @@ import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {splitPane} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
-import {NATIVE_STYLES, NativeTheme} from '@deslop/components/native/theme'
+import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
 
 import type {DeployScreen} from '#app'
@@ -63,7 +63,7 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 		return Option.match(shellProblem(h, ui, screen), {
 			onNone: () => {
 				const directory = directoryOf(screen, scheme)
-				return h.view.style(NATIVE_STYLES[scheme].frame).children(
+				return h.view.style(frame(scheme)).children(
 					splitPane<never>(h, system, {
 						detail: detail(h, screen, directory),
 						list: {

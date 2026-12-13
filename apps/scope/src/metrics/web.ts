@@ -5,6 +5,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {ticksOf} from '@deslop/components/board'
 import {compactCountFormat, countPart, shortHash} from '@deslop/components/format'
 import type {Press} from '@deslop/components/model'
+import {colors} from '@deslop/components/styles'
 import {kpiStrip} from '@deslop/components/web/hero'
 import type {WebHost} from '@deslop/components/web/page'
 import {chartCell, list, row, section} from '@deslop/components/web/split'
@@ -22,7 +23,7 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, 
 	return Option.match(AsyncResult.value(metric.result), {
 		onNone: () => ({content: Function.constUndefined, read: metric.read, ...heading}),
 		onSome: detail => {
-			const chart = chartBars(detail, 'var(--design-accent-scope)')
+			const chart = chartBars(detail, colors.accent.scope)
 			return {
 				content: () =>
 					list(h, {
@@ -61,7 +62,7 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, 
 									label.key,
 									Array.map(label.values, entry =>
 										row(h, {
-											color: entry.failing ? 'var(--design-error)' : undefined,
+											color: entry.failing ? colors.error : undefined,
 											fullName: entry.value,
 											id: `label:${label.key}:${entry.value}`,
 											name: entry.failing ? `Failed · ${shortHash(entry.value)}` : shortHash(entry.value),

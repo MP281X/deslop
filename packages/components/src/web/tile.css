@@ -4,7 +4,7 @@
 	border: 1px solid var(--design-rule);
 	border-radius: 6px;
 	box-sizing: border-box;
-	color: var(--tile-tint);
+	color: var(--tile-tint, var(--design-secondary));
 	display: inline-flex;
 	flex: none;
 	height: 24px;

@@ -5,6 +5,7 @@ import {AsyncResult} from 'effect/reactivity'
 import type {View} from 'effect/ui'
 
 import {bars} from '@deslop/components/board'
+import {colors} from '@deslop/components/styles'
 import {kpiStrip} from '@deslop/components/web/hero'
 import type {WebHost} from '@deslop/components/web/page'
 import {chartCell, list, row, section} from '@deslop/components/web/split'
@@ -19,7 +20,7 @@ import {SECTIONS, listItem, shown} from './screen.ts'
 import type {DeployError} from '#machine/contract.ts'
 import {boardOfHistory, cpuLabel, historyNotice} from '#machine/screen.ts'
 import type {Moment} from '#machine/screen.ts'
-import {HUE, boardChart, momentOf, workloadRow} from '#machine/web.ts'
+import {boardChart, momentOf, workloadRow} from '#machine/web.ts'
 import type {MetricSeries} from '#metrics/contract.ts'
 import {metricSummary, resourceHistory} from '#metrics/handlers.ts'
 import type {HistoryRead} from '#metrics/handlers.ts'
@@ -45,7 +46,10 @@ function chart(h: WebHost, history: HistoryRead, range: TimeFrame, label: string
 					height: '112px',
 					label,
 					up: Array.flatMap(series, (value, at) =>
-						Option.match(value, {onNone: Array.empty, onSome: pct => bars(at, [{color: HUE, value: pct}], 100)})
+						Option.match(value, {
+							onNone: Array.empty,
+							onSome: pct => bars(at, [{color: colors.accent.deploy, value: pct}], 100)
+						})
 					)
 				}),
 				total: Option.some({unit: `${label} · ${bounds}`, value: shown(summary.last, cpuLabel)})
@@ -150,7 +154,7 @@ export function healthView(
 		key: 'health',
 		rows: [
 			kpiStrip(h, 'inventory', [
-				{color: failures > 0 ? 'var(--design-error)' : undefined, label: 'Failing', value: `${failures}`},
+				{color: failures > 0 ? colors.error : undefined, label: 'Failing', value: `${failures}`},
 				{label: 'Apps', value: `${page.apps.length}`},
 				{label: 'Jobs', value: `${jobs.length}`},
 				{label: 'HTTPS', value: `${sites.length}`}
@@ -158,7 +162,7 @@ export function healthView(
 			...pipe(
 				page.errors,
 				Option.getOrElse(Array.empty),
-				Array.map(message => row(h, {color: 'var(--design-error)', id: message, name: message, wrap: true}))
+				Array.map(message => row(h, {color: colors.error, id: message, name: message, wrap: true}))
 			),
 			h.header.class('split-head').children(
 				h.div
@@ -174,14 +178,14 @@ export function healthView(
 					)
 			),
 			...Result.match(history, {
-				onFailure: error => [row(h, {color: 'var(--design-error)', id: 'history', name: error.message, wrap: true})],
+				onFailure: error => [row(h, {color: colors.error, id: 'history', name: error.message, wrap: true})],
 				onSuccess: value => {
 					const historyPage = resourceHistory({history: value, snapshot}, TIME_FRAME_DURATIONS[range])
 					return [
 						...Option.toArray(
 							Option.map(historyNotice(AsyncResult.success(value), now), notice =>
 								row(h, {
-									color: Option.isSome(value.error) ? 'var(--design-error)' : 'var(--design-warning)',
+									color: Option.isSome(value.error) ? colors.error : colors.warning,
 									id: 'history',
 									name: notice.line,
 									wrap: true
@@ -234,7 +238,7 @@ export function healthView(
 							.children(
 								h.summary.children(
 									row(h, {
-										color: Option.isSome(site.failure) ? 'var(--design-error)' : undefined,
+										color: Option.isSome(site.failure) ? colors.error : undefined,
 										id: site.id,
 										name: site.name,
 										subtitle: Option.getOrUndefined(site.failure),

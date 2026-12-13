@@ -3,6 +3,7 @@ import {Array, Duration, Effect, Function, Number, Option, Order, Record, Schema
 import {Tool, Toolkit} from 'effect/ai'
 
 import {durationOf, inZone, shortHash} from '@deslop/components/format'
+import {colors} from '@deslop/components/styles'
 import {kpiStrip} from '@deslop/components/web/hero'
 import type {WebHost} from '@deslop/components/web/page'
 import {list, row, section} from '@deslop/components/web/split'
@@ -28,11 +29,11 @@ import {spanDetail} from '#telemetry/screen.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 import {diagnosis} from '#telemetry/shared.ts'
 
-const LOG_COLORS: Readonly<Record<string, string>> = {error: 'var(--design-error)', warn: 'var(--design-warning)'}
 const WATERFALL = 'ui://scope/trace-waterfall'
 // The failing span's own lines the model reads; the page shows every span's.
 const FAILURE_LOGS = 10
 const SPAN_LOGS = 50
+const LOG_COLORS: Readonly<Record<string, string>> = {error: colors.error, warn: colors.warning}
 
 type TraceInput = typeof TraceInput.Type
 const TraceInput = Schema.Struct({
@@ -157,7 +158,7 @@ function traceView(h: WebHost, tree: TraceTree) {
 			Option.getOrUndefined(
 				Option.map(failed, span =>
 					row(h, {
-						color: 'var(--design-error)',
+						color: colors.error,
 						id: 'failure',
 						name: `Failed in ${span.name} · ${appName(span.service)}`,
 						wrap: true
@@ -203,13 +204,7 @@ function spanView(
 					diagnostic.failure,
 					Option.filter(failure => span.status !== 'failed' || !Option.contains(diagnosis(span), failure.message)),
 					Option.map(failure =>
-						row(h, {
-							color: 'var(--design-error)',
-							id: 'error',
-							name: failure.title,
-							subtitle: failure.message,
-							wrap: true
-						})
+						row(h, {color: colors.error, id: 'error', name: failure.title, subtitle: failure.message, wrap: true})
 					)
 				)
 			),

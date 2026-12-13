@@ -152,16 +152,16 @@
 }
 
 /* The waterfall in a detail section takes the rows' inset, so its spans, errors and figures line up with the runs at every width. */
-[data-workspace='Scope'] .split-section :is(.design-time-row, .design-time-scale, .design-time-heading) {
+[data-workspace='scope'] .split-section :is(.design-time-row, .design-time-scale, .design-time-heading) {
 	box-sizing: border-box;
 	padding-inline: 14px 10px;
 }
 
 /* A request path can be wider than the space beside the trace. */
-[data-workspace='Scope'] [data-pane='detail'] .split-head > h1 {
+[data-workspace='scope'] [data-pane='detail'] .split-head > h1 {
 	line-break: anywhere;
 }
-[data-workspace='Scope'] .design-time-label > span {
+[data-workspace='scope'] .design-time-label > span {
 	overflow-wrap: anywhere;
 	white-space: normal;
 }

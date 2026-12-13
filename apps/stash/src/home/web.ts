@@ -1,10 +1,11 @@
 import {Array, Function, Option, String, pipe} from 'effect'
 
-import '@deslop/components/web/library.css'
 import {countFormat} from '@deslop/components/format'
-import {accountNotice, shellProblem} from '@deslop/components/shell'
+import '@deslop/components/web/library.css'
+import {shellProblem} from '@deslop/components/shell'
+import {colors} from '@deslop/components/styles'
 import {Icon} from '@deslop/components/web'
-import {webComponents} from '@deslop/components/web/components'
+import {accountNotice, webComponents} from '@deslop/components/web/components'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -21,8 +22,6 @@ import type {CaptureOffer} from '#notes/shared.ts'
 import {image} from '#notes/web.ts'
 import {detail} from '#rules/web.ts'
 import {article, entry} from '#saved/web.ts'
-
-const ERROR = 'var(--design-error)'
 
 const components = webComponents<never>()
 
@@ -57,8 +56,8 @@ function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<Sta
 					'search-failed',
 					'',
 					row(h, {
-						action: rowAction(h, {disabled: false, hue: 'var(--design-accent-stash)', label: 'Retry'}, screen.retry),
-						color: ERROR,
+						action: rowAction(h, {disabled: false, hue: colors.accent.stash, label: 'Retry'}, screen.retry),
+						color: colors.error,
 						id: 'search-failed',
 						mark: h.span.class('stash-failed').children(Icon(h, 'exclamationmark.circle', 14)),
 						name: 'Couldn’t search notes'
@@ -107,7 +106,7 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 										action: screen
 											.dismissProblem(h.button.class('split-button').attr('type', 'button'), 'click')
 											.children('Dismiss'),
-										color: ERROR,
+										color: colors.error,
 										id: 'problem',
 										name: problem,
 										wrap: true
@@ -180,7 +179,8 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 						subtitle: screen.saved,
 						title: 'Stash'
 					},
-					retry: screen.retry
+					retry: screen.retry,
+					workspace: 'stash'
 				}).attr('data-stash', ''),
 				...Option.toArray(
 					Option.map(screen.home.deleting, note =>
@@ -206,7 +206,7 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 						}).class('stash-delete')
 					)
 				),
-				...Option.toArray(accountNotice(h, components, screen.accountSignOut.problem))
+				...Option.toArray(accountNotice(h, screen.accountSignOut.problem))
 			)
 		},
 		onSome: Function.identity

@@ -20,7 +20,7 @@ function preference(scheme: Scheme) {
 
 function tokens(scheme: Scheme) {
 	return pipe(
-		designVariables(webPalettes[scheme]),
+		designVariables(scheme),
 		Array.map(entry => `${entry[0]}:${entry[1]}`),
 		Array.join(';')
 	)
