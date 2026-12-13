@@ -95,8 +95,7 @@ function legOf(day: Journey, index: number, now: DateTime.Utc, ticket: Option.Op
 		transfer: Option.map(transfer, change => ({
 			text: line([Option.some(change.label), Option.flatMap(feeder, before => stationChange(before, flight))]),
 			tight: change.tight
-		})),
-		travelled: !going
+		}))
 	}
 }
 

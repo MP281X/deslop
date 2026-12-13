@@ -19,7 +19,7 @@ import type {AuthScreen} from '#app'
 
 import {accessProblem} from './screen.ts'
 
-import {detail, home, rangeAction} from '#home/iphone.ts'
+import {detail, home} from '#home/iphone.ts'
 import type {Directory} from '#home/iphone.ts'
 
 // Auth's one screen: the viewer's requests over the range, their sessions and the people, beside the one chosen. Someone not in yet sees why, and how to get in.
@@ -65,14 +65,13 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): Vie
 		splitPane<never>(h, system, {
 			detail: detail(h, screen, directory),
 			list: {
-				content: layout => home(screen, directory, layout),
+				content: layout => home(h, screen, directory, layout),
 				read: screen.home.read,
 				// The range and what is listed; a refresh that failed says so instead, since the counts and the people waiting may be out of date.
 				subtitle: Option.getOrElse(screen.home.stale, () => counts),
 				subtitled: true,
 				title: 'Auth',
-				// The range every count is over leads the toolbar, as it leads the web's header.
-				toolbar: {actions: [rangeAction(screen), ...screen.toolbar.actions], choose: screen.toolbar.choose}
+				toolbar: screen.toolbar
 			},
 			presentation:
 				overlay(h, system, {

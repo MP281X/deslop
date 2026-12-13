@@ -22,7 +22,7 @@ import {queuedShares} from '#capture/screen.ts'
 import {DocumentId, FlightId} from '#flights/contract.ts'
 import {ImportIntent, bookingFile, emptyBooking, shownBoard} from '#flights/screen.ts'
 import type {ShareId, TicketSelection} from '#flights/screen.ts'
-import {directionsTo, isBooked, nextGateExpiry} from '#flights/shared.ts'
+import {mapsLink, isBooked, nextGateExpiry} from '#flights/shared.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {gateCutover} from '#tracking/screen.ts'
@@ -104,7 +104,7 @@ const Screen = definition.make({
 			flight,
 			Option.filter(found => Array.some(found.travellers, isBooked)),
 			Option.map(found => {
-				const href = directionsTo(found.from)
+				const href = mapsLink(found.from, 'directions')
 				return toolbarButton(
 					{href, id: 'directions', label: 'Directions', symbol: 'location'},
 					Message.OpenUrl({url: href})

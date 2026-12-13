@@ -91,22 +91,6 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 						})
 					)
 				),
-			Array.isReadonlyArrayNonEmpty(pass.otherLegs) &&
-				section(
-					h,
-					'day',
-					'Other legs',
-					Array.map(pass.otherLegs, leg =>
-						passRow(
-							h,
-							leg,
-							Option.some({
-								href: TripsRoute.print(flightRoute(leg.id)),
-								open: link => screen.connect(link, ROW_OPEN, leg.id)
-							})
-						)
-					)
-				),
 			section(
 				h,
 				'places',
@@ -115,6 +99,7 @@ function passList(h: WebHost, screen: TripsScreen, id: string, pass: BoardingPas
 					row(h, {
 						id: item.id,
 						link: {href: item.url, open: link => link},
+						mark: tile(h, item.id === 'track' ? 'bus' : 'mappin'),
 						name: item.name,
 						subtitle: item.subtitle,
 						wrap: true

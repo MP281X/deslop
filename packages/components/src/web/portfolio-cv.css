@@ -197,7 +197,7 @@
 		}
 	}
 }
-@media (width >= 40rem) {
+@media screen and (width >= 40rem), print {
 	.portfolio-cv {
 		padding-top: 4rem;
 		& article > header {
@@ -222,12 +222,20 @@
 	.portfolio-cv-bar {
 		display: none;
 	}
-	.portfolio-cv article {
-		min-height: 100vh;
-		justify-content: space-between;
-		/* WebKit prints CSS pixels at 0.8pt, leaving about 260 CSS mm on A4. */
-		@supports (font: -apple-system-body) {
-			min-height: 256mm;
+	/* Leave room for Safari's page header and footer even at 100% scale. */
+	.portfolio-cv {
+		& article {
+			width: 100%;
+			line-height: 1.35;
+		}
+		& article > header {
+			height: auto;
+			padding-block: 0.5rem 0.625rem;
+			gap: 0.75rem;
+		}
+		& h1 span {
+			display: inline;
+			margin: 0;
 		}
 	}
 }

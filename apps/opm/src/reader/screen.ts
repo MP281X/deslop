@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Array, Function, HashMap, HashSet, Number, Option, pipe} from 'effect'
+import {Array, Equal, Function, HashMap, HashSet, Number, Option, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -171,7 +171,16 @@ export function rested<Model extends ChaptersModel>(model: Model, page: number):
 	return {...model, reader: Option.some({...reader, edge: false})}
 }
 
-// Only the gesture that started on the current turn can commit a new page.
+// A new shape moves the pager only when the turn shown changes its pages or its place among the turns. A wide page further on reflows only the slots after the turn shown, so a swipe on its way still lands where it was going.
+export function reshaped<Model extends ChaptersModel>(before: Model, after: Model): Model {
+	const was = chapterView(before)
+	const now = chapterView(after)
+	if (was === undefined || now === undefined || was.turn < 0) return after
+	if (was.turn === now.turn && Equal.equals(was.turns[was.turn], now.turns[now.turn])) return after
+	return replaced(after)
+}
+
+// Only a gesture that started on the turn shown commits a page. A rest from another pager, or from before the slots moved, is answered by the pager itself, which returns to the turn shown once it rests.
 export function settleTurn<Model extends ChaptersModel & {renderer: number}>(
 	model: Model,
 	event: {from: string; page: number; placed: number; renderer: number}
@@ -187,8 +196,9 @@ export function settleTurn<Model extends ChaptersModel & {renderer: number}>(
 		return model
 	}
 	const origin = reader.edge ? reading.pages.length : reading.turns[reading.turn]?.[0]
-	if (event.from !== `${origin}`) return model
-	return rested(model, event.page)
+	const turned = event.from === `${origin}` ? rested(model, event.page) : model
+	// A rest the strip does not turn to puts the pager back on the turn shown, so it never drifts into slots that hold no pages.
+	return turned === model ? replaced(model) : turned
 }
 
 export function visibleSaves<Model extends ChaptersModel>(model: Model) {

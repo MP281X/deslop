@@ -6,7 +6,7 @@ import type {SwiftUI} from './swift-ui.ts'
 // A number beside the chart's own in its header, such as a machine's disk beside its memory, in its state's colour when it has one.
 export type FigureOptions = {readonly color?: string | undefined; readonly label: string; readonly value: string}
 
-// A figure in a chart's header: a number large, in its state's colour when it has one; a held one is a redacted placeholder of the same size, and one that changes, as a finger crosses the chart or a read lands, rolls its digits in place.
+// A figure in a chart's header: a number large, in its state's colour when it has one; an out-of-date number keeps its space, and one that changes, as a finger crosses the chart or a read lands, rolls its digits in place.
 export function figureValue<M>(
 	ui: SwiftUI,
 	value: string,
@@ -22,7 +22,9 @@ export function figureValue<M>(
 			...(look.color === undefined
 				? Array.empty<Modifier>()
 				: [Modifier.cases.foregroundStyle.make({style: look.color})]),
-			...(look.held ? [Modifier.cases.redacted.make({reasons: ['placeholder']})] : Array.empty<Modifier>())
+			...(look.held
+				? [Modifier.cases.opacity.make({value: 0}), Modifier.cases.accessibilityHidden.make({hidden: true})]
+				: Array.empty<Modifier>())
 		])
 }
 

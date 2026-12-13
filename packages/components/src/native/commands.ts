@@ -35,6 +35,7 @@ export function command<M>(
 	choose: ToolbarOptions['choose'],
 	look: {icon?: boolean; neutral?: boolean; swiped?: {readonly tint: Option.Option<string>}} = {}
 ) {
+	const neutral = look.neutral === true ? [neutralTint] : Array.empty<Modifier>()
 	if (item.checked !== undefined) {
 		return choose(
 			// A menu's choice as the system draws it: every label in one column, the system's check beside the chosen one.
@@ -59,7 +60,12 @@ export function command<M>(
 			.prop('buttonRole', item.destructive === true && look.swiped === undefined ? 'destructive' : undefined)
 			.prop('modifiers', [
 				...(look.icon === true ? iconModifiers(item.label) : Array.empty()),
-				...(look.neutral === true ? [neutralTint] : Array.empty()),
+				...(item.destructive === true && look.swiped === undefined
+					? [
+							Modifier.cases.foregroundStyle.make({style: PlatformColor('systemRed')}),
+							Modifier.cases.tint.make({tint: PlatformColor('systemRed')})
+						]
+					: neutral),
 				...Option.toArray(Option.flatMap(Option.fromUndefinedOr(look.swiped), swiped => swipeTint(item, swiped.tint))),
 				Modifier.cases.disabled.make({disabled: item.disabled === true})
 			]),

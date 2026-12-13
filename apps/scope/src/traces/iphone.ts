@@ -38,7 +38,7 @@ function rule(length: number, color: string) {
 		])
 }
 
-// A span's row: its name, how long it ran, and where in the trace it ran as a bar. The row is the list's to select, as the system draws a selected row; its bars wait unseen, in their place, until the first row has said how wide a bar may run.
+// A span's row: its name indented by its depth, how long it ran, and where in the trace it ran as a bar. The row is the list's to select, as the system draws a selected row; its bars wait unseen, in their place, until the first row has said how wide a bar may run.
 function spanRow(
 	screen: ScopeScreen,
 	span: TraceSpan,
@@ -71,6 +71,8 @@ function spanRow(
 				minWidth: Option.some(0)
 			}),
 			Modifier.cases.contentShape.make({shape: 'rectangle'}),
+			// Every span's divider starts at the same leading edge; only its name is indented by depth.
+			Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0}),
 			Modifier.cases.accessibilityLabel.make({label}),
 			...(look.first ? [Modifier.cases.onGeometryChange.make({})] : Array.empty())
 		])

@@ -136,7 +136,9 @@
 }
 .stash-source {
 	color: var(--ash);
-	display: inline-block;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
 	font: 450 12px/1.35 var(--font-mono);
 	letter-spacing: -0.035em;
 	margin-bottom: 7px;
@@ -178,10 +180,56 @@ a.stash-source:hover {
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 3;
 }
-.stash-entry .stash-image {
-	aspect-ratio: 1.04;
+.stash-image {
+	position: relative;
+	display: grid;
+	flex: none;
+	place-items: center;
+	overflow: hidden;
+	border-radius: 10px;
+	width: 40px;
+	aspect-ratio: 1;
+	pointer-events: none;
+}
+.stash-image > .design-tile {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	border: 0;
+}
+.stash-image > img {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
 	object-fit: cover;
-	width: clamp(88px, 16cqw, 120px);
+}
+.stash-entry .stash-image {
+	width: clamp(72px, 16cqw, 120px);
+}
+:is(.stash-reader, .stash-entry) .stash-image > .design-tile > :is(img, svg) {
+	width: 28px;
+	height: 28px;
+}
+.stash-citation {
+	color: var(--ash);
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	min-height: 44px;
+	font-size: 14px;
+	font-weight: 450;
+	overflow-wrap: anywhere;
+	text-decoration: none;
+}
+a.stash-citation > :last-child {
+	margin-inline-start: auto;
+}
+a.stash-citation:is(:hover, :focus-visible) {
+	color: inherit;
+	text-decoration: underline;
+	text-underline-offset: 3px;
 }
 .stash-reader {
 	overflow-wrap: anywhere;
@@ -193,11 +241,14 @@ a.stash-source:hover {
 	margin: 5px 0 18px;
 }
 .stash-reader .stash-image {
-	display: block;
 	margin: 0 auto 20px;
+	width: 100%;
+	aspect-ratio: 2.2;
 	max-height: min(32dvh, 310px);
-	max-width: 100%;
+}
+.stash-reader .stash-image > img {
 	object-fit: contain;
+	background: var(--paper);
 }
 .stash-reader p {
 	font: 410 clamp(16px, 2.55cqw, 19px)/1.52 var(--font-sans);

@@ -165,6 +165,8 @@ export function home(h: WebHost, screen: OpmScreen) {
 }
 
 export function detail(h: WebHost, screen: OpmScreen, read: PaneRead) {
+	// A series with no cover at all lists its chapters without an empty column where covers would stand.
+	const cover = Array.some(screen.chapters.rows, chapter => chapter.cover !== undefined)
 	return {
 		content: () =>
 			list(h, {
@@ -173,7 +175,7 @@ export function detail(h: WebHost, screen: OpmScreen, read: PaneRead) {
 					h,
 					'chapters',
 					'',
-					Array.map(screen.chapters.rows, chapter => chapterRow(h, screen, chapter, {cover: false}))
+					Array.map(screen.chapters.rows, chapter => chapterRow(h, screen, chapter, {cover}))
 				)
 			}),
 		read,

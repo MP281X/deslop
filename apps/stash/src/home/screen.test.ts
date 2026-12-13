@@ -8,7 +8,18 @@ import {dayOf, inZone} from '@deslop/components/format'
 
 import {Action, StashRoute} from '#reads'
 
-import {begin, initialModel, landed, settle, tagMatches, waitingNotes, writing} from './screen.ts'
+import {
+	availablePicture,
+	begin,
+	initialModel,
+	keptFile,
+	landed,
+	noteRow,
+	settle,
+	tagMatches,
+	waitingNotes,
+	writing
+} from './screen.ts'
 import type {Model} from './screen.ts'
 
 import {NoteId, NoteItem, TagName} from '#notes/contract.ts'
@@ -145,4 +156,41 @@ it('drops the previous article body before showing the next title', () => {
 	const next = showing(model, {...model, route: StashRoute.Article({params: {id: second}})})
 	assert.isTrue(AsyncResult.isInitial(next.article))
 	assert.strictEqual(Option.getOrThrow(reading(next, first.createdAt).article).body, 'Second summary')
+})
+
+it('uses only bundled marks and retains the original target when a title or byline is an address', () => {
+	const post = note('organizing')
+	const title = 'https://youtu.be/abcd?secret=value'
+	const row = noteRow(
+		NoteItem.make({...post, author: Option.some('youtu.be'), title, url: Option.some(title)}),
+		post.createdAt
+	)
+	assert.strictEqual(row.mark.label, 'YouTube')
+	assert.strictEqual(row.title, 'Saved Link')
+	assert.deepStrictEqual(row.link, Option.some(title))
+	assert.deepStrictEqual(row.author, Option.none())
+	const other = noteRow(
+		NoteItem.make({...post, picture: Option.some(title), url: Option.some('https://youtube.com.example.org/test')}),
+		post.createdAt
+	)
+	assert.deepStrictEqual(other.picture, Option.none())
+	assert.deepStrictEqual(other.mark, {label: 'youtube.com.example.org', symbol: 'link'})
+})
+
+it('tries the saved cover when a picture fails and keeps a fresh revision independent of stale files', () => {
+	const post = note('ready')
+	const path = `/api/notes/${ID}/pictures/0?v=.read-new`
+	const row = noteRow(
+		NoteItem.make({...post, coverRevision: Option.some('original'), picture: Option.some(path)}),
+		post.createdAt
+	)
+	const cover = `/api/images/${ID}/original`
+	const warm = {
+		[`/api/notes/${ID}/pictures/0?v=.read-old`]: {file: 'file:///old.jpg'},
+		[cover]: {file: 'file:///original.jpg'}
+	}
+	assert.deepStrictEqual(availablePicture(warm, row), Option.some(path))
+	assert.deepStrictEqual(availablePicture({...warm, [path]: 'failed'}, row), Option.some(cover))
+	assert.deepStrictEqual(keptFile(warm, cover), Option.some('file:///original.jpg'))
+	assert.deepStrictEqual(availablePicture({[cover]: 'failed', [path]: 'failed'}, row), Option.none())
 })

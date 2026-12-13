@@ -145,8 +145,9 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 				image: Option.some(Array.headNonEmpty(input.value.types))
 			})
 		}),
-		read: Effect.fnUntraced(function* (row: Option.Option<Stored>, position: number) {
-			if (Option.isNone(row)) {
+		// A late request must never cache new bytes under the discarded read's revision.
+		read: Effect.fnUntraced(function* (row: Option.Option<Stored>, position: number, revision: Option.Option<string>) {
+			if (Option.isNone(row) || (Option.isSome(revision) && !Option.contains(revision, row.value.folder))) {
 				return yield* NotesError.make({
 					cause: Option.none(),
 					message: 'This note has no such picture.',

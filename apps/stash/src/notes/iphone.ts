@@ -1,17 +1,16 @@
-import {Array, Option, String, pipe} from 'effect'
+import {Array, Option, Predicate, String, pipe} from 'effect'
 
 import {PlatformColor} from 'react-native'
 
-import type {SFSymbol} from '@deslop/components/model'
 import {swipeRow} from '@deslop/components/native/commands'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {linkRow, list, row, section} from '@deslop/components/native/pane'
-import type {Leaf} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {NO_SEPARATOR, system} from '@deslop/components/native/swift-ui'
 import {largeText} from '@deslop/components/native/theme'
+import {LogoTile} from '@deslop/components/native/tile'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
@@ -22,61 +21,98 @@ import type {failedNote} from './screen.ts'
 import type {noteRow, shareRow} from '#home/screen.ts'
 import {tagRowId} from '#home/screen.ts'
 
-// Every note's mark is one size, its picture or what it is on a tile, so no row changes height and every title starts at one edge.
-const FRAME = Modifier.cases.frame.make({height: Option.some(40), width: Option.some(40)})
-// The neutral tile the marks stand on, in each scheme.
-const TILE = Modifier.cases.background.make({
-	cornerRadius: Option.some(10),
-	shape: Option.some('roundedRectangle'),
-	style: PlatformColor('systemGray5')
-})
-// The row already names the note; its mark is decoration to VoiceOver.
+const SEPARATOR_LEADING = Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
 const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
 
-function tile(child: Leaf<never>) {
-	return system.Stack<never>().prop('modifiers', [FRAME, TILE, HIDDEN]).children(child)
+export function sourceIcon(scheme: Scheme, note: Pick<ReturnType<typeof noteRow>, 'mark'>) {
+	return LogoTile<never>(system, {...note.mark, scheme, tint: palettes[scheme].secondary})
 }
 
-function symbolTile(scheme: Scheme, symbol: SFSymbol) {
-	return tile(
-		system.Image<never>().prop('color', palettes[scheme].secondary).prop('size', 18).prop('systemName', symbol)
-	)
+function square(side: number) {
+	return Modifier.cases.frame.make({height: Option.some(side), width: Option.some(side)})
 }
 
-// What a note is, where its picture is not kept yet or it has none: a photo, a note without a link, or its site's initial, drawn here and never fetched from another site.
-function fallbackMark(scheme: Scheme, note: ReturnType<typeof noteRow>) {
-	return Option.match(note.fallback.initial, {
-		onNone: () => symbolTile(scheme, note.fallback.symbol),
-		onSome: initial =>
-			tile(
-				system
-					.Text<never>()
-					.prop('text', initial)
-					.prop('modifiers', [
-						Modifier.cases.font.make({textStyle: Option.some('headline')}),
-						Modifier.cases.foregroundStyle.make({style: palettes[scheme].secondary})
-					])
-			)
+// The mark stays put while the file is requested and decoded, including after a failed read.
+function sourceArt(note: ReturnType<typeof noteRow>, side: number) {
+	const size = side === 72 ? 28 : 18
+	return system
+		.Stack<never>()
+		.prop('modifiers', [
+			square(side),
+			Modifier.cases.background.make({
+				cornerRadius: Option.some(10),
+				shape: Option.some('roundedRectangle'),
+				style: Predicate.hasProperty(note.mark, 'pale') && note.mark.pale ? '#1c1c1e' : PlatformColor('systemGray5')
+			}),
+			HIDDEN
+		])
+		.children(
+			Predicate.hasProperty(note.mark, 'source')
+				? system.sourceImage<never>(note.mark.source, [square(size)])
+				: system.Image<never>().prop('size', size).prop('systemName', note.mark.symbol).prop('modifiers', [SECONDARY])
+		)
+}
+
+// SwiftUI asks only when this revision comes on screen. The reader can open directly, without a list row.
+function noteMark(
+	screen: StashScreen,
+	note: ReturnType<typeof noteRow>,
+	options: {readonly reader?: boolean; readonly side: number}
+) {
+	const reader = options.reader === true && Option.isSome(note.picture)
+	const frame = reader
+		? [
+				Modifier.cases.frame.make({height: Option.some(220)}),
+				Modifier.cases.frame.make({maxWidth: Option.some(Infinity)})
+			]
+		: [square(options.side)]
+	const art = system
+		.Column<never>()
+		.prop('modifiers', [...frame, HIDDEN])
+		.children(sourceArt(note, options.side))
+	return Option.match(screen.picture(note), {
+		onNone: () => art,
+		onSome: key =>
+			Option.match(screen.thumbnail(key), {
+				onNone: () =>
+					screen.loadPicture(
+						art.key(key).prop('modifiers', [...frame, HIDDEN, Modifier.cases.onAppear.make({})]),
+						'globalEvent',
+						key
+					),
+				onSome: file => {
+					const image = screen.pictureFailed(
+						system
+							.sourceImage<never>(file, [...frame, Modifier.cases.cornerRadius.make({radius: 10}), HIDDEN], {
+								fill: !reader
+							})
+							.key(key),
+						'error',
+						key
+					)
+					return system
+						.Overlay<never>()
+						.prop('modifiers', [...frame, HIDDEN])
+						.children(art, image)
+				}
+			})
 	})
 }
 
-// A note's mark: its picture kept on the iPhone, else what it is, each 40 pt. The picture view cannot send the session Stash's pictures need, so it only ever draws the kept file.
-function noteMark(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof noteRow>) {
-	return pipe(
-		note.picture,
-		Option.flatMap(screen.thumbnail),
-		Option.match({
-			onNone: () => fallbackMark(scheme, note),
-			onSome: file =>
-				system
-					.Overlay<never>()
-					.prop('modifiers', [HIDDEN])
-					.children(
-						fallbackMark(scheme, note),
-						system.sourceImage<never>(file, [FRAME, Modifier.cases.cornerRadius.make({radius: 10})], {fill: true})
-					)
-		})
-	)
+function byline(scheme: Scheme, note: ReturnType<typeof noteRow>) {
+	const author = Option.getOrElse(note.author, () => note.line)
+	return system
+		.Stack<never>()
+		.prop('spacing', 6)
+		.children(
+			sourceIcon(scheme, note),
+			text(author, [
+				Modifier.cases.font.make({textStyle: Option.some('footnote')}),
+				SECONDARY,
+				Modifier.cases.accessibilityLabel.make({label: `${note.mark.label}, ${author}`}),
+				...(largeText() ? [] : [Modifier.cases.lineLimit.make({limit: 1})])
+			])
+		)
 }
 
 // A note's row: the whole row opens its post when it has one, its ↗ trailing.
@@ -88,19 +124,31 @@ function opening(
 	return Option.match(note.link, {
 		onNone: () => row<never>(system, options),
 		onSome: () =>
-			linkRow<never>(system, {...options, opens: 'outside'}, el => screen.openNote(el, 'buttonPress', note.id))
+			linkRow<never>(system, {...options, opens: 'outside'}, el =>
+				screen.openNote(
+					el.prop('modifiers', [
+						Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
+						SEPARATOR_LEADING,
+						Modifier.cases.accessibilityLabel.make({
+							label: `${options.name}, ${note.mark.label}, ${options.subtitle ?? ''}`
+						})
+					]),
+					'buttonPress',
+					note.id
+				)
+			)
 	})
 }
 
-// A saved note: the whole row opens its original post, `site · age` under its title; a swipe or a long press deletes it, and the row waits in place until it goes.
-export function noteLink(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof noteRow>, key: string) {
+// A saved note: the whole row opens its original post, its age under its title; a swipe or a long press deletes it, and the row waits in place until it goes.
+export function noteLink(screen: StashScreen, note: ReturnType<typeof noteRow>, key: string) {
 	const pending = Array.contains(screen.waiting, note.id)
 	return swipeRow<never>(system, {
 		actions: [{destructive: true, id: `remove:${note.id}`, label: 'Delete', symbol: 'trash'}],
 		choose: screen.rowChoice,
 		content: opening(screen, note, {
 			id: key,
-			mark: noteMark(screen, scheme, note),
+			mark: noteMark(screen, note, {side: 40}),
 			name: note.title,
 			pending,
 			subtitle: note.line
@@ -130,7 +178,7 @@ export function failedRow(screen: StashScreen, scheme: Scheme, note: ReturnType<
 		content: opening(screen, note, {
 			color: palettes[scheme].error,
 			id: key,
-			mark: noteMark(screen, scheme, note),
+			mark: noteMark(screen, note, {side: 40}),
 			name: note.title,
 			pending,
 			subtitle: note.line
@@ -141,19 +189,19 @@ export function failedRow(screen: StashScreen, scheme: Scheme, note: ReturnType<
 	})
 }
 
-// A note still being read: its title quiet, its site under it, and the system's spinner where its ↗ will be.
+// A note still being read: its title quiet, its author under it, and the system's spinner where its ↗ will be.
 export function readingRow(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof noteRow>) {
 	return row<never>(system, {
 		action: system.Progress<never>().key('reading'),
 		color: palettes[scheme].secondary,
 		id: `reading:${note.id}`,
-		mark: noteMark(screen, scheme, note),
+		mark: noteMark(screen, note, {side: 40}),
 		name: note.title,
-		subtitle: Option.getOrUndefined(note.host)
+		subtitle: Option.getOrUndefined(note.author)
 	})
 }
 
-// A share Stash has not taken: its link in red, that it is sent again by itself, and Delete under a swipe or a long press. One whose first upload is under way is quiet with a spinner, and has no Delete, since iOS may still deliver it.
+// A share Stash has not taken: its title in red, that it is sent again by itself, and Delete under a swipe or a long press. One whose first upload is under way is quiet with a spinner, and has no Delete, since iOS may still deliver it.
 export function unsentRow(screen: StashScreen, scheme: Scheme, share: ReturnType<typeof shareRow>) {
 	const key = `share:${share.id}`
 	if (share.sending) {
@@ -161,7 +209,7 @@ export function unsentRow(screen: StashScreen, scheme: Scheme, share: ReturnType
 			action: system.Progress<never>().key('sending'),
 			color: palettes[scheme].secondary,
 			id: key,
-			mark: symbolTile(scheme, 'square.and.arrow.up'),
+			mark: sourceIcon(scheme, share),
 			name: share.title,
 			subtitle: share.line
 		})
@@ -172,7 +220,7 @@ export function unsentRow(screen: StashScreen, scheme: Scheme, share: ReturnType
 		content: row<never>(system, {
 			color: palettes[scheme].error,
 			id: key,
-			mark: symbolTile(scheme, 'square.and.arrow.up'),
+			mark: sourceIcon(scheme, share),
 			name: share.title,
 			subtitle: share.line
 		}),
@@ -180,18 +228,9 @@ export function unsentRow(screen: StashScreen, scheme: Scheme, share: ReturnType
 	})
 }
 
-const SEPARATOR_LEADING = Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
 const LEADING = Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
-// A save's picture trails its words at one size, cropped to fill, so every row with one lines up.
-const ART = Modifier.cases.frame.make({height: Option.some(72), width: Option.some(72)})
-
-// Where a save is from, ahead of what it says: its author when the organizer found one, else its site.
-function sourceOf(note: ReturnType<typeof noteRow>) {
-	return Option.orElse(note.author, () => note.host)
-}
-
 // A save as the reader lists it: its source over its title, the organizer's summary under them and its picture trailing. The row selects the save, so beside the list its article opens in the detail and folded it is pushed; a swipe or a long press deletes it, and it waits in place until it goes.
-export function saveRow(screen: StashScreen, note: ReturnType<typeof noteRow>) {
+export function saveRow(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof noteRow>) {
 	const key = `save:${note.id}`
 	const pending = Array.contains(screen.waiting, note.id)
 	const accessible = largeText()
@@ -204,11 +243,7 @@ export function saveRow(screen: StashScreen, note: ReturnType<typeof noteRow>) {
 		.prop('spacing', 4)
 		.prop('modifiers', [LEADING])
 		.children(
-			...Option.toArray(
-				Option.map(sourceOf(note), source =>
-					text(source, [Modifier.cases.font.make({textStyle: Option.some('footnote')}), SECONDARY, ...lines(1)])
-				)
-			),
+			byline(scheme, note),
 			text(note.title, [Modifier.cases.font.make({textStyle: Option.some('headline')}), ...lines(3)]),
 			note.title !== note.description &&
 				String.isNonEmpty(String.trim(note.description)) &&
@@ -218,13 +253,7 @@ export function saveRow(screen: StashScreen, note: ReturnType<typeof noteRow>) {
 					...lines(3)
 				])
 		)
-	const art = pipe(
-		note.picture,
-		Option.flatMap(screen.thumbnail),
-		Option.map(file =>
-			system.sourceImage<never>(file, [ART, Modifier.cases.cornerRadius.make({radius: 10}), HIDDEN], {fill: true})
-		)
-	)
+	const art = Option.isSome(note.picture) && noteMark(screen, note, {side: 72})
 	const modifiers = [
 		Modifier.cases.tag.make({tag: key}),
 		Modifier.cases.contentShape.make({shape: 'rectangle'}),
@@ -242,14 +271,14 @@ export function saveRow(screen: StashScreen, note: ReturnType<typeof noteRow>) {
 				.prop('alignment', 'leading')
 				.prop('spacing', 8)
 				.prop('modifiers', modifiers)
-				.children(Option.getOrUndefined(art), words, pending && system.Progress<never>().key('pending'))
+				.children(art, words, pending && system.Progress<never>().key('pending'))
 		: system
 				.Stack<never>()
 				.key(key)
 				.prop('alignment', 'top')
 				.prop('spacing', 12)
 				.prop('modifiers', modifiers)
-				.children(words, Option.getOrUndefined(art), pending && system.Progress<never>().key('pending'))
+				.children(words, art, pending && system.Progress<never>().key('pending'))
 	return swipeRow<never>(system, {
 		actions: [{destructive: true, id: `ask:${note.id}`, label: 'Delete', symbol: 'trash'}],
 		choose: screen.rowChoice,
@@ -267,7 +296,7 @@ export function saveRow(screen: StashScreen, note: ReturnType<typeof noteRow>) {
 }
 
 // A saved article read whole: its picture, where it is from, its title, what Stash kept of it and its tags, then the original post, which opens outside the app.
-export function article(screen: StashScreen): ColumnOptions<never> {
+export function article(screen: StashScreen, scheme: Scheme): ColumnOptions<never> {
 	return Option.match(screen.article, {
 		onNone: () => ({
 			content: () =>
@@ -294,25 +323,8 @@ export function article(screen: StashScreen): ColumnOptions<never> {
 				.prop('spacing', 6)
 				.prop('modifiers', [LEADING, NO_SEPARATOR])
 				.children(
-					...Option.toArray(
-						pipe(
-							note.picture,
-							Option.flatMap(screen.thumbnail),
-							Option.map(file =>
-								system.sourceImage<never>(file, [
-									Modifier.cases.frame.make({maxHeight: Option.some(320), maxWidth: Option.some(Infinity)}),
-									Modifier.cases.cornerRadius.make({radius: 12}),
-									Modifier.cases.padding.make({bottom: Option.some(8)}),
-									HIDDEN
-								])
-							)
-						)
-					),
-					...Option.toArray(
-						Option.map(sourceOf(note), source =>
-							text(source, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY])
-						)
-					),
+					Option.isSome(note.picture) && noteMark(screen, note, {reader: true, side: 72}),
+					byline(scheme, note),
 					text(note.title, [Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('bold')})]),
 					...(found.summaryOnly ? [text('Offline · Summary', [SECONDARY])] : [])
 				)
@@ -356,16 +368,7 @@ export function article(screen: StashScreen): ColumnOptions<never> {
 									system,
 									'original',
 									'',
-									linkRow<never>(
-										system,
-										{
-											id: 'original',
-											name: 'Open Original',
-											opens: 'outside',
-											subtitle: Option.getOrUndefined(note.host)
-										},
-										el => screen.openNote(el, 'buttonPress', note.id)
-									)
+									opening(screen, note, {id: 'original', mark: sourceIcon(scheme, note), name: 'Open Original'})
 								)
 						]
 					}),

@@ -78,10 +78,11 @@ export const Modifier = Schema.TaggedUnion({
 	cornerRadius: {radius: Schema.Finite},
 	// Where a scroll view opens, and where it stays as its content grows: at the bottom, the newest line in view.
 	defaultScrollAnchor: {anchor: Schema.Literal('bottom')},
+	delayedProgress: {},
 	disabled: {disabled: Schema.Boolean},
 	dynamicTypeSize: {max: Schema.Literal('xxxLarge')},
 	// Deslop's own: a sheet's list sets the sheet as tall as its content, and lets a long one reach the full height.
-	fittedSheet: {large: Schema.Boolean},
+	fittedSheet: {},
 	fixedSize: {horizontal: Schema.Boolean},
 	font: {
 		design: optional(Schema.Literals(['default', 'monospaced'])),
@@ -97,6 +98,7 @@ export const Modifier = Schema.TaggedUnion({
 		maxHeight: optional(Schema.Number),
 		// oxlint-disable-next-line effecttsgo/schema-number -- Infinity is SwiftUI's .infinity: fill what the parent offers.
 		maxWidth: optional(Schema.Number),
+		minHeight: optional(Schema.Finite),
 		minWidth: optional(Schema.Finite),
 		width: optional(Schema.Finite)
 	},
@@ -109,6 +111,7 @@ export const Modifier = Schema.TaggedUnion({
 	listRowBackground: {color: Color},
 	listRowSeparator: {visibility: Schema.Literal('hidden')},
 	listStyle: {style: Schema.Literal('insetGrouped')},
+	minimumScaleFactor: {factor: Schema.Finite},
 	monospacedDigit: {},
 	navigationBarTitleDisplayMode: {displayMode: Schema.Literals(['inline', 'large'])},
 	navigationSplitViewColumnWidth: {ideal: Schema.Finite, max: Schema.Finite, min: Schema.Finite},
@@ -134,7 +137,6 @@ export const Modifier = Schema.TaggedUnion({
 	// Deslop's own: the reader hides the navigation bars and the home indicator.
 	readerChrome: {hidden: Schema.Boolean},
 	// The system's placeholder look: text and pictures drawn as grey shapes of their size.
-	redacted: {reasons: Schema.Array(Schema.Literal('placeholder'))},
 	resizable: {},
 	scrollEdgeEffectStyle: {edges: Edges, style: Schema.Literal('soft')},
 	searchScopes: {scopes: Schema.Array(Choice), selected: Schema.String},

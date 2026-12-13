@@ -276,7 +276,6 @@ function legRow(scheme: Scheme, leg: Leg, options: {readonly pending: boolean}) 
 		.prop('color', color ?? palettes[scheme].secondary)
 	const modifiers = [
 		...rowModifiers(leg.id, options),
-		...(leg.travelled && !options.pending ? [Modifier.cases.opacity.make({value: 0.6})] : Array.empty<Modifier>()),
 		Modifier.cases.accessibilityLabel.make({
 			label: `${leg.name}, ${leg.departs} to ${leg.arrives}${leg.detail === '' ? '' : `, ${leg.detail}`}${Option.match(leg.issue, {onNone: Function.constant(''), onSome: found => `, ${found.text}`})}`
 		})

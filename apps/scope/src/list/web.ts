@@ -116,7 +116,7 @@ function metricResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 										screen.openMetric(link, ROW_OPEN, {app: metric.app, name: metric.name})
 								},
 								mark: appTile(h, metric.app, apps),
-								name: metric.failing ? `⚠ ${metric.name}` : metric.name,
+								name: metric.failing ? `Failed · ${metric.name}` : metric.name,
 								subtitle: metric.series > 1 ? `${metric.series} label sets` : undefined,
 								value: metric.value
 							})
@@ -153,7 +153,7 @@ function summary(
 				h.strong.children(options.runs),
 				h.small.children(options.unit, options.failed > 0 && failedMark(h, compactCountFormat.format(options.failed)))
 			),
-			// No chart yet holds its place; a range with fewer than three bars keeps only the figure.
+			// Keep the plot height through the first read.
 			Option.match(options.chart, {
 				onNone: () => h.div.class('split-chart-bone').attr('aria-hidden', 'true').style({height: CHART_HEIGHT}),
 				onSome: chart => drawsChart(chart) && MirrorChart(h, chart)

@@ -188,18 +188,18 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 	const scope = yield* Scope.Scope
 	const tracked = MutableHashSet.empty<Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>>()
 	const snapshot = shell.snapshot(schema)
-	const copy = Option.getOrUndefined(yield* snapshot.load)
+	const copyAtom = Atom.keepAlive(Atom.make(yield* snapshot.load))
 	const slowAtom = Atom.make(Effect.delay(Effect.void, '2 seconds'))
 	const refusedAtom = Atom.keepAlive(Atom.make(-1))
 	const availableAtom = Atom.readable(get => {
 		const generation = get(shell.credentials)
 		const account = get(shell.account)
-		if (copy === undefined || generation !== 0 || get(shell.blocked) || get(refusedAtom) === generation) {
+		if (generation !== 0 || get(shell.blocked) || get(refusedAtom) === generation) {
 			return undefined
 		}
 		if (AsyncResult.isFailure(account) && isDeniedCause(account.cause)) return undefined
 		if (options.admin && AsyncResult.isSuccess(account) && !account.value.admin) return undefined
-		return copy
+		return Option.getOrUndefined(get(copyAtom))
 	})
 
 	yield* router.changes.pipe(
@@ -259,7 +259,22 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 					yield* shell.refuseSnapshot(current.generation)
 					return
 				}
-				if (Option.isSome(current.value)) yield* snapshot.save(current.generation, current.value.value)
+				if (Option.isNone(current.value)) return
+				// A remounted read may need the copy before the write to disk finishes. Never roll back to the launch snapshot.
+				const account = registry.get(shell.account)
+				if (
+					current.generation === 0 &&
+					registry.get(shell.credentials) === 0 &&
+					AsyncResult.isSuccess(account) &&
+					!registry.get(shell.blocked) &&
+					registry.get(refusedAtom) !== 0
+				) {
+					registry.set(
+						copyAtom,
+						Option.some({savedAt: yield* DateTime.now, signOut: account.value.signOut, value: current.value.value})
+					)
+				}
+				yield* snapshot.save(current.generation, current.value.value)
 			})
 		),
 		Effect.forkScoped

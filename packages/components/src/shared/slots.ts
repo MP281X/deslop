@@ -1,4 +1,4 @@
-import {Array, MutableHashSet, Number} from 'effect'
+import {Array, Number} from 'effect'
 
 export type MirrorBar = {
 	readonly color: string
@@ -21,12 +21,7 @@ export function mirrorSpans(slots: readonly MirrorBar[]) {
 	})[1]
 }
 
-// A range with fewer than three slots that carry a bar draws no chart, on either platform.
-export function drawsChart(halves: {readonly down: readonly MirrorBar[]; readonly up: readonly MirrorBar[]}) {
-	const slots = MutableHashSet.empty<number>()
-	function enough(bar: MirrorBar) {
-		if (bar.y > 0) MutableHashSet.add(slots, bar.x)
-		return MutableHashSet.size(slots) >= 3
-	}
-	return Array.some(halves.up, enough) || Array.some(halves.down, enough)
+// Empty and sparse ranges retain their axes and the same plot area as dense ranges.
+export function drawsChart(chart: {readonly slots: number}) {
+	return chart.slots > 0
 }

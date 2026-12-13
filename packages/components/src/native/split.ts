@@ -7,7 +7,7 @@ import {Modifier, SECONDARY} from './modifiers.ts'
 import type {WriteFeedback} from './modifiers.ts'
 import {signOutOf, withProfile, withoutAccount} from './navigation.ts'
 import type {Leaf} from './pane.ts'
-import {placeholderList, unavailable} from './states.ts'
+import {loadingView, unavailable} from './states.ts'
 import {packageView} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
@@ -33,7 +33,7 @@ export type ColumnOptions<M> = {
 	readonly subtitled?: boolean | undefined
 	readonly title: string
 	readonly toolbar?: ToolbarOptions | undefined
-	// What the column draws while its read loads, when it has more than rows to wait for: its search, static rows and what it already holds, with placeholders only where data is still on its way. The same list as its content, so search keeps the keyboard when the read lands.
+	// What the column draws while its read loads, when it has more than rows to wait for: its search, static rows and what it already holds, with progress only where data is still on its way. The same list as its content, so search keeps the keyboard when the read lands.
 	readonly waiting?: ((layout: {readonly beside: boolean}) => Leaf<M>) | undefined
 }
 
@@ -51,11 +51,11 @@ function column<M>(
 		readonly retry: Press
 	}
 ) {
-	// A failed read takes precedence over loading and empty content; a loading one without its own waiting view holds placeholder rows.
+	// A failed read takes precedence over loading and empty content; a loading one without its own waiting view waits for its first result.
 	const content = Option.match(pane.read.problem, {
 		onNone: () => {
 			if (!pane.read.loading) return pane.content({beside: place.beside})
-			return pane.waiting === undefined ? placeholderList<M>(ui, 'loading') : pane.waiting({beside: place.beside})
+			return pane.waiting === undefined ? loadingView<M>(ui) : pane.waiting({beside: place.beside})
 		},
 		onSome: problem =>
 			unavailable<M>(ui, {
@@ -67,7 +67,7 @@ function column<M>(
 	const toolbar = withoutAccount(Option.fromUndefinedOr(pane.toolbar))
 	const extra = place.extra ?? Option.none()
 	const subtitle = Option.orElse(Option.fromUndefinedOr(pane.subtitle), () =>
-		Option.liftPredicate(' ', () => pane.read.loading && pane.subtitled === true)
+		Option.liftPredicate(' ', () => place.beside || (pane.subtitled === true && pane.read.loading))
 	)
 	const largeSubtitle = Option.filter(subtitle, () => place.large)
 	const inlineSubtitle = Option.filter(subtitle, () => !place.large)
@@ -107,6 +107,7 @@ function column<M>(
 											.prop('text', pane.title)
 											.prop('modifiers', [
 												Modifier.cases.font.make({textStyle: Option.some('headline')}),
+												Modifier.cases.minimumScaleFactor.make({factor: 0.83}),
 												Modifier.cases.lineLimit.make({limit: 1})
 											]),
 										ui
@@ -150,7 +151,13 @@ function column<M>(
 							.Slot<M>()
 							.key('profile')
 							.prop('name', 'item')
-							.prop('extraProps', {placement: 'topBarTrailing', visibilityPriority: 'high'})
+							.prop('extraProps', {
+								placement:
+									place.beside && place.extra === undefined && Option.isSome(toolbar)
+										? 'topBarLeading'
+										: 'topBarTrailing',
+								visibilityPriority: 'high'
+							})
 							.children(avatar)
 					)
 				)
@@ -183,18 +190,18 @@ export function splitPane<M>(
 		return Beside(h, {
 			key: 'beside',
 			view: beside => {
-				// App-level controls (Add, profile) move to the detail's toolbar (the Duo sidebar) when both columns show, so every app's list header stays identical beside the system sidebar toggle.
-				const listColumn = column(ui, beside.beside ? {...options.list, toolbar: undefined} : options.list, {
+				// Only landscape has a side rail. In portrait leave the account with the list so it cannot displace the detail title.
+				const listColumn = column(ui, beside.rail ? {...options.list, toolbar: undefined} : options.list, {
 					beside: beside.beside,
-					large: true,
-					profile: beside.beside ? Option.none() : profile,
+					large: !beside.beside,
+					profile: beside.rail ? Option.none() : profile,
 					retry: options.retry
 				})
 				const detailColumn = column(ui, options.detail, {
 					beside: beside.beside,
-					extra: beside.beside ? listActions : Option.none(),
-					large: options.detail.large === true,
-					profile: beside.beside ? profile : Option.none(),
+					extra: beside.rail ? listActions : Option.none(),
+					large: !beside.beside && options.detail.large === true,
+					profile: beside.rail ? profile : Option.none(),
 					retry: options.retry
 				})
 				return ui

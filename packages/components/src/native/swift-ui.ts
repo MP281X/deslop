@@ -35,7 +35,12 @@ export type Touches = typeof Touches.Type
 const Touches = Schema.Literals(['auto', 'box-none'])
 
 // This package's own picture view: a remote URL, drawn as a template or in its own colours, optionally cropping to fill.
-type RemoteImageEncoded = {readonly fill?: boolean; readonly template?: boolean; readonly url?: string}
+type RemoteImageEncoded = {
+	readonly fill?: boolean
+	readonly progress?: boolean
+	readonly template?: boolean
+	readonly url?: string
+}
 
 // The props of each SwiftUI view, by the names Swift reads, so `.prop` with another type does not compile.
 export type SwiftUIViewsEncoded = {
@@ -152,13 +157,18 @@ export const system = {
 	Toolbar: expoView<SwiftUIPropsEncoded<object>>('Toolbar'),
 	Unavailable: expoView<SwiftUIViewEncoded<'Unavailable'>>('Unavailable'),
 	// A picture from the network or a file reports `load` and `error`; inline data is drawn at once.
-	sourceImage<M>(source: string, modifiers: readonly Modifier[], options: {readonly fill?: boolean} = {}) {
+	sourceImage<M>(
+		source: string,
+		modifiers: readonly Modifier[],
+		options: {readonly fill?: boolean; readonly progress?: boolean} = {}
+	) {
 		const fill = options.fill === true
 		if (Option.isNone(String.match(source, /^data:/iu))) {
 			return remoteImage<M>()
 				.prop('url', source)
 				.prop('template', false)
 				.prop('fill', fill)
+				.prop('progress', options.progress === true)
 				.prop('modifiers', modifiers)
 		}
 		return image<M>()

@@ -8,20 +8,64 @@ import {list, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
+import {largeText} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
 import {READY} from '@deslop/components/panes'
-import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
 
 import type {StashScreen} from '#app'
 
 import {TagSymbol, tagSymbolOf} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
-import {noteLink} from '#notes/iphone.ts'
+import {noteLink, sourceIcon} from '#notes/iphone.ts'
 import {absenceConfirmed} from '#rules/screen.ts'
 import type {ruleSections} from '#rules/screen.ts'
 
 const SEPARATOR_LEADING = Modifier.cases.alignmentGuide.make({guide: 'listRowSeparatorLeading', value: 0})
+
+// Keep each source independently tappable in a list row, with the destination named for VoiceOver.
+function citation(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof ruleSections>['notes'][number]) {
+	const linked = Option.isSome(note.link)
+	const label = system
+		.Stack<never>()
+		.prop('spacing', 8)
+		.prop('modifiers', [
+			Modifier.cases.padding.make({bottom: Option.some(10), top: Option.some(10)}),
+			Modifier.cases.contentShape.make({shape: 'rectangle'})
+		])
+		.children(
+			sourceIcon(scheme, note),
+			text(note.title, [
+				Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
+				...(largeText() ? [] : [Modifier.cases.lineLimit.make({limit: 2})]),
+				SECONDARY
+			]),
+			system.Spacer<never>().prop('minLength', 0),
+			linked &&
+				system
+					.Image<never>()
+					.prop('systemName', 'arrow.up.right')
+					.prop('modifiers', [
+						Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
+						SECONDARY,
+						Modifier.cases.accessibilityHidden.make({hidden: true})
+					])
+		)
+	if (!linked) return label.key(note.id)
+	return screen.openNote(
+		system
+			.Button<never>()
+			.key(note.id)
+			.prop('modifiers', [
+				Modifier.cases.buttonStyle.make({style: 'plain'}),
+				Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
+				Modifier.cases.accessibilityLabel.make({label: `Open ${note.title} on ${note.mark.label}`})
+			])
+			.children(label),
+		'buttonPress',
+		note.id
+	)
+}
 
 // A rule as one uniform row: its heading, what it says, and under it each note it cites as its own link.
 function rules(
@@ -47,38 +91,9 @@ function rules(
 						SEPARATOR_LEADING
 					])
 					.children(
-						text(line.title, [
-							Modifier.cases.font.make({textStyle: Option.some('headline')}),
-							Modifier.cases.lineLimit.make({limit: 1})
-						]),
+						text(line.title, [Modifier.cases.font.make({textStyle: Option.some('headline')})]),
 						text(line.rule, [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
-						// Each cited note is its own plain button, which in a list row takes only its own taps, opening the original post; one without a link is its quiet title.
-						...Array.map(line.cited, note => {
-							const label = text(note.title, [
-								Modifier.cases.font.make({textStyle: Option.some('footnote')}),
-								Modifier.cases.lineLimit.make({limit: 1})
-							])
-							return Option.match(note.link, {
-								onNone: () => system.Group<never>().key(note.id).prop('modifiers', [SECONDARY]).children(label),
-								onSome: () =>
-									screen.openNote(
-										system
-											.Button<never>()
-											.key(note.id)
-											.prop('modifiers', [
-												Modifier.cases.buttonStyle.make({style: 'plain'}),
-												Modifier.cases.foregroundStyle.make({style: palettes[scheme].accent.stash}),
-												Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)}),
-												Modifier.cases.padding.make({bottom: Option.some(4), top: Option.some(4)}),
-												Modifier.cases.contentShape.make({shape: 'rectangle'}),
-												Modifier.cases.accessibilityLabel.make({label: `Open ${note.title}`})
-											])
-											.children(label),
-										'buttonPress',
-										note.id
-									)
-							})
-						})
+						...Array.map(line.cited, note => citation(screen, scheme, note))
 					)
 			)
 		)
@@ -127,7 +142,7 @@ export function detail(screen: StashScreen, scheme: Scheme): ColumnOptions<never
 									system,
 									'notes',
 									'Notes',
-									Array.map(found.notes, note => noteLink(screen, scheme, note, `note:${note.id}`))
+									Array.map(found.notes, note => noteLink(screen, note, `note:${note.id}`))
 								)
 						]
 					}),

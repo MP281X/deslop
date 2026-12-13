@@ -67,7 +67,7 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, 
 											color: entry.failing ? ERROR : undefined,
 											fullName: entry.value,
 											id: `label:${label.key}:${entry.value}`,
-											name: entry.failing ? `⚠ ${shortHash(entry.value)}` : shortHash(entry.value),
+											name: entry.failing ? `Failed · ${shortHash(entry.value)}` : shortHash(entry.value),
 											subtitle: entry.count > 0 ? countPart(entry.count, 'observation', 'observations') : undefined,
 											value: figureText(entry.figure, detail.unit)
 										})

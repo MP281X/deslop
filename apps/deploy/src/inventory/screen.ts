@@ -17,6 +17,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import {ageOf, inZone} from '@deslop/components/format'
+import {appMarks} from '@deslop/components/marks'
 import type {ToolbarMenuItemOptions} from '@deslop/components/model'
 
 import {DeployReadFailure, Operation} from '#reads'
@@ -242,17 +243,6 @@ export function logsSheet(dialog: {readonly _tag: 'Logs'} & Schema.Struct.Type<t
 	})
 }
 
-const appMarks: Readonly<Record<string, string>> = {
-	auth: artwork.auth,
-	deploy: artwork.deploy,
-	gateway: artwork.gateway,
-	opm: artwork.opm,
-	portfolio: artwork.portfolio,
-	scope: artwork.scope,
-	stash: artwork.stash,
-	trips: artwork.trips
-}
-
 const brands = [
 	{pale: true, pattern: /\bt3code\b/u, source: artwork.t3Light},
 	{pale: true, pattern: /\b(?:node|nodejs)(?:-MainThread)?\b/iu, source: artwork.nodejs},
@@ -268,7 +258,9 @@ const brands = [
 
 // A workload's logo: our own app's icon, else the brand of the program it runs. A white `pale` mark needs a dark backing.
 export function markOf(name: string, item: Option.Option<InventoryItem>) {
-	const app = appMarks[Array.headNonEmpty(String.split(name, /[ -]/u))]
+	const app = Option.getOrUndefined(
+		Record.get<string, string>(appMarks, Array.headNonEmpty(String.split(name, /[ -]/u)))
+	)
 	if (app !== undefined) return {pale: false, pixel: true, source: app}
 	const process = pipe(
 		item,

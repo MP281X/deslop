@@ -7,6 +7,7 @@ import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {chartCell, list, section} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import {largeText} from '@deslop/components/native/theme'
+import {LogoTile} from '@deslop/components/native/tile'
 import {shownItem} from '@deslop/components/panes'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
@@ -14,8 +15,8 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {DeployScreen} from '#app'
 
-import {SECTIONS, shown} from '#inventory/screen.ts'
-import {CHART, historyCells, momentAt} from '#machine/iphone.ts'
+import {SECTIONS, markOf, shown, symbolOf} from '#inventory/screen.ts'
+import {historyCells, momentAt} from '#machine/iphone.ts'
 import type {Directory} from '#machine/iphone.ts'
 import {MACHINE, cpuBarsOf, cpuLabel, metersOf, readingTime, usageOf} from '#machine/screen.ts'
 import type {Moment} from '#machine/screen.ts'
@@ -51,6 +52,13 @@ function rowModifiers(id: string) {
 function serviceRow(app: DeployScreen['list'][number], moment: Option.Option<Moment>, scheme: Scheme) {
 	const accessible = largeText()
 	const usage = usageOf(moment, app.item)
+	const mark = markOf(app.title, Option.some(app.item))
+	const icon = LogoTile<never>(system, {
+		...(mark !== undefined && {pale: mark.pale, source: mark.source}),
+		scheme,
+		symbol: symbolOf(app.title),
+		tint: palettes[scheme].secondary
+	})
 	const name = system
 		.Text<never>()
 		.prop('text', app.title)
@@ -97,7 +105,7 @@ function serviceRow(app: DeployScreen['list'][number], moment: Option.Option<Mom
 			.prop('alignment', 'leading')
 			.prop('spacing', 6)
 			.prop('modifiers', rowModifiers(app.id))
-			.children(name, badge, ...figures)
+			.children(system.Stack<never>().prop('spacing', 10).children(icon, name), badge, ...figures)
 	}
 	return system
 		.Stack<never>()
@@ -105,7 +113,8 @@ function serviceRow(app: DeployScreen['list'][number], moment: Option.Option<Mom
 		.prop('spacing', 10)
 		.prop('modifiers', rowModifiers(app.id))
 		.children(
-			system.Stack<never>().prop('spacing', 10).children(name, badge),
+			icon,
+			system.Column<never>().prop('alignment', 'leading').prop('spacing', 3).children(name, badge),
 			system.Spacer<never>().prop('minLength', 0),
 			...figures
 		)
@@ -204,10 +213,9 @@ export function home(h: PhoneHost, screen: DeployScreen, directory: Directory, l
 			return list<never>(system, {
 				key: 'home',
 				rows: [
-					...historyCells(screen, directory, CHART.home, () =>
+					...historyCells(screen, directory, {inlineNotice: false}, () =>
 						chartCell<never>(system, {
 							chart: Option.getOrUndefined(drawing),
-							height: CHART.home.height,
 							pick: state.pick,
 							range: {choose: screen.choose, ranges: TimeFrame.literals, selected: screen.range, tint: directory.hue},
 							total: Option.some({
