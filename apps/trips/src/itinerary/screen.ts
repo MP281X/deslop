@@ -18,7 +18,7 @@ import {
 	titleOf
 } from '#flights/shared.ts'
 import {MODE_SYMBOLS} from '#home/screen.ts'
-import {delayOf, legIndexOf} from '#journey/shared.ts'
+import {delayOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 
 export type Leg = ReturnType<typeof legOf>
@@ -114,7 +114,7 @@ export function itinerary(flights: FlightList, now: DateTime.Utc, documents: rea
 			return {
 				key: first.id,
 				legs: Array.map(day, (flight, index) => legOf(day, index, now, HashMap.get(tickets, flight.id))),
-				title: day.length === 1 ? label : `${label} · Leg ${legIndexOf(day, now) + 1} of ${day.length}`
+				title: day.length === 1 ? label : `${label} · ${day.length} legs`
 			}
 		}),
 		...(Array.isArrayNonEmpty(past)

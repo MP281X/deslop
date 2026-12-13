@@ -55,7 +55,7 @@ export function ScopeWebApp(elements: WebVocabulary) {
 									() => screen.depth > 0
 								),
 								detail: Option.match(screen.metric, {
-									onNone: () => detail(h, screen, filter.mode),
+									onNone: () => detail(h, screen, filter),
 									onSome: metric => metricDetail(h, metric, screen.range, screen.retry)
 								}),
 								list: {

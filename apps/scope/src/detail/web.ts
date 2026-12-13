@@ -168,7 +168,7 @@ function body(h: WebHost, screen: ScopeScreen, ready: Ready, chart: ReturnType<t
 }
 
 // The detail beside or over the list: the chosen operation, else the first of the list.
-export function detail(h: WebHost, screen: ScopeScreen, mode: BrowserParts['mode']): ColumnOptions<never> {
+export function detail(h: WebHost, screen: ScopeScreen, filter: BrowserParts): ColumnOptions<never> {
 	const heading = Option.getOrUndefined(screen.operationHeading)
 	const found = screen.detail
 	if (found.state === 'ready') {
@@ -227,9 +227,12 @@ export function detail(h: WebHost, screen: ScopeScreen, mode: BrowserParts['mode
 	if (found.state === 'empty') {
 		if (heading !== undefined) return unavailable('No traces in this time frame')
 		if (Option.isSome(screen.selection.id)) return unavailable('Not found')
+		if (filter.mode === 'logs' && !Array.some(filter.rows, log => Option.isSome(log.trace))) {
+			return {content: Function.constUndefined, read: READY, title: ''}
+		}
 		return unavailable(
 			{logs: 'Select a log entry', metrics: 'Select a metric', operations: 'Choose a longer range to see older runs'}[
-				mode
+				filter.mode
 			]
 		)
 	}
