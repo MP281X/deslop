@@ -86,7 +86,9 @@ export function logRow(
 // What the log search found, newest first: an entry with a trace opens it; one without says all it has in its row. Only an answer to this text, app and range is listed.
 function logResults(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts) {
 	const query = String.trim(filter.value)
-	if (String.isEmpty(query)) return []
+	if (String.isEmpty(query)) {
+		return [listMessage<never>(system, {symbol: 'magnifyingglass', title: 'Enter text to search logs'})]
+	}
 	if (filter.failed) {
 		return [
 			listMessage<never>(system, {
@@ -275,10 +277,13 @@ function operationRows(screen: ScopeScreen, scheme: Scheme, filter: BrowserParts
 					)
 				)
 			),
-			searched &&
+			notice === undefined &&
 				Array.isReadonlyArrayEmpty(failed) &&
 				Array.isReadonlyArrayEmpty(calm) &&
-				listMessage<never>(system, {symbol: 'magnifyingglass', title: `No Results for “${String.trim(filter.value)}”`})
+				listMessage<never>(system, {
+					symbol: 'magnifyingglass',
+					title: searched ? `No Results for “${String.trim(filter.value)}”` : 'No runs in this range'
+				})
 		],
 		before: [
 			notice !== undefined && retryRow(scheme, notice, screen.retry),

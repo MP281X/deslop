@@ -1,4 +1,4 @@
-import {Context, DateTime, Effect, Layer, Option, Schema, pipe} from 'effect'
+import {Array, Context, DateTime, Effect, Layer, Option, Schema, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {FetchHttpClient} from 'effect/http'
@@ -32,7 +32,7 @@ export function asPushError(message: string) {
 export const asPushReadError = asPushError('The push state could not be read.')
 export const asPushSaveError = asPushError('The push state could not be saved.')
 
-type DeviceReceipt = Omit<typeof AlertDelivery.insert.Type, 'disposition'>
+type DeviceReceipt = Omit<typeof SentAlert.insert.Type, 'disposition'>
 
 // The iPhones that registered for Live Activities and the delivery receipts for changes.
 export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Push', {
@@ -124,12 +124,16 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 			// What a flight's alerts have sent so far, and which phone took each.
 			receipts: (id: FlightId) =>
 				asPushReadError(Effect.all({delivered: listDeliveries(id), sent: listSent(id)}, {concurrency: 1})),
-			// A change a Live Activity told as its own alert counts as delivered to its iPhone, so no notification repeats it there.
-			record: (rows: readonly DeviceReceipt[], _proof: Delivered) =>
+			// APNs can accept a broadcast after the phone rotates its token. Resolve it inside the same transaction as the receipts.
+			record: (target: {bundle: string; phone: Device['phone']}, rows: readonly DeviceReceipt[], _proof: Delivered) =>
 				asPushSaveError(
-					Effect.forEach(rows, row => recordDelivery({...row, disposition: 'accepted'}), {
-						concurrency: 1,
-						discard: true
+					Effect.gen(function* () {
+						if (Array.isReadonlyArrayEmpty(rows)) return
+						for (const device of yield* listDevices()) {
+							if (device.phone === target.phone && device.bundle === target.bundle) {
+								for (const row of rows) yield* recordDelivery({...row, disposition: 'accepted', token: device.token})
+							}
+						}
 					})
 				),
 			register: Effect.fn('Push.register')(function* (

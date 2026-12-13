@@ -14,6 +14,7 @@ import {boardOfActivity} from '#activity/screen.ts'
 import type {Row} from '#activity/screen.ts'
 import {boardChart, picking} from '#activity/web.ts'
 import {retryRow} from '#list/web.ts'
+import type {BrowserParts} from '#search/screen.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
 import {spanChart} from '#traces/web.ts'
 
@@ -167,7 +168,7 @@ function body(h: WebHost, screen: ScopeScreen, ready: Ready, chart: ReturnType<t
 }
 
 // The detail beside or over the list: the chosen operation, else the first of the list.
-export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
+export function detail(h: WebHost, screen: ScopeScreen, mode: BrowserParts['mode']): ColumnOptions<never> {
 	const heading = Option.getOrUndefined(screen.operationHeading)
 	const found = screen.detail
 	if (found.state === 'ready') {
@@ -226,7 +227,11 @@ export function detail(h: WebHost, screen: ScopeScreen): ColumnOptions<never> {
 	if (found.state === 'empty') {
 		if (heading !== undefined) return unavailable('No traces in this time frame')
 		if (Option.isSome(screen.selection.id)) return unavailable('Not found')
-		return unavailable('No operations')
+		return unavailable(
+			{logs: 'Select a log entry', metrics: 'Select a metric', operations: 'Choose a longer range to see older runs'}[
+				mode
+			]
+		)
 	}
 	// While the trace is on its way or failed, the pane draws that state in place of this.
 	return {content: Function.constUndefined, read: screen.detailRead, title: heading?.name ?? ''}

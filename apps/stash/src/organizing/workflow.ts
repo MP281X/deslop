@@ -12,7 +12,7 @@ import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 
 // A restart joins the same execution until a changed capture or a retry commits a new version.
-const ReadNote = Workflow.make('ReadNote', {
+const ReadNote = Workflow.make('ReadNoteRevision', {
 	error: NotesError,
 	idempotencyKey: read => `${read.id}/revision/${read.version}`,
 	payload: {id: NoteId, version: Schema.Int}

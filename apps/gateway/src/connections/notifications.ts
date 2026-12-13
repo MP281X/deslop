@@ -23,7 +23,7 @@ export const gatewayNotifications = layerNotifications({
 			Request: Schema.Void,
 			Result: Schema.Struct({generation: Schema.String}),
 			execute: () => sql`SELECT generation FROM connections JOIN connection_grants ON id = serverId
-				WHERE mode = 'oauth' AND expiresAt <= ${now} AND refreshToken IS NULL`
+				WHERE mode = 'oauth' AND expiresAt <= ${now} AND refreshToken IS NULL AND renewalPending = 0`
 		})()
 		const spend = yield* SqlSchema.findAll({
 			Request: Schema.Void,

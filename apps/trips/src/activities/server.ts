@@ -11,7 +11,7 @@ import type {Delivered} from '@deslop/runtime/shared/apns'
 import {refreshActiveActivities} from './active.ts'
 import {ACTIVITY_NAME, Activity, ActivityPropsJson, ChannelId, ShowAction} from './contract.ts'
 import type {Leg, ActivityProps} from './contract.ts'
-import {ACTIVITY_CATEGORIES, activityPhones, holds, ridingAlerts, showPlan, startAlert, urgencyOf} from './policy.ts'
+import {ACTIVITY_CATEGORIES, holds, ridingAlerts, showPlan, startAlert, urgencyOf} from './policy.ts'
 import type {Span} from './policy.ts'
 import {alertText, projection} from './projection.ts'
 import {UNSTARTED, retirements} from './retirements.ts'
@@ -40,12 +40,11 @@ function freshness(props: ActivityProps) {
 	})
 }
 
-function receiptsOf(riding: readonly Riding[], devices: readonly Device[], now: DateTime.Utc) {
-	return Array.cartesianWith(riding, devices, (item, device) => ({
+function receiptsOf(riding: readonly Riding[], now: DateTime.Utc) {
+	return Array.map(riding, item => ({
 		category: item.alert.category,
 		flightId: item.flightId,
 		sentAt: now,
-		token: device.token,
 		value: item.alert.value
 	}))
 }
@@ -187,7 +186,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 								})
 							),
 							Effect.andThen(startActivity(row)),
-							Effect.andThen(push.record(receiptsOf(riding, [target], showing.now), proof)),
+							Effect.andThen(push.record(target, receiptsOf(riding, showing.now), proof)),
 							Effect.andThen(refreshActiveActivities(sql)),
 							sql.withTransaction,
 							asPushSaveError
@@ -234,12 +233,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		})
 
 		// Keep Apple's last accepted projection. An update and the alerts it carried share one commit.
-		const refresh = Effect.fnUntraced(function* (
-			activity: Activity,
-			showing: Showing,
-			riding: readonly Riding[],
-			devices: readonly Device[]
-		) {
+		const refresh = Effect.fnUntraced(function* (activity: Activity, showing: Showing, riding: readonly Riding[]) {
 			if (HashSet.has(yield* Ref.get(lost), activity.channel)) return yield* forget(activity)
 			const key = `refresh ${activity.channel}`
 			if (yield* channels.retries.held(key)) return
@@ -258,7 +252,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			const payload = yield* asPushSaveError(fingerprint(props))
 			if (Option.contains(activity.abandonedUpdate, payload)) return
 			// What the phones riding this update are told, recorded only once Apple accepts it.
-			const receipts = receiptsOf(riding, activityPhones(devices, activity), showing.now)
+			const receipts = receiptsOf(riding, showing.now)
 			const answer = yield* Effect.tapError(
 				apns.broadcast(
 					activity.bundle,
@@ -275,7 +269,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				Accepted: Effect.fnUntraced(
 					function* (proof: Delivered) {
 						if (Option.isNone(yield* confirmUpdate({channel: activity.channel, props: showing.props}))) return
-						yield* push.record(receipts, proof)
+						yield* push.record(activity, receipts, proof)
 					},
 					sql.withTransaction,
 					asPushSaveError
@@ -376,7 +370,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 						const riding = yield* Effect.result(ridingOf(journey, context.alerts, state.devices, action.target))
 						if (Result.isFailure(riding)) return riding
 						if (!ShowAction.isAnyOf(['launch'])(action)) {
-							return yield* Effect.result(refresh(action.target, showing, riding.success, state.devices))
+							return yield* Effect.result(refresh(action.target, showing, riding.success))
 						}
 						if (Array.contains(held, action.target.bundle)) return yield* Effect.result(Effect.void)
 						return yield* Effect.result(launch(action.target, showing, riding.success))

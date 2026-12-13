@@ -43,7 +43,7 @@ export function retryRow(h: WebHost, message: string, press: Press) {
 
 // One line in the middle of the list, for a search in progress or one that found nothing.
 function none(h: WebHost, text: string) {
-	return h.div.key('none').class('split-state').children(h.p.children(text))
+	return h.div.key('none').class('split-state').attr('role', 'status').children(h.p.children(text))
 }
 
 // The search field and what it searches: operations by name, or log entries by their text.
@@ -83,7 +83,7 @@ export function searchField(h: WebHost, filter: BrowserParts) {
 // What the log search found, newest first: an entry with a trace opens it; one without says all it has in its row.
 function logResults(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 	const query = String.trim(filter.value)
-	if (String.isEmpty(query)) return []
+	if (String.isEmpty(query)) return [none(h, 'Enter text to search logs')]
 	if (filter.failed) return [retryRow(h, 'Couldn’t search logs', screen.retry)]
 	if (filter.loading) return [none(h, 'Searching logs…')]
 	if (Array.isReadonlyArrayEmpty(filter.rows)) return [none(h, `No logs for “${query}”`)]
@@ -221,10 +221,10 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 					Array.map(group[1], operation => row(h, {...opening(operation), value: operation.runs}))
 				)
 			),
-			String.isNonEmpty(query) &&
+			notice === undefined &&
 				Array.isReadonlyArrayEmpty(failed) &&
 				Array.isReadonlyArrayEmpty(calm) &&
-				none(h, 'No matching operations')
+				none(h, String.isEmpty(query) ? 'No runs in this range' : 'No matching operations')
 		]
 	}
 	return Option.match(Option.fromUndefinedOr(screen.activity), {

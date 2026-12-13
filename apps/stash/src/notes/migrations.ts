@@ -1,4 +1,4 @@
-import {DateTime, Effect, Layer, Record, Schema} from 'effect'
+import {Array, DateTime, Effect, Layer, Record, Schema} from 'effect'
 
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 import type {Statement} from 'effect/sql'
@@ -337,6 +337,19 @@ export const migrations = Layer.effectDiscard(
 				yield* sql`ALTER TABLE note_pictures ADD COLUMN folder TEXT`
 				yield* sql`ALTER TABLE note_pictures ADD COLUMN fingerprint TEXT`
 				yield* sql`CREATE INDEX picture_fingerprints ON note_pictures(fingerprint) WHERE fingerprint IS NOT NULL`
+			}),
+			'0014_interrupted_reads': Effect.gen(function* () {
+				// The previous workflow used attempt numbers. Never replay paid work under a different execution id.
+				const sql = yield* SqlClient.SqlClient
+				if (Array.isReadonlyArrayEmpty(yield* sql`SELECT 1 FROM sqlite_schema WHERE name = 'cluster_messages'`)) return
+				const issue = 'An update interrupted this read. Retry to finish it.'
+				yield* sql`UPDATE notes SET
+ issue = CASE WHEN status = 'organizing' THEN ${issue} ELSE issue END,
+ rereadIssue = CASE WHEN status = 'ready' THEN ${issue} ELSE rereadIssue END,
+ status = CASE WHEN status = 'organizing' THEN 'failed' ELSE status END, retryAt = NULL
+ WHERE (status = 'organizing' OR (status = 'ready' AND document IS NULL AND rereadIssue IS NULL))
+ AND id IN (SELECT json_extract(payload, '$.id') FROM cluster_messages
+ WHERE entity_type = 'Workflow/ReadNote' AND tag = 'run' AND processed = 0)`
 			})
 		}),
 		table: 'notes_migrations'

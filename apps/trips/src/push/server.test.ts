@@ -58,7 +58,7 @@ it.layer(
 				category: 'gate' as const,
 				flightId: ID,
 				sentAt: yield* DateTime.now,
-				token: starter.token,
+
 				value: Option.some('B12')
 			}
 			yield* onDisk(
@@ -69,8 +69,13 @@ it.layer(
 					yield* push.register(SECOND)
 					assert.isEmpty(yield* push.devices)
 					yield* push.register(starter)
-					yield* push.record([gate], ACCEPTED)
+					yield* push.record(starter, [gate], ACCEPTED)
 					yield* push.register(rotated)
+					yield* push.record(
+						starter,
+						[{...gate, sentAt: DateTime.add(gate.sentAt, {seconds: 1}), value: Option.some('D15')}],
+						ACCEPTED
+					)
 				})
 			)
 			yield* onDisk(
@@ -80,8 +85,16 @@ it.layer(
 					const push = yield* Push
 					assert.deepStrictEqual(Array.map(yield* push.devices, Struct.get('token')), [rotated.token])
 					const receipts = yield* push.receipts(ID)
-					assert.deepStrictEqual(Array.map(receipts.delivered, Struct.get('disposition')), ['accepted', 'accepted'])
+					assert.deepStrictEqual(Array.map(receipts.delivered, Struct.get('disposition')), [
+						'accepted',
+						'accepted',
+						'accepted'
+					])
 					assert.isTrue(pipe(receipts.delivered, Array.map(Struct.get('token')), Array.contains(rotated.token)))
+					assert.deepStrictEqual(
+						Option.map(Array.last(receipts.delivered), Struct.get('token')),
+						Option.some(rotated.token)
+					)
 					yield* push.forgetAlertsExcept([])
 					assert.isEmpty((yield* push.receipts(ID)).delivered)
 				})
