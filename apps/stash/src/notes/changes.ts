@@ -1,13 +1,33 @@
-import {Array, DateTime, Function, HashSet, Match, Option, Order, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Function, HashSet, Match, Option, Order, Schema, String, Struct, pipe} from 'effect'
 
 import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {commentOf} from './content.ts'
 import {Note, NoteChangeResult} from './contract.ts'
-import type {Capture, CaptureLocation, FileType, NoteChange} from './contract.ts'
+import type {Capture, CaptureLocation, Failure, FileType, NoteChange} from './contract.ts'
 import {captureTarget, sourceOf} from './shared.ts'
 
 const earlier = Order.isLessThan(Order.Tuple([DateTime.Order, Order.String]))
+
+// What a failed read waits for: nothing, its next automatic attempt, or the person once three automatic attempts have failed. A permanent failure is never exhausted, whatever its retries.
+export type Outlook = typeof Outlook.Type
+export const Outlook = Schema.TaggedUnion({Exhausted: {}, Permanent: {}, Scheduled: {at: Schema.DateTimeUtc}})
+
+// The outlook a failure stores, decided from how it failed and how many automatic attempts it has had: ten minutes, doubling.
+export function outlookOf(failure: Failure, retries: number, now: DateTime.Utc) {
+	if (failure === 'Permanent') return Outlook.cases.Permanent.make({})
+	if (retries >= 3) return Outlook.cases.Exhausted.make({})
+	return Outlook.cases.Scheduled.make({at: DateTime.add(now, {minutes: 10 * 2 ** retries})})
+}
+
+// The outlook a stored failed row has: without a schedule it is exhausted, unless its failure is permanent.
+export function storedOutlook(failure: Option.Option<Failure>, retryAt: Option.Option<DateTime.Utc>) {
+	if (Option.contains(failure, 'Permanent')) return Outlook.cases.Permanent.make({})
+	return Option.match(retryAt, {
+		onNone: () => Outlook.cases.Exhausted.make({}),
+		onSome: at => Outlook.cases.Scheduled.make({at})
+	})
+}
 
 export function captureLocation(capture: Capture, receivedAt: DateTime.Utc) {
 	return Option.map(

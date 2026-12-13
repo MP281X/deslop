@@ -21,7 +21,7 @@ import {SqlError, SqlModel, SqlSchema} from 'effect/sql'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
 import type {newNote} from './changes.ts'
-import {changeNote} from './changes.ts'
+import {Outlook, changeNote, outlookOf} from './changes.ts'
 import {NamedTag, Note, NoteChange, NoteId, NoteTag, NotesError, RetiredNote, Tag, TagEntry} from './contract.ts'
 import type {Capture, CaptureLocation, Organization} from './contract.ts'
 import {indexNotes} from './migrations.ts'
@@ -174,12 +174,15 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 				retries = 0, retryAt = NULL WHERE id = ${before.id}`
 			return
 		}
-		const now = DateTime.toEpochMillis(yield* DateTime.now)
 		const issue = yield* asNotesError(Effect.fromOption(note.issue))
 		const failure = yield* asNotesError(Effect.fromOption(note.failure))
-		// A permanent failure is classified before it is scheduled, so it never waits for a read that cannot succeed.
-		yield* sql`UPDATE notes SET status = 'failed', issue = ${issue}, failure = ${failure},
-			retryAt = CASE WHEN retries < 3 AND ${failure} != 'Permanent' THEN ${now} + 600000 * (1 << retries) END
+		// The transaction reread `before`, so its retries are the ones this failure counts. Only a scheduled outlook stores a time.
+		const retryAt = Outlook.match(outlookOf(failure, before.retries, yield* DateTime.now), {
+			Exhausted: () => sql`NULL`,
+			Permanent: () => sql`NULL`,
+			Scheduled: scheduled => sql`${DateTime.toEpochMillis(scheduled.at)}`
+		})
+		yield* sql`UPDATE notes SET status = 'failed', issue = ${issue}, failure = ${failure}, retryAt = ${retryAt}
 			WHERE id = ${before.id}`
 	})
 

@@ -50,7 +50,7 @@ function page(url: string, title: string, text: string) {
 }
 
 // The workers over a fresh database and folder, with the extractors and the AI stood in: the post links its docs and a site menu, and the organizer follows only the docs.
-const start = Effect.fnUntraced(function* (failing: Ref.Ref<number>, tag: Ref.Ref<string>) {
+const start = Effect.fnUntraced(function* (failing: Ref.Ref<number>, tag: Ref.Ref<string>, failure: NotesError = GONE) {
 	const reads = yield* Ref.make(Array.empty<string>())
 	const budgets = yield* Ref.make(Array.empty<number>())
 	const context = yield* Layer.build(
@@ -66,7 +66,7 @@ const start = Effect.fnUntraced(function* (failing: Ref.Ref<number>, tag: Ref.Re
 						Effect.gen(function* () {
 							yield* Ref.update(reads, Array.append(link))
 							if (String.includes(link, 'docs')) return page(DOCS, 'Docs page', 'Docs words')
-							if ((yield* Ref.getAndUpdate(failing, Number.decrement)) > 0) return yield* GONE
+							if ((yield* Ref.getAndUpdate(failing, Number.decrement)) > 0) return yield* failure
 							return page(
 								POST,
 								'An article',
@@ -190,6 +190,27 @@ it.layer(NodeServices.layer)(test => {
 			yield* server.notes.retry(USER, FIRST)
 			assert.strictEqual((yield* server.settled()).status, 'ready')
 			assert.deepStrictEqual(yield* server.exhausted, [])
+		})
+	)
+
+	test.effect(
+		'never asks a removed post again and never reports it as out of retries',
+		Effect.fnUntraced(function* () {
+			const removed = NotesError.make({
+				cause: Option.none(),
+				message: 'The post was removed.',
+				reason: Option.some('Removed')
+			})
+			const server = yield* start(yield* Ref.make(1), yield* Ref.make('interface'), removed)
+			yield* server.notes.capture(USER, {id: FIRST, text: POST})
+			const failed = yield* server.settled()
+			assert.deepStrictEqual(
+				[failed.status, failed.failure, failed.retryAt],
+				['failed', Option.some('Permanent'), Option.none()]
+			)
+			yield* TestClock.adjust('2 hours')
+			assert.deepStrictEqual(yield* server.exhausted, [])
+			assert.deepStrictEqual(yield* Ref.get(server.reads), [POST])
 		})
 	)
 

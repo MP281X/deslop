@@ -13,6 +13,7 @@ import {Runs} from './runs.ts'
 import {Notes} from './server.ts'
 
 import {Listing} from '#listing/server.ts'
+import {exhaustedNotes} from '#organizing/notifications.ts'
 
 const USER = UserId.make('github:1')
 const FIRST = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
@@ -366,6 +367,9 @@ it.layer(notesLayer)(test =>
 			const passing = yield* notes.get(SECOND)
 			assert.deepStrictEqual([permanent.failure, Option.isNone(permanent.retryAt)], [Option.some('Permanent'), true])
 			assert.deepStrictEqual([passing.failure, Option.isSome(passing.retryAt)], [Option.some('Transient'), true])
+			// Unscheduled at zero retries, the permanent failure is still not one whose automatic retries ran out.
+			assert.strictEqual(permanent.retries, 0)
+			assert.deepStrictEqual(yield* exhaustedNotes, [])
 		})
 	)
 )
