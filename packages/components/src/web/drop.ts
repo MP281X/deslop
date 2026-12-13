@@ -13,9 +13,15 @@ function isLink(text: string) {
 	return Option.isSome(String.match(text, /^https?:\/\/[^\s]+$/iu))
 }
 
+// Link and text editing belong to the field, including children of rich text editors.
+export function editsText(target: unknown) {
+	return target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea'))
+}
+
 function transfer(event: DragEvent) {
 	if (
 		event.dataTransfer === null ||
+		(editsText(event.target) && !Array.contains(event.dataTransfer.types, 'Files')) ||
 		!Array.some(event.dataTransfer.types, type => type === 'Files' || type === URI || type === TEXT)
 	) {
 		return undefined

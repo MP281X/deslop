@@ -91,12 +91,12 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 
 	const notes = yield* SqlModel.makeRepository(Note, {idColumn: 'id', spanPrefix: 'Notes', tableName: Note.table})
 
-	// Locally canonical links join immediately; shortened links join after background resolution.
+	// The note a capture resends or repeats: one post, link, text or photo is one note, whichever id brought it.
 	const findSaved = SqlSchema.findOneOption({
-		Request: Schema.Struct({id: NoteId, url: Schema.OptionFromNullOr(Schema.String)}),
+		Request: Schema.Struct({id: NoteId, identity: Schema.String}),
 		Result: Note,
 		execute: request => sql`
-				SELECT * FROM notes WHERE id = ${request.id} OR url = ${request.url}
+				SELECT * FROM notes WHERE id = ${request.id} OR identity = ${request.identity}
 				ORDER BY id = ${request.id} DESC
 				LIMIT 1
 			`

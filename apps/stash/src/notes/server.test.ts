@@ -2,7 +2,7 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, FileSystem, Layer, Option, String, Struct} from 'effect'
+import {Array, DateTime, Effect, FileSystem, Function, HashSet, Layer, Option, Stream, String, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -190,6 +190,116 @@ it.layer(notesLayer)(test =>
 			)
 			assert.deepStrictEqual(yield* found('added'), [FIRST])
 			assert.instanceOf(yield* Effect.flip(notes.picture(FIRST, 0)), NotesError)
+		})
+	)
+)
+
+function fresh(index: number) {
+	return NoteId.make(`7a2d0c41-5e6f-4a8b-9c0d-${String.padStart(index.toString(16), 12, '0')}`)
+}
+
+// Every note, and how many wait for a worker; each waiting note is one organization job.
+const saved = Effect.fnUntraced(function* () {
+	const notes = yield* Notes
+	const ids = yield* found('')
+	return {
+		notes: ids.length,
+		waiting: (yield* Effect.filter(ids, id => Effect.map(notes.get(id), note => note.status === 'organizing'))).length
+	}
+})
+
+// Thirty-two shares of each post, link and text, each under a new id, sent eight at a time.
+const RACING = Array.flatMap(
+	[
+		['https://x.com/alias/status/123', 'https://twitter.com/other/status/123?s=20', 'https://x.com/i/web/status/123'],
+		['https://example.com/drawer?utm_source=share', 'https://example.com/drawer'],
+		['https://www.youtube.com/watch?v=abcd1234567', 'https://youtu.be/abcd1234567'],
+		['Revisit this idea', 'Revisit this idea\n']
+	],
+	(texts, round) =>
+		Array.makeBy(32, index => ({id: fresh(round * 32 + index), text: texts[index % texts.length] ?? ''}))
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'keeps one note and one job for racing shares of one post, link, text or photo',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9])
+			const results = yield* Effect.forEach(RACING, capture => notes.capture(USER, capture), {concurrency: 8})
+			for (const round of Array.chunksOf(results, 32)) {
+				assert.strictEqual(HashSet.size(HashSet.fromIterable(Array.map(round, Struct.get('id')))), 1)
+				assert.strictEqual(Array.countBy(round, Struct.get('changed')), 1)
+			}
+			const uploads = yield* Effect.all(
+				Array.makeBy(32, index =>
+					notes.captureFile(USER, {body: Stream.make(jpeg), id: fresh(200 + index), type: 'image/jpeg'})
+				),
+				{concurrency: 8}
+			)
+			assert.strictEqual(Array.countBy(uploads, Function.identity), 1)
+			assert.deepStrictEqual(yield* saved(), {notes: 5, waiting: 5})
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'keeps each comment once as written, and query and hash routes apart',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			const first = yield* notes.capture(USER, {id: FIRST, text: 'https://x.com/alias/status/9 not final'})
+			const request = {id: SECOND, text: 'https://twitter.com/renamed/status/9 do not publish'}
+			assert.deepStrictEqual(yield* notes.capture(USER, request), {changed: true, id: first.id})
+			assert.deepStrictEqual(yield* notes.capture(USER, request), {changed: false, id: first.id})
+			assert.deepStrictEqual(yield* notes.capture(USER, {id: THIRD, text: 'https://x.com/i/status/9 not final'}), {
+				changed: false,
+				id: first.id
+			})
+			assert.strictEqual((yield* notes.get(FIRST)).text, 'https://x.com/alias/status/9 not final\ndo not publish')
+			const apart = [
+				'https://x.com/search?q=type',
+				'https://x.com/search?q=color',
+				'https://example.org/#/a',
+				'https://example.org/#/b',
+				'https://example.org/page?rev=1',
+				'https://example.org/page?rev=2'
+			]
+			const kept = yield* Effect.forEach(apart, (text, index) => notes.capture(USER, {id: fresh(index), text}), {
+				concurrency: 1
+			})
+			assert.isTrue(Array.every(kept, Struct.get('changed')))
+			assert.strictEqual((yield* found('')).length, 1 + apart.length)
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'refuses a late resend of a deleted note’s duplicate, and saves a new share of it again',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			const jpeg = new Uint8Array([0xff, 0xd8, 9, 0xff, 0xd9])
+			function upload(id: NoteId) {
+				return notes.captureFile(USER, {body: Stream.make(jpeg), id, type: 'image/jpeg'})
+			}
+			yield* notes.capture(USER, {id: FIRST, text: 'Plain words'})
+			assert.deepStrictEqual(yield* notes.capture(USER, {id: SECOND, text: 'Plain words'}), {changed: false, id: FIRST})
+			assert.isTrue(yield* upload(fresh(1)))
+			assert.isFalse(yield* upload(fresh(2)))
+			yield* notes.remove(FIRST)
+			yield* notes.remove(fresh(1))
+			const resends = [
+				Effect.asVoid(notes.capture(USER, {id: SECOND, text: 'Plain words'})),
+				Effect.asVoid(upload(fresh(2))),
+				Effect.asVoid(upload(fresh(1)))
+			]
+			for (const resend of resends) {
+				assert.deepStrictEqual(Option.getOrUndefined((yield* Effect.flip(resend)).reason), 'Removed')
+			}
+			assert.deepStrictEqual(yield* notes.capture(USER, {id: THIRD, text: 'Plain words'}), {changed: true, id: THIRD})
+			assert.isTrue(yield* upload(fresh(3)))
+			assert.strictEqual((yield* found('')).length, 2)
 		})
 	)
 )

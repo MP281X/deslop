@@ -1,45 +1,21 @@
-import {
-	Array,
-	Cause,
-	DateTime,
-	Duration,
-	Equal,
-	Function,
-	Number,
-	Option,
-	Order,
-	Record,
-	Result,
-	Schema,
-	String,
-	pipe
-} from 'effect'
+import type {DateTime} from 'effect'
+import {Array, Cause, Equal, Function, Option, Order, Record, Result, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {UiSchema} from 'effect/ui'
 
-import {HEADROOM, bars, momentOf} from '@deslop/components/board'
-import {ageOf, countFormat, countOf, dayOf, inZone} from '@deslop/components/format'
+import {ageOf, countOf, dayOf, inZone} from '@deslop/components/format'
 import {blockingFailure} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
-import {TIME_FRAME_DURATIONS, TimeFrame} from '@deslop/runtime/shared/time'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {Action, Refused, StashRoute, problemText} from '#reads'
+import {Action, Refused, StashRoute, articleOf, problemText} from '#reads'
 
 import {NoteId, NoteItem, NotesError, Page, RuleChange, TagItem, TagName} from '#notes/contract.ts'
 import {CaptureOffer, Clipboard, captureTarget, coverPath, openTarget} from '#notes/shared.ts'
 import {tagLabel} from '#rules/shared.ts'
-
-// How many bars each range draws: a slot per minute, five minutes, hour or day.
-const SLOTS: Record<TimeFrame, {readonly count: number; readonly days: boolean}> = {
-	'1h': {count: 12, days: false},
-	'7d': {count: 7, days: true},
-	'10m': {count: 10, days: false},
-	'24h': {count: 24, days: false},
-	'30d': {count: 30, days: true}
-}
 
 type ReadFailure = typeof ReadFailure.Type
 const ReadFailure = Schema.Union([
@@ -51,7 +27,7 @@ const ReadFailure = Schema.Union([
 const ReadNotes = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(NoteItem.json)})
 const ReadTags = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(TagItem)})
 
-// How many saves the home lists under Recent, newest first.
+// Prefetch a small set of images before the active selection and search change.
 const RECENT = 5
 
 // A write on a note, and the note as it stood when asked: the note's row waits, dimmed, until the note changes or the write fails, so it never wakes for a moment before it goes.
@@ -62,6 +38,7 @@ const Waiting = Schema.Struct({before: Schema.Option(NoteItem.json), id: NoteId,
 export type Model = typeof Model.Type
 export const Model = Schema.Struct({
 	account: AsyncResult.Schema({error: AuthError, success: Account}),
+	article: AsyncResult.Schema({error: ReadFailure, success: Schema.String}),
 	deleting: Schema.Option(NoteId),
 	feed: AsyncResult.Schema({error: ReadFailure, success: Schema.Array(RuleChange.json)}),
 	hasListBehind: Schema.Boolean,
@@ -82,6 +59,7 @@ export const Model = Schema.Struct({
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: Model.fields.account},
+	Article: {id: NoteId, result: Model.fields.article},
 	AskDelete: {id: NoteId},
 	Back: {},
 	Choose: {id: TimeFrame},
@@ -92,6 +70,7 @@ export const Message = UiSchema.TaggedEnum({
 	Feed: {result: Model.fields.feed},
 	Notes: {result: Model.fields.notes},
 	Open: {tag: TagName},
+	OpenArticle: {id: NoteId},
 	Page: {result: Model.fields.page, tag: Schema.String},
 	Pasted: {input: Schema.OptionFromOptional(Clipboard), problem: Schema.OptionFromOptional(Schema.String)},
 	Refused: {refused: Schema.Option(Schema.Array(Refused))},
@@ -109,6 +88,7 @@ export const Message = UiSchema.TaggedEnum({
 export function initialModel(route: StashRoute): Model {
 	return {
 		account: AsyncResult.initial(),
+		article: AsyncResult.initial(),
 		deleting: Option.none(),
 		feed: AsyncResult.initial(),
 		hasListBehind: false,
@@ -217,44 +197,6 @@ export function writing(model: Model) {
 	return Array.some(model.waiting, found => !found.settled)
 }
 
-// The saves of a range as bars, and the axis under them. The day ranges split into whole local days, so a day across a clock change keeps its own saves; the others into equal spans ending now.
-export function chartOf(notes: readonly NoteItem[], range: TimeFrame, now: DateTime.Utc, color: string) {
-	const shape = SLOTS[range]
-	const length = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / shape.count
-	// Where each slot starts, then where the last one ends.
-	const edges = Array.makeBy(shape.count + 1, index =>
-		shape.days
-			? pipe(
-					DateTime.setZone(now, DateTime.zoneMakeLocal()),
-					DateTime.startOf('day'),
-					DateTime.add({days: index + 1 - shape.count}),
-					DateTime.toEpochMillis
-				)
-			: (Math.ceil(DateTime.toEpochMillis(now) / length) + index - shape.count) * length
-	)
-	const placed = Array.filterMap(notes, note =>
-		pipe(
-			Array.findLastIndex(edges, edge => edge <= DateTime.toEpochMillis(note.createdAt)),
-			Option.filter(slot => slot < shape.count),
-			Result.fromOption(Function.constVoid)
-		)
-	)
-	const totals = Array.makeBy(shape.count, x => Array.length(Array.filter(placed, slot => slot === x)))
-	const most = Array.reduce(totals, 1, Number.max)
-	function moment(x: number) {
-		return momentOf(range, length, edges[x] ?? 0)
-	}
-	return {
-		// What a finger on the chart reads for each slot.
-		readouts: Array.map(totals, (total, x) => `${moment(x)} · ${countFormat.format(total)} saved`),
-		saved: placed.length,
-		slots: shape.count,
-		ticks: Array.map([0, Math.floor((shape.count - 1) / 2), shape.count - 1], x => ({label: moment(x), x})),
-		totals,
-		up: Array.flatMap(totals, (total, x) => bars(x, [{color, value: total}], most * HEADROOM))
-	}
-}
-
 // The URL includes the picture revision. The device requests just its path and keeps the file by revision.
 function pictureOf(note: NoteItem) {
 	return Option.orElse(note.picture, () => Option.fromUndefinedOr(coverPath(note)))
@@ -273,6 +215,7 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 	const title = String.isEmpty(note.title) ? Option.getOrElse(link, Function.constant(note.title)) : note.title
 	const linked = Option.isSome(link) ? ('link' as const) : ('doc.text' as const)
 	return {
+		author: note.author,
 		description: note.summary,
 		fallback: Option.isSome(note.file)
 			? {initial: Option.none<string>(), symbol: 'photo' as const}
@@ -290,12 +233,14 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 	}
 }
 
-// The newest saves read and tagged, which the home lists so the last save is a tap away.
-export function recentOf(notes: readonly NoteItem[]) {
+// The stream is newest first. Group adjacent saves by the same device-local day on both hosts.
+export function daysOf(notes: readonly NoteItem[], now: DateTime.Utc) {
 	return pipe(
 		notes,
 		Array.filter(note => note.status === 'ready'),
-		Array.take(RECENT)
+		Array.groupBy(note => dayOf(note.createdAt, now)),
+		Record.toEntries,
+		Array.map(entry => ({key: entry[0], label: entry[0], rows: Array.map(entry[1], note => noteRow(note, now))}))
 	)
 }
 
@@ -386,7 +331,12 @@ export function shownPictures(model: Model, tag: Option.Option<TagName>) {
 		[
 			...failedOf(notes),
 			...organizingOf(notes),
-			...recentOf(notes),
+			...pipe(
+				notes,
+				Array.filter(note => note.status === 'ready'),
+				Array.take(RECENT)
+			),
+			...Array.filter(notes, note => Option.contains(articleOf(model.route), note.id)),
 			...(String.isNonEmpty(String.trim(model.search.text)) ? valueOf(model.search.result) : []),
 			...Option.match(tag, {
 				onNone: Array.empty<NoteItem>,

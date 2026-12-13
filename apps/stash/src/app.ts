@@ -1,4 +1,4 @@
-import {Array, DateTime, Equal, Layer, Option, Order, Record, Schema, Stream, String, pipe} from 'effect'
+import {Array, Layer, Option, Record, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -6,14 +6,12 @@ import type {View} from 'effect/ui'
 
 import {accountMenu, chooseRow, chooseToolbar, signOutChoice} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
-import {READY} from '@deslop/components/panes'
-import type {PaneRead} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
 import {observeRead, observeSearch} from '@deslop/runtime/client/shell'
 import {signOutAccount} from '@deslop/runtime/client/sign-out'
-import {savedNotice, isSavedRead} from '@deslop/runtime/client/snapshot'
+import {savedNotice} from '@deslop/runtime/client/snapshot'
 import {selection, slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -25,6 +23,7 @@ import {
 	StashReads,
 	StashRoute,
 	activated,
+	articleOf,
 	dropped,
 	homeOf,
 	keptPictures,
@@ -43,17 +42,17 @@ import {
 	noteRow,
 	organizingOf,
 	paneOf,
-	recentOf,
+	daysOf,
 	settle,
 	shareRow,
 	shownPictures,
 	tagMatches,
-	tagOfRowId,
 	tagRowId,
 	valueOf,
 	waitingNotes,
 	writing
 } from '#home/screen.ts'
+import {LOADING, feedPending, isDetail, reading, selected, showing, shownTag} from '#home/selection.ts'
 import {NoteId} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
 import {RowChoice, admittedToStash, failedNote, rowMessage} from '#notes/screen.ts'
@@ -62,43 +61,6 @@ import type {CaptureOffer} from '#notes/shared.ts'
 import {ruleSections} from '#rules/screen.ts'
 
 type Step = Component.Step<Model, Message, never>
-
-const isTag = StashRoute.isAnyOf(['Tag'])
-
-const LOADING: PaneRead = {...READY, loading: true}
-
-// Until the feed first answers, the detail has no tag of its own yet: it waits, rather than open on the newest note's tag and leave it when the feed lands.
-function feedPending(model: Model) {
-	return Option.isNone(tagOf(model.route)) && AsyncResult.isInitial(model.feed) && !isSavedRead(model.notes)
-}
-
-// The tag whose page the detail pane shows: the one chosen, else the one the feed changed last, else the newest note's, so the open Duo's second screen is never empty.
-function shownTag(model: Model) {
-	if (feedPending(model)) return Option.none<TagName>()
-	return Option.orElse(tagOf(model.route), () =>
-		Array.match(valueOf(model.feed), {
-			onEmpty: () =>
-				pipe(
-					valueOf(model.notes),
-					Array.findFirst(note => Array.isReadonlyArrayNonEmpty(note.tags)),
-					Option.flatMap(note => Array.head(note.tags))
-				),
-			onNonEmpty: changes =>
-				Option.some(
-					Array.max(
-						changes,
-						Order.mapInput(DateTime.Order, change => change.createdAt)
-					).tag
-				)
-		})
-	)
-}
-
-// A different tag's page starts unread.
-function showing(model: Model, next: Model) {
-	if (Equal.equals(shownTag(next), shownTag(model))) return next
-	return {...next, page: AsyncResult.initial()} satisfies Model
-}
 
 // Sends a write; its note's row waits until the write fails or the note changes, and every other row stays usable.
 function start($: Step, action: Action) {
@@ -124,6 +86,7 @@ const Screen = Component.define({
 		const shown = shownTag(model)
 		const notFound = StashRoute.isAnyOf(['NotFound'])(model.route)
 		return {
+			...reading(model, p.props.now),
 			actionProblem: model.problem,
 			askDelete: p.part((el, event: string, id: NoteId) => el.on(event, Message.AskDelete({id}))),
 			canCapture: admittedToStash(model.account),
@@ -136,12 +99,7 @@ const Screen = Component.define({
 				})
 			),
 			// The row a native list's selection opens, or none after Back.
-			chosen: p.part(
-				chooseRow<Message>({
-					back: Message.Back(),
-					open: id => Option.map(tagOfRowId(id), found => Message.Open({tag: found}))
-				})
-			),
+			chosen: p.part(chooseRow<Message>({back: Message.Back(), open: selected})),
 			confirmDelete: p.part((el, event: string, id: NoteId) => el.on(event, Message.ConfirmDelete({id}))),
 			deleting: model.deleting,
 			// The tag the detail shows, the chosen one or the newest, with its rules over the range.
@@ -154,11 +112,11 @@ const Screen = Component.define({
 			dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissedProblem())),
 			// The home's lists are built only while the field is empty, and the search's only while it holds text.
 			home: {
+				days: searching ? [] : daysOf(notes, p.props.now),
 				failed: searching ? [] : Array.map(failedOf(notes), note => failedNote(note, p.props.now)),
 				notes,
 				range,
 				reading: searching ? [] : Array.map(organizingOf(notes), note => noteRow(note, p.props.now)),
-				recent: searching ? [] : Array.map(recentOf(notes), note => noteRow(note, p.props.now)),
 				refused: searching ? [] : Array.map(model.refused, shareRow),
 				results: searching
 					? Option.some({
@@ -173,6 +131,7 @@ const Screen = Component.define({
 			},
 			notesRead: paneOf(model.notes),
 			now: p.props.now,
+			openArticle: p.part((el, event: string, id: NoteId) => el.on(event, Message.OpenArticle({id}))),
 			openNote: p.part((el, event: string, id: string) =>
 				el.on(event, () =>
 					pipe(
@@ -205,10 +164,13 @@ const Screen = Component.define({
 			searchText: model.search.text,
 			selection: selection(p, {
 				back: Message.Back(),
-				id: Option.map(tag, tagRowId),
-				open: isTag(model.route),
-				select: id =>
-					Option.match(tagOfRowId(id), {onNone: () => Message.Back(), onSome: found => Message.Open({tag: found})})
+				id: pipe(
+					tag,
+					Option.map(tagRowId),
+					Option.orElse(() => Option.map(articleOf(model.route), id => `save:${id}`))
+				),
+				open: isDetail(model.route),
+				select: id => Option.getOrElse(selected(id), Message.Back)
 			}),
 			shownRead: feedPending(model) && Option.isNone(paneOf(model.notes).problem) ? LOADING : paneOf(model.notes),
 			signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
@@ -262,6 +224,19 @@ const Screen = Component.define({
 					)
 				),
 			...pipe(
+				articleOf($.model.route),
+				Option.filter(() => admitted),
+				Option.map(id =>
+					Subscription.make('article', id, found =>
+						observeRead(
+							StashReads.useSync(reads => reads.article(found)),
+							result => Message.Article({id: found, result})
+						)
+					)
+				),
+				Option.toArray
+			),
+			...pipe(
 				tag,
 				Option.filter(() => admitted),
 				Option.map(shown =>
@@ -303,6 +278,8 @@ const Screen = Component.define({
 	},
 	update: {
 		Account: ($, input) => $.evolve({account: input.result}),
+		Article: ($, input) =>
+			Option.contains(articleOf($.model.route), input.id) ? $.evolve({article: input.result}) : $.model,
 		AskDelete: ($, input) => $.evolve({deleting: Option.some(input.id)}),
 		Back: $ =>
 			$.evolve({hasListBehind: false}).run(
@@ -332,8 +309,15 @@ const Screen = Component.define({
 		Open: ($, input) => {
 			if (Option.contains(tagOf($.model.route), input.tag)) return $.model
 			const route = StashRoute.Tag({params: {tag: input.tag}, search: {range: Option.some(rangeOf($.model.route))}})
-			return $.evolve({hasListBehind: $.model.hasListBehind || !isTag($.model.route)}).run(
-				Command.asNoop(isTag($.model.route) ? Router.replace(StashRoute, route) : Router.push(StashRoute, route))
+			return $.evolve({hasListBehind: $.model.hasListBehind || !isDetail($.model.route)}).run(
+				Command.asNoop(isDetail($.model.route) ? Router.replace(StashRoute, route) : Router.push(StashRoute, route))
+			)
+		},
+		OpenArticle: ($, input) => {
+			if (Option.contains(articleOf($.model.route), input.id)) return $.model
+			const route = StashRoute.Article({params: {id: input.id}})
+			return $.evolve({hasListBehind: $.model.hasListBehind || !isDetail($.model.route)}).run(
+				Command.asNoop(isDetail($.model.route) ? Router.replace(StashRoute, route) : Router.push(StashRoute, route))
 			)
 		},
 		Page: ($, input) => {
@@ -348,7 +332,7 @@ const Screen = Component.define({
 		Refused: ($, input) => Option.match(input.refused, {onNone: () => $.model, onSome: refused => $.evolve({refused})}),
 		Route: ($, input) => {
 			const next = $.set(showing($.model, {...$.model, route: input.route}))
-			return slide(next, isTag, $.model.route, input.route)
+			return slide(next, isDetail, $.model.route, input.route)
 		},
 		Run: ($, input) => start($, input.action),
 		SavedSignOut: ($, input) => $.evolve({savedSignOut: input.value}),

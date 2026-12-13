@@ -26,6 +26,11 @@ struct StashServer: Sendable {
     }
     #if DEBUG
     guard origin.scheme == "https" || origin.scheme == "http" else { throw URLError(.badURL) }
+    #elseif targetEnvironment(simulator)
+    // The scratch Simulator uses a Release bundle pointed at its own loopback server.
+    let scratch = app.bundleIdentifier?.hasPrefix("xyz.mp281x.scratch.") == true
+    guard origin.scheme == "https" || (scratch && origin.scheme == "http" && origin.host == "127.0.0.1")
+    else { throw URLError(.badURL) }
     #else
     guard origin.scheme == "https" else { throw URLError(.badURL) }
     #endif

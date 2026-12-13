@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Option} from 'effect'
+import {Array, HashSet, Option} from 'effect'
 
-import {captureTarget, captureUrl, openTarget} from './shared.ts'
+import {captureKey, captureTarget, captureUrl, imageKey, linkKey, openTarget} from './shared.ts'
 
 it('opens the exact saved target independently of the link used to join notes', () => {
 	const first = 'https://youtu.be/USeyDcWyVCc?t=90'
@@ -18,4 +18,35 @@ it('opens the exact saved target independently of the link used to join notes', 
 	)
 	assert.deepStrictEqual(openTarget({openUrl: Option.none(), url: Option.some(first)}), Option.some(first))
 	assert.deepStrictEqual(openTarget({openUrl: Option.some('file:///etc/passwd'), url: Option.none()}), Option.none())
+})
+
+it('names one post, link, text or photo the same however it was shared, and keeps other pages apart', () => {
+	const same = [
+		['https://x.com/alias/status/123', 'https://twitter.com/other/status/123?s=20', 'https://x.com/i/web/status/123'],
+		[
+			'https://emilkowal.ski/ui/building-a-drawer-component?utm_source=share',
+			'Read https://emilkowal.ski/ui/building-a-drawer-component#snap.'
+		],
+		['https://www.youtube.com/watch?v=abcd1234567', 'https://youtu.be/abcd1234567'],
+		['Revisit this idea', '  Revisit this idea\r\n']
+	]
+	for (const group of same) {
+		assert.strictEqual(HashSet.size(HashSet.fromIterable(Array.map(group, captureKey))), 1, group[0])
+	}
+	const apart = [
+		'https://x.com/search?q=type',
+		'https://x.com/search?q=color',
+		'https://example.org/#/a',
+		'https://example.org/#/b',
+		'https://example.org/#!/c',
+		'https://x.com/alias/status/124',
+		'https://example.org/a',
+		'https://example.org/page?rev=1',
+		'https://example.org/page?rev=2',
+		'Revisit this idea!',
+		'revisit this idea'
+	]
+	assert.strictEqual(HashSet.size(HashSet.fromIterable(Array.map(apart, captureKey))), apart.length)
+	assert.strictEqual(captureKey('https://x.com/alias/status/123'), linkKey('https://x.com/alias/status/123'))
+	assert.notStrictEqual(imageKey('00'), captureKey('00'))
 })

@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Function, Match, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Effect, Function, Match, Option, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {Prompt, Tool, Toolkit} from 'effect/ai'
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -20,7 +20,8 @@ import {
 	TagName,
 	unsupportedUpload
 } from './contract.ts'
-import type {Image, Note} from './contract.ts'
+import type {Image} from './contract.ts'
+import {documentOf} from './document.ts'
 import {NOTES, NOTE_TEXT, pageRows, noteTextView, notesView, readingBlocks} from './mcp-app.ts'
 import {Notes} from './server.ts'
 import {openTarget} from './shared.ts'
@@ -36,7 +37,17 @@ export const notesHandlers = NotesRpcs.toLayer(
 		const notes = yield* Notes
 		const listing = yield* Listing
 		const pages = yield* Pages
+
 		return NotesRpcs.of({
+			'notes.article': input =>
+				Stream.map(listing.article(input.id), note =>
+					pipe(
+						readingBlocks(documentOf(note)),
+						Array.map(Struct.get('text')),
+						Array.filter((text, index) => index !== 0 || text !== note.title),
+						Array.join('\n\n')
+					)
+				),
 			'notes.capture': input =>
 				Effect.flatMap(CurrentUser, user => Effect.map(notes.capture(user.id, input), Struct.get('changed'))),
 			'notes.events': () => listing.events,
@@ -181,23 +192,6 @@ function pieceOf(markdown: string, input: {limit: number; offset: number}) {
 			offset => offset < markdown.length && String.isNonEmpty(chunk)
 		)
 	}
-}
-
-// A note's whole text; one not read whole yet answers with the texts Stash had saved.
-function documentOf(note: Note) {
-	return Option.getOrElse(note.document, () =>
-		pipe(
-			[
-				`# ${note.title}`,
-				Option.getOrElse(note.body, Function.constant('')),
-				note.content,
-				Option.match(note.transcript, {onNone: Function.constant(''), onSome: text => `## Transcript\n\n${text}`}),
-				String.isEmpty(note.content) ? note.text : ''
-			],
-			Array.filter(String.isNonEmpty),
-			Array.join('\n\n')
-		)
-	)
 }
 
 // A piece of a document as text and, where it shows them, its pictures as images.

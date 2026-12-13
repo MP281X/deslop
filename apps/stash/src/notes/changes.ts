@@ -24,18 +24,25 @@ export function changeNote(note: Note, update: NoteChange) {
 		Match.tag('remove', () => NoteChangeResult.cases.Removed.make({})),
 		Match.tag('share', change => {
 			if (note.id === change.capture.id) return NoteChangeResult.cases.Unchanged.make({})
-			const known = HashSet.fromIterable(pipe(note.text, String.toLowerCase, String.split(/\s+/u)))
-			const words = pipe(
-				commentOf(change.capture.text),
-				String.split(' '),
-				Array.filter(word => String.isNonEmpty(word) && !HashSet.has(known, String.toLowerCase(word))),
-				Array.join(' ')
+			// A comment is kept as it was written, once; dropping the words a note already has could turn `not final` and `do not publish` into `do publish`.
+			const known = pipe(
+				note.text,
+				String.split('\n'),
+				Array.append(note.text),
+				Array.map(commentOf),
+				HashSet.fromIterable
 			)
-			const location = Option.filter(change.location, candidate =>
-				earlier(
-					candidate.order,
-					Option.getOrElse(note.openUrlOrder, () => [note.createdAt, note.id] as const)
-				)
+			const comment = commentOf(change.capture.text)
+			const words = HashSet.has(known, comment) ? '' : comment
+			// The same address resent earlier, as captures racing one another do, is no new place to open.
+			const location = Option.filter(
+				change.location,
+				candidate =>
+					!Option.exists(note.openUrl, url => url === candidate.url) &&
+					earlier(
+						candidate.order,
+						Option.getOrElse(note.openUrlOrder, () => [note.createdAt, note.id] as const)
+					)
 			)
 			if (String.isEmpty(words) && Option.isNone(location)) return NoteChangeResult.cases.Unchanged.make({})
 			return NoteChangeResult.cases.Changed.make({
@@ -105,7 +112,8 @@ export function newNote(
 	input: Capture,
 	url: Option.Option<string>,
 	file: Option.Option<FileType>,
-	location: Option.Option<CaptureLocation>
+	location: Option.Option<CaptureLocation>,
+	identity: string
 ) {
 	return {
 		author: Option.none(),
@@ -115,6 +123,7 @@ export function newNote(
 		document: Option.none(),
 		file,
 		id: input.id,
+		identity,
 		image: file,
 		issue: Option.none(),
 		lessons: Option.none(),

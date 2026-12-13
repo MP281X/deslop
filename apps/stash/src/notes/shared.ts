@@ -21,6 +21,9 @@ const TRACKING_PARAMETERS = [
 	'utm_term'
 ]
 
+// A post's address, under its author's handle or without one.
+const X_POST = /^\/(?:i\/web|i|\w+)\/status\/(?<id>\d+)(?:\/|$)/u
+
 export const URL_PATTERN = /https?:\/\/[^\s<>"]+/iu
 
 function withoutTrailingPunctuation(link: string): string {
@@ -85,17 +88,45 @@ export function captureUrl(text: string) {
 				)
 				if (video !== undefined) return `https://www.youtube.com/watch?v=${video}`
 				if (Array.contains(X_HOSTS, url.hostname)) url.hostname = 'x.com'
-				if (sourceOf(url.href) === 'Website') {
-					for (const key of TRACKING_PARAMETERS) url.searchParams.delete(key)
-				} else {
+				// A post's query only says how it was shared; elsewhere a query can choose what the page shows, such as a search.
+				if (
+					url.hostname === 't.co' ||
+					(url.hostname === 'x.com' && Option.isSome(String.match(url.pathname, X_POST))) ||
+					(sourceOf(url.href) === 'TikTok' && Option.isSome(String.match(url.pathname, /\/(?:video|photo)\//u)))
+				) {
 					url.search = ''
+				} else {
+					for (const key of [...TRACKING_PARAMETERS, ...(sourceOf(url.href) === 'X' ? ['s', 't'] : [])]) {
+						url.searchParams.delete(key)
+					}
 				}
-				url.hash = ''
+				// An anchor is a place in the same page, while a route such as `#/inbox` or `#!/inbox` is another page.
+				if (Option.isNone(String.match(url.hash, /^#!?\//u))) url.hash = ''
 				return url.href
 			})
 		),
 		Option.getOrUndefined
 	)
+}
+
+export function linkKey(url: string) {
+	const found = new URL(url)
+	return pipe(
+		String.match(found.pathname, X_POST),
+		Option.filter(() => found.hostname === 'x.com'),
+		Option.match({onNone: () => `link:${url}`, onSome: post => `post:x:${post[1]}`})
+	)
+}
+
+// What makes two captures one note: a post by its id under any handle, a link by its canonical form, words as written apart from line endings and surrounding space, and a photo by its exact bytes.
+export function captureKey(text: string) {
+	const url = captureUrl(text)
+	if (url === undefined) return `text:${String.trim(String.replaceAll(text, /\r\n?/gu, '\n'))}`
+	return linkKey(url)
+}
+
+export function imageKey(sha256: string) {
+	return `image:${sha256}`
 }
 
 export function canonical(url: URL) {

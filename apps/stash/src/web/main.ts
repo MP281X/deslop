@@ -1,4 +1,4 @@
-import {Effect, Layer, Option, Predicate, Stream, String} from 'effect'
+import {Effect, Layer, Option, Predicate, Queue, Stream, String} from 'effect'
 import type {Cause} from 'effect'
 
 import {FetchHttpClient, HttpBody, HttpClientRequest} from 'effect/http'
@@ -6,7 +6,7 @@ import type {HttpClient, HttpClientError} from 'effect/http'
 import {Router} from 'effect/ui'
 
 import {colors} from '@deslop/components/styles'
-import {dropTarget} from '@deslop/components/web/drop'
+import {dropTarget, editsText} from '@deslop/components/web/drop'
 import {mountPage, mountWeb} from '@deslop/components/web/page'
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 import {encodeJpeg} from '@deslop/runtime/web/image'
@@ -79,6 +79,32 @@ function dropped(input: string | Blob) {
 	return new CaptureInput(readImage(input))
 }
 
+const pastes = Stream.callback<File | string>(queue => {
+	function paste(event: ClipboardEvent) {
+		if (
+			event.defaultPrevented ||
+			editsText(event.target) ||
+			event.clipboardData === null ||
+			event.clipboardData.files.length > 1
+		) {
+			return
+		}
+		const file = event.clipboardData.files.item(0)
+		const text = String.trim(event.clipboardData.getData('text/plain'))
+		if (
+			file === null ? Option.isNone(String.match(text, /^https?:\/\/\S+$/iu)) : !String.startsWith(file.type, 'image/')
+		) {
+			return
+		}
+		event.preventDefault()
+		Queue.offerUnsafe(queue, file ?? text)
+	}
+	return Effect.acquireRelease(
+		Effect.sync(() => document.addEventListener('paste', paste)),
+		() => Effect.sync(() => document.removeEventListener('paste', paste))
+	)
+})
+
 // The page reads drops, opens posts in a new tab, and has no share extension whose saves it hands over.
 const layerDevice = Layer.provide(
 	Layer.effect(
@@ -87,7 +113,10 @@ const layerDevice = Layer.provide(
 			activation: Stream.never,
 			discardShare: () => Effect.void,
 			drop: Option.some((available: boolean) =>
-				Stream.map(dropTarget('Drop a link or image to save', colors.accent.stash, {available}), dropped)
+				dropTarget('Drop a link or image to save', colors.accent.stash, {available}).pipe(
+					Stream.merge(available ? pastes : Stream.empty),
+					Stream.map(dropped)
+				)
 			),
 			openLink: (url: string) =>
 				Effect.sync(() => {
@@ -107,7 +136,7 @@ mountPage(StashRoute, root =>
 		mountWeb(elements => StashApp(elements, (h, screen) => Stash(h, screen, dropped)), Router.props(StashRoute), root),
 		Layer.provideMerge(
 			layerStash,
-			Layer.merge(layerDevice, layerWebShell('stash', {signIn: 'manual', snapshots: ['/', '/tags/']}))
+			Layer.merge(layerDevice, layerWebShell('stash', {signIn: 'manual', snapshots: ['/', '/tags/', '/saves/']}))
 		)
 	)
 )

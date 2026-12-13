@@ -1,0 +1,104 @@
+import {Array, Option, String, pipe} from 'effect'
+
+import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
+import type {WebHost} from '@deslop/components/web/page'
+import type {ColumnOptions} from '@deslop/components/web/split'
+
+import type {StashScreen} from '#app'
+import {StashRoute} from '#reads'
+
+import type {noteRow} from './screen.ts'
+
+function source(h: WebHost, note: ReturnType<typeof noteRow>) {
+	const label = Option.orElse(note.author, () => note.host)
+	return Option.match(note.link, {
+		onNone: () => Option.getOrUndefined(Option.map(label, text => h.span.class('stash-source').children(text))),
+		onSome: href =>
+			h.a
+				.class('stash-source')
+				.attrs({href, rel: 'noreferrer', target: '_blank'})
+				.children(
+					Option.getOrElse(label, () => href),
+					h.span.attr('aria-hidden', 'true').children(' ↗')
+				)
+	})
+}
+
+function image(h: WebHost, note: ReturnType<typeof noteRow>) {
+	return Option.getOrUndefined(
+		Option.map(note.picture, src =>
+			h.img
+				.class('stash-image')
+				.attrs({alt: '', decoding: 'async', loading: 'lazy', referrerpolicy: 'no-referrer', src})
+		)
+	)
+}
+
+// Two real links: the title opens the saved copy, the byline opens the publisher.
+export function entries(h: WebHost, screen: StashScreen, notes: readonly ReturnType<typeof noteRow>[]) {
+	return Array.map(notes, note => {
+		const href = StashRoute.Article.href({params: {id: note.id}})
+		const active = Option.contains(screen.selection.id, `save:${note.id}`)
+		return h.article
+			.key(note.id)
+			.class('stash-entry')
+			.attr('role', 'listitem')
+			.children(
+				h.div.class('stash-copy').children(
+					h.div.class('stash-heading').children(
+						source(h, note),
+						screen
+							.openArticle(
+								RowLink(h, Option.some(href))
+									.class('stash-title')
+									.attr('aria-current', active ? 'page' : undefined),
+								ROW_OPEN,
+								note.id
+							)
+							.children(note.title)
+					),
+					String.isNonEmpty(note.description) && note.description !== note.title && h.p.children(note.description)
+				),
+				image(h, note)
+			)
+	})
+}
+
+export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
+	return {
+		content: () =>
+			Option.getOrUndefined(
+				Option.map(screen.article, found =>
+					h.article
+						.key(found.note.id)
+						.class('stash-reader')
+						.children(
+							source(h, found.note),
+							h.h2.children(found.note.title),
+							image(h, found.note),
+							pipe(
+								found.body,
+								String.split(/\n{2,}/u),
+								Array.filter(String.isNonEmpty),
+								Array.map(block => h.p.children(block))
+							),
+							h.div
+								.class('stash-tags')
+								.children(
+									Array.map(found.tags, tag =>
+										screen
+											.openTag(
+												RowLink(h, Option.some(StashRoute.Tag.href({params: {tag}, search: {range: Option.none()}}))),
+												ROW_OPEN,
+												tag
+											)
+											.children(`#${tag}`)
+									)
+								)
+						)
+				)
+			),
+		read: screen.articleRead,
+		title: 'Stash'
+	}
+}

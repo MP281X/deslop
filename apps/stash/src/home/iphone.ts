@@ -14,6 +14,7 @@ import {shellProblem} from '@deslop/components/shell'
 
 import type {StashScreen} from '#app'
 
+import {article} from '#notes/iphone.ts'
 import {detail} from '#rules/iphone.ts'
 import {saved} from '#saved/iphone.ts'
 
@@ -23,7 +24,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 		return Option.getOrElse(shellProblem(h, ui, screen), () =>
 			h.view.style(NATIVE_STYLES[scheme].frame).children(
 				splitPane<never>(h, system, {
-					detail: detail(screen, scheme),
+					detail: screen.articleOpen ? article(screen) : detail(screen, scheme),
 					list: {
 						content: layout => saved(h, screen, scheme, layout),
 						noun: 'Notes',

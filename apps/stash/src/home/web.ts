@@ -1,35 +1,26 @@
-import {Array, Function, Option, String} from 'effect'
+import './library.css'
 
-import {compactCountFormat, countFormat} from '@deslop/components/format'
+import {Array, Function, Option, String, pipe} from 'effect'
+
+import {countFormat} from '@deslop/components/format'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {Icon} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
-import {BoardState} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
-import {
-	chartCell,
-	headerActions,
-	list,
-	rangeControl,
-	row,
-	rowAction,
-	section,
-	sheet,
-	splitPane
-} from '@deslop/components/web/split'
+import {headerActions, list, row, rowAction, section, sheet, splitPane} from '@deslop/components/web/split'
 import type {RowMark} from '@deslop/components/web/split'
-import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
-import {chartOf, tagRowId} from './screen.ts'
+import {article, entries} from './library.ts'
+import {tagRowId} from './screen.ts'
 
 import type {TagName} from '#notes/contract.ts'
 import type {CaptureOffer} from '#notes/shared.ts'
-import {detail, noteMark, noteRows} from '#rules/web.ts'
+import {detail, noteMark} from '#rules/web.ts'
 
 const HUE = 'var(--design-accent-stash)'
 const ERROR = 'var(--design-error)'
@@ -54,7 +45,7 @@ function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<Sta
 	const tags = Array.map(results.tags, match =>
 		row(h, {...opening(screen, match.tag), id: tagRowId(match.tag), name: match.tag, value: match.line})
 	)
-	const notes = noteRows(h, screen, 'note', results.rows)
+	const notes = entries(h, screen, results.rows)
 	return list(h, {
 		key: 'found',
 		rows: [
@@ -90,8 +81,7 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 		onNone: () => {
 			const empty = Array.isReadonlyArrayEmpty(screen.home.notes) && Option.isNone(screen.home.results)
 			const target = Array.findFirst(screen.home.failed, note => Option.contains(screen.deleting, note.id))
-			const range = screen.home.range
-			const chart = chartOf(screen.home.notes, range, screen.now, HUE)
+
 			const answer = Array.map(screen.home.failed, note => {
 				const waiting = Array.contains(screen.waiting, note.id)
 				return row(h, {
@@ -144,42 +134,13 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 			return h.div.children(
 				splitPane(h, {
 					back: Option.map(screen.selection.id, () => ({
-						href: StashRoute.Home.href({search: {range: Option.some(range)}}),
+						href: StashRoute.Home.href({search: {range: Option.some(screen.home.range)}}),
 						press: screen.selection.back
 					})),
-					detail: detail(h, screen),
+					detail: screen.articleOpen ? article(h, screen) : detail(h, screen),
 					list: {
 						content: () => [
-							h.div
-								.key('search')
-								.class('split-add')
-								.children(
-									!empty &&
-										screen
-											.searchInput(h.input, 'input')
-											.attrs({
-												'aria-label': 'Search notes',
-												autocapitalize: 'none',
-												autocomplete: 'off',
-												enterkeyhint: 'search',
-												name: 'search',
-												placeholder: 'Search notes',
-												spellcheck: 'false',
-												type: 'search'
-											})
-											.value(screen.searchText),
-									h.label
-										.class('split-button split-file')
-										.children(
-											'Choose photo',
-											screen
-												.choosePhoto(h.input, 'change', photo)
-												.attrs({accept: 'image/*', 'aria-label': 'Choose photo', type: 'file'})
-												.disabled(!screen.canCapture)
-												.value('')
-										),
-									empty && h.span.class('split-row-line').children('or drop a link or photo here')
-								),
+							empty && h.p.class('stash-empty').children('Paste a link or drop a photo to save it.'),
 							...Option.toArray(
 								Option.map(screen.actionProblem, problem =>
 									row(h, {
@@ -195,56 +156,55 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 							),
 							Option.match(screen.home.results, {
 								onNone: () =>
-									BoardState(h, {
-										key: 'home',
-										props: {first: 0, range},
-										view: state => {
-											// The slot a tap or the keys chose, else the whole range: the total follows it.
-											const slot = Option.fromUndefinedOr(state.slot)
-											const at = Option.getOrElse(slot, () => chart.slots - 1)
-											const readout = chart.readouts[at] ?? ''
-											return list(h, {
-												key: 'home',
-												rows: [
-													Array.isReadonlyArrayNonEmpty(answer) && section(h, 'answer', '', answer),
-													!empty &&
-														chartCell(h, {
-															chart: {
-																down: [],
-																grid: value => compactCountFormat.format(value),
-																height: '140px',
-																label: `Notes saved, last ${range}`,
-																moment: {index: at, text: readout},
-																picked: state.slot,
-																slots: chart.slots,
-																ticks: chart.ticks,
-																up: chart.up,
-																watch: state.watch
-															},
-															total: Option.some({
-																unit: Option.match(slot, {
-																	onNone: Function.constant('saved'),
-																	onSome: () => `saved at ${Array.headNonEmpty(String.split(readout, ' · '))}`
-																}),
-																value: compactCountFormat.format(
-																	Option.match(slot, {
-																		onNone: () => chart.saved,
-																		onSome: picked => chart.totals[picked] ?? 0
-																	})
-																)
-															})
-														}),
-													Array.isReadonlyArrayNonEmpty(reading) && section(h, 'reading', '', reading),
-													Array.isReadonlyArrayNonEmpty(tags) && section(h, 'tags', '', tags)
-												]
-											})
-										}
-									}),
+									h.div.class('stash-library').children(
+										Array.isReadonlyArrayNonEmpty(answer) && section(h, 'answer', '', answer),
+										Array.isReadonlyArrayNonEmpty(reading) && section(h, 'reading', '', reading),
+										Array.map(screen.home.days, day =>
+											h.section
+												.key(day.key)
+												.class('stash-day')
+												.children(
+													h.h2.children(
+														pipe(
+															day.label,
+															String.split(' '),
+															Array.map(part => h.span.children(part))
+														)
+													),
+													h.div.attr('role', 'list').children(entries(h, screen, day.rows))
+												)
+										),
+										Array.isReadonlyArrayNonEmpty(tags) && section(h, 'tags', 'Tags', tags)
+									),
 								onSome: results => found(h, screen, results)
 							})
 						],
 						controls: [
-							!empty && rangeControl(h, {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: range}),
+							!empty &&
+								screen
+									.searchInput(h.input.class('stash-search'), 'input')
+									.attrs({
+										'aria-label': 'Search saves',
+										autocapitalize: 'none',
+										autocomplete: 'off',
+										enterkeyhint: 'search',
+										name: 'search',
+										placeholder: 'Search',
+										spellcheck: 'false',
+										type: 'search'
+									})
+									.value(screen.searchText),
+							h.label
+								.class('split-file stash-photo')
+								.attr('title', 'Choose photo')
+								.children(
+									Icon(h, 'photo', 19),
+									screen
+										.choosePhoto(h.input, 'change', photo)
+										.attrs({accept: 'image/*', 'aria-label': 'Choose photo', type: 'file'})
+										.disabled(!screen.canCapture)
+										.value('')
+								),
 							headerActions(h, screen.toolbar)
 						],
 						read: screen.notesRead,
@@ -252,7 +212,7 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 						title: 'Stash'
 					},
 					retry: screen.retry
-				}),
+				}).attr('data-stash', ''),
 				...Option.toArray(
 					Option.map(target, note =>
 						sheet(h, {

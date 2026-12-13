@@ -260,8 +260,19 @@ export const LocalTime = pipe(
 	Schema.annotate({description: 'ISO date and time, local to the place unless the source gives an offset'})
 )
 
+// A service's digits without the leading zeros one document prints and another drops, so BA 0553 and BA 553 are one flight.
+export const tripNumberOf = String.replace(/^0+(?=\d)/u, '')
+
+// The model reads the printed side, so its description goes there.
+function tripNumber(description: string) {
+	return pipe(
+		Schema.String.check(Schema.isPattern(/^\d+$/u)).annotate({description}),
+		Schema.decodeTo(Schema.String, {decode: SchemaGetter.transform(tripNumberOf), encode: SchemaGetter.passthrough()})
+	)
+}
+
 export type TripNumber = typeof TripNumber.Type
-export const TripNumber = Schema.String.check(Schema.isPattern(/^\d+$/u))
+export const TripNumber = tripNumber('Digits only')
 
 export type Short = typeof Short.Type
 // What a ticket prints in a few words, bounded so a misread field cannot outgrow the Live Activity's 4 KB update.
@@ -278,7 +289,7 @@ export const ExtractedFlight = Schema.Struct({
 	confirmation: Schema.OptionFromOptionalKey(Short),
 	departure: LocalTime,
 	document: Schema.Literals(['reservation', 'boarding-pass', 'cancellation']),
-	flightNumber: TripNumber.annotate({description: 'Digits only, such as 553'}),
+	flightNumber: tripNumber('Digits only, such as 553'),
 	from: Short.annotate({description: 'IATA airport code'}),
 	status: ReservationStatus,
 	to: Short.annotate({description: 'IATA airport code'}),
@@ -317,7 +328,7 @@ export const ExtractedTrain = Schema.Struct({
 	operator: Schema.Literals(['Trenitalia', 'Italo']),
 	status: ReservationStatus,
 	to: Station,
-	trainNumber: TripNumber.annotate({description: 'Digits only, such as 9611'}),
+	trainNumber: tripNumber('Digits only, such as 9611'),
 	travellers: Schema.Array(
 		Schema.Struct({
 			coach: Schema.OptionFromOptionalKey(Short),
