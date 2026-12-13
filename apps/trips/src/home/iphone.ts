@@ -79,8 +79,7 @@ function end(scheme: Scheme, code: string, time: string, delay: Option.Option<st
 				}),
 				Modifier.cases.fixedSize.make({horizontal: false})
 			]),
-			system
-				.Stack<never>()
+			(largeText() ? system.Column<never>().prop('alignment', 'leading') : system.Stack<never>())
 				.prop('spacing', 6)
 				.children(
 					text(time, [
@@ -166,17 +165,23 @@ function nextCard(scheme: Scheme, next: Next, options: {readonly pending: boolea
 			...rowModifiers(next.id, options)
 		])
 		.children(
-			system
-				.Stack<never>()
-				.prop('spacing', 8)
-				.children(
-					text(next.when, [FOOTNOTE, SECONDARY]),
-					system.Spacer<never>().prop('minLength', 0),
-					text(next.number, [
-						Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')})
-					]),
-					text(next.carrier, [FOOTNOTE, SECONDARY, Modifier.cases.lineLimit.make({limit: 1})])
-				),
+			accessible
+				? text(`${next.when} · ${next.number} · ${next.carrier}`, [
+						FOOTNOTE,
+						SECONDARY,
+						Modifier.cases.fixedSize.make({horizontal: false})
+					])
+				: system
+						.Stack<never>()
+						.prop('spacing', 8)
+						.children(
+							text(next.when, [FOOTNOTE, SECONDARY]),
+							system.Spacer<never>().prop('minLength', 0),
+							text(next.number, [
+								Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')})
+							]),
+							text(next.carrier, [FOOTNOTE, SECONDARY, Modifier.cases.lineLimit.make({limit: 1})])
+						),
 			accessible
 				? system
 						.Column<never>()

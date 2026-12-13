@@ -179,3 +179,11 @@
 .summary-plot :is(.design-mirror-grid, .design-mirror-ticks) {
 	display: none;
 }
+
+.split:not([data-stash]) [data-pane='detail'] .split-subtitle {
+	font: 470 12px/1.3 var(--lyra-sans);
+	padding-inline: 4px;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	max-height: 3.9em;
+}

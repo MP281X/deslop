@@ -145,7 +145,10 @@ export function badgeOf(item: InventoryItem, now: DateTime.Utc, restart: Restart
 	if (item.health === 'error') {
 		const at = Option.flatMap(item.failure, stop => stop.at)
 		return Option.some({
-			label: Option.match(at, {onNone: () => reason, onSome: found => `${reason} · ${ageOf(found, now)}`}),
+			label: Option.match(at, {
+				onNone: () => `Failed · ${reason}`,
+				onSome: found => `Failed · ${reason} · ${ageOf(found, now)}`
+			}),
 			symbol: 'xmark.octagon',
 			text: Option.match(at, {onNone: Function.constant('Failed'), onSome: found => inZone(found, 'minute')}),
 			tone: item.health

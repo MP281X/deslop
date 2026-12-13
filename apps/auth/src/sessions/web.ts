@@ -26,7 +26,7 @@ export function endAction(session: BoardRow) {
 	} satisfies ToolbarMenuItemOptions
 }
 
-// The question before a browser session ends; it stays drawn while closed, and only its answers close it.
+// The question before a browser session ends; it stays drawn while closed.
 export function EndingSheet(h: WebHost, screen: ListedScreen) {
 	const confirm: Press = Option.match(screen.ending, {
 		onNone: () => screen.endingCancel,
@@ -43,7 +43,7 @@ export function EndingSheet(h: WebHost, screen: ListedScreen) {
 			Option.map(screen.ending, asked => h.p.class('split-caption').children(asked.description))
 		),
 		dismiss: screen.endingCancel,
-		dismissible: false,
+		dismissible: true,
 		label: 'End session?',
 		open: Option.isSome(screen.ending)
 	} satisfies Sheet<never>

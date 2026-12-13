@@ -146,11 +146,16 @@ export function logsFrame(id: AppId, result: AsyncResult.AsyncResult<readonly Lo
 	return Message.Logs({id, lines: AsyncResult.value(result), problem})
 }
 
+// A stream stays waiting for its next emission, including immediately after a fresh reading.
+function staleInventory(time: DateTime.Utc, now: DateTime.Utc) {
+	return Duration.toSeconds(DateTime.distance(time, now)) > 30
+}
+
 // How the inventory stands when it isn't live, said under the list's title: a saved view, or the last read kept through an outage.
 export function inventoryStatus(inventory: InventoryRead, now: DateTime.Utc) {
 	if (isSavedRead(inventory)) return savedNotice(inventory)
 	if (!AsyncResult.isSuccess(inventory)) return Option.map(readState([inventory]), state => LIST_STATUS[state])
-	if (inventory.waiting || Duration.toSeconds(DateTime.distance(inventory.value.time, now)) > 30) {
+	if (staleInventory(inventory.value.time, now)) {
 		return Option.some('Inventory may be out of date')
 	}
 	const failed = pipe(
@@ -240,8 +245,7 @@ export function refreshedInventory(model: Model, inventory: InventoryRead) {
 function currentInventory(inventory: InventoryRead, now: DateTime.Utc, needed: (name: string) => boolean) {
 	return (
 		AsyncResult.isSuccess(inventory) &&
-		!inventory.waiting &&
-		Duration.toSeconds(DateTime.distance(inventory.value.time, now)) <= 30 &&
+		!staleInventory(inventory.value.time, now) &&
 		!Array.some(inventory.value.sources, source => Option.isSome(source.error) && needed(source.name))
 	)
 }

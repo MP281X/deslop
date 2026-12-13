@@ -150,7 +150,8 @@
 		display: inline-flex;
 		flex: none;
 		justify-content: center;
-		width: 28px;
+		width: 44px;
+		margin-inline-end: -8px;
 	}
 
 	.auth-live::before {

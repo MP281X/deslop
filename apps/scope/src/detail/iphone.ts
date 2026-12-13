@@ -72,7 +72,7 @@ function runs(screen: ScopeScreen, scheme: Scheme) {
 	return section<never>(
 		system,
 		'runs',
-		'Runs',
+		'Runs · slowest first',
 		Array.map(screen.runs, item =>
 			row<never>(system, {
 				color: Option.isSome(item.problem) ? palette.error : undefined,

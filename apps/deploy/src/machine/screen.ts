@@ -150,7 +150,7 @@ export function historyNotice(metrics: MetricsRead, now: DateTime.Utc) {
 		if (AsyncResult.isFailure(metrics)) return Option.some({line: 'Couldn’t refresh history', retry: true})
 		const problem = Option.getOrUndefined(history.error)
 		if (problem !== undefined) return Option.some({line: problem, retry: false})
-		if (history.stale || metrics.waiting || Duration.toSeconds(DateTime.distance(history.time, now)) > 90) {
+		if (history.stale || Duration.toSeconds(DateTime.distance(history.time, now)) > 90) {
 			return Option.some({line: 'History may be out of date', retry: false})
 		}
 		return Option.none()

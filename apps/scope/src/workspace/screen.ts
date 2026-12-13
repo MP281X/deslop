@@ -215,6 +215,8 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				resize: p.part((el, event: string) =>
 					el.on(event, payload => Option.getOrUndefined(Option.map(resize(payload), width => Message.Resize({width}))))
 				),
+				// The route the search changes its view on, and back to the list from.
+				route: model.route,
 				routeMissing: notFound || Option.exists(timeline, TraceRead.isAnyOf(['Missing'])),
 				runs: Array.map(traces, item => runRow(item, p.props.now)),
 				searchOwner: Option.map(AsyncResult.value(model.account), account => account.id),

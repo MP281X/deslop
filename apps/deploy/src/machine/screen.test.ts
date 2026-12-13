@@ -2,7 +2,9 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Number, Option} from 'effect'
 
-import {boardOf, cpuBarsOf, cpuLabel, indexOf, memoryBarsOf, usedLabel} from './screen.ts'
+import {AsyncResult} from 'effect/reactivity'
+
+import {historyNotice, boardOf, cpuBarsOf, cpuLabel, indexOf, memoryBarsOf, usedLabel} from './screen.ts'
 
 import {AppId} from '#inventory/contract.ts'
 import {Sample} from '#metrics/contract.ts'
@@ -91,4 +93,10 @@ it('words CPU and used bytes as the board shows them', () => {
 	assert.strictEqual(cpuLabel(0.01), '0%')
 	assert.strictEqual(usedLabel(16 * GB, 64 * GB), '16 / 64 GB')
 	assert.strictEqual(usedLabel(450e6, 0), '450 MB')
+})
+
+it('judges a live history by its sampling time even as it awaits the next sample', () => {
+	const stream = AsyncResult.success(history, {waiting: true})
+	assert.deepStrictEqual(historyNotice(stream, now), Option.none())
+	assert.isTrue(Option.isSome(historyNotice(stream, DateTime.add(now, {seconds: 91}))))
 })

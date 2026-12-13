@@ -732,6 +732,11 @@
 	padding: 10px 14px;
 }
 
+.split-sheet .split-add {
+	padding: 0;
+	border: 0;
+}
+
 .split-add > input {
 	background: var(--lyra-canvas);
 	border: 1px solid var(--design-outline);
@@ -990,6 +995,9 @@
 }
 
 .split-reader > .split-head > .split-back {
+	box-sizing: border-box;
+	height: 44px;
+	width: 44px;
 	display: inline-flex;
 	flex: none;
 }

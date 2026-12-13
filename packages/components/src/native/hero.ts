@@ -128,7 +128,7 @@ export function boardingPassHero<M>(
 								.prop('text', options.status.text)
 								.prop('modifiers', [
 									Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('bold')}),
-									...lines,
+									Modifier.cases.fixedSize.make({horizontal: false}),
 									Modifier.cases.contentTransition.make({transitionType: 'numericText'}),
 									...(options.status.color === undefined
 										? Array.empty<Modifier>()

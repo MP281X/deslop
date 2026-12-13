@@ -1,12 +1,12 @@
 import {Array, Function, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {Component, Subscription, UiSchema} from 'effect/ui'
+import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
 
 import {observeSearch} from '@deslop/runtime/client/shell'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {ScopeReads, ScopeReadFailure} from '#reads'
+import {ScopeReads, ScopeReadFailure, ScopeRoute, viewOf, viewSearch} from '#reads'
 
 import {AppName, SourceLog} from '#telemetry/contract.ts'
 
@@ -22,14 +22,16 @@ const BrowserMode = Schema.Literals(['operations', 'logs', 'metrics'])
 type ModeChoice = typeof ModeChoice.Type
 const ModeChoice = Schema.Struct({value: BrowserMode})
 
+// What a reload restores of the search: its text, which never goes into the URL; the URL keeps the view.
 export type SearchDraft = typeof SearchDraft.Type
-export const SearchDraft = Schema.Struct({mode: BrowserMode, value: Schema.String})
+export const SearchDraft = Schema.Struct({value: Schema.String})
 
 const LogRead = AsyncResult.Schema({error: ScopeReadFailure, success: Schema.Array(SourceLog)})
 const Message = UiSchema.TaggedEnum({
 	Changed: {value: Schema.String},
 	// The search folded back into the header: its text cleared, back to the operations.
 	Closed: {},
+	// A view chosen from the web's menu or the iPhone's scopes: a page of its own in the history.
 	Mode: {mode: BrowserMode},
 	// The header's search opened over the list.
 	Opened: {},
@@ -42,42 +44,50 @@ function readKey(props: {readonly app: Option.Option<AppName>; readonly range: T
 	return `${props.range}:${Option.getOrElse(props.app, Function.constant(''))}:${String.trim(text)}`
 }
 
+// A change of view pushes an entry, so the browser's Back returns to the list it left; the log text stays in the field.
+function changeView(route: ScopeRoute, mode: BrowserMode) {
+	const next = viewSearch(route.search, mode)
+	return Command.asNoop(
+		Router.patchSearch(
+			ScopeRoute,
+			route,
+			{
+				metric: Option.getOrUndefined(Option.map(next.metric, Option.some)),
+				pane: Option.getOrUndefined(Option.map(next.pane, Option.some)),
+				view: Option.getOrUndefined(Option.map(next.view, Option.some))
+			},
+			{history: 'push'}
+		)
+	)
+}
+
 export const SourceBrowser = Component.define({
 	message: Message,
 	// `answers` is the key of the read `result` holds, so a result of another text, app or range is never shown as this one's.
-	model: Schema.Struct({
-		answers: Schema.String,
-		mode: BrowserMode,
-		opened: Schema.Boolean,
-		result: LogRead,
-		value: Schema.String
-	}),
+	model: Schema.Struct({answers: Schema.String, opened: Schema.Boolean, result: LogRead, value: Schema.String}),
 	name: 'ScopeSourceBrowser',
 	props: Schema.Struct({
 		app: Schema.OptionFromUndefinedOr(AppName),
 		draft: Schema.OptionFromUndefinedOr(SearchDraft),
-		metric: Schema.Boolean,
-		range: TimeFrame
+		range: TimeFrame,
+		route: ScopeRoute
 	}),
 	restore: false
 }).make({
 	init: $ => ({
 		answers: '',
-		mode: $.props.metric
-			? ('metrics' as const)
-			: (Option.getOrUndefined($.props.draft)?.mode ?? ('operations' as const)),
 		opened: false,
 		result: AsyncResult.initial(),
 		value: Option.getOrUndefined($.props.draft)?.value ?? ''
 	}),
 	onPropsChange: (props, previous) => {
-		if (props.metric && !previous.metric) return Message.Mode({mode: 'metrics'})
 		if (Option.isNone(previous.draft)) return Option.getOrUndefined(Option.map(props.draft, Message.Resume))
 		return undefined
 	},
 	parts: (p, model) => {
 		// A result held for another text, app or range is a read still on its way.
 		const current = model.answers === readKey(p.props, model.value)
+		const view = viewOf(p.props.route.search)
 		return {
 			changeMode: p.part((el, event: string, mode: BrowserMode) => el.on(event, Message.Mode({mode}))),
 			// The search's scope chosen under the iPhone's field: `operations`, `logs` or `metrics`.
@@ -101,6 +111,7 @@ export const SourceBrowser = Component.define({
 			),
 			close: p.part((el, event: string) => el.on(event, Message.Closed())),
 			failed: current && AsyncResult.isFailure(model.result),
+			focusOnOpen: model.opened,
 			input: p.part((el, event: string) =>
 				el.on(event, value => {
 					if (Predicate.hasProperty(value, 'value') && Predicate.isString(value.value)) {
@@ -109,21 +120,21 @@ export const SourceBrowser = Component.define({
 					return undefined
 				})
 			),
-			label: PLACEHOLDERS[model.mode],
+			label: PLACEHOLDERS[view],
 			loading: !current || AsyncResult.isInitial(model.result),
-			mode: model.mode,
+			mode: view,
 			open: p.part((el, event: string) => el.on(event, Message.Opened())),
 			rows: current
 				? Option.getOrElse(AsyncResult.value(model.result), Array.empty<SourceLog>)
 				: Array.empty<SourceLog>(),
 			// The web draws the field while it is opened, holds text, or searches metrics or logs.
-			searching: model.opened || model.value !== '' || model.mode !== 'operations',
+			searching: model.opened || model.value !== '' || view !== 'operations',
 			value: model.value
 		}
 	},
 	subscriptions: $ => {
 		const text = String.trim($.model.value)
-		if ($.model.mode !== 'logs' || !String.isNonEmpty(text)) return []
+		if (viewOf($.props.route.search) !== 'logs' || !String.isNonEmpty(text)) return []
 		const key = readKey($.props, text)
 		return [
 			// A new app or time frame reads again, and what was read for another one is not shown meanwhile.
@@ -137,12 +148,18 @@ export const SourceBrowser = Component.define({
 	},
 	update: {
 		Changed: ($, input) => $.evolve({value: input.value}),
-		Closed: $ => $.evolve({mode: 'operations', opened: false, value: ''}),
+		Closed: $ => {
+			const closed = $.evolve({opened: false, value: ''})
+			return viewOf($.props.route.search) === 'operations'
+				? closed
+				: closed.run(changeView($.props.route, 'operations'))
+		},
 		// The text stays across a change of mode, as Mail keeps it across mailboxes.
-		Mode: ($, input) => $.evolve({mode: input.mode}),
+		Mode: ($, input) =>
+			viewOf($.props.route.search) === input.mode ? $.model : $.run(changeView($.props.route, input.mode)),
 		Opened: $ => $.evolve({opened: true}),
 		Read: ($, input) => {
-			if ($.model.mode !== 'logs' || input.key !== readKey($.props, $.model.value)) return $.model
+			if (viewOf($.props.route.search) !== 'logs' || input.key !== readKey($.props, $.model.value)) return $.model
 			// A read asked again for the same text keeps its answer until the new one lands.
 			if (
 				AsyncResult.isInitial(input.result) &&
@@ -154,8 +171,8 @@ export const SourceBrowser = Component.define({
 			return $.evolve({answers: input.key, result: input.result})
 		},
 		Resume: ($, input) => {
-			if ($.model.value !== '' || $.model.mode !== 'operations') return $.model
-			return $.evolve({mode: input.mode, value: input.value})
+			if ($.model.value !== '') return $.model
+			return $.evolve({value: input.value})
 		}
 	}
 })

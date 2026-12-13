@@ -15,7 +15,9 @@ import type {LocalBoard} from '#itinerary/contract.ts'
 export class PickedBooking {
 	readonly id = ImportId.make(SecureRandom.uuidV4Unsafe())
 	readonly read: Effect.Effect<BookingUpload, FlightsError>
-	constructor(read: Effect.Effect<BookingUpload, FlightsError>) {
+	readonly text: Option.Option<string>
+	constructor(read: Effect.Effect<BookingUpload, FlightsError>, text: Option.Option<string> = Option.none()) {
+		this.text = text
 		this.read = read
 	}
 }
@@ -126,11 +128,17 @@ export function startBooking(paste: BookingDraft, request: BookingCapture) {
 	if (importing(paste)) {
 		return Option.as(request.input, {draft: {...paste, state: 'refused' as const}, intent: Option.none<ImportIntent>()})
 	}
-	// A new input replaces the one that failed, so Retry never sends an earlier file in its place.
-	const replaced = Option.match(request.input, {
+	// A submitted form repeats its text on Retry. Reuse its original receipt unless the text changed.
+	const input = Option.filter(
+		request.input,
+		next =>
+			!ImportIntent.isAnyOf(['Text'])(next) ||
+			!Option.exists(paste.selection, picked => Option.contains(picked.text, String.trim(next.text)))
+	)
+	const replaced = Option.match(input, {
 		onNone: () => paste.selection,
 		onSome: ImportIntent.match({
-			File: input => input.selection,
+			File: file => file.selection,
 			Several: () => Option.none<TicketSelection>(),
 			Text: () => Option.none<TicketSelection>()
 		})
@@ -144,9 +152,7 @@ export function startBooking(paste: BookingDraft, request: BookingCapture) {
 			selection: replaced,
 			state: 'importing'
 		},
-		intent: Option.orElse(request.input, () =>
-			Option.map(paste.selection, selection => bookingFile(Option.some(selection)))
-		)
+		intent: Option.orElse(input, () => Option.map(paste.selection, selection => bookingFile(Option.some(selection))))
 	})
 }
 

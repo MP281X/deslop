@@ -137,16 +137,18 @@ export function shelfOrder(shelves: Record<Series, readonly ChapterRow[]>): read
 export type Selection = {readonly canMark: boolean; readonly places: Places; readonly positions: Progress['positions']}
 function positionOf(chapter: ChapterEntry, state: Selection) {
 	const key = keyOf(chapter)
-	return shownReading(HashMap.get(state.places, key), readingAt(state.positions, key))
+	// The reader moves immediately. The shelf reports a finish only once acknowledged.
+	const committed = pipe(
+		state.places,
+		HashMap.get(key),
+		Option.filter(place => PlaceState.isAnyOf(['Saved'])(place.state))
+	)
+	return shownReading(committed, readingAt(state.positions, key))
 }
 
 function markState(chapter: ChapterEntry, state: Selection) {
 	if (!state.canMark || chapter.pageCount === 0) return undefined
-	return pipe(
-		state.places,
-		HashMap.get(keyOf(chapter)),
-		Option.exists(place => ReadingIntent.isAnyOf(['Mark'])(place.intent) && isPending(place))
-	)
+	return pipe(state.places, HashMap.get(keyOf(chapter)), Option.exists(isPending))
 		? ('saving' as const)
 		: ('ready' as const)
 }

@@ -99,7 +99,9 @@ const fields = {
 	side: Schema.OptionFromOptionalKey(Runtime),
 	source: Schema.OptionFromOptionalKey(AppName),
 	span: Schema.OptionFromOptionalKey(RouteSpan),
-	trace: Schema.OptionFromOptionalKey(TraceId)
+	trace: Schema.OptionFromOptionalKey(TraceId),
+	// What the list shows besides the operations: the metrics or the log search, whose text stays out of the URL.
+	view: Schema.OptionFromOptionalKey(Schema.Literals(['metrics', 'logs']))
 }
 
 export const ScopeRoute = Route.union({
@@ -112,6 +114,24 @@ export type Search = ScopeRoute['search']
 
 export function rangeOf(search: Search) {
 	return Option.getOrElse(search.range, Function.constant('24h' as const))
+}
+
+// What the list shows: the URL's view, or the metrics beside a metric a link opened without one.
+export function viewOf(search: Search) {
+	return Option.getOrElse(search.view, () =>
+		Option.isSome(search.metric) ? ('metrics' as const) : ('operations' as const)
+	)
+}
+
+// The URL a choice of view produces: the list pane is the operations', so another view drops it.
+export function viewSearch(search: Search, view: ReturnType<typeof viewOf>): Search {
+	if (view === 'operations') return {...search, metric: Option.none(), view: Option.none()}
+	return {
+		...search,
+		metric: view === 'metrics' ? search.metric : Option.none(),
+		pane: Option.filter(search.pane, pane => pane !== 'Operations'),
+		view: Option.some(view)
+	}
 }
 
 // Whether the URL asks for the list of operations, which the home's icon opens: the list pane, or only an app to list, as Deploy's Traces link names.
@@ -146,7 +166,8 @@ export function tracePath(id: TraceId) {
 				side: Option.none(),
 				source: Option.none(),
 				span: Option.none(),
-				trace: Option.some(id)
+				trace: Option.some(id),
+				view: Option.none()
 			}
 		})
 	)

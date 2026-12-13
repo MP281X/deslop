@@ -51,13 +51,13 @@ export const SaveSearch = Mount.makeStream(
 					function save() {
 						const draft = MutableRef.get(latest)
 						Option.liftThrowable(() => {
-							if (draft.mode === 'operations' && draft.value === '') return sessionStorage.removeItem(KEY)
+							if (draft.value === '') return sessionStorage.removeItem(KEY)
 							Option.match(draft.owner, {
 								onNone: () => sessionStorage.removeItem(KEY),
 								onSome: owner =>
 									sessionStorage.setItem(
 										KEY,
-										Schema.encodeSync(Saved)({mode: draft.mode, owner, path: location.href, value: draft.value})
+										Schema.encodeSync(Saved)({owner, path: location.href, value: draft.value})
 									)
 							})
 						})()
@@ -76,7 +76,7 @@ const FocusOnOpen = Mount.make('ScopeFocusOnOpen', {}, (node: HTMLElement) =>
 	Effect.as(
 		Effect.sync(() => {
 			// The field takes focus when it opens from the header, never from a reload that restored a search.
-			if (document.activeElement === null || document.activeElement === document.body) node.focus()
+			if (node.hasAttribute('data-opened')) node.focus()
 		}),
 		Component.noop
 	)
@@ -185,6 +185,7 @@ export function searchField(h: WebHost, filter: BrowserParts) {
 					'aria-label': filter.label,
 					autocapitalize: 'none',
 					autocomplete: 'off',
+					'data-opened': filter.focusOnOpen ? '' : undefined,
 					enterkeyhint: 'search',
 					placeholder: filter.label,
 					spellcheck: 'false',

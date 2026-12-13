@@ -136,15 +136,17 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 							return yield* FlightsError.make({cause: Option.none(), message: 'Paste one file at a time.'})
 						}
 						if (ImportIntent.isAnyOf(['Text'])(request.intent)) {
-							yield* rejectBookingLink(request.intent.text)
+							const text = String.trim(request.intent.text)
+							yield* rejectBookingLink(text)
 							return yield* send(
 								new PickedBooking(
-									Effect.mapError(TicketSource.cases.text.makeEffect({text: String.trim(request.intent.text)}), cause =>
+									Effect.mapError(TicketSource.cases.text.makeEffect({text}), cause =>
 										FlightsError.make({
 											cause: Option.some(cause),
 											message: 'Paste booking text, up to 60,000 characters.'
 										})
-									)
+									),
+									Option.some(text)
 								)
 							)
 						}

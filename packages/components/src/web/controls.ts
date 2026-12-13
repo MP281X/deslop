@@ -36,6 +36,7 @@ export function Menu<M>(
 					backgroundColor: 'transparent',
 					gap: '8px',
 					justifyContent: 'flex-start',
+					minHeight: '44px',
 					textAlign: 'start',
 					width: '100%'
 				}

@@ -64,7 +64,7 @@ export function personPage(h: WebHost, person: AuthRow) {
 	)
 }
 
-// The question before a waiting person is turned away; only its answers close it.
+// The question before a waiting person is turned away.
 export function DenySheet(h: WebHost, screen: DirectoryScreen) {
 	return Option.flatMap(screen.deny, deny =>
 		Option.map(
@@ -79,7 +79,7 @@ export function DenySheet(h: WebHost, screen: DirectoryScreen) {
 					],
 					body: h.p.class('split-caption').children('Their request for access is declined.'),
 					dismiss: deny.cancel,
-					dismissible: false,
+					dismissible: true,
 					label: prompt.label,
 					open: true
 				}) satisfies Sheet<never>

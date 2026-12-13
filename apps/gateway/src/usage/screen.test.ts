@@ -7,7 +7,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {AiModelId} from '@deslop/runtime/shared/ai'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
-import {boardOf, indexOf, readPane, spanOf, spendParts, tokensLabel, totalOver} from './screen.ts'
+import {boardOf, indexOf, readPane, spanOf, spendLabel, spendParts, tokensLabel, totalOver} from './screen.ts'
 
 import type {AiUsageBucket, AiUsageWindow} from '#ai-metering/contract.ts'
 import type {AiProvider} from '#ai-proxy/contract.ts'
@@ -151,4 +151,10 @@ it('a token count that leaves out unreported rows is marked, as an uncertain spe
 	)
 	assert.strictEqual(tokensLabel(totalOver(board, spanOf(board, Option.none()))), '~400')
 	assert.strictEqual(tokensLabel(totalOver(board, spanOf(board, Option.some(board.length - 1)))), '100')
+})
+
+it('shows the same half-cent total whichever way the calls are grouped', () => {
+	const use = {costUncertain: false, missing: 0, tokens: 0, tokensUncertain: false}
+	assert.strictEqual(spendLabel({...use, cost: 19.324999999999996}), '$19.33')
+	assert.strictEqual(spendLabel({...use, cost: 19.325000000000003}), '$19.33')
 })

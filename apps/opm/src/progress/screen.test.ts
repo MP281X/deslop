@@ -9,7 +9,7 @@ import {progressWrites} from './screen.ts'
 import {ChapterNumber, ReadingError, ReadingIntent, ReadingWrite, keyOf} from '#chapters/contract.ts'
 import {PlaceState, pendingPlaces} from '#chapters/shared.ts'
 import type {PlannedSave, Places, Progress} from '#chapters/shared.ts'
-import {indexLibrary, libraryRows} from '#library/screen.ts'
+import {indexLibrary, libraryRows, markTurn} from '#library/screen.ts'
 
 const chapter = {number: ChapterNumber.make(240), series: 'manga'} as const
 const key = keyOf(chapter)
@@ -120,7 +120,10 @@ it.layer(AtomRegistry.layer)(test => {
 					state: PlaceState.cases.Saving.make({})
 				}
 			])
-			assert.isTrue(row(saving).muted)
+			assert.isFalse(row(saving).muted)
+			assert.isTrue(row(saving).mark?.disabled)
+			assert.isUndefined(markTurn(library, saving, progress, {done: true, key}))
+			assert.isUndefined(markTurn(library, saving, progress, {done: false, key}))
 
 			yield* save(last)
 			assert.strictEqual(MutableRef.get(sent), 1)
