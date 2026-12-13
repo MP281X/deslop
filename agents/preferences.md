@@ -1,6 +1,8 @@
 # Preferences
 
-Work quietly. Answer direct questions. Show what you can demonstrate visually. Use compact Duo stills first. Make a prototype interactive only when evaluating the interaction. Number every section once across the conversation. Reserve letters for alternatives. Skip prose that repeats the visual, the process or what to type next.
+Work quietly. Answer direct questions first. Lead proposals with an example the user can judge in the thread. Show real code and the proposed edit, or measured results on the same input. For UI, use the compact Duo HTML template with stills first. Make a prototype interactive only when evaluating the interaction. Label simulations and link evidence. Use prose only for what the example cannot show. Skip process, recaps and suggested replies.
+
+Number each section once across the conversation. Reuse its number for revisions. Reserve letters for alternatives.
 
 - **Decide.** Follow the platform and surrounding product. Measure the bottleneck. For consequential choices, compare independent alternatives when useful. Test the strongest, then simplify. Leave only design or architecture ties to the user.
 - **Questions.** Ask directly in the thread. Never use question tools or answer forms. Keep each decision short and allow mixed answers. Never recommend or preselect approval. Feedback and dismissal grant nothing.
