@@ -261,29 +261,29 @@ export function detail(
 				: undefined
 		}
 	}
-	if (found.state === 'empty') {
-		if (mode === 'logs') return unavailableColumn({symbol: 'magnifyingglass', title: 'Select a Log Entry'})
-		if (mode === 'metrics') return unavailableColumn({symbol: 'chart.bar', title: 'Select a Metric'})
-		if (heading !== undefined) {
-			return unavailableColumn({
-				cause: 'Choose a longer range to see older runs.',
-				symbol: 'list.bullet',
-				title: 'No Traces in This Time Frame'
-			})
-		}
-		if (Option.isSome(screen.selection.id)) {
-			return unavailableColumn({
-				cause: 'Scope has no operation by this name.',
-				symbol: 'questionmark.folder',
-				title: 'Not Found'
-			})
-		}
+	// While the trace is on its way or failed, the pane draws that state in place of this.
+	if (found.state !== 'empty') {
+		return {content: Function.constUndefined, read: screen.detailRead, title: heading?.name ?? ''}
+	}
+	if (mode === 'logs') return unavailableColumn({symbol: 'magnifyingglass', title: 'Select a Log Entry'})
+	if (mode === 'metrics') return unavailableColumn({symbol: 'chart.bar', title: 'Select a Metric'})
+	if (heading !== undefined) {
 		return unavailableColumn({
-			cause: 'Operations appear once an app sends traces.',
+			cause: 'Choose a longer range to see older runs.',
 			symbol: 'list.bullet',
-			title: 'No Operations'
+			title: 'No Traces in This Time Frame'
 		})
 	}
-	// While the trace is on its way or failed, the pane draws that state in place of this.
-	return {content: Function.constUndefined, read: screen.detailRead, title: heading?.name ?? ''}
+	if (Option.isSome(screen.selection.id)) {
+		return unavailableColumn({
+			cause: 'Scope has no operation by this name.',
+			symbol: 'questionmark.folder',
+			title: 'Not Found'
+		})
+	}
+	return unavailableColumn({
+		cause: 'Operations appear once an app sends traces.',
+		symbol: 'list.bullet',
+		title: 'No Operations'
+	})
 }
