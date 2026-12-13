@@ -1,14 +1,14 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {Array, Function, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {countOf} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
+import {Icon} from '@deslop/components/web'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {list, row, section} from '@deslop/components/web/split'
 import type {ColumnOptions} from '@deslop/components/web/split'
-import {LogoTile} from '@deslop/components/web/tile'
 
 import type {StashScreen} from '#app'
 
@@ -16,21 +16,7 @@ import {absenceConfirmed} from './screen.ts'
 import type {ruleSections} from './screen.ts'
 
 import type {noteRow} from '#home/screen.ts'
-
-const QUIET = 'var(--design-secondary)'
-
-// What a note is, drawn here and never fetched from another site: a photo, a note without a link, or its site's initial.
-function fallbackMark(h: WebHost, note: ReturnType<typeof noteRow>) {
-	return Option.match(note.fallback.initial, {
-		onNone: () => LogoTile(h, {symbol: note.fallback.symbol, tint: QUIET}),
-		onSome: initial =>
-			h.span
-				.class('design-tile stash-initial')
-				.attr('aria-hidden', 'true')
-				.style({'--tile-tint': QUIET})
-				.children(initial)
-	})
-}
+import {sourceIcon, thumbnail} from '#notes/web.ts'
 
 // A note as a row, on the web and beside search_notes alike: its mark, title, and one-line description.
 export function noteLine(
@@ -41,24 +27,13 @@ export function noteLine(
 		readonly color?: string | undefined
 		readonly id: string
 		readonly link?: Parameters<typeof row<never>>[1]['link']
+		readonly mark?: View.Input<never>
 		readonly value?: string | undefined
 	}
 ) {
 	return row(h, {
 		...options,
-		mark: Option.match(note.picture, {
-			onNone: () => fallbackMark(h, note),
-			onSome: src =>
-				h.span
-					.class('stash-mark')
-					.attr('aria-hidden', 'true')
-					.children(
-						h.span.children(fallbackMark(h, note)),
-						h.img
-							.class('split-thumb')
-							.attrs({alt: '', decoding: 'async', loading: 'lazy', referrerpolicy: 'no-referrer', src})
-					)
-		}),
+		mark: options.mark ?? sourceIcon(h, note),
 		name: note.title,
 		subtitle: note.description === '' ? undefined : note.description
 	})
@@ -95,25 +70,22 @@ function rules(
 						h.span.class('split-row-label').children(
 							h.span.class('split-labels').children(
 								h.span.class('split-name').children(`${line.title}: ${line.rule}`),
-								Array.isReadonlyArrayNonEmpty(line.cited) &&
-									h.span.class('split-row-line').children(
-										...pipe(
-											line.cited,
-											// Each cited note is its own link to the original post, or its title where it has none.
-											Array.map(note =>
-												Option.match(note.link, {
-													onNone: () => h.span.key(note.id).children(note.title),
-													onSome: href =>
-														screen.openNote(
-															RowLink(h, Option.some(href)).key(note.id).children(note.title),
-															ROW_OPEN,
-															note.id
-														)
-												})
-											),
-											Array.intersperse(' · ')
-										)
-									)
+								...Array.map(line.cited, note => {
+									const mark = sourceIcon(h, note)
+									return Option.match(note.link, {
+										onNone: () => h.span.key(note.id).class('stash-citation').children(mark, note.title),
+										onSome: href =>
+											screen.openNote(
+												RowLink(h, Option.some(href))
+													.key(note.id)
+													.class('stash-citation')
+													.attrs({'aria-label': `Open ${note.title} on ${note.mark.label}`, rel: 'noreferrer'})
+													.children(mark, h.span.children(note.title), Icon(h, 'arrow.up.right', 12)),
+												ROW_OPEN,
+												note.id
+											)
+									})
+								})
 							)
 						)
 					)
@@ -152,7 +124,8 @@ export function detail(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 													href,
 													open: (link: ReturnType<typeof RowLink<never>>) => screen.openNote(link, ROW_OPEN, note.id)
 												}))
-											)
+											),
+											mark: thumbnail(h, screen, note)
 										})
 									)
 								)

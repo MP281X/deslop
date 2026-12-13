@@ -3,7 +3,8 @@ import {Array, Cause, Equal, Function, Option, Order, Record, Result, Schema, St
 
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
-import {UiSchema} from 'effect/ui'
+import {Command, UiSchema} from 'effect/ui'
+import type {Component} from 'effect/ui'
 
 import {ageOf, countOf, dayOf, inZone} from '@deslop/components/format'
 import {blockingFailure} from '@deslop/runtime/client/live-stream'
@@ -11,10 +12,21 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {Action, Refused, StashRoute, articleOf, problemText} from '#reads'
+import {Action, LoadPicture, Refused, StashRoute, problemText} from '#reads'
+
+import {artwork} from './artwork.gen.ts'
 
 import {NoteId, NoteItem, NotesError, Page, RuleChange, TagItem, TagName} from '#notes/contract.ts'
-import {CaptureOffer, Clipboard, captureTarget, coverPath, openTarget, queryWords} from '#notes/shared.ts'
+import {
+	CaptureOffer,
+	Clipboard,
+	captureTarget,
+	coverPath,
+	isYouTube,
+	openTarget,
+	queryWords,
+	sourceOf
+} from '#notes/shared.ts'
 import {tagLabel} from '#rules/shared.ts'
 
 const ReadFailure = Schema.Union([
@@ -26,8 +38,9 @@ const ReadFailure = Schema.Union([
 const ReadNotes = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(NoteItem.json)})
 const ReadTags = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(TagItem)})
 
-// Prefetch a small set of images before the active selection and search change.
-const RECENT = 5
+// The same revision can be visible in the list and the reader together.
+type Thumbnail = typeof Thumbnail.Type
+const Thumbnail = Schema.Union([Schema.Literal('failed'), Schema.Struct({file: Schema.String})])
 
 // A write on a note, and the note as it stood when asked: the note's row waits, dimmed, until the note changes or the write fails, so it never wakes for a moment before it goes.
 type Waiting = typeof Waiting.Type
@@ -52,7 +65,7 @@ export const Model = Schema.Struct({
 	search: Schema.Struct({result: ReadNotes, revision: Schema.Int, text: Schema.String}),
 	tags: ReadTags,
 	// The rows' pictures this device keeps, by their picture's key, as local files: the iPhone draws them offline and never sends its session to fetch them while drawing.
-	thumbnails: Schema.Record(Schema.String, Schema.String),
+	thumbnails: Schema.Record(Schema.String, Thumbnail),
 	waiting: Schema.Array(Waiting),
 	writes: Schema.Struct({count: Schema.Int, feedback: Schema.Literals(['error', 'success'])})
 })
@@ -69,6 +82,7 @@ export const Message = UiSchema.TaggedEnum({
 	DismissedProblem: {},
 	Dropped: {offer: CaptureOffer},
 	Feed: {result: Model.fields.feed},
+	LoadPicture: {key: Schema.String},
 	Notes: {result: Model.fields.notes},
 	Open: {tag: TagName},
 	OpenArticle: {id: NoteId},
@@ -82,7 +96,7 @@ export const Message = UiSchema.TaggedEnum({
 	SearchText: {text: Schema.String},
 	Settled: {action: Action, problem: Schema.OptionFromUndefinedOr(Schema.String), saved: Schema.Option(NoteId)},
 	Tags: {result: Model.fields.tags},
-	Thumbnail: {file: Schema.String, key: Schema.String},
+	Thumbnail: {file: Schema.Option(Schema.String), key: Schema.String},
 	Wake: {}
 })
 
@@ -183,6 +197,31 @@ export function settle(model: Model, action: Action, problem: Option.Option<stri
 	} satisfies Model
 }
 
+export function retryPictures(model: Model) {
+	return Record.filter(model.thumbnails, result => result !== 'failed')
+}
+
+export function loadPicture($: Component.Step<Model, Message, never>, input: Extract<Message, {_tag: 'LoadPicture'}>) {
+	if (Record.has($.model.thumbnails, input.key)) return $.model
+	return $.run(Command.map(LoadPicture.make({key: input.key}), file => Message.Thumbnail({file, key: input.key})))
+}
+
+export function keptFile(thumbnails: Model['thumbnails'], key: string) {
+	return pipe(
+		Record.get(thumbnails, key),
+		Option.filter(result => result !== 'failed'),
+		Option.map(result => result.file)
+	)
+}
+
+export function fetchedPicture(model: Model, input: Extract<Message, {_tag: 'Thumbnail'}>) {
+	const result: Thumbnail = Option.match(input.file, {
+		onNone: Function.constant('failed' as const),
+		onSome: file => ({file})
+	})
+	return {...model.thumbnails, [input.key]: result}
+}
+
 // New notes arrived: a row whose write was answered stops waiting once its note changed.
 export function landed(model: Model, notes: Model['notes']) {
 	const listed = Option.getOrElse(AsyncResult.value(notes), Array.empty<NoteItem>)
@@ -198,6 +237,8 @@ export function landed(model: Model, notes: Model['notes']) {
 			)
 		),
 		notes,
+		thumbnails:
+			AsyncResult.isSuccess(notes) && !AsyncResult.isSuccess(model.notes) ? retryPictures(model) : model.thumbnails,
 		waiting: Array.filter(model.waiting, found => !found.settled || !changed(found, listed))
 	} satisfies Model
 }
@@ -212,54 +253,83 @@ export function writing(model: Model) {
 	return Array.some(model.waiting, found => !found.settled)
 }
 
-// The URL includes the picture revision. The device requests just its path and keeps the file by revision.
-function pictureOf(note: NoteItem) {
-	return Option.orElse(note.picture, () => Option.fromUndefinedOr(coverPath(note)))
+// Source marks are bundled. Never send a saved URL to an icon service.
+function sourceMark(link: Option.Option<string>, options: {readonly photo: boolean}) {
+	return Option.match(link, {
+		onNone: () => ({
+			label: options.photo ? 'Photo' : 'Note',
+			symbol: options.photo ? ('photo' as const) : ('doc.text' as const)
+		}),
+		onSome: href => {
+			const site = sourceOf(href)
+			if (site === 'X') return {label: site, pale: true, source: artwork.x}
+			if (site === 'TikTok') return {label: site, pale: true, source: artwork.tiktok}
+			if (isYouTube(href)) return {label: 'YouTube', source: artwork.youtube}
+			const host = String.replace(new URL(href).hostname, /^www\./u, '')
+			if (host === 'github.com' || host === 'gist.github.com') {
+				return {label: 'GitHub', pale: true, source: artwork.github}
+			}
+			return {label: host, symbol: 'link' as const}
+		}
+	})
 }
 
-// A note as a row: its picture, title, the one-line description the organizer wrote for it, and where it is from and how long ago it was saved, as `youtube.com · 2d`; it opens the original post. Without a picture it is marked by what it is: a photo, a note without a link, or its site's initial, never an icon fetched from elsewhere.
+// New shares use the URL as the provisional title and older sites often saved the hostname as author.
+function caption(value: string) {
+	return Option.liftPredicate(
+		String.trim(value),
+		text =>
+			String.isNonEmpty(text) &&
+			Option.isNone(String.match(text, /^(?:https?:\/\/|(?:[\w-]+\.)+[a-z]{2,}(?:[/?#:]|$))/iu))
+	)
+}
+
 export function noteRow(note: NoteItem, now: DateTime.Utc) {
 	const link = openTarget(note)
-	// The site a link is on, as people say it: `youtube.com`, never `www.youtube.com`.
-	const host = Option.flatMap(link, found =>
-		Option.map(Option.liftThrowable((value: string) => new URL(value))(found), url =>
-			String.replace(url.hostname, /^www\./u, '')
-		)
+	const photo = Option.isSome(note.file)
+	const mark = sourceMark(link, {photo})
+	const cover = Option.fromUndefinedOr(coverPath(note))
+	// Only the listing's own saved, revisioned pictures (including generated video stills) can be requested.
+	const prefix = `/api/notes/${note.id}/pictures/`
+	const picture = pipe(
+		note.picture,
+		Option.filter(
+			path =>
+				String.startsWith(path, prefix) &&
+				Option.isSome(String.match(String.slice(path, prefix.length), /^\d{1,4}(?:\?v=\.read-[a-zA-Z0-9]+)?$/u))
+		),
+		Option.orElse(() => cover)
 	)
-	const picture = pictureOf(note)
-	const title = String.isEmpty(note.title) ? Option.getOrElse(link, Function.constant(note.title)) : note.title
-	const linked = Option.isSome(link) ? ('link' as const) : ('doc.text' as const)
 	return {
-		author: note.author,
+		author: Option.flatMap(note.author, caption),
+		cover,
 		description: note.summary,
-		fallback: Option.isSome(note.file)
-			? {initial: Option.none<string>(), symbol: 'photo' as const}
-			: {initial: pipe(host, Option.flatMap(String.charAt(0)), Option.map(String.toUpperCase)), symbol: linked},
-		host,
 		id: note.id,
-		line: Array.join([...Option.toArray(host), ageOf(note.createdAt, now)], ' · '),
+		line: ageOf(note.createdAt, now),
 		link,
+		mark,
 		picture,
-		// Until the organizer names a photo, distinguish it by its local save time.
 		title:
-			Option.isSome(note.file) && note.status !== 'ready'
+			photo && note.status !== 'ready'
 				? `Photo · ${dayOf(note.createdAt, now)} ${inZone(note.createdAt, 'second')}`
-				: title
+				: Option.getOrElse(caption(note.title), () => (Option.isSome(link) ? 'Saved Link' : mark.label))
 	}
 }
 
-// A share Stash has not taken, named by the link it holds without its scheme, else by what was shared, over why Stash refused it for good, that it is being sent again, or that its first upload is still under way.
+// On a failed document picture, try the independently kept original cover before the source mark.
+export function availablePicture(thumbnails: Model['thumbnails'], note: ReturnType<typeof noteRow>) {
+	return Array.findFirst(Array.getSomes([note.picture, note.cover]), key => thumbnails[key] !== 'failed')
+}
+
 export function shareRow(share: Refused) {
 	const sending = Option.isSome(share.sending)
+	const link = Option.fromUndefinedOr(captureTarget(share.text))
 	return {
 		id: share.id,
 		line: sending ? 'Sending' : Option.getOrElse(share.refusal, Function.constant('Not sent · retrying')),
+		mark: sourceMark(link, {photo: share.text === 'Photo'}),
 		sending,
-		title: pipe(
-			Option.fromUndefinedOr(captureTarget(share.text)),
-			Option.map(String.replace(/^https?:\/\/(?:www\.)?/iu, '')),
-			Option.getOrElse(() => share.text)
-		)
+		title: Option.isSome(link) ? 'Shared Link' : share.text
 	}
 }
 
@@ -319,30 +389,5 @@ export function tagOfRowId(id: string) {
 		Option.liftPredicate(id, String.startsWith('tag:')),
 		Option.map(String.slice('tag:'.length)),
 		Option.filter(Schema.is(TagName))
-	)
-}
-
-// The pictures of the rows on screen, which a device that keeps them fetches first: what needs a look, the saves being read, the newest, the search's results and the shown tag's notes; and the key they are asked for again by when they change.
-export function shownPictures(model: Model, tag: Option.Option<TagName>) {
-	const notes = valueOf(model.notes)
-	return pipe(
-		[
-			...Array.filter(notes, note => note.status === 'failed'),
-			...Array.filter(notes, note => note.status === 'organizing'),
-			...pipe(
-				notes,
-				Array.filter(note => note.status === 'ready'),
-				Array.take(RECENT)
-			),
-			...Array.filter(notes, note => Option.contains(articleOf(model.route), note.id)),
-			...(String.isNonEmpty(String.trim(model.search.text)) ? valueOf(model.search.result) : []),
-			...Option.match(tag, {
-				onNone: Array.empty<NoteItem>,
-				onSome: shown => Array.filter(notes, note => Array.contains(note.tags, shown))
-			})
-		],
-		Array.filterMap(note => Result.fromOption(pictureOf(note), Function.constVoid)),
-		Array.dedupe,
-		shown => ({key: Array.join(shown, '\n'), shown})
 	)
 }

@@ -1,4 +1,4 @@
-import {Array, Layer, Option, Record, Schema, Stream, String, pipe} from 'effect'
+import {Array, Layer, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -25,7 +25,6 @@ import {
 	activated,
 	articleOf,
 	dropped,
-	keptPictures,
 	rangeOf,
 	tagOf
 } from './reads.ts'
@@ -33,13 +32,17 @@ import {
 import {
 	Message,
 	Model,
+	availablePicture,
 	begin,
 	changeSearch,
+	fetchedPicture,
 	initialModel,
+	keptFile,
 	landed,
+	loadPicture,
 	paneOf,
+	retryPictures,
 	shareRow,
-	shownPictures,
 	tagMatches,
 	tagRowId,
 	valueOf,
@@ -137,6 +140,7 @@ const Screen = Component.define({
 				// Every tag with its symbol, the busiest first.
 				tags: valueOf(model.tags)
 			},
+			loadPicture: p.part((el, event: string, key: string) => el.on(event, Message.LoadPicture({key}))),
 			notesRead: paneOf(model.notes),
 			now: p.props.now,
 			openArticle: p.part((el, event: string, id: NoteId) => el.on(event, Message.OpenArticle({id}))),
@@ -154,6 +158,11 @@ const Screen = Component.define({
 			openTag: p.part((el, event: string, found: TagName) => el.on(event, Message.Open({tag: found}))),
 			pageRead: paneOf(model.page),
 			pending: writing(model),
+			// The file this device keeps for a row's picture, by the picture's key.
+			picture: (note: Parameters<typeof availablePicture>[1]) => availablePicture(model.thumbnails, note),
+			pictureFailed: p.part((el, event: string, key: string) =>
+				el.on(event, Message.Thumbnail({file: Option.none(), key}))
+			),
 			reads: notFound ? Array.empty() : [model.account, model.notes],
 			retryNote: p.part((el, event: string, id: NoteId) =>
 				el.on(event, Message.Run({action: Action.cases.Retry.make({id})}))
@@ -182,8 +191,7 @@ const Screen = Component.define({
 			}),
 			shownRead: feedPending(model) && Option.isNone(paneOf(model.notes).problem) ? LOADING : paneOf(model.notes),
 			signOutAccount: signOutAccount({account: model.account, saved: model.savedSignOut}),
-			// The file this device keeps for a row's picture, by the picture's key.
-			thumbnail: (key: string) => Record.get(model.thumbnails, key),
+			thumbnail: (key: string) => keptFile(model.thumbnails, key),
 			toolbarChoose: p.part(chooseToolbar(TimeFrame, Message.Choose)),
 			// The notes whose rows wait on a write.
 			waiting: waitingNotes(model),
@@ -195,7 +203,6 @@ const Screen = Component.define({
 		const admitted = admittedToStash($.model.account)
 		const query = String.trim($.model.search.text)
 		const tag = shownTag($.model)
-		const pictures = shownPictures($.model, tag)
 		return [
 			Router.subscription(StashRoute, $.model.route, route => Message.Route({route})),
 			Subscription.make(
@@ -272,10 +279,6 @@ const Screen = Component.define({
 				'activation',
 				Stream.map(activated, () => Message.Wake())
 			),
-			// The shown rows' pictures, asked for again whenever the rows change; a kept one answers at once.
-			Subscription.make('pictures', pictures.key, () =>
-				Stream.map(keptPictures(pictures.shown), kept => Message.Thumbnail(kept))
-			),
 			// Shares Stash has not taken, or whose first upload may be lost, are looked at each minute until it does; one it refused for good waits to be deleted.
 			Array.some($.model.refused, share => Option.isNone(share.refusal)) &&
 				Subscription.make(
@@ -310,6 +313,7 @@ const Screen = Component.define({
 		DismissedProblem: $ => $.evolve({problem: Option.none()}),
 		Dropped: ($, input) => $.run(Command.map(ReadPaste.make({offer: input.offer}), Message.Pasted)),
 		Feed: ($, input) => $.set(showing($.model, {...$.model, feed: input.result})),
+		LoadPicture: loadPicture,
 		Notes: ($, input) => $.set(showing($.model, landed($.model, input.result))),
 		Open: ($, input) => {
 			if (Option.contains(tagOf($.model.route), input.tag)) return $.model
@@ -349,8 +353,11 @@ const Screen = Component.define({
 		SearchText: ($, input) => $.set(changeSearch($.model, input.text)),
 		Settled: settled,
 		Tags: ($, input) => $.evolve({tags: input.result}),
-		Thumbnail: ($, input) => $.evolve({thumbnails: {...$.model.thumbnails, [input.key]: input.file}}),
-		Wake: $ => $.run(Command.map(Settle.make({}), refused => Message.Refused({refused})))
+		Thumbnail: ($, input) => $.evolve({thumbnails: fetchedPicture($.model, input)}),
+		Wake: $ =>
+			$.evolve({thumbnails: retryPictures($.model)}).run(
+				Command.map(Settle.make({}), refused => Message.Refused({refused}))
+			)
 	}
 })
 

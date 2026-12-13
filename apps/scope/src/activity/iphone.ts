@@ -1,28 +1,23 @@
-import {Array, Number, Option, pipe} from 'effect'
+import {Array, Number, Option, Schema, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import {compactCountFormat, countFormat} from '@deslop/components/format'
-import {figureValue} from '@deslop/components/native/figures'
+import {compactCountFormat} from '@deslop/components/format'
 import type {MirrorOptions} from '@deslop/components/native/mirror'
-import {MirrorChart} from '@deslop/components/native/mirror'
-import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {section} from '@deslop/components/native/pane'
+import {Modifier} from '@deslop/components/native/modifiers'
+import {chartCell} from '@deslop/components/native/pane'
+import type {RangeOptions} from '@deslop/components/native/range'
 import type {SwiftUI} from '@deslop/components/native/swift-ui'
-import {largeText} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
-import {drawsChart} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
 import type {Scheme} from '@deslop/components/styles'
+import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
 
 import {appColor, indexOf, runsUnit} from './screen.ts'
 import type {Board} from './screen.ts'
 import {sourceMark} from './shared.ts'
-
-// The summary chart's height beside the figure.
-const SUMMARY_HEIGHT = 44
 
 // An app's logo on the neutral tile every row shares, or a terminal glyph in the app's colour.
 export function appTile(system: SwiftUI, scheme: Scheme, app: string, apps: readonly string[]) {
@@ -61,22 +56,47 @@ export function failedBadge(system: SwiftUI, scheme: Scheme, count: string) {
 		.children(system.Image<never>().prop('systemName', 'xmark.octagon'), system.Text<never>().prop('text', count))
 }
 
-// The home's summary: the range's runs large at left, the failed runs beside their unit, and the chart of runs over the range at right; at accessibility sizes the chart goes under the figure. While the runs are read the figure is a placeholder and the chart's place is held, so the rows under it never move; a first read that failed keeps only the figure's place.
-export function homeSummary(
+// The home's one chart over the range: the runs large with the failed under them and the range's pull-down in its header, the chart across the row under it. While the runs are read the figure is a placeholder over the chart's reserved height, so the rows under it never move; a first read that failed keeps only the pull-down, so another range can be asked for. Without a chart to show, such as while searching or in another mode, only the pull-down is drawn.
+export function homeChart(
 	system: SwiftUI,
 	screen: ScopeScreen,
 	scheme: Scheme,
 	options: {
 		readonly drawn: Option.Option<{readonly board: Board; readonly chart: MirrorOptions}>
+		readonly shown: boolean
 		readonly state: {readonly pick: View.Part<string, []>; readonly slot: Option.Option<number>}
 	}
 ) {
-	// The moment a finger is on, else the whole range; a held chart is the range left at full strength, its figure a placeholder until the range chosen answers.
-	const held = screen.activityUnread || Option.isNone(options.drawn)
-	const moment = Option.match(options.drawn, {
-		onNone: () => ({failures: 0, runs: 0}),
-		onSome: drawn =>
-			pipe(
+	// The range every mode reads over; the toolbar's choice carries it as `range:`.
+	const range = {
+		choose: ((el, event, idOf) =>
+			screen.toolbar.choose(el, event, payload =>
+				pipe(
+					idOf(payload),
+					Option.filter(Schema.is(TimeFrame)),
+					Option.map(id => `range:${id}`)
+				)
+			)) satisfies ScopeScreen['toolbar']['choose'],
+		ranges: TimeFrame.literals,
+		selected: screen.range,
+		tint: palettes[scheme].accent.scope
+	} satisfies RangeOptions
+	const empty = {down: [], readouts: [], slots: 0, span: screen.activityRange, ticks: [], up: []}
+	if (!options.shown || screen.activityFailed) {
+		return chartCell<never>(system, {chart: empty, pick: options.state.pick, range, total: Option.none()})
+	}
+	return Option.match(options.drawn, {
+		onNone: () =>
+			chartCell<never>(system, {
+				...runFigure(scheme, {failures: 0, runs: 0}),
+				pick: options.state.pick,
+				range,
+				total: Option.some({unit: 'runs', value: '0000'})
+			}),
+		onSome: drawn => {
+			// The moment a finger is on, else the whole range; a held chart is the range left at full strength, its figure a placeholder until the range chosen answers.
+			const held = screen.activityUnread
+			const moment = pipe(
 				Option.filter(options.state.slot, () => !held),
 				Option.flatMap(slot => indexOf(drawn.board, slot)),
 				Option.match({
@@ -87,49 +107,13 @@ export function homeSummary(
 					onSome: index => drawn.board.moments[index] ?? {failures: 0, runs: 0}
 				})
 			)
-	})
-	const figure = system
-		.Column<never>()
-		.key('figure')
-		.prop('alignment', 'leading')
-		.prop('spacing', 2)
-		.children(
-			figureValue<never>(system, held ? '0000' : countFormat.format(moment.runs), {held}),
-			system
-				.Stack<never>()
-				.prop('spacing', 6)
-				.children(
-					system
-						.Text<never>()
-						.prop('text', runsUnit(moment.runs))
-						.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('subheadline')}), SECONDARY]),
-					!held && moment.failures > 0 && failedBadge(system, scheme, countFormat.format(moment.failures))
-				)
-		)
-	const chart = pipe(
-		options.drawn,
-		Option.filter(() => !screen.activityFailed),
-		Option.map(drawn => ({...drawn.chart, label: 'Runs', ticks: [], ...(held && {readouts: []})})),
-		Option.filter(drawsChart)
-	)
-	const plot = system
-		.Column<never>()
-		.key('plot')
-		.prop('modifiers', [
-			Modifier.cases.frame.make({height: Option.some(SUMMARY_HEIGHT), maxWidth: Option.some(Infinity)})
-		])
-		.children(
-			Option.match(chart, {
-				onNone: () => system.Spacer<never>(),
-				onSome: found => options.state.pick(MirrorChart<never>(found))
+			return chartCell<never>(system, {
+				...runFigure(scheme, moment),
+				chart: {...drawn.chart, label: 'Runs', ...(held && {readouts: []})},
+				held,
+				pick: options.state.pick,
+				range
 			})
-		)
-	return section<never>(
-		system,
-		'chart',
-		'',
-		largeText()
-			? system.Column<never>().key('summary').prop('alignment', 'leading').prop('spacing', 12).children(figure, plot)
-			: system.Stack<never>().key('summary').prop('spacing', 20).children(figure, plot)
-	)
+		}
+	})
 }

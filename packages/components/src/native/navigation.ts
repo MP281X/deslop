@@ -143,9 +143,9 @@ export function systemSheet<M, R = never>(
 			Modifier.cases.navigationBarTitleDisplayMode.make({displayMode: 'inline'}),
 			Modifier.cases.navigationTitle.make({title: sheet.label}),
 			Modifier.cases.keyboardDismiss.make({}),
-			// Measuring a form's keyboard insets to set its own height can trap SwiftUI in layout during a fold.
-			sheet.toolbar === undefined
-				? Modifier.cases.fittedSheet.make({large: sheet.large === true})
+			// Keep stable detents for streams and for forms whose keyboard insets change during a fold.
+			sheet.toolbar === undefined && sheet.large !== true
+				? Modifier.cases.fittedSheet.make({})
 				: Modifier.cases.presentationDetents.make({detents: ['medium', 'large']}),
 			...(sheet.anchor === undefined ? [] : [Modifier.cases.defaultScrollAnchor.make({anchor: sheet.anchor})])
 		])

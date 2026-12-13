@@ -147,7 +147,7 @@ export function pageText(html: string, url: URL) {
 			Option.filter(String.isNonEmpty),
 			Option.orElseSome(() => url.hostname)
 		),
-		// Without a preview, the site's largest PNG or touch icon (ICO and SVG do not decode), else the favicon service.
+		// Without a preview, the site's largest PNG or touch icon (ICO and SVG do not decode), only from its own origin.
 		image: pipe(
 			Option.fromNullishOr(
 				$('meta[property="og:image"]').attr('content') ?? $('meta[name="twitter:image"]').attr('content')
@@ -165,8 +165,10 @@ export function pageText(html: string, url: URL) {
 					Array.filterMap(link =>
 						pipe(
 							Option.fromUndefinedOr(link.attr('href')),
-							Option.map(href => ({
-								href,
+							Option.flatMap(Option.liftThrowable(href => new URL(href, url))),
+							Option.filter(icon => icon.origin === url.origin && icon.username === '' && icon.password === ''),
+							Option.map(icon => ({
+								href: icon.href,
 								size: pipe(
 									String.match(link.attr('sizes') ?? '', /(?<width>\d+)x\d+/u),
 									Option.flatMap(Array.get(1)),
@@ -182,8 +184,7 @@ export function pageText(html: string, url: URL) {
 					Option.map(icon => icon.href)
 				)
 			),
-			Option.flatMap(Option.liftThrowable(image => new URL(image, url).href)),
-			Option.orElseSome(() => `https://www.google.com/s2/favicons?domain=${url.hostname}&sz=128`)
+			Option.flatMap(Option.liftThrowable(image => new URL(image, url).href))
 		),
 		text: pipe(
 			[

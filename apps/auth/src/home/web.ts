@@ -295,7 +295,7 @@ function unavailable(line: string) {
 
 // A session's page: its numbers and chart over the range, and End session unless it is this browser.
 function sessionColumn(h: WebHost, screen: ListedScreen, pane: Pane, board: Board, session: BoardRow) {
-	const bars = sessionBars(board, session, colorOf(session.color), colorOf(DENIED_COLOR))
+	const bars = sessionBars(board, Option.some(session), colorOf(session.color), colorOf(DENIED_COLOR))
 	return {
 		// The board's slot a tap chose, kept by the chart's state.
 		content: () =>

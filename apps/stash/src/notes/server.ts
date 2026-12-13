@@ -203,14 +203,15 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			}),
 			persist: writes.persist,
 			// A picture of a note read whole, by its place in the document.
-			picture: Effect.fn('Notes.picture')((id: NoteId, position: number) =>
-				publication(
-					id,
-					writes.pictures.picture({noteId: id, position}).pipe(
-						Effect.flatMap(row => files.read(row, position)),
-						asNotesError
+			picture: Effect.fn('Notes.picture')(
+				(id: NoteId, position: number, revision: Option.Option<string> = Option.none()) =>
+					publication(
+						id,
+						writes.pictures.picture({noteId: id, position}).pipe(
+							Effect.flatMap(row => files.read(row, position, revision)),
+							asNotesError
+						)
 					)
-				)
 			),
 			// Publish only complete, immutable folders. The committed row is the pointer, even after a crash.
 			read: Effect.fn('Notes.read')(function* (

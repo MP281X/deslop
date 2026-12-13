@@ -4,7 +4,7 @@ import {countFormat} from '@deslop/components/format'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState} from '@deslop/components/native/mirror'
 import {Modifier} from '@deslop/components/native/modifiers'
-import {list, row, rowAction, section} from '@deslop/components/native/pane'
+import {countedSection, list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {loadingView, unavailable, unavailableView} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
@@ -16,14 +16,14 @@ import type {GatewayScreen} from '#app'
 
 import {callsOver, keyOver, lookupRead, spendLabel, spendParts, totalOver} from './screen.ts'
 
-import {keyColumn, spendSections} from '#ai-proxy/iphone.ts'
-import {serverColumn, serverFix} from '#connections/iphone.ts'
+import {keyColumn, keyTile, spendSections} from '#ai-proxy/iphone.ts'
+import {serverColumn, serverFix, serverTile} from '#connections/iphone.ts'
 import {ADD_ITEMS} from '#entry/screen.ts'
-import {compactRow, countedSection, spanned, spendFigure, summaryCell} from '#figure/iphone.ts'
+import {RESERVED_SPEND, compactRow, spanned, spendFigure, usageCell} from '#figure/iphone.ts'
 import type {Directory} from '#figure/iphone.ts'
 import {DirectoryPane, paneId, shownPane} from '#gateway/screen.ts'
 
-// The home: a list read that failed, what AI cost over the range beside its bars, every key and server on one line with its number or, where it needs him, a word why and the action that answers it, then the same spend by app and by model.
+// The home: a list read that failed, what AI cost over the range with the range in its header and its bars across the row under it, every key and server on one line with its mark and number or, where it needs him, a word why and the action that answers it, then the same spend by app and by model.
 export function home(
 	h: PhoneHost,
 	screen: GatewayScreen,
@@ -103,19 +103,23 @@ export function home(
 			return list<never>(system, {
 				key: 'home',
 				rows: [
-					Array.isReadonlyArrayNonEmpty(failures) && section<never>(system, 'failures', '', failures),
-					summaryCell(screen, scheme, {
+					...(Array.isReadonlyArrayNonEmpty(failures) ? [section<never>(system, 'failures', '', failures)] : []),
+					...usageCell(screen, scheme, {
 						drawn: Option.map(spent, found => ({
 							axis: found.drawing.axis,
 							figure: spendFigure(totalOver(found.board, found.slots)),
 							up: found.drawing.bars.up
 						})),
+						failed: 'Couldn’t Load Spend',
 						pick: state.pick,
+						// Beside the open detail, the detail's chart holds the range.
 						ranged: !layout.beside,
-						read: screen.aiUsage
+						read: screen.aiUsage,
+						reserved: RESERVED_SPEND
 					}),
 					Array.isReadonlyArrayNonEmpty(directory.keys) &&
-						countedSection(
+						countedSection<never>(
+							system,
 							'keys',
 							'Keys',
 							'Spend',
@@ -128,6 +132,7 @@ export function home(
 									),
 									flag: key.flag,
 									id: paneId(DirectoryPane.cases.Key.make({provider: key.provider})),
+									mark: keyTile(scheme, key.provider),
 									name: key.name,
 									note: Option.some(key.tail),
 									pending: false,
@@ -140,7 +145,8 @@ export function home(
 							)
 						),
 					Array.isReadonlyArrayNonEmpty(directory.servers) &&
-						countedSection(
+						countedSection<never>(
+							system,
 							'servers',
 							'Servers',
 							'Calls',
@@ -149,6 +155,7 @@ export function home(
 									action: Option.fromUndefinedOr(serverFix(screen, directory.hue, server).action),
 									flag: server.flag,
 									id: paneId(DirectoryPane.cases.Server.make({id: server.id})),
+									mark: serverTile(scheme, server),
 									name: server.name,
 									note: Option.none(),
 									pending: Option.contains(screen.connecting, server.id),

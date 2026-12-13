@@ -92,21 +92,19 @@ export function countOver(counts: readonly Count[], span: readonly number[]) {
 	return sum(Array.getSomes(Array.map(span, at => Option.fromUndefinedOr(counts[at]))))
 }
 
-// Scale across all sessions, but only draw the one that is open.
-export function sessionBars(board: Board, row: BoardRow, allowed: string, denied: string) {
-	const rowAllowed = Array.reduce(board.rows, 1, (peak, session) =>
-		Array.reduce(session.counts, peak, (best, count) => Number.max(best, count.allowed))
+// The list shows all requests. A detail uses its own counts at the common session scale.
+export function sessionBars(board: Board, row: Option.Option<BoardRow>, allowed: string, denied: string) {
+	const counts = Option.match(row, {onNone: () => board.moments, onSome: found => found.counts})
+	const samples = Option.isNone(row) ? [counts] : Array.map(board.rows, session => session.counts)
+	const rowAllowed = Array.reduce(samples, 1, (peak, series) =>
+		Array.reduce(series, peak, (best, count) => Number.max(best, count.allowed))
 	)
-	const rowDenied = Array.reduce(board.rows, 1, (peak, session) =>
-		Array.reduce(session.counts, peak, (best, count) => Number.max(best, count.denied))
+	const rowDenied = Array.reduce(samples, 1, (peak, series) =>
+		Array.reduce(series, peak, (best, count) => Number.max(best, count.denied))
 	)
 	return {
-		down: Array.flatMap(row.counts, (count, at) =>
-			bars(at, [{color: denied, value: count.denied}], rowDenied * HEADROOM)
-		),
-		up: Array.flatMap(row.counts, (count, at) =>
-			bars(at, [{color: allowed, value: count.allowed}], rowAllowed * HEADROOM)
-		)
+		down: Array.flatMap(counts, (count, at) => bars(at, [{color: denied, value: count.denied}], rowDenied * HEADROOM)),
+		up: Array.flatMap(counts, (count, at) => bars(at, [{color: allowed, value: count.allowed}], rowAllowed * HEADROOM))
 	}
 }
 
@@ -205,9 +203,10 @@ function readOf(reads: readonly ReturnType<typeof readState>[]) {
 
 // The home's states: the list waits for the sessions, their requests and, for an admin, the people; a session's page only for the first two, a person's only for the last. A saved view reads no sessions, so it draws the saved people.
 function readsOf(model: Model, viewer: Option.Option<SignedAccount>) {
-	const sessions = isSavedRead(model.account)
-		? []
-		: [readState(model.sessions, 'sessions'), readState(model.requests, 'requests')]
+	const sessions =
+		isSavedRead(model.account) && !model.account.waiting
+			? []
+			: [readState(model.sessions, 'sessions'), readState(model.requests, 'requests')]
 	const people = Option.exists(viewer, found => found.role === 'Admin') ? [readState(model.people, 'people')] : []
 	return {
 		list: readOf([...sessions, ...people]),

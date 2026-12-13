@@ -1,4 +1,4 @@
-import {Array, Option, pipe} from 'effect'
+import {Array, Option, Schema, pipe} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
 
@@ -7,9 +7,12 @@ import type {PresenceModel, Viewport} from '#presence/screen.ts'
 import {trailCells} from '#presence/shared.ts'
 import {Icon} from '#profile/view.ts'
 
+export type CursorKind = typeof CursorKind.Type
+const CursorKind = Schema.Literals(['own', 'visitor', 'bot'])
+
 // Visitors use server positions; the hidden system pointer's replacement follows local CSS variables above them.
-export function Cursor<M>(h: WebHost<M>, cursor: Visitor, options: {own: boolean}, size: Viewport) {
-	const label = options.own ? 'You' : cursor.name
+export function Cursor<M>(h: WebHost<M>, cursor: Visitor, kind: CursorKind, size: Viewport) {
+	const label = kind === 'own' ? 'You' : cursor.name
 	const at = cursor.x * size.width
 	// An 8px glyph plus 28px for the icon and padding.
 	const width = label.length * 8 + 28
@@ -19,15 +22,19 @@ export function Cursor<M>(h: WebHost<M>, cursor: Visitor, options: {own: boolean
 	const over = start < (size.width + 768) / 2 && start + width > (size.width - 768) / 2
 	const x = `${at}px`
 	const y = `${cursor.y * size.height}px`
-	const transform = options.own
-		? `translate3d(var(--pointer-x, ${x}), var(--pointer-y, ${y}), 0)`
-		: `translate3d(${x}, ${y}, 0)`
+	const transform =
+		kind === 'own' ? `translate3d(var(--pointer-x, ${x}), var(--pointer-y, ${y}), 0)` : `translate3d(${x}, ${y}, 0)`
 	return h.div
 		.key(cursor.id)
 		.attr('aria-hidden', 'true')
-		.class('portfolio-cursor', options.own && 'own', flipped && 'flipped')
-		.style({'--cursor-color': cursor.color, '--cursor-transform': transform})
-		.children(Icon(h, 'cursor'), !over && h.span.children(label))
+		.class('portfolio-cursor', kind, flipped && 'flipped', over && 'over-column')
+		.style({
+			'--cursor-color': cursor.color,
+			'--cursor-drift':
+				kind === 'bot' ? `translate(${(cursor.x - 0.5) * 1.5}rem, ${(cursor.y - 0.5) * 0.5}rem)` : undefined,
+			'--cursor-transform': transform
+		})
+		.children(Icon(h, 'cursor'), (!over || kind === 'bot') && h.span.children(label))
 }
 
 // Before the first scene and through an outage, show the HUD, never a stale room.
@@ -58,9 +65,9 @@ export function PresenceLayer<M>(draw: WebHost<M>, read: PresenceModel['scene'],
 			),
 		pipe(
 			scene.visitors,
-			Array.appendAll(scene.bots),
 			Array.filter(cursor => cursor.id !== scene.own),
-			Array.map(cursor => Cursor(draw, cursor, {own: false}, viewport))
-		)
+			Array.map(cursor => Cursor(draw, cursor, 'visitor', viewport))
+		),
+		Array.map(scene.bots, cursor => Cursor(draw, cursor, 'bot', viewport))
 	)
 }

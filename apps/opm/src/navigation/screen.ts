@@ -1,4 +1,4 @@
-import {Array, Effect, Function, HashMap, HashSet, Option, Order, Predicate, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Function, HashMap, Option, Order, Predicate, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
@@ -313,7 +313,6 @@ export function chapterParts(
 					...page,
 					downloadFailed: Option.exists(file, found => Option.isNone(found.uri)),
 					file: Option.flatMap(file, found => found.uri),
-					loaded: HashSet.has(model.loaded, page.index),
 					offline: Option.isSome(model.offline)
 				}
 			})

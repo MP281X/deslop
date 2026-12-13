@@ -36,8 +36,8 @@ public final class StashNativeModule: Module {
 private enum Thumbnails {
   // The list and the 320 pt reader share one cached rendition at up to 3x.
   private static let pixels = 960
-  private static let path = try! Regex(
-    #"^/api/(?:images/[0-9A-Fa-f-]{36}/(?:original|[0-9a-f]{64})|notes/[0-9A-Fa-f-]{36}/pictures/[0-9]{1,4})$"#)
+  private static let pictureKey = try! Regex(
+    #"^/api/(?:images/[0-9A-Fa-f-]{36}/(?:original|[0-9a-f]{64})|notes/[0-9A-Fa-f-]{36}/pictures/[0-9]{1,4}(?:\?v=\.read-[a-zA-Z0-9]+)?)$"#)
 
   private static var folder: URL {
     FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -49,23 +49,28 @@ private enum Thumbnails {
   }
 
   static func file(key: String) async throws -> String {
-    guard let path = URLComponents(string: key)?.path, (try? path.wholeMatch(of: Self.path)) != nil
+    guard let components = URLComponents(string: key), (try? key.wholeMatch(of: pictureKey)) != nil
     else { throw URLError(.badURL) }
     let manager = FileManager.default
+    let path = components.path
     let picture = digest(path)
     let file = folder.appendingPathComponent("\(picture)-\(digest(key))-\(pixels).jpg")
-    if manager.fileExists(atPath: file.path) { return file.absoluteString }
-    let request = try StashServer(app: .main).request(String(path.dropFirst()), method: "GET")
+    if manager.fileExists(atPath: file.path), let cached = CGImageSourceCreateWithURL(file as CFURL, nil),
+      CGImageSourceCopyPropertiesAtIndex(cached, 0, nil) != nil
+    { return file.absoluteString }
+    // A previous read can finish after this one. Only retire files that predate this request.
+    let prior = (try? manager.contentsOfDirectory(atPath: folder.path)) ?? []
+    var request = try StashServer(app: .main).request(String(path.dropFirst()), method: "GET")
+    if let revision = components.queryItems { request.url?.append(queryItems: revision) }
     let (data, response) = try await StashServer.foreground.data(for: request)
     guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
     let jpeg = try await Task.detached(priority: .utility) { try Thumbnails.small(data) }.value
     try manager.createDirectory(at: folder, withIntermediateDirectories: true)
-    // An older copy of the same picture, kept before the note was read again, is let go.
-    for old in (try? manager.contentsOfDirectory(atPath: folder.path)) ?? []
+    try jpeg.write(to: file, options: .atomic)
+    for old in prior
     where old.hasPrefix("\(picture)-") && old != file.lastPathComponent {
       try? manager.removeItem(at: folder.appendingPathComponent(old))
     }
-    try jpeg.write(to: file, options: .atomic)
     return file.absoluteString
   }
 

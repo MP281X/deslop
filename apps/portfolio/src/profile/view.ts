@@ -112,12 +112,7 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 		profile: () =>
 			h.header.children(
 				h.h1.children(ProfileScreen.name, options.sections === undefined && ReadStatus(h, {})),
-				h.div
-					.class('portfolio-role')
-					.children(
-						h.p.children(ProfileScreen.profile.title),
-						h.a.attr('href', ProfileScreen.cvPath).children(Icon(h, 'fileText'), 'CV')
-					),
+				h.span.class('portfolio-role').children(ProfileScreen.profile.title),
 				h.p.children(ProfileScreen.summary),
 				h.p.children(ProfileScreen.profile.location)
 			),

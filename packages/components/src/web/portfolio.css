@@ -161,7 +161,9 @@ body,
 		color: var(--primary);
 	}
 }
-.portfolio-role,
+.portfolio-role {
+	color: var(--primary);
+}
 .portfolio-project > div {
 	display: flex;
 	align-items: center;
@@ -188,17 +190,6 @@ body,
 				inset: -0.625rem;
 			}
 		}
-	}
-}
-.portfolio-role {
-	flex-wrap: wrap;
-	color: var(--primary);
-	& a {
-		gap: 0.25rem;
-		min-height: 1.5rem;
-		font-weight: 500;
-		text-decoration: underline;
-		text-underline-offset: 4px;
 	}
 }
 .portfolio-project,
@@ -396,20 +387,6 @@ body,
 .portfolio-pointer {
 	display: none;
 }
-@media screen and (prefers-reduced-motion: no-preference) {
-	.portfolio-stage {
-		display: contents;
-	}
-	@media (hover: hover) and (pointer: fine) {
-		.portfolio-pointer {
-			display: contents;
-		}
-		.portfolio-drawn-cursor,
-		.portfolio-drawn-cursor a {
-			cursor: none;
-		}
-	}
-}
 .portfolio-cursor {
 	pointer-events: none;
 	position: fixed;
@@ -427,6 +404,9 @@ body,
 		translate: -100%;
 		flex-direction: row-reverse;
 	}
+	&.over-column span {
+		display: none;
+	}
 	& svg {
 		color: var(--cursor-color);
 	}
@@ -438,6 +418,42 @@ body,
 		font-size: 0.75rem;
 		line-height: 1;
 		white-space: nowrap;
+	}
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+	.portfolio-stage {
+		display: contents;
+	}
+	@media (hover: hover) and (pointer: fine) {
+		.portfolio-pointer {
+			display: contents;
+		}
+		.portfolio-drawn-cursor,
+		.portfolio-drawn-cursor a {
+			cursor: none;
+		}
+	}
+	/* Reserve the row before the first scene so joining the room doesn't move the text. */
+	@media (width < 64rem), (pointer: coarse) {
+		.portfolio-stage {
+			display: flex;
+			justify-content: center;
+			align-items: center;
+			gap: 2rem;
+			height: 3rem;
+		}
+		.portfolio-stage + .portfolio-column {
+			padding-top: 0;
+		}
+		.portfolio-cursor.bot {
+			position: static;
+			flex-direction: row;
+			translate: none;
+			transform: var(--cursor-drift);
+			& span {
+				display: block;
+			}
+		}
 	}
 }
 .portfolio-grid,
@@ -479,8 +495,7 @@ body,
 		overflow: visible;
 		padding: 0;
 	}
-	.portfolio-page footer,
-	.portfolio-column .portfolio-role a {
+	.portfolio-page footer {
 		display: none;
 	}
 	.portfolio-column {

@@ -386,7 +386,10 @@ export const notesHttp = layerHttp(
 				'/api/notes/:id/pictures/:position',
 				Effect.gen(function* () {
 					const params = yield* pictureParams
-					return image(yield* notes.picture(params.id, params.position))
+					const query = yield* HttpServerRequest.schemaSearchParams(
+						Schema.Struct({v: Schema.OptionFromOptionalKey(Schema.String)})
+					)
+					return image(yield* notes.picture(params.id, params.position, query.v))
 				})
 			)
 		]

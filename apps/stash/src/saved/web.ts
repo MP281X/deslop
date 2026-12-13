@@ -9,6 +9,7 @@ import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
 import type {libraryRow} from '#notes/screen.ts'
+import {sourceIcon, thumbnail} from '#notes/web.ts'
 
 function progress(h: WebHost, screen: StashScreen, note: ReturnType<typeof libraryRow>) {
 	if (note.status === 'ready') return undefined
@@ -27,26 +28,21 @@ function progress(h: WebHost, screen: StashScreen, note: ReturnType<typeof libra
 }
 
 function source(h: WebHost, note: ReturnType<typeof libraryRow>) {
-	const label = Option.orElse(note.author, () => note.host)
+	const label = Option.getOrElse(note.author, () => (note.status === 'ready' ? note.line : ''))
+	const mark = sourceIcon(h, note)
 	return Option.match(note.link, {
-		onNone: () => Option.getOrUndefined(Option.map(label, text => h.span.class('stash-source').children(text))),
+		onNone: () => h.span.class('stash-source').children(mark, label),
 		onSome: href =>
 			h.a
 				.class('stash-source')
-				.attrs({href, rel: 'noreferrer', target: '_blank'})
-				.children(
-					Option.getOrElse(label, () => href),
-					h.span.attr('aria-hidden', 'true').children(' ↗')
-				)
+				.attrs({
+					'aria-label': `Open ${note.title} on ${note.mark.label} ${label}`,
+					href,
+					rel: 'noreferrer',
+					target: '_blank'
+				})
+				.children(mark, label, Icon(h, 'arrow.up.right', 12))
 	})
-}
-
-function image(h: WebHost, note: ReturnType<typeof libraryRow>, alt = '') {
-	return Option.getOrUndefined(
-		Option.map(note.picture, src =>
-			h.img.class('stash-image').attrs({alt, decoding: 'async', loading: 'lazy', referrerpolicy: 'no-referrer', src})
-		)
-	)
 }
 
 // Two real links: the title opens the saved copy, the byline opens the publisher.
@@ -74,7 +70,7 @@ export function entry(h: WebHost, screen: StashScreen, note: ReturnType<typeof l
 				progress(h, screen, note),
 				String.isNonEmpty(note.description) && note.description !== note.title && h.p.children(note.description)
 			),
-			image(h, note)
+			Option.isSome(note.picture) && thumbnail(h, screen, note)
 		)
 }
 
@@ -94,7 +90,7 @@ export function article(h: WebHost, screen: StashScreen): ColumnOptions<never> {
 									.children(Icon(h, 'checkmark', 15), 'Already saved'),
 							source(h, found.note),
 							h.h2.children(found.note.title),
-							image(h, found.note, found.note.title),
+							Option.isSome(found.note.picture) && thumbnail(h, screen, found.note),
 							progress(h, screen, found.note),
 							found.summaryOnly && h.div.class('stash-source').children('Offline · Summary'),
 							pipe(

@@ -149,6 +149,7 @@ it.layer(notesLayer)(test =>
 			assert.deepStrictEqual((yield* notes.picture(FIRST, 1)).bytes, new Uint8Array([2]))
 			yield* readWith(notes, [new Uint8Array([3])], 'color')
 			assert.deepStrictEqual((yield* notes.picture(FIRST, 0)).bytes, new Uint8Array([3]))
+			assert.instanceOf(yield* Effect.flip(notes.picture(FIRST, 0, Option.some('.read-stale'))), NotesError)
 			assert.instanceOf(yield* Effect.flip(notes.picture(FIRST, 1)), NotesError)
 			assert.deepStrictEqual(Array.map(yield* notes.tagEntries(), Struct.get('name')), ['color'])
 			assert.strictEqual((yield* notes.get(FIRST)).status, 'ready')

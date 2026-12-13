@@ -1,9 +1,8 @@
 import ExpoModulesCore
 import SwiftUI
 
-// A sheet as tall as its list: the list measures its rows and bars, and the sheet takes that height as its detent. A sheet that reads long, such as logs, may also be dragged to the full height. Until the list has measured, the sheet stands at medium.
+// A short list fits its rows. Until it has measured them, the sheet stands at medium.
 struct FittedSheet: ViewModifier, Record {
-  @Field var large: Bool = false
   @State private var height: CGFloat = 0
 
   func body(content: Content) -> some View {
@@ -13,13 +12,7 @@ struct FittedSheet: ViewModifier, Record {
       } action: { _, next in
         height = next.rounded(.up)
       }
-      .presentationDetents(detents)
-  }
-
-  private var detents: Set<PresentationDetent> {
-    var detents: Set<PresentationDetent> = [height > 0 ? .height(height) : .medium]
-    if large { detents.insert(.large) }
-    return detents
+      .presentationDetents([height > 0 ? .height(height) : .medium])
   }
 }
 

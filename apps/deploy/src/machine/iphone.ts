@@ -4,7 +4,6 @@ import {SLOTS} from '@deslop/components/board'
 import type {FigureOptions} from '@deslop/components/native/figures'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {BoardState, boardAxis} from '@deslop/components/native/mirror'
-import {Modifier} from '@deslop/components/native/modifiers'
 import {chartCell, list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {system} from '@deslop/components/native/swift-ui'
@@ -20,9 +19,6 @@ import type {Board, HistoryNotice} from './screen.ts'
 import type {AppId} from '#inventory/contract.ts'
 import {shown} from '#inventory/screen.ts'
 import {bytesLabel} from '#metrics/screen.ts'
-
-// The chart's height on the home, and under a detail's title.
-export const CHART = {detail: {height: 96, inlineNotice: true}, home: {height: 108, inlineNotice: false}} as const
 
 // What both columns draw from: the history as a board over the range, the app's hue, and the scheme.
 export type Directory = {
@@ -81,13 +77,12 @@ export function historyStatus(screen: DeployScreen, directory: Directory) {
 export function historyCells(
 	screen: DeployScreen,
 	directory: Directory,
-	place: {readonly height: number; readonly inlineNotice: boolean},
-	chart: (board: Board) => ReturnType<typeof chartCell<never>>
+	place: {readonly inlineNotice: boolean},
+	chart: () => ReturnType<typeof chartCell<never>>
 ) {
-	const board = Option.getOrUndefined(directory.board)
-	if (board !== undefined) {
+	if (Option.isSome(directory.board)) {
 		return [
-			chart(board),
+			chart(),
 			place.inlineNotice &&
 				Option.getOrUndefined(
 					Option.map(screen.historyNotice, found =>
@@ -106,36 +101,7 @@ export function historyCells(
 			)
 		]
 	}
-	// A figure and the bars' place, drawn as the system's placeholder at the size the chart takes, so nothing under it moves when the bars land.
-	return [
-		section<never>(
-			system,
-			'chart',
-			'',
-			system
-				.Column<never>()
-				.key('chart')
-				.prop('alignment', 'leading')
-				.prop('spacing', 12)
-				.prop('modifiers', [
-					Modifier.cases.redacted.make({reasons: ['placeholder']}),
-					Modifier.cases.accessibilityLabel.make({label: 'Loading history'})
-				])
-				.children(
-					system
-						.Text<never>()
-						.prop('text', '00.0 GB Memory')
-						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('title2'), weight: Option.some('bold')})
-						]),
-					system
-						.Column<never>()
-						.prop('modifiers', [
-							Modifier.cases.frame.make({height: Option.some(place.height), maxWidth: Option.some(Infinity)})
-						])
-				)
-		)
-	]
+	return [chart()]
 }
 
 // What the moment under a finger read, else the latest: every number follows it.
@@ -175,15 +141,20 @@ export function withChart(
 		},
 		view: state =>
 			rows(
-				historyCells(screen, directory, CHART.detail, board =>
+				historyCells(screen, directory, {inlineNotice: true}, () =>
 					chartCell<never>(system, {
 						chart: Option.getOrUndefined(drawing),
 						figures: options.figures,
-						height: CHART.detail.height,
 						pick: state.pick,
 						total: Option.some({
-							unit: `RAM · ${readingTime(momentAt(board, state.slot))}`,
-							value: shown(memoryAt(momentAt(board, state.slot), options.id), bytesLabel)
+							unit: `RAM · ${readingTime(Option.flatMap(directory.board, board => momentAt(board, state.slot)))}`,
+							value: shown(
+								memoryAt(
+									Option.flatMap(directory.board, board => momentAt(board, state.slot)),
+									options.id
+								),
+								bytesLabel
+							)
 						})
 					})
 				)

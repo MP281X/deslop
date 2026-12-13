@@ -67,7 +67,7 @@ export function ProfilePage(
 										Cursor(
 											h,
 											{...cursor, color: model.color, id: VisitorId.make('own'), name: 'You'},
-											{own: true},
+											'own',
 											model.viewport
 										)
 									)

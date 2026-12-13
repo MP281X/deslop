@@ -1,4 +1,4 @@
-import {Array, Function, Option} from 'effect'
+import {Array, Option} from 'effect'
 
 import {Modifier} from '@deslop/components/native/modifiers'
 import {unavailable} from '@deslop/components/native/states'
@@ -60,17 +60,25 @@ function turnView(screen: OpmScreen, turn: Turn) {
 						.key(key)
 				}
 				return Option.match(page.file, {
-					onNone: Function.constUndefined,
+					onNone: () =>
+						system
+							.Progress<never>()
+							.key(key)
+							.prop('modifiers', [...place, Modifier.cases.accessibilityLabel.make({label: 'Loading page'})]),
 					onSome: file => {
 						const location = [page.index, page.src, screen.renderer, file] as const
 						return screen
 							.shape(
 								screen.shape(
-									system.sourceImage<never>(file, [
-										...place,
-										Modifier.cases.accessibilityHidden.make({hidden: !page.visible}),
-										Modifier.cases.accessibilityLabel.make({label: `Page ${page.page + 1}`})
-									]),
+									system.sourceImage<never>(
+										file,
+										[
+											...place,
+											Modifier.cases.accessibilityHidden.make({hidden: !page.visible}),
+											Modifier.cases.accessibilityLabel.make({label: `Page ${page.page + 1}`})
+										],
+										{progress: true}
+									),
 									'error',
 									...location
 								),
@@ -80,9 +88,7 @@ function turnView(screen: OpmScreen, turn: Turn) {
 							.key(key)
 					}
 				})
-			}),
-			Array.some(turn.pages, page => !page.loaded && !page.failed && !page.downloadFailed) &&
-				waiting('Loading page').key('progress')
+			})
 		)
 }
 
@@ -102,7 +108,8 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	return screen
 		.turned(
 			pagerView<never>()
-				.key(`pager:${screen.renderer}`)
+				// A rotation can change every slot's width without changing any ID. Re-anchor the native scroll view at the selected page, keeping the decoded files and progress.
+				.key(`pager:${screen.renderer}:${screen.readerSize.width}`)
 				.prop('renderer', screen.renderer)
 				.prop('selection', reader.selection)
 				.prop('placed', reader.placed)

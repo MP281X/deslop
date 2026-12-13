@@ -1,4 +1,5 @@
 import {
+	Cache,
 	Cause,
 	Context,
 	DateTime,
@@ -8,7 +9,7 @@ import {
 	Option,
 	Order,
 	Predicate,
-	Result,
+	Semaphore,
 	Schema,
 	Stream,
 	pipe
@@ -177,21 +178,27 @@ export function dropped(options: {available: boolean}) {
 	)
 }
 
-// The pictures the device keeps as files, each as it is ready; one that can't be fetched now is asked for again when the rows change, and its row keeps its fallback meanwhile.
-export function keptPictures(pictures: readonly string[]) {
-	return Stream.unwrap(
-		Effect.map(Device, device =>
-			Option.match(device.thumbnail, {
-				onNone: () => Stream.empty,
-				onSome: thumbnail =>
-					Stream.fromIterable(pictures).pipe(
-						Stream.mapEffect(picture => Effect.option(Effect.map(thumbnail(picture), file => ({file, key: picture}))), {
-							concurrency: 3
-						}),
-						Stream.filterMap(found => Result.fromOption(found, Function.constVoid))
-					)
+// A fast scroll must not start a full library download. Only appearing rows ask, at most three at once.
+export class LoadPicture extends Command.Service<LoadPicture>()('Stash/LoadPicture', {
+	args: {key: Schema.String},
+	success: Schema.Option(Schema.String)
+}) {
+	static readonly layer = this.toLayer(
+		Effect.gen(function* () {
+			const device = yield* Device
+			const slots = yield* Semaphore.make(3)
+			// Coalesce list and reader requests only while the command is alive. An interrupted read leaves no pending flag on the row.
+			const loading = yield* Cache.make({
+				capacity: 128,
+				lookup: (key: string) =>
+					Option.match(device.thumbnail, {
+						onNone: () => Effect.succeedNone,
+						onSome: thumbnail => Effect.option(Semaphore.withPermit(slots, thumbnail(key)))
+					}),
+				timeToLive: 0
 			})
-		)
+			return request => Cache.get(loading, request.key)
+		})
 	)
 }
 
@@ -305,4 +312,7 @@ export function homeOf(route: StashRoute) {
 	return Command.asNoop(Router.push(StashRoute, StashRoute.Home({search: {range: Option.some(rangeOf(route))}})))
 }
 
-export const layerStash = Layer.provideMerge(Layer.mergeAll(Run.layer, ReadPaste.layer, Settle.layer), StashReads.layer)
+export const layerStash = Layer.provideMerge(
+	Layer.mergeAll(LoadPicture.layer, Run.layer, ReadPaste.layer, Settle.layer),
+	StashReads.layer
+)

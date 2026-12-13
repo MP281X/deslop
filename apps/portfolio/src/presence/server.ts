@@ -33,7 +33,7 @@ const SERVER_BOTS = [
 	{
 		color: Color.literals[3],
 		id: VisitorId.make('server-alpha'),
-		name: 'server-alpha',
+		name: 'Alpha',
 		xFreq: 0.47,
 		xPhase: 0,
 		yFreq: 0.71,
@@ -42,7 +42,7 @@ const SERVER_BOTS = [
 	{
 		color: Color.literals[5],
 		id: VisitorId.make('server-beta'),
-		name: 'server-beta',
+		name: 'Beta',
 		xFreq: 0.83,
 		xPhase: Math.PI,
 		yFreq: 0.53,

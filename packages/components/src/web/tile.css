@@ -1,16 +1,16 @@
 .design-tile {
-	border-radius: 6px;
 	align-items: center;
 	background: var(--design-control);
 	border: 1px solid var(--design-rule);
+	border-radius: 6px;
 	box-sizing: border-box;
 	color: var(--tile-tint);
 	display: inline-flex;
 	flex: none;
-	height: 28px;
+	height: 24px;
 	justify-content: center;
 	position: relative;
-	width: 28px;
+	width: 24px;
 }
 
 .design-tile[data-pale] {
@@ -20,9 +20,9 @@
 
 .design-tile > img {
 	display: block;
-	height: 18px;
+	height: 16px;
 	object-fit: contain;
-	width: 18px;
+	width: 16px;
 }
 
 .design-tile > img[data-pixel] {

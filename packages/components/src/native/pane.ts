@@ -13,13 +13,15 @@ import {rangeMenu} from './range.ts'
 import type {RangeOptions} from './range.ts'
 import {searchable} from './search-binding.ts'
 import type {SearchOptions} from './search-binding.ts'
-import type {SwiftUI, SwiftUIViewEncoded} from './swift-ui.ts'
+import type {RowAlignment, SwiftUI, SwiftUIViewEncoded} from './swift-ui.ts'
 import {largeText} from './theme.ts'
 
 import type {Press, SFSymbol} from '#src/shared/model.ts'
 import {drawsChart} from '#src/shared/slots.ts'
 
 const OPENS_SYMBOL = {inside: 'chevron.forward', outside: 'arrow.up.right'} as const satisfies Record<Opens, SFSymbol>
+
+export const CHART_HEIGHT = 110
 
 // What a tapped link row opens, which its trailing mark says: a page in this app, as the system's chevron, or one outside it, a site or a document, as the system's ↗.
 export type Opens = typeof Opens.Type
@@ -47,6 +49,32 @@ export type SectionElement<M> = Native.Element<
 	Native.ViewStyle,
 	SwiftUIViewEncoded<'Section'>
 >
+
+// A numeric column moves below the label when rows stack at accessibility sizes.
+export function countedSection<M>(ui: SwiftUI, key: string, title: string, unit: string, rows: Content<M>) {
+	const header = largeText()
+		? ui.Column<M>().prop('alignment', 'leading')
+		: ui.Stack<M>().prop('alignment', 'firstTextBaseline')
+	return ui
+		.Section<M>()
+		.key(key)
+		.children(
+			ui
+				.Slot<M>()
+				.prop('name', 'header')
+				.children(
+					header.children(
+						ui.Text<M>().prop('text', title),
+						!largeText() && ui.Spacer<M>(),
+						ui
+							.Text<M>()
+							.prop('text', unit)
+							.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')}), SECONDARY])
+					)
+				),
+			ui.Slot<M>().prop('name', 'content').children(rows)
+		)
+}
 
 // A grouped list's section: an optional header over its rows.
 export function section<M>(ui: SwiftUI, key: string, title: string, rows: Content<M>) {
@@ -223,7 +251,7 @@ export function linkRow<M>(
 	)
 }
 
-// The one chart over the range, under its figure when it has one: the total large, such as `7.1M tokens`, a line under it when the chart has one more fact, and the range as a small glass pull-down at the row's trailing edge, in the chart's own column. With `figures`, the header is columns, each number over its label, the total's first with its unit as its label, such as Memory · Disk · Load. Upward bars carry the app's tint and downward bars the error colour; a range with fewer than three bars keeps the figure and draws no chart.
+// The one chart over the range, under its figure when it has one: the total large, such as `7.1M tokens`, a line under it when the chart has one more fact, and the range as a small glass pull-down at the row's trailing edge, in the chart's own column. With `figures`, the header is columns, each number over its label, the total's first with its unit as its label, such as Memory · Disk · Load. Upward bars carry the app's tint and downward bars the error colour; only a range selector without a time axis omits the plot.
 export function chartCell<M>(
 	ui: SwiftUI,
 	options: {
@@ -232,8 +260,8 @@ export function chartCell<M>(
 		// A second fact under the figure, such as a problem in its colour.
 		readonly detail?: {readonly color: string; readonly text: string} | undefined
 		readonly figures?: readonly FigureOptions[] | undefined
-		readonly height?: number
-		// The chart is an older read held while a new one is on its way: it stays at full strength, its figure a redacted placeholder of the same size.
+
+		// The chart is an older read held while a new one is on its way: it stays at full strength, its figure hidden until the new range arrives.
 		readonly held?: boolean | undefined
 		readonly pick: View.Part<string, []>
 		readonly range?: RangeOptions | undefined
@@ -241,8 +269,13 @@ export function chartCell<M>(
 	}
 ): NotDrawn | SectionElement<M> {
 	const drawn = options.chart === undefined || drawsChart(options.chart)
+	const accessible = largeText()
 	if (!drawn && Option.isNone(options.total) && options.range === undefined) return false
 	const held = options.chart === undefined || options.held === true
+	function headerRow(alignment: RowAlignment) {
+		return accessible ? ui.Column<M>().prop('alignment', 'leading') : ui.Stack<M>().prop('alignment', alignment)
+	}
+	const figureGap = accessible ? 8 : 24
 	const figure = Option.map(options.total, total =>
 		ui
 			.Column<M>()
@@ -250,9 +283,7 @@ export function chartCell<M>(
 			.prop('spacing', 2)
 			.children(
 				options.figures === undefined
-					? ui
-							.Stack<M>()
-							.prop('alignment', 'firstTextBaseline')
+					? headerRow('firstTextBaseline')
 							.prop('spacing', 4)
 							.children(
 								figureValue<M>(ui, total.value, {held}),
@@ -261,10 +292,8 @@ export function chartCell<M>(
 									.prop('text', total.unit)
 									.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('body')}), SECONDARY])
 							)
-					: ui
-							.Stack<M>()
-							.prop('alignment', 'top')
-							.prop('spacing', 24)
+					: headerRow('top')
+							.prop('spacing', figureGap)
 							.children(
 								figureColumn<M>(ui, {label: total.unit, value: total.value}, {held}),
 								...Array.map(options.figures, found => figureColumn<M>(ui, found, {held: false}))
@@ -277,7 +306,9 @@ export function chartCell<M>(
 							Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
 							Modifier.cases.monospacedDigit.make({}),
 							Modifier.cases.foregroundStyle.make({style: options.detail.color}),
-							...(held ? [Modifier.cases.redacted.make({reasons: ['placeholder']})] : Array.empty<Modifier>())
+							...(held
+								? [Modifier.cases.opacity.make({value: 0}), Modifier.cases.accessibilityHidden.make({hidden: true})]
+								: Array.empty<Modifier>())
 						])
 			)
 	)
@@ -293,23 +324,21 @@ export function chartCell<M>(
 			.prop('spacing', 12)
 			.children(
 				(Option.isSome(figure) || Option.isSome(range)) &&
-					ui
-						.Stack<M>()
+					headerRow('center')
 						.key('figure')
-						.prop('alignment', 'top')
 						.prop('spacing', 12)
-						.children(Option.getOrUndefined(figure), ui.Spacer<M>(), Option.getOrUndefined(range)),
+						.children(Option.getOrUndefined(figure), !accessible && ui.Spacer<M>(), Option.getOrUndefined(range)),
 				drawn &&
 					ui
 						.Column<M>()
 						// The axis labels stop growing where they would overlap.
 						.prop('modifiers', [
-							Modifier.cases.frame.make({height: Option.some(options.height ?? 150)}),
+							Modifier.cases.frame.make({height: Option.some(CHART_HEIGHT)}),
 							Modifier.cases.dynamicTypeSize.make({max: 'xxxLarge'})
 						])
 						.children(
 							options.chart === undefined
-								? ui.Spacer<M>()
+								? ui.Progress<M>().prop('modifiers', [Modifier.cases.delayedProgress.make({})])
 								: options.pick(
 										MirrorChart<M>({
 											...options.chart,

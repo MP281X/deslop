@@ -354,7 +354,7 @@ export function sheet<M>(h: Html.H<M>, options: Sheet<M>) {
 		.children(h.h2.children(options.label), options.body, h.div.class('split-sheet-actions').children(options.actions))
 }
 
-// The one chart over the range, under its total when it has one, such as `7.1M tokens`; a range with fewer than three bars keeps the total and draws no chart.
+// The one chart over the range, under its total when it has one, such as `7.1M tokens`.
 export function chartCell<M>(
 	h: Html.H<M>,
 	options: {
