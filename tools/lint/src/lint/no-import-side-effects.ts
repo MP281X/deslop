@@ -4,7 +4,7 @@ import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
 import {appSource} from '#lib/app-file.ts'
-import {isFunction, matches, outermost, variableOf} from '#lib/ast.ts'
+import {isFunction, matches, memberName, outermost, variableOf} from '#lib/ast.ts'
 import {isTestFile, isTimerCall} from '#lib/test-api.ts'
 
 const SOURCE = /\/(?:(?:packages|tools)\/[^/]+|tools\/create\/package\/template)\/src\//u
@@ -48,10 +48,17 @@ export const noImportSideEffects = defineRule({
 			}
 		}
 		function globalApi(node: ESTree.Expression | ESTree.Super, names: readonly string[]) {
+			const root = node.type === 'MemberExpression' ? node.object : node
+			if (
+				root.type !== 'Identifier' ||
+				Option.exists(variableOf(context, root), variable => Array.isArrayNonEmpty(variable.defs))
+			) {
+				return false
+			}
+			if (node.type !== 'MemberExpression') return Array.contains(names, root.name)
 			return (
-				node.type === 'Identifier' &&
-				Array.contains(names, node.name) &&
-				!Option.exists(variableOf(context, node), variable => Array.isArrayNonEmpty(variable.defs))
+				Array.contains(['self', 'window'], root.name) &&
+				Option.exists(memberName(node), name => Array.contains(names, name))
 			)
 		}
 		return {
@@ -82,11 +89,12 @@ export const noImportSideEffects = defineRule({
 			examples: {
 				accepted: [
 					{
-						'apps/notes/src/notes/screen.ts': `import {Effect} from 'effect'
-export const encoder = new TextEncoder()
-export const openChannel = Effect.sync(() => new BroadcastChannel('notes'))`,
 						'apps/notes/src/web/main.ts': `declare function mount(): void
-mount()`
+mount()`,
+						'packages/runtime/src/web/client.ts': `import {Effect} from 'effect'
+export const connect = Effect.sync(() => new window.WebSocket('wss://example.org'))
+export const encoder = new TextEncoder()
+export const openChannel = Effect.sync(() => new BroadcastChannel('notes'))`
 					}
 				],
 				rejected: [
@@ -94,7 +102,8 @@ mount()`
 						'apps/notes/src/notes/screen.ts': `declare function addPageTelemetry(): void
 addPageTelemetry()`
 					},
-					{'packages/runtime/src/web/client.ts': "export const channel = new BroadcastChannel('notes')"}
+					{'packages/runtime/src/web/client.ts': "export const channel = new BroadcastChannel('notes')"},
+					{'packages/runtime/src/web/client.ts': "export const socket = new window.WebSocket('wss://example.org')"}
 				]
 			}
 		},

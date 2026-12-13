@@ -179,7 +179,7 @@ function filterLines(plan) {
 		)
 		const [x, w] = grow(frame.r.x, frame.r.r, plan.pane / plan.z, side.viewport[0])
 		const [y, h] = grow(frame.r.y, frame.r.b, plan.height / plan.z, side.viewport[1])
-		const name = pick(side, 'After', 'Before')
+		const name = `${pick(side, 'After', 'Before')} ${side.build.slice(0, 8)}`
 		// The prototype's tile: its name in a bordered chip, the step beside it, the screen in a rounded frame below.
 		const chip = Math.round(name.length * FONT * 0.6 + 2 * (CHIP.pad + CHIP.border))
 		const captions = plan.timeline.map((col, n) => {

@@ -1194,6 +1194,10 @@ export class Channels {
 	readonly local = new BroadcastChannel('local')
 	static readonly shared = new BroadcastChannel('shared') // reported
 }
+export const channel = new self.BroadcastChannel('sync') // reported
+export const frame = self.requestAnimationFrame(() => {}) // reported
+declare const window: {WebSocket: new () => object}
+export const local = new window.WebSocket()
 declare function fetch(): string
 export const label = fetch()`,
 				'tools/build/src/web.ts': start,

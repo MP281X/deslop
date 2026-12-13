@@ -8,7 +8,7 @@ Actions use their major tag, such as `actions/cache@v6`, never a commit; `setup-
 ## A new app
 
 1. Both workflows discover apps under `apps/` automatically.
-2. Before the first upload, obtain a separate literal `allow` for each ID registration, capability change, app creation, group creation and access grant. Use the T3 Code browser. Match the app and extension IDs to their entitlements. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, a free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access. In its TestFlight tab, add an internal group with access to all builds and the other apps' testers.
+2. Before the first upload, group ID registrations, capability changes, app and group creation and access grants for [approval](../agents/preferences.md#permissions). Use the T3 Code browser. Match the app and extension IDs to their entitlements. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, a free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access. In its TestFlight tab, add an internal group with access to all builds and the other apps' testers.
 3. First npm publish, from `apps/<name>`, packed as Release does:
 
 ```bash
@@ -43,7 +43,7 @@ Push a `testflight/<name>` branch to verify and upload changed iPhone builds bef
 - **npm.** Each package that the Publish changed packages summary lists with a version answers it to `npm view @deslop/<name> version`; the public registry can take several minutes to serve a new version.
 - **Production.** Each app's update timer installed the release: its `/api/runtime` answers 200 with the new version.
 - **Follow-up.** Once authorized, finish in the T3 Code browser what the release needs: Apple Developer identifiers and capabilities, App Store Connect TestFlight groups, and Gateway connections for a new or moved MCP server.
-- **Audit.** List Apple Developer capabilities, profiles, identifiers and App Groups that no entitlement under `apps/` uses. Propose each removal separately with its target and impact; act only on its literal `allow`.
+- **Audit.** List Apple Developer capabilities, profiles, identifiers and App Groups that no entitlement under `apps/` uses. Check installed builds and active TestFlight builds before proposing a removal group for [approval](../agents/preferences.md#permissions).
 
 Public TestFlight and App Store release are separate outward actions.
 

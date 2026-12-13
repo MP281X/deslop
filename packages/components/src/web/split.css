@@ -719,6 +719,10 @@
 	align-items: flex-start;
 }
 
+.split-row[data-wrap] > .split-button {
+	align-self: center;
+}
+
 .split-row[data-wrap] .split-row-label {
 	align-items: flex-start;
 	padding-block: 8px;

@@ -79,21 +79,26 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 			state.pane = pane
 		}
 
-		const resized = new ResizeObserver(entries => {
-			for (const entry of entries) {
-				if (!entry.target.checkVisibility()) {
-					hidden.add(entry.target)
-				} else if (hidden.delete(entry.target)) {
-					const scroller = entry.target.querySelector('.split-content')
-					if (scroller !== null) scroller.scrollTop = scrolls.get(scroller) ?? scroller.scrollTop
-				}
-			}
+		function restore(options: {removed?: HTMLButtonElement} = {}) {
 			cancelAnimationFrame(state.frame)
 			state.frame = requestAnimationFrame(() => {
-				if (state.pane === node || node.ownerDocument.activeElement !== node.ownerDocument.body) return
+				if (
+					!(node instanceof HTMLElement) ||
+					options.removed?.isConnected === true ||
+					state.pane === node ||
+					node.ownerDocument.activeElement !== node.ownerDocument.body
+				) {
+					return
+				}
 				// A full-screen reader hides both columns. Returning to the same one restores its link, too.
 				if (state.pane.checkVisibility()) {
-					focused.get(state.pane)?.focus({preventScroll: true})
+					const prior = focused.get(state.pane)
+					const target =
+						prior?.isConnected === true
+							? prior
+							: (state.pane.querySelector<HTMLElement>('a[aria-current="true"]') ??
+								state.pane.querySelector<HTMLElement>('.split-head > h1'))
+					target?.focus({preventScroll: true})
 					return
 				}
 				for (const pane of node.querySelectorAll<HTMLElement>(':scope > [data-pane]')) {
@@ -110,15 +115,32 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 					}
 				}
 			})
+		}
+		const resized = new ResizeObserver(entries => {
+			for (const entry of entries) {
+				if (!entry.target.checkVisibility()) {
+					hidden.add(entry.target)
+				} else if (hidden.delete(entry.target)) {
+					const scroller = entry.target.querySelector('.split-content')
+					if (scroller !== null) scroller.scrollTop = scrolls.get(scroller) ?? scroller.scrollTop
+				}
+			}
+			restore()
 		})
+		// Removing a focused retry button can leave focus on the document without resizing a pane.
+		function focusOut(event: FocusEvent) {
+			if (event.target instanceof HTMLButtonElement && event.relatedTarget === null) restore({removed: event.target})
+		}
 		for (const pane of node.querySelectorAll(':scope > [data-pane]')) resized.observe(pane)
 		node.addEventListener('scroll', scrolled, {capture: true, passive: true})
 		node.addEventListener('focusin', focusIn)
+		node.addEventListener('focusout', focusOut)
 		return () => {
 			cancelAnimationFrame(state.frame)
 			resized.disconnect()
 			node.removeEventListener('scroll', scrolled, {capture: true})
 			node.removeEventListener('focusin', focusIn)
+			node.removeEventListener('focusout', focusOut)
 		}
 	})
 )

@@ -274,11 +274,6 @@ out.addEventListener('click', async event => {
 })
 `,
 	style: `
-#out summary{display:flex;align-items:center;cursor:pointer}
-#out summary::-webkit-details-marker{display:none}
-#out summary::before{content:'▸';color:var(--muted)}
-#out details[open]>summary::before{content:'▾'}
-#out summary>.split-row{flex:1;min-width:0}
 #out .split-range [aria-pressed=true]{color:var(--design-canvas)}
 #out[aria-busy=true] .split-chart{opacity:.5}
 `,

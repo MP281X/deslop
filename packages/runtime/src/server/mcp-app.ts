@@ -146,6 +146,11 @@ ${css}
 :root{color-scheme:light dark;${palette};--fg:var(--color-text-primary,var(--design-ink));--muted:var(--color-text-secondary,var(--design-secondary));--bad:var(--design-error);--rule:var(--design-rule);--mono:ui-monospace,monospace}
 html,body{margin:0;background:transparent;color:var(--fg);font:13px/1.45 var(--font-sans,system-ui,sans-serif);height:auto}
 #out.split{display:block;color:inherit;background:transparent;height:auto;overflow:visible;color-scheme:inherit;--lyra-canvas:transparent;--lyra-ink:var(--fg);--lyra-muted:var(--muted);--lyra-border:var(--rule);--lyra-sans:var(--font-sans,system-ui,sans-serif)}
+#out summary{display:flex;align-items:center;cursor:pointer}
+#out summary::-webkit-details-marker{display:none}
+#out summary::before{content:'▸';color:var(--muted)}
+#out details[open]>summary::before{content:'▾'}
+#out summary>.split-row{flex:1;min-width:0}
 #problem{color:var(--bad);overflow-wrap:anywhere}
 #out[aria-busy=true]:empty::before{content:'Loading…';color:var(--muted)}
 ${options.style ?? ''}
