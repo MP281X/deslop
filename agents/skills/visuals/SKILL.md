@@ -1,9 +1,18 @@
 ---
 name: visuals
-description: 'UI design, decisions, visual plans, blind walks, recordings and UI evidence.'
+description: 'Code comparisons, measured results, UI design, HTML prototypes, visual plans, blind walks and evidence.'
 ---
 
 # Visuals
+
+## Show the decision
+
+Use the smallest example from the user's work that makes the decision clear in the thread. Cut any explanation that repeats it.
+
+- **Code.** Show the proposed edit and current code in copyable blocks. Include the call site when judging an abstraction.
+- **Behavior.** Show the trigger and result. For “has this happened?”, link the actual change or say you found none. Distinguish simulations and risks from observed failures.
+- **Measurements.** Compare the same input under the same conditions. Give units and any limitation that changes the conclusion.
+- **UI.** Use a compact HTML prototype for a proposal and real captures for implementation proof.
 
 ## Design
 
@@ -15,7 +24,7 @@ Match the host’s controls, typography, colors, spacing, corners and interactio
 
 ## Visual plans and proof
 
-Use the worktree’s [Duo builder](references/build.py) and [prototype.html](references/prototype.html) for every comparison, journey and proposal. [Examples and input](references/duo.md). Keep the product’s design inside each frame. Dark by default unless evaluating light mode. Preserve the appearance of genuine captures.
+Use the worktree’s [Duo builder](references/build.py) and [prototype.html](references/prototype.html) for visual comparisons, journeys and proposals. [Examples and input](references/duo.md). Keep the product’s design inside each frame. Dark by default unless evaluating light mode. Preserve the appearance of genuine captures.
 
 - Lead with the result. Match data, task, scale and viewport. Keep After and Before side by side even folded. Before always scrolls last. A new flow needs just its result or a short journey in one row. Show the states needed to decide at a glance. Use working interactions only to evaluate interaction itself.
 - Number every section once at its heading. Count across the whole conversation, including files and replies. Reuse its number when refining it. Only alternatives get A, B, C… starting over in each section. Never repeat the section number by the letter. Keep corresponding steps aligned in one horizontal rail. No pinned reference, switch buttons, filters, tabs, answer forms or autoplay in the presentation.
