@@ -1,4 +1,4 @@
-import {Effect, Layer, Option, Queue, Schema, Stream} from 'effect'
+import {Effect, Layer, Option, Queue, Schema, Stream, SubscriptionRef} from 'effect'
 
 import {Router} from 'effect/ui'
 import {
@@ -33,72 +33,64 @@ function listen(register: () => {remove: () => void}) {
 	return Effect.acquireRelease(Effect.sync(register), subscription => Effect.sync(() => subscription.remove()))
 }
 
-// The system prompt follows the request even after a switch, so ask only once Deploy has stayed in front.
-const settledInFront = Stream.callback<boolean>(queue =>
-	Effect.andThen(
-		listen(() =>
-			AppState.addEventListener('change', state => {
-				Queue.offerUnsafe(queue, state === 'active')
-			})
-		),
-		Effect.sync(() => Queue.offerUnsafe(queue, AppState.currentState === 'active'))
-	)
-).pipe(
-	Stream.changes,
-	Stream.switchMap(active => (active ? Stream.fromEffect(Effect.sleep('1 second')) : Stream.empty)),
-	Stream.runHead
-)
-
 function notificationCall<A>(request: () => PromiseLike<A>, message: string) {
 	return Effect.option(
 		Effect.tryPromise({catch: cause => DeployError.make({cause: Option.some(cause), message}), try: request})
 	)
 }
 
-const notificationPhone = Layer.succeed(NotificationPhone, {
-	taps: Stream.callback<ItemId>(
-		Effect.fnUntraced(function* (queue) {
-			function tap(response: NotificationResponse) {
-				const target = Option.getOrUndefined(
-					Schema.decodeUnknownOption(Payload)(response.notification.request.content.data)
+const deviceTokens = Stream.callback<{value: string}>(
+	Effect.fnUntraced(function* (queue) {
+		function record(reply: unknown) {
+			const device = Option.getOrUndefined(Schema.decodeUnknownOption(Token)(reply))
+			if (device !== undefined) Queue.offerUnsafe(queue, {value: device.data})
+		}
+		yield* listen(() => addPushTokenListener(record))
+		yield* Effect.tap(
+			notificationCall(() => getDevicePushTokenAsync(), 'Notification token could not be read'),
+			result => Effect.sync(() => Option.map(result, record))
+		)
+	})
+)
+
+const notificationPhone = Layer.effect(
+	NotificationPhone,
+	Effect.gen(function* () {
+		const permission = yield* SubscriptionRef.make(
+			yield* notificationCall(() => getPermissionsAsync(), 'Notification permission could not be read')
+		)
+		const access = SubscriptionRef.changes(permission)
+		return {
+			canAsk: Stream.map(access, current => Option.exists(current, result => result.canAskAgain && !result.granted)),
+			request: Effect.gen(function* () {
+				if (AppState.currentState !== 'active') return
+				const next = yield* notificationCall(
+					() => requestPermissionsAsync(),
+					'Notification permission could not be requested'
 				)
-				if (target === undefined) return
-				clearLastNotificationResponse()
-				Queue.offerUnsafe(queue, target.item)
-			}
-			yield* listen(() => addNotificationResponseReceivedListener(tap))
-			const last = getLastNotificationResponse()
-			if (last !== null) tap(last)
-		})
-	),
-	tokens: Stream.callback<{value: string}>(
-		Effect.fnUntraced(function* (queue) {
-			const current = Option.getOrUndefined(
-				yield* notificationCall(() => getPermissionsAsync(), 'Notification permission could not be read')
-			)
-			if (current === undefined) return
-			const permission =
-				current.canAskAgain && !current.granted
-					? Option.getOrUndefined(
-							yield* Effect.andThen(
-								settledInFront,
-								notificationCall(() => requestPermissionsAsync(), 'Notification permission could not be requested')
-							)
+				if (Option.isSome(next)) yield* SubscriptionRef.set(permission, next)
+			}),
+			taps: Stream.callback<ItemId>(
+				Effect.fnUntraced(function* (queue) {
+					function tap(response: NotificationResponse) {
+						const target = Option.getOrUndefined(
+							Schema.decodeUnknownOption(Payload)(response.notification.request.content.data)
 						)
-					: current
-			if (permission?.granted !== true) return
-			function record(reply: unknown) {
-				const device = Option.getOrUndefined(Schema.decodeUnknownOption(Token)(reply))
-				if (device !== undefined) Queue.offerUnsafe(queue, {value: device.data})
-			}
-			yield* listen(() => addPushTokenListener(record))
-			yield* Effect.tap(
-				notificationCall(() => getDevicePushTokenAsync(), 'Notification token could not be read'),
-				result => Effect.sync(() => Option.map(result, record))
+						if (target === undefined) return
+						clearLastNotificationResponse()
+						Queue.offerUnsafe(queue, target.item)
+					}
+					yield* listen(() => addNotificationResponseReceivedListener(tap))
+					const last = getLastNotificationResponse()
+					if (last !== null) tap(last)
+				})
+			),
+			tokens: Stream.switchMap(access, current =>
+				Option.exists(current, result => result.granted) ? deviceTokens : Stream.empty
 			)
-		})
-	)
-})
+		}
+	})
+)
 
 registerPhone(
 	elements => DeployApp(elements, (h, screen) => Workspace(h, screen)),

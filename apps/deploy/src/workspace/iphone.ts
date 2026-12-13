@@ -74,11 +74,16 @@ export function Workspace(h: PhoneHost, screen: DeployScreen) {
 							title: 'Deploy',
 							// Who is signed in and the way out, which the list's profile picture takes over.
 							toolbar: {
-								actions: accountMenu({
-									account: screen.signOutAccount,
-									app: 'Deploy',
-									pending: screen.accountSignOut.pending
-								}),
+								actions: [
+									...accountMenu({
+										account: screen.signOutAccount,
+										app: 'Deploy',
+										pending: screen.accountSignOut.pending
+									}),
+									...(screen.canAskAlerts && Array.isReadonlyArrayNonEmpty(screen.list)
+										? [{id: 'ask-alerts', label: 'Enable Service Alerts', nativeSymbol: 'bell' as const}]
+										: [])
+								],
 								choose: signOutChoice(screen.choose, screen.accountSignOut.pressWhen)
 							}
 						},

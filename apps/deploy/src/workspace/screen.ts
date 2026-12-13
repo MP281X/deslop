@@ -63,6 +63,7 @@ export const Model = Schema.Struct({
 	...inventoryFields,
 	...metricsFields,
 	admin: Schema.Boolean,
+	canAskAlerts: Schema.Boolean,
 	// The sheet just closed, kept for the web to draw it out.
 	closed: Schema.Option(Dialog),
 	defaultApp: Schema.Option(ItemId),
@@ -86,6 +87,8 @@ export const Message = UiSchema.TaggedEnum({
 	...inventoryMessages,
 	...metricsMessages,
 	Account: {admin: Schema.Boolean, signOutAccount: Schema.OptionFromUndefinedOr(SignOutAccount)},
+	AlertsAvailable: {canAsk: Schema.Boolean},
+	AskAlerts: {},
 	AskRestart: {id: ItemId},
 	Back: {},
 	CancelRestart: {},

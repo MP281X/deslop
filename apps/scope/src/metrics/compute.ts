@@ -126,10 +126,10 @@ function prepare(rows: Array.NonEmptyReadonlyArray<MetricRow>, cutoff: number, c
 type GaugeKey = typeof GaugeKey.Type
 const GaugeKey = Schema.fromJsonString(Schema.Tuple([ServiceName, Runtime, Schema.String]))
 
-// One app's metric name means one kind: the definition an identified sender gave, else the one reported last, else the newest series.
-export function definedRows(rows: readonly MetricRow[]) {
+export function seriesOf(rows: readonly MetricRow[], cutoff: number) {
 	return pipe(
 		rows,
+		// One app's metric name means one kind: the definition an identified sender gave, else the one reported last, else the newest series.
 		Array.groupBy(row => `${appName(row.service)}\u0000${row.name}`),
 		Record.values,
 		Array.flatMap(group => {
@@ -142,14 +142,7 @@ export function definedRows(rows: readonly MetricRow[]) {
 				])
 			)
 			return Array.filter(group, row => row.kind === preferred.kind)
-		})
-	)
-}
-
-export function seriesOf(rows: readonly MetricRow[], cutoff: number) {
-	return pipe(
-		rows,
-		definedRows,
+		}),
 		Array.groupBy(row => `${row.metric}`),
 		Record.values,
 		Array.groupBy(group => {
