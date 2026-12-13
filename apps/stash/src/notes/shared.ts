@@ -12,7 +12,6 @@ const TRACKING_PARAMETERS = [
 	'igshid',
 	'mc_cid',
 	'mc_eid',
-	'si',
 	'utm_campaign',
 	'utm_content',
 	'utm_id',
@@ -62,12 +61,10 @@ export function captureTarget(text: string) {
 
 export function captureUrl(text: string) {
 	return pipe(
-		String.match(text, URL_PATTERN),
-		Option.flatMap(Array.head),
-		Option.map(withoutTrailingPunctuation),
+		Option.fromUndefinedOr(captureTarget(text)),
 		Option.flatMap(
 			Option.liftThrowable((link: string) => {
-				const url = new URL(link)
+				const url = new URL(String.replace(link, /\.$/u, ''))
 				// youtu.be, Shorts, live and embed links and the mobile site all name one video by its id.
 				const video = pipe(
 					Match.value(url.hostname),
@@ -75,18 +72,24 @@ export function captureUrl(text: string) {
 					Match.when(
 						host => Option.isSome(String.match(host, /(?:^|\.)youtube\.com$/u)),
 						() =>
-							Option.orElse(Option.fromNullishOr(url.searchParams.get('v')), () =>
-								pipe(
-									url.pathname,
-									String.match(/^\/(?:shorts|live|embed)\/(?<id>[\w-]+)/u),
-									Option.flatMap(Array.get(1))
+							pipe(
+								Option.fromNullishOr(url.searchParams.get('v')),
+								Option.filter(() => url.pathname === '/watch'),
+								Option.orElse(() =>
+									pipe(
+										url.pathname,
+										String.match(/^\/(?:shorts|live|embed)\/(?<id>[\w-]+)/u),
+										Option.flatMap(Array.get(1))
+									)
 								)
 							)
 					),
 					Match.orElse(() => Option.none<string>()),
 					Option.getOrUndefined
 				)
-				if (video !== undefined) return `https://www.youtube.com/watch?v=${video}`
+				if (video !== undefined && Option.isSome(String.match(video, /^[\w-]+$/u))) {
+					return `https://www.youtube.com/watch?v=${video}`
+				}
 				if (Array.contains(X_HOSTS, url.hostname)) url.hostname = 'x.com'
 				// A post's query only says how it was shared; elsewhere a query can choose what the page shows, such as a search.
 				if (
@@ -96,9 +99,13 @@ export function captureUrl(text: string) {
 				) {
 					url.search = ''
 				} else {
-					for (const key of [...TRACKING_PARAMETERS, ...(sourceOf(url.href) === 'X' ? ['s', 't'] : [])]) {
-						url.searchParams.delete(key)
-					}
+					// Keep signed query strings byte-for-byte, including spaces, repeated keys and their order.
+					url.search = pipe(
+						String.slice(url.search, 1),
+						String.split('&'),
+						Array.filter(part => !Array.contains(TRACKING_PARAMETERS, Array.headNonEmpty(String.split(part, '=')))),
+						Array.join('&')
+					)
 				}
 				// An anchor is a place in the same page, while a route such as `#/inbox` or `#!/inbox` is another page.
 				if (Option.isNone(String.match(url.hash, /^#!?\//u))) url.hash = ''

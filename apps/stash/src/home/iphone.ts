@@ -1,7 +1,6 @@
-import {Array, Option, pipe} from 'effect'
+import {Option} from 'effect'
 
 import {failureAlert} from '@deslop/components/components'
-import {countPart} from '@deslop/components/format'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
@@ -22,45 +21,35 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 	return NativeTheme(h, scheme => {
 		const ui = nativeComponents<never>(scheme)
 		return Option.getOrElse(shellProblem(h, ui, screen), () =>
-			h.view.style(NATIVE_STYLES[scheme].frame).children(
-				splitPane<never>(h, system, {
-					detail: screen.articleOpen ? article(screen) : detail(screen, scheme),
-					list: {
-						content: layout => saved(h, screen, scheme, layout),
-						noun: 'Notes',
-						read: screen.notesRead,
-						subtitle:
-							screen.saved ??
-							pipe(
-								[
-									countPart(screen.home.notes.length, 'note', 'notes'),
-									countPart(screen.home.tags.length, 'tag', 'tags')
-								],
-								Array.filter(part => part !== ''),
-								Array.join(' · '),
-								Option.liftPredicate(text => text !== ''),
-								Option.getOrUndefined
-							),
-						subtitled: true,
-						title: 'Stash',
-						toolbar: screen.toolbar
-					},
-					presentation:
-						overlay(h, system, {
-							sheet: Option.getOrUndefined(
-								Option.map(screen.actionProblem, cause =>
-									failureAlert<Leaf<never>>({
-										cause,
-										dismiss: screen.dismissProblem,
-										title: 'Couldn’t Complete the Action'
-									})
+			h.view
+				.style(NATIVE_STYLES[scheme].frame)
+				.children(
+					splitPane<never>(h, system, {
+						detail: screen.articleOpen ? article(screen) : detail(screen, scheme),
+						list: {
+							content: layout => saved(h, screen, scheme, layout),
+							noun: 'Notes',
+							read: screen.notesRead,
+							subtitle: screen.saved,
+							title: 'Stash',
+							toolbar: screen.toolbar
+						},
+						presentation:
+							overlay(h, system, {
+								sheet: Option.getOrUndefined(
+									Option.map(screen.actionProblem, cause =>
+										failureAlert<Leaf<never>>({
+											cause,
+											dismiss: screen.dismissProblem,
+											title: 'Couldn’t Complete the Action'
+										})
+									)
 								)
-							)
-						}) ?? accountAlert<never>(system, screen.accountSignOut),
-					retry: screen.retry,
-					writes: screen.writes
-				})
-			)
+							}) ?? accountAlert<never>(system, screen.accountSignOut),
+						retry: screen.retry,
+						writes: screen.writes
+					})
+				)
 		)
 	})
 }

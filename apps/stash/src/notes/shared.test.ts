@@ -10,6 +10,7 @@ it('opens the exact saved target independently of the link used to join notes', 
 	const selected = 'https://example.com/read?q=a%20b&z=%2B#here'
 	assert.strictEqual(captureUrl(first), captureUrl(later))
 	assert.strictEqual(captureTarget(first), first)
+	assert.strictEqual(captureUrl(selected), 'https://example.com/read?q=a%20b&z=%2B')
 	assert.strictEqual(captureTarget(later), later)
 	assert.strictEqual(captureTarget(`Clip this: (${selected})`), selected)
 	assert.deepStrictEqual(
@@ -41,6 +42,10 @@ it('names one post, link, text or photo the same however it was shared, and keep
 		'https://example.org/#!/c',
 		'https://x.com/alias/status/124',
 		'https://example.org/a',
+		'https://example.org/a!',
+		'https://example.org/a?si=2',
+		'https://youtube.com/results?v=abcd1234567',
+		'https://youtube.com/watch?v=abcd1234567',
 		'https://example.org/page?rev=1',
 		'https://example.org/page?rev=2',
 		'Revisit this idea!',

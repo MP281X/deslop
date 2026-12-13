@@ -220,7 +220,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		)
 	}
 
-	// Only a new share asks a failed note again; resending the same capture pays for nothing.
+	// An unchanged share must never restart work. Explicit Retry can still reopen a failed read.
 	const share = Effect.fnUntraced(function* (
 		saved: Note,
 		capture: Capture,
@@ -229,7 +229,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 	) {
 		if (saved.id === capture.id) return false
 		const changed = yield* storeChange(saved, NoteChange.cases.share.make({capture, location}))
-		if (saved.status === 'failed' || runs.isUnrecorded(saved.id) || (changed && saved.status === 'organizing')) {
+		if (changed && (saved.status === 'failed' || runs.isUnrecorded(saved.id) || saved.status === 'organizing')) {
 			yield* changeIn(saved.id, NoteChange.cases.retry.make({requester}))
 			yield* sql.afterCommit(Effect.asVoid(runs.cancel(saved.id)))
 			yield* organizeLater(saved.id)

@@ -159,7 +159,7 @@ export class Device extends Context.Service<
 		readonly drop: Option.Option<(available: boolean) => Stream.Stream<CaptureOffer>>
 		readonly openLink: (url: string) => Effect.Effect<void, NotesError>
 		// Only a host that takes drops has photos to save.
-		readonly savePhoto: Option.Option<(id: NoteId, jpeg: Blob) => Effect.Effect<void, NotesError>>
+		readonly savePhoto: Option.Option<(id: NoteId, jpeg: Blob) => Effect.Effect<NoteId, NotesError>>
 		// The saves Stash refused or couldn’t take, after the ones it took are let go.
 		readonly settleShares: Effect.Effect<readonly Refused[], NotesError>
 		// Only a host whose picture view cannot send the session keeps pictures: a local file for a Stash path, by its key.
@@ -215,7 +215,7 @@ export function problemText(cause: Cause.Cause<unknown>) {
 // Runs what the person asked, and answers with what went wrong, if anything.
 export class Run extends Command.Service<Run>()('Stash/Run', {
 	args: {action: Action},
-	success: Schema.OptionFromUndefinedOr(Schema.String)
+	success: Schema.Struct({problem: Schema.OptionFromUndefinedOr(Schema.String), saved: Schema.Option(NoteId)})
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
@@ -249,8 +249,11 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 							NotesError.make({cause: Option.none(), message: 'Stash did not answer in time.', reason: Option.none()})
 					}),
 					Effect.matchCause({
-						onFailure: cause => Option.some(problemText(cause)),
-						onSuccess: Function.constant(Option.none<string>())
+						onFailure: cause => ({problem: Option.some(problemText(cause)), saved: Option.none<NoteId>()}),
+						onSuccess: answer => ({
+							problem: Option.none<string>(),
+							saved: Option.liftPredicate(answer, Schema.is(NoteId))
+						})
 					})
 				)
 		)

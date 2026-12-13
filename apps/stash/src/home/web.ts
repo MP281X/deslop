@@ -15,10 +15,11 @@ import type {RowMark} from '@deslop/components/web/split'
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
-import {article, entries} from './library.ts'
+import {article, entry} from './library.ts'
 import {tagRowId} from './screen.ts'
 
 import type {TagName} from '#notes/contract.ts'
+import type {libraryRow} from '#notes/screen.ts'
 import type {CaptureOffer} from '#notes/shared.ts'
 import {detail, noteMark} from '#rules/web.ts'
 
@@ -38,6 +39,53 @@ function opening(screen: StashScreen, tag: TagName) {
 			open: (link: ReturnType<typeof RowLink<never>>) => screen.openTag(link, ROW_OPEN, tag)
 		}
 	}
+}
+
+function entries(h: WebHost, screen: StashScreen, notes: readonly ReturnType<typeof libraryRow>[]) {
+	return Array.map(notes, note => {
+		if (note.status === 'ready') return entry(h, screen, note)
+		if (note.status === 'organizing') {
+			return row(h, {
+				color: QUIET,
+				id: `reading:${note.id}`,
+				mark: noteMark(h, note),
+				name: note.title,
+				value: 'Reading'
+			})
+		}
+		const waiting = Array.contains(screen.waiting, note.id)
+		return row(h, {
+			action: h.span
+				.class('split-controls')
+				.style({alignSelf: 'center'})
+				.children(
+					note.canRetry &&
+						rowAction(h, {disabled: waiting, hue: HUE, label: 'Retry'}, el => screen.retryNote(el, 'click', note.id)),
+					screen
+						.askDelete(
+							h.button
+								.class('split-button')
+								.attrs({'aria-label': `Delete ${note.title}`, 'data-danger': '', type: 'button'})
+								.disabled(waiting),
+							'click',
+							note.id
+						)
+						.children('Delete')
+				),
+
+			id: `failed:${note.id}`,
+			link: Option.getOrUndefined(
+				Option.map(note.link, href => ({
+					href,
+					open: (link: ReturnType<typeof RowLink<never>>) => screen.openNote(link, ROW_OPEN, note.id)
+				}))
+			),
+			mark: h.span.class('stash-warning').children(noteMark(h, note), Icon(h, 'exclamationmark.circle', 15)),
+			name: note.title,
+			subtitle: note.line,
+			wrap: true
+		})
+	})
 }
 
 // A search shows the tags it names, then the notes it finds, in place of the home.
@@ -80,48 +128,6 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 	return Option.match(shellProblem(h, components, screen), {
 		onNone: () => {
 			const empty = Array.isReadonlyArrayEmpty(screen.home.notes) && Option.isNone(screen.home.results)
-			const target = Array.findFirst(screen.home.failed, note => Option.contains(screen.deleting, note.id))
-
-			const answer = Array.map(screen.home.failed, note => {
-				const waiting = Array.contains(screen.waiting, note.id)
-				return row(h, {
-					action: h.span
-						.class('split-controls')
-						.style({alignSelf: 'center'})
-						.children(
-							note.canRetry &&
-								rowAction(h, {disabled: waiting, hue: HUE, label: 'Retry'}, el =>
-									screen.retryNote(el, 'click', note.id)
-								),
-							screen
-								.askDelete(
-									h.button
-										.class('split-button')
-										.attrs({'aria-label': `Delete ${note.title}`, 'data-danger': '', type: 'button'})
-										.disabled(waiting),
-									'click',
-									note.id
-								)
-								.children('Delete')
-						),
-					color: ERROR,
-					id: `failed:${note.id}`,
-					link: Option.getOrUndefined(
-						Option.map(note.link, href => ({
-							href,
-							open: (link: ReturnType<typeof RowLink<never>>) => screen.openNote(link, ROW_OPEN, note.id)
-						}))
-					),
-					mark: noteMark(h, note),
-					name: note.title,
-					subtitle: note.line,
-					wrap: true
-				})
-			})
-			// Notes still being read, each saying so.
-			const reading = Array.map(screen.home.reading, note =>
-				row(h, {color: QUIET, id: `reading:${note.id}`, mark: noteMark(h, note), name: note.title, value: 'Reading'})
-			)
 			// Every tag with all its notes, the busiest first, as the iPhone and a tag's page count them.
 			const tags = Array.map(screen.home.tags, tag =>
 				row(h, {
@@ -157,8 +163,6 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 							Option.match(screen.home.results, {
 								onNone: () =>
 									h.div.class('stash-library').children(
-										Array.isReadonlyArrayNonEmpty(answer) && section(h, 'answer', '', answer),
-										Array.isReadonlyArrayNonEmpty(reading) && section(h, 'reading', '', reading),
 										Array.map(screen.home.days, day =>
 											h.section
 												.key(day.key)
@@ -214,7 +218,7 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 					retry: screen.retry
 				}).attr('data-stash', ''),
 				...Option.toArray(
-					Option.map(target, note =>
+					Option.map(screen.home.deleting, note =>
 						sheet(h, {
 							actions: [
 								screen.dismissDelete(h.button.class('split-button').attr('type', 'button'), 'click').children('Cancel'),

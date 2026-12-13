@@ -114,13 +114,14 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			return yield* pipe(
 				Effect.gen(function* () {
 					// Removal holds the same permit, so an upload either lands before it or finds its id retired.
-					if (Option.isSome(yield* writes.retired.retired(input.id))) return yield* removed
-					if (Option.isSome(yield* writes.findNote(input.id))) return false
+					const prior = Option.getOrUndefined(yield* replay(input.id))
+					if (prior !== undefined) return {id: prior, inserted: false}
+					if (Option.isSome(yield* writes.findNote(input.id))) return {id: input.id, inserted: false}
 					const found = Option.getOrUndefined(yield* writes.findSaved({id: input.id, identity}))
 					// The same photo again brings no words, so the note it repeats has nothing new to read.
 					if (found !== undefined) {
 						yield* retireInto(input.id, found)
-						return false
+						return {id: found.id, inserted: false}
 					}
 					const stored = path.join(images, input.id)
 					yield* asNotesError(fs.rename(partial, stored))
@@ -138,7 +139,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 							)
 						)
 					)
-					return true
+					return {id: input.id, inserted: true}
 				}),
 				sql.withTransaction,
 				stored => publication(input.id, stored),
@@ -196,8 +197,9 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				input: {body: Stream.Stream<Uint8Array, unknown>; id: NoteId; type: FileType}
 			) {
 				// A resend of a kept upload answers with its note and a deleted one as deleted, without reading the body again.
-				if (Option.isSome(yield* asNotesError(replay(input.id)))) return false
-				if (Option.isSome(yield* writes.findNote(input.id))) return false
+				const prior = Option.getOrUndefined(yield* asNotesError(replay(input.id)))
+				if (prior !== undefined) return {id: prior, inserted: false}
+				if (Option.isSome(yield* writes.findNote(input.id))) return {id: input.id, inserted: false}
 				return yield* Effect.scoped(receive(userId, input))
 			}, withReactivity),
 			current: writes.current,

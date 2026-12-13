@@ -1,14 +1,16 @@
 import {Array, DateTime, Equal, Option, Order, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import type {Component} from 'effect/ui'
+import {Command, Router} from 'effect/ui'
 
 import {READY} from '@deslop/components/panes'
 import type {PaneRead} from '@deslop/components/panes'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
-import {StashRoute, articleOf, tagOf} from '#reads'
+import {Action, StashRoute, articleOf, homeOf, tagOf} from '#reads'
 
-import {Message, noteRow, paneOf, tagOfRowId, valueOf} from './screen.ts'
+import {Message, noteRow, paneOf, settle, tagOfRowId, valueOf} from './screen.ts'
 import type {Model} from './screen.ts'
 
 import {NoteId} from '#notes/contract.ts'
@@ -32,6 +34,7 @@ export function reading(model: Model, now: DateTime.Utc) {
 	return {
 		article: Option.map(item, note => ({
 			body: Option.getOrElse(AsyncResult.value(model.article), () => note.summary),
+			duplicate: Option.contains(model.duplicate, note.id),
 			note: noteRow(note, now),
 			tags: note.tags
 		})),
@@ -77,4 +80,40 @@ export function showing(model: Model, next: Model) {
 	}
 	if (Equal.equals(shownTag(next), shownTag(model))) return next
 	return {...next, page: AsyncResult.initial()} satisfies Model
+}
+
+type Step = Component.Step<Model, Message, never>
+
+export function openArticle($: Step, id: NoteId) {
+	if (Option.contains(articleOf($.model.route), id)) return $.model
+	const route = StashRoute.Article({params: {id}})
+	return $.evolve({hasListBehind: $.model.hasListBehind || !isDetail($.model.route)}).run(
+		Command.asNoop(isDetail($.model.route) ? Router.replace(StashRoute, route) : Router.push(StashRoute, route))
+	)
+}
+
+export function back($: Step) {
+	return $.evolve({hasListBehind: false}).run(
+		$.model.hasListBehind ? Command.asNoop(Router.Back.make({})) : homeOf($.model.route)
+	)
+}
+
+export function settled($: Step, input: Extract<Message, {_tag: 'Settled'}>) {
+	const next = $.set(settle($.model, input.action, input.problem))
+	if (
+		Action.isAnyOf(['Remove'])(input.action) &&
+		Option.isNone(input.problem) &&
+		Option.contains(articleOf($.model.route), input.action.id)
+	) {
+		return back(next)
+	}
+	if (!Action.isAnyOf(['Capture'])(input.action) || !Option.contains($.model.capturing, input.action.id)) {
+		return next
+	}
+	const done = next.evolve({capturing: Option.none()})
+	if (Option.contains(input.saved, input.action.id)) return done
+	return Option.match(input.saved, {
+		onNone: () => done,
+		onSome: id => openArticle(done.evolve({duplicate: input.saved}), id)
+	})
 }

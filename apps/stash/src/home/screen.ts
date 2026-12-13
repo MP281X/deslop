@@ -39,7 +39,9 @@ export type Model = typeof Model.Type
 export const Model = Schema.Struct({
 	account: AsyncResult.Schema({error: AuthError, success: Account}),
 	article: AsyncResult.Schema({error: ReadFailure, success: Schema.String}),
+	capturing: Schema.Option(NoteId),
 	deleting: Schema.Option(NoteId),
+	duplicate: Schema.Option(NoteId),
 	feed: AsyncResult.Schema({error: ReadFailure, success: Schema.Array(RuleChange.json)}),
 	hasListBehind: Schema.Boolean,
 	notes: ReadNotes,
@@ -79,7 +81,7 @@ export const Message = UiSchema.TaggedEnum({
 	SavedSignOut: {value: Schema.Boolean},
 	Search: {result: Model.fields.notes, revision: Schema.Int},
 	SearchText: {text: Schema.String},
-	Settled: {action: Action, problem: Schema.OptionFromUndefinedOr(Schema.String)},
+	Settled: {action: Action, problem: Schema.OptionFromUndefinedOr(Schema.String), saved: Schema.Option(NoteId)},
 	Tags: {result: Model.fields.tags},
 	Thumbnail: {file: Schema.String, key: Schema.String},
 	Wake: {}
@@ -89,7 +91,9 @@ export function initialModel(route: StashRoute): Model {
 	return {
 		account: AsyncResult.initial(),
 		article: AsyncResult.initial(),
+		capturing: Option.none(),
 		deleting: Option.none(),
+		duplicate: Option.none(),
 		feed: AsyncResult.initial(),
 		hasListBehind: false,
 		notes: AsyncResult.initial(),
@@ -108,7 +112,11 @@ export function initialModel(route: StashRoute): Model {
 
 export function changeSearch(model: Model, text: string): Model {
 	if (String.trim(text) === String.trim(model.search.text)) return {...model, search: {...model.search, text}}
-	return {...model, search: {result: AsyncResult.initial(), revision: model.search.revision + 1, text}}
+	return {
+		...model,
+		capturing: Option.none<NoteId>(),
+		search: {result: AsyncResult.initial(), revision: model.search.revision + 1, text}
+	}
 }
 
 export function valueOf<A>(read: AsyncResult.AsyncResult<readonly A[], unknown>) {
@@ -137,6 +145,7 @@ function changed(waiting: Waiting, notes: readonly NoteItem[]) {
 
 // A write sent: its note's row waits from now. A second write on a note already waiting is not sent.
 export function begin(model: Model, action: Action) {
+	const capturing = Action.isAnyOf(['Capture'])(action) ? Option.some(action.id) : model.capturing
 	return Option.match(writtenNote(action), {
 		onNone: () => Option.some(model),
 		onSome: id =>
@@ -144,6 +153,7 @@ export function begin(model: Model, action: Action) {
 				? Option.none<Model>()
 				: Option.some({
 						...model,
+						capturing,
 						waiting: [
 							...model.waiting,
 							{before: Array.findFirst(valueOf(model.notes), note => note.id === id), id, settled: false}
@@ -180,7 +190,13 @@ export function landed(model: Model, notes: Model['notes']) {
 	return {
 		...model,
 		deleting: Option.filter(model.deleting, id =>
-			Array.some(listed, note => note.id === id && note.status === 'failed')
+			Array.some(
+				listed,
+				note =>
+					note.id === id &&
+					note.status !== 'organizing' &&
+					Array.some(valueOf(model.notes), prior => prior.id === id && prior.status === note.status)
+			)
 		),
 		notes,
 		waiting: Array.filter(model.waiting, found => !found.settled || !changed(found, listed))
@@ -231,17 +247,6 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 				? `Photo · ${dayOf(note.createdAt, now)} ${inZone(note.createdAt, 'second')}`
 				: title
 	}
-}
-
-// The stream is newest first. Group adjacent saves by the same device-local day on both hosts.
-export function daysOf(notes: readonly NoteItem[], now: DateTime.Utc) {
-	return pipe(
-		notes,
-		Array.filter(note => note.status === 'ready'),
-		Array.groupBy(note => dayOf(note.createdAt, now)),
-		Record.toEntries,
-		Array.map(entry => ({key: entry[0], label: entry[0], rows: Array.map(entry[1], note => noteRow(note, now))}))
-	)
 }
 
 // A share Stash has not taken, named by the link it holds without its scheme, else by what was shared, over why Stash refused it for good, that it is being sent again, or that its first upload is still under way.

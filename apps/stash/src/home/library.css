@@ -99,8 +99,7 @@
 	max-width: 792px;
 	padding: 0 var(--gutter) 32px;
 }
-.stash-day,
-.stash-reader {
+.stash-day + .stash-day {
 	border-top: 1px solid var(--line);
 }
 .stash-day {
@@ -134,9 +133,6 @@
 	overflow-wrap: anywhere;
 	padding: clamp(16px, 3cqw, 23px) 0;
 	position: relative;
-}
-.stash-entry + .stash-entry {
-	border-top: 1px solid var(--line);
 }
 .stash-source {
 	color: var(--ash);
@@ -252,4 +248,44 @@ a.stash-source:hover {
 	.stash-copy p {
 		grid-column: 1/-1;
 	}
+}
+
+.stash-warning {
+	position: relative;
+	display: inline-flex;
+}
+.stash-warning > svg {
+	position: absolute;
+	bottom: -3px;
+	right: -3px;
+	border-radius: 50%;
+	box-shadow: 0 0 0 2px var(--paper);
+	background: var(--paper);
+	color: light-dark(#ae4900, #ffb060);
+}
+
+.stash-kept {
+	display: flex;
+	gap: 5px;
+	align-items: center;
+	color: light-dark(#167146, #74d8a1);
+	font-size: 14px;
+	margin-bottom: 15px;
+}
+
+.stash-remove {
+	display: grid;
+	place-items: center;
+	background: none;
+	border: 0;
+	color: var(--ash);
+	width: 44px;
+	height: 44px;
+	cursor: pointer;
+}
+.stash-remove:hover {
+	color: var(--design-error);
+}
+[data-stash] .stash-entry:focus-within .stash-title {
+	color: var(--accent);
 }

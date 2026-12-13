@@ -95,7 +95,7 @@ it('identifies a saved photo even when the organizer was unavailable', () => {
 		const row = failedNote(NoteItem.make({...photo, issue: Option.some(issue)}), now)
 		assert.strictEqual(row.title, `Photo · ${dayOf(photo.createdAt, now)} ${inZone(photo.createdAt, 'second')}`)
 		assert.deepStrictEqual(row.picture, Option.some(`/api/images/${ID}/original`))
-		assert.strictEqual(row.line, 'Photo saved. AI processing is unavailable.')
+		assert.strictEqual(row.line, 'Couldn’t summarize')
 		assert.isTrue(row.canRetry)
 	}
 })
@@ -104,7 +104,7 @@ it('preserves the link and offers another read when its site did not answer', ()
 	const post = {...note('failed'), issue: Option.some('The link could not be loaded.')}
 	const row = failedNote(NoteItem.make(post), post.createdAt)
 	assert.deepStrictEqual(row.link, post.url)
-	assert.strictEqual(row.line, 'Link saved. The link could not be loaded.')
+	assert.strictEqual(row.line, 'The link could not be loaded.')
 	assert.isTrue(row.canRetry)
 })
 

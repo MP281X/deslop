@@ -251,8 +251,15 @@ export function saveRow(screen: StashScreen, note: ReturnType<typeof noteRow>) {
 				.prop('modifiers', modifiers)
 				.children(words, Option.getOrUndefined(art), pending && system.Progress<never>().key('pending'))
 	return swipeRow<never>(system, {
-		actions: [{destructive: true, id: `remove:${note.id}`, label: 'Delete', symbol: 'trash'}],
+		actions: [{destructive: true, id: `ask:${note.id}`, label: 'Delete', symbol: 'trash'}],
 		choose: screen.rowChoice,
+		confirmation: {
+			action: 'Delete',
+			asked: Option.contains(screen.deleting, note.id),
+			confirm: (el, event) => screen.confirmDelete(el, event, note.id),
+			dismiss: screen.dismissDelete,
+			title: `Delete ${note.title}?`
+		},
 		content,
 		id: key,
 		pending

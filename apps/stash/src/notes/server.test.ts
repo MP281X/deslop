@@ -2,7 +2,7 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, FileSystem, Function, HashSet, Layer, Option, Stream, String, Struct} from 'effect'
+import {Array, DateTime, Effect, FileSystem, HashSet, Layer, Option, Stream, String, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -122,6 +122,11 @@ it.layer(notesLayer)(test =>
 				NoteChange.cases.fail.make({issue: 'The post is gone.'}),
 				yield* notes.revision(FIRST)
 			)
+			assert.deepStrictEqual(yield* notes.capture(other, {id: THIRD, text: 'https://example.com/gone'}), {
+				changed: false,
+				id: FIRST
+			})
+			assert.strictEqual((yield* notes.get(FIRST)).status, 'failed')
 			yield* notes.retry(other, FIRST)
 			yield* notes.retry(other, SECOND)
 			const retried = yield* notes.get(FIRST)
@@ -237,7 +242,7 @@ it.layer(notesLayer)(test =>
 				),
 				{concurrency: 8}
 			)
-			assert.strictEqual(Array.countBy(uploads, Function.identity), 1)
+			assert.strictEqual(Array.countBy(uploads, Struct.get('inserted')), 1)
 			assert.deepStrictEqual(yield* saved(), {notes: 5, waiting: 5})
 		})
 	)
@@ -285,8 +290,9 @@ it.layer(notesLayer)(test =>
 			}
 			yield* notes.capture(USER, {id: FIRST, text: 'Plain words'})
 			assert.deepStrictEqual(yield* notes.capture(USER, {id: SECOND, text: 'Plain words'}), {changed: false, id: FIRST})
-			assert.isTrue(yield* upload(fresh(1)))
-			assert.isFalse(yield* upload(fresh(2)))
+			assert.isTrue((yield* upload(fresh(1))).inserted)
+			assert.deepStrictEqual(yield* upload(fresh(2)), {id: fresh(1), inserted: false})
+			assert.deepStrictEqual(yield* upload(fresh(2)), {id: fresh(1), inserted: false})
 			yield* notes.remove(FIRST)
 			yield* notes.remove(fresh(1))
 			const resends = [
@@ -298,7 +304,7 @@ it.layer(notesLayer)(test =>
 				assert.deepStrictEqual(Option.getOrUndefined((yield* Effect.flip(resend)).reason), 'Removed')
 			}
 			assert.deepStrictEqual(yield* notes.capture(USER, {id: THIRD, text: 'Plain words'}), {changed: true, id: THIRD})
-			assert.isTrue(yield* upload(fresh(3)))
+			assert.isTrue((yield* upload(fresh(3))).inserted)
 			assert.strictEqual((yield* found('')).length, 2)
 		})
 	)

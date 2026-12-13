@@ -49,7 +49,7 @@ export const notesHandlers = NotesRpcs.toLayer(
 					)
 				),
 			'notes.capture': input =>
-				Effect.flatMap(CurrentUser, user => Effect.map(notes.capture(user.id, input), Struct.get('changed'))),
+				Effect.flatMap(CurrentUser, user => Effect.map(notes.capture(user.id, input), Struct.get('id'))),
 			'notes.events': () => listing.events,
 			'notes.remove': input => notes.remove(input.id),
 			'notes.retry': input => Effect.flatMap(CurrentUser, user => notes.retry(user.id, input.id)),
@@ -357,15 +357,12 @@ export const notesHttp = layerHttp(
 					'SchemaError',
 					Function.constant(Effect.fail(unsupportedUpload))
 				)
-				return HttpServerResponse.empty({
-					status: (yield* notes.captureFile((yield* CurrentUser).id, {
-						body: request.stream,
-						id: (yield* noteIdParam).id,
-						type
-					}))
-						? 201
-						: 204
+				const saved = yield* notes.captureFile((yield* CurrentUser).id, {
+					body: request.stream,
+					id: (yield* noteIdParam).id,
+					type
 				})
+				return HttpServerResponse.empty({headers: {'x-stash-id': saved.id}, status: saved.inserted ? 201 : 204})
 			}),
 			'NotesError',
 			refusal

@@ -1,4 +1,4 @@
-import {Effect, Layer, Option, Predicate, Queue, Stream, String} from 'effect'
+import {Effect, Layer, Option, Predicate, Queue, Schema, Stream, String} from 'effect'
 import type {Cause} from 'effect'
 
 import {FetchHttpClient, HttpBody, HttpClientRequest} from 'effect/http'
@@ -16,8 +16,7 @@ import {StashApp} from '#app'
 import {Device, StashRoute, layerStash} from '#reads'
 
 import {Stash} from '#home/web.ts'
-import {NotesError} from '#notes/contract.ts'
-import type {NoteId} from '#notes/contract.ts'
+import {NotesError, NoteId} from '#notes/contract.ts'
 import {CaptureInput, Clipboard, copiedLink} from '#notes/shared.ts'
 
 const IMAGE_READ_MESSAGE = 'The photo could not be read.'
@@ -54,17 +53,20 @@ function unconfirmedPhoto(cause: HttpClientError.HttpClientError | Cause.Timeout
 
 const savePhoto = Effect.fnUntraced(
 	function* (id: NoteId, jpeg: Blob) {
-		const refusal = yield* fetchDecoded(
+		const answer = yield* fetchDecoded(
 			HttpClientRequest.post(`/api/files/${id}`, {
 				body: HttpBody.raw(jpeg, {contentLength: jpeg.size, contentType: 'image/jpeg'})
 			}),
-			response => (response.status < 300 ? Effect.succeedNone : Effect.asSome(response.text)),
+			response =>
+				response.status < 300
+					? Effect.succeed({id: Schema.decodeUnknownOption(NoteId)(response.headers['x-stash-id']), reason: ''})
+					: Effect.map(response.text, reason => ({id: Option.none<NoteId>(), reason})),
 			'60 seconds'
 		)
-		if (Option.isNone(refusal)) return
+		if (Option.isSome(answer.id)) return answer.id.value
 		return yield* NotesError.make({
 			cause: Option.none(),
-			message: String.isEmpty(refusal.value) ? 'The photo could not be saved.' : refusal.value,
+			message: String.isEmpty(answer.reason) ? 'The photo could not be saved.' : answer.reason,
 			reason: Option.none()
 		})
 	},

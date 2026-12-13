@@ -25,7 +25,6 @@ import {
 	activated,
 	articleOf,
 	dropped,
-	homeOf,
 	keptPictures,
 	rangeOf,
 	tagOf
@@ -36,14 +35,9 @@ import {
 	Model,
 	begin,
 	changeSearch,
-	failedOf,
 	initialModel,
 	landed,
-	noteRow,
-	organizingOf,
 	paneOf,
-	daysOf,
-	settle,
 	shareRow,
 	shownPictures,
 	tagMatches,
@@ -52,10 +46,21 @@ import {
 	waitingNotes,
 	writing
 } from '#home/screen.ts'
-import {LOADING, feedPending, isDetail, reading, selected, showing, shownTag} from '#home/selection.ts'
+import {
+	LOADING,
+	back,
+	feedPending,
+	isDetail,
+	openArticle,
+	reading,
+	selected,
+	settled,
+	showing,
+	shownTag
+} from '#home/selection.ts'
 import {NoteId} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
-import {RowChoice, admittedToStash, failedNote, rowMessage} from '#notes/screen.ts'
+import {RowChoice, admittedToStash, daysOf, libraryRow, rowMessage} from '#notes/screen.ts'
 import {captureId, openTarget} from '#notes/shared.ts'
 import type {CaptureOffer} from '#notes/shared.ts'
 import {ruleSections} from '#rules/screen.ts'
@@ -66,7 +71,7 @@ type Step = Component.Step<Model, Message, never>
 function start($: Step, action: Action) {
 	return Option.match(begin($.model, action), {
 		onNone: () => $.model,
-		onSome: next => $.set(next).run(Command.map(Run.make({action}), problem => Message.Settled({action, problem})))
+		onSome: next => $.set(next).run(Command.map(Run.make({action}), answer => Message.Settled({action, ...answer})))
 	})
 }
 
@@ -113,16 +118,19 @@ const Screen = Component.define({
 			// The home's lists are built only while the field is empty, and the search's only while it holds text.
 			home: {
 				days: searching ? [] : daysOf(notes, p.props.now),
-				failed: searching ? [] : Array.map(failedOf(notes), note => failedNote(note, p.props.now)),
+				deleting: pipe(
+					notes,
+					Array.findFirst(note => Option.contains(model.deleting, note.id)),
+					Option.map(note => libraryRow(note, p.props.now))
+				),
 				notes,
 				range,
-				reading: searching ? [] : Array.map(organizingOf(notes), note => noteRow(note, p.props.now)),
 				refused: searching ? [] : Array.map(model.refused, shareRow),
 				results: searching
 					? Option.some({
 							failed: AsyncResult.isFailure(model.search.result),
 							loading: AsyncResult.isInitial(model.search.result),
-							rows: Array.map(valueOf(model.search.result), note => noteRow(note, p.props.now)),
+							rows: Array.map(valueOf(model.search.result), note => libraryRow(note, p.props.now)),
 							tags: tagMatches(notes, query)
 						})
 					: Option.none(),
@@ -281,10 +289,7 @@ const Screen = Component.define({
 		Article: ($, input) =>
 			Option.contains(articleOf($.model.route), input.id) ? $.evolve({article: input.result}) : $.model,
 		AskDelete: ($, input) => $.evolve({deleting: Option.some(input.id)}),
-		Back: $ =>
-			$.evolve({hasListBehind: false}).run(
-				$.model.hasListBehind ? Command.asNoop(Router.Back.make({})) : homeOf($.model.route)
-			),
+		Back: back,
 		// The list behind a tag was read over the old range, so Back opens the list over the new one.
 		Choose: ($, input) =>
 			$.evolve({hasListBehind: false}).run(
@@ -313,13 +318,7 @@ const Screen = Component.define({
 				Command.asNoop(isDetail($.model.route) ? Router.replace(StashRoute, route) : Router.push(StashRoute, route))
 			)
 		},
-		OpenArticle: ($, input) => {
-			if (Option.contains(articleOf($.model.route), input.id)) return $.model
-			const route = StashRoute.Article({params: {id: input.id}})
-			return $.evolve({hasListBehind: $.model.hasListBehind || !isDetail($.model.route)}).run(
-				Command.asNoop(isDetail($.model.route) ? Router.replace(StashRoute, route) : Router.push(StashRoute, route))
-			)
-		},
+		OpenArticle: ($, input) => openArticle($, input.id),
 		Page: ($, input) => {
 			if (!Option.contains(shownTag($.model), input.tag)) return $.model
 			return $.evolve({page: input.result})
@@ -331,7 +330,14 @@ const Screen = Component.define({
 			}),
 		Refused: ($, input) => Option.match(input.refused, {onNone: () => $.model, onSome: refused => $.evolve({refused})}),
 		Route: ($, input) => {
-			const next = $.set(showing($.model, {...$.model, route: input.route}))
+			const next = $.set(
+				showing($.model, {
+					...$.model,
+					capturing: Option.none(),
+					duplicate: Option.filter($.model.duplicate, id => Option.contains(articleOf(input.route), id)),
+					route: input.route
+				})
+			)
 			return slide(next, isDetail, $.model.route, input.route)
 		},
 		Run: ($, input) => start($, input.action),
@@ -341,7 +347,7 @@ const Screen = Component.define({
 			return $.evolve({search: {...$.model.search, result: input.result}})
 		},
 		SearchText: ($, input) => $.set(changeSearch($.model, input.text)),
-		Settled: ($, input) => $.set(settle($.model, input.action, input.problem)),
+		Settled: settled,
 		Tags: ($, input) => $.evolve({tags: input.result}),
 		Thumbnail: ($, input) => $.evolve({thumbnails: {...$.model.thumbnails, [input.key]: input.file}}),
 		Wake: $ => $.run(Command.map(Settle.make({}), refused => Message.Refused({refused})))
