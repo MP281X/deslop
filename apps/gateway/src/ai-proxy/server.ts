@@ -220,7 +220,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					yield* admit(admission)
 					const sent = yield* prepareInference(request, rest)
 					const forwarded = kept(request.headers, REQUEST_HEADERS, REQUEST_PREFIXES[provider])
-					const response = yield* Effect.withSpan(
+					const answer = yield* Effect.withSpan(
 						withOutcome(
 							pipe(
 								HttpClientRequest.make(sent.method)(sent.url, {
@@ -238,20 +238,40 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 								Effect.timeout(ANSWER_DEADLINE),
 								Effect.catchTags({
 									HttpClientError: () =>
-										AiRefusalError.make({message: 'The AI provider could not be reached', status: 502}),
+										AiRefusalError.make({
+											message: 'The AI provider did not respond. The request may have run.',
+											status: 502
+										}),
 									TimeoutError: () =>
-										AiRefusalError.make({message: 'The AI provider did not answer in time', status: 504})
+										AiRefusalError.make({message: 'The AI provider timed out. The request may have run.', status: 504})
 								}),
-								Effect.tap(answer => Effect.annotateCurrentSpan({status: answer.status}))
+								Effect.tap(received => Effect.annotateCurrentSpan({status: received.status}))
 							)
 						),
 						'AiProxy.headers',
 						{attributes: {provider}}
+					).pipe(
+						Effect.interruptible,
+						Effect.bindTo('response'),
+						Effect.bind('meter', received =>
+							metering.observe(
+								key,
+								{app: Schema.decodeUnknownOption(AiApp)(request.headers[AI_APP_HEADER]), at: now, model: sent.model},
+								{
+									accepted: received.response.status >= 200 && received.response.status < 300,
+									sse: Option.exists(
+										Option.fromUndefinedOr(received.response.headers['content-type']),
+										String.includes('text/event-stream')
+									)
+								}
+							)
+						),
+						Effect.uninterruptible
 					)
-					yield* Metric.update(Metric.withAttributes(AI_REQUESTS, {provider, status: `${response.status}`}), 1)
+					yield* Metric.update(Metric.withAttributes(AI_REQUESTS, {provider, status: `${answer.response.status}`}), 1)
 					// Key bookkeeping cannot turn an upstream action that committed into a failed forwarding request.
 					yield* Effect.ignore(
-						markKey({...key, lastStatus: Option.some(response.status)}).pipe(
+						markKey({...key, lastStatus: Option.some(answer.response.status)}).pipe(
 							Effect.tap(row => {
 								if (Option.isNone(row)) return Effect.void
 								return reactivity.invalidate({aiKeys: [person.id]})
@@ -260,31 +280,20 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						),
 						{log: 'Warn', message: 'AI key status could not be saved'}
 					)
-					const meter = yield* metering.observe(
-						key,
-						{app: Schema.decodeUnknownOption(AiApp)(request.headers[AI_APP_HEADER]), at: now, model: sent.model},
-						{
-							accepted: response.status >= 200 && response.status < 300,
-							sse: Option.exists(
-								Option.fromUndefinedOr(response.headers['content-type']),
-								String.includes('text/event-stream')
-							)
-						}
-					)
 					return yield* observedAnswer(
-						response.stream.pipe(
+						answer.response.stream.pipe(
 							Stream.timeoutOrElse({
 								duration: ANSWER_DEADLINE,
 								orElse: () => Stream.fail(new Cause.TimeoutError('The AI provider stopped answering'))
 							}),
-							Stream.tap(meter.write)
+							Stream.tap(answer.meter.write)
 						),
-						meter.save,
+						answer.meter.save,
 						provider,
 						{
 							head: sent.method === 'HEAD',
-							headers: kept(response.headers, RESPONSE_HEADERS, RESPONSE_PREFIXES),
-							status: response.status
+							headers: kept(answer.response.headers, RESPONSE_HEADERS, RESPONSE_PREFIXES),
+							status: answer.response.status
 						}
 					)
 				},

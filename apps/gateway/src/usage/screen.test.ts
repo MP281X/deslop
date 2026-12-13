@@ -86,7 +86,7 @@ function dayBoard() {
 it('a day is 24 hourly slots that hold every bucket', () => {
 	const board = dayBoard()
 	assert.strictEqual(board.length, 24)
-	assert.strictEqual(board.tokens, 400)
+	assert.strictEqual(board.cost, 3)
 	assert.deepEqual(board.keys, ['openai', 'anthropic'])
 	assert.deepEqual(board.servers, ['scope'])
 })

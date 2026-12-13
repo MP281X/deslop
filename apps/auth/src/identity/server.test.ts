@@ -1,3 +1,4 @@
+import {NodeCrypto} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
 import {
@@ -16,10 +17,12 @@ import {
 
 import {Headers} from 'effect/http'
 
+import {requireAdmin} from '@deslop/runtime/server/auth'
 import {Origins} from '@deslop/runtime/server/origins'
+import {layerMemoryStore} from '@deslop/runtime/server/store'
 import {CLIENT_HEADER, GitHubId, IdentifyRequest, SessionId, UserId, asAuthError} from '@deslop/runtime/shared/auth'
 
-import {Identity} from './server.ts'
+import {Identity, recipientRoles} from './server.ts'
 
 import {GitHub} from '#github/server.ts'
 import {Member} from '#people/contract.ts'
@@ -325,6 +328,43 @@ it.layer(layer([], {lookups}))(test =>
 				'github:3'
 			)
 			assert.equal(MutableRef.get(lookups.asked), 1)
+		})
+	)
+)
+
+it.layer(
+	People.layer.pipe(
+		Layer.provideMerge(Sessions.layer),
+		Layer.provideMerge(layerMemoryStore),
+		Layer.provideMerge(configuration),
+		Layer.provide(NodeCrypto.layer)
+	)
+)(test =>
+	test.effect(
+		'checks notification recipients in order without extending sessions or confusing browser and tailnet grants',
+		Effect.fnUntraced(function* () {
+			const people = yield* People
+			const sessions = yield* Sessions
+			const admin = yield* requireAdmin({admin: true, id: UserId.make('github:1'), name: 'admin'}, 'Admin required')
+			const user = {id: ID, name: 'person'}
+			yield* people.register(user, Option.none(), true)
+			yield* people.register(user, Option.none(), false)
+			yield* sessions.create(ID, Option.none(), 'Phone')
+			const [phone] = yield* sessions.list(ID)
+			if (phone === undefined) return assert.fail('Expected a phone session')
+			const browser = {owner: ID, session: Option.some(phone.id)}
+			const check = recipientRoles(yield* machine, [
+				browser,
+				{owner: ID, session: Option.none()},
+				{...browser, owner: admin.id}
+			])
+			assert.deepStrictEqual(yield* check, ['denied', 'member', 'denied'])
+			yield* people.admit({allow: true, id: ID}, admin)
+			assert.deepStrictEqual(yield* check, ['member', 'member', 'denied'])
+			yield* sessions.remove(phone.id, ID)
+			assert.deepStrictEqual(yield* check, ['denied', 'member', 'denied'])
+			yield* people.remove(ID, admin)
+			assert.deepStrictEqual(yield* check, ['denied', 'denied', 'denied'])
 		})
 	)
 )

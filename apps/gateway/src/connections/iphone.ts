@@ -34,7 +34,9 @@ export function serverFix(screen: GatewayScreen, hue: string, server: ServerRow)
 	return {
 		action: Option.getOrUndefined(
 			Option.map(server.action, label =>
-				rowAction<never>(system, {disabled: false, hue, label}, el => screen.connect(el, 'buttonPress', server.id))
+				rowAction<never>(system, {disabled: screen.busy, hue, label}, el =>
+					screen.connect(el, 'buttonPress', server.id)
+				)
 			)
 		),
 		pending: Option.contains(screen.connecting, server.id)

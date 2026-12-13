@@ -64,7 +64,9 @@ registerPhone(
 			app,
 			layerGateway.pipe(
 				Layer.provideMerge(layerActions),
-				Layer.provideMerge(layerIPhoneShell({keepView: true, name: 'gateway', route: GatewayRoute}))
+				Layer.provideMerge(
+					layerIPhoneShell({keepView: true, name: 'gateway', notifications: true, route: GatewayRoute})
+				)
 			)
 		)
 )

@@ -1,4 +1,4 @@
-import {NodeServices} from '@effect/platform-node'
+import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Effect, FileSystem, Layer, Option, Order, Stream, pipe} from 'effect'
@@ -26,6 +26,15 @@ function spend(window: {readonly report: {readonly series: readonly AiUsageBucke
 	)
 }
 
+function receiptRows(window: {readonly report: {readonly series: readonly AiUsageBucket[]}}) {
+	return Array.map(window.report.series, row => [
+		row.spendSource,
+		row.unknownCostCalls,
+		row.unknownTokenRows,
+		row.costUsd
+	])
+}
+
 const layer = Layer.mergeAll(AiMetering.layer, AiProxy.migrations).pipe(
 	Layer.provideMerge(
 		Layer.unwrap(
@@ -35,6 +44,7 @@ const layer = Layer.mergeAll(AiMetering.layer, AiProxy.migrations).pipe(
 			)
 		)
 	),
+	Layer.provide(NodeCrypto.layer),
 	Layer.provide(NodeServices.layer)
 )
 
@@ -93,6 +103,53 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(spend(Option.getOrThrow(yield* Stream.runHead(metering.usage(OWNER, '10m')))), [
 				['openai', 2.5, 1],
 				['openai', 0, 0]
+			])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'one receipt per confirmed payer, from headers through partial or complete usage',
+		Effect.fnUntraced(function* () {
+			const metering = yield* AiMetering
+			const at = yield* DateTime.now
+			function observe(provider: AiProvider) {
+				return metering.observe(
+					{keyId: AiKeyId.make('key'), owner: OWNER, provider},
+					{app: Option.none(), at, model: Option.none()},
+					{accepted: true, sse: true}
+				)
+			}
+			const read = metering.usage(OWNER, '10m').pipe(Stream.runHead, Effect.flatMap(Effect.fromOption))
+			yield* observe('openai')
+			const partial = yield* observe('anthropic')
+			const routed = yield* observe('opencode')
+			const encoder = new TextEncoder()
+			yield* routed.write(encoder.encode('data: {"usage":{"input_tokens":10}}\n\n'))
+			assert.deepStrictEqual(receiptRows(yield* read), [
+				['byok', 1, 1, 0],
+				['openai', 1, 1, 0]
+			])
+			yield* routed.write(encoder.encode('data: {"usage":{"opencode":{"billing_source":"go"}}}\n\n'))
+			assert.deepStrictEqual(receiptRows(yield* read), [
+				['byok', 1, 1, 0],
+				['go', 1, 1, 0],
+				['openai', 1, 1, 0]
+			])
+			yield* routed.write(encoder.encode('data: {"usage":{"output_tokens":2,"cost":0.5}}\n\n'))
+			yield* routed.save
+			yield* routed.save
+			yield* partial.write(
+				encoder.encode(
+					'data: {"type":"message_start","message":{"model":"claude-haiku-5-5","usage":{"input_tokens":10}}}\n\n'
+				)
+			)
+			yield* partial.save
+			assert.deepStrictEqual(receiptRows(yield* read), [
+				['byok', 1, 1, 0.000001],
+				['go', 0, 0, 0.5],
+				['openai', 1, 1, 0]
 			])
 		})
 	)

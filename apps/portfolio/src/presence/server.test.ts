@@ -184,3 +184,25 @@ it.effect(
 		)
 	})
 )
+
+it.effect(
+	'counts one visit on the first meaningful move across tabs and ignores joins and bots',
+	Effect.fnUntraced(function* () {
+		const presence = yield* room
+		const seen = yield* Ref.make(0)
+		yield* presence.visits.pipe(
+			Stream.runForEach(() => Ref.update(seen, Number.increment)),
+			Effect.forkScoped
+		)
+		yield* tab(presence, GUEST, 1)
+		yield* tab(presence, GUEST, 2)
+		yield* presence.move({x: 0.501, y: 0.5}, 1)
+		yield* publish
+		assert.strictEqual(yield* Ref.get(seen), 0)
+		yield* presence.move({x: 0.2, y: 0.3}, 1)
+		yield* publish
+		yield* presence.move({x: 0.7, y: 0.8}, 2)
+		yield* publish
+		assert.strictEqual(yield* Ref.get(seen), 1)
+	})
+)

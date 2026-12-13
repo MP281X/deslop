@@ -6,7 +6,8 @@ import {requireAdmin} from '@deslop/runtime/server/auth'
 import {AuthError, AuthReason, CurrentAdmin, CurrentUser} from '@deslop/runtime/shared/auth'
 
 import {ConnectionsRpcs, ConnectionStatus, FailureReason, ServerId} from './contract.ts'
-import {Connections} from './server.ts'
+import {Connections, connectionItem} from './server.ts'
+import {removedServer} from './storage.ts'
 
 import {Gateway} from '#gateway/server.ts'
 
@@ -106,7 +107,15 @@ export const connectionsHandlers = ConnectionsRpcs.toLayer(
 						message: 'Cannot publish MCP tools for the new connection'
 					})
 				}
-				return Struct.omit(added, ['generation'])
+				const latest = yield* Effect.catchReason(connections.get(added.id), 'AuthError', 'Unavailable', cause =>
+					AuthError.make({
+						cause: Option.some(cause),
+						message: 'Server added. Refresh Gateway to see its tools.',
+						reason: AuthReason.cases.Unavailable.make({})
+					})
+				)
+				if (latest.generation !== added.generation) return yield* removedServer
+				return connectionItem(latest)
 			}),
 			'connections.usage': period => Stream.unwrap(Effect.map(CurrentAdmin, admin => connections.usage(period, admin))),
 			'connections.watch': () => Stream.unwrap(Effect.map(CurrentAdmin, connections.watch))

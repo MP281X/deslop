@@ -1,4 +1,4 @@
-import {Array, DateTime, Equivalence, Function, Option, Record, Redacted, Result, Schema, String, pipe} from 'effect'
+import {Array, Equivalence, Function, Order, Option, Record, Redacted, Result, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
@@ -11,55 +11,56 @@ import {Action, Entry, Execute, GatewayRoute, completeConnect, periodOf, selecte
 
 import {aiMeteringFields, aiMeteringMessages} from '#ai-metering/screen.ts'
 import {AiKeySecret, AiProvider} from '#ai-proxy/contract.ts'
+import type {KeyRow} from '#ai-proxy/screen.ts'
 import {aiProxyFields, aiProxyMessages} from '#ai-proxy/screen.ts'
 import {ServerId} from '#connections/contract.ts'
+import type {ServerRow} from '#connections/screen.ts'
 import {connectionsFields, connectionsMessages, reasonOf} from '#connections/screen.ts'
 import {EntrySheet, PASTED_LENGTH, entryOutcome} from '#entry/screen.ts'
 import {ConnectReturn} from '#grants/contract.ts'
+import type {Board} from '#usage/screen.ts'
+import {keyOver, spanOf} from '#usage/screen.ts'
 
 const ACTION_NAMES = ['AddServer', 'Connect', 'SaveKey'] as const
 
 export type DirectoryPane = typeof DirectoryPane.Type
 export const DirectoryPane = Schema.TaggedUnion({Key: {provider: AiProvider}, Server: {id: ServerId}})
 
-// The key or server the detail shows: the one chosen, else the one saved last.
+// A deliberate selection survives updates. Otherwise show a repair first, then the busiest key.
 export function shownPane(
 	chosen: Option.Option<DirectoryPane>,
 	directory: {
-		readonly keys: readonly {readonly addedAt: DateTime.Utc; readonly provider: AiProvider}[]
-		readonly servers: readonly {readonly addedAt: DateTime.Utc; readonly id: ServerId}[]
+		readonly board: Option.Option<Board>
+		readonly keys: readonly KeyRow[]
+		readonly servers: readonly ServerRow[]
 	}
 ) {
-	return Option.orElse(chosen, () =>
-		pipe(
-			[
-				...Array.map(directory.keys, key => ({
-					addedAt: key.addedAt,
-					pane: DirectoryPane.cases.Key.make({provider: key.provider})
-				})),
-				...Array.map(directory.servers, server => ({
-					addedAt: server.addedAt,
-					pane: DirectoryPane.cases.Server.make({id: server.id})
-				}))
-			],
-			Array.reduce(Option.none<{readonly addedAt: DateTime.Utc; readonly pane: DirectoryPane}>(), (best, next) =>
-				Option.match(best, {
-					onNone: () => Option.some(next),
-					onSome: found => (DateTime.isLessThan(next.addedAt, found.addedAt) ? best : Option.some(next))
-				})
-			),
-			Option.map(found => found.pane)
+	if (Option.isSome(chosen)) return chosen
+	const server = Option.getOrUndefined(Array.findFirst(directory.servers, row => Option.isSome(row.problem)))
+	if (server !== undefined) return Option.some(DirectoryPane.cases.Server.make({id: server.id}))
+	const issue = Option.getOrUndefined(Array.findFirst(directory.keys, row => Option.isSome(row.problem)))
+	if (issue !== undefined) return Option.some(DirectoryPane.cases.Key.make({provider: issue.provider}))
+	if (!Array.isReadonlyArrayNonEmpty(directory.keys)) {
+		return Option.map(Array.last(directory.servers), row => DirectoryPane.cases.Server.make({id: row.id}))
+	}
+	const span = Option.map(directory.board, board => ({board, slots: spanOf(board, Option.none())}))
+	const busiest = Array.max(
+		directory.keys,
+		Order.mapInput(Order.Number, (key: KeyRow) =>
+			Option.match(span, {
+				onNone: Function.constant(0),
+				onSome: found => keyOver(found.board, found.slots, key.provider).cost
+			})
 		)
 	)
+	return Option.some(DirectoryPane.cases.Key.make({provider: busiest.provider}))
 }
 
-// What Gateway's controls name: the Add sheet to open, a range, or the open sheet's submit.
 export type GatewayChoice = typeof GatewayChoice.Type
 export const GatewayChoice = Schema.Union([Schema.Literal('add'), TimeFrame, Schema.Literal('submit-entry')])
 
 const directoryFields = {
 	entryDraft: Schema.OptionFromUndefinedOr(Entry),
-	// The sheet open over the page, if any.
 	entrySheet: Schema.OptionFromUndefinedOr(EntrySheet)
 }
 
@@ -74,7 +75,6 @@ export function paneId(pane: DirectoryPane) {
 	return DirectoryPane.match(pane, {Key: item => `key:${item.provider}`, Server: item => `server:${item.id}`})
 }
 
-// The pane a row id names, the inverse of `paneId`.
 export function paneFromId(id: string) {
 	const [kind, value] = String.split(id, ':')
 	if (kind === 'key' && Schema.is(AiProvider)(value)) {
@@ -95,7 +95,6 @@ export function paneOf(route: GatewayRoute) {
 
 const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 
-// The screen's model and messages: each feature's part, and the page's own. The shell owns the clock and the redirect to sign in.
 export type Model = typeof Model.Type
 const Model = Schema.Struct({
 	...aiMeteringFields,
@@ -144,13 +143,29 @@ function runAction(action: Action) {
 	})
 }
 
-// What each server's row says over its reason: the connect on its way or cancelled, else the error of one that never reached it. A connected server has no reason left to say anything over.
+function serverReason(read: Model['servers'], id: ServerId) {
+	return pipe(
+		AsyncResult.value(read),
+		Option.flatMap(Array.findFirst(server => server.id === id)),
+		Option.map(reasonOf)
+	)
+}
+
 export function connectionFeedback(model: Model) {
 	return pipe(
 		model.connectFeedback,
 		Option.flatMap(feedback => {
 			// A failed connect leaves the server's own reason beside it, or the error it never got past.
-			if (feedback.outcome === 'failed' || feedback.outcome === 'connected') return Option.none()
+			if (feedback.outcome === 'connected') return Option.none()
+			if (feedback.outcome === 'failed') {
+				if (
+					Record.has(model.connectErrors, feedback.id) ||
+					Option.isSome(Option.flatten(serverReason(model.servers, feedback.id)))
+				) {
+					return Option.none()
+				}
+				return Option.some({id: feedback.id, text: 'Sign-in did not finish'})
+			}
 			return Option.some({
 				id: feedback.id,
 				text: {cancelled: 'Connect cancelled', connecting: 'Connecting…'}[feedback.outcome]
@@ -160,15 +175,6 @@ export function connectionFeedback(model: Model) {
 			onNone: () => model.connectErrors,
 			onSome: found => Record.set(model.connectErrors, found.id, found.text)
 		})
-	)
-}
-
-// What a servers read says about one server, to tell when it has a newer reason than the one a connect failed beside.
-function serverReason(read: Model['servers'], id: ServerId) {
-	return pipe(
-		AsyncResult.value(read),
-		Option.flatMap(Array.findFirst(server => server.id === id)),
-		Option.map(reasonOf)
 	)
 }
 
@@ -277,7 +283,6 @@ export const update = definition.update({
 			Option.match({
 				onNone: () => $.run(clear),
 				onSome: feedback => {
-					// A failed connect stays on the server it was for, which says so.
 					if (feedback.outcome !== 'failed') {
 						return $.evolve({
 							connectFeedback: Option.some(feedback),
@@ -324,13 +329,15 @@ export const update = definition.update({
 		// In a sheet, a key pasted whole is saved as it lands: the paste is the submit.
 		if (Option.isNone($.model.entrySheet) || grown < PASTED_LENGTH || !Schema.is(AiKeySecret)(value)) return edited
 		return Result.match(entryOutcome({period: periodOf($.model.route), sheet: $.model.entrySheet}, value), {
-			onFailure: error => $.evolve({entryDraft: Option.some(message.entry), fieldError: Option.some(error)}),
+			// A pasted key for another provider can never be submitted here. Leave the field ready for the next paste.
+			onFailure: error =>
+				$.evolve({entryDraft: Option.none(), fieldError: Option.some(error), fieldVersion: $.model.fieldVersion + 1}),
 			onSuccess: action =>
 				$.evolve({busy: true, entryDraft: Option.some(message.entry), fieldError: Option.none()}).run(runAction(action))
 		})
 	},
-	// Closing the sheet, or OK on the alert a save that failed after it closed raised, lets its failure go.
-	EntrySheet: ($, message) => $.evolve({entrySheet: message.sheet, fieldError: Option.none()}),
+	EntrySheet: ($, message) =>
+		$.evolve({entryDraft: Option.none(), entrySheet: message.sheet, fieldError: Option.none()}),
 	Keys: ($, message) => $.evolve({keys: message.result}),
 	McpUsage: ($, message) => {
 		if (!usageArrives($.model, message)) return $.model
@@ -368,6 +375,13 @@ export const update = definition.update({
 		$.evolve({
 			connectErrors: Record.filter($.model.connectErrors, (_error, id) =>
 				sameReason(serverReason($.model.servers, id), serverReason(message.result, id))
+			),
+			connectFeedback: Option.filter(
+				$.model.connectFeedback,
+				feedback =>
+					feedback.outcome !== 'failed' ||
+					Option.isNone(Option.flatten(serverReason($.model.servers, feedback.id))) ||
+					Option.isSome(Option.flatten(serverReason(message.result, feedback.id)))
 			),
 			servers: message.result
 		}),

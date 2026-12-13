@@ -50,7 +50,7 @@ declare module 'effect/reactivity/Reactivity' {
 }
 
 // The lease still ends at exactly thirty days after the last accepted check.
-function cutoff(now: DateTime.Utc) {
+export function cutoff(now: DateTime.Utc) {
 	return DateTime.toEpochMillis(DateTime.subtract(now, {days: IDLE_DAYS}))
 }
 

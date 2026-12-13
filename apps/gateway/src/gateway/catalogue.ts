@@ -11,6 +11,7 @@ import {
 	Option,
 	Ref,
 	Schema,
+	Semaphore,
 	String,
 	Struct,
 	pipe
@@ -31,7 +32,7 @@ import {compact, prunedTools} from './descriptors.ts'
 import {MCP_APP_MIME, pageUnder, withAppPage} from './pages.ts'
 import type {AppPage} from './pages.ts'
 
-import {Discovery} from '#connections/contract.ts'
+import {callable, Discovery, UpstreamExchangeError} from '#connections/contract.ts'
 import type {ConnectionAccess, ServerId, ServerIdentity} from '#connections/contract.ts'
 import {connectionFailure} from '#connections/failure.ts'
 import {serverIcons} from '#connections/metadata.ts'
@@ -94,18 +95,18 @@ export const makeCatalogue = Effect.gen(function* () {
 				if (owner === undefined) return false
 				if (options.method === 'tools/list') {
 					const found = Option.getOrUndefined(HashMap.get(yield* listingConnections, owner.id))
-					return found !== undefined && found.generation === owner.generation && found.status === 'Connected'
+					return found !== undefined && found.generation === owner.generation && callable(found)
 				}
 				const admitted = Option.getOrUndefined(yield* callingConnection)
 				if (admitted !== undefined && admitted.id === owner.id && admitted.generation === owner.generation) {
-					return admitted.status === 'Connected'
+					return callable(admitted)
 				}
 				return Option.exists(
 					yield* connections.target(owner.id).pipe(
 						Effect.tapError(error => Effect.logWarning('Tool visibility could not read its connection', error)),
 						Effect.option
 					),
-					found => found.generation === owner.generation && found.status === 'Connected'
+					found => found.generation === owner.generation && callable(found)
 				)
 			})
 		).layer
@@ -132,12 +133,16 @@ export const makeCatalogue = Effect.gen(function* () {
 			tool: McpSchema.Tool.make({inputSchema: {type: 'object'}, name})
 		})
 	})
-	const prune = Effect.gen(function* () {
-		const definitions = yield* connections.definitions
-		const names = prunedTools(definitions, yield* Ref.get(installed))
-		yield* Effect.forEach(names, remove, {concurrency: 1, discard: true})
-		if (Array.isArrayNonEmpty(names)) yield* registry.notifications['notifications/tools/list_changed']({})
-	})
+	// Serialize only the registry changes. Discovery and tool execution stay concurrent.
+	const registryWrites = yield* Semaphore.make(1)
+	const prune = registryWrites.withPermit(
+		Effect.gen(function* () {
+			const definitions = yield* connections.definitions
+			const names = prunedTools(definitions, yield* Ref.get(installed))
+			yield* Effect.forEach(names, remove, {concurrency: 1, discard: true})
+			if (Array.isArrayNonEmpty(names)) yield* registry.notifications['notifications/tools/list_changed']({})
+		})
+	)
 	// A server's tools turn visible together, once its whole list is registered.
 	const updateVisible = Effect.fnUntraced(function* (server: ServerIdentity, names: HashSet.HashSet<string>) {
 		const owned = pipe(
@@ -167,7 +172,7 @@ export const makeCatalogue = Effect.gen(function* () {
 			}
 		}
 		const current = yield* connections.target(server.id)
-		if (current.generation !== server.generation || current.status !== 'Connected') {
+		if (current.generation !== server.generation || !callable(current)) {
 			return yield* AuthError.make({
 				cause: Option.none(),
 				message: `${server.name} is not connected; connect it on ${url}`,
@@ -193,13 +198,17 @@ export const makeCatalogue = Effect.gen(function* () {
 		const renew = Effect.asVoid(
 			Effect.flatMap(Ref.get(sent), token => grants.token(server.id, server.generation, token))
 		)
-		return yield* Effect.mapError(
+		return yield* Effect.tapError(
 			upstreams.use(
 				authorize,
 				run,
 				Option.liftPredicate(renew, () => server.mode === 'oauth')
 			),
-			connectionFailure(server.name)
+			Effect.fnUntraced(function* (error) {
+				if (!Schema.is(UpstreamExchangeError)(error) || !error.unauthorized) return
+				const token = yield* Ref.get(sent)
+				if (Option.isSome(token)) yield* grants.refused(server.id, server.generation, token.value)
+			})
 		)
 	})
 	const call = Effect.fnUntraced(
@@ -233,22 +242,20 @@ export const makeCatalogue = Effect.gen(function* () {
 		},
 		// The agent reads the failure as a tool result; the trace keeps its cause.
 		(effect, server) =>
-			effect.pipe(
-				Effect.tapCause(cause => Effect.logWarning(`${server.name} call failed`, cause)),
-				Effect.catch(error =>
-					Effect.succeed(
-						McpSchema.CallToolResult.make({
-							content: [
-								{
-									text: `${connectionFailure(server.name)(error).message}. The action may already have committed; inspect its current state before retrying. Use list_mcp_connections for connection failures.`,
-									type: 'text'
-								}
-							],
-							isError: true
-						})
-					)
+			Effect.catch(effect, error => {
+				const reason = connectionFailure(server.name)(error)
+				const outcome =
+					Schema.is(UpstreamExchangeError)(error) && error.uncertain
+						? 'The action may have run. Check its state before retrying.'
+						: 'The action did not run.'
+				return Effect.as(
+					Effect.logWarning(reason.message),
+					McpSchema.CallToolResult.make({
+						content: [{text: `${reason.message} ${outcome}`, type: 'text'}],
+						isError: true
+					})
 				)
-			)
+			})
 	)
 	// The upstream page under its gateway name; the host reads it once per tool result.
 	const readPage = Effect.fnUntraced(
@@ -320,7 +327,7 @@ export const makeCatalogue = Effect.gen(function* () {
 			found: Effect.Success<ReturnType<typeof readCatalogue>>
 		) {
 			const latest = yield* connections.target(server.id)
-			if (latest.generation !== server.generation || latest.status === 'Not connected') {
+			if (latest.generation !== server.generation || !callable(latest)) {
 				return yield* AuthError.make({
 					cause: Option.none(),
 					message: `${server.name} changed while its tools were read`,
@@ -329,58 +336,56 @@ export const makeCatalogue = Effect.gen(function* () {
 			}
 			const reference = Struct.pick(server, ['id', 'generation', 'name', 'mode', 'url'])
 
-			yield* updateVisible(
-				server,
-				pipe(
-					yield* Effect.forEach(
-						found.tools,
-						Effect.fnUntraced(function* (listed) {
-							const tool = withAppPage(server, listed).tool
-							const name = yield* namespaced(`${server.id}__${tool.name}`)
-							const fingerprint = yield* Schema.encodeEffect(Schema.fromJsonString(RemoteTool))(tool)
-							const existing = Option.getOrUndefined(HashMap.get(yield* Ref.get(installed), name))
-							// A name another server already owns stays with it: registering it again would send that server's calls here.
-							if (existing !== undefined && existing.id !== server.id) {
-								yield* Effect.logWarning(`${server.name} lists a tool whose name another server owns`, {name})
-								return Option.none<string>()
-							}
-							if (existing?.fingerprint !== `${server.generation}:${fingerprint}`) {
-								yield* Ref.update(
-									installed,
-									HashMap.set(name, {
-										fingerprint: `${server.generation}:${fingerprint}`,
-										generation: server.generation,
-										id: server.id
-									})
-								)
-								yield* registry.addTool({
-									annotations: Context.empty(),
-									handle: (input: unknown) => call(reference, compact(listed), input),
-									services,
-									tool: McpSchema.Tool.make({...compact(tool), name})
+			const registered = yield* pipe(
+				found.tools,
+				Array.dedupeWith((a, b) => a.name === b.name),
+				Effect.forEach(
+					Effect.fnUntraced(function* (listed) {
+						const tool = withAppPage(server, listed).tool
+						const name = yield* namespaced(`${server.id}__${tool.name}`)
+						const fingerprint = yield* Schema.encodeEffect(Schema.fromJsonString(RemoteTool))(tool)
+						const existing = Option.getOrUndefined(HashMap.get(yield* Ref.get(installed), name))
+						// A name another server already owns stays with it: registering it again would send that server's calls here.
+						if (existing !== undefined && existing.id !== server.id) {
+							yield* Effect.logWarning(`${server.name} lists a tool whose name another server owns`, {name})
+							return Option.none<{listed: RemoteTool; name: string}>()
+						}
+						if (existing?.fingerprint !== `${server.generation}:${fingerprint}`) {
+							yield* registry.addTool({
+								annotations: Context.empty(),
+								handle: (input: unknown) => call(reference, compact(listed), input),
+								services,
+								tool: McpSchema.Tool.make({...compact(tool), name})
+							})
+							yield* Ref.update(
+								installed,
+								HashMap.set(name, {
+									fingerprint: `${server.generation}:${fingerprint}`,
+									generation: server.generation,
+									id: server.id
 								})
-							}
-							return Option.some(name)
-						}),
-						{concurrency: 1}
-					),
-					Array.getSomes,
-					Array.appendAll(yield* installPages(reference, found.tools)),
-					HashSet.fromIterable
-				)
+							)
+						}
+						return Option.some({listed, name})
+					}),
+					{concurrency: 1}
+				),
+				Effect.map(Array.getSomes)
 			)
+			const tools = Array.map(registered, item => item.listed)
+			const pages = yield* installPages(reference, tools)
+			yield* updateVisible(server, HashSet.fromIterable([...Array.map(registered, item => item.name), ...pages]))
 			yield* connections.report(
 				server.id,
 				server.generation,
 				Discovery.cases.Discovered.make({
 					icons: found.icons,
 					instructions: found.instructions,
-					tools: Array.map(found.tools, tool => tool.name)
+					tools: Array.map(tools, tool => tool.name)
 				})
 			)
-		}),
+		}, Semaphore.withPermit(registryWrites)),
 		readCatalogue,
-		updateVisible,
 		visible
 	}
 })

@@ -8,7 +8,7 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import {GatewayReadFailure} from '#reads'
 
 import {artwork} from './artwork.gen.ts'
-import {McpUsageWindow, ServerId, WatchedConnection, failureMessage} from './contract.ts'
+import {McpUsageWindow, ServerId, WatchedConnection, callable, failureMessage} from './contract.ts'
 import type {ConnectionItem} from './contract.ts'
 
 const ServersRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Array(WatchedConnection)})
@@ -59,6 +59,7 @@ export type ServerRow = {
 // Why a server needs him, as its read says: its authorization expired, its last failure, or it never connected.
 export function reasonOf(server: ConnectionItem) {
 	if (server.status === 'Expired') return Option.some('Authorization expired')
+	if (server.status === 'Renewal unconfirmed') return Option.some(server.status)
 	return pipe(
 		server.error,
 		Option.map(failureMessage),
@@ -74,28 +75,28 @@ export function serverRows(
 		servers,
 		Array.sort(
 			Order.mapInput(Order.Number, (server: ConnectionItem) => {
-				if (server.status === 'Expired' || Option.isSome(server.error)) return 0
+				if (server.status === 'Expired' || server.status === 'Renewal unconfirmed' || Option.isSome(server.error)) {
+					return 0
+				}
 				if (server.status === 'Not connected') return 1
 				return 2
 			})
 		),
 		Array.map(server => {
-			const problem = reasonOf(server)
+			const problem = pipe(
+				notes,
+				Record.get(server.id),
+				Option.orElse(() => reasonOf(server))
+			)
 			return {
-				action: Option.map(problem, () => (server.status === 'Connected' ? 'Reconnect' : 'Sign In')),
+				action: Option.map(problem, () => (callable(server) ? 'Reconnect' : 'Sign In')),
 				addedAt: server.addedAt,
 				host: server.host,
 				id: server.id,
 				mark: markOf(Option.some(server)),
 				name: server.name,
 				names: server.names,
-				problem: Option.map(problem, reason =>
-					pipe(
-						notes,
-						Record.get(server.id),
-						Option.getOrElse(() => reason)
-					)
-				)
+				problem
 			}
 		})
 	)

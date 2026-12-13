@@ -41,6 +41,9 @@ export const AiMeteringRpcs = RpcGroup.make(
 	Rpc.make('ai-metering.usage', {error: AuthError, payload: TimeFrame, stream: true, success: AiUsageWindow})
 ).middleware(RpcMember)
 
+export type AiCallId = typeof AiCallId.Type
+export const AiCallId = Schema.NonEmptyString.pipe(Schema.brand('AiCallId'))
+
 // One person's call, attributed to the billed balance or provider key.
 export class AiCall extends Model.Class<AiCall>('AiCall')({
 	app: Model.FieldOption(AiApp),
@@ -48,6 +51,7 @@ export class AiCall extends Model.Class<AiCall>('AiCall')({
 	costKnown: Schema.BooleanFromBit,
 	costUsd: Schema.Finite,
 	estimated: Schema.BooleanFromBit,
+	id: Model.FieldOption(AiCallId),
 	keyId: Model.FieldOption(AiKeyId),
 	model: Model.FieldOption(AiModelId),
 	owner: Model.Sensitive(User.fields.id),

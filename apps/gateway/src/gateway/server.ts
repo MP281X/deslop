@@ -13,7 +13,6 @@ import {
 	Option,
 	RcMap,
 	Ref,
-	Result,
 	Semaphore,
 	String,
 	Struct,
@@ -26,7 +25,7 @@ import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {makeCatalogue} from './catalogue.ts'
 
-import {Discovery, failureMessage} from '#connections/contract.ts'
+import {callable, Discovery} from '#connections/contract.ts'
 import type {ConnectionAccess, ServerIdentity} from '#connections/contract.ts'
 import {connectionFailure, describe} from '#connections/failure.ts'
 import {Connections, gatewayUrl} from '#connections/server.ts'
@@ -70,36 +69,31 @@ export class Gateway extends Context.Service<
 					return {lock: yield* Semaphore.make(1), revision: yield* Ref.make(0)}
 				})
 			})
-			// A sweep or cold call joins only discovery of the same connection generation.
-			const reading = yield* RcMap.make({
-				lookup: Effect.fnUntraced(function* (target: ServerIdentity) {
-					const publication = yield* RcMap.get(publications, target)
-					const revision = yield* Ref.get(publication.revision)
-					function ifCurrent<E>(publish: Effect.Effect<void, E>) {
-						return publication.lock.withPermit(
-							Effect.gen(function* () {
-								if ((yield* Ref.get(publication.revision)) === revision) yield* publish
-							})
-						)
-					}
-					const server = yield* connections.target(target.id)
-					if (server.generation !== target.generation) return
-					if (server.status !== 'Connected') return yield* ifCurrent(catalogue.updateVisible(server, HashSet.empty()))
-					return yield* Effect.fromResult(
-						yield* Effect.result(catalogue.readCatalogue(server, yield* discoveryHeaders))
-					).pipe(
+			// Read outside the lock. Both paths publish success or failure under the same generation guard.
+			const readForPublication = Effect.fnUntraced(function* (server: ConnectionAccess, headers: Headers.Headers) {
+				return {
+					publish: Effect.fromResult(yield* Effect.result(catalogue.readCatalogue(server, headers))).pipe(
 						Effect.flatMap(found => catalogue.publishCatalogue(server, found)),
-						Effect.tapError(error =>
-							Effect.logWarning(`${server.name} discovery failed: ${failureMessage(describe(error))}`)
-						),
 						Effect.tapError(error =>
 							Effect.ignore(
 								connections.report(server.id, server.generation, Discovery.cases.Failed.make({error: describe(error)})),
 								{log: 'Warn', message: 'Cannot save the MCP discovery failure'}
 							)
 						),
-						Effect.mapError(connectionFailure(server.name)),
-						ifCurrent
+						Effect.mapError(connectionFailure(server.name))
+					)
+				}
+			})
+			// A sweep or cold call joins only discovery of the same connection generation.
+			const reading = yield* RcMap.make({
+				lookup: Effect.fnUntraced(function* (target: ServerIdentity) {
+					const publication = yield* RcMap.get(publications, target)
+					const revision = yield* Ref.get(publication.revision)
+					const server = yield* connections.target(target.id)
+					if (server.generation !== target.generation || !callable(server)) return
+					yield* (yield* readForPublication(server, yield* discoveryHeaders)).publish.pipe(
+						Effect.when(Effect.map(Ref.get(publication.revision), current => current === revision)),
+						Semaphore.withPermit(publication.lock)
 					)
 				})
 			})
@@ -179,12 +173,12 @@ export class Gateway extends Context.Service<
 				if (Option.isNone(current)) return Option.none()
 				if (
 					current.value.generation === owner.generation &&
-					current.value.status === 'Connected' &&
+					callable(current.value) &&
 					HashSet.has(yield* Ref.get(catalogue.visible), name)
 				) {
 					return current
 				}
-				if (current.value.status !== 'Connected') {
+				if (!callable(current.value)) {
 					return yield* AuthError.make({
 						cause: Option.none(),
 						message: `${current.value.name} is not connected; connect it on ${url}`,
@@ -203,7 +197,7 @@ export class Gateway extends Context.Service<
 				)
 				if (!Array.isArrayNonEmpty(candidates)) return
 				// A saved descriptor is not evidence that the server is still authorized.
-				const connected = Array.filter(candidates, server => server.status === 'Connected')
+				const connected = Array.filter(candidates, server => callable(server))
 				if (!Array.isArrayNonEmpty(connected)) {
 					return yield* AuthError.make({
 						cause: Option.none(),
@@ -221,7 +215,7 @@ export class Gateway extends Context.Service<
 					const publication = yield* RcMap.get(publications, Struct.pick(target, ['id', 'generation']))
 					const server = yield* connections.target(target.id)
 					if (server.generation !== target.generation) return false
-					if (server.status !== 'Connected') {
+					if (!callable(server)) {
 						return yield* AuthError.make({
 							cause: Option.none(),
 							message: `${server.name} is not connected; connect it on ${url}`,
@@ -229,22 +223,13 @@ export class Gateway extends Context.Service<
 						})
 					}
 					// A new Connect attempt cannot join a read started under an older grant.
-					const readResult = yield* Effect.result(catalogue.readCatalogue(server, headers))
-					const publish = Result.match(readResult, {
-						onFailure: error =>
-							connections.report(server.id, server.generation, Discovery.cases.Failed.make({error: describe(error)})),
-						onSuccess: found => catalogue.publishCatalogue(server, found)
-					})
+					const result = yield* readForPublication(server, headers)
 					const guarded = Ref.update(publication.revision, Number.increment).pipe(
-						Effect.andThen(publish),
-						Effect.mapError(connectionFailure(server.name)),
+						Effect.andThen(result.publish),
 						Semaphore.withPermit(publication.lock)
 					)
-					if (!(yield* Option.match(commit, {onNone: () => Effect.as(guarded, true), onSome: run => run(guarded)}))) {
-						return false
-					}
-					if (Result.isFailure(readResult)) return yield* connectionFailure(server.name)(readResult.failure)
-					return true
+					if (Option.isNone(commit)) return yield* Effect.as(guarded, true)
+					return yield* commit.value(guarded)
 				}, Effect.scoped),
 				first,
 				refresh,

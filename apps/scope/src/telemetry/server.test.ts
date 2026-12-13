@@ -5,9 +5,11 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, Duration, Effect, Layer, Option, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
+import {TestClock} from 'effect/testing'
 
 import {ServiceName, SpanId, TraceId, ourService} from './contract.ts'
 import type {LogCursor} from './contract.ts'
+import {incidentSignals} from './notifications.ts'
 import {Telemetry} from './server.ts'
 
 import {LogsRequest, TracesRequest} from '#ingestion/contract.ts'
@@ -354,6 +356,48 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(yield* send('deploy-server', 'run', 2), ['deploy'])
 			assert.deepStrictEqual(yield* send('stash-server', 'corrected', 0), ['stash'])
 			assert.deepStrictEqual(yield* send('stash-server', 'GET (no route)', 0), [])
+		})
+	)
+)
+
+const slowFailures = Effect.fnUntraced(function* (minute: number, offset: number) {
+	const start = minute * 60_000
+	return yield* Schema.decodeEffect(TracesRequest)({
+		resourceSpans: [
+			{
+				resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/stash-server'}}]},
+				scopeSpans: [
+					{
+						spans: Array.map(Array.range(1, 3), index => ({
+							endTimeUnixNano: `${(start + 2000) * 1_000_000}`,
+							name: 'Read',
+							spanId: '1111111111111111',
+							startTimeUnixNano: `${start * 1_000_000}`,
+							status: {code: 2},
+							traceId: String.padStart(`${offset + index}`, 32, '0')
+						}))
+					}
+				]
+			}
+		]
+	})
+})
+
+it.layer(layer)(test =>
+	test.effect(
+		'groups an operation across three complete minutes and excludes anonymous spans and isolated bursts',
+		Effect.fnUntraced(function* () {
+			const ingestion = yield* Ingestion
+			yield* TestClock.setTime(180_000)
+			yield* ingestion.ingestTraces(yield* slowFailures(0, 0), 'identified')
+			yield* ingestion.ingestTraces(yield* slowFailures(1, 10), 'anonymous')
+			assert.deepStrictEqual(yield* incidentSignals, {failures: false, slow: false})
+			yield* ingestion.ingestTraces(yield* slowFailures(1, 20), 'identified')
+			assert.deepStrictEqual(yield* incidentSignals, {failures: true, slow: false})
+			yield* ingestion.ingestTraces(yield* slowFailures(2, 30), 'identified')
+			assert.deepStrictEqual(yield* incidentSignals, {failures: true, slow: true})
+			yield* TestClock.adjust('3 minutes')
+			assert.deepStrictEqual(yield* incidentSignals, {failures: false, slow: false})
 		})
 	)
 )

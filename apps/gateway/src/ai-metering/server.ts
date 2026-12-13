@@ -1,6 +1,7 @@
 import type {DateTime} from 'effect'
 import {Context, Effect, Function, Layer, Option, Schema, Stream, String, pipe} from 'effect'
 
+import {SecureRandom} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
@@ -10,7 +11,7 @@ import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {AiCall, AiUsageBucket} from './contract.ts'
+import {AiCall, AiCallId, AiUsageBucket} from './contract.ts'
 import type {AiUsageEntry, SpendSource} from './contract.ts'
 import {observation} from './observation.ts'
 
@@ -30,9 +31,15 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const withReactivity = Effect.provideService(Reactivity.Reactivity, yield* Reactivity.Reactivity)
-		const addUsage = SqlSchema.void({
+		const random = yield* SecureRandom.SecureRandom
+		const saveReceipt = SqlSchema.void({
 			Request: AiCall.insert,
-			execute: row => sql`INSERT INTO ${sql(AiCall.table)} ${sql.insert(row)}`
+			execute: row => sql`
+				INSERT INTO ${sql(AiCall.table)} ${sql.insert(row)}
+				ON CONFLICT (id) WHERE id IS NOT NULL DO UPDATE SET
+					costKnown = excluded.costKnown, costUsd = excluded.costUsd, estimated = excluded.estimated,
+					model = excluded.model, spendSource = excluded.spendSource, tokens = excluded.tokens, tokensKnown = excluded.tokensKnown
+			`
 		})
 		// One read per report: the totals are summed from these buckets, so the figure and its sparkline always agree.
 		const listBuckets = SqlSchema.findAll({
@@ -47,6 +54,7 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 			`
 		})
 		const saveUsage = Effect.fnUntraced(function* (
+			id: AiCallId,
 			key: AiKeyIdentity,
 			entry: AiUsageEntry,
 			spendSource: SpendSource,
@@ -58,12 +66,13 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 					(entry.inputReported || entry.outputReported || value > 0) && Schema.is(Schema.Int)(value) && value >= 0
 			)
 			yield* pipe(
-				addUsage({
+				saveReceipt({
 					app: entry.app,
 					at: entry.at,
-					costKnown: entry.costSource !== 'unknown',
+					costKnown: options.finalUsage && entry.costSource !== 'unknown',
 					costUsd: Option.getOrElse(entry.costUsd, Function.constant(0)),
 					estimated: entry.estimated,
+					id: Option.some(id),
 					keyId: Option.some(key.keyId),
 					// Keep model identifiers, never free-form text or key-shaped values.
 					model: Option.filter(entry.model, model =>
@@ -96,18 +105,16 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 		)
 		return {
 			// `accepted`: the provider took the request (2xx), so a direct key's payer is known even if its usage never arrives.
-			observe: Effect.fn('AiMetering.observe')(
-				(
-					key: AiKeyIdentity,
-					request: {app: Option.Option<AiApp>; at: DateTime.Utc; model: Option.Option<AiModelId>},
-					response: {accepted: boolean; sse: boolean}
-				) =>
-					Effect.succeed(
-						observation(key.provider, request, response, (entry, payer, final) =>
-							saveUsage(key, entry, payer, {finalUsage: final})
-						)
-					)
-			),
+			observe: Effect.fn('AiMetering.observe')(function* (
+				key: AiKeyIdentity,
+				request: {app: Option.Option<AiApp>; at: DateTime.Utc; model: Option.Option<AiModelId>},
+				response: {accepted: boolean; sse: boolean}
+			) {
+				const id = AiCallId.make(yield* random.uuidV4())
+				return yield* observation(key.provider, request, response, (entry, payer, final) =>
+					saveUsage(id, key, entry, payer, {finalUsage: final})
+				)
+			}, Effect.uninterruptible),
 			usage: (id: UserId, period: TimeFrame) =>
 				Stream.withSpan(reports({id, period}), 'AiMetering.usage', {
 					attributes: {period, 'rpc.stream': true, userId: id}

@@ -11,8 +11,7 @@ import {
 	Redacted,
 	Ref,
 	Result,
-	Semaphore,
-	pipe
+	Semaphore
 } from 'effect'
 
 import {validateAuthorizationResponseIssuer} from '@modelcontextprotocol/client'
@@ -31,7 +30,7 @@ import {currentMetadata, registration, startFlow} from './provider.ts'
 import {makeTokens} from './tokens.ts'
 
 import type {ConnectionGeneration, ConnectionState, ServerId, ServerIdentity} from '#connections/contract.ts'
-import {failureMessage} from '#connections/contract.ts'
+import {FailureReason, failureMessage} from '#connections/contract.ts'
 import {connectionFailure, describe} from '#connections/failure.ts'
 import type {ConnectionFailure} from '#connections/failure.ts'
 import {clientMetadata} from '#connections/metadata.ts'
@@ -68,6 +67,11 @@ export class Grants extends Context.Service<
 			cookie: string,
 			discover: Discover
 		) => Effect.Effect<string, AuthError>
+		readonly refused: (
+			id: ServerId,
+			generation: ConnectionGeneration,
+			rejectedToken: string
+		) => Effect.Effect<void, AuthError>
 		readonly token: (
 			id: ServerId,
 			generation: ConnectionGeneration,
@@ -124,25 +128,22 @@ export class Grants extends Context.Service<
 	) {
 		// RFC 9700 §4.4.2: the answer must come from this server's authorization server, by its own callback or its issuer.
 
+		const invalid = AuthError.make({
+			cause: Option.some(FailureReason.cases.InvalidCallback.make({})),
+			message: 'The answer did not match this authorization server',
+			reason: AuthReason.cases.Failed.make({})
+		})
 		if (
 			!Match.valueTags(flow.client, {
 				Document: () => Option.isNone(route),
 				Registered: () => Option.contains(route, flow.id)
-			})
+			}) ||
+			Option.isSome(params.code) === Option.isSome(params.error)
 		) {
-			return yield* AuthError.make({
-				cause: Option.none(),
-				message: 'The answer came from another authorization server',
-				reason: AuthReason.cases.Failed.make({})
-			})
+			return yield* invalid
 		}
 		yield* Effect.try({
-			catch: cause =>
-				AuthError.make({
-					cause: Option.some(cause),
-					message: 'The answer came from another authorization server',
-					reason: AuthReason.cases.Failed.make({})
-				}),
+			catch: () => invalid,
 			try: () =>
 				validateAuthorizationResponseIssuer({
 					expectedIssuer: flow.metadata.issuer,
@@ -152,22 +153,14 @@ export class Grants extends Context.Service<
 						Option.contains(flow.metadata.authorization_response_iss_parameter_supported, true)
 				})
 		})
-
-		return yield* save(
-			yield* pipe(
-				params.code,
-				Option.filter(() => Option.isNone(params.error)),
-				Option.match({
-					onNone: () =>
-						AuthError.make({
-							cause: Option.none(),
-							message: 'The provider declined the connection',
-							reason: AuthReason.cases.Failed.make({})
-						}),
-					onSome: Effect.succeed
-				})
-			)
-		)
+		if (Option.isNone(params.code)) {
+			return yield* AuthError.make({
+				cause: Option.some(FailureReason.cases.AuthorizationDeclined.make({})),
+				message: 'The provider declined the connection',
+				reason: AuthReason.cases.Failed.make({})
+			})
+		}
+		return yield* save(params.code.value)
 	})
 
 	static readonly make = Effect.gen(function* () {
@@ -355,6 +348,7 @@ export class Grants extends Context.Service<
 				},
 				Effect.mapError(connectionFailure('Cannot finish the connection'))
 			),
+			refused: tokens.refused,
 			token: tokens.token
 		})
 	})

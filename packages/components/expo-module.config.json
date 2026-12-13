@@ -1,1 +1,7 @@
-{"platforms": ["apple"], "apple": {"modules": ["DeslopComponentsModule"]}}
+{
+	"platforms": ["apple"],
+	"apple": {
+		"modules": ["DeslopComponentsModule", "NotificationDeviceModule"],
+		"appDelegateSubscribers": ["NotificationDeviceDelegate"]
+	}
+}

@@ -1,9 +1,11 @@
-import {Array, Function, Option, Predicate, pipe} from 'effect'
+import {Array, Effect, Function, Option, Predicate, pipe} from 'effect'
+
+import {Component, Mount} from 'effect/ui'
 
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
-import {headerActions, rangeControl, section, splitPane} from '@deslop/components/web/split'
+import {headerActions, rangeControl, section, sheet, splitPane} from '@deslop/components/web/split'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {GatewayScreen} from '#app'
@@ -11,6 +13,7 @@ import {GatewayRoute} from '#reads'
 
 import {ADD_LABEL, ADD_PLACEHOLDER, inputValue} from './shared.ts'
 
+import {PROVIDERS} from '#ai-proxy/screen.ts'
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import type {ServerRow} from '#connections/screen.ts'
 import {boardOf} from '#usage/screen.ts'
@@ -18,8 +21,26 @@ import {detail, home} from '#usage/web.ts'
 
 const ADD = 'gateway-add-entry'
 
+const RetryField = Mount.make('Gateway/RetryField', {}, (node: unknown) =>
+	Effect.sync(() => {
+		if (node instanceof HTMLElement) {
+			const form = node.closest('form')
+			if (
+				node.ownerDocument.activeElement === node.ownerDocument.body ||
+				form?.contains(node.ownerDocument.activeElement) === true
+			) {
+				form?.querySelector('input')?.focus()
+			}
+		}
+		return Component.noop
+	})
+)
+
 // The one field a key or a server's address is pasted into, with its submit button and why it was refused.
 function addField(h: WebHost, screen: GatewayScreen) {
+	const entry = Option.getOrUndefined(screen.directory.entrySheet)
+	const replacing = entry !== undefined && Predicate.isTagged(entry, 'Replace') ? PROVIDERS[entry.provider] : undefined
+	const label = replacing === undefined ? 'Add' : 'Replace'
 	return screen.directory
 		.submit(h.form, 'submit', (payload: unknown) => {
 			if (!Predicate.hasProperty(payload, 'fields') || !Predicate.hasProperty(payload.fields, 'entry')) {
@@ -36,13 +57,14 @@ function addField(h: WebHost, screen: GatewayScreen) {
 				.attrs({
 					'aria-describedby': Option.isNone(screen.fieldError) ? undefined : 'gateway-add-error',
 					'aria-invalid': Option.isNone(screen.fieldError) ? undefined : 'true',
-					'aria-label': ADD_LABEL,
+					'aria-label': replacing === undefined ? ADD_LABEL : `New ${replacing.name} key`,
 					autocapitalize: 'none',
 					autocomplete: 'off',
-					disabled: screen.busy ? '' : undefined,
+					autofocus: entry === undefined ? undefined : '',
 					enterkeyhint: 'go',
 					name: 'entry',
-					placeholder: ADD_PLACEHOLDER,
+					placeholder: replacing === undefined ? ADD_PLACEHOLDER : `Paste ${replacing.prefix}…`,
+					readonly: screen.busy ? '' : undefined,
 					spellcheck: 'false',
 					type: 'password'
 				})
@@ -51,10 +73,10 @@ function addField(h: WebHost, screen: GatewayScreen) {
 				.class('split-button')
 				.attrs({form: ADD, type: 'submit'})
 				.disabled(screen.busy || screen.directory.draft === '')
-				.children(screen.adding ? 'Saving…' : 'Add'),
+				.children(screen.adding ? 'Saving…' : label),
 			...pipe(
 				screen.fieldError,
-				Option.map(text => h.p.id('gateway-add-error').attr('role', 'alert').children(text)),
+				Option.map(text => h.p.id('gateway-add-error').attr('role', 'alert').onMount(RetryField({})).children(text)),
 				Option.toArray
 			)
 		)
@@ -83,7 +105,10 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 					})),
 					detail: detail(h, screen, directory),
 					list: {
-						content: () => [home(h, screen, directory), section(h, 'add', '', addField(h, screen))],
+						content: () => [
+							home(h, screen, directory),
+							Option.isNone(screen.directory.entrySheet) && section(h, 'add', '', addField(h, screen))
+						],
 						controls: [
 							rangeControl(h, {
 								choose: screen.toolbar.choose,
@@ -98,6 +123,20 @@ export function Directory(h: WebHost, screen: GatewayScreen) {
 					},
 					retry: screen.retry
 				}),
+				...Option.toArray(
+					Option.map(screen.directory.entrySheet, entry =>
+						sheet(h, {
+							actions: screen.directory
+								.dismissSheet(h.button.class('split-button').attr('type', 'button').disabled(screen.busy), 'click')
+								.children('Cancel'),
+							body: addField(h, screen),
+							dismiss: screen.directory.dismissSheet,
+							dismissible: !screen.busy,
+							label: Predicate.isTagged(entry, 'Replace') ? `Replace ${PROVIDERS[entry.provider].name} key` : ADD_LABEL,
+							open: true
+						})
+					)
+				),
 				...Option.toArray(accountNotice(h, ui, screen.signOutProblem))
 			)
 		},

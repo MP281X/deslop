@@ -1,0 +1,126 @@
+import {assert, it} from '@effect/vitest'
+
+import {Array, Effect, Layer, Number, Option, Redacted, Ref, String} from 'effect'
+
+import {TestClock} from 'effect/testing'
+
+import {Apns} from './apns.ts'
+import {notificationMigrations} from './notification-migrations.ts'
+import {notificationStore} from './notifications.ts'
+import {layerMemoryStore} from './store.ts'
+
+import {ApnsToken, apnsAnswer} from '#shared/apns.ts'
+import {SessionId, UserId} from '#shared/auth.ts'
+
+const OPTIONS = {app: 'gateway', cooldown: '15 minutes', quiet: false} as const
+const EXPIRED = {audience: 'admin' as const, body: 'Reconnect.', keys: ['connection'], title: 'Expired'}
+const owner = UserId.make('github:1')
+const other = UserId.make('github:2')
+const token = Redacted.make(ApnsToken.make(String.repeat('a', 64)))
+const session = Option.some(SessionId.make('original'))
+const SPEND = {audience: {owner}, body: 'Check spending.', keys: ['spend'], title: 'High spend'}
+const database = Layer.provideMerge(notificationMigrations, layerMemoryStore)
+
+it.layer(database)(test => {
+	test.effect(
+		'only the accepting phone records a receipt and recovery rearms a later incident',
+		Effect.fnUntraced(function* () {
+			const sent = yield* Ref.make(0)
+			const result = yield* Ref.make(503)
+			const apns = Layer.mock(Apns, {
+				enabled: true,
+				sendToDevice: Effect.fnUntraced(function* () {
+					yield* Ref.update(sent, Number.increment)
+					return apnsAnswer({channel: Option.none(), reason: Option.none(), status: yield* Ref.get(result)})
+				})
+			})
+			const store = yield* Effect.provideContext(notificationStore, yield* Layer.build(apns))
+			yield* store.register({owner, session, token})
+			yield* store.register({owner, session, token: Redacted.make(ApnsToken.make(String.repeat('b', 64)))})
+			const [first, second] = yield* store.targets()
+			if (first === undefined || second === undefined) return assert.fail('Expected two phones')
+			yield* store.deliver(first, [EXPIRED, SPEND], 'member', OPTIONS)
+			yield* Ref.set(result, 200)
+			yield* store.deliver(second, [EXPIRED, SPEND], 'admin', OPTIONS)
+			assert.deepStrictEqual(
+				Array.map(yield* store.targets(), row => row.delivered),
+				[[], ['connection', 'spend']]
+			)
+			const deliver = Effect.fnUntraced(function* (notices: readonly (typeof SPEND | typeof EXPIRED)[]) {
+				for (const row of yield* store.targets()) yield* store.deliver(row, notices, 'member', OPTIONS)
+			})
+			yield* deliver([EXPIRED, SPEND])
+			yield* deliver([EXPIRED, SPEND])
+			assert.strictEqual(yield* Ref.get(sent), 3)
+			yield* deliver([])
+			yield* deliver([SPEND])
+			assert.strictEqual(yield* Ref.get(sent), 3)
+			yield* TestClock.adjust('15 minutes')
+			yield* deliver([SPEND])
+			assert.strictEqual(yield* Ref.get(sent), 5)
+			yield* Ref.set(result, 410)
+			yield* TestClock.adjust('15 minutes')
+			for (const row of yield* store.targets()) yield* store.deliver(row, [EXPIRED], 'admin', OPTIONS)
+			assert.deepStrictEqual(yield* store.targets(), [])
+		})
+	)
+
+	test.effect(
+		'a revoked session cannot delete a new registration or alert a different payer',
+		Effect.fnUntraced(function* () {
+			const store = yield* Effect.provideContext(
+				notificationStore,
+				yield* Layer.build(Layer.mock(Apns, {enabled: true}))
+			)
+			yield* store.register({owner, session, token})
+			const [previous] = yield* store.targets()
+			if (previous === undefined) return assert.fail('Expected a phone')
+			yield* store.register({owner: other, session: Option.none(), token})
+			yield* store.deliver(previous, [EXPIRED, SPEND], 'admin', OPTIONS)
+			yield* store.deliver(previous, [EXPIRED, SPEND], 'denied', OPTIONS)
+			const [current] = yield* store.targets()
+			if (current === undefined) return assert.fail('Expected a new registration')
+			yield* store.deliver(current, [EXPIRED, SPEND], 'member', OPTIONS)
+			assert.deepStrictEqual(current.delivered, [])
+			yield* store.deliver(current, [EXPIRED, SPEND], 'denied', OPTIONS)
+			assert.deepStrictEqual(yield* store.targets(), [])
+		})
+	)
+
+	test.effect(
+		'delivers a passive alert with no custom payload or persisted visit time',
+		Effect.fnUntraced(function* () {
+			const sent = yield* Ref.make(0)
+			const apns = Layer.mock(Apns, {
+				enabled: true,
+				sendToDevice: Effect.fnUntraced(function* (
+					target: Parameters<typeof Apns.Service.sendToDevice>[0],
+					kind,
+					body,
+					priority
+				) {
+					assert.strictEqual(target.bundle, 'xyz.mp281x.portfolio')
+					assert.strictEqual(kind, 'alert')
+					assert.strictEqual(priority, 5)
+					assert.deepStrictEqual(body, {
+						aps: {alert: {body: 'Someone visited.', title: 'Visitor'}, 'interruption-level': 'passive'}
+					})
+					yield* Ref.update(sent, Number.increment)
+					return apnsAnswer({channel: Option.none(), reason: Option.none(), status: 200})
+				})
+			})
+			const store = yield* Effect.provideContext(notificationStore, yield* Layer.build(apns))
+			yield* store.register({owner, session: Option.none(), token})
+			const [phone] = yield* store.targets()
+			if (phone === undefined) return assert.fail('Expected a phone')
+			yield* store.deliver(
+				phone,
+				[{audience: {owner}, body: 'Someone visited.', keys: ['visit'], title: 'Visitor'}],
+				'member',
+				{app: 'portfolio', cooldown: '0 seconds', quiet: true}
+			)
+			assert.strictEqual(yield* Ref.get(sent), 1)
+			assert.deepStrictEqual(yield* store.targets(), [phone])
+		})
+	)
+})

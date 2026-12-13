@@ -9,6 +9,7 @@ import {TestClock} from 'effect/testing'
 
 import {UserId} from '@deslop/runtime/shared/auth'
 
+import {exhaustedNotes} from './notifications.ts'
 import {Reader} from './read.ts'
 import {layerOrganizing} from './server.ts'
 import {layerReads} from './workflow.ts'
@@ -44,8 +45,8 @@ const start = Effect.fnUntraced(function* (failing: Ref.Ref<number>, tag: Ref.Re
 			Layer.provideMerge(Layer.mergeAll(Listing.layer, Reader.layer, Pages.layer)),
 			Layer.provideMerge(Notes.layer(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped())),
 			Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
+			Layer.provideMerge(Runs.layer),
 			Layer.provide([
-				Runs.layer,
 				Layer.mock(Sources, {
 					extract: link =>
 						Effect.gen(function* () {
@@ -87,6 +88,7 @@ const start = Effect.fnUntraced(function* (failing: Ref.Ref<number>, tag: Ref.Re
 	const listing = Context.get(context, Listing)
 	return {
 		budgets,
+		exhausted: Effect.provideContext(exhaustedNotes, context),
 		notes,
 		reader: Context.get(context, Reader),
 		reads,
@@ -145,6 +147,26 @@ it.layer(NodeServices.layer)(test => {
 			assert.strictEqual((yield* server.settled).status, 'failed')
 			yield* TestClock.adjust('11 minutes')
 			assert.strictEqual((yield* server.ready).status, 'ready')
+		})
+	)
+
+	test.effect(
+		'waits for all three failed retries and forgets a recovered save',
+		Effect.fnUntraced(function* () {
+			const server = yield* start(yield* Ref.make(4), yield* Ref.make('interface'))
+			yield* server.notes.capture(USER, {id: FIRST, text: POST})
+			assert.strictEqual((yield* server.settled).status, 'failed')
+			yield* TestClock.adjust('69 minutes')
+			assert.deepStrictEqual(yield* server.exhausted, [])
+			yield* TestClock.adjust('2 minutes')
+			assert.strictEqual((yield* server.settled).status, 'failed')
+			assert.deepStrictEqual(
+				Array.map(yield* server.exhausted, group => [group.audience.owner, group.keys]),
+				[[USER, [FIRST]]]
+			)
+			yield* server.notes.retry(USER, FIRST)
+			assert.strictEqual((yield* server.ready).status, 'ready')
+			assert.deepStrictEqual(yield* server.exhausted, [])
 		})
 	)
 

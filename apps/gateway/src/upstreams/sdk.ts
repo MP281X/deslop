@@ -1,25 +1,18 @@
 import {Array, Duration, Effect, HashMap, Option, Predicate, Ref, Schema, pipe} from 'effect'
 import type {Context, Cause} from 'effect'
 
-import {Client, SdkHttpError, StreamableHTTPClientTransport, UnauthorizedError} from '@modelcontextprotocol/client'
+import {Client, SdkHttpError, StreamableHTTPClientTransport} from '@modelcontextprotocol/client'
 import type {Tool} from '@modelcontextprotocol/client'
 import {McpSchema} from 'effect/ai'
 import {Headers} from 'effect/http'
 import type {FetchHttpClient} from 'effect/http'
 
-import {UpstreamError} from '#connections/contract.ts'
+import {FailureReason, UpstreamError, UpstreamExchangeError} from '#connections/contract.ts'
+import {failureOf} from '#connections/failure.ts'
 import type {ClientError} from '#connections/failure.ts'
 
 // The SDK reserves Authorization in per-request headers; its Fetch boundary consumes this private header before sending.
 const REQUEST_AUTHORIZATION = 'x-deslop-mcp-authorization'
-
-// The bearer was refused before the request ran.
-export function legacyRefused(error: ClientError | Cause.TimeoutError) {
-	return (
-		Predicate.isTagged(error, 'UpstreamError') &&
-		(error.cause instanceof UnauthorizedError || (error.cause instanceof SdkHttpError && error.cause.status === 401))
-	)
-}
 
 // Some providers need automatic version negotiation; only this adapter uses the SDK's Promise transport.
 export const connectLegacy = Effect.fn('Sdk.connectLegacy')(function* (
@@ -92,10 +85,32 @@ export const connectLegacy = Effect.fn('Sdk.connectLegacy')(function* (
 		catch: cause => UpstreamError.make({cause}),
 		try: signal => sdk.connect(transport, {signal})
 	})
+	function expired(error: ClientError | Cause.TimeoutError) {
+		return (
+			Predicate.isTagged(error, 'UpstreamError') &&
+			error.cause instanceof SdkHttpError &&
+			error.cause.status === 404 &&
+			transport.sessionId !== undefined
+		)
+	}
 	const negotiated = {
 		callTool: Effect.fnUntraced(function* (tool: McpSchema.Tool, args: Record<string, unknown>) {
-			if (!HashMap.has(yield* Ref.get(descriptors), tool.name)) yield* list()
-			const known = HashMap.get(yield* Ref.get(descriptors), tool.name)
+			if (!HashMap.has(yield* Ref.get(descriptors), tool.name)) {
+				yield* list().pipe(
+					Effect.timeout(Duration.seconds(10)),
+					Effect.mapError(error => failureOf(error, {dispatched: false, expired: expired(error)}))
+				)
+			}
+			const known = Option.getOrUndefined(HashMap.get(yield* Ref.get(descriptors), tool.name))
+			// The SDK may replay on header mismatch if the call has no explicit descriptor.
+			if (known === undefined) {
+				return yield* UpstreamExchangeError.make({
+					expired: false,
+					reason: FailureReason.cases.Unavailable.make({}),
+					unauthorized: false,
+					uncertain: false
+				})
+			}
 			const headers = yield* requestHeaders
 			return yield* Schema.decodeUnknownEffect(McpSchema.CallToolResult)(
 				yield* Effect.tryPromise({
@@ -103,22 +118,13 @@ export const connectLegacy = Effect.fn('Sdk.connectLegacy')(function* (
 					try: signal =>
 						sdk.callTool(
 							{arguments: args, name: tool.name},
-							{
-								headers,
-								signal,
-								timeout: Duration.toMillis(actionDeadline),
-								...Option.match(known, {onNone: () => ({}), onSome: toolDefinition => ({toolDefinition})})
-							}
+							{headers, signal, timeout: Duration.toMillis(actionDeadline), toolDefinition: known}
 						)
 				})
 			)
 		}),
 		// A session server answers 404 to an id it no longer knows.
-		expired: (error: ClientError | Cause.TimeoutError) =>
-			Predicate.isTagged(error, 'UpstreamError') &&
-			error.cause instanceof SdkHttpError &&
-			error.cause.status === 404 &&
-			transport.sessionId !== undefined,
+		expired,
 		instructions: Option.fromUndefinedOr(sdk.getInstructions()),
 		listTools: Effect.fnUntraced(function* () {
 			return yield* Schema.decodeUnknownEffect(Schema.Array(McpSchema.Tool))(

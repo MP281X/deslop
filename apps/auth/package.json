@@ -62,6 +62,9 @@
 			"auth": true,
 			"ios": {
 				"deploymentTarget": "26.0",
+				"entitlements": {
+					"aps-environment": "production"
+				},
 				"icon": "./src/iphone/app.icon",
 				"supportsTablet": true
 			},

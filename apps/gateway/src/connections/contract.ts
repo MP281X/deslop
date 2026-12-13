@@ -40,12 +40,27 @@ export const ServerIcon = Schema.Struct({
 
 export type ConnectionStatus = typeof ConnectionStatus.Type
 // Deslop servers take the caller's token and public ones none, so only a third-party server needs a grant; one without a refresh token cannot be renewed once it expires.
-export const ConnectionStatus = Schema.Literals(['Connected', 'Not connected', 'Expired'])
+export const ConnectionStatus = Schema.Literals([
+	'Connected',
+	'Not connected',
+	'Expired',
+	'Renewal due',
+	'Renewal unconfirmed'
+])
+
+export function callable(server: {readonly status: ConnectionStatus}) {
+	return server.status === 'Connected' || server.status === 'Renewal due'
+}
 
 export type FailureReason = typeof FailureReason.Type
 export const FailureReason = Schema.TaggedUnion({
+	AuthorizationDeclined: {},
+	AwaitingDiscovery: {},
 	HttpStatus: {code: Schema.Int},
+	InvalidCallback: {},
+	InvalidResponse: {},
 	Refused: {},
+	RenewalUnconfirmed: {},
 	Timeout: {},
 	Unauthorized: {},
 	Unavailable: {},
@@ -54,8 +69,13 @@ export const FailureReason = Schema.TaggedUnion({
 
 export function failureMessage(reason: FailureReason) {
 	return FailureReason.match(reason, {
-		HttpStatus: value => `It answered HTTP ${value.code}`,
+		AuthorizationDeclined: Function.constant('Provider declined authorization'),
+		AwaitingDiscovery: Function.constant('Checking tools…'),
+		HttpStatus: value => `Server returned HTTP ${value.code}`,
+		InvalidCallback: Function.constant('Sign-in response did not match this server'),
+		InvalidResponse: Function.constant('Invalid provider response'),
 		Refused: Function.constant('The connection was refused'),
+		RenewalUnconfirmed: Function.constant('Renewal unconfirmed. Sign in again'),
 		Timeout: Function.constant('It did not answer in time'),
 		Unauthorized: Function.constant('Authorization was refused'),
 		Unavailable: Function.constant('Connection unavailable'),
@@ -122,7 +142,8 @@ export class UpstreamError extends Schema.TaggedError<UpstreamError>()('Upstream
 export class UpstreamExchangeError extends Schema.TaggedError<UpstreamExchangeError>()('UpstreamExchangeError', {
 	expired: Schema.Boolean,
 	reason: FailureReason,
-	unauthorized: Schema.Boolean
+	unauthorized: Schema.Boolean,
+	uncertain: Schema.Boolean
 }) {}
 
 // One MCP server everyone with access shares, as its last discovery found it.

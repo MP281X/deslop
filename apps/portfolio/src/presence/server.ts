@@ -7,6 +7,8 @@ import {
 	Function,
 	Layer,
 	MutableHashMap,
+	MutableHashSet,
+	Queue,
 	Number,
 	Option,
 	Predicate,
@@ -58,12 +60,16 @@ export class Presence extends Context.Service<
 	{
 		readonly join: (payload: JoinVisitor, connection: number) => Stream.Stream<Scene, PresenceError>
 		readonly move: (payload: MoveVisitor, connection: number) => Effect.Effect<void, PresenceError>
+		readonly visits: Stream.Stream<void>
 	}
 >()('@deslop/portfolio/presence/server/Presence') {
 	static readonly layer = Layer.effect(
 		this,
 		// Visitor state should not outlive the running room.
 		Effect.gen(function* () {
+			// Only the first meaningful move per live cursor signals a visit. Neither keys nor coordinates enter the queue.
+			const moved = MutableHashSet.empty<VisitorId>()
+			const visits = yield* Queue.sliding<void>(1)
 			const start = yield* DateTime.now
 			const random = yield* SecureRandom.SecureRandom
 			// At most 128 visitors and 256 joined sockets; each socket owns one cursor identity and its own move budget.
@@ -129,7 +135,7 @@ export class Presence extends Context.Service<
 
 			return Presence.of({
 				join: (payload, connection) =>
-					// A connection's trace should include its departure, not just admission.
+					// The lifetime of a visit stays in the room.
 					Stream.withSpan(
 						Stream.unwrap(
 							Effect.gen(function* () {
@@ -186,6 +192,7 @@ export class Presence extends Context.Service<
 														guests: {...scene.guests, [payload.key]: {id: leaving, tabs: guest.tabs - 1}}
 													}
 												}
+												MutableHashSet.remove(moved, leaving)
 												const visitors = Array.filter(scene.visitors, Predicate.not(visitorWithId(leaving)))
 												return {
 													bots: Array.isReadonlyArrayEmpty(visitors) ? [] : scene.bots,
@@ -199,19 +206,16 @@ export class Presence extends Context.Service<
 									return yield* PresenceError.make({message: 'Room capacity reached or connection already joined'})
 								}
 								const own = joined.value
-								return yield* Effect.as(
-									Effect.annotateCurrentSpan('visitorId', own),
-									SubscriptionRef.changes(published).pipe(
-										Stream.map(scene => ({...scene, own})),
-										Stream.buffer({capacity: 1, strategy: 'sliding'})
-									)
+								return SubscriptionRef.changes(published).pipe(
+									Stream.map(scene => ({...scene, own})),
+									Stream.buffer({capacity: 1, strategy: 'sliding'})
 								)
 							})
 						),
 						'Presence.join',
-						{attributes: {'rpc.stream': true}}
+						{sampled: false}
 					),
-				// Anyone may send 20 moves a second per socket, so the span stays unsampled and never reaches Scope; the join's span records the visit.
+				// Anyone may send 20 moves a second per socket, so both presence spans stay unsampled.
 				move: Effect.fn('Presence.move', {sampled: false})(function* (payload, connection) {
 					const id = yield* admit(connection)
 					yield* SubscriptionRef.updateSome(room, scene => {
@@ -223,9 +227,14 @@ export class Presence extends Context.Service<
 							Array.replace(scene.visitors, index, {...visitor, x: payload.x, y: payload.y})
 						)
 						if (visitors === undefined) return Option.none()
+						if (!MutableHashSet.has(moved, id)) {
+							MutableHashSet.add(moved, id)
+							Queue.offerUnsafe(visits, undefined)
+						}
 						return Option.some({...scene, visitors})
 					})
-				})
+				}),
+				visits: Stream.fromQueue(visits)
 			})
 		})
 	)

@@ -5,28 +5,30 @@ import {
 	Duration,
 	Effect,
 	Exit,
+	Fiber,
 	Layer,
+	Number,
+	Ref,
 	Option,
 	Predicate,
 	RcMap,
 	Result,
 	Schema,
 	Scope,
-	Semaphore,
-	pipe
+	Semaphore
 } from 'effect'
 
 import {McpClient, McpClientError, McpProtocol, McpSchema} from 'effect/ai'
 import {FetchHttpClient, Headers, HttpClient, HttpClientRequest} from 'effect/http'
 
 import type {AuthError} from '@deslop/runtime/shared/auth'
-import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 import type {KeyedLock} from '@deslop/runtime/shared/keyed-lock'
+import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
-import {connectLegacy, legacyRefused} from './sdk.ts'
+import {connectLegacy} from './sdk.ts'
 
 import {UpstreamExchangeError} from '#connections/contract.ts'
-import {describe} from '#connections/failure.ts'
+import {failureOf} from '#connections/failure.ts'
 import type {ClientError} from '#connections/failure.ts'
 
 // Sampled healthy Scope handshakes took 24–173 ms; leave headroom within the 20 s discovery budget.
@@ -45,18 +47,6 @@ export type Upstream = {
 	// An MCP App's page, which a tool names in its `_meta.ui.resourceUri`.
 	readonly readResource: (uri: string) => Effect.Effect<McpSchema.ReadResourceResult, ClientError>
 	readonly serverInfo: Option.Option<McpSchema.Implementation>
-}
-
-function failureOf(error: ClientError | Cause.TimeoutError, options: {readonly expired: boolean}) {
-	return UpstreamExchangeError.make({
-		expired: options.expired,
-		reason: describe(error),
-		unauthorized:
-			legacyRefused(error) ||
-			(Predicate.isTagged(error, 'McpClientError') &&
-				Schema.is(McpClientError.HttpError)(error.reason) &&
-				error.reason.status === 401)
-	})
 }
 
 const accessHeaders = Context.Reference<Headers.Headers>('gateway/UpstreamAccess', {defaultValue: () => Headers.empty})
@@ -79,26 +69,67 @@ function unsupportedProtocol(error: McpClientError.McpClientError) {
 }
 
 const acquireSession = Effect.fnUntraced(function* <A, E>(
-	sessions: RcMap.RcMap<string, A, E>,
-	url: string,
-	lock: KeyedLock<string>
+	sessions: RcMap.RcMap<string, {ready: Fiber.Fiber<A, E>; waiters: Ref.Ref<number>}>,
+	lock: KeyedLock<string>,
+	url: string
 ) {
+	function invalidate(ready: Fiber.Fiber<A, E>) {
+		return Effect.gen(function* () {
+			if (Option.getOrUndefined(yield* RcMap.getOption(sessions, url))?.ready === ready) {
+				yield* RcMap.invalidate(sessions, url)
+			}
+		})
+	}
+
 	const borrower = yield* Effect.scope
 	const acquisition = yield* Scope.fork(sessions.scope)
-	return yield* RcMap.get(sessions, url).pipe(
+
+	return yield* Effect.acquireUseRelease(
+		lock(
+			url,
+			Effect.tap(RcMap.get(sessions, url), entry => Ref.update(entry.waiters, Number.increment))
+		),
+		entry =>
+			Fiber.join(entry.ready).pipe(
+				Effect.timeout(SESSION_DEADLINE),
+				Effect.map(session => ({discard: Effect.scoped(lock(url, invalidate(entry.ready))), session}))
+			),
+		(entry, exit) =>
+			lock(
+				url,
+				Effect.gen(function* () {
+					const waiting = yield* Ref.updateAndGet(entry.waiters, Number.decrement)
+					if (Exit.isFailure(exit) && (!Exit.hasInterrupts(exit) || waiting === 0)) {
+						yield* invalidate(entry.ready)
+					}
+				})
+			)
+	).pipe(
 		Effect.provideService(Scope.Scope, acquisition),
-		Effect.timeout(SESSION_DEADLINE),
-		// The next borrower must not see the failed entry.
-		Effect.onExitIf(Exit.isFailure, () => RcMap.invalidate(sessions, url)),
-		acquiring => lock(url, acquiring),
 		Effect.onExit(exit => {
 			if (Exit.isSuccess(exit)) return Scope.addFinalizerExit(borrower, ended => Scope.close(acquisition, ended))
-			// Start closing the abandoned lookup without waiting for its session DELETE.
+			if (Exit.hasInterrupts(exit)) return Scope.close(acquisition, exit)
+			// A slow upstream DELETE cannot hold up the next handshake.
 			return Effect.asVoid(
 				Effect.forkIn(Scope.close(acquisition, exit), sessions.scope, {startImmediately: true, uninterruptible: true})
 			)
 		})
 	)
+})
+
+// Only membership changes take the URL lock. Waiters share a handshake without holding it.
+const makePool = Effect.fnUntraced(function* <A, E>(connect: (url: string) => Effect.Effect<A, E, Scope.Scope>) {
+	const lock = yield* keyedLock<string>()
+	const sessions = yield* RcMap.make({
+		idleTimeToLive: Duration.hours(1),
+		lookup: Effect.fnUntraced(function* (url: string) {
+			return {ready: yield* Effect.forkScoped(connect(url)), waiters: yield* Ref.make(0)}
+		})
+	})
+	return {
+		acquire: (url: string) => acquireSession(sessions, lock, url),
+		forget: (url: string) => lock(url, RcMap.invalidate(sessions, url))
+	}
 })
 
 function negotiate<A, B, E, R, R2>(
@@ -158,48 +189,36 @@ const makeConnector = Effect.gen(function* () {
 const makeSessions = Effect.fnUntraced(function* (
 	connect: (url: string) => Effect.Effect<Upstream, ClientError, Scope.Scope>
 ) {
-	// One lock per URL guards opening and invalidating its session, never the remote call.
-	const lock = yield* keyedLock<string>()
-	// How many requests one upstream runs at once; the rest wait their turn inside the deadline.
+	const pool = yield* makePool(connect)
 	const slots = yield* RcMap.make({lookup: (_url: string) => Semaphore.make(8)})
-	// A session no borrower has used for an hour ends, including sessions started by a failed Add.
-	const sessions = yield* RcMap.make({idleTimeToLive: Duration.hours(1), lookup: connect})
 	const execute = Effect.fnUntraced(function* <A>(
 		authorize: Effect.Effect<{headers: Headers.Headers; url: string}, AuthError>,
 		run: (upstream: Upstream) => Effect.Effect<A, ClientError>
 	) {
 		// Removal, replacement and expiry are checked again before a rejected session is reopened.
 		const access = yield* authorize
-		const session = yield* acquireSession(sessions, access.url, lock).pipe(
+		yield* Semaphore.takeScoped(yield* RcMap.get(slots, access.url), 1).pipe(
+			Effect.timeout(SESSION_DEADLINE),
+			Effect.mapError(error => failureOf(error, {dispatched: false, expired: false}))
+		)
+		const borrowed = yield* pool.acquire(access.url).pipe(
 			Effect.provideService(accessHeaders, access.headers),
-			Effect.mapError(error => failureOf(error, {expired: false}))
+			Effect.mapError(error => failureOf(error, {dispatched: false, expired: false}))
 		)
 		// A slow upstream action must not hold up discovery or another action.
-		const result = yield* pipe(
-			run(session),
-			Semaphore.withPermit(yield* RcMap.get(slots, access.url)),
+		const result = yield* run(borrowed.session).pipe(
 			Effect.timeout(ACTION_DEADLINE),
 			Effect.provideService(accessHeaders, access.headers),
 			Effect.result
 		)
 		if (Result.isSuccess(result)) return result.success
-		const failure = failureOf(result.failure, {expired: session.expired(result.failure)})
-		if (failure.expired || failure.unauthorized) {
-			yield* lock(
-				access.url,
-				Effect.gen(function* () {
-					// A delayed failure from an old session must not invalidate a newer one.
-					if (Option.getOrUndefined(yield* RcMap.getOption(sessions, access.url)) === session) {
-						yield* RcMap.invalidate(sessions, access.url)
-					}
-				})
-			)
-		}
+		const failure = failureOf(result.failure, {dispatched: true, expired: borrowed.session.expired(result.failure)})
+		if (failure.expired || failure.unauthorized) yield* borrowed.discard
 		return yield* failure
-	})
+	}, Effect.scoped)
 	return {
 		forget: Effect.fn('Upstreams.forget')(function* (url: string) {
-			yield* lock(url, RcMap.invalidate(sessions, url))
+			yield* pool.forget(url)
 		}),
 		use: Effect.fn('Upstreams.use')(function* <A>(
 			authorize: Effect.Effect<{headers: Headers.Headers; url: string}, AuthError>,
@@ -219,7 +238,7 @@ const makeSessions = Effect.fnUntraced(function* (
 				}
 			}
 			return yield* result.failure
-		}, Effect.scoped)
+		})
 	}
 })
 
@@ -228,7 +247,7 @@ export class Upstreams extends Context.Service<Upstreams>()('@deslop/gateway/ups
 }) {
 	static readonly layer = Layer.effect(Upstreams, Upstreams.make)
 
-	static readonly acquireSession = acquireSession
+	static readonly makePool = makePool
 	static readonly makeSessions = makeSessions
 	static readonly negotiate = negotiate
 }

@@ -4,6 +4,7 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Equal,
 	Layer,
 	Match,
 	Option,
@@ -220,7 +221,7 @@ export class Connections extends Context.Service<
 				if (
 					Array.isReadonlyArrayEmpty(
 						yield* pipe(
-							storage.deleteConnection(id),
+							storage.deleteConnection(connection),
 							Reactivity.mutation(['connections', 'connectionCalls']),
 							withReactivity,
 							Effect.mapError(connectionFailure('Cannot change this MCP connection'))
@@ -233,20 +234,21 @@ export class Connections extends Context.Service<
 			}),
 			report: Effect.fn('Connections.report')(function* (id, generation, outcome) {
 				yield* Effect.annotateCurrentSpan({outcome: outcome._tag, serverId: id})
-				yield* storage.change(id, generation, () =>
-					Match.valueTags(outcome, {
-						Discovered: discovered => ({
-							error: Option.none(),
-							icons: discovered.icons,
-							instructions: discovered.instructions,
-							tools: Array.length(discovered.tools)
+				yield* storage.change(
+					id,
+					generation,
+					() =>
+						Match.valueTags(outcome, {
+							Discovered: discovered => ({
+								error: Option.none(),
+								icons: discovered.icons,
+								instructions: discovered.instructions,
+								tools: Array.length(discovered.tools)
+							}),
+							Failed: failure => ({error: Option.some(failure.error)})
 						}),
-						Failed: failure => ({error: Option.some(failure.error)})
-					})
+					Predicate.isTagged(outcome, 'Discovered') ? Option.some(outcome.tools) : Option.none()
 				)
-				if (Predicate.isTagged(outcome, 'Discovered')) {
-					yield* storage.setTools(id, generation, outcome.tools)
-				}
 			}),
 			target: Effect.fn('Connections.target')(function* (id: ServerId) {
 				return yield* existing(storage.findTarget({id, now: yield* DateTime.now}))
@@ -255,15 +257,12 @@ export class Connections extends Context.Service<
 				Stream.withSpan(storage.reports(period), 'Connections.usage', {attributes: {period, 'rpc.stream': true}}),
 			// The list is read again after each change and once a minute, so an expired provider shows as expired.
 			watch: user =>
-				sql.reactive(['connections'], list).pipe(
-					Stream.merge(
-						Stream.tick(Duration.minutes(1)).pipe(
-							Stream.drop(1),
-							Stream.mapEffect(() => list)
-						)
-					),
-					// A slow reader gets only the newest list.
+				sql.reactive(['connections'], Effect.void).pipe(
+					Stream.merge(Stream.drop(Stream.tick(Duration.minutes(1)), 1)),
+					// Coalesce invalidations before reading so a slow expiry check cannot overwrite a newer report.
 					Stream.buffer({capacity: 1, strategy: 'sliding'}),
+					Stream.mapEffect(() => list),
+					Stream.changesWith((previous, next) => Equal.equals(previous, next)),
 					Stream.withSpan('Connections.watch', {attributes: {'rpc.stream': true, userId: user.id}})
 				)
 		})

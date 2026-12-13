@@ -28,7 +28,10 @@ export const gatewayHttp = HttpRouter.middleware()(
 			const resolved = yield* Effect.result(gateway.resolve(tool.params.name, request.headers))
 			if (Result.isSuccess(resolved)) return yield* Effect.provideService(app, callingConnection, resolved.success)
 			// A tool the Gateway cannot route is shown to the agent as a failed tool result, in the shape of the request's protocol.
-			const result = {content: [{text: resolved.failure.message, type: 'text'}], isError: true}
+			const result = {
+				content: [{text: `${resolved.failure.message}. The action did not run.`, type: 'text'}],
+				isError: true
+			}
 			return HttpServerResponse.jsonUnsafe({
 				id: tool.id,
 				jsonrpc: '2.0',

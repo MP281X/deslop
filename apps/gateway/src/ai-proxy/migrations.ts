@@ -161,5 +161,11 @@ export const migrations = {
 	'0013_key_added': Effect.flatMap(
 		SqlClient.SqlClient,
 		sql => sql`ALTER TABLE ai_keys ADD COLUMN addedAt INTEGER NOT NULL DEFAULT 0`
-	)
+	),
+	// Earlier calls are already settled. Only new receipts need a stable id.
+	'0014_ai_receipts': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE ai_calls ADD COLUMN id TEXT`
+		yield* sql`CREATE UNIQUE INDEX ai_calls_id ON ai_calls (id) WHERE id IS NOT NULL`
+	})
 }

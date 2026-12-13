@@ -72,5 +72,21 @@ export const migrations = {
 			name TEXT NOT NULL,
 			PRIMARY KEY (serverId, position)
 		) STRICT, WITHOUT ROWID`
-	)
+	),
+	// An absent lifetime stays unknown. An interrupted rotation cannot reuse a possibly spent token.
+	'0006_grant_renewal': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`CREATE TABLE grants_new (
+			serverId TEXT PRIMARY KEY REFERENCES connections (id) ON DELETE CASCADE,
+			accessToken TEXT NOT NULL,
+			refreshToken TEXT,
+			expiresAt REAL,
+			clientId TEXT NOT NULL,
+			tokenEndpoint TEXT NOT NULL,
+			renewalPending INTEGER NOT NULL CHECK (renewalPending IN (0, 1))
+		) STRICT`
+		yield* sql`INSERT INTO grants_new SELECT serverId, accessToken, refreshToken, expiresAt, clientId, tokenEndpoint, 0 FROM connection_grants`
+		yield* sql`DROP TABLE connection_grants`
+		yield* sql`ALTER TABLE grants_new RENAME TO connection_grants`
+	})
 }

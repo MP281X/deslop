@@ -16,6 +16,7 @@ import {MetricReads} from '#metrics/server.ts'
 import {searchToolHandlers, searchTools} from '#search/handlers.ts'
 import {Search} from '#search/server.ts'
 import {telemetryHandlers} from '#telemetry/handlers.ts'
+import {scopeNotifications} from '#telemetry/notifications.ts'
 import {Telemetry} from '#telemetry/server.ts'
 import {traceAppHandlers, traceAppResource, traceAppTools} from '#traces/mcp-app.ts'
 import icon from '#web/icon.svg'
@@ -32,6 +33,7 @@ runApp({
 	icon,
 	routes: Layer.provide(
 		Layer.mergeAll(
+			scopeNotifications,
 			ingestionHttp,
 			layerRpc({group: RpcContracts, handlers: Layer.mergeAll(telemetryHandlers, activityHandlers, metricRpcHandlers)}),
 			layerMcp({

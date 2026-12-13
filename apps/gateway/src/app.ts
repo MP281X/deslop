@@ -122,13 +122,8 @@ const Screen = definition.make({
 							}
 						})
 					),
-				// The list waits until the keys or the servers are read; then a list that failed, or the saved view, says so under its title.
 				lists: {
-					note: pipe(
-						saved ? savedNotice(model.servers) : servers.problem,
-						Option.orElse(() => keys.problem),
-						Option.filter(() => listed)
-					),
+					note: saved && listed ? savedNotice(model.servers) : Option.none<string>(),
 					read: listed
 						? READY
 						: pipe(
