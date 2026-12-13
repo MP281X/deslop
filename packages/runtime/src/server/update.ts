@@ -23,7 +23,7 @@ import {HttpClientRequest, HttpClientResponse} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
 import {SqlError} from 'effect/sql'
 
-import {AppError, executeProcess} from '#server/process.ts'
+import {AppError, excerpt, executeProcess} from '#server/process.ts'
 import {restartService} from '#server/services.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
 import {AppVersion, RUNTIME_PATH, RuntimeConfig} from '#shared/schema.ts'
@@ -141,12 +141,36 @@ const versionIn = Effect.fnUntraced(function* (directory: string) {
 	)).version
 })
 
+// The version whose promotion is not confirmed: written before its restart and removed once it serves, so one that failed, or whose update was killed midway, is not promoted again by every timer run.
+const unconfirmedFile = Effect.fnUntraced(function* (name: string) {
+	return (yield* Path.Path).join(yield* serviceDirectory(name), 'unconfirmed')
+})
+
+const unconfirmedVersion = Effect.fnUntraced(function* (name: string) {
+	const file = yield* unconfirmedFile(name)
+	return Option.map(yield* Effect.option((yield* FileSystem.FileSystem).readFileString(file)), String.trim)
+})
+
+const markUnconfirmed = Effect.fnUntraced(function* (name: string, version: AppVersion) {
+	const fs = yield* FileSystem.FileSystem
+	const file = yield* unconfirmedFile(name)
+	yield* fs.writeFileString(`${file}.next`, version, {mode: 0o600})
+	yield* fs.rename(`${file}.next`, file)
+})
+
+const markServing = Effect.fnUntraced(function* (name: string, version: AppVersion) {
+	if (!Option.contains(yield* unconfirmedVersion(name), version)) return
+	yield* (yield* FileSystem.FileSystem).remove(yield* unconfirmedFile(name), {force: true})
+})
+
 // Waits for the linked release to answer as itself and records it as the last one that served.
 export const confirmRelease = Effect.fn('Update.confirmRelease')(function* (name: string, url: string) {
 	const path = yield* Path.Path
 	const linked = yield* (yield* FileSystem.FileSystem).readLink(path.join(yield* serviceDirectory(name), 'current'))
-	yield* serving(url, name, yield* versionIn(linked))
+	const version = yield* versionIn(linked)
+	yield* serving(url, name, version)
 	yield* linkRelease(name, 'serving', linked)
+	yield* markServing(name, version)
 })
 
 function startRelease(name: string, url: string, release: string) {
@@ -195,7 +219,7 @@ const promoteRelease = Effect.fnUntraced(function* (
 				const label = yield* describeRelease(name, release)
 				return Exit.match(exit, {
 					onFailure: cause =>
-						`${label} did not start serving again either; the service is down: ${Cause.pretty(cause)}`,
+						`${label} did not start serving again either; the service is down: ${excerpt(Cause.pretty(cause))}`,
 					onSuccess: () => `${label} is serving again`
 				})
 			})
@@ -204,7 +228,7 @@ const promoteRelease = Effect.fnUntraced(function* (
 	return yield* AppError.make({
 		cause: Option.some(promoted.cause),
 		exitCode: Option.none(),
-		message: `${yield* describeRelease(name, target)} did not start serving: ${Cause.pretty(promoted.cause)}. ${restored}`
+		message: `${yield* describeRelease(name, target)} did not start serving: ${excerpt(Cause.pretty(promoted.cause))}. ${restored}`
 	})
 })
 
@@ -231,15 +255,26 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 	const releases = path.join(root, 'releases')
 	const current = yield* fs.readLink(path.join(root, 'current'))
 	const recorded = yield* Effect.option(fs.readLink(path.join(root, 'serving')))
-	const linked = yield* releaseToRun(name, current, recorded)
-	const running = yield* versionIn(linked)
+	const found = yield* releaseToRun(name, current, recorded)
+	const unconfirmed = yield* unconfirmedVersion(name)
 	// An update killed after it linked a release, or after that release failed to start, leaves the service on another one or down; it is brought back before anything is downloaded.
-	const restarted = linked !== current || Exit.isFailure(yield* Effect.exit(serving(url, name, running)))
+	const restarted = found !== current || Exit.isFailure(yield* Effect.exit(serving(url, name, yield* versionIn(found))))
+	// A down release never confirmed to serve does not go first: the recorded one does, and the unconfirmed one only if that fails.
+	const fallback = Option.filter(recorded, release => release !== found)
+	const linked =
+		restarted &&
+		Option.contains(unconfirmed, yield* versionIn(found)) &&
+		Option.isSome(fallback) &&
+		(yield* releaseExists(fallback.value))
+			? fallback.value
+			: found
 	if (restarted) {
-		yield* Effect.uninterruptible(promoteRelease(name, url, linked, recorded))
+		yield* Effect.uninterruptible(promoteRelease(name, url, linked, linked === found ? recorded : Option.some(found)))
 	} else {
 		yield* linkRelease(name, 'serving', linked)
 	}
+	const running = yield* versionIn(linked)
+	yield* markServing(name, running)
 	const latest = (yield* fetchDecoded(
 		HttpClientRequest.get(`https://registry.npmjs.org/@deslop%2f${name}/latest`),
 		response =>
@@ -251,6 +286,9 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 	)).version
 	if (latest === running) {
 		return restarted ? `${name} ${running} was not serving; it is serving now\n` : `${name} ${running} is current\n`
+	}
+	if (Option.contains(unconfirmed, latest)) {
+		return `${name} ${latest} did not serve when it was last promoted; ${running} stays until a newer release is published\n`
 	}
 	const npm = yield* updaterNpm
 	const directory = path.join(releases, latest)
@@ -299,6 +337,8 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 			message: 'An npm staging directory was left behind'
 		})
 	)
+	// Written before the restart, so a run killed while promoting still finds it.
+	yield* markUnconfirmed(name, latest)
 	yield* Effect.uninterruptible(
 		promoteRelease(name, url, path.join(directory, 'node_modules', '@deslop', name), Option.some(linked))
 	)

@@ -292,22 +292,50 @@
 	overscroll-behavior-y: contain;
 }
 
+/* The skeleton draws a section header and rows at their own heights, so the content that replaces it lands where it stood. */
 .split-bones {
 	display: flex;
 	flex-direction: column;
-	gap: 14px;
-	padding: 18px 14px;
 }
 
 .split-bone {
+	align-items: center;
+	border-block-end: 1px solid var(--lyra-border-subtle);
+	box-sizing: border-box;
+	display: flex;
+	flex: none;
+	min-height: 37px;
+	padding-inline: 14px;
+}
+
+.split-bone[data-kind='head'] {
+	min-height: 31px;
+}
+
+.split-bone::before {
 	background: var(--split-hover);
-	border-radius: 0;
+	content: '';
 	height: 11px;
 	width: 60%;
 }
 
-.split-bone:nth-child(odd) {
+.split-bone[data-kind='head']::before {
+	height: 8px;
+	width: 22%;
+}
+
+.split-bone:nth-child(odd)::before {
 	width: 44%;
+}
+
+/* Read by a screen reader, never drawn. */
+.split-hidden {
+	clip-path: inset(50%);
+	height: 1px;
+	overflow: hidden;
+	position: absolute;
+	white-space: nowrap;
+	width: 1px;
 }
 
 .split-state {
@@ -636,6 +664,8 @@
 }
 
 .split-row-label:focus-visible,
+.split-head > h1:focus-visible,
+.split-page:focus-visible,
 .split-back:focus-visible,
 .split-button:focus-visible,
 .split-range > button:focus-visible,

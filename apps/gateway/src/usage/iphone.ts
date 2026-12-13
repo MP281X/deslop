@@ -6,7 +6,7 @@ import {BoardState} from '@deslop/components/native/mirror'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {list, row, rowAction, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
-import {placeholderList, unavailable, unavailableView} from '@deslop/components/native/states'
+import {loadingView, unavailable, unavailableView} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {READY, shownItem} from '@deslop/components/panes'
 import type {PaneRead} from '@deslop/components/panes'
@@ -33,7 +33,7 @@ export function home(
 ) {
 	if (Array.isReadonlyArrayEmpty(directory.keys) && Array.isReadonlyArrayEmpty(directory.servers)) {
 		// One list answered empty while the other is still read, or failed: nothing is known to be missing yet.
-		if (screen.keys.loading || screen.servers.loading) return placeholderList<never>(system, 'loading')
+		if (screen.keys.loading || screen.servers.loading) return loadingView<never>(system)
 		return pipe(
 			Array.map([screen.servers, screen.keys], read =>
 				Option.map(read.problem, problem => ({problem, retry: read.retry}))

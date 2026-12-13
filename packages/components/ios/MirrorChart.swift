@@ -46,6 +46,8 @@ struct MirrorChart: View {
   let ticks: [MirrorTickValue]
   let readouts: [String]
   let span: String
+  // What VoiceOver names the chart; swiping up or down moves the slot as a finger would, and reads its readout.
+  let label: String
   // The slot under the finger, nil when it lifts.
   let scrubbing: (Int?) -> Void
   @State private var scrub: Double?
@@ -181,6 +183,34 @@ struct MirrorChart: View {
         scrub = nil
       }
     }
+    // One VoiceOver element: its name, the slot's readout or the span it covers, and the slots one swipe at a time.
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(label.isEmpty ? "Chart" : label)
+    .accessibilityValue(spoken)
+    .accessibilityAdjustableAction { direction in
+      guard slots > 0, !readouts.isEmpty else { return }
+      switch direction {
+      case .increment: scrub = Double(min(slots - 1, (slot ?? -1) + 1))
+      case .decrement: scrub = Double(max(0, (slot ?? slots) - 1))
+      @unknown default: break
+      }
+    }
+    .accessibilityAction(named: Text("Show total")) { scrub = nil }
+  }
+
+  // The slot's readout while one is chosen; else the first and last readouts, or that the span is empty.
+  private var spoken: String {
+    if isEmpty { return "Nothing in this range" }
+    if readouts.isEmpty { return "Updating" }
+    if let slot, readouts.indices.contains(slot) {
+      let values = [up, down].compactMap { bars -> String? in
+        guard bars.contains(where: { $0.value != nil }) else { return nil }
+        return bars.filter { Int($0.x) == slot }.compactMap(\.value).reduce(0, +).formatted()
+      }
+      return ([readouts[slot]] + values).joined(separator: ", ")
+    }
+    guard let first = readouts.first(where: { !$0.isEmpty }), let last = readouts.last(where: { !$0.isEmpty }) else { return "" }
+    return first == last ? first : "\(first) to \(last)"
   }
 }
 

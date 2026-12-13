@@ -185,11 +185,12 @@ const flushOnLeave = Effect.fnUntraced(function* (
 				runFlush(drain)
 			})
 		),
+		// Leaving drains inline: a flush forked here would be interrupted by the closing scope that started it. A stalled exporter holds the leave up only so long.
 		stop =>
-			Effect.sync(() => {
-				stop()
-				runFlush(drain)
-			})
+			Effect.sync(stop).pipe(
+				Effect.andThen(Effect.timeoutOption(drain, '2 seconds')),
+				Effect.withSpan('Telemetry.flushOnLeave')
+			)
 	)
 })
 

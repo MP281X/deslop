@@ -29,6 +29,7 @@ final class MirrorChartProps: UIBaseViewProps {
   @Field var ticks: [MirrorTick] = []
   @Field var readouts: [String] = []
   @Field var span: String = ""
+  @Field var label: String = ""
   var onScrub = EventDispatcher()
 }
 
@@ -47,6 +48,7 @@ struct MirrorChartView: ExpoSwiftUI.View {
       ticks: props.ticks.map(\.value),
       readouts: props.readouts,
       span: props.span,
+      label: props.label,
       scrubbing: { slot in props.onScrub(["scrub": slot ?? -1]) }
     )
   }

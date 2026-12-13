@@ -11,6 +11,8 @@ import type {MirrorBar, MirrorTick} from '#src/shared/slots.ts'
 export type MirrorOptions = {
 	// Each half's bars, one slot apart, every stack in the order drawn outward from the centre line; `y` is a fraction of the half's height.
 	readonly down: readonly MirrorBar[]
+	// What VoiceOver names the chart, such as `Tokens`; its value is the slot's readout, which swiping up or down moves as a finger would.
+	readonly label?: string | undefined
 	// What a finger dragging across names for each slot, such as its time; the chart itself moves the rule and shows it.
 	readonly readouts: readonly string[]
 	readonly slots: number
@@ -48,6 +50,7 @@ export function MirrorChart<M>(options: MirrorOptions) {
 		.prop('ticks', options.ticks)
 		.prop('readouts', options.readouts)
 		.prop('span', options.span)
+		.prop('label', options.label ?? '')
 }
 
 const BoardMessage = UiSchema.TaggedEnum({Scrubbed: {slot: Schema.OptionFromUndefinedOr(Schema.Finite)}})

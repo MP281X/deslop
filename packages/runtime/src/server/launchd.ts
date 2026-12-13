@@ -117,5 +117,5 @@ export function agentStatus(name: string) {
 }
 
 export function restartAgent(name: string) {
-	return Effect.timeout(executeProcess('launchctl', ['kickstart', '-k', `${domain()}/deslop-${name}`]), '30 seconds')
+	return executeProcess('launchctl', ['kickstart', '-k', `${domain()}/deslop-${name}`])
 }
