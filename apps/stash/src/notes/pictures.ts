@@ -4,14 +4,14 @@ import {Digest} from 'effect/crypto'
 import type {SqlClient} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
-import {ImageType, Note, NoteId, NotesError} from './contract.ts'
+import {ImageType, Note, NoteId, NotePicture, NotesError} from './contract.ts'
 import type {Image} from './contract.ts'
 import {coverName} from './cover.ts'
 
 type Folder = typeof Folder.Type
 // Old documents own their note id's directory. New ones own a fresh directory per read.
 const Folder = Schema.String.check(Schema.isPattern(/^(?:[a-fA-F0-9-]+|\.read-[a-zA-Z0-9]+)$/u))
-type Stored = typeof Stored.Type
+export type Stored = typeof Stored.Type
 const Stored = Schema.Struct({fingerprint: Schema.OptionFromNullOr(Schema.String), folder: Folder, type: ImageType})
 
 export type Staged = {
@@ -29,7 +29,7 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 	})
 	const insert = SqlSchema.void({
 		Request: Schema.NonEmptyArray(Schema.Struct({...Stored.fields, noteId: NoteId, position: Schema.Int})),
-		execute: rows => sql`INSERT INTO note_pictures ${sql.insert(rows)}`
+		execute: rows => sql`INSERT INTO ${sql(NotePicture.table)} ${sql.insert(rows)}`
 	})
 
 	// A repeated first slide changes which image the other posts show too.

@@ -581,9 +581,6 @@ importers:
       expo-file-system:
         specifier: latest
         version: 58.0.17(expo@58.1.2(@babel/core@7.29.17(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
-      expo-notifications:
-        specifier: latest
-        version: 58.1.11(expo@58.1.2(@babel/core@7.29.17(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
       expo-secure-store:
         specifier: latest
         version: 58.0.4(expo@58.1.2(@babel/core@7.29.17(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.17(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))

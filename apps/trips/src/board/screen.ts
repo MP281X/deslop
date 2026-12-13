@@ -14,7 +14,7 @@ import type {Account} from '@deslop/runtime/shared/schema'
 import {RpcContracts} from '#contracts'
 import type {FlightsReadFailure} from '#reads'
 
-import {reduceFlights, reduceDocuments, documentKey, changed, applyBooking, withAcknowledgement} from './shared.ts'
+import {reduceFlights, reduceDocuments, documentKey, changed, applyBooking} from './shared.ts'
 
 import type {RunningActivities} from '#activities/contract.ts'
 import {FlightsError} from '#flights/contract.ts'
@@ -36,6 +36,26 @@ import type {PushPhone} from '#push/screen.ts'
 import {registerPhone, restoreActivities} from '#push/screen.ts'
 
 const EMPTY: ReadBoard = {cut: Option.none(), documents: [], flights: []}
+
+// A failed subscription can carry the board seen before a save. Keep the error and the newer acknowledgement together.
+export function withAcknowledgement(
+	arriving: AsyncResult.AsyncResult<ReadBoard, FlightsReadFailure>,
+	saved: Option.Option<ReadBoard>
+) {
+	if (AsyncResult.isFailure(arriving) && isDeniedCause(arriving.cause)) return arriving
+	return Option.match(saved, {
+		onNone: () => arriving,
+		onSome: board =>
+			AsyncResult.map(arriving, found =>
+				Option.exists(
+					Option.all([found.cut, board.cut]),
+					cuts => cuts[0].epoch === cuts[1].epoch && cuts[0].revision < cuts[1].revision
+				)
+					? board
+					: found
+			)
+	})
+}
 
 // The bookings the share sheet queued on the iPhone: a look at what is still on its way, and sending one again or letting it go.
 export type ShareQueue = {

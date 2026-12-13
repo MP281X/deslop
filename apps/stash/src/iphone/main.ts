@@ -1,9 +1,10 @@
-import {Effect, Layer, Option, Queue, Schema, Stream} from 'effect'
+import {Effect, Layer, Option, Schema} from 'effect'
 
 import {Router} from 'effect/ui'
-import {AppState, Linking} from 'react-native'
+import {Linking} from 'react-native'
 
 import {registerPhone} from '@deslop/components/native/app'
+import {activation} from '@deslop/runtime/iphone/notifications'
 import {nativeSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
@@ -14,18 +15,6 @@ import {StashPhone} from '#home/iphone.ts'
 import {StashNative} from '#media/iphone.ts'
 import {NotesError} from '#notes/contract.ts'
 import {atDevice} from '#notes/shared.ts'
-
-const activation = Stream.callback<void>(queue =>
-	Effect.acquireRelease(
-		Effect.sync(() => {
-			Queue.offerUnsafe(queue, undefined)
-			return AppState.addEventListener('change', state => {
-				if (state === 'active') Queue.offerUnsafe(queue, undefined)
-			})
-		}),
-		listener => Effect.sync(() => listener.remove())
-	)
-)
 
 // The phone opens posts in their apps, and hands over, resends or lets go of the saves the share extension queued; saves arrive only by share.
 const layerDevice = Layer.succeed(Device, {

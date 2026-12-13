@@ -8,7 +8,7 @@ import {FlightsError, TicketSource} from './contract.ts'
 import type {ReadBoard} from './contract.ts'
 import {ImportIntent, bookingFile, emptyBooking, PickedBooking, shownBoard, startBooking} from './screen.ts'
 
-import {withAcknowledgement} from '#board/shared.ts'
+import {withAcknowledgement} from '#board/screen.ts'
 
 it('opens a dropped booking in the Paste draft and refuses a second input until it finishes', () => {
 	const input = bookingFile(

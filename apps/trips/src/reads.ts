@@ -114,7 +114,7 @@ export class ImportBooking extends Command.Service<ImportBooking>()('Trips/Impor
 						if (Option.isNone(registry.get(reads.owner))) {
 							return yield* FlightsError.make({cause: Option.none(), message: 'Sign in to save a booking.'})
 						}
-						function send(file: TicketSelection) {
+						function send(file: PickedBooking) {
 							return file.read.pipe(
 								Effect.flatMap(ticket => reads.save(registry, generation, {id: file.id, source: ticket})),
 								Effect.timeoutOrElse({

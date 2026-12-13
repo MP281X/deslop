@@ -60,7 +60,6 @@
 		"effect": "latest",
 		"expo": "latest",
 		"expo-file-system": "latest",
-		"expo-notifications": "latest",
 		"expo-secure-store": "latest",
 		"expo-system-ui": "latest",
 		"expo-web-browser": "latest",
@@ -84,8 +83,7 @@
 			},
 			"name": "Trips",
 			"plugins": [
-				"expo-secure-store",
-				"expo-notifications"
+				"expo-secure-store"
 			],
 			"serverPlist": true,
 			"shareIcon": "src/iphone/app.icon/Assets/icon.png",

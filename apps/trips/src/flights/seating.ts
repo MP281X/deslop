@@ -46,7 +46,7 @@ function differ(left: Option.Option<string>, right: Option.Option<string>) {
 	return Option.exists(left, one => Option.exists(right, other => other !== one))
 }
 
-export function agree(left: Option.Option<string>, right: Option.Option<string>) {
+function agree(left: Option.Option<string>, right: Option.Option<string>) {
 	return Option.isSome(left) && Equal.equals(left, right)
 }
 

@@ -1,11 +1,6 @@
 import {Array, DateTime, Option, Order, pipe} from 'effect'
 
-import {AsyncResult} from 'effect/reactivity'
-
-import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {listReducer} from '@deslop/runtime/shared/list'
-
-import type {FlightsReadFailure} from '#reads'
 
 import type {BookingImport, Flight, FlightDocument, ReadBoard} from '#flights/contract.ts'
 import {byDeparture} from '#flights/shared.ts'
@@ -49,24 +44,4 @@ export function applyBooking(board: ReadBoard, booking: BookingImport): ReadBoar
 		documents: changed(docPatch) ? reduceDocuments(board.documents, {...docPatch, reset: false}) : board.documents,
 		flights: changed(patch) ? reduceFlights(board.flights, {...patch, reset: false}) : board.flights
 	}
-}
-
-// A failed subscription can carry the board seen before a save. Keep the error and the newer acknowledgement together.
-export function withAcknowledgement(
-	arriving: AsyncResult.AsyncResult<ReadBoard, FlightsReadFailure>,
-	saved: Option.Option<ReadBoard>
-) {
-	if (AsyncResult.isFailure(arriving) && isDeniedCause(arriving.cause)) return arriving
-	return Option.match(saved, {
-		onNone: () => arriving,
-		onSome: board =>
-			AsyncResult.map(arriving, found =>
-				Option.exists(
-					Option.all([found.cut, board.cut]),
-					cuts => cuts[0].epoch === cuts[1].epoch && cuts[0].revision < cuts[1].revision
-				)
-					? board
-					: found
-			)
-	})
 }

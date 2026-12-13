@@ -18,7 +18,7 @@ const ReadNote = Workflow.make('ReadNote', {
 	payload: {id: NoteId, version: Schema.Int}
 })
 
-type Read = typeof ReadNote.payloadSchema.Type
+export type Read = typeof ReadNote.payloadSchema.Type
 
 const superseded = NotesError.make({
 	cause: Option.none(),

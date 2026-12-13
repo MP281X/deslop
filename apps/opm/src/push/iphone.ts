@@ -17,7 +17,6 @@ import {ChapterIdentity} from '#chapters/contract.ts'
 
 type Token = typeof Token.Type
 const Token = Schema.Struct({data: Schema.String, type: Schema.Literal('ios')})
-const bundle = Schema.decodeUnknownSync(ChapterBundle)(requireNativeModule<{bundle: string}>('OpmReader').bundle)
 
 function listen(register: () => {remove: () => void}) {
 	return Effect.acquireRelease(Effect.sync(register), subscription => Effect.sync(() => subscription.remove()))
@@ -48,6 +47,11 @@ export const notifications = {
 	),
 	tokens: Stream.callback<{bundle: ChapterBundle; value: string}>(
 		Effect.fnUntraced(function* (queue) {
+			const identity = Schema.decodeUnknownOption(ChapterBundle)(
+				requireNativeModule<{bundle: string}>('OpmReader').bundle
+			)
+			if (Option.isNone(identity)) return
+			const bundle = identity.value
 			if (
 				!Option.exists(
 					yield* nativeCall(() => requestPermissionsAsync(), 'Notification permission could not be read.'),

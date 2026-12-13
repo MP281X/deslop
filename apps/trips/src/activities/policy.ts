@@ -97,7 +97,7 @@ export function ridingAlerts(
 	)
 }
 
-type ActivityWindow = {end: DateTime.Utc; leg: Leg; start: DateTime.Utc}
+export type ActivityWindow = {end: DateTime.Utc; leg: Leg; start: DateTime.Utc}
 
 // The day's activity, from its start to a quarter of an hour after the last landing, or an hour after a cancellation was read. A day longer than ActivityKit's eight hours hands over to a second activity at a moment both can cover: the last takeoff then, or else midway, so neither runs out on a late start. Longer journeys keep alternating slots at the same cadence.
 

@@ -375,8 +375,7 @@
 
 .split-list[data-columns] > .split-chart,
 .split-list[data-columns] > .split-kpis,
-.split-list[data-columns] > .split-pass,
-.split-list[data-columns] > .split-hero {
+.split-list[data-columns] > .split-pass {
 	flex-basis: 100%;
 }
 
@@ -546,45 +545,6 @@
 	height: 28px;
 	object-fit: cover;
 	width: 28px;
-}
-
-/* OPM Lyra series hero banner: cover thumbnail, title/meta, and primary Continue action. */
-.split-hero {
-	align-items: center;
-	border-block-end: 1px solid var(--lyra-border);
-	display: flex;
-	flex-wrap: wrap;
-	gap: 14px;
-	padding: 14px;
-}
-
-.split-hero-cover {
-	border: 1px solid var(--lyra-border);
-	flex: none;
-	height: 62px;
-	object-fit: cover;
-	object-position: center top;
-	width: 44px;
-}
-
-.split-hero-body {
-	display: flex;
-	flex: 1 1 180px;
-	flex-direction: column;
-	gap: 3px;
-	min-width: 0;
-}
-
-.split-hero-body > strong {
-	font-size: 15px;
-	font-weight: 600;
-	line-height: 20px;
-}
-
-.split-hero-body > span {
-	color: var(--lyra-muted);
-	font-family: var(--lyra-mono);
-	font-size: 11.5px;
 }
 
 .split-section {
@@ -1036,11 +996,6 @@
 	height: 28px;
 	justify-content: center;
 	width: 20px;
-}
-
-.split-hero > .split-glyph {
-	height: 62px;
-	width: 44px;
 }
 
 .split-glyph > i {

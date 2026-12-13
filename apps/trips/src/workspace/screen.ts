@@ -27,7 +27,7 @@ import {
 	writeProblem
 } from '#reads'
 
-import {withAcknowledgement} from '#board/shared.ts'
+import {withAcknowledgement} from '#board/screen.ts'
 import {DocumentId, FlightId, ReadBoard} from '#flights/contract.ts'
 import {
 	BookingCapture,

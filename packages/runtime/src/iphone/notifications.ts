@@ -19,7 +19,7 @@ declare type DeviceModule = {
 	register: (quiet: boolean) => PromiseLike<void>
 }
 
-const active = Stream.callback<void>(queue =>
+export const activation = Stream.callback<void>(queue =>
 	Effect.acquireRelease(
 		Effect.sync(() => {
 			Queue.offerUnsafe(queue, undefined)
@@ -74,7 +74,7 @@ export function registerNotifications<E>(
 			)
 		)
 	})
-	return active.pipe(
+	return activation.pipe(
 		Stream.switchMap(() =>
 			Stream.unwrap(Effect.match(connect, {onFailure: () => Stream.empty, onSuccess: Function.identity}))
 		),

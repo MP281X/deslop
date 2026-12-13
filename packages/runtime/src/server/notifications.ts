@@ -40,7 +40,7 @@ import {
 	Recipients
 } from '#shared/notifications.ts'
 
-type Registered = typeof Registered.Type
+export type Registered = typeof Registered.Type
 const Registered = Schema.Struct({
 	...NotificationToken.fields,
 	delivered: Schema.fromJsonString(Schema.Array(Schema.String)),
@@ -50,7 +50,7 @@ const Registered = Schema.Struct({
 })
 
 // Keys stay on the server. They name the still-open incidents covered by a single message.
-type Notice = typeof Notice.Type
+export type Notice = typeof Notice.Type
 const Notice = Schema.Struct({
 	audience: Schema.Union([Schema.Literals(['admin', 'members']), Schema.Struct({owner: UserId})]),
 	body: Schema.String,
