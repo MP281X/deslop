@@ -23,8 +23,8 @@ import {delayOf, landingDelayOf} from '#journey/shared.ts'
 const CHANGES = 8
 
 // Only the fields the compact model summary can name.
-type Leg = typeof Leg.Type
-const Leg = Schema.Struct({
+export type SummaryLeg = typeof SummaryLeg.Type
+const SummaryLeg = Schema.Struct({
 	changes: Schema.Array(Schema.String),
 	date: Schema.String,
 	departs: Schema.String,
@@ -117,11 +117,11 @@ export function legsOf(flights: FlightList, now: DateTime.Utc) {
 			departs: clockIn(departureOf(flight), flight.from.timeZone),
 			mode: flight.mode,
 			route: routeOf(flight)
-		} satisfies Leg
+		} satisfies SummaryLeg
 	})
 }
 
-export function summaryOf(legs: readonly Leg[]) {
+export function summaryOf(legs: readonly SummaryLeg[]) {
 	return {
 		changed: pipe(
 			legs,

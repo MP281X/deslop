@@ -8,7 +8,7 @@ Actions use their major tag, such as `actions/cache@v6`, never a commit; `setup-
 ## A new app
 
 1. Both workflows discover apps under `apps/` automatically.
-2. iPhone, before the first upload, in the T3 Code browser after a literal `allow`: register the app and extension IDs with the capabilities their entitlements need. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, a free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access. In its TestFlight tab, add an internal group with access to all builds and the other apps' testers.
+2. Before the first upload, obtain a separate literal `allow` for each ID registration, capability change, app creation, group creation and access grant. Use the T3 Code browser. Match the app and extension IDs to their entitlements. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, a free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access. In its TestFlight tab, add an internal group with access to all builds and the other apps' testers.
 3. First npm publish, from `apps/<name>`, packed as Release does:
 
 ```bash

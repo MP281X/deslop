@@ -210,43 +210,50 @@ simulator_loop() {
   embed="$root/apps/$app/.expo/embed"
   base="$SIMULATOR_CACHE/$app-$native"
 
+  # Each invocation owns its upload, signing directory and result. Only the complete base is shared.
+  local scratch
   if [[ $(uname) == Darwin ]]; then
     base=$HOME/$base
+    mkdir -p "$HOME/$SIMULATOR_CACHE"
+    scratch=$(mktemp -d "$HOME/$SIMULATOR_CACHE/$app.XXXXXXXX")
     if [[ ! -f $base/ready ]]; then
-      rm -rf "$base"
-      fetch_base "$app" "$native" "$base"
-      touch "$base/ready"
+      fetch_base "$app" "$native" "$scratch/base"
+      touch "$scratch/base/ready"
+      test -f "$base/ready" || mv "$scratch/base" "$base"
     fi
-    rsync -a --delete "$embed/" "$HOME/$SIMULATOR_CACHE/$app-embed/"
-    simulator_remote_swap "$app" "$native" "$optimize" "$origin"
-    echo "$HOME/$SIMULATOR_CACHE/$app-scratch.app"
+    rsync -a "$embed/" "$scratch/embed/"
+    simulator_remote_swap "$app" "$native" "$optimize" "$origin" "${scratch##*/}"
+    echo "$scratch/$app-scratch.app"
     return
   fi
   # One multiplexed connection; the base crosses once per native key and is marked ready only once complete.
-  have=$(ssh "${control[@]}" "$SIMULATOR_MAC" "mkdir -p $SIMULATOR_CACHE && if test -f $base/ready; then echo ready; fi")
+  scratch=$(ssh "${control[@]}" "$SIMULATOR_MAC" "mkdir -p $SIMULATOR_CACHE && mktemp -d $SIMULATOR_CACHE/$app.XXXXXXXX")
+  [[ $scratch =~ ^Library/Caches/deslop-simulator/[a-z0-9-]+[.][A-Za-z0-9]{8}$ ]] || return 1
+  have=$(ssh "${control[@]}" "$SIMULATOR_MAC" "if test -f $base/ready; then echo ready; fi")
   if [[ $have != ready ]]; then
     work=$(mktemp -d)
     fetch_base "$app" "$native" "$work/base"
-    rsync -a --delete -e "ssh ${control[*]}" "$work/base/" "$SIMULATOR_MAC:$base/"
+    rsync -a -e "ssh ${control[*]}" "$work/base/" "$SIMULATOR_MAC:$scratch/base/"
     rm -rf "$work"
-    ssh "${control[@]}" "$SIMULATOR_MAC" "touch $base/ready"
+    ssh "${control[@]}" "$SIMULATOR_MAC" "touch $scratch/base/ready && (test -f $base/ready || mv $scratch/base $base)"
   fi
-  rsync -az --delete -e "ssh ${control[*]}" "$embed/" "$SIMULATOR_MAC:$SIMULATOR_CACHE/$app-embed/"
-  ssh "${control[@]}" "$SIMULATOR_MAC" "bash -s -- swap $(printf '%q ' "$app" "$native" "$optimize" "$origin")" < "$root/.github/simulator.sh"
-  echo "$SIMULATOR_MAC:$SIMULATOR_CACHE/$app-scratch.app"
+  rsync -az -e "ssh ${control[*]}" "$embed/" "$SIMULATOR_MAC:$scratch/embed/"
+  ssh "${control[@]}" "$SIMULATOR_MAC" "bash -s -- swap $(printf '%q ' "$app" "$native" "$optimize" "$origin" "${scratch##*/}")" < "$root/.github/simulator.sh"
+  echo "$SIMULATOR_MAC:$scratch/$app-scratch.app"
 }
 
 # On the Mac, from its home folder: the local loop's swap of the cached base and the copied Metro output.
 simulator_remote_swap() {
-  local app=$1 native=$2 optimize=$3 origin=$4 base apps
+  local app=$1 native=$2 optimize=$3 origin=$4 base apps scratch=$5
+  [[ $scratch =~ ^[a-z0-9-]+[.][A-Za-z0-9]{8}$ ]] || return 1
   valid_simulator_args "$app" "$native" "$optimize" "$origin"
   cd "$HOME"
   base="$SIMULATOR_CACHE/$app-$native"
   [[ -f $base/ready ]] || { echo "The Mac has no complete base for $app" >&2; return 1; }
   apps=("$base"/app/*.app)
   [[ ${#apps[@]} == 1 && -d ${apps[0]} ]] || { echo "The base holds no single app" >&2; return 1; }
-  swap_simulator_app "${apps[0]}" "$base/meta" "$SIMULATOR_CACHE/$app-embed" \
-    "$SIMULATOR_CACHE/$app-scratch.app" "$optimize" "$native" 1 "$origin"
+  swap_simulator_app "${apps[0]}" "$base/meta" "$SIMULATOR_CACHE/$scratch/embed" \
+    "$SIMULATOR_CACHE/$scratch/$app-scratch.app" "$optimize" "$native" 1 "$origin"
 }
 
 # Sourcing defines the functions; arguments run the local loop, or its Mac half after `swap`.

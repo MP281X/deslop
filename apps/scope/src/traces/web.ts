@@ -2,7 +2,6 @@ import {Array, Effect, Function, MutableRef, Option, Schema, Stream} from 'effec
 
 import {Mount} from 'effect/ui'
 
-import {Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
 
 import type {ScopeScreen} from '#app'
@@ -106,7 +105,7 @@ export function waterfall(
 						host.span
 							.class('design-time-label')
 							.children(
-								failed && host.span.class('design-time-error-icon').children(Icon(host, 'exclamationmark.circle', 13)),
+								failed && host.span.class('design-time-error-icon').attr('aria-hidden', 'true').children('!'),
 								host.span.attr('title', row.label).children(row.label)
 							),
 						host.span

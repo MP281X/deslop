@@ -113,7 +113,7 @@ export type NotesPage = {
 const STATES = {failed: {color: ERROR, value: 'Failed'}, organizing: {color: QUIET, value: 'Reading'}, ready: {}}
 
 // A note's row as the web lists it, without its picture, since the page loads nothing from Stash or elsewhere, and opening its text in place rather than its post. A next page's rows alone take the place of the More notes row.
-export function noteRows(h: WebHost, page: NotesPage) {
+export function pageRows(h: WebHost, page: NotesPage) {
 	return [
 		...Array.map(page.notes, note =>
 			noteLine(
@@ -174,7 +174,7 @@ export function notesView(h: WebHost, page: NotesPage) {
 			: [
 					h.p.key('total').class('split-caption').children(heading),
 					Array.isReadonlyArrayNonEmpty(tags) && section(h, 'tags', 'Tags', tags),
-					section(h, 'notes', 'Notes', noteRows(h, page))
+					section(h, 'notes', 'Notes', pageRows(h, page))
 				]
 	})
 }

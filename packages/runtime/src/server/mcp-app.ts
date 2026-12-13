@@ -11,7 +11,7 @@ import type {WebHost} from '@deslop/components/web/page'
 const BRIDGE = `
 const app = (() => {
   let next = 1, own, named, generation = 0, input = {}
-  const pending = new Map(), listeners = []
+  const pending = new Map()
   // The host may name the opening tool after initialize; a sibling call waits a moment for that name.
   const naming = new Promise(resolve => { named = resolve })
   const post = message => parent.postMessage({jsonrpc: '2.0', ...message}, '*')
@@ -40,10 +40,12 @@ const app = (() => {
     if (data.method === 'ui/notifications/tool-input') {
       generation++
       input = data.params?.arguments ?? {}
+      reset()
     }
     if (data.method === 'ui/notifications/tool-result') {
       generation++
-      for (const listen of listeners) listen(data.params, input)
+      receive(data.params, input)
+      input = {}
     }
     if (data.method === 'ui/notifications/host-context-changed') theme(data.params)
   })
@@ -53,7 +55,6 @@ const app = (() => {
     .then(result => { theme(result?.hostContext); post({method: 'ui/notifications/initialized'}) })
   return {
     started,
-    onResult: listen => listeners.push(listen),
     textOf,
     // A sibling of the tool that opened this page, by its own name; a failed result rejects with the tool's message.
     async call(name, args) {
@@ -153,7 +154,7 @@ ${options.style ?? ''}
 <script>const TOOL = '${options.tool}'
 ${BRIDGE}
 const out = document.getElementById('out'), problemBox = document.getElementById('problem')
-let original = {}, sequence = 0
+let original = {}, sequence = 0, readable = false
 function failed(message) {
   problemBox.textContent = message
   out.setAttribute('aria-busy', 'false')
@@ -163,7 +164,7 @@ async function refresh(args = original) {
   out.setAttribute('aria-busy', 'true')
   problemBox.textContent = ''
   try {
-    const view = await app.latest(app.call('${options.read}', args))
+    const view = await app.call('${options.read}', args)
     if (request !== sequence) return
     if (typeof view?.html !== 'string') throw new Error('The app returned an incomplete view.')
     out.innerHTML = view.html
@@ -178,24 +179,30 @@ async function refresh(args = original) {
 async function write(promise, focus) {
   out.inert = true
   try {
-    await app.latest(promise)
-    await app.latest(refresh())
-  } catch (error) {
-    await app.latest(refresh())
-    failed(error.message)
+    let failure
+    try { await promise } catch (error) { failure = error.message }
+    if (!readable) return
+    await refresh()
+    if (failure && readable) failed(failure)
   } finally {
     out.inert = false
     if (document.activeElement === document.body) out.querySelector(focus)?.focus({preventScroll:true})
   }
 }
-app.onResult((result, args) => {
+function reset() {
   sequence++
-  original = args
-  out.inert = false
+  readable = false
   out.replaceChildren()
-  if (result?.isError) return failed(app.textOf(result) || 'The request failed.')
+  out.setAttribute('aria-busy', 'true')
+  problemBox.textContent = ''
+}
+function receive(result, args) {
+  reset()
+  original = args
+  readable = !result?.isError
+  if (!readable) return failed(app.textOf(result) || 'The request failed.')
   refresh()
-})
+}
 app.started.catch(error => failed(error.message))
 ${options.script ?? ''}
 </script></body></html>`

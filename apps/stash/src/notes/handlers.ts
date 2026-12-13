@@ -21,7 +21,7 @@ import {
 	unsupportedUpload
 } from './contract.ts'
 import type {Image, Note} from './contract.ts'
-import {NOTES, NOTE_TEXT, noteRows, noteTextView, notesView, readingBlocks} from './mcp-app.ts'
+import {NOTES, NOTE_TEXT, pageRows, noteTextView, notesView, readingBlocks} from './mcp-app.ts'
 import {Notes} from './server.ts'
 import {openTarget} from './shared.ts'
 
@@ -261,7 +261,7 @@ export const notesToolHandlers = notesTools.toLayer(
 					total: page.total
 				}
 				return yield* renderMcp(h =>
-					Option.getOrElse(input.more, Function.constFalse) ? noteRows(h, shown) : notesView(h, shown)
+					Option.getOrElse(input.more, Function.constFalse) ? pageRows(h, shown) : notesView(h, shown)
 				)
 			}),
 			read_note: Effect.fnUntraced(function* (input, context) {

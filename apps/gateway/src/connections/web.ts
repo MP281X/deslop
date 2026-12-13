@@ -11,12 +11,7 @@ import type {ServerRow} from './screen.ts'
 
 const ERROR = 'var(--design-error)'
 
-// A server's logo, or a link symbol for one nobody has a logo for.
-export function serverTile(h: WebHost, server: ServerRow) {
-	return LogoTile(h, {...Option.getOrUndefined(server.mark), symbol: 'link', tint: 'currentColor'})
-}
-
-// A server as one row, on the web and beside list_mcp_connections alike: its logo and name, and in red under it why it needs him.
+// A server as one row, on the web and beside list_mcp_connections alike: its logo and name, and the reason it needs attention.
 export function serverRow(
 	h: WebHost,
 	server: ServerRow,
@@ -31,7 +26,7 @@ export function serverRow(
 	return row(h, {
 		...options,
 		color: Option.isSome(server.problem) ? ERROR : undefined,
-		mark: serverTile(h, server),
+		mark: LogoTile(h, {...Option.getOrUndefined(server.mark), symbol: 'link', tint: 'currentColor'}),
 		name: server.name,
 		subtitle: Option.getOrUndefined(server.problem),
 		wrap: true
