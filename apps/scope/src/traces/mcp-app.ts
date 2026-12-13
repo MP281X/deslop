@@ -335,7 +335,7 @@ out.addEventListener('click', async event => {
   }
 })
 `,
-	style: '.design-time-waterfall{margin-inline-end:14px}',
+	style: '.design-time-waterfall{margin-inline:14px}',
 	tool: 'show_trace',
 	uri: WATERFALL
 })
