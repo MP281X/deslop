@@ -1,0 +1,125 @@
+name: TestFlight
+
+on:
+  workflow_call:
+    inputs:
+      builds: {type: string, required: true}
+      commit: {type: string, required: true}
+      minutes: {type: string, required: true}
+    secrets:
+      ASC_KEY_ID: {required: true}
+      ASC_ISSUER_ID: {required: true}
+      ASC_KEY_P8: {required: true}
+
+permissions:
+  actions: read
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  DESLOP_DOMAIN: ${{ vars.DESLOP_DOMAIN }}
+  APPLE_TEAM_ID: 99K7MQUK7F
+  RELEASE_NUMBER: ${{ github.run_number }}
+
+jobs:
+  testflight:
+    name: Upload
+    outputs:
+      receipts: ${{ steps.record.outputs.artifact-id || steps.retry.outputs.artifact-id }}
+    runs-on: xcode-27
+    # Each app's archive and upload is bounded by tools/build/src/mac-batch.ts; this bounds the batch.
+    timeout-minutes: ${{ fromJSON(inputs.minutes) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+      - uses: voidzero-dev/setup-vp@v1.22.1
+        with:
+          node-version: '26'
+          run-install: true
+      # Archives run one after another, sharing this checkout, install and CocoaPods downloads; each upload overlaps the next archive.
+      # One app's failure leaves the others to ship.
+      - name: Archive, sign and upload to TestFlight
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILDS: ${{ inputs.builds }}
+          COMMIT: ${{ inputs.commit }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          export ASC_KEY_PATH="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          trap 'rm -f "$ASC_KEY_PATH"' EXIT
+          (umask 077; printf '%s\n' "$ASC_KEY_P8" > "$ASC_KEY_PATH")
+          unset ASC_KEY_P8
+          node tools/build/src/release.ts testflight
+      # Even on cancellation, keep the uploads Apple accepted so a rerun skips them. Each receipt was written as its upload ended.
+      - name: Record Apple's acceptance
+        id: record
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v7
+        with:
+          name: testflight-receipts-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/receipts
+          retention-days: 1
+          if-no-files-found: ignore
+      - name: Record Apple's acceptance again
+        id: retry
+        if: always() && steps.record.outcome == 'failure'
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v7
+        with:
+          name: testflight-receipts-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/receipts
+          retention-days: 1
+          if-no-files-found: ignore
+          overwrite: true
+
+  # Each accepted app gets its own receipt, named by its fingerprint as the planner and the recheck look it up; one job uploads one per step.
+  receipts:
+    name: Receipt ${{ matrix.app }}
+    needs: testflight
+    if: always() && needs.testflight.outputs.receipts != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.builds) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v7
+        timeout-minutes: 3
+        with:
+          name: testflight-receipts-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/receipts
+      - name: Find this app's receipt
+        id: find
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+        run: echo "accepted=$(test -f "$RUNNER_TEMP/receipts/$ARTIFACT.json" && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Record the receipt
+        id: receipt
+        if: steps.find.outputs.accepted == 'true'
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}/receipts/${{ matrix.artifact }}.json
+          retention-days: 80
+          if-no-files-found: error
+      - name: Record the receipt again
+        if: steps.receipt.outcome == 'failure'
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}/receipts/${{ matrix.artifact }}.json
+          retention-days: 80
+          if-no-files-found: error
+          overwrite: true
