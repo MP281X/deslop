@@ -19,44 +19,28 @@ export function Cursor<M>(h: WebHost<M>, cursor: Visitor, options: {own: boolean
 	const over = start < (size.width + 768) / 2 && start + width > (size.width - 768) / 2
 	const x = `${at}px`
 	const y = `${cursor.y * size.height}px`
-	const position = options.own
-		? {className: 'z-60', transform: `translate3d(var(--pointer-x, ${x}), var(--pointer-y, ${y}), 0)`}
-		: {className: 'z-5', transform: `translate3d(${x}, ${y}, 0)`}
+	const transform = options.own
+		? `translate3d(var(--pointer-x, ${x}), var(--pointer-y, ${y}), 0)`
+		: `translate3d(${x}, ${y}, 0)`
 	return h.div
 		.key(cursor.id)
 		.attr('aria-hidden', 'true')
-		.class('pointer-events-none fixed top-0 left-0 transform-(--cursor-transform)', position.className)
-		.style({'--cursor-color': cursor.color, '--cursor-transform': position.transform})
-		.children(
-			h.div
-				.class('flex items-center gap-1', flipped && '-translate-x-full flex-row-reverse')
-				.children(
-					Icon(h, 'cursor', 'size-4 text-(--cursor-color)'),
-					!over &&
-						h.span
-							.class(
-								'bg-background text-foreground rounded-none border border-(--cursor-color) px-1.5 py-0.5 text-xs leading-none whitespace-nowrap'
-							)
-							.children(label)
-				)
-		)
+		.class('portfolio-cursor', options.own && 'own', flipped && 'flipped')
+		.style({'--cursor-color': cursor.color, '--cursor-transform': transform})
+		.children(Icon(h, 'cursor'), !over && h.span.children(label))
 }
 
 // Before the first scene and through an outage, show the HUD, never a stale room.
 export function PresenceLayer<M>(draw: WebHost<M>, read: PresenceModel['scene'], viewport: Viewport) {
 	// Reduce Motion keeps the page still: no visitors' cursors or trails.
-	const stage = draw.div.class('contents print:hidden motion-reduce:hidden')
+	const stage = draw.div.class('portfolio-stage')
 	const scene = Option.getOrUndefined(read)
 	if (scene === undefined) return stage
 	return stage.children(
-		draw.div.class('trail-grid pointer-events-none fixed inset-0 z-1 print:hidden'),
+		draw.div.class('portfolio-grid'),
 		draw
 			.el('svg')
-			.attrs({
-				'aria-hidden': 'true',
-				class: 'pointer-events-none fixed inset-0 z-1 size-full print:hidden',
-				'shape-rendering': 'crispEdges'
-			})
+			.attrs({'aria-hidden': 'true', class: 'portfolio-trails', 'shape-rendering': 'crispEdges'})
 			.children(
 				Array.map(trailCells(scene.trails, viewport), cell =>
 					draw

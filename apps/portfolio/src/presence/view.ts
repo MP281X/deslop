@@ -40,27 +40,21 @@ export function ProfilePage(
 				const connecting = AsyncResult.isFailure(model.count) ? 'presence unavailable' : 'presence connecting'
 				const noun = visitors === 1 ? 'visitor' : 'visitors'
 				const presence = h.span
-					.class('flex min-w-0 items-center gap-2 sm:order-last')
+					.class('portfolio-presence')
 					.children(
 						AsyncResult.isSuccess(model.count)
 							? [
-									h.span.class('size-1.5 rounded-full bg-(--identity-color)').style({'--identity-color': model.color}),
-									h.span.class('text-foreground font-mono tabular-nums').children(`${visitors}`),
-									h.span.class('text-muted-foreground').children(noun)
+									h.span.class('portfolio-dot').style({'--identity-color': model.color}),
+									h.span.class('portfolio-count').children(`${visitors}`),
+									h.span.children(noun)
 								]
-							: [
-									h.span.class('bg-muted-foreground/50 size-1.5 rounded-full'),
-									h.span.class('text-muted-foreground truncate').children(connecting)
-								]
+							: [h.span.class('portfolio-dot'), h.span.class('portfolio-connecting').children(connecting)]
 					)
 				return h.main
 					.id('portfolio-page')
 					.attrs({'aria-label': 'Portfolio', tabindex: '0'})
 					.onMount(keepContactCvVisible)
-					.class(
-						'portfolio-page focus-visible:ring-border relative min-h-0 flex-1 overflow-x-hidden overflow-y-scroll overscroll-contain focus-visible:ring-1 focus-visible:ring-inset print:h-auto print:overflow-visible',
-						Option.isSome(model.cursor) && 'portfolio-drawn-cursor'
-					)
+					.class('portfolio-page', Option.isSome(model.cursor) && 'portfolio-drawn-cursor')
 					.children(
 						h.lazy(PresenceLayer, model.scene, model.viewport),
 						h.lazy(ReadingSections),
@@ -68,7 +62,7 @@ export function ProfilePage(
 							onNone: Function.constUndefined,
 							onSome: cursor =>
 								h.div
-									.class('mouse:contents hidden print:hidden')
+									.class('portfolio-pointer')
 									.children(
 										Cursor(
 											h,
@@ -78,25 +72,14 @@ export function ProfilePage(
 										)
 									)
 						}),
-						h.footer
-							.class(
-								'border-border bg-background/95 pr-safe-right pb-safe-bottom pl-safe-left pointer-events-none fixed inset-x-0 bottom-0 z-50 border-t text-xs backdrop-blur print:hidden'
+						h.footer.children(
+							h.div.children(
+								presence,
+								h.span
+									.class('portfolio-legal')
+									.children(h.span.children(LEGAL_LINE), h.span.children(LEGAL_LINE_NARROW))
 							)
-							.children(
-								h.div
-									.class(
-										'flex min-h-10 items-center justify-between gap-3 px-3 sm:justify-center sm:px-4 sm:pointer-coarse:justify-start'
-									)
-									.children(
-										presence,
-										h.span
-											.class('text-muted-foreground whitespace-nowrap')
-											.children(
-												h.span.class('hidden sm:inline').children(LEGAL_LINE),
-												h.span.class('sm:hidden').children(LEGAL_LINE_NARROW)
-											)
-									)
-							)
+						)
 					)
 			}
 		}),

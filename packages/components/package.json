@@ -38,6 +38,8 @@
 		"./web/opm.css": "./src/web/opm.css",
 		"./web/page": "./src/web/page.ts",
 		"./web/place": "./src/web/place.ts",
+		"./web/portfolio-cv.css": "./src/web/portfolio-cv.css",
+		"./web/portfolio.css": "./src/web/portfolio.css",
 		"./web/scope.css": "./src/web/scope.css",
 		"./web/split": "./src/web/split.ts",
 		"./web/status": "./src/web/status.ts",
@@ -52,6 +54,7 @@
 		"@expo/ui": "catalog:",
 		"@fontsource-variable/geist": "latest",
 		"@fontsource-variable/geist-mono": "latest",
+		"@fontsource-variable/ibm-plex-sans": "latest",
 		"effect": "latest"
 	},
 	"peerDependencies": {

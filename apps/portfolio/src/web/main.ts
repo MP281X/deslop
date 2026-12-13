@@ -1,10 +1,9 @@
-import './styles.css'
-
 import {Effect, Filter, Function, Layer, MutableRef, Number, Option, Predicate, Schema, Stream} from 'effect'
 
 import {Command, Component, Head, Mount} from 'effect/ui'
 
 import '@deslop/components/web/fonts.css'
+import '@deslop/components/web/portfolio.css'
 import {mountWeb} from '@deslop/components/web/page'
 import {addPageTelemetry, enableOfflineShell} from '@deslop/runtime/web/client'
 
@@ -102,10 +101,7 @@ Effect.gen(function* () {
 	const route = Option.getOrElse(PortfolioRoute.parse(location.pathname), () => PortfolioRoute.Home())
 	// The public profile is the start screen; the printable CV opens without loading the public presence client.
 	if (PortfolioRoute.isAnyOf(['Cv'])(route)) {
-		const [drawing] = yield* Effect.all(
-			[Effect.promise(() => import('#cv/view.ts')), Effect.promise(() => import('./cv-fonts.css'))],
-			{concurrency: 'unbounded'}
-		)
+		const drawing = yield* Effect.promise(() => import('#cv/view.ts'))
 		return yield* Layer.launch(
 			mountWeb(
 				elements =>
