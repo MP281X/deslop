@@ -8,8 +8,6 @@ import {importedMember} from '#lib/imports.ts'
 
 const TYPE_MESSAGE =
 	'Type an absent value as Option.Option<A>. `?:` marks only a key a caller may omit from a parameter’s options object (inline, or a type named …Options); `?:`, `undefined` and `null` describe JSON only in a type named …Encoded, the encoded side of a schema.'
-const FLAG_MESSAGE =
-	'Make the flag a required boolean; `?:` marks only a key a caller may omit from a parameter’s options object (inline, or a type named …Options).'
 
 // Each schema whose decoded value can be missing, and the Option schema with the same encoded side.
 const SCHEMAS = {
@@ -170,7 +168,11 @@ export const absenceIsOption = defineRule({
 			if (!optionalFlag(node) || ambient(node) || encodedSide(node)) return
 			if (node.type === 'TSPropertySignature' && optionsObject(node.parent)) return
 			if (flag(node)) {
-				context.report({message: FLAG_MESSAGE, node})
+				context.report({
+					message:
+						'Make the flag a required boolean; `?:` marks only a key a caller may omit from a parameter’s options object (inline, or a type named …Options).',
+					node
+				})
 				return
 			}
 			context.report({message: TYPE_MESSAGE, node})

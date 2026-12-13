@@ -1,4 +1,4 @@
-import {Array, Order, Record, Schema, pipe} from 'effect'
+import {Array, Order, Predicate, Record, Schema, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -19,20 +19,22 @@ export const MetricTemporality = Schema.Literals([1, 2])
 // SQLite compares the encoded labels as text. Use the same key for an export, a stored series and a gauge across runs.
 // oxlint-disable-next-line no-restricted-properties -- The branded label record owns the JSON codec shared by migration, ingestion and gauge grouping.
 export class MetricAttributes extends Schema.Opaque<MetricAttributes, {readonly brand: unique symbol}>()(Attributes) {
-	static readonly json = Schema.fromJsonString(this)
+	// OTLP also permits nested maps. The JSON replacer visits each object and leaves ordered arrays alone.
+	static readonly json = Schema.fromJsonString(this, {
+		replacer: (_key: string, value: Schema.Json) =>
+			Predicate.isObject(value)
+				? pipe(
+						value,
+						Record.toEntries,
+						Array.sortWith(entry => entry[0], Order.String),
+						Record.fromEntries
+					)
+				: value
+	})
 
 	static seriesKey(attributes: Attributes) {
 		// oxlint-disable-next-line effecttsgo/schema-sync -- Grouping uses the exact SQLite encoding of decoded JSON labels as a synchronous key.
-		return Schema.encodeSync(MetricAttributes.json)(
-			MetricAttributes.make(
-				pipe(
-					attributes,
-					Record.toEntries,
-					Array.sortWith(entry => entry[0], Order.String),
-					Record.fromEntries
-				)
-			)
-		)
+		return Schema.encodeSync(MetricAttributes.json)(MetricAttributes.make(attributes))
 	}
 }
 

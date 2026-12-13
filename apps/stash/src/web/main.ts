@@ -19,10 +19,8 @@ import {Stash} from '#home/web.ts'
 import {NotesError, NoteId} from '#notes/contract.ts'
 import {CaptureInput, Clipboard, copiedLink} from '#notes/shared.ts'
 
-const IMAGE_READ_MESSAGE = 'The photo could not be read.'
-
 function imageReadError(cause: Option.Option<unknown>) {
-	return NotesError.make({cause, message: IMAGE_READ_MESSAGE, reason: Option.none()})
+	return NotesError.make({cause, message: 'The photo could not be read.', reason: Option.none()})
 }
 
 const readImage = Effect.fnUntraced(function* (image: Blob) {

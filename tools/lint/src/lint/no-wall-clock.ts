@@ -9,8 +9,6 @@ import {isTestFile, onRealClock} from '#lib/test-api.ts'
 
 const MESSAGE =
 	'This test reads the real time, so its result depends on when and how fast it runs: use a fixed instant with TestClock.setTime, and Clock or DateTime under it.effect.'
-const EFFECT_MESSAGE =
-	'This wall-clock read bypasses the Effect Clock: use DateTime.now, with Stream.mapEffect for a stream callback.'
 
 // In tests, the Effect compiler's globalDate diagnostic owns Date.now() and new Date().
 const WALL_CLOCKS = ['Date', 'performance.now', 'process.hrtime', 'process.hrtime.bigint']
@@ -84,7 +82,11 @@ export const noWallClock = defineRule({
 					importedMember({context, importedName: 'DateTime', node: node.callee, propertyName: 'nowUnsafe'}) &&
 					insideEffect(context, node)
 				) {
-					context.report({message: EFFECT_MESSAGE, node})
+					context.report({
+						message:
+							'This wall-clock read bypasses the Effect Clock: use DateTime.now, with Stream.mapEffect for a stream callback.',
+						node
+					})
 				}
 			},
 			MemberExpression: node => {

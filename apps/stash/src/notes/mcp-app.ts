@@ -12,8 +12,12 @@ import type {noteRow} from '#home/screen.ts'
 import {tagRowId} from '#home/screen.ts'
 import {noteLine} from '#rules/web.ts'
 
-const QUIET = 'var(--design-secondary)'
-const ERROR = 'var(--design-error)'
+// How a note still being read, or whose read failed, is marked beside its title.
+const STATES = {
+	failed: {color: 'var(--design-error)', value: 'Failed'},
+	organizing: {color: 'var(--design-secondary)', value: 'Reading'},
+	ready: {}
+}
 
 // A tag shows its notes in place of the page; More notes and Read on add their rows under the last; Read opens a note under its row and closes it again. Each button waits while it reads, and a read that lands after the page moved on is dropped.
 const SCRIPT = `
@@ -55,13 +59,6 @@ out.addEventListener('click', event => {
     button.setAttribute('aria-expanded', 'true')
   })
 })
-`
-
-const STYLE = `
-[data-doc]{display:block}
-.stash-doc{max-height:60vh;overflow:auto;line-height:1.5;overflow-wrap:anywhere}
-.stash-doc h3{margin:10px 0 4px;font-size:13px}
-.stash-doc p{margin:0 0 8px;white-space:pre-wrap}
 `
 
 export const NOTES: AppUri = 'ui://stash/notes'
@@ -108,9 +105,6 @@ export type NotesPage = {
 	readonly query: string
 	readonly total: number
 }
-
-// How a note still being read, or whose read failed, is marked beside its title.
-const STATES = {failed: {color: ERROR, value: 'Failed'}, organizing: {color: QUIET, value: 'Reading'}, ready: {}}
 
 // A note's row as the web lists it, without its picture, since the page loads nothing from Stash or elsewhere, and opening its text in place rather than its post. A next page's rows alone take the place of the More notes row.
 export function pageRows(h: WebHost, page: NotesPage) {
@@ -219,7 +213,12 @@ export const notesResource = layerMcpView({
 	name: 'Stash notes',
 	read: 'notes_rows',
 	script: SCRIPT,
-	style: STYLE,
+	style: `
+[data-doc]{display:block}
+.stash-doc{max-height:60vh;overflow:auto;line-height:1.5;overflow-wrap:anywhere}
+.stash-doc h3{margin:10px 0 4px;font-size:13px}
+.stash-doc p{margin:0 0 8px;white-space:pre-wrap}
+`,
 	tool: 'search_notes',
 	uri: NOTES
 })

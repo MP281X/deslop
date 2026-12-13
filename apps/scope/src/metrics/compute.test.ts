@@ -64,11 +64,12 @@ it('uses the newest gauge per label and only fills slots with a reading', () => 
 })
 
 it('charts one gauge across runs when a sender reorders its labels', () => {
-	const attributes = {method: 'read', status: 200}
+	const labels = {method: 'read', status: 200}
+	const reversed = pipe(labels, Record.toEntries, Array.reverse, Record.fromEntries)
 	const series = seriesOf(
 		[
-			{...gauge(1, 1, 4), attributes},
-			{...gauge(2, 5, 6), attributes: pipe(attributes, Record.toEntries, Array.reverse, Record.fromEntries)}
+			{...gauge(1, 1, 4), attributes: {nested: [labels], ...labels}},
+			{...gauge(2, 5, 6), attributes: {...reversed, nested: [reversed]}}
 		],
 		0
 	)

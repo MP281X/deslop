@@ -15,9 +15,6 @@ import {
 import {importedMember, isImportBinding} from '#lib/imports.ts'
 import {pipeline} from '#lib/pipeline.ts'
 
-const ASSERT_IDENTITY =
-	"Assert the failure's class or stable payload, such as assert.instanceOf(error, NotesError), not its message wording."
-
 function flippedValue(context: Context, node: ESTree.Node): boolean {
 	const unwrapped = Option.getOrElse(typeWrapped(node), () => node)
 	if (unwrapped !== node) return flippedValue(context, unwrapped)
@@ -102,7 +99,11 @@ export const testAssertions = defineRule({
 				return
 			}
 			if (assertsMessage(context, node)) {
-				context.report({message: ASSERT_IDENTITY, node})
+				context.report({
+					message:
+						"Assert the failure's class or stable payload, such as assert.instanceOf(error, NotesError), not its message wording.",
+					node
+				})
 				return
 			}
 			if (

@@ -22,8 +22,6 @@ out.addEventListener('click', async event => {
 })
 `
 
-const STYLE = '[data-instructions-text] .split-name{white-space:pre-wrap}'
-
 export const CONNECTIONS: AppUri = `ui://${GATEWAY_PAGE_ID}/connections`
 
 // What the page shows: the servers as the web app rows them, with the instructions of the one open.
@@ -80,7 +78,7 @@ export const connectionsResource = layerMcpView({
 	name: 'MCP connections',
 	read: 'mcp_connection_rows',
 	script: SCRIPT,
-	style: STYLE,
+	style: '[data-instructions-text] .split-name{white-space:pre-wrap}',
 	tool: 'list_mcp_connections',
 	uri: CONNECTIONS
 })

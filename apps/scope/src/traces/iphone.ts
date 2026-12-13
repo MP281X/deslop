@@ -17,7 +17,6 @@ import type {TraceSpan} from '#telemetry/contract.ts'
 const TRACK = 5
 // The width a tick's label has to itself under the track.
 const TICK = 48
-const INDENT = 12
 // The first figure starts at the left edge, the last ends at the right one, the rest stand centred on their place.
 const TICKS = {
 	first: {alignment: 'leading', last: false, shift: 0},
@@ -79,7 +78,7 @@ function spanRow(
 		system
 			.Stack<never>()
 			.prop('spacing', 6)
-			.prop('modifiers', [Modifier.cases.padding.make({leading: Option.some(Number.min(span.depth, 4) * INDENT)})])
+			.prop('modifiers', [Modifier.cases.padding.make({leading: Option.some(Number.min(span.depth, 4) * 12)})])
 			.children(
 				failed &&
 					system

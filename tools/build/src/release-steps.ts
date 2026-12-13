@@ -27,7 +27,6 @@ export class ReleaseError extends Schema.TaggedError<ReleaseError>()('ReleaseErr
 
 // Receipts last 80 days and keep their runs; the job token's budget caps the deletions.
 const RUN_RETENTION_DAYS = 14
-const RUN_DELETIONS = 300
 
 const repositoryRoot = Path.Path.useSync(path => path.resolve(import.meta.dirname, '../../..'))
 
@@ -336,7 +335,7 @@ export const checkReceipt = Effect.gen(function* () {
 
 // Completed runs past retention that hold no live artifact, oldest first, within the deletion budget.
 export function staleRuns(runs: readonly number[], kept: readonly number[]) {
-	return pipe(Array.dedupe(runs), Array.difference(kept), Array.sort(Order.Number), Array.take(RUN_DELETIONS))
+	return pipe(Array.dedupe(runs), Array.difference(kept), Array.sort(Order.Number), Array.take(300))
 }
 
 // Keeps unexpired builds and receipts.

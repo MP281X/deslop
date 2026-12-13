@@ -226,7 +226,7 @@ export const noRedundantAnnotation = defineRule({
 					},
 					{
 						'sample.ts':
-							"const PREFIX = 'note'\nfunction prefixOf(count: number): string { if (count > 1) return 'notes'; return PREFIX }\nexport {prefixOf}"
+							"const PREFIX = 'note'\nfunction prefixOf(count: number): string { if (count > 1) return `${PREFIX}s`; return PREFIX }\nexport {prefixOf}"
 					}
 				],
 				fixes: [

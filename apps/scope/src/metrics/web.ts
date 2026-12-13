@@ -16,16 +16,13 @@ import type {ScopeMetric} from './screen.ts'
 
 import {retryRow} from '#list/web.ts'
 
-const ERROR = 'var(--design-error)'
-const HUE = 'var(--design-accent-scope)'
-
 // A metric's detail beside or over the list: its chart over the range, its facts, then one row per label value.
 export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, retry: Press): ColumnOptions<never> {
 	const heading = {subtitle: metric.app, title: metric.name}
 	return Option.match(AsyncResult.value(metric.result), {
 		onNone: () => ({content: Function.constUndefined, read: metric.read, ...heading}),
 		onSome: detail => {
-			const chart = chartBars(detail, HUE)
+			const chart = chartBars(detail, 'var(--design-accent-scope)')
 			return {
 				content: () =>
 					list(h, {
@@ -64,7 +61,7 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, 
 									label.key,
 									Array.map(label.values, entry =>
 										row(h, {
-											color: entry.failing ? ERROR : undefined,
+											color: entry.failing ? 'var(--design-error)' : undefined,
 											fullName: entry.value,
 											id: `label:${label.key}:${entry.value}`,
 											name: entry.failing ? `⚠ ${shortHash(entry.value)}` : shortHash(entry.value),

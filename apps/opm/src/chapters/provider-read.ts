@@ -7,8 +7,6 @@ import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import type {Provider, ProviderStage} from './sources.ts'
 
-const BROWSER =
-	'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
 export class ProviderReadError extends Schema.TaggedError<ProviderReadError>()('ProviderReadError', {
 	cause: Schema.Union([
 		Schema.declare(HttpClientError.isHttpClientError),
@@ -19,7 +17,12 @@ export class ProviderReadError extends Schema.TaggedError<ProviderReadError>()('
 }) {}
 
 function pageRequest(url: string) {
-	return HttpClientRequest.get(url, {headers: {'user-agent': BROWSER}})
+	return HttpClientRequest.get(url, {
+		headers: {
+			'user-agent':
+				'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
+		}
+	})
 }
 
 export const makeProviderRead = Effect.gen(function* () {

@@ -19,10 +19,8 @@ import type {AuthRow} from '#people/screen.ts'
 import {activityOf} from '#sessions/screen.ts'
 import {SLOTS, SLOT_MINUTES, browserOf, deviceOf} from '#sessions/shared.ts'
 
-const MINUTE = 60_000
 // A device's colour, kept the same whichever devices a person has: Apple's full system colours, by index.
 const DEVICE_COLORS: Readonly<Record<string, number>> = {Android: 7, Linux: 10, Mac: 3, Windows: 8, iPad: 4, iPhone: 0}
-const BROWSER_COLOR = 11
 const NONE = {allowed: 0, denied: 0}
 
 // What the refused half of every chart is drawn in.
@@ -162,7 +160,7 @@ function boardOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAc
 	const range = rangeOf(model.route)
 	const requests = Option.getOrElse(readValue(model.requests), Array.empty)
 	const slots = SLOTS[range]
-	const slot = SLOT_MINUTES[range] * MINUTE
+	const slot = SLOT_MINUTES[range] * 60_000
 	const first = Math.floor(DateTime.toEpochMillis(now) / slot) - (slots - 1)
 	const bySession = Array.groupBy(requests, request => request.session)
 	const rows = Array.map(sessions, session => {
@@ -174,11 +172,7 @@ function boardOf(model: Model, now: DateTime.Utc, viewer: Option.Option<SignedAc
 			address: Option.getOrElse(session.address, Function.constant('Unknown IP')),
 			age: Option.map(session.lastActivityAt, at => ageOf(at, now)),
 			browser: browserOf(session.browser),
-			color: pipe(
-				DEVICE_COLORS,
-				Record.get(device),
-				Option.getOrElse(() => BROWSER_COLOR)
-			),
+			color: pipe(DEVICE_COLORS, Record.get(device), Option.getOrElse(Function.constant(11))),
 			counts: Array.makeBy(slots, index => sum(slotted[String.String(index)] ?? [])),
 			current: session.current,
 			device,

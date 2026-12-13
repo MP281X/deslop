@@ -21,7 +21,6 @@ import type {CaptureOffer} from '#notes/shared.ts'
 import {detail} from '#rules/web.ts'
 import {article, entry} from '#saved/web.ts'
 
-const HUE = 'var(--design-accent-stash)'
 const ERROR = 'var(--design-error)'
 
 const components = webComponents<never>()
@@ -57,7 +56,7 @@ function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<Sta
 					'search-failed',
 					'',
 					row(h, {
-						action: rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, screen.retry),
+						action: rowAction(h, {disabled: false, hue: 'var(--design-accent-stash)', label: 'Retry'}, screen.retry),
 						color: ERROR,
 						id: 'search-failed',
 						mark: h.span.class('stash-failed').children(Icon(h, 'exclamationmark.circle', 14)),

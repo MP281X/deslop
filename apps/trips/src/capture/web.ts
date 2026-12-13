@@ -15,7 +15,6 @@ import {ImportIntent, PickedBooking, bookingFile, importButton, readTicketFile} 
 
 const BOOKING = 'trips-booking'
 const BOOKING_TEXT = 'trips-booking-text'
-const ACCEPTED = 'image/*,application/pdf,application/vnd.apple.pkpass,.pkpass'
 
 function imageReadError(cause: Option.Option<unknown>) {
 	return FlightsError.make({cause, message: 'The booking image could not be read.'})
@@ -126,7 +125,13 @@ export function bookingSheet(h: WebHost, screen: TripsScreen) {
 					.class('split-button split-file')
 					.children(
 						'Choose a file',
-						choose.attrs({accept: ACCEPTED, disabled: screen.pending ? '' : undefined, type: 'file'}).value('')
+						choose
+							.attrs({
+								accept: 'image/*,application/pdf,application/vnd.apple.pkpass,.pkpass',
+								disabled: screen.pending ? '' : undefined,
+								type: 'file'
+							})
+							.value('')
 					),
 				// Only while open, so a closed sheet keeps no text for the next booking.
 				screen.pasteOpen && h.label.attr('for', BOOKING_TEXT).children('Booking text'),

@@ -8,14 +8,13 @@ import {Flight, FlightId, Place} from '#flights/contract.ts'
 
 // Rome's midnight on 6 Dec 2026, the day ViaggiaTreno keys FR 9505 by.
 const MIDNIGHT = 1_796_511_600_000
-const MINUTE = 60_000
 
 function call(stazione: string, arrives: string, departs: string, platform: string) {
 	return `{"actualFermataType":0,"arrivo_teorico":${arrives},"arrivoReale":null,"binarioEffettivoPartenzaDescrizione":"${platform}","binarioProgrammatoPartenzaDescrizione":"${platform}","partenza_teorica":${departs},"partenzaReale":null,"stazione":"${stazione}"}`
 }
 
 function rome(hours: number, minutes: number) {
-	return MIDNIGHT + (hours * 60 + minutes) * MINUTE
+	return MIDNIGHT + (hours * 60 + minutes) * 60_000
 }
 
 // FR 9505 on 6 Dec 2026 as ViaggiaTreno spells it.

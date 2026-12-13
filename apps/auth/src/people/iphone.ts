@@ -17,7 +17,6 @@ import {DENIED_COLOR, Pane, paneId} from '#home/screen.ts'
 import type {ListedScreen} from '#identity/screen.ts'
 
 const PORTRAITS = {dark: '#2c2c2e', light: '#e5e5ea'}
-const CLEAR = '#00000000'
 // A portrait's size and its initial's text style: small beside a row's name, large heading the person's page.
 type Face = {readonly initial: TextStyle; readonly size: number}
 
@@ -149,7 +148,7 @@ export function personPage(scheme: Scheme, person: AuthRow) {
 			system
 				.Section<never>()
 				.key('face')
-				.prop('modifiers', [Modifier.cases.listRowBackground.make({color: CLEAR})])
+				.prop('modifiers', [Modifier.cases.listRowBackground.make({color: '#00000000'})])
 				.children(
 					system
 						.Slot<never>()

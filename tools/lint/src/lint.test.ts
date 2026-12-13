@@ -3268,6 +3268,7 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 				'@deslop/lint(name-by-kind)',
 				'@deslop/lint(name-by-kind)',
 				'@deslop/lint(no-floating-derived-type)',
+				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-property-alias)',
 				'@deslop/lint(no-property-alias)'
 			])
@@ -3301,7 +3302,9 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 						],
 						'\n'
 					),
-					'rename.ts': 'const maxSize = 10\nexport const sizes = {maxSize, other: maxSize}'
+					'rename.ts': 'const maxSize = 10\nexport const sizes = {maxSize, other: maxSize}',
+					'template.ts':
+						"const MARK = '$'\nconst LEFT = '{'\nexport function show() { return [`${MARK}{text}`, `$${LEFT}text}`] }"
 				},
 				['--fix']
 			)
@@ -3334,7 +3337,8 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 					],
 					'\n'
 				),
-				'const MAX_SIZE = 10\nexport const sizes = {maxSize: MAX_SIZE, other: MAX_SIZE}\n'
+				'const MAX_SIZE = 10\nexport const sizes = {maxSize: MAX_SIZE, other: MAX_SIZE}\n',
+				'export function show() {\n\treturn [`\\u0024{text}`, `$\\u007btext}`]\n}\n'
 			])
 		})
 	)

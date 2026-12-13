@@ -69,7 +69,6 @@ const SLOW_RENDER = nanos(16)
 const SLOW_PAINT = nanos(32)
 const VISIT = nanos(10_000)
 const BACKGROUND = nanos(5000)
-const BOUND = 64
 
 function emit(tracer: Tracer.Tracer, app: string, device: {readonly simulator: boolean}, report: Report) {
 	const tags = {
@@ -135,7 +134,7 @@ const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string
 			return
 		}
 		const kept = Option.getOrUndefined(MutableRef.get(waiting))
-		if (kept !== undefined && kept.length < BOUND) MutableRef.set(waiting, Option.some(Array.append(kept, next)))
+		if (kept !== undefined && kept.length < 64) MutableRef.set(waiting, Option.some(Array.append(kept, next)))
 	}
 
 	function close(end: bigint) {

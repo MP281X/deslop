@@ -6,9 +6,6 @@ import type {Context, ESTree} from 'vite-plus/lint/plugins'
 import {memberName, propertyKey, resolveBinding, variableOf} from '#lib/ast.ts'
 import {importedMember, isImportBinding} from '#lib/imports.ts'
 
-const READ =
-	'An instant is a DateTime: read it with DateTime.now, and time a step with Effect.timed, which gives a Duration. Only a module that binds it into SQL may read Clock.currentTimeMillis.'
-
 // Effect's Span API takes its times in bigint nanoseconds, so currentTimeNanos stays for spans.
 const EPOCH_READS = ['currentTimeMillis', 'currentTimeMillisUnsafe']
 
@@ -139,7 +136,13 @@ export const timeAsDateTime = defineRule({
 		},
 		MemberExpression: node => {
 			if (Option.exists(memberName(node), name => Array.contains(EPOCH_READS, name))) {
-				if (!sqlBoundary(context, node)) context.report({message: READ, node})
+				if (!sqlBoundary(context, node)) {
+					context.report({
+						message:
+							'An instant is a DateTime: read it with DateTime.now, and time a step with Effect.timed, which gives a Duration. Only a module that binds it into SQL may read Clock.currentTimeMillis.',
+						node
+					})
+				}
 				return
 			}
 			// The Effect compiler's global-date diagnostic owns Date.now() and new Date().

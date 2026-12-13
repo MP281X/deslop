@@ -6,12 +6,13 @@ import {Model} from 'effect/schema'
 import {AuthError, RpcMember, User} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-const KEY_MESSAGE = 'Enter an OpenCode (oc_sk_), Anthropic (sk-ant-), or OpenAI (sk-) key.'
 export type AiProvider = typeof AiProvider.Type
 export const AiProvider = Schema.Literals(['opencode', 'anthropic', 'openai'])
 export type AiKeySecret = typeof AiKeySecret.Type
 export const AiKeySecret = Schema.String.check(
-	Schema.isPattern(/^(?:oc_sk_|sk-)[A-Za-z0-9_-]+$/u, {message: KEY_MESSAGE})
+	Schema.isPattern(/^(?:oc_sk_|sk-)[A-Za-z0-9_-]+$/u, {
+		message: 'Enter an OpenCode (oc_sk_), Anthropic (sk-ant-), or OpenAI (sk-) key.'
+	})
 )
 
 // One saved key, which the calls made with it name; a replaced key gets a new one.

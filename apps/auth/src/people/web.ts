@@ -11,8 +11,6 @@ import type {AuthRow} from './screen.ts'
 
 import type {DirectoryScreen} from '#identity/screen.ts'
 
-const WARNING = 'var(--design-warning)'
-
 // A person's row: their picture and name, and for someone waiting that they ask to join and for how long, in the warning colour. Where it leads and what it does, the web app and the MCP view each give it.
 export function personRow(
 	h: WebHost,
@@ -26,7 +24,7 @@ export function personRow(
 ) {
 	return row(h, {
 		...place,
-		color: person.waiting ? WARNING : undefined,
+		color: person.waiting ? 'var(--design-warning)' : undefined,
 		mark: avatar(h, person.mark),
 		name: person.item.title,
 		subtitle: waitingLine(person),

@@ -8,8 +8,6 @@ import {effectFunctionBody, importedMember} from '#lib/imports.ts'
 
 const MESSAGE =
 	'Type this parameter with what callers pass; only a decoder takes unknown, checking it with Schema.decodeUnknown*, Schema.is, a guard such as Predicate.hasProperty or instanceof, or returning `value is T`.'
-const CLASSIFIER =
-	'A function that sorts failures takes the union of failures its callers pass, so a field whose type changes stops compiling instead of silently not matching: type this parameter with that union.'
 
 type Callable = ESTree.Function | ESTree.ArrowFunctionExpression
 
@@ -123,7 +121,9 @@ function decodes(context: Context, node: Callable, parameter: ESTree.Node) {
 			throughFunctions: true
 		})
 	) {
-		return Option.some(CLASSIFIER)
+		return Option.some(
+			'A function that sorts failures takes the union of failures its callers pass, so a field whose type changes stops compiling instead of silently not matching: type this parameter with that union.'
+		)
 	}
 	return containsNode({
 		context,

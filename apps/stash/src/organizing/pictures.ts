@@ -7,7 +7,6 @@ import type {Sources} from '#sources/server.ts'
 
 // Each read can retain one full-size photo's worth of images. Only two downloads can buffer a response at once.
 const DOCUMENT_BYTES = 40 * 1024 * 1024
-const PICTURES = 400
 
 type Collected = {
 	readonly bytes: number
@@ -39,7 +38,7 @@ export const pictureReader = Effect.fn('Reader.pictureReader')(function* (source
 	return Effect.fnUntraced(function* (draft: Draft) {
 		const fetched = yield* pipe(
 			draft.sources,
-			Array.take(PICTURES),
+			Array.take(400),
 			Effect.reduce(
 				() => ({bytes: DOCUMENT_BYTES, images: Array.empty<Image>(), numbers: Array.empty<Option.Option<number>>()}),
 				collect
