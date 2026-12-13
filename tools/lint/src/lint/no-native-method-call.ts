@@ -75,17 +75,23 @@ function isYieldedService(node: ESTree.Node) {
 const effectPackage = matches(/^(?:effect(?:\/|$)|@effect\/)/u)
 const localPath = matches(/^[.#~/]|^@\//u)
 
+// The parser also marks optional parameter identifiers at runtime.
+function required(node: {readonly optional?: boolean | undefined}) {
+	return node.optional !== true
+}
+
 // The plugin has syntax, not the compiler's type checker. Only hand off receivers whose string type is proved here.
 export function declaredType(context: Context, node: ESTree.Expression | ESTree.Super): Option.Option<ESTree.TSType> {
 	if (node.type === 'Identifier') {
 		return pipe(
 			variableOf(context, node),
 			Option.flatMap(variable => Array.head(variable.defs)),
+			Option.filter(definition => required(definition.name)),
 			Option.flatMapNullishOr(definition => definition.name.typeAnnotation),
 			Option.map(Struct.get('typeAnnotation'))
 		)
 	}
-	if (node.type === 'MemberExpression') {
+	if (node.type === 'MemberExpression' && !node.optional) {
 		return pipe(
 			declaredType(context, node.object),
 			Option.filter(type => type.type === 'TSTypeLiteral'),
@@ -94,6 +100,7 @@ export function declaredType(context: Context, node: ESTree.Expression | ESTree.
 					type.members,
 					member =>
 						member.type === 'TSPropertySignature' &&
+						required(member) &&
 						member.key.type === 'Identifier' &&
 						Option.contains(memberName(node), member.key.name)
 				)
@@ -103,7 +110,7 @@ export function declaredType(context: Context, node: ESTree.Expression | ESTree.
 			Option.map(Struct.get('typeAnnotation'))
 		)
 	}
-	if (node.type === 'CallExpression') {
+	if (node.type === 'CallExpression' && !node.optional) {
 		return pipe(
 			declaredType(context, node.callee),
 			Option.filter(type => type.type === 'TSFunctionType'),

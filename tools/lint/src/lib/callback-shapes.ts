@@ -167,7 +167,10 @@ function renamedCall(input: {
 	name: string
 	text: string
 }) {
-	return [input.fixer.replaceText(input.callee.property, input.name), input.fixer.replaceText(input.body, input.text)]
+	return [
+		input.fixer.replaceText(input.callee.property, input.callee.computed ? `'${input.name}'` : input.name),
+		input.fixer.replaceText(input.body, input.text)
+	]
 }
 
 // Option.flatMap whose callback only wraps a nullable value.
