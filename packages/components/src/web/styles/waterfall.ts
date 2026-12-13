@@ -4,6 +4,8 @@ import {colors} from '#src/shared/styles.ts'
 import {grid, positioned, row} from '#src/web/styles/primitives.ts'
 
 export const designTimeRow = {
+	...grid,
+	alignItems: 'center',
 	border: '0',
 	gap: '3px var(--design-time-gap)',
 	gridTemplateColumns: 'var(--design-time-columns)',

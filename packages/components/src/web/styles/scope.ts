@@ -29,23 +29,16 @@ export const scopeOps = {
 	marginBlockStart: '12px'
 } satisfies Html.Style
 
+export const scopeSubgrid = {...grid, gridColumn: '1 / -1', gridTemplateColumns: 'subgrid'} satisfies Html.Style
+
 export const scopeOpsHead = {
-	...grid,
+	...scopeSubgrid,
 	alignItems: 'baseline',
 	minHeight: '44px',
 	paddingBlock: '12px 4px'
 } satisfies Html.Style
 
-export const scopeOpsRows = {...grid, gridColumn: '1 / -1', gridTemplateColumns: 'subgrid'} satisfies Html.Style
-
-export const scopeOp = {...grid, gridColumn: '1 / -1', gridTemplateColumns: 'subgrid'} satisfies Html.Style
-
-export const scopeOpLink = {
-	gridColumn: '1 / -1',
-	gridTemplateColumns: 'subgrid',
-	minHeight: '52px',
-	textDecoration: 'none'
-} satisfies Html.Style
+export const scopeOpLink = {...scopeSubgrid, minHeight: '52px', textDecoration: 'none'} satisfies Html.Style
 
 export const scopeNum = {
 	font: '450 15px/1.2 var(--font-sans)',

@@ -26,7 +26,7 @@ export const splitNotice = {
 	padding: '6px 14px'
 } satisfies Html.Style
 
-export const splitColumn = {...stack, ...shrinks, minHeight: '0'} satisfies Html.Style
+export const splitColumn = {...shrinks, flexDirection: 'column', minHeight: '0'} satisfies Html.Style
 
 export const splitHead = {...container} satisfies Html.Style
 
@@ -48,12 +48,7 @@ export const splitContent = {
 } satisfies Html.Style
 
 // Bones stand at the height of the rows they hold the place of, so what replaces them lands where they stood. They wait 300 ms before showing, so a fast answer never flashes them.
-export const splitBones = {
-	...stack,
-	minHeight: '0',
-	overflowY: 'auto',
-	overscrollBehaviorY: 'contain'
-} satisfies Html.Style
+export const splitBones = {...stack, ...splitContent} satisfies Html.Style
 
 export const splitBoneRows = {...stack, animation: '1ms linear 300ms backwards split-wait'} satisfies Html.Style
 

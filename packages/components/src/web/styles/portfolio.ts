@@ -11,13 +11,9 @@ export const portfolioColumn = {
 
 export const portfolioRole = {color: 'var(--primary)'} satisfies Html.Style
 
-export const portfolioProject = {flexDirection: 'column'} satisfies Html.Style
+export const portfolioPeriod = {fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums'} satisfies Html.Style
 
-export const portfolioCount = {
-	color: 'var(--foreground)',
-	fontFamily: 'var(--font-mono)',
-	fontVariantNumeric: 'tabular-nums'
-} satisfies Html.Style
+export const portfolioCount = {...portfolioPeriod, color: 'var(--foreground)'} satisfies Html.Style
 
 export const portfolioEducation = {
 	...wraps,
@@ -51,4 +47,4 @@ export const portfolioCursor = {
 	top: '0'
 } satisfies Html.Style
 
-export const portfolioGrid = {...passive, height: '100%', isolation: 'isolate', width: '100%'} satisfies Html.Style
+export const portfolioGrid = {isolation: 'isolate'} satisfies Html.Style

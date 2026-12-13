@@ -38,6 +38,10 @@
 	overflow: hidden;
 }
 
+.split-column {
+	display: flex;
+}
+
 /* Keep both panes mounted across resizes. Only an explicit selection opens the inspector. */
 .split:not([data-open]) > [data-pane='detail'] {
 	display: none;

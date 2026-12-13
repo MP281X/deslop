@@ -9,7 +9,7 @@ import {
 	portfolioContact,
 	portfolioEducation,
 	portfolioLanguages,
-	portfolioProject,
+	portfolioPeriod,
 	portfolioRole
 } from '@deslop/components/web/styles/portfolio'
 
@@ -90,7 +90,7 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 						.style(portfolioEducation)
 						.children(
 							Heading(h, entry.title, Array.join(entry.details, ' · ')),
-							h.span.class('portfolio-period').children(entry.period)
+							h.span.class('portfolio-period').style(portfolioPeriod).children(entry.period)
 						)
 				),
 				h.div
@@ -113,7 +113,7 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 						.children(
 							h.div.children(
 								Heading(h, job.company, Array.join(job.details, ' · ')),
-								h.p.class('portfolio-period').children(job.period)
+								h.p.class('portfolio-period').style(portfolioPeriod).children(job.period)
 							),
 							h.ul.children(Array.map(job.highlights, highlight => h.li.key(highlight).children(highlight)))
 						)
@@ -135,7 +135,7 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 					h.div
 						.key(project.name)
 						.class('portfolio-project')
-						.style(portfolioProject)
+
 						.children(
 							h.div.children(
 								Heading(h, project.name, project.role),

@@ -20,11 +20,10 @@ import {
 	scopeHidden,
 	scopeLevel,
 	scopeNum,
-	scopeOp,
 	scopeOpLink,
 	scopeOps,
 	scopeOpsHead,
-	scopeOpsRows
+	scopeSubgrid
 } from '@deslop/components/web/styles/scope'
 import {splitState} from '@deslop/components/web/styles/split'
 import {summaryPlot} from '@deslop/components/web/styles/workspace'
@@ -222,7 +221,7 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 					),
 				h.div
 					.class('scope-ops-rows')
-					.style(scopeOpsRows)
+					.style(scopeSubgrid)
 					.attr('role', 'list')
 					.children(
 						Array.map(operations, operation => {
@@ -230,7 +229,7 @@ export function home(h: WebHost, screen: ScopeScreen, filter: BrowserParts) {
 							return h.div
 								.key(operation.id)
 								.class('scope-op')
-								.style(scopeOp)
+								.style(scopeSubgrid)
 								.attrs({'data-active': active ? '' : undefined, role: 'listitem'})
 								.children(
 									screen
