@@ -1,5 +1,6 @@
 import {Array, DateTime, Duration, Equal, Function, HashSet, Option, Order, Result, String, Struct, pipe} from 'effect'
 
+import {tripNumberOf} from './contract.ts'
 import type {Flight, LocalTime} from './contract.ts'
 import {SavedFlight} from './saved.ts'
 import type {SavedTraveller} from './saved.ts'
@@ -55,17 +56,14 @@ function serviceOfFlight(flight: SavedFlight) {
 	return `${flight.mode} ${serviceOf({
 		airlineCode: flight.airlineCode,
 		departs: flight.departs,
-		number: flight.number,
+		// A flight saved before numbers were read without leading zeros still meets its other document.
+		number: tripNumberOf(flight.number),
 		origin:
 			flight.mode === 'train'
 				? String.toUpperCase(flight.from.name)
 				: Option.getOrElse(flight.from.code, () => flight.from.name),
 		timeZone: flight.from.timeZone
 	})}`
-}
-
-function sameService(existing: SavedFlight, incoming: SavedFlight) {
-	return serviceOfFlight(existing) === serviceOfFlight(incoming)
 }
 
 // A flight and the travellers a segment would take off it.
@@ -227,7 +225,7 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 					}))
 				)
 			)
-			const target = Array.findFirst(merge.flights, held => sameService(held, item))
+			const target = Array.findFirst(merge.flights, held => serviceOfFlight(held) === serviceOfFlight(item))
 			// Those arriving join one flight at a time, so a traveller leaving two flights a ticket replaces, as a missed connection's, arrives once; the ticket then updates whom it names.
 			const seating = seatTicket(
 				Array.reduce(
@@ -263,7 +261,7 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 							() =>
 								same &&
 								found.airlineCode === fields.airlineCode &&
-								found.number === fields.number &&
+								tripNumberOf(found.number) === tripNumberOf(fields.number) &&
 								Equal.equals(found.from.code, fields.from.code) &&
 								Equal.equals(found.to.code, fields.to.code)
 						),
@@ -273,7 +271,8 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 					})
 				}
 			})
-			const rest = Array.map(merge.flights, flight => (sameService(flight, item) ? merged : flight))
+			// Only the flight the segment joined changes, so a second saved row of one service keeps its travellers and files.
+			const rest = Array.map(merge.flights, flight => (Option.contains(target, flight) ? merged : flight))
 			const next = {
 				cancelled: seating.matchedCancellations > 0,
 				flights: Option.isNone(target) && Array.isReadonlyArrayNonEmpty(merged.travellers) ? [...rest, merged] : rest,

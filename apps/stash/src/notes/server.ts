@@ -1,3 +1,5 @@
+import {NodeServices} from '@effect/platform-node'
+
 import type {Stream} from 'effect'
 import {Context, DateTime, Effect, Fiber, FileSystem, Function, Layer, Option, Path, String, Struct, pipe} from 'effect'
 
@@ -14,9 +16,10 @@ import {Note, NoteChange, NoteDestination, NotesError} from './contract.ts'
 import type {Capture, CoverRevision, FileType, Image, NoteId} from './contract.ts'
 import {coverFiles} from './cover.ts'
 import {migrations} from './migrations.ts'
+import type {NoteFiles} from './migrations.ts'
 import {pictureFiles} from './pictures.ts'
 import {Runs} from './runs.ts'
-import {captureUrl} from './shared.ts'
+import {captureKey, captureUrl, imageKey} from './shared.ts'
 import {stageUpload} from './upload.ts'
 import {asNotesError, noteWrites} from './writes.ts'
 
@@ -91,22 +94,40 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			)
 		}
 
+		const digest = yield* Digest.Digest
+
+		// A capture or upload that repeats a saved note leaves its id retired into it, so a resend after deletion is refused as deleted.
+		function retireInto(id: NoteId, found: Note) {
+			return Reactivity.mutation(writes.retire({id, mergedInto: Option.some(found.id)}), {noteDetail: [id]})
+		}
+
 		const receive = Effect.fnUntraced(function* (
 			userId: UserId,
 			input: {body: Stream.Stream<Uint8Array, unknown>; id: NoteId; type: FileType}
 		) {
 			const partial = path.join(yield* asNotesError(fs.makeTempDirectoryScoped({directory, prefix: 'upload-'})), 'body')
 			yield* asNotesError(stageUpload(fs, partial, input.body))
+			// The same photo shared again is the same bytes; one encoded again is not recognised.
+			const identity = imageKey(
+				yield* asNotesError(Effect.flatMap(fs.readFile(partial), bytes => digest.digestHex(Digest.sha256, bytes)))
+			)
 			return yield* pipe(
 				Effect.gen(function* () {
 					// Removal holds the same permit, so an upload either lands before it or finds its id retired.
-					if (Option.isSome(yield* writes.retired.retired(input.id))) return yield* removed
-					if (Option.isSome(yield* writes.findNote(input.id))) return false
+					const prior = Option.getOrUndefined(yield* replay(input.id))
+					if (prior !== undefined) return {id: prior, inserted: false}
+					if (Option.isSome(yield* writes.findNote(input.id))) return {id: input.id, inserted: false}
+					const found = Option.getOrUndefined(yield* writes.findSaved({id: input.id, identity}))
+					// The same photo again brings no words, so the note it repeats has nothing new to read.
+					if (found !== undefined) {
+						yield* retireInto(input.id, found)
+						return {id: found.id, inserted: false}
+					}
 					const stored = path.join(images, input.id)
 					yield* asNotesError(fs.rename(partial, stored))
 					yield* pipe(
 						writes.insertNote(
-							newNote(userId, {id: input.id, text: ''}, Option.none(), Option.some(input.type), Option.none())
+							newNote(userId, {id: input.id, text: ''}, Option.none(), Option.some(input.type), Option.none(), identity)
 						),
 						asNotesError,
 						Effect.onError(
@@ -118,7 +139,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 							)
 						)
 					)
-					return true
+					return {id: input.id, inserted: true}
 				}),
 				sql.withTransaction,
 				stored => publication(input.id, stored),
@@ -144,7 +165,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				if (String.isEmpty(text)) {
 					return yield* NotesError.make({
 						cause: Option.none(),
-						message: 'Paste a link or write a note.',
+						message: 'Nothing to save.',
 						reason: Option.some('Invalid')
 					})
 				}
@@ -156,18 +177,14 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					Effect.gen(function* () {
 						const replayed = Option.getOrUndefined(yield* replay(input.id))
 						if (replayed !== undefined) return {changed: false, id: replayed}
-						const found = Option.getOrUndefined(yield* writes.findSaved({id: input.id, url}))
+						const identity = captureKey(text)
+						const found = Option.getOrUndefined(yield* writes.findSaved({id: input.id, identity}))
 						if (found === undefined) {
-							yield* writes.insertNote(newNote(userId, capture, url, Option.none(), location))
+							yield* writes.insertNote(newNote(userId, capture, url, Option.none(), location, identity))
 							return {changed: true, id: input.id}
 						}
 						const changed = yield* writes.share(found, capture, userId, location)
-						// Keep the joined id retired, so its resend after deletion is refused as deleted.
-						if (found.id !== input.id) {
-							yield* Reactivity.mutation(writes.retire({id: input.id, mergedInto: Option.some(found.id)}), {
-								noteDetail: [input.id]
-							})
-						}
+						if (found.id !== input.id) yield* retireInto(input.id, found)
 						return {changed, id: found.id}
 					}),
 					sql.withTransaction,
@@ -180,8 +197,9 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				input: {body: Stream.Stream<Uint8Array, unknown>; id: NoteId; type: FileType}
 			) {
 				// A resend of a kept upload answers with its note and a deleted one as deleted, without reading the body again.
-				if (Option.isSome(yield* asNotesError(replay(input.id)))) return false
-				if (Option.isSome(yield* writes.findNote(input.id))) return false
+				const prior = Option.getOrUndefined(yield* asNotesError(replay(input.id)))
+				if (prior !== undefined) return {id: prior, inserted: false}
+				if (Option.isSome(yield* writes.findNote(input.id))) return {id: input.id, inserted: false}
 				return yield* Effect.scoped(receive(userId, input))
 			}, withReactivity),
 			current: writes.current,
@@ -273,7 +291,10 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		}
 	})
 }) {
-	static readonly migrations = migrations
+	static readonly migrations = Layer.provide(
+		Layer.effectDiscard(Effect.flatMap(Effect.context<NoteFiles>(), migrations)),
+		[NodeServices.layer, Digest.layerWebCrypto]
+	)
 	static readonly layer = (directory: string) =>
 		Layer.provide(Layer.effect(this, this.make(directory)), [this.migrations, Digest.layerWebCrypto])
 }

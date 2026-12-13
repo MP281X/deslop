@@ -1,0 +1,119 @@
+import {Array, DateTime, Equal, Option, Order, Schema, String, pipe} from 'effect'
+
+import {AsyncResult} from 'effect/reactivity'
+import type {Component} from 'effect/ui'
+import {Command, Router} from 'effect/ui'
+
+import {READY} from '@deslop/components/panes'
+import type {PaneRead} from '@deslop/components/panes'
+import {isSavedRead} from '@deslop/runtime/client/snapshot'
+
+import {Action, StashRoute, articleOf, homeOf, tagOf} from '#reads'
+
+import {Message, paneOf, settle, tagOfRowId, valueOf} from '#home/screen.ts'
+import type {Model} from '#home/screen.ts'
+import {NoteId} from '#notes/contract.ts'
+import type {TagName} from '#notes/contract.ts'
+import {libraryRow} from '#notes/screen.ts'
+
+export function selected(id: string): Option.Option<Message> {
+	if (String.startsWith(id, 'save:')) {
+		return Option.map(Schema.decodeOption(NoteId)(String.slice(id, 5)), found => Message.OpenArticle({id: found}))
+	}
+	return Option.map(tagOfRowId(id), tag => Message.Open({tag}))
+}
+export function reading(model: Model, now: DateTime.Utc) {
+	const id = articleOf(model.route)
+	const item = Array.findFirst(valueOf(model.notes), note => Option.contains(id, note.id))
+	const read = paneOf(model.notes)
+	const loaded = Option.match(item, {
+		onNone: () =>
+			read.loading || Option.isSome(read.problem) ? read : {...READY, problem: Option.some('Save unavailable')},
+		onSome: () => (isSavedRead(model.notes) ? READY : paneOf(model.article))
+	})
+	return {
+		article: Option.map(item, note => ({
+			body: note.status === 'ready' ? Option.getOrElse(AsyncResult.value(model.article), () => note.summary) : '',
+			duplicate: note.status === 'ready' && Option.contains(model.duplicate, note.id),
+			note: libraryRow(note, now),
+			summaryOnly:
+				note.status === 'ready' && isSavedRead(model.notes) && Option.isNone(AsyncResult.value(model.article)),
+			tags: note.tags
+		})),
+		articleOpen: Option.isSome(id),
+		articleRead: loaded
+	}
+}
+export const isDetail = StashRoute.isAnyOf(['Tag', 'Article'])
+
+export const LOADING: PaneRead = {...READY, loading: true}
+
+// Until the feed first answers, the detail has no tag of its own yet: it waits, rather than open on the newest note's tag and leave it when the feed lands.
+export function feedPending(model: Model) {
+	return Option.isNone(tagOf(model.route)) && AsyncResult.isInitial(model.feed) && !isSavedRead(model.notes)
+}
+
+// The tag whose page the detail pane shows: the one chosen, else the one the feed changed last, else the newest note's, so the open Duo's second screen is never empty.
+export function shownTag(model: Model) {
+	if (Option.isSome(articleOf(model.route)) || feedPending(model)) return Option.none<TagName>()
+	return Option.orElse(tagOf(model.route), () =>
+		Array.match(valueOf(model.feed), {
+			onEmpty: () =>
+				pipe(
+					valueOf(model.notes),
+					Array.findFirst(note => Array.isReadonlyArrayNonEmpty(note.tags)),
+					Option.flatMap(note => Array.head(note.tags))
+				),
+			onNonEmpty: changes =>
+				Option.some(
+					Array.max(
+						changes,
+						Order.mapInput(DateTime.Order, change => change.createdAt)
+					).tag
+				)
+		})
+	)
+}
+
+// A different tag's page starts unread.
+export function showing(model: Model, next: Model) {
+	if (!Equal.equals(articleOf(next.route), articleOf(model.route))) {
+		return {...next, article: AsyncResult.initial(), page: AsyncResult.initial()} satisfies Model
+	}
+	if (Equal.equals(shownTag(next), shownTag(model))) return next
+	return {...next, page: AsyncResult.initial()} satisfies Model
+}
+
+export function openArticle($: Component.Step<Model, Message, never>, id: NoteId) {
+	if (Option.contains(articleOf($.model.route), id)) return $.model
+	const route = StashRoute.Article({params: {id}})
+	return $.evolve({hasListBehind: $.model.hasListBehind || !isDetail($.model.route)}).run(
+		Command.asNoop(isDetail($.model.route) ? Router.replace(StashRoute, route) : Router.push(StashRoute, route))
+	)
+}
+
+export function back($: Component.Step<Model, Message, never>) {
+	return $.evolve({hasListBehind: false}).run(
+		$.model.hasListBehind ? Command.asNoop(Router.Back.make({})) : homeOf($.model.route)
+	)
+}
+
+export function settled($: Component.Step<Model, Message, never>, input: Extract<Message, {_tag: 'Settled'}>) {
+	const next = $.set(settle($.model, input.action, input.problem))
+	if (
+		Action.isAnyOf(['Remove'])(input.action) &&
+		Option.isNone(input.problem) &&
+		Option.contains(articleOf($.model.route), input.action.id)
+	) {
+		return back(next)
+	}
+	if (!Action.isAnyOf(['Capture'])(input.action) || !Option.contains($.model.capturing, input.action.id)) {
+		return next
+	}
+	const done = next.evolve({capturing: Option.none()})
+	if (Option.contains(input.saved, input.action.id)) return done
+	return Option.match(input.saved, {
+		onNone: () => done,
+		onSome: id => openArticle(done.evolve({duplicate: input.saved}), id)
+	})
+}

@@ -1,8 +1,9 @@
-import {Array, Function, Option, Schema} from 'effect'
+import {Array, Function, Option, Record, Schema, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {dayOf} from '@deslop/components/format'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 
 import {Action, ShareId} from '#reads'
@@ -34,8 +35,6 @@ export function rowMessage(choice: RowChoice) {
 // A failed read follows a successful save. Older notes can still carry the server's setup instruction.
 export function failedNote(note: NoteItem, now: DateTime.Utc) {
 	const row = noteRow(note, now)
-	const text = Option.isSome(row.link) ? 'Link saved.' : 'Note saved.'
-	const saved = Option.isSome(note.file) ? 'Photo saved.' : text
 	const issue = Option.getOrElse(note.issue, Function.constant('Stash couldn’t organize it.'))
 	const unavailable = issue === 'Start the app with --domain' || issue === 'AI processing is unavailable.'
 	const permanent = Array.contains(
@@ -47,6 +46,24 @@ export function failedNote(note: NoteItem, now: DateTime.Utc) {
 		],
 		issue
 	)
-	const reason = unavailable ? 'AI processing is unavailable.' : issue
-	return {...row, canRetry: !permanent, line: `${saved} ${reason}`}
+	const reason = unavailable ? 'AI unavailable' : issue
+	return {...row, canRetry: !permanent, line: reason}
+}
+
+// A save stays on its own date as it moves from reading to ready or needs attention.
+export function libraryRow(note: NoteItem, now: DateTime.Utc) {
+	if (note.status === 'failed') return {...failedNote(note, now), status: note.status}
+	if (note.status === 'organizing') return {...noteRow(note, now), status: note.status}
+	return {...noteRow(note, now), status: note.status}
+}
+
+// The stream is newest first. Group adjacent saves by the same device-local day on both hosts.
+export function daysOf(notes: readonly NoteItem[], now: DateTime.Utc) {
+	return pipe(
+		notes,
+
+		Array.groupBy(note => dayOf(note.createdAt, now)),
+		Record.toEntries,
+		Array.map(entry => ({key: entry[0], label: entry[0], rows: Array.map(entry[1], note => libraryRow(note, now))}))
+	)
 }

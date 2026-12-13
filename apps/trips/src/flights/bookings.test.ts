@@ -4,7 +4,7 @@ import {Array, DateTime, Duration, Function, Option, Order, Schema, String, Stru
 
 import {instantOf, mergeBooking} from './bookings.ts'
 import type {FlightList, ReservationStatus, Traveller} from './contract.ts'
-import {FlightId, Flight, FlightTracking, Place} from './contract.ts'
+import {FlightId, Flight, FlightTracking, Place, TripNumber} from './contract.ts'
 import {SavedFlight, publicFlight} from './saved.ts'
 import type {SavedTraveller} from './saved.ts'
 import {arrivalClockOf, daysBetween, cancelledOf} from './shared.ts'
@@ -993,4 +993,83 @@ it('ignores a cancellation for the old reservation after an e-ticket is rebooked
 	const result = upsert(rebooked, [ticket([{...original, status: 'cancelled'}])])
 	assert.deepStrictEqual(result, rebooked)
 	assert.deepStrictEqual(Array.map(result, cancelledOf), [false])
+})
+
+// A document for BA 553 as its reader returned it, under an id of its own: a boarding pass when it prints a seat.
+function read(id: number, number: string, name: string, seat = Option.none<string>()) {
+	return SavedFlight.make({
+		...FLIGHT,
+		id: FlightId.make(`00000000-0000-4000-8000-${String.padStart(`${id}`, 12, '0')}`),
+		number,
+		travellers: [
+			{
+				...traveller('DEMO01', Option.some(name), seat),
+				boardingPass: Option.isSome(seat),
+				seatOnPass: Option.as(seat, true as const)
+			}
+		]
+	})
+}
+
+it('reads a flight number without the leading zeros one document prints and another drops', () => {
+	assert.deepStrictEqual(
+		Array.map(['0553', '553', '0', '000', '9611'], number => Schema.decodeSync(TripNumber)(number)),
+		['553', '553', '0', '0', '9611']
+	)
+	assert.deepStrictEqual(Schema.decodeOption(TripNumber)('BA553'), Option.none())
+})
+
+// Who sits where on each flight, by name.
+function seats(flights: readonly SavedFlight[]) {
+	return Array.map(flights, flight => [
+		flight.number,
+		pipe(
+			flight.travellers,
+			Array.map(held => [
+				Option.getOrElse(held.name, Function.constant('')),
+				Option.getOrElse(held.seat, Function.constant(''))
+			]),
+			Array.sort(Order.mapInput(Order.String, (row: readonly string[]) => Array.join(row, ' ')))
+		)
+	])
+}
+
+it('keeps one flight, both passengers and the pass seat for a PDF and a pass in any order, batch and replay', () => {
+	const pdf = read(1, '553', 'EVA LEE')
+	const pass = read(2, '553', 'EVA LEE', Option.some('12A'))
+	const other = read(3, '553', 'MAX LEE')
+	for (const order of [
+		[pdf, pass, other],
+		[pdf, other, pass],
+		[pass, pdf, other],
+		[pass, other, pdf],
+		[other, pdf, pass],
+		[other, pass, pdf]
+	]) {
+		for (const batches of [[order], [Array.take(order, 1), Array.drop(order, 1)], Array.map(order, Array.of)]) {
+			const merged = Array.reduce([...batches, ...batches], Array.empty<SavedFlight>(), (current, batch) =>
+				Array.map(mergeBooking(current, batch).flights, stored)
+			)
+			assert.deepStrictEqual(seats(merged), [
+				[
+					'553',
+					[
+						['EVA LEE', '12A'],
+						['MAX LEE', '']
+					]
+				]
+			])
+		}
+	}
+})
+
+it('joins a flight saved with a leading zero to its pass, and keeps a second saved row of that service whole', () => {
+	const pass = read(2, '553', 'EVA LEE', Option.some('12A'))
+	assert.deepStrictEqual(seats(mergeBooking([read(1, '0553', 'EVA LEE')], [pass]).flights), [
+		['553', [['EVA LEE', '12A']]]
+	])
+	assert.deepStrictEqual(seats(mergeBooking([read(1, '0553', 'EVA LEE'), read(3, '553', 'MAX LEE')], [pass]).flights), [
+		['553', [['EVA LEE', '12A']]],
+		['553', [['MAX LEE', '']]]
+	])
 })

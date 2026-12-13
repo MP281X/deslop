@@ -41,7 +41,7 @@ const layerShell = layerIPhoneShell({
 	keepView: true,
 	name: 'stash',
 	notifications: true,
-	replace: StashRoute.isAnyOf(['Tag']),
+	replace: StashRoute.isAnyOf(['Tag', 'Article']),
 	route: StashRoute,
 	store: nativeSession(StashNative)
 })

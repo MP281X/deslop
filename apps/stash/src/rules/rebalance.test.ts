@@ -34,7 +34,7 @@ const fixture = Layer.provide(
 const file = Effect.fnUntraced(function* (number: number, tag: string) {
 	const notes = yield* Notes
 	const id = NoteId.make(`00000000-0000-4000-8000-${String.padStart(`${number}`, 12, '0')}`)
-	yield* notes.capture(USER, {id, text: 'Article'})
+	yield* notes.capture(USER, {id, text: `Article ${number}`})
 	yield* notes.read(id, {
 		author: Option.none(),
 		document: 'Article',

@@ -1,47 +1,38 @@
-import {Array, Function, Option, String} from 'effect'
+import {Array, Function, Option, String, pipe} from 'effect'
 
-import {compactCountFormat, countFormat} from '@deslop/components/format'
+import '@deslop/components/web/library.css'
+import {countFormat} from '@deslop/components/format'
 import {accountNotice, shellProblem} from '@deslop/components/shell'
 import {Icon} from '@deslop/components/web'
 import {webComponents} from '@deslop/components/web/components'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {RowLink} from '@deslop/components/web/menu'
-import {BoardState} from '@deslop/components/web/mirror'
 import type {WebHost} from '@deslop/components/web/page'
-import {
-	chartCell,
-	headerActions,
-	list,
-	rangeControl,
-	row,
-	rowAction,
-	section,
-	sheet,
-	splitPane
-} from '@deslop/components/web/split'
+import {headerActions, list, row, rowAction, section, sheet, splitPane} from '@deslop/components/web/split'
 import type {RowMark} from '@deslop/components/web/split'
-import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
-import {chartOf, tagRowId} from './screen.ts'
+import {tagRowId} from './screen.ts'
 
 import type {TagName} from '#notes/contract.ts'
+import type {libraryRow} from '#notes/screen.ts'
 import type {CaptureOffer} from '#notes/shared.ts'
-import {detail, noteMark, noteRows} from '#rules/web.ts'
+import {detail} from '#rules/web.ts'
+import {article, entry} from '#saved/web.ts'
 
 const HUE = 'var(--design-accent-stash)'
 const ERROR = 'var(--design-error)'
-const QUIET = 'var(--design-secondary)'
 
 const components = webComponents<never>()
 
 // Where a tag's row leads, and whether it is the page the detail shows.
 function opening(screen: StashScreen, tag: TagName) {
-	const mark: RowMark = Option.isSome(screen.selection.id) ? 'chosen' : 'shown'
+	const mark: RowMark = 'chosen'
 	return {
-		active: Option.exists(screen.detail, shown => shown.tag === tag) ? mark : undefined,
+		active:
+			Option.isSome(screen.selection.id) && Option.exists(screen.detail, shown => shown.tag === tag) ? mark : undefined,
 		link: {
 			href: StashRoute.Tag.href({params: {tag}, search: {range: Option.some(screen.home.range)}}),
 			open: (link: ReturnType<typeof RowLink<never>>) => screen.openTag(link, ROW_OPEN, tag)
@@ -49,12 +40,16 @@ function opening(screen: StashScreen, tag: TagName) {
 	}
 }
 
+function entries(h: WebHost, screen: StashScreen, notes: readonly ReturnType<typeof libraryRow>[]) {
+	return Array.map(notes, note => entry(h, screen, note))
+}
+
 // A search shows the tags it names, then the notes it finds, in place of the home.
 function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<StashScreen['home']['results']>) {
 	const tags = Array.map(results.tags, match =>
 		row(h, {...opening(screen, match.tag), id: tagRowId(match.tag), name: match.tag, value: match.line})
 	)
-	const notes = noteRows(h, screen, 'note', results.rows)
+	const notes = entries(h, screen, results.rows)
 	return list(h, {
 		key: 'found',
 		rows: [
@@ -89,49 +84,6 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 	return Option.match(shellProblem(h, components, screen), {
 		onNone: () => {
 			const empty = Array.isReadonlyArrayEmpty(screen.home.notes) && Option.isNone(screen.home.results)
-			const target = Array.findFirst(screen.home.failed, note => Option.contains(screen.deleting, note.id))
-			const range = screen.home.range
-			const chart = chartOf(screen.home.notes, range, screen.now, HUE)
-			const answer = Array.map(screen.home.failed, note => {
-				const waiting = Array.contains(screen.waiting, note.id)
-				return row(h, {
-					action: h.span
-						.class('split-controls')
-						.style({alignSelf: 'center'})
-						.children(
-							note.canRetry &&
-								rowAction(h, {disabled: waiting, hue: HUE, label: 'Retry'}, el =>
-									screen.retryNote(el, 'click', note.id)
-								),
-							screen
-								.askDelete(
-									h.button
-										.class('split-button')
-										.attrs({'aria-label': `Delete ${note.title}`, 'data-danger': '', type: 'button'})
-										.disabled(waiting),
-									'click',
-									note.id
-								)
-								.children('Delete')
-						),
-					color: ERROR,
-					id: `failed:${note.id}`,
-					link: Option.getOrUndefined(
-						Option.map(note.link, href => ({
-							href,
-							open: (link: ReturnType<typeof RowLink<never>>) => screen.openNote(link, ROW_OPEN, note.id)
-						}))
-					),
-					mark: noteMark(h, note),
-					name: note.title,
-					subtitle: note.line,
-					wrap: true
-				})
-			})
-			// Notes still being read, each saying so.
-			const reading = Array.map(screen.home.reading, note =>
-				row(h, {color: QUIET, id: `reading:${note.id}`, mark: noteMark(h, note), name: note.title, value: 'Reading'})
-			)
 			// Every tag with all its notes, the busiest first, as the iPhone and a tag's page count them.
 			const tags = Array.map(screen.home.tags, tag =>
 				row(h, {
@@ -144,42 +96,13 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 			return h.div.children(
 				splitPane(h, {
 					back: Option.map(screen.selection.id, () => ({
-						href: StashRoute.Home.href({search: {range: Option.some(range)}}),
+						href: StashRoute.Home.href({search: {range: Option.some(screen.home.range)}}),
 						press: screen.selection.back
 					})),
-					detail: detail(h, screen),
+					detail: screen.articleOpen ? article(h, screen) : detail(h, screen),
 					list: {
 						content: () => [
-							h.div
-								.key('search')
-								.class('split-add')
-								.children(
-									!empty &&
-										screen
-											.searchInput(h.input, 'input')
-											.attrs({
-												'aria-label': 'Search notes',
-												autocapitalize: 'none',
-												autocomplete: 'off',
-												enterkeyhint: 'search',
-												name: 'search',
-												placeholder: 'Search notes',
-												spellcheck: 'false',
-												type: 'search'
-											})
-											.value(screen.searchText),
-									h.label
-										.class('split-button split-file')
-										.children(
-											'Choose photo',
-											screen
-												.choosePhoto(h.input, 'change', photo)
-												.attrs({accept: 'image/*', 'aria-label': 'Choose photo', type: 'file'})
-												.disabled(!screen.canCapture)
-												.value('')
-										),
-									empty && h.span.class('split-row-line').children('or drop a link or photo here')
-								),
+							empty && h.p.class('stash-empty').children('Paste a link or drop a photo to save it.'),
 							...Option.toArray(
 								Option.map(screen.actionProblem, problem =>
 									row(h, {
@@ -195,56 +118,53 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 							),
 							Option.match(screen.home.results, {
 								onNone: () =>
-									BoardState(h, {
-										key: 'home',
-										props: {first: 0, range},
-										view: state => {
-											// The slot a tap or the keys chose, else the whole range: the total follows it.
-											const slot = Option.fromUndefinedOr(state.slot)
-											const at = Option.getOrElse(slot, () => chart.slots - 1)
-											const readout = chart.readouts[at] ?? ''
-											return list(h, {
-												key: 'home',
-												rows: [
-													Array.isReadonlyArrayNonEmpty(answer) && section(h, 'answer', '', answer),
-													!empty &&
-														chartCell(h, {
-															chart: {
-																down: [],
-																grid: value => compactCountFormat.format(value),
-																height: '140px',
-																label: `Notes saved, last ${range}`,
-																moment: {index: at, text: readout},
-																picked: state.slot,
-																slots: chart.slots,
-																ticks: chart.ticks,
-																up: chart.up,
-																watch: state.watch
-															},
-															total: Option.some({
-																unit: Option.match(slot, {
-																	onNone: Function.constant('saved'),
-																	onSome: () => `saved at ${Array.headNonEmpty(String.split(readout, ' · '))}`
-																}),
-																value: compactCountFormat.format(
-																	Option.match(slot, {
-																		onNone: () => chart.saved,
-																		onSome: picked => chart.totals[picked] ?? 0
-																	})
-																)
-															})
-														}),
-													Array.isReadonlyArrayNonEmpty(reading) && section(h, 'reading', '', reading),
-													Array.isReadonlyArrayNonEmpty(tags) && section(h, 'tags', '', tags)
-												]
-											})
-										}
-									}),
+									h.div.class('stash-library').children(
+										Array.map(screen.home.days, day =>
+											h.section
+												.key(day.key)
+												.class('stash-day')
+												.children(
+													h.h2.children(
+														pipe(
+															day.label,
+															String.split(' '),
+															Array.map(part => h.span.children(part))
+														)
+													),
+													h.div.attr('role', 'list').children(entries(h, screen, day.rows))
+												)
+										),
+										Array.isReadonlyArrayNonEmpty(tags) && section(h, 'tags', 'Tags', tags)
+									),
 								onSome: results => found(h, screen, results)
 							})
 						],
 						controls: [
-							!empty && rangeControl(h, {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: range}),
+							!empty &&
+								screen
+									.searchInput(h.input.class('stash-search'), 'input')
+									.attrs({
+										'aria-label': 'Search saves',
+										autocapitalize: 'none',
+										autocomplete: 'off',
+										enterkeyhint: 'search',
+										name: 'search',
+										placeholder: 'Search',
+										spellcheck: 'false',
+										type: 'search'
+									})
+									.value(screen.searchText),
+							h.label
+								.class('split-file stash-photo')
+								.attr('title', 'Choose photo')
+								.children(
+									Icon(h, 'photo', 19),
+									screen
+										.choosePhoto(h.input, 'change', photo)
+										.attrs({accept: 'image/*', 'aria-label': 'Choose photo', type: 'file'})
+										.disabled(!screen.canCapture)
+										.value('')
+								),
 							headerActions(h, screen.toolbar)
 						],
 						read: screen.notesRead,
@@ -252,9 +172,9 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 						title: 'Stash'
 					},
 					retry: screen.retry
-				}),
+				}).attr('data-stash', ''),
 				...Option.toArray(
-					Option.map(target, note =>
+					Option.map(screen.home.deleting, note =>
 						sheet(h, {
 							actions: [
 								screen.dismissDelete(h.button.class('split-button').attr('type', 'button'), 'click').children('Cancel'),

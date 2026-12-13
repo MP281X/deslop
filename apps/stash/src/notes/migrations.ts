@@ -1,10 +1,13 @@
-import {Array, DateTime, Effect, Layer, Record, Schema} from 'effect'
+import type {Context, FileSystem, Path} from 'effect'
+import {Array, DateTime, Effect, Record, Schema} from 'effect'
 
+import type {Digest} from 'effect/crypto'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 import type {Statement} from 'effect/sql'
 
 import {searchable} from './content.ts'
 import {tagSymbolOf} from './contract.ts'
+import {keptIdentities} from './identity.ts'
 
 const NOTE_UPDATE = {event: 'UPDATE', note: 'new.id', table: 'notes', trigger: 'notes_update'}
 
@@ -121,9 +124,11 @@ export const indexTags = Effect.fn('Notes.indexTags')(function* (
 	)
 })
 
-// The tables this service owns, made and changed at start in one transaction; one statement per `sql` call, since SQLite runs only the first statement of a string.
-export const migrations = Layer.effectDiscard(
-	Migrator.make({})({
+export type NoteFiles = Digest.Digest | FileSystem.FileSystem | Path.Path
+
+// The tables this service owns, made and changed at start in one transaction; one statement per `sql` call, since SQLite runs only the first statement of a string. The notes' files are read where a migration compares saved bytes.
+export function migrations(files: Context.Context<NoteFiles>) {
+	return Migrator.make({})({
 		loader: Migrator.fromRecord({
 			'0001_notes': Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient
@@ -350,8 +355,24 @@ export const migrations = Layer.effectDiscard(
  WHERE (status = 'organizing' OR (status = 'ready' AND document IS NULL AND rereadIssue IS NULL))
  AND id IN (SELECT json_extract(payload, '$.id') FROM cluster_messages
  WHERE entity_type = 'Workflow/ReadNote' AND tag = 'run' AND processed = 0)`
-			})
+			}),
+			// Recording what a note is matched by is not a change to it, and a unique key keeps concurrent captures to one note.
+			'0015_note_identity': Effect.provideContext(
+				Effect.gen(function* () {
+					const sql = yield* SqlClient.SqlClient
+					yield* sql`ALTER TABLE notes ADD COLUMN identity TEXT`
+					const kept = yield* keptIdentities(sql)
+					yield* sql`DROP TRIGGER notes_update`
+					yield* Effect.forEach(kept, row => sql`UPDATE notes SET identity = ${row.identity} WHERE id = ${row.id}`, {
+						concurrency: 1,
+						discard: true
+					})
+					yield* recordChange(sql, NOTE_UPDATE)
+					yield* sql`CREATE UNIQUE INDEX notes_by_identity ON notes (identity)`
+				}),
+				files
+			)
 		}),
 		table: 'notes_migrations'
 	})
-)
+}

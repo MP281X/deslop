@@ -12,7 +12,6 @@ const TRACKING_PARAMETERS = [
 	'igshid',
 	'mc_cid',
 	'mc_eid',
-	'si',
 	'utm_campaign',
 	'utm_content',
 	'utm_id',
@@ -20,6 +19,9 @@ const TRACKING_PARAMETERS = [
 	'utm_source',
 	'utm_term'
 ]
+
+// A post's address, under its author's handle or without one.
+const X_POST = /^\/(?:i\/web|i|\w+)\/status\/(?<id>\d+)(?:\/|$)/u
 
 export const URL_PATTERN = /https?:\/\/[^\s<>"]+/iu
 
@@ -59,12 +61,10 @@ export function captureTarget(text: string) {
 
 export function captureUrl(text: string) {
 	return pipe(
-		String.match(text, URL_PATTERN),
-		Option.flatMap(Array.head),
-		Option.map(withoutTrailingPunctuation),
+		Option.fromUndefinedOr(captureTarget(text)),
 		Option.flatMap(
 			Option.liftThrowable((link: string) => {
-				const url = new URL(link)
+				const url = new URL(String.replace(link, /\.$/u, ''))
 				// youtu.be, Shorts, live and embed links and the mobile site all name one video by its id.
 				const video = pipe(
 					Match.value(url.hostname),
@@ -72,30 +72,69 @@ export function captureUrl(text: string) {
 					Match.when(
 						host => Option.isSome(String.match(host, /(?:^|\.)youtube\.com$/u)),
 						() =>
-							Option.orElse(Option.fromNullishOr(url.searchParams.get('v')), () =>
-								pipe(
-									url.pathname,
-									String.match(/^\/(?:shorts|live|embed)\/(?<id>[\w-]+)/u),
-									Option.flatMap(Array.get(1))
+							pipe(
+								Option.fromNullishOr(url.searchParams.get('v')),
+								Option.filter(() => url.pathname === '/watch'),
+								Option.orElse(() =>
+									pipe(
+										url.pathname,
+										String.match(/^\/(?:shorts|live|embed)\/(?<id>[\w-]+)/u),
+										Option.flatMap(Array.get(1))
+									)
 								)
 							)
 					),
 					Match.orElse(() => Option.none<string>()),
 					Option.getOrUndefined
 				)
-				if (video !== undefined) return `https://www.youtube.com/watch?v=${video}`
-				if (Array.contains(X_HOSTS, url.hostname)) url.hostname = 'x.com'
-				if (sourceOf(url.href) === 'Website') {
-					for (const key of TRACKING_PARAMETERS) url.searchParams.delete(key)
-				} else {
-					url.search = ''
+				if (video !== undefined && Option.isSome(String.match(video, /^[\w-]+$/u))) {
+					return `https://www.youtube.com/watch?v=${video}`
 				}
-				url.hash = ''
+				if (Array.contains(X_HOSTS, url.hostname)) url.hostname = 'x.com'
+				// A post's query only says how it was shared; elsewhere a query can choose what the page shows, such as a search.
+				if (
+					url.hostname === 't.co' ||
+					(url.hostname === 'x.com' && Option.isSome(String.match(url.pathname, X_POST))) ||
+					(sourceOf(url.href) === 'TikTok' && Option.isSome(String.match(url.pathname, /\/(?:video|photo)\//u)))
+				) {
+					url.search = ''
+				} else {
+					// Keep signed query strings byte-for-byte, including spaces, repeated keys and their order.
+					const tracking = url.hostname === 'open.spotify.com' ? [...TRACKING_PARAMETERS, 'si'] : TRACKING_PARAMETERS
+					url.search = pipe(
+						String.slice(url.search, 1),
+						String.split('&'),
+						Array.filter(part => !Array.contains(tracking, Array.headNonEmpty(String.split(part, '=')))),
+						Array.join('&')
+					)
+				}
+				// An anchor is a place in the same page, while a route such as `#/inbox` or `#!/inbox` is another page.
+				if (Option.isNone(String.match(url.hash, /^#!?\//u))) url.hash = ''
 				return url.href
 			})
 		),
 		Option.getOrUndefined
 	)
+}
+
+export function linkKey(url: string) {
+	const found = new URL(url)
+	return pipe(
+		String.match(found.pathname, X_POST),
+		Option.filter(() => found.hostname === 'x.com'),
+		Option.match({onNone: () => `link:${url}`, onSome: post => `post:x:${post[1]}`})
+	)
+}
+
+// What makes two captures one note: a post by its id under any handle, a link by its canonical form, words as written apart from line endings and surrounding space, and a photo by its exact bytes.
+export function captureKey(text: string) {
+	const url = captureUrl(text)
+	if (url === undefined) return `text:${String.trim(String.replaceAll(text, /\r\n?/gu, '\n'))}`
+	return linkKey(url)
+}
+
+export function imageKey(sha256: string) {
+	return `image:${sha256}`
 }
 
 export function canonical(url: URL) {

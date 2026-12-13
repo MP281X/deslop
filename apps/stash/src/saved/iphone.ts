@@ -12,20 +12,30 @@ import type {Scheme} from '@deslop/components/styles'
 import type {StashScreen} from '#app'
 
 import {storedSymbolOfTag, tagRowId} from '#home/screen.ts'
-import {failedRow, noteLink, readingRow, unsentRow} from '#notes/iphone.ts'
+import {failedRow, readingRow, saveRow, unsentRow} from '#notes/iphone.ts'
+import type {libraryRow} from '#notes/screen.ts'
 import {tagMark, tagSymbol} from '#rules/iphone.ts'
 
 type Home = StashScreen['home']
 
-// The browsing home: what needs a look, the saves still being read, the newest saves, then every tag with its saves, each opening its page.
+function entry(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof libraryRow>) {
+	if (note.status === 'failed') return failedRow(screen, scheme, note)
+	if (note.status === 'organizing') return readingRow(screen, scheme, note)
+	return saveRow(screen, note)
+}
+
+// The browsing home: what needs a look, the saves still being read, every ready save newest first under its day, then every tag with its saves, each opening its page.
 function browse(screen: StashScreen, scheme: Scheme, home: Home) {
 	const quiet = palettes[scheme].secondary
-	const answer = [
-		...Array.map(home.refused, share => unsentRow(screen, scheme, share)),
-		...Array.map(home.failed, note => failedRow(screen, scheme, note))
-	]
-	const reading = Array.map(home.reading, note => readingRow(screen, scheme, note))
-	const recent = Array.map(home.recent, note => noteLink(screen, scheme, note, `recent:${note.id}`))
+	const answer = Array.map(home.refused, share => unsentRow(screen, scheme, share))
+	const days = Array.map(home.days, day =>
+		section<never>(
+			system,
+			`day:${day.key}`,
+			day.label,
+			Array.map(day.rows, note => entry(screen, scheme, note))
+		)
+	)
 	const tags = Array.map(home.tags, tag =>
 		row<never>(system, {
 			id: tagRowId(tag.name),
@@ -36,8 +46,7 @@ function browse(screen: StashScreen, scheme: Scheme, home: Home) {
 	)
 	return [
 		Array.isReadonlyArrayNonEmpty(answer) && section<never>(system, 'answer', '', answer),
-		Array.isReadonlyArrayNonEmpty(reading) && section<never>(system, 'reading', 'Reading', reading),
-		Array.isReadonlyArrayNonEmpty(recent) && section<never>(system, 'recent', 'Recent', recent),
+		...days,
 		Array.isReadonlyArrayNonEmpty(tags) && section<never>(system, 'tags', 'Tags', tags)
 	]
 }
@@ -52,7 +61,7 @@ function results(screen: StashScreen, scheme: Scheme, home: Home, found: Option.
 			value: match.line
 		})
 	)
-	const notes = Array.map(found.rows, note => noteLink(screen, scheme, note, `note:${note.id}`))
+	const notes = Array.map(found.rows, note => entry(screen, scheme, note))
 	const listed = Array.isReadonlyArrayNonEmpty(named) || Array.isReadonlyArrayNonEmpty(notes)
 	return [
 		Array.isReadonlyArrayNonEmpty(named) && section<never>(system, 'named', 'Tags', named),
@@ -91,7 +100,7 @@ function results(screen: StashScreen, scheme: Scheme, home: Home, found: Option.
 	]
 }
 
-// The home or the search, whichever the field holds. Beside the open detail, the tag it shows is selected before any tap; only the rows of the one shown are built.
+// The home or the search, whichever the field holds. Beside the open detail, the save or tag it shows is selected before any tap; only the rows of the one shown are built.
 export function saved(h: PhoneHost, screen: StashScreen, scheme: Scheme, layout: {readonly beside: boolean}) {
 	const home = screen.home
 	if (

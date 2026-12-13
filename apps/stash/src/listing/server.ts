@@ -7,7 +7,8 @@ import {listingQueries} from './queries.ts'
 
 import {queryWords} from '#notes/content.ts'
 import {NotesCursor} from '#notes/contract.ts'
-import type {NotesEvent} from '#notes/contract.ts'
+import type {NotesEvent, NoteId} from '#notes/contract.ts'
+import {Notes} from '#notes/server.ts'
 import {asNotesError, asStorageNotesError} from '#notes/writes.ts'
 
 function cut(version: Option.Option<number>, ...events: NotesEvent[]) {
@@ -18,6 +19,7 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const queries = listingQueries(sql)
+		const notes = yield* Notes
 
 		// Read one committed cut; the stream advances its cursor only after the transaction succeeds.
 		const readCut = Effect.fnUntraced(function* (previous: Option.Option<number>, query: Option.Option<Query>) {
@@ -57,6 +59,7 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		}
 
 		return {
+			article: (id: NoteId) => sql.reactive({noteDetail: [id]}, notes.get(id)),
 			events: events(Option.none()),
 			// A page of the notes matching a query, newest first, and how many match in all.
 			list: Effect.fn('Listing.list')(function* (input: {

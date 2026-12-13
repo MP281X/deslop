@@ -3,7 +3,7 @@ import {Array, Effect, Option, Predicate, Queue, Schema, Stream, String, pipe} f
 import {HtmlFiles} from 'effect/ui/html'
 
 import {colors} from '@deslop/components/styles'
-import {dropTarget} from '@deslop/components/web/drop'
+import {dropTarget, editsText} from '@deslop/components/web/drop'
 import type {WebHost} from '@deslop/components/web/page'
 import type {Sheet} from '@deslop/components/web/split'
 import {encodeJpeg} from '@deslop/runtime/web/image'
@@ -58,7 +58,7 @@ export const pastedBookings = Stream.callback<ImportIntent>(queue => {
 		const text = String.trim(event.clipboardData?.getData('text/plain') ?? '')
 		if (Predicate.isNullish(file) && String.isEmpty(text)) return
 		// Typing or pasting text into the sheet's field stays there until Add booking.
-		if (Predicate.isNullish(file) && event.target instanceof HTMLTextAreaElement) return
+		if (Predicate.isNullish(file) && editsText(event.target)) return
 		event.preventDefault()
 		if ((files?.length ?? 0) > 1) {
 			Queue.offerUnsafe(queue, ImportIntent.cases.Several.make({}))

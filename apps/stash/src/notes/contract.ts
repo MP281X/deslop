@@ -64,6 +64,8 @@ export class Note extends Model.Class<Note>('Note')({
 	file: Model.FieldOption(FileType),
 	// A capture brings the id its device made, so a retried upload saves one note.
 	id: NoteId,
+	// What makes a later capture this note, from `captureKey` or `imageKey`; only a new note writes it, and an older duplicate kept apart has none.
+	identity: Model.Field({insert: Schema.String, select: Schema.OptionFromNullOr(Schema.String)}),
 	image: Model.FieldOption(ImageType),
 	issue: Model.FieldOption(Schema.String),
 	// The rules the note teaches, which its tags' pages are distilled from.
@@ -98,6 +100,7 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 		'body',
 		'content',
 		'document',
+		'identity',
 		'lessons',
 		'openUrlOrder',
 		'readAt',
@@ -341,6 +344,12 @@ export const Page = Schema.Struct({
 })
 
 export const NotesRpcs = RpcGroup.make(
+	Rpc.make('notes.article', {
+		error: NotesError,
+		payload: Schema.Struct({id: NoteId}),
+		stream: true,
+		success: Schema.String
+	}),
 	Rpc.make('notes.events', {error: NotesError, stream: true, success: NotesEvent}),
 	Rpc.make('notes.search', {
 		error: NotesError,
@@ -348,7 +357,7 @@ export const NotesRpcs = RpcGroup.make(
 		stream: true,
 		success: NotesEvent
 	}),
-	Rpc.make('notes.capture', {error: NotesError, payload: Capture, success: Schema.Boolean}),
+	Rpc.make('notes.capture', {error: NotesError, payload: Capture, success: NoteId}),
 	Rpc.make('notes.retry', {error: NotesError, payload: Schema.Struct({id: NoteId}), success: Schema.Void}),
 	Rpc.make('notes.remove', {error: NotesError, payload: Schema.Struct({id: NoteId}), success: Schema.Boolean}),
 	// The rule changes of the last 30 days, newest first.

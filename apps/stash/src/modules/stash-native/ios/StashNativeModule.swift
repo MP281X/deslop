@@ -32,10 +32,10 @@ public final class StashNativeModule: Module {
 }
 
 // Stash's pictures need the session, which the shared picture view never sends, so a row's picture is fetched here
-// once, drawn no larger than a row needs and kept in the caches, where iOS may clear it; the row draws the file.
+// once, sized for the reader and kept in the caches, where iOS may clear it; the row draws the file.
 private enum Thumbnails {
-  // A 40 pt mark at 3x, so a filled square is sharp on every iPhone.
-  private static let pixels = 120
+  // The list and the 320 pt reader share one cached rendition at up to 3x.
+  private static let pixels = 960
   private static let path = try! Regex(
     #"^/api/(?:images/[0-9A-Fa-f-]{36}/(?:original|[0-9a-f]{64})|notes/[0-9A-Fa-f-]{36}/pictures/[0-9]{1,4})$"#)
 
@@ -53,7 +53,7 @@ private enum Thumbnails {
     else { throw URLError(.badURL) }
     let manager = FileManager.default
     let picture = digest(path)
-    let file = folder.appendingPathComponent("\(picture)-\(digest(key)).jpg")
+    let file = folder.appendingPathComponent("\(picture)-\(digest(key))-\(pixels).jpg")
     if manager.fileExists(atPath: file.path) { return file.absoluteString }
     let request = try StashServer(app: .main).request(String(path.dropFirst()), method: "GET")
     let (data, response) = try await StashServer.foreground.data(for: request)
@@ -75,7 +75,7 @@ private enum Thumbnails {
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,
       kCGImageSourceShouldCacheImmediately: true,
-      kCGImageSourceThumbnailMaxPixelSize: pixels * 2,
+      kCGImageSourceThumbnailMaxPixelSize: pixels,
     ]
     let output = NSMutableData()
     guard

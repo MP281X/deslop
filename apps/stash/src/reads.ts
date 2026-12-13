@@ -31,7 +31,7 @@ import {CaptureOffer, Clipboard} from '#notes/shared.ts'
 
 export type StashRoute = typeof StashRoute.Type
 export const StashRoute = Route.union({
-	// The chart of what was saved over a range, above every tag.
+	Article: Route.make('/saves/:id', {params: {id: NoteId}}),
 	Home: Route.make('/', {search: {range: Schema.OptionFromOptional(TimeFrame)}}),
 	NotFound: Route.make('/*'),
 	Tag: Route.make('/tags/:tag', {params: {tag: TagName}, search: {range: Schema.OptionFromOptional(TimeFrame)}})
@@ -39,14 +39,20 @@ export const StashRoute = Route.union({
 
 export function rangeOf(route: StashRoute): TimeFrame {
 	return StashRoute.match(route, {
+		Article: Function.constant('7d' as const),
 		Home: found => Option.getOrElse(found.search.range, Function.constant('7d' as const)),
 		NotFound: Function.constant('7d' as const),
 		Tag: found => Option.getOrElse(found.search.range, Function.constant('7d' as const))
 	})
 }
 
+export function articleOf(route: StashRoute) {
+	return StashRoute.isAnyOf(['Article'])(route) ? Option.some(route.params.id) : Option.none<NoteId>()
+}
+
 export function tagOf(route: StashRoute) {
 	return StashRoute.match(route, {
+		Article: Function.constant(Option.none<TagName>()),
 		Home: Function.constant(Option.none<TagName>()),
 		NotFound: Function.constant(Option.none<TagName>()),
 		Tag: found => Option.some(found.params.tag)
@@ -106,6 +112,7 @@ const makeReads = Effect.fnUntraced(function* () {
 
 	return {
 		account: shell.account,
+		article: Atom.family((id: NoteId) => liveAtom(shell, Client, 'notes.article', {id})),
 		capture: Effect.fnUntraced(function* (id: NoteId, text: string) {
 			const context = yield* shell.writeContext(Client.runtime)
 			return yield* Effect.flatMap(Client, call => call('notes.capture', {id, text})).pipe(
@@ -152,7 +159,7 @@ export class Device extends Context.Service<
 		readonly drop: Option.Option<(available: boolean) => Stream.Stream<CaptureOffer>>
 		readonly openLink: (url: string) => Effect.Effect<void, NotesError>
 		// Only a host that takes drops has photos to save.
-		readonly savePhoto: Option.Option<(id: NoteId, jpeg: Blob) => Effect.Effect<void, NotesError>>
+		readonly savePhoto: Option.Option<(id: NoteId, jpeg: Blob) => Effect.Effect<NoteId, NotesError>>
 		// The saves Stash refused or couldn’t take, after the ones it took are let go.
 		readonly settleShares: Effect.Effect<readonly Refused[], NotesError>
 		// Only a host whose picture view cannot send the session keeps pictures: a local file for a Stash path, by its key.
@@ -208,7 +215,7 @@ export function problemText(cause: Cause.Cause<unknown>) {
 // Runs what the person asked, and answers with what went wrong, if anything.
 export class Run extends Command.Service<Run>()('Stash/Run', {
 	args: {action: Action},
-	success: Schema.OptionFromUndefinedOr(Schema.String)
+	success: Schema.Struct({problem: Schema.OptionFromUndefinedOr(Schema.String), saved: Schema.Option(NoteId)})
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
@@ -242,8 +249,11 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 							NotesError.make({cause: Option.none(), message: 'Stash did not answer in time.', reason: Option.none()})
 					}),
 					Effect.matchCause({
-						onFailure: cause => Option.some(problemText(cause)),
-						onSuccess: Function.constant(Option.none<string>())
+						onFailure: cause => ({problem: Option.some(problemText(cause)), saved: Option.none<NoteId>()}),
+						onSuccess: answer => ({
+							problem: Option.none<string>(),
+							saved: Option.liftPredicate(answer, Schema.is(NoteId))
+						})
 					})
 				)
 		)
