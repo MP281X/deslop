@@ -1,6 +1,4 @@
-import {Array, pipe} from 'effect'
-
-import {AsyncResult} from 'effect/reactivity'
+import {Array, Option, pipe} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
 
@@ -48,8 +46,8 @@ export function Cursor<M>(h: WebHost<M>, cursor: Visitor, options: {own: boolean
 export function PresenceLayer<M>(draw: WebHost<M>, read: PresenceModel['scene'], viewport: Viewport) {
 	// Reduce Motion keeps the page still: no visitors' cursors or trails.
 	const stage = draw.div.class('contents print:hidden motion-reduce:hidden')
-	if (!AsyncResult.isSuccess(read)) return stage
-	const scene = read.value
+	const scene = Option.getOrUndefined(read)
+	if (scene === undefined) return stage
 	return stage.children(
 		draw.div.class('trail-grid pointer-events-none fixed inset-0 z-1 print:hidden'),
 		draw

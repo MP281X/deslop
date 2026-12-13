@@ -300,7 +300,7 @@ export function headerActions<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 					onNone: () => actionLabel(action.label),
 					onSome: name => Icon(h, name, ICON_SIZE)
 				})
-				if (action.href !== undefined && action.menu === undefined) {
+				if (action.href !== undefined && action.menu === undefined && action.disabled !== true) {
 					return h.a
 						.key(action.id)
 						.class('design-control design-icon-control', Option.isSome(symbol) && 'design-toolbar-symbol', past)

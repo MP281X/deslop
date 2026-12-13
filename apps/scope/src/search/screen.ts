@@ -39,10 +39,22 @@ export const SourceBrowser = Component.define({
 	// `answers` is the key of the read `result` holds, so a result of another text, app or range is never shown as this one's.
 	model: Schema.Struct({answers: Schema.String, mode: BrowserMode, result: LogRead, value: Schema.String}),
 	name: 'ScopeSourceBrowser',
-	props: Schema.Struct({app: Schema.OptionFromUndefinedOr(AppName), range: TimeFrame}),
-	restore: false
+	props: Schema.Struct({app: Schema.OptionFromUndefinedOr(AppName), metric: Schema.Boolean, range: TimeFrame}),
+	// Keep the search in this history entry without persisting log rows or errors.
+	restore: (model, props) => ({
+		...model,
+		answers: '',
+		mode: props.metric ? 'metrics' : model.mode,
+		result: AsyncResult.initial()
+	})
 }).make({
-	init: () => ({answers: '', mode: 'operations' as const, result: AsyncResult.initial(), value: ''}),
+	init: $ => ({
+		answers: '',
+		mode: $.props.metric ? ('metrics' as const) : ('operations' as const),
+		result: AsyncResult.initial(),
+		value: ''
+	}),
+	onPropsChange: (props, previous) => (props.metric && !previous.metric ? Message.Mode({mode: 'metrics'}) : undefined),
 	parts: (p, model) => {
 		// A result held for another text, app or range is a read still on its way.
 		const current = model.answers === readKey(p.props, model.value)

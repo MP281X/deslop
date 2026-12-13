@@ -1,11 +1,10 @@
 import {Array, Option} from 'effect'
 
-import {PixelRatio} from 'react-native'
-
 import {Modifier, SECONDARY} from './modifiers.ts'
 import {section} from './pane.ts'
 import type {ButtonElement, Leaf, SectionElement} from './pane.ts'
 import type {ColumnAlignment, SwiftUI} from './swift-ui.ts'
+import {largeText} from './theme.ts'
 
 import type {SFSymbol} from '#src/shared/model.ts'
 
@@ -97,7 +96,7 @@ export function boardingPassHero<M>(
 		readonly to: PassEndOptions
 	}
 ): SectionElement<M> {
-	const accessible = PixelRatio.getFontScale() >= 1.5
+	const accessible = largeText()
 	const lines = accessible ? Array.empty<Modifier>() : [Modifier.cases.lineLimit.make({limit: 1})]
 	return section<M>(
 		ui,

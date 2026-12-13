@@ -272,7 +272,8 @@ export const update = {
 					paste: {
 						...paste,
 						error: Option.some(writeProblem(result.error)),
-						selection: Option.orElse(result.selection, () => paste.selection),
+						// Retry belongs to the input that failed, never one before it.
+						selection: result.selection,
 						state
 					}
 				})

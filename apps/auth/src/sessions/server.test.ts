@@ -1,7 +1,7 @@
 import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, FileSystem, Layer, Option, Queue, Stream} from 'effect'
+import {Array, DateTime, Duration, Effect, FileSystem, Layer, Metric, Option, Queue, Stream} from 'effect'
 
 import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
@@ -236,4 +236,29 @@ it.effect(
 		)
 		assert.deepStrictEqual<[Forged, string]>([true, outside.reason._tag], [true, 'Refused'])
 	})
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'the live session gauge follows create, sign-out and expiry without the sweep',
+		Effect.fnUntraced(function* () {
+			const sessions = yield* Sessions
+			const gauge = Metric.gauge('auth.sessions.active', {description: 'Live sessions now'})
+			function live() {
+				return Effect.yieldNow.pipe(
+					Effect.andThen(Metric.value(gauge)),
+					Effect.map(state => state.value)
+				)
+			}
+			const user = UserId.make('github:9')
+			const kept = yield* sessions.create(user, Option.none(), 'Safari')
+			const ended = yield* sessions.create(user, Option.none(), 'Firefox')
+			assert.strictEqual(yield* live(), 2)
+			yield* sessions.forget(ended)
+			assert.strictEqual(yield* live(), 1)
+			assert.isTrue(Option.isSome(yield* sessions.current(kept, 'use')))
+			yield* TestClock.adjust('30 days')
+			assert.strictEqual(yield* live(), 0)
+		})
+	)
 )

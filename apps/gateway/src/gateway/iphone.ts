@@ -18,6 +18,7 @@ import type {GatewayScreen} from '#app'
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import type {ServerRow} from '#connections/screen.ts'
 import {entrySheet} from '#entry/iphone.ts'
+import {ADD_ITEMS} from '#entry/screen.ts'
 import {drawingOf} from '#figure/iphone.ts'
 import {detail, home} from '#usage/iphone.ts'
 import {boardOf} from '#usage/screen.ts'
@@ -69,7 +70,7 @@ export function Directory(h: PhoneHost, screen: GatewayScreen) {
 							toolbar: {
 								actions: [
 									...screen.toolbar.actions,
-									{id: 'add', label: 'Add', placement: 'primaryAction', symbol: 'plus'}
+									{id: 'add', label: 'Add', menu: ADD_ITEMS, placement: 'primaryAction', symbol: 'plus'}
 								],
 								choose: screen.toolbar.choose
 							}

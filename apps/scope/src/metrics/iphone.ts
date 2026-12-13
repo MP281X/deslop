@@ -2,12 +2,13 @@ import {Array, Function, Option, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {compactCountFormat, shortHash} from '@deslop/components/format'
+import {countPart, shortHash} from '@deslop/components/format'
 import type {Press} from '@deslop/components/model'
 import {MirrorChart, boardAxis} from '@deslop/components/native/mirror'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {list, row, section} from '@deslop/components/native/pane'
 import type {ColumnOptions} from '@deslop/components/native/split'
+import {listMessage} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {drawsChart} from '@deslop/components/slots'
 import {palettes} from '@deslop/components/styles'
@@ -140,7 +141,9 @@ export function metricDetail(
 					key: `metric:${metric.app}:${metric.name}`,
 					rows: [
 						metric.notice !== undefined && retryRow(look.scheme, metric.notice, look.retry),
-						chart(detail, look.range, palette.accent.scope),
+						detail.count === 0
+							? listMessage<never>(system, {symbol: 'chart.bar', title: 'No Samples in This Range'})
+							: chart(detail, look.range, palette.accent.scope),
 						...Array.map(detail.labels, label =>
 							section<never>(
 								system,
@@ -150,8 +153,8 @@ export function metricDetail(
 									row<never>(system, {
 										color: entry.failing ? palette.error : undefined,
 										id: `label:${label.key}:${entry.value}`,
-										name: shortHash(entry.value),
-										subtitle: entry.count > 0 ? `${compactCountFormat.format(entry.count)} observations` : undefined,
+										name: entry.failing ? `⚠ ${shortHash(entry.value)}` : shortHash(entry.value),
+										subtitle: entry.count > 0 ? countPart(entry.count, 'observation', 'observations') : undefined,
 										value: metricValue(entry.figure, detail.unit)
 									})
 								)

@@ -11,7 +11,6 @@ import {addPageTelemetry, enableOfflineShell} from '@deslop/runtime/web/client'
 import {PortfolioRoute} from '#app'
 
 import {CvScreen} from '#cv/screen.ts'
-import {ProfileScreen} from '#profile/shared.ts'
 
 const Print = Command.make('Portfolio/Print', {args: {}}, () => Effect.sync(() => print()))
 
@@ -33,7 +32,7 @@ const KeepContactCvVisible = Mount.makeStream('Portfolio/KeepContactCvVisible', 
 				const previous = MutableRef.get(frame)
 				if (event.type === 'resize') {
 					if (previous.atBottom && !previous.narrow && narrow.matches) {
-						const cv = page.querySelector(`a[href="${ProfileScreen.cvPath}"]`)
+						const cv = page.querySelector('#contact-cv')
 						const footer = page.querySelector('footer')
 						if (Predicate.isNotNull(cv) && Predicate.isNotNull(footer)) {
 							const covered = cv.getBoundingClientRect().bottom - footer.getBoundingClientRect().top
@@ -51,6 +50,15 @@ const KeepContactCvVisible = Mount.makeStream('Portfolio/KeepContactCvVisible', 
 			})
 		),
 		Stream.drain
+	)
+})
+
+const motion = Stream.suspend(() => {
+	const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+	return Stream.fromEventListener(document, 'visibilitychange').pipe(
+		Stream.merge(Stream.fromEventListener(reduced, 'change')),
+		Stream.prepend([undefined]),
+		Stream.map(() => !document.hidden && !reduced.matches)
 	)
 })
 
@@ -127,6 +135,7 @@ Effect.gen(function* () {
 						view.ProfilePage(
 							elements,
 							{
+								motion,
 								pointer: pointerPositions,
 								resize: Stream.map(Stream.fromEventListener(window, 'resize'), readViewport),
 								viewport: readViewport

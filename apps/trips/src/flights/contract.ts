@@ -40,7 +40,7 @@ export class ImportError extends Schema.TaggedError<ImportError>()('ImportError'
 	reason: Schema.Literals(['bare-url', 'no-flight', 'code-only', 'invalid-segments', 'preparation-timeout'])
 }) {}
 
-export const bookingInstructions = 'Share a booking email, image, PDF or Wallet pass to Trips, or paste its text.'
+export const bookingInstructions = 'Choose or drop a booking image, PDF or Wallet pass, or paste its text.'
 export const bareUrlMessage = 'Use booking text, an image or a PDF instead.'
 
 export const rejectBookingLink = Effect.fn('Flights.rejectBookingLink')(function* (text: string) {
@@ -64,27 +64,14 @@ export const TicketSource = Schema.TaggedUnion({
 	text: {text: Schema.NonEmptyString.check(Schema.isMaxLength(60_000))}
 })
 
-// The picker's metadata rejects an empty file or an oversized PDF early; an image is shrunk before it is sent, so only the bytes read from it must fit.
-export const readTicketFile = Effect.fn('Flights.readTicketFile')(function* (
-	file: {readonly size: number; readonly type: string},
-	read: {
-		readonly image: Effect.Effect<Uint8Array, FlightsError>
-		readonly imageError: string
-		readonly pdf: Effect.Effect<Uint8Array, FlightsError>
-	}
-) {
-	if (file.size === 0 || (file.type === 'application/pdf' && file.size > IMAGE_BYTES)) {
-		return yield* FlightsError.make({cause: Option.none(), message: 'Choose an image or PDF up to 4 MB.'})
-	}
-	if (file.type === 'application/pdf') {
-		return yield* Effect.mapError(TicketSource.cases.pdf.makeEffect({pdf: yield* read.pdf}), cause =>
-			FlightsError.make({cause: Option.some(cause), message: 'The booking PDF could not be read.'})
-		)
-	}
-	return yield* Effect.mapError(TicketSource.cases.image.makeEffect({image: yield* read.image}), cause =>
-		FlightsError.make({cause: Option.some(cause), message: read.imageError})
-	)
+// A Wallet pass chosen on the web, sent whole for the server's pass reader, as a pass shared from the iPhone is.
+export type WalletUpload = typeof WalletUpload.Type
+export const WalletUpload = Schema.TaggedStruct('pass', {
+	pass: Schema.Uint8Array.check(Schema.isMinLength(1), Schema.isMaxLength(IMAGE_BYTES))
 })
+
+export type BookingUpload = typeof BookingUpload.Type
+export const BookingUpload = Schema.Union([TicketSource, WalletUpload])
 
 export type FlightId = typeof FlightId.Type
 export const FlightId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('FlightId'))
@@ -391,7 +378,7 @@ export const FlightsRpcs = RpcGroup.make(
 	Rpc.make('flights.events', {error: FlightsError, stream: true, success: BoardEvent}),
 	Rpc.make('flights.save', {
 		error: Schema.Union([FlightsError, ImportError]),
-		payload: Schema.Struct({id: ImportId, source: TicketSource}),
+		payload: Schema.Struct({id: ImportId, source: BookingUpload}),
 		success: BookingImport
 	}),
 	Rpc.make('flights.remove', {error: FlightsError, payload: Schema.Struct({id: FlightId}), success: Schema.Boolean})

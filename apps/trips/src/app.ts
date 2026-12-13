@@ -20,8 +20,8 @@ import {Message, NO_WRITES, ownerOf, definition, update, toolbarButton} from './
 
 import {queuedShares} from '#capture/screen.ts'
 import {DocumentId, FlightId} from '#flights/contract.ts'
-import {emptyBooking, shownBoard} from '#flights/screen.ts'
-import type {ShareId} from '#flights/screen.ts'
+import {ImportIntent, bookingFile, emptyBooking, shownBoard} from '#flights/screen.ts'
+import type {ShareId, TicketSelection} from '#flights/screen.ts'
 import {directionsTo, isBooked, nextGateExpiry} from '#flights/shared.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import {itinerary} from '#itinerary/screen.ts'
@@ -116,6 +116,8 @@ const Screen = definition.make({
 		const presses = Array.flatMap(detailToolbar, item => item.messages)
 
 		return {
+			// The first booking's way in from the empty list: the sheet with its picker and text field.
+			addBooking: p.part((el, event: string) => el.on(event, Message.PasteVisibility({open: true}))),
 			board,
 			canSignOut: loaded && (Option.exists(AsyncResult.value(model.account), user => user.signOut) || read.signOut),
 			cancel: p.part((el, event: string) =>
@@ -127,6 +129,16 @@ const Screen = definition.make({
 			),
 			checkDistance: p.part((el, event: string, point: {latitude: number; longitude: number; name: string}) =>
 				el.on(event, Message.CheckDistance(point))
+			),
+			// The one file chosen in the sheet, added as a dropped one is.
+			choose: p.part((el, event: string, picked: (payload: unknown) => Option.Option<TicketSelection>) =>
+				el.on(event, payload =>
+					Option.getOrUndefined(
+						Option.map(picked(payload), file =>
+							Message.Import({dropped: false, input: Option.some(bookingFile(Option.some(file)))})
+						)
+					)
+				)
 			),
 			// The row a native list's selection opens, or none after Back.
 			chosen: p.part(
@@ -199,11 +211,20 @@ const Screen = definition.make({
 				sending: Array.countBy(model.shares, share => share.state === 'sending')
 			},
 			stale: read.stale,
-			submit: p.part((el, event: string) =>
-				el.on(event, Message.Import({dropped: false, input: Option.none()}), {preventDefault: true})
+			// The text typed in the sheet, else the failed booking tried again.
+			submit: p.part((el, event: string, typed: (payload: unknown) => Option.Option<string>) =>
+				el.on(
+					event,
+					payload =>
+						Message.Import({
+							dropped: false,
+							input: Option.map(typed(payload), text => ImportIntent.cases.Text.make({text}))
+						}),
+					{preventDefault: true}
+				)
 			),
-			submitDisabled: pending || Option.isNone(model.paste.selection),
-			// Bookings arrive by share, paste or drop, so the list has no button of its own.
+			submitDisabled: pending,
+			// Bookings arrive by share, paste or drop, and the first from the empty list, so the toolbar has no button of its own.
 			toolbar: {
 				actions: Array.empty<ToolbarActionOptions>(),
 				choose: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>

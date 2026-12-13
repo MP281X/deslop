@@ -206,3 +206,18 @@ it.effect(
 		assert.strictEqual(yield* Ref.get(seen), 1)
 	})
 )
+
+it.effect(
+	'leaves a stationary room quiet and resumes on the next meaningful move',
+	Effect.fnUntraced(function* () {
+		const presence = yield* room
+		const reader = yield* tab(presence, GUEST, 1)
+		yield* publish
+		const before = yield* Ref.get(reader.read)
+		yield* TestClock.adjust('3 seconds')
+		assert.strictEqual((yield* Ref.get(reader.read)) - before, 0)
+		yield* presence.move({x: 0.3, y: 0.4}, 1)
+		yield* publish
+		assert.isTrue(at(reader.own, 0.3, 0.4)(yield* reader.latest))
+	})
+)

@@ -1,4 +1,4 @@
-import {Array, HashSet, Option, pipe} from 'effect'
+import {Array, HashSet, Option, String, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -23,6 +23,7 @@ const QUIET = 'var(--design-secondary)'
 export function markButton(h: WebHost, chapter: ChapterRow, mark: NonNullable<ChapterRow['mark']>) {
 	return h.button
 		.class('split-button')
+		.attr('aria-disabled', mark.disabled ? 'true' : 'false')
 		.attrs({'aria-label': `Mark ${SERIES_NAMES[chapter.series]} ${chapter.data.title} ${mark.label}`, type: 'button'})
 }
 
@@ -54,7 +55,9 @@ function chapterRow(h: WebHost, screen: OpmScreen, chapter: ChapterRow, options:
 		action:
 			mark === undefined
 				? undefined
-				: screen.choose(markButton(h, chapter, mark), 'click', () => Option.some(mark.id)).children(mark.label),
+				: screen
+						.choose(markButton(h, chapter, mark), 'click', () => (mark.disabled ? Option.none() : Option.some(mark.id)))
+						.children(`Mark ${String.toLowerCase(mark.label)}`),
 		link: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(screen.href(chapter.data.id)), href => ({
 				href,

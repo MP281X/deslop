@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Effect, Match, Option, Redacted, Schema, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Fiber, FiberMap, Match, Option, Redacted, Schema, pipe} from 'effect'
 
 import {HttpClientRequest} from 'effect/http'
 import type {HttpClient, HttpClientResponse} from 'effect/http'
@@ -24,6 +24,24 @@ const TokenRejection = Schema.Struct({error: Schema.Literal('invalid_grant')})
 export function invalidRefresh(status: number, rejected: unknown) {
 	return Array.contains([400, 401], status) && Schema.is(TokenRejection)(rejected)
 }
+
+// Rotations past their claim, owned by the service rather than the call that started one: a caller giving up cannot strand a spent refresh token, and a caller arriving meanwhile awaits the same answer. The claim and the handoff run without interruption between them.
+export const makeRenewals = Effect.fn('Tokens.makeRenewals')(function* <K, A, E>() {
+	const fibers = yield* FiberMap.make<K, A, E>()
+	return {
+		running: (key: K) =>
+			Effect.map(
+				FiberMap.get(fibers, key),
+				Option.map(fiber => Fiber.join(fiber))
+			),
+		start: <C, CE, CR, R>(key: K, claimed: Effect.Effect<C, CE, CR>, renew: (claim: C) => Effect.Effect<A, E, R>) =>
+			Effect.uninterruptible(
+				Effect.flatMap(claimed, claim =>
+					Effect.map(FiberMap.run(fibers, key, renew(claim)), fiber => Fiber.join(fiber))
+				)
+			)
+	}
+})
 
 export const makeTokens = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
@@ -128,6 +146,27 @@ export const makeTokens = Effect.gen(function* () {
 			tokenEndpoint: issued.tokenEndpoint
 		}
 	})
+	// The rotation a claimed refresh token starts: the bounded exchange, then the save that names its generation.
+	function renew(
+		connection: ConnectionAddress,
+		grant: ConnectionGrant,
+		refreshToken: Redacted.Redacted,
+		generation: ConnectionGeneration
+	) {
+		return exchange(connection, grant, {grant_type: 'refresh_token', refresh_token: refreshToken}).pipe(
+			Effect.tap(renewed => connections.authorize(generation, renewed, {awaitingDiscovery: false})),
+			Effect.tapError(error => {
+				if (Schema.is(AuthError)(error) && Option.exists(error.cause, Schema.is(FailureReason.cases.Unauthorized))) {
+					return expire(connection.id, generation, grant.accessToken)
+				}
+				return Effect.void
+			}),
+			Effect.onError(() => reactivity.invalidate(['connections'])),
+			Effect.map(renewed => Redacted.value(renewed.accessToken))
+		)
+	}
+	const renewals = yield* makeRenewals<ConnectionGeneration, string, Effect.Error<ReturnType<typeof renew>>>()
+	// Under the server's lock: the token to use now, or the renewal to await once the lock is free.
 	const token = Effect.fnUntraced(function* (
 		id: ServerId,
 		generation: ConnectionGeneration,
@@ -135,6 +174,9 @@ export const makeTokens = Effect.gen(function* () {
 	) {
 		const connection = yield* connections.target(id)
 		if (connection.generation !== generation) return yield* removedServer
+		// A renewal this process started is awaited, whatever the grant shows meanwhile; one lost to a restart or a failure is never replayed.
+		const running = yield* renewals.running(generation)
+		if (Option.isSome(running)) return {wait: running.value}
 		const grant = Option.getOrUndefined(yield* asStorageAuthError(findGrant(id)))
 		if (grant === undefined || grant.renewalPending) {
 			return yield* AuthError.make({
@@ -150,8 +192,11 @@ export const makeTokens = Effect.gen(function* () {
 		const access = Redacted.value(grant.accessToken)
 		const now = yield* DateTime.now
 		const refused = Option.contains(rejectedToken, access)
-		if (!refused && !Option.exists(grant.expiresAt, at => DateTime.isLessThanOrEqualTo(at, now))) return access
-		if (Option.isNone(grant.refreshToken)) {
+		if (!refused && !Option.exists(grant.expiresAt, at => DateTime.isLessThanOrEqualTo(at, now))) {
+			return {wait: Effect.succeed(access)}
+		}
+		const refreshToken = Option.getOrUndefined(grant.refreshToken)
+		if (refreshToken === undefined) {
 			if (refused) yield* expire(id, generation, grant.accessToken)
 			return yield* AuthError.make({
 				cause: Option.some(FailureReason.cases.Unauthorized.make({})),
@@ -160,27 +205,15 @@ export const makeTokens = Effect.gen(function* () {
 			})
 		}
 		// Commit before dispatch. A lost answer, failed save or restart must never replay a rotation.
-		if (
-			Option.isNone(
-				yield* asStorageAuthError(claim({generation, refreshToken: grant.refreshToken.value, serverId: id}))
+		return {
+			wait: yield* renewals.start(
+				generation,
+				Effect.flatMap(asStorageAuthError(claim({generation, refreshToken, serverId: id})), claimed =>
+					Option.isSome(claimed) ? Effect.void : removedServer
+				),
+				() => renew(connection, grant, refreshToken, generation)
 			)
-		) {
-			return yield* removedServer
 		}
-		return yield* exchange(connection, grant, {
-			grant_type: 'refresh_token',
-			refresh_token: grant.refreshToken.value
-		}).pipe(
-			Effect.tap(renewed => connections.authorize(generation, renewed, {awaitingDiscovery: false})),
-			Effect.tapError(error => {
-				if (Schema.is(AuthError)(error) && Option.exists(error.cause, Schema.is(FailureReason.cases.Unauthorized))) {
-					return expire(id, generation, grant.accessToken)
-				}
-				return Effect.void
-			}),
-			Effect.onError(() => reactivity.invalidate(['connections'])),
-			Effect.map(renewed => Redacted.value(renewed.accessToken))
-		)
 	})
 	return {
 		exchange,
@@ -192,9 +225,13 @@ export const makeTokens = Effect.gen(function* () {
 		) {
 			yield* lock(id, expire(id, generation, Redacted.make(rejectedToken)))
 		}),
+		// Waiting for the lock and reading the grant have their own bound; the caller's deadline then only ends its wait for a renewal, which finishes regardless.
 		token: Effect.fn('Grants.token')(
 			(id: ServerId, generation: ConnectionGeneration, rejectedToken: Option.Option<string>) =>
-				lock(id, token(id, generation, rejectedToken)),
+				lock(id, token(id, generation, rejectedToken)).pipe(
+					Effect.timeout(Duration.seconds(5)),
+					Effect.flatMap(result => result.wait)
+				),
 			Effect.timeout(Duration.seconds(25)),
 			Effect.mapError(connectionFailure('Cannot renew authorization'))
 		)

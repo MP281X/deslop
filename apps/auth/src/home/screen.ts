@@ -170,6 +170,12 @@ export function paneOfRoute(route: AuthRoute) {
 	)
 }
 
+// What an answered read with no browser sessions says, in the list and in the detail.
+export const NO_SESSIONS = {
+	cause: 'Each browser signed in to Auth is listed here. Tailnet devices need no session.',
+	title: 'No Browser Sessions'
+} as const
+
 // The id of the row the route has open.
 export function openId(route: AuthRoute) {
 	return Option.map(paneOfRoute(route), paneId)

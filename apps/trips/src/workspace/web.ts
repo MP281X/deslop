@@ -17,15 +17,31 @@ import {directory} from '#home/web.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
 import {detail} from '#pass/web.ts'
 
+// No bookings yet: the line, and the sheet that takes a file or text, since a phone has no visible place to paste or drop.
+function firstBooking(h: WebHost, screen: TripsScreen) {
+	return h.div.class('split-state').children(
+		h.p.attr('role', 'status').children('No bookings'),
+		screen
+			.addBooking(
+				h.button
+					.class('split-button')
+					.attr('type', 'button')
+					.disabled(screen.pending || screen.local),
+				'click'
+			)
+			.children('Add booking')
+	)
+}
+
 // Trips' one screen: the legs beside the one open, and over them what is asked of him.
 export function TripsPage(h: WebHost, screen: TripsScreen) {
 	const ui = webComponents<never>()
 	return Option.match(shellProblem(h, ui, screen), {
 		onNone: () => {
-			// Waiting for the board, the board failed with nothing saved to show, or nothing booked yet.
+			// Waiting for the board, or the board failed with nothing saved to show; nothing booked yet lists the way to add the first.
 			const empty = Option.exists(screen.itinerary, flights => flights.count === 0)
 			const read = Option.match(screen.failure, {
-				onNone: () => ({...READY, loading: screen.loading, problem: Option.liftPredicate('No bookings', () => empty)}),
+				onNone: () => ({...READY, loading: screen.loading}),
 				onSome: problem => ({loading: false, problem: Option.some(problem), retry: true})
 			})
 			// What is asked of him over the legs: the delete question, the time to an airport, a failure, else the booking sheet.
@@ -86,7 +102,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 						content: () =>
 							Option.match(screen.itinerary, {
 								onNone: Function.constUndefined,
-								onSome: flights => directory(h, flights, {screen})
+								onSome: flights => (empty ? firstBooking(h, screen) : directory(h, flights, {screen}))
 							}),
 						controls: headerActions(h, screen.toolbar),
 						read,

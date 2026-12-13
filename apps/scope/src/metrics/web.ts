@@ -3,7 +3,7 @@ import {Array, Function, Option} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {ticksOf} from '@deslop/components/board'
-import {compactCountFormat, shortHash} from '@deslop/components/format'
+import {compactCountFormat, countPart, shortHash} from '@deslop/components/format'
 import type {Press} from '@deslop/components/model'
 import {kpiStrip} from '@deslop/components/web/hero'
 import type {WebHost} from '@deslop/components/web/page'
@@ -33,19 +33,22 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, 
 						key: `metric:${metric.app}:${metric.name}`,
 						rows: [
 							metric.notice !== undefined && retryRow(h, metric.notice, retry),
-							kpiStrip(h, 'kpis', metricKpis(detail)),
-							chartCell(h, {
-								chart: {
-									down: [],
-									grid: compactCountFormat.format,
-									height: 'clamp(160px, 28dvh, 320px)',
-									label: `${metric.name} over ${range}`,
-									slots: detail.points.length,
-									ticks: ticksOf({first: detail.first, moments: detail.points, slot: detail.slot}, range),
-									up: chart.up
-								},
-								total: Option.some({unit: '', value: metricHeadline(detail)})
-							}),
+							detail.count === 0
+								? h.p.class('split-state').children('No samples in this range')
+								: kpiStrip(h, 'kpis', metricKpis(detail)),
+							detail.count > 0 &&
+								chartCell(h, {
+									chart: {
+										down: [],
+										grid: compactCountFormat.format,
+										height: 'clamp(160px, 28dvh, 320px)',
+										label: `${metric.name} over ${range}`,
+										slots: detail.points.length,
+										ticks: ticksOf({first: detail.first, moments: detail.points, slot: detail.slot}, range),
+										up: chart.up
+									},
+									total: Option.some({unit: '', value: metricHeadline(detail)})
+								}),
 							section(
 								h,
 								'facts',
@@ -64,8 +67,8 @@ export function metricDetail(h: WebHost, metric: ScopeMetric, range: TimeFrame, 
 											color: entry.failing ? ERROR : undefined,
 											fullName: entry.value,
 											id: `label:${label.key}:${entry.value}`,
-											name: shortHash(entry.value),
-											subtitle: entry.count > 0 ? `${compactCountFormat.format(entry.count)} observations` : undefined,
+											name: entry.failing ? `⚠ ${shortHash(entry.value)}` : shortHash(entry.value),
+											subtitle: entry.count > 0 ? countPart(entry.count, 'observation', 'observations') : undefined,
 											value: metricValue(entry.figure, detail.unit)
 										})
 									)

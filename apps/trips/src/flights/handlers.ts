@@ -1,4 +1,4 @@
-import {ByteSize, Effect, Match, Metric, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import {ByteSize, Effect, Match, Metric, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
 import type {SchemaIssue} from 'effect'
 
 import {HttpIncomingMessage, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -9,12 +9,33 @@ import {CurrentUser} from '@deslop/runtime/shared/auth'
 import {counted} from '@deslop/runtime/shared/metrics'
 
 import {FlightsError, FlightsRpcs, IMAGE_BYTES, ImportId, ImportError, ImportReceipt, TicketSource} from './contract.ts'
+import type {BookingUpload} from './contract.ts'
 import {BookingSource} from './import.ts'
 import {passBooking} from './pkpass.ts'
 import {Flights} from './server.ts'
 
 // Booking imports by channel and how they ended.
 const imports = Metric.counter('trips.imports', {description: 'Booking imports by channel and outcome'})
+
+// A Wallet pass chosen on the web goes through the same pass reader as one shared from the iPhone.
+function uploaded(source: BookingUpload) {
+	if (Predicate.isTagged(source, 'pass')) return passBooking(source.pass)
+	return Effect.succeed(BookingSource.cases.read.make({source, walletPass: false}))
+}
+
+function uploadIdentity(request: {readonly id: ImportId; readonly source: BookingUpload}) {
+	return {
+		bytes: Predicate.isTagged(request.source, 'pass')
+			? request.source.pass
+			: TicketSource.match(request.source, {
+					image: item => item.image,
+					pdf: item => item.pdf,
+					text: item => new TextEncoder().encode(item.text)
+				}),
+		id: request.id,
+		type: request.source._tag
+	}
+}
 
 export const flightsHandlers = FlightsRpcs.toLayer(
 	Effect.map(Flights, flights => ({
@@ -26,20 +47,7 @@ export const flightsHandlers = FlightsRpcs.toLayer(
 				imports,
 				outcome => ({channel: 'foreground', outcome}),
 				Effect.flatMap(CurrentUser, user =>
-					flights.save(
-						user.id,
-						Effect.succeed(BookingSource.cases.read.make({source: request.source, walletPass: false})),
-						'foreground',
-						Option.some({
-							bytes: TicketSource.match(request.source, {
-								image: item => item.image,
-								pdf: item => item.pdf,
-								text: item => new TextEncoder().encode(item.text)
-							}),
-							id: request.id,
-							type: request.source._tag
-						})
-					)
+					flights.save(user.id, uploaded(request.source), 'foreground', Option.some(uploadIdentity(request)))
 				)
 			)
 	}))

@@ -20,6 +20,7 @@ import {AuthRoute} from '#reads'
 
 import {
 	DENIED_COLOR,
+	NO_SESSIONS,
 	Pane,
 	countOver,
 	detailRead,
@@ -175,19 +176,16 @@ export function home(h: WebHost, screen: ListedScreen, directory: Directory) {
 					})
 				)
 			),
+			// An answered read with no sessions says so here, since the detail that also explains it is hidden when folded.
 			...Option.toArray(
-				Option.flatMap(span, found =>
-					pipe(
-						found.board.rows,
-						Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
-						Option.map(sessions =>
-							section(
-								h,
-								'sessions',
-								'Sessions',
-								Array.map(sessions, session => sessionRow(h, screen, session, found.slots))
-							)
-						)
+				Option.map(span, found =>
+					section(
+						h,
+						'sessions',
+						'Sessions',
+						Array.isReadonlyArrayNonEmpty(found.board.rows)
+							? Array.map(found.board.rows, session => sessionRow(h, screen, session, found.slots))
+							: row(h, {id: 'no-sessions', name: NO_SESSIONS.title, subtitle: NO_SESSIONS.cause, wrap: true})
 					)
 				)
 			),
@@ -257,7 +255,7 @@ export function detail(h: WebHost, screen: ListedScreen, directory: Directory) {
 		return {content: Function.constUndefined, read, title: ''} satisfies ColumnOptions<never>
 	}
 	return Option.match(screen.shown, {
-		onNone: () => unavailable('No sessions'),
+		onNone: () => unavailable(NO_SESSIONS.title),
 		onSome: pane =>
 			Pane.match(pane, {
 				Person: found =>

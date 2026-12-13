@@ -82,7 +82,7 @@ function chapterRow(screen: OpmScreen, scheme: Scheme, chapter: ChapterRow, opti
 	const palette = palettes[scheme]
 	const quiet = chapter.muted ? palette.secondary : undefined
 	return swipeRow(system, {
-		actions: Array.fromNullishOr(chapter.mark),
+		actions: chapter.mark?.disabled === true ? [] : Array.fromNullishOr(chapter.mark),
 		choose: screen.choose,
 		content: row<never>(system, {
 			action: chapterRing(scheme, chapter),

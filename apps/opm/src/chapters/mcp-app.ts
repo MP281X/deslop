@@ -36,7 +36,7 @@ function markOf(h: WebHost, chapter: ChapterRow) {
 			'data-read': String.startsWith(chapter.mark.id, 'read:') ? 'true' : 'false',
 			'data-series': chapter.series
 		})
-		.children(chapter.mark.label)
+		.children(`Mark ${String.toLowerCase(chapter.mark.label)}`)
 }
 
 // Each series' newest chapters as the web app's shelf lists them, new ones first, with no covers or links, since the page loads nothing remote.

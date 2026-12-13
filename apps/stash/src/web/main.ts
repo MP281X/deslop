@@ -20,7 +20,7 @@ import {NotesError} from '#notes/contract.ts'
 import type {NoteId} from '#notes/contract.ts'
 import {CaptureInput, Clipboard, copiedLink} from '#notes/shared.ts'
 
-const IMAGE_READ_MESSAGE = 'The copied image could not be read.'
+const IMAGE_READ_MESSAGE = 'The photo could not be read.'
 
 function imageReadError(cause: Option.Option<unknown>) {
 	return NotesError.make({cause, message: IMAGE_READ_MESSAGE, reason: Option.none()})
@@ -37,7 +37,7 @@ const readImage = Effect.fnUntraced(function* (image: Blob) {
 	if (jpeg.size > 20_000_000) {
 		return yield* NotesError.make({
 			cause: Option.none(),
-			message: 'The copied image is larger than 20 MB.',
+			message: 'The photo is larger than 20 MB.',
 			reason: Option.none()
 		})
 	}
@@ -64,7 +64,7 @@ const savePhoto = Effect.fnUntraced(
 		if (Option.isNone(refusal)) return
 		return yield* NotesError.make({
 			cause: Option.none(),
-			message: String.isEmpty(refusal.value) ? 'The copied image could not be saved.' : refusal.value,
+			message: String.isEmpty(refusal.value) ? 'The photo could not be saved.' : refusal.value,
 			reason: Option.none()
 		})
 	},
@@ -104,7 +104,7 @@ const layerDevice = Layer.provide(
 
 mountPage(StashRoute, root =>
 	Layer.provide(
-		mountWeb(elements => StashApp(elements, Stash), Router.props(StashRoute), root),
+		mountWeb(elements => StashApp(elements, (h, screen) => Stash(h, screen, dropped)), Router.props(StashRoute), root),
 		Layer.provideMerge(
 			layerStash,
 			Layer.merge(layerDevice, layerWebShell('stash', {signIn: 'manual', snapshots: ['/', '/tags/']}))

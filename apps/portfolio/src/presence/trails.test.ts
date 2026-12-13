@@ -1,7 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Number, Option, String, pipe} from 'effect'
+import {Array, Effect, Function, Number, Option, Queue, Stream, String, SubscriptionRef, pipe} from 'effect'
 
+import {drawings} from './screen.ts'
 import {appendTrails, trailCells} from './shared.ts'
 
 import {Visitor, VisitorId} from '#presence/contract.ts'
@@ -80,3 +81,36 @@ it('paints at most the newest 1,024 cells however far the cursors travel', () =>
 		Option.some(Math.floor(((179 / 180) * 1440) / 26) * 26 + 1)
 	)
 })
+
+it.effect(
+	'stops reading trails while motion is off and starts fresh at the current position',
+	Effect.fnUntraced(function* () {
+		const own = VisitorId.make('reader')
+		function scene(x: number) {
+			return Option.some({bots: [], own, visitors: [at(own, x, 0.5)]})
+		}
+		const motion = yield* SubscriptionRef.make(true)
+		const room = yield* SubscriptionRef.make(scene(0.1))
+		const frames = yield* Queue.unbounded<number>()
+		yield* drawings(SubscriptionRef.changes(motion), SubscriptionRef.changes(room)).pipe(
+			Stream.runForEach(frame =>
+				Queue.offer(
+					frames,
+					Option.match(frame, {onNone: Function.constant(0), onSome: drawing => drawing.trails.length})
+				)
+			),
+			Effect.forkScoped
+		)
+		assert.strictEqual(yield* Queue.take(frames), 1)
+		yield* SubscriptionRef.set(room, scene(0.2))
+		assert.strictEqual(yield* Queue.take(frames), 2)
+		yield* SubscriptionRef.set(motion, false)
+		assert.strictEqual(yield* Queue.take(frames), 0)
+		yield* SubscriptionRef.set(room, scene(0.4))
+		yield* SubscriptionRef.set(room, scene(0.6))
+		yield* SubscriptionRef.set(motion, true)
+		assert.strictEqual(yield* Queue.take(frames), 1)
+		yield* SubscriptionRef.set(room, scene(0.7))
+		assert.strictEqual(yield* Queue.take(frames), 2)
+	})
+)

@@ -2,12 +2,19 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Option, pipe} from 'effect'
 
-import {detailOf, listOf, seriesOf} from './compute.ts'
-import type {MetricRow} from './compute.ts'
+import {detailOf, failureOf, listOf, seriesOf, windowOf} from './compute.ts'
+import type {MetricRow, MetricWindow} from './compute.ts'
 
 import {AppName, ServiceName} from '#telemetry/contract.ts'
 
+// Sixty slots of ten from the epoch, as the older cases read them.
+const WINDOW: MetricWindow = {cutoff: 0, first: 0, now: 599, slot: 10, slots: 60}
+
 const query = {app: AppName.make('stash'), name: 'active'}
+
+function detailIn(series: ReturnType<typeof seriesOf>, window = WINDOW) {
+	return Option.getOrThrow(detailOf(series, query, window, Option.none()))
+}
 
 function gauge(metric: number, time: number, value: number) {
 	return {
@@ -15,6 +22,7 @@ function gauge(metric: number, time: number, value: number) {
 		bounds: [],
 		buckets: [],
 		count: Option.none(),
+		identified: true,
 		kind: 1,
 		max: Option.none(),
 		metric,
@@ -34,7 +42,7 @@ function gauge(metric: number, time: number, value: number) {
 
 it('uses the newest gauge per label and only fills slots with a reading', () => {
 	const series = seriesOf([gauge(1, 21, 1), gauge(2, 0, 99), gauge(2, 1, 4), gauge(2, 5, 6), gauge(2, 20, 7)], 0)
-	const detail = detailOf(series, query, 0, 10)
+	const detail = detailIn(series)
 	assert.deepStrictEqual([detail.count, detail.min, detail.max, detail.latest], [4, 1, 7, 1])
 	assert.strictEqual(listOf(series).metrics[0]?.value, 1)
 	assert.strictEqual(detail.labels[0]?.values[0]?.figure, 1)
@@ -58,7 +66,7 @@ it('subtracts the baseline, skips repeats and counts a reset once in its own slo
 		sum: Option.some(4 * count)
 	}))
 	const series = seriesOf(rows, 0)
-	const detail = detailOf(series, query, 0, 10)
+	const detail = detailIn(series)
 	assert.deepStrictEqual([detail.count, detail.total, detail.p50, detail.p95], [6, 24, 5, 5])
 	assert.strictEqual(listOf(series).metrics[0]?.value, 5)
 	assert.strictEqual(detail.labels[0]?.values[0]?.count, 6)
@@ -75,7 +83,7 @@ it('subtracts the baseline, skips repeats and counts a reset once in its own slo
 it('does not add retired labels from an older process to the latest gauge', () => {
 	const old = {...gauge(1, 1, 50), attributes: {method: 'removed'}}
 	const series = seriesOf([old, gauge(2, 11, 3)], 0)
-	const detail = detailOf(series, query, 0, 10)
+	const detail = detailIn(series)
 	assert.strictEqual(detail.latest, 3)
 	assert.strictEqual(listOf(series).metrics[0]?.value, 3)
 	assert.deepStrictEqual(
@@ -85,5 +93,85 @@ it('does not add retired labels from an older process to the latest gauge', () =
 			Array.map(point => point.value)
 		),
 		[50, 3, 0]
+	)
+})
+
+it('reads one interval for the list and the detail, its partial leading slot included', () => {
+	const day = 86_400_000
+	const now = 1000 * day + 5 * 60_000
+	const window = windowOf(now, day)
+	// Older than the newest 59 slots, still inside the day.
+	const series = seriesOf([gauge(1, now - day + 60_000, 42)], window.cutoff)
+	const detail = detailIn(series, window)
+	assert.deepStrictEqual([window.slots, window.first * window.slot <= window.cutoff], [61, true])
+	assert.deepStrictEqual([listOf(series).metrics[0]?.value, detail.count, detail.latest], [42, 1, 42])
+	assert.deepStrictEqual([detail.points[0]?.value, detail.points.length], [42, 61])
+	// The chart's last slot is the current one.
+	assert.strictEqual(window.first + window.slots - 1, Math.floor(now / window.slot))
+})
+
+it('keeps the stored kind for a range without points, and invents none', () => {
+	const definition = Option.some({kind: 1 as const, monotonic: false, unit: '1'})
+	assert.deepStrictEqual(
+		Option.map(detailOf([], query, WINDOW, definition), detail => [detail.kind, detail.count, detail.points.length]),
+		Option.some(['gauge', 0, 60])
+	)
+	assert.isTrue(Option.isNone(detailOf([], query, WINDOW, Option.none())))
+})
+
+it('leaves a gap for a gauge point stored without a value', () => {
+	const detail = detailIn(seriesOf([gauge(1, 5, 3), {...gauge(1, 15, 0), value: Option.none()}], 0))
+	assert.deepStrictEqual([detail.count, detail.latest, detail.points[1]?.value], [1, 3, 0])
+})
+
+it('classifies HTTP statuses by class, as text or number', () => {
+	assert.deepStrictEqual(Array.map(['202', '206', 204, '503', 503, '5xx', '404', 'ok', 'error', 7, ''], failureOf), [
+		...Array.map([false, false, false, true, true, true, true, false, true], Option.some),
+		Option.none(),
+		Option.none()
+	])
+})
+
+it('marks a failure label failing only while the range saw new failures', () => {
+	function counter(time: number, value: number) {
+		return {...gauge(1, time, value), attributes: {status: 503}, kind: 0 as const}
+	}
+	const flat = seriesOf([counter(-5, 14), counter(5, 14), counter(15, 14)], 0)
+	const rising = seriesOf([counter(-5, 14), counter(5, 14), counter(15, 15)], 0)
+	const ok = seriesOf(
+		[
+			{...counter(-5, 14), attributes: {status: '206'}},
+			{...counter(5, 20), attributes: {status: '206'}}
+		],
+		0
+	)
+	assert.deepStrictEqual(
+		Array.map([flat, rising, ok], series => listOf(series).metrics[0]?.failing),
+		[false, true, false]
+	)
+	const idle = seriesOf([{...gauge(1, 5, 0), attributes: {status: 'failed'}}], 0)
+	const queued = seriesOf([{...gauge(1, 5, 2), attributes: {status: 'failed'}}], 0)
+	assert.deepStrictEqual(
+		Array.map([idle, queued], series => listOf(series).metrics[0]?.failing),
+		[false, true]
+	)
+})
+
+it('reads one kind per metric: an identified definition, else the newest, whichever arrived first', () => {
+	const anonymous = {...gauge(2, 20, 0), identified: false, kind: 0 as const}
+	const identified = gauge(1, 10, 5)
+	for (const rows of [
+		[anonymous, identified],
+		[identified, anonymous]
+	]) {
+		assert.deepStrictEqual(
+			Array.map(listOf(seriesOf(rows, 0)).metrics, metric => [metric.kind, metric.value]),
+			[['gauge', 5]]
+		)
+	}
+	const older = {...identified, identified: false}
+	assert.deepStrictEqual(
+		Array.map(listOf(seriesOf([older, anonymous], 0)).metrics, metric => metric.kind),
+		['counter']
 	)
 })

@@ -1,10 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, MutableRef, Number, Predicate, Ref, Stream, Tracer} from 'effect'
+import {Array, Duration, Effect, Fiber, Metric, MutableRef, Number, Predicate, Ref, Stream, Tracer} from 'effect'
 
-import {Headers} from 'effect/http'
+import {Headers, HttpClientError, HttpClientRequest} from 'effect/http'
+import {TestClock} from 'effect/testing'
 
-import {observedAnswer} from './server.ts'
+import {AI_TRANSPORT_FAILURES, observedAnswer, providerAnswer} from './server.ts'
 
 it.effect(
 	'ends each upstream body once for completion, cancellation, failure or a skipped body',
@@ -67,5 +68,36 @@ it.effect(
 		)
 		assert.strictEqual(yield* Ref.get(pulls), 3)
 		assert.strictEqual(yield* Ref.get(saves), 3)
+	})
+)
+
+function failures(reason: string) {
+	return Effect.map(
+		Metric.value(Metric.withAttributes(AI_TRANSPORT_FAILURES, {provider: 'openai', reason})),
+		state => state.count
+	)
+}
+
+it.effect(
+	'a provider that never answers is counted as a transport failure, apart from a 504 the provider sent',
+	Effect.fnUntraced(function* () {
+		const request = HttpClientRequest.post('https://provider.example.test/v1/responses')
+		// A provider's own 504 is its answer, passed on as it came.
+		assert.deepStrictEqual(yield* providerAnswer('openai', Effect.succeed({status: 504})), {status: 504})
+		assert.strictEqual(yield* failures('timeout'), 0)
+		const silent = yield* Effect.forkChild(Effect.flip(providerAnswer('openai', Effect.never)), {
+			startImmediately: true
+		})
+		yield* TestClock.adjust(Duration.minutes(10))
+		assert.strictEqual((yield* Fiber.join(silent)).status, 504)
+		assert.strictEqual(yield* failures('timeout'), 1)
+		const unreachable = yield* Effect.flip(
+			providerAnswer(
+				'openai',
+				Effect.fail(new HttpClientError.HttpClientError({reason: new HttpClientError.TransportError({request})}))
+			)
+		)
+		assert.strictEqual(unreachable.status, 502)
+		assert.strictEqual(yield* failures('unreachable'), 1)
 	})
 )

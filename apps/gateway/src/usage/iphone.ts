@@ -19,6 +19,7 @@ import {callsOver, keyOver, lookupRead, spendLabel, spendParts, totalOver} from 
 
 import {keyColumn, keyTile, spendSections} from '#ai-proxy/iphone.ts'
 import {serverColumn, serverFix, serverTile} from '#connections/iphone.ts'
+import {ADD_ITEMS} from '#entry/screen.ts'
 import {HOME_CHART, RESERVED_SPEND, spanned, spendFigure, usageCell} from '#figure/iphone.ts'
 import type {Directory} from '#figure/iphone.ts'
 import {DirectoryPane, paneId, shownPane} from '#gateway/screen.ts'
@@ -50,16 +51,17 @@ export function home(
 					unavailableView<never>(
 						system,
 						{cause: 'Paste an AI key or an MCP server URL.', symbol: 'key', title: 'No Keys or Servers'},
-						[
+						Array.map(ADD_ITEMS, item =>
 							screen.toolbar.choose(
 								system
 									.Button<never>()
-									.prop('label', 'Add Key or Server')
+									.key(item.id)
+									.prop('label', item.label)
 									.prop('modifiers', [Modifier.cases.buttonStyle.make({style: 'glass'})]),
 								'buttonPress',
-								() => Option.some('add')
+								() => Option.some(item.id)
 							)
-						]
+						)
 					),
 				onSome: failed =>
 					unavailable<never>(system, {

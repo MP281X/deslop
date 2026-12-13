@@ -13,6 +13,8 @@ import type {Scheme} from '@deslop/components/styles'
 
 import type {StashScreen} from '#app'
 
+import type {failedNote} from './screen.ts'
+
 import type {noteRow, shareRow} from '#home/screen.ts'
 
 // Every note's mark is one size, its picture or what it is on a tile, so no row changes height and every title starts at one edge.
@@ -103,16 +105,23 @@ export function noteLink(screen: StashScreen, scheme: Scheme, note: ReturnType<t
 	})
 }
 
-// A note whose read failed, in red with why under it: a tap opens its post, a full swipe retries it, and Delete sits beside Retry under the swipe and the long press.
-export function failedRow(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof noteRow>) {
+// When Retry is unavailable a full swipe reaches Delete first, so it must ask before removing the save.
+export function failedRow(screen: StashScreen, scheme: Scheme, note: ReturnType<typeof failedNote>) {
 	const key = `failed:${note.id}`
 	const pending = Array.contains(screen.waiting, note.id)
 	return swipeRow<never>(system, {
 		actions: [
-			{id: `retry:${note.id}`, label: 'Retry', symbol: 'arrow.clockwise'},
-			{destructive: true, id: `remove:${note.id}`, label: 'Delete', symbol: 'trash'}
+			...(note.canRetry ? [{id: `retry:${note.id}`, label: 'Retry', symbol: 'arrow.clockwise' as const}] : []),
+			{destructive: true, id: `ask:${note.id}`, label: 'Delete', symbol: 'trash'}
 		],
 		choose: screen.rowChoice,
+		confirmation: {
+			action: 'Delete',
+			asked: Option.contains(screen.deleting, note.id),
+			confirm: (el, event) => screen.confirmDelete(el, event, note.id),
+			dismiss: screen.dismissDelete,
+			title: `Delete ${note.title}?`
+		},
 		content: opening(screen, note, {
 			color: palettes[scheme].error,
 			id: key,

@@ -182,7 +182,7 @@ export function detail(h: WebHost, screen: TripsScreen) {
 		onNone: () => {
 			if (screen.loading) return unavailable({line: '', loading: true})
 			if (screen.missing) return unavailable({line: 'Not found', loading: false})
-			return unavailable({line: 'Paste a booking or drop a PDF or Wallet pass here.', loading: false})
+			return unavailable({line: 'Add a booking, or paste or drop an image, PDF or Wallet pass here.', loading: false})
 		},
 		onSome: found =>
 			({

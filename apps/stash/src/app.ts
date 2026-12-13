@@ -1,4 +1,4 @@
-import {Array, DateTime, Equal, Function, Layer, Option, Order, Record, Schema, Stream, String, pipe} from 'effect'
+import {Array, DateTime, Equal, Layer, Option, Order, Record, Schema, Stream, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -11,7 +11,6 @@ import type {PaneRead} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
-import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, observeSearch} from '@deslop/runtime/client/shell'
 import {signOutAccount} from '@deslop/runtime/client/sign-out'
 import {savedNotice, isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -23,7 +22,6 @@ import {
 	ReadPaste,
 	Run,
 	Settle,
-	ShareId,
 	StashReads,
 	StashRoute,
 	activated,
@@ -58,7 +56,9 @@ import {
 } from '#home/screen.ts'
 import {NoteId} from '#notes/contract.ts'
 import type {TagName} from '#notes/contract.ts'
+import {RowChoice, admittedToStash, failedNote, rowMessage} from '#notes/screen.ts'
 import {captureId, openTarget} from '#notes/shared.ts'
+import type {CaptureOffer} from '#notes/shared.ts'
 import {ruleSections} from '#rules/screen.ts'
 
 type Step = Component.Step<Model, Message, never>
@@ -66,18 +66,6 @@ type Step = Component.Step<Model, Message, never>
 const isTag = StashRoute.isAnyOf(['Tag'])
 
 const LOADING: PaneRead = {...READY, loading: true}
-
-type RowChoice = typeof RowChoice.Type
-const RowChoice = Schema.Union([
-	Schema.TemplateLiteralParser([Schema.Literals(['retry', 'remove']), ':', NoteId]),
-	Schema.TemplateLiteralParser(['discard:', ShareId])
-])
-
-function chosenAction(choice: RowChoice) {
-	if (choice.length === 2) return Action.cases.Discard.make({id: choice[1]})
-	const [kind, , id] = choice
-	return kind === 'retry' ? Action.cases.Retry.make({id}) : Action.cases.Remove.make({id})
-}
 
 // Until the feed first answers, the detail has no tag of its own yet: it waits, rather than open on the newest note's tag and leave it when the feed lands.
 function feedPending(model: Model) {
@@ -137,6 +125,16 @@ const Screen = Component.define({
 		const notFound = StashRoute.isAnyOf(['NotFound'])(model.route)
 		return {
 			actionProblem: model.problem,
+			askDelete: p.part((el, event: string, id: NoteId) => el.on(event, Message.AskDelete({id}))),
+			canCapture: admittedToStash(model.account),
+			choosePhoto: p.part((el, event: string, offer: (file: Blob) => CaptureOffer) =>
+				el.on(event, payload => {
+					if (!Schema.is(Schema.Struct({files: Schema.Tuple([Schema.instanceOf(Blob)])}))(payload)) {
+						return undefined
+					}
+					return Message.Dropped({offer: offer(Array.headNonEmpty(payload.files))})
+				})
+			),
 			// The row a native list's selection opens, or none after Back.
 			chosen: p.part(
 				chooseRow<Message>({
@@ -144,22 +142,19 @@ const Screen = Component.define({
 					open: id => Option.map(tagOfRowId(id), found => Message.Open({tag: found}))
 				})
 			),
+			confirmDelete: p.part((el, event: string, id: NoteId) => el.on(event, Message.ConfirmDelete({id}))),
+			deleting: model.deleting,
 			// The tag the detail shows, the chosen one or the newest, with its rules over the range.
 			detail: Option.map(shown, found => ({
 				...ruleSections(AsyncResult.value(model.page), valueOf(model.feed), notes, found, range, p.props.now),
 				tag: found
 			})),
+			dismissDelete: p.part((el, event: string) => el.on(event, Message.DismissDelete())),
 			// OK on the alert that says why an action failed.
 			dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissedProblem())),
 			// The home's lists are built only while the field is empty, and the search's only while it holds text.
 			home: {
-				failed: searching
-					? []
-					: Array.map(failedOf(notes), note => ({
-							...noteRow(note, p.props.now),
-							// A failed note says why under its title.
-							line: Option.getOrElse(note.issue, Function.constant('Couldn’t read'))
-						})),
+				failed: searching ? [] : Array.map(failedOf(notes), note => failedNote(note, p.props.now)),
 				notes,
 				range,
 				reading: searching ? [] : Array.map(organizingOf(notes), note => noteRow(note, p.props.now)),
@@ -193,14 +188,11 @@ const Screen = Component.define({
 			pageRead: paneOf(model.page),
 			pending: writing(model),
 			reads: notFound ? Array.empty() : [model.account, model.notes],
-			removeNote: p.part((el, event: string, id: NoteId) =>
-				el.on(event, Message.Run({action: Action.cases.Remove.make({id})}))
-			),
 			retryNote: p.part((el, event: string, id: NoteId) =>
 				el.on(event, Message.Run({action: Action.cases.Retry.make({id})}))
 			),
 			routeMissing: notFound,
-			rowChoice: p.part(chooseToolbar(RowChoice, chosen => Message.Run({action: chosenAction(chosen.id)}))),
+			rowChoice: p.part(chooseToolbar(RowChoice, chosen => rowMessage(chosen.id))),
 			saved: Option.getOrUndefined(savedNotice(model.notes)),
 			searchInput: p.part((el, event: string) =>
 				el.on(event, payload => {
@@ -230,9 +222,7 @@ const Screen = Component.define({
 		}
 	},
 	subscriptions: $ => {
-		const admitted =
-			Option.isSome(AsyncResult.value($.model.account)) &&
-			!(AsyncResult.isFailure($.model.account) && isDeniedCause($.model.account.cause))
+		const admitted = admittedToStash($.model.account)
 		const query = String.trim($.model.search.text)
 		const tag = shownTag($.model)
 		const pictures = shownPictures($.model, tag)
@@ -313,6 +303,7 @@ const Screen = Component.define({
 	},
 	update: {
 		Account: ($, input) => $.evolve({account: input.result}),
+		AskDelete: ($, input) => $.evolve({deleting: Option.some(input.id)}),
 		Back: $ =>
 			$.evolve({hasListBehind: false}).run(
 				$.model.hasListBehind ? Command.asNoop(Router.Back.make({})) : homeOf($.model.route)
@@ -329,6 +320,11 @@ const Screen = Component.define({
 					})
 				)
 			),
+		ConfirmDelete: ($, input) =>
+			Option.contains($.model.deleting, input.id)
+				? start($.evolve({deleting: Option.none()}), Action.cases.Remove.make({id: input.id}))
+				: $.model,
+		DismissDelete: $ => $.evolve({deleting: Option.none()}),
 		DismissedProblem: $ => $.evolve({problem: Option.none()}),
 		Dropped: ($, input) => $.run(Command.map(ReadPaste.make({offer: input.offer}), Message.Pasted)),
 		Feed: ($, input) => $.set(showing($.model, {...$.model, feed: input.result})),

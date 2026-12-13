@@ -20,7 +20,7 @@ import {RpcClientError} from 'effect/rpc'
 import {UiSchema} from 'effect/ui'
 
 import {HEADROOM, bars, momentOf} from '@deslop/components/board'
-import {ageOf, countFormat, countOf} from '@deslop/components/format'
+import {ageOf, countFormat, countOf, dayOf, inZone} from '@deslop/components/format'
 import {blockingFailure} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -62,6 +62,7 @@ const Waiting = Schema.Struct({before: Schema.Option(NoteItem.json), id: NoteId,
 export type Model = typeof Model.Type
 export const Model = Schema.Struct({
 	account: AsyncResult.Schema({error: AuthError, success: Account}),
+	deleting: Schema.Option(NoteId),
 	feed: AsyncResult.Schema({error: ReadFailure, success: Schema.Array(RuleChange.json)}),
 	hasListBehind: Schema.Boolean,
 	notes: ReadNotes,
@@ -81,8 +82,11 @@ export const Model = Schema.Struct({
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: Model.fields.account},
+	AskDelete: {id: NoteId},
 	Back: {},
 	Choose: {id: TimeFrame},
+	ConfirmDelete: {id: NoteId},
+	DismissDelete: {},
 	DismissedProblem: {},
 	Dropped: {offer: CaptureOffer},
 	Feed: {result: Model.fields.feed},
@@ -105,6 +109,7 @@ export const Message = UiSchema.TaggedEnum({
 export function initialModel(route: StashRoute): Model {
 	return {
 		account: AsyncResult.initial(),
+		deleting: Option.none(),
 		feed: AsyncResult.initial(),
 		hasListBehind: false,
 		notes: AsyncResult.initial(),
@@ -194,6 +199,9 @@ export function landed(model: Model, notes: Model['notes']) {
 	const listed = Option.getOrElse(AsyncResult.value(notes), Array.empty<NoteItem>)
 	return {
 		...model,
+		deleting: Option.filter(model.deleting, id =>
+			Array.some(listed, note => note.id === id && note.status === 'failed')
+		),
 		notes,
 		waiting: Array.filter(model.waiting, found => !found.settled || !changed(found, listed))
 	} satisfies Model
@@ -262,6 +270,7 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		)
 	)
 	const picture = pictureOf(note)
+	const title = String.isEmpty(note.title) ? Option.getOrElse(link, Function.constant(note.title)) : note.title
 	const linked = Option.isSome(link) ? ('link' as const) : ('doc.text' as const)
 	return {
 		description: note.summary,
@@ -273,8 +282,11 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		line: Array.join([...Option.toArray(host), ageOf(note.createdAt, now)], ' · '),
 		link,
 		picture,
-		// A note read before it has a title shows its link.
-		title: String.isEmpty(note.title) ? Option.getOrElse(link, Function.constant(note.title)) : note.title
+		// Until the organizer names a photo, distinguish it by its local save time.
+		title:
+			Option.isSome(note.file) && note.status !== 'ready'
+				? `Photo · ${dayOf(note.createdAt, now)} ${inZone(note.createdAt, 'second')}`
+				: title
 	}
 }
 
@@ -327,7 +339,7 @@ export function tagMatches(notes: readonly NoteItem[], query: string) {
 	)
 }
 
-// Notes whose read failed, each waiting for Retry.
+// Notes whose read failed.
 export function failedOf(notes: readonly NoteItem[]) {
 	return Array.filter(notes, note => note.status === 'failed')
 }

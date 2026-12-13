@@ -215,5 +215,54 @@ export const migrations = {
 		yield* sql`CREATE TRIGGER retained_update AFTER UPDATE OF resource, name, waits, broken ON traces
 			WHEN (old.resource, old.name, old.waits, old.broken) IS NOT (new.resource, new.name, new.waits, new.broken)
 			BEGIN ${remove} ${add} END`
+	}),
+	// A series is also its kind and temporality, so a conflicting definition starts its own series instead of reinterpreting stored points. Series and points record whether Auth identified their sender; stored rows stay identified, as 0007 kept spans and logs.
+	'0015_metric_provenance': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`
+			CREATE TABLE metrics_next (
+				id INTEGER PRIMARY KEY NOT NULL,
+				resource INTEGER NOT NULL,
+				name TEXT NOT NULL,
+				unit TEXT NOT NULL,
+				kind INTEGER NOT NULL,
+				monotonic INTEGER NOT NULL,
+				temporality INTEGER NOT NULL,
+				attributes TEXT NOT NULL,
+				identified INTEGER NOT NULL,
+				UNIQUE (resource, name, attributes, kind, temporality)
+			) STRICT
+		`
+		yield* sql`
+			CREATE TABLE metric_points_next (
+				id INTEGER PRIMARY KEY NOT NULL,
+				metric INTEGER NOT NULL REFERENCES metrics_next (id) ON DELETE CASCADE,
+				time REAL NOT NULL,
+				value REAL,
+				count REAL,
+				sum REAL,
+				min REAL,
+				max REAL,
+				bounds TEXT NOT NULL,
+				buckets TEXT NOT NULL,
+				identified INTEGER NOT NULL,
+				UNIQUE (metric, time)
+			) STRICT
+		`
+		yield* sql`
+			INSERT INTO metrics_next (id, resource, name, unit, kind, monotonic, temporality, attributes, identified)
+			SELECT id, resource, name, unit, kind, monotonic, temporality, attributes, 1 FROM metrics
+		`
+		yield* sql`
+			INSERT INTO metric_points_next (id, metric, time, value, count, sum, min, max, bounds, buckets, identified)
+			SELECT id, metric, time, value, count, sum, min, max, bounds, buckets, 1 FROM metric_points
+		`
+		// Points first: with foreign keys on, dropping the series first would cascade into the old points it no longer needs.
+		yield* sql`DROP TABLE metric_points`
+		yield* sql`DROP TABLE metrics`
+		// Renaming rewrites the new points' reference to the series table's final name.
+		yield* sql`ALTER TABLE metrics_next RENAME TO metrics`
+		yield* sql`ALTER TABLE metric_points_next RENAME TO metric_points`
+		yield* sql`CREATE INDEX metric_points_by_time ON metric_points (time)`
 	})
 }

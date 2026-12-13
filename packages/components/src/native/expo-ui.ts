@@ -123,6 +123,7 @@ const ExpoView = Schema.Literals([
 	'RNHost',
 	'Scroll',
 	'Section',
+	'SecureField',
 	'Sheet',
 	'Slot',
 	'Spacer',
@@ -135,6 +136,17 @@ const ExpoView = Schema.Literals([
 	'Toolbar',
 	'Unavailable'
 ])
+
+// A field reports each edit as `textChange`, after noting it so the screen's echo of it does not overwrite newer typing.
+const fieldEvents: Events = {
+	...contentEvents,
+	topTextChange: (node, payload: unknown, host) => {
+		if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) {
+			nativeEdit(node, payload.value)
+		}
+		host.fire(node, 'textChange', payload)
+	}
+}
 
 const EXPO_VIEWS = {
 	Alert: {name: 'AlertView'},
@@ -155,18 +167,7 @@ const EXPO_VIEWS = {
 		name: 'ConfirmationDialogView'
 	},
 	ContextMenu: {name: 'ContextMenu'},
-	Field: {
-		events: {
-			...contentEvents,
-			topTextChange: (node, payload: unknown, host) => {
-				if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) {
-					nativeEdit(node, payload.value)
-				}
-				host.fire(node, 'textChange', payload)
-			}
-		},
-		name: 'TextFieldView'
-	},
+	Field: {events: fieldEvents, name: 'TextFieldView'},
 	Group: {events: contentEvents, name: 'GroupView'},
 	Host: {name: 'HostView'},
 	Image: {name: 'ImageView'},
@@ -201,6 +202,8 @@ const EXPO_VIEWS = {
 	RNHost: {name: 'RNHostView'},
 	Scroll: {events: contentEvents, name: 'ScrollViewComponent'},
 	Section: {name: 'SectionView'},
+	// The system's secure field: it draws dots and tells accessibility no characters, as a password field does.
+	SecureField: {events: fieldEvents, name: 'SecureFieldView'},
 	Sheet: {name: 'BottomSheetView'},
 	Slot: {name: 'SlotView'},
 	Spacer: {name: 'SpacerView'},

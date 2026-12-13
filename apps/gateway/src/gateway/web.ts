@@ -16,6 +16,7 @@ import {ADD_LABEL, ADD_PLACEHOLDER, inputValue} from './shared.ts'
 import {PROVIDERS} from '#ai-proxy/screen.ts'
 import type {KeyRow} from '#ai-proxy/screen.ts'
 import type {ServerRow} from '#connections/screen.ts'
+import {entryContent} from '#entry/screen.ts'
 import {boardOf} from '#usage/screen.ts'
 import {detail, home} from '#usage/web.ts'
 
@@ -66,7 +67,8 @@ function addField(h: WebHost, screen: GatewayScreen) {
 					placeholder: replacing === undefined ? ADD_PLACEHOLDER : `Paste ${replacing.prefix}…`,
 					readonly: screen.busy ? '' : undefined,
 					spellcheck: 'false',
-					type: 'password'
+					// Masked as a key, shown as an address so a refused one can be corrected; the input keeps its text and focus as it turns.
+					type: entryContent(screen.directory.entrySheet, screen.directory.draft) === 'key' ? 'password' : 'url'
 				})
 				.value(screen.directory.draft),
 			h.button

@@ -77,6 +77,7 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 						h.a
 							.key(item.label)
 							.attrs({
+								...(item.href === ProfileScreen.cvPath ? {id: 'contact-cv'} : {}),
 								href: item.href,
 								// Mail, phone and the CV open in place; only web pages get a new tab.
 								...(String.startsWith(item.href, 'https://') ? {rel: 'noopener noreferrer', target: '_blank'} : {})
@@ -166,7 +167,15 @@ export function ReadingSections<M>(h: WebHost<M>, options: {sections?: readonly 
 					h.h1
 						.class('text-foreground text-4xl font-semibold tracking-tight sm:text-5xl')
 						.children(ProfileScreen.name, options.sections === undefined && ReadStatus(h, {})),
-					h.p.class('text-primary text-sm').children(ProfileScreen.profile.title),
+					h.div.class('text-primary flex flex-wrap items-center justify-between gap-x-3 text-sm').children(
+						h.p.children(ProfileScreen.profile.title),
+						h.a
+							.attr('href', ProfileScreen.cvPath)
+							.class(
+								'hover:text-primary/80 relative inline-flex min-h-6 items-center gap-1 font-medium underline underline-offset-4 max-sm:after:absolute max-sm:after:-inset-2.5 print:hidden'
+							)
+							.children(Icon(h, 'fileText', 'size-4'), 'CV')
+					),
 					h.p.class('text-foreground/90 text-base').children(ProfileScreen.summary),
 					h.p.class('text-muted-foreground text-xs').children(ProfileScreen.profile.location)
 				)

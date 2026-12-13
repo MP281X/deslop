@@ -32,6 +32,7 @@ import {
 	HttpServerRequest,
 	HttpServerResponse
 } from 'effect/http'
+import type {HttpClientError} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
 import {Model} from 'effect/schema'
 import type {SqlError} from 'effect/sql'
@@ -74,10 +75,39 @@ const ANSWER_DEADLINE = Duration.minutes(10)
 type BodyOutcome = typeof BodyOutcome.Type
 const BodyOutcome = Schema.Literals(['complete', 'cancelled', 'failed', 'not_streamed'])
 
-// Inference requests by provider and the HTTP status it answered.
+// Inference requests a provider answered, by provider and the status it sent; a gateway-made 502 or 504 is a transport failure, counted apart.
 const AI_REQUESTS = Metric.counter('gateway.ai.requests', {
 	description: 'Provider inference requests by provider and status'
 })
+
+// Inference requests that got no provider answer, by provider and why: unreachable, or silent past the deadline. Their 502 and 504 are the gateway's, so they stay out of the provider-status counter.
+export const AI_TRANSPORT_FAILURES = Metric.counter('gateway.ai.transport_failures', {
+	description: 'Provider inference requests without a provider answer, by provider and reason'
+})
+
+type TransportFailure = typeof TransportFailure.Type
+const TransportFailure = Schema.Literals(['timeout', 'unreachable'])
+
+// The provider's answer once it starts, or the gateway's own refusal, counted, when it never does.
+export function providerAnswer<A, R>(
+	provider: AiProvider,
+	exchange: Effect.Effect<A, HttpClientError.HttpClientError, R>
+) {
+	function unanswered(reason: TransportFailure, message: string, status: number) {
+		return Effect.andThen(
+			Metric.update(Metric.withAttributes(AI_TRANSPORT_FAILURES, {provider, reason}), 1),
+			AiRefusalError.make({message, status})
+		)
+	}
+	return exchange.pipe(
+		Effect.timeout(ANSWER_DEADLINE),
+		Effect.catchTags({
+			HttpClientError: () =>
+				unanswered('unreachable', 'The AI provider did not respond. The request may have run.', 502),
+			TimeoutError: () => unanswered('timeout', 'The AI provider timed out. The request may have run.', 504)
+		})
+	)
+}
 
 function kept(headers: Headers.Headers, names: HashSet.HashSet<string>, prefixes: readonly string[]) {
 	return Headers.removeMany(
@@ -234,17 +264,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 										onNone: () => Effect.succeed(outgoing),
 										onSome: body => HttpClientRequest.schemaBodyJson(JsonBody)(body)(outgoing)
 									}),
-								Effect.flatMap(outgoing => client.execute(outgoing)),
-								Effect.timeout(ANSWER_DEADLINE),
-								Effect.catchTags({
-									HttpClientError: () =>
-										AiRefusalError.make({
-											message: 'The AI provider did not respond. The request may have run.',
-											status: 502
-										}),
-									TimeoutError: () =>
-										AiRefusalError.make({message: 'The AI provider timed out. The request may have run.', status: 504})
-								}),
+								Effect.flatMap(outgoing => providerAnswer(provider, client.execute(outgoing))),
 								Effect.tap(received => Effect.annotateCurrentSpan({status: received.status}))
 							)
 						),

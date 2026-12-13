@@ -16,10 +16,10 @@ import {
 	row,
 	rowAction,
 	section,
+	sheet,
 	splitPane
 } from '@deslop/components/web/split'
 import type {RowMark} from '@deslop/components/web/split'
-import {LogoTile} from '@deslop/components/web/tile'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {StashScreen} from '#app'
@@ -28,6 +28,7 @@ import {StashRoute} from '#reads'
 import {chartOf, tagRowId} from './screen.ts'
 
 import type {TagName} from '#notes/contract.ts'
+import type {CaptureOffer} from '#notes/shared.ts'
 import {detail, noteMark, noteRows} from '#rules/web.ts'
 
 const HUE = 'var(--design-accent-stash)'
@@ -84,50 +85,49 @@ function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<Sta
 }
 
 // A tag's rules sit beside the list of saves, so the home and a tag's page are one screen.
-export function Stash(h: WebHost, screen: StashScreen) {
+export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => CaptureOffer) {
 	return Option.match(shellProblem(h, components, screen), {
 		onNone: () => {
+			const empty = Array.isReadonlyArrayEmpty(screen.home.notes) && Option.isNone(screen.home.results)
+			const target = Array.findFirst(screen.home.failed, note => Option.contains(screen.deleting, note.id))
 			const range = screen.home.range
 			const chart = chartOf(screen.home.notes, range, screen.now, HUE)
-			// What needs him: a refused action and the notes whose read failed.
-			const answer = [
-				...Option.toArray(
-					Option.map(screen.actionProblem, problem =>
-						row(h, {
-							color: ERROR,
-							id: 'problem',
-							mark: LogoTile(h, {symbol: 'link', tint: ERROR}),
-							name: problem,
-							wrap: true
-						})
-					)
-				),
-				...Array.map(screen.home.failed, note => {
-					const waiting = Array.contains(screen.waiting, note.id)
-					return row(h, {
-						action: h.span.class('split-controls').children(
-							rowAction(h, {disabled: waiting, hue: HUE, label: 'Retry'}, el => screen.retryNote(el, 'click', note.id)),
+			const answer = Array.map(screen.home.failed, note => {
+				const waiting = Array.contains(screen.waiting, note.id)
+				return row(h, {
+					action: h.span
+						.class('split-controls')
+						.style({alignSelf: 'center'})
+						.children(
+							note.canRetry &&
+								rowAction(h, {disabled: waiting, hue: HUE, label: 'Retry'}, el =>
+									screen.retryNote(el, 'click', note.id)
+								),
 							screen
-								.removeNote(
-									h.button.class('split-button').attrs({'data-danger': '', type: 'button'}).disabled(waiting),
+								.askDelete(
+									h.button
+										.class('split-button')
+										.attrs({'aria-label': `Delete ${note.title}`, 'data-danger': '', type: 'button'})
+										.disabled(waiting),
 									'click',
 									note.id
 								)
 								.children('Delete')
 						),
-						color: ERROR,
-						id: `failed:${note.id}`,
-						link: Option.getOrUndefined(
-							Option.map(note.link, href => ({
-								href,
-								open: (link: ReturnType<typeof RowLink<never>>) => screen.openNote(link, ROW_OPEN, note.id)
-							}))
-						),
-						mark: LogoTile(h, {symbol: 'link', tint: ERROR}),
-						name: note.title
-					})
+					color: ERROR,
+					id: `failed:${note.id}`,
+					link: Option.getOrUndefined(
+						Option.map(note.link, href => ({
+							href,
+							open: (link: ReturnType<typeof RowLink<never>>) => screen.openNote(link, ROW_OPEN, note.id)
+						}))
+					),
+					mark: noteMark(h, note),
+					name: note.title,
+					subtitle: note.line,
+					wrap: true
 				})
-			]
+			})
 			// Notes still being read, each saying so.
 			const reading = Array.map(screen.home.reading, note =>
 				row(h, {color: QUIET, id: `reading:${note.id}`, mark: noteMark(h, note), name: note.title, value: 'Reading'})
@@ -154,20 +154,45 @@ export function Stash(h: WebHost, screen: StashScreen) {
 								.key('search')
 								.class('split-add')
 								.children(
-									screen
-										.searchInput(h.input, 'input')
-										.attrs({
-											'aria-label': 'Search notes',
-											autocapitalize: 'none',
-											autocomplete: 'off',
-											enterkeyhint: 'search',
-											name: 'search',
-											placeholder: 'Search notes',
-											spellcheck: 'false',
-											type: 'search'
-										})
-										.value(screen.searchText)
+									!empty &&
+										screen
+											.searchInput(h.input, 'input')
+											.attrs({
+												'aria-label': 'Search notes',
+												autocapitalize: 'none',
+												autocomplete: 'off',
+												enterkeyhint: 'search',
+												name: 'search',
+												placeholder: 'Search notes',
+												spellcheck: 'false',
+												type: 'search'
+											})
+											.value(screen.searchText),
+									h.label
+										.class('split-button split-file')
+										.children(
+											'Choose photo',
+											screen
+												.choosePhoto(h.input, 'change', photo)
+												.attrs({accept: 'image/*', 'aria-label': 'Choose photo', type: 'file'})
+												.disabled(!screen.canCapture)
+												.value('')
+										),
+									empty && h.span.class('split-row-line').children('or drop a link or photo here')
 								),
+							...Option.toArray(
+								Option.map(screen.actionProblem, problem =>
+									row(h, {
+										action: screen
+											.dismissProblem(h.button.class('split-button').attr('type', 'button'), 'click')
+											.children('Dismiss'),
+										color: ERROR,
+										id: 'problem',
+										name: problem,
+										wrap: true
+									}).attr('role', 'alert')
+								)
+							),
 							Option.match(screen.home.results, {
 								onNone: () =>
 									BoardState(h, {
@@ -182,32 +207,33 @@ export function Stash(h: WebHost, screen: StashScreen) {
 												key: 'home',
 												rows: [
 													Array.isReadonlyArrayNonEmpty(answer) && section(h, 'answer', '', answer),
-													chartCell(h, {
-														chart: {
-															down: [],
-															grid: value => compactCountFormat.format(value),
-															height: '140px',
-															label: `Notes saved, last ${range}`,
-															moment: {index: at, text: readout},
-															picked: state.slot,
-															slots: chart.slots,
-															ticks: chart.ticks,
-															up: chart.up,
-															watch: state.watch
-														},
-														total: Option.some({
-															unit: Option.match(slot, {
-																onNone: Function.constant('saved'),
-																onSome: () => `saved at ${Array.headNonEmpty(String.split(readout, ' · '))}`
-															}),
-															value: compactCountFormat.format(
-																Option.match(slot, {
-																	onNone: () => chart.saved,
-																	onSome: picked => chart.totals[picked] ?? 0
-																})
-															)
-														})
-													}),
+													!empty &&
+														chartCell(h, {
+															chart: {
+																down: [],
+																grid: value => compactCountFormat.format(value),
+																height: '140px',
+																label: `Notes saved, last ${range}`,
+																moment: {index: at, text: readout},
+																picked: state.slot,
+																slots: chart.slots,
+																ticks: chart.ticks,
+																up: chart.up,
+																watch: state.watch
+															},
+															total: Option.some({
+																unit: Option.match(slot, {
+																	onNone: Function.constant('saved'),
+																	onSome: () => `saved at ${Array.headNonEmpty(String.split(readout, ' · '))}`
+																}),
+																value: compactCountFormat.format(
+																	Option.match(slot, {
+																		onNone: () => chart.saved,
+																		onSome: picked => chart.totals[picked] ?? 0
+																	})
+																)
+															})
+														}),
 													Array.isReadonlyArrayNonEmpty(reading) && section(h, 'reading', '', reading),
 													Array.isReadonlyArrayNonEmpty(tags) && section(h, 'tags', '', tags)
 												]
@@ -218,7 +244,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 							})
 						],
 						controls: [
-							rangeControl(h, {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: range}),
+							!empty && rangeControl(h, {choose: screen.toolbar.choose, ranges: TimeFrame.literals, selected: range}),
 							headerActions(h, screen.toolbar)
 						],
 						read: screen.notesRead,
@@ -227,6 +253,34 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					},
 					retry: screen.retry
 				}),
+				...Option.toArray(
+					Option.map(target, note =>
+						sheet(h, {
+							actions: [
+								screen.dismissDelete(h.button.class('split-button').attr('type', 'button'), 'click').children('Cancel'),
+								screen
+									.confirmDelete(
+										h.button.class('split-button').attrs({'data-danger': '', type: 'button'}),
+										'click',
+										note.id
+									)
+									.children('Delete')
+							],
+							body: [
+								...Option.toArray(
+									Option.map(note.picture, src =>
+										h.img.attrs({alt: note.title, src}).style({maxHeight: '40dvh', objectFit: 'contain'})
+									)
+								),
+								h.p.children('This permanently deletes the original from Stash.')
+							],
+							dismiss: screen.dismissDelete,
+							dismissible: true,
+							label: `Delete ${note.title}?`,
+							open: true
+						}).style({overflowWrap: 'anywhere'})
+					)
+				),
 				...Option.toArray(accountNotice(h, components, screen.accountSignOut.problem))
 			)
 		},

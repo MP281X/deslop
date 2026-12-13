@@ -2,7 +2,8 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Effect, Option, Schema} from 'effect'
 
-import {LogsRequest, Nano, TracesRequest} from './contract.ts'
+import {LogsRequest, MetricsRequest, Nano, TracesRequest} from './contract.ts'
+import {metricsOf} from './metric-parsing.ts'
 import {logGroups, spansOf} from './otlp.ts'
 
 import {TelemetryError} from '#telemetry/contract.ts'
@@ -129,3 +130,52 @@ it.effect(
 		)
 	})
 )
+
+it('rejects a metric point that is not a number and keeps its siblings, a literal zero included', () => {
+	const point = {timeUnixNano: '3600000000000'}
+	const rows = metricsOf(
+		Schema.decodeSync(MetricsRequest)({
+			resourceMetrics: [
+				{
+					scopeMetrics: [
+						{
+							metrics: [
+								{
+									gauge: {
+										dataPoints: [
+											{...point, asDouble: 'missing'},
+											{...point, asInt: '0', attributes: [{key: 'kept', value: {stringValue: 'int'}}]},
+											{...point, asDouble: 0, attributes: [{key: 'kept', value: {stringValue: 'double'}}]},
+											{...point, asInt: ''},
+											point
+										]
+									},
+									name: 'gauge'
+								},
+								{
+									histogram: {
+										dataPoints: [
+											{...point, bucketCounts: ['1', 'x'], count: '1', explicitBounds: [5]},
+											{...point, bucketCounts: ['1', '2'], count: '3', explicitBounds: [5]}
+										]
+									},
+									name: 'histogram'
+								}
+							]
+						}
+					]
+				}
+			]
+		}),
+		RECEIVED
+	)
+	assert.deepStrictEqual(rows.rejected, {malformed: 4})
+	assert.deepStrictEqual(
+		Array.flatMap(rows.metrics, metric => Array.map(metric.points, item => [metric.name, item.value, item.buckets])),
+		[
+			['gauge', Option.some(0), []],
+			['gauge', Option.some(0), []],
+			['histogram', Option.none(), [1, 2]]
+		]
+	)
+})

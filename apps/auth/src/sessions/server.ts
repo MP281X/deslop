@@ -101,23 +101,31 @@ export class Sessions extends Context.Service<
 					Request: CookieSession.insert,
 					execute: row => sql`INSERT INTO ${table} ${sql.insert(row)}`
 				})
-				// The live sessions the sweep leaves, as the gauge reports them.
+				// Live sessions now: sampled after every committed session change and each minute, when expiry moves the cutoff; independent of the sweep.
 				const activeSessions = Metric.gauge('auth.sessions.active', {description: 'Live sessions now'})
-				const refreshActive = Effect.fnUntraced(function* (now: DateTime.Utc) {
-					const rows = yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({total: Schema.Int})))(
-						yield* sql`SELECT count(*) AS total FROM ${table} WHERE lastSeenAt > ${cutoff(now)}`
+				const sampleActive = Effect.ignore(
+					Effect.gen(function* () {
+						const now = yield* DateTime.now
+						const rows = yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({total: Schema.Int})))(
+							yield* sql`SELECT count(*) AS total FROM ${table} WHERE lastSeenAt > ${cutoff(now)}`
+						)
+						yield* Metric.update(activeSessions, rows[0]?.total ?? 0)
+					}),
+					{log: 'Warn', message: 'Live sessions could not be counted'}
+				)
+				yield* sql
+					.reactive(['sessions'], sampleActive)
+					.pipe(
+						Stream.merge(Stream.mapEffect(Stream.tick(REFRESH), () => sampleActive)),
+						Stream.runDrain,
+						Effect.forkScoped
 					)
-					yield* Metric.update(activeSessions, rows[0]?.total ?? 0)
-				})
 				// Expired sessions already disappear at their cutoff; the sweep only reclaims their rows, and the counts of sessions gone or older than any range.
 				yield* DateTime.now.pipe(
 					Effect.flatMap(now =>
 						Effect.andThen(
 							sql`DELETE FROM ${table} WHERE lastSeenAt <= ${cutoff(now)}`,
-							Effect.andThen(
-								sql`DELETE FROM ${counts} WHERE minute < ${minuteOf(DateTime.subtract(now, {days: KEPT_DAYS}))} OR sessionId NOT IN (SELECT id FROM ${table})`,
-								refreshActive(now)
-							)
+							sql`DELETE FROM ${counts} WHERE minute < ${minuteOf(DateTime.subtract(now, {days: KEPT_DAYS}))} OR sessionId NOT IN (SELECT id FROM ${table})`
 						)
 					),
 					Effect.withSpan('Sessions.sweep'),

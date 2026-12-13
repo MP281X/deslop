@@ -44,7 +44,7 @@ export function ScopeWebApp(elements: WebVocabulary) {
 	return scopeApp()(elements, (h, screen) =>
 		SourceBrowser(h, {
 			key: 'source',
-			props: {app: screen.directorySource, range: screen.range},
+			props: {app: screen.directorySource, metric: Option.isSome(screen.metric), range: screen.range},
 			view: filter =>
 				Option.match(shellProblem(h, ui, screen), {
 					onNone: () =>

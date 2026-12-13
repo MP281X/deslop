@@ -135,7 +135,8 @@ export class SignIns extends Context.Service<
 										headers['user-agent'] ?? 'Browser'
 									)
 								)
-								return {role: (yield* identity.session(secret, 'use')).role, secret}
+								// Reading the new session's role is part of signing in, not a request to an app, so it counts nothing.
+								return {role: (yield* identity.session(secret, 'verify')).role, secret}
 							}, sql.withTransaction)
 						),
 						asAuthError('Cannot finish the sign-in'),

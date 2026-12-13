@@ -24,8 +24,8 @@ import type {
 	DocumentId,
 	FlightId,
 	ReadBoard,
-	ImportId,
-	TicketSource
+	BookingUpload,
+	ImportId
 } from '#flights/contract.ts'
 import type {BookingCapture, ImportIntent, SettledShares, ShareId} from '#flights/screen.ts'
 import {bookingPastes} from '#flights/screen.ts'
@@ -304,7 +304,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			),
 			remove: (id: FlightId) => write(Effect.flatMap(Client, call => call('flights.remove', {id}))),
 			reopen,
-			save: (registry: AtomRegistry.AtomRegistry, generation: number, ticket: {id: ImportId; source: TicketSource}) =>
+			save: (registry: AtomRegistry.AtomRegistry, generation: number, ticket: {id: ImportId; source: BookingUpload}) =>
 				write(
 					Effect.gen(function* () {
 						const call = yield* Client

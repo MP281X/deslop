@@ -7,9 +7,11 @@ import {
 	clearLastNotificationResponse,
 	getDevicePushTokenAsync,
 	getLastNotificationResponse,
+	getPermissionsAsync,
 	requestPermissionsAsync
 } from 'expo-notifications'
 import type {NotificationResponse} from 'expo-notifications'
+import {AppState} from 'react-native'
 
 import {registerPhone} from '@deslop/components/native/app'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
@@ -31,6 +33,28 @@ function listen(register: () => {remove: () => void}) {
 	return Effect.acquireRelease(Effect.sync(register), subscription => Effect.sync(() => subscription.remove()))
 }
 
+// The system prompt follows the request even after a switch, so ask only once Deploy has stayed in front.
+const settledInFront = Stream.callback<boolean>(queue =>
+	Effect.andThen(
+		listen(() =>
+			AppState.addEventListener('change', state => {
+				Queue.offerUnsafe(queue, state === 'active')
+			})
+		),
+		Effect.sync(() => Queue.offerUnsafe(queue, AppState.currentState === 'active'))
+	)
+).pipe(
+	Stream.changes,
+	Stream.switchMap(active => (active ? Stream.fromEffect(Effect.sleep('1 second')) : Stream.empty)),
+	Stream.runHead
+)
+
+function notificationCall<A>(request: () => PromiseLike<A>, message: string) {
+	return Effect.option(
+		Effect.tryPromise({catch: cause => DeployError.make({cause: Option.some(cause), message}), try: request})
+	)
+}
+
 const notificationPhone = Layer.succeed(NotificationPhone, {
 	taps: Stream.callback<ItemId>(
 		Effect.fnUntraced(function* (queue) {
@@ -49,15 +73,19 @@ const notificationPhone = Layer.succeed(NotificationPhone, {
 	),
 	tokens: Stream.callback<{value: string}>(
 		Effect.fnUntraced(function* (queue) {
-			const permission = Option.getOrUndefined(
-				yield* Effect.option(
-					Effect.tryPromise({
-						catch: cause =>
-							DeployError.make({cause: Option.some(cause), message: 'Notification permission could not be read'}),
-						try: () => requestPermissionsAsync()
-					})
-				)
+			const current = Option.getOrUndefined(
+				yield* notificationCall(() => getPermissionsAsync(), 'Notification permission could not be read')
 			)
+			if (current === undefined) return
+			const permission =
+				current.canAskAgain && !current.granted
+					? Option.getOrUndefined(
+							yield* Effect.andThen(
+								settledInFront,
+								notificationCall(() => requestPermissionsAsync(), 'Notification permission could not be requested')
+							)
+						)
+					: current
 			if (permission?.granted !== true) return
 			function record(reply: unknown) {
 				const device = Option.getOrUndefined(Schema.decodeUnknownOption(Token)(reply))
@@ -65,13 +93,7 @@ const notificationPhone = Layer.succeed(NotificationPhone, {
 			}
 			yield* listen(() => addPushTokenListener(record))
 			yield* Effect.tap(
-				Effect.option(
-					Effect.tryPromise({
-						catch: cause =>
-							DeployError.make({cause: Option.some(cause), message: 'Notification token could not be read'}),
-						try: () => getDevicePushTokenAsync()
-					})
-				),
+				notificationCall(() => getDevicePushTokenAsync(), 'Notification token could not be read'),
 				result => Effect.sync(() => Option.map(result, record))
 			)
 		})

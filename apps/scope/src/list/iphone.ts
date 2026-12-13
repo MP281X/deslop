@@ -135,7 +135,7 @@ function metricRow(scheme: Scheme, metric: MetricRow, apps: readonly string[], o
 		color: metric.failing ? palettes[scheme].error : undefined,
 		id: metric.id,
 		mark: appTile(system, scheme, metric.app, apps),
-		name: metric.name,
+		name: metric.failing ? `⚠ ${metric.name}` : metric.name,
 		subtitle: options.withApp ? `${String.capitalize(metric.app)} · ${metric.kind}` : metric.kind,
 		value: metric.value
 	})

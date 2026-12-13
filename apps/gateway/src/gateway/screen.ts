@@ -16,7 +16,7 @@ import {aiProxyFields, aiProxyMessages} from '#ai-proxy/screen.ts'
 import {ServerId} from '#connections/contract.ts'
 import type {ServerRow} from '#connections/screen.ts'
 import {connectionsFields, connectionsMessages, reasonOf} from '#connections/screen.ts'
-import {EntrySheet, PASTED_LENGTH, entryOutcome} from '#entry/screen.ts'
+import {AddChoice, EntrySheet, PASTED_LENGTH, entryOutcome} from '#entry/screen.ts'
 import {ConnectReturn} from '#grants/contract.ts'
 import type {Board} from '#usage/screen.ts'
 import {keyOver, spanOf} from '#usage/screen.ts'
@@ -57,7 +57,7 @@ export function shownPane(
 }
 
 export type GatewayChoice = typeof GatewayChoice.Type
-export const GatewayChoice = Schema.Union([Schema.Literal('add'), TimeFrame, Schema.Literal('submit-entry')])
+export const GatewayChoice = Schema.Union([AddChoice, TimeFrame, Schema.Literal('submit-entry')])
 
 const directoryFields = {
 	entryDraft: Schema.OptionFromUndefinedOr(Entry),
@@ -127,7 +127,7 @@ export const Message = UiSchema.TaggedEnum({
 	ActionFailed: {action: Schema.Literals(ACTION_NAMES), error: Schema.String},
 	ActionFinished: {action: Schema.Literals(ACTION_NAMES), result: Schema.OptionFromUndefinedOr(ConnectReturn)},
 	Back: {},
-	Chosen: {id: Schema.Union([Schema.Literal('add'), TimeFrame])},
+	Chosen: {id: Schema.Union([AddChoice, TimeFrame])},
 	ConsumeConnectReturn: {},
 	ReplaceKey: {provider: AiProvider},
 	Route: {route: GatewayRoute},
@@ -249,10 +249,12 @@ export const update = definition.update({
 	},
 	Back: $ => $.run(Command.asNoop(Router.replace(GatewayRoute, GatewayRoute.Home({search: {}})))),
 	Chosen: ($, message) => {
-		if (message.id === 'add') {
+		if (message.id === 'add-key' || message.id === 'add-server') {
 			return $.evolve({
 				entryDraft: Option.none(),
-				entrySheet: Option.some(EntrySheet.cases.Add.make({})),
+				entrySheet: Option.some(
+					message.id === 'add-key' ? EntrySheet.cases.Key.make({}) : EntrySheet.cases.Server.make({})
+				),
 				fieldError: Option.none(),
 				fieldVersion: $.model.fieldVersion + 1
 			})
