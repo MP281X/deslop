@@ -4,7 +4,7 @@ import type {View} from 'effect/ui'
 
 import type {WebHost} from '@deslop/components/web/page'
 import {avatar, row, section} from '@deslop/components/web/split'
-import type {RowMark, Sheet} from '@deslop/components/web/split'
+import type {Sheet} from '@deslop/components/web/split'
 
 import {waitingLine} from './screen.ts'
 import type {AuthRow} from './screen.ts'
@@ -19,7 +19,7 @@ export function personRow(
 	person: AuthRow,
 	place: {
 		readonly action?: View.Input<never>
-		readonly active?: RowMark | undefined
+		readonly active?: boolean | undefined
 		readonly id: string
 		readonly link?: Parameters<typeof row<never>>[1]['link']
 	}

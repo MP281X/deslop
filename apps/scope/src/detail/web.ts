@@ -15,7 +15,7 @@ import {boardOfActivity} from '#activity/screen.ts'
 import type {Row} from '#activity/screen.ts'
 import {boardChart, picking} from '#activity/web.ts'
 import {operationLine} from '#directory/screen.ts'
-import {retryRow} from '#list/web.ts'
+import {levelMark, retryRow} from '#list/web.ts'
 import type {LogScope, logRows} from '#telemetry/screen.ts'
 import {spanChart} from '#traces/web.ts'
 
@@ -42,6 +42,7 @@ function logs(h: WebHost, screen: ScopeScreen, scope: LogScope, title: string, p
 				row(h, {
 					color: log.failed ? ERROR : undefined,
 					id: log.id,
+					mark: levelMark(h, log.level),
 					mono: true,
 					name: log.text,
 					value: log.time,
@@ -76,7 +77,7 @@ function runs(h: WebHost, screen: ScopeScreen) {
 		'Runs · slowest first',
 		Array.map(screen.runs, item =>
 			row(h, {
-				active: item.id === screen.activeTrace ? 'chosen' : undefined,
+				active: item.id === screen.activeTrace,
 				color: Option.isSome(item.problem) ? ERROR : undefined,
 				id: item.id,
 				link: {href: screen.links.run(item.id), open: link => screen.selection.select(link, ROW_OPEN, item.id)},
@@ -141,7 +142,7 @@ function body(
 					Option.map(found.failure, error =>
 						section(h, 'failure', found.title, [
 							row(h, {color: ERROR, id: 'failure', name: error.title}),
-							row(h, {color: ERROR, id: 'failure:message', mono: true, name: error.message, wrap: true})
+							row(h, {color: ERROR, id: 'failure:message', name: error.message, wrap: true})
 						])
 					)
 				)
@@ -220,6 +221,7 @@ function operation(h: WebHost, screen: ScopeScreen, ready: Option.Option<Ready>)
 									screen,
 									ready,
 									chartCell(h, {
+										...(own.heading.failures > 0 && {caption: 'Runs above the line · Failed runs below'}),
 										chart: boardChart(drawn.board, screen, picked, {
 											down: drawn.bars.rows[index]?.down ?? [],
 											height: 'clamp(160px, 28dvh, 320px)',

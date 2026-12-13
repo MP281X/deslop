@@ -1,78 +1,97 @@
-/* Gateway's compact home: the spend beside its bars, then keys and servers as one line each, a word for what is wrong and the one action that answers it inline. */
-[data-workspace='Gateway'] [data-pane='list'] .split-section + .split-section {
-	border-block-start: 1px solid var(--line);
-	margin-block-start: 7px;
+/* Gateway's dashboard: the spend beside its bars, then keys and servers as aligned rows under one heading each: a 28 px logo column, the name and its tail or flag, and one trailing column for the number or the action that answers what is wrong. */
+[data-workspace='Gateway'] {
+	--gateway-end: 104px;
 }
+
+[data-workspace='Gateway'] [data-pane='list'] .split-section + .split-section {
+	border-block-start: 1px solid var(--lyra-border);
+	margin-block-start: 12px;
+}
+
 [data-workspace='Gateway'] [data-pane='list'] .split-section > h2 {
 	align-items: center;
 	border: 0;
-	color: var(--ink);
+	color: var(--lyra-ink);
 	display: flex;
-	font: 610 1.125rem/1.2 var(--font-sans);
+	font: 600 18px/1.2 var(--font-sans);
 	gap: 8px;
 	justify-content: space-between;
-	letter-spacing: -0.045em;
+	letter-spacing: -0.02em;
 	margin: 0;
 	min-height: 44px;
-	padding: 0;
+	padding: 12px 0 4px;
 	text-transform: none;
 }
+
+/* What the numbers count, over their column. */
 [data-workspace='Gateway'] .gateway-section > h2 > small {
-	color: var(--ash);
-	font-size: 0.8125rem;
-	font-weight: 460;
-	letter-spacing: -0.01em;
+	color: var(--lyra-muted);
+	font: 450 13px/1.2 var(--font-sans);
+	letter-spacing: normal;
+	min-width: var(--gateway-end);
+	text-align: end;
 }
+
 [data-workspace='Gateway'] .gateway-row {
 	border: 0;
-	gap: 10px;
-	min-height: 49px;
+	gap: 0;
+	min-height: 52px;
 	padding: 0;
 }
-[data-workspace='Gateway'] .gateway-row:last-child {
-	min-height: 44px;
-}
+
 [data-workspace='Gateway'] .gateway-row > .split-row-label {
 	align-items: center;
-	flex-wrap: wrap;
-	gap: 4px 10px;
+	gap: 12px;
 	padding: 4px 0;
 }
+
 [data-workspace='Gateway'] .gateway-row .split-name {
 	flex: 0 1 auto;
-	font-weight: 560;
-}
-[data-workspace='Gateway'] .gateway-tail {
-	color: var(--ash);
-	font-size: 0.8125rem;
+	font: 500 16px/1.3 var(--font-sans);
 	letter-spacing: -0.01em;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
+
+[data-workspace='Gateway'] .gateway-tail {
+	color: var(--lyra-muted);
+	flex: none;
+	font: 400 13px/1.2 var(--font-mono);
+}
+
 [data-workspace='Gateway'] .gateway-value {
-	font-size: 0.9375rem;
+	color: var(--lyra-ink);
+	flex: none;
+	font: 450 15px/1.2 var(--font-sans);
 	font-variant-numeric: tabular-nums;
-	font-weight: 460;
-	letter-spacing: -0.02em;
 	margin-inline-start: auto;
+	min-width: var(--gateway-end);
 	text-align: end;
 	white-space: nowrap;
 }
+
 [data-workspace='Gateway'] .gateway-flag {
 	align-items: center;
 	display: inline-flex;
-	font-size: 0.8125rem;
-	font-weight: 590;
+	flex: none;
+	font: 560 13px/1.2 var(--font-sans);
 	gap: 4px;
-	letter-spacing: -0.01em;
 }
+
 [data-workspace='Gateway'] .gateway-flag[data-tone='error'] {
 	color: var(--hot);
 }
+
 [data-workspace='Gateway'] .gateway-flag[data-tone='warning'] {
 	color: var(--gold);
 }
+
 [data-workspace='Gateway'] .gateway-flag[data-tone='quiet'] {
-	color: var(--ash);
+	color: var(--lyra-muted);
 }
+
 [data-workspace='Gateway'] .gateway-hidden {
 	clip-path: inset(50%);
 	height: 1px;
@@ -81,40 +100,95 @@
 	white-space: nowrap;
 	width: 1px;
 }
+
+/* The action takes the number's column: its trailing edge is the row's, past the 8 px it pads its hover by. */
 [data-workspace='Gateway'] .gateway-act {
 	align-items: center;
 	background: transparent;
 	border: 0;
 	border-radius: 8px;
+	box-sizing: content-box;
 	color: var(--accent);
 	cursor: pointer;
 	display: inline-flex;
 	flex: none;
-	font: 560 0.875rem/1.2 var(--font-sans);
-	gap: 5px;
-	letter-spacing: -0.01em;
+	font: 560 15px/1.2 var(--font-sans);
+	gap: 6px;
+	justify-content: flex-end;
 	margin-inline-end: -8px;
 	min-height: 44px;
+	min-width: var(--gateway-end);
 	padding-inline: 8px;
 }
+
+[data-workspace='Gateway'] .gateway-act:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+}
+
 [data-workspace='Gateway'] .gateway-act:disabled {
 	cursor: default;
 	opacity: 0.45;
 }
+
 @media (hover: hover) {
 	[data-workspace='Gateway'] .gateway-act:hover:not(:disabled) {
 		background: var(--split-hover);
 	}
 }
 
+/* Apps and models by spend, and a server's tools: the same rows, the numbers in the same column. */
 [data-workspace='Gateway']
 	[data-pane='list']
 	.split-section:not(.gateway-section)
 	:is(.split-row, .split-row-label, .split-add) {
-	padding-inline: 0;
 	border: 0;
+	padding-inline: 0;
 }
-[data-workspace='Gateway'] [data-pane='list'] .split-section .split-value {
-	font: 520 15px/1.3 var(--font-sans);
+
+[data-workspace='Gateway'] .split-section:not(.gateway-section) .split-row {
+	min-height: 52px;
+}
+
+[data-workspace='Gateway'] .split-section:not(.gateway-section) .split-row-label {
+	gap: 12px;
+}
+
+[data-workspace='Gateway'] .split-section:not(.gateway-section) .split-name {
+	font: 500 16px/1.3 var(--font-sans);
+	letter-spacing: -0.01em;
+}
+
+[data-workspace='Gateway'] .split-section:not(.gateway-section) .split-row[data-mono] .split-name {
+	font: 450 15px/1.3 var(--font-mono);
+	letter-spacing: normal;
+}
+
+[data-workspace='Gateway'] .split-section .split-value {
+	font: 450 15px/1.2 var(--font-sans);
 	font-variant-numeric: tabular-nums;
+	min-width: var(--gateway-end);
+	text-align: end;
+}
+@container (width < 560px) {
+	[data-workspace='Gateway'] .gateway-row > .split-row-label:has(.gateway-flag, .gateway-tail) {
+		display: grid;
+		grid-template-columns: 28px minmax(0, 1fr) auto;
+		gap: 2px 12px;
+		.design-tile {
+			grid-row: 1 / 3;
+		}
+		:is(.gateway-flag, .gateway-tail) {
+			grid-row: 2;
+			grid-column: 2;
+		}
+		.gateway-value {
+			grid-row: 1 / 3;
+			grid-column: 3;
+		}
+		.split-name {
+			white-space: normal;
+			overflow-wrap: anywhere;
+		}
+	}
 }

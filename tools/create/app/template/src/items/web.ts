@@ -20,9 +20,8 @@ const HUE = 'var(--design-accent-deploy)'
 
 export function itemRow(h: WebHost, item: Item, options: {screen?: ItemsScreen} = {}) {
 	const screen = options.screen
-	const mark = screen !== undefined && Option.isSome(screen.selection.id) ? 'chosen' : 'shown'
 	return row(h, {
-		active: screen !== undefined && Option.contains(screen.id, item.id) ? mark : undefined,
+		active: screen !== undefined && Option.contains(screen.selection.id, item.id),
 		id: item.id,
 		link:
 			screen === undefined

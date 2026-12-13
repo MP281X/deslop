@@ -66,23 +66,45 @@ export const palettes = {
 export const webPalettes = {
 	dark: {
 		...palettes.dark,
+		accent: {
+			auth: '#9cabca',
+			deploy: '#7e9cd8',
+			gateway: '#d27e99',
+			opm: '#e6c384',
+			scope: '#a3d4d5',
+			stash: '#fd7357',
+			trips: '#ffa066'
+		},
 		canvas: '#09090b',
-		control: '#18181b',
-		ink: '#f4f4f5',
+		control: '#27272a',
+		error: '#ff7076',
+		ink: '#fafafa',
 		raised: '#18181b',
 		rule: '#27272a',
 		secondary: '#a1a1aa',
-		surface: '#121216'
+		surface: '#18181b',
+		warning: '#ff9e3b'
 	},
 	light: {
 		...palettes.light,
+		accent: {
+			auth: '#526887',
+			deploy: '#345dad',
+			gateway: '#a63c69',
+			opm: '#91601d',
+			scope: '#25777a',
+			stash: '#bd4630',
+			trips: '#b64b11'
+		},
 		canvas: '#ffffff',
 		control: '#f4f4f5',
+		error: '#c92b38',
 		ink: '#09090b',
 		raised: '#f4f4f5',
 		rule: '#e4e4e7',
 		secondary: '#63636b',
-		surface: '#f4f4f5'
+		surface: '#ffffff',
+		warning: '#a3530b'
 	}
 } satisfies Record<Scheme, Palette>
 

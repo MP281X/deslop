@@ -1,10 +1,22 @@
-/* OPM's compact shelves: each series under its name with a chevron to all of it, and chapter rows of cover, number, name, day or page reached, and one status glyph. */
+/* OPM's cover-first shelves: each series under its name with a chevron to all of it, its newest chapters as covers with number, name, day or page reached, and one status glyph. A series' own list stays compact rows. */
 [data-opm] .split-list {
 	font-variant-numeric: tabular-nums;
 }
-[data-opm] .split-section + .split-section {
-	border-block-start: 1px solid var(--line);
-	margin-block-start: 9px;
+[data-opm] .opm-shelf + .opm-shelf {
+	border-block-start: 1px solid var(--lyra-border);
+	margin-block-start: 8px;
+}
+/* A wide list sets the series side by side. */
+@container (width >= 960px) {
+	[data-opm] [data-pane='list'] .split-list {
+		column-gap: 40px;
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	[data-opm] .opm-shelf + .opm-shelf {
+		border-block-start: 0;
+		margin-block-start: 0;
+	}
 }
 
 /* The series' name and chevron are one link to every chapter of it. */
@@ -18,14 +30,12 @@
 }
 [data-opm] .opm-shelf-link {
 	align-items: center;
-	color: var(--ink);
+	color: var(--lyra-ink);
 	display: flex;
-	font-size: 1.125rem;
-	font-weight: 610;
+	font: 610 18px/1.2 var(--font-sans);
 	gap: 8px;
 	justify-content: space-between;
-	letter-spacing: -0.045em;
-	line-height: 1.2;
+	letter-spacing: -0.03em;
 	min-height: 44px;
 	text-decoration: none;
 }
@@ -33,81 +43,184 @@
 	color: var(--gold);
 }
 [data-opm] .opm-shelf-link:focus-visible {
-	outline: 1px solid var(--ink);
-	outline-offset: -1px;
+	outline: 2px solid var(--accent, var(--lyra-ink));
+	outline-offset: -2px;
 }
 /* The series open beside the list, or chosen on a narrow screen, is underlined in gold. */
-[data-opm] .opm-shelf[data-active='chosen'] .opm-shelf-link > span:first-child {
+[data-opm] .opm-shelf[data-active] .opm-shelf-link > span:first-child {
 	text-decoration: underline 2px var(--gold);
 	text-underline-offset: 5px;
 }
-@media (width >= 800px), (width >= 640px) and (height >= 600px) {
-	[data-opm] .opm-shelf[data-active='shown'] .opm-shelf-link > span:first-child {
-		text-decoration: underline 2px var(--gold);
-		text-underline-offset: 5px;
-	}
-}
 @media (hover: hover) {
 	[data-opm] .opm-shelf-link:hover > span:first-child {
-		text-decoration: underline 1px var(--line);
+		text-decoration: underline 1px var(--lyra-border);
 		text-underline-offset: 5px;
 	}
 }
 
-/* A chapter row. */
-[data-opm] .split-row {
-	border: 0;
-	font-size: 1rem;
-	font-weight: 470;
-	gap: 0;
-	letter-spacing: -0.025em;
-	line-height: 1.26;
-	min-height: 51px;
-	padding: 0;
+/* The shelf: up to three covers in a row, newest first. */
+[data-opm] .opm-covers {
+	display: grid;
+	gap: clamp(10px, 2.4cqw, 18px);
+	grid-template-columns: repeat(3, minmax(0, 176px));
+	padding-block: 4px 16px;
 }
-[data-opm] .split-row-label {
+[data-opm] .opm-covers > .split-row {
+	align-items: stretch;
+	border: 0;
+	display: block;
+	min-height: 0;
+	padding: 0;
+	position: relative;
+}
+[data-opm] .opm-covers .split-row-label {
+	align-items: baseline;
+	color: var(--lyra-ink);
+	display: grid;
+	gap: 2px 6px;
+	grid-template-columns: auto minmax(0, 1fr);
+	padding: 0 0 4px;
+	text-decoration: none;
+}
+[data-opm] .opm-covers .split-cover {
+	aspect-ratio: 2 / 3;
+	background: var(--lyra-surface);
+	border: 1px solid var(--lyra-border);
+	box-sizing: border-box;
+	grid-column: 1 / -1;
+	height: auto;
+	margin-block-end: 6px;
+	object-fit: cover;
+	object-position: center top;
+	width: 100%;
+}
+[data-opm] .opm-covers .opm-number {
+	color: var(--lyra-muted);
+	font: 500 16px/1.3 var(--font-sans);
+}
+[data-opm] .opm-covers .split-name {
+	color: var(--lyra-ink);
+	display: -webkit-box;
+	font: 570 16px/1.3 var(--font-sans);
+	grid-column: 1 / -1;
+	letter-spacing: -0.02em;
+	overflow: hidden;
+	white-space: normal;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+[data-opm] .opm-covers .opm-number + .split-name {
+	grid-column: 2;
+}
+[data-opm] .opm-covers .split-value {
+	color: var(--lyra-muted);
+	font: 450 13px/1.3 var(--font-sans);
+	grid-column: 1 / -1;
+}
+@media (hover: hover) {
+	[data-opm] .opm-covers .split-row-label:hover {
+		background: none;
+	}
+	[data-opm] .opm-covers .split-row-label:hover .split-cover {
+		border-color: var(--lyra-ink);
+	}
+	[data-opm] .opm-covers .split-row-label:hover .split-name {
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+}
+[data-opm] .opm-covers .split-row-label:focus-visible {
+	outline: 2px solid var(--accent, var(--lyra-ink));
+	outline-offset: 2px;
+}
+/* The status sits on the cover's corner, on a disc of canvas so it reads over any art. */
+[data-opm] .opm-covers .opm-mark {
+	align-self: auto;
+	inset: 0 0 auto auto;
+	margin: 0;
+	position: absolute;
+}
+[data-opm] .opm-covers .opm-mark::before {
+	background: color-mix(in oklch, var(--lyra-canvas) 86%, transparent);
+	border-radius: 50%;
+	content: '';
+	height: 26px;
+	inset: 0;
+	margin: auto;
+	position: absolute;
+	width: 26px;
+}
+[data-opm] .opm-covers .opm-state {
+	position: relative;
+}
+
+/* Without a cover the series' own tile: its name over the chapter's number, tinted per series. */
+[data-opm] .opm-fallback {
+	--opm-tint: var(--gold);
+	align-content: center;
+	background: color-mix(in oklch, var(--opm-tint) 14%, var(--lyra-surface));
+	color: var(--lyra-ink);
+	display: grid;
+	justify-items: center;
+	overflow: hidden;
+	row-gap: 4px;
+}
+[data-opm] [data-series='webcomic'] .opm-fallback {
+	--opm-tint: var(--accent, var(--hot));
+}
+[data-opm] .opm-fallback > span {
+	color: color-mix(in oklch, var(--opm-tint) 70%, var(--lyra-ink));
+}
+[data-opm] .opm-fallback > small {
+	color: var(--lyra-muted);
+	font: 500 13px/1 var(--font-sans);
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+[data-opm] .opm-fallback > strong {
+	color: color-mix(in oklch, var(--opm-tint) 70%, var(--lyra-ink));
+	font: 650 clamp(22px, 7cqw, 36px)/1 var(--font-sans);
+	font-variant-numeric: tabular-nums;
+	letter-spacing: -0.04em;
+}
+
+/* A chapter row in a series' list. */
+[data-opm] [data-pane='detail'] .split-row {
+	border: 0;
+	font: 470 16px/1.26 var(--font-sans);
+	gap: 0;
+	letter-spacing: -0.02em;
+	min-height: 51px;
+	padding: 0 18px;
+}
+[data-opm] [data-pane='detail'] .split-row-label {
 	gap: 9px;
 	padding: 4px 0;
 }
-[data-opm] .split-row .split-cover {
-	background: color-mix(in oklch, var(--ink) 6%, transparent);
-	border: 1px solid var(--line);
-	box-sizing: border-box;
-	height: 39px;
-	object-position: center top;
-	width: 28px;
-}
-[data-opm] .opm-shelf:not(:has(img.split-cover)) .split-cover {
-	display: none;
-}
-[data-opm] span.split-cover {
-	visibility: hidden;
-}
-[data-opm] .opm-number {
+[data-opm] [data-pane='detail'] .opm-number {
+	color: var(--lyra-muted);
 	flex: none;
 	min-width: 2.2em;
 }
-[data-opm] .split-row .split-name {
-	color: var(--ink);
+[data-opm] [data-pane='detail'] .split-name {
+	overflow-wrap: anywhere;
+	white-space: normal;
+	color: var(--lyra-ink);
 	font-weight: 570;
-	letter-spacing: -0.037em;
 }
-[data-opm] .split-row .split-value {
-	color: var(--ash);
+[data-opm] [data-pane='detail'] .split-value {
+	color: var(--lyra-muted);
 	flex: none;
-	font-family: inherit;
-	font-size: 0.8125rem;
-	font-weight: 450;
-	letter-spacing: -0.01em;
+	font: 450 13px/1.3 var(--font-sans);
 }
 
-/* Part read: the page reached in gold. Read: the whole row recedes. */
+/* Part read: the page reached in gold. Read: the chapter recedes. */
 [data-opm] .split-row:has([data-state='reading']) .split-value {
 	color: var(--gold);
 	font-weight: 560;
 }
 [data-opm] .split-row:has([data-state='read']) :is(.split-name, .opm-number) {
-	color: var(--ash);
+	color: var(--lyra-muted);
 	font-weight: 470;
 }
 [data-opm] .split-row:has([data-state='read']) .split-cover {
@@ -120,7 +233,7 @@
 	align-self: stretch;
 	background: none;
 	border: 0;
-	color: var(--ash);
+	color: var(--lyra-muted);
 	display: inline-flex;
 	flex: none;
 	justify-content: center;
@@ -132,9 +245,13 @@
 [data-opm] .opm-mark[aria-disabled='true'] {
 	opacity: 0.5;
 }
+[data-opm] button.opm-mark:focus-visible {
+	outline: 2px solid var(--accent, var(--lyra-ink));
+	outline-offset: -2px;
+}
 @media (hover: hover) {
 	[data-opm] button.opm-mark:hover:not([aria-disabled='true']) {
-		background: color-mix(in oklch, var(--ink) 6%, transparent);
+		background: var(--split-hover);
 	}
 }
 [data-opm] .opm-state {
@@ -147,18 +264,19 @@
 	width: 17px;
 }
 [data-opm] .opm-state[data-state='unread'] {
-	border: 1.75px solid var(--ash);
+	border: 1.75px solid var(--lyra-muted);
 }
 [data-opm] .opm-state[data-state='new'] {
 	background: var(--gold);
 	border: 1.75px solid var(--gold);
-	box-shadow: inset 0 0 0 2.5px var(--paper);
+	box-shadow: inset 0 0 0 2.5px var(--lyra-canvas);
 }
 [data-opm] .opm-state[data-state='reading'] {
-	background: conic-gradient(var(--gold) var(--opm-ratio), color-mix(in oklch, var(--ash) 40%, transparent) 0);
+	background: conic-gradient(var(--gold) var(--opm-ratio), color-mix(in oklch, var(--lyra-muted) 40%, transparent) 0);
 	mask: radial-gradient(circle, transparent 5.5px, black 6px);
 }
 [data-opm] .opm-state[data-state='read'] {
+	color: var(--lyra-ink);
 	height: 18px;
 	width: 18px;
 }
@@ -168,9 +286,7 @@
 		background: CanvasText;
 		mask: none;
 	}
-}
-
-/* Every chapter of a series fills the detail column at the list's inset. */
-[data-opm] [data-pane='detail'] .split-row {
-	padding-inline: 18px;
+	[data-opm] .opm-covers .opm-mark::before {
+		background: Canvas;
+	}
 }
