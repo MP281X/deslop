@@ -4,7 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import type {Plugin} from 'vite-plus'
 
 import {CvScreen} from '#cv/screen.ts'
-import {ProfileScreen} from '#profile/screen.ts'
+import {ProfileScreen} from '#profile/shared.ts'
 
 const description = `${ProfileScreen.profile.title}. ${ProfileScreen.summary}`
 const cvDescription = `${CvScreen.title}: ${CvScreen.profile.title}. ${CvScreen.summary}`

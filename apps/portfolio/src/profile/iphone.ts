@@ -18,7 +18,7 @@ import {palettes} from '@deslop/components/styles'
 
 import type {PortfolioScreen} from '#app'
 
-import {ProfileScreen} from './screen.ts'
+import {ProfileScreen} from './shared.ts'
 import type {IconName} from './view.ts'
 
 import {ACCENTS, PROFILE, head, profileRow, prose} from '#cells/iphone.ts'

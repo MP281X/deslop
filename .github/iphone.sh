@@ -10,13 +10,25 @@ stack_top() {
   if [[ $newest != "$head" ]] || grep -qvx "$head" <<< "$tips"; then top=false; fi
 }
 
-# One name for CI and local downloads. The lockfile pins the native modules.
+# One name for CI and local downloads: the files a Simulator build reads, without tests and agent notes. The lockfile pins the native modules.
 simulator_artifact() {
   local hash
-  hash=$(git rev-parse "HEAD:apps/$1/src" "HEAD:apps/$1/package.json" HEAD:packages HEAD:tools/build \
-    HEAD:package.json HEAD:pnpm-lock.yaml HEAD:pnpm-workspace.yaml HEAD:vite.config.ts \
-    HEAD:.github/workflows/simulator.yaml | git hash-object --stdin) || return 1
+  hash=$(git ls-tree -r HEAD -- "apps/$1/src" "apps/$1/package.json" packages tools/build package.json pnpm-lock.yaml \
+    pnpm-workspace.yaml .github/iphone.sh .github/workflows/simulator.yaml \
+    | grep -Ev '\.test\.ts$|/(AGENTS|README)\.md$' | git hash-object --stdin) || return 1
   echo "$1-simulator-$hash"
+}
+
+# From an app's folder: generate its Xcode project and install its pods, then name its workspace and scheme.
+prepare_iphone() {
+  local workspaces
+  TIMEFORMAT='Expo prebuild: %3Rs'
+  time vp run iphone:prepare
+  TIMEFORMAT='CocoaPods install: %3Rs'
+  time (cd ios && pod install)
+  workspaces=(ios/*.xcworkspace)
+  workspace=${workspaces[0]}
+  scheme=$(basename "$workspace" .xcworkspace)
 }
 
 # A Simulator artifact holds the app. A TestFlight artifact is Apple's upload receipt.

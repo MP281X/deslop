@@ -5,9 +5,7 @@ import {Tool, Toolkit} from 'effect/ai'
 import {appOnly, appView} from '@deslop/runtime/server/mcp-app'
 
 import {PROFILE} from './mcp-app.ts'
-import {ProfileScreen} from './screen.ts'
-
-import {CvScreen} from '#cv/screen.ts'
+import {ProfileScreen} from './shared.ts'
 
 type Link = typeof Link.Type
 const Link = Schema.Struct({href: Schema.String, label: Schema.String})
@@ -71,7 +69,7 @@ export const profileTools = Toolkit.make(
 
 const site = `https://${ProfileScreen.profile.portfolio}`
 
-export const profileSummary = {
+const profileSummary = {
 	current: Array.match(ProfileScreen.experience, {
 		onEmpty: Function.constant(''),
 		onNonEmpty: jobs => `${jobs[0].role}, ${jobs[0].company} (${jobs[0].period})`
@@ -83,7 +81,7 @@ export const profileSummary = {
 	title: ProfileScreen.profile.title
 } satisfies Summary
 
-export const profileDetails = {
+const profileDetails = {
 	education: Array.map(ProfileScreen.education, entry => ({
 		details: Array.join(entry.details, ' · '),
 		period: entry.period,
@@ -95,7 +93,7 @@ export const profileDetails = {
 		highlights: job.highlights,
 		period: job.period
 	})),
-	languages: CvScreen.languages,
+	languages: ProfileScreen.languageSummary,
 	links: [
 		{href: site, label: 'Website'},
 		{href: `${site}${ProfileScreen.cvPath}`, label: 'CV'},

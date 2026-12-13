@@ -140,7 +140,6 @@ export const lint: OxlintConfig & {
 		...Record.fromEntries(Array.flatMap(DECLINED, group => Array.map(group.rules, rule => [rule, 'off' as const]))),
 
 		...effectRules,
-		'@deslop/lint/no-pass-through-name': 'error',
 		'@deslop/lint/no-restricted-syntax': ['error', ...restrictedSyntax],
 		'eslint/accessor-pairs': ['error', {enforceForClassMembers: true, enforceForTSTypes: true}],
 		'eslint/arrow-body-style': ['error', 'as-needed'],

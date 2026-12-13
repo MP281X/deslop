@@ -96,22 +96,34 @@ function recursive(input: {context: Context; node: FunctionNode}) {
 	)
 }
 
-// An exported function's return type is its public contract: it can widen what inference would narrow, as `(): string` over a constant.
-function exported(node: FunctionNode) {
-	if (node.type === 'FunctionDeclaration') {
-		return node.parent.type === 'ExportNamedDeclaration' || node.parent.type === 'ExportDefaultDeclaration'
-	}
-	return (
-		node.parent.type === 'VariableDeclarator' &&
-		node.parent.parent.type === 'VariableDeclaration' &&
-		node.parent.parent.parent.type === 'ExportNamedDeclaration'
+// An exported function's return type is its public contract: it can widen what inference would narrow, as `(): string` over a constant. A binding is exported where it is declared, by `export {name}` or by `export default name`.
+function exported(context: Context, node: FunctionNode) {
+	if (node.parent.type === 'ExportNamedDeclaration' || node.parent.type === 'ExportDefaultDeclaration') return true
+	return pipe(
+		boundName(node),
+		Option.flatMap(name => variableFromScope({name, scope: context.sourceCode.getScope(node)})),
+		Option.exists(
+			variable =>
+				Array.some(
+					variable.defs,
+					definition =>
+						definition.node.parent?.type === 'ExportNamedDeclaration' ||
+						definition.node.parent?.parent?.type === 'ExportNamedDeclaration'
+				) ||
+				Array.some(
+					variable.references,
+					reference =>
+						reference.identifier.parent.type === 'ExportSpecifier' ||
+						reference.identifier.parent.type === 'ExportDefaultDeclaration'
+				)
+		)
 	)
 }
 
 export function redundantReturnAnnotation(context: Context, node: FunctionNode) {
 	return (
 		Predicate.isNotNullish(node.returnType) &&
-		!exported(node) &&
+		!exported(context, node) &&
 		node.body !== null &&
 		node.returnType.typeAnnotation.type !== 'TSTypePredicate' &&
 		!(
@@ -211,6 +223,10 @@ export const noRedundantAnnotation = defineRule({
 					{
 						'sample.ts':
 							"const PREFIX = 'note'\nexport function prefixOf(count: number): string { if (count > 1) return 'notes'; return PREFIX }\nexport const plural = `${PREFIX}s`"
+					},
+					{
+						'sample.ts':
+							"const PREFIX = 'note'\nfunction prefixOf(count: number): string { if (count > 1) return 'notes'; return PREFIX }\nexport {prefixOf}"
 					}
 				],
 				fixes: [

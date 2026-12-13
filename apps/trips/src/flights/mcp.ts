@@ -24,7 +24,7 @@ type Status = typeof Status.Type
 const Status = Schema.Literals(['ok', 'warning', 'error'])
 
 // A leg as the page draws it: where, when and what changed, never who travels, their seats, codes, tickets or documents.
-type Leg = typeof Leg.Type
+export type Leg = typeof Leg.Type
 const Leg = Schema.Struct({
 	arrives: Schema.String,
 	changes: Schema.Array(Schema.String),

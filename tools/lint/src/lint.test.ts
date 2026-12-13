@@ -23,7 +23,11 @@ import {
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 import type {Plugin} from 'vite-plus/lint/plugins'
 
+import {DECLINED} from '#declined.ts'
+import {effectRules} from '#effect-rules.ts'
 import plugin, {lint} from '#lint.ts'
+import {typescriptRules} from '#typescript-rules.ts'
+import {vitestRules} from '#vitest-rules.ts'
 
 type OxlintOutput = typeof OxlintOutput.Type
 const OxlintOutput = Schema.Struct({
@@ -318,6 +322,27 @@ it.layer(NodeServices.layer, {concurrent: true})('deslop Oxlint plugin', testApi
 			)
 		})
 	)
+	// A rule set in two places takes whichever spread comes last, so the other entry is a stale decision.
+	testApi.effect(
+		'sets each rule in one place',
+		Effect.fnUntraced(function* () {
+			yield* Effect.void
+			assert.deepStrictEqual(
+				pipe(
+					[
+						...Array.flatMap(DECLINED, group => group.rules),
+						...Struct.keys(effectRules),
+						...Struct.keys(typescriptRules),
+						...Struct.keys(vitestRules)
+					],
+					Array.groupBy(Function.identity),
+					Record.filter(entries => entries.length > 1),
+					Record.keys
+				),
+				[]
+			)
+		})
+	)
 	testApi.effect(
 		'keeps inline web styles in components except measured variables',
 		Effect.fnUntraced(function* () {
@@ -560,7 +585,7 @@ export class Admit`
 					],
 					'\n'
 				),
-				'src/services/local/schema.ts': Array.join(
+				'src/local/schema.ts': Array.join(
 					[
 						"import {Schema} from 'effect'",
 						'type Note = typeof Note.Type',
@@ -569,7 +594,7 @@ export class Admit`
 					],
 					'\n'
 				),
-				'src/services/public/schema.ts': Array.join(
+				'src/public/schema.ts': Array.join(
 					[
 						"import {Schema} from 'effect'",
 						'export type Note = typeof Note.Type',
@@ -594,10 +619,10 @@ export class Admit`
 			assert.deepStrictEqual(fixed.stdout.diagnostics, [])
 			const sources = Record.fromEntries(Array.zip(Record.keys(inputs), fixed.sources))
 			assert.include(
-				sources['src/services/local/schema.ts'] ?? '',
+				sources['src/local/schema.ts'] ?? '',
 				'export type Note = typeof Note.Type\nexport const Note = Schema.Struct'
 			)
-			assert.include(sources['src/services/public/schema.ts'] ?? '', 'export const Note = Schema.Struct')
+			assert.include(sources['src/public/schema.ts'] ?? '', 'export const Note = Schema.Struct')
 			assert.include(sources['outside.ts'] ?? '', '\ntype Note = typeof Note.Type\nconst Note = Schema.Struct')
 			const settled = yield* lintSource(sources, ['--fix'], {presetOnly: true})
 			assert.deepStrictEqual(settled.stdout.diagnostics, [])
@@ -1150,26 +1175,67 @@ export class Admit`
 			])
 		})
 	)
+	// The repository's own selectors in vite.config.ts, beside the forms each one spares; an override's file glob never matches a fixture outside the repository.
 	testApi.effect(
-		'checks service ownership names against their folders',
+		'reports the repository selectors and spares their neighbours',
 		Effect.fnUntraced(function* () {
 			const result = yield* lintSource({
-				'src/lib/utils.ts': 'export const value = 1',
-				'src/services/ai/service.ts':
-					"import {Context} from 'effect'\nexport class AiProxy extends Context.Service<AiProxy, {}>()('AiProxy') {}",
-				'src/services/ai-proxy/service.ts':
-					"import {Context} from 'effect'\nexport class AiProxy extends Context.Service<AiProxy, {}>()('AiProxy') {}",
-				'src/services/github/service.ts':
-					"import {Context} from 'effect'\nexport class GitHub extends Context.Service<GitHub, {}>()('GitHub') {}",
-				'src/services/notes/lib/utils.ts': 'export const value = 1',
-				'src/services/tracking/service.ts':
-					"import {Context} from 'effect'\nexport class Tracker extends Context.Service<Tracker, {}>()('Tracker') {}"
+				'apps/notes/src/notes/server.ts': Array.join(
+					[
+						'declare const Config: {string(name: string): unknown}',
+						'declare const Rpc: {make(name: string): unknown}',
+						'declare const RcMap: {make(options: unknown): unknown}',
+						'declare const Semaphore: {make(permits: number): unknown}',
+						'declare const host: string',
+						"export const own = Config.string('APP_URL') // reported",
+						"export const port = Config.string('PORT')",
+						"export const watched = Rpc.make('watchNotes') // reported",
+						"export const history = Rpc.make('notes.history')",
+						// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- the fixture holds the viewport the selector rejects.
+						"export const pinned = 'width=device-width, maximum-scale=1' // reported",
+						"export const zoomed = 'width=device-width, maximum-scale=1.5'",
+						'export const locks = RcMap.make({lookup: () => Semaphore.make(1)}) // reported',
+						'export const pool = RcMap.make({lookup: () => Semaphore.make(4)})',
+						"export const clock = new Intl.DateTimeFormat('en') // reported",
+						"export const scope = 'https://scope.mp281x.xyz/api' // reported",
+						'export const built = `https://${host}.mp281x.xyz` // reported',
+						"export const local = 'http://localhost:3000'"
+					],
+					'\n'
+				)
 			})
-			assert.deepStrictEqual(customCodes(result.stdout), [
-				'@deslop/lint(service-schema-file)',
-				'@deslop/lint(service-schema-file)',
-				'@deslop/lint(service-schema-file)'
-			])
+			const names = ['apps/notes/src/notes/server.ts']
+			assert.deepStrictEqual(
+				Array.sort(
+					locations(
+						names,
+						Array.filter(
+							result.stdout.diagnostics,
+							diagnostic => diagnostic.code === '@deslop/lint(no-restricted-syntax)'
+						)
+					),
+					String.Order
+				),
+				Array.sort(markedLocations(names, result.sources), String.Order)
+			)
+		})
+	)
+	testApi.effect(
+		'names package and tool files for their topic and leaves app files to the app layout',
+		Effect.fnUntraced(function* () {
+			const result = yield* lintSource({
+				'apps/notes/src/notes/format.ts': 'export const value = 1',
+				'packages/notes/src/shared/format.ts': 'export const value = 1',
+				'packages/notes/src/shared/types.ts': 'export const value = 1',
+				'tools/notes/src/lib/utils.ts': 'export const value = 1'
+			})
+			assert.deepStrictEqual(
+				locations(
+					['packages/notes/src/shared/types.ts', 'tools/notes/src/lib/utils.ts'],
+					Array.filter(result.stdout.diagnostics, diagnostic => diagnostic.code === '@deslop/lint(topic-file-name)')
+				),
+				['packages/notes/src/shared/types.ts:1', 'tools/notes/src/lib/utils.ts:1']
+			)
 		})
 	)
 	testApi.effect(
@@ -1659,7 +1725,9 @@ export class Admit`
 						'// oxlint-disable-next-line @deslop/lint/sort-keys -- this input keeps its order',
 						'const unsortedKeys = {b: 1, a: 2}',
 						'// @effect-diagnostics-next-line floatingEffect:off',
-						'export {AssertString, Clock, clockLayers, Codecs, NonEmpty, PipedNonEmpty, PipedTrimmed, absent, IsString, Maybe, MissingDecode, MissingEncode, MissingFluent, MissingTransform, MissingType, Tree, alias, assigned, asyncConstant, callbacks, decode, decoded, decoders, empties, failing, failingFn, forward, greet, handlers, input, isRecord, isText, makeBox, labelled, logName, loose, kind, mappedValues, measured, keyed, lazy, described, namesA, namesB, noValues, present, slotLength, slotPair, notFound, operations, ready, recipients, run, succeed, unsortedKeys, unwrapped, withHead, wrapped}'
+						'export {AssertString, Clock, clockLayers, Codecs, NonEmpty, PipedNonEmpty, PipedTrimmed, absent, IsString, Maybe, MissingDecode, MissingEncode, MissingFluent, MissingTransform, MissingType, Tree, alias, assigned, asyncConstant, callbacks, decode, decoded, decoders, empties, failing, failingFn, forward, handlers, input, isRecord, isText, labelled, loose, kind, mappedValues, measured, keyed, namesA, namesB, noValues, present, slotLength, slotPair, notFound, operations, ready, recipients, run, succeed, unsortedKeys, unwrapped, withHead, wrapped}',
+						// An exported binding keeps its return type as its contract; these stay local.
+						'export const annotated = [greet, logName, makeBox, lazy, described]'
 					],
 					'\n'
 				)
@@ -1695,6 +1763,7 @@ export class Admit`
 						'@deslop/lint(no-redundant-annotation)',
 						'@deslop/lint(no-redundant-annotation)',
 						'@deslop/lint(no-redundant-annotation)',
+						'@deslop/lint(no-pass-through-name)',
 						'@deslop/lint(no-property-alias)',
 						'@deslop/lint(no-pass-through-name)',
 						'@deslop/lint(no-redundant-annotation)',
@@ -5117,72 +5186,6 @@ export type Unknown = 'ready' | unknown`
 					diagnostic => diagnostic.code === '@deslop/lint(test-synchronization)'
 				),
 				2
-			)
-		})
-	)
-
-	testApi.effect(
-		'keeps every schema definition in its service schema file',
-		Effect.fnUntraced(function* () {
-			const inputs = {
-				'src/elsewhere/values.ts': Array.join(
-					["import {Schema} from 'effect'", '', 'export const Shared = Schema.Struct({name: Schema.String})'],
-					'\n'
-				),
-				'src/services/x/lib/store.ts': Array.join(
-					[
-						"import {Schema} from 'effect'",
-						'',
-						'const Stored = Schema.Array(Schema.String) // reported',
-						'',
-						'export const stored = Stored'
-					],
-					'\n'
-				),
-				'src/services/x/schema.ts': Array.join(
-					[
-						"import {Schema} from 'effect'",
-						'',
-						'export const Imported = Schema.Struct({name: Schema.String})',
-						'export const ImportedList = Schema.Array(Imported)'
-					],
-					'\n'
-				),
-				'src/services/x/service.test.ts': Array.join(
-					["import {Schema} from 'effect'", '', 'export const Fixture = Schema.Struct({name: Schema.String})'],
-					'\n'
-				),
-				'src/services/x/service.ts': Array.join(
-					[
-						"import {Schema, pipe} from 'effect'",
-						'',
-						"import {Imported} from '#services/x/schema.ts'",
-						'',
-						'export const Local = Schema.Struct({name: Schema.String}) // reported',
-						'export const Chained = Schema.String.check(Schema.isMinLength(1)) // reported',
-						'export const Piped = pipe(Schema.String, Schema.check(Schema.isMinLength(1))) // reported',
-						'export const Decoded = Schema.decodeUnknownSync(Imported)',
-						'export const Used = Imported',
-						'export class LocalError extends Schema.TaggedError<LocalError>()("LocalError", {message: Schema.String}) {} // reported',
-						'export class Boxed extends Schema.TaggedClass<Boxed>()("Boxed", {name: Schema.String}) {} // reported',
-						'export const Factory = Schema.Class<Factory>()("Factory", {name: Schema.String}) // reported'
-					],
-					'\n'
-				)
-			}
-			const result = yield* lintSource(inputs)
-			assert.deepStrictEqual(
-				Array.sort(
-					locations(
-						Record.keys(inputs),
-						Array.filter(
-							result.stdout.diagnostics,
-							diagnostic => diagnostic.code === '@deslop/lint(service-schema-file)'
-						)
-					),
-					String.Order
-				),
-				Array.sort(markedLocations(Record.keys(inputs), result.sources), String.Order)
 			)
 		})
 	)

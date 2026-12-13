@@ -1,9 +1,10 @@
 name: iPhone builds
 
 # Linux fingerprints the build inputs, so a Mac starts only for a fingerprint without an artifact.
+# A testflight/* push already builds its apps for TestFlight in Release.
 on:
   push:
-    branches-ignore: [main]
+    branches-ignore: [main, 'testflight/**']
 
 env:
   APPLE_TEAM_ID: 99K7MQUK7F
@@ -88,13 +89,8 @@ jobs:
         env:
           APP: ${{ matrix.app }}
         run: |
-          TIMEFORMAT='Expo prebuild: %3Rs'
-          time vp run iphone:prepare
-          TIMEFORMAT='CocoaPods install: %3Rs'
-          time (cd ios && pod install)
-          workspaces=(ios/*.xcworkspace)
-          workspace=${workspaces[0]}
-          scheme=$(basename "$workspace" .xcworkspace)
+          source "$GITHUB_WORKSPACE/.github/iphone.sh"
+          prepare_iphone
           # Keep ad hoc signing for the embedded extensions and build only for the Apple silicon host.
           TIMEFORMAT='Xcode Simulator build: %3Rs'
           time xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS Simulator' \

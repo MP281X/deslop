@@ -36,7 +36,6 @@ import {recoverNamedFailures} from '#lint/recover-named-failures.ts'
 import {retryPolicy} from '#lint/retry-policy.ts'
 import {schemaTypePair} from '#lint/schema-type-pair.ts'
 import {serviceMethodSpan} from '#lint/service-method-span.ts'
-import {serviceSchemaFile} from '#lint/service-schema-file.ts'
 import {sortKeys} from '#lint/sort-keys.ts'
 import {tagChoice} from '#lint/tag-choice.ts'
 import {testAssertions} from '#lint/test-assertions.ts'
@@ -44,6 +43,7 @@ import {testBoundaries} from '#lint/test-boundaries.ts'
 import {testRegistration} from '#lint/test-registration.ts'
 import {testSynchronization} from '#lint/test-synchronization.ts'
 import {timeAsDateTime} from '#lint/time-as-datetime.ts'
+import {topicFileName} from '#lint/topic-file-name.ts'
 import {typedId} from '#lint/typed-id.ts'
 import {typedCommandFailure, typedRpcReadFailure} from '#lint/typed-ui-failure.ts'
 import {valueChoice} from '#lint/value-choice.ts'
@@ -89,7 +89,6 @@ export const RULES = {
 	'retry-policy': retryPolicy,
 	'schema-type-pair': schemaTypePair,
 	'service-method-span': serviceMethodSpan,
-	'service-schema-file': serviceSchemaFile,
 	'sort-keys': sortKeys,
 	'tag-choice': tagChoice,
 	'test-assertions': testAssertions,
@@ -97,6 +96,7 @@ export const RULES = {
 	'test-registration': testRegistration,
 	'test-synchronization': testSynchronization,
 	'time-as-datetime': timeAsDateTime,
+	'topic-file-name': topicFileName,
 	'typed-command-failure': typedCommandFailure,
 	'typed-id': typedId,
 	'typed-rpc-read-failure': typedRpcReadFailure,

@@ -38,6 +38,7 @@ A publishable tool uses `tools/lint`' publish fields and `pack.deps`, starts at 
 
 Push a `testflight/<name>` branch to verify and upload changed iPhone builds before merging, without publishing npm packages.
 
+- **Reruns.** A rerun keeps its run's number, so it skips npm or TestFlight once a later run has shipped there; its summary says which.
 - **Apple.** Sign and upload to TestFlight succeeded and the run holds the `<app>-testflight-<fingerprint>` receipt. Apple refuses a build number twice, so a run that ended after the upload without its receipt can't be retried: the next release uploads that fingerprint again, as it does once a receipt expires after 80 days. Uploaded is not processed: check the app's TestFlight tab.
 - **npm.** Each package that the Publish changed packages summary lists with a version answers it to `npm view @deslop/<name> version`; the public registry can take several minutes to serve a new version.
 - **Production.** Each app's update timer installed the release: its `/api/runtime` answers 200 with the new version.
@@ -46,7 +47,7 @@ Public TestFlight and App Store release are separate outward actions.
 
 ## Simulator builds
 
-`simulator.yaml` builds only a stack's top commit: it skips a commit that another branch builds on or a newer push replaced (`.github/iphone.sh`), and a queued build whose commit was replaced that way stops when it starts. The app bundles the JavaScript of the commit that built it. From that commit's worktree, with nothing uncommitted under the app or `packages`, download the matching build:
+`simulator.yaml` builds only a stack's top commit, never on `main` or a `testflight/*` branch, which Release builds: it skips a commit that another branch builds on or a newer push replaced (`.github/iphone.sh`), and a queued build whose commit was replaced that way stops when it starts. Its key covers what the build reads, so a change to tests, agent notes or the root `vite.config.ts` reuses the existing builds. The app bundles the JavaScript of the commit that built it. From that commit's worktree, with nothing uncommitted under the app or `packages`, download the matching build:
 
 ```bash
 set -eo pipefail

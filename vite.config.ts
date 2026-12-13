@@ -43,6 +43,9 @@ const ORIGIN_SYNTAX = {
 		':matches(Literal[value=/https?:\\x2F\\x2F(?:[\\w-]+\\.)*mp281x\\.xyz/u], TemplateElement[value.raw=/https?:\\x2F\\x2F(?:[\\w-]+\\.)*mp281x\\.xyz/u]), TemplateElement[value.raw=/https?:\\x2F\\x2F[\\w.-]*$/u] + TemplateElement[value.raw=/^\\.(?:[\\w-]+\\.)*mp281x\\.xyz/u]'
 }
 
+// Restricted syntax keeps one option list, so each override restates the preset's and the repository's selectors before its own.
+const RESTRICTED_SYNTAX = [...lint.rules['@deslop/lint/no-restricted-syntax'], ...REPOSITORY_SYNTAX] as const
+
 export default defineConfig({
 	create: {
 		templates: [
@@ -99,20 +102,13 @@ export default defineConfig({
 			{
 				excludeFiles: ['**/*.test.ts', 'packages/runtime/src/{shared,server}/origins.ts'],
 				files: ['**/*'],
-				rules: {
-					'@deslop/lint/no-restricted-syntax': [
-						...lint.rules['@deslop/lint/no-restricted-syntax'],
-						...REPOSITORY_SYNTAX,
-						ORIGIN_SYNTAX
-					]
-				}
+				rules: {'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX, ORIGIN_SYNTAX]}
 			},
 			{
 				files: ['apps/*/src/*/{iphone,web}.ts', 'tools/create/app/template/src/*/{iphone,web}.ts'],
 				rules: {
 					'@deslop/lint/no-restricted-syntax': [
-						...lint.rules['@deslop/lint/no-restricted-syntax'],
-						...REPOSITORY_SYNTAX,
+						...RESTRICTED_SYNTAX,
 						ORIGIN_SYNTAX,
 						{
 							message:
@@ -127,7 +123,7 @@ export default defineConfig({
 		rules: {
 			'@deslop/lint/app-layout': 'error',
 			'@deslop/lint/feature-rpc': 'error',
-			'@deslop/lint/no-restricted-syntax': [...lint.rules['@deslop/lint/no-restricted-syntax'], ...REPOSITORY_SYNTAX]
+			'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX]
 		}
 	},
 	run: {

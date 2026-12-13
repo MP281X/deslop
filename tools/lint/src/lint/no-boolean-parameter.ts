@@ -4,7 +4,7 @@ import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree, Fixer} from 'vite-plus/lint/plugins'
 
 import {outermost} from '#lib/ast.ts'
-import {effectMethod} from '#lib/imports.ts'
+import {effectFunctionBody} from '#lib/imports.ts'
 import {isOptional} from '#lib/one-use.ts'
 
 const MESSAGE =
@@ -51,16 +51,6 @@ function booleanParameter(node: ESTree.ParamPattern): boolean {
 	}
 	if (node.type === 'RestElement') return false
 	return Option.exists(Option.fromNullishOr(node.typeAnnotation), annotation => booleanType(annotation.typeAnnotation))
-}
-
-// `Effect.fn(body)`, `Effect.fn('name')(body)` and `Effect.fnUntraced(body)` define the function they wrap.
-function effectFunctionBody(context: Context, node: FunctionNode) {
-	if (node.parent.type !== 'CallExpression' || node.parent.arguments[0] !== node) return false
-	return (
-		Option.exists(effectMethod({context, node: node.parent}), name => Array.contains(['fn', 'fnUntraced'], name)) ||
-		(node.parent.callee.type === 'CallExpression' &&
-			Option.contains(effectMethod({context, node: node.parent.callee}), 'fn'))
-	)
 }
 
 // A callback passed inline as an argument or a property value takes the parameters its target's type declares.

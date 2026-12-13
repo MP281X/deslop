@@ -1,4 +1,4 @@
-import {Array, Effect, Number, Path, Predicate, Schema, String, flow} from 'effect'
+import {Array, Effect, FileSystem, Number, Path, Predicate, Schema, String, flow} from 'effect'
 
 import {CliError} from 'effect/cli'
 
@@ -11,6 +11,7 @@ function userError(cause: string | {readonly message: string}) {
 }
 
 export const createApp = Effect.fn('Create.createApp')(function* (input: {readonly name: string}) {
+	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const repository = path.resolve(import.meta.dirname, '../../..')
 	// Each app listens on its own default port, so any two run side by side: the next after the highest taken.
@@ -18,10 +19,25 @@ export const createApp = Effect.fn('Create.createApp')(function* (input: {readon
 	const port = yield* Effect.mapError(Schema.decodeEffect(Port)(Array.max([5100, ...ports], Number.Order) + 1), cause =>
 		CliError.UserError.make({cause, userMessage: 'No default port is left above the highest an app takes.'})
 	)
+	const app = path.join(repository, 'apps', input.name)
 	yield* copyTemplate({
 		from: [path.join(import.meta.dirname, '../app/template')],
 		rewrite: flow(String.replaceAll('template-app', input.name), String.replaceAll('"port": 5100', `"port": ${port}`)),
-		to: path.join(repository, 'apps', input.name)
+		to: app
 	})
-	yield* Effect.mapError(writeAppCatalog(repository), userError)
+	// A rewrite that missed the template's port would leave two apps on one; either failure removes the half-made app, so a rerun starts clean.
+	yield* Effect.onError(
+		Effect.gen(function* () {
+			if (
+				!Array.some(
+					yield* Effect.mapError(appManifests(repository), userError),
+					entry => entry.app === input.name && entry.port === port
+				)
+			) {
+				return yield* userError(`${app}/package.json: the template no longer writes its port as "port": 5100.`)
+			}
+			yield* Effect.mapError(writeAppCatalog(repository), userError)
+		}),
+		() => Effect.ignore(fs.remove(app, {recursive: true}), {log: 'Warn', message: `Could not remove ${app}`})
+	)
 })

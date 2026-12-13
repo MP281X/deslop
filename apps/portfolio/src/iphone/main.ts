@@ -10,7 +10,7 @@ import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 import {OpenLink, OpenLinkError, PortfolioApp} from '#app'
 
 import {Directory} from '#profile/iphone.ts'
-import {ProfileScreen} from '#profile/screen.ts'
+import {ProfileScreen} from '#profile/shared.ts'
 
 const origins = iphoneOrigins('portfolio')
 const notifications = Layer.provide(

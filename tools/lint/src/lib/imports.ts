@@ -188,3 +188,13 @@ export function effectMethod(input: {context: Context; node: ESTree.CallExpressi
 	}
 	return memberName(input.node.callee)
 }
+
+// The function `Effect.fn(body)`, `Effect.fn('name')(body)` or `Effect.fnUntraced(body)` defines: our own, as a declared function is.
+export function effectFunctionBody(context: Context, node: ESTree.Node) {
+	if (node.parent?.type !== 'CallExpression' || node.parent.arguments[0] !== node) return false
+	return (
+		Option.exists(effectMethod({context, node: node.parent}), name => name === 'fn' || name === 'fnUntraced') ||
+		(node.parent.callee.type === 'CallExpression' &&
+			Option.contains(effectMethod({context, node: node.parent.callee}), 'fn'))
+	)
+}

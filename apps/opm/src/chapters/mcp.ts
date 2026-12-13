@@ -16,7 +16,7 @@ type Reading = typeof Reading.Type
 const Reading = Schema.Literals(['unread', 'reading', 'read'])
 
 // A chapter as the model and the page see it: no page or cover links, only where reading stands.
-type ChapterRow = typeof ChapterRow.Type
+export type ChapterRow = typeof ChapterRow.Type
 const ChapterRow = Schema.Struct({
 	number: ChapterNumber,
 	page: Schema.Natural,

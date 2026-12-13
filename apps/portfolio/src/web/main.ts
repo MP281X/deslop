@@ -11,7 +11,7 @@ import {enableOfflineShell} from '@deslop/runtime/web/client'
 import {PortfolioRoute} from '#app'
 
 import {CvScreen} from '#cv/screen.ts'
-import {ProfileScreen} from '#profile/screen.ts'
+import {ProfileScreen} from '#profile/shared.ts'
 
 const Print = Command.make('Portfolio/Print', {args: {}}, () => Effect.sync(() => print()))
 
