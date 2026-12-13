@@ -51,7 +51,7 @@
 		"@deslop/runtime": "workspace:*",
 		"@effect/platform-node": "latest",
 		"@effect/ui-native": "latest",
-		"@expo/ui": "~58.1.1",
+		"@expo/ui": "catalog:",
 		"@modelcontextprotocol/client": "latest",
 		"effect": "latest",
 		"expo": "latest",

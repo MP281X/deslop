@@ -29,6 +29,9 @@ import plugin, {lint} from '#lint.ts'
 import {typescriptRules} from '#typescript-rules.ts'
 import {vitestRules} from '#vitest-rules.ts'
 
+// Escape the marker in this file. The compiler scans even string literals for directives.
+const DISABLE_EFFECT = '// \u0040effect-diagnostics-next-line floatingEffect:off'
+
 type OxlintOutput = typeof OxlintOutput.Type
 const OxlintOutput = Schema.Struct({
 	diagnostics: Schema.Array(
@@ -654,7 +657,7 @@ export class Admit`
 						'export const unused = 1',
 						'// @ts-expect-error the reason',
 						'export const wrong: number = "a"',
-						'// @effect-diagnostics-next-line floatingEffect:off',
+						DISABLE_EFFECT,
 						'// oxlint-disable eslint/no-implicit-coercion -- the whole file',
 						'export const coerced = !!title("g")'
 					],
@@ -1767,7 +1770,7 @@ export const label = fetch()`,
 						'const loose = source == "ready"',
 						'// oxlint-disable-next-line @deslop/lint/sort-keys -- this input keeps its order',
 						'const unsortedKeys = {b: 1, a: 2}',
-						'// @effect-diagnostics-next-line floatingEffect:off',
+						DISABLE_EFFECT,
 						'export {AssertString, Clock, clockLayers, Codecs, NonEmpty, PipedNonEmpty, PipedTrimmed, absent, IsString, Maybe, MissingDecode, MissingEncode, MissingFluent, MissingTransform, MissingType, Tree, alias, assigned, asyncConstant, callbacks, decode, decoded, decoders, empties, failing, failingFn, forward, handlers, input, isRecord, isText, labelled, loose, kind, mappedValues, measured, keyed, namesA, namesB, noValues, present, slotLength, slotPair, notFound, operations, ready, recipients, run, succeed, unsortedKeys, unwrapped, withHead, wrapped}',
 						// An exported binding keeps its return type as its contract; these stay local.
 						'export const annotated = [greet, logName, makeBox, lazy, described]'

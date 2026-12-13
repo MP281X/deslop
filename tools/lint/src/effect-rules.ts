@@ -35,6 +35,7 @@ export const effectRules = {
 	'effecttsgo/effect-succeed-with-undefined': 'error',
 	'effecttsgo/effect-succeed-with-void': 'error',
 	'effecttsgo/effect-try-without-catch': 'error',
+	'effecttsgo/empty-schema-struct-in-tool': 'error',
 	'effecttsgo/error-payload-shadows-name': 'error',
 	'effecttsgo/extends-native-error': 'error',
 	'effecttsgo/fail-cause-to-constructor': 'error',

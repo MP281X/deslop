@@ -29,6 +29,8 @@
 		"plugins": [
 			{
 				"name": "@effect/language-service",
+				// Match the preset's stability policy for Effect UI, SQL, RPC and platform modules.
+				"diagnosticSeverity": {"experimentalApiUsage": "off", "unstableApiUsage": "off"},
 				// @effect/ui-native stays off: its kit barrel reaches react-native, which a shared screen's web build cannot parse.
 				"barrelImportPackages": [
 					"@bacons/apple-targets",
