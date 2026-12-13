@@ -69,8 +69,7 @@ export const noPickedFailure = defineRule({
 				accepted: [
 					{
 						'sample.ts': `import {Effect, Schema, Struct} from 'effect'
-export class ReadError extends Schema.TaggedError<ReadError>()('ReadError', {message: Schema.String}) {}
-type Refusal = typeof Refusal.Type
+export class ReadError extends Schema.TaggedError<ReadError, {readonly brand: unique symbol}>()('ReadError', {message: Schema.String}) {}
 const Refusal = Schema.Struct(Struct.pick(ReadError.fields, ['message']))
 export const refusal = Effect.catchTag(Effect.fail(ReadError.make({message: 'Offline.'})), 'ReadError', error =>
 	Schema.encodeEffect(Refusal)(error)
@@ -80,7 +79,7 @@ export const refusal = Effect.catchTag(Effect.fail(ReadError.make({message: 'Off
 				rejected: [
 					{
 						'sample.ts': `import {Effect, Schema, Struct} from 'effect'
-export class ReadError extends Schema.TaggedError<ReadError>()('ReadError', {message: Schema.String}) {}
+export class ReadError extends Schema.TaggedError<ReadError, {readonly brand: unique symbol}>()('ReadError', {message: Schema.String}) {}
 export const refusal = Effect.catchTag(Effect.fail(ReadError.make({message: 'Offline.'})), 'ReadError', error =>
 	Effect.succeed(Struct.pick(error, ['message']))
 )`

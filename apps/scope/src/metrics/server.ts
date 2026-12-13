@@ -146,7 +146,6 @@ export class MetricReads extends Context.Service<MetricReads>()('@deslop/scope/m
 							const detail = detailOf(series, query, window, defined)
 							if (Option.isNone(detail)) {
 								return yield* TelemetryError.make({
-									cause: Option.none(),
 									message: `${query.app} keeps no metric named ${query.name}: list_metrics names the ones it reports.`
 								})
 							}

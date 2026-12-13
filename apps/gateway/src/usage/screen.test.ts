@@ -14,11 +14,9 @@ import type {AiProvider} from '#ai-proxy/contract.ts'
 import {ServerId} from '#connections/contract.ts'
 import type {McpUsageWindow} from '#connections/contract.ts'
 
-const outage = Cause.fail(
-	AuthError.make({cause: Option.none(), message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})})
-)
+const outage = Cause.fail(AuthError.make({message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})}))
 const refusal = Cause.fail(
-	AuthError.make({cause: Option.none(), message: 'Admin access required', reason: AuthReason.cases.Refused.make({})})
+	AuthError.make({message: 'Admin access required', reason: AuthReason.cases.Refused.make({})})
 )
 const inventory = AsyncResult.success(['server'])
 const usage = AsyncResult.success(3)

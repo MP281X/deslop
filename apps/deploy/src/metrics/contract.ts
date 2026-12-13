@@ -29,12 +29,10 @@ export const HistoryQuery = Schema.Struct({
 	)
 })
 
-type Coverage = typeof Coverage.Type
 // How long a point's readings of one kind were measured, in milliseconds: one second per reading, so time between `since` and `time` that went unread doesn't weigh in its average.
 const Coverage = pipe(Schema.Int, Schema.decodeTo(DurationFromFiniteMillis))
 
 // One app's measurement; its first has no CPU to difference.
-export type AppMeasurement = typeof AppMeasurement.Type
 export const AppMeasurement = Schema.Struct({
 	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
 	id: AppId,
@@ -139,7 +137,6 @@ export const MetricsRpcs = RpcGroup.make(
 	})
 )
 
-export type CpuCounters = typeof CpuCounters.Type
 export const CpuCounters = Schema.TupleWithRest(
 	Schema.Tuple([
 		Schema.FiniteFromString,
@@ -151,7 +148,6 @@ export const CpuCounters = Schema.TupleWithRest(
 	[Schema.FiniteFromString]
 )
 
-export type LoadAverages = typeof LoadAverages.Type
 export const LoadAverages = Schema.Array(Schema.FiniteFromString)
 
 export type CgroupPath = typeof CgroupPath.Type
@@ -167,7 +163,6 @@ export const AppUsage = Schema.Struct({
 	name: Schema.String
 })
 
-export type MachineNow = typeof MachineNow.Type
 export const MachineNow = Schema.Struct({
 	cpuPct: Schema.OptionFromOptionalKey(Schema.Finite),
 	diskGiB: Schema.OptionFromOptionalKey(Schema.Finite),

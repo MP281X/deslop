@@ -82,12 +82,36 @@ function reportSchemaAnnotations(context: Context, id: ESTree.BindingIdentifier,
 	}
 }
 
+// The alias earns its place only while something names the type: a module's `type Note = typeof Note.Type` that no annotation reads and no export publishes is a second declaration of the Schema.
+function reportUnusedAlias(input: {
+	context: Context
+	exported: string[]
+	name: string
+	statement: ESTree.Statement | ESTree.ModuleDeclaration
+	typeNames: string[]
+}) {
+	if (input.statement.type !== 'TSTypeAliasDeclaration') return
+	if (Array.contains(input.exported, input.name) || Array.contains(input.typeNames, input.name)) return
+	input.context.report({
+		fix: fixer =>
+			fixer.removeRange([
+				input.statement.range[0],
+				input.context.sourceCode.getTokenAfter(input.statement, {includeComments: true})?.range[0] ??
+					input.statement.range[1]
+			]),
+		message: `Delete \`type ${input.name} = typeof ${input.name}.Type\`; nothing names the type, so the Schema stands alone.`,
+		node: input.statement
+	})
+}
+
 function reportSchemaVariable(input: {
 	context: Context
 	cycleNames: string[]
+	exported: string[]
 	program: ESTree.Program
 	queries: ESTree.TSTypeQuery[]
 	statement: ESTree.Statement
+	typeNames: string[]
 	variable: ESTree.VariableDeclarator
 }) {
 	if (input.variable.id.type !== 'Identifier') return
@@ -130,7 +154,29 @@ function reportSchemaVariable(input: {
 		}
 		return
 	}
-	if (!inferred) {
+	if (inferred) {
+		Option.map(typeStatement, statement => reportUnusedAlias({...input, name, statement}))
+		reportSchemaAnnotations(input.context, input.variable.id, input.variable.init)
+		return
+	}
+	const queried = Array.filter(
+		input.queries,
+		query =>
+			Option.contains(queriedSchema(query), name) &&
+			Option.exists(
+				variableFromScope({name, scope: input.context.sourceCode.getScope(query)}),
+				variable => variable.scope.block.type === 'Program'
+			)
+	)
+	// A type of the same name written elsewhere, by hand or as an alias away from the Schema, restates what the Schema derives.
+	const restated = Array.some(input.program.body, statement => {
+		const declaration = statementDeclaration(statement)
+		return (
+			(declaration?.type === 'TSTypeAliasDeclaration' || declaration?.type === 'TSInterfaceDeclaration') &&
+			declaration.id.name === name
+		)
+	})
+	if (Array.isArrayNonEmpty(queried) || restated) {
 		input.context.report({
 			fix: fixer => {
 				if (!pairable({...input, name})) return []
@@ -139,24 +185,13 @@ function reportSchemaVariable(input: {
 					Array.head,
 					Option.getOrElse(() => input.statement)
 				).range[0]
-				// The file's other `typeof Name.Type` queries read the new alias in the same edit, unless a parameter, local or type parameter of that name sits between them and the module's binding.
+				// The file's `typeof Name.Type` queries read the new alias in the same edit, unless a parameter, local or type parameter of that name sits between them and the module's binding.
 				return [
 					fixer.insertTextBeforeRange(
 						[start, start],
 						`${schemaFile ? 'export ' : (EXPORT_PREFIXES[input.statement.type] ?? '')}type ${name} = typeof ${name}.Type\n`
 					),
-					...pipe(
-						input.queries,
-						Array.filter(
-							query =>
-								Option.contains(queriedSchema(query), name) &&
-								Option.exists(
-									variableFromScope({name, scope: input.context.sourceCode.getScope(query)}),
-									variable => variable.scope.block.type === 'Program'
-								)
-						),
-						Array.map(query => fixer.replaceText(query, name))
-					)
+					...Array.map(queried, query => fixer.replaceText(query, name))
 				]
 			},
 			message: `Place \`type ${name} = typeof ${name}.Type\` immediately before this Schema.`,
@@ -168,26 +203,38 @@ function reportSchemaVariable(input: {
 
 export const schemaTypePair = defineRule({
 	create: context => {
+		const exported = MutableList.make<string>()
 		const queries = MutableList.make<ESTree.TSTypeQuery>()
 		const seeds = MutableList.make<string>()
+		const typeNames = MutableList.make<string>()
 		return {
 			CallExpression: node => {
 				Option.map(suspendedTypeName({context, node}), name => MutableList.append(seeds, name))
 			},
+			ExportSpecifier: node => {
+				if (node.local.type === 'Identifier') MutableList.append(exported, node.local.name)
+			},
 			'Program:exit': program => {
-				const cycleNames = schemaCycleNames({context, program, seeds: MutableList.toArray(seeds)})
-				const collected = MutableList.toArray(queries)
+				const names = {
+					cycleNames: schemaCycleNames({context, program, seeds: MutableList.toArray(seeds)}),
+					exported: MutableList.toArray(exported),
+					queries: MutableList.toArray(queries),
+					typeNames: MutableList.toArray(typeNames)
+				}
 				for (const statement of program.body) {
 					const declaration = statementDeclaration(statement)
 					if (declaration?.type === 'VariableDeclaration') {
 						for (const variable of declaration.declarations) {
-							reportSchemaVariable({context, cycleNames, program, queries: collected, statement, variable})
+							reportSchemaVariable({...names, context, program, statement, variable})
 						}
 					}
 				}
 			},
 			TSTypeQuery: node => {
 				MutableList.append(queries, node)
+			},
+			TSTypeReference: node => {
+				if (node.typeName.type === 'Identifier') MutableList.append(typeNames, node.typeName.name)
 			}
 		}
 	},
@@ -205,6 +252,11 @@ export const Note = Schema.Struct({title: Schema.String})`
 export type Note = typeof Note.Type
 export const Note = Schema.Struct({title: Schema.String})
 export function titleOf(note: Note) { return \`\${note.title}:\` }`
+					},
+					{
+						'sample.ts': `import {Schema} from 'effect'
+export const Note = Schema.Struct({title: Schema.String})
+export const Notes = Schema.Array(Note)`
 					}
 				],
 				fixes: [
@@ -217,6 +269,12 @@ const Note = Schema.Struct({title: Schema.String})`
 						'sample.ts': `import {Schema} from 'effect'
 export const Note = Schema.Struct({title: Schema.String})
 export function titleOf(note: typeof Note.Type) { return \`\${note.title}:\` }`
+					},
+					{
+						'sample.ts': `import {Schema} from 'effect'
+type Note = typeof Note.Type
+export const Note = Schema.Struct({title: Schema.String})
+export const Notes = Schema.Array(Note)`
 					}
 				]
 			}

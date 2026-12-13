@@ -117,9 +117,7 @@ export function makeListeners(
 					pipe(
 						socketLine(line),
 						Effect.fromOption,
-						Effect.mapError(() =>
-							DeployError.make({cause: Option.none(), message: 'Could not read the listening sockets'})
-						)
+						Effect.mapError(() => DeployError.make({message: 'Could not read the listening sockets'}))
 					),
 				{concurrency: 1}
 			)

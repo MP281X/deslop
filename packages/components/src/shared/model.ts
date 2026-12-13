@@ -136,7 +136,6 @@ export type ToolbarOptions = {
 	choose: View.Part<string, [event: string, id: (payload: unknown) => Selection['id']]>
 }
 
-type CommandIds = typeof CommandIds.Type
 // Narrow toolbars fold menus together. Both platforms must dispatch every command to exactly one owner.
 const CommandIds = Schema.Array(Schema.NonEmptyString).check(Schema.isUnique())
 export function checkedActions<A extends ToolbarActionOptions>(actions: readonly A[]) {
@@ -205,7 +204,6 @@ export function chooseToolbar<M, Id>(
 		)
 }
 
-type ListSelection = typeof ListSelection.Type
 const ListSelection = Schema.Struct({
 	selection: Schema.Union([Schema.Tuple([]), Schema.Tuple([Schema.NonEmptyString])])
 })

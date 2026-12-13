@@ -174,7 +174,6 @@ export const makeCatalogue = Effect.gen(function* () {
 		const current = yield* connections.target(server.id)
 		if (current.generation !== server.generation || !callable(current)) {
 			return yield* AuthError.make({
-				cause: Option.none(),
 				message: `${server.name} is not connected; connect it on ${url}`,
 				reason: AuthReason.cases.Failed.make({})
 			})
@@ -331,7 +330,6 @@ export const makeCatalogue = Effect.gen(function* () {
 			const latest = yield* connections.target(server.id)
 			if (latest.generation !== server.generation || !callable(latest)) {
 				return yield* AuthError.make({
-					cause: Option.none(),
 					message: `${server.name} changed while its tools were read`,
 					reason: AuthReason.cases.Unavailable.make({})
 				})

@@ -200,10 +200,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		const launch = Effect.fnUntraced(function* (target: Device, showing: Showing, riding: readonly Riding[]) {
 			if (yield* starts.isHeld(target)) return
 			if (Option.isSome(yield* asPushReadError(channels.findUnstarted(target.bundle)))) {
-				return yield* PushError.make({
-					cause: Option.none(),
-					message: 'Apple has not confirmed deleting the channel of an earlier start.'
-				})
+				return yield* PushError.make({message: 'Apple has not confirmed deleting the channel of an earlier start.'})
 			}
 			const body: Parameters<Apns['Service']['startActivity']>[3] = {
 				aps: {

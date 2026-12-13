@@ -3,6 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Deferred, Effect, Fiber, Number, Option, Ref, Result, pipe} from 'effect'
 
 import {
+	Callback,
 	ConnectionOAuthState,
 	OAuthClient,
 	OAuthCode,
@@ -91,7 +92,7 @@ it.effect(
 		})
 		function finish(state: ConnectionOAuthState, issuer: string, error = Option.none<string>()) {
 			return Grants.finishCallback(
-				{code: Option.some(OAuthCode.make('approved')), error, iss: Option.some(issuer), state},
+				Callback.make({code: Option.some(OAuthCode.make('approved')), error, iss: Option.some(issuer), state}),
 				Option.none(),
 				{client: OAuthClient.cases.Document.make({}), id, metadata},
 				() => signIns.commit(id, state, Ref.update(saves, Number.increment))

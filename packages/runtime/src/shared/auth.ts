@@ -7,10 +7,9 @@ import {RpcMiddleware} from 'effect/rpc'
 import {LocalCause} from '#shared/cause.ts'
 
 // Why there is no answer, each its own case: the caller must sign in, Auth named the caller and refused them, Auth or its storage cannot answer now, or the request failed on its own terms. Only `SignIn` asks for a sign-in.
-export type AuthReason = typeof AuthReason.Type
 export const AuthReason = Schema.TaggedUnion({Failed: {}, Refused: {}, SignIn: {}, Unavailable: {}})
 
-export class AuthError extends Schema.TaggedError<AuthError>()('AuthError', {
+export class AuthError extends Schema.TaggedError<AuthError, {readonly brand: unique symbol}>()('AuthError', {
 	cause: LocalCause,
 	message: Schema.String,
 	reason: AuthReason
@@ -42,7 +41,6 @@ export const SessionId = Schema.String.pipe(Schema.brand('SessionId'))
 export type GitHubId = typeof GitHubId.Type
 export const GitHubId = pipe(Schema.Int, Schema.brand('GitHubId'))
 
-export type GitHubIdFromString = typeof GitHubIdFromString.Type
 export const GitHubIdFromString = pipe(Schema.FiniteFromString, Schema.decodeTo(GitHubId))
 
 export type User = typeof User.Type
@@ -147,7 +145,6 @@ export function recheckUser(current: Effect.Effect<User, AuthError>, found: User
 			orElse: () =>
 				Effect.fail(
 					AuthError.make({
-						cause: Option.none(),
 						message: 'Auth did not answer for fifteen minutes',
 						reason: AuthReason.cases.Unavailable.make({})
 					})
@@ -157,7 +154,6 @@ export function recheckUser(current: Effect.Effect<User, AuthError>, found: User
 			next => next.id === found.id && next.admin === found.admin,
 			() =>
 				AuthError.make({
-					cause: Option.none(),
 					message: 'The account changed; reconnect the socket',
 					reason: AuthReason.cases.Refused.make({})
 				})

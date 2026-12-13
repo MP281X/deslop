@@ -23,7 +23,9 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 // Release steps read the registry and the repository's artifacts; the workflow keeps permissions, locks and signing.
 
-export class ReleaseError extends Schema.TaggedError<ReleaseError>()('ReleaseError', {message: Schema.String}) {}
+export class ReleaseError extends Schema.TaggedError<ReleaseError, {readonly brand: unique symbol}>()('ReleaseError', {
+	message: Schema.String
+}) {}
 
 // Receipts last 80 days and keep their runs; the job token's budget caps the deletions.
 const RUN_RETENTION_DAYS = 14
@@ -72,7 +74,6 @@ const appendTo = Effect.fnUntraced(function* (variable: GitHubFile, line: string
 
 // npm
 
-type Manifest = typeof Manifest.Type
 const Manifest = Schema.fromJsonString(Schema.Struct({name: Schema.String}))
 
 // npm prints a lone version as a string rather than a list; a package without a fingerprint predates them.
@@ -84,7 +85,6 @@ export const RegistryMetadata = Schema.fromJsonString(
 	})
 )
 
-export type RegistryState = typeof RegistryState.Type
 export const RegistryState = Schema.TaggedUnion({
 	Published: {},
 	Superseded: {},
@@ -193,37 +193,38 @@ const publishChanged = Effect.fnUntraced(function* (
 	yield* appendTo('GITHUB_STEP_SUMMARY', `- ${registry.name} ${version}`)
 }, Effect.scoped)
 
+// Publish and build from the commit, even if a generator left another folder under apps.
+const releaseApps = Effect.fnUntraced(function* (root: string) {
+	const listing = yield* capture('git', ['ls-tree', '-d', '--name-only', 'HEAD:apps'], root)
+	const apps = pipe(listing.stdout, String.split('\n'), Array.filter(String.isNonEmpty))
+	if (listing.code !== 0 || !Array.isArrayNonEmpty(apps)) {
+		return yield* ReleaseError.make({message: 'HEAD lists no apps'})
+	}
+	return apps
+})
+
 // Every registry state is read before any publish, so an unreachable registry publishes nothing.
 export const publish = Effect.gen(function* () {
-	const fs = yield* FileSystem.FileSystem
-	const path = yield* Path.Path
 	const root = yield* repositoryRoot
 	const release = yield* Config.Int('RELEASE_NUMBER')
+	const apps = yield* releaseApps(root)
+	const packages = yield* Effect.forEach(
+		['tools/lint', ...Array.map(apps, app => `apps/${app}`)],
+		folder => readRegistry(root, folder, release),
+		{concurrency: 1}
+	)
+
 	const version = `0.1.${release}`
-	yield* pipe(
-		yield* fs.readDirectory(path.join(root, 'apps')),
-		Array.filter(app => !String.startsWith(app, '.')),
-		Array.sort(Order.String),
-		Effect.filter(app => Effect.map(fs.stat(path.join(root, 'apps', app)), stat => stat.type === 'Directory')),
-		Effect.flatMap(apps =>
-			Effect.forEach(
-				['tools/lint', ...Array.map(apps, app => `apps/${app}`)],
-				folder => readRegistry(root, folder, release),
-				{concurrency: 1}
-			)
-		),
-		Effect.flatMap(
-			Effect.forEach(
-				registry =>
-					Match.valueTags(registry.state, {
-						Published: () => appendTo('GITHUB_STEP_SUMMARY', `- ${registry.name} ${version} already published`),
-						Superseded: () =>
-							appendTo('GITHUB_STEP_SUMMARY', `- ${registry.name} has a newer release; skipping ${version}`),
-						Unpublished: state => publishChanged(root, registry, state.fingerprint, version)
-					}),
-				{concurrency: 1, discard: true}
-			)
-		)
+	yield* Effect.forEach(
+		packages,
+		registry =>
+			Match.valueTags(registry.state, {
+				Published: () => appendTo('GITHUB_STEP_SUMMARY', `- ${registry.name} ${version} already published`),
+				Superseded: () =>
+					appendTo('GITHUB_STEP_SUMMARY', `- ${registry.name} has a newer release; skipping ${version}`),
+				Unpublished: state => publishChanged(root, registry, state.fingerprint, version)
+			}),
+		{concurrency: 1, discard: true}
 	)
 })
 
@@ -236,10 +237,8 @@ const Artifact = Schema.Struct({
 	workflow_run: Schema.OptionFromNullOr(Schema.Struct({id: Schema.Int}))
 })
 
-type ArtifactList = typeof ArtifactList.Type
 const ArtifactList = Schema.Struct({artifacts: Schema.Array(Artifact)})
 
-type RunList = typeof RunList.Type
 const RunList = Schema.Struct({workflow_runs: Schema.Array(Schema.Struct({id: Schema.Int}))})
 
 type Build = typeof Build.Type
@@ -279,12 +278,7 @@ export const missingBuilds = Effect.gen(function* () {
 	const path = yield* Path.Path
 	const root = yield* repositoryRoot
 	const repository = yield* Config.String('GITHUB_REPOSITORY')
-	// The commit's apps, not whatever the build left in the folder.
-	const listing = yield* capture('git', ['ls-tree', '-d', '--name-only', 'HEAD:apps'], root)
-	const apps = pipe(listing.stdout, String.split('\n'), Array.filter(String.isNonEmpty))
-	if (listing.code !== 0 || !Array.isArrayNonEmpty(apps)) {
-		return yield* ReleaseError.make({message: 'HEAD lists no apps'})
-	}
+	const apps = yield* releaseApps(root)
 	const builds = yield* Effect.forEach(
 		apps,
 		Effect.fnUntraced(function* (app) {

@@ -52,8 +52,6 @@ export const followLogs = Effect.fn('Journal.followLogs')(function* (
 			[{lines: bounded(Array.join(lines, '\n')), revision}]
 		]),
 		Stream.prepend([{lines: bounded(entries), revision: 0}]),
-		Stream.concat(
-			Stream.fail(DeployError.make({cause: Option.none(), message: 'The journal stopped following this unit.'}))
-		)
+		Stream.concat(Stream.fail(DeployError.make({message: 'The journal stopped following this unit.'})))
 	)
 })

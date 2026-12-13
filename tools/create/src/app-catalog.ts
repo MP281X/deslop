@@ -2,10 +2,8 @@ import {Array, Effect, FileSystem, Option, Order, Path, Predicate, Schema, pipe}
 
 export const APP_CATALOG = 'packages/runtime/src/shared/apps.gen.ts'
 
-export type Port = typeof Port.Type
 export const Port = Schema.Int.check(Schema.isBetween({maximum: 65_535, minimum: 1024}))
 
-type AppManifest = typeof AppManifest.Type
 const AppManifest = Schema.fromJsonString(
 	Schema.Struct({
 		config: Schema.Struct({iphone: Schema.Struct({auth: Schema.OptionFromOptionalKey(Schema.Boolean)}), port: Port}),

@@ -16,7 +16,7 @@ import {
 	isNewRelease,
 	keyOf,
 	readingAt,
-	readingOf
+	Position
 } from './contract.ts'
 import type {ChapterEntry, ChapterKey, ProgressPoint} from './contract.ts'
 import {LATEST, latestView} from './mcp-app.ts'
@@ -42,7 +42,6 @@ const SeriesLatest = Schema.Struct({
 	series: Series
 })
 
-type MarkInput = typeof MarkInput.Type
 const MarkInput = Schema.Struct({number: ChapterNumber, read: Schema.Boolean, series: Series})
 
 export const latestTools = Toolkit.make(
@@ -88,7 +87,7 @@ export function chapterRows(entries: readonly ChapterEntry[], positions: HashMap
 				page: Option.match(reading, {onNone: Function.constant(0), onSome: position => position.page}),
 				pages: entry.pageCount,
 				posted: Option.map(entry.postedAt, DateTime.formatIso),
-				reading: readingOf(reading),
+				reading: Position.reading(reading),
 				series: entry.series,
 				title: entry.title
 			} satisfies ChapterRow
@@ -154,7 +153,6 @@ export const latestToolHandlers = latestTools.toLayer(
 						written => !Predicate.isTagged(written, 'Stale'),
 						() =>
 							ReadingError.make({
-								cause: Option.none(),
 								message: 'Another reader moved this chapter; read the chapters again before marking it.'
 							})
 					)
@@ -171,7 +169,7 @@ export const latestToolHandlers = latestTools.toLayer(
 					Array.findFirst(row => row.series === input.series && row.number === input.number),
 					Effect.fromOption,
 					Effect.mapBoth({
-						onFailure: () => ReadingError.make({cause: Option.none(), message: 'The chapter is unavailable.'}),
+						onFailure: () => ReadingError.make({message: 'The chapter is unavailable.'}),
 						onSuccess: chapter => ({...chapter, newer})
 					})
 				)

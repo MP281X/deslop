@@ -33,16 +33,11 @@ declare module 'effect/reactivity/Reactivity' {
 }
 
 export const missing = NotesError.make({
-	cause: Option.none(),
 	message: 'No note has this id; find its id with search_notes.',
 	reason: Option.none()
 })
 
-const removed = NotesError.make({
-	cause: Option.none(),
-	message: 'This note was deleted after it was saved.',
-	reason: Option.some('Removed')
-})
+const removed = NotesError.make({message: 'This note was deleted after it was saved.', reason: Option.some('Removed')})
 
 export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/Notes', {
 	make: Effect.fnUntraced(function* (directory: string) {
@@ -163,11 +158,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				const receivedAt = yield* DateTime.now
 				const text = String.trim(input.text)
 				if (String.isEmpty(text)) {
-					return yield* NotesError.make({
-						cause: Option.none(),
-						message: 'Nothing to save.',
-						reason: Option.some('Invalid')
-					})
+					return yield* NotesError.make({message: 'Nothing to save.', reason: Option.some('Invalid')})
 				}
 				const capture = {id: input.id, text}
 				const location = captureLocation(capture, receivedAt)

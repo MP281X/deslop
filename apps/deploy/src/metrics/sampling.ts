@@ -38,9 +38,7 @@ export const linuxDisks = Effect.fn('Sampling.linuxDisks')(function* (text: stri
 				line,
 				String.match(/^\s*(?<mount>.+?)\s+(?<total>[0-9]+)\s+(?<used>[0-9]+)\s*$/u),
 				Effect.fromOption,
-				Effect.mapError(() =>
-					DeployError.make({cause: Option.none(), message: `df wrote a row without a size and use: ${line}`})
-				)
+				Effect.mapError(() => DeployError.make({message: `df wrote a row without a size and use: ${line}`}))
 			)
 			return yield* Schema.decodeUnknownEffect(
 				Schema.Struct({mount: Schema.String, total: Schema.FiniteFromString, used: Schema.FiniteFromString})

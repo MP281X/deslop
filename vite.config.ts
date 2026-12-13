@@ -25,6 +25,12 @@ const REPOSITORY_SYNTAX = [
 			'Literal[value=/user-scalable\\s*=\\s*no|maximum-scale\\s*=\\s*1(?:\\.0)?(?![.\\d])/u], TemplateElement[value.raw=/user-scalable\\s*=\\s*no|maximum-scale\\s*=\\s*1(?:\\.0)?(?![.\\d])/u]'
 	},
 	{
+		message:
+			"Omit an empty cause: every error's cause defaults to Option.none() through Schema.withConstructorDefault(Effect.succeedNone).",
+		selector:
+			':matches(NewExpression, CallExpression[callee.property.name="make"]) > ObjectExpression > Property[key.name="cause"] > CallExpression.value[callee.object.name="Option"][callee.property.name="none"]'
+	},
+	{
 		message: 'Lock per key with keyedLock from @deslop/runtime/shared/keyed-lock.',
 		selector:
 			'CallExpression[callee.object.name="RcMap"][callee.property.name="make"] > ObjectExpression > Property[key.name="lookup"] > ArrowFunctionExpression > CallExpression.body[callee.object.name="Semaphore"][callee.property.name="make"][arguments.0.value=1]'
@@ -135,7 +141,7 @@ export default defineConfig({
 			check: {
 				cache: {input: SOURCE_INPUTS},
 				command: ['vp fmt --list-different', 'deslop-lint agent-text', 'deslop-lint manifests', 'vp run fallow'],
-				dependsOn: ['types']
+				dependsOn: ['lint']
 			},
 			// Fallow judges exports and dependencies across packages, so it reads the whole workspace whichever package it reports on.
 			fallow: {
@@ -166,24 +172,20 @@ export default defineConfig({
 					'deslop-lint manifests --fix',
 					// Before the lint too, so a lint error that stops the run still leaves every file formatted.
 					'vp fmt',
-					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --fix --type-aware --type-check --ignore-pattern "tools/create/*/template/**"',
-					'vp lint tools/create/app/template tools/create/package/template --fix',
+					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --fix --type-aware --type-check',
 					// After the lint fixes, whose rewrites are unformatted.
 					'vp fmt',
 					'vp run fallow'
 				]
 			},
-			projects: {cache: false, command: ['deslop-lint app-files', 'node tools/build/src/web.ts check']},
-			test: 'vp run -r --parallel test',
-			// TSRS_FAST checks each tsconfig's whole program, including files lint ignores; the templates get a syntax-only pass. Build output and Fallow's cache are not sources.
-			types: {
+			// One Oxlint pass runs syntax, typed rules, Effect diagnostics and TypeScript checks.
+			lint: {
 				cache: {input: SOURCE_INPUTS},
-				command: [
-					'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --type-aware --type-check --ignore-pattern "tools/create/*/template/**"',
-					'vp lint tools/create/app/template tools/create/package/template'
-				],
+				command: 'TSRS_FAST=1 effect-tsgo --tsrs-lint vp lint --type-aware --type-check',
 				dependsOn: ['projects']
-			}
+			},
+			projects: {cache: false, command: ['deslop-lint app-files', 'node tools/build/src/web.ts check']},
+			test: 'vp run -r --parallel test'
 		}
 	},
 	staged: {
@@ -191,7 +193,7 @@ export default defineConfig({
 		'**/!(*.md)': [
 			// Vite+ hides partial edits, not changes to other files. Don't test against an unstaged fix or a missing test.
 			Function.constant('git diff --exit-code --name-status -- "*.ts" "*.js" "*.json"'),
-			Function.constant('vp run types'),
+			Function.constant('vp run lint'),
 			'vp test related --run'
 		]
 	},

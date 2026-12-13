@@ -22,17 +22,14 @@ import {BookingSource} from './import.ts'
 
 const MAX_PASS_BYTES = 240_000
 
-type Scalar = typeof Scalar.Type
 const Scalar = Schema.Union([Schema.String, Schema.Finite])
 
-type Field = typeof Field.Type
 const Field = Schema.Struct({
 	label: Schema.OptionFromOptionalKey(Schema.String),
 	semantics: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.Json)),
 	value: Scalar
 })
 
-type Style = typeof Style.Type
 const Style = Schema.Struct({
 	auxiliaryFields: Schema.OptionFromOptionalKey(Schema.Array(Field)),
 	backFields: Schema.OptionFromOptionalKey(Schema.Array(Field)),
@@ -43,7 +40,6 @@ const Style = Schema.Struct({
 })
 
 // The keys of Apple's pass.json a booking is read from; the archive's other keys never leave this file.
-type Pass = typeof Pass.Type
 const Pass = Schema.Struct({
 	boardingPass: Schema.OptionFromOptionalKey(Style),
 	coupon: Schema.OptionFromOptionalKey(Style),
@@ -98,7 +94,7 @@ const readPass = Effect.fnUntraced(function* (bytes: Uint8Array) {
 			entry.body.pipe(
 				Stream.mapAccumEffect(Function.constant(0), (total, chunk) =>
 					(entry.header.size ?? 0) > MAX_PASS_BYTES || total + chunk.length > MAX_PASS_BYTES
-						? Effect.fail(FlightsError.make({cause: Option.none(), message: 'The Wallet pass is too large.'}))
+						? Effect.fail(FlightsError.make({message: 'The Wallet pass is too large.'}))
 						: Effect.succeed([total + chunk.length, [chunk]] as const)
 				),
 				Stream.decodeText,
@@ -121,7 +117,7 @@ const readPass = Effect.fnUntraced(function* (bytes: Uint8Array) {
 		)
 	)
 	if (Option.isNone(read)) {
-		return yield* FlightsError.make({cause: Option.none(), message: 'The Wallet pass has no pass.json.'})
+		return yield* FlightsError.make({message: 'The Wallet pass has no pass.json.'})
 	}
 	return yield* pipe(
 		read.value,

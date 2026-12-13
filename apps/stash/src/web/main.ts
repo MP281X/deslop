@@ -32,11 +32,7 @@ const readImage = Effect.fnUntraced(function* (image: Blob) {
 		readError: imageReadError
 	})
 	if (jpeg.size > 20_000_000) {
-		return yield* NotesError.make({
-			cause: Option.none(),
-			message: 'The photo is larger than 20 MB.',
-			reason: Option.none()
-		})
+		return yield* NotesError.make({message: 'The photo is larger than 20 MB.', reason: Option.none()})
 	}
 	return Clipboard.cases.Photo.make({jpeg})
 })
@@ -63,7 +59,6 @@ const savePhoto = Effect.fnUntraced(
 		)
 		if (Option.isSome(answer.id)) return answer.id.value
 		return yield* NotesError.make({
-			cause: Option.none(),
 			message: String.isEmpty(answer.reason) ? 'The photo could not be saved.' : answer.reason,
 			reason: Option.none()
 		})

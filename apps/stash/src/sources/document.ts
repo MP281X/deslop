@@ -19,11 +19,11 @@ export const PictureSource = Schema.TaggedUnion({
 })
 
 // A link the Markdown names, with the words it is named by.
-export type Linked = typeof Linked.Type
-export const Linked = Schema.Struct({text: Schema.String, url: Schema.String})
+export class Linked extends Schema.Opaque<Linked, {readonly brand: unique symbol}>()(
+	Schema.Struct({text: Schema.String, url: Schema.String})
+) {}
 
 // A document's parts in reading order: its text, and each picture where it stands.
-type DocumentPart = typeof DocumentPart.Type
 export const DocumentPart = Schema.TaggedUnion({Picture: {position: Schema.Int}, Text: {text: Schema.String}})
 
 // Every match of a global pattern swapped for what `swap` makes of its groups.

@@ -68,7 +68,7 @@ export const typedRpcReadFailure = defineRule({
 					{
 						'apps/deploy/src/inventory/screen.ts': `import {Schema} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
-class DeployError extends Schema.TaggedError<DeployError>()('DeployError', {message: Schema.String}) {}
+class DeployError extends Schema.TaggedError<DeployError, {readonly brand: unique symbol}>()('DeployError', {message: Schema.String}) {}
 export const InventoryRead = AsyncResult.Schema({error: DeployError, success: Schema.String})`
 					}
 				],
@@ -120,7 +120,7 @@ export const typedCommandFailure = defineRule({
 					{
 						'apps/auth/src/reads.ts': `import {Command} from 'effect/ui'
 import {Schema} from 'effect'
-class AuthError extends Schema.TaggedError<AuthError>()('AuthError', {message: Schema.String}) {}
+class AuthError extends Schema.TaggedError<AuthError, {readonly brand: unique symbol}>()('AuthError', {message: Schema.String}) {}
 export class Admit extends Command.Service<Admit>()('Auth/Admit', {args: {}, error: AuthError}) {}`,
 						'command.d.ts': `declare module 'effect/ui' {
 	export const Command: {

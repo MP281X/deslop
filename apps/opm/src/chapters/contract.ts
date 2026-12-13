@@ -19,10 +19,10 @@ export const ChapterNumberFromString = pipe(
 export type ChapterKey = typeof ChapterKey.Type
 export const ChapterKey = pipe(Schema.String, Schema.brand('ChapterKey'))
 
-export class ChaptersError extends Schema.TaggedError<ChaptersError>()('ChaptersError', {
-	cause: LocalCause,
-	message: Schema.String
-}) {}
+export class ChaptersError extends Schema.TaggedError<ChaptersError, {readonly brand: unique symbol}>()(
+	'ChaptersError',
+	{cause: LocalCause, message: Schema.String}
+) {}
 
 export type Series = typeof Series.Type
 export const Series = Schema.Literals(['manga', 'webcomic'])
@@ -41,7 +41,7 @@ export function keyOf(chapter: ChapterIdentity) {
 
 export const SERIES_NAMES = {manga: 'Manga', webcomic: 'Webcomic'}
 
-export class ReadingError extends Schema.TaggedError<ReadingError>()('ReadingError', {
+export class ReadingError extends Schema.TaggedError<ReadingError, {readonly brand: unique symbol}>()('ReadingError', {
 	cause: LocalCause,
 	message: Schema.String
 }) {}
@@ -55,8 +55,52 @@ export class ReadingPosition extends Model.Class<ReadingPosition>('ReadingPositi
 	static readonly table = 'reading'
 }
 
-export type Position = typeof Position.Type
-export const Position = Schema.Struct({done: Schema.Boolean, page: Schema.Natural})
+// What a reader asked for. The server derives the committed position from it: a turn keeps a finished chapter finished, a finish and a Read end on the last page, an Unread forgets the chapter.
+export type ReadingIntent = typeof ReadingIntent.Type
+export const ReadingIntent = Schema.TaggedUnion({
+	Finish: {chapter: ChapterIdentity},
+	Mark: {chapter: ChapterIdentity, read: Schema.Boolean},
+	Turn: {chapter: ChapterIdentity, page: Schema.Natural}
+})
+
+export type Reading = typeof Reading.Type
+export const Reading = Schema.Literals(['unread', 'reading', 'read'])
+
+// Where a reader stands in a chapter they opened; an unread chapter has no position.
+export class Position extends Schema.Class<Position, {readonly brand: unique symbol}>('opm/Position')({
+	done: Schema.Boolean,
+	page: Schema.Natural
+}) {
+	// The position an intent commits over the one before it, none for Unread; a failure when the chapter has no such page.
+	static commit(intent: ReadingIntent, pages: number, before: Option.Option<Position>) {
+		const last = Position.makeOption({done: true, page: pages - 1})
+		if (Option.isNone(last)) return Result.fail('missing-page' as const)
+		return ReadingIntent.match(intent, {
+			Finish: () => Result.succeed<Option.Option<Position>>(last),
+			Mark: mark => Result.succeed(mark.read ? last : Option.none<Position>()),
+			Turn: turn =>
+				Option.match(Position.turn(before, turn.page, pages), {
+					onNone: () => Result.fail('missing-page' as const),
+					onSome: position => Result.succeed(Option.some(position))
+				})
+		})
+	}
+
+	// One meaning everywhere: a chapter is opened from its first page on, and read once finished.
+	static reading(position: Option.Option<Position>) {
+		return Option.match(position, {
+			onNone: Function.constant<Reading>('unread'),
+			onSome: found => (found.done ? 'read' : 'reading')
+		})
+	}
+
+	// A turn to a page the chapter has; reaching the last page finishes it, and a finished chapter stays finished.
+	static turn(before: Option.Option<Position>, page: number, pages: number) {
+		if (page >= pages) return Option.none<Position>()
+		const done = page === pages - 1 || Option.exists(before, position => position.done)
+		return Position.makeOption({done, page})
+	}
+}
 
 export type ChapterEntry = typeof ChapterEntry.Type
 export const ChapterEntry = Schema.Struct({
@@ -80,7 +124,6 @@ export const ReadingChapter = Schema.Struct({
 
 export type ChapterList = readonly ReadingChapter[]
 
-export type CatalogueEvent = typeof CatalogueEvent.Type
 export const CatalogueEvent = Schema.Struct({
 	removed: Schema.Array(ChapterKey),
 	reset: Schema.Boolean,
@@ -111,14 +154,6 @@ export const ProgressEvent = Schema.Struct({
 	upserted: Schema.Array(ProgressPoint)
 })
 
-// What a reader asked for. The server derives the committed position from it: a turn keeps a finished chapter finished, a finish and a Read end on the last page, an Unread forgets the chapter.
-export type ReadingIntent = typeof ReadingIntent.Type
-export const ReadingIntent = Schema.TaggedUnion({
-	Finish: {chapter: ChapterIdentity},
-	Mark: {chapter: ChapterIdentity, read: Schema.Boolean},
-	Turn: {chapter: ChapterIdentity, page: Schema.Natural}
-})
-
 // An intent and the committed version it was decided against.
 export type ReadingSave = typeof ReadingSave.Type
 export const ReadingSave = Schema.Struct({base: ProgressVersion, intent: ReadingIntent})
@@ -126,40 +161,9 @@ export const ReadingSave = Schema.Struct({base: ProgressVersion, intent: Reading
 export type ReadingWrite = typeof ReadingWrite.Type
 export const ReadingWrite = Schema.TaggedUnion({Saved: {base: ProgressVersion}, Stale: {base: ProgressVersion}})
 
-export type Reading = typeof Reading.Type
-export const Reading = Schema.Literals(['unread', 'reading', 'read'])
-
-// One meaning everywhere: a chapter is opened from its first page on, and read once finished.
-export function readingOf(position: Option.Option<Position>): Reading {
-	return Option.match(position, {
-		onNone: Function.constant<Reading>('unread'),
-		onSome: found => (found.done ? 'read' : 'reading')
-	})
-}
-
 // A release is new while unread and newer than the newest chapter opened; before any is opened, none is.
 export function isNewRelease(reading: Reading, number: ChapterNumber, newestOpened: Option.Option<ChapterNumber>) {
 	return reading === 'unread' && Option.exists(newestOpened, opened => number > opened)
-}
-
-// The position an intent commits over the one before it, none for Unread; a failure when the chapter has no such page.
-export function committedReading(
-	intent: ReadingIntent,
-	pages: number,
-	before: Option.Option<Position>
-): Result.Result<Option.Option<Position>, 'missing-page'> {
-	const last = pages - 1
-	if (last < 0) return Result.fail('missing-page' as const)
-	return ReadingIntent.match(intent, {
-		Finish: () => Result.succeed(Option.some({done: true, page: last})),
-		Mark: mark => Result.succeed(mark.read ? Option.some({done: true, page: last}) : Option.none()),
-		Turn: turn => {
-			if (turn.page > last) return Result.fail('missing-page' as const)
-			return Result.succeed(
-				Option.some({done: turn.page === last || Option.exists(before, position => position.done), page: turn.page})
-			)
-		}
-	})
 }
 
 export type Manifest = typeof Manifest.Type
@@ -172,8 +176,9 @@ export const Manifest = Schema.TaggedUnion({
 	}
 })
 
-export type ChapterRepair = typeof ChapterRepair.Type
-export const ChapterRepair = Schema.Struct({chapter: ChapterIdentity, src: Schema.String})
+export class ChapterRepair extends Schema.Opaque<ChapterRepair, {readonly brand: unique symbol}>()(
+	Schema.Struct({chapter: ChapterIdentity, src: Schema.String})
+) {}
 
 export const ChaptersRpcs = RpcGroup.make(
 	Rpc.make('chapters.events', {error: ChaptersError, stream: true, success: CatalogueEvent}),
@@ -206,30 +211,33 @@ export const ChapterState = Chapter.select.mapFields(
 )
 
 // A cubari series answer: imgur pages are objects, every other source's pages are links.
-export type CubariSeries = typeof CubariSeries.Type
-export const CubariSeries = Schema.Struct({
-	chapters: Schema.Record(
-		Schema.String,
-		Schema.Struct({
-			groups: Schema.Record(
-				Schema.String,
-				Schema.Array(Schema.Union([Schema.String, Schema.Struct({src: Schema.String})]))
-			),
-			release_date: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, DateTimeUtcFromFiniteSeconds)),
-			// imgchest albums without a name answer null.
-			title: Schema.OptionFromOptionalKey(Schema.OptionFromNullOr(Schema.String))
-		})
-	)
-})
+export class CubariSeries extends Schema.Opaque<CubariSeries, {readonly brand: unique symbol}>()(
+	Schema.Struct({
+		chapters: Schema.Record(
+			Schema.String,
+			Schema.Struct({
+				groups: Schema.Record(
+					Schema.String,
+					Schema.Array(Schema.Union([Schema.String, Schema.Struct({src: Schema.String})]))
+				),
+				release_date: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, DateTimeUtcFromFiniteSeconds)),
+				// imgchest albums without a name answer null.
+				title: Schema.OptionFromOptionalKey(Schema.OptionFromNullOr(Schema.String))
+			})
+		)
+	})
+) {}
 
-export type Post = typeof Post.Type
-export const Post = Schema.Struct({
-	links: Schema.NonEmptyArray(Schema.String),
-	number: ChapterNumber,
-	postedAt: DateTimeUtcFromFiniteMillis,
-	series: Series
-})
+export class Post extends Schema.Opaque<Post, {readonly brand: unique symbol}>()(
+	Schema.Struct({
+		links: Schema.NonEmptyArray(Schema.String),
+		number: ChapterNumber,
+		postedAt: DateTimeUtcFromFiniteMillis,
+		series: Series
+	})
+) {}
 
 // A reader link that answered 404 or 410 for its chapter, and when; skipped for a while as long as the discovery posts still reference it.
-export type DeadLink = typeof DeadLink.Type
-export const DeadLink = Schema.Struct({at: Schema.DateTimeUtc, key: ChapterKey, link: Schema.String})
+export class DeadLink extends Schema.Opaque<DeadLink, {readonly brand: unique symbol}>()(
+	Schema.Struct({at: Schema.DateTimeUtc, key: ChapterKey, link: Schema.String})
+) {}

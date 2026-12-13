@@ -49,7 +49,6 @@ function layer(
 							if (code === 'refused') {
 								return Effect.fail(
 									AuthError.make({
-										cause: Option.none(),
 										message: 'The sign-in expired; sign in again',
 										reason: AuthReason.cases.Failed.make({})
 									})
@@ -61,11 +60,7 @@ function layer(
 						resume: (state, sealed) => {
 							if (sealed !== state) {
 								return Effect.fail(
-									AuthError.make({
-										cause: Option.none(),
-										message: 'The sign-in expired',
-										reason: AuthReason.cases.Failed.make({})
-									})
+									AuthError.make({message: 'The sign-in expired', reason: AuthReason.cases.Failed.make({})})
 								)
 							}
 							return Effect.map(DateTime.now, now => ({
@@ -99,9 +94,7 @@ function layer(
 					MutableRef.update(purposes, Array.append(purpose))
 					const role = MutableRef.get(admission)
 					if (role === 'Denied') {
-						return Effect.fail(
-							AuthError.make({cause: Option.none(), message: 'Not admitted', reason: AuthReason.cases.Refused.make({})})
-						)
+						return Effect.fail(AuthError.make({message: 'Not admitted', reason: AuthReason.cases.Refused.make({})}))
 					}
 					return Effect.succeed({...member, admin: false, role, signOut: true})
 				}

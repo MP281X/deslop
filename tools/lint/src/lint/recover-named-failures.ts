@@ -234,19 +234,19 @@ export const recoverNamedFailures = defineRule({
 				accepted: [
 					{
 						'sample.ts': `import {Effect, Schema} from 'effect'
-class ReadError extends Schema.TaggedError<ReadError>()('ReadError', {cause: Schema.Defect(), message: Schema.String}) {}
+class ReadError extends Schema.TaggedError<ReadError, {readonly brand: unique symbol}>()('ReadError', {cause: Schema.Defect(), message: Schema.String}) {}
 export const failure = Effect.mapError(Effect.fail('offline'), cause => ReadError.make({cause, message: 'The read failed.'}))`
 					},
 					{
 						'sample.ts': `import {Effect, Option, Schema} from 'effect'
-class ReadError extends Schema.TaggedError<ReadError>()('ReadError', {cause: Schema.OptionFromOptionalKey(Schema.Defect()), message: Schema.String}) {}
+class ReadError extends Schema.TaggedError<ReadError, {readonly brand: unique symbol}>()('ReadError', {cause: Schema.OptionFromOptionalKey(Schema.Defect()), message: Schema.String}) {}
 export const failure = Effect.mapError(Effect.fail('offline'), cause => ReadError.make({cause: Option.some(cause), message: 'The read failed.'}))`
 					}
 				],
 				fixes: [
 					{
 						'sample.ts': `import {Effect, Option, Schema} from 'effect'
-class ReadError extends Schema.TaggedError<ReadError>()('ReadError', {cause: Schema.OptionFromOptionalKey(Schema.Defect()), message: Schema.String}) {}
+class ReadError extends Schema.TaggedError<ReadError, {readonly brand: unique symbol}>()('ReadError', {cause: Schema.OptionFromOptionalKey(Schema.Defect()), message: Schema.String}) {}
 export const failure = Effect.mapError(Effect.fail('offline'), () => ReadError.make({cause: Option.none(), message: 'The read failed.'}))`
 					}
 				]

@@ -208,8 +208,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			Semaphore.withPermit(passLock),
 			Effect.timeoutOrElse({
 				duration: '45 seconds',
-				orElse: () =>
-					DeployError.make({cause: Option.none(), message: 'Proxy reconciliation timed out. Deploy will retry.'})
+				orElse: () => DeployError.make({message: 'Proxy reconciliation timed out. Deploy will retry.'})
 			}),
 			Effect.tapError(error => pipe(passFailure, Ref.set(Option.some(error.message)), Effect.andThen(changed)))
 		)
@@ -227,7 +226,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				Record.get(name),
 				Option.match({
 					onNone: () => Effect.void,
-					onSome: problem => DeployError.make({cause: Option.none(), message: `${message}: ${problem}`})
+					onSome: problem => DeployError.make({message: `${message}: ${problem}`})
 				})
 			)
 		})
@@ -236,11 +235,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		function mutate<A, E>(change: Effect.Effect<A, E>) {
 			return Effect.timeoutOrElse(Semaphore.withPermit(lock, change), {
 				duration: '1 minute',
-				orElse: () =>
-					DeployError.make({
-						cause: Option.none(),
-						message: 'The change timed out. Check saved exposures before retrying.'
-					})
+				orElse: () => DeployError.make({message: 'The change timed out. Check saved exposures before retrying.'})
 			})
 		}
 
@@ -248,17 +243,16 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			function* (reach: ReachInput, name: Option.Option<ExposureName>) {
 				yield* Effect.annotateCurrentSpan({kind: reach.kind, port: reach.port})
 				const reserved = reservedPort(reach.port)
-				if (Option.isSome(reserved)) return yield* DeployError.make({cause: Option.none(), message: reserved.value})
+				if (Option.isSome(reserved)) return yield* DeployError.make({message: reserved.value})
 				const found = yield* listener(
 					portEvidence(yield* Effect.result(inventory.portOwnership), reach.port),
 					reach.port
 				)
 				if (Listener.isAnyOf(['Unavailable'])(found)) {
-					return yield* DeployError.make({cause: Option.none(), message: found.reason})
+					return yield* DeployError.make({message: found.reason})
 				}
 				if (Listener.isAnyOf(['Absent'])(found)) {
 					return yield* DeployError.make({
-						cause: Option.none(),
 						message: `Nothing listens on 127.0.0.1:${reach.port}; start it before publishing it`
 					})
 				}
@@ -269,7 +263,6 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 					{
 						onNone: () =>
 							DeployError.make({
-								cause: Option.none(),
 								message: tailnet
 									? 'This machine has no Tailscale DNS name'
 									: 'Only an app with Auth can be public, at its own name on the Auth domain'
@@ -285,16 +278,15 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				const exposure = yield* Option.match(
 					publishable({...input, hostname, owner: Option.some(found.owner), state: 'active'}),
 					{
-						onNone: () =>
-							DeployError.make({cause: Option.none(), message: `${hostname} is not a name DNS can publish`}),
+						onNone: () => DeployError.make({message: `${hostname} is not a name DNS can publish`}),
 						onSome: Effect.succeed
 					}
 				)
 				const refused = refusal(exposure, found)
-				if (Option.isSome(refused)) return yield* DeployError.make({cause: Option.none(), message: refused.value})
+				if (Option.isSome(refused)) return yield* DeployError.make({message: refused.value})
 				const current = yield* owned
 				const conflict = ownedConflict(current, exposure)
-				if (Option.isSome(conflict)) return yield* DeployError.make({cause: Option.none(), message: conflict.value})
+				if (Option.isSome(conflict)) return yield* DeployError.make({message: conflict.value})
 				if (exposure.kind === 'tailnet') {
 					const status = yield* proxies.serveStatus
 					if (
@@ -305,7 +297,6 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 						)
 					) {
 						return yield* DeployError.make({
-							cause: Option.none(),
 							message: 'This Tailscale port or Funnel permission already exists and is not owned by Deploy'
 						})
 					}
@@ -351,7 +342,6 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 							)
 						) {
 							return yield* DeployError.make({
-								cause: Option.none(),
 								message: 'This mapping was changed outside Deploy; refusing to remove it'
 							})
 						}

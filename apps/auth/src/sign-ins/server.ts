@@ -17,7 +17,7 @@ import {
 
 import {returnTarget} from './shared.ts'
 
-import {AppSignIn, CallbackParams, GitHubOAuthState} from '#github/contract.ts'
+import {AppSignIn, CallbackParams, GitHubOAuthState, WaitingSignIn} from '#github/contract.ts'
 import {GitHub} from '#github/server.ts'
 import {Identity} from '#identity/server.ts'
 import {People} from '#people/server.ts'
@@ -55,7 +55,6 @@ function finishedAt(
 	} satisfies FinishedSignIn
 }
 
-type WaitingQuery = typeof WaitingQuery.Type
 const WaitingQuery = Schema.Struct({...AppSignIn.fields, state: GitHubOAuthState})
 
 function sealedBy(headers: Headers.Headers, state: GitHubOAuthState) {
@@ -95,11 +94,7 @@ export class SignIns extends Context.Service<
 					returnTarget(query.get('next') ?? canonical, canonical, local ? 'local' : 'public'),
 					Effect.fromOption,
 					Effect.mapError(() =>
-						AuthError.make({
-							cause: Option.none(),
-							message: 'Invalid return URL',
-							reason: AuthReason.cases.Refused.make({})
-						})
+						AuthError.make({message: 'Invalid return URL', reason: AuthReason.cases.Refused.make({})})
 					)
 				)
 			}
@@ -114,7 +109,6 @@ export class SignIns extends Context.Service<
 					return yield* Effect.gen(function* () {
 						if (query.has('error')) {
 							return yield* AuthError.make({
-								cause: Option.none(),
 								message: 'GitHub sign-in was cancelled',
 								reason: AuthReason.cases.Refused.make({})
 							})
@@ -158,7 +152,10 @@ export class SignIns extends Context.Service<
 									)
 								}
 								return finishedAt(state, `/auth/github/wait?${new URLSearchParams({app, state})}`, {
-									waiting: yield* github.sealWaiting(state, {app, expires: pending.expires, session: signed.secret})
+									waiting: yield* github.sealWaiting(
+										state,
+										WaitingSignIn.make({app, expires: pending.expires, session: signed.secret})
+									)
 								})
 							})
 						),
@@ -179,7 +176,6 @@ export class SignIns extends Context.Service<
 				signOut: Effect.fn('SignIns.signOut')(function* (query, headers) {
 					if (headers['origin'] !== new URL(canonical).origin) {
 						return yield* AuthError.make({
-							cause: Option.none(),
 							message: 'Invalid sign-out origin; no changes committed',
 							reason: AuthReason.cases.Refused.make({})
 						})
@@ -226,7 +222,6 @@ export class SignIns extends Context.Service<
 					if (pending === undefined) return ended('The sign-in expired; sign in again')
 					if (pending.app !== flow.app) {
 						return yield* AuthError.make({
-							cause: Option.none(),
 							message: 'Invalid waiting sign-in',
 							reason: AuthReason.cases.Refused.make({})
 						})

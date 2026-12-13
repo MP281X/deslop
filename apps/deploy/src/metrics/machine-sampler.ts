@@ -74,10 +74,7 @@ export const machineSampler = Effect.fn('MachineSampler.machineSampler')(functio
 			const shares = yield* apps.pipe(
 				Effect.timeoutOrElse({
 					duration: Duration.seconds(1),
-					orElse: () =>
-						Effect.fail(
-							DeployError.make({cause: Option.none(), message: 'Per-app metrics exceeded their sampling window.'})
-						)
+					orElse: () => Effect.fail(DeployError.make({message: 'Per-app metrics exceeded their sampling window.'}))
 				}),
 				Effect.flatMap(
 					Effect.fnUntraced(function* (usage) {

@@ -49,7 +49,6 @@ import {Port} from '#shared/schema.ts'
 
 const DEFAULT_HOST = '127.0.0.1'
 
-type TailnetSelf = typeof TailnetSelf.Type
 const TailnetSelf = Schema.Struct({Self: Schema.Struct({DNSName: Schema.NonEmptyString})})
 
 export type Setting = {

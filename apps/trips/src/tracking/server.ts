@@ -47,10 +47,10 @@ const trackingLookups = Metric.counter('trips.tracking.lookups', {
 	description: 'Tracking lookups by provider and outcome'
 })
 
-class TrackingRefusalError extends Schema.TaggedError<TrackingRefusalError>()('TrackingRefusalError', {
-	message: Schema.String,
-	reason: Schema.Literals(['paused', 'spent'])
-}) {}
+class TrackingRefusalError extends Schema.TaggedError<TrackingRefusalError, {readonly brand: unique symbol}>()(
+	'TrackingRefusalError',
+	{message: Schema.String, reason: Schema.Literals(['paused', 'spent'])}
+) {}
 
 export class Tracking extends Context.Service<Tracking>()('@deslop/trips/tracking/server/Tracking', {
 	make: Effect.gen(function* () {

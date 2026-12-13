@@ -23,15 +23,14 @@ import {
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 import type {Plugin} from 'vite-plus/lint/plugins'
 
-import compiler from '@deslop/lint/tsconfig.json' with {type: 'json'}
-
 import {DECLINED} from '#declined.ts'
+import {effectRules} from '#effect-rules.ts'
 import plugin, {lint} from '#lint.ts'
 import {typescriptRules} from '#typescript-rules.ts'
 import {vitestRules} from '#vitest-rules.ts'
 
 // Escape the marker in this file. The compiler scans even string literals for directives.
-const DISABLE_EFFECT = '// \u0040effect-diagnostics-next-line floatingEffect:off'
+const DISABLE_EFFECT = '// \u0040effect-diagnostics-next-line floatingEffect:off -- The worker owns its fiber.'
 
 type OxlintOutput = typeof OxlintOutput.Type
 const OxlintOutput = Schema.Struct({
@@ -45,10 +44,8 @@ const OxlintOutput = Schema.Struct({
 	)
 })
 
-type InstalledRules = typeof InstalledRules.Type
 const InstalledRules = Schema.Array(Schema.Struct({scope: Schema.String, value: Schema.String}))
 
-type RuleExamples = typeof RuleExamples.Type
 const RuleExamples = Schema.Struct({
 	accepted: Schema.NonEmptyArray(Schema.Record(Schema.String, Schema.String)),
 	fixes: Schema.OptionFromOptionalKey(Schema.Array(Schema.Record(Schema.String, Schema.String))),
@@ -304,38 +301,6 @@ it.layer(NodeServices.layer, {concurrent: true})('deslop Oxlint plugin', testApi
 				)
 			)
 			const installed = yield* Schema.decodeEffect(Schema.fromJsonString(InstalledRules))(output)
-			// Compare without separators so acronyms such as UUID survive both spellings.
-			const severities = compiler.compilerOptions.plugins[0]?.diagnosticSeverity ?? {}
-			// The compiler rejects the retired preferSchemaOverJson spelling even when explicitly disabled.
-			const expected = pipe(
-				installed,
-				Array.filter(rule => rule.scope === 'effecttsgo'),
-				Array.map(rule => String.replaceAll(rule.value, '-', '')),
-				Array.sort(String.Order)
-			)
-			assert.deepStrictEqual(
-				pipe(
-					[...Struct.keys(severities), 'preferSchemaOverJson'],
-					Array.map(String.toLowerCase),
-					Array.sort(String.Order)
-				),
-				expected
-			)
-			assert.deepStrictEqual(
-				pipe(
-					Record.toEntries(severities),
-					Array.filter(entry => entry[1] !== 'error'),
-					Array.map(entry => String.toLowerCase(entry[0])),
-					Array.append('preferschemaoverjson'),
-					Array.sort(String.Order)
-				),
-				pipe(
-					Struct.keys(lint.rules),
-					Array.filter(rule => String.startsWith(rule, 'effecttsgo/')),
-					Array.map(rule => String.replaceAll(String.slice(rule, 'effecttsgo/'.length), '-', '')),
-					Array.sort(String.Order)
-				)
-			)
 			const listed = HashSet.fromIterable([
 				...Struct.keys(lint.rules),
 				...Array.flatMap(lint.overrides ?? [], override => Struct.keys(override.rules ?? {}))
@@ -343,7 +308,7 @@ it.layer(NodeServices.layer, {concurrent: true})('deslop Oxlint plugin', testApi
 			assert.deepStrictEqual(
 				pipe(
 					installed,
-					Array.filter(rule => rule.scope !== 'effecttsgo' && Array.contains(lint.plugins ?? [], rule.scope)),
+					Array.filter(rule => Array.contains(lint.plugins ?? [], rule.scope)),
 					Array.map(rule => `${rule.scope}/${rule.value}`),
 					Array.filter(rule => !HashSet.has(listed, rule))
 				),
@@ -360,6 +325,7 @@ it.layer(NodeServices.layer, {concurrent: true})('deslop Oxlint plugin', testApi
 				pipe(
 					[
 						...Array.flatMap(DECLINED, group => group.rules),
+						...Struct.keys(effectRules),
 						...Struct.keys(typescriptRules),
 						...Struct.keys(vitestRules)
 					],
@@ -451,7 +417,7 @@ export const inventory = {kill: Function.constant(Effect.void), stop: () => Effe
 				'apps/gateway/src/grants/provider.ts': `import {validateAuthorizationResponseIssuer} from '@modelcontextprotocol/client'
 export {validateAuthorizationResponseIssuer}`,
 				'apps/opm/src/push/contract.ts': `import {Schema} from 'effect'
-export class ChapterPushError extends Schema.TaggedError<ChapterPushError>()('PushError', {message: Schema.String}) {}`,
+export class ChapterPushError extends Schema.TaggedError<ChapterPushError, {readonly brand: unique symbol}>()('PushError', {message: Schema.String}) {}`,
 				'packages/components/src/web/style.ts': `import {page} from './page.ts'
 export {page}`
 			})
@@ -554,7 +520,7 @@ export const InventoryRead = AsyncResult.Schema({error: Schema.Unknown, success:
 					source,
 					String.replace(
 						'export const InventoryRead',
-						`class DeployError extends Schema.TaggedError<DeployError>()('DeployError', {message: Schema.String}) {}
+						`class DeployError extends Schema.TaggedError<DeployError, {readonly brand: unique symbol}>()('DeployError', {message: Schema.String}) {}
 export const InventoryRead`
 					),
 					String.replace('error: Schema.Unknown', 'error: DeployError')
@@ -590,7 +556,7 @@ export class Admit extends Command.Service<Admit>()('Auth/Admit', {args: {}, err
 					source,
 					String.replace(
 						'export class Admit',
-						`class AuthError extends Schema.TaggedError<AuthError>()('AuthError', {message: Schema.String}) {}
+						`class AuthError extends Schema.TaggedError<AuthError, {readonly brand: unique symbol}>()('AuthError', {message: Schema.String}) {}
 export class Admit`
 					),
 					String.replace('error: Schema.String', 'error: AuthError')
@@ -806,6 +772,7 @@ export class Admit`
 							'declare const rest: {z: number}',
 							'declare const key: string',
 							'export const sorted = {a: 1, b: 2, ...rest, a2: 1, a10: 2, [key]: 3, _tag: 1, Zed: 2, zed: 3}',
+							'export const ids = {run9007199254740993: 1, run9007199254740992: 2} // reported',
 							'export const unsorted = {b: 1, a: 2} // reported',
 							'export const afterSpread = {a: 1, ...rest, c: 1, b: 2} // reported',
 							"export const literal = {'b-c': 1, 'b_c': 2} // reported",
@@ -973,7 +940,7 @@ export class Admit`
 					Array.appendAll(
 						pipe(
 							result.stdout.diagnostics,
-							Array.filter(diagnostic => diagnostic.code === 'typescript(TS377047)'),
+							Array.filter(diagnostic => diagnostic.code === 'effecttsgo(effect-fn-opportunity)'),
 							Array.map(diagnostic => diagnostic.labels[0]?.span.line ?? 0)
 						)
 					),
@@ -1537,7 +1504,7 @@ export const label = fetch()`,
 							'declare const values: number[]',
 							'declare const offset: number',
 							'declare const span: Parameters<typeof Effect.withParentSpan>[1]',
-							'class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}',
+							'class Missing extends Schema.TaggedError<Missing, {readonly brand: unique symbol}>()("Missing", {}) {}',
 							'export function page(offset: number, limit: number) { return Array.take(Array.drop(values, offset), limit + 1) }',
 							'export const lazy = Effect.andThen(Effect.as(Effect.void, 1), Effect.sync(() => 2))',
 							'export const sleeping = Effect.andThen(Effect.as(Effect.void, 1), Effect.sleep("1 second"))',
@@ -1819,7 +1786,7 @@ export const label = fetch()`,
 						'const lazy = Effect.suspend((): Effect.Effect<number> => Effect.succeed(1))',
 						'function described(): string { return described.name }',
 						'const empties: string[] = []',
-						'class Missing extends Schema.TaggedError<Missing>()("Missing", {}) {}',
+						'class Missing extends Schema.TaggedError<Missing, {readonly brand: unique symbol}>()("Missing", {}) {}',
 						'const failing = Effect.gen(function* () { yield* Effect.void; return yield* Effect.fail(new Missing()) })',
 						'const failingFn = Effect.fn("failing")(function* (id: string) { yield* Effect.logInfo(id); return yield* Effect.fail(Missing.make({})) })',
 						'// The loader reads the value first.',
@@ -1904,10 +1871,6 @@ export const label = fetch()`,
 						'@deslop/lint(no-unvalidated-json-decode)',
 						'@deslop/lint(schema-type-pair)',
 						'@deslop/lint(schema-type-pair)',
-						'@deslop/lint(schema-type-pair)',
-						'@deslop/lint(schema-type-pair)',
-						'@deslop/lint(schema-type-pair)',
-						'@deslop/lint(schema-type-pair)',
 						'@deslop/lint(schema-type-pair)'
 					],
 					String.Order
@@ -1972,8 +1935,7 @@ export const label = fetch()`,
 				),
 				'type-only.ts':
 					"import {Schema} from 'effect'\nexport type TypeOnly = typeof TypeOnly.Type\nconst TypeOnly = Schema.String",
-				'value-only.ts':
-					"import {Schema} from 'effect'\ntype ValueOnly = typeof ValueOnly.Type\nexport const ValueOnly = Schema.String"
+				'value-only.ts': "import {Schema} from 'effect'\nexport const ValueOnly = Schema.String"
 			})
 			assert.deepStrictEqual(customCodes(result.stdout), [
 				'@deslop/lint(effect-call-form)',
@@ -2115,10 +2077,7 @@ export const label = fetch()`,
 						'class Ledger extends Context.Service<Ledger, Ledger.Shape>()("Ledger") {}',
 						'type User = typeof User.Type',
 						'const User = Schema.Struct({name: Schema.String})',
-						'const Minimum = Schema.isMinLength(2)',
-						'type CheckedName = typeof CheckedName.Type',
-						'const CheckedName = Schema.String.check(Minimum)',
-						'export const checkedName = Schema.decodeSync(CheckedName)("ab")',
+						'export const CheckedName = Schema.String.check(Schema.isMinLength(2))',
 						'type Annotated = typeof Annotated.Type',
 						'const Annotated = Schema.String.annotate({description: "value"})',
 						'type CodeStep = typeof CodeStep.Type',
@@ -2351,7 +2310,6 @@ export const label = fetch()`,
 				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-pass-through-name)',
-				'@deslop/lint(no-pass-through-name)',
 				'@deslop/lint(no-property-alias)',
 				'@deslop/lint(no-property-alias)',
 				'@deslop/lint(no-property-alias)',
@@ -2370,7 +2328,7 @@ export const label = fetch()`,
 					'fixes.ts': Array.join(
 						[
 							"import {Array, Effect, Option as Maybe, Schema} from 'effect'",
-							"class Failed extends Schema.TaggedError<Failed>()('Failed', {cause: Schema.Defect(), message: Schema.String}) {}",
+							"class Failed extends Schema.TaggedError<Failed, {readonly brand: unique symbol}>()('Failed', {cause: Schema.Defect(), message: Schema.String}) {}",
 							'declare const work: Effect.Effect<number, string>',
 							'declare const value: object',
 							'declare const maybe: Maybe.Option<string>',
@@ -2408,7 +2366,7 @@ export const label = fetch()`,
 					'kept.ts': Array.join(
 						[
 							"import {Array, Effect, Schema} from 'effect'",
-							"class Narrow extends Schema.TaggedError<Narrow>()('Narrow', {cause: Schema.String, message: Schema.String}) {}",
+							"class Narrow extends Schema.TaggedError<Narrow, {readonly brand: unique symbol}>()('Narrow', {cause: Schema.String, message: Schema.String}) {}",
 							'declare const loaded: string | undefined',
 							'declare function step(): <A>(self: A) => A',
 							"if (loaded === undefined) throw new Error('missing')",
@@ -2418,6 +2376,9 @@ export const label = fetch()`,
 							'export function shadowed(Label: typeof Schema.Number) {',
 							'	const parsed: typeof Label.Type = 1',
 							'	return Array.of(parsed)',
+							'}',
+							'export function labelled(label: typeof Label.Type) {',
+							'	return `${label}:`',
 							'}',
 							'export const ordered = Effect.succeed(2).pipe(Effect.asVoid).pipe(step())',
 							"export const narrowed = Effect.mapError(Effect.fail(1), () => Narrow.make({message: 'bad'}))",
@@ -2433,7 +2394,10 @@ export const label = fetch()`,
 					[
 						"import {Array, Effect, Option, Schema, pipe} from 'effect'",
 						'',
-						"class Failed extends Schema.TaggedError<Failed>()('Failed', {cause: Schema.Defect(), message: Schema.String}) {}",
+						"class Failed extends Schema.TaggedError<Failed, {readonly brand: unique symbol}>()('Failed', {",
+						'\tcause: Schema.Defect(),',
+						'\tmessage: Schema.String',
+						'}) {}',
 						'declare const work: Effect.Effect<number, string>',
 						'declare const value: object',
 						'declare const maybe: Option.Option<string>',
@@ -2479,7 +2443,10 @@ export const label = fetch()`,
 					[
 						"import {Array, Effect, Schema} from 'effect'",
 						'',
-						"class Narrow extends Schema.TaggedError<Narrow>()('Narrow', {cause: Schema.String, message: Schema.String}) {}",
+						"class Narrow extends Schema.TaggedError<Narrow, {readonly brand: unique symbol}>()('Narrow', {",
+						'\tcause: Schema.String,',
+						'\tmessage: Schema.String',
+						'}) {}',
 						'declare const loaded: string | undefined',
 						'declare function step(): <A>(self: A) => A',
 						"if (loaded === undefined) throw new Error('missing')",
@@ -2490,6 +2457,9 @@ export const label = fetch()`,
 						'export function shadowed(Label: typeof Schema.Number) {',
 						'	const parsed: typeof Label.Type = 1',
 						'	return Array.of(parsed)',
+						'}',
+						'export function labelled(label: Label) {',
+						'	return `${label}:`',
 						'}',
 						'export const ordered = Effect.succeed(2).pipe(Effect.asVoid).pipe(step())',
 						"export const narrowed = Effect.mapError(Effect.fail(1), () => Narrow.make({message: 'bad'}))",
@@ -3093,6 +3063,9 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 							"// The user's record.",
 							'export const User = Schema.Struct({name: Schema.String})',
 							'const Local = Schema.Struct({title: Schema.String})',
+							'export function nameOf(user: typeof User.Type) {',
+							'	return `${user.name}:`',
+							'}',
 							'export const locals = [Local]',
 							'export const present = loose !== null && loose !== undefined',
 							'export const absent = flag || loose === null || loose === undefined',
@@ -3133,8 +3106,10 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 						'export type User = typeof User.Type',
 						"// The user's record.",
 						'export const User = Schema.Struct({name: Schema.String})',
-						'type Local = typeof Local.Type',
 						'const Local = Schema.Struct({title: Schema.String})',
+						'export function nameOf(user: User) {',
+						'	return `${user.name}:`',
+						'}',
 						'export const locals = [Local]',
 						'export const present = Predicate.isNotNullish(loose)',
 						'export const absent = flag || Predicate.isNullish(loose)',
@@ -3217,8 +3192,6 @@ export const provided = Effect.provideService(Effect.void, HttpClient.HttpClient
 				'@deslop/lint(library-operation)',
 				'@deslop/lint(no-unknown-parameter)',
 				'@deslop/lint(no-unknown-parameter)',
-				'@deslop/lint(schema-type-pair)',
-				'@deslop/lint(schema-type-pair)',
 				'@deslop/lint(schema-type-pair)'
 			])
 		})
@@ -3656,7 +3629,7 @@ export type Unknown = 'ready' | unknown`
 						'',
 						'declare function load(id: number): Effect.Effect<number>',
 						'declare function download(): Promise<string>',
-						'class Failed extends Schema.TaggedError<Failed>()("Failed", {cause: Schema.optional(Schema.Defect()), message: Schema.String}) {}',
+						'class Failed extends Schema.TaggedError<Failed, {readonly brand: unique symbol}>()("Failed", {cause: Schema.optional(Schema.Defect()), message: Schema.String}) {}',
 						'export const dropped = Effect.mapError(load(1), failure => Failed.make({message: "Cannot load"}))',
 						'export const tried = Effect.tryPromise({catch: failure => Failed.make({message: "Cannot download"}), try: download})',
 						'export const kept = Effect.mapError(load(1), cause => Failed.make({cause, message: "Cannot load"}))',
@@ -3738,8 +3711,8 @@ export type Unknown = 'ready' | unknown`
 			const source = [
 				"import {Effect, Redacted, Schema} from 'effect'",
 				'',
-				'class Failed extends Schema.TaggedError<Failed>()("Failed", {cause: Schema.Unknown}) {}',
-				'class Wrapped extends Schema.TaggedError<Wrapped>()("Wrapped", {reason: Failed}) {}',
+				'class Failed extends Schema.TaggedError<Failed, {readonly brand: unique symbol}>()("Failed", {cause: Schema.Unknown}) {}',
+				'class Wrapped extends Schema.TaggedError<Wrapped, {readonly brand: unique symbol}>()("Wrapped", {reason: Failed}) {}',
 				'export const missing = Effect.mapError(Effect.fail("failure"), failure => Failed.make({cause: undefined}))',
 				'export const nullCause = Effect.mapError(Effect.fail("failure"), failure => Failed.make({"cause": null}))',
 				'export const voidCause = Effect.mapError(Effect.fail("failure"), failure => Failed.make({cause: void failure}))',
@@ -3779,7 +3752,7 @@ export type Unknown = 'ready' | unknown`
 						[
 							"import {Effect, Option, Schema} from 'effect'",
 							'',
-							`class Failed extends Schema.TaggedError<Failed>()('Failed', {cause: Schema.${schema}(Schema.Defect()), message: Schema.String}) {}`,
+							`class Failed extends Schema.TaggedError<Failed, {readonly brand: unique symbol}>()('Failed', {cause: Schema.${schema}(Schema.Defect()), message: Schema.String}) {}`,
 							"export const failure = Effect.mapError(Effect.fail('offline'), () => Failed.make({cause: Option.none(), message: 'down'}))",
 							''
 						],
@@ -3795,7 +3768,7 @@ export type Unknown = 'ready' | unknown`
 						[
 							"import {Effect, Option, Schema} from 'effect'",
 							'',
-							"class Failed extends Schema.TaggedError<Failed>()('Failed', {",
+							"class Failed extends Schema.TaggedError<Failed, {readonly brand: unique symbol}>()('Failed', {",
 							`\tcause: Schema.${schema}(Schema.Defect()),`,
 							'\tmessage: Schema.String',
 							'}) {}',
@@ -3822,7 +3795,7 @@ export type Unknown = 'ready' | unknown`
 				'declare const source: string',
 				'declare const response: HttpClientResponse.HttpClientResponse',
 				'declare const native: {hasLink: () => Promise<boolean>}',
-				'class BoundaryError extends Schema.TaggedError<BoundaryError>()("BoundaryError", {cause: Schema.Unknown}) {}',
+				'class BoundaryError extends Schema.TaggedError<BoundaryError, {readonly brand: unique symbol}>()("BoundaryError", {cause: Schema.Unknown}) {}',
 				'function empty() { return [] }',
 				'const nothing = () => Effect.void',
 				'export const badEmpty = Effect.orElseSucceed(work, Array.empty<number>)',
@@ -4007,7 +3980,7 @@ export type Unknown = 'ready' | unknown`
 			// effecttsgo/for-loop-push-to-for-each alone owns the loop whose one statement pushes a yielded effect.
 			const forEach = pipe(
 				result.stdout.diagnostics,
-				Array.filter(diagnostic => diagnostic.code === 'typescript(TS377170)'),
+				Array.filter(diagnostic => diagnostic.code === 'effecttsgo(for-loop-push-to-for-each)'),
 				Array.map(diagnostic => diagnostic.labels[0]?.span.line ?? 0)
 			)
 			assert.strictEqual(collecting.length, 16)
@@ -5006,7 +4979,7 @@ export type Unknown = 'ready' | unknown`
 						[
 							"import {Cause, Predicate, Schema} from 'effect'",
 							"import {HttpClientError} from 'effect/http'",
-							"export class MissingError extends Schema.TaggedError<MissingError>()('MissingError', {status: Schema.Int}) {}",
+							"export class MissingError extends Schema.TaggedError<MissingError, {readonly brand: unique symbol}>()('MissingError', {status: Schema.Int}) {}",
 							'export function named(error: unknown) { return Predicate.hasProperty(error, "message") } // reported',
 							'export function guarded(input: unknown) { return HttpClientError.isHttpClientError(input) } // reported',
 							'export function classed(input: unknown) { return input instanceof MissingError } // reported',

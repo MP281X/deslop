@@ -44,9 +44,7 @@ export function dollarsOf(spent: Spent) {
 	return ((spent.input + spent.output * 5) * rate) / 1_000_000
 }
 
-type Chosen = typeof Chosen.Type
 const Chosen = Schema.Struct({links: Schema.Array(Schema.Int)})
-type Written = typeof Written.Type
 const Written = Schema.Struct({
 	rules: Schema.Array(Schema.Struct({...Rule.fields, notes: Schema.Array(Schema.String)}))
 })
@@ -56,10 +54,8 @@ const Split = Schema.Struct({
 		Schema.Struct({definition: Schema.String, name: Schema.String, notes: Schema.Array(Schema.String)})
 	)
 })
-type Nearest = typeof Nearest.Type
 const Nearest = Schema.Struct({tag: Schema.String})
 
-type Lessons = typeof Lessons.Type
 const Lessons = Schema.fromJsonString(
 	Schema.Struct({
 		lessons: Schema.Array(
@@ -233,11 +229,7 @@ export class Organizer extends Context.Service<
 						schema: Nearest
 					})
 					if (!Array.some(input.others, tag => tag.name === answer.value.tag)) {
-						return yield* NotesError.make({
-							cause: Option.none(),
-							message: 'The organizer named no tag in use.',
-							reason: Option.some('Model')
-						})
+						return yield* NotesError.make({message: 'The organizer named no tag in use.', reason: Option.some('Model')})
 					}
 					return answer.value.tag
 				}),

@@ -33,7 +33,6 @@ const SummaryLeg = Schema.Struct({
 	route: Schema.String
 })
 
-type Change = typeof Change.Type
 const Change = Schema.Struct({changes: Schema.Array(Schema.String), date: Schema.String, route: Schema.String})
 
 type Summary = typeof Summary.Type

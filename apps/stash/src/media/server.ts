@@ -141,7 +141,6 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			)
 			if (result.exitCode !== 0) {
 				return yield* MediaError.make({
-					cause: Option.none(),
 					message: `ffprobe cannot inspect the media: ${result.stderr}`,
 					reason: Option.none()
 				})
@@ -155,11 +154,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 
 		const sample = Effect.fnUntraced(function* (budget: MediaBudget, video: string, work: string) {
 			const length = yield* Effect.fromOption(yield* lengthOf(budget, video), () =>
-				MediaError.make({
-					cause: Option.none(),
-					message: 'The video duration is unknown; frames could not be sampled.',
-					reason: Option.none()
-				})
+				MediaError.make({message: 'The video duration is unknown; frames could not be sampled.', reason: Option.none()})
 			)
 			const seconds = Duration.toSeconds(length)
 			// A still every 15 seconds, 12 to 48 of them, so a short clip shows its captions and a long talk its slides.
@@ -185,7 +180,6 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			)
 			if (sampled.exitCode !== 0) {
 				return yield* MediaError.make({
-					cause: Option.none(),
 					message: `ffmpeg cannot sample the video: ${sampled.stderr}`,
 					reason: Option.none()
 				})
@@ -237,7 +231,6 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 							orElse: () =>
 								Effect.fail(
 									MediaError.make({
-										cause: Option.none(),
 										message: 'yt-dlp took too long to download the video for stills.',
 										reason: Option.none()
 									})
@@ -246,7 +239,6 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 						Effect.flatMap(download => {
 							if (download.exitCode === 0) return Effect.void
 							return MediaError.make({
-								cause: Option.none(),
 								message: `yt-dlp cannot download the video: ${download.stderr}`,
 								reason: Option.none()
 							})
@@ -301,7 +293,6 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 						)
 						if (dump.exitCode !== 0) {
 							return yield* MediaError.make({
-								cause: Option.none(),
 								message: `yt-dlp cannot read the video: ${String.replaceAll(dump.stderr, /https?:\/\/\S+/gu, '<link>')}`,
 								reason: Option.none()
 							})
@@ -310,11 +301,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 							new TextDecoder().decode(dump.stdout)
 						)
 						if (Option.contains(media._type, 'playlist')) {
-							return yield* MediaError.make({
-								cause: Option.none(),
-								message: 'The link holds several videos.',
-								reason: Option.none()
-							})
+							return yield* MediaError.make({message: 'The link holds several videos.', reason: Option.none()})
 						}
 						return {media, url}
 					})

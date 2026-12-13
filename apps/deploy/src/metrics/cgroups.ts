@@ -74,7 +74,7 @@ export function readAppCgroups(fs: FileSystem.FileSystem) {
 				Effect.fnUntraced(function* (path: CgroupPath) {
 					const owner = Option.getOrUndefined(processOwner(path))
 					if (owner === undefined) {
-						return yield* DeployError.make({cause: Option.none(), message: `The cgroup ${path} has no app owner.`})
+						return yield* DeployError.make({message: `The cgroup ${path} has no app owner.`})
 					}
 					const stats = yield* Effect.catchTag(
 						Effect.all(
@@ -93,10 +93,7 @@ export function readAppCgroups(fs: FileSystem.FileSystem) {
 					if (stats === undefined) return Option.none()
 					const usage = Option.getOrUndefined(cgroupUsage(stats.cpu, stats.memory))
 					if (usage === undefined) {
-						return yield* DeployError.make({
-							cause: Option.none(),
-							message: `The cgroup counters for ${path} are missing or invalid.`
-						})
+						return yield* DeployError.make({message: `The cgroup counters for ${path} are missing or invalid.`})
 					}
 					return Option.some([path, {id: owner, ...usage}] as const)
 				}),

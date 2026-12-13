@@ -10,6 +10,7 @@ import {expoView, registeredView} from './expo-ui.ts'
 import {Color, Modifier} from './modifiers.ts'
 
 import type {SFSymbol} from '#src/shared/model.ts'
+import type {Scheme} from '#src/shared/styles.ts'
 
 // What a prop a view does not name carries to Swift: plain data, so an Option, a Schema or a function does not compile.
 export type PropValueEncoded = Schema.Json | undefined
@@ -29,8 +30,6 @@ export type RowAlignment = typeof RowAlignment.Type
 const RowAlignment = Schema.Literals(['bottom', 'center', 'firstTextBaseline', 'top'])
 export type ButtonRole = typeof ButtonRole.Type
 const ButtonRole = Schema.Literals(['cancel', 'destructive'])
-export type Scheme = typeof Scheme.Type
-const Scheme = Schema.Literals(['dark', 'light'])
 export type Touches = typeof Touches.Type
 const Touches = Schema.Literals(['auto', 'box-none'])
 
@@ -182,7 +181,6 @@ export function isSwiftUI<M, R>(child: Native.NoTextInput<M, R>) {
 	return View.isElementBuilder(child) && String.startsWith(child.tag, 'swiftUI:')
 }
 
-type HostedModifiers = typeof HostedModifiers.Type
 const HostedModifiers = Schema.Array(Modifier)
 
 // Size the hosted row from its Effect content, at the width SwiftUI gives it. An absent child (`cond && view`) hosts nothing, not an empty row.

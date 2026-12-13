@@ -19,7 +19,6 @@ import {ADD, SUBMIT, itemsFields, itemsMessages, rowsOf, titleToAdd} from '#item
 const LIST_STATUS = {failed: 'Couldn’t load items', stale: 'Items may be out of date'} as const
 
 // The screen's model and messages: each feature's part, and the route's. The shell owns the session, the clock and the retry.
-type Model = typeof Model.Type
 const Model = Schema.Struct({...itemsFields, hasListBehind: Schema.Boolean, route: AppRoute})
 
 type Message = typeof Message.Type

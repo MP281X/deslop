@@ -48,11 +48,7 @@ const repositoryReadme = Effect.fnUntraced(function* (name: string) {
 		readmeResponse.body,
 		Effect.fromOption,
 		Effect.mapError(() =>
-			NotesError.make({
-				cause: Option.none(),
-				message: `The README answered with status ${readmeResponse.status}.`,
-				reason: Option.none()
-			})
+			NotesError.make({message: `The README answered with status ${readmeResponse.status}.`, reason: Option.none()})
 		)
 	)
 
@@ -121,11 +117,7 @@ export const gitHub = Effect.fn('Github.gitHub')(function* (url: URL) {
 		Option.match({
 			onNone: () =>
 				Effect.fail(
-					NotesError.make({
-						cause: Option.none(),
-						message: 'The GitHub page is neither a repository nor an issue.',
-						reason: Option.none()
-					})
+					NotesError.make({message: 'The GitHub page is neither a repository nor an issue.', reason: Option.none()})
 				),
 			onSome: parts => issue(url, name, parts[1])
 		})

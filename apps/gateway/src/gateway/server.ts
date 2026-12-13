@@ -182,7 +182,6 @@ export class Gateway extends Context.Service<
 				}
 				if (!callable(current.value)) {
 					return yield* AuthError.make({
-						cause: Option.none(),
 						message: `${current.value.name} is not connected; connect it on ${url}`,
 						reason: AuthReason.cases.Failed.make({})
 					})
@@ -202,7 +201,6 @@ export class Gateway extends Context.Service<
 				const connected = Array.filter(candidates, server => callable(server))
 				if (!Array.isArrayNonEmpty(connected)) {
 					return yield* AuthError.make({
-						cause: Option.none(),
 						message: `${Array.headNonEmpty(candidates).name} is not connected; connect it on ${url}`,
 						reason: AuthReason.cases.Failed.make({})
 					})
@@ -220,7 +218,6 @@ export class Gateway extends Context.Service<
 					if (server.generation !== target.generation) return false
 					if (!callable(server)) {
 						return yield* AuthError.make({
-							cause: Option.none(),
 							message: `${server.name} is not connected; connect it on ${url}`,
 							reason: AuthReason.cases.Failed.make({})
 						})

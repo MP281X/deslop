@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Effect, Fiber, Option, Ref} from 'effect'
+import {Effect, Fiber, Ref} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -36,11 +36,9 @@ it('keeps identity headers and the session cookie from the upgrade request and d
 
 const named: Effect.Effect<User, AuthError> = Effect.succeed(DEVELOPER)
 const unavailable = Effect.fail(
-	AuthError.make({cause: Option.none(), message: 'Auth is down', reason: AuthReason.cases.Unavailable.make({})})
+	AuthError.make({message: 'Auth is down', reason: AuthReason.cases.Unavailable.make({})})
 )
-const refused = Effect.fail(
-	AuthError.make({cause: Option.none(), message: 'Not allowed', reason: AuthReason.cases.Refused.make({})})
-)
+const refused = Effect.fail(AuthError.make({message: 'Not allowed', reason: AuthReason.cases.Refused.make({})}))
 
 // A stream whose caller Auth answers as the test sets it.
 function openStream(answer: Ref.Ref<Effect.Effect<User, AuthError>>) {
@@ -101,9 +99,5 @@ it.effect(
 
 it('an AuthError cannot be made without saying why', () => {
 	// `true` only while the constructor demands a reason; an error whose meaning sits in an empty field would make it `false`.
-	assert.isTrue(
-		true satisfies [{cause: Option.Option<unknown>; message: string}] extends [Parameters<typeof AuthError.make>[0]]
-			? false
-			: true
-	)
+	assert.isTrue(true satisfies [{message: string}] extends [Parameters<typeof AuthError.make>[0]] ? false : true)
 })

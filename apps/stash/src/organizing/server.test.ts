@@ -43,7 +43,7 @@ const POST = 'https://example.com/article'
 const DOCS = 'https://example.com/docs'
 const FIRST = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
 const USER = UserId.make('github:1')
-const GONE = NotesError.make({cause: Option.none(), message: 'The post is gone.', reason: Option.some('Unreachable')})
+const GONE = NotesError.make({message: 'The post is gone.', reason: Option.some('Unreachable')})
 
 function page(url: string, title: string, text: string) {
 	return Extraction.make({author: Option.none(), image: Option.none(), text, title, url, video: Option.none()})
@@ -194,11 +194,7 @@ it.layer(NodeServices.layer)(test => {
 	test.effect(
 		'never asks a removed post again and never reports it as out of retries',
 		Effect.fnUntraced(function* () {
-			const removed = NotesError.make({
-				cause: Option.none(),
-				message: 'The post was removed.',
-				reason: Option.some('Removed')
-			})
+			const removed = NotesError.make({message: 'The post was removed.', reason: Option.some('Removed')})
 			const server = yield* start(yield* Ref.make(1), yield* Ref.make('interface'), removed)
 			yield* server.notes.capture(USER, {id: FIRST, text: POST})
 			const failed = yield* server.settled()

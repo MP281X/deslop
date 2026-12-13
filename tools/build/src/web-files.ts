@@ -53,12 +53,11 @@ const Web = Schema.Struct({
 			label: Schema.String
 		})
 	),
-	styles: Schema.OptionFromOptional(Schema.Array(Schema.Literals(['waterfall']))),
+	styles: Schema.OptionFromOptional(Schema.Array(Schema.Literal('waterfall'))),
 	title: Schema.String,
 	tools: Schema.OptionFromOptional(Schema.Array(Schema.String))
 })
 
-type WebManifest = typeof WebManifest.Type
 const WebManifest = Schema.fromJsonString(Schema.Struct({config: Schema.Struct({web: Web})}))
 
 function escaped(value: string) {

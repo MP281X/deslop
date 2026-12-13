@@ -50,26 +50,23 @@ export const RESTRICTED_PROPERTIES = [
 	},
 	{message: 'Use Number.min.', object: 'Math', property: 'min'},
 	{message: 'Use Number.round.', object: 'Math', property: 'round'},
-	{message: 'Use Schema.Struct({...}) paired with `type T = typeof T.Type`.', object: 'Schema', property: 'Class'},
-	{message: "Use a branded schema: Schema.String.pipe(Schema.brand('Id')).", object: 'Schema', property: 'Opaque'},
+	{message: "Use Schema.TaggedStruct('Tag', {...}).", object: 'Schema', property: 'TaggedClass'},
 	{
-		message: "Use Schema.TaggedStruct('Tag', {...}) paired with `type T = typeof T.Type`.",
-		object: 'Schema',
-		property: 'TaggedClass'
+		message:
+			'Use a branded Schema.Class for a value with behavior, or a branded Schema.Opaque over Schema.Struct for a plain record.',
+		object: 'Data',
+		property: 'Class'
 	},
-	{message: 'Use Schema.Struct({...}) paired with `type T = typeof T.Type`.', object: 'Data', property: 'Class'},
 	{
-		message: "Use `class E extends Schema.TaggedError<E>()('E', {message: Schema.String}) {}`.",
+		message:
+			"Use `class E extends Schema.TaggedError<E, {readonly brand: unique symbol}>()('E', {message: Schema.String}) {}`.",
 		object: 'Data',
 		property: 'Error'
 	},
+	{message: "Use Schema.TaggedStruct('Tag', {...}).", object: 'Data', property: 'TaggedClass'},
 	{
-		message: "Use Schema.TaggedStruct('Tag', {...}) paired with `type T = typeof T.Type`.",
-		object: 'Data',
-		property: 'TaggedClass'
-	},
-	{
-		message: "Use `class E extends Schema.TaggedError<E>()('E', {message: Schema.String}) {}`.",
+		message:
+			"Use `class E extends Schema.TaggedError<E, {readonly brand: unique symbol}>()('E', {message: Schema.String}) {}`.",
 		object: 'Data',
 		property: 'TaggedError'
 	},
@@ -209,6 +206,16 @@ export const appUiImports = {
 }
 
 export const restrictedSyntax = [
+	{
+		message: "Use Schema.Literal('value') for a single literal.",
+		selector:
+			'CallExpression[callee.object.name="Schema"][callee.property.name="Literals"] > ArrayExpression.arguments[elements.length=1]'
+	},
+	{
+		message: "Pass an RPC's payload fields directly: Rpc.make('notes.read', {payload: {id: NoteId}}).",
+		selector:
+			'CallExpression[callee.object.name="Rpc"][callee.property.name="make"] > ObjectExpression > Property[key.name="payload"] > CallExpression.value[callee.object.name="Schema"][callee.property.name="Struct"]'
+	},
 	{
 		message: 'Build a SwiftUI modifier with Modifier.cases.<name>.make from @deslop/components/native/modifiers.',
 		selector: 'Property[key.name="$type"], Property[key.value="$type"]'

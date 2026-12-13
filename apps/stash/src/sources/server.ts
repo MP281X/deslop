@@ -44,11 +44,7 @@ const resolve = Effect.fnUntraced(function* (url: URL, hops: number): Effect.fn.
 	if (!Array.contains(['vm.tiktok.com', 'vt.tiktok.com', 't.co'], url.hostname)) return url
 	const answer = yield* attempt(yield* publicUrl(url), () => Effect.void)
 	if (answer.location === undefined || hops === 5) {
-		return yield* NotesError.make({
-			cause: Option.none(),
-			message: 'The short link leads to no post.',
-			reason: Option.none()
-		})
+		return yield* NotesError.make({message: 'The short link leads to no post.', reason: Option.none()})
 	}
 	return yield* resolve(new URL(answer.location, url), hops + 1)
 })
@@ -111,11 +107,7 @@ const reader = Effect.fnUntraced(function* (url: URL, captured: URL) {
 		timeLimit('30 seconds', 'The reader took too long.', Option.none())(decode(Reader, target))
 	)
 	if (CHALLENGE.test(answer.data.content) || String.isEmpty(String.trim(answer.data.content))) {
-		return yield* NotesError.make({
-			cause: Option.none(),
-			message: 'The site blocks automated reading.',
-			reason: Option.none()
-		})
+		return yield* NotesError.make({message: 'The site blocks automated reading.', reason: Option.none()})
 	}
 	return Extraction.make({
 		author: Option.some(url.hostname),
@@ -132,8 +124,7 @@ const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
 	const loaded = yield* follow(url, page, 0, target => Ref.set(last, target)).pipe(
 		Effect.filterOrFail(
 			found => !CHALLENGE.test(found.body),
-			() =>
-				NotesError.make({cause: Option.none(), message: 'The site answered with a bot check.', reason: Option.none()})
+			() => NotesError.make({message: 'The site answered with a bot check.', reason: Option.none()})
 		),
 		Effect.result
 	)
@@ -177,9 +168,7 @@ const xPlan = Effect.fnUntraced(function* (url: URL) {
 		String.match(url.pathname, /\/status\/(?<id>\d+)/u),
 		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['id'])),
 		Effect.fromOption,
-		Effect.mapError(() =>
-			NotesError.make({cause: Option.none(), message: 'The link names no post.', reason: Option.none()})
-		)
+		Effect.mapError(() => NotesError.make({message: 'The link names no post.', reason: Option.none()}))
 	)
 	const conversation = yield* fx(FxConversation, `conversation/${id}`)
 	const status = yield* whole(conversation.status)
@@ -273,11 +262,7 @@ export class Sources extends Context.Service<
 							Option.filter(Schema.is(ImageType)),
 							Effect.fromOption,
 							Effect.mapError(() =>
-								NotesError.make({
-									cause: Option.none(),
-									message: 'The picture is not a JPEG, PNG, WebP or GIF image.',
-									reason: Option.none()
-								})
+								NotesError.make({message: 'The picture is not a JPEG, PNG, WebP or GIF image.', reason: Option.none()})
 							)
 						)
 						return {bytes: image.body, type}

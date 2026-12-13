@@ -17,7 +17,6 @@ const MODES = [
 ] as const
 
 const KEY = 'scope.search'
-type Saved = typeof Saved.Type
 const Saved = Schema.fromJsonString(Schema.Struct({...SearchDraft.fields, owner: UserId, path: Schema.String}))
 
 // A reload stays in the same tab. Consume the filter once, without putting log text into a link or retaining any rows.

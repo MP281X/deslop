@@ -318,7 +318,7 @@ import {Tool} from 'effect/ai'
 import {Atom} from 'effect/reactivity'
 export type Visibility = typeof Visibility.Type
 export const Visibility = Schema.Literals(['private', 'public'])
-export class NoteError extends Schema.TaggedError<NoteError>()('NoteError', {cause: Schema.Defect()}) {}
+export class NoteError extends Schema.TaggedError<NoteError, {readonly brand: unique symbol}>()('NoteError', {cause: Schema.Defect()}) {}
 export const noteAtom = Atom.make('')
 export const readNoteTool = Tool.make('read_note', {parameters: Tool.EmptyParams, success: Schema.String})`
 					},

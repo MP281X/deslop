@@ -180,7 +180,6 @@ type Track = typeof Track.Type
 const Track = Schema.Struct({left: Schema.Finite, width: Schema.Finite})
 
 // The key the waterfall draws a row by, and a span's row by its span's key.
-type RowKey = typeof RowKey.Type
 const RowKey = Schema.String.pipe(Schema.brand('RowKey'))
 
 export type TimelineRow = typeof TimelineRow.Type

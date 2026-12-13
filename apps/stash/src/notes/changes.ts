@@ -10,7 +10,6 @@ import {captureTarget, sourceOf} from './shared.ts'
 const earlier = Order.isLessThan(Order.Tuple([DateTime.Order, Order.String]))
 
 // Permanent failures never enter the retry schedule. Each automatic attempt doubles the wait.
-export type RetryPlan = typeof RetryPlan.Type
 export const RetryPlan = Schema.TaggedUnion({Exhausted: {}, Permanent: {}, Scheduled: {delay: Schema.Duration}})
 
 export function retryPlan(failure: Failure, retries: number) {

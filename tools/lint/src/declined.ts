@@ -374,9 +374,8 @@ export const DECLINED = [
 		rules: ['eslint/sort-keys']
 	},
 	{
-		reason:
-			"It serves a library's API: dual pipeable signatures and brand type arguments on every schema class and tagged error.",
-		rules: ['effecttsgo/missing-pipeable-signature', 'effecttsgo/schema-class-missing-brand']
+		reason: 'Dual pipeable signatures belong on library APIs. App operations have a single call form.',
+		rules: ['effecttsgo/missing-pipeable-signature']
 	},
 	{
 		reason:

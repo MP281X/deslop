@@ -44,10 +44,7 @@ export const metricToolHandlers = metricTools.toLayer(
 			query_metric: Effect.fnUntraced(function* (query) {
 				const head = yield* Stream.runHead(metrics.metric(Struct.omit(query, ['detail'])))
 				if (Option.isNone(head)) {
-					return yield* TelemetryError.make({
-						cause: Option.none(),
-						message: `No metric ${query.name} for ${query.app} in ${query.range}.`
-					})
+					return yield* TelemetryError.make({message: `No metric ${query.name} for ${query.app} in ${query.range}.`})
 				}
 				const full = Option.contains(query.detail, true)
 				return {

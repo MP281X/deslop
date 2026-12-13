@@ -126,7 +126,7 @@ function httpError(status: number) {
 const refused = httpError(401)
 const expired = McpClientError.McpClientError.make({reason: McpClientError.ClosedError.make({sessionExpired: true})})
 const unavailable = UpstreamError.make({
-	cause: AuthError.make({cause: Option.none(), message: 'down', reason: AuthReason.cases.Unavailable.make({})})
+	cause: AuthError.make({message: 'down', reason: AuthReason.cases.Unavailable.make({})})
 })
 const unavailableReason = FailureReason.cases.Unavailable.make({})
 

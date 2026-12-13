@@ -89,7 +89,7 @@ it.effect(
 		)
 		yield* Queue.offer(
 			replies,
-			Effect.fail(AuthError.make({cause: Option.none(), message: 'Refused', reason: AuthReason.cases.Refused.make({})}))
+			Effect.fail(AuthError.make({message: 'Refused', reason: AuthReason.cases.Refused.make({})}))
 		)
 		assert.instanceOf(yield* Effect.flip(AtomRegistry.getResult(app.registry, app.lifecycle.account)), AuthError)
 		assert.deepStrictEqual(yield* Queue.clear(samples), [])
@@ -249,9 +249,7 @@ it.effect(
 		)
 		yield* Queue.offer(
 			replies,
-			Effect.fail(
-				AuthError.make({cause: Option.none(), message: 'Approval required', reason: AuthReason.cases.Refused.make({})})
-			)
+			Effect.fail(AuthError.make({message: 'Approval required', reason: AuthReason.cases.Refused.make({})}))
 		)
 		assert.instanceOf(yield* Effect.flip(AtomRegistry.getResult(app.registry, app.lifecycle.account)), AuthError)
 		assert.isTrue(app.registry.get(app.lifecycle.savedSession))
@@ -290,9 +288,7 @@ it.effect(
 		yield* app.lifecycle.signOut
 		yield* Queue.offer(
 			replies,
-			Effect.fail(
-				AuthError.make({cause: Option.none(), message: 'Offline', reason: AuthReason.cases.Unavailable.make({})})
-			)
+			Effect.fail(AuthError.make({message: 'Offline', reason: AuthReason.cases.Unavailable.make({})}))
 		)
 		assert.instanceOf(yield* Effect.flip(AtomRegistry.getResult(app.registry, app.lifecycle.account)), AuthError)
 		assert.isFalse(app.registry.get(app.lifecycle.blocked))
@@ -366,9 +362,7 @@ it.effect(
 			leavesForSignIn: false,
 			read: Effect.flatMap(Ref.get(revoked), out => {
 				if (out) {
-					return Effect.fail(
-						AuthError.make({cause: Option.none(), message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})})
-					)
+					return Effect.fail(AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})}))
 				}
 				return Effect.succeed(github)
 			}),
@@ -382,9 +376,7 @@ it.effect(
 		const disconnected = yield* mount(
 			Layer.succeed(Host, {
 				...host,
-				read: Effect.fail(
-					AuthError.make({cause: Option.none(), message: 'Offline', reason: AuthReason.cases.Unavailable.make({})})
-				)
+				read: Effect.fail(AuthError.make({message: 'Offline', reason: AuthReason.cases.Unavailable.make({})}))
 			})
 		)
 		assert.isTrue(

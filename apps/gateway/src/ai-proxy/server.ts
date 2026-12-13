@@ -333,7 +333,6 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					)
 				) {
 					return yield* AuthError.make({
-						cause: Option.none(),
 						message: `No ${provider} key is saved. Nothing changed.`,
 						reason: AuthReason.cases.Failed.make({})
 					})

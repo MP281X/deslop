@@ -144,7 +144,6 @@ function sumOfLatest(series: readonly ReturnType<typeof prepare>[]) {
 }
 
 // Keep historical gauge slots, but only the latest sender contributes to the current level.
-type GaugeKey = typeof GaugeKey.Type
 const GaugeKey = Schema.fromJsonString(Schema.Tuple([ServiceName, Runtime, Schema.String]))
 
 export function seriesOf(rows: readonly MetricRow[], cutoff: number) {

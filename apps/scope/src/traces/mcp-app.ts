@@ -248,7 +248,6 @@ export const traceAppHandlers = traceAppTools.toLayer(
 			)
 			if (Option.isNone(found)) {
 				return yield* TelemetryError.make({
-					cause: Option.none(),
 					message: `Trace ${input.id} has no span ${input.spanId}; take one from show_trace.`
 				})
 			}
@@ -257,7 +256,6 @@ export const traceAppHandlers = traceAppTools.toLayer(
 			// The timeline still listed it, so a missing row means retention removed it in between.
 			if (Option.isNone(kept)) {
 				return yield* TelemetryError.make({
-					cause: Option.none(),
 					message: `Span ${input.spanId} is no longer kept; show_trace the trace again.`
 				})
 			}

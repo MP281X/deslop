@@ -24,7 +24,6 @@ type Text = typeof Text.Type
 const Text = Schema.OptionFromNullOr(Schema.String)
 
 // ViaggiaTreno's run of one train from one origin on one day: its calls in order, each with times as Unix milliseconds.
-type Call = typeof Call.Type
 const Call = Schema.Struct({
 	actualFermataType: Schema.Finite,
 	arrivo_teorico: Millis,
@@ -40,7 +39,6 @@ export type Run = typeof Run.Type
 export const Run = Schema.Struct({fermate: Schema.Array(Call), provvedimento: Schema.Finite, ritardo: Millis})
 
 // Italo in Viaggio: the train running now under a number, its times as local "HH:mm".
-type ItaloCall = typeof ItaloCall.Type
 const ItaloCall = Schema.Struct({
 	ActualArrivalPlatform: Text,
 	ActualArrivalTime: Text,
@@ -50,18 +48,19 @@ const ItaloCall = Schema.Struct({
 	LocationDescription: Schema.String
 })
 
-export type Italo = typeof Italo.Type
-export const Italo = Schema.Struct({
-	IsEmpty: Schema.Boolean,
-	TrainSchedule: Schema.OptionFromNullOr(
-		Schema.Struct({
-			Distruption: Schema.Struct({DelayAmount: Schema.Finite, Warning: Schema.Boolean}),
-			StazionePartenza: ItaloCall,
-			StazioniFerme: Schema.Array(ItaloCall),
-			StazioniNonFerme: Schema.Array(ItaloCall)
-		})
-	)
-})
+export class Italo extends Schema.Opaque<Italo, {readonly brand: unique symbol}>()(
+	Schema.Struct({
+		IsEmpty: Schema.Boolean,
+		TrainSchedule: Schema.OptionFromNullOr(
+			Schema.Struct({
+				Distruption: Schema.Struct({DelayAmount: Schema.Finite, Warning: Schema.Boolean}),
+				StazionePartenza: ItaloCall,
+				StazioniFerme: Schema.Array(ItaloCall),
+				StazioniNonFerme: Schema.Array(ItaloCall)
+			})
+		)
+	})
+) {}
 
 // A call is the booked station when the operator's own timetable has the train there at the booked minute: no two calls of one run share a minute, and a ticket's spelling, "Bologna Centrale" for "BOLOGNA C.LE/AV", is never compared.
 function atMinute(found: Option.Option<DateTime.Utc>, booked: DateTime.Utc) {

@@ -81,7 +81,6 @@ function makeShell(
 		const context = yield* AtomRegistry.getResult(registry, runtime, {suspendOnWaiting: true})
 		if (registry.get(lifecycle.blocked) || generation !== registry.get(lifecycle.credentials)) {
 			return yield* AuthError.make({
-				cause: Option.none(),
 				message: 'The account changed. Try again.',
 				reason: AuthReason.cases.Refused.make({})
 			})
@@ -183,8 +182,7 @@ export function layerShell(
 					Effect.flatMap(shell.signOut, outcome =>
 						Option.match(signOutProblem(outcome), {
 							onNone: () => Effect.succeed(true),
-							onSome: problem =>
-								AuthError.make({cause: Option.none(), message: problem, reason: AuthReason.cases.Unavailable.make({})})
+							onSome: problem => AuthError.make({message: problem, reason: AuthReason.cases.Unavailable.make({})})
 						})
 					)
 			)

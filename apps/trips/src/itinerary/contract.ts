@@ -51,12 +51,10 @@ export function flightDisappeared(after: FlightList, before: Option.Option<Fligh
 export type LocalBoard = typeof LocalBoard.Type
 export const LocalBoard = Schema.Struct({board: Board, signOut: Schema.Boolean})
 
-export type SavedTrips = typeof SavedTrips.Type
 // The whole board, travellers and tickets included, so a pass opens with no connection.
-export const SavedTrips = Schema.Struct({
-	documents: Board.fields.documents,
-	flights: Board.fields.flights.check(Schema.isMaxLength(1000))
-})
+export class SavedTrips extends Schema.Opaque<SavedTrips, {readonly brand: unique symbol}>()(
+	Schema.Struct({documents: Board.fields.documents, flights: Board.fields.flights.check(Schema.isMaxLength(1000))})
+) {}
 
 // Tickets of the flights ahead and those landed within the day; older ones stay on the server.
 export const keptTickets = Effect.fn('Itinerary.keptTickets')(function* (board: Board) {

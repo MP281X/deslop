@@ -12,7 +12,6 @@ import type {SwiftUI} from './swift-ui.ts'
 import {checkedActions} from '#src/shared/model.ts'
 import type {ToolbarActionOptions, ToolbarMenuItemOptions, ToolbarOptions} from '#src/shared/model.ts'
 
-type ButtonPress = typeof ButtonPress.Type
 const ButtonPress = Schema.Struct({target: Schema.Finite, timeStamp: Schema.Finite})
 
 export function iconModifiers(label: string) {

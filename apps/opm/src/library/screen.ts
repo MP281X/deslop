@@ -15,9 +15,9 @@ import {
 	isNewRelease,
 	keyOf,
 	readingAt,
-	readingOf
+	Position
 } from '#chapters/contract.ts'
-import type {ChapterIdentity, ChapterNumber, Position} from '#chapters/contract.ts'
+import type {ChapterIdentity, ChapterNumber} from '#chapters/contract.ts'
 import {PlaceState, baseOf, isPending, shownReading} from '#chapters/shared.ts'
 import type {PlannedSave, Progress, Places} from '#chapters/shared.ts'
 
@@ -185,7 +185,9 @@ export function finishedMarks(before: Places, after: Places, progress: Option.Op
 			after,
 			HashMap.get(entry[0]),
 			Option.match({
-				onNone: () => [Option.exists(progress, saved => readingOf(readingAt(saved.positions, entry[0])) === wanted)],
+				onNone: () => [
+					Option.exists(progress, saved => Position.reading(readingAt(saved.positions, entry[0])) === wanted)
+				],
 				onSome: next => {
 					if (next.sequence !== place.sequence || PlaceState.isAnyOf(['Saving'])(next.state)) return []
 					return [PlaceState.isAnyOf(['Saved'])(next.state)]
@@ -212,7 +214,7 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 	}
 	const latest = pipe(
 		entries,
-		Array.filter(chapter => readingOf(positionOf(chapter, saved)) !== 'unread'),
+		Array.filter(chapter => Position.reading(positionOf(chapter, saved)) !== 'unread'),
 		Array.map(chapter => chapter.number),
 		Array.match({
 			onEmpty: Option.none<ChapterNumber>,
@@ -223,7 +225,7 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 		const progress = positionOf(chapter, saved)
 		const cached = previous?.rows[index]
 		const mark = markState(chapter, saved)
-		const fresh = isNewRelease(readingOf(progress), chapter.number, latest)
+		const fresh = isNewRelease(Position.reading(progress), chapter.number, latest)
 		if (
 			cached !== undefined &&
 			previous?.now === now &&

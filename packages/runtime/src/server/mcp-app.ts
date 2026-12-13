@@ -93,7 +93,6 @@ export function appOnly(uri: AppUri) {
 	return {ui: {resourceUri: uri, visibility: ['app']}}
 }
 
-export type McpFragment = typeof McpFragment.Type
 export const McpFragment = Schema.Struct({html: Schema.String})
 
 // Only app-only reads carry markup. Hydration state stays on the server.

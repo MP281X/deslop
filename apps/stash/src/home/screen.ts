@@ -17,7 +17,6 @@ import {NoteId, NoteItem, NotesError, Page, RuleChange, TagItem, TagName} from '
 import {CaptureOffer, Clipboard, captureTarget, coverPath, openTarget, queryWords} from '#notes/shared.ts'
 import {tagLabel} from '#rules/shared.ts'
 
-type ReadFailure = typeof ReadFailure.Type
 const ReadFailure = Schema.Union([
 	AuthError,
 	NotesError,

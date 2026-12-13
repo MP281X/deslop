@@ -233,11 +233,7 @@ export class Sessions extends Context.Service<
 								WHERE id = ${id} AND lastSeenAt > ${cutoff(at)} RETURNING userId`
 							})()
 							if (Option.isNone(touched)) {
-								return yield* AuthError.make({
-									cause: Option.none(),
-									message: 'Sign in again.',
-									reason: AuthReason.cases.SignIn.make({})
-								})
+								return yield* AuthError.make({message: 'Sign in again.', reason: AuthReason.cases.SignIn.make({})})
 							}
 							const minute = minuteOf(at)
 							const accepted = allowed ? 1 : 0

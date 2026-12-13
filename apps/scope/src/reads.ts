@@ -72,7 +72,6 @@ export function keptNotice(read: AsyncResult.AsyncResult<unknown, unknown>, noun
 }
 
 // What Scope's toolbar and Back name: copying the trace's link, Back from a detail, all apps or one, a range, or a run of the operation.
-export type Action = typeof Action.Type
 export const Action = Schema.Union([
 	Schema.Literals(['copy-trace', 'dismissed', 'all-apps']),
 	Schema.TemplateLiteralParser(['app:', AppName]),
@@ -80,7 +79,6 @@ export const Action = Schema.Union([
 	Schema.TemplateLiteralParser(['trace:', TraceId])
 ])
 
-type RouteSpan = typeof RouteSpan.Type
 const RouteSpan = pipe(
 	Schema.TemplateLiteralParser([TraceId, ':', SpanId]),
 	Schema.decodeTo(Schema.toType(SpanLocator), {
@@ -209,7 +207,6 @@ export function openingApp(overview: ListOverview) {
 	)
 }
 
-type SavedScope = typeof SavedScope.Type
 const SavedScope = Schema.Struct({overview: ListOverview, range: TimeFrame})
 
 const makeReads = Effect.fnUntraced(function* () {

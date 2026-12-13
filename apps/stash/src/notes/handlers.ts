@@ -81,14 +81,12 @@ const Chunk = {
 	)
 }
 
-type Read = typeof Read.Type
 const Read = Schema.Struct({
 	markdown: Schema.String,
 	nextOffset: Schema.OptionFromOptionalKey(Schema.Natural),
 	pictures: Schema.Int
 })
 
-type SearchParams = typeof SearchParams.Type
 const SearchParams = Schema.Struct({
 	cursor: Schema.OptionFromOptionalKey(NotesCursor),
 	limit: pipe(
@@ -102,7 +100,6 @@ const SearchParams = Schema.Struct({
 	)
 })
 
-type NotesPage = typeof NotesPage.Type
 const NotesPage = Schema.Struct({...SearchParams.fields, more: Schema.OptionFromOptionalKey(Schema.Boolean)})
 
 export const notesTools = Toolkit.make(
@@ -176,7 +173,7 @@ export const notesTools = Toolkit.make(
 		.annotate(Tool.Strict, true)
 )
 
-const noPicture = NotesError.make({cause: Option.none(), message: 'No such picture.', reason: Option.none()})
+const noPicture = NotesError.make({message: 'No such picture.', reason: Option.none()})
 
 // A piece of a document, a picture cut in half left to the next piece, and where the next starts while one is left.
 function pieceOf(markdown: string, input: {limit: number; offset: number}) {

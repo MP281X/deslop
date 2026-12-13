@@ -51,10 +51,7 @@ export const importReceipts = Effect.gen(function* () {
 					const saved = Option.getOrUndefined(yield* find(id))
 					if (saved === undefined) return Option.none<BookingImport>()
 					if (saved.fingerprint !== fingerprint || saved.owner !== owner) {
-						return yield* FlightsError.make({
-							cause: Option.none(),
-							message: 'This import ID already belongs to a different ticket.'
-						})
+						return yield* FlightsError.make({message: 'This import ID already belongs to a different ticket.'})
 					}
 					// Never replay old traveller or document data over the current board.
 					return Option.some<BookingImport>({...saved.result, documents: [], replayed: true, upserted: []})

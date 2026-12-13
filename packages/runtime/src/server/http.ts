@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- NodeHttpServer takes Node's own server constructor.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- NodeHttpServer takes Node's own server constructor.
 import {createServer} from 'node:http'
 
 import {NodeHttpServer} from '@effect/platform-node'

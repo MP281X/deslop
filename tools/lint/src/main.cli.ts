@@ -9,7 +9,6 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 import {checkManifests} from '#manifests.ts'
 
-type Manifest = typeof Manifest.Type
 const Manifest = Schema.fromJsonString(Schema.Struct({version: Schema.String}))
 
 function nativePlacement(relative: string, name: string) {

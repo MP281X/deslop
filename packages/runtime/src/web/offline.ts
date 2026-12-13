@@ -1,6 +1,5 @@
 import {Schema} from 'effect'
 
-type AssetList = typeof AssetList.Type
 const AssetList = Schema.fromJsonString(Schema.Array(Schema.String))
 
 // The service worker runs this as plain JavaScript, without the Effect runtime.

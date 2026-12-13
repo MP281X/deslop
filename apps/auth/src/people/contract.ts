@@ -19,20 +19,21 @@ export const Account = Schema.Struct({
 	role: Role
 })
 
-export type Person = typeof Person.Type
-export const Person = Schema.Struct({
-	...Account.fields,
-	requestedAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
-	since: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
-})
+export class Person extends Schema.Opaque<Person, {readonly brand: unique symbol}>()(
+	Schema.Struct({
+		...Account.fields,
+		requestedAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
+		since: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
+	})
+) {}
 
 export type AdmitParams = typeof AdmitParams.Type
 export const AdmitParams = Schema.Struct({allow: Schema.Boolean, id: UserId})
 
-export class PeopleReadError extends Schema.TaggedError<PeopleReadError>()('PeopleReadError', {
-	cause: LocalCause,
-	message: Schema.String
-}) {}
+export class PeopleReadError extends Schema.TaggedError<PeopleReadError, {readonly brand: unique symbol}>()(
+	'PeopleReadError',
+	{cause: LocalCause, message: Schema.String}
+) {}
 
 export const PeopleRpcs = RpcGroup.make(
 	Rpc.make('people.watch', {error: PeopleReadError, stream: true, success: Schema.Array(Person)}).middleware(RpcAdmin),

@@ -17,13 +17,11 @@ const permitted: AccountRead = AsyncResult.success(Option.some(viewer))
 it('keeps the signed-in account on an outage but returns to sign-in on refusal', () => {
 	const previousSuccess = Option.some(permitted)
 	const outage = AsyncResult.failure(
-		Cause.fail(
-			AuthError.make({cause: Option.none(), message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})})
-		),
+		Cause.fail(AuthError.make({message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})})),
 		{previousSuccess}
 	)
 	const refusal = AsyncResult.failure(
-		Cause.fail(AuthError.make({cause: Option.none(), message: 'Refused', reason: AuthReason.cases.Refused.make({})})),
+		Cause.fail(AuthError.make({message: 'Refused', reason: AuthReason.cases.Refused.make({})})),
 		{previousSuccess}
 	)
 	assert.deepStrictEqual(signed(outage), Option.some(viewer))

@@ -183,7 +183,7 @@ it('refuses spending without a balance', () => { assert.isFalse(hasBudget(0)); a
 					{
 						'sample.test.ts': `import {assert, it} from '@effect/vitest'
 import {Effect, Schema} from 'effect'
-class NoteError extends Schema.TaggedError<NoteError>()('NoteError', {message: Schema.String}) {}
+class NoteError extends Schema.TaggedError<NoteError, {readonly brand: unique symbol}>()('NoteError', {message: Schema.String}) {}
 
 it.effect('reports a missing note', () => Effect.gen(function* () {
 const missing = yield* Effect.flip(NoteError.make({message: 'gone'}).asEffect())

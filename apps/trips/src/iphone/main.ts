@@ -103,7 +103,6 @@ function listen(attach: () => {remove: () => void}) {
 	return Effect.acquireRelease(Effect.sync(attach), subscription => Effect.sync(() => subscription.remove()))
 }
 
-type ActivityToken = typeof ActivityToken.Type
 const ActivityToken = Schema.Struct({value: Schema.String})
 
 const activation = Stream.callback<void>(queue =>

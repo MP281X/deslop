@@ -24,9 +24,7 @@ import {DeployError} from '#machine/contract.ts'
 import {NotificationPhone} from '#push/screen.ts'
 import {Workspace} from '#workspace/iphone.ts'
 
-type Token = typeof Token.Type
 const Token = Schema.Struct({data: Schema.String, type: Schema.Literal('ios')})
-type Payload = typeof Payload.Type
 const Payload = Schema.Struct({item: ItemId})
 
 function listen(register: () => {remove: () => void}) {

@@ -250,7 +250,6 @@ export function logRows(page: Option.Option<ReturnType<typeof diagnosticOf>>) {
 	}
 }
 
-type Wrapped = typeof Wrapped.Type
 const Wrapped = Schema.Record(Schema.String, Schema.Json)
 
 function urlLabel(url: URL) {

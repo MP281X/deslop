@@ -180,7 +180,6 @@ export class Grants extends Context.Service<
 		const http = yield* Effect.context<HttpClient.HttpClient>()
 		const browser = yield* makeFlow
 		const expired = AuthError.make({
-			cause: Option.none(),
 			message: 'The connection expired; connect it again',
 			reason: AuthReason.cases.Failed.make({})
 		})

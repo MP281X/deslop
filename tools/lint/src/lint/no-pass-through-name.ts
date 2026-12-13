@@ -229,6 +229,14 @@ export const empty = Function.constVoid
 export const signed = Function.constant(-1)
 export function patterns() { return Array.makeBy(2, () => /a/gu) }`
 					},
+					{
+						'sample.ts': `import {Effect} from 'effect'
+
+export const submit = Effect.fn('Sample.submit')(function* (load: Effect.Effect<string>, send: (text: string) => Effect.Effect<void>) {
+	const text = yield* load
+	yield* send(text)
+})`
+					},
 					{'sample.ts': 'export function doubleOf(value: number) { return value * 2 }'},
 					{
 						'sample.ts': `// Thirty days covers a month of reconnects.

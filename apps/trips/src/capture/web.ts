@@ -24,7 +24,7 @@ function offer(file: File) {
 	return new PickedBooking(
 		readTicketFile(file, {
 			image: encodeJpeg(file, {
-				canvasError: () => FlightsError.make({cause: Option.none(), message: 'The image canvas is not available.'}),
+				canvasError: () => FlightsError.make({message: 'The image canvas is not available.'}),
 				maxEdge: 1800,
 				quality: 0.88,
 				readError: imageReadError
@@ -43,10 +43,8 @@ function offer(file: File) {
 	)
 }
 
-type FileSelection = typeof FileSelection.Type
 const FileSelection = Schema.Struct({files: Schema.Array(Schema.instanceOf(File))})
 
-type TypedBooking = typeof TypedBooking.Type
 const TypedBooking = Schema.Struct({fields: Schema.Struct({text: Schema.String})})
 
 // The file, else the booking text, the page was pasted; several files at once are refused before any is read.

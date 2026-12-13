@@ -84,7 +84,6 @@ export function failureMessage(reason: FailureReason) {
 }
 
 // A server as the page shows it.
-export type ServerHost = typeof ServerHost.Type
 export const ServerHost = pipe(
 	Schema.NonEmptyString,
 	Schema.check(
@@ -117,7 +116,6 @@ export const WatchedConnection = Schema.Struct({
 	generation: ConnectionGeneration
 })
 
-type McpUsageBucket = typeof McpUsageBucket.Type
 const McpUsageBucket = Schema.Struct({at: DateTimeUtcFromFiniteMillis, calls: Schema.Int})
 export type McpUsageServer = typeof McpUsageServer.Type
 export const McpUsageServer = Schema.Struct({id: ServerId, series: Schema.Array(McpUsageBucket)})
@@ -129,22 +127,23 @@ export const McpUsageWindow = Schema.Struct({range: UsageRange, report: McpUsage
 export type ServerIdentity = typeof ServerIdentity.Type
 export const ServerIdentity = Schema.Struct(Struct.pick(WatchedConnection.fields, ['id', 'generation']))
 export const ConnectionsRpcs = RpcGroup.make(
-	Rpc.make('connections.add', {error: AuthError, payload: Schema.Struct({url: ServerUrl}), success: ConnectionItem}),
+	Rpc.make('connections.add', {error: AuthError, payload: {url: ServerUrl}, success: ConnectionItem}),
 	Rpc.make('connections.usage', {error: AuthError, payload: TimeFrame, stream: true, success: McpUsageWindow}),
 	Rpc.make('connections.watch', {error: AuthError, stream: true, success: Schema.Array(WatchedConnection)})
 )
 	.middleware(RpcAdmin)
 	.middleware(RpcMember)
 
-export class UpstreamError extends Schema.TaggedError<UpstreamError>()('UpstreamError', {cause: Schema.Defect()}) {}
+export class UpstreamError extends Schema.TaggedError<UpstreamError, {readonly brand: unique symbol}>()(
+	'UpstreamError',
+	{cause: Schema.Defect()}
+) {}
 
 // A failed upstream exchange reduced to a fixed reason before any log or span sees it, since an upstream's own text can carry a body or a token. Only a session the server no longer knows, or a refused bearer, proves the request never ran.
-export class UpstreamExchangeError extends Schema.TaggedError<UpstreamExchangeError>()('UpstreamExchangeError', {
-	expired: Schema.Boolean,
-	reason: FailureReason,
-	unauthorized: Schema.Boolean,
-	uncertain: Schema.Boolean
-}) {}
+export class UpstreamExchangeError extends Schema.TaggedError<UpstreamExchangeError, {readonly brand: unique symbol}>()(
+	'UpstreamExchangeError',
+	{expired: Schema.Boolean, reason: FailureReason, unauthorized: Schema.Boolean, uncertain: Schema.Boolean}
+) {}
 
 // One MCP server everyone with access shares, as its last discovery found it.
 export class Connection extends Model.Class<Connection>('Connection')({

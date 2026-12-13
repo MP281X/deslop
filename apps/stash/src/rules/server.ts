@@ -46,7 +46,6 @@ declare module 'effect/reactivity/Reactivity' {
 	}
 }
 
-type Revision = typeof Revision.Type
 const Revision = Schema.Struct({
 	createdAt: Schema.DateTimeUtcFromMillis,
 	revision: Schema.Int,
@@ -232,7 +231,6 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				const shown = yield* pageOf(tag)
 				if (shown.page.revision === 0 && Option.isNone(shown.page.definition)) {
 					return yield* NotesError.make({
-						cause: Option.none(),
 						message: 'No tag has this name; search_notes lists the tags notes carry.',
 						reason: Option.none()
 					})

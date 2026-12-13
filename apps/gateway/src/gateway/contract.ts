@@ -2,9 +2,7 @@ import {Schema} from 'effect'
 
 import {McpSchema} from 'effect/ai'
 
-export type ToolArguments = typeof ToolArguments.Type
 export const ToolArguments = Schema.Record(Schema.String, Schema.Unknown)
-export type ToolRequest = typeof ToolRequest.Type
 export const ToolRequest = Schema.Union([
 	// Answering these needs the servers' tools and pages first: initialize and server/discover advertise the resources capability only once a page is registered.
 	Schema.Struct({method: Schema.Literals(['initialize', 'server/discover', 'tools/list', 'resources/read'])}),

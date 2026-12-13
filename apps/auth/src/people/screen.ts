@@ -45,7 +45,6 @@ const Answer = pipe(
 )
 
 // What Auth's toolbar names: the home's range, or an answer to a person waiting.
-export type Choice = typeof Choice.Type
 export const Choice = Schema.Union([TimeFrame, Answer])
 
 // The people an admin sees, the answer to a request for access and the person they are asked to confirm denying, with the messages that fill them.

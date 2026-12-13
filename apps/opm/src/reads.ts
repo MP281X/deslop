@@ -37,7 +37,6 @@ import {NOTHING_SAVED, chapterSnapshot} from '#offline/screen.ts'
 import {progressWrites} from '#progress/screen.ts'
 import type {ChapterBundle} from '#push/contract.ts'
 
-type ReadError = typeof ReadError.Type
 const ReadError = Schema.Union([
 	AuthError,
 	ChaptersError,
@@ -163,11 +162,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		Effect.fnUntraced(function* (update, active) {
 			const context = yield* AtomRegistry.getResult(owner, Client.runtime)
 			if (!active()) {
-				return yield* AuthError.make({
-					cause: Option.none(),
-					message: 'The account changed',
-					reason: AuthReason.cases.Refused.make({})
-				})
+				return yield* AuthError.make({message: 'The account changed', reason: AuthReason.cases.Refused.make({})})
 			}
 			return yield* Client.pipe(
 				Effect.flatMap(call => call('chapters.write', update)),
@@ -194,11 +189,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			const registry = yield* AtomRegistry.AtomRegistry
 			const context = yield* AtomRegistry.getResult(registry, Client.runtime)
 			if (!isSignedIn(registry, generation)) {
-				return yield* AuthError.make({
-					cause: Option.none(),
-					message: 'The account changed',
-					reason: AuthReason.cases.Refused.make({})
-				})
+				return yield* AuthError.make({message: 'The account changed', reason: AuthReason.cases.Refused.make({})})
 			}
 			yield* Client.pipe(
 				Effect.flatMap(call => call('push.register', {bundle, kind: 'alert', token: Redacted.make(token)})),

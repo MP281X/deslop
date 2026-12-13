@@ -45,8 +45,6 @@ export function commandRunner(spawner: ChildProcessSpawner.ChildProcessSpawner['
 
 export type Command = ReturnType<typeof commandRunner>
 
-type Unit = typeof Unit.Type
-
 const Unit = Schema.Struct({active: Schema.String, description: Schema.String, sub: Schema.String, unit: UnitId})
 
 // The units of these names that are owned apps.
@@ -59,12 +57,10 @@ export function appDetails(command: Command, names: readonly UnitId[]) {
 		Effect.map(ownedUnits),
 		Effect.flatMap(report => {
 			if (Array.every(names, name => HashSet.has(report.checked, name))) return Effect.succeed(report.owned)
-			return DeployError.make({cause: Option.none(), message: 'App ownership could not be read'})
+			return DeployError.make({message: 'App ownership could not be read'})
 		})
 	)
 }
-
-type TimerMicros = typeof TimerMicros.Type
 
 const TimerMicros = Schema.Finite.check(Schema.isBetween({maximum: 2 ** 53 - 1, minimum: 1}))
 
@@ -193,11 +189,7 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 	)
 })
 
-type CpuTicks = typeof CpuTicks.Type
-
 const CpuTicks = Schema.Array(Schema.FiniteFromString)
-
-type ResidentMemoryFromKiB = typeof ResidentMemoryFromKiB.Type
 
 const ResidentMemoryFromKiB = pipe(
 	Schema.FiniteFromString,
@@ -220,15 +212,11 @@ export type ProcessReading = {
 
 export type ProcessMeasurement = {records: readonly ProcessReading[]; time: DateTime.Utc; total: Duration.Duration}
 
-type ProcessStatus = typeof ProcessStatus.Type
-
 const ProcessStatus = Schema.Struct({
 	memory: ResidentMemoryFromKiB,
 	parent: ProcessIdFromString,
 	pid: ProcessIdFromString
 })
-
-type ProcessCounters = typeof ProcessCounters.Type
 
 const ProcessCounters = Schema.Struct({
 	start: Schema.FiniteFromString,

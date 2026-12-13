@@ -55,7 +55,6 @@ import {byDeparture} from './shared.ts'
 
 import {trackingIdentity} from '#tracking/status.ts'
 
-type Airport = typeof Airport.Type
 const Airport = Schema.Struct({
 	city: Schema.String,
 	iata: PlaceCode,
@@ -111,7 +110,7 @@ export class Places extends Context.Service<
 						yield* Effect.mapError(index, cause => importOutage('The airport list could not be read.', cause)),
 						Record.get(PlaceCode.make(String.toUpperCase(String.trim(code)))),
 						Effect.fromOption,
-						Effect.mapError(() => FlightsError.make({cause: Option.none(), message: `Unknown airport code ${code}.`}))
+						Effect.mapError(() => FlightsError.make({message: `Unknown airport code ${code}.`}))
 					)
 					return {
 						bay: Option.none(),
@@ -279,7 +278,6 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 					duration: channel === 'share' ? '210 seconds' : '45 seconds',
 					orElse: () =>
 						ImportError.make({
-							cause: Option.none(),
 							issues: Option.none(),
 							message: 'Reading the booking took too long. No segments were saved.',
 							reason: 'preparation-timeout'
@@ -292,7 +290,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				yield* Effect.annotateCurrentSpan('documentId', id)
 				const found = yield* asFlightsError(documents.find(id))
 				if (Option.isNone(found)) {
-					return yield* FlightsError.make({cause: Option.none(), message: 'The booking file was not found.'})
+					return yield* FlightsError.make({message: 'The booking file was not found.'})
 				}
 				return found.value
 			}),

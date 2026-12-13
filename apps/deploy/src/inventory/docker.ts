@@ -3,14 +3,8 @@ import {Array, Effect, Function, Number, Option, Schema, String, pipe} from 'eff
 import {InventoryItem, ItemId} from './contract.ts'
 import type {Command} from './sources.ts'
 
-type ContainerId = typeof ContainerId.Type
-
-const ContainerId = Schema.brand('DeployContainerId')(Schema.String)
-
-type Container = typeof Container.Type
-
 const Container = Schema.Struct({
-	ID: ContainerId,
+	ID: Schema.brand('DeployContainerId')(Schema.String),
 	Labels: Schema.OptionFromOptionalKey(Schema.String),
 	Names: Schema.String,
 	Ports: Schema.String,

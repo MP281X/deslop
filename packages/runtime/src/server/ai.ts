@@ -12,12 +12,14 @@ import {AI_APP_HEADER, AiApp} from '#shared/ai.ts'
 import {ON_BEHALF_HEADER} from '#shared/auth.ts'
 import type {UserId} from '#shared/auth.ts'
 
-export class AiUnavailableError extends Schema.TaggedError<AiUnavailableError>()('AiUnavailableError', {
-	cause: Schema.OptionFromOptional(Schema.Defect()),
-	message: Schema.String
-}) {}
+export class AiUnavailableError extends Schema.TaggedError<AiUnavailableError, {readonly brand: unique symbol}>()(
+	'AiUnavailableError',
+	{
+		cause: Schema.OptionFromOptional(Schema.Defect()).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+		message: Schema.String
+	}
+) {}
 
-type Refusal = typeof Refusal.Type
 const Refusal = Schema.fromJsonString(Schema.Struct({error: Schema.Struct({message: Schema.String})}))
 
 // Gateway's instruction reaches the person even when a provider client keeps it in an unknown error's body.
@@ -72,8 +74,7 @@ export class AiGateway extends Context.Service<
 			const apiUrl = pipe(
 				(yield* Origins).domain,
 				Option.match({
-					onNone: () =>
-						Effect.fail(AiUnavailableError.make({cause: Option.none(), message: 'AI processing is unavailable.'})),
+					onNone: () => Effect.fail(AiUnavailableError.make({message: 'AI processing is unavailable.'})),
 					onSome: domain => Effect.succeed(new URL('/ai', domain.gateway).href)
 				}),
 				Effect.withSpan('AiGateway.apiUrl')

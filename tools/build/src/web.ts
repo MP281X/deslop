@@ -30,7 +30,7 @@ const FIRST_PAINT = `${HOUSE}{${tokens('light')};color-scheme:light dark;backgro
 ${HOUSE} body{margin:0}
 @media ${preference('dark')}{${HOUSE}{${tokens('dark')}}}`
 
-class WebBuildError extends Schema.TaggedError<WebBuildError>()('WebBuildError', {
+class WebBuildError extends Schema.TaggedError<WebBuildError, {readonly brand: unique symbol}>()('WebBuildError', {
 	cause: Schema.Defect(),
 	message: Schema.String
 }) {}

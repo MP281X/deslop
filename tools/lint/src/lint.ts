@@ -5,6 +5,7 @@ import {definePlugin} from 'vite-plus/lint/plugins'
 import type {Plugin} from 'vite-plus/lint/plugins'
 
 import {DECLINED} from '#declined.ts'
+import {effectRules} from '#effect-rules.ts'
 import {
 	RESTRICTED_PROPERTIES,
 	appUiImports,
@@ -38,7 +39,9 @@ export const lint: OxlintConfig & {
 			excludeFiles: ['**/*.test.ts'],
 			files: ['**/*'],
 			rules: {
+				// The production check covers generators too. In tests only generator calls need the typed error channel.
 				'effecttsgo/schema-sync': 'error',
+				'effecttsgo/schema-sync-in-effect': 'off',
 				'eslint/no-restricted-properties': [
 					'error',
 					...RESTRICTED_PROPERTIES,
@@ -306,6 +309,7 @@ export const lint: OxlintConfig & {
 		'oxc/number-arg-out-of-range': 'error',
 		'oxc/only-used-in-recursion': 'error',
 		'oxc/uninvoked-array-callback': 'error',
+		...effectRules,
 		...typescriptRules,
 		'unicorn/catch-error-name': 'error',
 		'unicorn/consistent-empty-array-spread': 'error',

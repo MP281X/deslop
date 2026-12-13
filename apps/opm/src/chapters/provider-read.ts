@@ -7,14 +7,17 @@ import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import type {Provider, ProviderStage} from './sources.ts'
 
-export class ProviderReadError extends Schema.TaggedError<ProviderReadError>()('ProviderReadError', {
-	cause: Schema.Union([
-		Schema.declare(HttpClientError.isHttpClientError),
-		Schema.declare(Cause.isTimeoutError),
-		Schema.declare(Schema.isSchemaError)
-	]),
-	url: Schema.String
-}) {}
+export class ProviderReadError extends Schema.TaggedError<ProviderReadError, {readonly brand: unique symbol}>()(
+	'ProviderReadError',
+	{
+		cause: Schema.Union([
+			Schema.declare(HttpClientError.isHttpClientError),
+			Schema.declare(Cause.isTimeoutError),
+			Schema.declare(Schema.isSchemaError)
+		]),
+		url: Schema.String
+	}
+) {}
 
 function pageRequest(url: string) {
 	return HttpClientRequest.get(url, {

@@ -151,6 +151,15 @@ function nextUse(
 	const reads = Array.filter(variable.references, ref => ref.isRead())
 	const read = reads[0]?.identifier
 	if (reads.length !== 1 || read === undefined || read.range[0] < next.range[0] || read.range[1] > next.range[1]) return
+	// Inlining a suspended read into the next effect buries the order of the two operations.
+	if (
+		read.parent.type === 'CallExpression' &&
+		read.parent.callee !== read &&
+		suspends(context, init) &&
+		suspends(context, next)
+	) {
+		return
+	}
 	if (changesEvaluation(context, read, init, {destructured: name !== id})) return
 	if (eager(context, read, next, {inert: name === id && stable(context, init)})) return name
 	return undefined

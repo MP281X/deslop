@@ -146,7 +146,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 				}
 				// The archive and the indexes were still read; the round reports the outage.
 				if (round.readerOutage) {
-					return yield* ChaptersError.make({cause: Option.none(), message: 'Neither chapter reader could be read.'})
+					return yield* ChaptersError.make({message: 'Neither chapter reader could be read.'})
 				}
 			})
 		)

@@ -5,7 +5,7 @@ import {Model} from 'effect/schema'
 
 import {AuthError} from '@deslop/runtime/shared/auth'
 
-export class ItemsError extends Schema.TaggedError<ItemsError>()('ItemsError', {
+export class ItemsError extends Schema.TaggedError<ItemsError, {readonly brand: unique symbol}>()('ItemsError', {
 	cause: Schema.OptionFromOptional(Schema.Defect()),
 	message: Schema.String
 }) {}

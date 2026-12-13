@@ -17,7 +17,6 @@ export type MetricTemporality = typeof MetricTemporality.Type
 export const MetricTemporality = Schema.Literals([1, 2])
 
 // SQLite compares the encoded labels as text. Use the same key for an export, a stored series and a gauge across runs.
-// oxlint-disable-next-line no-restricted-properties -- The branded label record owns the JSON codec shared by migration, ingestion and gauge grouping.
 export class MetricAttributes extends Schema.Opaque<MetricAttributes, {readonly brand: unique symbol}>()(Attributes) {
 	// OTLP also permits nested maps. The JSON replacer visits each object and leaves ordered arrays alone.
 	static readonly json = Schema.fromJsonString(this, {
@@ -105,11 +104,9 @@ export type MetricQuery = typeof MetricQuery.Type
 export const MetricQuery = Schema.Struct({app: AppName, name: Schema.NonEmptyString, range: TimeFrame})
 
 // One slot of a metric's chart: the slot's number from the epoch, and what it held. A histogram's slot holds its p95, the least it can be when nothing bounds it above, and 0 when its buckets say nothing.
-export type MetricPoint = typeof MetricPoint.Type
 export const MetricPoint = Schema.Struct({at: Schema.Int, value: Schema.Finite})
 
 // One series' figure under a label value, such as one method's p95.
-export type MetricLabelValue = typeof MetricLabelValue.Type
 export const MetricLabelValue = Schema.Struct({
 	// The observations the figure rests on, when the kind has them.
 	count: Schema.Int,
@@ -118,7 +115,6 @@ export const MetricLabelValue = Schema.Struct({
 	value: Schema.String
 })
 
-export type MetricLabel = typeof MetricLabel.Type
 export const MetricLabel = Schema.Struct({key: Schema.String, values: Schema.Array(MetricLabelValue)})
 
 export type MetricDetail = typeof MetricDetail.Type

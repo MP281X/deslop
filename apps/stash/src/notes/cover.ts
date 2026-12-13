@@ -22,11 +22,7 @@ export const coverFiles = Effect.fn('Cover.coverFiles')(function* (directory: st
 				Option.match({
 					onNone: () =>
 						Effect.fail(
-							NotesError.make({
-								cause: Option.none(),
-								message: 'This note has no preview image at this revision.',
-								reason: Option.none()
-							})
+							NotesError.make({message: 'This note has no preview image at this revision.', reason: Option.none()})
 						),
 					onSome: type => Effect.map(fs.readFile(locate(note.id, revision)), bytes => ({bytes, type}))
 				})

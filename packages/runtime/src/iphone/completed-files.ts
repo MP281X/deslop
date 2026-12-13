@@ -59,10 +59,10 @@ export type FileRequest = {
 }
 type OpenFile<F> = {readonly current: () => boolean; readonly source: F; readonly stored: F}
 
-export class CompletedFileError extends Schema.TaggedError<CompletedFileError>()('CompletedFileError', {
-	cause: Schema.Defect(),
-	network: Schema.Boolean
-}) {}
+export class CompletedFileError extends Schema.TaggedError<CompletedFileError, {readonly brand: unique symbol}>()(
+	'CompletedFileError',
+	{cause: Schema.Defect(), network: Schema.Boolean}
+) {}
 
 function erase(path: {delete: () => void; exists: boolean}) {
 	if (path.exists) path.delete()

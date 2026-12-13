@@ -59,7 +59,7 @@ jobs:
         run: vp run build
       - name: Test
         run: vp run test
-      # The templates get only a syntax pass in check; generate both as `vp create` does and hold them to the whole preset. Never on a release, which publishes apps/*.
+      # Check the generated projects again after name substitution and workspace installation.
       - name: Generate, build and type-check an app and a package
         if: github.event_name == 'pull_request' && github.event.action != 'closed'
         run: |

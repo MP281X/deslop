@@ -124,23 +124,19 @@ export const reconcileTailnet = Effect.fn('Publication.reconcileTailnet')(functi
 						)
 						if (entry.publish && (funnel || (present && !ownsMapping(current, entry.row)))) {
 							return yield* DeployError.make({
-								cause: Option.none(),
 								message: 'This Tailscale mapping was changed outside Deploy, so Deploy leaves it alone'
 							})
 						}
 						if (entry.publish && !present) {
 							yield* Effect.ensuring(proxies.serve(entry.row.port), invalidate)
 							if (!ownsMapping(yield* status, entry.row)) {
-								return yield* DeployError.make({
-									cause: Option.none(),
-									message: 'Tailscale configured a different hostname or target'
-								})
+								return yield* DeployError.make({message: 'Tailscale configured a different hostname or target'})
 							}
 						}
 						if (!entry.publish && present && ownsMapping(current, entry.row)) {
 							yield* Effect.ensuring(proxies.unserve(entry.row.port), invalidate)
 							if (ownsMapping(yield* status, entry.row)) {
-								return yield* DeployError.make({cause: Option.none(), message: 'Tailscale still serves this mapping'})
+								return yield* DeployError.make({message: 'Tailscale still serves this mapping'})
 							}
 						}
 						if (entry.row.state === 'removing') yield* deleting(entry.row.name)

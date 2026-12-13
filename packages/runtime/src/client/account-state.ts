@@ -14,7 +14,6 @@ import type {Account} from '#shared/schema.ts'
 type AccountResult = AsyncResult.AsyncResult<Account, AuthError>
 
 const notCurrent = AuthError.make({
-	cause: Option.none(),
 	message: 'The account changed; try again',
 	reason: AuthReason.cases.Refused.make({})
 })

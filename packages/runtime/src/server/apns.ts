@@ -32,10 +32,8 @@ import type {ApnsPriority, ApnsPushType, ApnsToken} from '#shared/apns.ts'
 import {keyedLock} from '#shared/keyed-lock.ts'
 import {DateTimeUtcFromSeconds} from '#shared/time.ts'
 
-type JwtClaims = typeof JwtClaims.Type
 const JwtClaims = Schema.fromJsonString(Schema.Struct({iat: DateTimeUtcFromSeconds, iss: Schema.String}))
 
-type Refusal = typeof Refusal.Type
 const Refusal = Schema.Struct({reason: Schema.String})
 
 type Target = {bundle: string; token: Redacted.Redacted<ApnsToken>}

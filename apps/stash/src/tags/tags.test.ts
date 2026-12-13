@@ -4,7 +4,7 @@ import {Array, Effect, Exit, Option, String} from 'effect'
 
 import {cited, normalizeOrganization, reconcileOrganization} from './tags.ts'
 
-import {NoteId, TagName, tagSymbolOf} from '#notes/contract.ts'
+import {NoteId, TagDefinition, TagName, tagSymbolOf} from '#notes/contract.ts'
 
 const ANSWER = {definitions: [], lessons: [], summary: '', title: 'Note'}
 
@@ -18,7 +18,11 @@ it.effect(
 		})
 		assert.deepStrictEqual(normalized.tags, [TagName.make('web-design'), TagName.make('digital-marketing')])
 		assert.deepStrictEqual(normalized.definitions, [
-			{definition: 'Pages about design.', symbol: tagSymbolOf('web-design'), tag: TagName.make('web-design')}
+			TagDefinition.make({
+				definition: 'Pages about design.',
+				symbol: tagSymbolOf('web-design'),
+				tag: TagName.make('web-design')
+			})
 		])
 		for (const tag of ['###', String.repeat('İ', 40)]) {
 			assert.isTrue(Exit.isFailure(yield* Effect.exit(normalizeOrganization({...ANSWER, tags: [tag]}))))

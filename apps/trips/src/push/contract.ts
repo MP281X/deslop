@@ -10,7 +10,7 @@ import {LocalCause} from '@deslop/runtime/shared/cause'
 
 import {FlightId} from '#flights/contract.ts'
 
-export class PushError extends Schema.TaggedError<PushError>()('PushError', {
+export class PushError extends Schema.TaggedError<PushError, {readonly brand: unique symbol}>()('PushError', {
 	cause: LocalCause,
 	message: Schema.String
 }) {}

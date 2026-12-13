@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, HashMap, Option, pipe} from 'effect'
 
-import {ChapterNumber, keyOf} from './contract.ts'
+import {ChapterNumber, Position, keyOf} from './contract.ts'
 import type {ChapterEntry, ProgressPoint, Series} from './contract.ts'
 import {chapterRows, latestOf} from './mcp.ts'
 
@@ -17,7 +17,7 @@ function entry(series: Series, number: number) {
 	} satisfies ChapterEntry
 }
 
-function point(series: Series, number: number, at: {done: boolean; page: number}) {
+function point(series: Series, number: number, at: Position) {
 	return {
 		key: keyOf({number: ChapterNumber.make(number), series}),
 		reading: Option.some(at),
@@ -34,7 +34,10 @@ const entries = [
 ]
 const positions = HashMap.fromIterable(
 	Array.map(
-		[point('manga', 200, {done: true, page: 19}), point('manga', 201, {done: false, page: 4})],
+		[
+			point('manga', 200, Position.make({done: true, page: 19})),
+			point('manga', 201, Position.make({done: false, page: 4}))
+		],
 		found => [found.key, found] as const
 	)
 )
@@ -72,7 +75,7 @@ it('gives a chapter its reading state and page count, without its page or cover 
 it('treats a chapter opened at its first page as reading, as the shelf does', () => {
 	const opened = HashMap.make([
 		keyOf({number: ChapterNumber.make(150), series: 'webcomic'}),
-		point('webcomic', 150, {done: false, page: 0})
+		point('webcomic', 150, Position.make({done: false, page: 0}))
 	])
 	const rows = chapterRows(entries, opened)
 	assert.deepStrictEqual(

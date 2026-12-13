@@ -18,7 +18,6 @@ import {Search} from './server.ts'
 
 import {TelemetryError} from '#telemetry/contract.ts'
 
-type TextWindow = typeof TextWindow.Type
 const TextWindow = Schema.Struct({
 	textLimit: pipe(
 		Schema.Int.check(Schema.isBetween({maximum: 8000, minimum: 1})),
@@ -27,7 +26,6 @@ const TextWindow = Schema.Struct({
 	textOffset: pipe(Schema.Natural, Schema.withDecodingDefaultTypeKey(Effect.succeed(0)))
 })
 
-type AttributeWindow = typeof AttributeWindow.Type
 const AttributeWindow = Schema.Struct({
 	attribute: Schema.OptionFromOptionalKey(Schema.String),
 	attributeCursor: Schema.OptionFromOptionalKey(Schema.String)

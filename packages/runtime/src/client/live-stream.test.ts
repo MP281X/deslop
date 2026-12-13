@@ -14,12 +14,8 @@ import type {FirstValue} from '#shared/telemetry.ts'
 
 type Read = Stream.Stream<string, AuthError>
 
-const unavailable = AuthError.make({
-	cause: Option.none(),
-	message: 'Auth is down',
-	reason: AuthReason.cases.Unavailable.make({})
-})
-const denied = AuthError.make({cause: Option.none(), message: 'Not allowed', reason: AuthReason.cases.Refused.make({})})
+const unavailable = AuthError.make({message: 'Auth is down', reason: AuthReason.cases.Unavailable.make({})})
+const denied = AuthError.make({message: 'Not allowed', reason: AuthReason.cases.Refused.make({})})
 const dropped = Stream.fail(unavailable)
 
 const openRead = Effect.fnUntraced(function* (
@@ -149,9 +145,7 @@ it.effect(
 it.effect(
 	'reopens a read that failed for good after 2 seconds, then 4, and never after a refusal',
 	Effect.fnUntraced(function* () {
-		const failed = Stream.fail(
-			AuthError.make({cause: Option.none(), message: 'Broken', reason: AuthReason.cases.Failed.make({})})
-		)
+		const failed = Stream.fail(AuthError.make({message: 'Broken', reason: AuthReason.cases.Failed.make({})}))
 		const read = yield* openRead([failed, failed, Stream.make('back')])
 
 		yield* TestClock.adjust('2 seconds')

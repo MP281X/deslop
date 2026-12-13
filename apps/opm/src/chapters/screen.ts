@@ -14,7 +14,6 @@ import {denied} from '#offline/screen.ts'
 
 export const emptyPositions = HashMap.empty<ChapterKey, ProgressPoint>()
 
-type ReadingState = typeof ReadingState.Type
 const ReadingState = Schema.Struct({
 	// The pager rests on the place of a next chapter whose pages have not arrived.
 	edge: Schema.Boolean,
@@ -27,7 +26,6 @@ const ReadingState = Schema.Struct({
 	strip: Schema.Array(ReadingChapter)
 })
 
-export type ReaderSize = typeof ReaderSize.Type
 export const ReaderSize = Schema.Struct({height: Schema.Finite, width: Schema.Finite})
 
 export const chaptersFields = {

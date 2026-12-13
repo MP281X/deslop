@@ -46,7 +46,7 @@ const admin = Brand.nominal<Admin>()
 
 export const requireAdmin = Effect.fn('Auth.requireAdmin')(function* (user: User, message: string) {
 	if (user.admin) return admin(user)
-	return yield* AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.Refused.make({})})
+	return yield* AuthError.make({message, reason: AuthReason.cases.Refused.make({})})
 })
 
 // What a request carries for Auth: the address the runtime derived, the shared browser cookie and an app's on-behalf claim.
@@ -161,9 +161,9 @@ export class Auth extends Context.Service<
 						if (response.status === 401 || response.status === 403) {
 							const message = Option.getOrElse(yield* Effect.option(response.text), Function.constant('Sign in first'))
 							if (response.status === 403) {
-								return yield* AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.Refused.make({})})
+								return yield* AuthError.make({message, reason: AuthReason.cases.Refused.make({})})
 							}
-							return yield* AuthError.make({cause: Option.none(), message, reason: AuthReason.cases.SignIn.make({})})
+							return yield* AuthError.make({message, reason: AuthReason.cases.SignIn.make({})})
 						}
 						return yield* HttpClientResponse.schemaBodyJson(Account)(yield* HttpClientResponse.filterStatusOk(response))
 					})

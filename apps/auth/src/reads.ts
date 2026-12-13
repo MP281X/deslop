@@ -17,7 +17,6 @@ import {RpcContracts} from '#contracts'
 import {SignedAccount} from '#identity/contract.ts'
 import {AdmitParams, PeopleReadError, Person} from '#people/contract.ts'
 
-type AuthReadFailure = typeof AuthReadFailure.Type
 export const AuthReadFailure = Schema.Union([
 	AuthError,
 	RpcClientError.RpcClientError,
@@ -71,7 +70,6 @@ export function readValue<A, E>(result: AsyncResult.AsyncResult<A, E>) {
 	return AsyncResult.value(result)
 }
 
-type SavedDirectory = typeof SavedDirectory.Type
 const SavedDirectory = Schema.Struct({
 	people: Schema.Array(Person),
 	viewer: SignedAccount.mapFields(Struct.omit(['signOut']))

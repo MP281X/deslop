@@ -24,54 +24,55 @@ export const Glyph = Schema.Literals([
 ])
 
 // What the day's one Live Activity shows: the current leg and upcoming connections that fit, their steps and a progress line. The phone picks the step whose moment is next and counts down to it, so the countdown and the line keep running offline; an update only changes times, gates, platforms and problems. ActivityKit allows 4 KB per update.
-export type ActivityProps = typeof ActivityProps.Type
-export const ActivityProps = Schema.Struct({
-	delay: DurationFromMinutes,
-	// Once every step passed: how the day ended.
-	done: Schema.Struct({glyph: Glyph, verb: Schema.String}),
-	freshUntil: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
-	gate: Schema.OptionFromOptionalKey(Schema.String),
-	// Where each leg leaves from and arrives, at what time, and its service.
-	legs: Schema.Array(
-		Schema.Struct({
-			arrives: Schema.String,
-			departs: Schema.String,
-			from: Schema.String,
-			glyph: Glyph,
-			position: Schema.OptionFromOptionalKey(Schema.String),
-			status: Schema.OptionFromOptionalKey(Schema.String),
-			title: Schema.String,
-			to: Schema.String
-		})
-	),
-	line: Schema.Struct({
-		end: DateTimeUtcFromFiniteMillis,
-		parts: Schema.Array(
-			Schema.Struct({from: DateTimeUtcFromFiniteMillis, moving: Schema.Boolean, to: DateTimeUtcFromFiniteMillis})
+export class ActivityProps extends Schema.Opaque<ActivityProps, {readonly brand: unique symbol}>()(
+	Schema.Struct({
+		delay: DurationFromMinutes,
+		// Once every step passed: how the day ended.
+		done: Schema.Struct({glyph: Glyph, verb: Schema.String}),
+		freshUntil: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
+		gate: Schema.OptionFromOptionalKey(Schema.String),
+		// Where each leg leaves from and arrives, at what time, and its service.
+		legs: Schema.Array(
+			Schema.Struct({
+				arrives: Schema.String,
+				departs: Schema.String,
+				from: Schema.String,
+				glyph: Glyph,
+				position: Schema.OptionFromOptionalKey(Schema.String),
+				status: Schema.OptionFromOptionalKey(Schema.String),
+				title: Schema.String,
+				to: Schema.String
+			})
 		),
-		start: DateTimeUtcFromFiniteMillis,
-		ticks: Schema.Array(DateTimeUtcFromFiniteMillis)
-	}),
-	// Where the day stood when the server last looked, which makes a change urgent.
-	phase: FlightPhase,
-	steps: Schema.Array(
-		Schema.Struct({
-			at: DateTimeUtcFromFiniteMillis,
-			compact: Schema.OptionFromOptionalKey(Schema.String),
-			// The seat and boarding point, including a printed bus bay.
-			detail: Schema.String,
-			// The gate or platform moved.
-			detailWarn: Schema.Boolean,
-			glyph: Glyph,
-			// Which of `legs` the step is on.
-			leg: Schema.Int,
-			// Beside the countdown: the connection after the leg, if any.
-			next: Schema.String,
-			problem: Schema.OptionFromOptionalKey(Schema.String),
-			verb: Schema.String
-		})
-	)
-})
+		line: Schema.Struct({
+			end: DateTimeUtcFromFiniteMillis,
+			parts: Schema.Array(
+				Schema.Struct({from: DateTimeUtcFromFiniteMillis, moving: Schema.Boolean, to: DateTimeUtcFromFiniteMillis})
+			),
+			start: DateTimeUtcFromFiniteMillis,
+			ticks: Schema.Array(DateTimeUtcFromFiniteMillis)
+		}),
+		// Where the day stood when the server last looked, which makes a change urgent.
+		phase: FlightPhase,
+		steps: Schema.Array(
+			Schema.Struct({
+				at: DateTimeUtcFromFiniteMillis,
+				compact: Schema.OptionFromOptionalKey(Schema.String),
+				// The seat and boarding point, including a printed bus bay.
+				detail: Schema.String,
+				// The gate or platform moved.
+				detailWarn: Schema.Boolean,
+				glyph: Glyph,
+				// Which of `legs` the step is on.
+				leg: Schema.Int,
+				// Beside the countdown: the connection after the leg, if any.
+				next: Schema.String,
+				problem: Schema.OptionFromOptionalKey(Schema.String),
+				verb: Schema.String
+			})
+		)
+	})
+) {}
 
 // Alternate the two storage slots at each handover, however long the journey.
 export type Leg = typeof Leg.Type
@@ -136,7 +137,7 @@ export const RunningActivities = Schema.Array(RunningActivity)
 export const ActivitiesRpcs = RpcGroup.make(
 	Rpc.make('activities.running', {
 		error: PushError,
-		payload: Schema.Struct({bundle: PushBundle, phone: PhoneId}),
+		payload: {bundle: PushBundle, phone: PhoneId},
 		success: RunningActivities
 	})
 ).middleware(RpcMember)

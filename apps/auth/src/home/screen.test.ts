@@ -169,9 +169,7 @@ it('keeps the list waiting until the requests have arrived, and says when an adm
 			...modelOf([phone], AsyncResult.success([]), '24h'),
 			account: AsyncResult.success(Option.some(admin)),
 			people: AsyncResult.failure(
-				Cause.fail(
-					AuthError.make({cause: Option.none(), message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})})
-				)
+				Cause.fail(AuthError.make({message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})}))
 			)
 		},
 		now,
@@ -186,9 +184,7 @@ it('keeps the list waiting until the requests have arrived, and says when an adm
 
 it('keeps the rows of a read that failed to refresh and says the figures may be out of date', () => {
 	const stale = AsyncResult.failure(
-		Cause.fail(
-			AuthError.make({cause: Option.none(), message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})})
-		),
+		Cause.fail(AuthError.make({message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})})),
 		{previousSuccess: Option.some(AsyncResult.success([]))}
 	)
 	const home = homeOf({...modelOf([phone], AsyncResult.success([]), '24h'), requests: stale}, now, Option.some(viewer))

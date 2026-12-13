@@ -9,11 +9,11 @@ import {
 	ProgressVersion,
 	ReadingIntent,
 	ReadingSave,
-	committedReading,
+	Position,
 	keyOf,
 	readingAt
 } from './contract.ts'
-import type {ChapterList, ChapterNumber, Position, ProgressEvent, ReadingChapter} from './contract.ts'
+import type {ChapterList, ChapterNumber, ProgressEvent, ReadingChapter} from './contract.ts'
 
 // Whether the reader is wide enough to lay two pages side by side, like a book.
 export function bookOf(size: {height: number; width: number}) {
@@ -149,7 +149,7 @@ export function baseOf(progress: Progress, key: ChapterKey): ProgressVersion {
 
 // What a place would commit over the given position, when its chapter still has the page.
 function intended(place: Place, committed: Option.Option<Position>) {
-	return Result.getSuccess(committedReading(place.intent, place.pages, committed))
+	return Result.getSuccess(Position.commit(place.intent, place.pages, committed))
 }
 
 export function isPending(place: Place) {
@@ -256,7 +256,7 @@ export class PageDevice extends Context.Service<
 	}
 >()('@deslop/opm/chapters/shared/PageDevice') {}
 
-export class PageDeviceError extends Schema.TaggedError<PageDeviceError>()('PageDeviceError', {
-	cause: Schema.Defect(),
-	network: Schema.Boolean
-}) {}
+export class PageDeviceError extends Schema.TaggedError<PageDeviceError, {readonly brand: unique symbol}>()(
+	'PageDeviceError',
+	{cause: Schema.Defect(), network: Schema.Boolean}
+) {}

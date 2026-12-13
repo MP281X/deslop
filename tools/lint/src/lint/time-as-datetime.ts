@@ -67,6 +67,14 @@ function delayCallee(context: Context, callee: ESTree.Expression) {
 
 function delayArguments(context: Context, node: ESTree.CallExpression, callee: ESTree.Expression) {
 	if (!delayCallee(context, callee)) return []
+	// effecttsgo/effect-sleep-zero-to-yield-now owns this scheduler yield.
+	if (
+		node.arguments[0]?.type === 'Literal' &&
+		node.arguments[0].value === 0 &&
+		importedMember({context, importedName: 'Effect', node: callee, propertyName: 'sleep'})
+	) {
+		return []
+	}
 	if (
 		Array.some(['exponential', 'fibonacci'], propertyName =>
 			importedMember({context, importedName: 'Schedule', node: callee, propertyName})

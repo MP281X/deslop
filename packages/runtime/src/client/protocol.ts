@@ -7,12 +7,10 @@ import {Socket} from 'effect/socket'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 
 // The two frames this protocol makes itself, shaped as Effect's RPC client encodes them.
-type ClientProtocolErrorFrame = typeof ClientProtocolErrorFrame.Type
 const ClientProtocolErrorFrame = Schema.TaggedStruct('ClientProtocolError', {
 	error: Schema.instanceOf(RpcClientError.RpcClientError),
 	requestIds: Schema.Array(Schema.Union([Schema.String, Schema.Finite]))
 })
-type InterruptFrame = typeof InterruptFrame.Type
 const InterruptFrame = Schema.TaggedStruct('Interrupt', {requestId: Schema.Union([Schema.String, Schema.Finite])})
 
 // Far past the slowest answer Scope has measured, a Trips booking read at under 9 seconds; a stream's first value is its answer, so a subscription that answered once has no deadline.
@@ -138,7 +136,7 @@ export function layerSocketProtocol(socket: Layer.Layer<Socket.Socket>) {
 }
 
 // A write the transport failed: one the socket never sent changed nothing, while a dropped or unanswered one may have taken effect, so only the first may be offered again.
-export class WriteError extends Schema.TaggedError<WriteError>()('WriteError', {
+export class WriteError extends Schema.TaggedError<WriteError, {readonly brand: unique symbol}>()('WriteError', {
 	cause: Schema.Defect(),
 	message: Schema.String,
 	outcome: Schema.Literals(['unchanged', 'uncertain'])

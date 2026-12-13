@@ -154,7 +154,6 @@ const MIME_EXTENSIONS = HashMap.fromIterable([
 	['image/webp', 'webp']
 ])
 
-type Marker = typeof Marker.Type
 const Marker = Schema.fromJsonString(Schema.Tuple([Schema.Option(Schema.Finite), Schema.Array(Schema.String)]))
 
 const asPageFileError = Effect.mapError((error: CompletedFileError) =>

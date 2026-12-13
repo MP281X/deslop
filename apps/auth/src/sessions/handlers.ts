@@ -12,7 +12,6 @@ import {Sessions} from './server.ts'
 import {authResponse} from '#identity/handlers.ts'
 import {machineCaller} from '#tailnet/server.ts'
 
-type SessionIds = typeof SessionIds.Type
 const SessionIds = Schema.Array(SessionId)
 
 // A background delivery may check a session id without its cookie or extending its lease.

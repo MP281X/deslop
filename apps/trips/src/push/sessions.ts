@@ -12,7 +12,6 @@ import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import {PushError} from './contract.ts'
 
-type SessionIds = typeof SessionIds.Type
 const SessionIds = Schema.Array(SessionId)
 
 export const pushSessions = Effect.gen(function* () {
@@ -52,7 +51,7 @@ export const pushSessions = Effect.gen(function* () {
 				Base64Url.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(credential)))
 			)
 			if (!Array.contains(yield* active([id]), id)) {
-				return yield* PushError.make({cause: Option.none(), message: 'Sign in again to register this device.'})
+				return yield* PushError.make({message: 'Sign in again to register this device.'})
 			}
 			return Option.some(id)
 		}),

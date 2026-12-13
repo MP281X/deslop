@@ -192,11 +192,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				return Option.contains(registry.get(signedInAtom), generation)
 			}
 			if (!active()) {
-				return yield* AuthError.make({
-					cause: Option.none(),
-					message: 'The account changed',
-					reason: AuthReason.cases.Refused.make({})
-				})
+				return yield* AuthError.make({message: 'The account changed', reason: AuthReason.cases.Refused.make({})})
 			}
 			yield* Effect.flatMap(Client, call => call('push.register', {...phone, kind, token: Redacted.make(token)})).pipe(
 				Effect.provideContext(context),
@@ -313,7 +309,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			) {
 				const call = yield* Client
 				if (registry.get(shell.credentials) !== generation || registry.get(shell.blocked)) {
-					return yield* FlightsError.make({cause: Option.none(), message: 'Sign in to save a booking.'})
+					return yield* FlightsError.make({message: 'Sign in to save a booking.'})
 				}
 				const booking = yield* call('flights.save', ticket)
 				if (registry.get(shell.credentials) !== generation || registry.get(shell.blocked)) return booking

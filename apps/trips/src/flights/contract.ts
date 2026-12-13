@@ -7,7 +7,6 @@ import {RpcMember, UserId} from '@deslop/runtime/shared/auth'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-export type DurationFromMinutes = typeof DurationFromMinutes.Type
 export const DurationFromMinutes = pipe(
 	Schema.Finite,
 	Schema.decodeTo(Schema.Duration, {
@@ -18,10 +17,9 @@ export const DurationFromMinutes = pipe(
 
 export type PlaceCode = typeof PlaceCode.Type
 export const PlaceCode = pipe(Schema.String, Schema.brand('PlaceCode'))
-export type ProviderFlightId = typeof ProviderFlightId.Type
 export const ProviderFlightId = pipe(Schema.String, Schema.brand('ProviderFlightId'))
 
-export class FlightsError extends Schema.TaggedError<FlightsError>()('FlightsError', {
+export class FlightsError extends Schema.TaggedError<FlightsError, {readonly brand: unique symbol}>()('FlightsError', {
 	cause: LocalCause,
 	message: Schema.String
 }) {}
@@ -33,7 +31,7 @@ const SegmentIssue = Schema.Struct({
 	segment: Schema.Int
 })
 
-export class ImportError extends Schema.TaggedError<ImportError>()('ImportError', {
+export class ImportError extends Schema.TaggedError<ImportError, {readonly brand: unique symbol}>()('ImportError', {
 	cause: LocalCause,
 	issues: Schema.OptionFromOptionalKey(Schema.Array(SegmentIssue)),
 	message: Schema.String,
@@ -46,12 +44,7 @@ export const bareUrlMessage = 'Use booking text, an image or a PDF instead.'
 export const rejectBookingLink = Effect.fn('Flights.rejectBookingLink')(function* (text: string) {
 	// A link alone is not a ticket. Keep the text of a confirmation that includes one.
 	if (Option.isSome(String.match(String.trim(text), /^https?:\/\/[^\s]+$/iu))) {
-		return yield* ImportError.make({
-			cause: Option.none(),
-			issues: Option.none(),
-			message: bareUrlMessage,
-			reason: 'bare-url'
-		})
+		return yield* ImportError.make({issues: Option.none(), message: bareUrlMessage, reason: 'bare-url'})
 	}
 })
 
@@ -65,7 +58,6 @@ export const TicketSource = Schema.TaggedUnion({
 })
 
 // A Wallet pass chosen on the web, sent whole for the server's pass reader, as a pass shared from the iPhone is.
-export type WalletUpload = typeof WalletUpload.Type
 export const WalletUpload = Schema.TaggedStruct('pass', {
 	pass: Schema.Uint8Array.check(Schema.isMinLength(1), Schema.isMaxLength(IMAGE_BYTES))
 })
@@ -91,8 +83,9 @@ export const FlightDocument = Schema.Struct({
 	mime: DocumentMime
 })
 
-export type BookingDocument = typeof BookingDocument.Type
-export const BookingDocument = Schema.Struct({data: Schema.Uint8Array, id: DocumentId, mime: DocumentMime})
+export class BookingDocument extends Schema.Opaque<BookingDocument, {readonly brand: unique symbol}>()(
+	Schema.Struct({data: Schema.Uint8Array, id: DocumentId, mime: DocumentMime})
+) {}
 
 // Coordinates only come from the airport directory. A printed bay belongs to this booking, never a live report.
 export type Place = typeof Place.Type
@@ -110,7 +103,6 @@ export type ReservationStatus = typeof ReservationStatus.Type
 // Whether the reservation stands; a cancelled one stays listed so the change is visible.
 export const ReservationStatus = Schema.Literals(['confirmed', 'cancelled'])
 
-export type TrackingState = typeof TrackingState.Type
 const TrackingState = Schema.Literals([
 	'scheduled',
 	'departed',
@@ -121,7 +113,6 @@ const TrackingState = Schema.Literals([
 	'diverted'
 ])
 
-export type Stop = typeof Stop.Type
 export const Stop = Schema.Struct({at: DateTimeUtcFromFiniteMillis, name: Schema.String})
 
 // What the flight provider reports; every field is absent until the provider knows it, and each check replaces the whole record.
@@ -228,13 +219,11 @@ const BoardEvent = Schema.Struct({
 	reset: Schema.Boolean
 })
 
-type FlightChanges = typeof FlightChanges.Type
 const FlightChanges = Schema.Struct({count: Schema.Int, ids: Schema.Array(FlightId)})
 
 export type ImportChannel = typeof ImportChannel.Type
 export const ImportChannel = Schema.Literals(['foreground', 'share', 'mcp'])
 
-export type ImportReceipt = typeof ImportReceipt.Type
 export const ImportReceipt = Schema.Struct({
 	cancelled: Schema.Array(FlightId),
 	inserted: FlightChanges,
@@ -272,13 +261,11 @@ function tripNumber(description: string) {
 	)
 }
 
-export type TripNumber = typeof TripNumber.Type
 export const TripNumber = tripNumber('Digits only')
 
 export type Short = typeof Short.Type
 // What a ticket prints in a few words, bounded so a misread field cannot outgrow the Live Activity's 4 KB update.
 export const Short = Schema.String.check(Schema.isMaxLength(40))
-export type Name = typeof Name.Type
 export const Name = Schema.String.check(Schema.isMaxLength(120))
 
 export type ExtractedFlight = typeof ExtractedFlight.Type
@@ -312,34 +299,33 @@ export const ExtractedFlight = Schema.Struct({
 export type ExtractedFlights = typeof ExtractedFlights.Type
 export const ExtractedFlights = Schema.Array(ExtractedFlight)
 
-type Station = typeof Station.Type
 const Station = Schema.Struct({
 	city: Name,
 	code: Short.annotate({description: "The station's Italian province code, such as MI, BO, RM, FI or NA"}),
 	name: Name.annotate({description: 'The station as printed, such as Milano Centrale or Roma Termini'})
 })
 
-export type ExtractedTrain = typeof ExtractedTrain.Type
-export const ExtractedTrain = Schema.Struct({
-	arrival: LocalTime,
-	category: Schema.Literals(['FR', 'FA', 'FB', 'IC', 'ICN', 'RV', 'R', 'Italo']),
-	confirmation: Schema.OptionFromOptionalKey(Short),
-	departure: LocalTime,
-	from: Station,
-	operator: Schema.Literals(['Trenitalia', 'Italo']),
-	status: ReservationStatus,
-	to: Station,
-	trainNumber: tripNumber('Digits only, such as 9611'),
-	travellers: Schema.Array(
-		Schema.Struct({
-			coach: Schema.OptionFromOptionalKey(Short),
-			name: Name.annotate({description: 'Given names then family name, without titles'}),
-			seat: Schema.OptionFromOptionalKey(Short)
-		})
-	)
-})
+export class ExtractedTrain extends Schema.Opaque<ExtractedTrain, {readonly brand: unique symbol}>()(
+	Schema.Struct({
+		arrival: LocalTime,
+		category: Schema.Literals(['FR', 'FA', 'FB', 'IC', 'ICN', 'RV', 'R', 'Italo']),
+		confirmation: Schema.OptionFromOptionalKey(Short),
+		departure: LocalTime,
+		from: Station,
+		operator: Schema.Literals(['Trenitalia', 'Italo']),
+		status: ReservationStatus,
+		to: Station,
+		trainNumber: tripNumber('Digits only, such as 9611'),
+		travellers: Schema.Array(
+			Schema.Struct({
+				coach: Schema.OptionFromOptionalKey(Short),
+				name: Name.annotate({description: 'Given names then family name, without titles'}),
+				seat: Schema.OptionFromOptionalKey(Short)
+			})
+		)
+	})
+) {}
 
-type BusStation = typeof BusStation.Type
 const BusStation = Schema.Struct({
 	bay: Schema.OptionFromOptionalKey(Short),
 	city: Name.check(Schema.isMinLength(1)),
@@ -347,19 +333,20 @@ const BusStation = Schema.Struct({
 	timeZone: Short.annotate({description: 'IANA time zone for this city, e.g. Europe/Rome'})
 })
 
-export type ExtractedBus = typeof ExtractedBus.Type
-export const ExtractedBus = Schema.Struct({
-	arrival: LocalTime,
-	confirmation: Schema.OptionFromOptionalKey(Short),
-	departure: LocalTime,
-	from: BusStation,
-	line: Schema.OptionFromOptionalKey(Short),
-	status: ReservationStatus,
-	to: BusStation,
-	travellers: Schema.Array(
-		Schema.Struct({name: Schema.OptionFromOptionalKey(Name), seat: Schema.OptionFromOptionalKey(Short)})
-	)
-})
+export class ExtractedBus extends Schema.Opaque<ExtractedBus, {readonly brand: unique symbol}>()(
+	Schema.Struct({
+		arrival: LocalTime,
+		confirmation: Schema.OptionFromOptionalKey(Short),
+		departure: LocalTime,
+		from: BusStation,
+		line: Schema.OptionFromOptionalKey(Short),
+		status: ReservationStatus,
+		to: BusStation,
+		travellers: Schema.Array(
+			Schema.Struct({name: Schema.OptionFromOptionalKey(Name), seat: Schema.OptionFromOptionalKey(Short)})
+		)
+	})
+) {}
 
 export type FlightExtraction = typeof FlightExtraction.Type
 export const FlightExtraction = Schema.Struct({
@@ -382,16 +369,12 @@ export class StoredImport extends Model.Class<StoredImport>('StoredImport')({
 }
 
 export const FlightsRpcs = RpcGroup.make(
-	Rpc.make('flights.document', {
-		error: FlightsError,
-		payload: Schema.Struct({id: DocumentId}),
-		success: BookingDocument
-	}),
+	Rpc.make('flights.document', {error: FlightsError, payload: {id: DocumentId}, success: BookingDocument}),
 	Rpc.make('flights.events', {error: FlightsError, stream: true, success: BoardEvent}),
 	Rpc.make('flights.save', {
 		error: Schema.Union([FlightsError, ImportError]),
-		payload: Schema.Struct({id: ImportId, source: BookingUpload}),
+		payload: {id: ImportId, source: BookingUpload},
 		success: BookingImport
 	}),
-	Rpc.make('flights.remove', {error: FlightsError, payload: Schema.Struct({id: FlightId}), success: Schema.Boolean})
+	Rpc.make('flights.remove', {error: FlightsError, payload: {id: FlightId}, success: Schema.Boolean})
 ).middleware(RpcMember)

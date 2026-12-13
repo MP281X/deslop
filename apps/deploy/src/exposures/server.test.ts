@@ -77,7 +77,7 @@ const worker = Effect.fnUntraced(function* () {
 	const portOwnership = Effect.fnUntraced(function* () {
 		MutableRef.increment(ownershipReads)
 		if (MutableRef.get(ownershipUnavailable)) {
-			return yield* DeployError.make({cause: Option.none(), message: 'Socket source is unreadable'})
+			return yield* DeployError.make({message: 'Socket source is unreadable'})
 		}
 		return {
 			containers: container.pipe(
@@ -136,12 +136,12 @@ const worker = Effect.fnUntraced(function* () {
 					)
 					const held = MutableRef.get(gate)
 					if (Option.isSome(held)) yield* Deferred.await(held.value)
-					if (!MutableRef.get(caddyUp)) return yield* DeployError.make({cause: Option.none(), message: 'Caddy is down'})
+					if (!MutableRef.get(caddyUp)) return yield* DeployError.make({message: 'Caddy is down'})
 				}),
 				runtime: Effect.fnUntraced(function* (port: number) {
 					yield* Queue.offer(probed, port)
 					if (Option.contains(MutableRef.get(unreadableRuntime), port)) {
-						return yield* DeployError.make({cause: Option.none(), message: 'Runtime probe is unreadable'})
+						return yield* DeployError.make({message: 'Runtime probe is unreadable'})
 					}
 					return Record.get(MutableRef.get(runtime), `${port}`)
 				}),
@@ -159,14 +159,14 @@ const worker = Effect.fnUntraced(function* () {
 				serveStatus: Effect.suspend(() => {
 					MutableRef.increment(statusReads)
 					return MutableRef.get(statusUnreadable)
-						? DeployError.make({cause: Option.none(), message: 'Tailscale is down'})
+						? DeployError.make({message: 'Tailscale is down'})
 						: Effect.succeed(MutableRef.get(serving))
 				}),
 				tailnetName: Effect.succeedSome('web.ts.net'),
 				unserve: Effect.fnUntraced(function* (port: number) {
 					yield* Queue.offer(unserved, port)
 					if (MutableRef.get(unserveFails)) {
-						return yield* DeployError.make({cause: Option.none(), message: 'Tailscale is down'})
+						return yield* DeployError.make({message: 'Tailscale is down'})
 					}
 					MutableRef.update(serving, status => ({
 						...status,
@@ -325,7 +325,7 @@ it.layer(NodeServices.layer)(test => {
 			yield* TestClock.adjust('5 seconds')
 			assert.include(
 				Option.getOrThrow(Option.flatMap(Array.head(yield* exposures.items), item => item.failure)).reason,
-				'not user:deslop-first.service'
+				'user:deslop-first.service'
 			)
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [[]])
 		}, Effect.scoped)
@@ -437,15 +437,14 @@ it.layer(NodeServices.layer)(test => {
 			assert.deepStrictEqual(states(yield* restart), [['web', 'configured; check backend', 'quiet']])
 
 			MutableRef.set(host.container, Option.none())
-			assert.include(
-				Option.getOrThrow(Option.flatMap(Array.head(yield* restart), item => item.failure)).reason,
-				'now belongs to user:other.service, not container:web'
-			)
+			const changed = Option.getOrThrow(Option.flatMap(Array.head(yield* restart), item => item.failure))
+			assert.include(changed.reason, 'user:other.service')
+			assert.include(changed.reason, 'container:web')
 
 			MutableRef.set(host.owner, Option.none())
 			assert.include(
 				Option.getOrThrow(Option.flatMap(Array.head(yield* restart), item => item.failure)).reason,
-				'Nothing listens'
+				`127.0.0.1:${WEB.port}`
 			)
 			const apply = Option.getOrThrow(MutableRef.get(host.lastApply))
 			assert.strictEqual(apply.name, 'Publication.reconcileCaddy')
@@ -476,7 +475,7 @@ it.layer(NodeServices.layer)(test => {
 			assert.deepStrictEqual(states(items), [['web', 'configured; check backend', 'warning']])
 			assert.include(
 				Option.getOrThrow(Option.flatMap(Array.head(items), item => item.failure)).reason,
-				'now belongs to user:other.service'
+				'user:other.service'
 			)
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], []])
 		}, Effect.scoped)
@@ -500,8 +499,8 @@ it.layer(NodeServices.layer)(test => {
 				Option.flatMap(item => item.failure),
 				Option.getOrThrow
 			).reason
-			assert.include(reason, 'now belongs to user:other.service')
-			assert.include(reason, 'Caddy has not loaded this yet: Caddy is down')
+			assert.include(reason, 'user:other.service')
+			assert.include(reason, 'Caddy is down')
 		}, Effect.scoped)
 	)
 
@@ -521,7 +520,7 @@ it.layer(NodeServices.layer)(test => {
 			assert.deepStrictEqual(states(items), [['web', 'configured; check backend', 'warning']])
 			assert.include(
 				Option.getOrThrow(Option.flatMap(Array.head(items), item => item.failure)).reason,
-				'Nothing listens'
+				`127.0.0.1:${WEB.port}`
 			)
 			MutableRef.set(host.owner, Option.some('web.service'))
 			yield* TestClock.adjust('5 seconds')
@@ -542,7 +541,7 @@ it.layer(NodeServices.layer)(test => {
 			assert.instanceOf(yield* Effect.flip(exposures.expose(WEB, yield* admin)), DeployError)
 			assert.include(
 				Option.getOrThrow(Option.flatMap(Array.head(yield* exposures.items), item => item.failure)).reason,
-				'now belongs to user:other.service'
+				'user:other.service'
 			)
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [[]])
 		}, Effect.scoped)

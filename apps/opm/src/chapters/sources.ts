@@ -62,9 +62,7 @@ export const ARCHIVE_POSTS = Array.map(
 		})
 )
 
-type JsonString = typeof JsonString.Type
 const JsonString = Schema.fromJsonString(Schema.String)
-type JsonPages = typeof JsonPages.Type
 const JsonPages = Schema.fromJsonString(Schema.Array(Schema.String))
 
 // A new chapter tries the primary reader first, then the oldest fallback. A saved chapter is read again only for a repair, which tries newer alternatives before rechecking the original reader.

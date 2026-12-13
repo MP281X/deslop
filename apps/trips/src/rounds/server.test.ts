@@ -135,7 +135,7 @@ const apple = Effect.fnUntraced(function* (
 			startActivity: () =>
 				Effect.suspend(() => {
 					if (Option.contains(how, 'fails')) {
-						return ApnsError.make({cause: Option.none(), message: 'APNs did not answer.'})
+						return ApnsError.make({message: 'APNs did not answer.'})
 					}
 					if (Option.contains(how, 'hangs')) return Effect.andThen(Deferred.succeed(sent, undefined), Effect.never)
 					return Effect.succeed(ApnsAnswer.cases.Retry.make(ANSWER))
@@ -181,7 +181,6 @@ const running = Effect.fnUntraced(function* (update: ApnsAnswer) {
 	}
 })
 
-type Titled = typeof Titled.Type
 const Titled = Schema.Struct({title: Schema.String})
 
 // Keep the Activity update titles and every direct push separate so a duplicate delivery is visible.

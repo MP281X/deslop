@@ -8,7 +8,6 @@ import {ImageType, Note, NoteId, NotePicture, NotesError} from './contract.ts'
 import type {Image} from './contract.ts'
 import {coverName} from './cover.ts'
 
-type Folder = typeof Folder.Type
 // Old documents own their note id's directory. New ones own a fresh directory per read.
 const Folder = Schema.String.check(Schema.isPattern(/^(?:[a-fA-F0-9-]+|\.read-[a-zA-Z0-9]+)$/u))
 export type Stored = typeof Stored.Type
@@ -148,11 +147,7 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 		}),
 		read: Effect.fnUntraced(function* (row: Option.Option<Stored>, position: number) {
 			if (Option.isNone(row)) {
-				return yield* NotesError.make({
-					cause: Option.none(),
-					message: 'This note has no such picture.',
-					reason: Option.none()
-				})
+				return yield* NotesError.make({message: 'This note has no such picture.', reason: Option.none()})
 			}
 			return {
 				bytes: yield* fs.readFile(path.join(directories.pictures, row.value.folder, `${position}`)),

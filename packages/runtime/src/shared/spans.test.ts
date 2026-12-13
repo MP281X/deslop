@@ -4,7 +4,7 @@ import {Array, Effect, MutableList, Option, References, Schema, Tracer} from 'ef
 
 import {detached, withOutcome} from './spans.ts'
 
-class RefusedError extends Schema.TaggedError<RefusedError>()('RefusedError', {}) {}
+class RefusedError extends Schema.TaggedError<RefusedError, {readonly brand: unique symbol}>()('RefusedError', {}) {}
 
 function recording() {
 	const spans = MutableList.make<Tracer.NativeSpan>()

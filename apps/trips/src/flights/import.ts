@@ -224,14 +224,12 @@ export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 	if (Array.isReadonlyArrayEmpty(items) && Array.isReadonlyArrayEmpty(ground)) {
 		if (extraction.codeOnly) {
 			return yield* ImportError.make({
-				cause: Option.none(),
 				issues: Option.none(),
 				message: 'This message has only the booking code, without a dated journey. Share the ticket PDF.',
 				reason: 'code-only'
 			})
 		}
 		return yield* ImportError.make({
-			cause: Option.none(),
 			issues: Option.none(),
 			message: 'No flight, train or FlixBus found. Copy a confirmation, ticket or boarding pass and try again.',
 			reason: 'no-flight'

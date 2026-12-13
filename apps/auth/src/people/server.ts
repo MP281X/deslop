@@ -75,7 +75,6 @@ export const authorizeMember = Effect.fn('People.authorizeMember')(function* (
 		Option.match({
 			onNone: () =>
 				AuthError.make({
-					cause: Option.none(),
 					message: 'An admin has not allowed this account yet',
 					reason: AuthReason.cases.Refused.make({})
 				}),
@@ -219,7 +218,6 @@ export class People extends Context.Service<
 							const row = yield* existing(params.id)
 							if (!Option.contains(row.status, 'Waiting') || isAdmin(admins, row.id)) {
 								return yield* AuthError.make({
-									cause: Option.none(),
 									message: 'This account is not asking for access',
 									reason: AuthReason.cases.Failed.make({})
 								})
@@ -303,7 +301,6 @@ export class People extends Context.Service<
 						function* (id) {
 							if (isAdmin(admins, id)) {
 								return yield* AuthError.make({
-									cause: Option.none(),
 									message: 'Admins cannot be removed',
 									reason: AuthReason.cases.Refused.make({})
 								})

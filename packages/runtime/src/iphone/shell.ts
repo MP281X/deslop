@@ -29,7 +29,7 @@ import {iphoneSession, secureSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
 import {layerIPhoneTelemetry} from '#iphone/telemetry.ts'
 
-class OpenUrlError extends Schema.TaggedError<OpenUrlError>()('OpenUrlError', {
+class OpenUrlError extends Schema.TaggedError<OpenUrlError, {readonly brand: unique symbol}>()('OpenUrlError', {
 	cause: Schema.OptionFromOptional(Schema.Defect()),
 	message: Schema.String
 }) {}

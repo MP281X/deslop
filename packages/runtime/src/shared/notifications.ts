@@ -5,7 +5,6 @@ import {SessionId, UserId} from '#shared/auth.ts'
 
 export const NOTIFICATIONS_PATH = '/api/notifications'
 export const RECIPIENTS_PATH = '/api/notifications/recipients'
-export type NotificationToken = typeof NotificationToken.Type
 export const NotificationToken = Schema.Struct({
 	token: Schema.RedactedFromValue(ApnsToken.check(Schema.isLowercased()))
 })

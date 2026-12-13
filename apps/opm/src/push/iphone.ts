@@ -15,7 +15,6 @@ import {ChapterBundle, PushError} from './contract.ts'
 
 import {ChapterIdentity} from '#chapters/contract.ts'
 
-type Token = typeof Token.Type
 const Token = Schema.Struct({data: Schema.String, type: Schema.Literal('ios')})
 
 function listen(register: () => {remove: () => void}) {

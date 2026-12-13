@@ -12,9 +12,7 @@ const Workspace = Schema.fromJsonString(
 		imports: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String))
 	})
 )
-type Installed = typeof Installed.Type
 const Installed = Schema.fromJsonString(Schema.Struct({version: Schema.String}))
-type Bundled = typeof Bundled.Type
 const Bundled = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String))
 
 // `~1.2.3` and `1.2.3` keep the minor line; `^1.2.3` keeps the major, or the minor below 1.0.

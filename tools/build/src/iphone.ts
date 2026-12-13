@@ -19,9 +19,10 @@ const IPHONE_EMBED = '.expo/embed'
 const SIMULATOR_RECIPE = 'Release iphonesimulator arm64'
 const SIMULATOR_FUNCTIONS = ['prepare_iphone', 'build_simulator_app'] as const
 
-class ExpoError extends Schema.TaggedError<ExpoError>()('ExpoError', {message: Schema.String}) {}
+class ExpoError extends Schema.TaggedError<ExpoError, {readonly brand: unique symbol}>()('ExpoError', {
+	message: Schema.String
+}) {}
 
-type NativeFingerprint = typeof NativeFingerprint.Type
 const NativeFingerprint = Schema.fromJsonString(Schema.Struct({hash: Schema.String}))
 
 const expo = Effect.fnUntraced(function* (args: readonly string[]) {

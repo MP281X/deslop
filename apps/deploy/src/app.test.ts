@@ -114,9 +114,7 @@ it('opens only the linked unit, keeps its history through a temporary failure, a
 	const outage = selectHistory(
 		{...linked, appHistory},
 		route,
-		AsyncResult.failure(Cause.fail(DeployError.make({cause: Option.none(), message: 'Unavailable'})), {
-			previousSuccess: Option.some(result)
-		}),
+		AsyncResult.failure(Cause.fail(DeployError.make({message: 'Unavailable'})), {previousSuccess: Option.some(result)}),
 		{implicitDetailVisible: true}
 	)
 	assert.deepStrictEqual(outage.effectiveApp, linked.effectiveApp)
@@ -184,7 +182,7 @@ it('a job opened from its service goes back to that service, a service back to t
 
 it('says a kept or saved inventory is not current, and nothing of a live one', () => {
 	const result = inventory([first], {failed: false})
-	const outage = AsyncResult.failure(Cause.fail(DeployError.make({cause: Option.none(), message: 'Unavailable'})), {
+	const outage = AsyncResult.failure(Cause.fail(DeployError.make({message: 'Unavailable'})), {
 		previousSuccess: Option.some(result)
 	})
 	assert.deepStrictEqual(inventoryStatus(AsyncResult.waiting(result), now), Option.none())

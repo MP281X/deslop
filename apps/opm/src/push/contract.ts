@@ -13,7 +13,7 @@ import {ChapterIdentity} from '#chapters/contract.ts'
 export type ChapterBundle = typeof ChapterBundle.Type
 export const ChapterBundle = Schema.Literals([bundleIds('opm').release, bundleIds('opm').dev, bundleIds('opm').devDev])
 
-export class PushError extends Schema.TaggedError<PushError>()('PushError', {
+export class PushError extends Schema.TaggedError<PushError, {readonly brand: unique symbol}>()('PushError', {
 	cause: LocalCause,
 	message: Schema.String
 }) {}

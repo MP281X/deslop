@@ -169,24 +169,22 @@ export const noUnknownParameter = defineRule({
 				accepted: [
 					{
 						'sample.ts': `import {Schema} from 'effect'
-type Port = typeof Port.Type
 const Port = Schema.Int
 export function readPort(input: unknown) { return Schema.decodeUnknownEffect(Port)(input) }`
 					},
 					{
 						'sample.ts': `import {Schema} from 'effect'
-export class MissingError extends Schema.TaggedError<MissingError>()('MissingError', {status: Schema.Int}) {}
+export class MissingError extends Schema.TaggedError<MissingError, {readonly brand: unique symbol}>()('MissingError', {status: Schema.Int}) {}
 export function isMissing(failure: MissingError) { return failure.status === 404 }`
 					},
 					{
 						'sample.ts': `import {Schema} from 'effect'
-type Options = typeof Options.Type
 const Options = Schema.Record(Schema.String, Schema.String)
 export function readOptions(input: unknown) { return Schema.decodeUnknownEffect(Options)(input ?? {}) }`
 					},
 					{
 						'sample.ts': `import {Option, Schema} from 'effect'
-export class ReadError extends Schema.TaggedError<ReadError>()('ReadError', {cause: Schema.OptionFromOptional(Schema.Defect())}) {}
+export class ReadError extends Schema.TaggedError<ReadError, {readonly brand: unique symbol}>()('ReadError', {cause: Schema.OptionFromOptional(Schema.Defect())}) {}
 export function readError(thrown: unknown) { return ReadError.make({cause: Option.some(thrown)}) }`
 					}
 				],
@@ -203,7 +201,7 @@ export const missing = isMissing(404)`
 					},
 					{
 						'sample.ts': `import {Schema} from 'effect'
-export class MissingError extends Schema.TaggedError<MissingError>()('MissingError', {status: Schema.Int}) {}
+export class MissingError extends Schema.TaggedError<MissingError, {readonly brand: unique symbol}>()('MissingError', {status: Schema.Int}) {}
 export function isMissing(failure: unknown) { return Schema.is(MissingError)(failure) && failure.status === 404 }`
 					}
 				]

@@ -15,11 +15,7 @@ export function denied(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return AsyncResult.isFailure(read) && isDeniedCause(read.cause)
 }
 
-const offlineRead = AuthError.make({
-	cause: Option.none(),
-	message: SAVED_VIEW,
-	reason: AuthReason.cases.Unavailable.make({})
-})
+const offlineRead = AuthError.make({message: SAVED_VIEW, reason: AuthReason.cases.Unavailable.make({})})
 
 export const NOTHING_SAVED = SavedChapters.make({catalogue: Option.none(), manifests: [], progress: Option.none()})
 

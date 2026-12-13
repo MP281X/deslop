@@ -16,13 +16,11 @@ import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
 import {Metrics} from '#metrics/server.ts'
 
-type PageLimit = typeof PageLimit.Type
 const PageLimit = pipe(
 	Schema.Int.check(Schema.isBetween({maximum: 100, minimum: 1})),
 	Schema.withDecodingDefaultTypeKey(Effect.succeed(30))
 )
 
-type PageInput = typeof PageInput.Type
 const PageInput = Schema.Struct({
 	...InventoryQuery.fields,
 	cursor: Schema.OptionFromOptionalKey(InventoryCursor),

@@ -20,11 +20,7 @@ const ReadNote = Workflow.make('ReadNoteRevision', {
 
 export type Read = typeof ReadNote.payloadSchema.Type
 
-const superseded = NotesError.make({
-	cause: Option.none(),
-	message: 'The note changed while it was being read.',
-	reason: Option.none()
-})
+const superseded = NotesError.make({message: 'The note changed while it was being read.', reason: Option.none()})
 
 // Take the permit inside the workflow. SingleRunner can redeliver work without going through a queue worker.
 export const layerReads = ReadNote.toLayer(

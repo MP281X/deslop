@@ -88,11 +88,7 @@ export function runtimeUrl(host: string, port: string) {
 		Option.liftThrowable(() => new URL(RUNTIME_PATH, `http://${authority}:${port}`).href)(),
 		Effect.fromOption,
 		Effect.mapError(() =>
-			AppError.make({
-				cause: Option.none(),
-				exitCode: Option.none(),
-				message: `The service's host ${host} and port ${port} name no address`
-			})
+			AppError.make({exitCode: Option.none(), message: `The service's host ${host} and port ${port} name no address`})
 		)
 	)
 }
@@ -103,7 +99,6 @@ export const updaterNpm = Effect.gen(function* () {
 	const npm = path.resolve(path.dirname(execPath), '../lib/node_modules/npm/bin/npm-cli.js')
 	if (!(yield* (yield* FileSystem.FileSystem).exists(npm))) {
 		return yield* AppError.make({
-			cause: Option.none(),
 			exitCode: Option.none(),
 			message: `${execPath} does not include npm; install Node with Vite+`
 		})
@@ -132,8 +127,7 @@ const serving = Effect.fnUntraced(function* (url: string, name: string, version:
 	).pipe(
 		Effect.filterOrFail(
 			release => release.name === name && release.version === version,
-			() =>
-				AppError.make({cause: Option.none(), exitCode: Option.none(), message: `${name} ${version} is not serving yet`})
+			() => AppError.make({exitCode: Option.none(), message: `${name} ${version} is not serving yet`})
 		),
 		// A request is never cut short: a slow answer gets the whole window a restarted service gets, and only a refused or wrong one is asked for again.
 		Effect.retry({
@@ -247,7 +241,6 @@ const releaseToRun = Effect.fnUntraced(function* (name: string, current: string,
 	if (yield* releaseExists(current)) return current
 	function missing(rest: string) {
 		return AppError.make({
-			cause: Option.none(),
 			exitCode: Option.none(),
 			message: `The ${name} release at ${current} is missing or has no ${ENTRYPOINT}, and ${rest}`
 		})
@@ -336,11 +329,7 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 				)).version !== latest ||
 				!(yield* releaseExists(installed))
 			) {
-				return yield* AppError.make({
-					cause: Option.none(),
-					exitCode: Option.none(),
-					message: `npm did not install ${name} ${latest}`
-				})
+				return yield* AppError.make({exitCode: Option.none(), message: `npm did not install ${name} ${latest}`})
 			}
 			yield* fs.remove(directory, {force: true, recursive: true})
 			yield* fs.rename(staging, directory)

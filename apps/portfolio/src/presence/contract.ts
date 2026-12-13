@@ -4,7 +4,10 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 
 import {RpcPublic} from '@deslop/runtime/shared/auth'
 
-export class PresenceError extends Schema.TaggedError<PresenceError>()('PresenceError', {message: Schema.String}) {}
+export class PresenceError extends Schema.TaggedError<PresenceError, {readonly brand: unique symbol}>()(
+	'PresenceError',
+	{message: Schema.String}
+) {}
 
 // The room names each cursor; every page sees it, so it grants nothing.
 export type VisitorId = typeof VisitorId.Type

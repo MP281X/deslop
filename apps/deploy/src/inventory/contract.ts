@@ -19,7 +19,6 @@ export const ProcessId = Schema.brand('DeployProcessId')(Schema.Int)
 export type ExposureName = typeof ExposureName.Type
 export const ExposureName = Schema.brand('DeployExposureName')(Schema.String)
 
-type TextFromEmpty = typeof TextFromEmpty.Type
 // Some collector records require a string key even when there is no value.
 export const TextFromEmpty = pipe(
 	Schema.String,
@@ -29,7 +28,6 @@ export const TextFromEmpty = pipe(
 	})
 )
 
-type OptionalTextFromEmpty = typeof OptionalTextFromEmpty.Type
 const OptionalTextFromEmpty = pipe(
 	Schema.OptionFromOptionalKey(Schema.String),
 	Schema.decodeTo(Schema.Option(Schema.String), {
@@ -62,7 +60,6 @@ export type ServiceScope = typeof ServiceScope.Type
 // Which systemd manager runs a unit.
 export const ServiceScope = Schema.Literals(['user', 'system'])
 
-type InventoryFields = typeof InventoryFields.Type
 const InventoryFields = Schema.Struct({
 	active: pipe(Schema.Boolean, Schema.withConstructorDefault(Effect.succeed(false))),
 	address: pipe(Schema.OptionFromOptionalKey(Schema.String), Schema.withConstructorDefault(Effect.succeedNone)),
@@ -128,7 +125,6 @@ const InventoryFields = Schema.Struct({
 	url: TextFromEmpty
 })
 
-type NonPortItem = typeof NonPortItem.Type
 const NonPortItem = Schema.Union([
 	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('service'), name: UnitId})),
 	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('exposure'), name: ExposureName})),
@@ -209,7 +205,6 @@ export const InventoryRpcs = RpcGroup.make(
 	)
 ).middleware(RpcMember)
 
-export type JobName = typeof JobName.Type
 export const JobName = Schema.brand('DeployJobName')(Schema.String)
 
 export type InventoryCursor = typeof InventoryCursor.Type
@@ -291,15 +286,15 @@ export const AppList = Schema.Struct({
 	jobs: Schema.OptionFromOptionalKey(Schema.Array(Job))
 })
 
-export type ProcessIdFromString = typeof ProcessIdFromString.Type
 export const ProcessIdFromString = pipe(Schema.FiniteFromString, Schema.decodeTo(ProcessId))
 
-export type Timer = typeof Timer.Type
-export const Timer = Schema.Struct({
-	activates: Schema.OptionFromNullOr(UnitId),
-	// systemd reports epoch microseconds, or a sentinel when it has no next start.
-	next: Schema.OptionFromOptional(Schema.Unknown)
-})
+export class Timer extends Schema.Opaque<Timer, {readonly brand: unique symbol}>()(
+	Schema.Struct({
+		activates: Schema.OptionFromNullOr(UnitId),
+		// systemd reports epoch microseconds, or a sentinel when it has no next start.
+		next: Schema.OptionFromOptional(Schema.Unknown)
+	})
+) {}
 
 export const APP_LIFECYCLE_MESSAGES = [
 	'39f53479d3a045ac8e11786248231fbf',

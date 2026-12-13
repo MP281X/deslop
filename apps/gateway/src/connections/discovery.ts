@@ -82,7 +82,6 @@ export const makeDiscovery = Effect.gen(function* () {
 
 		if (Option.exists(resourceMetadata, metadata => metadata.resource !== initial.url)) {
 			return yield* AuthError.make({
-				cause: Option.none(),
 				message: 'The MCP metadata names a different resource URL.',
 				reason: AuthReason.cases.Failed.make({})
 			})

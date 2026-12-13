@@ -6,7 +6,6 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 import {Apns} from '@deslop/runtime/server/apns'
 import {ApnsAnswer, ApnsError, ApnsToken} from '@deslop/runtime/shared/apns'
 
-type Channel = typeof Channel.Type
 const Channel = Schema.Struct({bundle: Schema.String, channel: Schema.String})
 
 // This is the same outcome as a gone channel for the activity and retirement workers: no push, and nothing to retry.

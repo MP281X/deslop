@@ -27,7 +27,6 @@ const TraceChange = Schema.Struct({trace: Schema.Int})
 type Endpoint = typeof Endpoint.Type
 const Endpoint = Schema.Struct({...TraceChange.fields, endpoint: TraceId})
 
-type IdList = typeof IdList.Type
 const IdList = Schema.fromJsonString(Schema.Array(Schema.Int))
 
 function decodeChanges(rows: unknown) {

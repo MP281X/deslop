@@ -7,7 +7,6 @@ import {counterDelta, histogram, histogramDeltas, histogramFigures, histogramSta
 
 const MONOTONE = {monotonic: true, temporality: 2} as const
 
-type Step = typeof Step.Type
 const Step = Schema.Struct({
 	gap: Schema.Int.check(Schema.isBetween({maximum: 4, minimum: 1})),
 	restart: Schema.Boolean,
@@ -21,7 +20,6 @@ const CounterInput = Schema.Struct({
 	steps: Schema.Array(Step).check(Schema.isMinLength(2), Schema.isMaxLength(20))
 })
 
-type Observations = typeof Observations.Type
 const Observations = Schema.Array(Schema.Int.check(Schema.isBetween({maximum: 100, minimum: 1}))).check(
 	Schema.isMinLength(1),
 	Schema.isMaxLength(20)
