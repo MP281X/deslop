@@ -15,9 +15,6 @@ import {TripsRoute, flightRoute} from '#itinerary/contract.ts'
 import type {LegNotice, Itinerary, Leg, Next} from '#itinerary/screen.ts'
 import type {ProblemStatus} from '#itinerary/shared.ts'
 
-const ERROR = 'var(--design-error)'
-const WARNING = 'var(--design-warning)'
-
 // The tile of a leg or a place: its glyph in the quiet colour.
 export function tile(h: WebHost, symbol: SymbolName) {
 	return LogoTile(h, {symbol, tint: 'var(--design-secondary)'})
@@ -25,7 +22,10 @@ export function tile(h: WebHost, symbol: SymbolName) {
 
 // A leg's colour, only when something is wrong with it.
 export function stateColor(status: Option.Option<ProblemStatus>) {
-	return Option.match(status, {onNone: Function.constUndefined, onSome: found => (found === 'error' ? ERROR : WARNING)})
+	return Option.match(status, {
+		onNone: Function.constUndefined,
+		onSome: found => (found === 'error' ? 'var(--design-error)' : 'var(--design-warning)')
+	})
 }
 
 // Keep real links on the web. The embedded itinerary has no screen and draws text instead.

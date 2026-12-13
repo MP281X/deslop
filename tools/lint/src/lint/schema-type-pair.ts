@@ -104,6 +104,22 @@ function reportUnusedAlias(input: {
 	})
 }
 
+function reportRecursiveSchema(
+	context: Context,
+	id: ESTree.BindingIdentifier,
+	alias: Option.Option<ESTree.TSTypeAliasDeclaration>
+) {
+	if (!Option.exists(alias, declaration => !isInferredType({name: id.name, node: declaration.typeAnnotation}))) {
+		context.report({
+			message: `Write \`type ${id.name} = ...\` by hand immediately before this recursive Schema; typeof ${id.name}.Type is circular.`,
+			node: id
+		})
+	}
+	if (Predicate.isNotNullish(id.typeAnnotation)) {
+		context.report({message: 'Annotate the Schema.suspend thunk, not the recursive Schema.', node: id})
+	}
+}
+
 function reportSchemaVariable(input: {
 	context: Context
 	cycleNames: string[]
@@ -140,23 +156,12 @@ function reportSchemaVariable(input: {
 	}
 	if (!schema) return
 	if (Array.contains(input.cycleNames, name)) {
-		if (!Option.exists(alias, declaration => !isInferredType({name, node: declaration.typeAnnotation}))) {
-			input.context.report({
-				message: `Write \`type ${name} = ...\` by hand immediately before this recursive Schema; typeof ${name}.Type is circular.`,
-				node: input.variable
-			})
-		}
-		if (Predicate.isNotNullish(input.variable.id.typeAnnotation)) {
-			input.context.report({
-				message: 'Annotate the Schema.suspend thunk, not the recursive Schema.',
-				node: input.variable.id
-			})
-		}
+		reportRecursiveSchema(input.context, input.variable.id, alias)
 		return
 	}
+	reportSchemaAnnotations(input.context, input.variable.id, input.variable.init)
 	if (inferred) {
 		Option.map(typeStatement, statement => reportUnusedAlias({...input, name, statement}))
-		reportSchemaAnnotations(input.context, input.variable.id, input.variable.init)
 		return
 	}
 	const queried = Array.filter(
@@ -198,7 +203,6 @@ function reportSchemaVariable(input: {
 			node: input.variable
 		})
 	}
-	reportSchemaAnnotations(input.context, input.variable.id, input.variable.init)
 }
 
 export const schemaTypePair = defineRule({

@@ -18,8 +18,6 @@ import type {ChapterRow} from './screen.ts'
 
 import {SERIES_NAMES} from '#chapters/contract.ts'
 
-const HUE = 'var(--design-accent-opm)'
-const QUIET = 'var(--design-secondary)'
 // The series as glyphs where a cover is missing or failed: a book for the manga and a globe for the web.
 const SERIES_GLYPHS = {manga: 'book.closed.fill', webcomic: 'globe'} as const
 
@@ -41,10 +39,10 @@ export function chapterLine(
 		readonly mark?: View.Input<never>
 	}
 ) {
-	const quiet = chapter.muted ? QUIET : undefined
+	const quiet = chapter.muted ? 'var(--design-secondary)' : undefined
 	return row(h, {
 		...place,
-		color: chapter.fresh ? HUE : quiet,
+		color: chapter.fresh ? 'var(--design-accent-opm)' : quiet,
 		id: chapter.data.id,
 		name: chapter.display,
 		subtitle: chapter.date,
