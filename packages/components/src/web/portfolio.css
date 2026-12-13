@@ -8,6 +8,7 @@
 	--muted-foreground: #64625d;
 	--border: #e6e4de;
 	--input: #d8d6cf;
+	--ring: oklch(0.705 0.015 285.286);
 	--primary: oklch(from #bd4630 l c h);
 }
 
@@ -19,6 +20,7 @@
 		--muted-foreground: #a19e96;
 		--border: #262523;
 		--input: #2c2a27;
+		--ring: oklch(0.552 0.016 285.938);
 		--primary: oklch(from #fd7357 l c h);
 	}
 }
@@ -29,6 +31,7 @@ html {
 	overscroll-behavior: none;
 	touch-action: manipulation;
 	-webkit-text-size-adjust: 100%;
+	-webkit-tap-highlight-color: transparent;
 }
 body,
 :where(.portfolio-shell, .portfolio-column) *,
@@ -36,6 +39,7 @@ body,
 ::before,
 ::after {
 	box-sizing: border-box;
+	outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
 	margin: 0;
 	padding: 0;
 }
@@ -73,14 +77,16 @@ body,
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
+	@media screen {
+		&.portfolio-page {
+			position: relative;
+			overflow: hidden scroll;
+			overscroll-behavior: contain;
+		}
+	}
 	&:focus-visible {
 		box-shadow: inset 0 0 0 1px var(--border);
 	}
-}
-.portfolio-shell .portfolio-page {
-	position: relative;
-	overflow: hidden scroll;
-	overscroll-behavior: contain;
 }
 .portfolio-column {
 	--edge-gap: 1.5rem;
@@ -477,7 +483,7 @@ body,
 		padding: 0;
 	}
 	.portfolio-page footer,
-	.portfolio-role a {
+	.portfolio-column .portfolio-role a {
 		display: none;
 	}
 	.portfolio-column {
