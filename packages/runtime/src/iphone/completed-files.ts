@@ -226,11 +226,12 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 				list(files),
 				Array.filter((entry): entry is D => entry instanceof host.Directory),
 				Array.flatMap(entry => savedFiles(entry, '')),
-				Array.sortWith(candidate => candidate.lastModified ?? 0, Order.flip(Order.Number)),
-				Array.reduce(0, (size, candidate, index) => {
-					const total = size + candidate.size
-					if ((total > limits.bytes || index >= limits.files) && !HashSet.has(pinned, candidate.uri)) {
-						erase(candidate.parentDirectory)
+				Array.map(candidate => ({candidate, modified: candidate.lastModified ?? 0})),
+				Array.sortWith(entry => entry.modified, Order.flip(Order.Number)),
+				Array.reduce(0, (size, entry, index) => {
+					const total = size + entry.candidate.size
+					if ((total > limits.bytes || index >= limits.files) && !HashSet.has(pinned, entry.candidate.uri)) {
+						erase(entry.candidate.parentDirectory)
 					}
 					return total
 				})

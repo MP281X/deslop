@@ -4,9 +4,10 @@ import type {AsyncResult} from 'effect/reactivity'
 
 import type {BarPart} from '@deslop/components/board'
 import {HEADROOM, bars} from '@deslop/components/board'
+import {countFormat} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
 import type {PaneRead} from '@deslop/components/panes'
-import {isSavedRead} from '@deslop/runtime/client/snapshot'
+import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 
 import {isHome, rangeOf, readValue} from '#reads'
@@ -48,14 +49,15 @@ export function sessionName(session: BoardRow) {
 }
 
 // Under its name, that this is the device in hand, such as “This iPhone”, and when it last did anything; its IP stays in the detail. A session with neither has no line.
-export function sessionLine(session: BoardRow) {
+export function sessionLine(session: BoardRow, sent: Count) {
 	return pipe(
 		[
 			Option.liftPredicate(
 				session.device === 'Browser' ? 'This browser' : `This ${session.device}`,
 				() => session.current
 			),
-			session.seen
+			session.seen,
+			Option.liftPredicate(`${countFormat.format(sent.denied)} denied`, () => sent.denied > 0)
 		],
 		Array.getSomes,
 		Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
@@ -264,8 +266,7 @@ export function homeOf(model: Model, now: DateTime.Utc, viewer: Option.Option<Si
 		paneReads: reads.pane,
 		range: rangeOf(model.route),
 		read: reads.list,
-		saved: isSavedRead(model.account),
-		stale: reads.stale
+		stale: isSavedRead(model.account) ? savedNotice(model.account) : reads.stale
 	}
 }
 

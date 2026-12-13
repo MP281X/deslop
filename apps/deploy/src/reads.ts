@@ -100,17 +100,17 @@ const makeReads = Effect.fnUntraced(function* () {
 		protocol: shell.protocol
 	}) {}
 
-	const inventoryAtom = liveAtom(Client, 'inventory.watch')
-	const logsAtoms = Atom.family((id: AppId) => liveAtom(Client, 'inventory.logs', {id}))
+	const inventoryAtom = liveAtom(shell, Client, 'inventory.watch')
+	const logsAtoms = Atom.family((id: AppId) => liveAtom(shell, Client, 'inventory.logs', {id}))
 	const metricsAtoms = Atom.family((range: TimeFrame) => {
 		const frames = machineHistoryFrames(
 			Stream.unwrap(Client.useSync(call => call('metrics.watch', {minutes: TIME_FRAME_DURATIONS[range]})))
 		)
-		return Client.runtime.atom(get => keepValueThroughOutages(get, frames, reconnectOnDrop))
+		return shell.stream(Client.runtime, get => keepValueThroughOutages(get, frames, reconnectOnDrop))
 	})
 	const appAtoms = Atom.family((id: AppId) => {
 		const frames = appHistoryFrames(Stream.unwrap(Client.useSync(call => call('metrics.app', {id}))))
-		return Client.runtime.atom(get => keepValueThroughOutages(get, frames, reconnectOnDrop))
+		return shell.stream(Client.runtime, get => keepValueThroughOutages(get, frames, reconnectOnDrop))
 	})
 	const operationAtom = Client.runtime.fn((request: Operation) =>
 		Effect.flatMap(Client, call =>

@@ -38,7 +38,8 @@ export function layerWebShell(
 						Option.none()
 					),
 					endSession: endPageSession,
-					hasSession: Option.none(),
+					// A 403 can leave a valid HttpOnly cookie. Offer the sign-out relay even though JS cannot inspect it.
+					hasSession: Option.some(Effect.succeed(true)),
 					leavesForSignIn: true,
 					read: readPageAccount,
 					recordFirstValue: Option.some(Context.get(telemetry, FirstValueSink)),

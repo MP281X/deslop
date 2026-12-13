@@ -71,9 +71,8 @@ const SETTINGS = {
 const deriveOrigins = Effect.fnUntraced(function* (given: Record<string, string>, port: string) {
 	const domain = Option.fromUndefinedOr(given['DOMAIN'])
 	if (Option.isNone(domain)) {
-		const status = yield* executeProcess('tailscale', ['status', '--json']).pipe(
-			Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(TailnetSelf))),
-			Effect.timeout('5 seconds')
+		const status = yield* Schema.decodeEffect(Schema.fromJsonString(TailnetSelf))(
+			yield* executeProcess('tailscale', ['status', '--json'], {timeout: '5 seconds'})
 		)
 		return Origins.of({
 			app: new URL(`https://${String.replace(status.Self.DNSName, /\.$/u, '')}:${port}`),

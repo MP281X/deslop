@@ -14,7 +14,6 @@ import {system} from '@deslop/components/native/swift-ui'
 import {NATIVE_STYLES} from '@deslop/components/native/theme'
 import {problemScreen} from '@deslop/components/shell'
 import type {Scheme} from '@deslop/components/styles'
-import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 
 import type {AuthScreen} from '#app'
 
@@ -68,7 +67,7 @@ export function Workspace(h: PhoneHost, screen: AuthScreen, scheme: Scheme): Vie
 				content: layout => home(h, screen, directory, layout),
 				read: screen.home.read,
 				// A refresh that failed says so, since the figures and the people waiting may be out of date.
-				subtitle: screen.home.saved ? SAVED_VIEW : Option.getOrElse(screen.home.stale, () => counts),
+				subtitle: Option.getOrElse(screen.home.stale, () => counts),
 				subtitled: true,
 				title: 'Auth',
 				toolbar: screen.toolbar

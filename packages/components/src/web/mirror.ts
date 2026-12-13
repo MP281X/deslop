@@ -33,17 +33,26 @@ const Tap = Mount.makeStream('DeslopMirrorTap', {args: {}}, (node: unknown) =>
 				})
 			}
 		}
+		// A held chart keeps its slider, so focus stays on it, but no key or tap moves it.
+		function held() {
+			return plot.closest('.design-mirror[data-held]') !== null
+		}
 		function down(event: Event) {
+			if (held()) {
+				if (event instanceof KeyboardEvent && event.key !== 'Tab') event.preventDefault()
+				return
+			}
 			press.keyed = event.type === 'keydown'
 			press.moved = false
 		}
 		function change(event: Event) {
+			if (held()) return
 			press.moved = true
 			offer(event)
 		}
 		// A tap on the moment already chosen leaves the range where it is, so only its click can name it again.
 		function click(event: Event) {
-			if (!press.moved) offer(event)
+			if (!press.moved && !held()) offer(event)
 		}
 		plot.addEventListener('pointerdown', down)
 		plot.addEventListener('keydown', down)
@@ -64,7 +73,7 @@ export type MirrorOptions = {
 	readonly grid?: (value: number) => string
 	// A CSS length: the height of both halves and the gap between them.
 	readonly height: string
-	// Data that is no longer current: the chart is dimmed and answers no tap or key.
+	// Data that is no longer current: the chart is dimmed, says it is updating and answers no tap or key.
 	readonly held?: boolean
 	readonly label: string
 	// The moment the chart shows: its slot and what it reads there. Given, the chart is one slider the arrow keys move; none leaves it a picture.
@@ -190,12 +199,13 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 			),
 			half(h, down, options.slots, {up: false})
 		)
+	const held = options.held === true
 	const plot = h.div
 		.class('design-mirror-plot')
 		.attrs({
 			'data-slots': String.String(options.slots),
 			...Option.match(Option.fromUndefinedOr(options.moment), {
-				onNone: () => ({'aria-label': options.label, role: 'img'}),
+				onNone: () => ({'aria-label': held ? `${options.label}, updating` : options.label, role: 'img'}),
 				onSome: moment => ({'data-index': String.String(moment.index)})
 			})
 		})
@@ -208,15 +218,15 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 					.style({'--at': String.String(options.picked / options.slots), '--width': String.String(1 / options.slots)}),
 			upperHalf,
 			lowerHalf,
-			// A held chart is a picture: it takes no key either.
+			// A held chart keeps its slider in place, so focus on it survives the next read; it reads as updating and moves no more.
 			options.moment !== undefined &&
-				options.held !== true &&
 				h.input
 					.key('scrub')
 					.class('design-scrub')
 					.attrs({
+						'aria-disabled': held ? 'true' : undefined,
 						'aria-label': options.label,
-						'aria-valuetext': options.moment.text,
+						'aria-valuetext': held ? `${options.moment.text}, updating` : options.moment.text,
 						max: String.String(options.slots - 1),
 						min: '0',
 						step: '1',
@@ -226,7 +236,7 @@ export function MirrorChart<M>(h: Html.H<M>, options: MirrorOptions) {
 		)
 	return h.div
 		.class('design-mirror')
-		.attr('data-held', options.held === true ? '' : undefined)
+		.attr('data-held', held ? '' : undefined)
 		.attr('data-grid', Option.isSome(grid) ? '' : undefined)
 		.style({'--mirror-height': options.height})
 		.children(

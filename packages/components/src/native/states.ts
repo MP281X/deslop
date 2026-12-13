@@ -2,18 +2,11 @@ import type {Native} from '@effect/ui-native'
 
 import {Array, Option} from 'effect'
 
-import {LIST_SURFACE, Modifier} from './modifiers.ts'
+import {Modifier} from './modifiers.ts'
 import {row, section} from './pane.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
 import type {Press, SFSymbol} from '#src/shared/model.ts'
-
-// Names of the lengths rows have, which the placeholder draws as grey bars.
-const PLACEHOLDERS = [
-	{name: 'Placeholder name here', subtitle: 'Placeholder', value: '00:00'},
-	{name: 'Placeholder name', subtitle: 'Placeholder line', value: '000'},
-	{name: 'A longer placeholder name', subtitle: 'Placeholder', value: '00:00'}
-] as const
 
 const FILL = Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)})
 
@@ -81,42 +74,10 @@ export function searching<M>(ui: SwiftUI, title: string) {
 	)
 }
 
-// A pane whose first read is still loading keeps its layout: the system's redacted rows stand where its rows will be, under section headers, never a spinner on a blank page.
-export function placeholderList<M>(ui: SwiftUI, key: string) {
+// With no saved rows, keep the navigation bar in place while the first read settles.
+export function loadingView<M>(ui: SwiftUI) {
 	return ui
-		.List<M>()
-		.key(key)
-		.prop('modifiers', [
-			...LIST_SURFACE,
-			Modifier.cases.redacted.make({reasons: ['placeholder']}),
-			Modifier.cases.disabled.make({disabled: true}),
-			Modifier.cases.accessibilityLabel.make({label: 'Loading'})
-		])
-		.children(
-			Array.map([3, 2], (count, group) =>
-				section<M>(
-					ui,
-					`placeholder:${group}`,
-					'Placeholder',
-					Array.makeBy(count, index => {
-						const text = PLACEHOLDERS[(group + index) % PLACEHOLDERS.length] ?? PLACEHOLDERS[0]
-						return row<M>(ui, {
-							...text,
-							id: `placeholder:${group}:${index}`,
-							// The tile a row's mark stands on.
-							mark: ui
-								.Stack<M>()
-								.prop('modifiers', [
-									Modifier.cases.frame.make({height: Option.some(30), width: Option.some(30)}),
-									Modifier.cases.background.make({
-										cornerRadius: Option.some(7),
-										shape: Option.some('roundedRectangle'),
-										style: {hierarchical: 'tertiary'}
-									})
-								])
-						})
-					})
-				)
-			)
-		)
+		.Progress<M>()
+		.key('loading')
+		.prop('modifiers', [FILL, Modifier.cases.accessibilityLabel.make({label: 'Loading'})])
 }

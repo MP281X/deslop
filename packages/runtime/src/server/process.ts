@@ -5,6 +5,7 @@ import {NodeStream} from '@effect/platform-node'
 import {
 	Array,
 	ByteSize,
+	Duration,
 	Cache,
 	Context,
 	Effect,
@@ -16,9 +17,10 @@ import {
 	Path,
 	Schema,
 	Stream,
+	String,
 	pipe
 } from 'effect'
-import type {Duration, PlatformError} from 'effect'
+import type {PlatformError} from 'effect'
 
 import {ChildProcess} from 'effect/process'
 
@@ -30,6 +32,12 @@ export class AppError extends Schema.TaggedError<AppError>()('AppError', {
 	exitCode: Schema.OptionFromOptional(Schema.Int),
 	message: Schema.String
 }) {}
+
+// A diagnostic quoted into a message keeps its start, where a failure is named, and its end, where a tool reports last; the middle goes, so a 4 MiB stderr never becomes a log line.
+export function excerpt(text: string, limit = 2000) {
+	if (text.length <= limit) return text
+	return `${String.slice(text, 0, limit / 2)}\n… ${text.length - limit} characters left out …\n${String.slice(text, -limit / 2)}`
+}
 
 // A command that never returns or floods its pipes is killed with its scope; a caller that expects a longer run names its own timeout.
 export const executeProcess = Effect.fn('Process.execute')(function* (
@@ -54,18 +62,28 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 			Stream.mkString
 		)
 	}
-	const result = yield* Effect.timeout(
+	const timeout = options.timeout ?? '30 seconds'
+	const result = yield* Effect.timeoutOrElse(
 		Effect.all(
 			{code: process.exitCode, stderr: text(process.stderr, 'stderr'), stdout: text(process.stdout, 'stdout')},
 			{concurrency: 'unbounded'}
 		),
-		options.timeout ?? '30 seconds'
+		{
+			duration: timeout,
+			// Named by the command and its subcommand only: later arguments can carry paths, tokens or package specs.
+			orElse: () =>
+				AppError.make({
+					cause: Option.none(),
+					exitCode: Option.none(),
+					message: `${command} ${args[0] ?? ''} did not finish within ${Duration.format(Duration.fromInputUnsafe(timeout))}`
+				})
+		}
 	)
 	if (result.code !== 0) {
 		return yield* AppError.make({
 			cause: Option.none(),
 			exitCode: Option.some(result.code),
-			message: `${command} failed: ${result.stderr}`
+			message: `${command} failed: ${excerpt(String.trim(result.stderr))}`
 		})
 	}
 	return result.stdout

@@ -9,6 +9,7 @@ import {
 	Function,
 	Layer,
 	MutableRef,
+	Number,
 	Option,
 	Order,
 	Record,
@@ -75,7 +76,7 @@ function emit(tracer: Tracer.Tracer, app: string, device: {readonly simulator: b
 		'device.kind': device.simulator ? 'simulator' : 'device',
 		'fold.orientation': report.window.width > report.window.height ? 'landscape' : 'portrait',
 		// A folded Duo is the only screen under 600 wide.
-		'fold.pose': report.window.width < 600 ? 'folded' : 'open',
+		'fold.pose': Number.min(report.window.width, report.window.height) < 600 ? 'folded' : 'open',
 		screen: report.screen,
 		'window.height': report.window.height,
 		'window.width': report.window.width

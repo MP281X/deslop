@@ -3,6 +3,8 @@ import {Option, Schema, pipe} from 'effect'
 import {HttpBody} from 'effect/http'
 import {Model} from 'effect/schema'
 
+import {LocalCause} from '#shared/cause.ts'
+
 export type ApnsToken = typeof ApnsToken.Type
 export const ApnsToken = pipe(Schema.String.check(Schema.isPattern(/^[0-9a-f]{32,512}$/iu)), Schema.brand('ApnsToken'))
 
@@ -50,8 +52,9 @@ export const ApnsAnswer = Schema.TaggedUnion({
 // Apple's word that it took a push, the evidence a delivery is recorded on: a receipt written from a failure or a guess has none to pass.
 export type Delivered = typeof ApnsAnswer.cases.Accepted.Type
 
+// The cause names the kind of failure only, never a key, bearer or device token, and stays in the process that raised it.
 export class ApnsError extends Schema.TaggedError<ApnsError>()('ApnsError', {
-	cause: Schema.OptionFromOptional(Schema.Defect()),
+	cause: LocalCause,
 	message: Schema.String
 }) {}
 

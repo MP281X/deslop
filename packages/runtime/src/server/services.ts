@@ -98,5 +98,5 @@ export function serviceStatus(name: string) {
 
 export function restartService(name: string) {
 	if (platform === 'darwin') return restartAgent(name)
-	return Effect.timeout(systemctl('restart', `deslop-${name}.service`), '30 seconds')
+	return systemctl('restart', `deslop-${name}.service`)
 }

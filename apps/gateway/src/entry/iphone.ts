@@ -34,6 +34,7 @@ export function entrySheet(h: PhoneHost, screen: GatewayScreen, scheme: Scheme, 
 	return {
 		body: system.Group<never>().children(
 			formField(h, system, {
+				content: 'key',
 				disabled: screen.busy,
 				input: (el, event) => screen.directory.edit(el, event, inputValue),
 				key: `entry:${screen.fieldVersion}`,

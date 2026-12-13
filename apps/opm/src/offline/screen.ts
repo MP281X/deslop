@@ -177,7 +177,8 @@ export const chapterSnapshot = Effect.gen(function* () {
 					if (Option.isSome(AsyncResult.value(result))) return result
 					const generation = get(shell.credentials)
 					if (get(shell.blocked) || Option.contains(get(refusedAtom), generation)) return result
-					if (!AsyncResult.isFailure(get(shell.account)) && !AsyncResult.isFailure(result)) return result
+					const account = get(shell.account)
+					if (denied(account) || AsyncResult.isInitial(account)) return result
 					if (AsyncResult.isFailure(result) && isDeniedCause(result.cause)) return result
 					const cached = MutableRef.get(remembered)
 					if (cached.generation !== generation) return result

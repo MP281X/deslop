@@ -2,6 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Context,
+	DateTime,
 	Deferred,
 	Effect,
 	Fiber,
@@ -334,7 +335,10 @@ it.effect(
 		const answer = yield* Deferred.make<typeof github>()
 		const reopening = yield* mount(Layer.succeed(Host, {...host, read: Deferred.await(answer)}))
 		const copy = reopening.lifecycle.snapshot(Schema.String)
-		assert.deepStrictEqual(yield* copy.load, Option.some({signOut: true, value: 'Own flight'}))
+		assert.deepStrictEqual(
+			yield* copy.load,
+			Option.some({savedAt: yield* DateTime.now, signOut: true, value: 'Own flight'})
+		)
 		assert.isTrue(AsyncResult.isInitial(reopening.registry.get(reopening.lifecycle.account)))
 
 		const other = {...github, id: UserId.make('github:2')}

@@ -7,7 +7,6 @@ import {accountNotice, problemScreen} from '@deslop/components/shell'
 import {webComponents} from '@deslop/components/web/components'
 import type {WebHost} from '@deslop/components/web/page'
 import {headerActions, rangeControl, sheet, splitPane} from '@deslop/components/web/split'
-import {SAVED_VIEW} from '@deslop/runtime/client/snapshot'
 import {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {AuthScreen} from '#app'
@@ -60,7 +59,7 @@ export function Workspace(h: WebHost, screen: AuthScreen): View.Content<never> {
 				read: screen.home.read,
 				title: 'Auth'
 			},
-			notice: screen.home.saved ? SAVED_VIEW : Option.getOrUndefined(screen.home.stale),
+			notice: Option.getOrUndefined(screen.home.stale),
 			retry: screen.retry
 		}),
 		sheet(

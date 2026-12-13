@@ -1,4 +1,4 @@
-import {Effect, Function, MutableRef, Option, Semaphore, pipe} from 'effect'
+import {Effect, Equal, Function, MutableRef, Option, Semaphore, pipe} from 'effect'
 import type {Schema} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
@@ -21,7 +21,13 @@ const notCurrent = AuthError.make({
 
 export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegistry, forgetReads: () => void) {
 	const credentialsAtom = Atom.keepAlive(Atom.make(0))
-	const currentAtom = Atom.keepAlive(Atom.make<AccountResult>(AsyncResult.initial(true)))
+	const currentAtom = pipe(
+		Atom.make<AccountResult>(AsyncResult.initial(true)),
+		Atom.withEquality<AccountResult>(
+			(a, b) => a === b || (AsyncResult.isSuccess(a) && AsyncResult.isSuccess(b) && Equal.equals(a.value, b.value))
+		),
+		Atom.keepAlive
+	)
 	const signingOutAtom = Atom.keepAlive(Atom.make(false))
 	const outcomeAtom = Atom.keepAlive(Atom.make(Option.none<SignOutOutcome>()))
 	const savedSessionAtom = Atom.keepAlive(Atom.make(false))
@@ -142,7 +148,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 						return Option.none()
 					}
 					MutableRef.set(copiedFrom, Option.some(found.key.owner))
-					return Option.some({signOut: found.key.signOut, value: found.value})
+					return Option.some({savedAt: found.key.savedAt, signOut: found.key.signOut, value: found.value})
 				}),
 				save: (expected: number, value: A) =>
 					Effect.ignore(

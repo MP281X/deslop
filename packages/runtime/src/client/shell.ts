@@ -26,6 +26,7 @@ import {refreshFailed} from '#client/atom.ts'
 import {blockingFailure, isDeniedCause, isDropped, needsSignInCause} from '#client/live-stream.ts'
 import type {layerSocketProtocol} from '#client/protocol.ts'
 import {signOutProblem} from '#client/sign-out.ts'
+import {isSavedRead} from '#client/snapshot.ts'
 import {AuthError, AuthReason} from '#shared/auth.ts'
 
 // A retired socket cannot deliver a late reply or accept another request, even if its client is still held by a command.
@@ -74,6 +75,20 @@ function makeShell(
 	}
 
 	const lifecycle = accountLifecycle(host, registry, reads.forget)
+
+	const writeContext = Effect.fnUntraced(function* <A, E>(runtime: Atom.Atom<AsyncResult.AsyncResult<A, E>>) {
+		const generation = registry.get(lifecycle.credentials)
+		const context = yield* AtomRegistry.getResult(registry, runtime, {suspendOnWaiting: true})
+		if (registry.get(lifecycle.blocked) || generation !== registry.get(lifecycle.credentials)) {
+			return yield* AuthError.make({
+				cause: Option.none(),
+				message: 'The account changed. Try again.',
+				reason: AuthReason.cases.Refused.make({})
+			})
+		}
+		return context
+	})
+
 	return {
 		...lifecycle,
 		protocol: (get: Atom.AtomContext) => {
@@ -109,11 +124,28 @@ function makeShell(
 		},
 		signIn,
 		signInRequested: Atom.make(false),
-		trackRead: reads.track
+		// Isolate each atom's previous success even when a saved view wraps the stream.
+		stream<A, E, R, ER>(
+			runtime: Atom.AtomRuntime<R, ER>,
+			open: (get: Atom.AtomContext, generation: number) => Stream.Stream<A, E, R>
+		) {
+			const generationAtoms = Atom.family((generation: number) =>
+				runtime.atom(get => (generation === get(lifecycle.credentials) ? open(get, generation) : Stream.never))
+			)
+			return Atom.readable(
+				get => get(generationAtoms(get(lifecycle.credentials))),
+				refresh => refresh(generationAtoms(registry.get(lifecycle.credentials)))
+			)
+		},
+		trackRead: reads.track,
+		writeContext
 	}
 }
 
-export class Shell extends Context.Service<Shell, ReturnType<typeof makeShell>>()('@deslop/runtime/client/shell') {}
+export class Shell extends Context.Service<
+	Shell,
+	ReturnType<typeof makeShell> & {readonly checkDrop: Effect.Effect<void>}
+>()('@deslop/runtime/client/shell') {}
 
 export class Authenticate extends Command.Service<Authenticate>()('Shell/Authenticate', {
 	args: {},
@@ -176,7 +208,9 @@ export function layerShell(
 						registry
 					)
 					yield* AtomRegistry.mount(registry, shell.account)
-					return shell
+					// When only the socket is down, all panes share one HTTP check per interval.
+					const checkDrop = yield* Effect.cachedWithTTL(Effect.sync(shell.recheck), '30 seconds')
+					return {...shell, checkDrop}
 				})
 			)
 		),
@@ -201,17 +235,29 @@ export function observeRead<A extends AsyncResult.AsyncResult<unknown, unknown>,
 				Stream.filter(
 					() => account || (!registry.get(shell.blocked) && registry.get(shell.credentials) === generation)
 				),
-				Stream.tap(value =>
-					Effect.sync(() => {
-						if (!AsyncResult.isFailure(value)) return
+				Stream.tap(
+					Effect.fnUntraced(function* (value) {
+						if (!AsyncResult.isFailure(value) || isSavedRead(value)) return
 						// A socket that failed to open says nothing of the origin: ask it over HTTP again.
-						if (!account && Option.exists(Cause.findErrorOption(value.cause), isDropped)) shell.recheck()
+						if (!account && Option.exists(Cause.findErrorOption(value.cause), isDropped)) yield* shell.checkDrop
 						if (!isDeniedCause(value.cause)) return
 						if (needsSignInCause(value.cause) && Option.isNone(registry.get(shell.outcome))) {
 							registry.set(shell.signInRequested, true)
 						}
 						if (!account && AsyncResult.isSuccess(registry.get(shell.account))) shell.recheck()
 					})
+				),
+				// Keep checking authorization on transport failures without rendering the same outage every second.
+				Stream.changesWith(
+					(before, after) =>
+						AsyncResult.isFailure(before) &&
+						AsyncResult.isFailure(after) &&
+						before.waiting === after.waiting &&
+						Option.getOrUndefined(before.previousSuccess) === Option.getOrUndefined(after.previousSuccess) &&
+						Option.exists(Cause.findErrorOption(before.cause), isDropped) &&
+						Option.exists(Cause.findErrorOption(after.cause), isDropped) &&
+						!isDeniedCause(before.cause) &&
+						!isDeniedCause(after.cause)
 				),
 				Stream.map(toMessage)
 			)

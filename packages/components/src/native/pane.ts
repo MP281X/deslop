@@ -307,7 +307,18 @@ export function chartCell<M>(
 							Modifier.cases.frame.make({height: Option.some(options.height ?? 150)}),
 							Modifier.cases.dynamicTypeSize.make({max: 'xxxLarge'})
 						])
-						.children(options.chart === undefined ? ui.Spacer<M>() : options.pick(MirrorChart<M>(options.chart)))
+						.children(
+							options.chart === undefined
+								? ui.Spacer<M>()
+								: options.pick(
+										MirrorChart<M>({
+											...options.chart,
+											// VoiceOver names an unnamed chart by what its figure counts, such as `tokens`.
+											label:
+												options.chart.label ?? Option.getOrUndefined(Option.map(options.total, total => total.unit))
+										})
+									)
+						)
 			)
 	)
 }

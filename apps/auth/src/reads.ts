@@ -1,6 +1,6 @@
 import {Array, Cause, Context, Effect, Function, Layer, Option, Schedule, Schema, Stream, Struct, pipe} from 'effect'
 
-import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {AsyncResult, Atom, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Command, Route} from 'effect/ui'
 
@@ -84,7 +84,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		protocol: shell.protocol
 	}) {}
 
-	const account = liveAtom(Client, 'people.account')
+	const account = liveAtom(shell, Client, 'people.account')
 	const watchPeople = Stream.unwrap(Effect.map(Client, call => call('people.watch', undefined)))
 	// oxlint-disable-next-line @deslop/lint/retry-policy -- the people list reopens for the page's whole life, so its cadence is its bound.
 	const retryPeople: (stream: typeof watchPeople) => typeof watchPeople = Stream.retry($ =>
@@ -94,7 +94,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		)
 	)
 	const peopleAtoms = Atom.family((_viewer: UserId) =>
-		Client.runtime.atom(get => keepValueThroughOutages(get, watchPeople, retryPeople))
+		shell.stream(Client.runtime, get => keepValueThroughOutages(get, watchPeople, retryPeople))
 	)
 	const saved = yield* deviceView(
 		shell,
@@ -116,18 +116,12 @@ const makeReads = Effect.fnUntraced(function* () {
 	)
 	return {
 		account: saved.read(account, (copy, signOut) => Option.some({...copy.viewer, signOut})),
-		admit: Effect.fnUntraced(function* (registry: AtomRegistry.AtomRegistry, args: AdmitParams) {
+		admit: Effect.fnUntraced(function* (args: AdmitParams) {
 			// A write uses one client snapshot, so rebuilding the RPC runtime cannot send it again.
-			yield* Context.get(yield* AtomRegistry.getResult(registry, Client.runtime, {suspendOnWaiting: true}), Client)(
-				'people.admit',
-				args
-			)
+			yield* Context.get(yield* shell.writeContext(Client.runtime), Client)('people.admit', args)
 		}),
-		endSession: Effect.fnUntraced(function* (registry: AtomRegistry.AtomRegistry, id: SessionId) {
-			yield* Context.get(yield* AtomRegistry.getResult(registry, Client.runtime, {suspendOnWaiting: true}), Client)(
-				'sessions.end',
-				{id}
-			)
+		endSession: Effect.fnUntraced(function* (id: SessionId) {
+			yield* Context.get(yield* shell.writeContext(Client.runtime), Client)('sessions.end', {id})
 		}),
 		people: Atom.family((viewer: UserId) =>
 			saved.read(
@@ -136,8 +130,8 @@ const makeReads = Effect.fnUntraced(function* () {
 				'afterAdmission'
 			)
 		),
-		requests: Atom.family((range: TimeFrame) => liveAtom(Client, 'sessions.requests', {range})),
-		sessions: Atom.family((_viewer: UserId) => liveAtom(Client, 'sessions.watch')),
+		requests: Atom.family((range: TimeFrame) => liveAtom(shell, Client, 'sessions.requests', {range})),
+		sessions: Atom.family((_viewer: UserId) => liveAtom(shell, Client, 'sessions.watch')),
 		// Once sign-out settles, a sealed host cannot read its own account to show the sign-in screen.
 		signedOut: Atom.readable(get => get(shell.blocked) && Option.isSome(get(shell.outcome)))
 	}
@@ -156,8 +150,7 @@ export class Admit extends Command.Service<Admit>()('Auth/Admit', {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* AuthReads
-			const registry = yield* AtomRegistry.AtomRegistry
-			return args => reads.admit(registry, args)
+			return args => reads.admit(args)
 		})
 	)
 }
@@ -169,8 +162,7 @@ export class EndSession extends Command.Service<EndSession>()('Auth/EndSession',
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* AuthReads
-			const registry = yield* AtomRegistry.AtomRegistry
-			return args => reads.endSession(registry, args.id)
+			return args => reads.endSession(args.id)
 		})
 	)
 }

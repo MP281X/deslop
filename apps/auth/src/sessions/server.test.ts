@@ -120,7 +120,8 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(verified.lastSeenAt, DateTime.makeUnsafe(1001))
 
 			yield* TestClock.adjust('1 second')
-			yield* sessions.current(first, 'use')
+			const request = yield* Effect.flatMap(sessions.current(first, 'use'), Effect.fromOption)
+			yield* sessions.count(request.id, true)
 			const used = yield* Queue.take(a)
 			assert.deepStrictEqual(order(used), [
 				['Firefox', true],
@@ -191,6 +192,7 @@ it.layer(layer)(test =>
 				]
 			)
 			yield* sessions.remove(mine.id, user)
+			assert.strictEqual((yield* Effect.flip(sessions.count(mine.id, true))).reason._tag, 'SignIn')
 			assert.deepStrictEqual(Array.flatten(Option.toArray(yield* Stream.runHead(sessions.requests(user, '30d')))), [])
 		})
 	)

@@ -7,7 +7,7 @@ import {Modifier, SECONDARY} from './modifiers.ts'
 import type {WriteFeedback} from './modifiers.ts'
 import {signOutOf, withProfile, withoutAccount} from './navigation.ts'
 import type {Leaf} from './pane.ts'
-import {placeholderList, unavailable} from './states.ts'
+import {loadingView, unavailable} from './states.ts'
 import {packageView} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
@@ -48,9 +48,9 @@ function column<M>(
 		readonly retry: Press
 	}
 ) {
-	// The pane's one state: its rows as redacted placeholders while the first read loads, Apple's empty-state view with the cause and one Retry, or the content.
+	// A failed read takes precedence over loading and empty content.
 	const content = Option.match(pane.read.problem, {
-		onNone: () => (pane.read.loading ? placeholderList<M>(ui, 'loading') : pane.content({beside: place.beside})),
+		onNone: () => (pane.read.loading ? loadingView<M>(ui) : pane.content({beside: place.beside})),
 		onSome: problem =>
 			unavailable<M>(ui, {
 				...(pane.noun === undefined ? {title: problem} : {cause: problem, title: `Couldn’t Load ${pane.noun}`}),

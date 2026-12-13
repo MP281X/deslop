@@ -75,39 +75,39 @@ const makeReads = Effect.fnUntraced(function* () {
 				onSome: found => call('notes.search', {query: found})
 			})
 		)
-		return Client.runtime.atom(get =>
+		return shell.stream(Client.runtime, get =>
 			keepValueThroughOutages(get, foldDeltas(Stream.unwrap(events), newestFirst), reconnectOnDrop)
 		)
 	}
 
 	return {
 		account: shell.account,
-		capture: Effect.fnUntraced(function* (registry: AtomRegistry.AtomRegistry, id: NoteId, text: string) {
-			const context = yield* AtomRegistry.getResult(registry, Client.runtime)
+		capture: Effect.fnUntraced(function* (id: NoteId, text: string) {
+			const context = yield* shell.writeContext(Client.runtime)
 			return yield* Effect.flatMap(Client, call => call('notes.capture', {id, text})).pipe(
 				Effect.provideContext(context),
 				writeOutcome
 			)
 		}),
-		feed: liveAtom(Client, 'pages.feed'),
+		feed: liveAtom(shell, Client, 'pages.feed'),
 		notes: notesAtom(Option.none()),
-		page: Atom.family((tag: TagName) => liveAtom(Client, 'pages.page', {tag})),
-		remove: Effect.fnUntraced(function* (registry: AtomRegistry.AtomRegistry, id: NoteId) {
-			const context = yield* AtomRegistry.getResult(registry, Client.runtime)
+		page: Atom.family((tag: TagName) => liveAtom(shell, Client, 'pages.page', {tag})),
+		remove: Effect.fnUntraced(function* (id: NoteId) {
+			const context = yield* shell.writeContext(Client.runtime)
 			return yield* Effect.flatMap(Client, call => call('notes.remove', {id})).pipe(
 				Effect.provideContext(context),
 				writeOutcome
 			)
 		}),
-		retry: Effect.fnUntraced(function* (registry: AtomRegistry.AtomRegistry, id: NoteId) {
-			const context = yield* AtomRegistry.getResult(registry, Client.runtime)
+		retry: Effect.fnUntraced(function* (id: NoteId) {
+			const context = yield* shell.writeContext(Client.runtime)
 			return yield* Effect.flatMap(Client, call => call('notes.retry', {id})).pipe(
 				Effect.provideContext(context),
 				writeOutcome
 			)
 		}),
 		search: Atom.family((query: string) => notesAtom(Option.some(query))),
-		tags: liveAtom(Client, 'tags.list')
+		tags: liveAtom(shell, Client, 'tags.list')
 	}
 })
 
@@ -172,7 +172,7 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 				Action.match(request.action, {
 					Capture: input =>
 						Clipboard.match(input.input, {
-							Link: link => use.reads.capture(use.registry, input.id, link.text),
+							Link: link => use.reads.capture(input.id, link.text),
 							Photo: photo =>
 								Option.match(use.device.savePhoto, {
 									onNone: () =>
@@ -188,8 +188,8 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 						}),
 					Discard: input => use.device.discardShare(input.id),
 					OpenLink: input => use.device.openLink(input.url),
-					Remove: input => use.reads.remove(use.registry, input.id),
-					Retry: input => use.reads.retry(use.registry, input.id)
+					Remove: input => use.reads.remove(input.id),
+					Retry: input => use.reads.retry(input.id)
 				}).pipe(
 					Effect.timeoutOrElse({
 						duration: '1 minute',

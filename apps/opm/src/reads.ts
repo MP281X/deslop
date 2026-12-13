@@ -105,8 +105,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		source: Stream.Stream<A, E, Client>,
 		remember: (generation: number, value: A) => Effect.Effect<void>
 	) {
-		return Client.runtime.atom(get => {
-			const generation = get(snapshot.shell.credentials)
+		return snapshot.shell.stream(Client.runtime, (get, generation) => {
 			if (snapshot.device !== undefined && Option.isNone(get(signedInAtom))) return Stream.never
 			return keepValueThroughOutages(
 				get,

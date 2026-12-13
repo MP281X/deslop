@@ -47,7 +47,15 @@ const tuned = Layer.effectDiscard(
 	Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`PRAGMA synchronous = NORMAL`
-		yield* sql`PRAGMA incremental_vacuum`.pipe(
+		const freePages = SqlSchema.findOneOption({
+			Request: Schema.Void,
+			Result: Schema.Struct({freelist_count: Schema.Int}),
+			execute: () => sql`PRAGMA freelist_count`
+		})()
+		// node:sqlite blocks the event loop per statement: freeing 200 MB at once took 0.6 s, 1024 pages take about 12 ms.
+		yield* sql`PRAGMA incremental_vacuum(1024)`.pipe(
+			Effect.andThen(freePages),
+			Effect.repeat({schedule: Schedule.spaced('50 millis'), while: Option.exists(row => row.freelist_count > 0)}),
 			Effect.andThen(sql`PRAGMA optimize`),
 			Effect.withSpan('Store.maintain'),
 			Effect.ignore({log: 'Warn', message: 'The database could not be compacted'}),

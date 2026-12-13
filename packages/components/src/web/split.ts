@@ -1,6 +1,6 @@
 import './split.css'
 
-import {Array, Function, Option, Queue, Schema, Stream, String, pipe} from 'effect'
+import {Array, Function, Option, Queue, Schema, Stream, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -12,6 +12,7 @@ import {watch} from './layout.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import {MirrorChart} from './mirror.ts'
 import type {MirrorOptions} from './mirror.ts'
+import {KeepPlace, skeleton} from './place.ts'
 import {actionLabel} from './status.ts'
 import {FONT, ICON_SIZE, Icon} from './style.ts'
 
@@ -51,17 +52,21 @@ export type ColumnOptions<M> = {
 // The list's address, and the press that returns to it in place.
 export type Back = {readonly href: string; readonly press: Press}
 
-// A column: its header, then its one state: skeleton rows while it waits, one line and Retry when it failed, else its content.
+// A column: its header, whose title takes focus when the column replaces the other, then its one state: skeleton rows while it waits, one line and Retry when it failed, else its content.
 function column<M>(
 	h: Html.H<M>,
 	pane: ColumnOptions<M>,
 	place: {readonly back: Option.Option<Back>; readonly name: string; readonly retry: Press}
 ) {
+	const heading = pane.title === '' ? undefined : `split-title-${place.name}`
 	return h.section
 		.key(place.name)
 		.class('split-column')
-		.attr('data-pane', place.name)
-		.attr('aria-label', pane.title === '' ? undefined : pane.title)
+		.attrs({
+			'aria-busy': pane.read.loading && Option.isNone(pane.read.problem) ? 'true' : undefined,
+			'aria-labelledby': heading,
+			'data-pane': place.name
+		})
 		.children(
 			h.header.class('split-head').children(
 				Option.getOrUndefined(
@@ -75,19 +80,13 @@ function column<M>(
 						)
 					)
 				),
-				h.h1.children(pane.title),
+				heading !== undefined && h.h1.attrs({id: heading, tabindex: '-1'}).children(pane.title),
 				pane.subtitle !== undefined && pane.subtitle !== '' && h.span.class('split-subtitle').children(pane.subtitle),
 				pane.controls !== undefined && h.div.class('split-controls').children(pane.controls)
 			),
 			Option.match(pane.read.problem, {
 				onNone: () =>
-					pane.read.loading
-						? h.div
-								.key('loading')
-								.class('split-bones')
-								.attrs({'aria-busy': 'true', 'aria-label': 'Loading'})
-								.children(Array.makeBy(6, index => h.span.key(String.String(index)).class('split-bone')))
-						: h.div.key('content').class('split-content').children(pane.content()),
+					pane.read.loading ? skeleton(h) : h.div.key('content').class('split-content').children(pane.content()),
 				onSome: problem =>
 					h.div
 						.key('problem')
@@ -115,6 +114,7 @@ export function splitPane<M>(
 ) {
 	return h.main
 		.class('split')
+		.onMount(KeepPlace({}))
 		.attr('data-open', Option.isSome(options.back) ? '' : undefined)
 		.style({fontFamily: FONT})
 		.children(

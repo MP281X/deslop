@@ -75,7 +75,7 @@ export class Run extends Command.Service<Run>()('Trips/Run', {args: {action: Act
 									if (Option.isNone(registry.get(reads.owner))) {
 										return yield* FlightsError.make({cause: Option.none(), message: 'Sign in to delete a flight.'})
 									}
-									yield* reads.remove(registry, input.id)
+									yield* reads.remove(input.id)
 								}),
 								{
 									onFailure: error => ({error: Option.some(error), saved: false}),
@@ -216,9 +216,8 @@ export class OpenDocument extends Command.Service<OpenDocument>()('Trips/OpenDoc
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* TripsReads
-			const registry = yield* AtomRegistry.AtomRegistry
 			const handset = yield* Handset
-			return request => handset.openDocument(request.id, reads.document(registry, request.id))
+			return request => handset.openDocument(request.id, reads.document(request.id))
 		})
 	)
 }

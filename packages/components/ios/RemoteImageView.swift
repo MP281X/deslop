@@ -63,8 +63,8 @@ private struct LoadKey: Equatable {
 // A picture from the network or a file on the iPhone, decoded off the main thread at the size it is drawn, never at the source's full size.
 struct RemoteImageView: ExpoSwiftUI.View {
   @ObservedObject var props: RemoteImageProps
-  // The picture last drawn and the address it came from, kept through a resize; a new address draws nothing of the old one.
-  @State private var loaded: (url: URL, image: UIImage)?
+  // The picture last drawn, the address it came from and the frame it was decoded for, kept through a resize; a new address draws nothing of the old one.
+  @State private var loaded: (url: URL, image: UIImage, frame: Frame)?
   @State private var size: CGSize = .zero
   @Environment(\.displayScale) private var scale
 
@@ -118,16 +118,23 @@ struct RemoteImageView: ExpoSwiftUI.View {
     if let found = DecodedImages.serving(url, frame: frame) {
       // A frame that only changed its shape keeps the picture it has, and the screen hears of it once.
       if loaded?.url == url { return }
-      loaded = (url, found.image)
+      loaded = (url, found.image, found.frame)
       props.onLoad(["source": ["width": found.source.width, "height": found.source.height]])
       return
+    }
+    if let shown = loaded, shown.url == url {
+      // A frame that shrank, as on a fold, draws the picture it has.
+      if shown.frame.fill == frame.fill, shown.frame.width >= frame.width, shown.frame.height >= frame.height { return }
+      // A frame that grows each step of a fold or a rotation decodes once it settles, not once per step: the picture it has stretches until then.
+      try? await Task.sleep(for: .milliseconds(250))
+      if Task.isCancelled { return }
     }
     do {
       let (data, _) = try await URLSession.shared.data(from: url)
       let decoded = try await Self.decode(data, frame: frame, scale: scale)
       if Task.isCancelled { return }
       DecodedImages.cache.setObject(decoded, forKey: DecodedImages.key(url, fill: frame.fill))
-      loaded = (url, decoded.image)
+      loaded = (url, decoded.image, frame)
       props.onLoad(["source": ["width": decoded.source.width, "height": decoded.source.height]])
     } catch {
       if Task.isCancelled { return }

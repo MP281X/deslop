@@ -76,7 +76,7 @@ function sessionRow(screen: ListedScreen, scheme: Scheme, session: BoardRow, spa
 			mark: SessionTile(scheme, session),
 			name: sessionName(session),
 			pending,
-			subtitle: Option.getOrUndefined(sessionLine(session)),
+			subtitle: Option.getOrUndefined(sessionLine(session, sent)),
 			value: countFormat.format(totalOf(sent))
 		}),
 		id,
