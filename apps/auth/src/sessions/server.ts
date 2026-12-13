@@ -1,5 +1,6 @@
 import {
 	Array,
+	Clock,
 	Context,
 	DateTime,
 	Duration,
@@ -195,7 +196,7 @@ export class Sessions extends Context.Service<
 														Array.min(DateTime.Order),
 														DateTime.add({days: IDLE_DAYS}),
 														DateTime.toEpochMillis
-													) - DateTime.toEpochMillis(yield* DateTime.now)
+													) - (yield* Clock.currentTimeMillis)
 												)
 											)
 											const next = yield* list(user)

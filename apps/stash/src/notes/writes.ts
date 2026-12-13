@@ -1,6 +1,7 @@
 import type {Cause, PlatformError, SchemaIssue} from 'effect'
 import {
 	Array,
+	Clock,
 	DateTime,
 	Duration,
 	Effect,
@@ -21,7 +22,7 @@ import {SqlError, SqlModel, SqlSchema} from 'effect/sql'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
 import type {newNote} from './changes.ts'
-import {Outlook, changeNote, outlookOf} from './changes.ts'
+import {RetryPlan, changeNote, retryPlan} from './changes.ts'
 import {NamedTag, Note, NoteChange, NoteId, NoteTag, NotesError, RetiredNote, Tag, TagEntry} from './contract.ts'
 import type {Capture, CaptureLocation, Organization} from './contract.ts'
 import {indexNotes} from './migrations.ts'
@@ -176,11 +177,11 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		}
 		const issue = yield* asNotesError(Effect.fromOption(note.issue))
 		const failure = yield* asNotesError(Effect.fromOption(note.failure))
-		// The transaction reread `before`, so its retries are the ones this failure counts. Only a scheduled outlook stores a time.
-		const retryAt = Outlook.match(outlookOf(failure, before.retries, yield* DateTime.now), {
+		const now = yield* Clock.currentTimeMillis
+		const retryAt = RetryPlan.match(retryPlan(failure, before.retries), {
 			Exhausted: () => sql`NULL`,
 			Permanent: () => sql`NULL`,
-			Scheduled: scheduled => sql`${DateTime.toEpochMillis(scheduled.at)}`
+			Scheduled: scheduled => sql`${now + Duration.toMillis(scheduled.delay)}`
 		})
 		yield* sql`UPDATE notes SET status = 'failed', issue = ${issue}, failure = ${failure}, retryAt = ${retryAt}
 			WHERE id = ${before.id}`

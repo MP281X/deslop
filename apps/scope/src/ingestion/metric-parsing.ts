@@ -1,11 +1,11 @@
 import type {Duration} from 'effect'
-import {Array, DateTime, Function, Number, Option, Record, Schema, pipe} from 'effect'
+import {Array, DateTime, Function, Number, Option, Record, pipe} from 'effect'
 
 import type {Attribute, ExportedMetric, MetricsRequest, SetNano} from './contract.ts'
 import {attributesOf, instantOf, readRecords, senderOf, shifted, skewOf} from './otlp.ts'
 
 import type {MetricKind, MetricTemporality} from '#metrics/contract.ts'
-import {Attributes} from '#telemetry/contract.ts'
+import {MetricAttributes} from '#metrics/contract.ts'
 
 // One point of a metric series, read from OTLP once on arrival; a figure its kind does not report is absent.
 export type ParsedMetricPoint = {
@@ -20,12 +20,12 @@ export type ParsedMetricPoint = {
 }
 
 export type ParsedMetric = {
-	readonly attributes: Attributes
 	readonly kind: MetricKind
 	readonly monotonic: boolean
 	readonly name: string
 	readonly points: readonly ParsedMetricPoint[]
 	readonly sender: ReturnType<typeof senderOf>
+	readonly seriesKey: string
 	readonly temporality: MetricTemporality
 	readonly unit: string
 }
@@ -56,8 +56,8 @@ function pointOf(
 	figures: Omit<ParsedMetricPoint, 'time'>
 ) {
 	return Option.map(point.timeUnixNano, time => ({
-		attributes: attributesOf(Option.getOrElse(point.attributes, Array.empty)),
-		parsed: {...figures, time: DateTime.toEpochMillis(instantOf(shifted(time, skew)))} satisfies ParsedMetricPoint
+		parsed: {...figures, time: DateTime.toEpochMillis(instantOf(shifted(time, skew)))} satisfies ParsedMetricPoint,
+		seriesKey: MetricAttributes.seriesKey(attributesOf(Option.getOrElse(point.attributes, Array.empty)))
 	}))
 }
 
@@ -135,17 +135,17 @@ function parsedOf(metric: ExportedMetric, group: MetricGroup) {
 		malformed: candidates.length - read.length,
 		metrics: pipe(
 			read,
-			Array.groupBy(point => Schema.encodeSync(Schema.fromJsonString(Attributes))(point.attributes)),
+			Array.groupBy(point => point.seriesKey),
 			Record.values,
 			Array.map(
 				points =>
 					({
-						attributes: points[0].attributes,
 						kind: shape.kind,
 						monotonic: shape.monotonic,
 						name: metric.name,
 						points: Array.map(points, point => point.parsed),
 						sender: group.sender,
+						seriesKey: points[0].seriesKey,
 						temporality: shape.temporality,
 						unit: Option.getOrElse(metric.unit, Function.constant(''))
 					}) satisfies ParsedMetric
@@ -213,7 +213,7 @@ export function metricsOf(payload: MetricsRequest, receivedAt: DateTime.Utc) {
 // The rows an export stores: one per series with its points as plain JSON, times as epoch milliseconds.
 export function storedMetrics(parsed: readonly ParsedMetric[]) {
 	return Array.map(parsed, metric => ({
-		attributes: Schema.encodeSync(Schema.fromJsonString(Attributes))(metric.attributes),
+		attributes: metric.seriesKey,
 		kind: kindNumber(metric.kind),
 		monotonic: metric.monotonic,
 		name: metric.name,

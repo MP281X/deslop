@@ -173,7 +173,7 @@ export const connectionStorage = Effect.gen(function* () {
 						yield* insertTools(Array.map(renamed.value, (name, position) => ({name, position, serverId: id})))
 					}
 				}
-				yield* sql.afterCommit(reactivity.invalidate(['connections']))
+				yield* Reactivity.invalidate(['connections'])
 			},
 			sql.withTransaction,
 			withReactivity,

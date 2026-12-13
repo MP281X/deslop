@@ -1,4 +1,4 @@
-import {Schema} from 'effect'
+import {Array, Order, Record, Schema, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -16,9 +16,28 @@ export const MetricKindNumber = Schema.Literals([0, 1, 2])
 export type MetricTemporality = typeof MetricTemporality.Type
 export const MetricTemporality = Schema.Literals([1, 2])
 
+// SQLite compares the encoded labels as text. Use the same key for an export, a stored series and a gauge across runs.
+// oxlint-disable-next-line no-restricted-properties -- The branded label record owns the JSON codec shared by migration, ingestion and gauge grouping.
+export class MetricAttributes extends Schema.Opaque<MetricAttributes, {readonly brand: unique symbol}>()(Attributes) {
+	static readonly json = Schema.fromJsonString(this)
+
+	static seriesKey(attributes: Attributes) {
+		return Schema.encodeSync(MetricAttributes.json)(
+			MetricAttributes.make(
+				pipe(
+					attributes,
+					Record.toEntries,
+					Array.sortWith(entry => entry[0], Order.String),
+					Record.fromEntries
+				)
+			)
+		)
+	}
+}
+
 // A metric series is one sender's name, label set, kind and temporality; its points follow its temporality.
 export class StoredMetric extends Model.Class<StoredMetric>('StoredMetric')({
-	attributes: Model.JsonFromString(Attributes),
+	attributes: Model.JsonFromString(MetricAttributes),
 	id: Schema.Int,
 	// Whether Auth identified any sender of this definition; an identified export's definition outranks an anonymous one.
 	identified: Model.BooleanSqlite,

@@ -80,13 +80,7 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 			// Only a known next start participates in ordering; a malformed timer cannot hide a different timer's valid target.
 			scheduled: command('systemctl', [...scopeFlags, 'list-timers', '--all', '--output=json', '--no-pager']).pipe(
 				Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))),
-				Effect.map(rows =>
-					pipe(
-						rows,
-						Array.map(item => Schema.decodeUnknownOption(Timer)(item)),
-						Array.getSomes
-					)
-				),
+				Effect.map(Array.filterMap(item => Schema.decodeUnknownResult(Timer)(item))),
 				Effect.map(
 					Array.reduce(HashMap.empty<UnitId, Option.Option<DateTime.Utc>>(), (scheduled, timer: Timer) =>
 						pipe(

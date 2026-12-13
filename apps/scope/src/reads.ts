@@ -29,10 +29,9 @@ import {TimeFrame} from '@deslop/runtime/shared/time'
 import {RpcContracts} from '#contracts'
 
 import type {MetricQuery} from '#metrics/contract.ts'
-import type {SourceLogQuery} from '#telemetry/contract.ts'
+import type {DiagnosticQuery, SourceLogQuery} from '#telemetry/contract.ts'
 import {
 	AppName,
-	DiagnosticQuery,
 	Operation,
 	OperationTrace,
 	Overview,
@@ -178,10 +177,6 @@ export class CopyTrace extends Command.Service<CopyTrace>()('Scope/CopyTrace', {
 	error: TelemetryError
 }) {}
 
-export function encodeDiagnostic(query: DiagnosticQuery) {
-	return Schema.encodeSync(Schema.fromJsonString(DiagnosticQuery))(query)
-}
-
 const ListOperation = Operation.mapFields(operation => ({...operation, traces: Schema.Array(OperationTrace)}))
 export type ListOverview = typeof ListOverview.Type
 export const ListOverview = Overview.mapFields(() => ({
@@ -241,9 +236,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	return {
 		account: shell.account,
 		activity: activityAtoms,
-		diagnostic: Atom.family((key: string) =>
-			liveAtom(shell, Client, 'telemetry.diagnostic', Schema.decodeSync(Schema.fromJsonString(DiagnosticQuery))(key))
-		),
+		diagnostic: Atom.family((query: DiagnosticQuery) => liveAtom(shell, Client, 'telemetry.diagnostic', query)),
 		metric: metricAtoms,
 		metrics: metricsAtoms,
 		overview: Atom.family((range: TimeFrame) =>

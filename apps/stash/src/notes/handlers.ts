@@ -25,6 +25,7 @@ import {documentOf} from './document.ts'
 import {NOTES, NOTE_TEXT, pageRows, noteTextView, notesView, readingBlocks} from './mcp-app.ts'
 import {Notes} from './server.ts'
 import {openTarget} from './shared.ts'
+import {asNotesError} from './writes.ts'
 
 import {noteRow} from '#home/screen.ts'
 import {Listing} from '#listing/server.ts'
@@ -233,7 +234,8 @@ export const notesToolHandlers = notesTools.toLayer(
 		const reader = yield* Reader
 		return notesTools.of({
 			note_text: Effect.fnUntraced(function* (input) {
-				const piece = pieceOf(documentOf(yield* notes.get(input.id)), {limit: NOTE_TEXT, offset: input.offset})
+				const note = yield* notes.get(input.id)
+				const piece = pieceOf(documentOf(note), {limit: NOTE_TEXT, offset: input.offset})
 				return yield* renderMcp(h =>
 					noteTextView(h, {blocks: readingBlocks(piece.chunk), id: input.id, next: piece.next, offset: input.offset})
 				)
@@ -241,15 +243,21 @@ export const notesToolHandlers = notesTools.toLayer(
 			notes_rows: Effect.fnUntraced(function* (input) {
 				const query = Option.getOrElse(input.query, Function.constant(''))
 				const page = yield* listing.list({cursor: input.cursor, limit: input.limit, query})
-				const now = yield* DateTime.now
-				const shown = {
-					more: Option.map(page.next, cursor =>
-						Schema.encodeSync(Schema.fromJsonString(Schema.toCodecJson(NotesPage)))({
+				const more = yield* pipe(
+					page.next,
+					Option.map(cursor =>
+						Schema.encodeEffect(Schema.fromJsonString(Schema.toCodecJson(NotesPage)))({
 							...input,
 							cursor: Option.some(cursor),
 							more: Option.some(true)
 						})
 					),
+					Effect.transposeOption,
+					asNotesError
+				)
+				const now = yield* DateTime.now
+				const shown = {
+					more,
 					notes: Array.map(page.items, note => ({row: noteRow(note, now), status: note.status, tags: note.tags})),
 					query,
 					total: page.total
@@ -259,16 +267,13 @@ export const notesToolHandlers = notesTools.toLayer(
 				)
 			}),
 			read_note: Effect.fnUntraced(function* (input, context) {
-				return yield* answer(
-					documentOf(yield* notes.get(input.id)),
-					input,
-					position => notes.picture(input.id, position),
-					context.modelOutput
-				)
+				const note = yield* notes.get(input.id)
+				return yield* answer(documentOf(note), input, at => notes.picture(input.id, at), context.modelOutput)
 			}),
 			read_page: input => Effect.map(pages.markdown(input.tag), markdown => ({markdown})),
 			read_url: Effect.fnUntraced(function* (input, context) {
-				const read = yield* reader.readUrl((yield* CurrentUser).id, input.url)
+				const user = yield* CurrentUser
+				const read = yield* reader.readUrl(user.id, input.url)
 				return yield* answer(
 					read.markdown,
 					input,

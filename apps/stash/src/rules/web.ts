@@ -25,9 +25,9 @@ function fallbackMark(h: WebHost, note: ReturnType<typeof noteRow>) {
 		onNone: () => LogoTile(h, {symbol: note.fallback.symbol, tint: QUIET}),
 		onSome: initial =>
 			h.span
-				.class('design-tile')
+				.class('design-tile stash-initial')
 				.attr('aria-hidden', 'true')
-				.style({'--tile-tint': QUIET, fontSize: '13px', fontWeight: '600'})
+				.style({'--tile-tint': QUIET})
 				.children(initial)
 	})
 }
@@ -50,13 +50,12 @@ export function noteLine(
 			onNone: () => fallbackMark(h, note),
 			onSome: src =>
 				h.span
+					.class('stash-mark')
 					.attr('aria-hidden', 'true')
-					.style({display: 'grid', flex: 'none'})
 					.children(
-						h.span.style({display: 'flex', gridArea: '1 / 1'}).children(fallbackMark(h, note)),
+						h.span.children(fallbackMark(h, note)),
 						h.img
 							.class('split-thumb')
-							.style({gridArea: '1 / 1', zIndex: '1'})
 							.attrs({alt: '', decoding: 'async', loading: 'lazy', referrerpolicy: 'no-referrer', src})
 					)
 		}),

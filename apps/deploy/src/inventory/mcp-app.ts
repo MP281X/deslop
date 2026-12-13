@@ -67,9 +67,7 @@ function processes(h: WebHost, nodes: readonly ProcessSummary[]): View.Input<nev
 					wrap: true
 				}),
 				Option.getOrUndefined(
-					Option.map(node.children, children =>
-						h.div.style({paddingInlineStart: '12px'}).children(processes(h, children))
-					)
+					Option.map(node.children, children => h.div.class('deploy-processes').children(processes(h, children)))
 				)
 			)
 	)

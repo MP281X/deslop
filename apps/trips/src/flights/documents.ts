@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Option, Schema} from 'effect'
+import {Array, Clock, DateTime, Effect, Option, Schema} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {SqlClient, SqlSchema} from 'effect/sql'
@@ -55,7 +55,7 @@ export const makeDocuments = Effect.gen(function* () {
 			const copy = yield* Option.match(yield* findCopy(file), {
 				onNone: Effect.fnUntraced(function* () {
 					const fresh = DocumentId.make(yield* random.uuidV4())
-					const addedAt = DateTime.toEpochMillis(yield* DateTime.now)
+					const addedAt = yield* Clock.currentTimeMillis
 					yield* sql`INSERT INTO ${sql(StoredDocument.table)} (id, mime, data, addedAt) VALUES (${fresh}, ${file.mime}, ${file.data}, ${addedAt})`
 					return {addedAt: DateTime.makeUnsafe(addedAt), id: fresh}
 				}),

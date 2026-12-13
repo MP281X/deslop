@@ -1,4 +1,4 @@
-import {Array, Formatter, Function, Option, Predicate, Record, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Equal, Formatter, Function, Option, Predicate, Record, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Subscription} from 'effect/ui'
@@ -7,9 +7,9 @@ import {inZone, shortHash} from '@deslop/components/format'
 import {needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {observeRead, readState} from '@deslop/runtime/client/shell'
 
-import {ScopeReadFailure, ScopeReads, encodeDiagnostic} from '#reads'
+import {ScopeReadFailure, ScopeReads} from '#reads'
 
-import {DiagnosticLog, DiagnosticRead, LogCursor, TraceRead, locatorOf, spanKey} from './contract.ts'
+import {DiagnosticLog, DiagnosticQuery, DiagnosticRead, LogCursor, TraceRead, locatorOf, spanKey} from './contract.ts'
 import type {Attributes, SpanLocator, TraceId, TraceSpan, TraceTree} from './contract.ts'
 import {logLevelOf} from './shared.ts'
 
@@ -49,7 +49,7 @@ const DiagnosticState = Schema.Struct({
 	earlier: Schema.Array(DiagnosticLog),
 	history: Schema.Array(LogCursor),
 	scope: Schema.String,
-	value: Schema.OptionFromOptionalKey(Schema.Struct({key: Schema.String, result: DiagnosticResult}))
+	value: Schema.OptionFromOptionalKey(Schema.Struct({key: DiagnosticQuery, result: DiagnosticResult}))
 })
 
 type DiagnosticStates = typeof DiagnosticStates.Type
@@ -59,7 +59,7 @@ export const DiagnosticStates = Schema.Struct({
 })
 
 type DiagnosticUpdate = typeof DiagnosticUpdate.Type
-export const DiagnosticUpdate = Schema.Struct({key: Schema.String, result: DiagnosticResult, scope: LogScope})
+export const DiagnosticUpdate = Schema.Struct({key: DiagnosticQuery, result: DiagnosticResult, scope: LogScope})
 
 export type DiagnosticSelection = {
 	span: Option.Option<ReturnType<typeof diagnosticOf>>
@@ -71,11 +71,11 @@ function diagnosticOf(id: TraceId, span: Option.Option<SpanLocator>, state: Opti
 	const current = Option.filter(state, saved => saved.scope === scope)
 	const history = Option.match(current, {onNone: () => [], onSome: saved => saved.history})
 	const earlier = Option.match(current, {onNone: () => [], onSome: saved => saved.earlier})
-	const key = encodeDiagnostic({after: Array.last(history), id, span})
+	const key = {after: Array.last(history), id, span}
 	const value = Option.flatMap(current, saved => saved.value)
 	const result = pipe(
 		value,
-		Option.filter(read => read.key === key),
+		Option.filter(read => Equal.equals(read.key, key)),
 		Option.match({onNone: () => AsyncResult.initial(), onSome: read => read.result})
 	)
 	const present = Option.filter(AsyncResult.value(result), DiagnosticRead.isAnyOf(['Present']))
@@ -178,14 +178,20 @@ function diagnosticSubscription<M>(
 	scope: LogScope,
 	page: Option.Option<ReturnType<typeof diagnosticOf>>
 ) {
-	return Option.map(page, value =>
-		Subscription.make(`Scope/Diagnostic/${scope}`, value.key, current =>
+	return Option.map(page, value => {
+		// Capture just the query for the stream, leaving earlier pages collectible.
+		const key: DiagnosticQuery = value.key
+		const deps = Option.match(key.after, {
+			onNone: () => [value.scope],
+			onSome: cursor => [value.scope, cursor.id, DateTime.toEpochMillis(cursor.time)]
+		})
+		return Subscription.make(`Scope/Diagnostic/${scope}`, deps, () =>
 			observeRead(
-				ScopeReads.useSync(reads => reads.diagnostic(current)),
-				result => receive({key: current, result, scope})
+				ScopeReads.useSync(reads => reads.diagnostic(key)),
+				result => receive({key, result, scope})
 			)
 		)
-	)
+	})
 }
 
 export function diagnosticSubscriptions<M>(reads: DiagnosticSelection, receive: (update: DiagnosticUpdate) => M) {
@@ -198,7 +204,7 @@ export function diagnosticSubscriptions<M>(reads: DiagnosticSelection, receive: 
 export function recordDiagnostic(diagnostics: DiagnosticStates, reads: DiagnosticSelection, update: DiagnosticUpdate) {
 	return pipe(
 		reads[update.scope],
-		Option.filter(page => page.key === update.key),
+		Option.filter(page => Equal.equals(page.key, update.key)),
 		Option.map(page => ({
 			...diagnostics,
 			[update.scope]: Option.some({

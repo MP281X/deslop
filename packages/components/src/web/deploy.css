@@ -321,3 +321,10 @@
 .deploy-trend[data-picking] > i[data-picked] {
 	opacity: 1;
 }
+.deploy-logs > span {
+	display: block;
+}
+
+.deploy-processes {
+	padding-inline-start: 12px;
+}

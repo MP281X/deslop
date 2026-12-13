@@ -173,7 +173,7 @@ function summary(
 			),
 			// No chart yet holds its place; a range with fewer than three bars keeps only the figure.
 			Option.match(options.chart, {
-				onNone: () => h.div.class('split-chart-bone').attr('aria-hidden', 'true').style({height: CHART_HEIGHT}),
+				onNone: () => h.div.class('split-chart-bone scope-chart-bone').attr('aria-hidden', 'true'),
 				onSome: chart => drawsChart(chart) && MirrorChart(h, chart)
 			})
 		)

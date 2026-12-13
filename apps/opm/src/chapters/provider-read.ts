@@ -1,8 +1,8 @@
-import {Cause, Effect, Exit, Function, Metric, Option, Schedule, Schema} from 'effect'
+import {Cause, Effect, Exit, Function, Metric, Option, Schema} from 'effect'
 
 import {HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse} from 'effect/http'
 
-import {fetchDecoded} from '@deslop/runtime/shared/fetch'
+import {fetchDecoded, retryRead} from '@deslop/runtime/shared/fetch'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import type {Provider, ProviderStage} from './sources.ts'
@@ -83,7 +83,7 @@ export const makeProviderRead = Effect.gen(function* () {
 							)
 						}),
 						Effect.flatten,
-						Effect.retry({schedule: Schedule.exponential('1 second'), times: 2, while: HttpClient.isTransientError}),
+						retryRead('1 second'),
 						Effect.mapError(cause => ProviderReadError.make({cause, url}))
 					)
 				),

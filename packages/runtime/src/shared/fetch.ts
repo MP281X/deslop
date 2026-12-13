@@ -1,8 +1,8 @@
-import {Effect} from 'effect'
-import type {Cause, Duration, Schema, Scope} from 'effect'
+import {Duration, Effect, Result, Schedule} from 'effect'
+import type {Cause, Schema, Scope} from 'effect'
 
-import {HttpClient, HttpClientResponse} from 'effect/http'
-import type {HttpClientError, HttpClientRequest} from 'effect/http'
+import {Headers, HttpClient, HttpClientError, HttpClientResponse} from 'effect/http'
+import type {HttpClientRequest} from 'effect/http'
 
 // The one way to fetch: the request, its status and its body sit inside one deadline whose end releases the body, so a response carried out of it has nothing left to stall on.
 export function fetchDecoded<A, E, R>(
@@ -21,6 +21,27 @@ export function fetchDecoded<A, E, R>(
 		Effect.scoped,
 		Effect.timeout(deadline)
 	)
+}
+
+// Keep one budget across status failures and body timeouts. HttpClient.retryTransient ends at the response headers.
+export function retryRead(initial: Duration.Input) {
+	const schedule = Schedule.exponential(initial).pipe(
+		Schedule.modifyDelay(step => {
+			const hint = HttpClientError.isHttpClientError(step.input)
+				? step.input.response?.headers['retry-after']
+				: undefined
+			if (hint === undefined) return Effect.succeed(step.duration)
+			const parsed = Headers.parseRetryAfter(hint)
+			return Effect.succeed(
+				Result.isSuccess(parsed)
+					? Duration.max(step.duration, Headers.retryAfterDelay(parsed.success, step.now))
+					: step.duration
+			)
+		}),
+		Schedule.while(step => Duration.isLessThanOrEqualTo(step.duration, Duration.seconds(30)))
+	)
+	return <A, E, R>(read: Effect.Effect<A, E, R>) =>
+		Effect.retry(read, {schedule, times: 2, while: HttpClient.isTransientError})
 }
 
 // The usual read: a success status, then its JSON body decoded.

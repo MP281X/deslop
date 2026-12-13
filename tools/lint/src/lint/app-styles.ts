@@ -5,6 +5,9 @@ import {defineRule} from 'vite-plus/lint/plugins'
 import {appSource} from '#lib/app-file.ts'
 import {memberName, resolveBinding} from '#lib/ast.ts'
 
+// A web component module or stylesheet: a file importing one draws web views.
+const WEB_MODULE = /^@deslop\/components\/web(?:\/|$)/u
+
 export const appStyles = defineRule({
 	create: context => {
 		const file = appSource(context.filename)
@@ -15,12 +18,7 @@ export const appStyles = defineRule({
 				context.sourceCode.ast.body,
 				node =>
 					node.type === 'ImportDeclaration' &&
-					node.source.value === 'effect/ui/html' &&
-					Array.some(
-						node.specifiers,
-						spec =>
-							spec.type === 'ImportSpecifier' && spec.imported.type === 'Identifier' && spec.imported.name === 'Html'
-					)
+					(node.source.value === 'effect/ui/html' || WEB_MODULE.test(node.source.value))
 			)
 		)) {
 			return {}
@@ -55,12 +53,20 @@ export const appStyles = defineRule({
 		docs: {
 			examples: {
 				accepted: [
-					{'apps/auth/src/web/main.ts': "export function mark(size: number) { return {'--size': `${size}px`} }"}
+					{'apps/auth/src/web/main.ts': "export function mark(size: number) { return {'--size': `${size}px`} }"},
+					{
+						'apps/stash/src/home/iphone.ts': `declare const view: {style: (value: object) => object}
+export function frame() { return view.style({flex: 1}) }`
+					}
 				],
 				rejected: [
 					{
 						'apps/auth/src/web/main.ts': `declare const span: {style(value: object): object}
 export function chevron() { return span.style({display: 'flex'}) }`
+					},
+					{
+						'apps/stash/src/home/web.ts': `import type {WebHost} from '@deslop/components/web/page'
+export function failed(h: WebHost) { return h.span.style({color: 'red'}) }`
 					}
 				]
 			}

@@ -60,7 +60,7 @@ function found(h: WebHost, screen: StashScreen, results: Option.Option.Value<Sta
 						action: rowAction(h, {disabled: false, hue: HUE, label: 'Retry'}, screen.retry),
 						color: ERROR,
 						id: 'search-failed',
-						mark: h.span.style({color: ERROR}).children(Icon(h, 'exclamationmark.circle', 14)),
+						mark: h.span.class('stash-failed').children(Icon(h, 'exclamationmark.circle', 14)),
 						name: 'Couldn’t search notes'
 					})
 				).attr('role', 'status'),
@@ -197,9 +197,7 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 							],
 							body: [
 								...Option.toArray(
-									Option.map(note.picture, src =>
-										h.img.attrs({alt: note.title, src}).style({maxHeight: '40dvh', objectFit: 'contain'})
-									)
+									Option.map(note.picture, src => h.img.class('stash-preview').attrs({alt: note.title, src}))
 								),
 								h.p.children('This permanently deletes the original from Stash.')
 							],
@@ -207,7 +205,7 @@ export function Stash(h: WebHost, screen: StashScreen, photo: (file: Blob) => Ca
 							dismissible: true,
 							label: `Delete ${note.title}?`,
 							open: true
-						}).style({overflowWrap: 'anywhere'})
+						}).class('stash-delete')
 					)
 				),
 				...Option.toArray(accountNotice(h, components, screen.accountSignOut.problem))

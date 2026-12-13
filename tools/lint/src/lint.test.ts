@@ -4892,7 +4892,7 @@ export type Unknown = 'ready' | unknown`
 	)
 
 	testApi.effect(
-		'time-as-datetime reports epoch reads, Date members, millisecond delays and instant fields held as numbers',
+		'time-as-datetime reports epoch reads outside SQL, Date members, millisecond delays and instant fields held as numbers',
 		Effect.fnUntraced(function* () {
 			const lines = reportedLines(
 				yield* lintSource({
@@ -4955,6 +4955,31 @@ export type Unknown = 'ready' | unknown`
 					)
 				}),
 				'no-unknown-parameter'
+			)
+			assert.deepStrictEqual(lines.reported, lines.marked)
+		})
+	)
+
+	testApi.effect(
+		'time-as-datetime lets a module that binds SQL read Clock.currentTimeMillis, never its unsafe read',
+		Effect.fnUntraced(function* () {
+			const lines = reportedLines(
+				yield* lintSource({
+					'stored.ts': Array.join(
+						[
+							"import {Clock, Effect} from 'effect'",
+							"import {SqlClient} from 'effect/sql'",
+							'export const stamp = Effect.gen(function* () {',
+							'	const sql = yield* SqlClient.SqlClient',
+							'	const now = yield* Clock.currentTimeMillis',
+							'	return yield* sql`UPDATE notes SET seenAt = ${now}`',
+							'})',
+							'export const unsafe = Effect.map(Clock.Clock, clock => clock.currentTimeMillisUnsafe()) // reported'
+						],
+						'\n'
+					)
+				}),
+				'time-as-datetime'
 			)
 			assert.deepStrictEqual(lines.reported, lines.marked)
 		})

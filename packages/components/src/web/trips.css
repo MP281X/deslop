@@ -310,3 +310,12 @@
 		display: none;
 	}
 }
+
+.trips-booking-text {
+	background: var(--lyra-canvas);
+	border: 1px solid var(--design-outline);
+	color: var(--lyra-ink);
+	font: inherit;
+	padding: 8px;
+	resize: vertical;
+}

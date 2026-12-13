@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Function, Schema, Stream} from 'effect'
+import {Array, Clock, Effect, Function, Schema, Stream} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -7,7 +7,7 @@ import {layerNotifications} from '@deslop/runtime/server/notifications'
 // Only completed, identified operations. Three consecutive slow minutes or repeated failures across distinct minutes.
 export const incidentSignals = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
-	const end = Math.floor(DateTime.toEpochMillis(yield* DateTime.now) / 60_000) * 60_000
+	const end = Math.floor((yield* Clock.currentTimeMillis) / 60_000) * 60_000
 	const incidents = yield* SqlSchema.findAll({
 		Request: Schema.Void,
 		Result: Schema.Struct({failures: Schema.BooleanFromBit, slow: Schema.BooleanFromBit}),

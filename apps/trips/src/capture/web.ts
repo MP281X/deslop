@@ -131,23 +131,14 @@ export function bookingSheet(h: WebHost, screen: TripsScreen) {
 				// Only while open, so a closed sheet keeps no text for the next booking.
 				screen.pasteOpen && h.label.attr('for', BOOKING_TEXT).children('Booking text'),
 				screen.pasteOpen &&
-					h.textarea
-						.attrs({
-							id: BOOKING_TEXT,
-							name: 'text',
-							readonly: screen.pending ? '' : undefined,
-							// Add booking with nothing chosen asks for the text.
-							required: screen.retryImport ? undefined : '',
-							rows: '4'
-						})
-						.style({
-							background: 'var(--lyra-canvas)',
-							border: '1px solid var(--design-outline)',
-							color: 'var(--lyra-ink)',
-							font: 'inherit',
-							padding: '8px',
-							resize: 'vertical'
-						})
+					h.textarea.class('trips-booking-text').attrs({
+						id: BOOKING_TEXT,
+						name: 'text',
+						readonly: screen.pending ? '' : undefined,
+						// Add booking with nothing chosen asks for the text.
+						required: screen.retryImport ? undefined : '',
+						rows: '4'
+					})
 			),
 		dismiss: screen.cancel,
 		dismissible: !screen.pending,

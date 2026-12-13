@@ -1,6 +1,5 @@
 import {
 	Array,
-	Cause,
 	Context,
 	Duration,
 	Effect,
@@ -12,7 +11,6 @@ import {
 	Option,
 	Record,
 	Result,
-	Schedule,
 	Schema,
 	Stream,
 	String,
@@ -28,7 +26,7 @@ import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 
 import type {UserId} from '@deslop/runtime/shared/auth'
-import {fetchDecoded} from '@deslop/runtime/shared/fetch'
+import {fetchDecoded, retryRead} from '@deslop/runtime/shared/fetch'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {boardEvents} from './board.ts'
@@ -89,11 +87,7 @@ export class Places extends Context.Service<
 				).pipe(
 					Effect.provideService(HttpClient.TracerPropagationEnabled, false),
 					Effect.provideContext(yield* Effect.context<HttpClient.HttpClient>()),
-					Effect.retry({
-						schedule: Schedule.exponential('2 seconds'),
-						times: 2,
-						while: error => Cause.isTimeoutError(error) || HttpClient.isTransientError(error)
-					}),
+					retryRead('2 seconds'),
 					Effect.map(
 						flow(
 							Record.values,

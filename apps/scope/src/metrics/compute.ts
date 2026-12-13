@@ -1,5 +1,6 @@
 import {Array, DateTime, Function, Number, Option, Order, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
 
+import {MetricAttributes} from './contract.ts'
 import type {
 	MetricDetail,
 	MetricFigure,
@@ -10,7 +11,7 @@ import type {
 } from './contract.ts'
 
 import {SLOTS} from '#activity/contract.ts'
-import {appName, type AppName, Attributes, Runtime, ServiceName} from '#telemetry/contract.ts'
+import {appName, type AppName, type Attributes, Runtime, ServiceName} from '#telemetry/contract.ts'
 import {counterSteps, histogram, histogramDeltas, histogramFigures, mergeHistograms} from '#telemetry/metrics.ts'
 
 const FAILURE_KEYS = ['outcome', 'result', 'status']
@@ -182,7 +183,7 @@ export function seriesOf(rows: readonly MetricRow[], cutoff: number) {
 			)
 			return pipe(
 				groups,
-				Array.groupBy(group => Schema.encodeSync(Schema.fromJsonString(Attributes))(group[0].attributes)),
+				Array.groupBy(group => MetricAttributes.seriesKey(group[0].attributes)),
 				Record.values,
 				Array.map(group =>
 					prepare(

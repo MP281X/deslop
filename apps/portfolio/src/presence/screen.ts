@@ -111,9 +111,10 @@ const joinGuest = Effect.fnUntraced(function* (channel: Option.Option<BroadcastC
 			onSome: Effect.succeed
 		})
 	)
-	Option.liftThrowable(() =>
-		sessionStorage.setItem(GUEST, Schema.encodeSync(Schema.fromJsonString(Identity))(identity))
-	)()
+	Option.flatMap(
+		Schema.encodeOption(Schema.fromJsonString(Identity))(identity),
+		Option.liftThrowable(value => sessionStorage.setItem(GUEST, value))
+	)
 	// The page answers every sibling tab that asks for as long as it is open.
 	Option.map(channel, open =>
 		open.addEventListener('message', event => {

@@ -5,8 +5,8 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 import {layerNotifications} from '@deslop/runtime/server/notifications'
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import {Outlook, storedOutlook} from '#notes/changes.ts'
-import {Note, NoteId} from '#notes/contract.ts'
+import {RetryPlan, retryPlan} from '#notes/changes.ts'
+import {Failure, Note, NoteId} from '#notes/contract.ts'
 
 // Failed notes whose automatic retries ran out. A permanent failure never had any, so it is never exhausted, even unscheduled at zero retries.
 export const exhaustedNotes = Effect.gen(function* () {
@@ -14,15 +14,10 @@ export const exhaustedNotes = Effect.gen(function* () {
 	return pipe(
 		yield* SqlSchema.findAll({
 			Request: Schema.Void,
-			Result: Schema.Struct({
-				failure: Note.fields.failure,
-				id: NoteId,
-				requester: UserId,
-				retryAt: Note.fields.retryAt
-			}),
-			execute: () => sql`SELECT id, requester, failure, retryAt FROM notes WHERE status = 'failed'`
+			Result: Schema.Struct({failure: Failure, id: NoteId, requester: UserId, retries: Note.fields.retries}),
+			execute: () => sql`SELECT id, requester, failure, retries FROM notes WHERE status = 'failed' AND retryAt IS NULL`
 		})(),
-		Array.filter(note => Outlook.isAnyOf(['Exhausted'])(storedOutlook(note.failure, note.retryAt))),
+		Array.filter(note => RetryPlan.isAnyOf(['Exhausted'])(retryPlan(note.failure, note.retries))),
 		Array.groupBy(note => note.requester),
 		Record.values,
 		Array.map(notes => ({

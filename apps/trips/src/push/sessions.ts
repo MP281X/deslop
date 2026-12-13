@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Option, Schema} from 'effect'
+import {Array, Clock, Effect, Option, Schema} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
@@ -66,7 +66,7 @@ export const pushSessions = Effect.gen(function* () {
 			if (Array.isReadonlyArrayEmpty(revoked)) return
 			yield* sql.withTransaction(
 				Effect.gen(function* () {
-					const now = DateTime.toEpochMillis(yield* DateTime.now)
+					const now = yield* Clock.currentTimeMillis
 					// Other tokens of the same phone can have been registered under a new session.
 					const lost = sql`
 					EXISTS (SELECT 1 FROM devices WHERE bundle = activities.bundle AND phone = activities.phone

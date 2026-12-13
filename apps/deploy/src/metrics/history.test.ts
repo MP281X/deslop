@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, HashMap, Option, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, HashMap, Option, pipe} from 'effect'
 
 import {CgroupPath, Sample} from './contract.ts'
 import {alignedSamples, EMPTY_HISTORY, expired, historySamples, rollup, updateHistory} from './history.ts'
@@ -26,40 +26,44 @@ function history(samples: readonly Sample[], range: Duration.Duration, now: Date
 	return historySamples(updateHistory(EMPTY_HISTORY, samples, range, now).slots)
 }
 
-it('measures CPU deltas and leaves resets and gaps unmeasured', () => {
-	const previous = counters('cpu 100 0 100 600 0 0 0 0', '100 0', DateTime.makeUnsafe(30_000))
-	const current = {
-		...previous,
-		cpuIdle: Duration.millis(7000),
-		cpuTotal: Duration.millis(10_000),
-		time: DateTime.makeUnsafe(60_000),
-		uptime: Duration.seconds(130)
-	}
-	assert.deepStrictEqual(
-		sample(current, 'MemTotal: 1024 kB\nMemAvailable: 256 kB', [], Option.some(previous), Option.none()).point.cpu,
-		Option.some(50)
-	)
-	assert.deepStrictEqual(
-		sample(
-			{...current, uptime: Duration.seconds(1)},
-			'MemTotal: 1024 kB\nMemAvailable: 256 kB',
-			[],
-			Option.some(previous),
+it.effect(
+	'measures CPU deltas and leaves resets and gaps unmeasured',
+	Effect.fnUntraced(function* () {
+		const previous = yield* counters('cpu 100 0 100 600 0 0 0 0', '100 0', DateTime.makeUnsafe(30_000))
+		const current = {
+			...previous,
+			cpuIdle: Duration.millis(7000),
+			cpuTotal: Duration.millis(10_000),
+			time: DateTime.makeUnsafe(60_000),
+			uptime: Duration.seconds(130)
+		}
+		assert.deepStrictEqual(
+			(yield* sample(current, 'MemTotal: 1024 kB\nMemAvailable: 256 kB', [], Option.some(previous), Option.none()))
+				.point.cpu,
+			Option.some(50)
+		)
+		assert.deepStrictEqual(
+			(yield* sample(
+				{...current, uptime: Duration.seconds(1)},
+				'MemTotal: 1024 kB\nMemAvailable: 256 kB',
+				[],
+				Option.some(previous),
+				Option.none()
+			)).point.cpu,
 			Option.none()
-		).point.cpu,
-		Option.none()
-	)
-	assert.deepStrictEqual(
-		sample(
-			{...current, time: DateTime.makeUnsafe(150_001)},
-			'MemTotal: 1024 kB\nMemAvailable: 256 kB',
-			[],
-			Option.some(previous),
+		)
+		assert.deepStrictEqual(
+			(yield* sample(
+				{...current, time: DateTime.makeUnsafe(150_001)},
+				'MemTotal: 1024 kB\nMemAvailable: 256 kB',
+				[],
+				Option.some(previous),
+				Option.none()
+			)).point.cpu,
 			Option.none()
-		).point.cpu,
-		Option.none()
-	)
-})
+		)
+	})
+)
 
 it('reads each range from plain samples and keeps missing readings unmeasured', () => {
 	const points = [
@@ -273,15 +277,27 @@ it('averages an app’s CPU over the time it was read, however long it was runni
 	)
 })
 
-it('reads a mount point with spaces from df and refuses a row without its numbers', () => {
-	assert.deepStrictEqual(linuxDisks('Mounted on 1B-blocks Used\n/ 2048 1024\n/mnt/Team Café  4096 512\n'), [
-		{mount: '/', total: 2048, used: 1024},
-		{mount: '/mnt/Team Café', total: 4096, used: 512}
-	])
-	assert.throws(() => {
-		linuxDisks('Mounted on 1B-blocks Used\n/mnt/broken -\n')
+it.effect(
+	'reads a mount point with spaces from df and refuses a row without its numbers',
+	Effect.fnUntraced(function* () {
+		assert.deepStrictEqual(yield* linuxDisks('Mounted on 1B-blocks Used\n/ 2048 1024\n/mnt/Team Café  4096 512\n'), [
+			{mount: '/', total: 2048, used: 1024},
+			{mount: '/mnt/Team Café', total: 4096, used: 512}
+		])
+		const error = yield* Effect.flip(linuxDisks('Mounted on 1B-blocks Used\n/mnt/broken -\n'))
+		assert.strictEqual(error._tag, 'DeployError')
 	})
-})
+)
+
+it.effect(
+	'fails a sample without readable memory as a typed error',
+	Effect.fnUntraced(function* () {
+		const current = yield* counters('cpu 100 0 100 600 0 0 0 0', '100 0', DateTime.makeUnsafe(0))
+		const error = yield* Effect.flip(sample(current, 'MemTotal: 1024 kB', [], Option.none(), Option.none()))
+		assert.strictEqual(error._tag, 'SchemaError')
+		assert.strictEqual((yield* Effect.flip(counters('cpu 1 2', '100 0', DateTime.makeUnsafe(0))))._tag, 'SchemaError')
+	})
+)
 
 it('keeps a buffered point while its range still shows it', () => {
 	const point = Sample.make({...POINT, since: DateTime.makeUnsafe(0), step: Duration.seconds(10)})

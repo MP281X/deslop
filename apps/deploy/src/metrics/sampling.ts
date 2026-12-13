@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Function, Number, Option, Record, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Function, Number, Option, Record, Schema, String, pipe} from 'effect'
 
 import {CpuCounters, LoadAverages} from './contract.ts'
 import type {CgroupPath, Counters, Disk, Point} from './contract.ts'
@@ -7,8 +7,8 @@ import type {AppId} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
 // One measurement, before it joins a series.
-export function counters(stat: string, uptime: string, time: DateTime.Utc) {
-	const values = Schema.decodeUnknownSync(CpuCounters)(
+export const counters = Effect.fn('Sampling.counters')(function* (stat: string, uptime: string, time: DateTime.Utc) {
+	const values = yield* Schema.decodeUnknownEffect(CpuCounters)(
 		pipe(
 			stat,
 			String.split('\n'),
@@ -20,34 +20,35 @@ export function counters(stat: string, uptime: string, time: DateTime.Utc) {
 			Array.take(8)
 		)
 	)
+	const seconds = yield* Schema.decodeEffect(Schema.FiniteFromString)(String.split(uptime, ' ')[0])
 	return {
 		cpuIdle: Duration.millis((values[3] + values[4]) * 10),
 		cpuTotal: Duration.millis(Number.sumAll(values) * 10),
 		time,
-		uptime: Duration.seconds(Schema.decodeSync(Schema.FiniteFromString)(String.split(uptime, ' ')[0]))
+		uptime: Duration.seconds(seconds)
 	} satisfies Counters
-}
+})
 
 // Disks from `df -B1 --output=target,size,used`, each nonempty row after its header: the two numbers end the row, so a mount point may hold spaces; a row without them fails the whole reading.
-export function linuxDisks(text: string) {
-	return Array.map(
+export const linuxDisks = Effect.fn('Sampling.linuxDisks')(function* (text: string) {
+	return yield* Effect.forEach(
 		pipe(text, String.trim, String.split('\n'), Array.drop(1), Array.filter(String.isNonEmpty)),
-		line => {
-			const fields = pipe(
+		Effect.fnUntraced(function* (line) {
+			const fields = yield* pipe(
 				line,
 				String.match(/^\s*(?<mount>.+?)\s+(?<total>[0-9]+)\s+(?<used>[0-9]+)\s*$/u),
-				Option.getOrThrowWith(() =>
+				Effect.fromOption,
+				Effect.mapError(() =>
 					DeployError.make({cause: Option.none(), message: `df wrote a row without a size and use: ${line}`})
 				)
 			)
-			return {
-				mount: fields.groups?.['mount'] ?? '',
-				total: Schema.decodeUnknownSync(Schema.FiniteFromString)(fields.groups?.['total']),
-				used: Schema.decodeUnknownSync(Schema.FiniteFromString)(fields.groups?.['used'])
-			}
-		}
-	) satisfies Disk[]
-}
+			return yield* Schema.decodeUnknownEffect(
+				Schema.Struct({mount: Schema.String, total: Schema.FiniteFromString, used: Schema.FiniteFromString})
+			)(fields.groups)
+		}),
+		{concurrency: 1}
+	)
+})
 
 // One reading covers its second, or none when it was not read.
 export function coverageOf(value: Option.Option<unknown>) {
@@ -55,22 +56,26 @@ export function coverageOf(value: Option.Option<unknown>) {
 }
 
 // A measurement from `/proc/meminfo`, the last disks read and `/proc/loadavg`: memory in bytes, the disks it measures and up to three load averages.
-export function sample(
+export const sample = Effect.fn('Sampling.sample')(function* (
 	current: Counters,
 	memory: string,
 	disks: readonly Disk[],
 	previous: Option.Option<Counters>,
 	load: Option.Option<string>
 ) {
-	const values = pipe(
-		String.trim(memory),
-		String.split('\n'),
-		Record.fromIterableWith(line => {
-			const fields = String.split(line, /\s+/u)
-			return [fields[0], Schema.decodeSync(Schema.FiniteFromString)(fields[1] ?? '') * 1024] as const
-		})
+	const values = yield* Schema.decodeUnknownEffect(
+		Schema.Struct({'MemAvailable:': Schema.FiniteFromString, 'MemTotal:': Schema.FiniteFromString})
+	)(
+		pipe(
+			String.trim(memory),
+			String.split('\n'),
+			Record.fromIterableWith(line => {
+				const fields = String.split(line, /\s+/u)
+				return [fields[0], fields[1]] as const
+			})
+		)
 	)
-	const memoryTotal = Schema.decodeUnknownSync(Schema.Finite)(values['MemTotal:'])
+	const memoryTotal = values['MemTotal:'] * 1024
 	const cpu = Option.flatMap(previous, old => {
 		if (!Duration.isLessThan(old.uptime, current.uptime)) return Option.none<number>()
 		const seconds = Duration.toSeconds(DateTime.distance(old.time, current.time))
@@ -103,14 +108,14 @@ export function sample(
 		cpuCoverage: coverageOf(cpu),
 		memoryCoverage: Duration.seconds(1),
 		memoryTotal,
-		memoryUsed: memoryTotal - Schema.decodeUnknownSync(Schema.Finite)(values['MemAvailable:']),
+		memoryUsed: memoryTotal - values['MemAvailable:'] * 1024,
 		storageCoverage: coverageOf(storageUsed),
 		storageUsed,
 		time: current.time
 	}
 	return {
 		disks,
-		load: Schema.decodeSync(LoadAverages)(
+		load: yield* Schema.decodeEffect(LoadAverages)(
 			pipe(
 				Option.getOrElse(load, Function.constant('')),
 				String.trim,
@@ -121,7 +126,7 @@ export function sample(
 		),
 		point
 	}
-}
+})
 
 // A cgroup whose whole subtree is one app: a service other than a user manager, a Docker container's scope, or the slice a user manager names `app-<name>.slice` for what its sibling `<name>.service` starts, like T3 Code's agents; a template's instances share such a slice without that sibling, so it's walked into.
 export function appCgroup(path: string, siblings: readonly string[]) {

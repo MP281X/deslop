@@ -1,4 +1,19 @@
-import {Array, DateTime, Duration, Function, HashSet, Number, Option, Order, Record, String, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	DateTime,
+	Duration,
+	Function,
+	HashSet,
+	Number,
+	Option,
+	Order,
+	Record,
+	Reducer,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -16,7 +31,6 @@ import type {McpUsageServer, McpUsageWindow, ServerId, WatchedConnection} from '
 
 // A slot holds this many of a range's buckets: the buckets of a day or a week would crowd a chart.
 const MERGED: Readonly<Record<TimeFrame, number>> = {'1h': 1, '7d': 3, '10m': 1, '24h': 4, '30d': 1}
-const NONE: KeyUse = {cost: 0, costUncertain: false, missing: 0, tokens: 0, tokensUncertain: false}
 
 function unavailable<A>(problem: string, options: {readonly retry: boolean}) {
 	return {loading: false, problem: Option.some(problem), retry: options.retry, value: Option.none<A>()}
@@ -75,29 +89,35 @@ export type Board = {
 	readonly slot: number
 }
 
-function useOf(rows: readonly AiUsageBucket[]) {
-	return {
-		cost: Number.sumAll(Array.map(rows, row => row.costUsd)),
-		costUncertain: Array.some(rows, uncertainCost),
-		missing: Number.sumAll(Array.map(rows, row => row.unknownCostCalls)),
-		tokens: Number.sumAll(Array.map(rows, row => Option.getOrElse(row.tokens, Function.constant(0)))),
-		// Rows whose token count nobody reported are left out of the sum, which is then a floor.
-		tokensUncertain: Array.some(rows, row => row.unknownTokenRows > 0)
-	} satisfies KeyUse
+// Sums the figures; a total is uncertain when any part is.
+const KeyUseSum = Struct.makeReducer<KeyUse>({
+	cost: Number.ReducerSum,
+	costUncertain: Boolean.ReducerOr,
+	missing: Number.ReducerSum,
+	tokens: Number.ReducerSum,
+	tokensUncertain: Boolean.ReducerOr
+})
+const NONE = KeyUseSum.initialValue
+
+// The largest value, never below the floor a chart scales against.
+function peakOf(floor: number, values: readonly number[]) {
+	return Reducer.make<number>(Number.max, floor).combineAll(values)
 }
 
-function sumOf(uses: readonly KeyUse[]) {
-	return Array.reduce(
-		uses,
-		NONE,
-		(sum, use) =>
-			({
-				cost: sum.cost + use.cost,
-				costUncertain: sum.costUncertain || use.costUncertain,
-				missing: sum.missing + use.missing,
-				tokens: sum.tokens + use.tokens,
-				tokensUncertain: sum.tokensUncertain || use.tokensUncertain
-			}) satisfies KeyUse
+function useOf(rows: readonly AiUsageBucket[]) {
+	return KeyUseSum.combineAll(
+		Array.map(
+			rows,
+			row =>
+				({
+					cost: row.costUsd,
+					costUncertain: uncertainCost(row),
+					missing: row.unknownCostCalls,
+					tokens: Option.getOrElse(row.tokens, Function.constant(0)),
+					// Rows whose token count nobody reported are left out of the sum, which is then a floor.
+					tokensUncertain: row.unknownTokenRows > 0
+				}) satisfies KeyUse
+		)
 	)
 }
 
@@ -174,7 +194,10 @@ export function boardOf(
 				Record.fromIterableWith(provider => [provider, true])
 			)
 			return {
-				cost: Array.reduce(moments, 0, (peak, moment) => Number.max(peak, moment.total.cost)),
+				cost: peakOf(
+					0,
+					Array.map(moments, moment => moment.total.cost)
+				),
 				first,
 				keys: Array.filter(PROVIDER_ORDER, provider => Record.has(named, provider) || Record.has(seen, provider)),
 				length,
@@ -204,7 +227,7 @@ export function spanOf(board: Board, at: Option.Option<number>) {
 }
 
 export function keyOver(board: Board, span: readonly number[], provider: AiProvider) {
-	return sumOf(Array.map(span, at => board.moments[at]?.keys[provider] ?? NONE))
+	return KeyUseSum.combineAll(Array.map(span, at => board.moments[at]?.keys[provider] ?? NONE))
 }
 
 export function callsOver(board: Board, span: readonly number[], id: ServerId) {
@@ -213,7 +236,7 @@ export function callsOver(board: Board, span: readonly number[], id: ServerId) {
 
 // What every call over the span spent and counted, a known key's or not.
 export function totalOver(board: Board, span: readonly number[]) {
-	return sumOf(Array.map(span, at => board.moments[at]?.total ?? NONE))
+	return KeyUseSum.combineAll(Array.map(span, at => board.moments[at]?.total ?? NONE))
 }
 
 // What each name some calls carry spent and counted, by name, so a row keeps its place as the figures change under a finger.
@@ -249,11 +272,13 @@ export function spendParts(
 
 // The bars of the home's spend and of each key's and server's own, all on one scale per kind.
 export function barsOf(board: Board, color: string) {
-	const keyMost = Array.reduce(board.moments, 1e-6, (peak, moment) =>
-		Array.reduce(board.keys, peak, (most, provider) => Number.max(most, moment.keys[provider]?.cost ?? 0))
+	const keyMost = peakOf(
+		1e-6,
+		Array.flatMap(board.moments, moment => Array.map(board.keys, provider => moment.keys[provider]?.cost ?? 0))
 	)
-	const callsMost = Array.reduce(board.moments, 1e-6, (peak, moment) =>
-		Array.reduce(board.servers, peak, (most, id) => Number.max(most, moment.calls[id] ?? 0))
+	const callsMost = peakOf(
+		1e-6,
+		Array.flatMap(board.moments, moment => Array.map(board.servers, id => moment.calls[id] ?? 0))
 	)
 	return {
 		keys: Record.fromIterableWith(board.keys, provider => [

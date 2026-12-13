@@ -361,3 +361,38 @@
 	cursor: default;
 	opacity: 0.45;
 }
+
+.stash-initial {
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.stash-mark {
+	display: grid;
+	flex: none;
+}
+
+.stash-mark > * {
+	grid-area: 1 / 1;
+}
+
+.stash-mark > span {
+	display: flex;
+}
+
+.stash-mark > img {
+	z-index: 1;
+}
+
+.stash-failed {
+	color: var(--design-error);
+}
+
+.stash-delete {
+	overflow-wrap: anywhere;
+}
+
+.stash-preview {
+	max-height: 40dvh;
+	object-fit: contain;
+}

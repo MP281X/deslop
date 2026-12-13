@@ -1,4 +1,4 @@
-import {Array, Context, DateTime, Effect, Layer, Option, Schema, pipe} from 'effect'
+import {Array, Clock, Context, Effect, Layer, Option, Schema, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {FetchHttpClient} from 'effect/http'
@@ -142,7 +142,7 @@ export class Push extends Context.Service<Push>()('@deslop/trips/push/server/Pus
 			) {
 				if (device.kind !== 'start') return
 				const sessionId = yield* sessions.bind(secret)
-				const registeredAt = DateTime.toEpochMillis(yield* DateTime.now)
+				const registeredAt = yield* Clock.currentTimeMillis
 				yield* pipe(
 					Effect.gen(function* () {
 						yield* saveDevice({...device, registeredAt: Option.some(registeredAt), sessionId})

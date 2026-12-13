@@ -9,7 +9,7 @@ import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
 
 import {RpcContracts} from '#contracts'
 
-import {activitiesHandlers} from '#activities/handlers.ts'
+import {ActivitiesRpcs} from '#activities/contract.ts'
 import {Activities} from '#activities/server.ts'
 import {Extractor} from '#flights/extractor.ts'
 import {flightsHandlers, flightsHttp} from '#flights/handlers.ts'
@@ -28,7 +28,17 @@ runApp({
 	// A pasted ticket travels in one frame: up to 4 MB of image, plus framing.
 	maxFrameSize: ByteSize.mebibytes(5),
 	routes: Layer.mergeAll(
-		layerRpc({group: RpcContracts, handlers: Layer.mergeAll(activitiesHandlers, flightsHandlers, pushHandlers)}),
+		layerRpc({
+			group: RpcContracts,
+			handlers: Layer.mergeAll(
+				ActivitiesRpcs.toLayerHandler(
+					'activities.running',
+					Activities.useSync(activities => activities.running)
+				),
+				flightsHandlers,
+				pushHandlers
+			)
+		}),
 		flightsHttp,
 		layerMcp({
 			instructions:
